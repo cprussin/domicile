@@ -488,6 +488,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "domicile-app-host"
+version = "0.0.0"
+dependencies = [
+ "base64",
+ "domicile-config",
+ "domicile-control",
+ "domicile-host",
+ "domicile-log",
+ "domicile-mcp",
+ "domicile-protocol",
+ "domicile-xdg",
+ "libc",
+ "notify",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "zbus",
+]
+
+[[package]]
 name = "domicile-atspi"
 version = "0.0.0"
 dependencies = [
@@ -609,7 +630,6 @@ dependencies = [
 name = "domicile-launch"
 version = "0.0.0"
 dependencies = [
- "base64",
  "domicile-atspi",
  "domicile-config",
  "domicile-control",

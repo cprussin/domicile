@@ -18,6 +18,9 @@
 //! is their schema, which the apps' client is generated from
 //! (`packages/app-host-client/src/wire-schemas.ts` and `wire-types.ts`).
 
+pub mod folder_chooser;
+mod shell_options;
+
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 

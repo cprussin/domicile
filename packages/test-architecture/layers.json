@@ -140,6 +140,7 @@
     "@domicile-desktop/test-support": "tool",
     "domicile": "distribution",
     "domicile-agents": "platform",
+    "domicile-app-host": "platform",
     "domicile-atspi": "platform",
     "domicile-compositor": "platform",
     "domicile-config": "platform",
