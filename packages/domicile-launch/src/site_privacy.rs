@@ -16,7 +16,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 /// A protection a site turns on or off of its own, beside its ad blocking:
 /// the engine's `PageProtection`, by the config key it overrides.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SiteProtection {
     HideDeviceDetails,
