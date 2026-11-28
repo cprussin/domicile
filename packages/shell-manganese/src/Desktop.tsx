@@ -2,7 +2,6 @@ import { useDisplays } from "@domicile-desktop/component-library/DisplayProvider
 import { applyFont } from "@domicile-desktop/component-library/font";
 import { createHandle } from "@domicile-desktop/component-library/Popover";
 import { PopupScene } from "@domicile-desktop/component-library/PopupScene";
-import { PortalDialogs } from "@domicile-desktop/component-library/PortalDialogs";
 import { useTheme } from "@domicile-desktop/component-library/ThemeProvider";
 import { createToastManager } from "@domicile-desktop/component-library/Toaster";
 import { useApps } from "@domicile-desktop/component-library/useApps";
@@ -36,8 +35,6 @@ import { useVolumeKeys } from "@domicile-desktop/manganese-bar-module-volume/use
 import { BROWSER_KEYS } from "@domicile-desktop/manganese-browser/browser-command";
 import { Clipboard } from "@domicile-desktop/manganese-clipboard/Clipboard";
 import { useClipboard } from "@domicile-desktop/manganese-clipboard/useClipboard";
-import { sharedIconTheme } from "@domicile-desktop/manganese-host/followed-icon-theme";
-import { useShellOptions } from "@domicile-desktop/manganese-host/useShellOptions";
 import { appSearch } from "@domicile-desktop/manganese-launcher/app-search";
 import type { ApplicationsConfig } from "@domicile-desktop/manganese-launcher/applications-config";
 import { Launcher } from "@domicile-desktop/manganese-launcher/Launcher";
@@ -61,6 +58,7 @@ import { useNotifications } from "@domicile-desktop/manganese-notifications/useN
 import { useNow } from "@domicile-desktop/manganese-notifications/useNow";
 import type { ShellLinks } from "@domicile-desktop/manganese-page-requests/shell-links";
 import { ShellLinksContext } from "@domicile-desktop/manganese-page-requests/shell-links";
+import { PortalDialogs } from "@domicile-desktop/manganese-portal-dialogs";
 import { useWallpapers } from "@domicile-desktop/manganese-wallpaper/useWallpapers";
 import { Wallpaper } from "@domicile-desktop/manganese-wallpaper/Wallpaper";
 import type { Wallpapers } from "@domicile-desktop/manganese-wallpaper/wallpapers";
@@ -121,9 +119,11 @@ import type { Workspaces } from "@domicile-desktop/manganese-window-management/w
 import { WorkspacesContext } from "@domicile-desktop/manganese-window-management/workspaces-context";
 import { useAppearance } from "@domicile-desktop/react/appearance";
 import { useDomicile } from "@domicile-desktop/react/domicile-provider";
+import { sharedIconTheme } from "@domicile-desktop/react/followed-icon-theme";
 import { usePointerLock } from "@domicile-desktop/react/pointer-lock";
 import { useSeats } from "@domicile-desktop/react/seats";
 import { useSharedWatch } from "@domicile-desktop/react/use-shared-watch";
+import { useShellOptions } from "@domicile-desktop/react/use-shell-options";
 import { previewFile } from "@domicile-desktop/sdk/file-preview";
 import { DEFAULT_NOTIFICATION_ACTION } from "@domicile-desktop/sdk/notification";
 import type { ShellKeybindings } from "@domicile-desktop/sdk/own-keybindings";

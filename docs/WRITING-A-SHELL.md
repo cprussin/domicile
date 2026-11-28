@@ -232,9 +232,18 @@ export const Shell: ShellModule = mount(Taskbar);
 - `/// <reference types="@domicile-desktop/react/elements" />` types `<app>`
   and `<webview>` in JSX.
 - Hooks follow the desktop's state: `useWindows`, `useFocusedWindow`,
-  `useDisplays`, `useAppearance`, `useIdle`, `useLocked`, and
-  `usePortalRequests` and the other portal parts. Each rerenders on change.
+  `useDisplays`, `useAppearance`, `useIdle`, `useLocked`, and the portal
+  parts. Each rerenders on change.
+- `usePortalRequests(domicile)` lists the open portal requests, each with its
+  own `answer`, for a shell that draws its dialogs itself. See
+  [Choosing dialogs](PORTALS.md#choosing-dialogs).
 - `useWatch(namespace, type, read)` follows any other attribute.
+- `useShellOptions(domicile, options)` follows the shell's
+  [options](#options).
+- For the shell's own parts: `useRequests` tracks requests to a system
+  service, `useNamedIcons` and `sharedIconTheme` read icons by name,
+  `watchHost` follows an attribute outside React, and `useProvided` reads a
+  context that must be set.
 - **Tests:** render under `<FakeDomicile fake={fake}>`
   (`@domicile-desktop/react/fake-domicile`) and drive `fake`, a
   `FakeDomicileHost`.
@@ -1057,12 +1066,13 @@ watchShellOptions(domicile, options, (values) => {
   choices or limits refuse.
 - Export it from the shell's entry as `options`. The builder writes it to
   `options.json` beside `shell.js`. A prebuilt shell passes it to `shellBuild`
-  (`@domicile-desktop/component-library/vite-shell`). A shell with no
+  (`@domicile-desktop/sdk-vite`). A shell with no
   `options` export has no options.
 - `watchShellOptions(domicile, options, listener)` calls `listener` with the
   values now and on every change. A change needs no rebuild or reload.
-  manganese's React hook is `useShellOptions`
-  (`@domicile-desktop/manganese-host/useShellOptions`).
+  With React, `useShellOptions(domicile, options)`
+  (`@domicile-desktop/react/use-shell-options`) is the values, rerendering on
+  each change.
 - An option the config leaves out takes its default. An unknown key or a bad
   value is dropped and logged, so the shell starts whatever the file says.
 - The Settings app refuses to write a value the declaration refuses. A config
