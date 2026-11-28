@@ -41,7 +41,7 @@ spread() { # $1 label, $2 median
   say "latency $1: min $2, median $2, max $2 ms over 60 (median 1.0 frames)"
 }
 
-run_log() { # $1 floor, $2 commit-to-pixel ("" for none), $3 abandoned, $4 ending, $5 undelivered, $6 display frame, $7 moved before the answer, $8 answered too late, $9 commits passed over for coming too soon, $10 commit-to-present (defaults to $2, "" for none)
+run_log() { # $1 floor, $2 commit-to-pixel ("" for none), $3 abandoned, $4 ending, $5 undelivered, $6 display frame, $7 moved before the answer, $8 answered too late, $9 commits passed over for coming too soon, $10 commit-to-draw (defaults to $2, "" for none); commit to present is always 22.99, a figure the verdict must not read
   local f; f="$(mktemp "$FIXTURES/XXXXXX")"
   {
     # The guard divides by this. Defaults to 60Hz, which `crux` advertises.
@@ -50,10 +50,12 @@ run_log() { # $1 floor, $2 commit-to-pixel ("" for none), $3 abandoned, $4 endin
     say "latency key to commit: min 1.40, median 1.40, max 1.40 ms over 60 (median 0.1 frames)"
     if [ -n "$2" ]; then
       spread "commit to pixel" "$2"
+      spread "commit to present" 22.99
       if [ -n "${10-$2}" ]; then
-        spread "commit to present" "${10-$2}"
+        spread "commit to draw" "${10-$2}"
+        spread "commit to swap" "${10-$2}"
       else
-        say "latency commit to present: nothing measured"
+        say "latency commit to draw: nothing measured"
       fi
       spread "key to pixel" "$2"
     else
@@ -75,7 +77,7 @@ run_log() { # $1 floor, $2 commit-to-pixel ("" for none), $3 abandoned, $4 endin
 }
 
 # The script's own default, which the verdict block reads.
-eval "$(grep '^PRESENT_FRAMES=' "$GUARD")"
+eval "$(grep '^DRAW_FRAMES=' "$GUARD")"
 
 # Runs the real block in a subshell so its `exit` does not end this test.
 verdict() { # $1 log, $2 NEGATIVE
@@ -96,56 +98,56 @@ verdict_code() { # $1 log, $2 NEGATIVE
 
 # --- the measurement itself ---
 
-GOOD="$(run_log 16.67 16.68 0 completed)"
-expect "a frame presented within a display frame passes" \
+GOOD="$(run_log 16.67 16.68 0 completed 0 16.67 0 0 0 8.40)"
+expect "a frame drawn within a display frame passes" \
   "0" "$(verdict_code "$GOOD" 0)"
 expect "and says what it was measured against, with every spread" \
-  "PASS: a client's frame is presented 16.68ms after its commit, within 1.25 display frames of 16.67ms. min 16.68, median 16.68, max 16.68 ms; commit to pixel min 16.68, median 16.68, max 16.68 ms, floor min 16.67, median 16.67, max 16.67 ms." \
+  "PASS: a client's frame is drawn 8.40ms after its commit, within 1 display frames of 16.67ms. min 8.40, median 8.40, max 8.40 ms; commit to swap min 8.40, median 8.40, max 8.40 ms, commit to present min 22.99, median 22.99, max 22.99 ms, commit to pixel min 16.68, median 16.68, max 16.68 ms, floor min 16.67, median 16.67, max 16.67 ms." \
   "$(verdict "$GOOD" 0)"
 
 # A frame over the threshold suggests an extra stage, such as a readback, an
 # extra composite or a queued frame.
 SLOW="$(run_log 16.67 50.10 0 completed)"
-expect "a frame presented three display frames after its commit fails" "1" "$(verdict_code "$SLOW" 0)"
+expect "a frame drawn three display frames after its commit fails" "1" "$(verdict_code "$SLOW" 0)"
 expect "and names the frame it is measured against" \
-  "::error::guard-latency: commit to present is 50.10ms, more than 1.25 display frames of 16.67ms — a client's frame is waiting on a stage of its own somewhere between the commit and the screen" \
+  "::error::guard-latency: commit to draw is 50.10ms, more than 1 display frames of 16.67ms — a client's frame is waiting on a stage of its own somewhere between the commit and viz's draw" \
   "$(verdict "$SLOW" 0)"
-# One stage more presents a whole frame later, from about half a frame to
+# One stage more draws a whole frame later, from about half a frame to
 # about one and a half.
 expect "a stage of one frame more fails" \
   "1" "$(verdict_code "$(run_log 16.67 33.40 0 completed 0 16.67 0 0 0 25.20)" 0)"
 
 # Boundary cases, since this is a float comparison in shell.
-expect "just under a frame and a quarter passes" \
-  "0" "$(verdict_code "$(run_log 16.67 33.33 0 completed 0 16.67 0 0 0 20.83)" 0)"
-expect "just over a frame and a quarter fails" \
-  "1" "$(verdict_code "$(run_log 16.67 33.33 0 completed 0 16.67 0 0 0 20.84)" 0)"
+expect "just under a frame passes" \
+  "0" "$(verdict_code "$(run_log 16.67 33.33 0 completed 0 16.67 0 0 0 16.67)" 0)"
+expect "just over a frame fails" \
+  "1" "$(verdict_code "$(run_log 16.67 33.33 0 completed 0 16.67 0 0 0 16.68)" 0)"
 
 # Readings from real CI runs (2026-11-28): the probe read commit to pixel as
 # 15, 31 or 40 ms and the floor as 16 or 33 on unrelated trees, by where it
-# landed in the frame. Commit to present was 15 throughout. The verdict must
-# not move with the probe.
-expect "a probe that read 40 ms over a floor of 16 does not fail a frame presented in 15" \
-  "0" "$(verdict_code "$(run_log 16.40 40.10 0 completed 0 16.67 0 0 0 14.98)" 0)"
+# landed in the frame, and commit to present moved from 12.06 to 22.99 ms on
+# the same code with the host's phase. The verdict must move with neither.
+expect "a probe that read 40 ms over a floor of 16 does not fail a frame drawn in 8" \
+  "0" "$(verdict_code "$(run_log 16.40 40.10 0 completed 0 16.67 0 0 0 8.40)" 0)"
 expect "nor does one that read 15" \
-  "0" "$(verdict_code "$(run_log 16.40 15.10 0 completed 0 16.67 0 0 0 14.98)" 0)"
+  "0" "$(verdict_code "$(run_log 16.40 15.10 0 completed 0 16.67 0 0 0 8.40)" 0)"
 expect "nor one that read 31 over a floor of 33" \
-  "0" "$(verdict_code "$(run_log 32.70 31.48 0 completed 0 16.67 0 0 0 14.98)" 0)"
+  "0" "$(verdict_code "$(run_log 32.70 31.48 0 completed 0 16.67 0 0 0 8.40)" 0)"
 
 # A high floor must not raise the bar.
 expect "a floor that sampled three frames does not excuse a slow one" \
   "1" "$(verdict_code "$(run_log 48.71 50.10 0 completed)" 0)"
 
-# lyra's 120 Hz panel: the bar is a frame and a quarter of its own frame.
-expect "a frame presented within a 120 Hz frame passes" \
-  "0" "$(verdict_code "$(run_log 17.92 20.64 0 completed 0 8.33 0 0 0 8.10)" 0)"
+# lyra's 120 Hz panel: the bar is a frame of its own.
+expect "a frame drawn within a 120 Hz frame passes" \
+  "0" "$(verdict_code "$(run_log 17.92 20.64 0 completed 0 8.33 0 0 0 4.10)" 0)"
 expect "while one a 120 Hz frame later fails" \
-  "1" "$(verdict_code "$(run_log 17.92 20.64 0 completed 0 8.33 0 0 0 16.40)" 0)"
+  "1" "$(verdict_code "$(run_log 17.92 20.64 0 completed 0 8.33 0 0 0 12.40)" 0)"
 
-# Without presentation feedback there is nothing to assert. Assert the
+# An engine that gives no draw times leaves nothing to assert. Assert the
 # message: an empty figure also fails `latency_within`.
-expect "a run with no presentation feedback fails" \
-  "::error::guard-latency: the run completed with no presentation feedback for the client's frames, so there is no commit-to-present figure to check" \
+expect "a run with no draw times fails" \
+  "::error::guard-latency: the run completed with no draw times for the client's frames, so there is no commit-to-draw figure to check" \
   "$(verdict "$(run_log 16.67 16.68 0 completed 0 16.67 0 0 0 '')" 0)"
 
 # The display frame is the interval viz reports. A probe costs at least one,
@@ -221,7 +223,7 @@ expect "and says the wait is what is wrong with it" \
 
 # A commit very soon after the key is a frame already in flight. The round
 # skips it and keeps waiting, so the run does not fail.
-SOON="$(run_log 16.67 16.68 0 completed 0 16.67 0 0 2)"
+SOON="$(run_log 16.67 16.68 0 completed 0 16.67 0 0 2 8.40)"
 expect "a commit passed over for coming too soon does not fail the run" \
   "0" "$(verdict_code "$SOON" 0)"
 

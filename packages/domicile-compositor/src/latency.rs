@@ -151,6 +151,17 @@ pub struct Report {
     /// the client showed during the rounds, so a redraw counts as well as an
     /// answer.
     pub commit_to_present: Option<Spread>,
+    /// The client's commit to viz starting the draw that drew it, from the
+    /// engine's timing details.
+    ///
+    /// The browser's part of `commit_to_present`. Nested, that one also waits
+    /// for the host compositor's next frame, whose phase against viz's is set
+    /// for the whole run, so it moves by up to a frame from run to run on the
+    /// same code (12.06 and 22.99 ms on `crux`). This one does not. Covers the
+    /// same frames, where the engine gave the time.
+    pub commit_to_draw: Option<Spread>,
+    /// The client's commit to the end of that draw's swap to the display.
+    pub commit_to_swap: Option<Spread>,
     /// Rounds where the color never changed within the poll budget: the client
     /// did not answer. This is what the negative control asserts.
     pub abandoned: usize,
@@ -449,6 +460,8 @@ pub struct Latency {
     commit_to_pixel: Vec<Duration>,
     key_to_pixel: Vec<Duration>,
     commit_to_present: Vec<Duration>,
+    commit_to_draw: Vec<Duration>,
+    commit_to_swap: Vec<Duration>,
     abandoned: usize,
     moved_before_commit: usize,
     answered_too_late: usize,
@@ -500,6 +513,8 @@ impl Latency {
             commit_to_pixel: Vec::new(),
             key_to_pixel: Vec::new(),
             commit_to_present: Vec::new(),
+            commit_to_draw: Vec::new(),
+            commit_to_swap: Vec::new(),
             abandoned: 0,
             moved_before_commit: 0,
             answered_too_late: 0,
@@ -861,22 +876,37 @@ impl Latency {
     }
 
     /// A frame of the watched client reached the screen `took` after its
-    /// commit, by viz's presentation feedback.
+    /// commit, by viz's presentation feedback. Viz started drawing it `drew`
+    /// after the commit and its swap ended `swapped` after, where the engine
+    /// said.
     ///
     /// Counted once the floor is done, so the page's own first frames are
     /// left out. Feedback arrives after the probe saw the pixel, so the last
     /// round's frame lands after the run ends and is not counted.
-    pub fn presented(&mut self, took: Duration) {
+    pub fn presented(&mut self, took: Duration, drew: Option<Duration>, swapped: Option<Duration>) {
+        let ms = |at: Option<Duration>| {
+            at.map_or_else(
+                || "?".to_owned(),
+                |at| format!("{:.2}", at.as_secs_f64() * 1000.0),
+            )
+        };
+        let drawn = format!(
+            ", drawn from {} and swapped by {} after it",
+            ms(drew),
+            ms(swapped)
+        );
         self.note(
             Instant::now(),
             format!(
-                "presented a frame {:.2} after its commit",
+                "presented a frame {:.2} after its commit{drawn}",
                 took.as_secs_f64() * 1000.0
             ),
         );
         match self.phase {
             Phase::Ready | Phase::Pressed { .. } | Phase::Polling { .. } => {
                 self.commit_to_present.push(took);
+                self.commit_to_draw.extend(drew);
+                self.commit_to_swap.extend(swapped);
             }
             Phase::Floor { .. } | Phase::Done(_) => {}
         }
@@ -891,6 +921,8 @@ impl Latency {
         Some(Report {
             frame: self.frame,
             commit_to_present: Spread::of(&self.commit_to_present),
+            commit_to_draw: Spread::of(&self.commit_to_draw),
+            commit_to_swap: Spread::of(&self.commit_to_swap),
             floor: Spread::of(&self.floor),
             key_to_commit: Spread::of(&self.key_to_commit),
             commit_to_pixel: Spread::of(&self.commit_to_pixel),
@@ -1922,13 +1954,23 @@ mod tests {
     #[test]
     fn commit_to_present_counts_only_frames_shown_after_the_floor() {
         let mut driver = Driver::new(2, 2, 10);
-        driver.latency.presented(ms(40));
+        driver.latency.presented(ms(40), Some(ms(30)), Some(ms(32)));
         driver.reach_first_press(ms(17));
         driver.round(ms(5), ms(16));
-        driver.latency.presented(ms(12));
+        driver.latency.presented(ms(12), Some(ms(7)), Some(ms(9)));
+        driver.latency.presented(ms(14), None, None);
         driver.round(ms(5), ms(16));
-        let present = driver.latency.report().unwrap().commit_to_present.unwrap();
-        assert_eq!((present.count, present.median), (1, ms(12)));
+        let report = driver.latency.report().unwrap();
+        let present = report.commit_to_present.unwrap();
+        assert_eq!((present.count, present.median), (2, ms(14)));
+        let drawn = report.commit_to_draw.unwrap();
+        assert_eq!(
+            (drawn.count, drawn.median),
+            (1, ms(7)),
+            "a frame the engine gave no draw time for is left out of commit to draw"
+        );
+        let swapped = report.commit_to_swap.unwrap();
+        assert_eq!((swapped.count, swapped.median), (1, ms(9)));
     }
 
     /// A harness names the frame of a display that presents nothing, such

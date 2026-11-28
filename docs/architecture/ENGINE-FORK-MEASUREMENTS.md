@@ -17,7 +17,7 @@ it reads. Nothing measures presentation on a lit screen yet.
 | A page embeds a surface it did not allocate | yes, and it moves with CSS | `spike.sh` |
 | CSS treats `<app>` like a `<div>` | bit-exact for 7 properties on the GPU | `guard-css-and-resize.sh` |
 | A client frame adds a compositing stage | no, same frame as the page | `css_parity.cc` |
-| A client's frame waits on a stage of its own | no: presented within 1.25 display frames of its commit | `guard-latency.sh` |
+| A client's frame waits on a stage of its own | no: drawn within a display frame of its commit | `guard-latency.sh` |
 | A real Wayland client's window is on the page | yes, exact color | `guard-client-window.sh` |
 | A dmabuf is imported and released | yes | `spike-dmabuf.sh` |
 | The host honors the shortcut inhibitor | yes, on sway | `guard-shortcuts-inhibitor-chord.sh` |
@@ -159,15 +159,20 @@ The runs above pressed every key at the same point of the frame. Later runs
 on `crux` read commit to pixel as 15, 31 or 40 ms and the floor as 16 or 33,
 in whole frames, on unrelated trees (2026-11-28). The probe is a blocking
 `CopyOutputRequest` and a readback, so where it lands in the frame decides how
-many frames it reads. Commit to present held at about 15 ms throughout. So:
+many frames it reads. So:
 
-- The guard asserts `commit to present`, from viz's presentation feedback: its
-  median is within 1.25 display frames (`PRESENT_FRAMES`). A stage more moves
-  every round by a whole frame, and 1.25 is midway between the run below and
-  that.
 - Each round presses its key at a different point of the frame
   (`key_phase` in `latency.rs`, a golden-ratio step), so the median covers
   every phase instead of whichever one the run fell on.
+- The guard asserts `commit to draw`: the client's commit to viz starting the
+  draw that shows it, from the engine's `presented_timed`
+  (`FrameTimingDetails::draw_start_timestamp`). Its median is within one
+  display frame (`DRAW_FRAMES`). A frame waits half a frame for viz's next
+  draw on average, and a stage more moves every round by a whole frame.
+- `commit to present` is reported, not asserted. Nested, presenting waits for
+  the host compositor's next frame, whose phase against viz's is set for the
+  whole run. With the keys spread, two runs of the same code read 12.06 and
+  22.99 ms. `commit to swap` (the end of viz's swap) is reported too.
 - The probe still has to see each key's color, or the round is abandoned,
   moved or late and the run fails. `commit to pixel` and the floor are
   reported with their spreads, not asserted.
@@ -176,14 +181,14 @@ many frames it reads. Commit to present held at about 15 ms throughout. So:
   `under-wayland.sh`'s output mode.
 - `guard-latency.sh`'s header has the full reasoning.
 
-The first run with the keys spread over the frame, on `crux` at 60 Hz
-(2026-11-28):
+The two runs with the keys spread over the frame and `commit to present`
+asserted, on `crux` at 60 Hz (2026-11-28), on the same code:
 
-| Stage | Min | Median | Max | Median frames |
-|---|---|---|---|---|
-| Floor | 13.34 ms | 16.35 ms | 26.20 ms | 1.0 |
-| Commit to present | 3.67 ms | 12.06 ms | 23.83 ms | 0.72 |
-| Commit to pixel | 16.75 ms | 31.81 ms | 46.73 ms | 1.9 |
+| Stage | Run 1 | Run 2 |
+|---|---|---|
+| Floor | 16.35 ms | 32.66 ms |
+| Commit to present | 12.06 ms (3.67 to 23.83) | 22.99 ms |
+| Commit to pixel | 31.81 ms (16.75 to 46.73) | 23.28 ms |
 
 Two rules keep each round tied to its keystroke. The negative control (a
 client that ignores keys) found both:
