@@ -167,20 +167,9 @@ const manifestNames = (manifest: Shipping["manifest"]): string[] => {
 const wordsOf = (text: string): string[] =>
   text.split(/[\s"'`=(),[\]{}]+/).filter((word) => word !== "");
 
-/**
- * The package's source files that nothing reaches, and the ones only its
- * tests and tools reach although npm packs them.
- *
- * A file ships from the package's entry points: its manifest's, a build
- * config's, Next's routes, and what a shipped file other than a source file
- * names, such as a `BUILD.gn`. A source file reaches what it imports and
- * what it names in a string. Tests, stories, fixtures, tools and their
- * scripts reach the rest.
- */
-export const unreached = (
-  shipping: Shipping,
-  files: readonly File[],
-): { unreached: string[]; testOnly: string[] } => {
+/** A package's files as a graph: what each names, and what a set of
+ * files reaches through it. */
+const graphOf = (shipping: Shipping, files: readonly File[]) => {
   const sources = new Set(
     files.map((file) => file.path).filter((file) => isSource(file)),
   );
@@ -234,6 +223,27 @@ export const unreached = (
     }
     return seen;
   };
+  return { namedBy, prefix, reach, resolveHere, sources };
+};
+
+/**
+ * The package's source files that nothing reaches, and the ones only its
+ * tests and tools reach although npm packs them.
+ *
+ * A file ships from the package's entry points: its manifest's, a build
+ * config's, Next's routes, and what a shipped file other than a source file
+ * names, such as a `BUILD.gn`. A source file reaches what it imports and
+ * what it names in a string. Tests, stories, fixtures, tools and their
+ * scripts reach the rest.
+ */
+export const unreached = (
+  shipping: Shipping,
+  files: readonly File[],
+): { unreached: string[]; testOnly: string[] } => {
+  const { namedBy, prefix, reach, resolveHere, sources } = graphOf(
+    shipping,
+    files,
+  );
   const prose = (file: string) => /\.(md|mdx|txt)$/.test(file);
   const scripts = Object.values(shipping.manifest.scripts ?? {});
   const shippedRoots = [
@@ -299,4 +309,50 @@ export const unreached = (
       [...sources].filter((file) => !shipped.has(file) && !tested.has(file)),
     ),
   };
+};
+
+/**
+ * The package's exports, grouped by what they share: two exports are in one
+ * group when the files each reaches have one in common. A package whose
+ * exports fall into more than one group is that many packages.
+ *
+ * A leaf is left out: one export that is one file, reaching nothing else in
+ * the package, such as a Panda preset or a constant. It is a piece of the
+ * package's surface, not a part of it that could stand alone.
+ */
+export const exportGroups = (
+  shipping: Shipping,
+  files: readonly File[],
+): string[][] => {
+  const { reach, resolveHere } = graphOf(shipping, files);
+  const entries = [
+    ...new Set(
+      manifestNames(shipping.manifest).flatMap((name) => {
+        const hit = resolveHere("package.json", name);
+        return hit === undefined ? [] : [hit];
+      }),
+    ),
+  ].sort();
+  const reached = new Map(entries.map((entry) => [entry, reach([entry])]));
+  const parent = new Map(entries.map((entry) => [entry, entry]));
+  const find = (entry: string): string => {
+    const up = parent.get(entry) ?? entry;
+    return up === entry ? entry : find(up);
+  };
+  for (const [index, one] of entries.entries()) {
+    for (const other of entries.slice(index + 1)) {
+      const ones = reached.get(one) ?? new Set();
+      if ([...(reached.get(other) ?? [])].some((file) => ones.has(file))) {
+        parent.set(find(one), find(other));
+      }
+    }
+  }
+  const groups = new Map<string, string[]>();
+  for (const entry of entries) {
+    groups.set(find(entry), [...(groups.get(find(entry)) ?? []), entry]);
+  }
+  return [...groups.values()].filter(
+    (group) =>
+      group.length > 1 || (reached.get(group[0] as string)?.size ?? 0) > 1,
+  );
 };

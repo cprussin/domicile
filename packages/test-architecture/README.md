@@ -9,6 +9,7 @@ bun run turbo test:shell --filter=@domicile-desktop/test-architecture
 | Check | Fails on |
 |---|---|
 | `test-each-package-uses-only-what-its-layer-may.sh` | A package, Bun or Cargo, in no layer; one that uses a package its layer may not; a source file importing a workspace package its `package.json` does not list. |
+| `test-each-package-is-one-cluster.sh` | A Bun package whose exports fall into groups that share no file, unless `clusters.json` says why; a package `clusters.json` lists that is one group now. |
 | `test-each-file-is-reached-and-only-shipped-ones-are-published.sh` | A Bun package's source file that nothing reaches; a published one that only its tests reach. |
 
 ## Layers
@@ -59,3 +60,17 @@ dead and goes.
 
 - Its `test:shell` runs in `turbo test`, never cached: it reads every tracked
   file.
+
+## Clusters
+
+A package is one thing: each of its exports shares a file, directly or
+through others, with the rest. Exports that fall into groups sharing
+nothing are that many packages, and the check fails until the package is
+split or `clusters.json` says why it is one package anyway.
+
+- A file is shared when the files each export reaches, as in "Reach", have
+  it in common.
+- A leaf is no group: one export that is one file, reaching nothing else in
+  the package, such as a Panda preset.
+- A package `clusters.json` lists that is one group now fails, so the list
+  only shrinks.

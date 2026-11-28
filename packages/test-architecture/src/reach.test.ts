@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { File, Shipping } from "./reach";
-import { packs, resolve, stringsOf, unreached } from "./reach";
+import { exportGroups, packs, resolve, stringsOf, unreached } from "./reach";
 
 const shipping = (overrides: Partial<Shipping> = {}): Shipping => ({
   directory: "packages/kit",
@@ -118,5 +118,47 @@ describe("unreached", () => {
         ],
       ),
     ).toEqual({ testOnly: [], unreached: ["src/only-documented.ts"] });
+  });
+});
+
+describe("exportGroups", () => {
+  const kit = (files: File[]) =>
+    exportGroups(
+      shipping({
+        manifest: {
+          exports: {
+            "./a": "./src/a.ts",
+            "./b": "./src/b.ts",
+            "./c": "./src/c.ts",
+            "./preset": "./src/preset.ts",
+          },
+        },
+      }),
+      files,
+    );
+
+  test("exports sharing a file are one group; a leaf is no group", () => {
+    expect(
+      kit([
+        file("src/a.ts", 'import "./shared";'),
+        file("src/b.ts", 'import "./shared";'),
+        file("src/c.ts", 'import "./a";'),
+        file("src/shared.ts"),
+        file("src/preset.ts"),
+      ]),
+    ).toEqual([["src/a.ts", "src/b.ts", "src/c.ts"]]);
+  });
+
+  test("exports that share nothing are separate groups", () => {
+    expect(
+      kit([
+        file("src/a.ts", 'import "./own-a";'),
+        file("src/b.ts", 'import "./own-b";'),
+        file("src/c.ts", 'import "./own-b";'),
+        file("src/own-a.ts"),
+        file("src/own-b.ts"),
+        file("src/preset.ts"),
+      ]),
+    ).toEqual([["src/a.ts"], ["src/b.ts", "src/c.ts"]]);
   });
 });
