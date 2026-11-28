@@ -190,6 +190,20 @@ asserted, on `crux` at 60 Hz (2026-11-28), on the same code:
 | Commit to present | 12.06 ms (3.67 to 23.83) | 22.99 ms |
 | Commit to pixel | 31.81 ms (16.75 to 46.73) | 23.28 ms |
 
+The first run asserting `commit to draw`, on `crux` at 60 Hz (2026-11-28):
+
+| Stage | Min | Median | Max | Median frames |
+|---|---|---|---|---|
+| Floor | 21.46 ms | 32.68 ms | 43.27 ms | 2.0 |
+| Commit to draw | 0.47 ms | 8.77 ms | 16.24 ms | 0.53 |
+| Commit to swap | 3.35 ms | 11.34 ms | 19.08 ms | 0.68 |
+| Commit to present | 15.31 ms | 23.59 ms | 31.04 ms | 1.4 |
+| Commit to pixel | 12.68 ms | 22.95 ms | 32.04 ms | 1.4 |
+
+- Commit to draw spans one frame, as a frame waiting for viz's next draw
+  should, with its median half a frame in. A stage of its own would put it
+  at about 1.5 frames, 25 ms here.
+
 Two rules keep each round tied to its keystroke. The negative control (a
 client that ignores keys) found both:
 
