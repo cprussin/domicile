@@ -5,6 +5,7 @@
 
 #include <optional>
 #include <string>
+#include <variant>
 
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
@@ -19,11 +20,21 @@ std::string AgentLineWritten(const base::DictValue& message) {
   return line;
 }
 
+// `line` through the generated reader and on to the browser's pages' event,
+// or nullopt where the reader refuses it.
 std::optional<AgentPageInput> AgentLineRead(const std::string& line) {
   std::optional<base::DictValue> parsed =
       base::JSONReader::ReadDict(line, base::JSON_PARSE_RFC);
   EXPECT_TRUE(parsed) << line;
-  return parsed ? ReadAgentInput(*parsed) : std::nullopt;
+  if (!parsed) {
+    return std::nullopt;
+  }
+  base::expected<wire::HostLine, std::string> read =
+      wire::ReadHostLine(*parsed);
+  if (!read.has_value()) {
+    return std::nullopt;
+  }
+  return AgentInputOf(std::get<wire::HostLineAgentInput>(*read));
 }
 
 // The lines are packages/domicile-protocol/wire/host-messages.jsonl's.

@@ -30,6 +30,7 @@
 #include "base/values.h"
 #include "components/domicile/browser/desk_lock.h"
 #include "components/domicile/browser/desk_pointer_hiding.h"
+#include "components/domicile/browser/extension_settings.h"
 #include "components/domicile/browser/input_method_lines.h"
 #include "components/domicile/browser/portal_request.h"
 #include "components/domicile/browser/shell_swap.h"
@@ -520,29 +521,12 @@ bool ForThisProcess(const wire::HostLine& line) {
   return std::holds_alternative<wire::HostLineKeymap>(line) ||
          std::holds_alternative<wire::HostLineForceDark>(line) ||
          std::holds_alternative<wire::HostLineSpellcheck>(line) ||
-         std::holds_alternative<wire::HostLineInputMethod>(line);
-}
-
-// `key` in `message`, if it is a list of strings and nothing else. One entry
-// that is not a string refuses the whole list: a list with an entry quietly
-// missing is a desk whose installer uninstalls what that entry named.
-std::optional<std::vector<std::string>> Strings(
-    const base::DictValue& message,
-    std::string_view key) {
-  const base::ListValue* list = message.FindList(key);
-  if (!list) {
-    return std::nullopt;
-  }
-  std::vector<std::string> strings;
-  strings.reserve(list->size());
-  for (const base::Value& entry : *list) {
-    const std::string* text = entry.GetIfString();
-    if (!text) {
-      return std::nullopt;
-    }
-    strings.push_back(*text);
-  }
-  return strings;
+         std::holds_alternative<wire::HostLineInputMethod>(line) ||
+         std::holds_alternative<wire::HostLineAgentInput>(line) ||
+         std::holds_alternative<wire::HostLineComposition>(line) ||
+         std::holds_alternative<wire::HostLineKeyPassed>(line) ||
+         std::holds_alternative<wire::HostLineExtensions>(line) ||
+         std::holds_alternative<wire::HostLineBrowserProfiles>(line);
 }
 
 }  // namespace
@@ -1229,6 +1213,51 @@ void ControlChannel::Handle(wire::HostLineKeymap line) {
   keymap_sink_.Run(line.keymap);
 }
 
+// NOT THE PAGE'S, for `keymap`'s reason: what it configures is this
+// process's profile, which installs the extensions the desk's config names.
+// See components/domicile/browser/extension_installer.h. Logged when a site is
+// no host, like a line the reader refuses: dropped quietly, the desk would run
+// with whatever extensions it had and nothing would say why.
+template <>
+void ControlChannel::Handle(wire::HostLineExtensions line) {
+  std::optional<ExtensionSettingsMap> settings =
+      ExtensionSettingsOf(line.settings);
+  if (!settings) {
+    LOG(ERROR) << "domicile: the compositor sent an `extensions` line whose "
+                  "`settings` name a site that is no host. The profile keeps "
+                  "the extensions it had.";
+    return;
+  }
+  extensions_sink_.Run(ExtensionList{.web_store = std::move(line.web_store),
+                                     .unpacked = std::move(line.unpacked),
+                                     .settings = std::move(*settings)});
+}
+
+// For this process too, like `extensions`: the desk's browser profiles,
+// which the profile this page is in makes into Chrome profiles. See
+// chrome/browser/domicile/domicile_browser_profiles.h. Logged when it
+// contradicts itself, for `extensions`' reason: dropped quietly, every page
+// would open in the profiles it had and nothing would say why.
+template <>
+void ControlChannel::Handle(wire::HostLineBrowserProfiles line) {
+  std::optional<BrowserProfiles> profiles = BrowserProfilesOf(line);
+  if (!profiles) {
+    LOG(ERROR) << "domicile: the compositor sent a `browser_profiles` line "
+                  "that names a default, a private default or a site's "
+                  "profile it does not list, or one profile twice. Pages keep "
+                  "the profiles they had.";
+  } else if (BrowserProfilesSlot().is_null()) {
+    // //chrome sets the sink before the shell can bind a channel, so this
+    // is an engine built without it, and every page would open in the
+    // shell's profile with nothing saying why.
+    LOG(ERROR) << "domicile: the compositor sent `browser_profiles` and this "
+                  "engine has nowhere to put them. Every page opens in the "
+                  "default profile.";
+  } else {
+    BrowserProfilesSlot().Run(page_, *profiles);
+  }
+}
+
 // For this process too, like `keymap`: the pages it draws dark. See
 // components/domicile/browser/force_dark.h.
 template <>
@@ -1258,6 +1287,45 @@ void ControlChannel::Handle(wire::HostLineSpellcheck line) {
 template <>
 void ControlChannel::Handle(wire::HostLineInputMethod line) {
   ui::DeskInputMethod::Get().SetComposing(line.composing);
+}
+
+// AN AGENT SEAT'S, for this process like `keymap`: the compositor hands the
+// browser an agent's input over the shell's page, which the browser delivers
+// to the page under it. Every page's channel hears it, and the sink keeps the
+// first of each serial. Nothing goes on to the page: the shell sees an agent
+// only through `seats`. See chrome/browser/domicile/domicile_agent_input.h.
+template <>
+void ControlChannel::Handle(wire::HostLineAgentInput line) {
+  if (AgentInputSlot().is_null()) {
+    // //chrome sets the sink before the shell can bind a channel, as
+    // `spellcheck`'s.
+    LOG(ERROR) << "domicile: the compositor sent `agent_input` and this "
+                  "engine has nowhere to put it.";
+    return;
+  }
+  AgentInputSlot().Run(
+      AgentInputOf(line),
+      base::BindPostTask(base::SequencedTaskRunner::GetCurrentDefault(),
+                         base::BindRepeating(&ControlChannel::SendMessage,
+                                             weak_factory_.GetWeakPtr())));
+}
+
+// The input method's too: what was composed in the field focused on the desk's
+// input method. Every page's channel hears these, and the desk's input method
+// keeps the first of each serial. Nothing goes on to the page: what was
+// composed reaches it as typing.
+template <>
+void ControlChannel::Handle(wire::HostLineComposition line) {
+  HeardComposition heard = CompositionOf(line);
+  ui::DeskInputMethod::Get().Compose(heard.serial,
+                                     std::move(heard.composition));
+}
+
+template <>
+void ControlChannel::Handle(wire::HostLineKeyPassed line) {
+  const PassedKey passed = PassedKeyOf(line);
+  ui::DeskInputMethod::Get().PassKey(passed.serial, passed.evdev_code,
+                                     passed.pressed);
 }
 
 template <>
@@ -1633,121 +1701,6 @@ void ControlChannel::DispatchLine(const std::string& line,
         --config_changes_unanswered_;
       }
     }
-  }
-
-  // NOT THE PAGE'S, for `keymap`'s reason (see its Handle): what it
-  // configures is this process's profile, which installs the extensions the
-  // desk's config names. See components/domicile/browser/extension_installer.h.
-  // Logged when malformed, like `keymap`: dropped quietly, the desk would run
-  // with whatever extensions it had and nothing would say why.
-  if (*type == "extensions") {
-    std::optional<std::vector<std::string>> web_store =
-        Strings(message, "web_store");
-    std::optional<std::vector<std::string>> unpacked =
-        Strings(message, "unpacked");
-    const base::DictValue* settings_value = message.FindDict("settings");
-    std::optional<ExtensionSettingsMap> settings =
-        settings_value == nullptr
-            ? std::nullopt
-            : ParseExtensionSettings(*settings_value);
-    // `private` is a private browser profile's switch, not the config's
-    // (ExtensionsFor), so a compositor that sends it is out of date.
-    if (settings && std::ranges::any_of(*settings, [](const auto& entry) {
-          return entry.second.in_private.has_value();
-        })) {
-      settings.reset();
-    }
-    if (web_store && unpacked && settings) {
-      extensions_sink_.Run(ExtensionList{.web_store = std::move(*web_store),
-                                         .unpacked = std::move(*unpacked),
-                                         .settings = std::move(*settings)});
-    } else {
-      LOG(ERROR) << "domicile: the compositor sent an `extensions` message "
-                    "whose `web_store` or `unpacked` is not a list of strings, "
-                    "or whose `settings` are not extensions' settings (a "
-                    "`private` one is a private browser profile's switch "
-                    "now). The profile keeps the extensions it had.";
-    }
-    return;
-  }
-
-  // For this process too, like `extensions`: the desk's browser profiles,
-  // which the profile this page is in makes into Chrome profiles. See
-  // chrome/browser/domicile/domicile_browser_profiles.h. Logged when
-  // malformed, for `extensions`' reason: dropped quietly, every page would
-  // open in the profiles it had and nothing would say why.
-  if (*type == "browser_profiles") {
-    std::optional<BrowserProfiles> profiles = ParseBrowserProfiles(message);
-    if (!profiles) {
-      LOG(ERROR) << "domicile: the compositor sent a `browser_profiles` "
-                    "message that does not describe browser profiles, or "
-                    "names a default, a private default or a site's profile "
-                    "it does not list. Pages keep the profiles they had.";
-    } else if (BrowserProfilesSlot().is_null()) {
-      // //chrome sets the sink before the shell can bind a channel, so this
-      // is an engine built without it, and every page would open in the
-      // shell's profile with nothing saying why.
-      LOG(ERROR) << "domicile: the compositor sent `browser_profiles` and "
-                    "this engine has nowhere to put them. Every page opens in "
-                    "the default profile.";
-    } else {
-      BrowserProfilesSlot().Run(page_, *profiles);
-    }
-    return;
-  }
-
-  // AN AGENT SEAT'S, for this process like `keymap`: the compositor hands
-  // the browser an agent's input over the shell's page, which the browser
-  // delivers to the page under it. Every page's channel hears it, and the
-  // sink keeps the first of each serial. Nothing goes on to the page: the
-  // shell sees an agent only through `seats`. See
-  // chrome/browser/domicile/domicile_agent_input.h.
-  if (*type == "agent_input") {
-    std::optional<AgentPageInput> input = ReadAgentInput(message);
-    if (!input) {
-      LOG(ERROR) << "domicile: the compositor sent an `agent_input` this "
-                    "engine cannot read; the agent's input is lost, and its "
-                    "call waits until it gives up.";
-    } else if (AgentInputSlot().is_null()) {
-      // //chrome sets the sink before the shell can bind a channel, as
-      // `spellcheck`'s.
-      LOG(ERROR) << "domicile: the compositor sent `agent_input` and this "
-                    "engine has nowhere to put it.";
-    } else {
-      AgentInputSlot().Run(
-          std::move(*input),
-          base::BindPostTask(
-              base::SequencedTaskRunner::GetCurrentDefault(),
-              base::BindRepeating(&ControlChannel::SendMessage,
-                                  weak_factory_.GetWeakPtr())));
-    }
-    return;
-  }
-
-  // THE INPUT METHOD'S, for this process like `keymap`: what was composed in
-  // the field focused on the desk's input method. Every page's channel hears
-  // these, and the desk's input method keeps the first of each serial. See
-  // ui/base/ime/domicile/desk_input_method.h. Nothing goes on to the page:
-  // what was composed reaches it as typing.
-  if (*type == "composition") {
-    if (std::optional<HeardComposition> heard = ReadComposition(message)) {
-      ui::DeskInputMethod::Get().Compose(heard->serial,
-                                         std::move(heard->composition));
-    } else {
-      LOG(ERROR) << "domicile: the compositor sent a `composition` this "
-                    "engine cannot read; the field misses that much typing.";
-    }
-    return;
-  }
-  if (*type == "key_passed") {
-    if (const std::optional<PassedKey> passed = ReadPassedKey(message)) {
-      ui::DeskInputMethod::Get().PassKey(passed->serial, passed->evdev_code,
-                                         passed->pressed);
-    } else {
-      LOG(ERROR) << "domicile: the compositor sent a `key_passed` this "
-                    "engine cannot read; that key is lost.";
-    }
-    return;
   }
 
   // The rest of what the generated reader reads (`host_lines.h`). A line that

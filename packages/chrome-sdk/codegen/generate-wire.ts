@@ -68,18 +68,21 @@ const ENGINE = "packages/domicile-engine/src";
 
 /**
  * The compositor's lines the engine's control channel reads into C++ structs.
- * The rest it relays to the page as they arrived, or reads with its own
- * parsers (`extension_settings.cc`, `browser_profiles.cc`,
- * `agent_input_lines.cc`, `input_method_lines.cc`).
+ * The rest it relays to the page as they arrived.
  */
 const HOST_LINES: Omit<ReaderOptions, "header"> = {
   name: "HostLine",
   path: "components/domicile/common/host_lines.h",
   reads: [
     "keymap",
+    "extensions",
+    "browser_profiles",
     "force_dark",
     "spellcheck",
     "input_method",
+    "agent_input",
+    "composition",
+    "key_passed",
     "welcome",
     "app_titled",
     "app_desktop_id",

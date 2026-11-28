@@ -1327,6 +1327,7 @@ source_set("agent_input_lines") {
   ]
 
   public_deps = [
+    ":host_lines",
     "//base",
     "//ui/gfx/geometry",
   ]
@@ -1339,6 +1340,7 @@ source_set("input_method_lines") {
   ]
 
   public_deps = [
+    ":host_lines",
     "//base",
     "//ui/base/ime/domicile:desk_input_method",
   ]
@@ -1414,6 +1416,7 @@ source_set("browser_profiles") {
 
   public_deps = [
     ":extension_installer",
+    ":host_lines",
     "//base",
     "//ui/base",
     "//url",
@@ -1423,14 +1426,17 @@ source_set("browser_profiles") {
 # Each extension's chrome://extensions settings -- private windows, file
 # access, user scripts, site access -- as the config and the Settings app
 # spell them, and which to set so a profile holds the config's. Its own target
-# for :extension_installer's reason. //base only.
+# for :extension_installer's reason. //base and the generated reader only.
 source_set("extension_settings") {
   sources = [
     "browser/extension_settings.cc",
     "browser/extension_settings.h",
   ]
 
-  public_deps = [ "//base" ]
+  public_deps = [
+    ":host_lines",
+    "//base",
+  ]
 }
 
 # How extensions' menus and commands are spelled for the shell, as JSON.
