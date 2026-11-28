@@ -61,12 +61,10 @@ fn run() -> Result<(), String> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let env = |name: &str| std::env::var(name).ok();
     let web_status = domicile_mcp::web::status_file(&env);
-    let signed_in = domicile_launch::profile_path::state_directory(&env)
+    let signed_in = domicile_xdg::base_dirs::domicile_state(&env)
         .map(|directory| directory.join(domicile_mcp::SIGNED_IN_FILE));
     // Where `xdg-user-dirs` names the Downloads folder.
-    let user_dirs = env("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| home.as_ref().map(|home| home.join(".config")))
+    let user_dirs = domicile_xdg::base_dirs::home(domicile_xdg::base_dirs::BaseDir::Config, &env)
         .and_then(|config| std::fs::read_to_string(config.join("user-dirs.dirs")).ok());
     let downloads =
         domicile_launch::app_host::downloads(&env, user_dirs.as_deref(), home.as_deref());

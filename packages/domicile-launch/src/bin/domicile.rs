@@ -91,7 +91,7 @@ use domicile_launch::paint::{Paint, Style};
 use domicile_launch::platform::platform;
 use domicile_launch::power::{confirmed, Power};
 use domicile_launch::profile_claim::claim;
-use domicile_launch::profile_path::{profile_directory, state_directory};
+use domicile_launch::profile_path::profile_directory;
 use domicile_launch::recent_log::{self, from_the_journal};
 use domicile_launch::restart::{
     clear_the_last_compositor, clear_the_last_engine, clear_the_last_one, keep_a_desktop_up,
@@ -116,6 +116,7 @@ use domicile_launch::uninstall_app::uninstall_app;
 use domicile_launch::version::engine as engine_version;
 use domicile_mcp as mcp;
 use domicile_protocol::{focused_window, LogLevels, Theme, WatchTopic, WindowKind};
+use domicile_xdg::base_dirs::domicile_state;
 use domicile_xdg::data_dirs::data_dirs;
 use domicile_xdg::desk_terminal;
 use domicile_xdg::mime_apps::lists;
@@ -1399,7 +1400,7 @@ fn agents_served_through_relay(relay: Option<String>) -> Result<ExitCode, String
     let relay = relay.unwrap_or_else(|| mcp::web::RELAY.to_string());
     let host = mcp::web::reach(mcp::web::Reach {
         relay: relay.clone(),
-        state: state_directory(&|name| std::env::var(name).ok())
+        state: domicile_state(&|name| std::env::var(name).ok())
             .map(|directory| directory.join("relay.json")),
         directory: mcp::web::LETS_ENCRYPT.to_string(),
         local,
@@ -1424,7 +1425,7 @@ fn agents_served_at(listener: std::net::TcpListener, base: String) -> Result<Exi
     let web = mcp::Web {
         listener,
         base,
-        state: state_directory(&|name| std::env::var(name).ok())
+        state: domicile_state(&|name| std::env::var(name).ok())
             .map(|directory| directory.join(mcp::SIGNED_IN_FILE)),
         ask: Box::new(
             |client: &str, site: &str, matching: &str, answer: mcp::Answer| {
@@ -2527,7 +2528,7 @@ fn start_an_engine(desktop: &Desktop, running: &mut Running) -> Result<(), Down>
 /// registers only those, with an error in the log: the other apps run on
 /// their own Electron, as the engine does with a wrong switch.
 fn electron_schemes(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
-    let Some(state) = state_directory(env) else {
+    let Some(state) = domicile_state(env) else {
         return schemes_switch(electron_schemes::KNOWN).expect("the known schemes register");
     };
     let path = state.join(electron_schemes::RECORD);

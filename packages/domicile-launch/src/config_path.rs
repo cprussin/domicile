@@ -112,16 +112,6 @@ pub fn is_module(path: &Path) -> bool {
 }
 
 /// The user's config home: `XDG_CONFIG_HOME`, or `~/.config`.
-///
-/// Relative values are ignored, as the XDG spec requires.
 fn config_home(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
-    let absolute = |value: String| {
-        let path = PathBuf::from(value);
-        path.is_absolute().then_some(path)
-    };
-    env("XDG_CONFIG_HOME").and_then(absolute).or_else(|| {
-        env("HOME")
-            .and_then(absolute)
-            .map(|home| home.join(".config"))
-    })
+    domicile_xdg::base_dirs::home(domicile_xdg::base_dirs::BaseDir::Config, env)
 }
