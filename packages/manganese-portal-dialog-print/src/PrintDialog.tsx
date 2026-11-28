@@ -7,10 +7,12 @@ import { ModalDialog } from "@domicile-desktop/component-library/ModalDialog";
 import { Select } from "@domicile-desktop/component-library/Select";
 import { ModalFilePicker } from "@domicile-desktop/manganese-portal-dialog/ModalFilePicker";
 import { usePicking } from "@domicile-desktop/manganese-portal-dialog/picking";
+import type { PortalDialogProps } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import type { Presence } from "@domicile-desktop/manganese-portal-dialog/presence";
 import type {
   PageRange,
   PortalAnswer,
+  PortalKind,
   PrintBody,
   Printer,
   PrintOptions,
@@ -63,6 +65,25 @@ const PAGE_CHOICES = [
   { label: "All", value: PageChoice.All },
   { label: "Custom", value: PageChoice.Custom },
 ] as const;
+
+/** {@link PrintDialog}, drawn for a {@link PortalKind.Print} request. */
+export const PrintPortalDialog = ({
+  answer,
+  asker,
+  folders,
+  presence,
+  request,
+  screen,
+}: PortalDialogProps<PortalKind.Print>) => (
+  <PrintDialog
+    answer={answer}
+    asker={asker}
+    body={request.body}
+    folders={folders}
+    presence={presence}
+    screen={screen}
+  />
+);
 
 type Props = {
   answer: (answer: PortalAnswer) => void;

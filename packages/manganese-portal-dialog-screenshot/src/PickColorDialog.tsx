@@ -2,8 +2,13 @@ import { Button } from "@domicile-desktop/component-library/Button";
 import { ModalDialog } from "@domicile-desktop/component-library/ModalDialog";
 import type { FramePoint } from "@domicile-desktop/manganese-portal-dialog/frame-point";
 import { framePoint } from "@domicile-desktop/manganese-portal-dialog/frame-point";
+import type { PortalDialogProps } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import type { Presence } from "@domicile-desktop/manganese-portal-dialog/presence";
-import type { FrozenDesk, PortalAnswer } from "@domicile-desktop/sdk/portal";
+import type {
+  FrozenDesk,
+  PortalAnswer,
+  PortalKind,
+} from "@domicile-desktop/sdk/portal";
 import { PortalAnswer as Answer } from "@domicile-desktop/sdk/portal";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { useState } from "react";
@@ -23,6 +28,23 @@ const STEPS: Readonly<Record<string, FramePoint>> = {
   ArrowRight: { x: 1, y: 0 },
   ArrowUp: { x: 0, y: -1 },
 };
+
+/** {@link PickColorDialog}, drawn for a {@link PortalKind.PickColor} request. */
+export const PickColorPortalDialog = ({
+  answer,
+  asker,
+  presence,
+  request,
+  screen,
+}: PortalDialogProps<PortalKind.PickColor>) => (
+  <PickColorDialog
+    answer={answer}
+    asker={asker}
+    body={request.body}
+    presence={presence}
+    screen={screen}
+  />
+);
 
 type Props = {
   answer: (answer: PortalAnswer) => void;

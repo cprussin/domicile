@@ -13,6 +13,9 @@ const Dialogs = () => <PortalDialogs domicile={useDomicile()} />;
 
 - It shows one dialog at a time, oldest first, with a screenshot, color pick
   or screen cast stacked over it, and refuses kinds it has no dialog for.
+- `dialogs` swaps in the shell's own component for any kind, typed by
+  `PortalDialogProps<K>` from `@domicile-desktop/manganese-portal-dialog/portal-dialog-props`.
+  See [Choosing dialogs](/docs/PORTALS.md#choosing-dialogs).
 - It draws an indicator for each session that captures or controls input, and
   a toolbar for the shell's own screen recording.
 - Each dialog comes from its portal's `@domicile-desktop/manganese-portal-dialog-<name>`

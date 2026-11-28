@@ -251,6 +251,9 @@ import { PortalDialogs } from "@domicile-desktop/manganese-portal-dialogs";
   `DynamicLauncher` with `PortalAnswer.DynamicLauncher(name)`. Pass
   `closedBrowsers` for browser windows you keep running but show as closed,
   such as a background inbox's; the window pickers leave them out.
+- Pass `dialogs` to draw some kinds yourself; `usePortalRequests` in
+  `@domicile-desktop/react/portals` draws none. See
+  [Choosing dialogs](PORTALS.md#choosing-dialogs).
 - The app list, the file picker, the account picture and the wallpaper
   preview read the system through `domicile.files` (desktop entries,
   `mimeapps.list`, directories, pictures).

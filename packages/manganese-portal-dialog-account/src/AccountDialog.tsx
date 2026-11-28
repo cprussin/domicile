@@ -1,12 +1,36 @@
 import { Button } from "@domicile-desktop/component-library/Button";
 import { ModalDialog } from "@domicile-desktop/component-library/ModalDialog";
 import { usePictureUrl } from "@domicile-desktop/component-library/usePictureUrl";
+import type { PortalDialogProps } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import type { Presence } from "@domicile-desktop/manganese-portal-dialog/presence";
 import type { Files } from "@domicile-desktop/sdk/desktop/files";
-import type { AccountBody, PortalAnswer } from "@domicile-desktop/sdk/portal";
+import type {
+  AccountBody,
+  PortalAnswer,
+  PortalKind,
+} from "@domicile-desktop/sdk/portal";
 import { PortalAnswer as Answer } from "@domicile-desktop/sdk/portal";
 import { css } from "../styled-system/css";
 import { hstack } from "../styled-system/patterns";
+
+/** {@link AccountDialog}, drawn for a {@link PortalKind.Account} request. */
+export const AccountPortalDialog = ({
+  answer,
+  asker,
+  domicile,
+  presence,
+  request,
+  screen,
+}: PortalDialogProps<PortalKind.Account>) => (
+  <AccountDialog
+    answer={answer}
+    asker={asker}
+    body={request.body}
+    files={domicile.files}
+    presence={presence}
+    screen={screen}
+  />
+);
 
 type Props = {
   answer: (answer: PortalAnswer) => void;

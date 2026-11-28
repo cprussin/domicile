@@ -56,6 +56,7 @@ Each agent gets its own pointer, keyboard and clipboard, in native and browser w
 - `@domicile-desktop/system-audio`'s `Timing` takes `reopenMaxMs`: with no sound server, the watch waits twice as long before each try, up to it.
 - Manganese's browser UI is its own package, `@domicile-desktop/manganese-browser`. Import `AppMenuBar` and `BROWSER_KEYS` from `@domicile-desktop/manganese-browser/AppMenuBar` and `@domicile-desktop/manganese-browser/browser-command`, not `@domicile-desktop/manganese-window-management/browser/…`.
 - `PortalDialogs` moved to its own package: import it from `@domicile-desktop/manganese-portal-dialogs`, not `@domicile-desktop/component-library/PortalDialogs`. A shell that runs Panda includes `packages/manganese-portal-dialog*/src` too. `shown-windows` and `source-name` are in `@domicile-desktop/manganese-portal-dialog`. [Dialogs and portals](PORTALS.md)
+- A shell chooses its portal dialogs: `PortalDialogs` takes `dialogs`, a component for each kind it draws itself, typed by `PortalDialogProps<K>`, and draws manganese's for the rest. Each `manganese-portal-dialog-<name>` package exports its dialog in that shape, such as `AccessPortalDialog`. `usePortalRequests(domicile)` in `@domicile-desktop/react/portals` lists the open requests, each with its own `answer`, for a shell that draws every dialog; it takes the desktop and is empty, not `undefined`, before the first push. `DialogDesktop` moved to `@domicile-desktop/manganese-portal-dialog/portal-dialog-props`. [Choosing dialogs](PORTALS.md#choosing-dialogs)
 
 ### Fixes
 

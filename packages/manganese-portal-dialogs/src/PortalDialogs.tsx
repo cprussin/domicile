@@ -1,40 +1,37 @@
-import type { Folders } from "@domicile-desktop/component-library/folders";
 import { desktopFolders } from "@domicile-desktop/component-library/folders";
 import { DialogOrigin } from "@domicile-desktop/component-library/ModalDialog";
-import type { App } from "@domicile-desktop/component-library/useApps";
 import { useApps } from "@domicile-desktop/component-library/useApps";
 import { useLeavingRows } from "@domicile-desktop/component-library/useLeavingRows";
-import type { Presence } from "@domicile-desktop/manganese-portal-dialog/presence";
+import type {
+  AskedKind,
+  AskedRequest,
+  DialogDesktop,
+  PortalDialogComponents,
+  PortalDialogProps,
+} from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import type { ShownWindow } from "@domicile-desktop/manganese-portal-dialog/shown-windows";
 import { drawnWindows } from "@domicile-desktop/manganese-portal-dialog/shown-windows";
-import { AccessDialog } from "@domicile-desktop/manganese-portal-dialog-access";
-import { AccountDialog } from "@domicile-desktop/manganese-portal-dialog-account";
-import { AgentDialog } from "@domicile-desktop/manganese-portal-dialog-agent";
-import { AppChooserDialog } from "@domicile-desktop/manganese-portal-dialog-app-chooser";
-import { LauncherDialog } from "@domicile-desktop/manganese-portal-dialog-dynamic-launcher";
-import { FileChooserDialog } from "@domicile-desktop/manganese-portal-dialog-file-chooser";
-import { GlobalShortcutsDialog } from "@domicile-desktop/manganese-portal-dialog-global-shortcuts";
-import { InputCaptureDialog } from "@domicile-desktop/manganese-portal-dialog-input-capture";
-import { PrintDialog } from "@domicile-desktop/manganese-portal-dialog-print";
-import { RemoteDesktopDialog } from "@domicile-desktop/manganese-portal-dialog-remote-desktop";
-import { ScreenCastDialog } from "@domicile-desktop/manganese-portal-dialog-screen-cast";
+import { AccessPortalDialog } from "@domicile-desktop/manganese-portal-dialog-access";
+import { AccountPortalDialog } from "@domicile-desktop/manganese-portal-dialog-account";
+import { AgentPortalDialog } from "@domicile-desktop/manganese-portal-dialog-agent";
+import { AppChooserPortalDialog } from "@domicile-desktop/manganese-portal-dialog-app-chooser";
+import { DynamicLauncherPortalDialog } from "@domicile-desktop/manganese-portal-dialog-dynamic-launcher";
+import { FileChooserPortalDialog } from "@domicile-desktop/manganese-portal-dialog-file-chooser";
+import { GlobalShortcutsPortalDialog } from "@domicile-desktop/manganese-portal-dialog-global-shortcuts";
+import { InputCapturePortalDialog } from "@domicile-desktop/manganese-portal-dialog-input-capture";
+import { PrintPortalDialog } from "@domicile-desktop/manganese-portal-dialog-print";
+import { RemoteDesktopPortalDialog } from "@domicile-desktop/manganese-portal-dialog-remote-desktop";
+import { ScreenCastPortalDialog } from "@domicile-desktop/manganese-portal-dialog-screen-cast";
 import type { Recording } from "@domicile-desktop/manganese-portal-dialog-screen-cast/RecordingToolbar";
 import { RecordingToolbar } from "@domicile-desktop/manganese-portal-dialog-screen-cast/RecordingToolbar";
-import { ScreenshotDialog } from "@domicile-desktop/manganese-portal-dialog-screenshot";
-import { PickColorDialog } from "@domicile-desktop/manganese-portal-dialog-screenshot/PickColorDialog";
-import { UsbDialog } from "@domicile-desktop/manganese-portal-dialog-usb";
-import { WallpaperDialog } from "@domicile-desktop/manganese-portal-dialog-wallpaper";
-import type { CastClaim } from "@domicile-desktop/sdk/cast";
+import { ScreenshotPortalDialog } from "@domicile-desktop/manganese-portal-dialog-screenshot";
+import { PickColorPortalDialog } from "@domicile-desktop/manganese-portal-dialog-screenshot/PickColorDialog";
+import { UsbPortalDialog } from "@domicile-desktop/manganese-portal-dialog-usb";
+import { WallpaperPortalDialog } from "@domicile-desktop/manganese-portal-dialog-wallpaper";
+import { usePortalRequests } from "@domicile-desktop/react/portals";
 import { CastClaimKind } from "@domicile-desktop/sdk/cast";
-import type {
-  Browser,
-  BrowserWindow,
-} from "@domicile-desktop/sdk/desktop/browser";
-import type { Capture } from "@domicile-desktop/sdk/desktop/capture";
-import type { Dbus } from "@domicile-desktop/sdk/desktop/dbus";
-import type { Files } from "@domicile-desktop/sdk/desktop/files";
+import type { Browser } from "@domicile-desktop/sdk/desktop/browser";
 import type { Portals } from "@domicile-desktop/sdk/desktop/portals";
-import type { Processes } from "@domicile-desktop/sdk/desktop/processes";
 import type { GlobalShortcutsDesktop } from "@domicile-desktop/sdk/global-shortcuts";
 import { fireGlobalShortcuts } from "@domicile-desktop/sdk/global-shortcuts";
 import type { Capturing, PortalRequest } from "@domicile-desktop/sdk/portal";
@@ -43,22 +40,14 @@ import {
   CastSourceKind,
   PortalAnswer,
   PortalKind,
-  SHELL_APP_ID,
 } from "@domicile-desktop/sdk/portal";
+import type { ComponentType } from "react";
 import { memo, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { askingWindow } from "./asking-window";
 import { CapturingIndicator } from "./CapturingIndicator";
 import { pageIcon } from "./page-icon";
 import { useCastClaims } from "./useCastClaims";
 import "./stylesheet";
-
-/** What the dialogs read and draw through. */
-export type DialogDesktop = {
-  readonly capture: Pick<Capture, "preview">;
-  readonly dbus: Pick<Dbus, "call">;
-  readonly files: Omit<Files, "search">;
-  readonly processes: Pick<Processes, "run" | "spawn">;
-};
 
 /** What {@link PortalDialogs} needs of the desktop. */
 export type PortalDialogsDesktop = DialogDesktop &
@@ -81,9 +70,35 @@ export type PortalDialogsDesktop = DialogDesktop &
 /** No chords or windows; one array, so the default is stable across renders. */
 const NONE: readonly string[] = [];
 
+/** No dialogs of the shell's own. */
+const NO_DIALOGS: PortalDialogComponents = {};
+
+/** Manganese's dialog for each kind. */
+const MANGANESE: {
+  readonly [K in AskedKind]: ComponentType<PortalDialogProps<K>>;
+} = {
+  [PortalKind.Access]: AccessPortalDialog,
+  [PortalKind.Account]: AccountPortalDialog,
+  [PortalKind.Agent]: AgentPortalDialog,
+  [PortalKind.AppChooser]: AppChooserPortalDialog,
+  [PortalKind.DynamicLauncher]: DynamicLauncherPortalDialog,
+  [PortalKind.FileChooser]: FileChooserPortalDialog,
+  [PortalKind.GlobalShortcuts]: GlobalShortcutsPortalDialog,
+  [PortalKind.InputCapture]: InputCapturePortalDialog,
+  [PortalKind.PickColor]: PickColorPortalDialog,
+  [PortalKind.Print]: PrintPortalDialog,
+  [PortalKind.RemoteDesktop]: RemoteDesktopPortalDialog,
+  [PortalKind.ScreenCast]: ScreenCastPortalDialog,
+  [PortalKind.Screenshot]: ScreenshotPortalDialog,
+  [PortalKind.Usb]: UsbPortalDialog,
+  [PortalKind.Wallpaper]: WallpaperPortalDialog,
+};
+
 type Props = {
   /** The desktop `Shell` is handed. */
   domicile: PortalDialogsDesktop;
+  /** The shell's own dialog for each kind it draws itself. */
+  dialogs?: PortalDialogComponents | undefined;
   /**
    * The display to show a dialog on when it has no parent window. Needs a
    * `DisplayProvider`; without it, a dialog is centered on the whole page.
@@ -139,6 +154,7 @@ type Props = {
 export const PortalDialogs = memo(
   ({
     closedBrowsers = NONE,
+    dialogs = NO_DIALOGS,
     domicile,
     holdKeyboard,
     omitScreenCasts = false,
@@ -148,7 +164,7 @@ export const PortalDialogs = memo(
     shellChords = NONE,
     shownWindows = drawnOnPage,
   }: Props) => {
-    const [requests, setRequests] = useState<readonly PortalRequest[]>([]);
+    const requests = usePortalRequests(domicile);
     const folders = useMemo(() => desktopFolders(domicile.files), [domicile]);
     const [sessions, setSessions] = useState<readonly Capturing[]>([]);
     const apps = useApps(domicile, [
@@ -163,7 +179,6 @@ export const PortalDialogs = memo(
 
     useEffect(() => {
       const heard = () => {
-        setRequests(portals.requests ?? []);
         setSessions(portals.capturing ?? []);
       };
       heard();
@@ -174,12 +189,12 @@ export const PortalDialogs = memo(
     useEffect(() => {
       for (const request of requests) {
         if (request.kind === PortalKind.Unknown) {
-          portals.answer(request.id, PortalAnswer.Refused());
+          request.answer(PortalAnswer.Refused());
         }
       }
-    }, [portals, requests]);
+    }, [requests]);
 
-    const dialogs = useMemo(
+    const drawn = useMemo(
       () =>
         stacked(
           requests.filter(
@@ -191,7 +206,7 @@ export const PortalDialogs = memo(
     );
     // A dialog stays, closed, until it has animated out. One a cast to a TV
     // answered never showed, so it goes at once, before paint.
-    const { onLeft, rows } = useLeavingRows(dialogs, idOf, true);
+    const { onLeft, rows } = useLeavingRows(drawn, idOf, true);
     useLayoutEffect(() => {
       for (const { item, leaving } of rows) {
         if (
@@ -202,7 +217,7 @@ export const PortalDialogs = memo(
         }
       }
     }, [claims, onLeft, rows]);
-    const asking = dialogs.length > 0;
+    const asking = drawn.length > 0;
     useEffect(
       () => (asking ? holdKeyboard?.() : undefined),
       [asking, holdKeyboard],
@@ -252,29 +267,32 @@ export const PortalDialogs = memo(
             value={askingWindow(document, shown.parentAppId)}
           >
             <Dialog
-              answer={(answer) => {
-                portals.answer(shown.id, answer);
-              }}
-              apps={apps}
-              asker={apps(shown.appId).name}
-              browserWindows={(domicile.browser.windows ?? []).filter(
-                ({ id }) => !closedBrowsers.includes(id),
-              )}
-              claim={claims.get(shown.id)}
-              domicile={domicile}
-              folders={folders}
-              presence={{
-                onOpenChangeComplete: (open) => {
-                  if (!open) {
-                    onLeft(shown.id);
-                  }
+              chosen={dialogs}
+              kind={shown.kind}
+              props={{
+                answer: shown.answer,
+                apps,
+                asker: apps(shown.appId).name,
+                browserWindows: (domicile.browser.windows ?? []).filter(
+                  ({ id }) => !closedBrowsers.includes(id),
+                ),
+                claim: claims.get(shown.id),
+                domicile,
+                folders,
+                pageIcon: pageIconOnPage,
+                presence: {
+                  onOpenChangeComplete: (open) => {
+                    if (!open) {
+                      onLeft(shown.id);
+                    }
+                  },
+                  open: leaving === undefined,
                 },
-                open: leaving === undefined,
+                request: shown,
+                screen: screenFor(shown, screen, screenOf),
+                shellChords,
+                shownWindows,
               }}
-              request={shown}
-              screen={screenFor(shown, screen, screenOf)}
-              shellChords={shellChords}
-              shownWindows={shownWindows}
             />
           </DialogOrigin>
         ))}
@@ -294,208 +312,19 @@ const pageIconOnPage = (id: string) => pageIcon(document, id);
 const isRecording = (session: Capturing): session is Recording =>
   session.kind === CapturingKind.Recording;
 
-/** The dialog for `request`'s kind. */
-const Dialog = ({
-  answer,
-  apps,
-  asker,
-  browserWindows,
-  claim,
-  folders,
-  presence,
-  request,
-  screen,
-  shellChords,
-  shownWindows,
-  domicile,
+/** The shell's dialog for a request of kind `kind`, else manganese's. */
+const Dialog = <K extends AskedKind>({
+  chosen,
+  kind,
+  props,
 }: {
-  answer: (answer: PortalAnswer) => void;
-  apps: (appId: string) => App;
-  asker: string;
-  browserWindows: readonly BrowserWindow[];
-  /** What a cast to a TV that asked for `request` makes of it. */
-  claim: CastClaim | undefined;
-  folders: Folders;
-  presence: Presence;
-  request: PortalRequest;
-  screen: string | undefined;
-  shellChords: readonly string[];
-  shownWindows: () => readonly ShownWindow[];
-  domicile: DialogDesktop;
+  chosen: PortalDialogComponents;
+  kind: K;
+  props: PortalDialogProps<K>;
 }) => {
-  switch (request.kind) {
-    case PortalKind.Access:
-      return (
-        <AccessDialog
-          answer={answer}
-          asker={request.appId === SHELL_APP_ID ? undefined : asker}
-          body={request.body}
-          presence={presence}
-          screen={screen}
-        />
-      );
-    case PortalKind.RemoteDesktop:
-      return (
-        <RemoteDesktopDialog
-          answer={answer}
-          asker={asker}
-          body={request.body}
-          presence={presence}
-          screen={screen}
-        />
-      );
-    case PortalKind.InputCapture:
-      return (
-        <InputCaptureDialog
-          answer={answer}
-          asker={asker}
-          body={request.body}
-          presence={presence}
-          screen={screen}
-        />
-      );
-    case PortalKind.AppChooser:
-      return (
-        <AppChooserDialog
-          answer={answer}
-          asker={asker}
-          body={request.body}
-          domicile={domicile}
-          presence={presence}
-          screen={screen}
-        />
-      );
-    case PortalKind.FileChooser:
-      return (
-        <FileChooserDialog
-          answer={answer}
-          body={request.body}
-          folders={folders}
-          presence={presence}
-          screen={screen}
-        />
-      );
-    case PortalKind.Account:
-      return (
-        <AccountDialog
-          answer={answer}
-          asker={asker}
-          body={request.body}
-          files={domicile.files}
-          presence={presence}
-          screen={screen}
-        />
-      );
-    case PortalKind.GlobalShortcuts:
-      return (
-        <GlobalShortcutsDialog
-          answer={answer}
-          apps={apps}
-          asker={asker}
-          body={request.body}
-          presence={presence}
-          screen={screen}
-          shellChords={shellChords}
-        />
-      );
-    case PortalKind.Wallpaper:
-      return (
-        <WallpaperDialog
-          answer={answer}
-          asker={asker}
-          body={request.body}
-          files={domicile.files}
-          presence={presence}
-          screen={screen}
-        />
-      );
-    case PortalKind.DynamicLauncher:
-      return (
-        <LauncherDialog
-          answer={answer}
-          asker={asker}
-          body={request.body}
-          presence={presence}
-          screen={screen}
-        />
-      );
-    case PortalKind.Usb:
-      return (
-        <UsbDialog
-          answer={answer}
-          asker={asker}
-          body={request.body}
-          presence={presence}
-          screen={screen}
-        />
-      );
-    case PortalKind.ScreenCast:
-      return (
-        <ScreenCastDialog
-          answer={answer}
-          apps={apps}
-          asker={asker}
-          body={request.body}
-          browserWindows={browserWindows}
-          castTo={claim?.kind === CastClaimKind.Pick ? claim.to : undefined}
-          pageIcon={pageIconOnPage}
-          presence={presence}
-          previewWindow={domicile.capture.preview}
-          record={request.appId === SHELL_APP_ID}
-          screen={screen}
-          shownWindows={shownWindows}
-        />
-      );
-    case PortalKind.Print:
-      return (
-        <PrintDialog
-          answer={answer}
-          asker={asker}
-          body={request.body}
-          folders={folders}
-          presence={presence}
-          screen={screen}
-        />
-      );
-    case PortalKind.Screenshot:
-      return (
-        <ScreenshotDialog
-          answer={answer}
-          apps={apps}
-          asker={request.appId === SHELL_APP_ID ? undefined : asker}
-          body={request.body}
-          browserWindows={browserWindows}
-          pageIcon={pageIconOnPage}
-          presence={presence}
-          previewWindow={domicile.capture.preview}
-          screen={screen}
-          shownWindows={shownWindows}
-        />
-      );
-    case PortalKind.PickColor:
-      return (
-        <PickColorDialog
-          answer={answer}
-          asker={asker}
-          body={request.body}
-          presence={presence}
-          screen={screen}
-        />
-      );
-    case PortalKind.Agent:
-      return (
-        <AgentDialog
-          answer={answer}
-          apps={apps}
-          body={request.body}
-          presence={presence}
-          screen={screen}
-        />
-      );
-    case PortalKind.Inhibit:
-    case PortalKind.Unknown:
-      return undefined;
-  }
+  const Chosen: ComponentType<PortalDialogProps<K>> =
+    chosen[kind] ?? MANGANESE[kind];
+  return <Chosen {...props} />;
 };
 
 /** The display for `request`: its parent window's, else `screen`. */
@@ -555,12 +384,17 @@ const otherAppIds = (request: PortalRequest): string[] => {
   }
 };
 
+/** Those of requests `R` a dialog answers. */
+type Asked<R extends PortalRequest> = Extract<R, AskedRequest>;
+
 /**
  * The dialogs to draw, bottom first: the oldest question and, over it, the
  * oldest capture after it, so the user can capture the dialog under it.
  * Anything asked after a capture waits for it.
  */
-const stacked = (requests: readonly PortalRequest[]): PortalRequest[] => {
+const stacked = <R extends PortalRequest>(
+  requests: readonly R[],
+): Asked<R>[] => {
   const asked = requests.filter(isAsked);
   const capture = asked.find(isCapture);
   return capture === undefined || capture === asked[0]
@@ -594,7 +428,7 @@ const isCapture = (request: PortalRequest): boolean => {
 };
 
 /** Whether `request` is a question this draws a dialog for. */
-const isAsked = (request: PortalRequest): boolean => {
+const isAsked = <R extends PortalRequest>(request: R): request is Asked<R> => {
   switch (request.kind) {
     case PortalKind.Access:
     case PortalKind.AppChooser:

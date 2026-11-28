@@ -2,6 +2,7 @@ import { Button } from "@domicile-desktop/component-library/Button";
 import { ModalDialog } from "@domicile-desktop/component-library/ModalDialog";
 import { onDesk } from "@domicile-desktop/manganese-portal-dialog/on-frame";
 import { usePicking } from "@domicile-desktop/manganese-portal-dialog/picking";
+import type { PortalDialogProps } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import { RegionPicker } from "@domicile-desktop/manganese-portal-dialog/RegionPicker";
 import type { Choice } from "@domicile-desktop/manganese-portal-dialog/SourcePicker";
 import { SourcePicker } from "@domicile-desktop/manganese-portal-dialog/SourcePicker";
@@ -16,18 +17,51 @@ import {
   wholeDeskChoice,
   windowChoice,
 } from "@domicile-desktop/manganese-portal-dialog/source-choices";
+import { CastClaimKind } from "@domicile-desktop/sdk/cast";
 import type {
   CastSource,
+  PortalKind,
   ScreenCastBody,
   ShotRect,
 } from "@domicile-desktop/sdk/portal";
 import {
   PortalAnswer as Answer,
   CastSourceKind,
+  SHELL_APP_ID,
   CastSource as Source,
 } from "@domicile-desktop/sdk/portal";
 import { useState } from "react";
 import { css } from "../styled-system/css";
+
+/** {@link ScreenCastDialog}, drawn for a {@link PortalKind.ScreenCast} request. */
+export const ScreenCastPortalDialog = ({
+  answer,
+  apps,
+  asker,
+  browserWindows,
+  claim,
+  domicile,
+  pageIcon,
+  presence,
+  request,
+  screen,
+  shownWindows,
+}: PortalDialogProps<PortalKind.ScreenCast>) => (
+  <ScreenCastDialog
+    answer={answer}
+    apps={apps}
+    asker={asker}
+    body={request.body}
+    browserWindows={browserWindows}
+    castTo={claim?.kind === CastClaimKind.Pick ? claim.to : undefined}
+    pageIcon={pageIcon}
+    presence={presence}
+    previewWindow={domicile.capture.preview}
+    record={request.appId === SHELL_APP_ID}
+    screen={screen}
+    shownWindows={shownWindows}
+  />
+);
 
 type Props = SourceDialogProps & {
   /** Who asks, as the dialog names them. */

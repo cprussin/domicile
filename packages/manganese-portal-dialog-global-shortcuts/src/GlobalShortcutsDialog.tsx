@@ -3,10 +3,12 @@ import { Field } from "@domicile-desktop/component-library/Field";
 import { Input } from "@domicile-desktop/component-library/Input";
 import { ModalDialog } from "@domicile-desktop/component-library/ModalDialog";
 import type { App } from "@domicile-desktop/component-library/useApps";
+import type { PortalDialogProps } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import type { Presence } from "@domicile-desktop/manganese-portal-dialog/presence";
 import type {
   ChosenTrigger,
   PortalAnswer,
+  PortalKind,
   ProposedShortcut,
   ShortcutsBody,
 } from "@domicile-desktop/sdk/portal";
@@ -18,6 +20,27 @@ import { ChordCheckKind, checkChord, holders } from "./chord-check";
 
 /** A shortcut and the chord typed for it. */
 type Row = { chord: string; shortcut: ProposedShortcut };
+
+/** {@link GlobalShortcutsDialog}, drawn for a {@link PortalKind.GlobalShortcuts} request. */
+export const GlobalShortcutsPortalDialog = ({
+  answer,
+  apps,
+  asker,
+  presence,
+  request,
+  screen,
+  shellChords,
+}: PortalDialogProps<PortalKind.GlobalShortcuts>) => (
+  <GlobalShortcutsDialog
+    answer={answer}
+    apps={apps}
+    asker={asker}
+    body={request.body}
+    presence={presence}
+    screen={screen}
+    shellChords={shellChords}
+  />
+);
 
 type Props = {
   answer: (answer: PortalAnswer) => void;

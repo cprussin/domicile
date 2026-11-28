@@ -2,11 +2,13 @@ import { ChooserMode } from "@domicile-desktop/component-library/file-request";
 import type { Folders } from "@domicile-desktop/component-library/folders";
 import { Select } from "@domicile-desktop/component-library/Select";
 import { ModalFilePicker } from "@domicile-desktop/manganese-portal-dialog/ModalFilePicker";
+import type { PortalDialogProps } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import type { Presence } from "@domicile-desktop/manganese-portal-dialog/presence";
 import type {
   FileChoice,
   FileChooserBody,
   PortalAnswer,
+  PortalKind,
 } from "@domicile-desktop/sdk/portal";
 import {
   PortalAnswer as Answer,
@@ -20,6 +22,23 @@ const YES_NO = [
   { label: "No", value: "false" },
   { label: "Yes", value: "true" },
 ] as const;
+
+/** {@link FileChooserDialog}, drawn for a {@link PortalKind.FileChooser} request. */
+export const FileChooserPortalDialog = ({
+  answer,
+  folders,
+  presence,
+  request,
+  screen,
+}: PortalDialogProps<PortalKind.FileChooser>) => (
+  <FileChooserDialog
+    answer={answer}
+    body={request.body}
+    folders={folders}
+    presence={presence}
+    screen={screen}
+  />
+);
 
 type Props = {
   answer: (answer: PortalAnswer) => void;

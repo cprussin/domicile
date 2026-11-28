@@ -1,14 +1,33 @@
 import { Button } from "@domicile-desktop/component-library/Button";
 import { ModalDialog } from "@domicile-desktop/component-library/ModalDialog";
+import type { PortalDialogProps } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import type { Presence } from "@domicile-desktop/manganese-portal-dialog/presence";
 import type {
   PortalAnswer,
+  PortalKind,
   UsbBody,
   UsbDevice,
 } from "@domicile-desktop/sdk/portal";
 import { PortalAnswer as Answer } from "@domicile-desktop/sdk/portal";
 import { css } from "../styled-system/css";
 import { flex } from "../styled-system/patterns";
+
+/** {@link UsbDialog}, drawn for a {@link PortalKind.Usb} request. */
+export const UsbPortalDialog = ({
+  answer,
+  asker,
+  presence,
+  request,
+  screen,
+}: PortalDialogProps<PortalKind.Usb>) => (
+  <UsbDialog
+    answer={answer}
+    asker={asker}
+    body={request.body}
+    presence={presence}
+    screen={screen}
+  />
+);
 
 type Props = {
   answer: (answer: PortalAnswer) => void;

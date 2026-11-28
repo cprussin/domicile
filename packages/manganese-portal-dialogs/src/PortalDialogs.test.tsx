@@ -9,11 +9,19 @@ import {
   SPRINGS,
   springEasing,
 } from "@domicile-desktop/component-library/springs";
+import type {
+  DialogDesktop,
+  PortalDialogProps,
+} from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import { ShownWindow } from "@domicile-desktop/manganese-portal-dialog/shown-windows";
 import type { CastBackend, CastTarget } from "@domicile-desktop/sdk/cast";
 import { CastMode, casting } from "@domicile-desktop/sdk/cast";
 import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
-import { SHELL_APP_ID } from "@domicile-desktop/sdk/portal";
+import {
+  PortalAnswer,
+  PortalKind,
+  SHELL_APP_ID,
+} from "@domicile-desktop/sdk/portal";
 import type { PreviewedWindow } from "@domicile-desktop/sdk/previewed-window";
 import type {
   Listened,
@@ -40,7 +48,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { token } from "../styled-system/tokens";
-import type { DialogDesktop, PortalDialogsDesktop } from "./PortalDialogs";
+import type { PortalDialogsDesktop } from "./PortalDialogs";
 import { PortalDialogs } from "./PortalDialogs";
 
 /**
@@ -1485,6 +1493,48 @@ describe("PortalDialogs", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
   });
+
+  describe("dialogs the shell chooses", () => {
+    const ShellAccess = ({
+      answer,
+      request,
+    }: PortalDialogProps<PortalKind.Access>) => (
+      <Button
+        onClick={() => {
+          answer(PortalAnswer.Access());
+        }}
+      >
+        {`Shell asks: ${request.body.title}`}
+      </Button>
+    );
+    const dialogs = { [PortalKind.Access]: ShellAccess };
+
+    it("draws the shell's dialog for its kind, answering through it", async () => {
+      const host = new FakeHost();
+      render(<PortalDialogs dialogs={dialogs} domicile={host.domicile} />);
+      host.push([access(1)]);
+      await userEvent.click(
+        screen.getByRole("button", { name: "Shell asks: Use the camera?" }),
+      );
+
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(host.answers).toEqual([[1, { kind: "access" }]]);
+    });
+
+    it("draws manganese's dialog for a kind the shell leaves out", async () => {
+      const host = new FakeHost();
+      render(
+        <PortalDialogs dialogs={dialogs} domicile={host.with(desktop())} />,
+      );
+      host.push([usb(1)]);
+      await named();
+
+      expect(screen.getByRole("dialog")).toHaveTextContent(
+        "Keys wants to use USB devices",
+      );
+    });
+  });
+
   describe("remote desktop", () => {
     it("offers each device asked for, all on, and the clipboard", () => {
       const host = new FakeHost();

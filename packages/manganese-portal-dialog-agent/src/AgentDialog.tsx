@@ -9,12 +9,14 @@ import { EmptyState } from "@domicile-desktop/component-library/EmptyState";
 import { ModalDialog } from "@domicile-desktop/component-library/ModalDialog";
 import { Switch } from "@domicile-desktop/component-library/Switch";
 import type { App } from "@domicile-desktop/component-library/useApps";
+import type { PortalDialogProps } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import type { Presence } from "@domicile-desktop/manganese-portal-dialog/presence";
 import { WindowIcon } from "@domicile-desktop/manganese-portal-dialog/WindowIcon";
 import type {
   AgentBody,
   AgentWindow,
   PortalAnswer,
+  PortalKind,
 } from "@domicile-desktop/sdk/portal";
 import { PortalAnswer as Answer } from "@domicile-desktop/sdk/portal";
 import { AppWindowIcon } from "@phosphor-icons/react/dist/ssr/AppWindow";
@@ -23,6 +25,23 @@ import { SquaresFourIcon } from "@phosphor-icons/react/dist/ssr/SquaresFour";
 import { useState } from "react";
 import { css } from "../styled-system/css";
 import { flex } from "../styled-system/patterns";
+
+/** {@link AgentDialog}, drawn for a {@link PortalKind.Agent} request. */
+export const AgentPortalDialog = ({
+  answer,
+  apps,
+  presence,
+  request,
+  screen,
+}: PortalDialogProps<PortalKind.Agent>) => (
+  <AgentDialog
+    answer={answer}
+    apps={apps}
+    body={request.body}
+    presence={presence}
+    screen={screen}
+  />
+);
 
 type Props = {
   answer: (answer: PortalAnswer) => void;

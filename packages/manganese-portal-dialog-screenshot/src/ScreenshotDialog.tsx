@@ -2,6 +2,7 @@ import { Button } from "@domicile-desktop/component-library/Button";
 import { ModalDialog } from "@domicile-desktop/component-library/ModalDialog";
 import { onFrame } from "@domicile-desktop/manganese-portal-dialog/on-frame";
 import { usePicking } from "@domicile-desktop/manganese-portal-dialog/picking";
+import type { PortalDialogProps } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import type { Region } from "@domicile-desktop/manganese-portal-dialog/RegionPicker";
 import { RegionPicker } from "@domicile-desktop/manganese-portal-dialog/RegionPicker";
 import type { Choice } from "@domicile-desktop/manganese-portal-dialog/SourcePicker";
@@ -20,11 +21,42 @@ import {
 import type {
   FrozenDesk,
   PortalAnswer,
+  PortalKind,
   ShotRect,
 } from "@domicile-desktop/sdk/portal";
-import { PortalAnswer as Answer } from "@domicile-desktop/sdk/portal";
+import {
+  PortalAnswer as Answer,
+  SHELL_APP_ID,
+} from "@domicile-desktop/sdk/portal";
 import { useEffect, useState } from "react";
 import { css } from "../styled-system/css";
+
+/** {@link ScreenshotDialog}, drawn for a {@link PortalKind.Screenshot} request. */
+export const ScreenshotPortalDialog = ({
+  answer,
+  apps,
+  asker,
+  browserWindows,
+  domicile,
+  pageIcon,
+  presence,
+  request,
+  screen,
+  shownWindows,
+}: PortalDialogProps<PortalKind.Screenshot>) => (
+  <ScreenshotDialog
+    answer={answer}
+    apps={apps}
+    asker={request.appId === SHELL_APP_ID ? undefined : asker}
+    body={request.body}
+    browserWindows={browserWindows}
+    pageIcon={pageIcon}
+    presence={presence}
+    previewWindow={domicile.capture.preview}
+    screen={screen}
+    shownWindows={shownWindows}
+  />
+);
 
 type Props = SourceDialogProps & {
   /** Who asks, as the dialog names them; absent when the shell itself asks. */

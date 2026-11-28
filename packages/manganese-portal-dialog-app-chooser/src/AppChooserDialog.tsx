@@ -1,11 +1,32 @@
 import { AppChooser } from "@domicile-desktop/component-library/AppChooser";
+import type { PortalDialogProps } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import type { Presence } from "@domicile-desktop/manganese-portal-dialog/presence";
 import type {
   AppChooserBody,
   PortalAnswer,
+  PortalKind,
 } from "@domicile-desktop/sdk/portal";
 import { PortalAnswer as Answer } from "@domicile-desktop/sdk/portal";
 import type { AppsDesktop } from "@domicile-desktop/system-apps/apps-desktop";
+
+/** {@link AppChooserDialog}, drawn for a {@link PortalKind.AppChooser} request. */
+export const AppChooserPortalDialog = ({
+  answer,
+  asker,
+  domicile,
+  presence,
+  request,
+  screen,
+}: PortalDialogProps<PortalKind.AppChooser>) => (
+  <AppChooserDialog
+    answer={answer}
+    asker={asker}
+    body={request.body}
+    domicile={domicile}
+    presence={presence}
+    screen={screen}
+  />
+);
 
 type Props = {
   answer: (answer: PortalAnswer) => void;

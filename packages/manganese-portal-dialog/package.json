@@ -29,6 +29,7 @@
     "./ModalFilePicker": "./src/ModalFilePicker.tsx",
     "./on-frame": "./src/on-frame.ts",
     "./picking": "./src/picking.ts",
+    "./portal-dialog-props": "./src/portal-dialog-props.ts",
     "./presence": "./src/presence.ts",
     "./RegionPicker": "./src/RegionPicker.tsx",
     "./SourcePicker": "./src/SourcePicker.tsx",

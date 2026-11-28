@@ -14,6 +14,7 @@ The pieces Domicile's portal dialogs share: their presence, the screen, window a
 | `@domicile-desktop/manganese-portal-dialog/frame-point` | `frame-point.ts` |
 | `@domicile-desktop/manganese-portal-dialog/on-frame` | `on-frame.ts` |
 | `@domicile-desktop/manganese-portal-dialog/picking` | `picking.ts` |
+| `@domicile-desktop/manganese-portal-dialog/portal-dialog-props` | `portal-dialog-props.ts` |
 | `@domicile-desktop/manganese-portal-dialog/presence` | `presence.ts` |
 | `@domicile-desktop/manganese-portal-dialog/shown-windows` | `shown-windows.ts` |
 | `@domicile-desktop/manganese-portal-dialog/source-choices` | `source-choices.tsx` |

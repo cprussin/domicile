@@ -1,15 +1,34 @@
 import { Button } from "@domicile-desktop/component-library/Button";
 import { ModalDialog } from "@domicile-desktop/component-library/ModalDialog";
 import { deviceNames } from "@domicile-desktop/manganese-portal-dialog/device-names";
+import type { PortalDialogProps } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import type { Presence } from "@domicile-desktop/manganese-portal-dialog/presence";
 import type {
   InputCaptureBody,
   PortalAnswer,
+  PortalKind,
 } from "@domicile-desktop/sdk/portal";
 import { PortalAnswer as Answer } from "@domicile-desktop/sdk/portal";
 import { css } from "../styled-system/css";
 
 const LIST = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** {@link InputCaptureDialog}, drawn for a {@link PortalKind.InputCapture} request. */
+export const InputCapturePortalDialog = ({
+  answer,
+  asker,
+  presence,
+  request,
+  screen,
+}: PortalDialogProps<PortalKind.InputCapture>) => (
+  <InputCaptureDialog
+    answer={answer}
+    asker={asker}
+    body={request.body}
+    presence={presence}
+    screen={screen}
+  />
+);
 
 type Props = {
   answer: (answer: PortalAnswer) => void;

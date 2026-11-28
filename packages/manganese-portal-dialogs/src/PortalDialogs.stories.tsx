@@ -1,3 +1,4 @@
+import type { DialogDesktop } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import { ShownWindow } from "@domicile-desktop/manganese-portal-dialog/shown-windows";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import { desktop } from "@domicile-desktop/sdk/desktop/desktop";
@@ -10,7 +11,7 @@ import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
 import type { FakeDesktop } from "@domicile-desktop/system-apps/fake-desktop";
 import { fakeDesktop } from "@domicile-desktop/system-apps/fake-desktop";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import type { DialogDesktop, PortalDialogsDesktop } from "./PortalDialogs";
+import type { PortalDialogsDesktop } from "./PortalDialogs";
 import { PortalDialogs } from "./PortalDialogs";
 
 /** `fake` with captures that never draw, for dialogs that preview nothing. */

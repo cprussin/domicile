@@ -2,10 +2,12 @@ import { Button } from "@domicile-desktop/component-library/Button";
 import { ModalDialog } from "@domicile-desktop/component-library/ModalDialog";
 import { Switch } from "@domicile-desktop/component-library/Switch";
 import { deviceNames } from "@domicile-desktop/manganese-portal-dialog/device-names";
+import type { PortalDialogProps } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import type { Presence } from "@domicile-desktop/manganese-portal-dialog/presence";
 import type {
   Devices,
   PortalAnswer,
+  PortalKind,
   RemoteDesktopBody,
 } from "@domicile-desktop/sdk/portal";
 import { PortalAnswer as Answer } from "@domicile-desktop/sdk/portal";
@@ -18,6 +20,23 @@ const LABELS = {
   pointer: "Pointer",
   touchscreen: "Touchscreen",
 } as const;
+
+/** {@link RemoteDesktopDialog}, drawn for a {@link PortalKind.RemoteDesktop} request. */
+export const RemoteDesktopPortalDialog = ({
+  answer,
+  asker,
+  presence,
+  request,
+  screen,
+}: PortalDialogProps<PortalKind.RemoteDesktop>) => (
+  <RemoteDesktopDialog
+    answer={answer}
+    asker={asker}
+    body={request.body}
+    presence={presence}
+    screen={screen}
+  />
+);
 
 type Props = {
   answer: (answer: PortalAnswer) => void;

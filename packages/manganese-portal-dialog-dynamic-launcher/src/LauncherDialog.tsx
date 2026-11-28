@@ -1,12 +1,34 @@
 import { Button } from "@domicile-desktop/component-library/Button";
 import { Input } from "@domicile-desktop/component-library/Input";
 import { ModalDialog } from "@domicile-desktop/component-library/ModalDialog";
+import type { PortalDialogProps } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import type { Presence } from "@domicile-desktop/manganese-portal-dialog/presence";
-import type { LauncherBody, PortalAnswer } from "@domicile-desktop/sdk/portal";
+import type {
+  LauncherBody,
+  PortalAnswer,
+  PortalKind,
+} from "@domicile-desktop/sdk/portal";
 import { PortalAnswer as Answer } from "@domicile-desktop/sdk/portal";
 import { useState } from "react";
 import { css } from "../styled-system/css";
 import { hstack } from "../styled-system/patterns";
+
+/** {@link LauncherDialog}, drawn for a {@link PortalKind.DynamicLauncher} request. */
+export const DynamicLauncherPortalDialog = ({
+  answer,
+  asker,
+  presence,
+  request,
+  screen,
+}: PortalDialogProps<PortalKind.DynamicLauncher>) => (
+  <LauncherDialog
+    answer={answer}
+    asker={asker}
+    body={request.body}
+    presence={presence}
+    screen={screen}
+  />
+);
 
 type Props = {
   answer: (answer: PortalAnswer) => void;

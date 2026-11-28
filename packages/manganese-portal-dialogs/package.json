@@ -16,6 +16,7 @@
     "@domicile-desktop/manganese-portal-dialog-screenshot": "workspace:*",
     "@domicile-desktop/manganese-portal-dialog-usb": "workspace:*",
     "@domicile-desktop/manganese-portal-dialog-wallpaper": "workspace:*",
+    "@domicile-desktop/react": "workspace:*",
     "@domicile-desktop/sdk": "workspace:*",
     "@pandacss/dev": "catalog:",
     "react": "catalog:"
