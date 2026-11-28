@@ -64,6 +64,9 @@ const THEME: WireEnum = {
 
 const WIRE_ENUMS = [CURSOR_SHAPE, DISPLAY_TRANSFORM, THEME];
 
+/** Closed sets of names only shells read, which the engine has no copy of. */
+const SHELL_ENUMS = ["PointerConstraint"];
+
 const ENGINE = "packages/domicile-engine/src";
 
 /**
@@ -174,14 +177,14 @@ const OUTPUTS: readonly Output[] = [
   },
   {
     about: [
-      "The wire's closed sets of names, which the engine's own copies of are",
-      "generated beside this, so a shell parses what the engine hands it.",
+      "The wire's closed sets of names, so a shell parses what the engine hands",
+      "it. The engine's own copies of those it has are generated beside this.",
     ],
     target: "packages/chrome-sdk/src/wire-enums.ts",
     write: (root, header) =>
       jsonSchemaToZod(root, {
         header,
-        only: WIRE_ENUMS.map((wire) => wire.definition),
+        only: [...WIRE_ENUMS.map((wire) => wire.definition), ...SHELL_ENUMS],
         reading: WIRE,
       }),
   },
