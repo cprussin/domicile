@@ -143,6 +143,7 @@
     "domicile-atspi": "platform",
     "domicile-compositor": "platform",
     "domicile-config": "platform",
+    "domicile-control": "platform",
     "domicile-engine-abi": "platform",
     "domicile-host": "platform",
     "domicile-launch": "platform",

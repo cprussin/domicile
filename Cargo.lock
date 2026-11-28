@@ -563,6 +563,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "domicile-control"
+version = "0.0.0"
+dependencies = [
+ "domicile-config",
+ "domicile-protocol",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "domicile-engine-abi"
 version = "0.0.0"
 dependencies = [
@@ -598,6 +611,7 @@ dependencies = [
  "base64",
  "domicile-atspi",
  "domicile-config",
+ "domicile-control",
  "domicile-host",
  "domicile-mcp",
  "domicile-protocol",

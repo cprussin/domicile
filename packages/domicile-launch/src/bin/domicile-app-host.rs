@@ -17,13 +17,13 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 
+use domicile_control::history::CLEAR_WITHIN;
+use domicile_control::socket::{advertised, ask, listen, PATIENCE, VARIABLE};
+use domicile_control::{Request, Response};
 use domicile_launch::app_host::{
     answer, event_message, read_message, watched, write_message, AppEvent, Host,
 };
-use domicile_launch::control::{Request, Response};
-use domicile_launch::control_socket::{advertised, ask, listen, PATIENCE, VARIABLE};
 use domicile_launch::folder_chooser::choose_folder;
-use domicile_launch::history::CLEAR_WITHIN;
 use domicile_launch::notification::session_bus;
 use domicile_protocol::WatchTopic;
 use notify::Watcher as _;

@@ -28,16 +28,16 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::browser_profiles::BrowserProfileList;
 use crate::config_path::is_module;
-use crate::control::{Request, Response, SettingsFiles};
-use crate::extensions::{ExtensionSettings, InstalledExtension};
-use crate::history::{BrowsingData, HistoryItem, HistoryQuery};
-use crate::media_devices::{MediaDevices, MediaKind};
 use crate::shell_options::problems;
-use crate::site_data::SiteData;
-use crate::site_permissions::{SitePermission, SiteSettings};
-use crate::site_privacy::{SitePrivacy, SitePrivacyChange};
+use domicile_control::browser_profiles::BrowserProfileList;
+use domicile_control::extensions::{ExtensionSettings, InstalledExtension};
+use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery};
+use domicile_control::media_devices::{MediaDevices, MediaKind};
+use domicile_control::site_data::SiteData;
+use domicile_control::site_permissions::{SitePermission, SiteSettings};
+use domicile_control::site_privacy::{SitePrivacy, SitePrivacyChange};
+use domicile_control::{Request, Response, SettingsFiles};
 use domicile_mcp::web::WebStatus;
 use domicile_mcp::SignedIn;
 use domicile_protocol::{ConfigKey, ConfigOverride, KnownAgents, LogLevel, LogLevels, MonitorInfo};
@@ -379,7 +379,7 @@ struct ShownExtension {
 /// `wire/app-host.schema.json` holds it, and the apps' side of the protocol
 /// is generated from that.
 pub fn app_host_schema() -> schemars::Schema {
-    crate::wire_schema::both_ways(
+    domicile_control::wire_schema::both_ways(
         "AppHostMessage",
         "A message between an app and `domicile-app-host`: a request, the host's reply to it, or an event.",
         |writing| vec![writing.subschema_for::<AppReply>(), writing.subschema_for::<AppEvent>()],

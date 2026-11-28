@@ -5,19 +5,19 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use domicile_config::AdBlocking;
-use domicile_launch::app_host::{answer, downloads, read_message, watched, write_message, Host};
-use domicile_launch::browser_profiles::{
+use domicile_control::browser_profiles::{
     BrowserProfileList, ListedBrowserProfile, ListedBrowserSite, ProfileExtension,
 };
-use domicile_launch::control::{Request, Response, SettingsFiles};
-use domicile_launch::extensions::{
+use domicile_control::extensions::{
     ExtensionSettings, InstalledExtension, SiteAccess, SiteAccessMode,
 };
-use domicile_launch::history::{BrowsingData, HistoryItem, HistoryQuery};
-use domicile_launch::media_devices::{MediaDevice, MediaDevices, MediaKind};
-use domicile_launch::site_data::SiteData;
-use domicile_launch::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
-use domicile_launch::site_privacy::{SitePrivacy, SitePrivacyChange};
+use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery};
+use domicile_control::media_devices::{MediaDevice, MediaDevices, MediaKind};
+use domicile_control::site_data::SiteData;
+use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
+use domicile_control::site_privacy::{SitePrivacy, SitePrivacyChange};
+use domicile_control::{Request, Response, SettingsFiles};
+use domicile_launch::app_host::{answer, downloads, read_message, watched, write_message, Host};
 use domicile_protocol::{DisplayHdr, LogLevel, LogLevels, MonitorInfo};
 use serde_json::{json, Value};
 

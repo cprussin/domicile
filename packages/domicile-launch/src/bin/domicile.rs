@@ -25,6 +25,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use domicile_atspi::{self as accessibility, AtSpi, Element};
+use domicile_control::history::CLEAR_WITHIN;
+use domicile_control::socket::{
+    address, advertised, ask, hold, listen, PATIENCE as ANSWER_WITHIN, VARIABLE,
+};
+use domicile_control::{Request, Response, SettingsFiles};
 use domicile_launch::agent_lending::{admit, forward_actions, DECIDING_WITHIN};
 use domicile_launch::app_entry::app_entry;
 use domicile_launch::build_progress::{bar, heard, Heard as BuilderHeard, Step};
@@ -53,13 +58,8 @@ use domicile_launch::compositor_socket::{
 use domicile_launch::config_check::check;
 use domicile_launch::config_path::{config_file, is_module, ConfigFile};
 use domicile_launch::config_watch;
-use domicile_launch::control::{
-    answer, AgentLetIn, Desktop as ControlDesktop, Request, Response, SettingsFiles,
-};
-use domicile_launch::control_socket::{
-    address, advertised, ask, hold, listen, serve_one, take, Control, Lenders,
-    PATIENCE as ANSWER_WITHIN, VARIABLE,
-};
+use domicile_launch::control::{answer, AgentLetIn, Desktop as ControlDesktop};
+use domicile_launch::control_socket::{serve_one, take, Control, Lenders};
 use domicile_launch::dev::{dev_socket, going_back, loading};
 use domicile_launch::electron_app::{
     app_icon, app_name, electron_app, journal_name, UNSUPPORTED_EXIT,
@@ -71,7 +71,6 @@ use domicile_launch::engine_log_levels::{engine_levels, starting_switches};
 use domicile_launch::graphical_session;
 use domicile_launch::heard::Heard;
 use domicile_launch::help::{command_help, error, overview, version_lines, with_usage};
-use domicile_launch::history::CLEAR_WITHIN;
 use domicile_launch::idle_inhibit::{exit_code, inhibit_idle};
 use domicile_launch::install_app::{data_home, install_app, Fetched};
 use domicile_launch::journal::{self, stderr_is_the_journal};
