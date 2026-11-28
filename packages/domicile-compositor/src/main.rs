@@ -669,7 +669,7 @@ fn start_logging() -> Result<LogFilter, Box<dyn std::error::Error>> {
     let (filter, handle) =
         tracing_subscriber::reload::Layer::new(tracing_subscriber::EnvFilter::try_new(&starting)?);
     let stdout = std::io::stdout();
-    let journal = domicile_launch::journal::is_the_journal(stdout.as_fd());
+    let journal = domicile_log::journal::is_the_journal(stdout.as_fd());
     tracing_subscriber::registry()
         .with(filter)
         .with(
@@ -930,10 +930,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             },
             portals::ScreenCasting {
                 casting: casting::Casting::new(cast_requests.clone()),
-                grants: domicile_launch::profile_path::state_directory(&|key| {
-                    std::env::var(key).ok()
-                })
-                .map(|directory| directory.join("screen-cast-grants.v2.json")),
+                grants: domicile_xdg::base_dirs::domicile_state(&|key| std::env::var(key).ok())
+                    .map(|directory| directory.join("screen-cast-grants.v2.json")),
             },
         ),
     );

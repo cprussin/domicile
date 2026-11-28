@@ -19,9 +19,9 @@ use domicile_launch::command::BrowserWindowLayout;
 use domicile_launch::control::{
     answer, Desktop, IdleTimes, LoadShell, OpenUrl, Screenshot, SendShell, Shot,
 };
-use domicile_launch::journal::Priority;
 use domicile_launch::recent_log::Said;
 use domicile_launch::shell_path::{Shell, ShellFiles};
+use domicile_log::journal::Priority;
 use domicile_protocol::{
     focused_window, AdaptiveSync, ChromeMessage, ConfigKey, ConfigOverride, DeskRect, DeskShot,
     DesktopStatus, DisplayChange, DisplayHdr, DisplayInfo, DisplayTransform, EmulatedInput,

@@ -11,7 +11,7 @@
 
 #![allow(
     clippy::print_stderr,
-    reason = "a command's stderr is for whoever ran it; the desktop's own lines go through launcher_log, and agents' through desk_log"
+    reason = "a command's stderr is for whoever ran it; the desktop's own lines go through launcher_log, and agents' through domicile_log::desk"
 )]
 
 use std::io::{BufRead, BufReader, IsTerminal, Write};
@@ -74,7 +74,6 @@ use domicile_launch::heard::Heard;
 use domicile_launch::help::{command_help, error, overview, version_lines, with_usage};
 use domicile_launch::idle_inhibit::{exit_code, inhibit_idle};
 use domicile_launch::install_app::{data_home, install_app, Fetched};
-use domicile_launch::journal::{self, stderr_is_the_journal};
 use domicile_launch::launcher_log;
 use domicile_launch::listing::{
     agents_table, bindings_table, displays_table, inputs_table, log_levels_table,
@@ -114,6 +113,7 @@ use domicile_launch::supervise::{catch_interrupts, interrupted, Listener, Runnin
 use domicile_launch::trace::{self, producer_socket};
 use domicile_launch::uninstall_app::uninstall_app;
 use domicile_launch::version::engine as engine_version;
+use domicile_log::journal::{self, stderr_is_the_journal};
 use domicile_mcp as mcp;
 use domicile_protocol::{focused_window, LogLevels, Theme, WatchTopic, WindowKind};
 use domicile_xdg::base_dirs::domicile_state;
@@ -165,7 +165,7 @@ const WORTH_REPEATING: usize = 20;
 
 fn main() -> ExitCode {
     // The MCP server's own lines follow the desktop's log levels.
-    domicile_mcp::say_through(domicile_launch::desk_log::say);
+    domicile_mcp::say_through(domicile_log::desk::say);
     // An Electron app's wrappers reached its program: see `electron_wrapper`.
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     if args.first().is_some_and(|first| first == RECORD) {
@@ -1386,7 +1386,7 @@ fn agents_served_over_http(http: domicile_launch::cli::McpHttp) -> Result<ExitCo
 
 /// Says `said` as an error of the agents this process serves.
 fn agents_error(said: &str) {
-    domicile_launch::desk_log::say(
+    domicile_log::desk::say(
         domicile_protocol::Subsystem::Agents,
         domicile_protocol::LogLevel::Error,
         said,
@@ -1450,7 +1450,7 @@ fn agents_served_at(listener: std::net::TcpListener, base: String) -> Result<Exi
         sweep_every: std::time::Duration::from_secs(60),
         let_go_after: mcp::LET_GO_AFTER,
         debug: Box::new(|said: &str| {
-            domicile_launch::desk_log::say(
+            domicile_log::desk::say(
                 domicile_protocol::Subsystem::Agents,
                 domicile_protocol::LogLevel::Debug,
                 said,

@@ -111,6 +111,9 @@ engine or Smithay:
   extensions, media devices, browser profiles) and the client that asks
   them. `domicile`, `domicile-app-host` and the other desk programs ask
   through it; `domicile-launch` answers.
+- `domicile-log`: how a desk's processes say a line: as written on a
+  terminal, with the priority journald reads on the journal or as native
+  journal entries, at the levels `domicile set-log-level` sets.
 - `domicile-launch`: the `domicile` binary. Decides which page to serve, which
   Ozone platform to use, where the components are and how to start them. The
   `[[bin]]` only does I/O; all decisions live in tested modules.

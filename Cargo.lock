@@ -505,6 +505,7 @@ dependencies = [
  "domicile-engine-abi",
  "domicile-host",
  "domicile-launch",
+ "domicile-log",
  "domicile-portal",
  "domicile-portal-access",
  "domicile-portal-account",
@@ -613,6 +614,7 @@ dependencies = [
  "domicile-config",
  "domicile-control",
  "domicile-host",
+ "domicile-log",
  "domicile-mcp",
  "domicile-protocol",
  "domicile-xdg",
@@ -627,6 +629,16 @@ dependencies = [
  "tempfile",
  "thiserror",
  "zbus",
+]
+
+[[package]]
+name = "domicile-log"
+version = "0.0.0"
+dependencies = [
+ "domicile-control",
+ "domicile-protocol",
+ "libc",
+ "tempfile",
 ]
 
 [[package]]

@@ -11,6 +11,7 @@ rust-version.workspace = true
 domicile-atspi = { path = "../domicile-atspi" }
 # The control socket's requests, responses and client.
 domicile-control = { path = "../domicile-control" }
+domicile-log = { path = "../domicile-log" }
 domicile-config = { path = "../domicile-config" }
 # Which application opens a file or link, for `domicile open`.
 domicile-host = { path = "../domicile-host" }

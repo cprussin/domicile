@@ -147,6 +147,7 @@
     "domicile-engine-abi": "platform",
     "domicile-host": "platform",
     "domicile-launch": "platform",
+    "domicile-log": "platform",
     "domicile-mcp": "platform",
     "domicile-miracast": "platform",
     "domicile-portal": "platform",
