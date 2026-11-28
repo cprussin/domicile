@@ -100,7 +100,7 @@ GOOD="$(run_log 16.67 16.68 0 completed)"
 expect "a frame presented within a display frame passes" \
   "0" "$(verdict_code "$GOOD" 0)"
 expect "and says what it was measured against, with every spread" \
-  "PASS: a client's frame is presented 16.68ms after its commit, within 1.5 display frames of 16.67ms. min 16.68, median 16.68, max 16.68 ms; commit to pixel min 16.68, median 16.68, max 16.68 ms, floor min 16.67, median 16.67, max 16.67 ms." \
+  "PASS: a client's frame is presented 16.68ms after its commit, within 1.25 display frames of 16.67ms. min 16.68, median 16.68, max 16.68 ms; commit to pixel min 16.68, median 16.68, max 16.68 ms, floor min 16.67, median 16.67, max 16.67 ms." \
   "$(verdict "$GOOD" 0)"
 
 # A frame over the threshold suggests an extra stage, such as a readback, an
@@ -108,7 +108,7 @@ expect "and says what it was measured against, with every spread" \
 SLOW="$(run_log 16.67 50.10 0 completed)"
 expect "a frame presented three display frames after its commit fails" "1" "$(verdict_code "$SLOW" 0)"
 expect "and names the frame it is measured against" \
-  "::error::guard-latency: commit to present is 50.10ms, more than 1.5 display frames of 16.67ms — a client's frame is waiting on a stage of its own somewhere between the commit and the screen" \
+  "::error::guard-latency: commit to present is 50.10ms, more than 1.25 display frames of 16.67ms — a client's frame is waiting on a stage of its own somewhere between the commit and the screen" \
   "$(verdict "$SLOW" 0)"
 # One stage more presents a whole frame later, from about half a frame to
 # about one and a half.
@@ -116,10 +116,10 @@ expect "a stage of one frame more fails" \
   "1" "$(verdict_code "$(run_log 16.67 33.40 0 completed 0 16.67 0 0 0 25.20)" 0)"
 
 # Boundary cases, since this is a float comparison in shell.
-expect "just under a frame and a half passes" \
-  "0" "$(verdict_code "$(run_log 16.67 33.33 0 completed 0 16.67 0 0 0 25.00)" 0)"
-expect "just over a frame and a half fails" \
-  "1" "$(verdict_code "$(run_log 16.67 33.33 0 completed 0 16.67 0 0 0 25.01)" 0)"
+expect "just under a frame and a quarter passes" \
+  "0" "$(verdict_code "$(run_log 16.67 33.33 0 completed 0 16.67 0 0 0 20.83)" 0)"
+expect "just over a frame and a quarter fails" \
+  "1" "$(verdict_code "$(run_log 16.67 33.33 0 completed 0 16.67 0 0 0 20.84)" 0)"
 
 # Readings from real CI runs (2026-11-28): the probe read commit to pixel as
 # 15, 31 or 40 ms and the floor as 16 or 33 on unrelated trees, by where it
@@ -136,7 +136,7 @@ expect "nor one that read 31 over a floor of 33" \
 expect "a floor that sampled three frames does not excuse a slow one" \
   "1" "$(verdict_code "$(run_log 48.71 50.10 0 completed)" 0)"
 
-# lyra's 120 Hz panel: the bar is a frame and a half of its own frame.
+# lyra's 120 Hz panel: the bar is a frame and a quarter of its own frame.
 expect "a frame presented within a 120 Hz frame passes" \
   "0" "$(verdict_code "$(run_log 17.92 20.64 0 completed 0 8.33 0 0 0 8.10)" 0)"
 expect "while one a 120 Hz frame later fails" \

@@ -69,9 +69,10 @@ APP_ID="${APP_ID:-app-1}"
 # as guard-client-window.sh does.
 NEGATIVE="${NEGATIVE:-0}"
 # How many display frames `commit to present` may take. With the keys spread
-# over the frame, a pipeline with no stage of its own presents half a frame
-# after the deadline on average, and one stage more adds a whole frame.
-PRESENT_FRAMES="${PRESENT_FRAMES:-1.5}"
+# over the frame, `crux` presented at a median of 0.72 frames (12.06 ms at
+# 60 Hz, 2026-11-28), and one stage more adds a whole frame, to about 1.72.
+# 1.25 is midway.
+PRESENT_FRAMES="${PRESENT_FRAMES:-1.25}"
 
 # The engine's Ozone platform.
 #

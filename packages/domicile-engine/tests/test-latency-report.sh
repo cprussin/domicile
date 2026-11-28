@@ -181,11 +181,11 @@ expect "and commit to pixel's is not commit to present's" \
 expect "an unmeasured figure has no spread" \
   "" "$(latency_spread floor "$(log_of "latency floor: nothing measured")")"
 
-# With the keys spread over the frame, a present 1.5 frames after the commit
+# With the keys spread over the frame, a present 1.25 frames after the commit
 # passes and one a stage later does not.
-latency_within 20.40 1.5 16.67 && expect "a present within a frame and a half passes" ok ok ||
-  expect "a present within a frame and a half passes" ok FAILED
-latency_within 33.40 1.5 16.67 && expect "and one a frame later fails" ok FAILED ||
+latency_within 20.40 1.25 16.67 && expect "a present within a frame and a quarter passes" ok ok ||
+  expect "a present within a frame and a quarter passes" ok FAILED
+latency_within 33.40 1.25 16.67 && expect "and one a frame later fails" ok FAILED ||
   expect "and one a frame later fails" ok ok
 
 # A headless output presents nothing, so the run takes its frame from the
