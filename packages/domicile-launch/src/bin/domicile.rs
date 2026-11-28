@@ -56,7 +56,8 @@ use domicile_launch::compositor_socket::{
     shoot_desk, status, stop_agent, theme, windows,
 };
 use domicile_launch::config_check::check;
-use domicile_launch::config_path::{config_file, is_module, ConfigFile};
+use domicile_config::is_module;
+use domicile_launch::config_path::{config_file, ConfigFile};
 use domicile_launch::config_watch;
 use domicile_launch::control::{answer, AgentLetIn, Desktop as ControlDesktop};
 use domicile_launch::control_socket::{serve_one, take, Control, Lenders};

@@ -103,14 +103,6 @@ const FILE: &str = "domicile";
 /// Config file extensions: modules to evaluate, or JSON.
 const EXTENSIONS: [&str; 5] = ["ts", "tsx", "js", "mjs", "json"];
 
-/// Whether the config at `path` is a module to evaluate rather than JSON.
-pub fn is_module(path: &Path) -> bool {
-    matches!(
-        path.extension().and_then(|extension| extension.to_str()),
-        Some("ts" | "tsx" | "js" | "mjs")
-    )
-}
-
 /// The user's config home: `XDG_CONFIG_HOME`, or `~/.config`.
 fn config_home(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
     domicile_xdg::base_dirs::home(domicile_xdg::base_dirs::BaseDir::Config, env)

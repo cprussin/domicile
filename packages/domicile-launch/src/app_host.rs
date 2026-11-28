@@ -28,7 +28,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::config_path::is_module;
+use domicile_config::is_module;
 use crate::shell_options::problems;
 use domicile_control::browser_profiles::BrowserProfileList;
 use domicile_control::extensions::{ExtensionSettings, InstalledExtension};
