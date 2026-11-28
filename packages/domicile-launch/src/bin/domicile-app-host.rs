@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 
 use domicile_control::history::CLEAR_WITHIN;
 use domicile_control::socket::{advertised, ask, listen, PATIENCE, VARIABLE};
-use domicile_control::{Request, Response};
+use domicile_control::{Request, Response, EXPORT_WITHIN};
 use domicile_launch::app_host::{
     answer, event_message, read_message, watched, write_message, AppEvent, Host,
 };
@@ -49,7 +49,7 @@ fn run() -> Result<(), String> {
     let asking = |request: &Request| {
         let patience = match request {
             Request::ClearBrowsingData(_) => CLEAR_WITHIN + PATIENCE,
-            Request::ExportLogs { .. } => domicile_launch::log_export::EXPORT_WITHIN,
+            Request::ExportLogs { .. } => EXPORT_WITHIN,
             _ => PATIENCE * 2,
         };
         ask(&socket, request, Some(patience)).map_err(|why| why.to_string())

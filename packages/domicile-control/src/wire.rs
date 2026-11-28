@@ -317,10 +317,11 @@ pub enum Request {
     /// The lines the desktop kept, when they did not go to the journal.
     /// Answered with [`Response::RecentLogs`]. See `domicile logs`.
     RecentLogs,
-    /// Write the desktop's logs, and what it is running on, to `file`, with
-    /// URLs and window titles hidden if `redact`. Answered with
-    /// [`Response::ExportedLogs`]. See `domicile export-logs`.
-    ExportLogs { file: PathBuf, redact: bool },
+    /// Write the desktop's logs, and what it is running on, where `to` says,
+    /// with URLs and window titles hidden if `redact`. Answered with
+    /// [`Response::ExportedLogs`] within [`EXPORT_WITHIN`]. See `domicile
+    /// export-logs`.
+    ExportLogs { to: ExportTo, redact: bool },
     /// Hear about `topics` for as long as the connection is open: each
     /// topic's answer at once, then again whenever it changes, each as a
     /// [`Response::Heard`]. See `domicile subscribe`.
@@ -341,6 +342,21 @@ pub enum Request {
         #[serde(default)]
         scale: Scale,
     },
+}
+
+/// How long [`Request::ExportLogs`] may take: the desktop asks the
+/// compositor three things and reads the journal.
+pub const EXPORT_WITHIN: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Where [`Request::ExportLogs`] writes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExportTo {
+    /// This file.
+    File(PathBuf),
+    /// A file in this folder, which the desktop names for when it wrote it:
+    /// `domicile-logs-2026-11-27-091203.txt`, in local time.
+    Folder(PathBuf),
 }
 
 /// What [`Request::OpenApp`] does when an app window with its id is open.

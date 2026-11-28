@@ -2309,7 +2309,7 @@ fn export_logs_writes_them_with_urls_and_titles_hidden() {
     assert_eq!(
         reply_to(
             &format!(
-                "{{\"type\":\"export_logs\",\"file\":{:?},\"redact\":true}}",
+                "{{\"type\":\"export_logs\",\"to\":{{\"file\":{:?}}},\"redact\":true}}",
                 file.display().to_string()
             ),
             &desktop,
@@ -2325,7 +2325,7 @@ fn export_logs_writes_them_with_urls_and_titles_hidden() {
 
     reply_to(
         &format!(
-            "{{\"type\":\"export_logs\",\"file\":{:?},\"redact\":false}}",
+            "{{\"type\":\"export_logs\",\"to\":{{\"file\":{:?}}},\"redact\":false}}",
             file.display().to_string()
         ),
         &desktop,
@@ -2338,6 +2338,37 @@ fn export_logs_writes_them_with_urls_and_titles_hidden() {
 }
 
 #[test]
+fn export_logs_to_a_folder_names_the_file_for_when_it_was_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let logs = || Ok(vec![engine_said("said")]);
+    let Response::ExportedLogs { file, .. } = reply_to(
+        &format!(
+            "{{\"type\":\"export_logs\",\"to\":{{\"folder\":{:?}}},\"redact\":false}}",
+            dir.path().display().to_string()
+        ),
+        &Desktop {
+            logs: &logs,
+            windows: &|| Ok(Vec::new()),
+            displays: &|| Ok(Vec::new()),
+            inputs: &|| Ok(Vec::new()),
+            log_levels: &LogLevels::default,
+            ..nothing_dialed()
+        },
+    ) else {
+        panic!("the logs are exported");
+    };
+    assert_eq!(file.parent(), Some(dir.path()));
+    let name = file.file_name().unwrap().to_str().unwrap();
+    assert!(
+        name.starts_with("domicile-logs-") && name.ends_with(".txt"),
+        "{name}"
+    );
+    assert!(std::fs::read_to_string(&file)
+        .unwrap()
+        .contains("err: said"));
+}
+
+#[test]
 fn export_logs_without_the_compositor_still_exports_and_says_titles_may_show() {
     // A desktop whose compositor is down is when its logs are wanted most.
     let dir = tempfile::tempdir().unwrap();
@@ -2345,7 +2376,7 @@ fn export_logs_without_the_compositor_still_exports_and_says_titles_may_show() {
     let logs = || Ok(vec![engine_said("gone")]);
     let Response::ExportedLogs { unhidden, .. } = reply_to(
         &format!(
-            "{{\"type\":\"export_logs\",\"file\":{:?},\"redact\":true}}",
+            "{{\"type\":\"export_logs\",\"to\":{{\"file\":{:?}}},\"redact\":true}}",
             file.display().to_string()
         ),
         &Desktop {
@@ -2375,7 +2406,7 @@ fn export_logs_that_cannot_be_read_is_refused() {
     assert_eq!(
         reply_to(
             &format!(
-                "{{\"type\":\"export_logs\",\"file\":{:?},\"redact\":true}}",
+                "{{\"type\":\"export_logs\",\"to\":{{\"file\":{:?}}},\"redact\":true}}",
                 dir.path().join("logs.txt").display().to_string()
             ),
             &Desktop {

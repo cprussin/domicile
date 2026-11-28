@@ -25,11 +25,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use domicile_atspi::{self as accessibility, AtSpi, Element};
+use domicile_config::is_module;
 use domicile_control::history::CLEAR_WITHIN;
 use domicile_control::socket::{
     address, advertised, ask, hold, listen, PATIENCE as ANSWER_WITHIN, VARIABLE,
 };
-use domicile_control::{Request, Response, SettingsFiles};
+use domicile_control::{ExportTo, Request, Response, SettingsFiles, EXPORT_WITHIN};
 use domicile_launch::agent_lending::{admit, forward_actions, DECIDING_WITHIN};
 use domicile_launch::app_entry::app_entry;
 use domicile_launch::build_progress::{bar, heard, Heard as BuilderHeard, Step};
@@ -56,7 +57,6 @@ use domicile_launch::compositor_socket::{
     shoot_desk, status, stop_agent, theme, windows,
 };
 use domicile_launch::config_check::check;
-use domicile_config::is_module;
 use domicile_launch::config_path::{config_file, ConfigFile};
 use domicile_launch::config_watch;
 use domicile_launch::control::{answer, AgentLetIn, Desktop as ControlDesktop};
@@ -80,7 +80,6 @@ use domicile_launch::listing::{
     agents_table, bindings_table, displays_table, inputs_table, log_levels_table,
     shell_commands_table, status_table, windows_table,
 };
-use domicile_launch::log_export;
 use domicile_launch::man;
 use domicile_launch::milestones::{reach, Milestone, Stalled};
 use domicile_launch::monitor_lending::{forward_sizes, lend};
@@ -367,14 +366,17 @@ fn run() -> Result<ExitCode, String> {
         }
         Invocation::Logs { follow } => logs_printed(follow),
         Invocation::ExportLogs { file, redact } => {
-            let file = file.unwrap_or_else(|| log_export::file_name(recent_log::now()));
             // Absolute here, since the desktop does not share this working
             // directory.
-            asked(&Request::ExportLogs {
-                file: std::path::absolute(&file)
-                    .map_err(|why| format!("cannot tell where {file} is: {why}"))?,
-                redact,
-            })
+            let absolute = |path: &str| {
+                std::path::absolute(path)
+                    .map_err(|why| format!("cannot tell where {path} is: {why}"))
+            };
+            let to = match file {
+                Some(file) => ExportTo::File(absolute(&file)?),
+                None => ExportTo::Folder(absolute(".")?),
+            };
+            asked(&Request::ExportLogs { to, redact })
         }
         Invocation::InstallApp { url } => installed(&url),
         Invocation::UninstallApp { url } => uninstalled(&url),
@@ -1174,7 +1176,7 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
         Request::ConfigureDisplay { .. } => Some(CONFIGURE_WITHIN + ANSWER_WITHIN),
         Request::ShootDesk { .. } => Some(CAPTURE_WITHIN + ANSWER_WITHIN),
         Request::DevTools { .. } => Some(DEVTOOLS_WITHIN + ANSWER_WITHIN),
-        Request::ExportLogs { .. } => Some(log_export::EXPORT_WITHIN),
+        Request::ExportLogs { .. } => Some(EXPORT_WITHIN),
         // Longer than the supervisor waits for the compositor, so its own
         // failure reaches this terminal rather than a timeout.
         Request::Launch { .. } => Some(ANSWER_WITHIN + ANSWER_WITHIN + ANSWER_WITHIN),

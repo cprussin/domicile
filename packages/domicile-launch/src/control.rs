@@ -12,7 +12,9 @@
 
 use std::path::{Path, PathBuf};
 
-use domicile_control::{to_line, AppReuse, Request, Response, SettingsFiles, Switch, ThemeChange};
+use domicile_control::{
+    to_line, AppReuse, ExportTo, Request, Response, SettingsFiles, Switch, ThemeChange,
+};
 use domicile_host::system::DisplayPower;
 use domicile_protocol::{
     focused_window, AgentReach, ChromeMessage, ConfigOverride, DeskRect, DeskShot, DesktopStatus,
@@ -23,7 +25,7 @@ use domicile_protocol::{
 use serde::{Deserialize, Serialize};
 
 use crate::command::BrowserWindowLayout;
-use crate::log_export::{report, Report};
+use crate::log_export::{file_name, report, Report};
 use crate::log_levels::changed;
 use crate::paint::Paint;
 use crate::recent_log::{local_offset, Said};
@@ -844,7 +846,11 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
                 Err(why) => Response::Refused { why },
             },
         }),
-        Ok(Request::ExportLogs { file, redact }) => {
+        Ok(Request::ExportLogs { to, redact }) => {
+            let file = match to {
+                ExportTo::File(file) => file,
+                ExportTo::Folder(folder) => folder.join(file_name(crate::recent_log::now())),
+            };
             to_line(&match exported(desktop, &file, redact) {
                 Ok(unhidden) => Response::ExportedLogs { file, unhidden },
                 Err(why) => Response::Refused { why },

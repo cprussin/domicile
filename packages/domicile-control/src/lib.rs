@@ -18,5 +18,6 @@ pub mod wire;
 pub mod wire_schema;
 
 pub use wire::{
-    parse_response, to_line, AppReuse, Request, Response, SettingsFiles, Switch, ThemeChange,
+    parse_response, to_line, AppReuse, ExportTo, Request, Response, SettingsFiles, Switch,
+    ThemeChange, EXPORT_WITHIN,
 };
