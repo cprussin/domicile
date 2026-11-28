@@ -14,31 +14,15 @@
   "layers": {
     "app": {
       "about": "Shells and apps a user runs, and the site.",
-      "uses": [
-        "sdk",
-        "system",
-        "ui-kit",
-        "manganese"
-      ]
+      "uses": ["sdk", "system", "ui-kit", "manganese"]
     },
     "distribution": {
       "about": "The `domicile` package, which ships the shells, the apps and the builder.",
-      "uses": [
-        "platform",
-        "sdk",
-        "system",
-        "ui-kit",
-        "manganese",
-        "app"
-      ]
+      "uses": ["platform", "sdk", "system", "ui-kit", "manganese", "app"]
     },
     "manganese": {
       "about": "The libraries the reference desktop is composed of: its bar, bar items, window management, browser, dialogs.",
-      "uses": [
-        "sdk",
-        "system",
-        "ui-kit"
-      ]
+      "uses": ["sdk", "system", "ui-kit"]
     },
     "platform": {
       "about": "The engine, the compositor and the programs a desk runs, in Rust and the engine's TypeScript.",
@@ -50,9 +34,7 @@
     },
     "system": {
       "about": "The system services a shell reads through the SDK: apps, audio, network, Bluetooth, power.",
-      "uses": [
-        "sdk"
-      ]
+      "uses": ["sdk"]
     },
     "tool": {
       "about": "Checks, harnesses, fixtures and the CI and build machinery. A package of any layer may use one in its tests.",
@@ -68,10 +50,7 @@
     },
     "ui-kit": {
       "about": "The shared components and the Panda preset.",
-      "uses": [
-        "sdk",
-        "system"
-      ]
+      "uses": ["sdk", "system"]
     }
   },
   "packages": {
