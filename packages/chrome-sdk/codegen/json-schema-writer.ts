@@ -8,6 +8,11 @@ import type { JsonSchema, TypeName } from "./json-schema";
 export type Writer = {
   /** A use of the definition `name`. */
   readonly reference: (name: string) => string;
+  /**
+   * The definition `name`, an object, with the properties `own` names too, as
+   * serde writes a tagged enum's variant that holds a struct.
+   */
+  readonly extension: (name: string, own: JsonSchema, indent: string) => string;
   /** An enum of strings: one member, or one for each value. */
   readonly enumOf: (values: readonly string[]) => readonly string[];
   readonly constOf: (value: string) => string;
@@ -45,7 +50,10 @@ export const alternativesOf = (
   writer: Writer,
 ): readonly string[] => {
   const variants = schema.oneOf ?? schema.anyOf;
-  if (schema.$ref !== undefined) {
+  if (schema.$ref !== undefined && schema.properties !== undefined) {
+    const { $ref, ...own } = schema;
+    return [writer.extension(definitionNamed($ref), own, indent)];
+  } else if (schema.$ref !== undefined) {
     return [writer.reference(definitionNamed(schema.$ref))];
   } else if (schema.enum !== undefined) {
     return writer.enumOf(schema.enum);
@@ -53,7 +61,7 @@ export const alternativesOf = (
     return [writer.constOf(schema.const)];
   } else if (variants !== undefined) {
     return variants.flatMap((variant) =>
-      alternativesOf(variant, indent, writer),
+      alternativesOf(withShared(schema, variant), indent, writer),
     );
   } else if (schema.type === undefined) {
     throw new Error(`no type in ${JSON.stringify(schema)}`);
@@ -63,6 +71,21 @@ export const alternativesOf = (
       .map((type) => writer.typed(type, schema, indent));
   }
 };
+
+/**
+ * `variant` with the properties its union names for every variant, as serde
+ * writes an enum flattened into a struct: the struct's fields beside each
+ * variant's own.
+ */
+const withShared = (union: JsonSchema, variant: JsonSchema): JsonSchema =>
+  union.properties === undefined
+    ? variant
+    : {
+        ...variant,
+        properties: { ...union.properties, ...variant.properties },
+        required: [...(union.required ?? []), ...(variant.required ?? [])],
+        type: "object",
+      };
 
 /** The object `schema` is, as `writer` writes its kind. */
 export const objectOf = (
@@ -78,6 +101,53 @@ export const objectOf = (
     return writer.map(schema.additionalProperties, indent);
   }
 };
+
+/** The definition `name`; a name with none throws. */
+export const definitionOf = (
+  $defs: Readonly<Record<string, JsonSchema>>,
+  name: string,
+): JsonSchema => {
+  const schema = $defs[name];
+  if (schema === undefined) {
+    throw new Error(`a reference to no definition: ${name}`);
+  } else {
+    return schema;
+  }
+};
+
+/** The definitions `schema` refers to, anywhere inside it. */
+export const references = (schema: JsonSchema): readonly string[] => [
+  ...(schema.$ref === undefined ? [] : [definitionNamed(schema.$ref)]),
+  ...[
+    ...(schema.anyOf ?? []),
+    ...(schema.oneOf ?? []),
+    ...(schema.prefixItems ?? []),
+    ...Object.values(schema.properties ?? {}),
+    ...(schema.items === undefined ? [] : [schema.items]),
+    ...(schema.additionalProperties === undefined ||
+    schema.additionalProperties === true
+      ? []
+      : [schema.additionalProperties]),
+  ].flatMap(references),
+];
+
+/** `roots` and every definition they use, at any depth, beside `seen`. */
+export const usedBy = (
+  $defs: Readonly<Record<string, JsonSchema>>,
+  roots: readonly string[],
+  seen: ReadonlySet<string> = new Set(),
+): ReadonlySet<string> =>
+  roots.reduce(
+    (found, root) =>
+      found.has(root)
+        ? found
+        : usedBy(
+            $defs,
+            references(definitionOf($defs, root)),
+            new Set([...found, root]),
+          ),
+    seen,
+  );
 
 /** The definition a `$ref` names; one outside the definitions throws. */
 export const definitionNamed = ($ref: string): string => {
