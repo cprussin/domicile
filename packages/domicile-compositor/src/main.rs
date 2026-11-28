@@ -874,11 +874,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Notifications, from the bus and from the portal. Published once the hub
     // exists. See `notifications`.
     let notification_server = notifications::serve(
-        data_dirs(
-            std::env::var_os("XDG_DATA_HOME"),
-            std::env::var_os("XDG_DATA_DIRS"),
-            home_directory().as_deref(),
-        ),
+        data_dirs(&domicile_xdg::base_dirs::process_env),
         config.theme.icon_theme.clone(),
         {
             let display = socket_name.clone();
@@ -982,11 +978,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         unreachable!("the log filter is set once, here");
     }
     let _ = hub.tray.set(tray::serve(
-        data_dirs(
-            std::env::var_os("XDG_DATA_HOME"),
-            std::env::var_os("XDG_DATA_DIRS"),
-            home_directory().as_deref(),
-        ),
+        data_dirs(&domicile_xdg::base_dirs::process_env),
         config.theme.icon_theme.clone(),
         in_a_window,
         move |items| {

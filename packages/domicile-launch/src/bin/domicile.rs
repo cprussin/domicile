@@ -666,22 +666,15 @@ fn own_stream(run: &mut Command, name: &str) {
 
 /// Where this desk's types and defaults are, from the XDG environment.
 fn places() -> Places {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let data_dirs = data_dirs(
-        std::env::var_os("XDG_DATA_HOME"),
-        std::env::var_os("XDG_DATA_DIRS"),
-        home.as_deref(),
-    );
+    let data_dirs = data_dirs(&domicile_xdg::base_dirs::process_env);
     let applications: Vec<PathBuf> = data_dirs
         .iter()
         .map(|dir| dir.join("applications"))
         .collect();
     Places {
         lists: lists(
-            std::env::var_os("XDG_CONFIG_HOME"),
-            std::env::var_os("XDG_CONFIG_DIRS"),
+            &domicile_xdg::base_dirs::process_env,
             &applications,
-            home.as_deref(),
             DESKTOP,
         ),
         data_dirs,

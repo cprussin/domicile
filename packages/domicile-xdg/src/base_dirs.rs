@@ -1,9 +1,12 @@
-//! The XDG base directories' homes: where a user's config, data and state
-//! go.
+//! The XDG base directories: the homes where a user's config, data, state
+//! and cache go, and the search paths beneath them.
 //!
 //! Per the spec, a relative or empty variable is ignored, since it would
 //! resolve against whatever directory a process started in. So is a
-//! relative `HOME`.
+//! relative `HOME`, and a relative entry of a search path.
+//!
+//! Each takes the environment as a function, [`process_env`] for the
+//! process's own, so a test can give its own.
 
 use std::path::PathBuf;
 
@@ -16,6 +19,8 @@ pub enum BaseDir {
     Data,
     /// `XDG_STATE_HOME`, else `~/.local/state`.
     State,
+    /// `XDG_CACHE_HOME`, else `~/.cache`.
+    Cache,
 }
 
 impl BaseDir {
@@ -25,6 +30,7 @@ impl BaseDir {
             BaseDir::Config => "XDG_CONFIG_HOME",
             BaseDir::Data => "XDG_DATA_HOME",
             BaseDir::State => "XDG_STATE_HOME",
+            BaseDir::Cache => "XDG_CACHE_HOME",
         }
     }
 
@@ -34,8 +40,15 @@ impl BaseDir {
             BaseDir::Config => ".config",
             BaseDir::Data => ".local/share",
             BaseDir::State => ".local/state",
+            BaseDir::Cache => ".cache",
         }
     }
+}
+
+/// The process's own environment: a variable's value, `None` when it is
+/// unset or not UTF-8.
+pub fn process_env(name: &str) -> Option<String> {
+    std::env::var(name).ok()
 }
 
 /// The home of `dir`, from the environment `env` gives.
@@ -52,6 +65,20 @@ pub fn home(dir: BaseDir, env: &dyn Fn(&str) -> Option<String>) -> Option<PathBu
             .and_then(absolute)
             .map(|home| home.join(dir.under_home()))
     })
+}
+
+/// The directories the search path `variable` lists, highest priority first,
+/// or `default`'s when it is unset or empty, such as `XDG_DATA_DIRS`. A
+/// relative entry is ignored.
+pub fn search_path(
+    variable: &str,
+    default: &str,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Vec<PathBuf> {
+    let listed = env(variable).filter(|set| !set.is_empty());
+    std::env::split_paths(listed.as_deref().unwrap_or(default))
+        .filter(|dir| dir.is_absolute())
+        .collect()
 }
 
 /// Domicile's own directory under the state home: where it keeps what is
@@ -113,6 +140,33 @@ mod tests {
     fn a_relative_home_is_no_home() {
         let env = env(&[("HOME", "home/u")]);
         assert_eq!(home(BaseDir::Config, &env), None);
+    }
+
+    #[test]
+    fn the_cache_falls_back_under_home_too() {
+        let env = env(&[("HOME", "/home/u")]);
+        assert_eq!(
+            home(BaseDir::Cache, &env),
+            Some(PathBuf::from("/home/u/.cache"))
+        );
+    }
+
+    #[test]
+    fn a_search_path_lists_its_absolute_entries_else_its_default() {
+        let set = env(&[("XDG_DATA_DIRS", "/a:relative:/b")]);
+        assert_eq!(
+            search_path("XDG_DATA_DIRS", "/usr/share", &set),
+            [PathBuf::from("/a"), PathBuf::from("/b")]
+        );
+        for unset in [env(&[]), env(&[("XDG_DATA_DIRS", "")])] {
+            assert_eq!(
+                search_path("XDG_DATA_DIRS", "/usr/local/share:/usr/share", &unset),
+                [
+                    PathBuf::from("/usr/local/share"),
+                    PathBuf::from("/usr/share")
+                ]
+            );
+        }
     }
 
     #[test]
