@@ -54,6 +54,9 @@ pub fn builder(source: &Path) -> bindgen::Builder {
         // Function pointers compare by address, which is not meaningful.
         .no_partialeq("DomicileEngineCallbacks")
         .merge_extern_blocks(true)
+        // The same text with or without rustfmt installed, so the build
+        // script's one edit finds what it edits everywhere.
+        .formatter(bindgen::Formatter::None)
 }
 
 /// Every file under `source` that [`builder`] reads.

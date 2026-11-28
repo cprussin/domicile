@@ -4,11 +4,11 @@
 
 use std::path::PathBuf;
 
-/// What bindgen writes to open the library, for libloading 0.8. Version 0.9,
-/// which the compositor uses, takes only a filename-like type, which a
-/// `&OsStr` is.
-const OPEN_08: &str = "::libloading::Library::new(path)?";
-const OPEN_09: &str = "::libloading::Library::new(path.as_ref())?";
+/// What bindgen writes to open the library, for libloading 0.8, unformatted
+/// (see `domicile_engine_abi::builder`). Version 0.9, which the compositor
+/// uses, takes only a filename-like type, which a `&OsStr` is.
+const OPEN_08: &str = ":: libloading :: Library :: new (path) ?";
+const OPEN_09: &str = ":: libloading :: Library :: new (path . as_ref ()) ?";
 
 fn main() {
     let root = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets it"));
