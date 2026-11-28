@@ -3,43 +3,35 @@
 
 #include "components/domicile/browser/input_method_lines.h"
 
+#include <array>
+#include <cstdint>
 #include <string>
 #include <utility>
+
+#include "components/domicile/common/written_lines.h"
 
 namespace domicile {
 
 base::DictValue TextInputMessage(const ui::DeskTextField& field) {
-  base::DictValue described;
-  described.Set("enabled", field.enabled);
+  wire::TextField written{.enabled = field.enabled,
+                          .hint = field.hint,
+                          .purpose = field.purpose};
   if (field.surrounding) {
-    described.Set("surrounding",
-                  base::DictValue()
-                      .Set("text", *field.surrounding)
-                      .Set("cursor", static_cast<int>(field.cursor))
-                      .Set("anchor", static_cast<int>(field.anchor)));
+    written.surrounding = wire::Surrounding{.anchor = field.anchor,
+                                            .cursor = field.cursor,
+                                            .text = *field.surrounding};
   }
-  described.Set("hint", static_cast<int>(field.hint));
-  described.Set("purpose", static_cast<int>(field.purpose));
   if (field.caret) {
-    base::ListValue caret;
-    caret.Append(field.caret->x());
-    caret.Append(field.caret->y());
-    caret.Append(field.caret->width());
-    caret.Append(field.caret->height());
-    described.Set("cursor", std::move(caret));
+    written.cursor = std::array<int32_t, 4>{field.caret->x(), field.caret->y(),
+                                            field.caret->width(),
+                                            field.caret->height()};
   }
-  base::DictValue message;
-  message.Set("type", "text_input");
-  message.Set("field", std::move(described));
-  return message;
+  return wire::WriteLine(wire::ChromeLineTextInput{.field = std::move(written)});
 }
 
 base::DictValue KeyForInputMethodMessage(uint32_t evdev_code, bool pressed) {
-  base::DictValue message;
-  message.Set("type", "key_for_input_method");
-  message.Set("keycode", static_cast<int>(evdev_code));
-  message.Set("pressed", pressed);
-  return message;
+  return wire::WriteLine(wire::ChromeLineKeyForInputMethod{
+      .keycode = evdev_code, .pressed = pressed});
 }
 
 HeardComposition CompositionOf(const wire::HostLineComposition& line) {

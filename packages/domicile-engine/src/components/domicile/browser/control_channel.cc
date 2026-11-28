@@ -24,6 +24,7 @@
 #include "base/logging.h"
 #include "base/no_destructor.h"
 #include "base/notreached.h"
+#include "base/numerics/safe_conversions.h"
 #include "base/task/bind_post_task.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/types/expected.h"
@@ -40,6 +41,7 @@
 #include "components/domicile/common/domicile_scheme.h"
 #include "components/domicile/common/host_lines.h"
 #include "components/domicile/common/theme.h"
+#include "components/domicile/common/written_lines.h"
 #include "net/base/net_errors.h"
 #include "ui/gfx/geometry/point_f.h"
 
@@ -77,25 +79,16 @@ std::string Line(const base::DictValue& message) {
 
 // `desk_cursor`: the pointer on screen, or no `image` while it is hidden.
 base::DictValue DeskCursorMessage(const ui::DeskCursorImage& image) {
-  base::DictValue message;
-  message.Set("type", "desk_cursor");
-  if (image.hidden()) {
-    return message;
+  wire::ChromeLineDeskCursor line;
+  if (!image.hidden()) {
+    line.image = wire::CursorImage{
+        .bgra = base::Base64Encode(image.bgra),
+        .hotspot = {image.hotspot.x(), image.hotspot.y()},
+        .scale = image.scale,
+        .size = {base::checked_cast<uint32_t>(image.size.width()),
+                 base::checked_cast<uint32_t>(image.size.height())}};
   }
-  const auto pair = [](int x, int y) {
-    base::ListValue list;
-    list.Append(x);
-    list.Append(y);
-    return list;
-  };
-  message.Set(
-      "image",
-      base::DictValue()
-          .Set("size", pair(image.size.width(), image.size.height()))
-          .Set("hotspot", pair(image.hotspot.x(), image.hotspot.y()))
-          .Set("scale", static_cast<double>(image.scale))
-          .Set("bgra", base::Base64Encode(image.bgra)));
-  return message;
+  return wire::WriteLine(line);
 }
 
 ui::NativeGestureKind GestureKindFromMojo(mojom::GestureKind kind) {
@@ -312,16 +305,10 @@ void ControlChannel::OnConnect(int result) {
   // The handshake, which the page used to send and the browser now owns. A
   // compositor that disagrees about the version says so in `welcome`, and that
   // is the check this exists for.
-  base::DictValue hello;
-  hello.Set("type", "hello");
-  hello.Set("protocol_version", kProtocolVersion);
   // A checked build is much slower; the compositor tells the person.
-  hello.Set("checked", DCHECK_IS_ON());
-  std::vector<std::string> greeting;
-  std::string line;
-  if (base::JSONWriter::Write(hello, &line)) {
-    greeting.push_back(line);
-  }
+  std::vector<std::string> greeting = {Line(wire::WriteLine(
+      wire::ChromeLineHello{.checked = DCHECK_IS_ON(),
+                            .protocol_version = kProtocolVersion}))};
   // Then the pointer as it is, which the compositor otherwise hears only
   // when it next changes.
   if (const std::optional<ui::DeskCursorImage> cursor =
@@ -376,10 +363,9 @@ void ControlChannel::OnHungUp() {
   std::set<std::string> apps;
   apps.swap(open_apps_);
   for (const std::string& app_id : apps) {
-    base::DictValue closed;
-    closed.Set("type", "app_closed");
-    closed.Set("app_id", app_id);
-    DispatchLine(Line(closed), /*from_compositor=*/false);
+    DispatchLine(
+        Line(wire::WriteLine(wire::HostLineAppClosed{.app_id = app_id})),
+        /*from_compositor=*/false);
   }
 
   LOG(WARNING) << "domicile: the compositor on " << socket_path_
@@ -432,23 +418,10 @@ void ControlChannel::Spawn(const std::vector<std::string>& command,
     return;
   }
 
-  base::ListValue argv;
-  for (const std::string& argument : command) {
-    argv.Append(argument);
-  }
-  base::DictValue message;
-  message.Set("type", "spawn");
-  message.Set("command", std::move(argv));
-  // Left out for none, as a compositor before it expects.
-  if (!from.empty()) {
-    message.Set("from", from);
-  }
-
-  std::string line;
-  if (!base::JSONWriter::Write(message, &line)) {
-    return;
-  }
-  Send(line);
+  // `from` is left out for none, as a compositor before it expects.
+  SendMessage(wire::WriteLine(wire::ChromeLineSpawn{
+      .command = command,
+      .from = from.empty() ? std::nullopt : std::make_optional(from)}));
 }
 
 void ControlChannel::SendMessage(base::DictValue message) {
@@ -1182,20 +1155,16 @@ void ControlChannel::OnRead(int result) {
   ReadLoop();
 }
 
-void ControlChannel::Track(const base::DictValue& message) {
-  const std::string& type = *message.FindString("type");
-  if (type == "app_appeared" || type == "popup_placed" ||
-      type == "app_closed") {
-    if (const std::string* app_id = message.FindString("app_id")) {
-      if (type == "app_closed") {
-        open_apps_.erase(*app_id);
-      } else {
-        open_apps_.insert(*app_id);
-      }
-    }
-    return;
+void ControlChannel::Track(const wire::HostLine& line) {
+  if (const auto* appeared = std::get_if<wire::HostLineAppAppeared>(&line)) {
+    open_apps_.insert(appeared->app_id);
+  } else if (const auto* placed =
+                 std::get_if<wire::HostLinePopupPlaced>(&line)) {
+    open_apps_.insert(placed->app_id);
+  } else if (const auto* closed =
+                 std::get_if<wire::HostLineAppClosed>(&line)) {
+    open_apps_.erase(closed->app_id);
   }
-  calls_.Heard(message);
 }
 
 // THE ONE LINE ON THIS SOCKET THAT IS NOT THE PAGE'S, and one that is handled
@@ -1690,7 +1659,7 @@ void ControlChannel::DispatchLine(const std::string& line,
     return;
   }
   if (from_compositor) {
-    Track(message);
+    calls_.Heard(message);
     // Counted as it arrives, not as the page hears it, which may wait for
     // SetClient.
     if (IsConfigChangeAnswer(*type)) {
@@ -1715,6 +1684,9 @@ void ControlChannel::DispatchLine(const std::string& line,
                  << "` this engine cannot read (" << read.error()
                  << "); dropped.";
       return;
+    }
+    if (from_compositor) {
+      Track(*read);
     }
     // What is relayed to the page waits for the page to give this channel
     // somewhere. Until then it is held: the compositor answers `hello` with

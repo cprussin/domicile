@@ -7,6 +7,8 @@
 #include <variant>
 #include <vector>
 
+#include "components/domicile/common/written_lines.h"
+
 namespace domicile {
 
 namespace {
@@ -71,30 +73,15 @@ base::DictValue AgentInputReachedMessage(
     uint64_t serial,
     const std::optional<std::string>& window,
     const std::optional<std::string>& refused) {
-  base::DictValue message;
-  message.Set("type", "agent_input_reached");
-  // A double, which JSON writes with a `.0`, or in exponent form once it is
-  // large (a clock serial is); either reads back whole in the compositor, as
-  // a serial stays under 2^53.
-  message.Set("serial", static_cast<double>(serial));
-  if (window) {
-    message.Set("window", *window);
-  }
-  if (refused) {
-    message.Set("refused", *refused);
-  }
-  return message;
+  return wire::WriteLine(wire::ChromeLineAgentInputReached{
+      .refused = refused, .serial = serial, .window = window});
 }
 
 base::DictValue PersonInAgentsWindowMessage(const std::string& seat,
                                             const std::string& window,
                                             bool keyboard) {
-  base::DictValue message;
-  message.Set("type", "person_in_agents_window");
-  message.Set("seat", seat);
-  message.Set("window", window);
-  message.Set("keyboard", keyboard);
-  return message;
+  return wire::WriteLine(wire::ChromeLinePersonInAgentsWindow{
+      .keyboard = keyboard, .seat = seat, .window = window});
 }
 
 }  // namespace domicile

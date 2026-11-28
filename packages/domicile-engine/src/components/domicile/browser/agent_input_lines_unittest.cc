@@ -110,8 +110,8 @@ TEST(AgentInputLinesTest, WhatThisEngineCannotReadIsNothing) {
       R"("input":{"kind":"leave"},"barred":[3]})"));
 }
 
-// What the compositor's serde reads; its serial a double with a `.0`, which
-// packages/domicile-protocol/tests/protocol.rs reads back whole.
+// What the compositor's serde reads. A serial past an int is a double, which
+// the protocol's `whole_number` reads back whole; a small one is an int.
 TEST(AgentInputLinesTest, AnAnswerIsWrittenAsTheCompositorReadsIt) {
   EXPECT_EQ(AgentLineWritten(AgentInputReachedMessage(
                 1764040000000001u, std::string("w7"), std::nullopt)),
@@ -119,7 +119,7 @@ TEST(AgentInputLinesTest, AnAnswerIsWrittenAsTheCompositorReadsIt) {
             "\"type\":\"agent_input_reached\",\"window\":\"w7\"}");
   EXPECT_EQ(AgentLineWritten(AgentInputReachedMessage(
                 7, std::nullopt, std::string("the shell"))),
-            "{\"refused\":\"the shell\",\"serial\":7.0,"
+            "{\"refused\":\"the shell\",\"serial\":7,"
             "\"type\":\"agent_input_reached\"}");
   EXPECT_EQ(AgentLineWritten(PersonInAgentsWindowMessage("agent-3", "w7", true)),
             "{\"keyboard\":true,\"seat\":\"agent-3\","
