@@ -28,8 +28,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::config_path::is_module;
 use crate::browser_profiles::BrowserProfileList;
+use crate::config_path::is_module;
 use crate::control::{Request, Response, SettingsFiles};
 use crate::extensions::{ExtensionSettings, InstalledExtension};
 use crate::history::{BrowsingData, HistoryItem, HistoryQuery};
@@ -417,8 +417,7 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
                 Target::Config => "this desktop runs without a config file".to_string(),
                 Target::Shell => "this desktop's shell is a package, not a file".to_string(),
             })?;
-            write(&path, file, &text, files.options.as_deref(), host)
-                .map(|()| AppReply::Written)
+            write(&path, file, &text, files.options.as_deref(), host).map(|()| AppReply::Written)
         }
         AppRequest::ConfigOverrides => overrides(host, &Request::ConfigOverrides),
         AppRequest::SetConfigOverride { path, value } => {
@@ -450,9 +449,7 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
         AppRequest::LoadUnpacked { directory } => {
             let directory = absolute(&directory, host.home)?;
             match (host.ask)(&Request::LoadUnpacked { directory })? {
-                Response::LoadedUnpacked { id } => {
-                    Ok(AppReply::LoadedUnpacked { extension: id })
-                }
+                Response::LoadedUnpacked { id } => Ok(AppReply::LoadedUnpacked { extension: id }),
                 other => Err(refusal_or_surprise(other)),
             }
         }
@@ -462,13 +459,9 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
                 other => Err(refusal_or_surprise(other)),
             }
         }
-        AppRequest::ChooseFolder => {
-            (host.choose_folder)().map(|path| AppReply::Folder { path })
-        }
+        AppRequest::ChooseFolder => (host.choose_folder)().map(|path| AppReply::Folder { path }),
         AppRequest::ConfigExtensions => match (host.ask)(&Request::ConfigExtensions)? {
-            Response::ConfigExtensions { ids } => {
-                Ok(AppReply::ConfigExtensions { ids })
-            }
+            Response::ConfigExtensions { ids } => Ok(AppReply::ConfigExtensions { ids }),
             other => Err(refusal_or_surprise(other)),
         },
         AppRequest::MediaDevices => match (host.ask)(&Request::MediaDevices)? {
@@ -564,9 +557,7 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
             }
         }
         AppRequest::Monitors => match (host.ask)(&Request::Monitors)? {
-            Response::Monitors { monitors } => {
-                Ok(AppReply::Monitors { monitors })
-            }
+            Response::Monitors { monitors } => Ok(AppReply::Monitors { monitors }),
             other => Err(refusal_or_surprise(other)),
         },
         AppRequest::Agents => match (host.ask)(&Request::Agents)? {
@@ -583,7 +574,10 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
         },
         AppRequest::WebAgents => Ok(AppReply::WebAgents {
             status: host.web_status.and_then(domicile_mcp::web::WebStatus::load),
-            signed_in: host.signed_in.map(domicile_mcp::signed_in).unwrap_or_default(),
+            signed_in: host
+                .signed_in
+                .map(domicile_mcp::signed_in)
+                .unwrap_or_default(),
         }),
         AppRequest::DetailedLogging => match (host.ask)(&Request::LogLevels)? {
             Response::LogLevels { levels } => Ok(detailed(&levels)),
@@ -663,9 +657,7 @@ fn absolute(directory: &Path, home: Option<&Path>) -> Result<PathBuf, String> {
 /// The temporary changes to the config after `request`.
 fn overrides(host: &Host, request: &Request) -> Result<AppReply, String> {
     match (host.ask)(request)? {
-        Response::ConfigOverrides { overrides } => {
-            Ok(AppReply::ConfigOverrides { overrides })
-        }
+        Response::ConfigOverrides { overrides } => Ok(AppReply::ConfigOverrides { overrides }),
         other => Err(refusal_or_surprise(other)),
     }
 }

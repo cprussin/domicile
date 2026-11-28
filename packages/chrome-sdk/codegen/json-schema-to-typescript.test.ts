@@ -209,7 +209,7 @@ export type Size = number;
         { header: HEADER, only: ["Answer"], readonlyArrays: true },
       );
       expect(written).toContain("  words: readonly string[];");
-      expect(written).toContain("  lists: readonly (readonly string[])[];");
+      expect(written).toContain("  lists?: readonly (readonly string[])[];");
     });
   });
 });

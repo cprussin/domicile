@@ -14,8 +14,12 @@ pub(crate) fn both_ways(
     written: impl FnOnce(&mut SchemaGenerator) -> Vec<Schema>,
     read: impl FnOnce(&mut SchemaGenerator) -> Vec<Schema>,
 ) -> Schema {
-    let mut writing = SchemaSettings::draft2020_12().for_serialize().into_generator();
-    let mut reading = SchemaSettings::draft2020_12().for_deserialize().into_generator();
+    let mut writing = SchemaSettings::draft2020_12()
+        .for_serialize()
+        .into_generator();
+    let mut reading = SchemaSettings::draft2020_12()
+        .for_deserialize()
+        .into_generator();
     let mut messages = written(&mut writing);
     messages.extend(read(&mut reading));
     let mut definitions = writing.take_definitions(true);
