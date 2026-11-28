@@ -9,6 +9,7 @@ bun run turbo test:shell --filter=@domicile-desktop/test-architecture
 | Check | Fails on |
 |---|---|
 | `test-each-package-uses-only-what-its-layer-may.sh` | A package, Bun or Cargo, in no layer; one that uses a package its layer may not; a source file importing a workspace package its `package.json` does not list. |
+| `domicile-test-architecture`'s `cargo test` | A Rust struct whose fields fall into groups no method joins, unless `clusters.json` says why; a type `clusters.json` lists that is one group now. |
 | `test-each-package-is-one-cluster.sh` | A Bun package whose exports fall into groups that share no file, unless `clusters.json` says why; a package `clusters.json` lists that is one group now. |
 | `test-each-file-is-reached-and-only-shipped-ones-are-published.sh` | A Bun package's source file that nothing reaches; a published one that only its tests reach. |
 
@@ -74,3 +75,10 @@ split or `clusters.json` says why it is one package anyway.
   the package, such as a Panda preset.
 - A package `clusters.json` lists that is one group now fails, so the list
   only shrinks.
+
+A Rust state type is one thing the same way: its fields are joined by the
+methods that touch them through `self`, and fields no method joins are
+separate subsystems that belong in types of their own. A field only its own
+accessors touch is a leaf, no group. `domicile-test-architecture`'s
+`cargo test` checks each workspace crate's structs against `clusters.json`'s
+`types`, named `<crate>::<Type>`.

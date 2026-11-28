@@ -38,5 +38,5 @@ if (found.length > 0) {
   process.exit(1);
 }
 process.stdout.write(
-  `PASS: each of ${packages.length} packages is one cluster, but the ${split.size} clusters.json says why are\n`,
+  `PASS: ${packages.length - split.size} of ${packages.length} packages are each one cluster, and clusters.json says why each of the other ${split.size} is one package\n`,
 );
