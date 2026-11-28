@@ -17,6 +17,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "base/memory/raw_ref.h"
 #include "base/notreached.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
@@ -42,14 +43,14 @@ class Path {
   class Into {
    public:
     Into(Path& path, std::string step) : path_(path) {
-      path_.keys_.push_back(std::move(step));
+      path_->keys_.push_back(std::move(step));
     }
-    ~Into() { path_.keys_.pop_back(); }
+    ~Into() { path_->keys_.pop_back(); }
     Into(const Into&) = delete;
     Into& operator=(const Into&) = delete;
 
    private:
-    Path& path_;
+    const raw_ref<Path> path_;
   };
 
  private:
