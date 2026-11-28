@@ -193,7 +193,7 @@ Either draw them or refuse them:
 <!-- tab: React -->
 
 ```tsx
-import { PortalDialogs } from "@domicile-desktop/component-library/PortalDialogs";
+import { PortalDialogs } from "@domicile-desktop/manganese-portal-dialogs";
 import { useDomicile } from "@domicile-desktop/react/domicile-provider";
 
 // Put it anywhere in your shell.
@@ -222,7 +222,7 @@ domicile.portals.on("change", refuse);
 The full props, for a shell with monitors and keybindings of its own:
 
 ```tsx
-import { PortalDialogs } from "@domicile-desktop/component-library/PortalDialogs";
+import { PortalDialogs } from "@domicile-desktop/manganese-portal-dialogs";
 
 <PortalDialogs
   domicile={domicile}

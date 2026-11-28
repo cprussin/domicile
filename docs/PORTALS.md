@@ -10,7 +10,7 @@ Mount `PortalDialogs` once, anywhere in a React shell:
 ```tsx
 /// <reference types="@domicile-desktop/react/elements" />
 
-import { PortalDialogs } from "@domicile-desktop/component-library/PortalDialogs";
+import { PortalDialogs } from "@domicile-desktop/manganese-portal-dialogs";
 import { useDomicile } from "@domicile-desktop/react/domicile-provider";
 import { mount } from "@domicile-desktop/react/mount";
 import { useWindows } from "@domicile-desktop/react/windows";
@@ -85,7 +85,7 @@ One request channel carries all dialogs. Each interface's backend builds on it.
 | Interfaces, one crate each, that reach the compositor only through a trait of their own (`Settings` in `domicile-portal-settings`) | `packages/domicile-portal-<name>/` |
 | `portalrequests` event, `answerPortalRequest()` | `control_channel.mojom`, `modules/domicile/`; new files only, no patch |
 | Request kinds, parsed with Zod | `@domicile-desktop/sdk/portal` |
-| Ready-made dialogs for any shell | `@domicile-desktop/component-library/PortalDialogs` |
+| Ready-made dialogs for any shell | `@domicile-desktop/manganese-portal-dialogs` |
 | `parent_window` to window lookup | `zxdg_exporter_v2` / `v1` in the compositor |
 | EIS server: devices per grant, regions, translation to seat input | `packages/domicile-compositor/src/eis.rs` |
 | Interface routing | `packages/distro/share/domicile.portal`, `packages/distro/share/domicile-portals.conf` |
