@@ -260,6 +260,57 @@ source_set("wire_enums") {
   sources = [ "common/wire_enums.h" ]
 }
 
+# The compositor's lines :control_channel reads, as structs, and their reader,
+# generated from `domicile_protocol`'s JSON Schema by the SDK's
+# `codegen/generate-wire.ts`. //base only, so its tests need no browser.
+source_set("host_lines") {
+  sources = [
+    "common/host_lines.cc",
+    "common/host_lines.h",
+  ]
+
+  public_deps = [ "//base" ]
+}
+
+# The lines the engine writes, as structs, and their writer, generated beside
+# :host_lines, whose structs it reuses. //base only, for :host_lines' reason.
+source_set("written_lines") {
+  sources = [
+    "common/written_lines.cc",
+    "common/written_lines.h",
+  ]
+
+  public_deps = [
+    ":host_lines",
+    "//base",
+  ]
+}
+
+# The command socket's requests and their reader, generated from
+# domicile-launch's schema.
+source_set("command_lines") {
+  sources = [
+    "common/command_lines.cc",
+    "common/command_lines.h",
+  ]
+
+  public_deps = [ "//base" ]
+}
+
+# The command socket's replies and their writer, generated beside
+# :command_lines.
+source_set("command_replies") {
+  sources = [
+    "common/command_replies.cc",
+    "common/command_replies.h",
+  ]
+
+  public_deps = [
+    ":command_lines",
+    "//base",
+  ]
+}
+
 # Which LocalSurfaceId shows a synced frame. Wanted by the engine library,
 # which submits at it, and Blink's <app>, which embeds it.
 source_set("synced_frame") {
@@ -462,7 +513,11 @@ source_set("command_protocol") {
   ]
 
   # The names of site permissions and their settings.
-  deps = [ ":site_permissions" ]
+  deps = [
+    ":command_lines",
+    ":command_replies",
+    ":site_permissions",
+  ]
 }
 
 # Waits for the shell window's first page before `load_shell` loads into it.
@@ -1315,9 +1370,12 @@ source_set("agent_input_lines") {
   ]
 
   public_deps = [
+    ":host_lines",
     "//base",
     "//ui/gfx/geometry",
   ]
+
+  deps = [ ":written_lines" ]
 }
 
 source_set("input_method_lines") {
@@ -1327,11 +1385,15 @@ source_set("input_method_lines") {
   ]
 
   public_deps = [
+    ":host_lines",
     "//base",
     "//ui/base/ime/domicile:desk_input_method",
   ]
 
-  deps = [ "//ui/gfx/geometry" ]
+  deps = [
+    ":written_lines",
+    "//ui/gfx/geometry",
+  ]
 }
 
 source_set("line_framer") {
@@ -1402,6 +1464,7 @@ source_set("browser_profiles") {
 
   public_deps = [
     ":extension_installer",
+    ":host_lines",
     "//base",
     "//ui/base",
     "//url",
@@ -1411,14 +1474,18 @@ source_set("browser_profiles") {
 # Each extension's chrome://extensions settings -- private windows, file
 # access, user scripts, site access -- as the config and the Settings app
 # spell them, and which to set so a profile holds the config's. Its own target
-# for :extension_installer's reason. //base only.
+# for :extension_installer's reason. //base and the generated reader only.
 source_set("extension_settings") {
   sources = [
     "browser/extension_settings.cc",
     "browser/extension_settings.h",
   ]
 
-  public_deps = [ "//base" ]
+  public_deps = [
+    ":command_lines",
+    ":host_lines",
+    "//base",
+  ]
 }
 
 # How extensions' menus and commands are spelled for the shell, as JSON.
@@ -1799,6 +1866,8 @@ source_set("app_channel") {
     "//mojo/public/cpp/bindings",
     "//net",
   ]
+
+  deps = [ ":written_lines" ]
 }
 
 source_set("control_channel") {
@@ -1820,6 +1889,7 @@ source_set("control_channel") {
     ":desk_pointer_hiding",
     ":display_transform",
     ":extension_installer",
+    ":host_lines",
     ":agent_input_lines",
     ":input_method_lines",
     ":line_framer",
@@ -1841,6 +1911,8 @@ source_set("control_channel") {
     # DRM platform's cursor factory reads.
     "//ui/base/cursor/domicile:desk_cursor_theme",
   ]
+
+  deps = [ ":written_lines" ]
 }
 
 source_set("unit_tests") {
@@ -1936,6 +2008,7 @@ source_set("unit_tests") {
     "common/display_transform_unittest.cc",
     "common/edge_swipe_unittest.cc",
     "common/forwarded_keys_unittest.cc",
+    "common/host_lines_unittest.cc",
     "common/held_chords_unittest.cc",
     "common/locale_fallback_unittest.cc",
     "common/native_gesture_sequence_unittest.cc",
@@ -1999,6 +2072,7 @@ source_set("unit_tests") {
     ":extension_tray_entry",
     ":file_choice",
     ":force_dark",
+    ":host_lines",
     ":spellcheck_settings",
     ":forwarded_keys",
     ":guest_dialogs",

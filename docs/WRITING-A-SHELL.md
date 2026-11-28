@@ -232,9 +232,18 @@ export const Shell: ShellModule = mount(Taskbar);
 - `/// <reference types="@domicile-desktop/react/elements" />` types `<app>`
   and `<webview>` in JSX.
 - Hooks follow the desktop's state: `useWindows`, `useFocusedWindow`,
-  `useDisplays`, `useAppearance`, `useIdle`, `useLocked`, and
-  `usePortalRequests` and the other portal parts. Each rerenders on change.
+  `useDisplays`, `useAppearance`, `useIdle`, `useLocked`, and the portal
+  parts. Each rerenders on change.
+- `usePortalRequests(domicile)` lists the open portal requests, each with its
+  own `answer`, for a shell that draws its dialogs itself. See
+  [Choosing dialogs](PORTALS.md#choosing-dialogs).
 - `useWatch(namespace, type, read)` follows any other attribute.
+- `useShellOptions(domicile, options)` follows the shell's
+  [options](#options).
+- For the shell's own parts: `useRequests` tracks requests to a system
+  service, `useNamedIcons` and `sharedIconTheme` read icons by name,
+  `watchHost` follows an attribute outside React, and `useProvided` reads a
+  context that must be set.
 - **Tests:** render under `<FakeDomicile fake={fake}>`
   (`@domicile-desktop/react/fake-domicile`) and drive `fake`, a
   `FakeDomicileHost`.
@@ -457,7 +466,9 @@ Each entry in `domicile.windows.list` describes one client window.
   (`document.exitPointerLock()`) when the window loses the keyboard or the
   ask goes away. Escape does not end a lock, since games use it; leaving the
   user a way out, such as a chord that moves the keyboard, is the shell's job.
-  Manganese's `followPointerLock` does all of this.
+  `followPointerLock(windows, document)` in `@domicile-desktop/sdk/pointer-lock`
+  does all of this for the window with the keyboard; in React,
+  `usePointerLock(domicile.windows)` from `@domicile-desktop/react/pointer-lock`.
 - **Pointer confinement:** for `"confine"`, call
   `pointer.confine(boxes)` with the boxes in the page that hold the pointer:
   the window's `<app>` box, or its `pointerRegion` (boxes in the window's own
@@ -466,7 +477,11 @@ Each entry in `domicile.windows.list` describes one client window.
   window moves, and `confine([])` plus `pointerConstrained(appId, false)` once
   it loses the keyboard or the ask goes away. A box may reach onto another
   monitor. Nested or headless, `confine` resolves `false` and the pointer is
-  not held. Manganese's `usePointerConfinement` does all of this.
+  not held. `usePointerConfinement(domicile, appId, box, granted)` from
+  `@domicile-desktop/react/pointer-confinement` does all of this for a window
+  drawn at `box` while it has the keyboard; pass `granted` false while the
+  shell covers it. Without React, `confinementAsk` and `confinementBoxes` in
+  `@domicile-desktop/sdk/pointer-confinement` decide when and where.
 - **Size:** the `<app>` element's layout box is the window size. The engine
   sends it to the client. Resize a window by styling its element. Set
   `resizing` on the element while the user drags an edge; see
@@ -1051,12 +1066,13 @@ watchShellOptions(domicile, options, (values) => {
   choices or limits refuse.
 - Export it from the shell's entry as `options`. The builder writes it to
   `options.json` beside `shell.js`. A prebuilt shell passes it to `shellBuild`
-  (`@domicile-desktop/component-library/vite-shell`). A shell with no
+  (`@domicile-desktop/sdk-vite`). A shell with no
   `options` export has no options.
 - `watchShellOptions(domicile, options, listener)` calls `listener` with the
   values now and on every change. A change needs no rebuild or reload.
-  manganese's React hook is `useShellOptions`
-  (`@domicile-desktop/manganese-host/useShellOptions`).
+  With React, `useShellOptions(domicile, options)`
+  (`@domicile-desktop/react/use-shell-options`) is the values, rerendering on
+  each change.
 - An option the config leaves out takes its default. An unknown key or a bad
   value is dropped and logged, so the shell starts whatever the file says.
 - The Settings app refuses to write a value the declaration refuses. A config

@@ -1,8 +1,9 @@
 // Writes the other sides of the chrome socket from `domicile-protocol`'s JSON
 // Schema, `wire/protocol.schema.json`: the e2e harness's Zod schemas of every
 // line, the SDK's of the lines its portal functions read and write and of the
-// wire's closed sets of names, and the engine's copies of those sets (see
-// `wire-enums.ts`).
+// wire's closed sets of names, the engine's copies of those sets (see
+// `wire-enums.ts`), and the engine's reader of the compositor's lines (see
+// `wire-cpp.ts`).
 //
 //   bun run generate                           # in packages/chrome-sdk
 //   bun codegen/generate-wire.ts <directory>   # each file into <directory>
@@ -18,8 +19,10 @@ import type { RootSchema } from "./json-schema";
 import { parseRootSchema } from "./json-schema";
 import { jsonSchemaToTypeScript } from "./json-schema-to-typescript";
 import { jsonSchemaToZod } from "./json-schema-to-zod";
+import type { ReaderOptions, WriterOptions } from "./wire-cpp";
+import { readerOfLines, writerOfLines } from "./wire-cpp";
 import type { WireEnum } from "./wire-enums";
-import { cppLists, idlEnum, mojomEnums } from "./wire-enums";
+import { cppLists, idlEnum, mojomEnums, withCopyright } from "./wire-enums";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const SCHEMA = path.join(
@@ -27,13 +30,34 @@ const SCHEMA = path.join(
   "packages/domicile-protocol/wire/protocol.schema.json",
 );
 
-const GENERATED = [
-  "Generated from `domicile-protocol/wire/protocol.schema.json` by",
-  "`chrome-sdk/codegen/generate-wire.ts`. Do not edit. Change",
-  "`packages/domicile-protocol`, write its schema afresh (see",
-  "`tests/schema.rs` there) and run `bun run generate` in `packages/chrome-sdk`.",
-  "",
-];
+/** A schema the outputs are generated from, and what their headers say. */
+type Source = {
+  readonly schema: string;
+  readonly generated: readonly string[];
+};
+
+const PROTOCOL: Source = {
+  generated: [
+    "Generated from `domicile-protocol/wire/protocol.schema.json` by",
+    "`chrome-sdk/codegen/generate-wire.ts`. Do not edit. Change",
+    "`packages/domicile-protocol`, write its schema afresh (see",
+    "`tests/schema.rs` there) and run `bun run generate` in `packages/chrome-sdk`.",
+    "",
+  ],
+  schema: SCHEMA,
+};
+
+const COMMAND: Source = {
+  generated: [
+    "Generated from `domicile-launch/wire/command.schema.json` by",
+    "`chrome-sdk/codegen/generate-wire.ts`. Do not edit. Change",
+    "`packages/domicile-launch/src/command.rs`, write its schema afresh (see",
+    "`tests/command_schema.rs` there) and run `bun run generate` in",
+    "`packages/chrome-sdk`.",
+    "",
+  ],
+  schema: path.join(ROOT, "packages/domicile-launch/wire/command.schema.json"),
+};
 
 /** A wire reads as a newer writer may have written: unknown keys dropped. */
 const WIRE = {
@@ -61,10 +85,173 @@ const THEME: WireEnum = {
 
 const WIRE_ENUMS = [CURSOR_SHAPE, DISPLAY_TRANSFORM, THEME];
 
+/**
+ * Closed sets of names only shells read, which the engine has no copy of.
+ * They have a file of their own: the engine's layer bundles `wire-enums.ts`,
+ * and a zod enum there is in the bundle whether or not the layer reads it.
+ */
+const SHELL_ENUMS = ["PointerConstraint"];
+
 const ENGINE = "packages/domicile-engine/src";
+
+/**
+ * The compositor's lines the engine's control channel reads into C++ structs.
+ * The rest it relays to the page as they arrived.
+ */
+const HOST_LINES: Omit<ReaderOptions, "header"> = {
+  name: "HostLine",
+  path: "components/domicile/common/host_lines.h",
+  reads: [
+    "keymap",
+    "extensions",
+    "browser_profiles",
+    "force_dark",
+    "spellcheck",
+    "input_method",
+    "agent_input",
+    "composition",
+    "key_passed",
+    "welcome",
+    "app_titled",
+    "app_desktop_id",
+    "app_inhibits_shortcuts",
+    "app_appeared",
+    "browser_toplevel_ids",
+    "app_min_size",
+    "app_max_size",
+    "popup_placed",
+    "app_resized",
+    "app_transient_for",
+    "app_anchored",
+    "app_launched_from",
+    "app_urgent",
+    "app_closed",
+    "app_cursor",
+    "app_pointer_constraint",
+    "app_presented",
+    "app_suspended",
+    "modifiers",
+    "displays",
+    "found_files",
+    "theme",
+    "windows_theme",
+    "appearance",
+    "clipboard",
+    "seats",
+    "tray",
+    "notifications",
+    "idle",
+    "locked",
+    "focus_changed",
+    "focus_requested",
+  ],
+  union: "HostMessage",
+};
+
+/**
+ * The lines the engine writes itself: to the compositor, and the
+ * `app_closed`s it tells the page when the compositor hangs up. The page's
+ * own, and those that carry what the page wrote (`system_request`,
+ * `answer_portal_request`), go as the page wrote them.
+ */
+const WRITTEN_LINES: Omit<WriterOptions, "header" | "beside"> = {
+  lines: [
+    {
+      name: "ChromeLine",
+      union: "ChromeMessage",
+      writes: [
+        "hello",
+        "app_hello",
+        "spawn",
+        "desk_cursor",
+        "agent_input_reached",
+        "person_in_agents_window",
+        "text_input",
+        "key_for_input_method",
+      ],
+    },
+    { name: HOST_LINES.name, union: HOST_LINES.union, writes: ["app_closed"] },
+  ],
+  path: "components/domicile/common/written_lines.h",
+};
+
+const WRITTEN_LINES_ABOUT = [
+  "The lines the engine writes, as structs, and their writer to the JSON",
+  "their reader reads. A type the compositor's lines hold too is",
+  "`host_lines.h`'s.",
+];
+
+/** The writer, beside the reader whose types it reuses. */
+const writtenLines = (root: RootSchema, header: readonly string[]) =>
+  writerOfLines(root, {
+    ...WRITTEN_LINES,
+    beside: {
+      path: HOST_LINES.path,
+      reader: readerOfLines(root, {
+        ...HOST_LINES,
+        header: withCopyright(header),
+      }),
+    },
+    header: withCopyright(header),
+  });
+
+/** Every line of the union `name`, by its tag. */
+const linesOf = (root: RootSchema, name: string): readonly string[] => {
+  const union = root.$defs[name];
+  const tags = (union?.oneOf ?? union?.anyOf ?? []).map(
+    (line) => line.properties?.type?.const,
+  );
+  if (tags.length === 0 || tags.some((tag) => tag === undefined)) {
+    throw new Error(`${name} is not a union of lines tagged by \`type\``);
+  }
+  return tags.filter((tag): tag is string => tag !== undefined);
+};
+
+const COMMAND_NAMESPACE = "domicile::command_wire";
+
+const COMMAND_LINES_PATH = "components/domicile/common/command_lines.h";
+
+/** The engine's reader of every request the command socket carries. */
+const commandLines = (root: RootSchema, header: readonly string[]) =>
+  readerOfLines(root, {
+    header: withCopyright(header),
+    name: "Command",
+    namespace: COMMAND_NAMESPACE,
+    path: COMMAND_LINES_PATH,
+    reads: linesOf(root, "Command"),
+    union: "Command",
+  });
+
+/** The engine's writer of every reply, beside the reader of requests. */
+const commandReplies = (root: RootSchema, header: readonly string[]) =>
+  writerOfLines(root, {
+    beside: { path: COMMAND_LINES_PATH, reader: commandLines(root, header) },
+    header: withCopyright(header),
+    lines: [{ name: "Reply", union: "Reply", writes: linesOf(root, "Reply") }],
+    namespace: COMMAND_NAMESPACE,
+    path: "components/domicile/common/command_replies.h",
+  });
+
+const COMMAND_LINES_ABOUT = [
+  "The command socket's requests, as structs, and their reader: what",
+  "`domicile` asks the engine. A key it does not know is ignored.",
+];
+
+const COMMAND_REPLIES_ABOUT = [
+  "The engine's replies on the command socket, as structs, and their writer.",
+  "A type the requests hold too is `command_lines.h`'s.",
+];
+
+const HOST_LINES_ABOUT = [
+  "The compositor's lines the control channel reads, as structs, and their",
+  "reader. A key it does not know is ignored, as is an enum's name in a field",
+  "with a default, so a newer compositor can add either.",
+];
 const BLINK_MODULE = `${ENGINE}/third_party/blink/renderer/modules/domicile`;
 
 type Output = {
+  /** The schema it is generated from: the protocol's, unless another. */
+  readonly from?: Source;
   /** Where it is checked in, from the repository. */
   readonly target: string;
   /** What it holds, from the root. */
@@ -127,6 +314,15 @@ const OUTPUTS: readonly Output[] = [
   },
   {
     about: [
+      "The wire's closed sets of names that only shells read, so a shell",
+      "parses what the compositor tells it. The engine has no copy of these.",
+    ],
+    target: "packages/chrome-sdk/src/shell-wire-enums.ts",
+    write: (root, header) =>
+      jsonSchemaToZod(root, { header, only: SHELL_ENUMS, reading: WIRE }),
+  },
+  {
+    about: [
       "The lists the engine's codecs from a wire name to a `mojom` enum and back",
       "expand: `cursor_shape.h`, `display_transform.h` and `theme.h`.",
     ],
@@ -140,6 +336,54 @@ const OUTPUTS: readonly Output[] = [
     ],
     target: `${ENGINE}/components/domicile/mojom/wire_enums.mojom`,
     write: (root, header) => mojomEnums(root, WIRE_ENUMS, header),
+  },
+  {
+    about: HOST_LINES_ABOUT,
+    target: `${ENGINE}/${HOST_LINES.path}`,
+    write: (root, header) =>
+      readerOfLines(root, { ...HOST_LINES, header: withCopyright(header) })
+        .header,
+  },
+  {
+    about: HOST_LINES_ABOUT,
+    target: `${ENGINE}/${HOST_LINES.path.replace(/\.h$/, ".cc")}`,
+    write: (root, header) =>
+      readerOfLines(root, { ...HOST_LINES, header: withCopyright(header) })
+        .source,
+  },
+  {
+    about: WRITTEN_LINES_ABOUT,
+    target: `${ENGINE}/${WRITTEN_LINES.path}`,
+    write: (root, header) => writtenLines(root, header).header,
+  },
+  {
+    about: WRITTEN_LINES_ABOUT,
+    target: `${ENGINE}/${WRITTEN_LINES.path.replace(/\.h$/, ".cc")}`,
+    write: (root, header) => writtenLines(root, header).source,
+  },
+  {
+    about: COMMAND_LINES_ABOUT,
+    from: COMMAND,
+    target: `${ENGINE}/${COMMAND_LINES_PATH}`,
+    write: (root, header) => commandLines(root, header).header,
+  },
+  {
+    about: COMMAND_LINES_ABOUT,
+    from: COMMAND,
+    target: `${ENGINE}/${COMMAND_LINES_PATH.replace(/\.h$/, ".cc")}`,
+    write: (root, header) => commandLines(root, header).source,
+  },
+  {
+    about: COMMAND_REPLIES_ABOUT,
+    from: COMMAND,
+    target: `${ENGINE}/components/domicile/common/command_replies.h`,
+    write: (root, header) => commandReplies(root, header).header,
+  },
+  {
+    about: COMMAND_REPLIES_ABOUT,
+    from: COMMAND,
+    target: `${ENGINE}/components/domicile/common/command_replies.cc`,
+    write: (root, header) => commandReplies(root, header).source,
   },
   {
     about: [],
@@ -183,10 +427,20 @@ const OUTPUTS: readonly Output[] = [
 const isTypeScript = (target: string): boolean => target.endsWith(".ts");
 
 const generate = (directory: string | undefined): void => {
-  const root = parseRootSchema(JSON.parse(readFileSync(SCHEMA, "utf8")));
+  const roots = new Map(
+    [PROTOCOL, COMMAND].map((source) => [
+      source,
+      parseRootSchema(JSON.parse(readFileSync(source.schema, "utf8"))),
+    ]),
+  );
   for (const output of OUTPUTS) {
+    const from = output.from ?? PROTOCOL;
+    const root = roots.get(from);
+    if (root === undefined) {
+      throw new Error(`no schema for ${output.target}`);
+    }
     const target = path.join(ROOT, output.target);
-    const text = output.write(root, [...GENERATED, ...output.about]);
+    const text = output.write(root, [...from.generated, ...output.about]);
     writeFileSync(
       directory === undefined
         ? target

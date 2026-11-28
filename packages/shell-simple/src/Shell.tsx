@@ -5,8 +5,11 @@
 
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
-import { PortalDialogs } from "@domicile-desktop/component-library/PortalDialogs";
+import { PortalDialogs } from "@domicile-desktop/manganese-portal-dialogs";
 import { useDomicile } from "@domicile-desktop/react/domicile-provider";
+import { usePointerConfinement } from "@domicile-desktop/react/pointer-confinement";
+import { usePointerLock } from "@domicile-desktop/react/pointer-lock";
+import { useLocked } from "@domicile-desktop/react/session";
 import { APP_TAG_NAME } from "@domicile-desktop/sdk/app-element";
 import { bindKeys } from "@domicile-desktop/sdk/bind-keys";
 import type { ClientWindow } from "@domicile-desktop/sdk/desktop/windows";
@@ -121,6 +124,8 @@ export const Shell = ({
   const [windows, setWindows] = useState<readonly ShellWindow[]>([]);
   const [popups, setPopups] = useState<readonly Popup[]>([]);
   const drag = useRef<Drag | undefined>(undefined);
+  usePointerLock(domicile.windows);
+  const locked = useLocked() === true;
 
   // Handles the shell's one command. An effect event, so it reads current props
   // without rebinding the keys.
@@ -245,12 +250,7 @@ export const Shell = ({
     >
       <Keys />
       {windows.map((window) => (
-        <app
-          app-id={window.appId}
-          data-drawn={window.drawn ? "" : undefined}
-          key={window.appId}
-          style={styleOf(window)}
-        />
+        <Window key={window.appId} window={window} />
       ))}
       {popups.map((popup) => {
         const style = popupStyleOf(popup, popups, windows);
@@ -259,7 +259,55 @@ export const Shell = ({
         );
       })}
       <PortalDialogs domicile={domicile} shellChords={shellChords} />
+      {locked ? <Lock /> : undefined}
     </div>
+  );
+};
+
+/**
+ * A client's window. Holds the pointer in it for a game or VM viewer that
+ * asks, while it has the keyboard.
+ */
+const Window = ({ window }: { window: ShellWindow }) => {
+  const domicile = useDomicile();
+  const { appId, height, left, top, width } = window;
+  usePointerConfinement(
+    domicile,
+    appId,
+    { height, width, x: left, y: top },
+    true,
+  );
+  return (
+    <app
+      app-id={appId}
+      data-drawn={window.drawn ? "" : undefined}
+      style={styleOf(window)}
+    />
+  );
+};
+
+/**
+ * The lock screen: a passphrase field over every window. The compositor
+ * unlocks only for a passphrase PAM takes, and clears `locked` then.
+ */
+const Lock = () => {
+  const { session } = useDomicile();
+  return (
+    <form
+      className="lock"
+      onSubmit={(event) => {
+        event.preventDefault();
+        session.unlock(
+          String(new FormData(event.currentTarget).get("passphrase")),
+        );
+      }}
+    >
+      <label>
+        Passphrase
+        {/* biome-ignore lint/a11y/noAutofocus: the field is all there is on a locked desktop */}
+        <input autoFocus name="passphrase" type="password" />
+      </label>
+    </form>
   );
 };
 

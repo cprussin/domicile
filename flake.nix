@@ -118,7 +118,8 @@
         gst_all_1.gstreamer
         gst_all_1.gst-plugins-base
         gst_all_1.gst-plugins-good
-        # libclang, which the `pipewire` crate's bindings are generated with.
+        # libclang, which the `pipewire` crate's bindings and the engine's are
+        # generated with.
         rustPlatform.bindgenHook
       ];
 
@@ -671,17 +672,27 @@
         (name: _: builtins.pathExists (./packages + "/${name}/Cargo.toml"))
         (builtins.readDir ./packages));
 
+      # What cargo reads: the workspace, and the engine's headers, which
+      # `domicile-compositor`'s build script generates its side of the ABI
+      # from (`domicile_engine_abi::HEADERS`).
+      rustSource = pkgs.lib.fileset.toSource {
+        root = ./.;
+        fileset = pkgs.lib.fileset.unions
+          ([
+            ./Cargo.toml
+            ./Cargo.lock
+            ./packages/domicile-engine/src/components/domicile/engine/domicile_engine.h
+            ./packages/domicile-engine/src/components/domicile/engine/domicile_engine_spike.h
+          ]
+          ++ map (name: ./packages + "/${name}") rustCrates);
+      };
+
       # The relay that passes web agents' connections to desks
       # (packages/domicile-relay). It runs on a server, not a desk.
       domicileRelay = pkgs.rustPlatform.buildRustPackage {
         pname = "domicile-relay";
         version = "0.0.0";
-        src = pkgs.lib.fileset.toSource {
-          root = ./.;
-          fileset = pkgs.lib.fileset.unions
-            ([ ./Cargo.toml ./Cargo.lock ]
-              ++ map (name: ./packages + "/${name}") rustCrates);
-        };
+        src = rustSource;
         cargoLock = {
           lockFile = ./Cargo.lock;
           outputHashes."smithay-0.7.0" = "sha256-QvfEf/HKPVwPa/mwZfx8BRc+6qSAIXzEYKwcYI0miBU=";
@@ -700,12 +711,7 @@
         # Include everything cargo can reach, not only `.rs` files:
         # `include_str!` reads shaders. A narrower filter breaks with only "file
         # missing".
-        src = pkgs.lib.fileset.toSource {
-          root = ./.;
-          fileset = pkgs.lib.fileset.unions
-            ([ ./Cargo.toml ./Cargo.lock ]
-              ++ map (name: ./packages + "/${name}") rustCrates);
-        };
+        src = rustSource;
         cargoLock = {
           lockFile = ./Cargo.lock;
           # The Smithay fork `[patch.crates-io]` in `Cargo.toml` names. Update
@@ -716,7 +722,8 @@
         nativeBuildInputs = [
           pkgs.pkg-config
           pkgs.makeWrapper
-          # libclang, for the `pipewire` crate's bindings.
+          # libclang, for the `pipewire` crate's bindings and the engine's
+          # (`domicile-compositor`'s build script).
           pkgs.rustPlatform.bindgenHook
         ];
         # libxkbcommon and libpipewire are linked. Smithay's winit and EGL code
@@ -843,7 +850,7 @@
         dontFixup = true;
         outputHashMode = "recursive";
         outputHashAlgo = "sha256";
-        outputHash = "sha256-UfbDjlmpTYYyxyByqYb3axOkLIK7gF3DOHdOOUvyuQo=";
+        outputHash = "sha256-+Q0yWFs7tntgOVDbouYQ7doao9QPc6KemtAcB+zHFdU=";
       };
 
       # The production modules `shellWorkspace` ships, from
@@ -869,7 +876,7 @@
         dontFixup = true;
         outputHashMode = "recursive";
         outputHashAlgo = "sha256";
-        outputHash = "sha256-daAZ4gpwlwI+I8FMIkU3N4bMbk991e2z8oxBFLAa//Y=";
+        outputHash = "sha256-5u30S6Q2fUNCvXdwUXf1hMlAJb11bt1rrKHviJBqBDY=";
       };
 
 
@@ -3282,8 +3289,8 @@
           program = pkgs.lib.getExe script;
           meta.description =
             {
-              npm-claim = "Claim a new @domicile-desktop npm package for publish-packages.yml";
-              npm-claim-cleanup = "Remove a claimed npm package's placeholder once CI has published it";
+              npm-claim = "Claim new @domicile-desktop npm packages for publish-packages.yml";
+              npm-claim-cleanup = "Remove claimed npm packages' placeholders once CI has published them";
             }.${name};
         });
 

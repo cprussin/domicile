@@ -42,9 +42,9 @@ grep -q "under the next dist-tag" "$OUT/log" &&
   fail "publishes under next, leaving latest to releases" "$(tail -3 "$OUT/log")"
 
 MANGANESE=(
-  manganese manganese-host manganese-address manganese-bar manganese-page-requests
-  manganese-window-management manganese-launcher manganese-notifications
-  manganese-clipboard manganese-wallpaper manganese-lock
+  manganese manganese-address manganese-bar manganese-page-requests
+  manganese-browser manganese-window-management manganese-launcher
+  manganese-notifications manganese-clipboard manganese-wallpaper manganese-lock
 )
 for module in battery bluetooth brightness clock launcher-button mode network notifications sharing theme-switch tray volume workspace-switcher; do
   MANGANESE+=("manganese-bar-module-$module")
@@ -80,7 +80,7 @@ if [ -f "$manganese" ]; then
 fi
 tray="$OUT/domicile-desktop-manganese-bar-module-tray-$version.tgz"
 if [ -f "$tray" ]; then
-  [ "$(tar -xzOf "$tray" package/package.json | jq -r '.dependencies["@domicile-desktop/manganese-host"]')" = "$version" ] &&
+  [ "$(tar -xzOf "$tray" package/package.json | jq -r '.dependencies["@domicile-desktop/manganese-bar"]')" = "$version" ] &&
     ok "a bar module depends on manganese's packages of its own commit" ||
     fail "a bar module depends on manganese's packages of its own commit" "$(tar -xzOf "$tray" package/package.json | jq .dependencies)"
   tar -tzf "$tray" | grep -q '^package/styled-system/css/index.js$' &&

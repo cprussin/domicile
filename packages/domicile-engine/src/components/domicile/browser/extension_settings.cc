@@ -4,9 +4,12 @@
 #include "components/domicile/browser/extension_settings.h"
 
 #include <algorithm>
+#include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
+#include "base/notreached.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
@@ -108,6 +111,40 @@ bool IsIPv4(std::string_view host) {
          });
 }
 
+// `line`'s settings, either protocol's, with each site lowercased. Nothing
+// if a site is no host.
+template <typename Line>
+std::optional<ExtensionSettings> SettingsOf(const Line& line) {
+  ExtensionSettings into;
+  into.file_access = line.file_access;
+  into.user_scripts = line.user_scripts;
+  if (!line.site_access.has_value()) {
+    return into;
+  }
+  using Mode = std::variant_alternative_t<
+      0, std::decay_t<decltype(*line.site_access)>>;
+  if (const auto* mode = std::get_if<Mode>(&*line.site_access)) {
+    switch (*mode) {
+      case Mode::kOnClick:
+        into.site_access = SiteAccess::kOnClick;
+        return into;
+      case Mode::kAllSites:
+        into.site_access = SiteAccess::kAllSites;
+        return into;
+    }
+    NOTREACHED();
+  }
+  into.site_access = SiteAccess::kSpecificSites;
+  for (const std::string& site :
+       std::get<std::vector<std::string>>(*line.site_access)) {
+    if (!SitePattern(site)) {
+      return std::nullopt;
+    }
+    into.sites.push_back(base::ToLowerASCII(site));
+  }
+  return into;
+}
+
 void SetSwitch(base::DictValue& settings,
                const char* key,
                const std::optional<bool>& value) {
@@ -116,14 +153,7 @@ void SetSwitch(base::DictValue& settings,
   }
 }
 
-}  // namespace
-
-ExtensionSettings::ExtensionSettings() = default;
-ExtensionSettings::ExtensionSettings(const ExtensionSettings&) = default;
-ExtensionSettings& ExtensionSettings::operator=(const ExtensionSettings&) =
-    default;
-ExtensionSettings::~ExtensionSettings() = default;
-
+// One extension's settings, as ParseExtensionSettings reads each.
 std::optional<ExtensionSettings> ParseOneExtensionSettings(
     const base::DictValue& settings) {
   for (const auto [key, value] : settings) {
@@ -138,23 +168,6 @@ std::optional<ExtensionSettings> ParseOneExtensionSettings(
       !ReadSwitch(settings, kUserScripts, read.user_scripts) ||
       !ReadSiteAccess(settings, read)) {
     return std::nullopt;
-  }
-  return read;
-}
-
-std::optional<ExtensionSettingsMap> ParseExtensionSettings(
-    const base::DictValue& settings) {
-  ExtensionSettingsMap read;
-  for (const auto [id, value] : settings) {
-    if (!value.is_dict()) {
-      return std::nullopt;
-    }
-    std::optional<ExtensionSettings> one =
-        ParseOneExtensionSettings(value.GetDict());
-    if (!one) {
-      return std::nullopt;
-    }
-    read.emplace(id, *std::move(one));
   }
   return read;
 }
@@ -183,6 +196,49 @@ base::DictValue OneExtensionSettingsValue(const ExtensionSettings& settings) {
     }
   }
   return value;
+}
+
+}  // namespace
+
+ExtensionSettings::ExtensionSettings() = default;
+ExtensionSettings::ExtensionSettings(const ExtensionSettings&) = default;
+ExtensionSettings& ExtensionSettings::operator=(const ExtensionSettings&) =
+    default;
+ExtensionSettings::~ExtensionSettings() = default;
+
+std::optional<ExtensionSettingsMap> ParseExtensionSettings(
+    const base::DictValue& settings) {
+  ExtensionSettingsMap read;
+  for (const auto [id, value] : settings) {
+    if (!value.is_dict()) {
+      return std::nullopt;
+    }
+    std::optional<ExtensionSettings> one =
+        ParseOneExtensionSettings(value.GetDict());
+    if (!one) {
+      return std::nullopt;
+    }
+    read.emplace(id, *std::move(one));
+  }
+  return read;
+}
+
+std::optional<ExtensionSettingsMap> ExtensionSettingsOf(
+    const base::flat_map<std::string, wire::ExtensionSettings>& settings) {
+  ExtensionSettingsMap read;
+  for (const auto& [id, line] : settings) {
+    std::optional<ExtensionSettings> one = SettingsOf(line);
+    if (!one) {
+      return std::nullopt;
+    }
+    read.emplace(id, *std::move(one));
+  }
+  return read;
+}
+
+std::optional<ExtensionSettings> ExtensionSettingsOf(
+    const command_wire::ExtensionSettings& settings) {
+  return SettingsOf(settings);
 }
 
 base::DictValue ExtensionSettingsValue(const ExtensionSettingsMap& settings) {

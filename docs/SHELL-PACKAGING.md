@@ -179,8 +179,10 @@ it:
   app build drops it, along with all code only it reaches.
 - **`base: "./"`:** makes emitted URLs relative to Domicile's document.
 - **`cssInTheModule`:** Vite extracts imported CSS into a separate file for a
-  `<link>`, and Domicile's document has none. This repo's own version is
-  [`@domicile-desktop/component-library/vite-shell`](/packages/component-library/src/vite-shell.ts).
+  `<link>`, and Domicile's document has none.
+
+[`@domicile-desktop/sdk-vite`](/packages/sdk-vite/README.md)'s
+`shellBuild({ entry })` sets all of these but `base`.
 
 `domicile`'s builder sets all of these itself, and resolves
 `@domicile-desktop/*` and React from the running Domicile. A standalone build
@@ -286,8 +288,9 @@ domicile @domicile-desktop/manganese     # Domicile's own, prebuilt
 ## Build config
 
 `domicile` builds an entry with Vite, transpiling and bundling only. Packages
-ship their CSS prebuilt: manganese's covers all of its packages, and the
-component library's components each load the library's own.
+ship their CSS prebuilt: manganese's covers all of its packages, the
+component library's components each load the library's own, and
+`PortalDialogs` loads one for every portal dialog.
 
 To add a tool, put a `vite.config` in the entry's project (the directory with
 its `package.json`, or the entry's own directory). For Tailwind:

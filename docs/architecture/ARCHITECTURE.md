@@ -124,12 +124,12 @@ engine or Smithay:
   portal's `History`): `access`, `account`, `app-chooser`, `background`,
   `dynamic-launcher`, `email`, `file-chooser`, `inhibit`, `lockdown`,
   `notification`, `print`, `settings`, `usb` and `wallpaper`. The
-  compositor's `portals/` serves them on its bus name.
+  compositor's `portals/` serves them on its bus name. `print` also holds
+  the printing beneath its dialog: CUPS over IPP, the dialog's options in
+  GTK's and IPP's names, and Save to PDF.
 - `domicile-xdg`: the freedesktop.org specifications the desk reads:
   desktop entries and application names, `mimeapps.list` and the shared
   MIME info, icon themes, autostart entries and the XDG directories.
-- `domicile-printing`: printing for the Print portal: CUPS over IPP, the
-  shell's print options, and saving to PDF.
 - `domicile-agents`: the agents the desk lets in, such as one connected
   through `domicile mcp`, and the dialog that asks the user first. See
   [AGENTS.md](../AGENTS.md).
@@ -158,7 +158,7 @@ Outside the default members (needs Smithay and native Wayland; build in
     `Access` and `AppChooser`, which the shell draws; RemoteDesktop,
     Clipboard and InputCapture sessions; `ScreenCast`, which casts the
     windows, monitors or region the shell's picker chose; and `Print`, which sends jobs to CUPS
-    over IPP through `domicile_printing::cups`. See [PORTALS.md](../PORTALS.md).
+    over IPP through `domicile_portal_print::cups`. See [PORTALS.md](../PORTALS.md).
   - `eis.rs` serves EIS, the emulated input the RemoteDesktop and
     InputCapture portals hand out. Its input takes the engine's input path,
     so the lock refuses it.
@@ -170,18 +170,25 @@ Web side:
 
 - `packages/chrome-sdk`: the shell API (elements, the types of the desktop a
   shell is handed, measurement, input).
+- `packages/react`: React for a shell or app: mounting, the desktop as
+  context, hooks over its state, shared watches.
 - `packages/system-battery`: the battery from UPower, on the SDK's system
   calls.
 - `packages/component-library`: shared components and the Panda preset.
+- `packages/manganese-portal-dialogs`: `PortalDialogs`, which draws each portal request
+  with its dialog from a `packages/manganese-portal-dialog-<interface>` package, one per
+  portal, on the shared pieces in `packages/manganese-portal-dialog`.
 - `packages/system-apps`: installed applications and bookmarks for a
   launcher, read through the desktop's `files`, `processes` and `dbus`.
 - `packages/system-audio`: the mixer's sound server, through `pactl` and
   `parec` on the SDK's system calls.
 - `packages/domicile-builder`: builds a shell from a user's TS/JS entry.
+- `packages/sdk-vite`: the Vite config that builds a shell or app as the
+  module Domicile loads.
 - `packages/shell-manganese`: the reference desktop, composed from the
   `packages/manganese-*` libraries: the bar and one package per bar item,
-  window management, the launcher, notifications, clipboard, lock screen and
-  wallpaper.
+  window management, the browser UI, the launcher, notifications, clipboard,
+  lock screen and wallpaper.
 - `packages/shell-simple`: a desktop with only windows.
 - `packages/shell-splash`: the page shown while `domicile` builds a shell on
   first start.

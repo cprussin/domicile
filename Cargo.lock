@@ -502,6 +502,7 @@ dependencies = [
  "base64",
  "domicile-agents",
  "domicile-config",
+ "domicile-engine-abi",
  "domicile-host",
  "domicile-launch",
  "domicile-portal",
@@ -519,7 +520,6 @@ dependencies = [
  "domicile-portal-settings",
  "domicile-portal-usb",
  "domicile-portal-wallpaper",
- "domicile-printing",
  "domicile-protocol",
  "domicile-scene",
  "domicile-test-chrome",
@@ -563,6 +563,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "domicile-engine-abi"
+version = "0.0.0"
+dependencies = [
+ "bindgen",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "domicile-host"
 version = "0.0.0"
 dependencies = [
@@ -597,6 +607,7 @@ dependencies = [
  "oxc_allocator",
  "oxc_parser",
  "oxc_span",
+ "schemars",
  "serde",
  "serde_json",
  "tempfile",
@@ -759,9 +770,9 @@ version = "0.0.0"
 dependencies = [
  "domicile-host",
  "domicile-portal",
- "domicile-printing",
  "domicile-protocol",
  "tempfile",
+ "thiserror",
  "tracing",
  "zbus",
 ]
@@ -798,15 +809,6 @@ dependencies = [
  "tempfile",
  "tracing",
  "zbus",
-]
-
-[[package]]
-name = "domicile-printing"
-version = "0.0.0"
-dependencies = [
- "domicile-protocol",
- "tempfile",
- "thiserror",
 ]
 
 [[package]]
