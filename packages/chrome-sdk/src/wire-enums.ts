@@ -3,8 +3,8 @@
 // `packages/domicile-protocol`, write its schema afresh (see
 // `tests/schema.rs` there) and run `bun run generate` in `packages/chrome-sdk`.
 //
-// The wire's closed sets of names, so a shell parses what the engine hands
-// it. The engine's own copies of those it has are generated beside this.
+// The wire's closed sets of names, which the engine's own copies of are
+// generated beside this, so a shell parses what the engine hands it.
 
 import { z } from "zod";
 
@@ -77,6 +77,3 @@ export const cursorShapeSchema = z.enum([
   "zoom-in",
   "zoom-out",
 ]);
-
-/** What a client asked the pointer to do over its window. */
-export const pointerConstraintSchema = z.enum(["lock", "confine"]);
