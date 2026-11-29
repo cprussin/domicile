@@ -40,6 +40,12 @@ std::string Line(base::DictValue event) {
   return line;
 }
 
+// Whether `type` names a line read as one of `Lines`.
+template <typename... Lines>
+bool IsLineOf(std::string_view type) {
+  return ((type == electron_wire::kTypeOf<Lines>) || ...);
+}
+
 // `event`'s line, as its generated writer writes it.
 template <typename Wire>
 std::string LineOf(const Wire& event) {
@@ -1062,8 +1068,12 @@ base::expected<ElectronRequest, ElectronRefusal> ParseElectronRequest(
       return base::unexpected(ElectronRefusal{
           .why = base::StrCat({*type, ": ", read.error()}),
           .window = window,
-          .request = named("request", base::StartsWith(*type, "protocol_")),
-          .call = named("call", *type == "session_call")});
+          .request = named("request",
+                           IsLineOf<electron_wire::RequestProtocolResponse,
+                                    electron_wire::RequestProtocolData,
+                                    electron_wire::RequestProtocolEnd>(*type)),
+          .call = named("call",
+                        IsLineOf<electron_wire::RequestSessionCall>(*type))});
     }
     return std::visit(
         [](auto& read_line) { return Convert(std::move(read_line)); }, *read);
