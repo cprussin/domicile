@@ -10,7 +10,7 @@ import { z } from "zod";
 /** The mouse's back or forward button, as Electron's app-command names it. */
 export const appCommandSchema = z.enum(["browser-backward", "browser-forward"]);
 
-/** A download's DownloadItem state. Electron spells canceled "cancelled". */
+/** A download's DownloadItem state, by Electron's names. */
 export const downloadStateSchema = z.enum([
   "progressing",
   "completed",
