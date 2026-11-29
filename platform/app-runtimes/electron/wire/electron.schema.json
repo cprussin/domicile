@@ -11,7 +11,7 @@
       "type": "string"
     },
     "DownloadState": {
-      "description": "A download's DownloadItem state. Electron spells canceled \"cancelled\".",
+      "description": "A download's DownloadItem state, by Electron's names.",
       "enum": ["progressing", "completed", "canceled", "interrupted"],
       "type": "string"
     },
