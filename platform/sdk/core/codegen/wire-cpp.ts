@@ -1291,6 +1291,11 @@ export const readerOfLines = (
   const model = new Model(root);
   const roots = model.lines(options.union, options.reads, options.name);
   const { declarations, valued } = model;
+  const lines = declarations.at(-1);
+  if (lines?.kind !== "union") {
+    throw new Error(`${options.union}'s lines are not a union`);
+  }
+  const { tag } = lines;
   const guard = guardOf(options.path);
   const namespace = options.namespace ?? "domicile::wire";
   const header = `${headerComment(options.header)}
@@ -1327,6 +1332,16 @@ base::expected<${options.name}, std::string> Read${options.name}(
 
 // Whether \`type\` is a line Read${options.name} reads.
 bool Reads${options.name}(std::string_view type);
+
+// The \`${tag}\` each line Read${options.name} reads has, by its struct.
+template <typename Line>
+inline constexpr std::string_view k${pascal(tag)}Of = std::string_view();
+${roots
+  .map(
+    (struct, index) =>
+      `template <>\ninline constexpr std::string_view k${pascal(tag)}Of<${struct}> =\n    ${literal(options.reads[index] ?? "")};`,
+  )
+  .join("\n")}
 
 }  // namespace ${namespace}
 

@@ -1148,6 +1148,154 @@ base::expected<Request, std::string> ReadRequest(
 // Whether `type` is a line ReadRequest reads.
 bool ReadsRequest(std::string_view type);
 
+// The `type` each line ReadRequest reads has, by its struct.
+template <typename Line>
+inline constexpr std::string_view kTypeOf = std::string_view();
+template <>
+inline constexpr std::string_view kTypeOf<RequestHello> =
+    "hello";
+template <>
+inline constexpr std::string_view kTypeOf<RequestOpenWindow> =
+    "open_window";
+template <>
+inline constexpr std::string_view kTypeOf<RequestWindowOpenAnswer> =
+    "window_open_answer";
+template <>
+inline constexpr std::string_view kTypeOf<RequestSetViews> =
+    "set_views";
+template <>
+inline constexpr std::string_view kTypeOf<RequestLoadUrl> =
+    "load_url";
+template <>
+inline constexpr std::string_view kTypeOf<RequestFocusWindow> =
+    "focus_window";
+template <>
+inline constexpr std::string_view kTypeOf<RequestGoToIndex> =
+    "go_to_index";
+template <>
+inline constexpr std::string_view kTypeOf<RequestClearHistory> =
+    "clear_history";
+template <>
+inline constexpr std::string_view kTypeOf<RequestRemoveHistoryEntry> =
+    "remove_history_entry";
+template <>
+inline constexpr std::string_view kTypeOf<RequestNavigationListen> =
+    "navigation_listen";
+template <>
+inline constexpr std::string_view kTypeOf<RequestNavigationAnswer> =
+    "navigation_answer";
+template <>
+inline constexpr std::string_view kTypeOf<RequestUnloadAnswer> =
+    "unload_answer";
+template <>
+inline constexpr std::string_view kTypeOf<RequestEdit> =
+    "edit";
+template <>
+inline constexpr std::string_view kTypeOf<RequestReplace> =
+    "replace";
+template <>
+inline constexpr std::string_view kTypeOf<RequestFindInPage> =
+    "find_in_page";
+template <>
+inline constexpr std::string_view kTypeOf<RequestStopFindInPage> =
+    "stop_find_in_page";
+template <>
+inline constexpr std::string_view kTypeOf<RequestSetTitle> =
+    "set_title";
+template <>
+inline constexpr std::string_view kTypeOf<RequestSetHidden> =
+    "set_hidden";
+template <>
+inline constexpr std::string_view kTypeOf<RequestSetUserAgentFallback> =
+    "set_user_agent_fallback";
+template <>
+inline constexpr std::string_view kTypeOf<RequestSetWindowState> =
+    "set_window_state";
+template <>
+inline constexpr std::string_view kTypeOf<RequestFlashFrame> =
+    "flash_frame";
+template <>
+inline constexpr std::string_view kTypeOf<RequestSetIgnoreMouseEvents> =
+    "set_ignore_mouse_events";
+template <>
+inline constexpr std::string_view kTypeOf<RequestSetShape> =
+    "set_shape";
+template <>
+inline constexpr std::string_view kTypeOf<RequestClosePopupMenu> =
+    "close_popup_menu";
+template <>
+inline constexpr std::string_view kTypeOf<RequestCloseWindow> =
+    "close_window";
+template <>
+inline constexpr std::string_view kTypeOf<RequestDestroyWindow> =
+    "destroy_window";
+template <>
+inline constexpr std::string_view kTypeOf<RequestSetMenuBar> =
+    "set_menu_bar";
+template <>
+inline constexpr std::string_view kTypeOf<RequestPopupMenu> =
+    "popup_menu";
+template <>
+inline constexpr std::string_view kTypeOf<RequestShowMessageBox> =
+    "show_message_box";
+template <>
+inline constexpr std::string_view kTypeOf<RequestIpcSend> =
+    "ipc_send";
+template <>
+inline constexpr std::string_view kTypeOf<RequestIpcPost> =
+    "ipc_post";
+template <>
+inline constexpr std::string_view kTypeOf<RequestPortPost> =
+    "port_post";
+template <>
+inline constexpr std::string_view kTypeOf<RequestPortClose> =
+    "port_close";
+template <>
+inline constexpr std::string_view kTypeOf<RequestExecuteJavascript> =
+    "execute_javascript";
+template <>
+inline constexpr std::string_view kTypeOf<RequestIpcReply> =
+    "ipc_reply";
+template <>
+inline constexpr std::string_view kTypeOf<RequestHandleProtocol> =
+    "handle_protocol";
+template <>
+inline constexpr std::string_view kTypeOf<RequestUnhandleProtocol> =
+    "unhandle_protocol";
+template <>
+inline constexpr std::string_view kTypeOf<RequestProtocolResponse> =
+    "protocol_response";
+template <>
+inline constexpr std::string_view kTypeOf<RequestProtocolData> =
+    "protocol_data";
+template <>
+inline constexpr std::string_view kTypeOf<RequestProtocolEnd> =
+    "protocol_end";
+template <>
+inline constexpr std::string_view kTypeOf<RequestWebRequestListen> =
+    "web_request_listen";
+template <>
+inline constexpr std::string_view kTypeOf<RequestWebRequestAnswer> =
+    "web_request_answer";
+template <>
+inline constexpr std::string_view kTypeOf<RequestPermissionHandler> =
+    "permission_handler";
+template <>
+inline constexpr std::string_view kTypeOf<RequestPermissionAnswer> =
+    "permission_answer";
+template <>
+inline constexpr std::string_view kTypeOf<RequestDownloadAnswer> =
+    "download_answer";
+template <>
+inline constexpr std::string_view kTypeOf<RequestDownloadControl> =
+    "download_control";
+template <>
+inline constexpr std::string_view kTypeOf<RequestSessionCall> =
+    "session_call";
+template <>
+inline constexpr std::string_view kTypeOf<RequestPageCall> =
+    "page_call";
+
 }  // namespace domicile::electron_wire
 
 #endif  // COMPONENTS_DOMICILE_COMMON_ELECTRON_LINES_H_

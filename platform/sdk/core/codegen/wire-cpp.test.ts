@@ -270,6 +270,17 @@ describe("readerOfLines", () => {
     );
   });
 
+  it("names the type of each line it reads by the line's struct", () => {
+    const { header } = read(PRESENCES, ["shown"]);
+    expect(header).toContain(
+      "template <typename Line>\ninline constexpr std::string_view kTypeOf = std::string_view();",
+    );
+    expect(header).toContain(
+      'template <>\ninline constexpr std::string_view kTypeOf<TestLineShown> =\n    "shown";',
+    );
+    expect(header).not.toContain("kTypeOf<TestLineUnread>");
+  });
+
   it("reads a union flattened into a line from the line's own keys", () => {
     const { header, source } = read(FLATTENED, ["call"]);
     expect(header).toContain(
