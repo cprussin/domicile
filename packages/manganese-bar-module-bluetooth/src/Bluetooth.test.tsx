@@ -6,8 +6,8 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { css } from "../styled-system/css";
 import { Bluetooth } from "./Bluetooth";
-import { heldActions } from "./held-actions";
-import { heldBluetooth, heldHardware, reading } from "./held-bluetooth";
+import { heldActions } from "./held-actions.fixture";
+import { heldBluetooth, heldHardware, reading } from "./held-bluetooth.fixture";
 
 /** A check that never answers, for tests about BlueZ alone. */
 const UNCHECKED = heldHardware().hardware;
