@@ -76,6 +76,8 @@
         # hook exports `NIX_SSL_CERT_FILE` to fix that. Setting `SSL_CERT_FILE`
         # on the shell does not work: nix drops it.
         cacert
+        # gpg, which the security gate's tests sign and verify with.
+        gnupg
       ];
 
       # Native libraries the compositor needs: Smithay's Wayland stack, plus GL
@@ -875,7 +877,7 @@
         dontFixup = true;
         outputHashMode = "recursive";
         outputHashAlgo = "sha256";
-        outputHash = "sha256-G0ulrCUOawVkAnvGTEhEGbnrcV3hIZyhQ08N9Ngwqjk=";
+        outputHash = "sha256-Fhweg3tBvp8DR7OaM5V2PJyq165rx+8tM6whug1iKpQ=";
       };
 
       # `distro/shell-workspace.sh` and the script it lists manifests with.
@@ -910,7 +912,7 @@
         dontFixup = true;
         outputHashMode = "recursive";
         outputHashAlgo = "sha256";
-        outputHash = "sha256-RQtSYztNsyWTODFr5yoEYJr/b2TdvTPWKPwRNADfXkg=";
+        outputHash = "sha256-cdGR6QEqW6MVtarCmG65Wn6+YgTdWAQQJhckcU9+xYY=";
       };
 
 
@@ -1800,6 +1802,11 @@
         # screen, and the fallback is logged as an error. See
         # docs/architecture/A-DESKTOP-ON-A-TTY.md#software-output.
         #
+        # foot starts as soon as the desktop takes clients, so it draws its one
+        # frame while the engine is still on the GPU, which the compositor here
+        # (no EGL) cannot copy to. The frame shows only if it is kept for the
+        # fallback.
+        #
         # Runs the pinned engine, as `tty-on-a-card-with-no-3d` does.
         tty-with-an-engine-that-fell-back-to-the-cpu = pkgs.testers.runNixOSTest {
           name = "tty-with-an-engine-that-fell-back-to-the-cpu";
@@ -1848,18 +1855,18 @@
             def the_desktop_shows_a_window():
                 machine.wait_until_succeeds("ls /run/user/1000/wayland-[0-9]", timeout=dt.timedelta(seconds=120))
 
-                def page_is_up(_):
-                    shares = colors_on_the_screen("desk")
-                    color = max(shares, key=lambda color: shares[color])
-                    return shares[color] > 0.5 and color != (0, 0, 0)
-                retry(page_is_up, timeout=dt.timedelta(seconds=300))
-
                 machine.succeed(
                     "su alice -c 'XDG_RUNTIME_DIR=/run/user/1000 "
                     "WAYLAND_DISPLAY=$(basename $(ls /run/user/1000/wayland-[0-9] | head -1)) "
                     "foot --override=colors-dark.background=3366cc "
                     "--override=colors-light.background=3366cc "
                     "--window-size-pixels=400x300 sleep 600' >/tmp/foot.log 2>&1 &")
+
+                def page_is_up(_):
+                    shares = colors_on_the_screen("desk")
+                    color = max(shares, key=lambda color: shares[color])
+                    return shares[color] > 0.5 and color != (0, 0, 0)
+                retry(page_is_up, timeout=dt.timedelta(seconds=300))
 
                 def window_is_up(_):
                     return colors_on_the_screen("window").get((0x33, 0x66, 0xCC), 0) > 0.04
@@ -1882,6 +1889,8 @@
                     "| sort | uniq -c | sort -rn | head -12 | cut -c1-220 || true",
                     "grep -E 'FATAL|Check failed|ERROR:' /tmp/domicile.log | tail -8 | cut -c1-220 || true",
                     "grep -E ' (WARN|ERROR) ' /tmp/domicile.log | tail -6 | cut -c1-200 || true",
+                    "grep -E 'toplevel created|toplevel drew|kept frame|window is blank|will be blank|"
+                    "Switching to software|ProduceMemory' /tmp/domicile.log | tail -8 | cut -c1-200 || true",
                     "tail -3 /tmp/foot.log | cut -c1-160",
                 ]:
                     print(f"$ {command}")
@@ -3309,6 +3318,21 @@
             program = pkgs.lib.getExe script;
             meta.description = "Build domicile-desktop.com from this commit and serve it on localhost";
           };
+        # `nix run github:cprussin/domicile#approve -- <pull request>` signs a
+        # security gate approval of its head (test/security/README.md).
+        approve =
+          let
+            script = pkgs.writeShellApplication {
+              name = "approve";
+              runtimeInputs = [ pkgs.gh pkgs.gnupg pkgs.gnused ];
+              text = builtins.readFile ./test/security/scripts/approve.sh;
+            };
+          in
+          {
+            type = "app";
+            program = pkgs.lib.getExe script;
+            meta.description = "Sign a security gate approval of a pull request's head with your GPG key";
+          };
         # No `engine` app: running it would only start bare Chromium. Use
         # `nix build .#engine`.
       } // pkgs.lib.genAttrs [ "npm-claim" "npm-claim-cleanup" ] (name:
@@ -3317,7 +3341,8 @@
             inherit name;
             # npm: bun has no `dist-tag` or `unpublish`.
             runtimeInputs = [ pkgs.nodejs_24 pkgs.jq ];
-            text = builtins.readFile ./.github/scripts/${name}.sh;
+            # The scripts source it beside them when run from the tree.
+            text = "NPM_OTP_LIB=${./.github/scripts/npm-otp.sh}\n" + builtins.readFile ./.github/scripts/${name}.sh;
           };
         in
         {
@@ -3325,7 +3350,7 @@
           program = pkgs.lib.getExe script;
           meta.description =
             {
-              npm-claim = "Claim new @domicile-desktop npm packages for publish-packages.yml";
+              npm-claim = "Claim new @domicile-desktop npm packages for publish-packages.yml, asking for npm one-time codes";
               npm-claim-cleanup = "Remove claimed npm packages' placeholders once CI has published them";
             }.${name};
         });
