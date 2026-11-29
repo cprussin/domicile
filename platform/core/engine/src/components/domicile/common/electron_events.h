@@ -765,8 +765,6 @@ enum class ConsoleLevel {
 
 // console-message.
 struct EventConsoleMessage {
-  // The window.
-  int32_t window = 0;
   // Its level.
   ConsoleLevel level;
   // Its line.
@@ -775,6 +773,8 @@ struct EventConsoleMessage {
   std::string message;
   // Its script's URL.
   std::string source;
+  // The window.
+  int32_t window = 0;
 
   friend bool operator==(const EventConsoleMessage&,
                          const EventConsoleMessage&) = default;
@@ -783,14 +783,14 @@ struct EventConsoleMessage {
 // preload-error: what the preload threw, or a SyntaxError for one that did not
 // compile.
 struct EventPreloadError {
-  // The window.
-  int32_t window = 0;
   // Its message.
   std::string message;
   // Its name.
   std::string name;
   // Its stack; "" for a thrown value with none.
   std::string stack;
+  // The window.
+  int32_t window = 0;
 
   friend bool operator==(const EventPreloadError&,
                          const EventPreloadError&) = default;
@@ -798,10 +798,10 @@ struct EventPreloadError {
 
 // unresponsive, and responsive once the page answers again.
 struct EventResponsive {
-  // The window.
-  int32_t window = 0;
   // Whether it answers.
   bool responsive = false;
+  // The window.
+  int32_t window = 0;
 
   friend bool operator==(const EventResponsive&,
                          const EventResponsive&) = default;
@@ -809,10 +809,10 @@ struct EventResponsive {
 
 // enter- and leave-html-full-screen.
 struct EventHtmlFullscreen {
-  // The window.
-  int32_t window = 0;
   // Whether full screen.
   bool fullscreen = false;
+  // The window.
+  int32_t window = 0;
 
   friend bool operator==(const EventHtmlFullscreen&,
                          const EventHtmlFullscreen&) = default;
@@ -820,10 +820,10 @@ struct EventHtmlFullscreen {
 
 // media-started-playing, and media-paused.
 struct EventMediaPlaying {
-  // The window.
-  int32_t window = 0;
   // Whether playing.
   bool playing = false;
+  // The window.
+  int32_t window = 0;
 
   friend bool operator==(const EventMediaPlaying&,
                          const EventMediaPlaying&) = default;
@@ -831,30 +831,30 @@ struct EventMediaPlaying {
 
 // audio-state-changed.
 struct EventAudible {
-  // The window.
-  int32_t window = 0;
   // Whether audible.
   bool audible = false;
+  // The window.
+  int32_t window = 0;
 
   friend bool operator==(const EventAudible&, const EventAudible&) = default;
 };
 
 // page-favicon-updated.
 struct EventFavicons {
-  // The window.
-  int32_t window = 0;
   // The icons' URLs.
   std::vector<std::string> urls;
+  // The window.
+  int32_t window = 0;
 
   friend bool operator==(const EventFavicons&, const EventFavicons&) = default;
 };
 
 // update-target-url: the link under the pointer.
 struct EventTargetUrl {
-  // The window.
-  int32_t window = 0;
   // The link; "" for none.
   std::string url;
+  // The window.
+  int32_t window = 0;
 
   friend bool operator==(const EventTargetUrl&,
                          const EventTargetUrl&) = default;
@@ -873,10 +873,10 @@ struct EventZoomAsked {
 
 // did-change-theme-color.
 struct EventThemeColor {
-  // The window.
-  int32_t window = 0;
   // The color as "#RRGGBB". Left out for none.
   std::optional<std::string> color;
+  // The window.
+  int32_t window = 0;
 
   friend bool operator==(const EventThemeColor&,
                          const EventThemeColor&) = default;
@@ -884,8 +884,6 @@ struct EventThemeColor {
 
 // cursor-changed. A custom one also has its picture.
 struct EventCursorChanged {
-  // The window.
-  int32_t window = 0;
   // Its type, by Electron's name.
   std::string cursor;
   // A custom one's height.
@@ -900,6 +898,8 @@ struct EventCursorChanged {
   std::optional<double> scale;
   // A custom one's width.
   std::optional<int32_t> width;
+  // The window.
+  int32_t window = 0;
 
   friend bool operator==(const EventCursorChanged&,
                          const EventCursorChanged&) = default;
@@ -907,12 +907,12 @@ struct EventCursorChanged {
 
 // preferred-size-changed, after enable_preferred_size_mode.
 struct EventPreferredSize {
-  // The window.
-  int32_t window = 0;
   // Its height.
   int32_t height = 0;
   // Its width.
   int32_t width = 0;
+  // The window.
+  int32_t window = 0;
 
   friend bool operator==(const EventPreferredSize&,
                          const EventPreferredSize&) = default;
@@ -920,12 +920,12 @@ struct EventPreferredSize {
 
 // content-bounds-updated: the page called window.resizeTo, moveTo or the like.
 struct EventContentBounds {
-  // The window.
-  int32_t window = 0;
   // Its height.
   int32_t height = 0;
   // Its width.
   int32_t width = 0;
+  // The window.
+  int32_t window = 0;
   // Its left.
   int32_t x = 0;
   // Its top.
@@ -971,12 +971,12 @@ struct KeyInput {
 
 // before-input-event, while the app listens: the key waits for input_answer.
 struct EventBeforeInput {
-  // The window.
-  int32_t window = 0;
   // Its ask, from 1.
   int32_t ask = 0;
   // The key.
   KeyInput input;
+  // The window.
+  int32_t window = 0;
 
   friend bool operator==(const EventBeforeInput&,
                          const EventBeforeInput&) = default;
@@ -1024,12 +1024,12 @@ struct InputEvent {
 
 // before-mouse-event, while the app listens: the event waits for input_answer.
 struct EventBeforeMouse {
-  // The window.
-  int32_t window = 0;
   // Its ask, from 1.
   int32_t ask = 0;
   // The mouse event.
   InputEvent mouse;
+  // The window.
+  int32_t window = 0;
 
   friend bool operator==(const EventBeforeMouse&,
                          const EventBeforeMouse&) = default;
@@ -1037,10 +1037,10 @@ struct EventBeforeMouse {
 
 // input-event, while the app listens: an input event that reached the page.
 struct EventInputEvent {
-  // The window.
-  int32_t window = 0;
   // The event.
   InputEvent event;
+  // The window.
+  int32_t window = 0;
 
   friend bool operator==(const EventInputEvent&,
                          const EventInputEvent&) = default;

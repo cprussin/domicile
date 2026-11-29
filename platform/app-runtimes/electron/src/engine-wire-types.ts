@@ -875,45 +875,45 @@ export type ElectronRequest =
       method: "debugger_detach";
     }
   | {
-      type: "listen_input";
-      /** The window. */
-      window: number;
       /** input-event. */
       events: boolean;
       /** before-input-event. */
       keys: boolean;
       /** before-mouse-event. */
       mouse: boolean;
-    }
-  | {
-      type: "input_answer";
+      type: "listen_input";
       /** The window. */
       window: number;
+    }
+  | {
       /** The before_input's or before_mouse's ask, from 1. */
       ask: number;
       /** Whether a listener prevented it. */
       prevent: boolean;
+      type: "input_answer";
+      /** The window. */
+      window: number;
     }
   | {
+      /** The event. */
+      event: SyntheticInput;
       type: "send_input_event";
       /** The window. */
       window: number;
-      /** The event. */
-      event: SyntheticInput;
     }
   | {
+      /** Whether muted. */
+      muted: boolean;
       type: "set_audio_muted";
       /** The window. */
       window: number;
-      /** Whether muted. */
-      muted: boolean;
     }
   | {
+      /** Whether ignored. */
+      ignore: boolean;
       type: "set_ignore_menu_shortcuts";
       /** The window. */
       window: number;
-      /** Whether ignored. */
-      ignore: boolean;
     }
   | {
       type: "enable_preferred_size_mode";
@@ -922,10 +922,10 @@ export type ElectronRequest =
     }
   | {
       type: "set_page_user_agent";
-      /** The window. */
-      window: number;
       /** The user agent; "" for its session's again. */
       user_agent: string;
+      /** The window. */
+      window: number;
     };
 
 /** navigationHistory.restore: the history a page opens with and the entry it shows. */
@@ -955,6 +955,19 @@ export type HostResolverSource =
 
 /** setImageAnimationPolicy's policy. */
 export type ImageAnimationPolicy = "animate" | "animate_once" | "no_animation";
+
+/** webContents.sendInputEvent's kinds of event. */
+export type InputType =
+  | "keyDown"
+  | "keyUp"
+  | "char"
+  | "mouseDown"
+  | "mouseUp"
+  | "mouseMove"
+  | "mouseEnter"
+  | "mouseLeave"
+  | "contextMenu"
+  | "mouseWheel";
 
 /** One entry of a menu the shell draws, with only what it shows. */
 export type MenuEntry = {
@@ -987,6 +1000,9 @@ export type MenuItemType =
 
 /** The kind of box dialog.showMessageBox asks for, which picks its icon. */
 export type MessageBoxType = "none" | "info" | "error" | "question" | "warning";
+
+/** A mouse button, by Electron's name. */
+export type MouseButton = "left" | "middle" | "right";
 
 /** Node.js in a window's page, as Electron gives a window that isn't sandboxed: its preload loads through Node's require, in its own world, or in the page's without context isolation. */
 export type Node = {
@@ -1023,54 +1039,6 @@ export type StopFindAction =
   | "clear_selection"
   | "keep_selection"
   | "activate_selection";
-
-/** Where a window holds one of its views, in CSS pixels from the top left of the window's page, as the app asked: the shell lays the view out there or elsewhere. */
-export type ViewPlacement = {
-  height: number;
-  hidden?: boolean | undefined;
-  width: number;
-  /** The view's number. */
-  window: number;
-  x: number;
-  y: number;
-};
-
-/** A session.webRequest event, in the order a request meets them. */
-export type WebRequestEvent =
-  | "before_request"
-  | "before_send_headers"
-  | "send_headers"
-  | "headers_received"
-  | "response_started"
-  | "before_redirect"
-  | "completed"
-  | "error_occurred";
-
-/** setWebRTCIPHandlingPolicy's policy. */
-export type WebRtcIpPolicy =
-  | "default"
-  | "default_public_interface_only"
-  | "default_public_and_private_interfaces"
-  | "disable_non_proxied_udp";
-
-/** Whether the app's setWindowOpenHandler lets a page's new window open. */
-export type WindowOpenAction = "allow" | "deny";
-
-/** A mouse button, by Electron's name. */
-export type MouseButton = "left" | "middle" | "right";
-
-/** webContents.sendInputEvent's kinds of event. */
-export type InputType =
-  | "keyDown"
-  | "keyUp"
-  | "char"
-  | "mouseDown"
-  | "mouseUp"
-  | "mouseMove"
-  | "mouseEnter"
-  | "mouseLeave"
-  | "contextMenu"
-  | "mouseWheel";
 
 /** webContents.sendInputEvent's event. What a kind of event does not have is left out. */
 export type SyntheticInput = {
@@ -1109,3 +1077,35 @@ export type SyntheticInput = {
   /** Where in the page. */
   y?: number | undefined;
 };
+
+/** Where a window holds one of its views, in CSS pixels from the top left of the window's page, as the app asked: the shell lays the view out there or elsewhere. */
+export type ViewPlacement = {
+  height: number;
+  hidden?: boolean | undefined;
+  width: number;
+  /** The view's number. */
+  window: number;
+  x: number;
+  y: number;
+};
+
+/** A session.webRequest event, in the order a request meets them. */
+export type WebRequestEvent =
+  | "before_request"
+  | "before_send_headers"
+  | "send_headers"
+  | "headers_received"
+  | "response_started"
+  | "before_redirect"
+  | "completed"
+  | "error_occurred";
+
+/** setWebRTCIPHandlingPolicy's policy. */
+export type WebRtcIpPolicy =
+  | "default"
+  | "default_public_interface_only"
+  | "default_public_and_private_interfaces"
+  | "disable_non_proxied_udp";
+
+/** Whether the app's setWindowOpenHandler lets a page's new window open. */
+export type WindowOpenAction = "allow" | "deny";

@@ -48,63 +48,63 @@ using electron_wire::WriteLine;
 // report.
 base::DictValue Written(int window, const ElectronConsoleMessage& message) {
   return WriteLine(
-      electron_wire::EventConsoleMessage{.window = window,
-                                         .level = message.level,
+      electron_wire::EventConsoleMessage{.level = message.level,
                                          .line = message.line,
                                          .message = message.message,
-                                         .source = message.source});
+                                         .source = message.source,
+                                         .window = window});
 }
 
 base::DictValue Written(int window, const ElectronPreloadError& error) {
-  return WriteLine(electron_wire::EventPreloadError{.window = window,
-                                                    .message = error.message,
+  return WriteLine(electron_wire::EventPreloadError{.message = error.message,
                                                     .name = error.name,
-                                                    .stack = error.stack});
+                                                    .stack = error.stack,
+                                                    .window = window});
 }
 
 base::DictValue Written(int window, const ElectronResponsive& responsive) {
   return WriteLine(electron_wire::EventResponsive{
-      .window = window, .responsive = responsive.responsive});
+      .responsive = responsive.responsive, .window = window});
 }
 
 base::DictValue Written(int window, const ElectronHtmlFullscreen& fullscreen) {
   return WriteLine(electron_wire::EventHtmlFullscreen{
-      .window = window, .fullscreen = fullscreen.fullscreen});
+      .fullscreen = fullscreen.fullscreen, .window = window});
 }
 
 base::DictValue Written(int window, const ElectronMediaPlaying& media) {
-  return WriteLine(electron_wire::EventMediaPlaying{.window = window,
-                                                    .playing = media.playing});
+  return WriteLine(electron_wire::EventMediaPlaying{.playing = media.playing,
+                                                    .window = window});
 }
 
 base::DictValue Written(int window, const ElectronAudible& audible) {
-  return WriteLine(electron_wire::EventAudible{.window = window,
-                                               .audible = audible.audible});
+  return WriteLine(electron_wire::EventAudible{.audible = audible.audible,
+                                               .window = window});
 }
 
 base::DictValue Written(int window, const ElectronFavicons& favicons) {
   return WriteLine(
-      electron_wire::EventFavicons{.window = window, .urls = favicons.urls});
+      electron_wire::EventFavicons{.urls = favicons.urls, .window = window});
 }
 
 base::DictValue Written(int window, const ElectronTargetUrl& target) {
   return WriteLine(
-      electron_wire::EventTargetUrl{.window = window, .url = target.url});
+      electron_wire::EventTargetUrl{.url = target.url, .window = window});
 }
 
 base::DictValue Written(int window, const ElectronZoomAsked& zoom) {
   return WriteLine(
-      electron_wire::EventZoomAsked{.window = window, .zoom_in = zoom.zoom_in});
+      electron_wire::EventZoomAsked{.zoom_in = zoom.zoom_in, .window = window});
 }
 
 base::DictValue Written(int window, const ElectronThemeColor& theme) {
   return WriteLine(
-      electron_wire::EventThemeColor{.window = window, .color = theme.color});
+      electron_wire::EventThemeColor{.color = theme.color, .window = window});
 }
 
 base::DictValue Written(int window, const ElectronCursor& cursor) {
-  electron_wire::EventCursorChanged event{.window = window,
-                                          .cursor = cursor.cursor};
+  electron_wire::EventCursorChanged event{.cursor = cursor.cursor,
+                                          .window = window};
   if (cursor.custom.has_value()) {
     event.height = cursor.custom->height;
     event.hotspot_x = cursor.custom->hotspot_x;
@@ -118,30 +118,30 @@ base::DictValue Written(int window, const ElectronCursor& cursor) {
 
 base::DictValue Written(int window, const ElectronPreferredSize& size) {
   return WriteLine(electron_wire::EventPreferredSize{
-      .window = window, .height = size.height, .width = size.width});
+      .height = size.height, .width = size.width, .window = window});
 }
 
 base::DictValue Written(int window, const ElectronContentBounds& bounds) {
-  return WriteLine(electron_wire::EventContentBounds{.window = window,
-                                                     .height = bounds.height,
+  return WriteLine(electron_wire::EventContentBounds{.height = bounds.height,
                                                      .width = bounds.width,
                                                      .x = bounds.x,
-                                                     .y = bounds.y});
+                                                     .y = bounds.y,
+                                                     .window = window});
 }
 
 base::DictValue Written(int window, const ElectronBeforeInput& input) {
   return WriteLine(electron_wire::EventBeforeInput{
-      .window = window, .ask = input.ask, .input = input.input});
+      .ask = input.ask, .input = input.input, .window = window});
 }
 
 base::DictValue Written(int window, const ElectronBeforeMouse& mouse) {
   return WriteLine(electron_wire::EventBeforeMouse{
-      .window = window, .ask = mouse.ask, .mouse = mouse.mouse});
+      .ask = mouse.ask, .mouse = mouse.mouse, .window = window});
 }
 
 base::DictValue Written(int window, const ElectronInputEvent& input) {
   return WriteLine(
-      electron_wire::EventInputEvent{.window = window, .event = input.event});
+      electron_wire::EventInputEvent{.event = input.event, .window = window});
 }
 
 }  // namespace

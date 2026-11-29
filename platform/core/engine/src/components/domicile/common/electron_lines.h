@@ -1350,14 +1350,14 @@ struct RequestPageCall {
 // Which of before-input-event, before-mouse-event and input-event the page's
 // webContents has listeners for.
 struct RequestListenInput {
-  // The window.
-  int32_t window = 0;
   // input-event.
   bool events = false;
   // before-input-event.
   bool keys = false;
   // before-mouse-event.
   bool mouse = false;
+  // The window.
+  int32_t window = 0;
 
   friend bool operator==(const RequestListenInput&,
                          const RequestListenInput&) = default;
@@ -1366,12 +1366,12 @@ struct RequestListenInput {
 // A before_input's or before_mouse's listeners ran: whether one prevented the
 // event. Answered in the order asked.
 struct RequestInputAnswer {
-  // The window.
-  int32_t window = 0;
   // The before_input's or before_mouse's ask, from 1.
   int32_t ask = 0;
   // Whether a listener prevented it.
   bool prevent = false;
+  // The window.
+  int32_t window = 0;
 
   friend bool operator==(const RequestInputAnswer&,
                          const RequestInputAnswer&) = default;
@@ -1446,10 +1446,10 @@ struct SyntheticInput {
 
 // webContents.sendInputEvent.
 struct RequestSendInputEvent {
-  // The window.
-  int32_t window = 0;
   // The event.
   SyntheticInput event;
+  // The window.
+  int32_t window = 0;
 
   friend bool operator==(const RequestSendInputEvent&,
                          const RequestSendInputEvent&) = default;
@@ -1457,10 +1457,10 @@ struct RequestSendInputEvent {
 
 // webContents.setAudioMuted.
 struct RequestSetAudioMuted {
-  // The window.
-  int32_t window = 0;
   // Whether muted.
   bool muted = false;
+  // The window.
+  int32_t window = 0;
 
   friend bool operator==(const RequestSetAudioMuted&,
                          const RequestSetAudioMuted&) = default;
@@ -1469,10 +1469,10 @@ struct RequestSetAudioMuted {
 // webContents.setIgnoreMenuShortcuts: the shell hears none of the keys the page
 // leaves, which run the menu bar's accelerators.
 struct RequestSetIgnoreMenuShortcuts {
-  // The window.
-  int32_t window = 0;
   // Whether ignored.
   bool ignore = false;
+  // The window.
+  int32_t window = 0;
 
   friend bool operator==(const RequestSetIgnoreMenuShortcuts&,
                          const RequestSetIgnoreMenuShortcuts&) = default;
@@ -1491,10 +1491,10 @@ struct RequestEnablePreferredSizeMode {
 // webContents.setUserAgent: the page's own, over its session's, from its next
 // navigation on. open_window's user_agent sets it from the first.
 struct RequestSetPageUserAgent {
-  // The window.
-  int32_t window = 0;
   // The user agent; "" for its session's again.
   std::string user_agent;
+  // The window.
+  int32_t window = 0;
 
   friend bool operator==(const RequestSetPageUserAgent&,
                          const RequestSetPageUserAgent&) = default;
