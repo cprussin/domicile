@@ -674,7 +674,7 @@ struct EventWillDownload {
                          const EventWillDownload&) = default;
 };
 
-// A download's DownloadItem state. Electron spells canceled "cancelled".
+// A download's DownloadItem state, by Electron's names.
 enum class DownloadState {
   kProgressing,
   kCompleted,

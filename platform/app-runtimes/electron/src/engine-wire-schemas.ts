@@ -13,7 +13,7 @@ export const appCommandSchema = z.enum(["browser-backward", "browser-forward"]);
 /** console-message's level, by Electron's name. */
 export const consoleLevelSchema = z.enum(["debug", "info", "warning", "error"]);
 
-/** A download's DownloadItem state. Electron spells canceled "cancelled". */
+/** A download's DownloadItem state, by Electron's names. */
 export const downloadStateSchema = z.enum([
   "progressing",
   "completed",
