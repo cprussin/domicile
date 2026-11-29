@@ -1534,8 +1534,8 @@
             },
             "params": {
               "additionalProperties": true,
-              "type": "object",
-              "description": "Its parameters."
+              "description": "Its parameters.",
+              "type": "object"
             },
             "session_id": {
               "description": "The target it came from, when not the page.",
@@ -3524,8 +3524,8 @@
                 },
                 "params": {
                   "additionalProperties": true,
-                  "type": "object",
-                  "description": "Its parameters."
+                  "description": "Its parameters.",
+                  "type": "object"
                 },
                 "session_id": {
                   "description": "A target the client attached to; the page when left out.",
@@ -3564,14 +3564,14 @@
               "format": "int32",
               "type": "integer"
             },
+            "type": {
+              "const": "page_call",
+              "type": "string"
+            },
             "window": {
               "description": "The window.",
               "format": "int32",
               "type": "integer"
-            },
-            "type": {
-              "const": "page_call",
-              "type": "string"
             }
           },
           "required": ["type", "window", "call"],
