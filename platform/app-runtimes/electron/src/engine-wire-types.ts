@@ -680,17 +680,17 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "reload_ignoring_cache";
     }
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       /** The style sheet. */
       css: string;
       method: "insert_css";
@@ -700,9 +700,9 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       /** insertCSS's key. */
       key: string;
       method: "remove_inserted_css";
@@ -712,9 +712,9 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "execute_in_isolated_world";
       /** The scripts, in order; never empty. */
       scripts: readonly {
@@ -731,9 +731,9 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "copy_image_at";
       /** Across, in the page's CSS pixels. */
       x: number;
@@ -743,9 +743,9 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "copy_video_frame_at";
       /** Across, in the page's CSS pixels. */
       x: number;
@@ -755,9 +755,9 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       /** How far to move its end. */
       end: number;
       method: "adjust_selection";
@@ -767,9 +767,9 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       /** Whether it is on. */
       enabled: boolean;
       method: "set_caret_browsing";
@@ -777,18 +777,18 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "set_webrtc_ip_policy";
       policy: WebRtcIpPolicy;
     }
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       /** Whether it ignores it. */
       ignore: boolean;
       method: "set_ignore_input";
@@ -796,9 +796,9 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "save_video_frame_at";
       /** Across, in the page's CSS pixels. */
       x: number;
@@ -808,18 +808,18 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "set_image_animation_policy";
       policy: ImageAnimationPolicy;
     }
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       /** The greatest port. */
       max: number;
       method: "set_webrtc_udp_port_range";
@@ -829,25 +829,25 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "crash_renderer";
     }
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "printers";
     }
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       /** On webContents.debugger's client, rather than the host members'. */
       debugger?: boolean | undefined;
       /** The DevTools method, such as Page.captureScreenshot. */
@@ -861,17 +861,17 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "debugger_attach";
     }
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "debugger_detach";
     }
   | {
