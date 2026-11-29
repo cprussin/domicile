@@ -95,14 +95,16 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::shell_path::{Shell, ShellFiles};
-use domicile_control::browser_profiles::BrowserProfileList;
-use domicile_control::extensions::{ExtensionSettings, InstalledExtension};
-use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery};
-use domicile_control::media_devices::{MediaDevices, MediaKind};
-use domicile_control::site_data::SiteData;
-use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
-use domicile_control::site_privacy::{SitePrivacy, SitePrivacyChange, SiteProtection};
-use domicile_control::AppReuse;
+use domicile_control::{
+    browser_profiles::BrowserProfileList,
+    extensions::{ExtensionSettings, InstalledExtension},
+    history::{BrowsingData, HistoryItem, HistoryQuery},
+    media_devices::{MediaDevices, MediaKind},
+    site_data::SiteData,
+    site_permissions::{Permission, Setting, SitePermission, SiteSettings},
+    site_privacy::{SitePrivacy, SitePrivacyChange, SiteProtection},
+    AppReuse,
+};
 
 /// The protocol version the supervisor sends and the engine checks.
 ///

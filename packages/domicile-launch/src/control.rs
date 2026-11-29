@@ -30,13 +30,15 @@ use crate::log_levels::changed;
 use crate::paint::Paint;
 use crate::recent_log::{local_offset, Said};
 use crate::shell_path::{Shell, ShellFiles};
-use domicile_control::browser_profiles::BrowserProfileList;
-use domicile_control::extensions::{ExtensionSettings, InstalledExtension};
-use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery};
-use domicile_control::media_devices::{MediaDevices, MediaKind};
-use domicile_control::site_data::SiteData;
-use domicile_control::site_permissions::{SitePermission, SiteSettings};
-use domicile_control::site_privacy::{SitePrivacy, SitePrivacyChange};
+use domicile_control::{
+    browser_profiles::BrowserProfileList,
+    extensions::{ExtensionSettings, InstalledExtension},
+    history::{BrowsingData, HistoryItem, HistoryQuery},
+    media_devices::{MediaDevices, MediaKind},
+    site_data::SiteData,
+    site_permissions::{SitePermission, SiteSettings},
+    site_privacy::{SitePrivacy, SitePrivacyChange},
+};
 
 /// The file a built shell's declared options are written to, beside its
 /// module. See `docs/WRITING-A-SHELL.md#options`.

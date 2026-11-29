@@ -33,14 +33,16 @@ use serde_json::Value;
 
 use crate::shell_options::problems;
 use domicile_config::is_module;
-use domicile_control::browser_profiles::BrowserProfileList;
-use domicile_control::extensions::{ExtensionSettings, InstalledExtension};
-use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery};
-use domicile_control::media_devices::{MediaDevices, MediaKind};
-use domicile_control::site_data::SiteData;
-use domicile_control::site_permissions::{SitePermission, SiteSettings};
-use domicile_control::site_privacy::{SitePrivacy, SitePrivacyChange};
-use domicile_control::{ExportTo, Request, Response, SettingsFiles};
+use domicile_control::{
+    browser_profiles::BrowserProfileList,
+    extensions::{ExtensionSettings, InstalledExtension},
+    history::{BrowsingData, HistoryItem, HistoryQuery},
+    media_devices::{MediaDevices, MediaKind},
+    site_data::SiteData,
+    site_permissions::{SitePermission, SiteSettings},
+    site_privacy::{SitePrivacy, SitePrivacyChange},
+    {ExportTo, Request, Response, SettingsFiles},
+};
 use domicile_mcp::web::WebStatus;
 use domicile_mcp::SignedIn;
 use domicile_protocol::{ConfigKey, ConfigOverride, KnownAgents, LogLevel, LogLevels, MonitorInfo};
