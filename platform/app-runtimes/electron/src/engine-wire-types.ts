@@ -680,17 +680,17 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "reload_ignoring_cache";
     }
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       /** The style sheet. */
       css: string;
       method: "insert_css";
@@ -700,9 +700,9 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       /** insertCSS's key. */
       key: string;
       method: "remove_inserted_css";
@@ -712,9 +712,9 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "execute_in_isolated_world";
       /** The scripts, in order; never empty. */
       scripts: readonly {
@@ -731,9 +731,9 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "copy_image_at";
       /** Across, in the page's CSS pixels. */
       x: number;
@@ -743,9 +743,9 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "copy_video_frame_at";
       /** Across, in the page's CSS pixels. */
       x: number;
@@ -755,9 +755,9 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       /** How far to move its end. */
       end: number;
       method: "adjust_selection";
@@ -767,9 +767,9 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       /** Whether it is on. */
       enabled: boolean;
       method: "set_caret_browsing";
@@ -777,18 +777,18 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "set_webrtc_ip_policy";
       policy: WebRtcIpPolicy;
     }
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       /** Whether it ignores it. */
       ignore: boolean;
       method: "set_ignore_input";
@@ -796,9 +796,9 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "save_video_frame_at";
       /** Across, in the page's CSS pixels. */
       x: number;
@@ -808,18 +808,18 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "set_image_animation_policy";
       policy: ImageAnimationPolicy;
     }
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       /** The greatest port. */
       max: number;
       method: "set_webrtc_udp_port_range";
@@ -829,25 +829,25 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "crash_renderer";
     }
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "printers";
     }
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       /** On webContents.debugger's client, rather than the host members'. */
       debugger?: boolean | undefined;
       /** The DevTools method, such as Page.captureScreenshot. */
@@ -861,59 +861,59 @@ export type ElectronRequest =
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "debugger_attach";
     }
   | {
       /** Names the call in its page_result, from 1. */
       call: number;
+      type: "page_call";
       /** The window. */
       window: number;
-      type: "page_call";
       method: "debugger_detach";
     }
   | {
-      type: "listen_input";
-      /** The window. */
-      window: number;
       /** input-event. */
       events: boolean;
       /** before-input-event. */
       keys: boolean;
       /** before-mouse-event. */
       mouse: boolean;
-    }
-  | {
-      type: "input_answer";
+      type: "listen_input";
       /** The window. */
       window: number;
+    }
+  | {
       /** The before_input's or before_mouse's ask, from 1. */
       ask: number;
       /** Whether a listener prevented it. */
       prevent: boolean;
+      type: "input_answer";
+      /** The window. */
+      window: number;
     }
   | {
+      /** The event. */
+      event: SyntheticInput;
       type: "send_input_event";
       /** The window. */
       window: number;
-      /** The event. */
-      event: SyntheticInput;
     }
   | {
+      /** Whether muted. */
+      muted: boolean;
       type: "set_audio_muted";
       /** The window. */
       window: number;
-      /** Whether muted. */
-      muted: boolean;
     }
   | {
+      /** Whether ignored. */
+      ignore: boolean;
       type: "set_ignore_menu_shortcuts";
       /** The window. */
       window: number;
-      /** Whether ignored. */
-      ignore: boolean;
     }
   | {
       type: "enable_preferred_size_mode";
@@ -922,35 +922,35 @@ export type ElectronRequest =
     }
   | {
       type: "set_page_user_agent";
-      /** The window. */
-      window: number;
       /** The user agent; "" for its session's again. */
       user_agent: string;
+      /** The window. */
+      window: number;
     }
   | {
-      type: "login_answer";
       /** Its answer. */
       action: LoginAction;
       /** Its ask, from 1, which its answer names. */
       ask: number;
       /** With sign_in, the password. */
       password?: string | undefined;
+      type: "login_answer";
       /** With sign_in, the username. */
       username?: string | undefined;
     }
   | {
-      type: "certificate_answer";
       /** Whether the page goes on with the certificate. */
       allow: boolean;
       /** Its ask, from 1, which its answer names. */
       ask: number;
+      type: "certificate_answer";
     }
   | {
-      type: "client_certificate_answer";
       /** Its ask, from 1, which its answer names. */
       ask: number;
       /** The index of the one chosen in what the engine offered. Left out for none. */
       certificate?: number | undefined;
+      type: "client_certificate_answer";
     };
 
 /** navigationHistory.restore: the history a page opens with and the entry it shows. */
@@ -980,6 +980,22 @@ export type HostResolverSource =
 
 /** setImageAnimationPolicy's policy. */
 export type ImageAnimationPolicy = "animate" | "animate_once" | "no_animation";
+
+/** webContents.sendInputEvent's kinds of event. */
+export type InputType =
+  | "keyDown"
+  | "keyUp"
+  | "char"
+  | "mouseDown"
+  | "mouseUp"
+  | "mouseMove"
+  | "mouseEnter"
+  | "mouseLeave"
+  | "contextMenu"
+  | "mouseWheel";
+
+/** How the app answers a sign-in: with a username and password, by canceling it, or by leaving it to the shell, which asks the user, when no listener took it. */
+export type LoginAction = "sign_in" | "cancel" | "default";
 
 /** One entry of a menu the shell draws, with only what it shows. */
 export type MenuEntry = {
@@ -1012,6 +1028,9 @@ export type MenuItemType =
 
 /** The kind of box dialog.showMessageBox asks for, which picks its icon. */
 export type MessageBoxType = "none" | "info" | "error" | "question" | "warning";
+
+/** A mouse button, by Electron's name. */
+export type MouseButton = "left" | "middle" | "right";
 
 /** Node.js in a window's page, as Electron gives a window that isn't sandboxed: its preload loads through Node's require, in its own world, or in the page's without context isolation. */
 export type Node = {
@@ -1048,54 +1067,6 @@ export type StopFindAction =
   | "clear_selection"
   | "keep_selection"
   | "activate_selection";
-
-/** Where a window holds one of its views, in CSS pixels from the top left of the window's page, as the app asked: the shell lays the view out there or elsewhere. */
-export type ViewPlacement = {
-  height: number;
-  hidden?: boolean | undefined;
-  width: number;
-  /** The view's number. */
-  window: number;
-  x: number;
-  y: number;
-};
-
-/** A session.webRequest event, in the order a request meets them. */
-export type WebRequestEvent =
-  | "before_request"
-  | "before_send_headers"
-  | "send_headers"
-  | "headers_received"
-  | "response_started"
-  | "before_redirect"
-  | "completed"
-  | "error_occurred";
-
-/** setWebRTCIPHandlingPolicy's policy. */
-export type WebRtcIpPolicy =
-  | "default"
-  | "default_public_interface_only"
-  | "default_public_and_private_interfaces"
-  | "disable_non_proxied_udp";
-
-/** Whether the app's setWindowOpenHandler lets a page's new window open. */
-export type WindowOpenAction = "allow" | "deny";
-
-/** A mouse button, by Electron's name. */
-export type MouseButton = "left" | "middle" | "right";
-
-/** webContents.sendInputEvent's kinds of event. */
-export type InputType =
-  | "keyDown"
-  | "keyUp"
-  | "char"
-  | "mouseDown"
-  | "mouseUp"
-  | "mouseMove"
-  | "mouseEnter"
-  | "mouseLeave"
-  | "contextMenu"
-  | "mouseWheel";
 
 /** webContents.sendInputEvent's event. What a kind of event does not have is left out. */
 export type SyntheticInput = {
@@ -1135,5 +1106,34 @@ export type SyntheticInput = {
   y?: number | undefined;
 };
 
-/** How the app answers a sign-in: with a username and password, by canceling it, or by leaving it to the shell, which asks the user, when no listener took it. */
-export type LoginAction = "sign_in" | "cancel" | "default";
+/** Where a window holds one of its views, in CSS pixels from the top left of the window's page, as the app asked: the shell lays the view out there or elsewhere. */
+export type ViewPlacement = {
+  height: number;
+  hidden?: boolean | undefined;
+  width: number;
+  /** The view's number. */
+  window: number;
+  x: number;
+  y: number;
+};
+
+/** A session.webRequest event, in the order a request meets them. */
+export type WebRequestEvent =
+  | "before_request"
+  | "before_send_headers"
+  | "send_headers"
+  | "headers_received"
+  | "response_started"
+  | "before_redirect"
+  | "completed"
+  | "error_occurred";
+
+/** setWebRTCIPHandlingPolicy's policy. */
+export type WebRtcIpPolicy =
+  | "default"
+  | "default_public_interface_only"
+  | "default_public_and_private_interfaces"
+  | "disable_non_proxied_udp";
+
+/** Whether the app's setWindowOpenHandler lets a page's new window open. */
+export type WindowOpenAction = "allow" | "deny";

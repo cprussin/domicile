@@ -772,62 +772,62 @@ base::DictValue FieldsOf(const EventDebuggerDetached& value) {
 
 base::DictValue FieldsOf(const EventConsoleMessage& value) {
   base::DictValue dict;
-  dict.Set("window", ValueOf(value.window));
   dict.Set("level", ValueOf(value.level));
   dict.Set("line", ValueOf(value.line));
   dict.Set("message", ValueOf(value.message));
   dict.Set("source", ValueOf(value.source));
+  dict.Set("window", ValueOf(value.window));
   return dict;
 }
 
 base::DictValue FieldsOf(const EventPreloadError& value) {
   base::DictValue dict;
-  dict.Set("window", ValueOf(value.window));
   dict.Set("message", ValueOf(value.message));
   dict.Set("name", ValueOf(value.name));
   dict.Set("stack", ValueOf(value.stack));
+  dict.Set("window", ValueOf(value.window));
   return dict;
 }
 
 base::DictValue FieldsOf(const EventResponsive& value) {
   base::DictValue dict;
-  dict.Set("window", ValueOf(value.window));
   dict.Set("responsive", ValueOf(value.responsive));
+  dict.Set("window", ValueOf(value.window));
   return dict;
 }
 
 base::DictValue FieldsOf(const EventHtmlFullscreen& value) {
   base::DictValue dict;
-  dict.Set("window", ValueOf(value.window));
   dict.Set("fullscreen", ValueOf(value.fullscreen));
+  dict.Set("window", ValueOf(value.window));
   return dict;
 }
 
 base::DictValue FieldsOf(const EventMediaPlaying& value) {
   base::DictValue dict;
-  dict.Set("window", ValueOf(value.window));
   dict.Set("playing", ValueOf(value.playing));
+  dict.Set("window", ValueOf(value.window));
   return dict;
 }
 
 base::DictValue FieldsOf(const EventAudible& value) {
   base::DictValue dict;
-  dict.Set("window", ValueOf(value.window));
   dict.Set("audible", ValueOf(value.audible));
+  dict.Set("window", ValueOf(value.window));
   return dict;
 }
 
 base::DictValue FieldsOf(const EventFavicons& value) {
   base::DictValue dict;
-  dict.Set("window", ValueOf(value.window));
   dict.Set("urls", ValueOf(value.urls));
+  dict.Set("window", ValueOf(value.window));
   return dict;
 }
 
 base::DictValue FieldsOf(const EventTargetUrl& value) {
   base::DictValue dict;
-  dict.Set("window", ValueOf(value.window));
   dict.Set("url", ValueOf(value.url));
+  dict.Set("window", ValueOf(value.window));
   return dict;
 }
 
@@ -840,16 +840,15 @@ base::DictValue FieldsOf(const EventZoomAsked& value) {
 
 base::DictValue FieldsOf(const EventThemeColor& value) {
   base::DictValue dict;
-  dict.Set("window", ValueOf(value.window));
   if (value.color) {
     dict.Set("color", ValueOf(*value.color));
   }
+  dict.Set("window", ValueOf(value.window));
   return dict;
 }
 
 base::DictValue FieldsOf(const EventCursorChanged& value) {
   base::DictValue dict;
-  dict.Set("window", ValueOf(value.window));
   dict.Set("cursor", ValueOf(value.cursor));
   if (value.height) {
     dict.Set("height", ValueOf(*value.height));
@@ -869,22 +868,23 @@ base::DictValue FieldsOf(const EventCursorChanged& value) {
   if (value.width) {
     dict.Set("width", ValueOf(*value.width));
   }
+  dict.Set("window", ValueOf(value.window));
   return dict;
 }
 
 base::DictValue FieldsOf(const EventPreferredSize& value) {
   base::DictValue dict;
-  dict.Set("window", ValueOf(value.window));
   dict.Set("height", ValueOf(value.height));
   dict.Set("width", ValueOf(value.width));
+  dict.Set("window", ValueOf(value.window));
   return dict;
 }
 
 base::DictValue FieldsOf(const EventContentBounds& value) {
   base::DictValue dict;
-  dict.Set("window", ValueOf(value.window));
   dict.Set("height", ValueOf(value.height));
   dict.Set("width", ValueOf(value.width));
+  dict.Set("window", ValueOf(value.window));
   dict.Set("x", ValueOf(value.x));
   dict.Set("y", ValueOf(value.y));
   return dict;
@@ -912,9 +912,9 @@ base::Value ValueOf(const KeyInput& value) {
 
 base::DictValue FieldsOf(const EventBeforeInput& value) {
   base::DictValue dict;
-  dict.Set("window", ValueOf(value.window));
   dict.Set("ask", ValueOf(value.ask));
   dict.Set("input", ValueOf(value.input));
+  dict.Set("window", ValueOf(value.window));
   return dict;
 }
 
@@ -973,16 +973,16 @@ base::Value ValueOf(const InputEvent& value) {
 
 base::DictValue FieldsOf(const EventBeforeMouse& value) {
   base::DictValue dict;
-  dict.Set("window", ValueOf(value.window));
   dict.Set("ask", ValueOf(value.ask));
   dict.Set("mouse", ValueOf(value.mouse));
+  dict.Set("window", ValueOf(value.window));
   return dict;
 }
 
 base::DictValue FieldsOf(const EventInputEvent& value) {
   base::DictValue dict;
-  dict.Set("window", ValueOf(value.window));
   dict.Set("event", ValueOf(value.event));
+  dict.Set("window", ValueOf(value.window));
   return dict;
 }
 
@@ -1017,8 +1017,8 @@ base::DictValue FieldsOf(const CertificatePrincipal& value) {
   dict.Set("commonName", ValueOf(value.commonName));
   dict.Set("country", ValueOf(value.country));
   dict.Set("locality", ValueOf(value.locality));
-  dict.Set("organizationUnits", ValueOf(value.organizationUnits));
   dict.Set("organizations", ValueOf(value.organizations));
+  dict.Set("organizationUnits", ValueOf(value.organizationUnits));
   dict.Set("state", ValueOf(value.state));
   return dict;
 }

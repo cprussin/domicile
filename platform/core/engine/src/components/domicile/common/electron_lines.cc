@@ -1697,16 +1697,16 @@ bool ReadFields(const base::DictValue& dict, RequestPageCall& out, Path& at) {
 }
 
 bool ReadFields(const base::DictValue& dict, RequestListenInput& out, Path& at) {
-  return Required(dict, "window", out.window, at) &&
-         Required(dict, "events", out.events, at) &&
+  return Required(dict, "events", out.events, at) &&
          Required(dict, "keys", out.keys, at) &&
-         Required(dict, "mouse", out.mouse, at);
+         Required(dict, "mouse", out.mouse, at) &&
+         Required(dict, "window", out.window, at);
 }
 
 bool ReadFields(const base::DictValue& dict, RequestInputAnswer& out, Path& at) {
-  return Required(dict, "window", out.window, at) &&
-         Required(dict, "ask", out.ask, at) &&
-         Required(dict, "prevent", out.prevent, at);
+  return Required(dict, "ask", out.ask, at) &&
+         Required(dict, "prevent", out.prevent, at) &&
+         Required(dict, "window", out.window, at);
 }
 
 bool Named(std::string_view name, MouseButton& out) {
@@ -1818,18 +1818,18 @@ bool ReadFields(const base::DictValue& dict, SyntheticInput& out, Path& at) {
 }
 
 bool ReadFields(const base::DictValue& dict, RequestSendInputEvent& out, Path& at) {
-  return Required(dict, "window", out.window, at) &&
-         Required(dict, "event", out.event, at);
+  return Required(dict, "event", out.event, at) &&
+         Required(dict, "window", out.window, at);
 }
 
 bool ReadFields(const base::DictValue& dict, RequestSetAudioMuted& out, Path& at) {
-  return Required(dict, "window", out.window, at) &&
-         Required(dict, "muted", out.muted, at);
+  return Required(dict, "muted", out.muted, at) &&
+         Required(dict, "window", out.window, at);
 }
 
 bool ReadFields(const base::DictValue& dict, RequestSetIgnoreMenuShortcuts& out, Path& at) {
-  return Required(dict, "window", out.window, at) &&
-         Required(dict, "ignore", out.ignore, at);
+  return Required(dict, "ignore", out.ignore, at) &&
+         Required(dict, "window", out.window, at);
 }
 
 bool ReadFields(const base::DictValue& dict, RequestEnablePreferredSizeMode& out, Path& at) {
@@ -1837,8 +1837,8 @@ bool ReadFields(const base::DictValue& dict, RequestEnablePreferredSizeMode& out
 }
 
 bool ReadFields(const base::DictValue& dict, RequestSetPageUserAgent& out, Path& at) {
-  return Required(dict, "window", out.window, at) &&
-         Required(dict, "user_agent", out.user_agent, at);
+  return Required(dict, "user_agent", out.user_agent, at) &&
+         Required(dict, "window", out.window, at);
 }
 
 bool Named(std::string_view name, LoginAction& out) {

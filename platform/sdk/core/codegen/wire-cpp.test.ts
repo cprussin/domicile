@@ -283,9 +283,7 @@ describe("readerOfLines", () => {
 
   it("reads a union flattened into a line from the line's own keys", () => {
     const { header, source } = read(FLATTENED, ["call"]);
-    expect(header).toContain(
-      "struct TestLineCallGet {\n  std::string url;\n",
-    );
+    expect(header).toContain("struct TestLineCallGet {\n  std::string url;\n");
     expect(header).toContain(
       "using TestLineCallMethod = std::variant<TestLineCallGet, TestLineCallFlush>;",
     );

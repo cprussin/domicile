@@ -38,8 +38,8 @@ electron_wire::CertificatePrincipal PrincipalOf(
   return {.commonName = principal.common_name,
           .country = principal.country_name,
           .locality = principal.locality_name,
-          .organizationUnits = principal.organization_unit_names,
           .organizations = principal.organization_names,
+          .organizationUnits = principal.organization_unit_names,
           .state = principal.state_or_province_name};
 }
 
