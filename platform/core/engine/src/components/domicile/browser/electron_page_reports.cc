@@ -94,7 +94,7 @@ base::DictValue Written(int window, const ElectronTargetUrl& target) {
 
 base::DictValue Written(int window, const ElectronZoomAsked& zoom) {
   return WriteLine(
-      electron_wire::EventZoomAsked{.zoom_in = zoom.zoom_in, .window = window});
+      electron_wire::EventZoomAsked{.window = window, .zoom_in = zoom.zoom_in});
 }
 
 base::DictValue Written(int window, const ElectronThemeColor& theme) {
@@ -124,9 +124,9 @@ base::DictValue Written(int window, const ElectronPreferredSize& size) {
 base::DictValue Written(int window, const ElectronContentBounds& bounds) {
   return WriteLine(electron_wire::EventContentBounds{.height = bounds.height,
                                                      .width = bounds.width,
+                                                     .window = window,
                                                      .x = bounds.x,
-                                                     .y = bounds.y,
-                                                     .window = window});
+                                                     .y = bounds.y});
 }
 
 base::DictValue Written(int window, const ElectronBeforeInput& input) {
