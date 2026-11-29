@@ -1827,6 +1827,19 @@
         "typescript": "catalog:",
       },
     },
+    "test/security": {
+      "name": "@domicile-desktop/test-security",
+      "version": "0.0.0",
+      "dependencies": {
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@cprussin/tsconfig": "catalog:",
+        "@domicile-desktop/test-runner": "workspace:*",
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "test/spelling": {
       "name": "@domicile-desktop/test-spelling",
       "version": "0.0.1",
@@ -1895,6 +1908,13 @@
       "bin": {
         "dev-shell": "./bin/dev-shell.sh",
       },
+      "devDependencies": {
+        "@domicile-desktop/test-runner": "workspace:*",
+      },
+    },
+    "tools/npm-claim": {
+      "name": "@domicile-desktop/npm-claim",
+      "version": "0.0.0",
       "devDependencies": {
         "@domicile-desktop/test-runner": "workspace:*",
       },
@@ -2165,6 +2185,8 @@
 
     "@domicile-desktop/manganese-window-management": ["@domicile-desktop/manganese-window-management@workspace:shells/manganese/window-management"],
 
+    "@domicile-desktop/npm-claim": ["@domicile-desktop/npm-claim@workspace:tools/npm-claim"],
+
     "@domicile-desktop/sdk": ["@domicile-desktop/sdk@workspace:platform/sdk/core"],
 
     "@domicile-desktop/sdk-component-library": ["@domicile-desktop/sdk-component-library@workspace:platform/sdk/component-library"],
@@ -2210,6 +2232,8 @@
     "@domicile-desktop/test-harness-stories": ["@domicile-desktop/test-harness-stories@workspace:test/harnesses/stories"],
 
     "@domicile-desktop/test-runner": ["@domicile-desktop/test-runner@workspace:test/runner"],
+
+    "@domicile-desktop/test-security": ["@domicile-desktop/test-security@workspace:test/security"],
 
     "@domicile-desktop/test-spelling": ["@domicile-desktop/test-spelling@workspace:test/spelling"],
 
