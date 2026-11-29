@@ -96,6 +96,7 @@ export const systemEventSchema = z.looseObject({
       signature: z.string(),
     }),
     z.looseObject({
+      agent: z.string().optional(),
       command: z.array(z.string()),
       kind: z.literal("shell_command"),
       sent: z.number(),
