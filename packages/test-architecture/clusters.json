@@ -15,6 +15,6 @@
     "domicile-compositor::Shortcuts": "Not split yet: the bus connection, and the saved and held choices.",
     "domicile-host::Host": "Not split yet: windows and the scene, and the desktop's look and displays (appearances, darkness, displays, monitors, theme, portal requests).",
     "domicile-miracast::Talk": "Not split yet: the RTSP exchange (cseq, reader, unanswered_since), and the stream's state (playing, torn_down).",
-    "domicile-test-client::Client": "Not split yet: the test window, and the outputs it is on (entered, scales)."
+    "test-client::Client": "Not split yet: the test window, and the outputs it is on (entered, scales)."
   }
 }
