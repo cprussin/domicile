@@ -8,8 +8,6 @@
     "@domicile-desktop/react": "The SDK's React bindings, each a hook or provider a shell imports on its own."
   },
   "types": {
-    "domicile-compositor::ChromeHub": "Not split yet: the chromes it serves, and when the user last stirred (stirred_at, touched_at).",
-    "domicile-miracast::Talk": "Not split yet: the RTSP exchange (cseq, reader, unanswered_since), and the stream's state (playing, torn_down).",
-    "domicile-test-client::Client": "Not split yet: the test window, and the outputs it is on (entered, scales)."
+    "domicile-compositor::ChromeHub": "Not split yet: the chromes it serves, and when the user last stirred (stirred_at, touched_at)."
   }
 }
