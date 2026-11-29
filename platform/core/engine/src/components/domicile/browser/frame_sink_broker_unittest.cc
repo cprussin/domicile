@@ -2137,6 +2137,67 @@ TEST_F(FrameSinkBrokerTest, ABufferReadOnSeveralStreamsGoesAfterEveryRead) {
             std::vector<gpu::SyncToken>{sii_->MostRecentGeneratedToken()});
 }
 
+// Viz returns a buffer while a draw it already issued may still read it. The
+// producer hears the buffer is free only once every read lands, or its next
+// copy into it tears the frame that draw shows.
+TEST_F(FrameSinkBrokerTest, AReturnedBufferIsFreeOnlyAfterEveryReadOfIt) {
+  HoldSignals();
+  const std::unique_ptr<Producer> producer = ConnectAProducer();
+  auto& [remote, sink_client, sink, frame_sink_id] = *producer;
+  const std::vector<gpu::SyncToken> read_done = {
+      gpu::SyncToken(gpu::CommandBufferNamespace::GPU_IO,
+                     gpu::CommandBufferId::FromUnsafeValue(7),
+                     /*release_count=*/42),
+      gpu::SyncToken(gpu::CommandBufferNamespace::GPU_IO,
+                     gpu::CommandBufferId::FromUnsafeValue(8),
+                     /*release_count=*/3)};
+  base::test::TestFuture<void> free;
+
+  remote->WaitForReads(read_done, free.GetCallback());
+  remote.FlushForTesting();
+
+  ASSERT_EQ(held_signals_.size(), 2u);
+  EXPECT_EQ(held_signals_[0].first, read_done[0]);
+  EXPECT_EQ(held_signals_[1].first, read_done[1]);
+  std::move(held_signals_[0].second).Run();
+  remote.FlushForTesting();
+  EXPECT_FALSE(free.IsReady());
+  std::move(held_signals_[1].second).Run();
+  EXPECT_TRUE(free.Wait());
+}
+
+// A buffer viz returned with no GPU read to wait for, as in software, is free
+// at once.
+TEST_F(FrameSinkBrokerTest, AReturnedBufferWithNoGpuReadIsFreeAtOnce) {
+  HoldSignals();
+  const std::unique_ptr<Producer> producer = ConnectAProducer();
+  auto& [remote, sink_client, sink, frame_sink_id] = *producer;
+  base::test::TestFuture<void> free;
+
+  remote->WaitForReads({gpu::SyncToken()}, free.GetCallback());
+
+  EXPECT_TRUE(free.Wait());
+  EXPECT_TRUE(held_signals_.empty());
+}
+
+// A GPU channel lost before a read lands drops the wait. The reads went with
+// it, so the buffer is free.
+TEST_F(FrameSinkBrokerTest, AReturnedBufferIsFreeWhenTheGpuChannelGoes) {
+  HoldSignals();
+  const std::unique_ptr<Producer> producer = ConnectAProducer();
+  auto& [remote, sink_client, sink, frame_sink_id] = *producer;
+  base::test::TestFuture<void> free;
+
+  remote->WaitForReads({gpu::SyncToken(gpu::CommandBufferNamespace::GPU_IO,
+                                       gpu::CommandBufferId::FromUnsafeValue(7),
+                                       /*release_count=*/42)},
+                       free.GetCallback());
+  remote.FlushForTesting();
+  held_signals_.clear();
+
+  EXPECT_TRUE(free.Wait());
+}
+
 TEST_F(FrameSinkBrokerTest, FencingABufferNeverImportedIsRefused) {
   UseTheGpu();
   const std::unique_ptr<Producer> producer = ConnectAProducer();
