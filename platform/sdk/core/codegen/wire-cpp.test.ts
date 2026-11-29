@@ -255,7 +255,9 @@ describe("readerOfLines", () => {
 
   it("reads a union flattened into a line from the line's own keys", () => {
     const { header, source } = read(FLATTENED, ["call"]);
-    expect(header).toContain("struct TestLineCallGet {\n  std::string url;\n};");
+    expect(header).toContain(
+      "struct TestLineCallGet {\n  std::string url;\n};",
+    );
     expect(header).toContain(
       "using TestLineCallMethod = std::variant<TestLineCallGet, TestLineCallFlush>;",
     );
@@ -269,11 +271,24 @@ describe("readerOfLines", () => {
   });
 
   it("refuses flattened alternatives that name no tag", () => {
-    const untagged = structuredClone(FLATTENED);
-    const [line] = untagged.$defs?.["Line"]?.oneOf ?? [];
-    for (const variant of line?.oneOf ?? []) {
-      delete variant.properties?.["method"];
-    }
+    const untagged: RootSchema = {
+      $defs: {
+        Line: {
+          oneOf: [
+            {
+              oneOf: [
+                { properties: { url: { type: "string" } }, type: "object" },
+                { properties: { all: { type: "boolean" } }, type: "object" },
+              ],
+              properties: { type: { const: "call", type: "string" } },
+              required: ["type"],
+              type: "object",
+            },
+          ],
+        },
+      },
+      title: "Line",
+    };
     expect(() => read(untagged, ["call"])).toThrow(
       "TestLineCall's alternatives have no tag they all name",
     );
