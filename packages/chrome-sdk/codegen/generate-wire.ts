@@ -69,7 +69,10 @@ const APP_HOST: Source = {
     "`packages/chrome-sdk`.",
     "",
   ],
-  schema: path.join(ROOT, "packages/domicile-app-host/wire/app-host.schema.json"),
+  schema: path.join(
+    ROOT,
+    "packages/domicile-app-host/wire/app-host.schema.json",
+  ),
 };
 
 const WIRE = {
