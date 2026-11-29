@@ -652,6 +652,249 @@ struct RequestDownloadControl {
   int32_t download = 0;
 };
 
+// Electron's CookiesGetFilter. Left out, it matches every cookie.
+struct RequestSessionCallCookiesGetFilter {
+  // Only cookies of this domain or one inside it.
+  std::optional<std::string> domain;
+  // Only HttpOnly cookies, or only others.
+  std::optional<bool> http_only;
+  // Only cookies of this name.
+  std::optional<std::string> name;
+  // Only cookies of this path.
+  std::optional<std::string> path;
+  // Only Secure cookies, or only others.
+  std::optional<bool> secure;
+  // Only session cookies, or only others.
+  std::optional<bool> session;
+  // Only cookies a request to this URL would carry.
+  std::optional<std::string> url;
+};
+
+// cookies.get: the cookies `filter` matches.
+struct RequestSessionCallCookiesGet {
+  // Electron's CookiesGetFilter. Left out, it matches every cookie.
+  std::optional<RequestSessionCallCookiesGetFilter> filter;
+};
+
+// A cookie's SameSite, as Electron names it.
+enum class CookieSameSite {
+  kUnspecified,
+  kNoRestriction,
+  kLax,
+  kStrict,
+};
+
+// Electron's CookiesSetDetails.
+struct RequestSessionCallCookiesSetDetails {
+  // Its domain; host-only when left out.
+  std::optional<std::string> domain;
+  // When it expires, in seconds since the epoch; a session cookie when left
+  // out.
+  std::optional<double> expiration_date;
+  // Whether it is HttpOnly.
+  bool http_only = false;
+  // Its name: "" when left out.
+  std::optional<std::string> name;
+  // Its path.
+  std::optional<std::string> path;
+  std::optional<CookieSameSite> same_site;
+  // Whether it is Secure.
+  bool secure = false;
+  // The URL the cookie is for.
+  std::string url;
+  // Its value: "" when left out.
+  std::optional<std::string> value;
+};
+
+// cookies.set.
+struct RequestSessionCallCookiesSet {
+  // Electron's CookiesSetDetails.
+  RequestSessionCallCookiesSetDetails details;
+};
+
+// cookies.remove: the cookie `name` that requests to `url` carry.
+struct RequestSessionCallCookiesRemove {
+  // The cookie's name.
+  std::string name;
+  // The URL.
+  std::string url;
+};
+
+// cookies.flushStore.
+struct RequestSessionCallCookiesFlush {
+};
+
+// The session's cookie changes come as cookie_changed from now on.
+struct RequestSessionCallCookiesWatch {
+};
+
+// clearStorageData.
+struct RequestSessionCallClearStorageData {
+  // Only this origin's, a URL.
+  std::optional<std::string> origin;
+  // Only these, by Electron's names: cookies, filesystem, indexdb,
+  // localstorage, shadercache, websql, serviceworkers, cachestorage. Every one
+  // when left out.
+  std::optional<std::vector<std::string>> storages;
+};
+
+// clearCache.
+struct RequestSessionCallClearCache {
+};
+
+// setUserAgent, for the session's pages from now on.
+struct RequestSessionCallSetUserAgent {
+  // The user agent.
+  std::string user_agent;
+};
+
+// clearData's originMatchingMode.
+enum class OriginMatchingMode {
+  kThirdPartiesIncluded,
+  kOriginInAllContexts,
+};
+
+// clearData.
+struct RequestSessionCallClearData {
+  // Leave the network connections open.
+  bool avoid_closing_connections = false;
+  // Only these, by Electron's names. Every type when left out.
+  std::optional<std::vector<std::string>> data_types;
+  // Every origin's but these, as URLs. Never with `origins`.
+  std::optional<std::vector<std::string>> exclude_origins;
+  std::optional<OriginMatchingMode> origin_matching_mode;
+  // Only these origins' data, as URLs.
+  std::optional<std::vector<std::string>> origins;
+};
+
+// clearAuthCache.
+struct RequestSessionCallClearAuthCache {
+};
+
+// clearCodeCaches.
+struct RequestSessionCallClearCodeCaches {
+  // Only these scripts' caches. Every one when left out.
+  std::optional<std::vector<std::string>> urls;
+};
+
+// resolveHost's cacheUsage.
+enum class HostCacheUsage {
+  kAllowed,
+  kStaleAllowed,
+  kDisallowed,
+};
+
+// resolveHost's queryType.
+enum class DnsQueryType {
+  kA,
+  kAAAA,
+};
+
+// resolveHost's secureDnsPolicy.
+enum class SecureDnsPolicy {
+  kAllow,
+  kDisable,
+};
+
+// resolveHost's source.
+enum class HostResolverSource {
+  kAny,
+  kSystem,
+  kDns,
+  kMdns,
+  kLocalOnly,
+};
+
+// resolveHost.
+struct RequestSessionCallResolveHost {
+  std::optional<HostCacheUsage> cache_usage;
+  // The host name.
+  std::string host;
+  std::optional<DnsQueryType> query_type;
+  std::optional<SecureDnsPolicy> secure_dns_policy;
+  std::optional<HostResolverSource> source;
+};
+
+// preconnect.
+struct RequestSessionCallPreconnectSockets {
+  // How many sockets, from 1 to 6.
+  int32_t sockets = 0;
+  // The URL to connect to.
+  std::string url;
+};
+
+// storagePath: where the engine keeps the session's data.
+struct RequestSessionCallStoragePath {
+};
+
+// setCodeCachePath.
+struct RequestSessionCallSetCodeCachePath {
+  // An absolute path.
+  std::string path;
+};
+
+// clearSharedDictionaryCache.
+struct RequestSessionCallClearSharedDictionaryCache {
+};
+
+// clearSharedDictionaryCacheForIsolationKey.
+struct RequestSessionCallClearSharedDictionaryCacheForIsolationKey {
+  // The frame's origin, a URL.
+  std::string frame_origin;
+  // Its top-level site, a URL.
+  std::string top_frame_site;
+};
+
+// getSharedDictionaryInfo.
+struct RequestSessionCallGetSharedDictionaryInfo {
+  // The frame's origin, a URL.
+  std::string frame_origin;
+  // Its top-level site, a URL.
+  std::string top_frame_site;
+};
+
+// getSharedDictionaryUsageInfo.
+struct RequestSessionCallGetSharedDictionaryUsageInfo {
+};
+
+// serviceWorkers: the session's service workers' changes come as service_worker
+// from now on, and the result is those running.
+struct RequestSessionCallServiceWorkersWatch {
+};
+
+// Which one its `method` names.
+using RequestSessionCallMethod = std::variant<
+    RequestSessionCallCookiesGet,
+    RequestSessionCallCookiesSet,
+    RequestSessionCallCookiesRemove,
+    RequestSessionCallCookiesFlush,
+    RequestSessionCallCookiesWatch,
+    RequestSessionCallClearStorageData,
+    RequestSessionCallClearCache,
+    RequestSessionCallSetUserAgent,
+    RequestSessionCallClearData,
+    RequestSessionCallClearAuthCache,
+    RequestSessionCallClearCodeCaches,
+    RequestSessionCallResolveHost,
+    RequestSessionCallPreconnectSockets,
+    RequestSessionCallStoragePath,
+    RequestSessionCallSetCodeCachePath,
+    RequestSessionCallClearSharedDictionaryCache,
+    RequestSessionCallClearSharedDictionaryCacheForIsolationKey,
+    RequestSessionCallGetSharedDictionaryInfo,
+    RequestSessionCallGetSharedDictionaryUsageInfo,
+    RequestSessionCallServiceWorkersWatch>;
+
+// A call on a session, which the engine answers with a session_result under its
+// `call`. Its `method` names which.
+struct RequestSessionCall {
+  // Names the call in its session_result, from 1.
+  int32_t call = 0;
+  // The session, by its Electron partition: "" for the app's own.
+  std::string session;
+  RequestSessionCallMethod method;
+};
+
 // A line electron-host writes and the engine reads.
 // Which one its `type` names.
 using Request = std::variant<
@@ -700,7 +943,8 @@ using Request = std::variant<
     RequestPermissionHandler,
     RequestPermissionAnswer,
     RequestDownloadAnswer,
-    RequestDownloadControl>;
+    RequestDownloadControl,
+    RequestSessionCall>;
 
 // Each enum's value by its name on the wire.
 std::string_view NameOf(WindowOpenAction value);
@@ -710,6 +954,12 @@ std::string_view NameOf(MenuItemType value);
 std::string_view NameOf(MessageBoxType value);
 std::string_view NameOf(WebRequestEvent value);
 std::string_view NameOf(DownloadAction value);
+std::string_view NameOf(CookieSameSite value);
+std::string_view NameOf(OriginMatchingMode value);
+std::string_view NameOf(HostCacheUsage value);
+std::string_view NameOf(DnsQueryType value);
+std::string_view NameOf(SecureDnsPolicy value);
+std::string_view NameOf(HostResolverSource value);
 
 // `line` as the Request its `type` names, or where and why it is not
 // one. A `type` this engine does not read is an error too: ask
