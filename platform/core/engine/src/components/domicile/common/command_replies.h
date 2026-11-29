@@ -267,6 +267,22 @@ struct ReplyBrowserWindows {
   std::vector<BrowserWindowLayout> windows;
 };
 
+// A rectangle of the desk that shows a private page: the page itself, or
+// what the shell marks `data-domicile-private`, such as its title. In the
+// shell page's CSS pixels, which are the desk's logical pixels.
+struct PrivateArea {
+  int32_t height = 0;
+  int32_t width = 0;
+  int32_t x = 0;
+  int32_t y = 0;
+};
+
+// Where private pages, and what the shell marks as showing them, are
+// drawn now.
+struct ReplyPrivateAreas {
+  std::vector<PrivateArea> areas;
+};
+
 // The engine refused, with its reason.
 struct ReplyRefused {
   std::string why;
@@ -292,6 +308,7 @@ base::DictValue WriteLine(const ReplySiteData& line);
 base::DictValue WriteLine(const ReplyDisableWhileTyping& line);
 base::DictValue WriteLine(const ReplyDevtools& line);
 base::DictValue WriteLine(const ReplyBrowserWindows& line);
+base::DictValue WriteLine(const ReplyPrivateAreas& line);
 base::DictValue WriteLine(const ReplyRefused& line);
 
 }  // namespace domicile::command_wire

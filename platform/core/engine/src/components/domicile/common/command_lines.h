@@ -252,6 +252,10 @@ struct CommandBrowserWindows {
   uint32_t version = 0;
 };
 
+struct CommandPrivateAreas {
+  uint32_t version = 0;
+};
+
 // A request to the engine, as `command_schema` names it.
 //
 // Field order matches the documented key order, so live lines are easy to
@@ -284,7 +288,8 @@ using Command = std::variant<
     CommandSetLogLevels,
     CommandDisableWhileTyping,
     CommandDevtools,
-    CommandBrowserWindows>;
+    CommandBrowserWindows,
+    CommandPrivateAreas>;
 
 // Each enum's value by its name on the wire.
 std::string_view NameOf(AppReuse value);
