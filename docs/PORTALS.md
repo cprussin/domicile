@@ -8,12 +8,12 @@ through `xdg-desktop-portal`. The shell draws them.
 Mount `PortalDialogs` once, anywhere in a React shell:
 
 ```tsx
-/// <reference types="@domicile-desktop/react/elements" />
+/// <reference types="@domicile-desktop/sdk-react/elements" />
 
 import { PortalDialogs } from "@domicile-desktop/manganese-portal-dialogs";
-import { useDomicile } from "@domicile-desktop/react/domicile-provider";
-import { mount } from "@domicile-desktop/react/mount";
-import { useWindows } from "@domicile-desktop/react/windows";
+import { useDomicile } from "@domicile-desktop/sdk-react/domicile-provider";
+import { mount } from "@domicile-desktop/sdk-react/mount";
+import { useWindows } from "@domicile-desktop/sdk-react/windows";
 
 const Desktop = () => (
   <>
@@ -91,10 +91,10 @@ const Dialogs = () => (
   and draws the capturing indicator and recording toolbar.
 
 To draw every dialog yourself, use `usePortalRequests(domicile)` from
-`@domicile-desktop/react/portals`. It has no UI and no component library:
+`@domicile-desktop/sdk-react/portals`. It has no UI and no component library:
 
 ```tsx
-import { usePortalRequests } from "@domicile-desktop/react/portals";
+import { usePortalRequests } from "@domicile-desktop/sdk-react/portals";
 import { PortalAnswer, PortalKind } from "@domicile-desktop/sdk/portal";
 
 const Dialogs = () =>
@@ -141,17 +141,17 @@ One request channel carries all dialogs. Each interface's backend builds on it.
 
 | Piece | Where |
 |---|---|
-| Wire types: `HostMessage::PortalRequests`, `ChromeMessage::AnswerPortalRequest`, `PortalRequest`, `PortalAnswer` | `packages/domicile-protocol` |
-| Queue: pending requests, their apps, answer validation | `packages/domicile-host/src/portals.rs` |
-| D-Bus service: one name, one object, all interfaces | `packages/domicile-compositor/src/portals/` |
-| What every interface shares: the dialogs waiting on the shell, `Request` and `Session` objects, restore tokens | `packages/domicile-portal/` |
-| Interfaces, one crate each, that reach the compositor only through a trait of their own (`Settings` in `domicile-portal-settings`) | `packages/domicile-portal-<name>/` |
+| Wire types: `HostMessage::PortalRequests`, `ChromeMessage::AnswerPortalRequest`, `PortalRequest`, `PortalAnswer` | `platform/core/protocol` |
+| Queue: pending requests, their apps, answer validation | `platform/core/host/src/portals.rs` |
+| D-Bus service: one name, one object, all interfaces | `platform/core/compositor/src/portals/` |
+| What every interface shares: the dialogs waiting on the shell, `Request` and `Session` objects, restore tokens | `platform/portals/core/` |
+| Interfaces, one crate each, that reach the compositor only through a trait of their own (`Settings` in `domicile-portal-settings`) | `platform/portals/<name>/` |
 | `portalrequests` event, `answerPortalRequest()` | `control_channel.mojom`, `modules/domicile/`; new files only, no patch |
 | Request kinds, parsed with Zod | `@domicile-desktop/sdk/portal` |
 | Ready-made dialogs for any shell | `@domicile-desktop/manganese-portal-dialogs` |
 | `parent_window` to window lookup | `zxdg_exporter_v2` / `v1` in the compositor |
-| EIS server: devices per grant, regions, translation to seat input | `packages/domicile-compositor/src/eis.rs` |
-| Interface routing | `packages/distro/share/domicile.portal`, `packages/distro/share/domicile-portals.conf` |
+| EIS server: devices per grant, regions, translation to seat input | `platform/core/compositor/src/eis.rs` |
+| Interface routing | `distro/share/domicile.portal`, `distro/share/domicile-portals.conf` |
 
 ## Key decisions
 
@@ -544,7 +544,7 @@ now. See [AGENTS.md](AGENTS.md).
 | Interface | Compositor | Shell UI |
 |---|---|---|
 | Settings | `org.freedesktop.appearance` `color-scheme`, `accent-color`, `contrast`, `reduced-motion` from shell config; `org.gnome.desktop.interface` `color-scheme` (`prefer-dark`/`prefer-light`), `enable-animations` (the inverse of `reduced_motion`), and `icon-theme`, `cursor-theme`, `cursor-size`, `font-name`, `monospace-font-name` when the matching `theme` key is set; a per-mode `cursor-theme` follows the color scheme | — |
-| FileChooser | `OpenFile`, `SaveFile`, `SaveFiles`; filters, `current_folder`, `choices` | picker (component-library's `FilePicker`) |
+| FileChooser | `OpenFile`, `SaveFile`, `SaveFiles`; filters, `current_folder`, `choices` | picker (sdk-component-library's `FilePicker`) |
 | AppChooser | candidates from desktop entries and `mimeapps.list`; `UpdateChoices` | app list |
 | OpenURI | (frontend) | via AppChooser |
 | Access | `grant_label`, `deny_label`; Domicile's own `destructive` makes the yes a danger button | yes/no prompt with the app's name; none for Domicile's own questions |
@@ -588,7 +588,7 @@ client that connects through that listener is sandboxed.
   unsandboxed client can create one. Verify them with the window's `pid`,
   `uid` and `gid` before a security decision.
 - New privileged globals filter on `sees_privileged_globals` in
-  `packages/domicile-compositor/src/clients.rs`.
+  `platform/core/compositor/src/clients.rs`.
 
 ## Wayland capture
 
