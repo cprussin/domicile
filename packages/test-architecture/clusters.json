@@ -7,7 +7,5 @@
     "@domicile-desktop/manganese-window-management": "The windows and the icons their clients name are one window manager.",
     "@domicile-desktop/react": "The SDK's React bindings, each a hook or provider a shell imports on its own."
   },
-  "types": {
-    "domicile-compositor::ChromeHub": "Not split yet: the chromes it serves, and when the user last stirred (stirred_at, touched_at)."
-  }
+  "types": {}
 }
