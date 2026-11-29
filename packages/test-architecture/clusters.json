@@ -9,7 +9,6 @@
   },
   "types": {
     "domicile-compositor::ChromeHub": "Not split yet: the chromes it serves, and when the user last stirred (stirred_at, touched_at).",
-    "domicile-host::Host": "Not split yet: windows and the scene, and the desktop's look and displays (appearances, darkness, displays, monitors, theme, portal requests).",
     "domicile-miracast::Talk": "Not split yet: the RTSP exchange (cseq, reader, unanswered_since), and the stream's state (playing, torn_down).",
     "domicile-test-client::Client": "Not split yet: the test window, and the outputs it is on (entered, scales)."
   }
