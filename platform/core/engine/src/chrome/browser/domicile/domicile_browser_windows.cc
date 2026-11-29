@@ -2322,6 +2322,12 @@ void AskToCloseBrowserWindow(const std::string& id) {
   }
 }
 
+void UserAskedToCloseBrowserWindow(const std::string& id) {
+  if (DeskWindows* windows = ShellDeskWindows()) {
+    windows->UserAskedToClose(id);
+  }
+}
+
 void CloseBrowserWindow(const std::string& id) {
   if (DeskWindows* windows = ShellDeskWindows()) {
     windows->Close(id);
