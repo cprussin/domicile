@@ -13,6 +13,10 @@ const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
       why: "It is the security gate.",
     },
     {
+      glob: new Bun.Glob("**/package-policy.json"),
+      why: "It is a package's policy: its layer, what it may use and every address it may name, which the checks and the engine enforce.",
+    },
+    {
       glob: new Bun.Glob(
         "{biome.json,turbo.json,bunfig.toml,renovate.json,.gitattributes,.gitmodules,**/.npmrc,test/architecture/*.json,test/duplication/*.json}",
       ),

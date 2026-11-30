@@ -1,0 +1,4 @@
+{
+  "capabilities": ["process"],
+  "layer": "manganese"
+}

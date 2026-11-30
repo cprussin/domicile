@@ -1967,12 +1967,17 @@ mod tests {
                 writeln!(writing, "{message}").expect("the page can write");
             }
         }
-        // Drain before closing the page: the handshake's `Welcome` is written
-        // to this socket, and a closed reader would end the connection before
-        // it reads the second line.
+        // Close only the page's writing half: the connection reads both lines
+        // and then EOF, while the handshake's `Welcome` still has an open
+        // reader to be written to -- a fully closed page would end the
+        // connection before it read the second line. Then wait for the
+        // connection to end, so every message it queued is in the queue
+        // before it is drained, however slow the machine.
+        page.shutdown(std::net::Shutdown::Write)
+            .expect("the page closes its writing half");
+        serving.join().expect("the connection thread ends at EOF");
         let seen = queued(&outbound);
         drop(page);
-        serving.join().expect("the connection thread ends at EOF");
 
         assert!(
             seen.contains(&HostMessage::FocusChanged {

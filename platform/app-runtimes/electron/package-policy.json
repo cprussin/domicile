@@ -1,0 +1,18 @@
+{
+  "capabilities": ["environment", "network", "process"],
+  "endpoints": {
+    "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd": {
+      "kind": "not-fetched",
+      "why": "The DOCTYPE of a D-Bus config the Electron runtime's desktop bus writes. dbus-daemon never fetches it."
+    },
+    "https://registry.npmjs.org/electron": {
+      "kind": "build-only",
+      "why": "Build-time only: the Electron surface refresh script reads the latest Electron version. Not in the desktop."
+    },
+    "https://registry.npmjs.org/electron/-/electron-{}.tgz": {
+      "kind": "build-only",
+      "why": "Build-time only: the Electron surface refresh script downloads that version's typings. Not in the desktop."
+    }
+  },
+  "layer": "platform"
+}
