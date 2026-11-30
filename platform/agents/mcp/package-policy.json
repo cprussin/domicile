@@ -1,8 +1,5 @@
 {
-  "layer": "platform",
-  "capabilities": [
-    "network"
-  ],
+  "capabilities": ["network"],
   "endpoints": {
     "https://{}/mcp": {
       "files": {
@@ -23,5 +20,6 @@
       "kind": "not-fetched",
       "why": "A redirect address the agent server refuses when a client registers it. Never fetched."
     }
-  }
+  },
+  "layer": "platform"
 }

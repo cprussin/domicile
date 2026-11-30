@@ -1,8 +1,5 @@
 {
-  "layer": "platform",
-  "capabilities": [
-    "environment"
-  ],
+  "capabilities": ["environment"],
   "endpoints": {
     "https://easylist.to/easylist/easylist.txt": {
       "kind": "fetched",
@@ -28,5 +25,6 @@
       "kind": "fetched",
       "why": "Default ad-blocking list, downloaded by the engine again when the list's Expires says, or daily."
     }
-  }
+  },
+  "layer": "platform"
 }

@@ -1,9 +1,5 @@
 {
-  "layer": "platform",
-  "capabilities": [
-    "environment",
-    "network"
-  ],
+  "capabilities": ["environment", "network"],
   "endpoints": {
     "http://[{}]": {
       "files": {
@@ -28,5 +24,6 @@
       "kind": "not-fetched",
       "why": "The $schema id of the JSON Schemas the control protocol and config publish. Never fetched."
     }
-  }
+  },
+  "layer": "platform"
 }

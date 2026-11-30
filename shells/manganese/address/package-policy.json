@@ -1,8 +1,5 @@
 {
-  "layer": "manganese",
-  "capabilities": [
-    "network"
-  ],
+  "capabilities": ["network"],
   "endpoints": {
     "https://{}": {
       "files": {
@@ -39,5 +36,6 @@
       "kind": "opened",
       "why": "The YouTube search engine in the address bar: the user's typed query goes in it when they pick YouTube."
     }
-  }
+  },
+  "layer": "manganese"
 }

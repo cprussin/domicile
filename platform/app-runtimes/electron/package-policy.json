@@ -1,10 +1,5 @@
 {
-  "layer": "platform",
-  "capabilities": [
-    "environment",
-    "network",
-    "process"
-  ],
+  "capabilities": ["environment", "network", "process"],
   "endpoints": {
     "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd": {
       "kind": "not-fetched",
@@ -18,5 +13,6 @@
       "kind": "build-only",
       "why": "Build-time only: the Electron surface refresh script downloads that version's typings. Not in the desktop."
     }
-  }
+  },
+  "layer": "platform"
 }

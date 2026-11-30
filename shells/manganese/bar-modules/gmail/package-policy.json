@@ -1,8 +1,5 @@
 {
-  "layer": "manganese",
-  "capabilities": [
-    "network"
-  ],
+  "capabilities": ["network"],
   "endpoints": {
     "https://accounts.google.com/o/oauth2/v2/auth": {
       "kind": "opened",
@@ -44,5 +41,6 @@
       "kind": "not-fetched",
       "why": "An OAuth scope name the Gmail bar item asks for. Never fetched."
     }
-  }
+  },
+  "layer": "manganese"
 }

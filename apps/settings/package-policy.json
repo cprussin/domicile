@@ -1,5 +1,4 @@
 {
-  "layer": "app",
   "endpoints": {
     "https://{}": {
       "files": {
@@ -8,5 +7,6 @@
       "kind": "not-fetched",
       "why": "Settings' permissions page: turns a site the user typed into its origin by parsing it as a URL. Never fetched or opened."
     }
-  }
+  },
+  "layer": "app"
 }

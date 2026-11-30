@@ -1,9 +1,9 @@
 {
-  "layer": "platform",
   "endpoints": {
     "https://json-schema.org/draft/2020-12/schema": {
       "kind": "not-fetched",
       "why": "The $schema id of the JSON Schemas the control protocol and config publish. Never fetched."
     }
-  }
+  },
+  "layer": "platform"
 }
