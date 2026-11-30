@@ -10,6 +10,74 @@ import { z } from "zod";
 /** The mouse's back or forward button, as Electron's app-command names it. */
 export const appCommandSchema = z.enum(["browser-backward", "browser-forward"]);
 
+/** Electron's CertificatePrincipal: who a certificate names. */
+export const certificatePrincipalSchema = z.object({
+  commonName: z.string(),
+  country: z.string(),
+  locality: z.string(),
+  organizations: z.array(z.string()),
+  organizationUnits: z.array(z.string()),
+  state: z.string(),
+});
+
+/** Electron's Certificate, without its issuer's: a chain lists those. */
+export const certificateSchema = z.object({
+  data: z.string(),
+  fingerprint: z.string(),
+  issuer: certificatePrincipalSchema,
+  issuerName: z.string(),
+  serialNumber: z.string(),
+  subject: certificatePrincipalSchema,
+  subjectName: z.string(),
+  validExpiry: z.number(),
+  validStart: z.number(),
+});
+
+/** console-message's level, by Electron's name. */
+export const consoleLevelSchema = z.enum(["debug", "info", "warning", "error"]);
+
+/** A cookie's SameSite, as Electron names it. */
+export const cookieSameSiteSchema = z.enum([
+  "unspecified",
+  "no_restriction",
+  "lax",
+  "strict",
+]);
+
+/** Electron's Cookie, as session.cookies shows it. */
+export const cookieSchema = z.object({
+  domain: z.string(),
+  expirationDate: z.number().optional(),
+  hostOnly: z.boolean(),
+  httpOnly: z.boolean(),
+  name: z.string(),
+  path: z.string(),
+  sameSite: cookieSameSiteSchema,
+  secure: z.boolean(),
+  session: z.boolean(),
+  value: z.string(),
+});
+
+/** Why a cookie changed, as session.cookies' `changed` names it. */
+export const cookieChangeCauseSchema = z.enum([
+  "inserted",
+  "inserted-no-change-overwrite",
+  "inserted-no-value-change-overwrite",
+  "explicit",
+  "overwrite",
+  "expired",
+  "evicted",
+  "expired-overwrite",
+]);
+
+/** A download's DownloadItem state, by Electron's names. */
+export const downloadStateSchema = z.enum([
+  "progressing",
+  "completed",
+  "canceled",
+  "interrupted",
+]);
+
 /** What the page can do at a context menu's focus. */
 export const editFlagsSchema = z.object({
   can_copy: z.boolean(),
@@ -74,6 +142,90 @@ export const mediaTypeSchema = z.enum([
 export const frameSchema = z.object({
   process: z.number().int().min(-2_147_483_648).max(2_147_483_647),
   routing: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+});
+
+/** A session.webRequest event, in the order a request meets them. */
+export const webRequestEventSchema = z.enum([
+  "before_request",
+  "before_send_headers",
+  "send_headers",
+  "headers_received",
+  "response_started",
+  "before_redirect",
+  "completed",
+  "error_occurred",
+]);
+
+/** before-input-event's kinds of key event. */
+export const keyInputTypeSchema = z.enum(["keyDown", "keyUp"]);
+
+/** before-input-event's input: a key the page has not seen yet. */
+export const keyInputSchema = z.object({
+  alt: z.boolean(),
+  code: z.string(),
+  control: z.boolean(),
+  is_auto_repeat: z.boolean(),
+  is_composing: z.boolean(),
+  key: z.string(),
+  location: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  meta: z.boolean(),
+  modifiers: z.array(z.string()),
+  shift: z.boolean(),
+  type: keyInputTypeSchema,
+});
+
+/** A mouse button, by Electron's name. */
+export const mouseButtonSchema = z.enum(["left", "middle", "right"]);
+
+/** An input event the page gets, by Electron's names: a key's has key_code, a mouse event's its position, button and clicks, a wheel's also its deltas. */
+export const inputEventSchema = z.object({
+  button: mouseButtonSchema.optional(),
+  click_count: z
+    .number()
+    .int()
+    .min(-2_147_483_648)
+    .max(2_147_483_647)
+    .optional(),
+  delta_x: z.number().optional(),
+  delta_y: z.number().optional(),
+  global_x: z.number().optional(),
+  global_y: z.number().optional(),
+  has_precise_scrolling_deltas: z.boolean().optional(),
+  key_code: z.string().optional(),
+  modifiers: z.array(z.string()),
+  movement_x: z
+    .number()
+    .int()
+    .min(-2_147_483_648)
+    .max(2_147_483_647)
+    .optional(),
+  movement_y: z
+    .number()
+    .int()
+    .min(-2_147_483_648)
+    .max(2_147_483_647)
+    .optional(),
+  type: z.string(),
+  wheel_ticks_x: z.number().optional(),
+  wheel_ticks_y: z.number().optional(),
+  x: z.number().optional(),
+  y: z.number().optional(),
+});
+
+/** How far a service worker is in running, as Electron's `running-status-changed` names it. */
+export const serviceWorkerRunningStatusSchema = z.enum([
+  "starting",
+  "running",
+  "stopping",
+  "stopped",
+]);
+
+/** A service worker that runs: Electron's ServiceWorkerInfo, by its version. */
+export const runningServiceWorkerSchema = z.object({
+  render_process_id: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  scope: z.string(),
+  script_url: z.string(),
+  version_id: z.number().int(),
 });
 
 /** A line the engine writes and electron-host reads. */
@@ -328,5 +480,287 @@ export const electronEventSchema = z.union([
     result: z.unknown().optional(),
     type: z.literal("javascript_result"),
     window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  }),
+  z.object({
+    body: z.string().optional(),
+    headers: z.array(z.tuple([z.string(), z.string()])),
+    method: z.string(),
+    request: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    session: z.string(),
+    type: z.literal("protocol_request"),
+    url: z.string(),
+  }),
+  z.object({
+    ask: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),
+    error: z.string().optional(),
+    event: webRequestEventSchema,
+    from_cache: z.boolean().optional(),
+    id: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    ip: z.string().optional(),
+    method: z.string(),
+    redirect_url: z.string().optional(),
+    referrer: z.string(),
+    request_headers: z.array(z.tuple([z.string(), z.string()])).optional(),
+    resource_type: z.string(),
+    response_headers: z.array(z.tuple([z.string(), z.string()])).optional(),
+    session: z.string(),
+    status_code: z
+      .number()
+      .int()
+      .min(-2_147_483_648)
+      .max(2_147_483_647)
+      .optional(),
+    status_line: z.string().optional(),
+    type: z.literal("web_request"),
+    url: z.string(),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),
+  }),
+  z.object({
+    ask: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    media_types: z.array(z.string()).optional(),
+    permission: z.string(),
+    requesting_url: z.string(),
+    session: z.string(),
+    type: z.literal("permission_request"),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),
+  }),
+  z.object({
+    content_disposition: z.string(),
+    download: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    etag: z.string(),
+    filename: z.string(),
+    has_user_gesture: z.boolean(),
+    initiator_origin: z.string(),
+    last_modified: z.string(),
+    mime_type: z.string(),
+    session: z.string(),
+    start_time: z.number(),
+    total_bytes: z.number(),
+    type: z.literal("will_download"),
+    url: z.string(),
+    url_chain: z.array(z.string()),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),
+  }),
+  z.object({
+    bytes_per_second: z.number(),
+    can_resume: z.boolean(),
+    done: z.boolean(),
+    download: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    end_time: z.number().optional(),
+    filename: z.string(),
+    mime_type: z.string(),
+    paused: z.boolean(),
+    received_bytes: z.number(),
+    save_path: z.string(),
+    state: downloadStateSchema,
+    total_bytes: z.number(),
+    type: z.literal("download_updated"),
+  }),
+  z.object({
+    call: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    error: z.string().optional(),
+    result: z.unknown().optional(),
+    type: z.literal("page_result"),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  }),
+  z.object({
+    debugger: z.boolean().optional(),
+    method: z.string(),
+    params: z.record(z.string(), z.unknown()),
+    session_id: z.string().optional(),
+    type: z.literal("devtools_event"),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  }),
+  z.object({
+    reason: z.string(),
+    type: z.literal("debugger_detached"),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  }),
+  z.object({
+    level: consoleLevelSchema,
+    line: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    message: z.string(),
+    source: z.string(),
+    type: z.literal("console_message"),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  }),
+  z.object({
+    message: z.string(),
+    name: z.string(),
+    stack: z.string(),
+    type: z.literal("preload_error"),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  }),
+  z.object({
+    responsive: z.boolean(),
+    type: z.literal("responsive"),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  }),
+  z.object({
+    fullscreen: z.boolean(),
+    type: z.literal("html_fullscreen"),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  }),
+  z.object({
+    playing: z.boolean(),
+    type: z.literal("media_playing"),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  }),
+  z.object({
+    audible: z.boolean(),
+    type: z.literal("audible"),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  }),
+  z.object({
+    type: z.literal("favicons"),
+    urls: z.array(z.string()),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  }),
+  z.object({
+    type: z.literal("target_url"),
+    url: z.string(),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  }),
+  z.object({
+    type: z.literal("zoom_asked"),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    zoom_in: z.boolean(),
+  }),
+  z.object({
+    color: z.string().optional(),
+    type: z.literal("theme_color"),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  }),
+  z.object({
+    cursor: z.string(),
+    height: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),
+    hotspot_x: z
+      .number()
+      .int()
+      .min(-2_147_483_648)
+      .max(2_147_483_647)
+      .optional(),
+    hotspot_y: z
+      .number()
+      .int()
+      .min(-2_147_483_648)
+      .max(2_147_483_647)
+      .optional(),
+    image: z.string().optional(),
+    scale: z.number().optional(),
+    type: z.literal("cursor_changed"),
+    width: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  }),
+  z.object({
+    height: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    type: z.literal("preferred_size"),
+    width: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  }),
+  z.object({
+    height: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    type: z.literal("content_bounds"),
+    width: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    x: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    y: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  }),
+  z.object({
+    ask: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    input: keyInputSchema,
+    type: z.literal("before_input"),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  }),
+  z.object({
+    ask: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    mouse: inputEventSchema,
+    type: z.literal("before_mouse"),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  }),
+  z.object({
+    event: inputEventSchema,
+    type: z.literal("input_event"),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  }),
+  z.object({
+    ask: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    auth_info: z.object({
+      host: z.string(),
+      is_proxy: z.boolean(),
+      port: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+      realm: z.string(),
+      scheme: z.string(),
+    }),
+    session: z.string(),
+    type: z.literal("login"),
+    url: z.string(),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),
+  }),
+  z.object({
+    ask: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    chain: z.array(certificateSchema).min(1),
+    error: z.string(),
+    is_main_frame: z.boolean(),
+    session: z.string(),
+    type: z.literal("certificate_error"),
+    url: z.string(),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),
+  }),
+  z.object({
+    ask: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    chains: z.array(z.array(certificateSchema).min(1)).min(1),
+    session: z.string(),
+    type: z.literal("select_client_certificate"),
+    url: z.string(),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),
+  }),
+  z.object({
+    call: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    error: z.string().optional(),
+    result: z.unknown().optional(),
+    type: z.literal("session_result"),
+  }),
+  z.object({
+    cause: cookieChangeCauseSchema,
+    cookie: cookieSchema,
+    removed: z.boolean(),
+    session: z.string(),
+    type: z.literal("cookie_changed"),
+  }),
+  z.object({
+    allow_credentials: z.boolean(),
+    session: z.string(),
+    type: z.literal("preconnect"),
+    url: z.string(),
+  }),
+  z.object({
+    language: z.string(),
+    type: z.literal("spellcheck_dictionary_initialized"),
+  }),
+  z.object({
+    type: z.literal("gpu_info_update"),
+  }),
+  z.object({
+    running_status: serviceWorkerRunningStatusSchema,
+    session: z.string(),
+    type: z.literal("service_worker_running_status"),
+    version_id: z.number().int(),
+    worker: runningServiceWorkerSchema.optional(),
+  }),
+  z.object({
+    scope: z.string(),
+    session: z.string(),
+    type: z.literal("service_worker_registration_completed"),
+  }),
+  z.object({
+    level: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    line_number: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    message: z.string(),
+    session: z.string(),
+    source: z.string(),
+    source_url: z.string(),
+    type: z.literal("service_worker_console_message"),
+    version_id: z.number().int(),
   }),
 ]);

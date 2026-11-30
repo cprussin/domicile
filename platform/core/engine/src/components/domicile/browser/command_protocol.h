@@ -24,6 +24,7 @@
 #include "components/domicile/mojom/browser_windows.mojom-shared.h"
 #include "components/domicile/mojom/web_view_guest.mojom-shared.h"
 #include "components/domicile/mojom/web_view_names.mojom-shared.h"
+#include "ui/gfx/geometry/rect.h"
 #include "url/gurl.h"
 #include "url/origin.h"
 
@@ -484,23 +485,32 @@ using DisableWhileTyping =
         std::optional<bool> enabled)>;
 
 // Domicile's own `devtools` methods, which the engine answers itself: a file
-// request an agent's press or key set off waits for the agent, not the shell.
+// request an agent's press or key set off waits for the agent, not the shell;
+// whether a page still loads, which DevTools answers only as events; and
+// closing a browser window as the shell's close does.
 //
 //   Domicile.fileChooser -> {"chooser":{"mode":"open-multiple",
 //                            "accept":["mp4"],"suggestedName":"",
 //                            "folder":""}}, or {} when none waits
 //   Domicile.chooseFiles {"files":["/abs/path"]} or {"cancel":true} -> {}
+//   Domicile.loading -> {"loading":true}, from a navigation's start until
+//                       its page and frames stop loading
+//   Domicile.close -> {}, then the window closes once its page agrees
 //
 // `mode` and the rest are the `domicile-file-chooser` event's. See
 // docs/architecture/AGENT-SEATS.md.
 inline constexpr char kFileChooserMethod[] = "Domicile.fileChooser";
 inline constexpr char kChooseFilesMethod[] = "Domicile.chooseFiles";
+inline constexpr char kLoadingMethod[] = "Domicile.loading";
+inline constexpr char kCloseMethod[] = "Domicile.close";
 
 // The methods `devtools` sends: Chrome DevTools Protocol methods and
 // Domicile's own. Page.navigate goes only to http and https addresses.
 inline constexpr std::string_view kDevToolsMethods[] = {
     kChooseFilesMethod,
+    kCloseMethod,
     kFileChooserMethod,
+    kLoadingMethod,
     "Accessibility.getFullAXTree",
     "Accessibility.getPartialAXTree",
     "Accessibility.queryAXTree",
@@ -508,6 +518,7 @@ inline constexpr std::string_view kDevToolsMethods[] = {
     "DOM.getBoxModel",
     "DOM.getContentQuads",
     "DOM.scrollIntoViewIfNeeded",
+    "DOMSnapshot.captureSnapshot",
     "Input.dispatchKeyEvent",
     "Input.dispatchMouseEvent",
     "Input.insertText",
@@ -549,6 +560,16 @@ struct BrowserWindowLayout {
 using ListBrowserWindowLayouts =
     base::FunctionRef<std::vector<BrowserWindowLayout>()>;
 
+// Runs once with where private pages are drawn, in the shell page's CSS
+// pixels, or why the engine can't tell.
+using PrivateAreasFound = base::OnceCallback<void(
+    base::expected<std::vector<gfx::Rect>, std::string> areas)>;
+
+// Carries out `private_areas`: each private page the shell draws, and each
+// element of the shell's marked `data-domicile-private`, such as a private
+// window's title. Runs `found` once, possibly after returning.
+using FindPrivateAreas = base::FunctionRef<void(PrivateAreasFound found)>;
+
 // Carries out `set_log_levels`: logs at `min_level` and VLOGs at `vmodule` in
 // every engine process, and in those started later.
 using SetLogLevels =
@@ -584,6 +605,7 @@ struct CommandActions {
   SendDevTools send_devtools;
   SetLogLevels set_log_levels;
   ListBrowserWindowLayouts list_browser_windows;
+  FindPrivateAreas find_private_areas;
 };
 
 // Receives the reply line, including its trailing newline.
@@ -592,7 +614,8 @@ using CommandReply = base::OnceCallback<void(std::string)>;
 // Answers one request line (without its newline). `reply` runs once: before
 // this returns, except for `load_shell`, `run_app`, `open_url`,
 // `load_unpacked`, `browser_profiles`, `site_privacy`, `history`, `visits`, `delete_history`,
-// `clear_browsing_data`, `site_data`, `clear_site_data` and `devtools`, which
+// `clear_browsing_data`, `site_data`, `clear_site_data`, `devtools` and
+// `private_areas`, which
 // answer once their action is done.
 void AnswerCommand(std::string_view line,
                    const CommandActions& actions,

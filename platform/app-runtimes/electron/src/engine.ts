@@ -7,36 +7,18 @@ import { EventEmitter } from "node:events";
 import { createConnection } from "node:net";
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
-import { z } from "zod";
+import type { z } from "zod";
 import type {
-  DownloadMessage,
   IncomingDownloadUpdate,
   IncomingWillDownload,
 } from "./electron/downloads";
-import type { PageMethod } from "./electron/page-control";
-import type { PageEventRequest } from "./electron/page-events";
-import { pageEventSchemas } from "./electron/page-events";
-import type {
-  IncomingPermissionRequest,
-  PermissionMessage,
-} from "./electron/permissions";
-import type { IncomingRequest, ProtocolRequest } from "./electron/protocol";
+import type { IncomingPermissionRequest } from "./electron/permissions";
+import type { IncomingRequest } from "./electron/protocol";
 import type { RegisteredScheme } from "./electron/schemes";
 import type { ServiceWorkerEvent } from "./electron/service-workers";
-import type {
-  CookieChanged,
-  SessionCallMessage,
-  SessionResult,
-} from "./electron/session-calls";
-import type {
-  Certificate,
-  IncomingSignIn,
-  SignInMessage,
-} from "./electron/sign-ins";
-import type {
-  IncomingWebRequest,
-  WebRequestMessage,
-} from "./electron/web-request";
+import type { CookieChanged, SessionResult } from "./electron/session-calls";
+import type { IncomingSignIn } from "./electron/sign-ins";
+import type { IncomingWebRequest } from "./electron/web-request";
 import type { frameSchema } from "./engine-wire-schemas";
 import { electronEventSchema } from "./engine-wire-schemas";
 import type {
@@ -76,276 +58,11 @@ export type EngineHello = Omit<
 
 export type { EditCommand };
 
-/**
- * What this host asks of the engine: the lines `wire/electron.schema.json`
- * names, and those it does not name yet.
- */
-export type EngineRequest =
-  | ElectronRequest
-  /** A webContents member the engine carries out, answered by `page_result`. */
-  | ({
-      readonly type: "page_call";
-      readonly window: number;
-      readonly call: number;
-    } & PageMethod)
-  | ProtocolRequest
-  | WebRequestMessage
-  | SessionCallMessage
-  | PermissionMessage
-  | DownloadMessage
-  | PageEventRequest
-  | SignInMessage;
+/** What this host asks of the engine. */
+export type EngineRequest = ElectronRequest;
 
-const principal = z.object({
-  commonName: z.string(),
-  country: z.string(),
-  locality: z.string(),
-  organizations: z.array(z.string()),
-  organizationUnits: z.array(z.string()),
-  state: z.string(),
-});
-
-/** Electron's `Certificate`, with its issuer's when the engine has it. */
-const certificate: z.ZodType<Certificate> = z.lazy(() =>
-  z.object({
-    data: z.string(),
-    fingerprint: z.string(),
-    issuer: principal,
-    issuerCert: certificate.exactOptional(),
-    issuerName: z.string(),
-    serialNumber: z.string(),
-    subject: principal,
-    subjectName: z.string(),
-    validExpiry: z.number(),
-    validStart: z.number(),
-  }),
-);
-
-/** The questions of a page's connection: see electron/sign-ins.ts. */
-const signInEvents = [
-  z.object({
-    ask: z.number(),
-    auth_info: z.object({
-      host: z.string(),
-      is_proxy: z.boolean(),
-      port: z.number(),
-      realm: z.string(),
-      scheme: z.string(),
-    }),
-    type: z.literal("login"),
-    url: z.string(),
-    window: z.number().optional(),
-  }),
-  z.object({
-    ask: z.number(),
-    certificate,
-    error: z.string(),
-    is_main_frame: z.boolean(),
-    type: z.literal("certificate_error"),
-    url: z.string(),
-    window: z.number().optional(),
-  }),
-  z.object({
-    ask: z.number(),
-    certificates: z.array(certificate),
-    type: z.literal("select_client_certificate"),
-    url: z.string(),
-    window: z.number().optional(),
-  }),
-] as const;
-
-/** A change to a session's service workers: see electron/service-workers.ts. */
-const serviceWorkerEvent = z.discriminatedUnion("event", [
-  z.object({
-    event: z.literal("running_status"),
-    running_status: z.enum(["starting", "running", "stopping", "stopped"]),
-    session: z.string(),
-    type: z.literal("service_worker"),
-    version_id: z.number(),
-    worker: z
-      .object({
-        render_process_id: z.number(),
-        scope: z.string(),
-        script_url: z.string(),
-        version_id: z.number(),
-      })
-      .optional(),
-  }),
-  z.object({
-    event: z.literal("registration_completed"),
-    scope: z.string(),
-    session: z.string(),
-    type: z.literal("service_worker"),
-  }),
-  z.object({
-    event: z.literal("console_message"),
-    level: z.number(),
-    line_number: z.number(),
-    message: z.string(),
-    session: z.string(),
-    source: z.string(),
-    source_url: z.string(),
-    type: z.literal("service_worker"),
-    version_id: z.number(),
-  }),
-]);
-
-/** What the engine says that `wire/electron.schema.json` does not name yet. */
-const engineEvent = z.discriminatedUnion("type", [
-  /** What a `page_call` gave, or why it gave nothing. */
-  z.object({
-    call: z.number(),
-    error: z.string().optional(),
-    result: z.unknown().optional(),
-    type: z.literal("page_result"),
-    window: z.number(),
-  }),
-  /**
-   * An event of one of the page's DevTools clients, which page calls drive:
-   * webContents.debugger's with `debugger`, the host members' without.
-   */
-  z.object({
-    debugger: z.literal(true).optional(),
-    method: z.string(),
-    params: z.record(z.string(), z.unknown()),
-    session_id: z.string().optional(),
-    type: z.literal("devtools_event"),
-    window: z.number(),
-  }),
-  /** webContents.debugger's client went, with its page or for `reason`. */
-  z.object({
-    reason: z.string(),
-    type: z.literal("debugger_detached"),
-    window: z.number(),
-  }),
-  z.object({
-    body: z.string().optional(),
-    headers: z.array(z.tuple([z.string(), z.string()])),
-    method: z.string(),
-    request: z.number(),
-    session: z.string(),
-    type: z.literal("protocol_request"),
-    url: z.string(),
-  }),
-  z.object({
-    ask: z.number().optional(),
-    error: z.string().optional(),
-    event: z.enum([
-      "before_request",
-      "before_send_headers",
-      "send_headers",
-      "headers_received",
-      "response_started",
-      "before_redirect",
-      "completed",
-      "error_occurred",
-    ]),
-    from_cache: z.boolean().optional(),
-    id: z.number(),
-    ip: z.string().optional(),
-    method: z.string(),
-    redirect_url: z.string().optional(),
-    referrer: z.string(),
-    request_headers: z.array(z.tuple([z.string(), z.string()])).optional(),
-    resource_type: z.string(),
-    response_headers: z.array(z.tuple([z.string(), z.string()])).optional(),
-    session: z.string(),
-    status_code: z.number().optional(),
-    status_line: z.string().optional(),
-    type: z.literal("web_request"),
-    url: z.string(),
-    window: z.number().optional(),
-  }),
-  z.object({
-    call: z.number(),
-    error: z.string().optional(),
-    result: z.unknown().optional(),
-    type: z.literal("session_result"),
-  }),
-  z.object({
-    cause: z.string(),
-    cookie: z.object({
-      domain: z.string(),
-      expirationDate: z.number().exactOptional(),
-      hostOnly: z.boolean(),
-      httpOnly: z.boolean(),
-      name: z.string(),
-      path: z.string(),
-      sameSite: z.string(),
-      secure: z.boolean(),
-      session: z.boolean(),
-      value: z.string(),
-    }),
-    removed: z.boolean(),
-    session: z.string(),
-    type: z.literal("cookie_changed"),
-  }),
-  z.object({
-    allow_credentials: z.boolean(),
-    session: z.string(),
-    type: z.literal("preconnect"),
-    url: z.string(),
-  }),
-  z.object({
-    language: z.string(),
-    type: z.literal("spellcheck_dictionary_initialized"),
-  }),
-  z.object({ type: z.literal("gpu_info_update") }),
-  z.object({
-    ask: z.number(),
-    media_types: z.array(z.string()).optional(),
-    permission: z.string(),
-    requesting_url: z.string(),
-    session: z.string(),
-    type: z.literal("permission_request"),
-    window: z.number().optional(),
-  }),
-  z.object({
-    content_disposition: z.string(),
-    download: z.number(),
-    etag: z.string(),
-    filename: z.string(),
-    has_user_gesture: z.boolean(),
-    initiator_origin: z.string(),
-    last_modified: z.string(),
-    mime_type: z.string(),
-    session: z.string(),
-    start_time: z.number(),
-    total_bytes: z.number(),
-    type: z.literal("will_download"),
-    url: z.string(),
-    url_chain: z.array(z.string()),
-    window: z.number().optional(),
-  }),
-  z.object({
-    bytes_per_second: z.number(),
-    can_resume: z.boolean(),
-    done: z.boolean(),
-    download: z.number(),
-    end_time: z.number().optional(),
-    filename: z.string(),
-    mime_type: z.string(),
-    paused: z.boolean(),
-    received_bytes: z.number(),
-    save_path: z.string(),
-    state: z.enum(["progressing", "completed", "canceled", "interrupted"]),
-    total_bytes: z.number(),
-    type: z.literal("download_updated"),
-  }),
-  ...pageEventSchemas,
-  ...signInEvents,
-]);
-
-/** What the engine says, a service worker report included. */
-const engineLine = z.union([
-  electronEventSchema,
-  engineEvent,
-  serviceWorkerEvent,
-]);
-
-export type EngineEvent =
-  | z.infer<typeof electronEventSchema>
-  | z.infer<typeof engineEvent>;
+/** What the engine says. */
+export type EngineEvent = z.infer<typeof electronEventSchema>;
 
 /** A page's preconnect, as the engine reports it. */
 export type IncomingPreconnect = Extract<EngineEvent, { type: "preconnect" }>;
@@ -450,7 +167,7 @@ export const connectEngine = (
     };
 
     const take = (line: string) => {
-      const parsed = engineLine.safeParse(parseJson(line));
+      const parsed = electronEventSchema.safeParse(parseJson(line));
       if (!parsed.success) {
         throw new Error(`the engine sent a line this host can't read: ${line}`);
       } else if (!ready) {
@@ -469,7 +186,11 @@ export const connectEngine = (
                 `the engine refused this app: ${"why" in parsed.data ? parsed.data.why : parsed.data.type}`,
               ),
         );
-      } else if (parsed.data.type === "service_worker") {
+      } else if (
+        parsed.data.type === "service_worker_running_status" ||
+        parsed.data.type === "service_worker_registration_completed" ||
+        parsed.data.type === "service_worker_console_message"
+      ) {
         events.emit("serviceWorker", parsed.data);
       } else if (parsed.data.type === "refused") {
         events.emit("refused", parsed.data.why);

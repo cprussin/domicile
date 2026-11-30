@@ -109,6 +109,19 @@ source_set("browser_window_listing") {
   public_deps = [ "//base" ]
 }
 
+# Where a shell marks what shows a private page, for `private_areas`.
+source_set("private_areas") {
+  sources = [
+    "browser/private_areas.cc",
+    "browser/private_areas.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//ui/gfx/geometry",
+  ]
+}
+
 # Which browser window a page's notification came from. A target of its own
 # for :browser_window_capture_target's reason: the windows are //chrome's,
 # which sets the finder, and Chrome's notification bridge asks it.
@@ -547,6 +560,7 @@ source_set("command_protocol") {
     ":site_privacy",
     "//base",
     "//components/domicile/mojom",
+    "//ui/gfx/geometry",
     "//url",
   ]
 
@@ -746,8 +760,48 @@ source_set("unfocused_web_views") {
   ]
 }
 
+# Edits at a named frame's selection, wherever the focus is, and the
+# renderer's half that does them. See browser/frame_edits.h.
+source_set("frame_edits") {
+  sources = [
+    "browser/frame_edits.cc",
+    "browser/frame_edits.h",
+  ]
+
+  public_deps = [ "//components/domicile/mojom" ]
+
+  deps = [
+    "//content/public/browser",
+    "//mojo/public/cpp/bindings",
+    "//third_party/blink/public/common",
+  ]
+}
+
+source_set("frame_editor_agent") {
+  sources = [
+    "renderer/frame_editor_agent.cc",
+    "renderer/frame_editor_agent.h",
+  ]
+
+  public_deps = [
+    "//components/domicile/mojom",
+    "//content/public/renderer",
+    "//mojo/public/cpp/bindings",
+  ]
+
+  deps = [
+    "//base",
+    "//third_party/blink/public:blink",
+    "//third_party/blink/public/common",
+  ]
+}
+
 source_set("web_view_guest") {
   sources = [
+    # Here, not a target of its own: it closes and asks the guest, and the
+    # guest tells it what its page opens.
+    "browser/popup_blocking.cc",
+    "browser/popup_blocking.h",
     "browser/web_view_guest.cc",
     "browser/web_view_guest.h",
   ]
@@ -759,6 +813,7 @@ source_set("web_view_guest") {
     # Favicons as data: URLs, for the history menus.
     ":extension_tray_entry",
     ":file_choice",
+    ":frame_edits",
     ":guest_dialogs",
     ":history_menu",
     ":page_matches",
@@ -773,6 +828,8 @@ source_set("web_view_guest") {
     ":web_view_partition",
     ":web_view_url",
     "//base",
+    # The lists' `$popup` and `$popunder` rules (popup_blocking.h).
+    "//components/domicile/ad_blocking",
     # Site permissions: the profile's settings, found through Chrome's
     # PermissionsClient, which //components may reach.
     "//components/content_settings/core/browser",
@@ -1655,6 +1712,7 @@ source_set("page_privacy") {
     "//base",
     "//components/prefs",
     "//content/public/browser",
+    "//content/public/common",
     "//url",
   ]
 
@@ -1979,6 +2037,7 @@ source_set("unit_tests") {
     "browser/desk_geometry_unittest.cc",
     "browser/desk_tabs_unittest.cc",
     "browser/desktop_prefs_unittest.cc",
+    "browser/private_areas_unittest.cc",
     "browser/protection_settings_unittest.cc",
     "browser/site_privacy_unittest.cc",
     "browser/device_choices_unittest.cc",
@@ -2092,6 +2151,7 @@ source_set("unit_tests") {
     ":desk_pointer_hiding",
     ":desk_tabs",
     ":desktop_prefs",
+    ":private_areas",
     ":protection_settings",
     ":site_privacy",
     ":device_choices",

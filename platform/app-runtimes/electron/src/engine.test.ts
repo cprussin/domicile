@@ -205,7 +205,7 @@ describe(connectEngine, () => {
     expect(await updated).toEqual(update);
   });
 
-  it("passes on each sign-in question, a certificate and its issuer's included", async () => {
+  it("passes on each sign-in question, a certificate's chain included", async () => {
     fake = await startFakeEngine();
     const engine = await connected(fake);
     const heard = new Promise((resolve) => engine.events.on("signIn", resolve));
@@ -230,9 +230,10 @@ describe(connectEngine, () => {
     };
     const event = {
       ask: 4,
-      certificate: { ...issuer, fingerprint: "sha256/a", issuerCert: issuer },
+      chain: [{ ...issuer, fingerprint: "sha256/a" }, issuer],
       error: "net::ERR_CERT_AUTHORITY_INVALID",
       is_main_frame: true,
+      session: "",
       type: "certificate_error",
       url: "https://a.test/",
       window: 1,
@@ -250,10 +251,9 @@ describe(connectEngine, () => {
       engine.events.on("serviceWorker", resolve),
     );
     const event = {
-      event: "running_status",
       running_status: "running",
       session: "",
-      type: "service_worker",
+      type: "service_worker_running_status",
       version_id: 2,
       worker: {
         render_process_id: 7,

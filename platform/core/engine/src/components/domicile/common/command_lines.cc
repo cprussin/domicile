@@ -88,6 +88,9 @@ bool Read(const base::Value& value, T& out, Path& at);
 template <typename T>
   requires std::is_same_v<T, base::Value>
 bool Read(const base::Value& value, T& out, Path& at);
+template <typename T>
+  requires std::is_same_v<T, base::DictValue>
+bool Read(const base::Value& value, T& out, Path& at);
 
 bool Read(const base::Value& value, std::string& out, Path& at) {
   if (const std::string* text = value.GetIfString()) {
@@ -149,6 +152,7 @@ bool ReadFields(const base::DictValue& dict, CommandSetLogLevels& out, Path& at)
 bool ReadFields(const base::DictValue& dict, CommandDisableWhileTyping& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandDevtools& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandBrowserWindows& out, Path& at);
+bool ReadFields(const base::DictValue& dict, CommandPrivateAreas& out, Path& at);
 bool ReadFields(const base::DictValue& dict, Command& out, Path& at);
 
 template <typename T>
@@ -187,6 +191,17 @@ bool Read(const base::Value& value, T& out, Path& at) {
   (void)at;
   out = value.Clone();
   return true;
+}
+
+// Any object, handed on as it is.
+template <typename T>
+  requires std::is_same_v<T, base::DictValue>
+bool Read(const base::Value& value, T& out, Path& at) {
+  if (const base::DictValue* dict = value.GetIfDict()) {
+    out = dict->Clone();
+    return true;
+  }
+  return at.Fail("is not an object");
 }
 
 template <typename T>
@@ -511,7 +526,8 @@ bool Read(const base::Value& value, CommandSetSitePrivacyProtections& out, Path&
 }
 
 bool ReadFields(const base::DictValue& dict, CommandSetSitePrivacyProtections& out, Path& at) {
-  return Unsettable(dict, "hide_cookie_banners", out.hide_cookie_banners, at) &&
+  return Unsettable(dict, "block_popups", out.block_popups, at) &&
+         Unsettable(dict, "hide_cookie_banners", out.hide_cookie_banners, at) &&
          Unsettable(dict, "hide_device_details", out.hide_device_details, at) &&
          Unsettable(dict, "remove_tracking_from_links", out.remove_tracking_from_links, at);
 }
@@ -699,6 +715,10 @@ bool ReadFields(const base::DictValue& dict, CommandBrowserWindows& out, Path& a
   return Required(dict, "version", out.version, at);
 }
 
+bool ReadFields(const base::DictValue& dict, CommandPrivateAreas& out, Path& at) {
+  return Required(dict, "version", out.version, at);
+}
+
 bool ReadFields(const base::DictValue& dict, Command& out, Path& at) {
   const std::string* tag = dict.FindString("type");
   if (!tag) {
@@ -784,6 +804,9 @@ bool ReadFields(const base::DictValue& dict, Command& out, Path& at) {
   }
   if (*tag == "browser_windows") {
     return ReadFields(dict, out.emplace<CommandBrowserWindows>(), at);
+  }
+  if (*tag == "private_areas") {
+    return ReadFields(dict, out.emplace<CommandPrivateAreas>(), at);
   }
   return at.Fail(base::StrCat(
       {"has a `type` of `", *tag, "`, which this engine does not read"}));
@@ -910,7 +933,8 @@ bool ReadsCommand(std::string_view type) {
          type == "set_log_levels" ||
          type == "disable_while_typing" ||
          type == "devtools" ||
-         type == "browser_windows";
+         type == "browser_windows" ||
+         type == "private_areas";
 }
 
 }  // namespace domicile::command_wire

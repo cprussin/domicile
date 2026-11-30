@@ -42,6 +42,7 @@
 #include "components/domicile/browser/desk_faults.h"
 #include "components/domicile/browser/extension_tray_entry.h"
 #include "components/domicile/browser/file_choice.h"
+#include "components/domicile/browser/frame_edits.h"
 #include "components/domicile/browser/history_menu.h"
 #include "components/domicile/browser/page_matches.h"
 #include "components/domicile/browser/placeholder_stage.h"
@@ -50,6 +51,7 @@
 #include "components/domicile/browser/screen_capture.h"
 #include "components/domicile/browser/shortcut_registry.h"
 #include "components/domicile/browser/page_privacy.h"
+#include "components/domicile/browser/popup_blocking.h"
 #include "components/domicile/browser/site_permissions.h"
 #include "components/domicile/browser/site_privacy.h"
 #include "components/user_prefs/user_prefs.h"
@@ -606,11 +608,6 @@ mojom::WebViewSecurity AsWebViewSecurity(security_state::SecurityLevel level) {
       NOTREACHED();
   }
 }
-
-// How long a context menu edit waits for the page to regain focus: 25 tries
-// 20 ms apart. See WebViewGuest::EditWhenFocused.
-constexpr int kEditTries = 25;
-constexpr base::TimeDelta kEditRetry = base::Milliseconds(20);
 
 // How long the pointer rests before a tooltip shows: Chrome's on Aura
 // (TooltipController's delay). The renderer reports a title at once.
@@ -2149,36 +2146,28 @@ void WebViewGuest::RunContextMenuAction(
             << static_cast<int>(action) << ".";
   switch (action) {
     case mojom::WebViewContextMenuAction::kUndo:
-      EditWhenFocused(base::BindRepeating(&content::WebContents::Undo),
-                      kEditTries);
+      EditFrame(*frame, mojom::FrameEdit::kUndo);
       return;
     case mojom::WebViewContextMenuAction::kRedo:
-      EditWhenFocused(base::BindRepeating(&content::WebContents::Redo),
-                      kEditTries);
+      EditFrame(*frame, mojom::FrameEdit::kRedo);
       return;
     case mojom::WebViewContextMenuAction::kCut:
-      EditWhenFocused(base::BindRepeating(&content::WebContents::Cut),
-                      kEditTries);
+      EditFrame(*frame, mojom::FrameEdit::kCut);
       return;
     case mojom::WebViewContextMenuAction::kCopy:
-      EditWhenFocused(base::BindRepeating(&content::WebContents::Copy),
-                      kEditTries);
+      EditFrame(*frame, mojom::FrameEdit::kCopy);
       return;
     case mojom::WebViewContextMenuAction::kPaste:
-      EditWhenFocused(base::BindRepeating(&content::WebContents::Paste),
-                      kEditTries);
+      EditFrame(*frame, mojom::FrameEdit::kPaste);
       return;
     case mojom::WebViewContextMenuAction::kPasteAndMatchStyle:
-      EditWhenFocused(base::BindRepeating(&content::WebContents::PasteAndMatchStyle),
-                      kEditTries);
+      EditFrame(*frame, mojom::FrameEdit::kPasteAndMatchStyle);
       return;
     case mojom::WebViewContextMenuAction::kDelete:
-      EditWhenFocused(base::BindRepeating(&content::WebContents::Delete),
-                      kEditTries);
+      EditFrame(*frame, mojom::FrameEdit::kDelete);
       return;
     case mojom::WebViewContextMenuAction::kSelectAll:
-      EditWhenFocused(base::BindRepeating(&content::WebContents::SelectAll),
-                      kEditTries);
+      EditFrame(*frame, mojom::FrameEdit::kSelectAll);
       return;
     // Chrome also copies the unfiltered URL.
     case mojom::WebViewContextMenuAction::kCopyLinkAddress:
@@ -2239,16 +2228,18 @@ void WebViewGuest::ReplaceMisspelling(int32_t menu, const std::string& word) {
         "menu is not over.");
     return;
   }
+  // The frame navigated away after the menu was drawn.
+  content::RenderFrameHost* frame =
+      content::RenderFrameHost::FromID(context_menu_frame_);
+  if (frame == nullptr) {
+    LOG(INFO) << "domicile: the page a <webview>'s context menu was for is "
+                 "gone; dropping the misspelling's replacement.";
+    return;
+  }
   LOG(INFO) << "domicile: a <webview>'s context menu replaced a misspelling.";
   // Chrome's menu does the same: the renderer replaces the word around the
   // selection it made for the menu.
-  EditWhenFocused(
-      base::BindRepeating(
-          [](const std::u16string& replacement, content::WebContents* page) {
-            page->ReplaceMisspelling(replacement);
-          },
-          base::UTF8ToUTF16(word)),
-      kEditTries);
+  ReplaceMisspellingInFrame(*frame, word);
 }
 
 void WebViewGuest::RunContextMenuExtensionItem(int32_t menu, int32_t item) {
@@ -2282,26 +2273,6 @@ bool WebViewGuest::IsNewestContextMenu(int32_t menu) {
     return false;
   }
   return true;
-}
-
-void WebViewGuest::EditWhenFocused(EditCommand command, int tries) {
-  CHECK(guest_contents_);
-  // Null while focus is outside this guest, when an edit would go to the
-  // shell.
-  if (guest_contents_->GetFocusedFrame() != nullptr) {
-    command.Run(guest_contents_.get());
-    return;
-  }
-  if (tries == 0) {
-    LOG(WARNING) << "domicile: a <webview>'s page never took the focus back "
-                    "for an edit from its context menu; the edit is dropped.";
-    return;
-  }
-  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
-      FROM_HERE,
-      base::BindOnce(&WebViewGuest::EditWhenFocused,
-                     weak_factory_.GetWeakPtr(), command, tries - 1),
-      kEditRetry);
 }
 
 void WebViewGuest::PointerLeft() {
@@ -2394,6 +2365,8 @@ PageProtection ProtectionOf(mojom::WebViewProtection protection) {
       return PageProtection::kRemoveTrackingFromLinks;
     case mojom::WebViewProtection::kHideCookieBanners:
       return PageProtection::kHideCookieBanners;
+    case mojom::WebViewProtection::kBlockPopups:
+      return PageProtection::kBlockPopups;
   }
 }
 
@@ -2405,6 +2378,21 @@ mojom::WebViewProtection WireProtectionOf(PageProtection protection) {
       return mojom::WebViewProtection::kRemoveTrackingFromLinks;
     case PageProtection::kHideCookieBanners:
       return mojom::WebViewProtection::kHideCookieBanners;
+    case PageProtection::kBlockPopups:
+      return mojom::WebViewProtection::kBlockPopups;
+  }
+}
+
+mojom::WebViewPopupBlockReason WireReasonOf(BlockedPopup::Reason reason) {
+  switch (reason) {
+    case BlockedPopup::Reason::kNoClick:
+      return mojom::WebViewPopupBlockReason::kNoClick;
+    case BlockedPopup::Reason::kAdPopup:
+      return mojom::WebViewPopupBlockReason::kAdPopup;
+    case BlockedPopup::Reason::kPopunder:
+      return mojom::WebViewPopupBlockReason::kPopunder;
+    case BlockedPopup::Reason::kTabUnder:
+      return mojom::WebViewPopupBlockReason::kTabUnder;
   }
 }
 
@@ -2483,6 +2471,33 @@ void WebViewGuest::SetProtectionForWindow(mojom::WebViewProtection protection,
   VLOG(1) << "domicile: " << PageProtectionName(own) << " in browser window "
           << window_id_ << " is now " << OnOffName(on, "its site's");
   PagePrivacy::FromWebContents(guest_contents_)->SetForWindow(own, on);
+}
+
+void WebViewGuest::OpenBlockedPopup(int32_t id) {
+  CHECK(guest_contents_);
+  // The shell sends what it last saw, and the page may have navigated since.
+  std::optional<BlockedPopup> popup =
+      PagePrivacy::FromWebContents(guest_contents_)->TakeBlockedPopup(id);
+  if (!popup.has_value()) {
+    LOG(WARNING) << "domicile: the shell opened blocked popup " << id
+                 << ", which the page no longer lists; it is dropped.";
+    return;
+  }
+  // guard-popup-blocking.sh greps for this.
+  LOG(INFO) << "domicile: the shell opened what popup blocking stopped: "
+            << popup->url.possibly_invalid_spec();
+  if (popup->page_went()) {
+    // Where the page itself was going, as a click on a link would take it.
+    content::NavigationController::LoadURLParams params(popup->url);
+    params.referrer = popup->referrer;
+    params.transition_type = ui::PAGE_TRANSITION_LINK;
+    params.is_renderer_initiated = false;
+    guest_contents_->GetController().LoadURLWithParams(params);
+  } else {
+    // A window of its own, as the user opening a link in one: with no
+    // opener, which a page's script can no longer reach.
+    ReportNewWindow(popup->url);
+  }
 }
 
 void WebViewGuest::ListMediaDevices(ListMediaDevicesCallback callback) {
@@ -3165,10 +3180,15 @@ void WebViewGuest::ReportSitePrivacy() {
           WireProtectionOf(protection), privacy.IsOn(protection),
           WireSetForOf(privacy.SetFor(protection))));
     }
+    std::vector<mojom::WebViewBlockedPopupPtr> blocked_popups;
+    for (const BlockedPopup& popup : privacy.blocked_popups()) {
+      blocked_popups.push_back(mojom::WebViewBlockedPopup::New(
+          popup.id, popup.url, WireReasonOf(popup.reason)));
+    }
     now = mojom::WebViewSitePrivacy::New(
         std::move(site), WireModeOf(privacy.mode()),
         WireSetForOf(privacy.set_for()), privacy.blocked(),
-        std::move(protections));
+        std::move(protections), std::move(blocked_popups));
   }
   if (now.Equals(reported_site_privacy_)) {
     return;
@@ -3560,6 +3580,9 @@ content::WebContents* WebViewGuest::AddNewContents(
     window_opening_.Run(std::move(request), std::move(new_contents));
     return nullptr;
   }
+  // A website's popup, and the page that opened it, are watched for what
+  // popup blocking stops.
+  WatchPopup(*guest_contents_, *new_contents);
   // Only the size the page asked for is kept, so the shell can float a sized
   // window, such as a call's, at that size. The shell places windows itself.
   // Content navigates the window after this returns. The shell hears which

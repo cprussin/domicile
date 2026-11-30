@@ -896,20 +896,9 @@ struct ElectronReply {
   base::expected<base::Value, std::string> answer;
 };
 
-// session.webRequest's events, in the order a request meets them.
-enum class ElectronWebRequestEvent {
-  kBeforeRequest,
-  kBeforeSendHeaders,
-  kSendHeaders,
-  kHeadersReceived,
-  kResponseStarted,
-  kBeforeRedirect,
-  kCompleted,
-  kErrorOccurred,
-};
-
-// `event`'s name on the wire: "before_request", "headers_received"...
-std::string_view ElectronWebRequestEventName(ElectronWebRequestEvent event);
+// session.webRequest's events, in the order a request meets them. Its names on
+// the wire are electron_wire::NameOf's.
+using ElectronWebRequestEvent = electron_wire::WebRequestEvent;
 
 // Whether a request waits for the app's answer to `event`: onBeforeRequest,
 // onBeforeSendHeaders and onHeadersReceived. The rest only tell the app.
@@ -999,7 +988,7 @@ struct ElectronDownloadAnswer {
 
 // What the app does to download `download`: DownloadItem's pause, resume
 // and cancel.
-enum class ElectronDownloadAction { kPause, kResume, kCancel };
+using ElectronDownloadAction = electron_wire::DownloadAction;
 struct ElectronDownloadControlCall {
   int download = 0;
   ElectronDownloadAction action = ElectronDownloadAction::kPause;
@@ -1032,12 +1021,7 @@ struct ElectronDownloadDetails {
 };
 
 // A download's DownloadItem state.
-enum class ElectronDownloadState {
-  kProgressing,
-  kCompleted,
-  kCanceled,
-  kInterrupted,
-};
+using ElectronDownloadState = electron_wire::DownloadState;
 
 // How a download goes, for its DownloadItem's `updated` and `done`.
 struct ElectronDownloadProgress {
@@ -1181,8 +1165,8 @@ struct ElectronCookie {
   bool http_only = false;
   // Seconds since the epoch; none for a session cookie.
   std::optional<double> expiration_date;
-  // "unspecified", "no_restriction", "lax" or "strict".
-  std::string same_site = "unspecified";
+  electron_wire::CookieSameSite same_site =
+      electron_wire::CookieSameSite::kUnspecified;
 
   friend bool operator==(const ElectronCookie&,
                          const ElectronCookie&) = default;
@@ -1219,7 +1203,7 @@ struct ElectronCookieDetails {
   bool secure = false;
   bool http_only = false;
   std::optional<double> expiration_date;
-  std::string same_site = "lax";
+  electron_wire::CookieSameSite same_site = electron_wire::CookieSameSite::kLax;
 
   friend bool operator==(const ElectronCookieDetails&,
                          const ElectronCookieDetails&) = default;
@@ -1402,7 +1386,8 @@ base::DictValue ElectronCookieValue(const ElectronCookie& cookie);
 // and `removed` whether the change took the cookie away.
 struct ElectronCookieChange {
   ElectronCookie cookie;
-  std::string cause;
+  electron_wire::CookieChangeCause cause =
+      electron_wire::CookieChangeCause::kInserted;
   bool removed = false;
 
   friend bool operator==(const ElectronCookieChange&,

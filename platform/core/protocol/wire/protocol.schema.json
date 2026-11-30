@@ -730,6 +730,10 @@
           "description": "How its pages block ads and trackers.",
           "$ref": "#/$defs/AdBlocking"
         },
+        "block_popups": {
+          "description": "Blocks windows opened without a click, the lists' `$popup` and\n`$popunder` rules, and tab-unders.",
+          "type": "boolean"
+        },
         "block_third_party_cookies": {
           "description": "Blocks cookies a page's embedded sites set or read.",
           "type": "boolean"
@@ -762,6 +766,7 @@
         "remove_tracking_from_links",
         "hide_device_details",
         "hide_cookie_banners",
+        "block_popups",
         "block_ads_and_trackers"
       ]
     },
@@ -7593,6 +7598,10 @@
       "description": "One command a shell runs, as `domicile list-shell-commands` prints it.",
       "type": "object",
       "properties": {
+        "agent": {
+          "description": "An agent runs it on its own desk, changing where the agent works\nrather than what the user sees, such as choosing the workspace its\nwindows open on.",
+          "type": "boolean"
+        },
         "description": {
           "description": "What it does, in a sentence.",
           "type": "string"
@@ -7995,9 +8004,15 @@
           ]
         },
         {
-          "description": "A command sent with [`SystemRequest::SendShell`], numbered `sent` for\n[`SystemRequest::AnswerShellCommand`]. With `window`, it acts on that\nwindow, by its app id or a browser window's engine id, not the\nuser's focus.",
+          "description": "A command sent with [`SystemRequest::SendShell`], numbered `sent` for\n[`SystemRequest::AnswerShellCommand`]. With `window`, it acts on that\nwindow, by its app id or a browser window's engine id, not the\nuser's focus. With `agent`, the agent seat that sent it\n(`agent-<session>`) runs it on its own desk, and `window` is the one\nit named or its own focus.",
           "type": "object",
           "properties": {
+            "agent": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "command": {
               "type": "array",
               "items": {
