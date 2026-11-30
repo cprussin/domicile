@@ -16,6 +16,7 @@ import type { PackagePolicy } from "./policy";
 import { policyMap } from "./policy";
 import { POLICY_FILE, readPolicy } from "./policy-file";
 import { runCommand } from "./run-command";
+import { sortedKeys } from "./sorted-keys";
 import { treeLines } from "./tree-lines";
 
 const CODE =
@@ -44,25 +45,12 @@ if (process.argv.includes("--write")) {
     `wrote ${Object.keys(wanted).length} packages' ${POLICY_FILE}; run biome check --write on them\n`,
   );
 } else {
-  const sorted = (value: unknown): unknown => {
-    if (Array.isArray(value)) {
-      return value.map(sorted);
-    }
-    if (value === null || typeof value !== "object") {
-      return value;
-    }
-    return Object.fromEntries(
-      Object.entries(value)
-        .sort(([a], [b]) => (a < b ? -1 : 1))
-        .map(([key, inner]) => [key, sorted(inner)]),
-    );
-  };
   const problems: string[] = [];
   for (const root of [
     ...new Set([...Object.keys(wanted), ...Object.keys(listed)]),
   ].sort()) {
-    const want = JSON.stringify(sorted(wanted[root] ?? null));
-    const have = JSON.stringify(sorted(listed[root] ?? null));
+    const want = JSON.stringify(sortedKeys(wanted[root] ?? null));
+    const have = JSON.stringify(sortedKeys(listed[root] ?? null));
     if (want !== have) {
       problems.push(
         `${root}/${POLICY_FILE} differs from the code:\n  code: ${want}\n  file: ${have}`,

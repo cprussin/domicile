@@ -1,6 +1,7 @@
 import type { ChangedContent } from "./changed-content";
 import type { ChangedFile } from "./changed-file";
 import type { Finding } from "./finding";
+import { sortedKeys } from "./sorted-keys";
 import { GENERATED } from "./unreadable-code";
 
 const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
@@ -56,21 +57,10 @@ const policyKeysOf = (text: string | undefined): string | undefined => {
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
     return undefined;
   }
-  const sorted = (value: unknown): unknown => {
-    if (Array.isArray(value)) {
-      return value.map(sorted);
-    }
-    if (value === null || typeof value !== "object") {
-      return value;
-    }
-    return Object.fromEntries(
-      Object.entries(value)
-        .sort(([a], [b]) => (a < b ? -1 : 1))
-        .map(([key, inner]) => [key, sorted(inner)]),
-    );
-  };
   return JSON.stringify(
-    POLICY_KEYS.map((key) => sorted((parsed as Record<string, unknown>)[key])),
+    POLICY_KEYS.map((key) =>
+      sortedKeys((parsed as Record<string, unknown>)[key]),
+    ),
   );
 };
 
