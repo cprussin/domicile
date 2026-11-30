@@ -33,7 +33,7 @@ import { fileModes } from "./file-modes";
 import type { Finding } from "./finding";
 import { hiddenTextFindings } from "./hidden-text";
 import { capabilitiesIn, endpointsIn } from "./policy";
-import { POLICY, POLICY_FILE } from "./policy-file";
+import { readPolicy } from "./policy-file";
 import { verifyFor } from "./rules";
 import { runCommand } from "./run-command";
 import { sensitivePathFindings } from "./sensitive-paths";
@@ -155,7 +155,11 @@ async function findingsBetween(from: string, to: string): Promise<Finding[]> {
   const files = await changedFiles(from, to);
   const added = await addedLines(from, to);
   const roots = await packageRoots([from, to]);
-  const policy = POLICY.parse(JSON.parse(await readFile(POLICY_FILE, "utf8")));
+  // The checkout the gate runs from: the base's policy, not the change's.
+  const policy = await readPolicy(
+    join(import.meta.dir, "..", "..", ".."),
+    roots,
+  );
   return [
     ...sensitivePathFindings(files),
     ...hiddenTextFindings({ added, modes: await fileModes(from, to) }),

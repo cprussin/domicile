@@ -1,7 +1,6 @@
 /**
- * The network addresses shipped code names. The capability policy,
- * platform/core/capabilities/capabilities.json, lists under each package every
- * one it names, what it does with it and why; the gate holds a change that
+ * The network addresses shipped code names. Each package's capabilities.json
+ * lists every one it names, what it does with it and why; the gate holds a change that
  * names one the list lacks, so each new destination is a short policy diff to
  * approve. The engine's choke point enforces the same file's `fetched` entries
  * at run time.

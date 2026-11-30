@@ -13,8 +13,8 @@ const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
       why: "It is the security gate.",
     },
     {
-      glob: new Bun.Glob("platform/core/capabilities/**"),
-      why: "It is the capability policy: what each package may use and every address it may name, which the gate and the engine enforce.",
+      glob: new Bun.Glob("**/capabilities.json"),
+      why: "It is a package's capability policy: what the package may use and every address it may name, which the gate and the engine enforce.",
     },
     {
       glob: new Bun.Glob(

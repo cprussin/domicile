@@ -1,0 +1,9 @@
+{
+  "capabilities": ["network", "process"],
+  "endpoints": {
+    "http://shell": {
+      "kind": "not-fetched",
+      "why": "The builder's dev server parses each request's path against this placeholder base. Never fetched."
+    }
+  }
+}

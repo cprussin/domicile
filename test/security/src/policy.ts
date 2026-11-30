@@ -1,5 +1,5 @@
 /**
- * capabilities.json, platform/core/capabilities/capabilities.json: for each
+ * The capability policy, a capabilities.json at each package's root: for each
  * package, the capabilities its shipped code uses (./capabilities) and the
  * network addresses it names (./endpoints). Both halves are generated from the
  * tree, and an endpoint's `kind` and `why` are written by hand.
