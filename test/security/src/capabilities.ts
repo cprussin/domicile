@@ -19,11 +19,11 @@ const CPP = /\.(?:cc|cpp|h|mm)$/u;
 const GN = /(?:^|\/)BUILD\.gn$|\.gni$/u;
 
 /** Tests, stories, fixtures and benchmarks: run by CI, not shipped. */
-const NOT_SHIPPED =
+export const NOT_SHIPPED =
   /(?:\.(?:test|spec|stories|fixture|bench)\.[a-z]+$|(?:^|\/)(?:tests?|__tests__|benches|fixtures|examples)\/|(?:^|\/)[a-z_]*unittest[a-z_]*\.cc$|_browsertest\.cc$)/u;
 
 /** A line that is only a comment: `//`, `#` in GN, or a block comment's `/*` or `*`. */
-const COMMENT = /^\s*(?:\/\/|\/\*|\*|#(?!include))/u;
+export const COMMENT = /^\s*(?:\/\/|\/\*|\*|#(?!include))/u;
 
 const PATTERNS: Readonly<
   Record<"cpp" | "gn" | "rust" | "script", Readonly<Record<Capability, RegExp>>>

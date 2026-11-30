@@ -1,0 +1,102 @@
+{
+  "http://[{}]": ["platform/core/engine"],
+  "http://{}": ["platform/core/launch"],
+  "http://json-schema.org/draft-04/schema": ["platform/core/engine"],
+  "http://json-schema.org/draft-07/schema": ["platform/core/engine"],
+  "http://shell": ["tools/builder"],
+  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd": [
+    "platform/app-runtimes/electron"
+  ],
+  "http://www.gstatic.com/generate_204": ["platform/system/network"],
+  "http://www.w3.org/2000/svg": ["shells/splash"],
+  "https://{}": [
+    "apps/settings",
+    "platform/core/launch",
+    "shells/manganese/address"
+  ],
+  "https://{}/mcp": ["platform/agents/mcp"],
+  "https://accounts.google.com/o/oauth2/v2/auth": [
+    "shells/manganese/bar-modules/gmail"
+  ],
+  "https://acme-v02.api.letsencrypt.org/directory": ["platform/agents/mcp"],
+  "https://claude.ai/api/mcp/auth_callback": ["platform/agents/mcp"],
+  "https://claude.ai/back": ["platform/agents/mcp"],
+  "https://commons.wikimedia.org/wiki/Special:FilePath": [
+    "shells/manganese/wallpaper"
+  ],
+  "https://domicile-desktop.com/docs/install": ["platform/core/compositor"],
+  "https://easylist.to/easylist/easylist.txt": [
+    "platform/core/config",
+    "platform/sdk/core"
+  ],
+  "https://easylist.to/easylist/easyprivacy.txt": [
+    "platform/core/config",
+    "platform/sdk/core"
+  ],
+  "https://en.wikipedia.org/wiki/Special:Search": ["shells/manganese/address"],
+  "https://github.com/{}": ["shells/manganese/address"],
+  "https://github.com/cprussin/domicile-builds/releases/download/ublock-origin-resources-1.77.2/resources.json": [
+    "platform/core/config",
+    "platform/sdk/core"
+  ],
+  "https://github.com/cprussin/domicile/issues": [
+    "platform/core/compositor",
+    "platform/core/engine"
+  ],
+  "https://github.com/search": ["shells/manganese/address"],
+  "https://gmail.googleapis.com/gmail/v1/users/me/drafts": [
+    "shells/manganese/bar-modules/gmail"
+  ],
+  "https://gmail.googleapis.com/gmail/v1/users/me/labels/INBOX": [
+    "shells/manganese/bar-modules/gmail"
+  ],
+  "https://gmail.googleapis.com/gmail/v1/users/me/messages": [
+    "shells/manganese/bar-modules/gmail"
+  ],
+  "https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs": [
+    "shells/manganese/bar-modules/gmail"
+  ],
+  "https://google.com/search": ["shells/manganese/address"],
+  "https://json-schema.org/draft/2020-12/schema": [
+    "platform/core/control",
+    "platform/core/engine",
+    "platform/core/protocol",
+    "platform/sdk/core"
+  ],
+  "https://mail.google.com": ["shells/manganese/bar-modules/gmail"],
+  "https://messages.google.com/web": [
+    "shells/manganese/bar-modules/google-messages",
+    "shells/manganese/inboxes/google-messages"
+  ],
+  "https://oauth2.googleapis.com/token": ["shells/manganese/bar-modules/gmail"],
+  "https://registry.npmjs.org/electron": ["platform/app-runtimes/electron"],
+  "https://registry.npmjs.org/electron/-/electron-{}.tgz": [
+    "platform/app-runtimes/electron"
+  ],
+  "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt": [
+    "platform/core/config",
+    "platform/sdk/core"
+  ],
+  "https://ublockorigin.github.io/uAssets/filters/annoyances-cookies.txt": [
+    "platform/core/config",
+    "platform/sdk/core"
+  ],
+  "https://ublockorigin.github.io/uAssets/filters/filters.txt": [
+    "platform/core/config",
+    "platform/sdk/core"
+  ],
+  "https://ui.perfetto.dev": ["platform/core/launch"],
+  "https://www.google.com": ["shells/manganese/window-management"],
+  "https://www.google.com/maps/search/{}": ["shells/manganese/address"],
+  "https://www.google.com/search": ["shells/manganese/address"],
+  "https://www.googleapis.com/auth/gmail.compose": [
+    "shells/manganese/bar-modules/gmail"
+  ],
+  "https://www.googleapis.com/auth/gmail.metadata": [
+    "shells/manganese/bar-modules/gmail"
+  ],
+  "https://www.googleapis.com/auth/gmail.settings.basic": [
+    "shells/manganese/bar-modules/gmail"
+  ],
+  "https://www.youtube.com/results": ["shells/manganese/address"]
+}

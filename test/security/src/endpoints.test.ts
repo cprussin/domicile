@@ -1,0 +1,128 @@
+import { describe, expect, it } from "bun:test";
+
+import {
+  endpointFindings,
+  endpointMap,
+  endpointOf,
+  endpointsIn,
+} from "./endpoints";
+
+describe("endpointOf", () => {
+  it("drops the query, fragment and trailing punctuation", () => {
+    expect(endpointOf("https://Google.com/search?q=%QUERY%")).toBe(
+      "https://google.com/search",
+    );
+    expect(endpointOf("https://messages.google.com/web/")).toBe(
+      "https://messages.google.com/web",
+    );
+    expect(endpointOf("https://a.org/x#top")).toBe("https://a.org/x");
+    expect(endpointOf("https://a.org:8443/x")).toBe("https://a.org/x");
+  });
+
+  it("writes each interpolation as {}", () => {
+    expect(endpointOf("https://a.org/m/${id}?format=x")).toBe(
+      "https://a.org/m/{}",
+    );
+    expect(endpointOf("https://{host}/mcp")).toBe("https://{}/mcp");
+    expect(endpointOf("https://a.org/maps/%QUERY%")).toBe(
+      "https://a.org/maps/{}",
+    );
+    expect(endpointOf("https://${query}")).toBe("https://{}");
+  });
+
+  it("is undefined for loopback and reserved hosts", () => {
+    for (const url of [
+      "http://localhost:3000/x",
+      "http://127.0.0.1/x",
+      "http://[::1]/x",
+      "https://a.test/x",
+      "https://news.example/x",
+      "https://example.com/x",
+      "https://www.example.org/x",
+      "https://x.invalid",
+      "https://",
+    ]) {
+      expect(endpointOf(url)).toBeUndefined();
+    }
+  });
+
+  it("keeps lookalikes of reserved hosts", () => {
+    expect(endpointOf("https://example.com.evil.org/x")).toBe(
+      "https://example.com.evil.org/x",
+    );
+    expect(endpointOf("https://notexample.com")).toBe("https://notexample.com");
+  });
+});
+
+describe("endpointsIn", () => {
+  it("reads code, markup and styles that ship", () => {
+    expect(endpointsIn("a.ts", 'await fetch("https://a.org/x?y=1");')).toEqual([
+      "https://a.org/x",
+    ]);
+    expect(
+      endpointsIn("a.css", "body { background: url(https://a.org/p.png); }"),
+    ).toEqual(["https://a.org/p.png"]);
+    expect(endpointsIn("a.rs", 'const A: &str = "wss://a.org/s";')).toEqual([
+      "wss://a.org/s",
+    ]);
+  });
+
+  it("skips tests, the website, comments and other files", () => {
+    expect(endpointsIn("a.test.ts", '"https://a.org"')).toEqual([]);
+    expect(endpointsIn("tests/a.rs", '"https://a.org"')).toEqual([]);
+    expect(endpointsIn("site/a.tsx", '"https://a.org"')).toEqual([]);
+    expect(endpointsIn("a.md", "https://a.org")).toEqual([]);
+    expect(endpointsIn("a.ts", "// https://a.org")).toEqual([]);
+    expect(endpointsIn("a.ts", 'f("x"); // see https://a.org')).toEqual([]);
+  });
+});
+
+describe("endpointFindings", () => {
+  const roots = ["pkg", "other"];
+
+  it("flags an endpoint the list lacks for that package", () => {
+    const listed = { "https://a.org/x": ["other"] };
+    expect(
+      endpointFindings(
+        [
+          { line: '"https://a.org/x"', path: "pkg/a.ts" },
+          { line: '"https://a.org/x"', path: "pkg/b.ts" },
+          { line: '"https://a.org/x"', path: "other/a.ts" },
+        ],
+        roots,
+        listed,
+      ),
+    ).toEqual([
+      {
+        path: "pkg/a.ts",
+        rule: "new-endpoint",
+        why: "pkg names https://a.org/x, which endpoints.json does not list for it.",
+      },
+    ]);
+  });
+
+  it("passes a listed endpoint", () => {
+    expect(
+      endpointFindings(
+        [{ line: '"https://a.org/x?y"', path: "pkg/a.ts" }],
+        roots,
+        { "https://a.org/x": ["pkg"] },
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("endpointMap", () => {
+  it("lists each endpoint with the packages that name it, sorted", () => {
+    expect(
+      endpointMap(
+        [
+          { line: '"https://b.org"', path: "pkg/a.ts" },
+          { line: '"https://a.org"', path: "pkg/a.ts" },
+          { line: '"https://a.org"', path: "other/a.rs" },
+        ],
+        ["pkg", "other"],
+      ),
+    ).toEqual({ "https://a.org": ["other", "pkg"], "https://b.org": ["pkg"] });
+  });
+});
