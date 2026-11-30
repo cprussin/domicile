@@ -1440,8 +1440,6 @@ impl System {
         }
     }
 
-    /// Answer a one-shot call from its own thread, so a slow disk does not hold
-    /// the connection.
     /// Where the desk's applications, types and defaults are, from the
     /// environment its processes start in: this process's, changed by the
     /// fixed and then the live [`Environment`], as a spawn's is.
@@ -1462,6 +1460,8 @@ impl System {
         )
     }
 
+    /// Answer a one-shot call from its own thread, so a slow disk does not hold
+    /// the connection.
     fn on_a_thread<E>(
         &self,
         id: u32,
