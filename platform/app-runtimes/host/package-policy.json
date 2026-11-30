@@ -1,7 +1,0 @@
-{
-  "capabilities": {
-    "environment": "Finds the desktop's runtime directory and the user's home and session to reach the desktop.",
-    "process": "Runs domicile to start the app it hosts."
-  },
-  "layer": "platform"
-}

@@ -1,5 +1,5 @@
 //! Fails when a workspace crate's struct has fields that no method joins,
-//! unless the crate's `package-policy.json` says why it is one type anyway
+//! unless the crate's `package.json` policy says why it is one type anyway
 //! in `typeClusterReasons`, and when that lists a type that is one group now.
 
 use std::collections::BTreeSet;
@@ -48,15 +48,15 @@ fn sources(dir: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// The types `typeClusterReasons` in the crate at `member`'s
-/// `package-policy.json` allows to split, as `crate::Type`.
+/// The types the `typeClusterReasons` of the policy in the crate at
+/// `member`'s `package.json` allows to split, as `crate::Type`.
 fn allowed_in(member: &Path, crate_name: &str) -> BTreeSet<String> {
-    let Ok(text) = std::fs::read_to_string(member.join("package-policy.json")) else {
+    let Ok(text) = std::fs::read_to_string(member.join("package.json")) else {
         return BTreeSet::new();
     };
-    let policy: serde_json::Value =
-        serde_json::from_str(&text).expect("package-policy.json is JSON");
-    policy["typeClusterReasons"]
+    let manifest: serde_json::Value =
+        serde_json::from_str(&text).expect("package.json is JSON");
+    manifest["policy"]["typeClusterReasons"]
         .as_object()
         .map(|reasons| {
             reasons
@@ -90,7 +90,7 @@ fn each_state_type_is_one_cluster() {
             if !allowed.contains(&name) {
                 problems.push(format!(
                     "{name}'s fields fall into groups no method joins: give each its own type, \
-                     or say why it is one type in its crate's package-policy.json \
+                     or say why it is one type in its crate's package.json policy \
                      (`typeClusterReasons`)\n{}",
                     found
                         .groups
@@ -104,7 +104,7 @@ fn each_state_type_is_one_cluster() {
         }
         for name in allowed.difference(&split) {
             problems.push(format!(
-                "{name} is one group now: remove it from its crate's package-policy.json"
+                "{name} is one group now: remove it from its crate's package.json policy"
             ));
         }
     }

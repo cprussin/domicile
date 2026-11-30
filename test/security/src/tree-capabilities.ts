@@ -1,6 +1,6 @@
 /**
- * Checks every package's package-policy.json against the checkout this runs in:
- * every package has one, which holds exactly the capabilities its shipped code
+ * Checks every package's policy, the `policy` key of its package.json, against
+ * the checkout this runs in: every package has one, which holds exactly the capabilities its shipped code
  * uses, each with why, and the network addresses it names, each with a kind and
  * a reason, and no address whose host is built at run time may be `fetched`.
  * With `--write`, rewrites them instead, keeping what was written by hand; a
@@ -8,7 +8,7 @@
  *
  *   bun test/security/src/tree-capabilities.ts --write
  */
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { anyHost, READ } from "./endpoints";
@@ -30,17 +30,34 @@ const { lines, roots } = await treeLines(
 );
 const listed = await readPolicy(repository, roots);
 const wanted = policyMap(lines, roots, listed);
-const text = (policy: PackagePolicy): string =>
-  `${JSON.stringify(policy, undefined, 2)}\n`;
+// A package.json with `policy` set to `policy`, its keys in biome's order.
+const withPolicy = (manifest: string, policy: PackagePolicy): string => {
+  const keys: Record<string, unknown> = {
+    ...JSON.parse(manifest),
+    policy,
+  };
+  return `${JSON.stringify(
+    Object.fromEntries(
+      Object.keys(keys)
+        .sort()
+        .map((key) => [key, keys[key]]),
+    ),
+    undefined,
+    2,
+  )}\n`;
+};
 
 if (process.argv.includes("--write")) {
   for (const root of roots) {
     const file = join(repository, root, POLICY_FILE);
     // Every package has a policy, even one that may use nothing.
-    await writeFile(file, text(wanted[root] ?? {}));
+    await writeFile(
+      file,
+      withPolicy(await readFile(file, "utf8"), wanted[root] ?? {}),
+    );
   }
   process.stdout.write(
-    `wrote ${roots.length} packages' ${POLICY_FILE}; run biome check --write on them\n`,
+    `wrote the policy in ${roots.length} packages' ${POLICY_FILE}; run biome check --write on them\n`,
   );
 } else {
   const problems: string[] = [];
@@ -49,14 +66,14 @@ if (process.argv.includes("--write")) {
   ].sort()) {
     if (listed[root] === undefined) {
       problems.push(
-        `${root} has no ${POLICY_FILE}: every package has one, even if it is {}`,
+        `${root}/${POLICY_FILE} has no policy: every package has one, even if it is {}`,
       );
     }
     const want = JSON.stringify(sortedKeys(wanted[root] ?? {}));
     const have = JSON.stringify(sortedKeys(listed[root] ?? {}));
     if (want !== have) {
       problems.push(
-        `${root}/${POLICY_FILE} differs from the code:\n  code: ${want}\n  file: ${have}`,
+        `the policy in ${root}/${POLICY_FILE} differs from the code:\n  code: ${want}\n  file: ${have}`,
       );
     }
     for (const [capability, why] of Object.entries(
@@ -93,6 +110,6 @@ if (process.argv.includes("--write")) {
     process.exit(1);
   }
   process.stdout.write(
-    `ok: ${Object.keys(listed).length} packages' ${POLICY_FILE} match and explain their code\n`,
+    `ok: ${Object.keys(listed).length} packages' policies match and explain their code\n`,
   );
 }

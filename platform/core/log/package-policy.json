@@ -1,7 +1,0 @@
-{
-  "capabilities": {
-    "environment": "Reads XDG_RUNTIME_DIR to find the desk's log, and JOURNAL_STREAM to tell whether its stderr is the journal.",
-    "process": "Points a child process's output at the journal before its caller starts it; it starts nothing itself."
-  },
-  "layer": "platform"
-}
