@@ -269,9 +269,11 @@ const INSTRUCTIONS: &str = "Read and act on windows as text first: list_windows,
     can't. They are refused in a window the user is in, and over the shell, which you \
     act on by ref. A tool that acts on a window acts on the one your own keyboard is in \
     when you name none, never the user's: send_shell too, to move a window of yours to \
-    another workspace say. Unless the task makes more sense in front of the user, \
-    such as showing them something, work out of their way: move the windows you \
-    open to a workspace they aren't on, where they keep working while unseen. \
+    another workspace say. By default, work out of the user's way: before you open a \
+    window, make a workspace they aren't on your own with send_shell [\"workspace\", \
+    \"<name>\"], and the windows you open then open there, where they keep working \
+    while unseen. When what the user asked clearly belongs in front of them, such as \
+    showing them something, stay on their workspace instead. \
     Call stop_using_desktop as soon as you are done with \
     the desktop. Before you wait on anything else, such as an approval, a background \
     job or the user, call stop_using_desktop too: asking again later is quick, and a \
@@ -449,7 +451,7 @@ fn described(tool: Tool) -> (&'static str, Value, Vec<&'static str>) {
             vec![],
         ),
         Tool::SendShell => (
-            "Run a shell command, as a keybinding does, on a window of yours, and answer what it printed. list_shell_commands lists them; those that act on a window take --window <id> after their first word. It acts on the window your keyboard is in, or on the one --window names, which it takes with your keyboard first, as focus_window does. Never on the user's focus: refused in a window the user is in, and for a command that acts on no window, such as one that changes the user's workspace.",
+            "Run a shell command, as a keybinding does, on a window of yours, and answer what it printed. list_shell_commands lists them; those that act on a window take --window <id> after their first word. It acts on the window your keyboard is in, or on the one --window names, which it takes with your keyboard first, as focus_window does. Never on the user's focus: refused in a window the user is in. A command that acts on no window acts on your own desk where the shell allows it, such as workspace <name>, which opens your windows there; others are refused.",
             json!({
                 "words": {"type": "array", "items": {"type": "string"}, "description": "The command and its arguments, such as [\"floating\", \"toggle\"] or [\"move\", \"--window\", \"n1\", \"container\", \"to\", \"workspace\", \"3\"]."}
             }),
@@ -461,7 +463,7 @@ fn described(tool: Tool) -> (&'static str, Value, Vec<&'static str>) {
             vec!["argv"],
         ),
         Tool::Open => (
-            "Open a file, folder or URL with its default app. What it opens, a file's app or a URL's new browser window, is held by your own pointer and keyboard from the start, and never takes the user's. A site opened as an app is the user's, since it may be their open one.",
+            "Open a file, folder or URL with its default app. What it opens, a file's app or a URL's new browser window, is held by your own pointer and keyboard from the start, and never takes the user's. A URL answers once its page loads, with its window's id and title. A site opened as an app is the user's, since it may be their open one.",
             json!({
                 "target": {"type": "string", "description": "An absolute path or a URL."},
                 "app": {"type": "boolean", "description": "Open a site as an app, with no address bar."},
@@ -485,7 +487,7 @@ fn described(tool: Tool) -> (&'static str, Value, Vec<&'static str>) {
             vec![],
         ),
         Tool::Screenshot => (
-            "Take a PNG of every monitor, or of an area of the last screenshot, at most 1280 pixels across. The pointer tools take points in its pixels. Slower and larger than browser_snapshot and app_snapshot: use it only for what they can't show. To read small text, take an area rather than changing windows or the layout.",
+            "Take a PNG of every monitor, or of an area of the last screenshot, at most 1280 pixels across, with private windows blacked out. The pointer tools take points in its pixels. Slower and larger than browser_snapshot and app_snapshot: use it only for what they can't show. To read small text, take an area rather than changing windows or the layout.",
             json!({"area": {"type": "array", "items": coordinate, "minItems": 4, "maxItems": 4, "description": "[x, y, width, height] of the last screenshot, to zoom into."}}),
             vec![],
         ),
@@ -705,7 +707,15 @@ fn batched(
     // Each window a step acted on, in order, whether it is a browser's, and
     // whether a step pressed or keyed in it.
     let mut acted: Vec<(String, bool, bool)> = Vec::new();
+    // Whether a step acted since the windows last settled.
+    let mut unsettled = false;
     for (number, (tool, arguments)) in steps.iter().enumerate() {
+        // A read after an act waits as an act's own answer does, so what the
+        // act set off, such as a navigation, has started.
+        if unsettled && reads_a_window(*tool) {
+            std::thread::sleep(changes::SETTLE);
+            unsettled = false;
+        }
         let answer = guarded(*tool, arguments, domicile, admit, session, true)?;
         // Each step's text numbered, with its images after it.
         for part in answer["content"].as_array().into_iter().flatten() {
@@ -734,6 +744,7 @@ fn batched(
             Tool::AppAct(_) => (false, false),
             _ => continue,
         };
+        unsettled = true;
         if let Some(window) = arguments["window"].as_str() {
             match acted.iter_mut().find(|(seen, _, _)| seen == window) {
                 Some((_, _, was)) => *was |= pressed,
@@ -771,6 +782,15 @@ fn batched(
             .push(json!({"type": "text", "text": format!("In {window}: {}", changes.trim_end())}));
     }
     Ok(json!({"content": one_text_a_line(content), "isError": failed}))
+}
+
+/// Whether `tool` reads a window, rather than acting on it.
+fn reads_a_window(tool: Tool) -> bool {
+    match tool {
+        Tool::Browser(browser) => !browser::acts(browser),
+        Tool::AppSnapshot | Tool::Screenshot => true,
+        _ => false,
+    }
 }
 
 /// `content` with each run of texts made one text, a line each: a client
@@ -1063,6 +1083,19 @@ fn called(
             run.splice(1..1, ["--agent".to_string(), seat.to_string()]);
         }
     }
+    // The windows before a page opens, to tell its own from them.
+    let before = match matches!(tool, Tool::Open) && opens_a_page(arguments) {
+        true => match browser::listed(domicile)? {
+            Ok(windows) => Some(
+                windows
+                    .into_iter()
+                    .map(|window| window.id)
+                    .collect::<Vec<_>>(),
+            ),
+            Err(why) => return Ok(said(false, why)),
+        },
+        false => None,
+    };
     // Each run in turn, up to the first that fails.
     let mut printed = String::new();
     for args in runs {
@@ -1071,6 +1104,9 @@ fn called(
             return Ok(said(false, ran.stderr));
         }
         printed.push_str(&ran.stdout);
+    }
+    if let Some(before) = before {
+        printed.push_str(&browser::opened(seat, &before, domicile)?);
     }
     let window = string(arguments, "window").ok().flatten();
     match (tool, window) {
@@ -1084,6 +1120,15 @@ fn called(
         _ => {}
     }
     Ok(said(true, printed))
+}
+
+/// Whether `open` with `arguments` opens a page in a new browser window of
+/// the agent's own: a web address, not as an app, which may reuse the user's.
+fn opens_a_page(arguments: &Map<String, Value>) -> bool {
+    // `commands` refused an open with no target.
+    let target = arguments["target"].as_str().expect("open has a target");
+    (target.starts_with("https://") || target.starts_with("http://"))
+        && arguments.get("app") != Some(&Value::Bool(true))
 }
 
 /// `answer` to a browser tool, after a click gives the window it landed in
@@ -1396,8 +1441,8 @@ fn string(arguments: &Map<String, Value>, name: &str) -> Result<Option<String>, 
     }
 }
 
-/// Runs `domicile screenshot --fit` into a temporary file, of argument
-/// `area` of the last screenshot if given, answers the PNG, and keeps how its
+/// Runs `domicile screenshot --fit --hide-private` into a temporary file, of
+/// argument `area` of the last screenshot if given, answers the PNG, and keeps how its
 /// pixels map to the desk's in `view`.
 fn screenshot(
     arguments: &Map<String, Value>,
@@ -1421,6 +1466,8 @@ fn screenshot(
             area.into_iter()
                 .flat_map(|area| ["--area".to_string(), area]),
         )
+        // Agents never see private windows.
+        .chain(["--hide-private".to_string()])
         .chain([file.to_string_lossy().into_owned()])
         .collect::<Vec<_>>(),
     )?;

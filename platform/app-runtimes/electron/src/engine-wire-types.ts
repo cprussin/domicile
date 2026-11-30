@@ -5,6 +5,19 @@
 // The lines electron-host writes on the Electron socket. Types only: the
 // engine checks each line.
 
+/** A cookie's SameSite, as Electron names it. */
+export type CookieSameSite =
+  | "unspecified"
+  | "no_restriction"
+  | "lax"
+  | "strict";
+
+/** resolveHost's queryType. */
+export type DnsQueryType = "A" | "AAAA";
+
+/** What download_control does: DownloadItem's pause, resume or cancel. */
+export type DownloadAction = "pause" | "resume" | "cancel";
+
 /** What webContents.undo and the rest of the Edit menu do at the page's focus. */
 export type EditCommand =
   | "undo"
@@ -327,6 +340,617 @@ export type ElectronRequest =
       invoke: number;
       result?: unknown | undefined;
       type: "ipc_reply";
+    }
+  | {
+      /** The scheme, without its colon. */
+      scheme: string;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "handle_protocol";
+    }
+  | {
+      /** The scheme, without its colon. */
+      scheme: string;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "unhandle_protocol";
+    }
+  | {
+      /** The whole body, in base64. */
+      body?: string | undefined;
+      /** Why the handler failed, instead of a response. */
+      error?: string | undefined;
+      /** An absolute path whose file is the body. */
+      file?: string | undefined;
+      /** The response's headers, as [name, value] pairs in order. */
+      headers?: readonly (readonly [string, string])[] | undefined;
+      /** The protocol_request it answers, from 1. */
+      request: number;
+      /** The response's status, from 100 to 599. */
+      status?: number | undefined;
+      /** The body comes in protocol_data lines, then protocol_end. */
+      stream?: boolean | undefined;
+      type: "protocol_response";
+    }
+  | {
+      /** The piece, in base64. */
+      data: string;
+      /** The protocol_request it answers, from 1. */
+      request: number;
+      type: "protocol_data";
+    }
+  | {
+      /** Why it broke off. Left out when complete. */
+      error?: string | undefined;
+      /** The protocol_request it answers, from 1. */
+      request: number;
+      type: "protocol_end";
+    }
+  | {
+      /** The events. */
+      events: readonly WebRequestEvent[];
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "web_request_listen";
+    }
+  | {
+      /** The web_request's ask, from 1. */
+      ask: number;
+      /** Cancel the request. */
+      cancel?: boolean | undefined;
+      /** onBeforeRequest's redirectURL. */
+      redirect_url?: string | undefined;
+      /** onBeforeSendHeaders's requestHeaders: all of them, replacing the request's. */
+      request_headers?: readonly (readonly [string, string])[] | undefined;
+      /** onHeadersReceived's responseHeaders, replacing the response's. */
+      response_headers?: readonly (readonly [string, string])[] | undefined;
+      /** onHeadersReceived's statusLine, an HTTP status line. */
+      status_line?: string | undefined;
+      type: "web_request_answer";
+    }
+  | {
+      /** Whether the app answers the session's permission requests. */
+      handle: boolean;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "permission_handler";
+    }
+  | {
+      /** The permission_request's ask, from 1. */
+      ask: number;
+      /** Whether to grant it. */
+      granted: boolean;
+      type: "permission_answer";
+    }
+  | {
+      /** Cancel the download. */
+      cancel?: boolean | undefined;
+      /** The will_download's download, from 1. */
+      download: number;
+      /** An absolute path to save it at. */
+      path?: string | undefined;
+      type: "download_answer";
+    }
+  | {
+      action: DownloadAction;
+      /** The download, from 1. */
+      download: number;
+      type: "download_control";
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      /** Electron's CookiesGetFilter. Left out, it matches every cookie. */
+      filter?:
+        | {
+            /** Only cookies of this domain or one inside it. */
+            domain?: string | undefined;
+            /** Only HttpOnly cookies, or only others. */
+            http_only?: boolean | undefined;
+            /** Only cookies of this name. */
+            name?: string | undefined;
+            /** Only cookies of this path. */
+            path?: string | undefined;
+            /** Only Secure cookies, or only others. */
+            secure?: boolean | undefined;
+            /** Only session cookies, or only others. */
+            session?: boolean | undefined;
+            /** Only cookies a request to this URL would carry. */
+            url?: string | undefined;
+          }
+        | undefined;
+      method: "cookies_get";
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      /** Electron's CookiesSetDetails. */
+      details: {
+        /** Its domain; host-only when left out. */
+        domain?: string | undefined;
+        /** When it expires, in seconds since the epoch; a session cookie when left out. */
+        expiration_date?: number | undefined;
+        /** Whether it is HttpOnly. */
+        http_only?: boolean | undefined;
+        /** Its name: "" when left out. */
+        name?: string | undefined;
+        /** Its path. */
+        path?: string | undefined;
+        same_site?: CookieSameSite | undefined;
+        /** Whether it is Secure. */
+        secure?: boolean | undefined;
+        /** The URL the cookie is for. */
+        url: string;
+        /** Its value: "" when left out. */
+        value?: string | undefined;
+      };
+      method: "cookies_set";
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "cookies_remove";
+      /** The cookie's name. */
+      name: string;
+      /** The URL. */
+      url: string;
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "cookies_flush";
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "cookies_watch";
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "clear_storage_data";
+      /** Only this origin's, a URL. */
+      origin?: string | undefined;
+      /** Only these, by Electron's names: cookies, filesystem, indexdb, localstorage, shadercache, websql, serviceworkers, cachestorage. Every one when left out. */
+      storages?: readonly string[] | undefined;
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "clear_cache";
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "set_user_agent";
+      /** The user agent. */
+      user_agent: string;
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      /** Leave the network connections open. */
+      avoid_closing_connections?: boolean | undefined;
+      /** Only these, by Electron's names. Every type when left out. */
+      data_types?: readonly string[] | undefined;
+      /** Every origin's but these, as URLs. Never with `origins`. */
+      exclude_origins?: readonly string[] | undefined;
+      method: "clear_data";
+      origin_matching_mode?: OriginMatchingMode | undefined;
+      /** Only these origins' data, as URLs. */
+      origins?: readonly string[] | undefined;
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "clear_auth_cache";
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "clear_code_caches";
+      /** Only these scripts' caches. Every one when left out. */
+      urls?: readonly string[] | undefined;
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      cache_usage?: HostCacheUsage | undefined;
+      /** The host name. */
+      host: string;
+      method: "resolve_host";
+      query_type?: DnsQueryType | undefined;
+      secure_dns_policy?: SecureDnsPolicy | undefined;
+      source?: HostResolverSource | undefined;
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "preconnect_sockets";
+      /** How many sockets, from 1 to 6. */
+      sockets: number;
+      /** The URL to connect to. */
+      url: string;
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "storage_path";
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "set_code_cache_path";
+      /** An absolute path. */
+      path: string;
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "clear_shared_dictionary_cache";
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      /** The frame's origin, a URL. */
+      frame_origin: string;
+      method: "clear_shared_dictionary_cache_for_isolation_key";
+      /** Its top-level site, a URL. */
+      top_frame_site: string;
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      /** The frame's origin, a URL. */
+      frame_origin: string;
+      method: "get_shared_dictionary_info";
+      /** Its top-level site, a URL. */
+      top_frame_site: string;
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "get_shared_dictionary_usage_info";
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "service_workers_watch";
+    }
+  | {
+      /** Names the call in its page_result, from 1. */
+      call: number;
+      type: "page_call";
+      /** The window. */
+      window: number;
+      method: "reload_ignoring_cache";
+    }
+  | {
+      /** Names the call in its page_result, from 1. */
+      call: number;
+      type: "page_call";
+      /** The window. */
+      window: number;
+      /** The style sheet. */
+      css: string;
+      method: "insert_css";
+      /** Whether it is a user style sheet, rather than the author's. */
+      user: boolean;
+    }
+  | {
+      /** Names the call in its page_result, from 1. */
+      call: number;
+      type: "page_call";
+      /** The window. */
+      window: number;
+      /** insertCSS's key. */
+      key: string;
+      method: "remove_inserted_css";
+      /** Whether insertCSS inserted it as a user style sheet. */
+      user: boolean;
+    }
+  | {
+      /** Names the call in its page_result, from 1. */
+      call: number;
+      type: "page_call";
+      /** The window. */
+      window: number;
+      method: "execute_in_isolated_world";
+      /** The scripts, in order; never empty. */
+      scripts: readonly {
+        /** The script. */
+        code: string;
+        /** Its URL, for stack traces. */
+        url?: string | undefined;
+      }[];
+      /** Whether the scripts run as from a user gesture. */
+      user_gesture: boolean;
+      /** The world: 0 is the page's, 999 the preload's. */
+      world: number;
+    }
+  | {
+      /** Names the call in its page_result, from 1. */
+      call: number;
+      type: "page_call";
+      /** The window. */
+      window: number;
+      method: "copy_image_at";
+      /** Across, in the page's CSS pixels. */
+      x: number;
+      /** Down, in the page's CSS pixels. */
+      y: number;
+    }
+  | {
+      /** Names the call in its page_result, from 1. */
+      call: number;
+      type: "page_call";
+      /** The window. */
+      window: number;
+      method: "copy_video_frame_at";
+      /** Across, in the page's CSS pixels. */
+      x: number;
+      /** Down, in the page's CSS pixels. */
+      y: number;
+    }
+  | {
+      /** Names the call in its page_result, from 1. */
+      call: number;
+      type: "page_call";
+      /** The window. */
+      window: number;
+      /** How far to move its end. */
+      end: number;
+      method: "adjust_selection";
+      /** How far to move the selection's start. */
+      start: number;
+    }
+  | {
+      /** Names the call in its page_result, from 1. */
+      call: number;
+      type: "page_call";
+      /** The window. */
+      window: number;
+      /** Whether it is on. */
+      enabled: boolean;
+      method: "set_caret_browsing";
+    }
+  | {
+      /** Names the call in its page_result, from 1. */
+      call: number;
+      type: "page_call";
+      /** The window. */
+      window: number;
+      method: "set_webrtc_ip_policy";
+      policy: WebRtcIpPolicy;
+    }
+  | {
+      /** Names the call in its page_result, from 1. */
+      call: number;
+      type: "page_call";
+      /** The window. */
+      window: number;
+      /** Whether it ignores it. */
+      ignore: boolean;
+      method: "set_ignore_input";
+    }
+  | {
+      /** Names the call in its page_result, from 1. */
+      call: number;
+      type: "page_call";
+      /** The window. */
+      window: number;
+      method: "save_video_frame_at";
+      /** Across, in the page's CSS pixels. */
+      x: number;
+      /** Down, in the page's CSS pixels. */
+      y: number;
+    }
+  | {
+      /** Names the call in its page_result, from 1. */
+      call: number;
+      type: "page_call";
+      /** The window. */
+      window: number;
+      method: "set_image_animation_policy";
+      policy: ImageAnimationPolicy;
+    }
+  | {
+      /** Names the call in its page_result, from 1. */
+      call: number;
+      type: "page_call";
+      /** The window. */
+      window: number;
+      /** The greatest port. */
+      max: number;
+      method: "set_webrtc_udp_port_range";
+      /** The least port. */
+      min: number;
+    }
+  | {
+      /** Names the call in its page_result, from 1. */
+      call: number;
+      type: "page_call";
+      /** The window. */
+      window: number;
+      method: "crash_renderer";
+    }
+  | {
+      /** Names the call in its page_result, from 1. */
+      call: number;
+      type: "page_call";
+      /** The window. */
+      window: number;
+      method: "printers";
+    }
+  | {
+      /** Names the call in its page_result, from 1. */
+      call: number;
+      type: "page_call";
+      /** The window. */
+      window: number;
+      /** On webContents.debugger's client, rather than the host members'. */
+      debugger?: boolean | undefined;
+      /** The DevTools method, such as Page.captureScreenshot. */
+      devtools_method: string;
+      method: "devtools";
+      /** Its parameters. */
+      params: Record<string, unknown>;
+      /** A target the client attached to; the page when left out. */
+      session_id?: string | undefined;
+    }
+  | {
+      /** Names the call in its page_result, from 1. */
+      call: number;
+      type: "page_call";
+      /** The window. */
+      window: number;
+      method: "debugger_attach";
+    }
+  | {
+      /** Names the call in its page_result, from 1. */
+      call: number;
+      type: "page_call";
+      /** The window. */
+      window: number;
+      method: "debugger_detach";
+    }
+  | {
+      /** input-event. */
+      events: boolean;
+      /** before-input-event. */
+      keys: boolean;
+      /** before-mouse-event. */
+      mouse: boolean;
+      type: "listen_input";
+      /** The window. */
+      window: number;
+    }
+  | {
+      /** The before_input's or before_mouse's ask, from 1. */
+      ask: number;
+      /** Whether a listener prevented it. */
+      prevent: boolean;
+      type: "input_answer";
+      /** The window. */
+      window: number;
+    }
+  | {
+      /** The event. */
+      event: SyntheticInput;
+      type: "send_input_event";
+      /** The window. */
+      window: number;
+    }
+  | {
+      /** Whether muted. */
+      muted: boolean;
+      type: "set_audio_muted";
+      /** The window. */
+      window: number;
+    }
+  | {
+      /** Whether ignored. */
+      ignore: boolean;
+      type: "set_ignore_menu_shortcuts";
+      /** The window. */
+      window: number;
+    }
+  | {
+      type: "enable_preferred_size_mode";
+      /** The window. */
+      window: number;
+    }
+  | {
+      type: "set_page_user_agent";
+      /** The user agent; "" for its session's again. */
+      user_agent: string;
+      /** The window. */
+      window: number;
+    }
+  | {
+      /** Its answer. */
+      action: LoginAction;
+      /** Its ask, from 1, which its answer names. */
+      ask: number;
+      /** With sign_in, the password. */
+      password?: string | undefined;
+      type: "login_answer";
+      /** With sign_in, the username. */
+      username?: string | undefined;
+    }
+  | {
+      /** Whether the page goes on with the certificate. */
+      allow: boolean;
+      /** Its ask, from 1, which its answer names. */
+      ask: number;
+      type: "certificate_answer";
+    }
+  | {
+      /** Its ask, from 1, which its answer names. */
+      ask: number;
+      /** The index of the one chosen in what the engine offered. Left out for none. */
+      certificate?: number | undefined;
+      type: "client_certificate_answer";
     };
 
 /** navigationHistory.restore: the history a page opens with and the entry it shows. */
@@ -342,6 +966,36 @@ export type HistoryEntry = {
   title: string;
   url: string;
 };
+
+/** resolveHost's cacheUsage. */
+export type HostCacheUsage = "allowed" | "staleAllowed" | "disallowed";
+
+/** resolveHost's source. */
+export type HostResolverSource =
+  | "any"
+  | "system"
+  | "dns"
+  | "mdns"
+  | "localOnly";
+
+/** setImageAnimationPolicy's policy. */
+export type ImageAnimationPolicy = "animate" | "animate_once" | "no_animation";
+
+/** webContents.sendInputEvent's kinds of event. */
+export type InputType =
+  | "keyDown"
+  | "keyUp"
+  | "char"
+  | "mouseDown"
+  | "mouseUp"
+  | "mouseMove"
+  | "mouseEnter"
+  | "mouseLeave"
+  | "contextMenu"
+  | "mouseWheel";
+
+/** How the app answers a sign-in: with a username and password, by canceling it, or by leaving it to the shell, which asks the user, when no listener took it. */
+export type LoginAction = "sign_in" | "cancel" | "default";
 
 /** One entry of a menu the shell draws, with only what it shows. */
 export type MenuEntry = {
@@ -375,6 +1029,9 @@ export type MenuItemType =
 /** The kind of box dialog.showMessageBox asks for, which picks its icon. */
 export type MessageBoxType = "none" | "info" | "error" | "question" | "warning";
 
+/** A mouse button, by Electron's name. */
+export type MouseButton = "left" | "middle" | "right";
+
 /** Node.js in a window's page, as Electron gives a window that isn't sandboxed: its preload loads through Node's require, in its own world, or in the page's without context isolation. */
 export type Node = {
   /** The app's directory, which a page that isn't a file searches for modules from. */
@@ -389,6 +1046,11 @@ export type Node = {
   preload?: string | undefined;
 };
 
+/** clearData's originMatchingMode. */
+export type OriginMatchingMode =
+  | "third-parties-included"
+  | "origin-in-all-contexts";
+
 /** A rectangle of a window's page, in its CSS pixels from its top left. */
 export type Rect = {
   height: number;
@@ -397,11 +1059,52 @@ export type Rect = {
   y: number;
 };
 
+/** resolveHost's secureDnsPolicy. */
+export type SecureDnsPolicy = "allow" | "disable";
+
 /** What webContents.stopFindInPage does with the match it found. */
 export type StopFindAction =
   | "clear_selection"
   | "keep_selection"
   | "activate_selection";
+
+/** webContents.sendInputEvent's event. What a kind of event does not have is left out. */
+export type SyntheticInput = {
+  /** A mouse event's button. Left out, a mouseDown's and mouseUp's is left, and the rest have none. */
+  button?: MouseButton | undefined;
+  /** Whether a mouseWheel may scroll. Left out, it may. */
+  can_scroll?: boolean | undefined;
+  /** A mouse event's clicks. Left out, 1. */
+  click_count?: number | undefined;
+  /** A mouseWheel's sideways scroll. */
+  delta_x?: number | undefined;
+  /** A mouseWheel's scroll. */
+  delta_y?: number | undefined;
+  /** Where on the screen. Left out, x. */
+  global_x?: number | undefined;
+  /** Where on the screen. Left out, y. */
+  global_y?: number | undefined;
+  /** Whether a mouseWheel's deltas are pixels. */
+  has_precise_scrolling_deltas?: boolean | undefined;
+  /** A key's, as an accelerator names it: "a", "Enter", "F5", "Space". A key needs it. */
+  key_code?: string | undefined;
+  /** shift, control, ctrl, alt, meta, command, cmd, iskeypad, isautorepeat, leftbuttondown, middlebuttondown, rightbuttondown, capslock, numlock, left or right, in any case. */
+  modifiers?: readonly string[] | undefined;
+  /** A mouse event's movement. */
+  movement_x?: number | undefined;
+  /** A mouse event's movement. */
+  movement_y?: number | undefined;
+  /** Its kind. */
+  type: InputType;
+  /** A mouseWheel's sideways notches. */
+  wheel_ticks_x?: number | undefined;
+  /** A mouseWheel's notches. */
+  wheel_ticks_y?: number | undefined;
+  /** Where in the page. */
+  x?: number | undefined;
+  /** Where in the page. */
+  y?: number | undefined;
+};
 
 /** Where a window holds one of its views, in CSS pixels from the top left of the window's page, as the app asked: the shell lays the view out there or elsewhere. */
 export type ViewPlacement = {
@@ -413,6 +1116,24 @@ export type ViewPlacement = {
   x: number;
   y: number;
 };
+
+/** A session.webRequest event, in the order a request meets them. */
+export type WebRequestEvent =
+  | "before_request"
+  | "before_send_headers"
+  | "send_headers"
+  | "headers_received"
+  | "response_started"
+  | "before_redirect"
+  | "completed"
+  | "error_occurred";
+
+/** setWebRTCIPHandlingPolicy's policy. */
+export type WebRtcIpPolicy =
+  | "default"
+  | "default_public_interface_only"
+  | "default_public_and_private_interfaces"
+  | "disable_non_proxied_udp";
 
 /** Whether the app's setWindowOpenHandler lets a page's new window open. */
 export type WindowOpenAction = "allow" | "deny";

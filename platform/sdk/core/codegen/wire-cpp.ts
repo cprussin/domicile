@@ -31,7 +31,9 @@ type CppType =
   | { readonly kind: "map"; readonly of: CppType }
   | { readonly kind: "named"; readonly name: string }
   /** Any JSON value, handed on as it is. */
-  | { readonly kind: "any" };
+  | { readonly kind: "any" }
+  /** Any JSON object, handed on as it is. */
+  | { readonly kind: "object" };
 
 /** What a JSON value is, which tells an untagged union's alternatives apart. */
 type JsonKind = "string" | "bool" | "number" | "list" | "dict";
@@ -48,14 +50,17 @@ type Field = {
    * `std::nullopt`. `defaulted`: absent keeps `initializer`. `named`: an enum
    * that keeps `initializer` when absent or a name this engine does not know,
    * as a newer compositor may write. `unsettable`: absent is `std::nullopt`,
-   * and `null` a held `std::nullopt`, which unsets it.
+   * and `null` a held `std::nullopt`, which unsets it. `flattened`: a tagged
+   * union whose alternatives' keys sit beside the struct's own, under its
+   * tag `key`, as serde flattens an enum into a struct.
    */
   readonly presence:
     | "required"
     | "optional"
     | "defaulted"
     | "named"
-    | "unsettable";
+    | "unsettable"
+    | "flattened";
   readonly initializer?: string | undefined;
   readonly doc?: string | undefined;
 };
@@ -397,6 +402,7 @@ class Model {
     name: string,
     schema: JsonSchema,
     variants: readonly JsonSchema[],
+    prefix = name,
   ): void {
     const alternatives = variants.map((variant) => withShared(schema, variant));
     const tag = tagOf(alternatives);
@@ -409,7 +415,7 @@ class Model {
       if (value === undefined) {
         throw new Error(`${name} has an alternative with no ${tag}`);
       }
-      const struct = `${name}${pascal(value)}`;
+      const struct = `${prefix}${pascal(value)}`;
       this.declareStruct(struct, alternative, tag);
       return { struct, value };
     });
@@ -484,6 +490,7 @@ class Model {
       case "array":
         return "list";
       case "map":
+      case "object":
         return "dict";
       case "optional":
         throw new Error("an untagged union's alternative may be null");
@@ -510,11 +517,14 @@ class Model {
         ? undefined
         : this.definition(definitionNamed(schema.$ref));
     const required = new Set(schema.required ?? []);
-    const fields = Object.entries(schema.properties ?? {})
-      .filter(([key]) => key !== tag)
-      .map(([key, property]) =>
-        this.field(name, key, property, required.has(key), unsetting),
-      );
+    const fields = [
+      ...Object.entries(schema.properties ?? {})
+        .filter(([key]) => key !== tag)
+        .map(([key, property]) =>
+          this.field(name, key, property, required.has(key), unsetting),
+        ),
+      ...this.flattened(name, schema),
+    ];
     this.declarations.push({
       base,
       doc: schema.description,
@@ -523,6 +533,34 @@ class Model {
       name,
     });
     this.kinds.set(name, "dict");
+  }
+
+  /**
+   * The member holding the tagged union an object's `oneOf` is, whose
+   * alternatives' keys sit beside its own properties: none when it has none.
+   * The union is `name` and its tag's name, each alternative `name` and its
+   * tag's value.
+   */
+  private flattened(name: string, schema: JsonSchema): readonly Field[] {
+    const variants = schema.oneOf ?? schema.anyOf;
+    if (variants === undefined || schema.properties === undefined) {
+      return [];
+    }
+    const tag = tagOf(variants);
+    if (tag === undefined) {
+      throw new Error(`${name}'s alternatives have no tag they all name`);
+    }
+    const union = `${name}${pascal(tag)}`;
+    this.declareUnion(union, { oneOf: variants }, variants, name);
+    this.declared.add(union);
+    return [
+      {
+        key: tag,
+        member: memberOf(tag),
+        presence: "flattened",
+        type: { kind: "named", name: union },
+      },
+    ];
   }
 
   private field(
@@ -634,6 +672,11 @@ class Model {
       case "object":
         if (schema.additionalProperties !== undefined) {
           if (
+            schema.additionalProperties === true &&
+            schema.properties === undefined
+          ) {
+            return { kind: "object" };
+          } else if (
             schema.additionalProperties === true ||
             schema.properties !== undefined
           ) {
@@ -730,6 +773,8 @@ const spelled = (type: CppType): string => {
       return type.name;
     case "any":
       return "base::Value";
+    case "object":
+      return "base::DictValue";
   }
 };
 
@@ -768,6 +813,14 @@ const variantOf = (alternatives: readonly string[]): string => {
     : `std::variant<\n${alternatives.map((alternative) => `    ${alternative}`).join(",\n")}>`;
 };
 
+/** A struct's `==`, member by member, on one line when it fits in 80. */
+const equalityOf = (name: string): string => {
+  const oneLine = `  friend bool operator==(const ${name}&, const ${name}&) = default;`;
+  return oneLine.length <= 80
+    ? oneLine
+    : `  friend bool operator==(const ${name}&,\n                         const ${name}&) = default;`;
+};
+
 const declarationOf = (declaration: Declaration): string => {
   const doc = commentOf(declaration.doc, "");
   switch (declaration.kind) {
@@ -783,7 +836,7 @@ const declarationOf = (declaration: Declaration): string => {
           return `${commentOf(field.doc, "  ")}  ${spelled(field.type)} ${field.member}${initializerOfField(field)};\n`;
         })
         .join("");
-      return `${doc}struct ${declaration.name}${base} {\n${fields}};`;
+      return `${doc}struct ${declaration.name}${base} {\n${fields}\n${equalityOf(declaration.name)}\n};`;
     }
     case "untagged":
       return `${doc}using ${declaration.name} = ${variantOf(declaration.alternatives.map((alternative) => spelled(alternative.type)))};`;
@@ -847,7 +900,9 @@ const objectReaderOf = (name: string): string =>
 }`;
 
 /** The helper that reads a field of each presence. */
-const READERS: Readonly<Record<Field["presence"], string>> = {
+const READERS: Readonly<
+  Record<Exclude<Field["presence"], "flattened">, string>
+> = {
   defaulted: "Defaulted",
   named: "DefaultedName",
   optional: "Optional",
@@ -876,10 +931,11 @@ ${declaration.values
   .join("")}  return false;
 }${valued.has(declaration.name) ? `\n\n${enumReaderOf(declaration.name)}` : ""}`;
     case "struct": {
-      const fields = declaration.fields.map((field) => {
-        const reader = READERS[field.presence];
-        return `${reader}(dict, ${literal(field.key)}, out.${field.member}, at)`;
-      });
+      const fields = declaration.fields.map((field) =>
+        field.presence === "flattened"
+          ? `ReadFields(dict, out.${field.member}, at)`
+          : `${READERS[field.presence]}(dict, ${literal(field.key)}, out.${field.member}, at)`,
+      );
       const reads = [
         ...(declaration.base === undefined
           ? []
@@ -1019,6 +1075,9 @@ bool Read(const base::Value& value, T& out, Path& at);
 template <typename T>
   requires std::is_same_v<T, base::Value>
 bool Read(const base::Value& value, T& out, Path& at);
+template <typename T>
+  requires std::is_same_v<T, base::DictValue>
+bool Read(const base::Value& value, T& out, Path& at);
 
 bool Read(const base::Value& value, std::string& out, Path& at) {
   if (const std::string* text = value.GetIfString()) {
@@ -1073,6 +1132,17 @@ bool Read(const base::Value& value, T& out, Path& at) {
   (void)at;
   out = value.Clone();
   return true;
+}
+
+// Any object, handed on as it is.
+template <typename T>
+  requires std::is_same_v<T, base::DictValue>
+bool Read(const base::Value& value, T& out, Path& at) {
+  if (const base::DictValue* dict = value.GetIfDict()) {
+    out = dict->Clone();
+    return true;
+  }
+  return at.Fail("is not an object");
 }
 
 template <typename T>
@@ -1229,6 +1299,11 @@ export const readerOfLines = (
   const model = new Model(root);
   const roots = model.lines(options.union, options.reads, options.name);
   const { declarations, valued } = model;
+  const lines = declarations.at(-1);
+  if (lines?.kind !== "union") {
+    throw new Error(`${options.union}'s lines are not a union`);
+  }
+  const { tag } = lines;
   const guard = guardOf(options.path);
   const namespace = options.namespace ?? "domicile::wire";
   const header = `${headerComment(options.header)}
@@ -1265,6 +1340,16 @@ base::expected<${options.name}, std::string> Read${options.name}(
 
 // Whether \`type\` is a line Read${options.name} reads.
 bool Reads${options.name}(std::string_view type);
+
+// The \`${tag}\` each line Read${options.name} reads has, by its struct.
+template <typename Line>
+inline constexpr std::string_view k${pascal(tag)}Of = std::string_view();
+${roots
+  .map(
+    (struct, index) =>
+      `template <>\ninline constexpr std::string_view k${pascal(tag)}Of<${struct}> =\n    ${literal(options.reads[index] ?? "")};`,
+  )
+  .join("\n")}
 
 }  // namespace ${namespace}
 
@@ -1401,6 +1486,12 @@ base::Value ValueOf(const T& value) {
 }
 
 template <typename T>
+  requires std::is_same_v<T, base::DictValue>
+base::Value ValueOf(const T& value) {
+  return base::Value(value.Clone());
+}
+
+template <typename T>
 base::Value ValueOf(const std::optional<T>& value);
 template <typename T>
 base::Value ValueOf(const std::vector<T>& value);
@@ -1489,6 +1580,8 @@ const writerOf = (
     dict.Set(${literal(field.key)}, ValueOf(*value.${field.member}));
   }
 `;
+          } else if (field.presence === "flattened") {
+            return `  dict.Merge(FieldsOf(value.${field.member}));\n`;
           } else if (field.presence === "unsettable") {
             return `  if (value.${field.member}) {
     dict.Set(${literal(field.key)}, *value.${field.member}

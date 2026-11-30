@@ -361,9 +361,10 @@ pub const COMMANDS: &[Command] = &[
         summary: "Ask a window to close",
         forms: &[],
         about: &[
-            "Asks a native window to close, as its close button does: the one the \
+            "Asks a window to close, as its close button does: the one the \
              keyboard is in, or the one `--window` names. The app may ask first, for example \
-             about unsaved work.",
+             about unsaved work. A browser window's page may ask to stay, as closing a \
+             tab does.",
         ],
         sections: &[ON_A_WINDOW],
         examples: &[],
@@ -767,7 +768,7 @@ pub const COMMANDS: &[Command] = &[
         summary: "Take a screenshot",
         forms: &[
             "screenshot [file]",
-            "screenshot --fit <px> [--area <x>,<y>,<w>x<h>] <file>",
+            "screenshot --fit <px> [--area <area>] [--hide-private] <file>",
         ],
         about: &[
             "With no file, opens the shell's screenshot picker and prints where the \
@@ -784,6 +785,10 @@ pub const COMMANDS: &[Command] = &[
                 (
                     "--area <x>,<y>,<w>x<h>",
                     "Take only that area of the desk, in logical pixels",
+                ),
+                (
+                    "--hide-private",
+                    "Black out private windows, as an agent's screenshot does",
                 ),
             ],
         }],

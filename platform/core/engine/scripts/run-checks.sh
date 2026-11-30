@@ -98,6 +98,7 @@ TOGETHER=(
   guard-webview-notifications
   guard-webview-find
   guard-site-privacy
+  guard-popup-blocking
   guard-webview-framing
   guard-agent-input-keeps-focus
   guard-shell-web-apis
@@ -115,6 +116,7 @@ TOGETHER=(
   guard-webview-dialog
   guard-webview-passkey-extension
   guard-agent-file-chooser
+  guard-agent-load-and-close
   guard-extension-reload
   guard-webview-browser-page
   guard-webview-activate
@@ -137,6 +139,7 @@ TOGETHER=(
   guard-webview-tabs
   guard-app-routes-input
   guard-electron-menu-bar
+  guard-electron-spellcheck
   guard-webview-will-navigate
   guard-locked-keys-stay-on-the-page
   guard-extension-menu
@@ -164,6 +167,7 @@ TOGETHER=(
   guard-electron-protocol
   guard-electron-web-request
   guard-agent-devtools-shell
+  guard-agent-private-areas
   guard-display-capture
   guard-webview-chrome-sheets
   guard-desktop-geometry
@@ -197,6 +201,7 @@ LAST=(
 ONCE=(
   node-runs-on-the-engine
   guard-agent-devtools-shell
+  guard-agent-private-areas
   guard-app-only-in-shell
   guard-asks-promise
   guard-browser-brand
@@ -206,6 +211,7 @@ ONCE=(
   guard-engine-stays-quiet
   guard-shell-hmr
   guard-electron-menu-bar
+  guard-electron-spellcheck
   guard-electron-window-state
   guard-electron-message-box
   guard-electron-node
@@ -223,6 +229,7 @@ ONCE=(
   guard-pdf-scaled-text
   guard-pdf-after-hiding
   guard-pdf-zoom
+  guard-popup-blocking
   guard-portal-requests
   guard-shell-handover
   guard-shell-pdf

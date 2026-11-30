@@ -253,6 +253,7 @@ export const boundShortcutSchema = z.object({
  */
 export const browserProtectionsSchema = z.object({
   block_ads_and_trackers: adBlockingSchema,
+  block_popups: z.boolean(),
   block_third_party_cookies: z.boolean(),
   global_privacy_control: z.boolean(),
   hide_cookie_banners: z.boolean(),
@@ -724,6 +725,7 @@ export const shellBindingSchema = z.object({
 
 /** One command a shell runs, as `domicile list-shell-commands` prints it. */
 export const shellCommandHelpSchema = z.object({
+  agent: z.boolean().optional(),
   description: z.string(),
   usage: z.string(),
   window: z.boolean().optional(),
@@ -2258,6 +2260,10 @@ export const systemEventSchema = z.union([
     path: z.string(),
   }),
   z.object({
+    agent: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
     command: z.array(z.string()),
     kind: z.literal("shell_command"),
     sent: z.number().int().min(0),

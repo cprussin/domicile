@@ -33,6 +33,9 @@ struct CommandLoadShell {
   std::string module;
   std::string root;
   uint32_t version = 0;
+
+  friend bool operator==(const CommandLoadShell&,
+                         const CommandLoadShell&) = default;
 };
 
 struct CommandRunApp {
@@ -40,6 +43,8 @@ struct CommandRunApp {
   std::string module;
   std::string root;
   uint32_t version = 0;
+
+  friend bool operator==(const CommandRunApp&, const CommandRunApp&) = default;
 };
 
 // What [`Request::OpenApp`] does when an app window with its id is open.
@@ -57,10 +62,16 @@ struct CommandOpenUrl {
   std::optional<AppReuse> reuse;
   std::string url;
   uint32_t version = 0;
+
+  friend bool operator==(const CommandOpenUrl&,
+                         const CommandOpenUrl&) = default;
 };
 
 struct CommandSitePermissions {
   uint32_t version = 0;
+
+  friend bool operator==(const CommandSitePermissions&,
+                         const CommandSitePermissions&) = default;
 };
 
 // A permission a site can be granted.
@@ -90,10 +101,16 @@ struct CommandSetSitePermission {
   Permission permission;
   Setting setting;
   uint32_t version = 0;
+
+  friend bool operator==(const CommandSetSitePermission&,
+                         const CommandSetSitePermission&) = default;
 };
 
 struct CommandSitePrivacy {
   uint32_t version = 0;
+
+  friend bool operator==(const CommandSitePrivacy&,
+                         const CommandSitePrivacy&) = default;
 };
 
 // How a profile's pages block ads and trackers. See
@@ -105,9 +122,13 @@ enum class AdBlocking {
 };
 
 struct CommandSetSitePrivacyProtections {
+  std::optional<std::optional<bool>> block_popups;
   std::optional<std::optional<bool>> hide_cookie_banners;
   std::optional<std::optional<bool>> hide_device_details;
   std::optional<std::optional<bool>> remove_tracking_from_links;
+
+  friend bool operator==(const CommandSetSitePrivacyProtections&,
+                         const CommandSetSitePrivacyProtections&) = default;
 };
 
 struct CommandSetSitePrivacy {
@@ -116,24 +137,39 @@ struct CommandSetSitePrivacy {
   std::optional<CommandSetSitePrivacyProtections> protections;
   std::string site;
   uint32_t version = 0;
+
+  friend bool operator==(const CommandSetSitePrivacy&,
+                         const CommandSetSitePrivacy&) = default;
 };
 
 struct CommandLoadUnpacked {
   std::string directory;
   uint32_t version = 0;
+
+  friend bool operator==(const CommandLoadUnpacked&,
+                         const CommandLoadUnpacked&) = default;
 };
 
 struct CommandUninstallExtension {
   std::string id;
   uint32_t version = 0;
+
+  friend bool operator==(const CommandUninstallExtension&,
+                         const CommandUninstallExtension&) = default;
 };
 
 struct CommandConfigExtensions {
   uint32_t version = 0;
+
+  friend bool operator==(const CommandConfigExtensions&,
+                         const CommandConfigExtensions&) = default;
 };
 
 struct CommandMediaDevices {
   uint32_t version = 0;
+
+  friend bool operator==(const CommandMediaDevices&,
+                         const CommandMediaDevices&) = default;
 };
 
 // Which list a device is in.
@@ -146,10 +182,16 @@ struct CommandSetMediaDevice {
   std::string id;
   MediaKind kind;
   uint32_t version = 0;
+
+  friend bool operator==(const CommandSetMediaDevice&,
+                         const CommandSetMediaDevice&) = default;
 };
 
 struct CommandExtensions {
   uint32_t version = 0;
+
+  friend bool operator==(const CommandExtensions&,
+                         const CommandExtensions&) = default;
 };
 
 struct CommandSetExtensionEnabled {
@@ -157,16 +199,25 @@ struct CommandSetExtensionEnabled {
   std::string id;
   std::optional<std::string> profile;
   uint32_t version = 0;
+
+  friend bool operator==(const CommandSetExtensionEnabled&,
+                         const CommandSetExtensionEnabled&) = default;
 };
 
 struct CommandBrowserProfiles {
   uint32_t version = 0;
+
+  friend bool operator==(const CommandBrowserProfiles&,
+                         const CommandBrowserProfiles&) = default;
 };
 
 struct CommandPinBrowserSite {
   std::string profile;
   std::string site;
   uint32_t version = 0;
+
+  friend bool operator==(const CommandPinBrowserSite&,
+                         const CommandPinBrowserSite&) = default;
 };
 
 // [`SiteAccess`] other than a list of sites.
@@ -188,12 +239,18 @@ struct ExtensionSettings {
   std::optional<SiteAccess> site_access;
   // May use `chrome.userScripts`.
   std::optional<bool> user_scripts;
+
+  friend bool operator==(const ExtensionSettings&,
+                         const ExtensionSettings&) = default;
 };
 
 struct CommandConfigureExtension {
   std::string id;
   ExtensionSettings settings;
   uint32_t version = 0;
+
+  friend bool operator==(const CommandConfigureExtension&,
+                         const CommandConfigureExtension&) = default;
 };
 
 struct CommandHistory {
@@ -201,16 +258,24 @@ struct CommandHistory {
   uint32_t max_results = 0;
   std::string text;
   uint32_t version = 0;
+
+  friend bool operator==(const CommandHistory&,
+                         const CommandHistory&) = default;
 };
 
 struct CommandVisits {
   std::string url;
   uint32_t version = 0;
+
+  friend bool operator==(const CommandVisits&, const CommandVisits&) = default;
 };
 
 struct CommandDeleteHistory {
   uint32_t version = 0;
   std::vector<double> visits;
+
+  friend bool operator==(const CommandDeleteHistory&,
+                         const CommandDeleteHistory&) = default;
 };
 
 struct CommandClearBrowsingData {
@@ -218,26 +283,41 @@ struct CommandClearBrowsingData {
   double since = 0;
   std::vector<std::string> types;
   uint32_t version = 0;
+
+  friend bool operator==(const CommandClearBrowsingData&,
+                         const CommandClearBrowsingData&) = default;
 };
 
 struct CommandSiteData {
   uint32_t version = 0;
+
+  friend bool operator==(const CommandSiteData&,
+                         const CommandSiteData&) = default;
 };
 
 struct CommandClearSiteData {
   std::string host;
   uint32_t version = 0;
+
+  friend bool operator==(const CommandClearSiteData&,
+                         const CommandClearSiteData&) = default;
 };
 
 struct CommandSetLogLevels {
   int32_t min_level = 0;
   uint32_t version = 0;
   std::string vmodule;
+
+  friend bool operator==(const CommandSetLogLevels&,
+                         const CommandSetLogLevels&) = default;
 };
 
 struct CommandDisableWhileTyping {
   std::optional<bool> enabled;
   uint32_t version = 0;
+
+  friend bool operator==(const CommandDisableWhileTyping&,
+                         const CommandDisableWhileTyping&) = default;
 };
 
 struct CommandDevtools {
@@ -246,10 +326,23 @@ struct CommandDevtools {
   std::optional<base::Value> params;
   uint32_t version = 0;
   std::string window;
+
+  friend bool operator==(const CommandDevtools&,
+                         const CommandDevtools&) = default;
 };
 
 struct CommandBrowserWindows {
   uint32_t version = 0;
+
+  friend bool operator==(const CommandBrowserWindows&,
+                         const CommandBrowserWindows&) = default;
+};
+
+struct CommandPrivateAreas {
+  uint32_t version = 0;
+
+  friend bool operator==(const CommandPrivateAreas&,
+                         const CommandPrivateAreas&) = default;
 };
 
 // A request to the engine, as `command_schema` names it.
@@ -284,7 +377,8 @@ using Command = std::variant<
     CommandSetLogLevels,
     CommandDisableWhileTyping,
     CommandDevtools,
-    CommandBrowserWindows>;
+    CommandBrowserWindows,
+    CommandPrivateAreas>;
 
 // Each enum's value by its name on the wire.
 std::string_view NameOf(AppReuse value);
@@ -302,6 +396,94 @@ base::expected<Command, std::string> ReadCommand(
 
 // Whether `type` is a line ReadCommand reads.
 bool ReadsCommand(std::string_view type);
+
+// The `type` each line ReadCommand reads has, by its struct.
+template <typename Line>
+inline constexpr std::string_view kTypeOf = std::string_view();
+template <>
+inline constexpr std::string_view kTypeOf<CommandLoadShell> =
+    "load_shell";
+template <>
+inline constexpr std::string_view kTypeOf<CommandRunApp> =
+    "run_app";
+template <>
+inline constexpr std::string_view kTypeOf<CommandOpenUrl> =
+    "open_url";
+template <>
+inline constexpr std::string_view kTypeOf<CommandSitePermissions> =
+    "site_permissions";
+template <>
+inline constexpr std::string_view kTypeOf<CommandSetSitePermission> =
+    "set_site_permission";
+template <>
+inline constexpr std::string_view kTypeOf<CommandSitePrivacy> =
+    "site_privacy";
+template <>
+inline constexpr std::string_view kTypeOf<CommandSetSitePrivacy> =
+    "set_site_privacy";
+template <>
+inline constexpr std::string_view kTypeOf<CommandLoadUnpacked> =
+    "load_unpacked";
+template <>
+inline constexpr std::string_view kTypeOf<CommandUninstallExtension> =
+    "uninstall_extension";
+template <>
+inline constexpr std::string_view kTypeOf<CommandConfigExtensions> =
+    "config_extensions";
+template <>
+inline constexpr std::string_view kTypeOf<CommandMediaDevices> =
+    "media_devices";
+template <>
+inline constexpr std::string_view kTypeOf<CommandSetMediaDevice> =
+    "set_media_device";
+template <>
+inline constexpr std::string_view kTypeOf<CommandExtensions> =
+    "extensions";
+template <>
+inline constexpr std::string_view kTypeOf<CommandSetExtensionEnabled> =
+    "set_extension_enabled";
+template <>
+inline constexpr std::string_view kTypeOf<CommandBrowserProfiles> =
+    "browser_profiles";
+template <>
+inline constexpr std::string_view kTypeOf<CommandPinBrowserSite> =
+    "pin_browser_site";
+template <>
+inline constexpr std::string_view kTypeOf<CommandConfigureExtension> =
+    "configure_extension";
+template <>
+inline constexpr std::string_view kTypeOf<CommandHistory> =
+    "history";
+template <>
+inline constexpr std::string_view kTypeOf<CommandVisits> =
+    "visits";
+template <>
+inline constexpr std::string_view kTypeOf<CommandDeleteHistory> =
+    "delete_history";
+template <>
+inline constexpr std::string_view kTypeOf<CommandClearBrowsingData> =
+    "clear_browsing_data";
+template <>
+inline constexpr std::string_view kTypeOf<CommandSiteData> =
+    "site_data";
+template <>
+inline constexpr std::string_view kTypeOf<CommandClearSiteData> =
+    "clear_site_data";
+template <>
+inline constexpr std::string_view kTypeOf<CommandSetLogLevels> =
+    "set_log_levels";
+template <>
+inline constexpr std::string_view kTypeOf<CommandDisableWhileTyping> =
+    "disable_while_typing";
+template <>
+inline constexpr std::string_view kTypeOf<CommandDevtools> =
+    "devtools";
+template <>
+inline constexpr std::string_view kTypeOf<CommandBrowserWindows> =
+    "browser_windows";
+template <>
+inline constexpr std::string_view kTypeOf<CommandPrivateAreas> =
+    "private_areas";
 
 }  // namespace domicile::command_wire
 

@@ -2099,7 +2099,7 @@ TEST_F(ElectronAppTest, AWatchedSessionsCookieChangesReachTheApp) {
              R"("method":"cookies_watch"})");
   desk_.cookie_changed.Run(
       {.cookie = {.name = "lc", .value = "1", .domain = ".a.test"},
-       .cause = "inserted"});
+       .cause = electron_wire::CookieChangeCause::kInserted});
 
   // Watching twice is watching once.
   EXPECT_EQ(desk_.calls, Lines{"watch cookies in electron-claude:work"});
@@ -2216,7 +2216,7 @@ TEST_F(ElectronAppTest, ABadSessionCallIsAnsweredWithWhy) {
   EXPECT_EQ(desk_.calls, Lines{});
   EXPECT_EQ(
       sent_,
-      (Lines{"{\"call\":6,\"error\":\"\\\"url\\\" must be a string\","
+      (Lines{"{\"call\":6,\"error\":\"session_call: has no `name`\","
              "\"type\":\"session_result\"}\n",
              "{\"call\":7,\"error\":\"a partition of \\\"persist:\\\" "
              "names no partition to keep\",\"type\":\"session_result\"}\n"}));
@@ -2479,10 +2479,10 @@ TEST_F(ElectronAppTest, AClientCertificateNeverOfferedGoesOnWithNone) {
   Hello();
   app_->Take(kOpenOwn);
   std::optional<std::optional<int>> chosen;
-  base::ListValue offered;
-  offered.Append(base::DictValue().Set("subjectName", "one"));
   desk_.sessions.at("10")->AskForClientCertificate(
-      "10", {.host_and_port = "a.test:443", .certificates = std::move(offered)},
+      "10",
+      {.host_and_port = "a.test:443",
+       .chains = {{electron_wire::Certificate{.subjectName = "one"}}}},
       IntoAny(chosen));
   sent_.clear();
 
@@ -2544,16 +2544,14 @@ TEST_F(ElectronAppTest, AWatchOnServiceWorkersGivesTheRunningOnesThenEachChange)
   EXPECT_EQ(desk_.calls, Lines{"watch service workers in electron-claude"});
   const std::string running =
       R"([{"render_process_id":7,"scope":"https://a.test/",)"
-      R"("script_url":"https://a.test/sw.js","version_id":2.0}])";
-  EXPECT_EQ(sent_,
-            (Lines{base::StrCat({R"({"call":1,"result":)", running,
-                                 R"(,"type":"session_result"})", "\n"}),
-                   base::StrCat({R"({"call":2,"result":)", running,
-                                 R"(,"type":"session_result"})", "\n"}),
-                   R"({"event":"registration_completed",)"
-                   R"("scope":"https://a.test/","session":"",)"
-                   R"("type":"service_worker"})"
-                   "\n"}));
+      R"("script_url":"https://a.test/sw.js","version_id":2}])";
+  EXPECT_EQ(sent_, (Lines{base::StrCat({R"({"call":1,"result":)", running,
+                                        R"(,"type":"session_result"})", "\n"}),
+                          base::StrCat({R"({"call":2,"result":)", running,
+                                        R"(,"type":"session_result"})", "\n"}),
+                          R"({"scope":"https://a.test/","session":"",)"
+                          R"("type":"service_worker_registration_completed"})"
+                          "\n"}));
 }
 
 }  // namespace
@@ -2598,7 +2596,8 @@ TEST_F(ElectronAppTest, APageCallTheEngineCantMakeFailsAsThatCall) {
 
   EXPECT_TRUE(desk_.calls.empty());
   EXPECT_EQ(sent_,
-            (Lines{"{\"call\":1,\"error\":\"no page call is named fly\","
+            (Lines{"{\"call\":1,\"error\":\"page_call: has a `method` of "
+                   "`fly`, which this engine does not read\","
                    "\"type\":\"page_result\",\"window\":3}\n",
                    "{\"call\":2,\"error\":\"window 4 is not open\","
                    "\"type\":\"page_result\",\"window\":4}\n"}));
