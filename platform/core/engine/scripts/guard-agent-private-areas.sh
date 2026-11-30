@@ -8,8 +8,9 @@
 # The shell (guard-agent-private-areas.js) places a private <webview> at
 # 100,50 and a normal one at 500,50, both 320x200, and marks two boxes
 # `data-domicile-private`: 200x40 at 100,300, and 50x20 at 300,400 inside an
-# open shadow root. The guard sends `private_areas` to the engine's command
-# socket, as `domicile screenshot --hide-private` does, and asserts it answers
+# open shadow root. Once both pages have drawn two frames, which a page does
+# only while it is shown, the guard sends `private_areas` to the engine's
+# command socket, as `domicile screenshot --hide-private` does, and asserts it answers
 # exactly the private page and the two marks. Its control is in the same run:
 # the normal page, drawn the same way, must be left out, so an answer that
 # lists every page can't pass. See FindShellPrivateAreas.
