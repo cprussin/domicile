@@ -1,7 +1,7 @@
 /**
  * What a package's shipped code can do beyond computing: reach the network,
  * start processes, read the environment, or reach a global by a computed name
- * (which hides the other three). Each package's package-policy.json gives it
+ * (which hides the other three). Each package's package.json policy gives it
  * the ones it may use; the gate holds a change that uses one its package
  * lacks.
  */

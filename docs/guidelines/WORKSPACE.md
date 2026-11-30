@@ -80,7 +80,7 @@ changeset naming the packages it changes: `bun changeset`. See
 [/.changeset/README.md](/.changeset/README.md).
 
 Every package, Bun or Cargo, is in a layer, which says what it may use: its
-`package-policy.json`'s `layer`, one of `test/architecture/layers.json`'s. A
+`package.json` policy's `layer`, one of `test/architecture/layers.json`'s. A
 new package fails the check until it has one. The same file holds what its
 code may use and the network addresses it names; see
 [PACKAGE-POLICY.md](/docs/PACKAGE-POLICY.md) and

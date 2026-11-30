@@ -7,13 +7,13 @@ import { CAPABILITIES } from "./capabilities";
 import type { Policy } from "./policy";
 
 /**
- * Each package's policy, in a file of this name at the package's root: its
- * layer and clusters, which test/architecture checks, and the capabilities its
- * shipped code uses and every network address it names, which the gate checks
- * and the engine's choke point will read at run time. See
- * docs/PACKAGE-POLICY.md.
+ * Each package's policy is the `policy` key of the manifest of this name at the
+ * package's root: its layer and clusters, which test/architecture checks, and
+ * the capabilities its shipped code uses and every network address it names,
+ * which the gate checks and the engine's choke point will read at run time.
+ * See docs/PACKAGE-POLICY.md.
  */
-export const POLICY_FILE = "package-policy.json";
+export const POLICY_FILE = "package.json";
 
 /** What a desktop does with an endpoint. */
 export const KINDS = [
@@ -23,7 +23,7 @@ export const KINDS = [
   "build-only",
 ] as const;
 
-/** One package's package-policy.json. See `PackagePolicy` in ./policy. */
+/** One package's policy. See `PackagePolicy` in ./policy. */
 export const PACKAGE_POLICY = z.strictObject({
   // Each capability with why the package needs it: empty only for one the
   // generator added, which the tree test refuses until someone says why.
@@ -47,9 +47,12 @@ export const PACKAGE_POLICY = z.strictObject({
   typeClusterReasons: z.record(z.string(), z.string()).optional(),
 });
 
+/** What the gate reads of a package.json: its policy, if it has one. */
+const MANIFEST = z.object({ policy: PACKAGE_POLICY.optional() });
+
 /**
- * Every package's policy in the checkout at `repository`: each of `roots` that
- * has a package-policy.json. A package without one may use nothing.
+ * Every package's policy in the checkout at `repository`: each of `roots` whose
+ * package.json has a `policy`. A package without one may use nothing.
  */
 export const readPolicy = async (
   repository: string,
@@ -68,7 +71,8 @@ export const readPolicy = async (
             }
             throw error;
           }
-          return [[root, PACKAGE_POLICY.parse(JSON.parse(text))] as const];
+          const { policy } = MANIFEST.parse(JSON.parse(text));
+          return policy === undefined ? [] : [[root, policy] as const];
         }),
       )
     ).flat(),
