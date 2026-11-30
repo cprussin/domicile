@@ -26,7 +26,7 @@ interpolation written `{}`.
 | `kind` | Meaning |
 |---|---|
 | `fetched` | The desktop sends a request to it on its own: the only kind the choke point allows. |
-| `opened` | A page the user's browser opens: a link they press, a search they type, an app they start, a sign-in redirect. The desktop never requests it itself. |
+| `opened` | Only ever handed to Domicile's open path (`browser.open`, `openPrivate`, `domicile open`), which loads it as a page in a window: a link the user presses, a search they type, an app they start, a window that loads hidden like Messages. Domicile's code never requests it any other way. |
 | `not-fetched` | Text that only looks like a URL, which nothing requests: an XML namespace, a schema id, an OAuth scope name, help text, an address printed for the user. |
 | `build-only` | Fetched only by a build or maintenance script, never by a desktop. |
 
