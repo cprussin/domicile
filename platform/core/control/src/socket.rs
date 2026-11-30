@@ -61,18 +61,8 @@ pub enum NotInADesktop {
 /// How long a desktop found in the runtime directory has to answer.
 const FOUND_WITHIN: Duration = Duration::from_millis(500);
 
-/// The control socket of the desktop this process is in.
-///
-/// [`advertised`] with this process's [`VARIABLE`] and `XDG_RUNTIME_DIR`.
-pub fn this_desktop() -> Result<PathBuf, NotInADesktop> {
-    advertised(
-        std::env::var(VARIABLE).ok().as_deref(),
-        std::env::var("XDG_RUNTIME_DIR").ok().as_deref(),
-    )
-}
-
 /// The control socket path from [`VARIABLE`], or else the one desktop
-/// answering in `runtime_dir`.
+/// answering in `runtime_dir`, the caller's `XDG_RUNTIME_DIR`.
 ///
 /// The search lets a program started outside the desktop's environment, such
 /// as an agent's app's `domicile mcp`, reach it. It never picks among several

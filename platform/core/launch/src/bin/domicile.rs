@@ -28,7 +28,7 @@ use domicile_atspi::{self as accessibility, AtSpi, Element};
 use domicile_config::is_module;
 use domicile_control::history::CLEAR_WITHIN;
 use domicile_control::socket::{
-    address, ask, hold, listen, this_desktop, PATIENCE as ANSWER_WITHIN,
+    address, advertised, ask, hold, listen, NotInADesktop, PATIENCE as ANSWER_WITHIN, VARIABLE,
 };
 use domicile_control::{ExportTo, Request, Response, SettingsFiles, EXPORT_WITHIN};
 use domicile_launch::agent_lending::{admit, forward_actions, DECIDING_WITHIN};
@@ -3256,4 +3256,13 @@ fn tempdir() -> std::io::Result<std::path::PathBuf> {
     let mine = base.join(format!("domicile-{}", std::process::id()));
     std::fs::create_dir_all(&mine)?;
     Ok(mine)
+}
+
+/// The control socket of the desktop this command is for: [`advertised`] with
+/// this process's [`VARIABLE`] and `XDG_RUNTIME_DIR`.
+fn this_desktop() -> Result<PathBuf, NotInADesktop> {
+    advertised(
+        std::env::var(VARIABLE).ok().as_deref(),
+        std::env::var("XDG_RUNTIME_DIR").ok().as_deref(),
+    )
 }
