@@ -1,4 +1,4 @@
 {
-  "capabilities": ["network"],
+  "capabilities": ["network", "process"],
   "layer": "system"
 }

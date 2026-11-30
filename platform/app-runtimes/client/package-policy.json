@@ -1,3 +1,4 @@
 {
+  "capabilities": ["process"],
   "layer": "sdk"
 }

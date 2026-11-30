@@ -53,7 +53,12 @@ written by hand. Two checks read it:
 
 `network`, `process`, `environment` and `dynamic-global`: see
 [test/security/src/capabilities.ts](/test/security/src/capabilities.ts) for
-what counts as each.
+what counts as each. The SDK's own ways in count as well: a desktop's
+`processes`, used or handed on, is `process`, and `browser.fetch` is
+`network`. A name only quoted, declared as a key or typed is not a use. The
+check reads lines, not code, so a local variable named like one of these (a
+parameter called `fetch`) is still read as a use: rename it. The website is
+left out, as it never runs on a desktop.
 
 ### Endpoints
 

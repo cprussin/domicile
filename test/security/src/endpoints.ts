@@ -11,15 +11,12 @@
  * endpoints: nothing leaves the machine for them.
  */
 import type { AddedLine } from "./added-line";
-import { COMMENT, NOT_SHIPPED, packageOf } from "./capabilities";
+import { COMMENT, NOT_DESKTOP, NOT_SHIPPED, packageOf } from "./capabilities";
 import type { Finding } from "./finding";
 import type { KINDS } from "./policy-file";
 
 /** The files read: code, and the markup and styles a page loads. */
 export const READ = /\.(?:ts|tsx|js|jsx|mjs|cjs|rs|cc|cpp|h|mm|css|html)$/u;
-
-/** The website: its links run on visitors' browsers, not on a desktop. */
-const NOT_DESKTOP = /^site\//u;
 
 const URL_LITERAL = /\b(?:https?|wss?):\/\/[^\s"'`<>()\\,]+/giu;
 

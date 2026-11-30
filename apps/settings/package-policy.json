@@ -1,4 +1,5 @@
 {
+  "capabilities": ["process"],
   "endpoints": {
     "https://{}": {
       "files": {

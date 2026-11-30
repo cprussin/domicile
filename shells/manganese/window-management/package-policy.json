@@ -1,4 +1,5 @@
 {
+  "capabilities": ["process"],
   "clusterReason": "The windows and the icons their clients name are one window manager.",
   "layer": "manganese"
 }
