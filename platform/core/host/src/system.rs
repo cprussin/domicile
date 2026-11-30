@@ -38,6 +38,7 @@ use domicile_protocol::{
     KnownAgents, PreviewedWindow, Scale, Signal, Stream, SystemEnd, SystemError, SystemErrorKind,
     SystemEvent, SystemReply, SystemRequest, WindowState,
 };
+use domicile_xdg::base_dirs::process_env;
 use domicile_xdg::opening::Places;
 use notify::{EventKindMask, RecursiveMode, Watcher};
 use zbus::export::ordered_stream::OrderedStreamExt;
@@ -1462,7 +1463,7 @@ impl System {
                 Some((_, value)) => value
                     .as_ref()
                     .map(|value| value.to_string_lossy().into_owned()),
-                None => std::env::var(name).ok(),
+                None => process_env(name),
             },
         )
     }
