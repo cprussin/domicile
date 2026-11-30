@@ -80,9 +80,9 @@ describe("endpointsIn", () => {
 describe("endpointFindings", () => {
   const roots = ["pkg", "other"];
 
-  it("flags an endpoint the list lacks for that package", () => {
+  it("flags an endpoint the policy lacks for that package", () => {
     const listed: EndpointMap = {
-      "https://a.org/x": { kind: "fetched", packages: ["other"], why: "w" },
+      other: { "https://a.org/x": { kind: "fetched", why: "w" } },
     };
     expect(
       endpointFindings(
@@ -98,7 +98,7 @@ describe("endpointFindings", () => {
       {
         path: "pkg/a.ts",
         rule: "new-endpoint",
-        why: "pkg names https://a.org/x, which the network policy does not list for it.",
+        why: "pkg names https://a.org/x, which the capability policy does not list for it.",
       },
     ]);
   });
@@ -108,7 +108,7 @@ describe("endpointFindings", () => {
       endpointFindings(
         [{ line: '"https://a.org/x?y"', path: "pkg/a.ts" }],
         roots,
-        { "https://a.org/x": { kind: "fetched", packages: ["pkg"], why: "w" } },
+        { pkg: { "https://a.org/x": { kind: "fetched", why: "w" } } },
       ),
     ).toEqual([]);
   });
@@ -116,8 +116,8 @@ describe("endpointFindings", () => {
 
 describe("endpointFindings for a host built at run time", () => {
   const listed: EndpointMap = {
-    "https://{}": {
-      files: { "pkg/a.ts": { kind: "opened", uses: 1, why: "w" } },
+    pkg: {
+      "https://{}": { files: { "pkg/a.ts": 1 }, kind: "opened", why: "w" },
     },
   };
 
@@ -142,39 +142,14 @@ describe("endpointFindings for a host built at run time", () => {
       {
         path: "pkg/b.ts",
         rule: "new-endpoint",
-        why: "pkg/b.ts names https://{}, which can reach any host, and the network policy does not list that file for it.",
+        why: "pkg/b.ts names https://{}, which can reach any host, and the capability policy does not list that file for it.",
       },
     ]);
   });
 });
 
 describe("endpointMap", () => {
-  it("lists a host built at run time by file, keeping each file's kind and why", () => {
-    expect(
-      endpointMap(
-        [
-          { line: "`https://${a}/mcp`", path: "pkg/b.ts" },
-          { line: "`https://${a}/mcp`", path: "pkg/a.ts" },
-          { line: "`https://${b}/mcp`", path: "pkg/a.ts" },
-        ],
-        ["pkg"],
-        {
-          "https://{}/mcp": {
-            files: { "pkg/a.ts": { kind: "not-fetched", uses: 1, why: "A." } },
-          },
-        },
-      ),
-    ).toEqual({
-      "https://{}/mcp": {
-        files: {
-          "pkg/a.ts": { kind: "not-fetched", uses: 2, why: "A." },
-          "pkg/b.ts": { kind: "", uses: 1, why: "" },
-        },
-      },
-    });
-  });
-
-  it("lists each endpoint with the packages that name it, sorted, keeping kind and why", () => {
+  it("lists each package's endpoints, sorted, keeping each kind and why", () => {
     expect(
       endpointMap(
         [
@@ -184,21 +159,38 @@ describe("endpointMap", () => {
         ],
         ["pkg", "other"],
         {
-          "https://a.org": { kind: "opened", packages: ["pkg"], why: "Why a." },
-          "https://gone.org": {
-            kind: "fetched",
-            packages: ["pkg"],
-            why: "Gone.",
-          },
+          other: { "https://gone.org": { kind: "fetched", why: "Gone." } },
+          pkg: { "https://a.org": { kind: "opened", why: "Why a." } },
         },
       ),
     ).toEqual({
-      "https://a.org": {
-        kind: "opened",
-        packages: ["other", "pkg"],
-        why: "Why a.",
+      other: { "https://a.org": { kind: "", why: "" } },
+      pkg: {
+        "https://a.org": { kind: "opened", why: "Why a." },
+        "https://b.org": { kind: "", why: "" },
       },
-      "https://b.org": { kind: "", packages: ["pkg"], why: "" },
+    });
+  });
+
+  it("counts the uses of a host built at run time in each file", () => {
+    expect(
+      endpointMap(
+        [
+          { line: "`https://${a}/mcp`", path: "pkg/b.ts" },
+          { line: "`https://${a}/mcp`", path: "pkg/a.ts" },
+          { line: "`https://${b}/mcp`", path: "pkg/a.ts" },
+        ],
+        ["pkg"],
+        { pkg: { "https://{}/mcp": { kind: "not-fetched", why: "A." } } },
+      ),
+    ).toEqual({
+      pkg: {
+        "https://{}/mcp": {
+          files: { "pkg/a.ts": 2, "pkg/b.ts": 1 },
+          kind: "not-fetched",
+          why: "A.",
+        },
+      },
     });
   });
 });

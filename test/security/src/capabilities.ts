@@ -1,7 +1,8 @@
 /**
  * What a package's shipped code can do beyond computing: reach the network,
  * start processes, read the environment, or reach a global by a computed name
- * (which hides the other three). capabilities.json gives each package the ones
+ * (which hides the other three). The capability policy,
+ * platform/core/capabilities/capabilities.json, gives each package the ones
  * it may use; the gate holds a change that uses one its package lacks.
  */
 export const CAPABILITIES = [

@@ -1,7 +1,7 @@
 /**
- * The network addresses shipped code names. The network policy,
- * platform/core/network-policy/endpoints.json, lists every one with what it
- * is for, the packages that name it and why; the gate holds a change that
+ * The network addresses shipped code names. The capability policy,
+ * platform/core/capabilities/capabilities.json, lists under each package every
+ * one it names, what it does with it and why; the gate holds a change that
  * names one the list lacks, so each new destination is a short policy diff to
  * approve. The engine's choke point enforces the same file's `fetched` entries
  * at run time.
@@ -13,8 +13,8 @@
  */
 import type { AddedLine } from "./added-line";
 import { COMMENT, NOT_SHIPPED, packageOf } from "./capabilities";
-import type { KINDS } from "./endpoints-file";
 import type { Finding } from "./finding";
+import type { KINDS } from "./policy-file";
 
 /** The files read: code, and the markup and styles a page loads. */
 export const READ = /\.(?:ts|tsx|js|jsx|mjs|cjs|rs|cc|cpp|h|mm|css|html)$/u;
@@ -75,107 +75,73 @@ export const endpointsIn = (path: string, line: string): string[] =>
 /** What a desktop does with an endpoint, written by hand: see `KINDS`. */
 type Kind = (typeof KINDS)[number] | "";
 
-/** One entry of endpoints.json for an endpoint with a fixed host. */
-export type FixedEndpoint = {
+/** One package's use of one endpoint. */
+export type Endpoint = {
   readonly kind: Kind;
-  readonly packages: readonly string[];
   /** What it is for, written by hand: what reaches it, and what it carries. */
   readonly why: string;
+  /**
+   * For an endpoint whose host is built at run time (`anyHost`), each file of
+   * the package that names it and how many lines there do. Generated.
+   */
+  readonly files?: Readonly<Record<string, number>> | undefined;
 };
 
-/** One file's use of an endpoint whose host is built at run time. */
-export type FileUse = {
-  readonly kind: Kind;
-  /** How many lines of the file name it. Generated. */
-  readonly uses: number;
-  readonly why: string;
-};
-
-/** One entry of endpoints.json for an endpoint whose host is built at run time. */
-export type AnyHostEndpoint = {
-  readonly files: Readonly<Record<string, FileUse>>;
-};
-
-/** One entry of endpoints.json. */
-export type Endpoint = FixedEndpoint | AnyHostEndpoint;
-
-/** endpoints.json: each endpoint, where it is named, what it is and why. */
-export type EndpointMap = Readonly<Record<string, Endpoint>>;
-
-const fixed = (entry: Endpoint | undefined): FixedEndpoint | undefined =>
-  entry !== undefined && "packages" in entry ? entry : undefined;
-
-const filesOf = (
-  entry: Endpoint | undefined,
-): Readonly<Record<string, FileUse>> =>
-  entry !== undefined && "files" in entry ? entry.files : {};
+/** The capability policy's endpoints: each package, and each endpoint it names. */
+export type EndpointMap = Readonly<
+  Record<string, Readonly<Record<string, Endpoint>>>
+>;
 
 const byKey = <T>([a]: [string, T], [b]: [string, T]): number =>
   a < b ? -1 : 1;
 
 /**
- * The endpoints in `lines` (every line of the tree), as endpoints.json holds
- * them, with each `kind` and `why` taken from `listed`. A new endpoint's are
- * empty, which the tree test refuses until someone writes them.
+ * The endpoints in `lines` (every line of the tree), as the capability policy holds
+ * them, with each `kind` and `why` taken from `listed`. A new one's are empty,
+ * which the tree test refuses until someone writes them.
  */
 export const endpointMap = (
   lines: readonly AddedLine[],
   roots: readonly string[],
   listed: EndpointMap = {},
-): Record<string, Endpoint> => {
-  const named = new Map<string, Set<string>>();
-  const uses = new Map<string, Map<string, number>>();
+): Record<string, Record<string, Endpoint>> => {
+  // Package, then endpoint, then file, then the lines naming it there.
+  const named = new Map<string, Map<string, Map<string, number>>>();
   for (const { line, path } of lines) {
     for (const endpoint of endpointsIn(path, line)) {
-      named.set(
-        endpoint,
-        (named.get(endpoint) ?? new Set()).add(packageOf(path, roots)),
-      );
-      if (anyHost(endpoint)) {
-        const files = uses.get(endpoint) ?? new Map<string, number>();
-        uses.set(endpoint, files.set(path, (files.get(path) ?? 0) + 1));
-      }
+      const root = packageOf(path, roots);
+      const endpoints = named.get(root) ?? new Map();
+      const files = endpoints.get(endpoint) ?? new Map<string, number>();
+      files.set(path, (files.get(path) ?? 0) + 1);
+      named.set(root, endpoints.set(endpoint, files));
     }
   }
   return Object.fromEntries(
-    [...named].sort(byKey).map(([endpoint, packages]): [string, Endpoint] => {
-      const files = uses.get(endpoint);
-      if (files === undefined) {
-        const was = fixed(listed[endpoint]);
-        return [
-          endpoint,
-          {
-            kind: was?.kind ?? "",
-            packages: [...packages].sort(),
-            why: was?.why ?? "",
-          },
-        ];
-      } else {
-        const was = filesOf(listed[endpoint]);
-        return [
-          endpoint,
-          {
-            files: Object.fromEntries(
-              [...files].sort(byKey).map(([path, count]) => [
-                path,
-                {
-                  kind: was[path]?.kind ?? "",
-                  uses: count,
-                  why: was[path]?.why ?? "",
-                },
-              ]),
-            ),
-          },
-        ];
-      }
-    }),
+    [...named].sort(byKey).map(([root, endpoints]) => [
+      root,
+      Object.fromEntries(
+        [...endpoints].sort(byKey).map(([endpoint, files]) => {
+          const was = listed[root]?.[endpoint];
+          return [
+            endpoint,
+            {
+              kind: was?.kind ?? "",
+              why: was?.why ?? "",
+              ...(anyHost(endpoint)
+                ? { files: Object.fromEntries([...files].sort(byKey)) }
+                : {}),
+            },
+          ];
+        }),
+      ),
+    ]),
   );
 };
 
 /**
  * Flags each added line that names an endpoint `listed` lacks for its package,
  * or, for one whose host is built at run time, for its file. A further use in
- * a file already listed changes that file's `uses` in the policy, which is
+ * a file already listed changes that file's count in the policy, which is
  * itself a sensitive path, and the tree test holds the counts to the code.
  */
 export const endpointFindings = (
@@ -187,11 +153,12 @@ export const endpointFindings = (
   return added.flatMap(({ line, path }) => {
     const root = packageOf(path, roots);
     return endpointsIn(path, line)
-      .filter((endpoint) =>
-        anyHost(endpoint)
-          ? filesOf(listed[endpoint])[path] === undefined
-          : !(fixed(listed[endpoint])?.packages ?? []).includes(root),
-      )
+      .filter((endpoint) => {
+        const entry = listed[root]?.[endpoint];
+        return anyHost(endpoint)
+          ? entry?.files?.[path] === undefined
+          : entry === undefined;
+      })
       .filter((endpoint) => {
         const key = `${anyHost(endpoint) ? path : root}\0${endpoint}`;
         const fresh = !seen.has(key);
@@ -202,8 +169,8 @@ export const endpointFindings = (
         path,
         rule: "new-endpoint",
         why: anyHost(endpoint)
-          ? `${path} names ${endpoint}, which can reach any host, and the network policy does not list that file for it.`
-          : `${root} names ${endpoint}, which the network policy does not list for it.`,
+          ? `${path} names ${endpoint}, which can reach any host, and the capability policy does not list that file for it.`
+          : `${root} names ${endpoint}, which the capability policy does not list for it.`,
       }));
   });
 };

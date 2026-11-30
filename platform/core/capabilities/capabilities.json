@@ -1,0 +1,364 @@
+{
+  "apps/history": {
+    "capabilities": ["network"]
+  },
+  "apps/settings": {
+    "endpoints": {
+      "https://{}": {
+        "files": {
+          "apps/settings/src/pages/PermissionsPage.tsx": 1
+        },
+        "kind": "not-fetched",
+        "why": "Settings' permissions page: turns a site the user typed into its origin by parsing it as a URL. Never fetched or opened."
+      }
+    }
+  },
+  "platform/agents/mcp": {
+    "capabilities": ["network"],
+    "endpoints": {
+      "https://{}/mcp": {
+        "files": {
+          "platform/agents/mcp/src/web.rs": 1
+        },
+        "kind": "not-fetched",
+        "why": "The agent server's address on the user's relay host, given to agents to connect to. Domicile never fetches it."
+      },
+      "https://acme-v02.api.letsencrypt.org/directory": {
+        "kind": "fetched",
+        "why": "Let's Encrypt, which issues the certificate for a desktop's agent relay address when the user turns on remote agents."
+      },
+      "https://claude.ai/api/mcp/auth_callback": {
+        "kind": "not-fetched",
+        "why": "Claude's OAuth redirect address, which the agent server allows a client to name and writes into OAuth messages. Domicile never fetches or opens it."
+      },
+      "https://claude.ai/back": {
+        "kind": "not-fetched",
+        "why": "A redirect address the agent server refuses when a client registers it. Never fetched."
+      }
+    }
+  },
+  "platform/agents/relay": {
+    "capabilities": ["network"]
+  },
+  "platform/app-runtimes/electron": {
+    "capabilities": ["environment", "network", "process"],
+    "endpoints": {
+      "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd": {
+        "kind": "not-fetched",
+        "why": "The DOCTYPE of a D-Bus config the Electron runtime's desktop bus writes. dbus-daemon never fetches it."
+      },
+      "https://registry.npmjs.org/electron": {
+        "kind": "build-only",
+        "why": "Build-time only: the Electron surface refresh script reads the latest Electron version. Not in the desktop."
+      },
+      "https://registry.npmjs.org/electron/-/electron-{}.tgz": {
+        "kind": "build-only",
+        "why": "Build-time only: the Electron surface refresh script downloads that version's typings. Not in the desktop."
+      }
+    }
+  },
+  "platform/app-runtimes/host": {
+    "capabilities": ["environment", "process"]
+  },
+  "platform/core/compositor": {
+    "capabilities": ["environment", "process"],
+    "endpoints": {
+      "https://domicile-desktop.com/docs/install": {
+        "kind": "opened",
+        "why": "A link in the notification that a new Domicile version is out, opened only when the user presses it."
+      },
+      "https://github.com/cprussin/domicile/issues": {
+        "kind": "opened",
+        "why": "A link in the notifications that report an engine or desktop crash, opened only when the user presses it."
+      }
+    }
+  },
+  "platform/core/config": {
+    "capabilities": ["environment"],
+    "endpoints": {
+      "https://easylist.to/easylist/easylist.txt": {
+        "kind": "fetched",
+        "why": "Default ad-blocking list, downloaded by the engine again when the list's Expires says, or daily."
+      },
+      "https://easylist.to/easylist/easyprivacy.txt": {
+        "kind": "fetched",
+        "why": "Default tracker-blocking list, downloaded by the engine again when the list's Expires says, or daily."
+      },
+      "https://github.com/cprussin/domicile-builds/releases/download/ublock-origin-resources-1.77.2/resources.json": {
+        "kind": "fetched",
+        "why": "Default scriptlet resources for ad blocking, pinned by version and sha256 in the URL's fragment."
+      },
+      "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt": {
+        "kind": "fetched",
+        "why": "Default cookie-notice blocking list, downloaded by the engine again when the list's Expires says, or daily."
+      },
+      "https://ublockorigin.github.io/uAssets/filters/annoyances-cookies.txt": {
+        "kind": "fetched",
+        "why": "Default cookie-notice blocking list, downloaded by the engine again when the list's Expires says, or daily."
+      },
+      "https://ublockorigin.github.io/uAssets/filters/filters.txt": {
+        "kind": "fetched",
+        "why": "Default ad-blocking list, downloaded by the engine again when the list's Expires says, or daily."
+      }
+    }
+  },
+  "platform/core/control": {
+    "endpoints": {
+      "https://json-schema.org/draft/2020-12/schema": {
+        "kind": "not-fetched",
+        "why": "The $schema id of the JSON Schemas the control protocol and config publish. Never fetched."
+      }
+    }
+  },
+  "platform/core/engine": {
+    "capabilities": ["environment", "network"],
+    "endpoints": {
+      "http://[{}]": {
+        "files": {
+          "platform/core/engine/src/third_party/blink/renderer/modules/domicile/domicile_layer.js": 1
+        },
+        "kind": "not-fetched",
+        "why": "Inside zod, bundled into the engine's Domicile layer: it checks an IPv6 address by parsing it into this URL. Never fetched."
+      },
+      "http://json-schema.org/draft-04/schema": {
+        "kind": "not-fetched",
+        "why": "Inside zod, bundled into the engine's Domicile layer: the $schema id its JSON Schema export writes. Never fetched."
+      },
+      "http://json-schema.org/draft-07/schema": {
+        "kind": "not-fetched",
+        "why": "Inside zod, bundled into the engine's Domicile layer: the $schema id its JSON Schema export writes. Never fetched."
+      },
+      "https://github.com/cprussin/domicile/issues": {
+        "kind": "opened",
+        "why": "A link in the notifications that report an engine or desktop crash, opened only when the user presses it."
+      },
+      "https://json-schema.org/draft/2020-12/schema": {
+        "kind": "not-fetched",
+        "why": "The $schema id of the JSON Schemas the control protocol and config publish. Never fetched."
+      }
+    }
+  },
+  "platform/core/host": {
+    "capabilities": ["process"]
+  },
+  "platform/core/launch": {
+    "capabilities": ["environment", "network", "process"],
+    "endpoints": {
+      "http://{}": {
+        "files": {
+          "platform/core/launch/src/bin/domicile.rs": 1
+        },
+        "kind": "not-fetched",
+        "why": "`domicile mcp --listen <address>`: the agent server's own local address, printed for the user. Never fetched."
+      },
+      "https://{}": {
+        "files": {
+          "platform/core/launch/src/bin/domicile.rs": 1
+        },
+        "kind": "not-fetched",
+        "why": "`domicile mcp`: the base address of the agent server on the user's relay host, handed to the server to give to agents. Domicile never fetches or opens it."
+      },
+      "https://ui.perfetto.dev": {
+        "kind": "not-fetched",
+        "why": "Help text telling the user where to open a trace file. Never fetched."
+      }
+    }
+  },
+  "platform/core/log": {
+    "capabilities": ["environment", "process"]
+  },
+  "platform/core/protocol": {
+    "endpoints": {
+      "https://json-schema.org/draft/2020-12/schema": {
+        "kind": "not-fetched",
+        "why": "The $schema id of the JSON Schemas the control protocol and config publish. Never fetched."
+      }
+    }
+  },
+  "platform/media/miracast": {
+    "capabilities": ["network", "process"]
+  },
+  "platform/portals/account": {
+    "capabilities": ["process"]
+  },
+  "platform/portals/print": {
+    "capabilities": ["network"]
+  },
+  "platform/sdk/core": {
+    "capabilities": ["network", "process"],
+    "endpoints": {
+      "https://easylist.to/easylist/easylist.txt": {
+        "kind": "fetched",
+        "why": "Default ad-blocking list, downloaded by the engine again when the list's Expires says, or daily."
+      },
+      "https://easylist.to/easylist/easyprivacy.txt": {
+        "kind": "fetched",
+        "why": "Default tracker-blocking list, downloaded by the engine again when the list's Expires says, or daily."
+      },
+      "https://github.com/cprussin/domicile-builds/releases/download/ublock-origin-resources-1.77.2/resources.json": {
+        "kind": "fetched",
+        "why": "Default scriptlet resources for ad blocking, pinned by version and sha256 in the URL's fragment."
+      },
+      "https://json-schema.org/draft/2020-12/schema": {
+        "kind": "not-fetched",
+        "why": "The $schema id of the JSON Schemas the control protocol and config publish. Never fetched."
+      },
+      "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt": {
+        "kind": "fetched",
+        "why": "Default cookie-notice blocking list, downloaded by the engine again when the list's Expires says, or daily."
+      },
+      "https://ublockorigin.github.io/uAssets/filters/annoyances-cookies.txt": {
+        "kind": "fetched",
+        "why": "Default cookie-notice blocking list, downloaded by the engine again when the list's Expires says, or daily."
+      },
+      "https://ublockorigin.github.io/uAssets/filters/filters.txt": {
+        "kind": "fetched",
+        "why": "Default ad-blocking list, downloaded by the engine again when the list's Expires says, or daily."
+      }
+    }
+  },
+  "platform/system/installed-apps": {
+    "capabilities": ["network"]
+  },
+  "platform/system/network": {
+    "endpoints": {
+      "http://www.gstatic.com/generate_204": {
+        "kind": "fetched",
+        "why": "The captive portal check: a plain-http GET that answers 204 off a portal. It carries nothing about the user."
+      }
+    }
+  },
+  "platform/system/xdg": {
+    "capabilities": ["environment"]
+  },
+  "shells/manganese/address": {
+    "capabilities": ["network"],
+    "endpoints": {
+      "https://{}": {
+        "files": {
+          "shells/manganese/address/src/typed-address.ts": 1
+        },
+        "kind": "opened",
+        "why": "The address bar: a host the user typed, opened as a page."
+      },
+      "https://en.wikipedia.org/wiki/Special:Search": {
+        "kind": "opened",
+        "why": "The Wikipedia search engine in the address bar: the user's typed query goes in it when they pick Wikipedia."
+      },
+      "https://github.com/{}": {
+        "kind": "opened",
+        "why": "The address bar's `owner/repo` shortcut: the typed path opens on GitHub."
+      },
+      "https://github.com/search": {
+        "kind": "opened",
+        "why": "The GitHub search engine in the address bar: the user's typed query goes in it when they pick GitHub."
+      },
+      "https://google.com/search": {
+        "kind": "opened",
+        "why": "The default search engine in the address bar: the user's typed query goes in it."
+      },
+      "https://www.google.com/maps/search/{}": {
+        "kind": "opened",
+        "why": "The Google Maps search engine in the address bar: the user's typed query goes in it when they pick Maps."
+      },
+      "https://www.google.com/search": {
+        "kind": "opened",
+        "why": "The Google Images search engine in the address bar: the user's typed query goes in it when they pick Images."
+      },
+      "https://www.youtube.com/results": {
+        "kind": "opened",
+        "why": "The YouTube search engine in the address bar: the user's typed query goes in it when they pick YouTube."
+      }
+    }
+  },
+  "shells/manganese/bar-modules/gmail": {
+    "capabilities": ["network"],
+    "endpoints": {
+      "https://accounts.google.com/o/oauth2/v2/auth": {
+        "kind": "opened",
+        "why": "The Gmail bar item's sign-in page, opened in a window when the user signs in to Google."
+      },
+      "https://gmail.googleapis.com/gmail/v1/users/me/drafts": {
+        "kind": "fetched",
+        "why": "The Gmail bar item: saves a reply the user wrote as a draft."
+      },
+      "https://gmail.googleapis.com/gmail/v1/users/me/labels/INBOX": {
+        "kind": "fetched",
+        "why": "The Gmail bar item: the unread count."
+      },
+      "https://gmail.googleapis.com/gmail/v1/users/me/messages": {
+        "kind": "fetched",
+        "why": "The Gmail bar item: lists and reads the headers of unread mail."
+      },
+      "https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs": {
+        "kind": "fetched",
+        "why": "The Gmail bar item: the user's From addresses for a reply."
+      },
+      "https://mail.google.com": {
+        "kind": "fetched",
+        "why": "The Gmail bar item: the origin its signed-in requests and the Gmail window use."
+      },
+      "https://oauth2.googleapis.com/token": {
+        "kind": "fetched",
+        "why": "The Gmail bar item: trades the sign-in code, and later the refresh token, for an access token."
+      },
+      "https://www.googleapis.com/auth/gmail.compose": {
+        "kind": "not-fetched",
+        "why": "An OAuth scope name the Gmail bar item asks for. Never fetched."
+      },
+      "https://www.googleapis.com/auth/gmail.metadata": {
+        "kind": "not-fetched",
+        "why": "An OAuth scope name the Gmail bar item asks for. Never fetched."
+      },
+      "https://www.googleapis.com/auth/gmail.settings.basic": {
+        "kind": "not-fetched",
+        "why": "An OAuth scope name the Gmail bar item asks for. Never fetched."
+      }
+    }
+  },
+  "shells/manganese/bar-modules/google-messages": {
+    "endpoints": {
+      "https://messages.google.com/web": {
+        "kind": "opened",
+        "why": "Google Messages for Web, opened as an app by its bar item and inbox."
+      }
+    }
+  },
+  "shells/manganese/browser": {
+    "capabilities": ["network"]
+  },
+  "shells/manganese/inboxes/google-messages": {
+    "endpoints": {
+      "https://messages.google.com/web": {
+        "kind": "opened",
+        "why": "Google Messages for Web, opened as an app by its bar item and inbox."
+      }
+    }
+  },
+  "shells/manganese/wallpaper": {
+    "endpoints": {
+      "https://commons.wikimedia.org/wiki/Special:FilePath": {
+        "kind": "fetched",
+        "why": "Manganese's wallpaper photos, from a fixed list of Wikimedia Commons files."
+      }
+    }
+  },
+  "shells/splash": {
+    "capabilities": ["network"],
+    "endpoints": {
+      "http://www.w3.org/2000/svg": {
+        "kind": "not-fetched",
+        "why": "The SVG namespace of the splash screen's logo. Never fetched."
+      }
+    }
+  },
+  "tools/builder": {
+    "capabilities": ["network", "process"],
+    "endpoints": {
+      "http://shell": {
+        "kind": "not-fetched",
+        "why": "The builder's dev server parses each request's path against this placeholder base. Never fetched."
+      }
+    }
+  }
+}

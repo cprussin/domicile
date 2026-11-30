@@ -24,16 +24,16 @@ import { parseArgs } from "node:util";
 import { z } from "zod";
 import { addedLines, binaryFiles } from "./added-lines";
 import { isApproved, signaturesIn } from "./approval";
-import { CAPABILITIES } from "./capabilities";
 import { capabilityFindings } from "./capability-findings";
 import { changedContents } from "./changed-contents";
 import { changedFiles } from "./changed-files";
 import { endpointFindings } from "./endpoints";
-import { ENDPOINTS, ENDPOINTS_FILE } from "./endpoints-file";
 import { engineFootprintFindings } from "./engine-footprint";
 import { fileModes } from "./file-modes";
 import type { Finding } from "./finding";
 import { hiddenTextFindings } from "./hidden-text";
+import { capabilitiesIn, endpointsIn } from "./policy";
+import { POLICY, POLICY_FILE } from "./policy-file";
 import { verifyFor } from "./rules";
 import { runCommand } from "./run-command";
 import { sensitivePathFindings } from "./sensitive-paths";
@@ -43,8 +43,6 @@ import { verdict } from "./verdict";
 import { coveringCommits } from "./writeback-chain";
 
 const footprint = z.object({ directories: z.array(z.string()) });
-
-const capabilityMap = z.record(z.string(), z.array(z.enum(CAPABILITIES)));
 
 // The security gate workflow's list of the head's stamped write-backs.
 const writebackStamps = z.array(z.string().regex(/^[0-9a-f]{40}$/u));
@@ -157,6 +155,7 @@ async function findingsBetween(from: string, to: string): Promise<Finding[]> {
   const files = await changedFiles(from, to);
   const added = await addedLines(from, to);
   const roots = await packageRoots([from, to]);
+  const policy = POLICY.parse(JSON.parse(await readFile(POLICY_FILE, "utf8")));
   return [
     ...sensitivePathFindings(files),
     ...hiddenTextFindings({ added, modes: await fileModes(from, to) }),
@@ -171,23 +170,8 @@ async function findingsBetween(from: string, to: string): Promise<Finding[]> {
         files.filter((file) => SUPPLY_CHAIN_FILES.match(file.path)),
       ),
     ),
-    ...capabilityFindings(
-      added,
-      roots,
-      capabilityMap.parse(
-        JSON.parse(
-          await readFile(
-            join(import.meta.dir, "..", "capabilities.json"),
-            "utf8",
-          ),
-        ),
-      ),
-    ),
-    ...endpointFindings(
-      added,
-      roots,
-      ENDPOINTS.parse(JSON.parse(await readFile(ENDPOINTS_FILE, "utf8"))),
-    ),
+    ...capabilityFindings(added, roots, capabilitiesIn(policy)),
+    ...endpointFindings(added, roots, endpointsIn(policy)),
     ...engineFootprintFindings(
       await changedContents(
         from,
