@@ -1,25 +1,26 @@
 #!/usr/bin/env bash
-# Checks that endpoints.json lists exactly the endpoints that shipped desktop
-# code names, with the packages naming each, and says why for every one. Code
-# that names a new one adds it here, which the security gate holds for
-# approval.
+# Checks that the network policy (platform/core/network-policy/endpoints.json)
+# lists exactly the endpoints that shipped desktop code names, with the
+# packages naming each, and gives every one a kind and a reason. Code that
+# names a new one adds it there, which the security gate holds for approval.
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+POLICY="$ROOT/../../platform/core/network-policy/endpoints.json"
 want="$(bun "$ROOT/src/tree-endpoints.ts" | jq -S .)"
-have="$(jq -S . "$ROOT/endpoints.json")"
+have="$(jq -S . "$POLICY")"
 failed=0
 if [ "$want" != "$have" ]; then
-  echo "FAIL: endpoints.json differs from the code (< code, > file):"
+  echo "FAIL: the network policy differs from the code (< code, > file):"
   diff <(printf '%s\n' "$want") <(printf '%s\n' "$have")
-  echo "Regenerate: bun test/security/src/tree-endpoints.ts > endpoints.json.new && mv endpoints.json.new test/security/endpoints.json"
+  echo "Regenerate: bun test/security/src/tree-endpoints.ts > endpoints.json.new && mv endpoints.json.new platform/core/network-policy/endpoints.json"
   failed=1
 fi
-unexplained="$(jq -r 'to_entries[] | select(.value.why | test("^\\s*$")) | .key' "$ROOT/endpoints.json")"
+unexplained="$(jq -r 'to_entries[] | select((.value.why | test("^\\s*$")) or .value.kind == "") | .key' "$POLICY")"
 if [ -n "$unexplained" ]; then
-  echo "FAIL: say in endpoints.json why each of these is reached and what it carries:"
+  echo "FAIL: give each of these a kind (fetch, link, identifier or build) and say why it is reached and what it carries:"
   printf '  %s\n' $unexplained
   failed=1
 fi
-[ "$failed" = 0 ] && echo "ok: endpoints.json matches and explains the $(jq length "$ROOT/endpoints.json") endpoints in the code"
+[ "$failed" = 0 ] && echo "ok: the network policy matches and explains the $(jq length "$POLICY") endpoints in the code"
 exit "$failed"

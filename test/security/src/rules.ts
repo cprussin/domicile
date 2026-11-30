@@ -34,7 +34,7 @@ export const VERIFY: Readonly<Record<string, string>> = {
   "new-dependency":
     "Check it is the package meant (exact name, publisher, repository), that it is maintained, and that the pull request needs it.",
   "new-endpoint":
-    "Check the address is exactly the one the description needs, owned by who you expect, and that it accepts no content a user or page controls (a search, an upload, a paste, a relay). Its `why` in endpoints.json must say truthfully what reaches it and what it carries: that change is the policy you approve.",
+    "Check the address is exactly the one the description needs, owned by who you expect, and that it accepts no content a user or page controls (a search, an upload, a paste, a relay). Its `kind` and `why` in platform/core/network-policy/endpoints.json must say truthfully what the desktop does with it and what it carries. A `fetch` is one the desktop sends on its own. That change is the policy you approve.",
   "nix-fetch":
     "Check the URL's owner is the one meant, and that the hash pins what the description says.",
   "sensitive-path":

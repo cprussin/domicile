@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-
+import type { EndpointMap } from "./endpoints";
 import {
   endpointFindings,
   endpointMap,
@@ -81,7 +81,9 @@ describe("endpointFindings", () => {
   const roots = ["pkg", "other"];
 
   it("flags an endpoint the list lacks for that package", () => {
-    const listed = { "https://a.org/x": { packages: ["other"], why: "w" } };
+    const listed: EndpointMap = {
+      "https://a.org/x": { kind: "fetch", packages: ["other"], why: "w" },
+    };
     expect(
       endpointFindings(
         [
@@ -96,7 +98,7 @@ describe("endpointFindings", () => {
       {
         path: "pkg/a.ts",
         rule: "new-endpoint",
-        why: "pkg names https://a.org/x, which endpoints.json does not list for it.",
+        why: "pkg names https://a.org/x, which the network policy does not list for it.",
       },
     ]);
   });
@@ -106,14 +108,14 @@ describe("endpointFindings", () => {
       endpointFindings(
         [{ line: '"https://a.org/x?y"', path: "pkg/a.ts" }],
         roots,
-        { "https://a.org/x": { packages: ["pkg"], why: "w" } },
+        { "https://a.org/x": { kind: "fetch", packages: ["pkg"], why: "w" } },
       ),
     ).toEqual([]);
   });
 });
 
 describe("endpointMap", () => {
-  it("lists each endpoint with the packages that name it, sorted, keeping why", () => {
+  it("lists each endpoint with the packages that name it, sorted, keeping kind and why", () => {
     expect(
       endpointMap(
         [
@@ -123,13 +125,21 @@ describe("endpointMap", () => {
         ],
         ["pkg", "other"],
         {
-          "https://a.org": { packages: ["pkg"], why: "Why a." },
-          "https://gone.org": { packages: ["pkg"], why: "Gone." },
+          "https://a.org": { kind: "link", packages: ["pkg"], why: "Why a." },
+          "https://gone.org": {
+            kind: "fetch",
+            packages: ["pkg"],
+            why: "Gone.",
+          },
         },
       ),
     ).toEqual({
-      "https://a.org": { packages: ["other", "pkg"], why: "Why a." },
-      "https://b.org": { packages: ["pkg"], why: "" },
+      "https://a.org": {
+        kind: "link",
+        packages: ["other", "pkg"],
+        why: "Why a.",
+      },
+      "https://b.org": { kind: "", packages: ["pkg"], why: "" },
     });
   });
 });

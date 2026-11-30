@@ -1,7 +1,34 @@
+import { join } from "node:path";
+
 import { z } from "zod";
+
+/**
+ * The network policy: every endpoint shipped code names. The gate checks code
+ * against it, and the engine's choke point reads its `fetch` entries at run
+ * time. See platform/core/network-policy/README.md.
+ */
+export const ENDPOINTS_FILE = join(
+  import.meta.dir,
+  "..",
+  "..",
+  "..",
+  "platform",
+  "core",
+  "network-policy",
+  "endpoints.json",
+);
+
+/** What a desktop does with an endpoint. */
+export const KINDS = ["fetch", "link", "identifier", "build"] as const;
 
 /** endpoints.json's shape. See `EndpointMap` in ./endpoints. */
 export const ENDPOINTS = z.record(
   z.string(),
-  z.strictObject({ packages: z.array(z.string()), why: z.string() }),
+  z.strictObject({
+    // Empty only for a new endpoint the generator added: the tree test
+    // refuses it until someone picks one.
+    kind: z.enum(KINDS).or(z.literal("")),
+    packages: z.array(z.string()),
+    why: z.string(),
+  }),
 );

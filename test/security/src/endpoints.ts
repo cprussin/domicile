@@ -1,8 +1,10 @@
 /**
- * The network addresses shipped code names. endpoints.json lists every one,
- * with the packages that name it and why; the gate holds a change that names
- * one the list lacks, so each new destination is a short policy diff to
- * approve.
+ * The network addresses shipped code names. The network policy,
+ * platform/core/network-policy/endpoints.json, lists every one with what it
+ * is for, the packages that name it and why; the gate holds a change that
+ * names one the list lacks, so each new destination is a short policy diff to
+ * approve. The engine's choke point enforces the same file's `fetch` entries
+ * at run time.
  *
  * An endpoint is a URL with its query and fragment dropped and each
  * interpolation (`${…}`, `{…}`, `%NAME%`) written `{}`. Hosts reserved for
@@ -11,6 +13,7 @@
  */
 import type { AddedLine } from "./added-line";
 import { COMMENT, NOT_SHIPPED, packageOf } from "./capabilities";
+import type { KINDS } from "./endpoints-file";
 import type { Finding } from "./finding";
 
 /** The files read: code, and the markup and styles a page loads. */
@@ -62,6 +65,8 @@ export const endpointsIn = (path: string, line: string): string[] =>
 
 /** One entry of endpoints.json. */
 export type Endpoint = {
+  /** What a desktop does with it, written by hand: see `KINDS`. */
+  readonly kind: (typeof KINDS)[number] | "";
   readonly packages: readonly string[];
   /** What it is for, written by hand: what reaches it, and what it carries. */
   readonly why: string;
@@ -72,8 +77,8 @@ export type EndpointMap = Readonly<Record<string, Endpoint>>;
 
 /**
  * The endpoints in `lines` (every line of the tree), as endpoints.json holds
- * them, with each `why` taken from `listed`. A new endpoint's is empty, which
- * the tree test refuses until someone writes it.
+ * them, with each `kind` and `why` taken from `listed`. A new endpoint's are
+ * empty, which the tree test refuses until someone writes them.
  */
 export const endpointMap = (
   lines: readonly AddedLine[],
@@ -94,7 +99,11 @@ export const endpointMap = (
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([endpoint, packages]) => [
         endpoint,
-        { packages: [...packages].sort(), why: listed[endpoint]?.why ?? "" },
+        {
+          kind: listed[endpoint]?.kind ?? "",
+          packages: [...packages].sort(),
+          why: listed[endpoint]?.why ?? "",
+        },
       ]),
   );
 };
@@ -119,7 +128,7 @@ export const endpointFindings = (
       .map((endpoint) => ({
         path,
         rule: "new-endpoint",
-        why: `${root} names ${endpoint}, which endpoints.json does not list for it.`,
+        why: `${root} names ${endpoint}, which the network policy does not list for it.`,
       }));
   });
 };

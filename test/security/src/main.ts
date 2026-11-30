@@ -29,7 +29,7 @@ import { capabilityFindings } from "./capability-findings";
 import { changedContents } from "./changed-contents";
 import { changedFiles } from "./changed-files";
 import { endpointFindings } from "./endpoints";
-import { ENDPOINTS } from "./endpoints-file";
+import { ENDPOINTS, ENDPOINTS_FILE } from "./endpoints-file";
 import { engineFootprintFindings } from "./engine-footprint";
 import { fileModes } from "./file-modes";
 import { hiddenTextFindings } from "./hidden-text";
@@ -115,11 +115,7 @@ const findings = [
   ...endpointFindings(
     added,
     roots,
-    ENDPOINTS.parse(
-      JSON.parse(
-        await readFile(join(import.meta.dir, "..", "endpoints.json"), "utf8"),
-      ),
-    ),
+    ENDPOINTS.parse(JSON.parse(await readFile(ENDPOINTS_FILE, "utf8"))),
   ),
   ...engineFootprintFindings(
     await changedContents(
