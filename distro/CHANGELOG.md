@@ -1,5 +1,16 @@
 # @domicile-desktop/distro
 
+## 0.2.1
+
+### Patch Changes
+
+- c8e966f: `domicile --version` in a build that is not a release names its channel and commit, `domicile stable <commit>` or `domicile main <commit>`, in place of the last release's version.
+- 71aa7cc: `@domicile-desktop/react` is `@domicile-desktop/sdk-react` and
+  `@domicile-desktop/component-library` is
+  `@domicile-desktop/sdk-component-library`: import and depend on them by those
+  names. The SDK's directory is `platform/sdk/core`, and `electron-host`'s package is
+  `@domicile-desktop/app-host-electron`.
+
 ## 0.2.0
 
 ### Minor Changes

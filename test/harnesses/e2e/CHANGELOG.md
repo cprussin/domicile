@@ -1,5 +1,93 @@
 # @domicile-desktop/test-harness-e2e
 
+## 0.1.1
+
+### Patch Changes
+
+- 2a2328a: A shell command that acts on a window takes `--window <id>` after its first word (`domicile send-shell move --window <id> right`) and runs on that window, not the user's focus, and an agent's `send_shell` takes one for a window its seat holds, so an agent can move its own window to another workspace. A shell marks such commands `window: true` in `bindKeys`' `commands`, and `onCommand` gets the window as its second argument.
+- 9f34661: Settings changes a config it cannot write until the desktop restarts or the file changes that setting, marking each change with Reset. The compositor holds the changes: `set_config_override`, `reset_config_overrides` and `config_overrides` on the control socket.
+- c76af17: The engine takes the tracking out of a link from one site to another: in
+  Standard, click ids such as `fbclid`, `gclid` and `msclkid` (Brave's list);
+  in Strict, the `utm_` campaign parameters too. Off keeps everything. Each
+  profile's new `protections.remove_tracking_from_links`, on unless set
+  `false`, turns it off, and Settings › Privacy has its switch.
+- f9449f1: A keybinding fires from every key that types its keysym, not only the lowest one, so `XF86AudioPlay` also answers a headset's play button, such as AirPods'. `shell_config`'s `keys` maps each keysym to every key it is on, lowest first.
+- ebfa98f: A shell command an agent sends names the agent's seat (`onCommand(args, window, agent)`), and `ShellCommandHelp.agent` marks a command an agent runs on its own desk. In manganese, an agent's `workspace <name>` makes that workspace the agent's own: every window it opens opens there, and no screen changes.
+- aecbd9d: `domicile completions` asks the shell for placeholders only it knows: `bindKeys` takes `onComplete(args)`, which returns the words that can follow. Manganese completes its workspace names after `workspace` and `move container to workspace`.
+- bd6ceb4: The engine hides the device's details from pages, as Brave farbles them: a
+  canvas's exported pixels, what an `OfflineAudioContext` renders and
+  `navigator.hardwareConcurrency` come out a little off, the same way for one
+  site all session and differently for each site and each start. Off reads the
+  truth. Each profile's new `protections.hide_device_details`, on unless set
+  `false`, turns it off, and Settings › Privacy has its switch, "Hide your
+  device's details".
+- 6dd0c95: `@domicile-desktop/sdk/system-message` exports the schemas of the compositor's answers to system calls (`systemReplySchema`, `systemEventSchema`, `systemEndSchema`). The e2e harness takes them from there instead of keeping its own copy, which had fallen behind: it now reads `real_path`, a cast's `preview` frame, `sent` output and the `agents` reply.
+- d984e8c: The engine blocks a website page's popups in each profile whose new `protections.block_popups` is on, which it is unless set: a window opened without a click, one the lists' `$popup` rules name, an opener leaving for an ad the lists' `$popunder` rules name, and a hidden page leaving for another site right after it opened a window. A `<webview>` lists them with `blockedPopups()` and opens one after all with `openBlockedPopup(id)`, and a shield turns it on or off for a site or a window as `blockPopups`. Manganese shows "Popup blocked" beside the shield, with each one to open and "Always allow on this site", and Settings › Privacy has a switch for it.
+- 71aa7cc: `@domicile-desktop/react` is `@domicile-desktop/sdk-react` and
+  `@domicile-desktop/component-library` is
+  `@domicile-desktop/sdk-component-library`: import and depend on them by those
+  names. The SDK's directory is `platform/sdk/core`, and `electron-host`'s package is
+  `@domicile-desktop/app-host-electron`.
+- Updated dependencies [2a2328a]
+- Updated dependencies [bf2bb87]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [786360e]
+- Updated dependencies [56c09d7]
+- Updated dependencies [c0ef8aa]
+- Updated dependencies [e8f1f41]
+- Updated dependencies [c7b527c]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [c76af17]
+- Updated dependencies [90e1c93]
+- Updated dependencies [7e55522]
+- Updated dependencies [79d8d48]
+- Updated dependencies [2c43780]
+- Updated dependencies [432551b]
+- Updated dependencies [e011b27]
+- Updated dependencies [44f5935]
+- Updated dependencies [082ddd7]
+- Updated dependencies [28da570]
+- Updated dependencies [12b97e0]
+- Updated dependencies [343876f]
+- Updated dependencies [be671b8]
+- Updated dependencies [cb357cb]
+- Updated dependencies [abaae39]
+- Updated dependencies [2759ed8]
+- Updated dependencies [330a48e]
+- Updated dependencies [ebfa98f]
+- Updated dependencies [3cc9d3d]
+- Updated dependencies [aecbd9d]
+- Updated dependencies [962d6ae]
+- Updated dependencies [96b06ae]
+- Updated dependencies [e8f1f41]
+- Updated dependencies [4809bee]
+- Updated dependencies [bd6ceb4]
+- Updated dependencies [68fe399]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [24f66a6]
+- Updated dependencies [fc566f5]
+- Updated dependencies [34f4903]
+- Updated dependencies [78733ca]
+- Updated dependencies [83d6c24]
+- Updated dependencies [28da570]
+- Updated dependencies [c0d8052]
+- Updated dependencies [a584760]
+- Updated dependencies [395b9ed]
+- Updated dependencies [0317ce5]
+- Updated dependencies [7839ab1]
+- Updated dependencies [d984e8c]
+- Updated dependencies [2243710]
+- Updated dependencies [1726356]
+- Updated dependencies [ee26dd2]
+- Updated dependencies [59fc4d9]
+- Updated dependencies [089b085]
+- Updated dependencies [71aa7cc]
+- Updated dependencies [3e5a295]
+- Updated dependencies [55d3d53]
+- Updated dependencies [75e8028]
+- Updated dependencies [90e1c93]
+  - @domicile-desktop/sdk@4.0.0
+
 ## 0.1.0
 
 ### Minor Changes
