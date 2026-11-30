@@ -1,0 +1,6 @@
+{
+  "capabilities": {
+    "environment": "Reads the XDG base directory variables."
+  },
+  "layer": "platform"
+}

@@ -1,0 +1,6 @@
+{
+  "capabilities": {
+    "process": "Opens a finished download, or its folder, with xdg-open."
+  },
+  "layer": "manganese"
+}
