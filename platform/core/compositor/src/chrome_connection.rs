@@ -1458,6 +1458,7 @@ fn answered_on_the_connection(hub: &ChromeHub, request: ConnectionRequest) -> Ve
 mod tests {
     use std::ffi::OsString;
     use std::io::{BufRead, BufReader};
+    use std::net::Shutdown;
     use std::os::unix::net::UnixStream;
     use std::sync::{Arc, Mutex};
     use std::thread;
@@ -1967,17 +1968,14 @@ mod tests {
                 writeln!(writing, "{message}").expect("the page can write");
             }
         }
-        // Close only the page's writing half: the connection reads both lines
-        // and then EOF, while the handshake's `Welcome` still has an open
-        // reader to be written to -- a fully closed page would end the
-        // connection before it read the second line. Then wait for the
-        // connection to end, so every message it queued is in the queue
-        // before it is drained, however slow the machine.
-        page.shutdown(std::net::Shutdown::Write)
-            .expect("the page closes its writing half");
+        // Close only the page's write half. The connection reads both lines
+        // and then EOF, and its `Welcome` still has a reader, so a failed
+        // write cannot end it before the second line. Joined before draining,
+        // so every broadcast is queued by then.
+        page.shutdown(Shutdown::Write)
+            .expect("the page stops writing");
         serving.join().expect("the connection thread ends at EOF");
         let seen = queued(&outbound);
-        drop(page);
 
         assert!(
             seen.contains(&HostMessage::FocusChanged {
