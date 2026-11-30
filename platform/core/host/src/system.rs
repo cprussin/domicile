@@ -74,15 +74,30 @@ pub type Environment = Vec<(OsString, Option<OsString>)>;
 /// setting a config reload can change.
 type LiveEnvironment = Arc<dyn Fn() -> Environment + Send + Sync>;
 
+/// The environment the desk's processes start in: this process's, changed by
+/// a fixed [`Environment`] and then a [`LiveEnvironment`].
+struct StartEnvironment {
+    fixed: Environment,
+    live: Option<LiveEnvironment>,
+}
+
+impl StartEnvironment {
+    /// The changes to this process's environment, in order: the fixed ones,
+    /// then the live ones as they are now.
+    fn changes(&self) -> Environment {
+        let live = self.live.as_ref().map(|live| live()).unwrap_or_default();
+        self.fixed.iter().cloned().chain(live).collect()
+    }
+}
+
 /// The calls one chrome connection has running.
 ///
 /// Dropping it kills its processes and ends its watches, so a page that goes
 /// away leaves nothing behind.
 pub struct System {
     home: PathBuf,
-    environment: Environment,
     /// See [`System::with_live_environment`].
-    live_environment: Option<LiveEnvironment>,
+    environment: StartEnvironment,
     /// What processes start at, rather than the spawning thread's nice
     /// value; see [`crate::priority::starting_at`].
     nice: i32,
@@ -537,8 +552,10 @@ impl System {
     ) -> System {
         System {
             home,
-            environment,
-            live_environment: None,
+            environment: StartEnvironment {
+                fixed: environment,
+                live: None,
+            },
             nice,
             tell: Arc::new(tell),
             running: Arc::new(Mutex::new(HashMap::new())),
@@ -612,7 +629,7 @@ impl System {
         mut self,
         live: impl Fn() -> Environment + Send + Sync + 'static,
     ) -> System {
-        self.live_environment = Some(Arc::new(live));
+        self.environment.live = Some(Arc::new(live));
         self
     }
 
@@ -813,12 +830,7 @@ impl System {
                     .split_first()
                     .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "an empty argv"))?;
                 let mut command = Command::new(program);
-                let live = system
-                    .live_environment
-                    .as_ref()
-                    .map(|live| live())
-                    .unwrap_or_default();
-                for (name, value) in system.environment.iter().chain(&live) {
+                for (name, value) in system.environment.changes() {
                     match value {
                         Some(value) => command.env(name, value),
                         None => command.env_remove(name),
@@ -1444,12 +1456,7 @@ impl System {
     /// environment its processes start in: this process's, changed by the
     /// fixed and then the live [`Environment`], as a spawn's is.
     fn places(&self) -> Places {
-        let live = self
-            .live_environment
-            .as_ref()
-            .map(|live| live())
-            .unwrap_or_default();
-        let changed: Environment = self.environment.iter().cloned().chain(live).collect();
+        let changed = self.environment.changes();
         Places::from_env(
             &|name| match changed.iter().rev().find(|(changed, _)| changed == name) {
                 Some((_, value)) => value

@@ -7,10 +7,9 @@ use std::collections::BTreeMap;
 
 use domicile_protocol::{
     named_window, Bus, ChromeMessage, DirEntry, FileType, HostMessage, InhibitorAction,
-    InstalledApp, Opener,
-    KeymapChoice, ListedKeymap, PreviewedWindow, ResizeEdges, Scale, ShellBinding,
-    ShellCommandHelp, Signal, Stream, SystemEnd, SystemError, SystemErrorKind, SystemEvent,
-    SystemReply, SystemRequest, UnlockRefusal, WindowRequest, WindowState,
+    InstalledApp, KeymapChoice, ListedKeymap, Opener, PreviewedWindow, ResizeEdges, Scale,
+    ShellBinding, ShellCommandHelp, Signal, Stream, SystemEnd, SystemError, SystemErrorKind,
+    SystemEvent, SystemReply, SystemRequest, UnlockRefusal, WindowRequest, WindowState,
 };
 
 fn chrome(json: &str) -> ChromeMessage {
