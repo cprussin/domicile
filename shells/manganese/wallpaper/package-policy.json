@@ -1,0 +1,9 @@
+{
+  "layer": "manganese",
+  "endpoints": {
+    "https://commons.wikimedia.org/wiki/Special:FilePath": {
+      "kind": "fetched",
+      "why": "Manganese's wallpaper photos, from a fixed list of Wikimedia Commons files."
+    }
+  }
+}

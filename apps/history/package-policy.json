@@ -1,0 +1,4 @@
+{
+  "capabilities": ["network"],
+  "layer": "app"
+}

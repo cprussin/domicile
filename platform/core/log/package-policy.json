@@ -1,0 +1,4 @@
+{
+  "capabilities": ["environment", "process"],
+  "layer": "platform"
+}

@@ -1,8 +1,0 @@
-{
-  "endpoints": {
-    "http://www.gstatic.com/generate_204": {
-      "kind": "fetched",
-      "why": "The captive portal check: a plain-http GET that answers 204 off a portal. It carries nothing about the user."
-    }
-  }
-}

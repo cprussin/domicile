@@ -7,12 +7,13 @@ import { CAPABILITIES } from "./capabilities";
 import type { Policy } from "./policy";
 
 /**
- * Each package's capability policy: the capabilities its shipped code uses and
- * every network address it names, in a file of this name at the package's
- * root. The gate checks code against it, and the engine's choke point will
- * read the `fetched` addresses at run time. See docs/CAPABILITIES.md.
+ * Each package's policy, in a file of this name at the package's root: its
+ * layer and clusters, which test/architecture checks, and the capabilities its
+ * shipped code uses and every network address it names, which the gate checks
+ * and the engine's choke point will read at run time. See
+ * docs/PACKAGE-POLICY.md.
  */
-export const POLICY_FILE = "capabilities.json";
+export const POLICY_FILE = "package-policy.json";
 
 /** What a desktop does with an endpoint. */
 export const KINDS = [
@@ -22,9 +23,11 @@ export const KINDS = [
   "build-only",
 ] as const;
 
-/** One package's capabilities.json. See `PackagePolicy` in ./policy. */
+/** One package's package-policy.json. See `PackagePolicy` in ./policy. */
 export const PACKAGE_POLICY = z.strictObject({
   capabilities: z.array(z.enum(CAPABILITIES)).optional(),
+  // test/architecture's: written by hand, kept as they are here.
+  clusterReason: z.string().optional(),
   endpoints: z
     .record(
       z.string(),
@@ -37,11 +40,14 @@ export const PACKAGE_POLICY = z.strictObject({
       }),
     )
     .optional(),
+  layer: z.string().optional(),
+  layerExceptions: z.record(z.string(), z.string()).optional(),
+  typeClusterReasons: z.record(z.string(), z.string()).optional(),
 });
 
 /**
  * Every package's policy in the checkout at `repository`: each of `roots` that
- * has a capabilities.json. A package without one may use nothing.
+ * has a package-policy.json. A package without one may use nothing.
  */
 export const readPolicy = async (
   repository: string,

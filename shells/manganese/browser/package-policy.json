@@ -1,0 +1,5 @@
+{
+  "capabilities": ["network"],
+  "clusterReason": "The pieces a browser window is drawn from: its bars, menus, popups and views, each placed by the shell on its own.",
+  "layer": "manganese"
+}
