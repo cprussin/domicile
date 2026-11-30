@@ -1,6 +1,0 @@
-{
-  "capabilities": {
-    "process": "Opens a terminal on Meta+Enter."
-  },
-  "layer": "app"
-}

@@ -1,5 +1,5 @@
 // Fails when a package's exports fall into groups that share no file, unless
-// its package-policy.json's `clusterReason` says why it is one package anyway. See the README's
+// its package.json policy's `clusterReason` says why it is one package anyway. See the README's
 // "Clusters".
 
 import { execFileSync } from "node:child_process";
@@ -37,7 +37,7 @@ for (const { files, name, shipping } of packages) {
   split.add(name);
   if (!(name in allowed.packages)) {
     found.push(
-      `${name}'s exports share nothing between these groups: split it, or say why it is one package in its package-policy.json's clusterReason\n` +
+      `${name}'s exports share nothing between these groups: split it, or say why it is one package in its package.json policy's clusterReason\n` +
         groups.map((group) => `  - ${group.join(" ")}`).join("\n"),
     );
   }
@@ -45,7 +45,7 @@ for (const { files, name, shipping } of packages) {
 for (const name of Object.keys(allowed.packages)) {
   if (!split.has(name)) {
     found.push(
-      `${name} is one group now: remove the clusterReason from its package-policy.json`,
+      `${name} is one group now: remove the clusterReason from its package.json policy`,
     );
   }
 }
@@ -54,5 +54,5 @@ if (found.length > 0) {
   process.exit(1);
 }
 process.stdout.write(
-  `PASS: ${packages.length - split.size} of ${packages.length} packages are each one cluster, and package-policy.json says why each of the other ${split.size} is one package\n`,
+  `PASS: ${packages.length - split.size} of ${packages.length} packages are each one cluster, and their package.json policies say why each of the other ${split.size} is one package\n`,
 );

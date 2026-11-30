@@ -15,7 +15,7 @@ export type Exception = {
 };
 
 /** `layers.json`'s layers, with each package's layer and exceptions from its
- * package-policy.json. */
+ * package.json policy. */
 export type Declared = {
   readonly layers: Readonly<Record<string, Layer>>;
   readonly packages: Readonly<Record<string, string>>;
@@ -78,7 +78,7 @@ export const problems = (
     .filter((pkg) => !(pkg in declared.packages))
     .map(
       (pkg) =>
-        `${pkg} is in no layer: give it a \`layer\` in its package-policy.json`,
+        `${pkg} is in no layer: give it a \`layer\` in its package.json policy`,
     );
   const gone = Object.keys(declared.packages)
     .filter((pkg) => !present.has(pkg))
@@ -112,7 +112,7 @@ export const problems = (
     )
     .map(
       (exception) =>
-        `the exception for ${exception.from} using ${exception.to} is no longer needed: remove it from ${exception.from}'s package-policy.json`,
+        `the exception for ${exception.from} using ${exception.to} is no longer needed: remove it from ${exception.from}'s package.json policy`,
     );
   return [
     ...problemsOfTheDeclaration(declared),

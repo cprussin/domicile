@@ -1,4 +1,5 @@
-// The keys of each package's package-policy.json that these checks read: its
+// The keys of each package's policy, the `policy` key of its package.json, that
+// these checks read: its
 // layer, the uses its layer refuses that it is allowed anyway, and why it is
 // one package (or one type) though its parts share nothing. The file also holds
 // the capabilities and addresses test/security checks. See
@@ -7,10 +8,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-/** The name of the file at each package's root. */
-export const POLICY_FILE = "package-policy.json";
-
-/** What these checks read of one package's package-policy.json. */
+/** What these checks read of one package's policy. */
 export type PackagePolicy = {
   readonly layer?: string;
   /** Each package this one may use though its layer may not, and why. */
@@ -21,15 +19,19 @@ export type PackagePolicy = {
   readonly typeClusterReasons?: Readonly<Record<string, string>>;
 };
 
-/** The package-policy.json at `directory` under `root`, or an empty one. */
+/** The policy of the package at `directory` under `root`, or an empty one. */
 export const readPackagePolicy = (
   root: string,
   directory: string,
 ): PackagePolicy => {
   try {
-    return JSON.parse(
-      readFileSync(path.join(root, directory, POLICY_FILE), "utf8"),
-    ) as PackagePolicy;
+    return (
+      (
+        JSON.parse(
+          readFileSync(path.join(root, directory, "package.json"), "utf8"),
+        ) as { policy?: PackagePolicy }
+      ).policy ?? {}
+    );
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       return {};
