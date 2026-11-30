@@ -2157,10 +2157,7 @@ describe("BrowserWindow", () => {
       const answers: string[] = [];
       const apps = fakeDesktop(
         {},
-        (argv) =>
-          argv[0] === "env"
-            ? { code: 0, stderr: "", stdout: "XDG_DATA_DIRS=/apps\0" }
-            : { code: 0, stderr: "", stdout: "zoom.desktop\n" },
+        () => ({ code: 0, stderr: "", stdout: "zoom.desktop\n" }),
         undefined,
         { installed: [installedApp("zoom.desktop", "Zoom")] },
       );
