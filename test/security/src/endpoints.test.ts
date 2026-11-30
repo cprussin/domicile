@@ -81,7 +81,7 @@ describe("endpointFindings", () => {
   const roots = ["pkg", "other"];
 
   it("flags an endpoint the list lacks for that package", () => {
-    const listed = { "https://a.org/x": ["other"] };
+    const listed = { "https://a.org/x": { packages: ["other"], why: "w" } };
     expect(
       endpointFindings(
         [
@@ -106,14 +106,14 @@ describe("endpointFindings", () => {
       endpointFindings(
         [{ line: '"https://a.org/x?y"', path: "pkg/a.ts" }],
         roots,
-        { "https://a.org/x": ["pkg"] },
+        { "https://a.org/x": { packages: ["pkg"], why: "w" } },
       ),
     ).toEqual([]);
   });
 });
 
 describe("endpointMap", () => {
-  it("lists each endpoint with the packages that name it, sorted", () => {
+  it("lists each endpoint with the packages that name it, sorted, keeping why", () => {
     expect(
       endpointMap(
         [
@@ -122,7 +122,14 @@ describe("endpointMap", () => {
           { line: '"https://a.org"', path: "other/a.rs" },
         ],
         ["pkg", "other"],
+        {
+          "https://a.org": { packages: ["pkg"], why: "Why a." },
+          "https://gone.org": { packages: ["pkg"], why: "Gone." },
+        },
       ),
-    ).toEqual({ "https://a.org": ["other", "pkg"], "https://b.org": ["pkg"] });
+    ).toEqual({
+      "https://a.org": { packages: ["other", "pkg"], why: "Why a." },
+      "https://b.org": { packages: ["pkg"], why: "" },
+    });
   });
 });

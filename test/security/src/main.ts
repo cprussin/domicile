@@ -29,6 +29,7 @@ import { capabilityFindings } from "./capability-findings";
 import { changedContents } from "./changed-contents";
 import { changedFiles } from "./changed-files";
 import { endpointFindings } from "./endpoints";
+import { ENDPOINTS } from "./endpoints-file";
 import { engineFootprintFindings } from "./engine-footprint";
 import { fileModes } from "./file-modes";
 import { hiddenTextFindings } from "./hidden-text";
@@ -42,8 +43,6 @@ import { verdict } from "./verdict";
 const footprint = z.object({ directories: z.array(z.string()) });
 
 const capabilityMap = z.record(z.string(), z.array(z.enum(CAPABILITIES)));
-
-const endpointMap = z.record(z.string(), z.array(z.string()));
 
 // `gh api --paginate --slurp repos/<repo>/issues/<n>/comments`: one array per page.
 const commentPages = z.array(z.array(z.object({ body: z.string() })));
@@ -116,7 +115,7 @@ const findings = [
   ...endpointFindings(
     added,
     roots,
-    endpointMap.parse(
+    ENDPOINTS.parse(
       JSON.parse(
         await readFile(join(import.meta.dir, "..", "endpoints.json"), "utf8"),
       ),

@@ -1,7 +1,8 @@
 /**
  * The network addresses shipped code names. endpoints.json lists every one,
- * with the packages that name it; the gate holds a change that names one the
- * list lacks, so each new destination is a short policy diff to approve.
+ * with the packages that name it and why; the gate holds a change that names
+ * one the list lacks, so each new destination is a short policy diff to
+ * approve.
  *
  * An endpoint is a URL with its query and fragment dropped and each
  * interpolation (`${…}`, `{…}`, `%NAME%`) written `{}`. Hosts reserved for
@@ -59,14 +60,26 @@ export const endpointsIn = (path: string, line: string): string[] =>
         ),
       ];
 
-/** endpoints.json: each endpoint, and the packages that name it. */
-export type EndpointMap = Readonly<Record<string, readonly string[]>>;
+/** One entry of endpoints.json. */
+export type Endpoint = {
+  readonly packages: readonly string[];
+  /** What it is for, written by hand: what reaches it, and what it carries. */
+  readonly why: string;
+};
 
-/** The endpoints in `lines` (every line of the tree), as endpoints.json holds them. */
+/** endpoints.json: each endpoint, the packages that name it, and why. */
+export type EndpointMap = Readonly<Record<string, Endpoint>>;
+
+/**
+ * The endpoints in `lines` (every line of the tree), as endpoints.json holds
+ * them, with each `why` taken from `listed`. A new endpoint's is empty, which
+ * the tree test refuses until someone writes it.
+ */
 export const endpointMap = (
   lines: readonly AddedLine[],
   roots: readonly string[],
-): Record<string, string[]> => {
+  listed: EndpointMap = {},
+): Record<string, Endpoint> => {
   const named = new Map<string, Set<string>>();
   for (const { line, path } of lines) {
     for (const endpoint of endpointsIn(path, line)) {
@@ -79,7 +92,10 @@ export const endpointMap = (
   return Object.fromEntries(
     [...named]
       .sort(([a], [b]) => (a < b ? -1 : 1))
-      .map(([endpoint, packages]) => [endpoint, [...packages].sort()]),
+      .map(([endpoint, packages]) => [
+        endpoint,
+        { packages: [...packages].sort(), why: listed[endpoint]?.why ?? "" },
+      ]),
   );
 };
 
@@ -93,7 +109,7 @@ export const endpointFindings = (
   return added.flatMap(({ line, path }) => {
     const root = packageOf(path, roots);
     return endpointsIn(path, line)
-      .filter((endpoint) => !(listed[endpoint] ?? []).includes(root))
+      .filter((endpoint) => !(listed[endpoint]?.packages ?? []).includes(root))
       .filter((endpoint) => {
         const key = `${root}\0${endpoint}`;
         const fresh = !seen.has(key);

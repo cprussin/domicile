@@ -1,102 +1,194 @@
 {
-  "http://[{}]": ["platform/core/engine"],
-  "http://{}": ["platform/core/launch"],
-  "http://json-schema.org/draft-04/schema": ["platform/core/engine"],
-  "http://json-schema.org/draft-07/schema": ["platform/core/engine"],
-  "http://shell": ["tools/builder"],
-  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd": [
-    "platform/app-runtimes/electron"
-  ],
-  "http://www.gstatic.com/generate_204": ["platform/system/network"],
-  "http://www.w3.org/2000/svg": ["shells/splash"],
-  "https://{}": [
-    "apps/settings",
-    "platform/core/launch",
-    "shells/manganese/address"
-  ],
-  "https://{}/mcp": ["platform/agents/mcp"],
-  "https://accounts.google.com/o/oauth2/v2/auth": [
-    "shells/manganese/bar-modules/gmail"
-  ],
-  "https://acme-v02.api.letsencrypt.org/directory": ["platform/agents/mcp"],
-  "https://claude.ai/api/mcp/auth_callback": ["platform/agents/mcp"],
-  "https://claude.ai/back": ["platform/agents/mcp"],
-  "https://commons.wikimedia.org/wiki/Special:FilePath": [
-    "shells/manganese/wallpaper"
-  ],
-  "https://domicile-desktop.com/docs/install": ["platform/core/compositor"],
-  "https://easylist.to/easylist/easylist.txt": [
-    "platform/core/config",
-    "platform/sdk/core"
-  ],
-  "https://easylist.to/easylist/easyprivacy.txt": [
-    "platform/core/config",
-    "platform/sdk/core"
-  ],
-  "https://en.wikipedia.org/wiki/Special:Search": ["shells/manganese/address"],
-  "https://github.com/{}": ["shells/manganese/address"],
-  "https://github.com/cprussin/domicile-builds/releases/download/ublock-origin-resources-1.77.2/resources.json": [
-    "platform/core/config",
-    "platform/sdk/core"
-  ],
-  "https://github.com/cprussin/domicile/issues": [
-    "platform/core/compositor",
-    "platform/core/engine"
-  ],
-  "https://github.com/search": ["shells/manganese/address"],
-  "https://gmail.googleapis.com/gmail/v1/users/me/drafts": [
-    "shells/manganese/bar-modules/gmail"
-  ],
-  "https://gmail.googleapis.com/gmail/v1/users/me/labels/INBOX": [
-    "shells/manganese/bar-modules/gmail"
-  ],
-  "https://gmail.googleapis.com/gmail/v1/users/me/messages": [
-    "shells/manganese/bar-modules/gmail"
-  ],
-  "https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs": [
-    "shells/manganese/bar-modules/gmail"
-  ],
-  "https://google.com/search": ["shells/manganese/address"],
-  "https://json-schema.org/draft/2020-12/schema": [
-    "platform/core/control",
-    "platform/core/engine",
-    "platform/core/protocol",
-    "platform/sdk/core"
-  ],
-  "https://mail.google.com": ["shells/manganese/bar-modules/gmail"],
-  "https://messages.google.com/web": [
-    "shells/manganese/bar-modules/google-messages",
-    "shells/manganese/inboxes/google-messages"
-  ],
-  "https://oauth2.googleapis.com/token": ["shells/manganese/bar-modules/gmail"],
-  "https://registry.npmjs.org/electron": ["platform/app-runtimes/electron"],
-  "https://registry.npmjs.org/electron/-/electron-{}.tgz": [
-    "platform/app-runtimes/electron"
-  ],
-  "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt": [
-    "platform/core/config",
-    "platform/sdk/core"
-  ],
-  "https://ublockorigin.github.io/uAssets/filters/annoyances-cookies.txt": [
-    "platform/core/config",
-    "platform/sdk/core"
-  ],
-  "https://ublockorigin.github.io/uAssets/filters/filters.txt": [
-    "platform/core/config",
-    "platform/sdk/core"
-  ],
-  "https://ui.perfetto.dev": ["platform/core/launch"],
-  "https://www.google.com": ["shells/manganese/window-management"],
-  "https://www.google.com/maps/search/{}": ["shells/manganese/address"],
-  "https://www.google.com/search": ["shells/manganese/address"],
-  "https://www.googleapis.com/auth/gmail.compose": [
-    "shells/manganese/bar-modules/gmail"
-  ],
-  "https://www.googleapis.com/auth/gmail.metadata": [
-    "shells/manganese/bar-modules/gmail"
-  ],
-  "https://www.googleapis.com/auth/gmail.settings.basic": [
-    "shells/manganese/bar-modules/gmail"
-  ],
-  "https://www.youtube.com/results": ["shells/manganese/address"]
+  "http://[{}]": {
+    "packages": ["platform/core/engine"],
+    "why": "Inside zod, bundled into the engine's Domicile layer: it checks an IPv6 address by parsing it into this URL. Never fetched."
+  },
+  "http://{}": {
+    "packages": ["platform/core/launch"],
+    "why": "`domicile mcp --listen <address>`: the agent server's own local address, printed for the user. Never fetched."
+  },
+  "http://json-schema.org/draft-04/schema": {
+    "packages": ["platform/core/engine"],
+    "why": "Inside zod, bundled into the engine's Domicile layer: the $schema id its JSON Schema export writes. Never fetched."
+  },
+  "http://json-schema.org/draft-07/schema": {
+    "packages": ["platform/core/engine"],
+    "why": "Inside zod, bundled into the engine's Domicile layer: the $schema id its JSON Schema export writes. Never fetched."
+  },
+  "http://shell": {
+    "packages": ["tools/builder"],
+    "why": "The builder's dev server parses each request's path against this placeholder base. Never fetched."
+  },
+  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd": {
+    "packages": ["platform/app-runtimes/electron"],
+    "why": "The DOCTYPE of a D-Bus config the Electron runtime's desktop bus writes. dbus-daemon never fetches it."
+  },
+  "http://www.gstatic.com/generate_204": {
+    "packages": ["platform/system/network"],
+    "why": "The captive portal check: a plain-http GET that answers 204 off a portal. It carries nothing about the user."
+  },
+  "http://www.w3.org/2000/svg": {
+    "packages": ["shells/splash"],
+    "why": "The SVG namespace of the splash screen's logo. Never fetched."
+  },
+  "https://{}": {
+    "packages": [
+      "apps/settings",
+      "platform/core/launch",
+      "shells/manganese/address"
+    ],
+    "why": "A host the user chose: an address they typed in the address bar, a site they typed in Settings' permissions, or their own agent relay host."
+  },
+  "https://{}/mcp": {
+    "packages": ["platform/agents/mcp"],
+    "why": "The agent server's address on the user's relay host, given to agents to connect to."
+  },
+  "https://accounts.google.com/o/oauth2/v2/auth": {
+    "packages": ["shells/manganese/bar-modules/gmail"],
+    "why": "The Gmail bar item's sign-in page, opened in a window when the user signs in to Google."
+  },
+  "https://acme-v02.api.letsencrypt.org/directory": {
+    "packages": ["platform/agents/mcp"],
+    "why": "Let's Encrypt, which issues the certificate for a desktop's agent relay address when the user turns on remote agents."
+  },
+  "https://claude.ai/api/mcp/auth_callback": {
+    "packages": ["platform/agents/mcp"],
+    "why": "Claude's OAuth redirect address, which the agent server allows a client to name. The server never fetches it: the user's browser follows it."
+  },
+  "https://claude.ai/back": {
+    "packages": ["platform/agents/mcp"],
+    "why": "A redirect address the agent server refuses when a client registers it. Never fetched."
+  },
+  "https://commons.wikimedia.org/wiki/Special:FilePath": {
+    "packages": ["shells/manganese/wallpaper"],
+    "why": "Manganese's wallpaper photos, from a fixed list of Wikimedia Commons files."
+  },
+  "https://domicile-desktop.com/docs/install": {
+    "packages": ["platform/core/compositor"],
+    "why": "A link in the notification that a new Domicile version is out, opened only when the user presses it."
+  },
+  "https://easylist.to/easylist/easylist.txt": {
+    "packages": ["platform/core/config", "platform/sdk/core"],
+    "why": "Default ad-blocking list, downloaded by the engine again when the list's Expires says, or daily."
+  },
+  "https://easylist.to/easylist/easyprivacy.txt": {
+    "packages": ["platform/core/config", "platform/sdk/core"],
+    "why": "Default tracker-blocking list, downloaded by the engine again when the list's Expires says, or daily."
+  },
+  "https://en.wikipedia.org/wiki/Special:Search": {
+    "packages": ["shells/manganese/address"],
+    "why": "The Wikipedia search engine in the address bar: the user's typed query goes in it when they pick Wikipedia."
+  },
+  "https://github.com/{}": {
+    "packages": ["shells/manganese/address"],
+    "why": "The address bar's `owner/repo` shortcut: the typed path opens on GitHub."
+  },
+  "https://github.com/cprussin/domicile-builds/releases/download/ublock-origin-resources-1.77.2/resources.json": {
+    "packages": ["platform/core/config", "platform/sdk/core"],
+    "why": "Default scriptlet resources for ad blocking, pinned by version and sha256 in the URL's fragment."
+  },
+  "https://github.com/cprussin/domicile/issues": {
+    "packages": ["platform/core/compositor", "platform/core/engine"],
+    "why": "A link in the notifications that report an engine or desktop crash, opened only when the user presses it."
+  },
+  "https://github.com/search": {
+    "packages": ["shells/manganese/address"],
+    "why": "The GitHub search engine in the address bar: the user's typed query goes in it when they pick GitHub."
+  },
+  "https://gmail.googleapis.com/gmail/v1/users/me/drafts": {
+    "packages": ["shells/manganese/bar-modules/gmail"],
+    "why": "The Gmail bar item: saves a reply the user wrote as a draft."
+  },
+  "https://gmail.googleapis.com/gmail/v1/users/me/labels/INBOX": {
+    "packages": ["shells/manganese/bar-modules/gmail"],
+    "why": "The Gmail bar item: the unread count."
+  },
+  "https://gmail.googleapis.com/gmail/v1/users/me/messages": {
+    "packages": ["shells/manganese/bar-modules/gmail"],
+    "why": "The Gmail bar item: lists and reads the headers of unread mail."
+  },
+  "https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs": {
+    "packages": ["shells/manganese/bar-modules/gmail"],
+    "why": "The Gmail bar item: the user's From addresses for a reply."
+  },
+  "https://google.com/search": {
+    "packages": ["shells/manganese/address"],
+    "why": "The default search engine in the address bar: the user's typed query goes in it."
+  },
+  "https://json-schema.org/draft/2020-12/schema": {
+    "packages": [
+      "platform/core/control",
+      "platform/core/engine",
+      "platform/core/protocol",
+      "platform/sdk/core"
+    ],
+    "why": "The $schema id of the JSON Schemas the control protocol and config publish. Never fetched."
+  },
+  "https://mail.google.com": {
+    "packages": ["shells/manganese/bar-modules/gmail"],
+    "why": "The Gmail bar item: the origin its signed-in requests and the Gmail window use."
+  },
+  "https://messages.google.com/web": {
+    "packages": [
+      "shells/manganese/bar-modules/google-messages",
+      "shells/manganese/inboxes/google-messages"
+    ],
+    "why": "Google Messages for Web, opened as an app by its bar item and inbox."
+  },
+  "https://oauth2.googleapis.com/token": {
+    "packages": ["shells/manganese/bar-modules/gmail"],
+    "why": "The Gmail bar item: trades the sign-in code, and later the refresh token, for an access token."
+  },
+  "https://registry.npmjs.org/electron": {
+    "packages": ["platform/app-runtimes/electron"],
+    "why": "Build-time only: the Electron surface refresh script reads the latest Electron version. Not in the desktop."
+  },
+  "https://registry.npmjs.org/electron/-/electron-{}.tgz": {
+    "packages": ["platform/app-runtimes/electron"],
+    "why": "Build-time only: the Electron surface refresh script downloads that version's typings. Not in the desktop."
+  },
+  "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt": {
+    "packages": ["platform/core/config", "platform/sdk/core"],
+    "why": "Default cookie-notice blocking list, downloaded by the engine again when the list's Expires says, or daily."
+  },
+  "https://ublockorigin.github.io/uAssets/filters/annoyances-cookies.txt": {
+    "packages": ["platform/core/config", "platform/sdk/core"],
+    "why": "Default cookie-notice blocking list, downloaded by the engine again when the list's Expires says, or daily."
+  },
+  "https://ublockorigin.github.io/uAssets/filters/filters.txt": {
+    "packages": ["platform/core/config", "platform/sdk/core"],
+    "why": "Default ad-blocking list, downloaded by the engine again when the list's Expires says, or daily."
+  },
+  "https://ui.perfetto.dev": {
+    "packages": ["platform/core/launch"],
+    "why": "Help text telling the user where to open a trace file. Never fetched."
+  },
+  "https://www.google.com": {
+    "packages": ["shells/manganese/window-management"],
+    "why": "Manganese's HOME_PAGE constant for new browser windows. Nothing uses it today."
+  },
+  "https://www.google.com/maps/search/{}": {
+    "packages": ["shells/manganese/address"],
+    "why": "The Google Maps search engine in the address bar: the user's typed query goes in it when they pick Maps."
+  },
+  "https://www.google.com/search": {
+    "packages": ["shells/manganese/address"],
+    "why": "The Google Images search engine in the address bar: the user's typed query goes in it when they pick Images."
+  },
+  "https://www.googleapis.com/auth/gmail.compose": {
+    "packages": ["shells/manganese/bar-modules/gmail"],
+    "why": "An OAuth scope name the Gmail bar item asks for. Never fetched."
+  },
+  "https://www.googleapis.com/auth/gmail.metadata": {
+    "packages": ["shells/manganese/bar-modules/gmail"],
+    "why": "An OAuth scope name the Gmail bar item asks for. Never fetched."
+  },
+  "https://www.googleapis.com/auth/gmail.settings.basic": {
+    "packages": ["shells/manganese/bar-modules/gmail"],
+    "why": "An OAuth scope name the Gmail bar item asks for. Never fetched."
+  },
+  "https://www.youtube.com/results": {
+    "packages": ["shells/manganese/address"],
+    "why": "The YouTube search engine in the address bar: the user's typed query goes in it when they pick YouTube."
+  }
 }
