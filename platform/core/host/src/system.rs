@@ -38,12 +38,14 @@ use domicile_protocol::{
     KnownAgents, PreviewedWindow, Scale, Signal, Stream, SystemEnd, SystemError, SystemErrorKind,
     SystemEvent, SystemReply, SystemRequest, WindowState,
 };
+use domicile_xdg::opening::Places;
 use notify::{EventKindMask, RecursiveMode, Watcher};
 use zbus::export::ordered_stream::OrderedStreamExt;
 use zbus::{Connection, DBusError, MessageStream, Signature, Structure};
 
 use crate::bells::Bells;
 use crate::dbus_json::{self, NotABody};
+use crate::desk_apps;
 use crate::fanout::Listener;
 use crate::idle_holds::{self, IdleHolds};
 use crate::idle_watches::{IdleWatches, Mark};
@@ -348,6 +350,10 @@ pub fn reach(request: &SystemRequest) -> Reach {
                 false => Reach::Acts,
             }
         }
+        // They read files anywhere the data directories say.
+        SystemRequest::Apps | SystemRequest::Openers { .. } | SystemRequest::DefaultApps { .. } => {
+            Reach::Acts
+        }
         SystemRequest::Spawn { .. }
         | SystemRequest::DbusCall { .. }
         | SystemRequest::DbusMatch { .. } => match is_a_readout(request) {
@@ -403,6 +409,9 @@ pub fn locked_out(id: u32, request: &SystemRequest) -> Option<HostMessage> {
         | SystemRequest::CreateDir { .. }
         | SystemRequest::ReadDir { .. }
         | SystemRequest::Stat { .. }
+        | SystemRequest::Apps
+        | SystemRequest::Openers { .. }
+        | SystemRequest::DefaultApps { .. }
         | SystemRequest::Watch { .. }
         | SystemRequest::Spawn { .. }
         | SystemRequest::DbusCall { .. }
@@ -471,7 +480,11 @@ pub fn refused_to_an_app(id: u32, request: &SystemRequest) -> Option<HostMessage
         | SystemRequest::Kill { .. }
         | SystemRequest::DbusCall { .. }
         | SystemRequest::DbusMatch { .. } => None,
-        SystemRequest::Screenshot { .. }
+        // The desk's applications are the launcher's, which an app is not.
+        SystemRequest::Apps
+        | SystemRequest::Openers { .. }
+        | SystemRequest::DefaultApps { .. }
+        | SystemRequest::Screenshot { .. }
         | SystemRequest::ScreenRecord
         | SystemRequest::PreviewWindow { .. }
         | SystemRequest::ShellCommands { .. }
@@ -771,6 +784,22 @@ impl System {
                         .map(|real| real.to_string_lossy().into_owned()),
                 })
             }),
+            SystemRequest::Apps => {
+                let places = self.places();
+                self.on_a_thread(id, move |_| Ok::<_, io::Error>(desk_apps::apps(&places)))
+            }
+            SystemRequest::Openers { path } => {
+                let places = self.places();
+                self.on_a_thread(id, move |home| {
+                    desk_apps::opening(&home.join(path), &places)
+                })
+            }
+            SystemRequest::DefaultApps { content_type } => {
+                let places = self.places();
+                self.on_a_thread(id, move |_| {
+                    Ok::<_, io::Error>(desk_apps::default_apps(&content_type, &places))
+                })
+            }
             SystemRequest::Watch { path } => {
                 self.starting(id, |system| Ok(system.watched(id, &path)?))
             }
@@ -1413,6 +1442,26 @@ impl System {
 
     /// Answer a one-shot call from its own thread, so a slow disk does not hold
     /// the connection.
+    /// Where the desk's applications, types and defaults are, from the
+    /// environment its processes start in: this process's, changed by the
+    /// fixed and then the live [`Environment`], as a spawn's is.
+    fn places(&self) -> Places {
+        let live = self
+            .live_environment
+            .as_ref()
+            .map(|live| live())
+            .unwrap_or_default();
+        let changed: Environment = self.environment.iter().cloned().chain(live).collect();
+        Places::from_env(
+            &|name| match changed.iter().rev().find(|(changed, _)| changed == name) {
+                Some((_, value)) => value
+                    .as_ref()
+                    .map(|value| value.to_string_lossy().into_owned()),
+                None => std::env::var(name).ok(),
+            },
+        )
+    }
+
     fn on_a_thread<E>(
         &self,
         id: u32,
