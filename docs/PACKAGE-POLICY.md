@@ -21,9 +21,11 @@ use nothing. Every key is optional and a package lists only those it has.
 }
 ```
 
-A change to any `package-policy.json` is a `sensitive-path` finding for the
-security gate, so it merges only with a signed approval of its short diff. See
-[test/security](/test/security/README.md).
+A change to a `package-policy.json`'s `capabilities`, `endpoints`, `layer` or
+`layerExceptions` is a `sensitive-path` finding for the security gate, so it
+merges only with a signed approval of its short diff: those say what a package
+may use, name and depend on. Its cluster reasons only explain how code is laid
+out, and change freely. See [test/security](/test/security/README.md).
 
 ## Layers and clusters
 

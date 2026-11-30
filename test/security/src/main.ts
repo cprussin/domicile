@@ -36,7 +36,11 @@ import { capabilitiesIn, endpointsIn } from "./policy";
 import { readPolicy } from "./policy-file";
 import { verifyFor } from "./rules";
 import { runCommand } from "./run-command";
-import { sensitivePathFindings } from "./sensitive-paths";
+import {
+  isPolicyFile,
+  policyFindings,
+  sensitivePathFindings,
+} from "./sensitive-paths";
 import { SUPPLY_CHAIN_FILES, supplyChainFindings } from "./supply-chain";
 import { unreadableCodeFindings } from "./unreadable-code";
 import { verdict } from "./verdict";
@@ -162,6 +166,21 @@ async function findingsBetween(from: string, to: string): Promise<Finding[]> {
   );
   return [
     ...sensitivePathFindings(files),
+    ...policyFindings(
+      await changedContents(
+        from,
+        to,
+        files.flatMap((file) => {
+          if (isPolicyFile(file.path)) {
+            return [file];
+          }
+          // A policy file renamed away is checked at its old path, as removed.
+          return file.oldPath !== undefined && isPolicyFile(file.oldPath)
+            ? [{ path: file.oldPath }]
+            : [];
+        }),
+      ),
+    ),
     ...hiddenTextFindings({ added, modes: await fileModes(from, to) }),
     ...unreadableCodeFindings({
       added,
