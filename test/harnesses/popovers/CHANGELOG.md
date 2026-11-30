@@ -1,0 +1,132 @@
+# @domicile-desktop/test-harness-popovers
+
+## 0.0.1
+
+### Patch Changes
+
+- 8ab0523: A `PanelHeader` that reserves its status line centers its title in it while
+  there is no status, and slides the title up as a status fades in under it.
+- 96b06ae: The desktop's error log no longer fills with a shell's ResizeObserver loops and `[object Object]`, and Electron apps follow logind on the system bus. `easeHeight` starts easing as a popup's content changes, before layout, rather than resizing it while a ResizeObserver answers; the SDK's `logger` writes objects as JSON and errors as their stacks; electron-host waits on the bus with `GetId`, which the system bus's policy allows, not `Peer.Ping`.
+- 71aa7cc: `@domicile-desktop/react` is `@domicile-desktop/sdk-react` and
+  `@domicile-desktop/component-library` is
+  `@domicile-desktop/sdk-component-library`: import and depend on them by those
+  names. The SDK's directory is `platform/sdk/core`, and `electron-host`'s package is
+  `@domicile-desktop/app-host-electron`.
+- Updated dependencies [c18b1a0]
+- Updated dependencies [5701ee7]
+- Updated dependencies [2a2328a]
+- Updated dependencies [02e8509]
+- Updated dependencies [bf2bb87]
+- Updated dependencies [50b429c]
+- Updated dependencies [dc1279f]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [20b26f3]
+- Updated dependencies [72d3e73]
+- Updated dependencies [786360e]
+- Updated dependencies [56c09d7]
+- Updated dependencies [cbfa4d1]
+- Updated dependencies [c0ef8aa]
+- Updated dependencies [3cc9d3d]
+- Updated dependencies [e8f1f41]
+- Updated dependencies [e3ccef6]
+- Updated dependencies [c7b527c]
+- Updated dependencies [3ff14b3]
+- Updated dependencies [9c59e57]
+- Updated dependencies [0bf1cdc]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [c76af17]
+- Updated dependencies [90e1c93]
+- Updated dependencies [7e55522]
+- Updated dependencies [79d8d48]
+- Updated dependencies [06fcd97]
+- Updated dependencies [1fce39d]
+- Updated dependencies [e33f628]
+- Updated dependencies [2c43780]
+- Updated dependencies [6f8fea2]
+- Updated dependencies [432551b]
+- Updated dependencies [e011b27]
+- Updated dependencies [44f5935]
+- Updated dependencies [b9abd20]
+- Updated dependencies [8ab0523]
+- Updated dependencies [bf012f0]
+- Updated dependencies [082ddd7]
+- Updated dependencies [28da570]
+- Updated dependencies [88a71a0]
+- Updated dependencies [12b97e0]
+- Updated dependencies [fb2d9c3]
+- Updated dependencies [343876f]
+- Updated dependencies [be671b8]
+- Updated dependencies [cb357cb]
+- Updated dependencies [04cf220]
+- Updated dependencies [0034f1d]
+- Updated dependencies [abaae39]
+- Updated dependencies [27db304]
+- Updated dependencies [2759ed8]
+- Updated dependencies [fdf293c]
+- Updated dependencies [ebfa98f]
+- Updated dependencies [2ac436e]
+- Updated dependencies [3cc9d3d]
+- Updated dependencies [aecbd9d]
+- Updated dependencies [962d6ae]
+- Updated dependencies [96b06ae]
+- Updated dependencies [e8f1f41]
+- Updated dependencies [9511236]
+- Updated dependencies [f984684]
+- Updated dependencies [cc64389]
+- Updated dependencies [4809bee]
+- Updated dependencies [bd6ceb4]
+- Updated dependencies [525150c]
+- Updated dependencies [68fe399]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [3cc9d3d]
+- Updated dependencies [24f66a6]
+- Updated dependencies [d85cc61]
+- Updated dependencies [fc566f5]
+- Updated dependencies [d3dcb84]
+- Updated dependencies [1fce39d]
+- Updated dependencies [db55f37]
+- Updated dependencies [34f4903]
+- Updated dependencies [78733ca]
+- Updated dependencies [0966517]
+- Updated dependencies [83d6c24]
+- Updated dependencies [28da570]
+- Updated dependencies [c0d8052]
+- Updated dependencies [a584760]
+- Updated dependencies [33ff97a]
+- Updated dependencies [bf4e447]
+- Updated dependencies [8c99222]
+- Updated dependencies [c7b527c]
+- Updated dependencies [395b9ed]
+- Updated dependencies [0317ce5]
+- Updated dependencies [cf81dad]
+- Updated dependencies [7839ab1]
+- Updated dependencies [d984e8c]
+- Updated dependencies [2243710]
+- Updated dependencies [a64fb76]
+- Updated dependencies [1726356]
+- Updated dependencies [7ef68c9]
+- Updated dependencies [8b27261]
+- Updated dependencies [ee26dd2]
+- Updated dependencies [bfc6e43]
+- Updated dependencies [59fc4d9]
+- Updated dependencies [089b085]
+- Updated dependencies [9045d2a]
+- Updated dependencies [71aa7cc]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [3e5a295]
+- Updated dependencies [55d3d53]
+- Updated dependencies [75e8028]
+- Updated dependencies [4d479d1]
+- Updated dependencies [90e1c93]
+  - @domicile-desktop/manganese-window-management@3.0.0
+  - @domicile-desktop/manganese-bar-module-sharing@1.3.0
+  - @domicile-desktop/manganese-bar-module-tray@1.3.0
+  - @domicile-desktop/sdk@4.0.0
+  - @domicile-desktop/sdk-component-library@3.0.0
+  - @domicile-desktop/manganese-notifications@2.1.1
+  - @domicile-desktop/manganese-bar@1.2.0
+  - @domicile-desktop/manganese-bar-module-battery@1.1.4
+  - @domicile-desktop/manganese-bar-module-downloads@0.1.4
+  - @domicile-desktop/manganese-bar-module-notifications@2.0.2
+  - @domicile-desktop/manganese-quick-settings@1.0.4
+  - @domicile-desktop/sdk-react@1.0.0
