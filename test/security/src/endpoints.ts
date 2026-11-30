@@ -50,8 +50,9 @@ export const endpointOf = (url: string): string | undefined => {
 
 /**
  * Whether `endpoint`'s host is built at run time (`https://{}/mcp`), so it
- * stands for any host at all. Those are held to the files, and the number of
- * uses in each, that the policy lists, rather than to a package.
+ * stands for any host at all. Those are listed by file rather than by package,
+ * each file with its own kind, reason and number of uses, because one such
+ * endpoint is a different thing in each place that builds it.
  */
 export const anyHost = (endpoint: string): boolean =>
   /^[a-z]+:\/\/[^/]*\{\}/u.test(endpoint);
@@ -71,22 +72,46 @@ export const endpointsIn = (path: string, line: string): string[] =>
         ),
       ];
 
-/** One entry of endpoints.json. */
-export type Endpoint = {
-  /** What a desktop does with it, written by hand: see `KINDS`. */
-  readonly kind: (typeof KINDS)[number] | "";
+/** What a desktop does with an endpoint, written by hand: see `KINDS`. */
+type Kind = (typeof KINDS)[number] | "";
+
+/** One entry of endpoints.json for an endpoint with a fixed host. */
+export type FixedEndpoint = {
+  readonly kind: Kind;
   readonly packages: readonly string[];
-  /**
-   * For an endpoint whose host is built at run time (`anyHost`), each file
-   * that names it and how many lines there do. Generated.
-   */
-  readonly files?: Readonly<Record<string, number>> | undefined;
   /** What it is for, written by hand: what reaches it, and what it carries. */
   readonly why: string;
 };
 
-/** endpoints.json: each endpoint, the packages that name it, and why. */
+/** One file's use of an endpoint whose host is built at run time. */
+export type FileUse = {
+  readonly kind: Kind;
+  /** How many lines of the file name it. Generated. */
+  readonly uses: number;
+  readonly why: string;
+};
+
+/** One entry of endpoints.json for an endpoint whose host is built at run time. */
+export type AnyHostEndpoint = {
+  readonly files: Readonly<Record<string, FileUse>>;
+};
+
+/** One entry of endpoints.json. */
+export type Endpoint = FixedEndpoint | AnyHostEndpoint;
+
+/** endpoints.json: each endpoint, where it is named, what it is and why. */
 export type EndpointMap = Readonly<Record<string, Endpoint>>;
+
+const fixed = (entry: Endpoint | undefined): FixedEndpoint | undefined =>
+  entry !== undefined && "packages" in entry ? entry : undefined;
+
+const filesOf = (
+  entry: Endpoint | undefined,
+): Readonly<Record<string, FileUse>> =>
+  entry !== undefined && "files" in entry ? entry.files : {};
+
+const byKey = <T>([a]: [string, T], [b]: [string, T]): number =>
+  a < b ? -1 : 1;
 
 /**
  * The endpoints in `lines` (every line of the tree), as endpoints.json holds
@@ -113,32 +138,44 @@ export const endpointMap = (
     }
   }
   return Object.fromEntries(
-    [...named]
-      .sort(([a], [b]) => (a < b ? -1 : 1))
-      .map(([endpoint, packages]) => [
-        endpoint,
-        {
-          kind: listed[endpoint]?.kind ?? "",
-          packages: [...packages].sort(),
-          ...(uses.has(endpoint)
-            ? {
-                files: Object.fromEntries(
-                  [...(uses.get(endpoint) ?? [])].sort(([a], [b]) =>
-                    a < b ? -1 : 1,
-                  ),
-                ),
-              }
-            : {}),
-          why: listed[endpoint]?.why ?? "",
-        },
-      ]),
+    [...named].sort(byKey).map(([endpoint, packages]): [string, Endpoint] => {
+      const files = uses.get(endpoint);
+      if (files === undefined) {
+        const was = fixed(listed[endpoint]);
+        return [
+          endpoint,
+          {
+            kind: was?.kind ?? "",
+            packages: [...packages].sort(),
+            why: was?.why ?? "",
+          },
+        ];
+      } else {
+        const was = filesOf(listed[endpoint]);
+        return [
+          endpoint,
+          {
+            files: Object.fromEntries(
+              [...files].sort(byKey).map(([path, count]) => [
+                path,
+                {
+                  kind: was[path]?.kind ?? "",
+                  uses: count,
+                  why: was[path]?.why ?? "",
+                },
+              ]),
+            ),
+          },
+        ];
+      }
+    }),
   );
 };
 
 /**
  * Flags each added line that names an endpoint `listed` lacks for its package,
  * or, for one whose host is built at run time, for its file. A further use in
- * a file already listed changes that file's count in the policy, which is
+ * a file already listed changes that file's `uses` in the policy, which is
  * itself a sensitive path, and the tree test holds the counts to the code.
  */
 export const endpointFindings = (
@@ -152,11 +189,11 @@ export const endpointFindings = (
     return endpointsIn(path, line)
       .filter((endpoint) =>
         anyHost(endpoint)
-          ? listed[endpoint]?.files?.[path] === undefined
-          : !(listed[endpoint]?.packages ?? []).includes(root),
+          ? filesOf(listed[endpoint])[path] === undefined
+          : !(fixed(listed[endpoint])?.packages ?? []).includes(root),
       )
       .filter((endpoint) => {
-        const key = `${root}\0${endpoint}`;
+        const key = `${anyHost(endpoint) ? path : root}\0${endpoint}`;
         const fresh = !seen.has(key);
         seen.add(key);
         return fresh;

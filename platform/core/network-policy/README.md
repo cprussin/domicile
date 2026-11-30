@@ -43,10 +43,24 @@ interpolation written `{}`.
   `test/security/tests/test-endpoints-match-the-tree.sh` fails until both are
   filled in.
 - An endpoint whose host is built at run time, such as `https://{}` for an
-  address the user typed, stands for any host. It is never a `fetched` entry,
-  so the choke point never allows it, and it comes with a generated `files`
-  list: each file that names it, and how many lines there do. A use in any
-  other file is a `new-endpoint` finding, and one more in a listed file
-  changes its count here, which is a `sensitive-path` finding.
+  address the user typed, stands for any host, and is a different thing in
+  each place that builds it. So it is listed file by file, each with its own
+  `kind`, `why` and generated `uses` (how many lines there name it), and no
+  file may make it `fetched`:
+
+  ```json
+  "https://{}": {
+    "files": {
+      "shells/manganese/address/src/typed-address.ts": {
+        "kind": "opened",
+        "uses": 1,
+        "why": "The address bar: a host the user typed, opened as a page."
+      }
+    }
+  }
+  ```
+
+  A use in any other file is a `new-endpoint` finding, and one more in a
+  listed file changes its `uses` here, which is a `sensitive-path` finding.
 - Addresses built entirely at run time, from a variable with no literal (a
   site's favicon), can't be listed here; the choke point is what sees those.

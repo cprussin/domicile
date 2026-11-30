@@ -1,19 +1,21 @@
 {
   "http://[{}]": {
     "files": {
-      "platform/core/engine/src/third_party/blink/renderer/modules/domicile/domicile_layer.js": 1
-    },
-    "kind": "not-fetched",
-    "packages": ["platform/core/engine"],
-    "why": "Inside zod, bundled into the engine's Domicile layer: it checks an IPv6 address by parsing it into this URL. Never fetched."
+      "platform/core/engine/src/third_party/blink/renderer/modules/domicile/domicile_layer.js": {
+        "kind": "not-fetched",
+        "uses": 1,
+        "why": "Inside zod, bundled into the engine's Domicile layer: it checks an IPv6 address by parsing it into this URL. Never fetched."
+      }
+    }
   },
   "http://{}": {
     "files": {
-      "platform/core/launch/src/bin/domicile.rs": 1
-    },
-    "kind": "not-fetched",
-    "packages": ["platform/core/launch"],
-    "why": "`domicile mcp --listen <address>`: the agent server's own local address, printed for the user. Never fetched."
+      "platform/core/launch/src/bin/domicile.rs": {
+        "kind": "not-fetched",
+        "uses": 1,
+        "why": "`domicile mcp --listen <address>`: the agent server's own local address, printed for the user. Never fetched."
+      }
+    }
   },
   "http://json-schema.org/draft-04/schema": {
     "kind": "not-fetched",
@@ -47,25 +49,31 @@
   },
   "https://{}": {
     "files": {
-      "apps/settings/src/pages/PermissionsPage.tsx": 1,
-      "platform/core/launch/src/bin/domicile.rs": 1,
-      "shells/manganese/address/src/typed-address.ts": 1
-    },
-    "kind": "opened",
-    "packages": [
-      "apps/settings",
-      "platform/core/launch",
-      "shells/manganese/address"
-    ],
-    "why": "A host the user chose: an address they typed in the address bar, a site they typed in Settings' permissions, or their own agent relay host."
+      "apps/settings/src/pages/PermissionsPage.tsx": {
+        "kind": "not-fetched",
+        "uses": 1,
+        "why": "Settings' permissions page: turns a site the user typed into its origin by parsing it as a URL. Never fetched or opened."
+      },
+      "platform/core/launch/src/bin/domicile.rs": {
+        "kind": "not-fetched",
+        "uses": 1,
+        "why": "`domicile mcp`: the base address of the agent server on the user's relay host, handed to the server to give to agents. Domicile never fetches or opens it."
+      },
+      "shells/manganese/address/src/typed-address.ts": {
+        "kind": "opened",
+        "uses": 1,
+        "why": "The address bar: a host the user typed, opened as a page."
+      }
+    }
   },
   "https://{}/mcp": {
     "files": {
-      "platform/agents/mcp/src/web.rs": 1
-    },
-    "kind": "not-fetched",
-    "packages": ["platform/agents/mcp"],
-    "why": "The agent server's address on the user's relay host, given to agents to connect to."
+      "platform/agents/mcp/src/web.rs": {
+        "kind": "not-fetched",
+        "uses": 1,
+        "why": "The agent server's address on the user's relay host, given to agents to connect to. Domicile never fetches it."
+      }
+    }
   },
   "https://accounts.google.com/o/oauth2/v2/auth": {
     "kind": "opened",

@@ -117,10 +117,7 @@ describe("endpointFindings", () => {
 describe("endpointFindings for a host built at run time", () => {
   const listed: EndpointMap = {
     "https://{}": {
-      files: { "pkg/a.ts": 1 },
-      kind: "opened",
-      packages: ["pkg"],
-      why: "w",
+      files: { "pkg/a.ts": { kind: "opened", uses: 1, why: "w" } },
     },
   };
 
@@ -152,7 +149,7 @@ describe("endpointFindings for a host built at run time", () => {
 });
 
 describe("endpointMap", () => {
-  it("counts the uses of a host built at run time in each file", () => {
+  it("lists a host built at run time by file, keeping each file's kind and why", () => {
     expect(
       endpointMap(
         [
@@ -161,13 +158,18 @@ describe("endpointMap", () => {
           { line: "`https://${b}/mcp`", path: "pkg/a.ts" },
         ],
         ["pkg"],
+        {
+          "https://{}/mcp": {
+            files: { "pkg/a.ts": { kind: "not-fetched", uses: 1, why: "A." } },
+          },
+        },
       ),
     ).toEqual({
       "https://{}/mcp": {
-        files: { "pkg/a.ts": 2, "pkg/b.ts": 1 },
-        kind: "",
-        packages: ["pkg"],
-        why: "",
+        files: {
+          "pkg/a.ts": { kind: "not-fetched", uses: 2, why: "A." },
+          "pkg/b.ts": { kind: "", uses: 1, why: "" },
+        },
       },
     });
   });

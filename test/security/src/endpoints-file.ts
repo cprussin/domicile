@@ -26,15 +26,29 @@ export const KINDS = [
   "build-only",
 ] as const;
 
+const KIND = z.enum(KINDS).or(z.literal(""));
+
 /** endpoints.json's shape. See `EndpointMap` in ./endpoints. */
 export const ENDPOINTS = z.record(
   z.string(),
-  z.strictObject({
-    files: z.record(z.string(), z.number().int().positive()).optional(),
-    // Empty only for a new endpoint the generator added: the tree test
-    // refuses it until someone picks one.
-    kind: z.enum(KINDS).or(z.literal("")),
-    packages: z.array(z.string()),
-    why: z.string(),
-  }),
+  z.union([
+    z.strictObject({
+      // Empty only for a new endpoint the generator added: the tree test
+      // refuses it until someone picks one.
+      kind: KIND,
+      packages: z.array(z.string()),
+      why: z.string(),
+    }),
+    // An endpoint whose host is built at run time, file by file.
+    z.strictObject({
+      files: z.record(
+        z.string(),
+        z.strictObject({
+          kind: KIND,
+          uses: z.number().int().positive(),
+          why: z.string(),
+        }),
+      ),
+    }),
+  ]),
 );
