@@ -27,7 +27,7 @@ const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
   ];
 
 /**
- * The keys of a package-policy.json that grant or bound what a package may do:
+ * The keys of a package's policy that grant or bound what a package may do:
  * what it may use, the addresses it may name, and its layer and the
  * exceptions to it, which keep a package from reaching another's powers. Its
  * cluster reasons only explain code layout, so a change to them alone is not
@@ -40,11 +40,12 @@ const POLICY_KEYS = [
   "layerExceptions",
 ] as const;
 
-const POLICY = new Bun.Glob("**/package-policy.json");
+// A package's policy is the `policy` key of its package.json.
+const POLICY = new Bun.Glob("{package.json,**/package.json}");
 
 /**
- * The policy keys of a package-policy.json's text, as one comparable string,
- * or `undefined` if it is not a JSON object.
+ * The policy keys of a package.json's text, as one comparable string, or
+ * `undefined` if it or its policy is not a JSON object.
  */
 const policyKeysOf = (text: string | undefined): string | undefined => {
   let parsed: unknown;
@@ -54,22 +55,25 @@ const policyKeysOf = (text: string | undefined): string | undefined => {
   } catch {
     return undefined;
   }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+  const isObject = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === "object" && !Array.isArray(value);
+  if (!isObject(parsed)) {
     return undefined;
   }
-  return JSON.stringify(
-    POLICY_KEYS.map((key) =>
-      sortedKeys((parsed as Record<string, unknown>)[key]),
-    ),
-  );
+  const policy = parsed.policy ?? {};
+  if (!isObject(policy)) {
+    return undefined;
+  }
+  return JSON.stringify(POLICY_KEYS.map((key) => sortedKeys(policy[key])));
 };
 
-/** Whether `path` is a package-policy.json, which {@link policyFindings} reads. */
+/** Whether `path` is a package.json, whose policy {@link policyFindings} reads. */
 export const isPolicyFile = (path: string): boolean => POLICY.match(path);
 
 /**
- * Flags each changed package-policy.json whose policy keys changed, or that
- * does not parse, at its old and new text.
+ * Flags each changed package.json whose policy's keys changed, or that does
+ * not parse, at its old and new text: its other keys are left to the other
+ * rules.
  */
 export const policyFindings = (
   contents: readonly ChangedContent[],

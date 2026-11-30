@@ -1,5 +1,5 @@
 /**
- * The capability half of each package's package-policy.json: for each
+ * The capability half of each package's package.json policy: for each
  * package, the capabilities its shipped code uses (./capabilities) and the
  * network addresses it names (./endpoints). Both halves are generated from the
  * tree; why each capability is needed, and an endpoint's `kind` and `why`, are
@@ -13,7 +13,7 @@ import type { Endpoint, EndpointMap } from "./endpoints";
 import { endpointMap } from "./endpoints";
 
 /**
- * One package's package-policy.json. The capability half is left out when it
+ * One package's policy. The capability half is left out when it
  * is empty; test/architecture's keys are carried through untouched.
  */
 export type PackagePolicy = {
@@ -27,7 +27,7 @@ export type PackagePolicy = {
   readonly endpoints?: Readonly<Record<string, Endpoint>> | undefined;
 };
 
-/** Every package's package-policy.json, by package root. */
+/** Every package's policy, by package root. */
 export type Policy = Readonly<Record<string, PackagePolicy>>;
 
 /** Each package's capabilities in `policy`. */

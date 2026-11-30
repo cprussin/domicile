@@ -9,14 +9,14 @@ bun run turbo test:shell --filter=@domicile-desktop/test-architecture
 | Check | Fails on |
 |---|---|
 | `test-each-package-uses-only-what-its-layer-may.sh` | A package, Bun or Cargo, in no layer; one that uses a package its layer may not; a source file importing a workspace package its `package.json` does not list. |
-| `domicile-test-architecture`'s `cargo test` | A Rust struct whose fields fall into groups no method joins, unless its crate's `package-policy.json` says why in `typeClusterReasons`; a type listed there that is one group now. |
-| `test-each-package-is-one-cluster.sh` | A Bun package whose exports fall into groups that share no file, unless its `package-policy.json` says why in `clusterReason`; a package with one that is one group now. |
+| `domicile-test-architecture`'s `cargo test` | A Rust struct whose fields fall into groups no method joins, unless its crate's `package.json` policy says why in `typeClusterReasons`; a type listed there that is one group now. |
+| `test-each-package-is-one-cluster.sh` | A Bun package whose exports fall into groups that share no file, unless its `package.json` policy says why in `clusterReason`; a package with one that is one group now. |
 | `test-each-file-is-reached-and-only-shipped-ones-are-published.sh` | A Bun package's source file that nothing reaches; a published one that only its tests reach. |
 
 ## Layers
 
 `layers.json` says which layers each layer may use, and each package's
-`package-policy.json` says which layer it is in (`"layer": "sdk"`). A package
+`package.json` policy says which layer it is in (`"layer": "sdk"`). A package
 may always use its own layer. See [docs/PACKAGE-POLICY.md](/docs/PACKAGE-POLICY.md).
 
 | Layer | Holds | May use |
@@ -41,7 +41,7 @@ may always use its own layer. See [docs/PACKAGE-POLICY.md](/docs/PACKAGE-POLICY.
   `layerExceptions`, the used package's name with why. An exception that is
   no longer needed fails, so the list only shrinks.
 
-A new package fails until its `package-policy.json` gives it a layer.
+A new package fails until its `package.json` policy gives it a layer.
 
 ## Reach
 
@@ -69,7 +69,7 @@ dead and goes.
 A package is one thing: each of its exports shares a file, directly or
 through others, with the rest. Exports that fall into groups sharing
 nothing are that many packages, and the check fails until the package is
-split or its `package-policy.json`'s `clusterReason` says why it is one
+split or its `package.json` policy's `clusterReason` says why it is one
 package anyway.
 
 - A file is shared when the files each export reaches, as in "Reach", have
@@ -84,4 +84,4 @@ methods that touch them through `self`, and fields no method joins are
 separate subsystems that belong in types of their own. A field only its own
 accessors touch is a leaf, no group. `domicile-test-architecture`'s
 `cargo test` checks each workspace crate's structs against its
-`package-policy.json`'s `typeClusterReasons`, each a type's name with why.
+`package.json` policy's `typeClusterReasons`, each a type's name with why.

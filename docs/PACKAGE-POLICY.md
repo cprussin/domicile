@@ -1,34 +1,41 @@
 # Package policy
 
-Each package of Domicile's own code has a `package-policy.json` at its root
-holding what the checks need to know about it: which layer it sits in and why
-it may break that layer's rules, why it is one package when its exports don't
-share files, and what its shipped code may use, the capabilities it reaches for
-and every network address it names. Every package has one, `{}` for a package
-that may use nothing; the tree test fails a package without one. Every key is
-optional and a package lists only those it has.
-`shells/manganese/bar-modules/gmail/package-policy.json`:
+Each package of Domicile's own code has a `policy` key in the `package.json` at
+its root holding what the checks need to know about it: which layer it sits in
+and why it may break that layer's rules, why it is one package when its exports
+don't share files, and what its shipped code may use, the capabilities it
+reaches for and every network address it names. Every package has one, `{}` for
+a package that may use nothing; the tree test fails a package without one. A
+Rust crate has a `package.json` too, for its policy and for dependencies across
+languages. Every key is optional and a package lists only those it has. Since
+the policy is in `package.json`, npm publishes it with the package, so anyone
+can read what a package may do. The policy in
+`shells/manganese/bar-modules/gmail/package.json`:
 
 ```json
 {
-  "capabilities": {
-    "network": "Calls Gmail's API and Google's token endpoint through the browser for the unread count and replies."
-  },
-  "endpoints": {
-    "https://oauth2.googleapis.com/token": {
-      "kind": "fetched",
-      "why": "The Gmail bar item: trades the sign-in code, and later the refresh token, for an access token."
-    }
-  },
-  "layer": "manganese"
+  "policy": {
+    "capabilities": {
+      "network": "Calls Gmail's API and Google's token endpoint through the browser for the unread count and replies."
+    },
+    "endpoints": {
+      "https://oauth2.googleapis.com/token": {
+        "kind": "fetched",
+        "why": "The Gmail bar item: trades the sign-in code, and later the refresh token, for an access token."
+      }
+    },
+    "layer": "manganese"
+  }
 }
 ```
 
-A change to a `package-policy.json`'s `capabilities`, `endpoints`, `layer` or
+A change to a policy's `capabilities`, `endpoints`, `layer` or
 `layerExceptions` is a `sensitive-path` finding for the security gate, so it
 merges only with a signed approval of its short diff: those say what a package
 may use, name and depend on. Its cluster reasons only explain how code is laid
-out, and change freely. See [test/security](/test/security/README.md).
+out, and change freely. The rest of `package.json`, such as a version bump, is
+not policy: the gate's other rules read it, as they always have. See
+[test/security](/test/security/README.md).
 
 ## Layers and clusters
 
