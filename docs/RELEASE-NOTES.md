@@ -71,6 +71,7 @@ Each agent gets its own pointer, keyboard and clipboard, in native and browser w
 
 ### Fixes
 
+- `tabs.group` on a desk answers group ids from 1, as Chrome does: Claude in Chrome took the first group's id, 0, as a failure ("Failed to create Chrome tab group"). [Extensions](architecture/EXTENSIONS.md#tab-groups)
 - An agent's `list_windows` no longer shows a private window's title or address. [Agents](AGENTS.md)
 - An agent's desktop `screenshot` blacks out private windows, labeled "Contents hidden: private window". Mark what else shows a private page, such as its title, `data-domicile-private` and it is blacked out too. A private page's popups are blacked out with it. `domicile screenshot --fit` takes `--hide-private` for the same. Reading the shell, `browser_snapshot` hides what it marks and any name holding a private window's title or address, and `browser_screenshot` of the shell is refused while it shows a private window. [Agents](AGENTS.md) · [Private browsing](SHELL-BROWSER-WINDOWS.md#private-browsing)
 - A window that draws in shared memory before the engine falls back to the CPU shows once it does, instead of staying blank until it draws again. [Software output](architecture/A-DESKTOP-ON-A-TTY.md#software-output)
