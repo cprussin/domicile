@@ -36,17 +36,23 @@ export const HostShell = (root) => {
   const host = document.createElement("div");
   host.attachShadow({ mode: "open" }).append(mark(300, 400, 50, 20));
   root.append(host);
-  // Each page has a view to measure once it has loaded.
-  const loaded = new Set();
-  for (const page of pages) {
-    page.addEventListener("domicile-loading-change", () => {
-      if (!page.loading && page.url.startsWith("data:")) {
-        loaded.add(page);
-        if (loaded.size === pages.length) {
+  // Each page has a view to measure once it has drawn: a page runs
+  // requestAnimationFrame only while it is shown, so after its second frame
+  // it moves to #drawn, which the shell hears as its address changing.
+  const drawn = new Set();
+  const page = encodeURIComponent(
+    "<p>GUARD page</p><script>requestAnimationFrame(() => " +
+      'requestAnimationFrame(() => { location.hash = "drawn"; }));</script>',
+  );
+  for (const shown of pages) {
+    shown.addEventListener("domicile-page-change", () => {
+      if (shown.url.endsWith("#drawn") && !drawn.has(shown)) {
+        drawn.add(shown);
+        if (drawn.size === pages.length) {
           console.log("GUARD private-areas ready");
         }
       }
     });
-    page.setAttribute("src", "data:text/html,<p>GUARD page</p>");
+    shown.setAttribute("src", `data:text/html,${page}`);
   }
 };
