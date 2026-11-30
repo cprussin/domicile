@@ -1,0 +1,6 @@
+{
+  "capabilities": {
+    "process": "Runs pactl and its meters to read and change sound devices and levels."
+  },
+  "layer": "system"
+}
