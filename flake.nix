@@ -3131,6 +3131,250 @@
             '';
           };
 
+        # An app on the desk's engine, as Slack is, shares an Electron app's
+        # window, as Claude's is, picked in manganese's picker: what it gets
+        # is the whole window, the view the app draws over its page (Claude's
+        # chat) among it. A share of the page alone (a tab capture) shows the
+        # page's blue; the whole window shows the view's orange. The picker is
+        # answered by clicking its radio and its Share button through the
+        # shell's DevTools, as a person would. See "Desktop pieces" in
+        # docs/architecture/ELECTRON-APPS.md.
+        #
+        # Runs the pinned engine, so on a pull request that changes the fork it
+        # fails until engine.yml writes the release back.
+        sharing-an-electron-window-on-a-tty =
+          let
+            # An Electron app laid out as an install, as `electron-app-on-a-tty`'s
+            # fixture is, that `domicile open --electron <name>.desktop` starts.
+            electronApp = name: title: files: pkgs.runCommand "electron-${name}" { } ''
+              app="$out/lib/${name}/resources/app"
+              mkdir -p "$app" "$out/bin" "$out/share/applications"
+              cat >"$app/package.json" <<'EOF'
+              {"name":"${name}","productName":"${title}","version":"1.0.0","main":"main.js"}
+              EOF
+              ${pkgs.lib.concatStrings (pkgs.lib.mapAttrsToList (file: text: ''
+                cp ${pkgs.writeText "${name}-${file}" text} "$app/${file}"
+              '') files)}
+              cat >"$out/lib/${name}/${name}" <<EOF
+              #!${pkgs.runtimeShell}
+              exec ${pkgs.electron}/bin/electron --ozone-platform=wayland --disable-gpu "$app" "\$@"
+              EOF
+              chmod +x "$out/lib/${name}/${name}"
+              ln -s "$out/lib/${name}/${name}" "$out/bin/${name}"
+              cat >"$out/share/applications/${name}.desktop" <<EOF
+              [Desktop Entry]
+              Type=Application
+              Name=${title}
+              Exec=$out/bin/${name} %U
+              EOF
+            '';
+            # Claude's shape: a blue page, and an orange view over all of it.
+            viewed = electronApp "viewed" "Viewed" {
+              "main.js" = ''
+                const { app, BrowserWindow, WebContentsView } = require("electron");
+                app.whenReady().then(() => {
+                  const window = new BrowserWindow({ width: 640, height: 480 });
+                  window.loadFile("index.html");
+                  const view = new WebContentsView();
+                  window.contentView.addChildView(view);
+                  const fill = () => {
+                    const { width, height } = window.getContentBounds();
+                    view.setBounds({ x: 0, y: 0, width, height });
+                  };
+                  fill();
+                  window.on("resize", fill);
+                  view.webContents.loadURL(
+                    "data:text/html,<style>html,body{margin:0;height:100%25;background:%23cc6633}</style>",
+                  );
+                });
+              '';
+              "index.html" = ''
+                <!doctype html><title>Viewed</title>
+                <style>html, body { margin: 0; height: 100%; background: #3366cc; }</style>
+              '';
+            };
+            # Slack's shape: a page that shares what the user picks and says,
+            # in its title, the color at the middle of what it gets.
+            sharer = electronApp "sharer" "Sharer" {
+              "main.js" = ''
+                const { app, BrowserWindow } = require("electron");
+                app.whenReady().then(() => {
+                  new BrowserWindow({ width: 480, height: 360 }).loadFile("index.html");
+                });
+              '';
+              "index.html" = ''
+                <!doctype html><title>sharing</title>
+                <video autoplay muted></video><canvas width="1" height="1"></canvas>
+                <script src="share.js"></script>
+              '';
+              "share.js" = ''
+                const hex = (n) => n.toString(16).padStart(2, "0");
+                navigator.mediaDevices.getDisplayMedia({ video: true }).then(
+                  (stream) => {
+                    const video = document.querySelector("video");
+                    const canvas = document.querySelector("canvas");
+                    const context = canvas.getContext("2d", { willReadFrequently: true });
+                    video.srcObject = stream;
+                    setInterval(() => {
+                      const { videoWidth: width, videoHeight: height } = video;
+                      if (width === 0) {
+                        return;
+                      }
+                      context.drawImage(video, width / 2, height / 2, 1, 1, 0, 0, 1, 1);
+                      const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+                      document.title = `shared #''${hex(r)}''${hex(g)}''${hex(b)} ''${width}x''${height}`;
+                    }, 250);
+                  },
+                  (error) => {
+                    document.title = `refused ''${error.name}: ''${error.message}`;
+                  },
+                );
+              '';
+            };
+            # Clicks, in the shell's open share picker, the window choice
+            # named `Viewed`, then Share. Prints what it did, or what it
+            # could not find.
+            pick = pkgs.writeText "pick.json" (builtins.toJSON {
+              returnByValue = true;
+              awaitPromise = true;
+              expression = ''
+              (async () => {
+                const radios = [...document.querySelectorAll('[role="radio"]')];
+                const viewed = radios.find((radio) => radio.textContent.includes("Viewed")
+                  || (radio.getAttribute("aria-label") ?? "").includes("Viewed"));
+                if (viewed === undefined) {
+                  return `no Viewed choice among ''${radios.length}: ''${radios.map((radio) => radio.textContent).join(" | ")}`;
+                }
+                viewed.click();
+                // The picker enables Share once it has drawn the pick.
+                await new Promise((resolve) => setTimeout(resolve, 500));
+                const share = [...document.querySelectorAll("button")]
+                  .find((button) => button.textContent.trim() === "Share");
+                if (share === undefined || share.disabled) {
+                  return `no Share button to press (''${share === undefined ? "none" : "disabled"})`;
+                }
+                share.click();
+                return "picked";
+              })()
+            '';
+            });
+          in
+          pkgs.testers.runNixOSTest {
+            name = "sharing-an-electron-window-on-a-tty";
+            nodes.machine = {
+              imports = [ self.nixosModules.domicile ];
+              programs.domicile.enable = true;
+              # The engine's capture asks the ScreenCast portal, which
+              # Domicile backs, and gets its frames over PipeWire.
+              xdg.portal.enable = true;
+              services.pipewire.enable = true;
+              virtualisation = {
+                memorySize = 6144;
+                # See `tty-on-a-card-with-no-3d`.
+                useNixStoreImage = true;
+                cores = 2;
+                qemu.options = [ "-vga none" "-device virtio-gpu-pci,xres=1280,yres=800" ];
+              };
+              users.users.alice = {
+                isNormalUser = true;
+                uid = 1000;
+                extraGroups = [ "domicile" "video" "input" ];
+              };
+              services.getty.autologinUser = "alice";
+              environment.loginShellInit =
+                let
+                  config = pkgs.writeText "domicile.json" (builtins.toJSON {
+                    electron.apps = [ "viewed.desktop" "sharer.desktop" ];
+                  });
+                in
+                ''
+                  if [ "$(tty)" = /dev/tty1 ]; then
+                    mkdir -p ~/.config/domicile
+                    cp ${config} ~/.config/domicile/domicile.json
+                    export RUST_LOG=domicile_compositor=debug
+                    exec ${self.packages.${system}.manganese}/bin/manganese >/tmp/domicile.log 2>&1
+                  fi
+                '';
+              environment.systemPackages = [ viewed sharer pkgs.jq ];
+              fonts.enableDefaultPackages = true;
+            };
+            testScript = ''
+              import datetime as dt
+              import json
+
+              WAIT = dt.timedelta(seconds=300)
+
+
+              def in_the_desk(command):
+                  """`command`, as alice, in the environment the desk's apps get."""
+                  return (
+                      "su alice -c 'env $(tr \"\\0\" \"\\n\" "
+                      "</proc/$(pgrep -u alice -o -f bin/domicile-compositor)/environ "
+                      "| grep -E \"^(DOMICILE_|XDG_|DBUS_|PATH=|WAYLAND_)\") "
+                      f"{command}'"
+                  )
+
+
+              def titles():
+                  """The desk's windows' titles."""
+                  status, out = machine.execute(in_the_desk("domicile list-windows --json") + " 2>/dev/null")
+                  return [window["title"] for window in json.loads(out)] if status == 0 and out.strip() else []
+
+
+              def titled(prefix):
+                  """The first window title that starts with `prefix`, or None."""
+                  return next((title for title in titles() if title.startswith(prefix)), None)
+
+
+              def picked(_):
+                  """Whether the share picker was up, and took the pick."""
+                  status, out = machine.execute(
+                      in_the_desk('domicile devtools --window shell Runtime.evaluate "$(cat ${pick})"')
+                      + " 2>&1")
+                  said = json.loads(out)["result"].get("value", out) if status == 0 else out
+                  print(f"picking: {said}", flush=True)
+                  return said == "picked"
+
+
+              machine.wait_for_unit("multi-user.target")
+              try:
+                  machine.wait_until_succeeds("ls /run/user/1000/wayland-[0-9]", timeout=WAIT)
+                  machine.wait_until_succeeds("pgrep -u alice -f bin/domicile-compositor", timeout=WAIT)
+                  machine.wait_until_succeeds(
+                      "grep -l 'domicile open --electron sharer.desktop' "
+                      "/run/user/1000/domicile*/share/applications/sharer.desktop",
+                      timeout=WAIT)
+                  machine.sleep(20)
+
+                  machine.succeed(in_the_desk("domicile open --electron viewed.desktop") + " >/tmp/viewed.log 2>&1 &")
+                  retry(lambda _: titled("Viewed") is not None, timeout=WAIT)
+                  machine.succeed(in_the_desk("domicile open --electron sharer.desktop") + " >/tmp/sharer.log 2>&1 &")
+                  retry(picked, timeout=WAIT)
+
+                  retry(lambda _: titled("shared ") is not None or titled("refused") is not None, timeout=WAIT)
+                  refused = titled("refused")
+                  assert refused is None, f"the sharer's getDisplayMedia() was {refused}"
+                  # A few frames in, so the first one's size and color have settled.
+                  machine.sleep(5)
+                  shared = titled("shared ")
+                  print(f"the sharer got: {shared}", flush=True)
+                  assert shared.startswith("shared #cc6633"), (
+                      f"the shared window's middle is not its view's orange (#cc6633): {shared}. "
+                      "#3366cc is its page alone, as a tab capture of it shows.")
+              except Exception:
+                  for command in [
+                      in_the_desk("domicile list-windows --json") + " | cut -c1-600",
+                      "tail -8 /tmp/viewed.log /tmp/sharer.log | cut -c1-200",
+                      "systemctl --user -M alice@ status xdg-desktop-portal pipewire 2>&1 | head -20",
+                      "grep -iE 'portal|cast|pipewire|picker|screen' /tmp/domicile.log | tail -30 | cut -c1-240 || true",
+                      "grep -E 'FATAL|Check failed|ERROR:.*domicile' /tmp/domicile.log | tail -6 | cut -c1-240 || true",
+                  ]:
+                      print(f"$ {command}")
+                      print(machine.execute(f"{command} 2>&1")[1])
+                  raise
+            '';
+          };
+
         # Real Electron apps start on the desk's engine: each goes through
         # `domicile open --electron` with no network, as far as its startup
         # goes. An Electron API the host doesn't have must hand the app to its
