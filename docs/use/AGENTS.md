@@ -23,11 +23,7 @@ Add your desktop to Codex, the app or the CLI, as a local server in
 [mcp_servers.domicile]
 command = "domicile"
 args = ["mcp"]
-env_vars = ["DOMICILE_SOCK"]
 ```
-
-`env_vars` passes on your desktop's address, which Codex leaves out of a
-local server's environment.
 
 Use this rather than a ChatGPT connector when Codex runs on your desktop. A
 connector's calls go through OpenAI's servers and take about 4 seconds each.

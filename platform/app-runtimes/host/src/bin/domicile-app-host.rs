@@ -22,7 +22,7 @@ use domicile_app_host::{
     answer, event_message, read_message, watched, write_message, AppEvent, Host,
 };
 use domicile_control::history::CLEAR_WITHIN;
-use domicile_control::socket::{advertised, ask, listen, PATIENCE, VARIABLE};
+use domicile_control::socket::{ask, listen, this_desktop, PATIENCE};
 use domicile_control::{Request, Response, EXPORT_WITHIN};
 use domicile_protocol::WatchTopic;
 use notify::Watcher as _;
@@ -41,8 +41,7 @@ fn main() -> ExitCode {
 fn run() -> Result<(), String> {
     // Reading agents' sign-ins can say a line, at the desktop's log levels.
     domicile_mcp::say_through(domicile_log::desk::say);
-    let socket =
-        advertised(std::env::var(VARIABLE).ok().as_deref()).map_err(|why| why.to_string())?;
+    let socket = this_desktop().map_err(|why| why.to_string())?;
     // The desktop waits up to PATIENCE on the engine for most requests, and
     // up to CLEAR_WITHIN to clear browsing data.
     let asking = |request: &Request| {
