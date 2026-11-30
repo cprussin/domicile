@@ -18,15 +18,15 @@ if [ "$want" != "$have" ]; then
 fi
 unexplained="$(jq -r 'to_entries[] | select((.value.why | test("^\\s*$")) or .value.kind == "") | .key' "$POLICY")"
 if [ -n "$unexplained" ]; then
-  echo "FAIL: give each of these a kind (fetch, link, identifier or build) and say why it is reached and what it carries:"
+  echo "FAIL: give each of these a kind (fetched, opened, not-fetched or build-only) and say why it is reached and what it carries:"
   printf '  %s\n' $unexplained
   failed=1
 fi
-# A fetch entry is what the run-time choke point allows, so it has to name its
+# A fetched entry is what the run-time choke point allows, so it has to name its
 # host: one built at run time would let the desktop reach anywhere.
-wildcard="$(jq -r 'to_entries[] | select(.value.kind == "fetch" and (.key | test("^[a-z]+://[^/]*\\{\\}"))) | .key' "$POLICY")"
+wildcard="$(jq -r 'to_entries[] | select(.value.kind == "fetched" and (.key | test("^[a-z]+://[^/]*\\{\\}"))) | .key' "$POLICY")"
 if [ -n "$wildcard" ]; then
-  echo "FAIL: a fetch entry must name its host; these build it at run time:"
+  echo "FAIL: a fetched entry must name its host; these build it at run time:"
   printf '  %s\n' $wildcard
   failed=1
 fi

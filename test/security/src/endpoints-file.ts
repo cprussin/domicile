@@ -4,7 +4,7 @@ import { z } from "zod";
 
 /**
  * The network policy: every endpoint shipped code names. The gate checks code
- * against it, and the engine's choke point reads its `fetch` entries at run
+ * against it, and the engine's choke point reads its `fetched` entries at run
  * time. See platform/core/network-policy/README.md.
  */
 export const ENDPOINTS_FILE = join(
@@ -19,7 +19,12 @@ export const ENDPOINTS_FILE = join(
 );
 
 /** What a desktop does with an endpoint. */
-export const KINDS = ["fetch", "link", "identifier", "build"] as const;
+export const KINDS = [
+  "fetched",
+  "opened",
+  "not-fetched",
+  "build-only",
+] as const;
 
 /** endpoints.json's shape. See `EndpointMap` in ./endpoints. */
 export const ENDPOINTS = z.record(

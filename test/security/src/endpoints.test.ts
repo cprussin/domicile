@@ -82,7 +82,7 @@ describe("endpointFindings", () => {
 
   it("flags an endpoint the list lacks for that package", () => {
     const listed: EndpointMap = {
-      "https://a.org/x": { kind: "fetch", packages: ["other"], why: "w" },
+      "https://a.org/x": { kind: "fetched", packages: ["other"], why: "w" },
     };
     expect(
       endpointFindings(
@@ -108,7 +108,7 @@ describe("endpointFindings", () => {
       endpointFindings(
         [{ line: '"https://a.org/x?y"', path: "pkg/a.ts" }],
         roots,
-        { "https://a.org/x": { kind: "fetch", packages: ["pkg"], why: "w" } },
+        { "https://a.org/x": { kind: "fetched", packages: ["pkg"], why: "w" } },
       ),
     ).toEqual([]);
   });
@@ -118,7 +118,7 @@ describe("endpointFindings for a host built at run time", () => {
   const listed: EndpointMap = {
     "https://{}": {
       files: { "pkg/a.ts": 1 },
-      kind: "link",
+      kind: "opened",
       packages: ["pkg"],
       why: "w",
     },
@@ -182,9 +182,9 @@ describe("endpointMap", () => {
         ],
         ["pkg", "other"],
         {
-          "https://a.org": { kind: "link", packages: ["pkg"], why: "Why a." },
+          "https://a.org": { kind: "opened", packages: ["pkg"], why: "Why a." },
           "https://gone.org": {
-            kind: "fetch",
+            kind: "fetched",
             packages: ["pkg"],
             why: "Gone.",
           },
@@ -192,7 +192,7 @@ describe("endpointMap", () => {
       ),
     ).toEqual({
       "https://a.org": {
-        kind: "link",
+        kind: "opened",
         packages: ["other", "pkg"],
         why: "Why a.",
       },

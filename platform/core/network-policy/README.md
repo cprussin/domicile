@@ -9,7 +9,7 @@ names. Both halves of the network lockdown read it:
   a new address merges only with a signed approval of its one-entry diff. See
   [test/security](/test/security/README.md).
 - **At run time**, the engine's choke point allows the requests the desktop
-  makes on its own only to the `fetch` entries. It is report-only until
+  makes on its own only to the `fetched` entries. It is report-only until
   the reports run clean.
 
 Each entry is an endpoint: a URL with its query and fragment dropped and each
@@ -17,7 +17,7 @@ interpolation written `{}`.
 
 ```json
 "https://oauth2.googleapis.com/token": {
-  "kind": "fetch",
+  "kind": "fetched",
   "packages": ["shells/manganese/bar-modules/gmail"],
   "why": "The Gmail bar item: trades the sign-in code, and later the refresh token, for an access token."
 }
@@ -25,10 +25,10 @@ interpolation written `{}`.
 
 | `kind` | Meaning |
 |---|---|
-| `fetch` | The desktop sends a request to it on its own: the only kind the choke point allows. |
-| `link` | A page the user opens: a link they press, a search they type, an app they start. |
-| `identifier` | A name in URL form that nothing fetches: a namespace, a schema id, an OAuth scope or redirect address, help text. |
-| `build` | Fetched only by a build or maintenance script, never by a desktop. |
+| `fetched` | The desktop sends a request to it on its own: the only kind the choke point allows. |
+| `opened` | A page the user's browser opens: a link they press, a search they type, an app they start, a sign-in redirect. The desktop never requests it itself. |
+| `not-fetched` | Text that only looks like a URL, which nothing requests: an XML namespace, a schema id, an OAuth scope name, help text, an address printed for the user. |
+| `build-only` | Fetched only by a build or maintenance script, never by a desktop. |
 
 - `packages` is generated. `kind` and `why` are written by hand: `why` says
   what reaches the endpoint and what it carries.
@@ -43,7 +43,7 @@ interpolation written `{}`.
   `test/security/tests/test-endpoints-match-the-tree.sh` fails until both are
   filled in.
 - An endpoint whose host is built at run time, such as `https://{}` for an
-  address the user typed, stands for any host. It is never a `fetch` entry,
+  address the user typed, stands for any host. It is never a `fetched` entry,
   so the choke point never allows it, and it comes with a generated `files`
   list: each file that names it, and how many lines there do. A use in any
   other file is a `new-endpoint` finding, and one more in a listed file

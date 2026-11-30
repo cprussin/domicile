@@ -3,7 +3,7 @@
  * platform/core/network-policy/endpoints.json, lists every one with what it
  * is for, the packages that name it and why; the gate holds a change that
  * names one the list lacks, so each new destination is a short policy diff to
- * approve. The engine's choke point enforces the same file's `fetch` entries
+ * approve. The engine's choke point enforces the same file's `fetched` entries
  * at run time.
  *
  * An endpoint is a URL with its query and fragment dropped and each

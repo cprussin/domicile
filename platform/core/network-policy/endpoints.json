@@ -3,7 +3,7 @@
     "files": {
       "platform/core/engine/src/third_party/blink/renderer/modules/domicile/domicile_layer.js": 1
     },
-    "kind": "identifier",
+    "kind": "not-fetched",
     "packages": ["platform/core/engine"],
     "why": "Inside zod, bundled into the engine's Domicile layer: it checks an IPv6 address by parsing it into this URL. Never fetched."
   },
@@ -11,37 +11,37 @@
     "files": {
       "platform/core/launch/src/bin/domicile.rs": 1
     },
-    "kind": "identifier",
+    "kind": "not-fetched",
     "packages": ["platform/core/launch"],
     "why": "`domicile mcp --listen <address>`: the agent server's own local address, printed for the user. Never fetched."
   },
   "http://json-schema.org/draft-04/schema": {
-    "kind": "identifier",
+    "kind": "not-fetched",
     "packages": ["platform/core/engine"],
     "why": "Inside zod, bundled into the engine's Domicile layer: the $schema id its JSON Schema export writes. Never fetched."
   },
   "http://json-schema.org/draft-07/schema": {
-    "kind": "identifier",
+    "kind": "not-fetched",
     "packages": ["platform/core/engine"],
     "why": "Inside zod, bundled into the engine's Domicile layer: the $schema id its JSON Schema export writes. Never fetched."
   },
   "http://shell": {
-    "kind": "identifier",
+    "kind": "not-fetched",
     "packages": ["tools/builder"],
     "why": "The builder's dev server parses each request's path against this placeholder base. Never fetched."
   },
   "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd": {
-    "kind": "identifier",
+    "kind": "not-fetched",
     "packages": ["platform/app-runtimes/electron"],
     "why": "The DOCTYPE of a D-Bus config the Electron runtime's desktop bus writes. dbus-daemon never fetches it."
   },
   "http://www.gstatic.com/generate_204": {
-    "kind": "fetch",
+    "kind": "fetched",
     "packages": ["platform/system/network"],
     "why": "The captive portal check: a plain-http GET that answers 204 off a portal. It carries nothing about the user."
   },
   "http://www.w3.org/2000/svg": {
-    "kind": "identifier",
+    "kind": "not-fetched",
     "packages": ["shells/splash"],
     "why": "The SVG namespace of the splash screen's logo. Never fetched."
   },
@@ -51,7 +51,7 @@
       "platform/core/launch/src/bin/domicile.rs": 1,
       "shells/manganese/address/src/typed-address.ts": 1
     },
-    "kind": "link",
+    "kind": "opened",
     "packages": [
       "apps/settings",
       "platform/core/launch",
@@ -63,102 +63,102 @@
     "files": {
       "platform/agents/mcp/src/web.rs": 1
     },
-    "kind": "identifier",
+    "kind": "not-fetched",
     "packages": ["platform/agents/mcp"],
     "why": "The agent server's address on the user's relay host, given to agents to connect to."
   },
   "https://accounts.google.com/o/oauth2/v2/auth": {
-    "kind": "link",
+    "kind": "opened",
     "packages": ["shells/manganese/bar-modules/gmail"],
     "why": "The Gmail bar item's sign-in page, opened in a window when the user signs in to Google."
   },
   "https://acme-v02.api.letsencrypt.org/directory": {
-    "kind": "fetch",
+    "kind": "fetched",
     "packages": ["platform/agents/mcp"],
     "why": "Let's Encrypt, which issues the certificate for a desktop's agent relay address when the user turns on remote agents."
   },
   "https://claude.ai/api/mcp/auth_callback": {
-    "kind": "identifier",
+    "kind": "opened",
     "packages": ["platform/agents/mcp"],
-    "why": "Claude's OAuth redirect address, which the agent server allows a client to name. The server never fetches it: the user's browser follows it."
+    "why": "Claude's OAuth redirect address, which the agent server allows a client to name. The user's browser opens it after they sign in; the server never fetches it."
   },
   "https://claude.ai/back": {
-    "kind": "identifier",
+    "kind": "not-fetched",
     "packages": ["platform/agents/mcp"],
     "why": "A redirect address the agent server refuses when a client registers it. Never fetched."
   },
   "https://commons.wikimedia.org/wiki/Special:FilePath": {
-    "kind": "fetch",
+    "kind": "fetched",
     "packages": ["shells/manganese/wallpaper"],
     "why": "Manganese's wallpaper photos, from a fixed list of Wikimedia Commons files."
   },
   "https://domicile-desktop.com/docs/install": {
-    "kind": "link",
+    "kind": "opened",
     "packages": ["platform/core/compositor"],
     "why": "A link in the notification that a new Domicile version is out, opened only when the user presses it."
   },
   "https://easylist.to/easylist/easylist.txt": {
-    "kind": "fetch",
+    "kind": "fetched",
     "packages": ["platform/core/config", "platform/sdk/core"],
     "why": "Default ad-blocking list, downloaded by the engine again when the list's Expires says, or daily."
   },
   "https://easylist.to/easylist/easyprivacy.txt": {
-    "kind": "fetch",
+    "kind": "fetched",
     "packages": ["platform/core/config", "platform/sdk/core"],
     "why": "Default tracker-blocking list, downloaded by the engine again when the list's Expires says, or daily."
   },
   "https://en.wikipedia.org/wiki/Special:Search": {
-    "kind": "link",
+    "kind": "opened",
     "packages": ["shells/manganese/address"],
     "why": "The Wikipedia search engine in the address bar: the user's typed query goes in it when they pick Wikipedia."
   },
   "https://github.com/{}": {
-    "kind": "link",
+    "kind": "opened",
     "packages": ["shells/manganese/address"],
     "why": "The address bar's `owner/repo` shortcut: the typed path opens on GitHub."
   },
   "https://github.com/cprussin/domicile-builds/releases/download/ublock-origin-resources-1.77.2/resources.json": {
-    "kind": "fetch",
+    "kind": "fetched",
     "packages": ["platform/core/config", "platform/sdk/core"],
     "why": "Default scriptlet resources for ad blocking, pinned by version and sha256 in the URL's fragment."
   },
   "https://github.com/cprussin/domicile/issues": {
-    "kind": "link",
+    "kind": "opened",
     "packages": ["platform/core/compositor", "platform/core/engine"],
     "why": "A link in the notifications that report an engine or desktop crash, opened only when the user presses it."
   },
   "https://github.com/search": {
-    "kind": "link",
+    "kind": "opened",
     "packages": ["shells/manganese/address"],
     "why": "The GitHub search engine in the address bar: the user's typed query goes in it when they pick GitHub."
   },
   "https://gmail.googleapis.com/gmail/v1/users/me/drafts": {
-    "kind": "fetch",
+    "kind": "fetched",
     "packages": ["shells/manganese/bar-modules/gmail"],
     "why": "The Gmail bar item: saves a reply the user wrote as a draft."
   },
   "https://gmail.googleapis.com/gmail/v1/users/me/labels/INBOX": {
-    "kind": "fetch",
+    "kind": "fetched",
     "packages": ["shells/manganese/bar-modules/gmail"],
     "why": "The Gmail bar item: the unread count."
   },
   "https://gmail.googleapis.com/gmail/v1/users/me/messages": {
-    "kind": "fetch",
+    "kind": "fetched",
     "packages": ["shells/manganese/bar-modules/gmail"],
     "why": "The Gmail bar item: lists and reads the headers of unread mail."
   },
   "https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs": {
-    "kind": "fetch",
+    "kind": "fetched",
     "packages": ["shells/manganese/bar-modules/gmail"],
     "why": "The Gmail bar item: the user's From addresses for a reply."
   },
   "https://google.com/search": {
-    "kind": "link",
+    "kind": "opened",
     "packages": ["shells/manganese/address"],
     "why": "The default search engine in the address bar: the user's typed query goes in it."
   },
   "https://json-schema.org/draft/2020-12/schema": {
-    "kind": "identifier",
+    "kind": "not-fetched",
     "packages": [
       "platform/core/control",
       "platform/core/engine",
@@ -168,12 +168,12 @@
     "why": "The $schema id of the JSON Schemas the control protocol and config publish. Never fetched."
   },
   "https://mail.google.com": {
-    "kind": "fetch",
+    "kind": "fetched",
     "packages": ["shells/manganese/bar-modules/gmail"],
     "why": "The Gmail bar item: the origin its signed-in requests and the Gmail window use."
   },
   "https://messages.google.com/web": {
-    "kind": "link",
+    "kind": "opened",
     "packages": [
       "shells/manganese/bar-modules/google-messages",
       "shells/manganese/inboxes/google-messages"
@@ -181,72 +181,72 @@
     "why": "Google Messages for Web, opened as an app by its bar item and inbox."
   },
   "https://oauth2.googleapis.com/token": {
-    "kind": "fetch",
+    "kind": "fetched",
     "packages": ["shells/manganese/bar-modules/gmail"],
     "why": "The Gmail bar item: trades the sign-in code, and later the refresh token, for an access token."
   },
   "https://registry.npmjs.org/electron": {
-    "kind": "build",
+    "kind": "build-only",
     "packages": ["platform/app-runtimes/electron"],
     "why": "Build-time only: the Electron surface refresh script reads the latest Electron version. Not in the desktop."
   },
   "https://registry.npmjs.org/electron/-/electron-{}.tgz": {
-    "kind": "build",
+    "kind": "build-only",
     "packages": ["platform/app-runtimes/electron"],
     "why": "Build-time only: the Electron surface refresh script downloads that version's typings. Not in the desktop."
   },
   "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt": {
-    "kind": "fetch",
+    "kind": "fetched",
     "packages": ["platform/core/config", "platform/sdk/core"],
     "why": "Default cookie-notice blocking list, downloaded by the engine again when the list's Expires says, or daily."
   },
   "https://ublockorigin.github.io/uAssets/filters/annoyances-cookies.txt": {
-    "kind": "fetch",
+    "kind": "fetched",
     "packages": ["platform/core/config", "platform/sdk/core"],
     "why": "Default cookie-notice blocking list, downloaded by the engine again when the list's Expires says, or daily."
   },
   "https://ublockorigin.github.io/uAssets/filters/filters.txt": {
-    "kind": "fetch",
+    "kind": "fetched",
     "packages": ["platform/core/config", "platform/sdk/core"],
     "why": "Default ad-blocking list, downloaded by the engine again when the list's Expires says, or daily."
   },
   "https://ui.perfetto.dev": {
-    "kind": "identifier",
+    "kind": "not-fetched",
     "packages": ["platform/core/launch"],
     "why": "Help text telling the user where to open a trace file. Never fetched."
   },
   "https://www.google.com": {
-    "kind": "link",
+    "kind": "opened",
     "packages": ["shells/manganese/window-management"],
     "why": "Manganese's HOME_PAGE constant for new browser windows. Nothing uses it today."
   },
   "https://www.google.com/maps/search/{}": {
-    "kind": "link",
+    "kind": "opened",
     "packages": ["shells/manganese/address"],
     "why": "The Google Maps search engine in the address bar: the user's typed query goes in it when they pick Maps."
   },
   "https://www.google.com/search": {
-    "kind": "link",
+    "kind": "opened",
     "packages": ["shells/manganese/address"],
     "why": "The Google Images search engine in the address bar: the user's typed query goes in it when they pick Images."
   },
   "https://www.googleapis.com/auth/gmail.compose": {
-    "kind": "identifier",
+    "kind": "not-fetched",
     "packages": ["shells/manganese/bar-modules/gmail"],
     "why": "An OAuth scope name the Gmail bar item asks for. Never fetched."
   },
   "https://www.googleapis.com/auth/gmail.metadata": {
-    "kind": "identifier",
+    "kind": "not-fetched",
     "packages": ["shells/manganese/bar-modules/gmail"],
     "why": "An OAuth scope name the Gmail bar item asks for. Never fetched."
   },
   "https://www.googleapis.com/auth/gmail.settings.basic": {
-    "kind": "identifier",
+    "kind": "not-fetched",
     "packages": ["shells/manganese/bar-modules/gmail"],
     "why": "An OAuth scope name the Gmail bar item asks for. Never fetched."
   },
   "https://www.youtube.com/results": {
-    "kind": "link",
+    "kind": "opened",
     "packages": ["shells/manganese/address"],
     "why": "The YouTube search engine in the address bar: the user's typed query goes in it when they pick YouTube."
   }
