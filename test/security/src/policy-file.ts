@@ -1,0 +1,73 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { z } from "zod";
+
+import { CAPABILITIES } from "./capabilities";
+import type { Policy } from "./policy";
+
+/**
+ * Each package's policy, in a file of this name at the package's root: its
+ * layer and clusters, which test/architecture checks, and the capabilities its
+ * shipped code uses and every network address it names, which the gate checks
+ * and the engine's choke point will read at run time. See
+ * docs/PACKAGE-POLICY.md.
+ */
+export const POLICY_FILE = "package-policy.json";
+
+/** What a desktop does with an endpoint. */
+export const KINDS = [
+  "fetched",
+  "opened",
+  "not-fetched",
+  "build-only",
+] as const;
+
+/** One package's package-policy.json. See `PackagePolicy` in ./policy. */
+export const PACKAGE_POLICY = z.strictObject({
+  capabilities: z.array(z.enum(CAPABILITIES)).optional(),
+  // test/architecture's: written by hand, kept as they are here.
+  clusterReason: z.string().optional(),
+  endpoints: z
+    .record(
+      z.string(),
+      z.strictObject({
+        files: z.record(z.string(), z.number().int().positive()).optional(),
+        // Empty only for a new endpoint the generator added: the tree test
+        // refuses it until someone picks one.
+        kind: z.enum(KINDS).or(z.literal("")),
+        why: z.string(),
+      }),
+    )
+    .optional(),
+  layer: z.string().optional(),
+  layerExceptions: z.record(z.string(), z.string()).optional(),
+  typeClusterReasons: z.record(z.string(), z.string()).optional(),
+});
+
+/**
+ * Every package's policy in the checkout at `repository`: each of `roots` that
+ * has a package-policy.json. A package without one may use nothing.
+ */
+export const readPolicy = async (
+  repository: string,
+  roots: readonly string[],
+): Promise<Policy> =>
+  Object.fromEntries(
+    (
+      await Promise.all(
+        roots.map(async (root) => {
+          let text: string;
+          try {
+            text = await readFile(join(repository, root, POLICY_FILE), "utf8");
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+              return [];
+            }
+            throw error;
+          }
+          return [[root, PACKAGE_POLICY.parse(JSON.parse(text))] as const];
+        }),
+      )
+    ).flat(),
+  );

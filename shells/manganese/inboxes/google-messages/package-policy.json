@@ -1,0 +1,9 @@
+{
+  "endpoints": {
+    "https://messages.google.com/web": {
+      "kind": "opened",
+      "why": "Google Messages for Web, opened as an app by its bar item and inbox."
+    }
+  },
+  "layer": "manganese"
+}

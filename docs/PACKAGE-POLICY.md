@@ -1,0 +1,98 @@
+# Package policy
+
+Each package of Domicile's own code has a `package-policy.json` at its root
+holding what the checks need to know about it: which layer it sits in and why
+it may break that layer's rules, why it is one package when its exports don't
+share files, and what its shipped code may use, the capabilities it reaches for
+and every network address it names. A package without one has no layer and may
+use nothing. Every key is optional and a package lists only those it has.
+`shells/manganese/bar-modules/gmail/package-policy.json`:
+
+```json
+{
+  "capabilities": ["network"],
+  "endpoints": {
+    "https://oauth2.googleapis.com/token": {
+      "kind": "fetched",
+      "why": "The Gmail bar item: trades the sign-in code, and later the refresh token, for an access token."
+    }
+  },
+  "layer": "manganese"
+}
+```
+
+A change to any `package-policy.json` is a `sensitive-path` finding for the
+security gate, so it merges only with a signed approval of its short diff. See
+[test/security](/test/security/README.md).
+
+## Layers and clusters
+
+Written by hand and checked by [test/architecture](/test/architecture/README.md)
+and [test/architecture-types](/test/architecture-types/README.md):
+
+| Key | Meaning |
+|---|---|
+| `layer` | One of `test/architecture/layers.json`'s layers. The package may depend only on packages in the layers its own layer may use. |
+| `layerExceptions` | A dependency the layer rules would refuse, by package name, with why this one is allowed. One that no longer breaks a rule fails the check. |
+| `clusterReason` | Why the package is one package although its exports fall into groups that share no file. One that is one group now fails the check. |
+| `typeClusterReasons` | For a Rust crate, a state type, by name, whose fields fall into groups no method reads together, with why it stays one type. |
+
+## Capabilities and endpoints
+
+Generated from the code, except for each address's `kind` and `why`, which are
+written by hand. Two checks read it:
+
+- **Before merge**, the security gate holds a pull request whose code uses a
+  capability (`new-capability`) or names an address (`new-endpoint`) that its
+  package lacks there.
+- **At run time**, the engine's choke point allows the requests Domicile's own
+  code makes only to the `fetched` addresses. It is report-only until the
+  reports run clean.
+
+### Capabilities
+
+`network`, `process`, `environment` and `dynamic-global`: see
+[test/security/src/capabilities.ts](/test/security/src/capabilities.ts) for
+what counts as each. The SDK's own ways in count as well: a desktop's
+`processes`, used or handed on, is `process`, and `browser.fetch` is
+`network`. A name only quoted, declared as a key or typed is not a use. The
+check reads lines, not code, so a local variable named like one of these (a
+parameter called `fetch`) is still read as a use: rename it. The website is
+left out, as it never runs on a desktop.
+
+### Endpoints
+
+An endpoint is a URL with its query and fragment dropped and each
+interpolation written `{}`. Hosts reserved for tests and documentation, and
+loopback, are left out, as are tests, the website and comments.
+
+| `kind` | Meaning |
+|---|---|
+| `fetched` | The desktop sends a request to it on its own: the only kind the choke point allows. |
+| `opened` | Only ever handed to Domicile's open path (`browser.open`, `openPrivate`, `domicile open`), which loads it as a page in a window: a link the user presses, a search they type, an app they start, a window that loads hidden like Messages. Domicile's code never requests it any other way. |
+| `not-fetched` | Text that only looks like a URL, which nothing requests: an XML namespace, a schema id, an OAuth scope name, help text, an address printed for the user. |
+| `build-only` | Fetched only by a build or maintenance script, never by a desktop. |
+
+`why` says what reaches the endpoint and what it carries.
+
+An endpoint whose host is built at run time, such as `https://{}` for an
+address the user typed, stands for any host. It also carries a generated
+`files`: each file of the package that names it, and how many lines there do.
+A use in any other file is a `new-endpoint` finding, and one more in a listed
+file changes its count there, which is a `sensitive-path` finding. It may never
+be `fetched`.
+
+Addresses built entirely at run time, from a variable with no literal (a site's
+favicon), can't be listed here; the choke point is what sees those.
+
+### Regenerating
+
+After a code change:
+
+```sh
+bun test/security/src/tree-capabilities.ts --write
+```
+
+A new endpoint comes out with an empty `kind` and `why`, and
+`test/security/tests/test-capabilities-match-the-tree.sh` fails until both are
+filled in.
