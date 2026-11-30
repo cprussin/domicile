@@ -1,14 +1,14 @@
 /**
  * Checks every package's package-policy.json against the checkout this runs in:
- * each must hold exactly the capabilities its shipped code uses and the network
- * addresses it names, every address with a kind and a reason, and no address
- * whose host is built at run time may be `fetched`. With `--write`, rewrites
- * them instead, keeping each listed address's `kind` and `why`; a new one's are
- * empty, to fill in.
+ * every package has one, which holds exactly the capabilities its shipped code
+ * uses, each with why, and the network addresses it names, each with a kind and
+ * a reason, and no address whose host is built at run time may be `fetched`.
+ * With `--write`, rewrites them instead, keeping what was written by hand; a
+ * new capability's or address's is empty, to fill in.
  *
  *   bun test/security/src/tree-capabilities.ts --write
  */
-import { rm, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { anyHost, READ } from "./endpoints";
@@ -36,25 +36,37 @@ const text = (policy: PackagePolicy): string =>
 if (process.argv.includes("--write")) {
   for (const root of roots) {
     const file = join(repository, root, POLICY_FILE);
-    const policy = wanted[root];
-    await (policy === undefined
-      ? rm(file, { force: true })
-      : writeFile(file, text(policy)));
+    // Every package has a policy, even one that may use nothing.
+    await writeFile(file, text(wanted[root] ?? {}));
   }
   process.stdout.write(
-    `wrote ${Object.keys(wanted).length} packages' ${POLICY_FILE}; run biome check --write on them\n`,
+    `wrote ${roots.length} packages' ${POLICY_FILE}; run biome check --write on them\n`,
   );
 } else {
   const problems: string[] = [];
   for (const root of [
     ...new Set([...Object.keys(wanted), ...Object.keys(listed)]),
   ].sort()) {
-    const want = JSON.stringify(sortedKeys(wanted[root] ?? null));
-    const have = JSON.stringify(sortedKeys(listed[root] ?? null));
+    if (listed[root] === undefined) {
+      problems.push(
+        `${root} has no ${POLICY_FILE}: every package has one, even if it is {}`,
+      );
+    }
+    const want = JSON.stringify(sortedKeys(wanted[root] ?? {}));
+    const have = JSON.stringify(sortedKeys(listed[root] ?? {}));
     if (want !== have) {
       problems.push(
         `${root}/${POLICY_FILE} differs from the code:\n  code: ${want}\n  file: ${have}`,
       );
+    }
+    for (const [capability, why] of Object.entries(
+      listed[root]?.capabilities ?? {},
+    )) {
+      if (why.trim() === "") {
+        problems.push(
+          `${capability} in ${root}: say what the package uses it for`,
+        );
+      }
     }
     for (const [endpoint, { kind, why }] of Object.entries(
       listed[root]?.endpoints ?? {},

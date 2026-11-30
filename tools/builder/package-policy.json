@@ -1,5 +1,8 @@
 {
-  "capabilities": ["network", "process"],
+  "capabilities": {
+    "network": "The shell dev server: serves the shell and passes Vite's hot updates to it over HTTP.",
+    "process": "Runs Bun again to build in a child process."
+  },
   "endpoints": {
     "http://shell": {
       "kind": "not-fetched",

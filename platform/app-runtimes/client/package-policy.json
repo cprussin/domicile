@@ -1,4 +1,6 @@
 {
-  "capabilities": ["process"],
+  "capabilities": {
+    "process": "Starts the app host an app module runs in."
+  },
   "layer": "sdk"
 }

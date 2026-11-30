@@ -1,4 +1,6 @@
 {
-  "capabilities": ["network"],
+  "capabilities": {
+    "network": "Talks IPP to the CUPS server to list printers and print."
+  },
   "layer": "platform"
 }

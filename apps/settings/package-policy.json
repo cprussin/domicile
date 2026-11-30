@@ -1,5 +1,7 @@
 {
-  "capabilities": ["process"],
+  "capabilities": {
+    "process": "Starts its host, the helper the Settings app reads and writes the desktop's settings through."
+  },
   "endpoints": {
     "https://{}": {
       "files": {

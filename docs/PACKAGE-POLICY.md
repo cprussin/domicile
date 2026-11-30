@@ -4,13 +4,16 @@ Each package of Domicile's own code has a `package-policy.json` at its root
 holding what the checks need to know about it: which layer it sits in and why
 it may break that layer's rules, why it is one package when its exports don't
 share files, and what its shipped code may use, the capabilities it reaches for
-and every network address it names. A package without one has no layer and may
-use nothing. Every key is optional and a package lists only those it has.
+and every network address it names. Every package has one, `{}` for a package
+that may use nothing; the tree test fails a package without one. Every key is
+optional and a package lists only those it has.
 `shells/manganese/bar-modules/gmail/package-policy.json`:
 
 ```json
 {
-  "capabilities": ["network"],
+  "capabilities": {
+    "network": "Calls Gmail's API and Google's token endpoint through the browser for the unread count and replies."
+  },
   "endpoints": {
     "https://oauth2.googleapis.com/token": {
       "kind": "fetched",
@@ -41,8 +44,8 @@ and [test/architecture-types](/test/architecture-types/README.md):
 
 ## Capabilities and endpoints
 
-Generated from the code, except for each address's `kind` and `why`, which are
-written by hand. Two checks read it:
+Generated from the code, except for why each capability is needed and each
+address's `kind` and `why`, which are written by hand. Two checks read it:
 
 - **Before merge**, the security gate holds a pull request whose code uses a
   capability (`new-capability`) or names an address (`new-endpoint`) that its
@@ -61,6 +64,10 @@ what counts as each. The SDK's own ways in count as well: a desktop's
 check reads lines, not code, so a local variable named like one of these (a
 parameter called `fetch`) is still read as a use: rename it. The website is
 left out, as it never runs on a desktop.
+
+Each capability says what the package uses it for. A capability new to a
+package comes out of `--write` with an empty reason, and the tree test fails
+until it is written.
 
 ### Endpoints
 

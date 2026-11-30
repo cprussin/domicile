@@ -1,5 +1,8 @@
 {
-  "capabilities": ["environment", "network"],
+  "capabilities": {
+    "environment": "The DRM cursor reads the cursor theme and size from the environment, as other desktops do; a guard's preload reads its fixture's variable.",
+    "network": "The engine is Chromium: it loads the pages, apps and shell the desktop shows, and its own code makes the requests the network policy lists."
+  },
   "endpoints": {
     "http://[{}]": {
       "files": {

@@ -1,5 +1,7 @@
 {
-  "capabilities": ["process"],
+  "capabilities": {
+    "process": "Runs ip, iwctl and the captive portal check to read and change network connections."
+  },
   "endpoints": {
     "http://www.gstatic.com/generate_204": {
       "kind": "fetched",

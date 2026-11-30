@@ -25,7 +25,9 @@ export const KINDS = [
 
 /** One package's package-policy.json. See `PackagePolicy` in ./policy. */
 export const PACKAGE_POLICY = z.strictObject({
-  capabilities: z.array(z.enum(CAPABILITIES)).optional(),
+  // Each capability with why the package needs it: empty only for one the
+  // generator added, which the tree test refuses until someone says why.
+  capabilities: z.partialRecord(z.enum(CAPABILITIES), z.string()).optional(),
   // test/architecture's: written by hand, kept as they are here.
   clusterReason: z.string().optional(),
   endpoints: z

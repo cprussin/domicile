@@ -1,4 +1,6 @@
 {
-  "capabilities": ["process"],
+  "capabilities": {
+    "process": "Runs the programs the shell asks for through its system calls, at a lower priority with nice."
+  },
   "layer": "platform"
 }

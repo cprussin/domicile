@@ -1,4 +1,6 @@
 {
-  "capabilities": ["process"],
+  "capabilities": {
+    "process": "Opens Settings from the tray's menu."
+  },
   "layer": "manganese"
 }

@@ -2,7 +2,8 @@
  * The capability half of each package's package-policy.json: for each
  * package, the capabilities its shipped code uses (./capabilities) and the
  * network addresses it names (./endpoints). Both halves are generated from the
- * tree, and an endpoint's `kind` and `why` are written by hand.
+ * tree; why each capability is needed, and an endpoint's `kind` and `why`, are
+ * written by hand.
  */
 import type { AddedLine } from "./added-line";
 import type { Capability } from "./capabilities";
@@ -20,7 +21,9 @@ export type PackagePolicy = {
   readonly layer?: string | undefined;
   readonly layerExceptions?: Readonly<Record<string, string>> | undefined;
   readonly typeClusterReasons?: Readonly<Record<string, string>> | undefined;
-  readonly capabilities?: readonly Capability[] | undefined;
+  readonly capabilities?:
+    | Readonly<Partial<Record<Capability, string>>>
+    | undefined;
   readonly endpoints?: Readonly<Record<string, Endpoint>> | undefined;
 };
 
@@ -31,7 +34,9 @@ export type Policy = Readonly<Record<string, PackagePolicy>>;
 export const capabilitiesIn = (policy: Policy): CapabilityMap =>
   Object.fromEntries(
     Object.entries(policy).flatMap(([root, { capabilities }]) =>
-      capabilities === undefined ? [] : [[root, capabilities]],
+      capabilities === undefined
+        ? []
+        : [[root, Object.keys(capabilities) as Capability[]]],
     ),
   );
 
@@ -45,8 +50,8 @@ export const endpointsIn = (policy: Policy): EndpointMap =>
 
 /**
  * The policy `lines` (every line of the tree) call for: `listed`'s, with its
- * capabilities and endpoints regenerated, keeping each endpoint's `kind` and
- * `why`. A package left with nothing is left out.
+ * capabilities and endpoints regenerated, keeping each capability's `why` and
+ * each endpoint's `kind` and `why`. A package left with nothing is left out.
  */
 export const policyMap = (
   lines: readonly AddedLine[],
@@ -74,7 +79,14 @@ export const policyMap = (
           ...kept,
           ...(capabilities[root] === undefined
             ? {}
-            : { capabilities: capabilities[root] }),
+            : {
+                capabilities: Object.fromEntries(
+                  capabilities[root].map((capability) => [
+                    capability,
+                    listed[root]?.capabilities?.[capability] ?? "",
+                  ]),
+                ),
+              }),
           ...(endpoints[root] === undefined
             ? {}
             : { endpoints: endpoints[root] }),
