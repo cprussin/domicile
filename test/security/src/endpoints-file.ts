@@ -25,6 +25,7 @@ export const KINDS = ["fetch", "link", "identifier", "build"] as const;
 export const ENDPOINTS = z.record(
   z.string(),
   z.strictObject({
+    files: z.record(z.string(), z.number().int().positive()).optional(),
     // Empty only for a new endpoint the generator added: the tree test
     // refuses it until someone picks one.
     kind: z.enum(KINDS).or(z.literal("")),

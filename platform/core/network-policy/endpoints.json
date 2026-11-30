@@ -1,10 +1,16 @@
 {
   "http://[{}]": {
+    "files": {
+      "platform/core/engine/src/third_party/blink/renderer/modules/domicile/domicile_layer.js": 1
+    },
     "kind": "identifier",
     "packages": ["platform/core/engine"],
     "why": "Inside zod, bundled into the engine's Domicile layer: it checks an IPv6 address by parsing it into this URL. Never fetched."
   },
   "http://{}": {
+    "files": {
+      "platform/core/launch/src/bin/domicile.rs": 1
+    },
     "kind": "identifier",
     "packages": ["platform/core/launch"],
     "why": "`domicile mcp --listen <address>`: the agent server's own local address, printed for the user. Never fetched."
@@ -40,6 +46,11 @@
     "why": "The SVG namespace of the splash screen's logo. Never fetched."
   },
   "https://{}": {
+    "files": {
+      "apps/settings/src/pages/PermissionsPage.tsx": 1,
+      "platform/core/launch/src/bin/domicile.rs": 1,
+      "shells/manganese/address/src/typed-address.ts": 1
+    },
     "kind": "link",
     "packages": [
       "apps/settings",
@@ -49,6 +60,9 @@
     "why": "A host the user chose: an address they typed in the address bar, a site they typed in Settings' permissions, or their own agent relay host."
   },
   "https://{}/mcp": {
+    "files": {
+      "platform/agents/mcp/src/web.rs": 1
+    },
     "kind": "identifier",
     "packages": ["platform/agents/mcp"],
     "why": "The agent server's address on the user's relay host, given to agents to connect to."

@@ -114,7 +114,64 @@ describe("endpointFindings", () => {
   });
 });
 
+describe("endpointFindings for a host built at run time", () => {
+  const listed: EndpointMap = {
+    "https://{}": {
+      files: { "pkg/a.ts": 1 },
+      kind: "link",
+      packages: ["pkg"],
+      why: "w",
+    },
+  };
+
+  it("passes it in a file the policy lists", () => {
+    expect(
+      endpointFindings(
+        [{ line: "`https://${host}`", path: "pkg/a.ts" }],
+        ["pkg"],
+        listed,
+      ),
+    ).toEqual([]);
+  });
+
+  it("flags it in another file of the same package", () => {
+    expect(
+      endpointFindings(
+        [{ line: "fetch(`https://${host}`)", path: "pkg/b.ts" }],
+        ["pkg"],
+        listed,
+      ),
+    ).toEqual([
+      {
+        path: "pkg/b.ts",
+        rule: "new-endpoint",
+        why: "pkg/b.ts names https://{}, which can reach any host, and the network policy does not list that file for it.",
+      },
+    ]);
+  });
+});
+
 describe("endpointMap", () => {
+  it("counts the uses of a host built at run time in each file", () => {
+    expect(
+      endpointMap(
+        [
+          { line: "`https://${a}/mcp`", path: "pkg/b.ts" },
+          { line: "`https://${a}/mcp`", path: "pkg/a.ts" },
+          { line: "`https://${b}/mcp`", path: "pkg/a.ts" },
+        ],
+        ["pkg"],
+      ),
+    ).toEqual({
+      "https://{}/mcp": {
+        files: { "pkg/a.ts": 2, "pkg/b.ts": 1 },
+        kind: "",
+        packages: ["pkg"],
+        why: "",
+      },
+    });
+  });
+
   it("lists each endpoint with the packages that name it, sorted, keeping kind and why", () => {
     expect(
       endpointMap(

@@ -22,5 +22,13 @@ if [ -n "$unexplained" ]; then
   printf '  %s\n' $unexplained
   failed=1
 fi
+# A fetch entry is what the run-time choke point allows, so it has to name its
+# host: one built at run time would let the desktop reach anywhere.
+wildcard="$(jq -r 'to_entries[] | select(.value.kind == "fetch" and (.key | test("^[a-z]+://[^/]*\\{\\}"))) | .key' "$POLICY")"
+if [ -n "$wildcard" ]; then
+  echo "FAIL: a fetch entry must name its host; these build it at run time:"
+  printf '  %s\n' $wildcard
+  failed=1
+fi
 [ "$failed" = 0 ] && echo "ok: the network policy matches and explains the $(jq length "$POLICY") endpoints in the code"
 exit "$failed"

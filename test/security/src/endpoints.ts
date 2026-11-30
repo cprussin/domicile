@@ -48,6 +48,14 @@ export const endpointOf = (url: string): string | undefined => {
     : `${scheme.toLowerCase()}://${host}${path}`;
 };
 
+/**
+ * Whether `endpoint`'s host is built at run time (`https://{}/mcp`), so it
+ * stands for any host at all. Those are held to the files, and the number of
+ * uses in each, that the policy lists, rather than to a package.
+ */
+export const anyHost = (endpoint: string): boolean =>
+  /^[a-z]+:\/\/[^/]*\{\}/u.test(endpoint);
+
 /** The endpoints a line of a shipped file names. */
 export const endpointsIn = (path: string, line: string): string[] =>
   !READ.test(path) ||
@@ -68,6 +76,11 @@ export type Endpoint = {
   /** What a desktop does with it, written by hand: see `KINDS`. */
   readonly kind: (typeof KINDS)[number] | "";
   readonly packages: readonly string[];
+  /**
+   * For an endpoint whose host is built at run time (`anyHost`), each file
+   * that names it and how many lines there do. Generated.
+   */
+  readonly files?: Readonly<Record<string, number>> | undefined;
   /** What it is for, written by hand: what reaches it, and what it carries. */
   readonly why: string;
 };
@@ -86,12 +99,17 @@ export const endpointMap = (
   listed: EndpointMap = {},
 ): Record<string, Endpoint> => {
   const named = new Map<string, Set<string>>();
+  const uses = new Map<string, Map<string, number>>();
   for (const { line, path } of lines) {
     for (const endpoint of endpointsIn(path, line)) {
       named.set(
         endpoint,
         (named.get(endpoint) ?? new Set()).add(packageOf(path, roots)),
       );
+      if (anyHost(endpoint)) {
+        const files = uses.get(endpoint) ?? new Map<string, number>();
+        uses.set(endpoint, files.set(path, (files.get(path) ?? 0) + 1));
+      }
     }
   }
   return Object.fromEntries(
@@ -102,13 +120,27 @@ export const endpointMap = (
         {
           kind: listed[endpoint]?.kind ?? "",
           packages: [...packages].sort(),
+          ...(uses.has(endpoint)
+            ? {
+                files: Object.fromEntries(
+                  [...(uses.get(endpoint) ?? [])].sort(([a], [b]) =>
+                    a < b ? -1 : 1,
+                  ),
+                ),
+              }
+            : {}),
           why: listed[endpoint]?.why ?? "",
         },
       ]),
   );
 };
 
-/** Flags each added line that names an endpoint `listed` lacks for its package. */
+/**
+ * Flags each added line that names an endpoint `listed` lacks for its package,
+ * or, for one whose host is built at run time, for its file. A further use in
+ * a file already listed changes that file's count in the policy, which is
+ * itself a sensitive path, and the tree test holds the counts to the code.
+ */
 export const endpointFindings = (
   added: readonly AddedLine[],
   roots: readonly string[],
@@ -118,7 +150,11 @@ export const endpointFindings = (
   return added.flatMap(({ line, path }) => {
     const root = packageOf(path, roots);
     return endpointsIn(path, line)
-      .filter((endpoint) => !(listed[endpoint]?.packages ?? []).includes(root))
+      .filter((endpoint) =>
+        anyHost(endpoint)
+          ? listed[endpoint]?.files?.[path] === undefined
+          : !(listed[endpoint]?.packages ?? []).includes(root),
+      )
       .filter((endpoint) => {
         const key = `${root}\0${endpoint}`;
         const fresh = !seen.has(key);
@@ -128,7 +164,9 @@ export const endpointFindings = (
       .map((endpoint) => ({
         path,
         rule: "new-endpoint",
-        why: `${root} names ${endpoint}, which the network policy does not list for it.`,
+        why: anyHost(endpoint)
+          ? `${path} names ${endpoint}, which can reach any host, and the network policy does not list that file for it.`
+          : `${root} names ${endpoint}, which the network policy does not list for it.`,
       }));
   });
 };
