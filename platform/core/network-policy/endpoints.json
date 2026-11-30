@@ -223,11 +223,6 @@
     "packages": ["platform/core/launch"],
     "why": "Help text telling the user where to open a trace file. Never fetched."
   },
-  "https://www.google.com": {
-    "kind": "opened",
-    "packages": ["shells/manganese/window-management"],
-    "why": "Manganese's HOME_PAGE constant for new browser windows. Nothing uses it today."
-  },
   "https://www.google.com/maps/search/{}": {
     "kind": "opened",
     "packages": ["shells/manganese/address"],
