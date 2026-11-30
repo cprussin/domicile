@@ -54,8 +54,7 @@ fn allowed_in(member: &Path, crate_name: &str) -> BTreeSet<String> {
     let Ok(text) = std::fs::read_to_string(member.join("package.json")) else {
         return BTreeSet::new();
     };
-    let manifest: serde_json::Value =
-        serde_json::from_str(&text).expect("package.json is JSON");
+    let manifest: serde_json::Value = serde_json::from_str(&text).expect("package.json is JSON");
     manifest["policy"]["typeClusterReasons"]
         .as_object()
         .map(|reasons| {
