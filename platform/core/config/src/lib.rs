@@ -929,11 +929,17 @@ pub const DEFAULT_COOKIE_BANNER_LISTS: [&str; 2] = [
     "https://ublockorigin.github.io/uAssets/filters/annoyances-cookies.txt",
 ];
 
-/// The lists [`BrowserConfig::block_lists`] names unless set.
-pub const DEFAULT_BLOCK_LISTS: [&str; 3] = [
+/// The lists [`BrowserConfig::block_lists`] names unless set: the ones uBlock
+/// Origin turns on by default.
+pub const DEFAULT_BLOCK_LISTS: [&str; 8] = [
     "https://easylist.to/easylist/easylist.txt",
     "https://easylist.to/easylist/easyprivacy.txt",
     "https://ublockorigin.github.io/uAssets/filters/filters.txt",
+    "https://ublockorigin.github.io/uAssets/filters/badware.txt",
+    "https://ublockorigin.github.io/uAssets/filters/privacy.txt",
+    "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt",
+    "https://ublockorigin.github.io/uAssets/filters/unbreak.txt",
+    "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=1&mimetype=plaintext",
 ];
 
 impl Default for BrowserConfig {

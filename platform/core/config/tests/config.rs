@@ -955,7 +955,7 @@ fn a_profile_sets_how_it_blocks_ads() {
 }
 
 #[test]
-fn ads_are_blocked_with_easylist_easyprivacy_and_ublock_origins_filters() {
+fn ads_are_blocked_with_the_lists_ublock_origin_turns_on_by_default() {
     let browser = Config::parse(&browser_config("")).unwrap().browser;
     assert_eq!(
         browser.block_lists,
@@ -963,6 +963,11 @@ fn ads_are_blocked_with_easylist_easyprivacy_and_ublock_origins_filters() {
             "https://easylist.to/easylist/easylist.txt",
             "https://easylist.to/easylist/easyprivacy.txt",
             "https://ublockorigin.github.io/uAssets/filters/filters.txt",
+            "https://ublockorigin.github.io/uAssets/filters/badware.txt",
+            "https://ublockorigin.github.io/uAssets/filters/privacy.txt",
+            "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt",
+            "https://ublockorigin.github.io/uAssets/filters/unbreak.txt",
+            "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=1&mimetype=plaintext",
         ]
     );
     assert!(browser.block_rules.is_empty());

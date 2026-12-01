@@ -10,8 +10,10 @@ does; the engine has neither limit.
 ## The config
 
 - **`browser.block_lists`**: the filter lists, in Adblock Plus syntax, each
-  an `https:` address or an absolute path. Unset: EasyList, EasyPrivacy and
-  uBlock Origin's own filters (`DEFAULT_BLOCK_LISTS` in `domicile-config`).
+  an `https:` address or an absolute path. Unset: the lists uBlock Origin
+  turns on by default, which are EasyList, EasyPrivacy, Peter Lowe's list and
+  uBlock Origin's own filters, Privacy, Badware risks, Quick fixes and Unbreak
+  (`DEFAULT_BLOCK_LISTS` in `domicile-config`).
   `[]` fetches none.
 - **`browser.block_rules`**: rules of the user's own, in the same syntax,
   which apply on top of the lists.

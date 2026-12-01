@@ -10,6 +10,7 @@
 
 #include "base/base64.h"
 #include "base/no_destructor.h"
+#include "components/domicile/ad_blocking/domains.h"
 #include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "url/gurl.h"
@@ -132,6 +133,31 @@ TEST_F(AdBlockerTest, ADomainOptionReadsThePage) {
   Build({"||widget.example^$domain=news.example\n"}, {});
   EXPECT_TRUE(Blocks("https://widget.example/w.js", "https://www.news.example/"));
   EXPECT_FALSE(Blocks("https://widget.example/w.js", "https://shop.example/"));
+}
+
+// uBlock Origin's lists name entities, `amazon.*`, in `$to=`, which are no
+// host Chromium's registry can be asked about: it CHECKs a host is canonical,
+// so these rules crashed the engine as it checked a request.
+TEST_F(AdBlockerTest, AnEntityInAToOptionIsReadWithoutCrashing) {
+  Build({"$removeparam=asc_source,to=aboutamazon.com|amazon.*|amzn.to\n"
+         "||tikimall.$doc,to=tikimall.*|~tiki.vn\n"
+         "||ads.example^$to=shop.*\n"},
+        {});
+  EXPECT_FALSE(
+      Blocks("https://www.amazon.com/dp/1?asc_source=x", "https://news.example/"));
+  EXPECT_FALSE(Blocks("https://tikimall.example/", "https://news.example/",
+                      kStandard, "document"));
+  EXPECT_FALSE(Blocks("https://other.example/a.js", "https://news.example/"));
+}
+
+TEST_F(AdBlockerTest, AHostThatIsNotCanonicalHasNoDomain) {
+  EXPECT_EQ(ad_blocking::domain_length("amazon.*"), 8u);
+  EXPECT_EQ(ad_blocking::domain_length("Shop.Example.com"), 16u);
+  EXPECT_FALSE(ad_blocking::is_public_suffix("*"));
+  EXPECT_FALSE(ad_blocking::is_public_suffix("co.*"));
+  // A canonical host still reads Chromium's registry.
+  EXPECT_EQ(ad_blocking::domain_length("www.news.example.co.uk"), 13u);
+  EXPECT_TRUE(ad_blocking::is_public_suffix("co.uk"));
 }
 
 TEST_F(AdBlockerTest, SeveralListsAllApply) {
