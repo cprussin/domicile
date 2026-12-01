@@ -16,7 +16,7 @@
     "endpoints": {
       "http://[{}]": {
         "files": {
-          "platform/core/engine/src/third_party/blink/renderer/modules/domicile/domicile_layer.js": 1
+          "src/third_party/blink/renderer/modules/domicile/domicile_layer.js": 1
         },
         "kind": "not-fetched",
         "why": "Inside zod, bundled into the engine's Domicile layer: it checks an IPv6 address by parsing it into this URL. Never fetched."
