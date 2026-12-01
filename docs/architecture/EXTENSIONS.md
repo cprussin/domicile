@@ -429,6 +429,7 @@ Mutations:
 | `action.openPopup()` | The shell's tray (above) |
 | `sidePanel.open()`, `sidePanel.close()` | A popup window showing the side panel (above) |
 | `tabs.group`, `ungroup`; `tabGroups.get`, `query`, `update` | The desk's window (below) |
+| `debugger.attach({tabId})` and its commands | The guest, as a Chrome tab (below) |
 | `tabs.move`, `discard`, `duplicate`, `createSplit`, `unsplit`, `detectLanguage`; `tabGroups.move`; `tabs.update`'s `pinned`, `openerTabId`, `autoDiscardable`; `windows.update` bounds and state; any `windows.create` other than a `popup` with one `url` | Error: `not supported on a Domicile desk` |
 
 ### Tab groups
@@ -442,7 +443,8 @@ Chrome's tab strip does (`DeskTabGroups` in
   closes.
 - A new group takes the first color, in Chrome's order, that the fewest
   groups use.
-- Ids are unique across desks, from 0.
+- Ids are unique across desks, from 1: Chrome's are never 0, and Claude in
+  Chrome takes a 0 from `tabs.group` as a failure.
 - Only the desk's own window has groups, as Chrome groups only normal
   windows' tabs. Grouping a popup window's tab fails as in Chrome.
 - `tabs.group` groups tabs of one window. Chrome would move the others into
@@ -452,6 +454,20 @@ Chrome's tab strip does (`DeskTabGroups` in
   `tabGroups.onCreated`, `onUpdated`, `onRemoved` and `tabs.onUpdated`'s
   `groupId`.
 - The shell is not told of groups: nothing shows them yet.
+
+### The debugger
+
+Claude in Chrome takes screenshots, clicks, types and runs script through
+`chrome.debugger` on a tab id. Chrome's attach checks walk up from the tab's
+frames through every embedder, and a desk tab's embedder is the shell, on
+`domicile://shell`, which no extension may reach. So every desk tab was
+refused with `Cannot access contents of url "domicile://shell/"`.
+
+Patch 0305 stops the walk at a desk tab's main frame
+(`domicile_desk::IsDeskTab`), as a Chrome tab's main frame is outermost. The
+tab and its frames are still checked, and the shell is never attached to:
+the DevTools target is the guest's own. Off a desk, and for any WebContents
+that is not a desk tab, the checks are Chrome's.
 
 ### Popup windows
 

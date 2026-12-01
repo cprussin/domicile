@@ -149,7 +149,7 @@ view.addEventListener(WEBVIEW_WILL_NAVIGATE_EVENT, (event) => {
 - A private window's new windows are private too.
 - Only the extensions switched on in the private profile see its pages.
 - An agent's screenshot blacks out every private page, popups included. Mark
-  whatever else shows one, such as its title, address or history,
+  whatever else shows one, such as its title, icon, address or history,
   `data-domicile-private`, and it is blacked out too, and left out of an
   agent's `browser_snapshot` of your page. A mark in a closed shadow root is
   not found.
@@ -519,6 +519,10 @@ title bar page with the whole chat in a view under it.
   a page draws only while laid out.
 - The app hears the size you give each page, its window's and its views', and
   lays itself out again, so a view you draw at another size still fits.
+- **Focus:** when a window becomes active again, focus the page or view that
+  had focus last, as Electron does. Claude Desktop's prompt is in a view. A
+  view the app focuses (`webContents.focus()`) fires
+  `WEBVIEW_FOCUS_REQUEST_EVENT` on its own `<webview>`, which bubbles.
 - Manganese draws each view where its app asks
   (`shells/manganese/browser/src/PageViews.tsx`).
 

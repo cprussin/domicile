@@ -152,8 +152,9 @@ Checks:
 - `distro/tests/test-a-dropped-config-field-is-removed-here.sh` fails when a
   config field at any depth is gone since the base commit and
   `removedSettings` lists neither it nor an ancestor.
-- `nix flake check` evaluates the module, reads back the file it writes,
-  checks that a refused config fails to build, and tests
+- `distro/tests/nix-home-manager-module.sh` evaluates the module, reads back
+  the file it writes, and checks that a refused config fails to build.
+  `distro/tests/nix-removed-settings.sh` tests
   `distro/nix/removed-settings.nix` at the top, in a section and in a list.
 
 ## Key decisions
@@ -405,9 +406,11 @@ Several desktops per session:
 - Each has its own engine profile. Chromium allows one browser per profile and
   forwards a second launch to the first. The first takes `profile`, the next
   `profile-2`, like `wayland-2`.
-- A client without `DOMICILE_SOCK` is refused with a message saying what to
-  set. It does not scan the runtime directory, because with several desktops
-  it would have to guess.
+- A client without `DOMICILE_SOCK` uses the one desktop answering in
+  `$XDG_RUNTIME_DIR`, so a program started outside the desktop's environment,
+  such as an agent app's `domicile mcp`, reaches it. With none or several
+  answering, it is refused with a message saying what to set: picking one of
+  several could send a command to the wrong desktop.
 - A socket whose desktop died refuses on connect and says so. A non-socket
   file at the path is left alone.
 

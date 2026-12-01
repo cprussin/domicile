@@ -28,7 +28,8 @@ use domicile_atspi::{self as accessibility, AtSpi, Element};
 use domicile_config::is_module;
 use domicile_control::history::CLEAR_WITHIN;
 use domicile_control::socket::{
-    address, advertised, ask, hold, listen, PATIENCE as ANSWER_WITHIN, VARIABLE,
+    address, advertised, answers, ask, hold, listen, running_desktops, NotInADesktop,
+    PATIENCE as ANSWER_WITHIN, VARIABLE,
 };
 use domicile_control::{ExportTo, Request, Response, SettingsFiles, EXPORT_WITHIN};
 use domicile_launch::agent_lending::{admit, forward_actions, DECIDING_WITHIN};
@@ -388,8 +389,7 @@ fn run() -> Result<ExitCode, String> {
 /// Prints the desktop's logs: with `journalctl` when they go to the journal,
 /// following them if `follow`; else the lines the desktop kept.
 fn logs_printed(follow: bool) -> Result<ExitCode, String> {
-    let socket =
-        advertised(std::env::var(VARIABLE).ok().as_deref()).map_err(|why| why.to_string())?;
+    let socket = this_desktop().map_err(|why| why.to_string())?;
     match ask(&socket, &Request::RecentLogs, Some(ANSWER_WITHIN)).map_err(|why| why.to_string())? {
         Response::RecentLogs { journal: true, .. } => {
             let status = Command::new("journalctl")
@@ -422,8 +422,7 @@ fn logs_printed(follow: bool) -> Result<ExitCode, String> {
 /// engine to attach, and records `duration` of trace events to `file`. See
 /// `domicile_launch::trace`.
 fn traced_to(file: &Path, duration: Duration) -> Result<ExitCode, String> {
-    let control =
-        advertised(std::env::var(VARIABLE).ok().as_deref()).map_err(|why| why.to_string())?;
+    let control = this_desktop().map_err(|why| why.to_string())?;
     let env = |name: &str| std::env::var(name).ok();
     let perfetto = perfetto_path(&myself()?, &env, &|path| path.exists())
         .map_err(|missing| missing.to_string())?;
@@ -559,8 +558,7 @@ fn opened(target: &str, profile: Option<String>, agent: Option<u32>) -> Result<E
 /// Hands `url` to the shell page that claims its scheme: true when one took
 /// it, false when none claims it.
 fn link_taken(url: &str) -> Result<bool, String> {
-    let socket =
-        advertised(std::env::var(VARIABLE).ok().as_deref()).map_err(|why| why.to_string())?;
+    let socket = this_desktop().map_err(|why| why.to_string())?;
     let request = Request::OpenLink {
         url: url.to_string(),
     };
@@ -933,8 +931,7 @@ fn shells_cache() -> Result<PathBuf, String> {
 /// The dev server's log, such as each update it sends, goes to this
 /// terminal.
 fn developed(entry: &str) -> Result<ExitCode, String> {
-    let desktop =
-        advertised(std::env::var(VARIABLE).ok().as_deref()).map_err(|why| why.to_string())?;
+    let desktop = this_desktop().map_err(|why| why.to_string())?;
     let typed = typed_in()?.join(entry);
     let entry = std::fs::canonicalize(&typed)
         .ok()
@@ -1132,8 +1129,7 @@ fn typed_in() -> Result<PathBuf, String> {
 }
 
 fn asked(request: &Request) -> Result<ExitCode, String> {
-    let socket =
-        advertised(std::env::var(VARIABLE).ok().as_deref()).map_err(|why| why.to_string())?;
+    let socket = this_desktop().map_err(|why| why.to_string())?;
     let patience = match request {
         // Longer than the supervisor waits for the compositor, so the
         // compositor's own failure reaches this terminal rather than a timeout.
@@ -1292,8 +1288,7 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
 /// The process and title of native window `id`, as `list-windows` lists it,
 /// while the desktop is unlocked.
 fn native_window(id: Option<&str>, agent: Option<u32>) -> Result<(u32, String), String> {
-    let socket =
-        advertised(std::env::var(VARIABLE).ok().as_deref()).map_err(|why| why.to_string())?;
+    let socket = this_desktop().map_err(|why| why.to_string())?;
     let asked =
         |request| ask(&socket, &request, Some(ANSWER_WITHIN)).map_err(|why| why.to_string());
     match asked(Request::Status)? {
@@ -1330,22 +1325,121 @@ fn native_window(id: Option<&str>, agent: Option<u32>) -> Result<(u32, String), 
 
 fn agents_served() -> Result<ExitCode, String> {
     let binary = myself()?;
-    mcp::serve(
+    let following = Following {
+        socket: Arc::new(Mutex::new(std::env::var_os(VARIABLE).map(PathBuf::from))),
+        runtime_dir: std::env::var("XDG_RUNTIME_DIR").ok(),
+    };
+    let socket = Arc::clone(&following.socket);
+    let admitting = Arc::clone(&following.socket);
+    mcp::serve_following(
         std::io::BufReader::new(std::io::stdin()),
         std::io::stdout().lock(),
         |args| {
-            let output = Command::new(&binary).args(args).output()?;
+            let mut command = Command::new(&binary);
+            if let Some(socket) = socket.lock().unwrap().as_ref() {
+                command.env(VARIABLE, socket);
+            }
+            let output = command.args(args).output()?;
             Ok(mcp::Ran {
                 success: output.status.success(),
                 stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
                 stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
             })
         },
-        |name| let_in(&binary, name),
+        |name| let_in(&binary, name, admitting.lock().unwrap().as_deref()),
+        following,
         mcp::LET_GO_AFTER,
     )
     .map_err(|why| format!("mcp: {why}"))?;
     Ok(ExitCode::SUCCESS)
+}
+
+/// The desktop `domicile mcp` on stdio drives. It starts as [`VARIABLE`] says,
+/// and outlives that desktop as an agent's app does: when its socket stops
+/// answering, the tools drive the one desktop that answers instead. Among
+/// several it picks none, for the agent to name one; a desktop the agent
+/// moves to asks the user to let it in, as any does.
+struct Following {
+    /// What the tools' verbs get as [`VARIABLE`]; `None` until found.
+    socket: Arc<Mutex<Option<PathBuf>>>,
+    runtime_dir: Option<String>,
+}
+
+impl Following {
+    fn running(&self) -> Result<Vec<PathBuf>, String> {
+        running_desktops(self.runtime_dir.as_deref()).map_err(|why| why.to_string())
+    }
+
+    fn several(sockets: &[PathBuf]) -> String {
+        let listed: Vec<String> = sockets
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect();
+        format!(
+            "Several desktops are running: {}. Call ask_to_use_desktop with desktop set to the \
+             one the user means, and ask them if you cannot tell.",
+            listed.join(", ")
+        )
+    }
+}
+
+impl mcp::Desktops for Following {
+    fn check(&mut self) -> Result<Option<String>, String> {
+        let mut socket = self.socket.lock().unwrap();
+        let was = socket.clone();
+        if let Some(was) = &was {
+            if answers(was) {
+                return Ok(None);
+            }
+        }
+        match self.running()?.as_slice() {
+            [] => Err(match &was {
+                Some(was) => format!(
+                    "No desktop is running: nothing answers at {}, and no other desktop runs.",
+                    was.display()
+                ),
+                None => NotInADesktop::Nowhere.to_string(),
+            }),
+            // It answered the search after all: a slow answer, not a restart.
+            [only] if was.as_ref() == Some(only) => Ok(None),
+            [only] => {
+                *socket = Some(only.clone());
+                Ok(was.map(|was| {
+                    format!(
+                        "The desktop at {} is gone, so your tools now drive the one running, at \
+                         {}. The user is asked to let you in there.",
+                        was.display(),
+                        only.display()
+                    )
+                }))
+            }
+            several => Err(Self::several(several)),
+        }
+    }
+
+    fn choose(&mut self, socket: &str) -> Result<Option<String>, String> {
+        let chosen = PathBuf::from(socket);
+        if !answers(&chosen) {
+            let running = self.running()?;
+            return Err(match running.as_slice() {
+                [] => format!("No desktop answers at {socket}, and none other runs."),
+                [only] => format!(
+                    "No desktop answers at {socket}. The one running is at {}.",
+                    only.display()
+                ),
+                running => format!("No desktop answers at {socket}. {}", Self::several(running)),
+            });
+        }
+        let mut socket = self.socket.lock().unwrap();
+        if socket.as_ref() == Some(&chosen) {
+            return Ok(None);
+        }
+        *socket = Some(chosen.clone());
+        Ok(Some(format!(
+            "Your tools now drive the desktop at {}.",
+            chosen.display()
+        )))
+    }
 }
 
 /// Serves the Model Context Protocol over HTTP at `http`, each session's
@@ -1445,7 +1539,7 @@ fn agents_served_at(listener: std::net::TcpListener, base: String) -> Result<Exi
                     stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
                 })
             },
-            move |name| let_in(&admitting, name),
+            move |name| let_in(&admitting, name, None),
         )
     })
     .map_err(|why| format!("mcp: {why}"))?;
@@ -1549,9 +1643,14 @@ fn sign_in_dialog(
 }
 
 /// Runs `domicile agent name`, which asks the user to let it in, and holds
-/// the agent in for as long as this process runs.
-fn let_in(binary: &Path, name: &str) -> Result<mcp::Grant, String> {
-    let mut agent = Command::new(binary)
+/// the agent in for as long as this process runs. On the desktop at `socket`,
+/// or else the one [`VARIABLE`] names.
+fn let_in(binary: &Path, name: &str, socket: Option<&Path>) -> Result<mcp::Grant, String> {
+    let mut command = Command::new(binary);
+    if let Some(socket) = socket {
+        command.env(VARIABLE, socket);
+    }
+    let mut agent = command
         .args(["agent", name])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1608,8 +1707,7 @@ fn let_in(binary: &Path, name: &str) -> Result<mcp::Grant, String> {
 }
 
 fn listed(listing: Listing, json: bool) -> Result<ExitCode, String> {
-    let socket =
-        advertised(std::env::var(VARIABLE).ok().as_deref()).map_err(|why| why.to_string())?;
+    let socket = this_desktop().map_err(|why| why.to_string())?;
     let answer =
         ask(&socket, &listing.request(), Some(ANSWER_WITHIN)).map_err(|why| why.to_string())?;
     let printed = match (answer, json) {
@@ -1656,7 +1754,7 @@ const COMPLETE_WITHIN: Duration = Duration::from_millis(750);
 /// running desktop. Outside a desktop, or when it does not answer, those
 /// values are left out: completion prints nothing to the terminal it runs in.
 fn completed(words: &[String], current: &str) -> Completion {
-    let socket = advertised(std::env::var(VARIABLE).ok().as_deref()).ok();
+    let socket = this_desktop().ok();
     let asked = |request: Request| {
         socket
             .as_deref()
@@ -1732,8 +1830,7 @@ fn as_json(listed: &impl serde::Serialize) -> String {
 /// on stdin. Ends, removing it, when stdin does; fails when the desktop takes
 /// it away first.
 fn monitored(name: String, mode: MonitorMode) -> Result<ExitCode, String> {
-    let socket =
-        advertised(std::env::var(VARIABLE).ok().as_deref()).map_err(|why| why.to_string())?;
+    let socket = this_desktop().map_err(|why| why.to_string())?;
     let request = Request::VirtualMonitor {
         name,
         width: mode.size.0,
@@ -1769,8 +1866,7 @@ fn monitored(name: String, mode: MonitorMode) -> Result<ExitCode, String> {
 /// JSON line, then lists each line of stdin as what it did. Ends when stdin
 /// does, which lets it go; fails when the user refuses, or stops it first.
 fn admitted(name: String) -> Result<ExitCode, String> {
-    let socket =
-        advertised(std::env::var(VARIABLE).ok().as_deref()).map_err(|why| why.to_string())?;
+    let socket = this_desktop().map_err(|why| why.to_string())?;
     // As long as the user may take to decide.
     let (answer, held) = hold(
         &socket,
@@ -1825,8 +1921,7 @@ fn admitted(name: String) -> Result<ExitCode, String> {
 /// Prints what the running desktop says about `topics`, one JSON line each,
 /// until it stops or stdout closes.
 fn subscribed(topics: Vec<WatchTopic>) -> Result<ExitCode, String> {
-    let socket =
-        advertised(std::env::var(VARIABLE).ok().as_deref()).map_err(|why| why.to_string())?;
+    let socket = this_desktop().map_err(|why| why.to_string())?;
     let mut code = ExitCode::SUCCESS;
     let mut stdout = std::io::stdout().lock();
     listen(
@@ -3243,4 +3338,13 @@ fn tempdir() -> std::io::Result<std::path::PathBuf> {
     let mine = base.join(format!("domicile-{}", std::process::id()));
     std::fs::create_dir_all(&mine)?;
     Ok(mine)
+}
+
+/// The control socket of the desktop this command is for: [`advertised`] with
+/// this process's [`VARIABLE`] and `XDG_RUNTIME_DIR`.
+fn this_desktop() -> Result<PathBuf, NotInADesktop> {
+    advertised(
+        std::env::var(VARIABLE).ok().as_deref(),
+        std::env::var("XDG_RUNTIME_DIR").ok().as_deref(),
+    )
 }
