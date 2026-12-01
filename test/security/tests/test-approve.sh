@@ -152,7 +152,7 @@ expect "a fetch that fails says what git answered, and it still shows the diff" 
   "$(not_available env DOMICILE_GATE_REMOTE="file://$WORK/nowhere.git" | grep -q "Couldn't fetch the pull request from file://$WORK/nowhere.git" && echo yes || echo no)"
 expect "run from a checkout without the flake's gate checks, it runs the checkout's" "yes" \
   "$(printf 'n\n' | PATH="$WORK/bin:$PATH" env -u DOMICILE_GATE_FINDINGS "$ROOT/scripts/approve.sh" 7 2>/dev/null |
-    sed -e 's/\x1b\[[0-9;]*m//g' | grep -q '^── Why it needs your approval (1 policy change, 3 other findings) ─' && echo yes || echo no)"
+    sed -e 's/\x1b\[[0-9;]*m//g' | grep -q '^── Why it needs your approval (2 policy changes, 3 other findings) ─' && echo yes || echo no)"
 # The script alone, outside a checkout.
 mkdir -p "$WORK/lone/test/security/scripts"
 cp "$ROOT/scripts/approve.sh" "$WORK/lone/test/security/scripts/"
