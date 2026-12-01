@@ -16,9 +16,9 @@ const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
     },
     {
       glob: new Bun.Glob(
-        "{biome.json,turbo.json,bunfig.toml,renovate.json,.gitattributes,.gitmodules,**/.npmrc,test/architecture/*.json}",
+        "{turbo.json,bunfig.toml,renovate.json,.gitattributes,.gitmodules,**/.npmrc}",
       ),
-      why: "It configures the other checks, installs or updates.",
+      why: "It configures what CI runs, installs or updates.",
     },
     ...GENERATED.map(({ check }) => ({
       glob: new Bun.Glob(check),
@@ -27,18 +27,12 @@ const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
   ];
 
 /**
- * The keys of a package's policy that grant or bound what a package may do:
- * what it may use, the addresses it may name, and its layer and the
- * exceptions to it, which keep a package from reaching another's powers. Its
- * cluster reasons only explain code layout, so a change to them alone is not
- * held.
+ * The keys of a package's policy that grant what a package may do: what it may
+ * use and the addresses it may name. The gate holds only what could be a
+ * security problem, so its layer, layer exceptions and cluster reasons, which
+ * only say how code is laid out, change freely.
  */
-const POLICY_KEYS = [
-  "capabilities",
-  "endpoints",
-  "layer",
-  "layerExceptions",
-] as const;
+const POLICY_KEYS = ["capabilities", "endpoints"] as const;
 
 // A package's policy is the `policy` key of its package.json.
 const POLICY = new Bun.Glob("{package.json,**/package.json}");
@@ -80,16 +74,25 @@ export const policyFindings = (
 ): Finding[] =>
   contents
     .filter(({ path }) => isPolicyFile(path))
-    .filter(({ after, before }) => {
+    .flatMap(({ after, before, path }) => {
       const was = policyKeysOf(before);
       const is = policyKeysOf(after);
-      return was === undefined || is === undefined || was !== is;
-    })
-    .map(({ path }) => ({
-      path,
-      rule: "sensitive-path",
-      why: "It changes a package's policy: what it may use, every address it may name, or its layer, which the checks and the engine enforce.",
-    }));
+      if (was !== undefined && is !== undefined && was === is) {
+        return [];
+      }
+      // The policy keys, so an approval of them outlasts edits to the rest of
+      // the file; the whole file when either side does not parse.
+      return [
+        {
+          path,
+          ...(was === undefined || is === undefined
+            ? {}
+            : { subject: JSON.stringify([was, is]) }),
+          rule: "sensitive-path",
+          why: "It changes what a package may use or the addresses it may name, which the checks and the engine enforce.",
+        },
+      ];
+    });
 
 /** Flags every changed file, at its old or new path, that CI or the gate is built from. */
 export const sensitivePathFindings = (

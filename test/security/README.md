@@ -24,7 +24,7 @@ bun run turbo test --filter=@domicile-desktop/test-security
 
 | Rule | Flags |
 |---|---|
-| `sensitive-path` | A change to `.github/` (CI, its scripts and secrets' users), to `test/security/` (the gate), to a package's `package.json` `policy`'s `capabilities`, `endpoints`, `layer` or `layerExceptions` (what a package may use, name or depend on; its cluster reasons are free), to what configures the other checks, installs or updates (`biome.json`, `turbo.json`, `bunfig.toml`, `renovate.json`, `.npmrc`, `test/architecture/*.json`), or to the check that proves a generated file. |
+| `sensitive-path` | A change to `.github/` (CI, its scripts and secrets' users), to `test/security/` (the gate), to a package's `package.json` `policy`'s `capabilities` or `endpoints` (what a package may use or name), to what configures what CI runs, installs or updates (`turbo.json`, `bunfig.toml`, `renovate.json`, `.gitattributes`, `.gitmodules`, `.npmrc`), or to the check that proves a generated file. The gate holds only what could be a security problem: code-quality settings, such as lint rules, layers, cluster reasons or the clone baseline, change freely. |
 | `hidden-text` | A bidi control or an invisible character. |
 | `lookalike-url` | A URL whose host holds a character outside ASCII. |
 | `link-or-submodule` | A symlink or a submodule. |
@@ -57,15 +57,25 @@ nix run github:cprussin/domicile#approve -- <pull request>
   needs approval, as the gate's findings at that head grouped by rule, each
   rule with what to check (`src/rules.ts`); the files changed; and the diff.
   Then it signs `domicile-gate approve`, the repository, the pull request and
-  its head with your GPG key, and posts the signature as a comment.
+  the findings' fingerprint with your GPG key, and posts the signature as a
+  comment.
 - It finds them itself, without waiting on the gate's run: it fetches the pull
   request's commits into a partial clone under `~/.cache/domicile-approve`
   (commits and trees, and only the file contents the checks read) and runs
   `src/findings.ts`, the gate's own checks, against them with the policy of
   the flake it was run from: main, for `github:cprussin/domicile#approve`. If
   it can't, it says why and shows the diff alone.
-- A push voids it: the signature names the head. Except a write-back: see
-  below.
+- It lasts as long as what the findings judged (`src/held-fingerprint.ts`):
+  each finding's rule and path, and its subject, which is exactly what it
+  judged, such as the new dependency names or a package's policy keys before
+  and after, or else the file's contents at the merge base and at the head.
+  Merging the base branch in, fixing a conflict elsewhere, refreshing a hash or
+  changing code that no finding is about keeps it. A change to anything a
+  finding judged ends it, on either side: so does carrying the same change onto
+  a base where that file differs. The fingerprint names neither the head nor
+  the base, but the signature names the pull request, so it can't be reused on
+  another. A signature of a head, as approvals were signed before, still
+  approves that head, or a write-back on it: see below.
 - `approvers.txt` lists the primary key fingerprints that may approve. Their
   public keys are downloaded on each run, so an extended or new subkey needs no
   change here.
