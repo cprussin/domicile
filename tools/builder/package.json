@@ -26,17 +26,36 @@
   "license": "MIT",
   "name": "@domicile-desktop/builder",
   "policy": {
-    "capabilities": {
-      "network": "The shell dev server: serves the shell and passes Vite's hot updates to it over HTTP.",
-      "process": "Runs Bun again to build in a child process."
-    },
     "endpoints": {
       "http://shell": {
         "kind": "not-fetched",
         "why": "The builder's dev server parses each request's path against this placeholder base. Never fetched."
       }
     },
-    "layer": "sdk"
+    "eval": {
+      "import(await bundled(entry, domicile))": {
+        "files": {
+          "src/evaluate.ts": 1
+        },
+        "why": "Loads the shell entry it just bundled, to read its exports."
+      },
+      "import(module)": {
+        "files": {
+          "src/evaluate.ts": 1
+        },
+        "why": "Loads a shell's own build options file."
+      }
+    },
+    "layer": "sdk",
+    "network": "The shell dev server: serves the shell and passes Vite's hot updates to it over HTTP.",
+    "programs": {
+      "{}": {
+        "files": {
+          "src/main.ts": 1
+        },
+        "why": "Runs itself again (its own executable) for a sub-build."
+      }
+    }
   },
   "private": true,
   "scripts": {

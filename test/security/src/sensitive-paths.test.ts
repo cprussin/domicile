@@ -67,18 +67,18 @@ describe("policyFindings", () => {
     ]).length;
 
   it("holds a change to what a package may use or name", () => {
-    expect(flagged({}, { capabilities: { network: "w" } })).toBe(1);
+    expect(flagged({}, { network: "w" })).toBe(1);
     expect(
       flagged(
         { endpoints: { "https://a.test": { kind: "fetched", why: "a" } } },
         { endpoints: { "https://a.test": { kind: "opened", why: "a" } } },
       ),
     ).toBe(1);
-    expect(flagged(undefined, { capabilities: { process: "w" } })).toBe(1);
+    expect(flagged(undefined, { programs: { git: { why: "w" } } })).toBe(1);
     expect(
       flagged(
-        { capabilities: { process: "w" } },
-        { capabilities: { process: "x" } },
+        { programs: { git: { why: "w" } } },
+        { programs: { git: { why: "x" } } },
       ),
     ).toBe(1);
     expect(
@@ -90,8 +90,8 @@ describe("policyFindings", () => {
   });
 
   it("lets a removal through, and holds what comes with it", () => {
-    expect(flagged({ capabilities: { process: "w" } }, undefined)).toBe(0);
-    expect(flagged({ capabilities: { process: "w" } }, {})).toBe(0);
+    expect(flagged({ programs: { git: { why: "w" } } }, undefined)).toBe(0);
+    expect(flagged({ programs: { git: { why: "w" } } }, {})).toBe(0);
     expect(
       flagged(
         { endpoints: { "https://a.test": { kind: "fetched", why: "a" } } },
@@ -106,8 +106,8 @@ describe("policyFindings", () => {
     ).toBe(0);
     expect(
       flagged(
-        { capabilities: { network: "w", process: "w" } },
-        { capabilities: { environment: "w", network: "w" } },
+        { programs: { git: { why: "w" }, ls: { why: "w" } } },
+        { env: { HOME: { why: "w" } }, programs: { git: { why: "w" } } },
       ),
     ).toBe(1);
   });
@@ -116,12 +116,12 @@ describe("policyFindings", () => {
     const subject = (before: object) =>
       policyFindings([
         {
-          after: policy({ capabilities: { network: "w" } }),
+          after: policy({ programs: { git: { why: "w" } } }),
           before: policy(before),
           path: "apps/history/package.json",
         },
       ])[0]?.subject;
-    expect(subject({})).toBe(subject({ capabilities: { process: "w" } }));
+    expect(subject({})).toBe(subject({ programs: { ls: { why: "w" } } }));
   });
 
   it("holds a change to what a package's code uses, by name", () => {
@@ -153,10 +153,7 @@ describe("policyFindings", () => {
       flagged({ typeClusterReasons: { A: "x" } }, { typeClusterReasons: {} }),
     ).toBe(0);
     expect(
-      flagged(
-        { capabilities: { network: "w" }, layer: "app" },
-        { capabilities: { network: "w" }, layer: "app" },
-      ),
+      flagged({ layer: "app", network: "w" }, { layer: "app", network: "w" }),
     ).toBe(0);
     expect(flagged(undefined, { clusterReason: "one app" })).toBe(0);
   });

@@ -6,8 +6,13 @@
   "license": "MIT",
   "name": "@domicile-desktop/xdg",
   "policy": {
-    "capabilities": {
-      "environment": "Reads the XDG base directory variables."
+    "env": {
+      "{}": {
+        "files": {
+          "src/base_dirs.rs": 1
+        },
+        "why": "Reads the XDG base directory variables (XDG_DATA_HOME, XDG_CONFIG_HOME, XDG_STATE_HOME, XDG_CACHE_HOME, XDG_RUNTIME_DIR) by name."
+      }
     },
     "layer": "platform"
   },

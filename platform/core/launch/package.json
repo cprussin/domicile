@@ -6,11 +6,6 @@
   "license": "MIT",
   "name": "@domicile-desktop/launch",
   "policy": {
-    "capabilities": {
-      "environment": "Reads XDG_RUNTIME_DIR, XDG_SESSION_ID and PATH to find the desktop and the programs it starts.",
-      "network": "domicile serves its agents' MCP endpoint on a local port, or the address the user configures.",
-      "process": "Starts the compositor and its services, and runs journalctl, curl and the desktop's own commands for domicile's subcommands; xdg-open and xdg-email hand off to domicile open."
-    },
     "endpoints": {
       "http://{}": {
         "files": {
@@ -31,7 +26,54 @@
         "why": "Help text telling the user where to open a trace file. Never fetched."
       }
     },
-    "layer": "platform"
+    "env": {
+      "{}": {
+        "files": {
+          "src/bin/domicile-open-url.rs": 1,
+          "src/bin/domicile.rs": 18,
+          "src/components.rs": 1,
+          "src/electron_wrapper.rs": 1
+        },
+        "why": "Reads the XDG base directory variables and the session variables it hands to services, through shared helpers."
+      },
+      "DOMICILE_ELECTRON_BASH": {
+        "why": "The bash that runs a recorded Electron wrapper script; only the package sets it."
+      },
+      "DOMICILE_ELECTRON_LAUNCH": {
+        "why": "Where an Electron app's wrapper records its launch; only the wrapper sets it."
+      },
+      "PATH": {
+        "why": "Finds programs the user names, and passes PATH on to them."
+      },
+      "XDG_RUNTIME_DIR": {
+        "why": "Finds the desktop's sockets."
+      },
+      "XDG_SESSION_ID": {
+        "why": "Tells which login session it starts the desktop in."
+      }
+    },
+    "layer": "platform",
+    "network": "domicile serves its agents' MCP endpoint on a local port, or the address the user configures.",
+    "programs": {
+      "{}": {
+        "files": {
+          "src/bin/domicile-xdg-email.rs": 1,
+          "src/bin/domicile-xdg-open.rs": 1,
+          "src/bin/domicile.rs": 10,
+          "src/components.rs": 1,
+          "src/electron_wrapper.rs": 3,
+          "src/idle_inhibit.rs": 1,
+          "src/supervise.rs": 1
+        },
+        "why": "Starts the desktop's services and recorder named in the config, and hands links to the domicile command next to its own executable."
+      },
+      "curl": {
+        "why": "Fetches a site's page to install it as an app, for domicile install."
+      },
+      "journalctl": {
+        "why": "Reads the desktop's recent log for domicile log and bug reports."
+      }
+    }
   },
   "private": true,
   "version": "0.0.0"

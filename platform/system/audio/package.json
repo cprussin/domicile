@@ -53,8 +53,13 @@
   },
   "policy": {
     "layer": "system",
-    "capabilities": {
-      "process": "Runs pactl and its meters to read and change sound devices and levels."
+    "programs": {
+      "pactl": {
+        "why": "Reads and sets volumes and devices, and follows their changes, through PulseAudio's pactl."
+      },
+      "parec": {
+        "why": "Reads audio levels for the sound panel's meters."
+      }
     }
   },
   "private": false,
