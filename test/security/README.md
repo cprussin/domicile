@@ -36,7 +36,7 @@ bun run turbo test --filter=@domicile-desktop/test-security
 
 | Rule | Flags |
 |---|---|
-| `sensitive-path` | A change to `.github/` (CI, its scripts and secrets' users), to `test/security/` (the gate), to a package's `package.json` `policy`'s `endpoints`, `files`, `env`, `programs`, `eval`, `globals` or `network` (what a package may use, name or hold unreadable), to what configures what CI runs, installs or updates (`turbo.json`, `bunfig.toml`, `renovate.json`, `.gitattributes`, `.gitmodules`, `.npmrc`), or to the check that proves a generated file. Code-quality settings, such as lint rules, layers, cluster reasons or the clone baseline, are not security policy and change freely. |
+| `sensitive-path` | A change to `.github/` (CI, its scripts and secrets' users), to `test/security/` (the gate), an entry added to, or changed in, a package's `package.json` `policy`'s `endpoints`, `files`, `env`, `programs`, `eval`, `globals` or `network` (what a package may use, name or hold unreadable; an entry only removed goes through), to what configures what CI runs, installs or updates (`turbo.json`, `bunfig.toml`, `renovate.json`, `.gitattributes`, `.gitmodules`, `.npmrc`), or to the check that proves a generated file. Code-quality settings, such as lint rules, layers, cluster reasons or the clone baseline, are not security policy and change freely. |
 | `engine-footprint` | An engine patch that edits a Chromium directory not in `engine-footprint.json`. |
 | `engine-network` | An engine patch that edits Chromium's network, sync, crash, metrics, update or sign-in code. |
 | `dynamic-code` | An added `eval(`, `new Function(` or shell `eval` in a file no syntax reader parses, such as a shell script. In TypeScript, JavaScript, Rust and C++ the policy's `eval` list covers it instead. |
@@ -79,6 +79,8 @@ are not read for the line rules.
 
 ```sh
 nix run github:cprussin/domicile#approve -- <pull request>
+# or, from a checkout after `bun install`:
+test/security/scripts/approve.sh <pull request>
 ```
 
 - Shows, in order (`src/approve-view.ts`): the pull request's title, author
@@ -104,7 +106,8 @@ nix run github:cprussin/domicile#approve -- <pull request>
   request's commits into a partial clone under `~/.cache/domicile-approve`
   (commits and trees, and only the file contents the checks read) and runs
   `src/findings.ts`, the gate's own checks, against them with the policy of
-  the flake it was run from: main, for `github:cprussin/domicile#approve`. If
+  the flake it was run from: main, for `github:cprussin/domicile#approve`, or
+  of the checkout `scripts/approve.sh` is in. If
   it can't, it says why and shows GitHub's diff alone.
 - It lasts as long as what the findings judged (`src/held-fingerprint.ts`):
   each finding's rule and path, and its subject, which is exactly what it
