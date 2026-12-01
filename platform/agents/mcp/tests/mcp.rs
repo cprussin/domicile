@@ -9,7 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use domicile_atspi::MOST;
-use domicile_mcp::{serve, Grant, Ran, LET_GO_AFTER};
+use domicile_mcp::{serve, serve_following, Desktops, Grant, Ran, LET_GO_AFTER};
 use domicile_protocol::{AgentReach, AgentWindow, WindowKind};
 use serde_json::{json, Value};
 
@@ -121,11 +121,14 @@ fn initialize_names_the_server_and_offers_tools() {
     for tool in [
         "list_windows",
         "browser_snapshot",
+        "browser_text",
         "app_snapshot",
         "screenshot",
     ] {
         assert!(instructions.contains(tool), "{instructions}");
     }
+    // Agents take the fewest steps and the smallest answers to read a page.
+    assert!(instructions.contains("search address"), "{instructions}");
     // Agents let go whenever they wait on anything else, so the user's bar
     // never shows an agent that isn't working.
     assert!(
@@ -225,6 +228,7 @@ fn tools_list_describes_each_tool() {
             "key",
             "type_text",
             "browser_snapshot",
+            "browser_text",
             "browser_click",
             "browser_drag",
             "browser_scroll",
@@ -2236,7 +2240,7 @@ fn a_browser_snapshot_of_a_huge_page_is_cut_and_says_how_to_read_on() {
     assert_eq!(text.lines().count(), MOST + 1);
     assert!(
         text.ends_with(&format!(
-            "… cut at {MOST} elements: read on with browser_snapshot's from {MOST}\n"
+            "… cut after {MOST} elements: read on with browser_snapshot's from {MOST}\n"
         )),
         "{text}"
     );
@@ -2644,5 +2648,327 @@ fn key_and_type_text_take_a_window_they_name_with_the_agents_keyboard() {
     assert_eq!(
         ran_for("key", json!({"chord": "Return"})),
         ["key", "--agent", "7", "Return"]
+    );
+}
+
+/// Desktops that answer each check from `checks`, in order, and each choice
+/// with a sentence naming it, noting what was asked of them.
+struct Scripted {
+    checks: std::collections::VecDeque<Result<Option<String>, String>>,
+    asked: Rc<RefCell<Vec<String>>>,
+}
+
+impl Desktops for Scripted {
+    fn check(&mut self) -> Result<Option<String>, String> {
+        self.asked.borrow_mut().push("check".to_string());
+        self.checks.pop_front().unwrap_or(Ok(None))
+    }
+
+    fn choose(&mut self, socket: &str) -> Result<Option<String>, String> {
+        self.asked.borrow_mut().push(format!("choose {socket}"));
+        Ok(Some(format!("Now at {socket}.")))
+    }
+}
+
+/// [`served`] with `desktops` picking the desktop, counting each time the
+/// user is asked to let the agent in.
+fn served_following(
+    requests: &[Value],
+    domicile: impl FnMut(&[String]) -> io::Result<Ran>,
+    desktops: Scripted,
+) -> (Vec<Value>, usize) {
+    let input: String = requests
+        .iter()
+        .map(|request| format!("{request}\n"))
+        .collect();
+    let mut output = Vec::new();
+    let admitted = Cell::new(0);
+    serve_following(
+        Cursor::new(input.into_bytes()),
+        &mut output,
+        domicile,
+        |_| {
+            admitted.set(admitted.get() + 1);
+            Ok(reaching(AgentReach::Desk).0)
+        },
+        desktops,
+        LET_GO_AFTER,
+    )
+    .unwrap();
+    let replies = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    (replies, admitted.get())
+}
+
+fn parts(reply: &Value) -> Vec<String> {
+    reply["result"]["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|part| part["text"].as_str().unwrap_or_default().to_string())
+        .collect()
+}
+
+#[test]
+fn a_desktop_that_went_away_is_followed_and_its_user_asked_again() {
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let desktops = Scripted {
+        checks: [
+            Ok(None),
+            Ok(Some("The desktop moved.".to_string())),
+            Ok(None),
+        ]
+        .into(),
+        asked: Rc::clone(&asked),
+    };
+    let (replies, admitted) = served_following(
+        &[
+            call("theme", json!({})),
+            call("theme", json!({})),
+            call("theme", json!({})),
+        ],
+        |_| printed("light\n"),
+        desktops,
+    );
+    assert_eq!(replies[0]["result"]["isError"], false);
+    // Said once, first, on the call that found the desktop gone.
+    assert_eq!(parts(&replies[1])[0], "The desktop moved.");
+    assert_eq!(parts(&replies[2]), ["light\n"]);
+    // The grant was the old desktop's: the new one asks for its own.
+    assert_eq!(admitted, 2);
+    assert_eq!(*asked.borrow(), ["check", "check", "check"]);
+}
+
+#[test]
+fn no_tool_runs_while_no_desktop_is_found() {
+    let desktops = Scripted {
+        checks: [Err("Several desktops are running: a, b.".to_string())].into(),
+        asked: Rc::new(RefCell::new(Vec::new())),
+    };
+    let (replies, admitted) = served_following(&[call("theme", json!({}))], never_run, desktops);
+    assert_eq!(replies[0]["result"]["isError"], true);
+    assert_eq!(parts(&replies[0]), ["Several desktops are running: a, b."]);
+    assert_eq!(admitted, 0);
+}
+
+#[test]
+fn ask_to_use_desktop_moves_to_the_desktop_it_names() {
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let desktops = Scripted {
+        checks: [].into(),
+        asked: Rc::clone(&asked),
+    };
+    let (replies, admitted) = served_following(
+        &[
+            call("theme", json!({})),
+            call("ask_to_use_desktop", json!({"desktop": "/run/b.sock"})),
+            call("ask_to_use_desktop", json!({"desktop": 7})),
+        ],
+        |_| printed("light\n"),
+        desktops,
+    );
+    let moved = parts(&replies[1]);
+    assert_eq!(moved[0], "Now at /run/b.sock.");
+    assert!(moved[1].contains("let"), "{moved:?}");
+    assert_eq!(replies[1]["result"]["isError"], false);
+    assert_eq!(admitted, 2);
+    assert_eq!(replies[2]["result"]["isError"], true);
+    assert_eq!(*asked.borrow(), ["check", "choose /run/b.sock"]);
+}
+
+#[test]
+fn letting_go_asks_no_desktop() {
+    let desktops = Scripted {
+        checks: [Err("unreachable".to_string())].into(),
+        asked: Rc::new(RefCell::new(Vec::new())),
+    };
+    let (replies, _) = served_following(
+        &[call("stop_using_desktop", json!({}))],
+        never_run,
+        desktops,
+    );
+    assert_eq!(replies[0]["result"]["isError"], false);
+}
+
+#[test]
+fn a_server_in_its_own_desktop_moves_to_no_other() {
+    let replies = served(
+        &[call(
+            "ask_to_use_desktop",
+            json!({"desktop": "/run/b.sock"}),
+        )],
+        never_run,
+    );
+    assert_eq!(replies[0]["result"]["isError"], true);
+}
+
+/// An accessibility tree of a page holding `paragraphs`, each a paragraph
+/// whose one text is the paragraph.
+fn paragraphs(paragraphs: &[String]) -> Value {
+    let mut nodes = vec![json!({
+        "nodeId": "root", "ignored": false, "role": {"value": "RootWebArea"},
+        "name": {"value": "Long"},
+        "childIds": (0..paragraphs.len()).map(|index| format!("p{index}")).collect::<Vec<_>>(),
+        "backendDOMNodeId": 1,
+    })];
+    for (index, paragraph) in paragraphs.iter().enumerate() {
+        nodes.push(
+            json!({"nodeId": format!("p{index}"), "ignored": false, "role": {"value": "paragraph"},
+                          "childIds": [format!("t{index}")], "backendDOMNodeId": 1000 + index}),
+        );
+        nodes.push(json!({"nodeId": format!("t{index}"), "ignored": false, "role": {"value": "StaticText"},
+                          "name": {"value": paragraph}, "childIds": [], "backendDOMNodeId": 5000 + index}));
+    }
+    json!({ "nodes": nodes })
+}
+
+#[test]
+fn browser_text_reads_a_pages_words_a_line_a_block_with_headings_and_items_marked() {
+    let tree = json!({"nodes": [
+        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "name": {"value": "Rust"}, "childIds": ["2", "4", "9", "20"], "backendDOMNodeId": 1},
+        {"nodeId": "2", "ignored": false, "role": {"value": "heading"}, "name": {"value": "History"},
+         "properties": [{"name": "level", "value": {"type": "integer", "value": 2}}], "childIds": ["3"], "backendDOMNodeId": 2},
+        {"nodeId": "3", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "History"}, "childIds": [], "backendDOMNodeId": 3},
+        {"nodeId": "4", "ignored": false, "role": {"value": "paragraph"}, "childIds": ["5", "6", "8"], "backendDOMNodeId": 4},
+        {"nodeId": "5", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "Rust is a "}, "childIds": [], "backendDOMNodeId": 5},
+        {"nodeId": "6", "ignored": false, "role": {"value": "link"}, "name": {"value": "language"}, "childIds": ["7"], "backendDOMNodeId": 6},
+        {"nodeId": "7", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "language"}, "childIds": ["70"], "backendDOMNodeId": 7},
+        {"nodeId": "70", "ignored": false, "role": {"value": "InlineTextBox"}, "name": {"value": "language"}, "childIds": []},
+        {"nodeId": "8", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "  first  released in 2015."}, "childIds": [], "backendDOMNodeId": 8},
+        {"nodeId": "9", "ignored": false, "role": {"value": "list"}, "childIds": ["10", "13"], "backendDOMNodeId": 9},
+        {"nodeId": "10", "ignored": false, "role": {"value": "listitem"}, "childIds": ["11", "12"], "backendDOMNodeId": 10},
+        {"nodeId": "11", "ignored": false, "role": {"value": "ListMarker"}, "name": {"value": "• "}, "childIds": [], "backendDOMNodeId": 11},
+        {"nodeId": "12", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "Cargo"}, "childIds": [], "backendDOMNodeId": 12},
+        {"nodeId": "13", "ignored": false, "role": {"value": "listitem"}, "childIds": ["14"], "backendDOMNodeId": 13},
+        {"nodeId": "14", "ignored": false, "role": {"value": "paragraph"}, "childIds": ["15"], "backendDOMNodeId": 14},
+        {"nodeId": "15", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "Clippy"}, "childIds": [], "backendDOMNodeId": 15},
+        {"nodeId": "20", "ignored": true, "role": {"value": "none"}, "childIds": ["21", "22"], "backendDOMNodeId": 20},
+        {"nodeId": "21", "ignored": true, "role": {"value": "StaticText"}, "name": {"value": "hidden"}, "childIds": [], "backendDOMNodeId": 21},
+        {"nodeId": "22", "ignored": false, "role": {"value": "table"}, "childIds": ["23"], "backendDOMNodeId": 22},
+        {"nodeId": "23", "ignored": false, "role": {"value": "row"}, "childIds": ["24", "26"], "backendDOMNodeId": 23},
+        {"nodeId": "24", "ignored": false, "role": {"value": "cell"}, "childIds": ["25"], "backendDOMNodeId": 24},
+        {"nodeId": "25", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "1.0"}, "childIds": [], "backendDOMNodeId": 25},
+        {"nodeId": "26", "ignored": false, "role": {"value": "cell"}, "childIds": ["27"], "backendDOMNodeId": 26},
+        {"nodeId": "27", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "2015"}, "childIds": [], "backendDOMNodeId": 27}
+    ]});
+    let mut ran = Vec::new();
+    let replies = served(
+        &[call("browser_text", json!({"window": "w1"}))],
+        page(&[("Accessibility.getFullAXTree", tree)], &mut ran),
+    );
+    assert_eq!(
+        ran,
+        [
+            ("Domicile.loading".to_string(), json!({})),
+            ("Accessibility.getFullAXTree".to_string(), json!({}))
+        ]
+    );
+    assert_eq!(replies[0]["result"]["isError"], false);
+    assert_eq!(
+        replies[0]["result"]["content"][0]["text"],
+        "## History\n\
+         Rust is a language first released in 2015.\n\
+         - Cargo\n\
+         - Clippy\n\
+         1.0 | 2015\n"
+    );
+}
+
+#[test]
+fn browser_text_of_a_long_page_is_cut_at_a_line_and_says_how_to_read_on() {
+    // A hundred lines of 1,000 characters and a line break each.
+    let lines: Vec<String> = (0..100)
+        .map(|index| format!("{index:04}{}", "a".repeat(996)))
+        .collect();
+    let replies = served(
+        &[
+            call("browser_text", json!({"window": "w1"})),
+            call("browser_text", json!({"window": "w1", "from": 49_049})),
+            call("browser_text", json!({"window": "w1", "from": 100_100})),
+        ],
+        changing_page(vec![paragraphs(&lines)]),
+    );
+    let first = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(first.starts_with("0000a"), "{first}");
+    assert!(
+        first.ends_with(&format!(
+            "{}\n… cut at character 49049 of 100100: read on with browser_text's from 49049\n",
+            lines[48]
+        )),
+        "{first}"
+    );
+    let second = replies[1]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(second.starts_with("0049a"), "{second}");
+    assert!(
+        second.ends_with("read on with browser_text's from 98098\n"),
+        "{second}"
+    );
+    assert_eq!(
+        replies[2]["result"]["content"][0]["text"],
+        "… it holds 100100 characters, so none from 100100\n"
+    );
+}
+
+#[test]
+fn browser_text_of_the_shell_is_refused_for_browser_snapshot() {
+    let replies = served(
+        &[call("browser_text", json!({"window": "shell"}))],
+        never_run,
+    );
+    assert_eq!(replies[0]["result"]["isError"], true);
+    assert!(
+        texts(&replies[0]).contains("browser_snapshot"),
+        "{}",
+        texts(&replies[0])
+    );
+}
+
+#[test]
+fn a_browser_snapshot_too_long_to_read_at_once_is_cut_and_reads_on() {
+    let names: Vec<String> = (0..400)
+        .map(|index| format!("{index:04}{}", "b".repeat(196)))
+        .collect();
+    let replies = served(
+        &[call("browser_snapshot", json!({"window": "w1"}))],
+        changing_page(vec![paragraphs(&names)]),
+    );
+    let text = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.len() < 60_000, "{} bytes", text.len());
+    let last = text.lines().last().unwrap();
+    let from: usize = last
+        .strip_prefix("… cut after ")
+        .and_then(|rest| rest.split_once(" elements: read on with browser_snapshot's from "))
+        .map(|(after, from)| {
+            assert_eq!(after, from, "{last}");
+            from.parse().unwrap()
+        })
+        .unwrap_or_else(|| panic!("{last}"));
+    assert!(from < MOST, "{last}");
+    assert_eq!(text.lines().count(), from + 1, "{text}");
+}
+
+#[test]
+fn a_browser_snapshot_says_which_fields_are_invalid() {
+    let tree = json!({"nodes": [
+        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "name": {"value": "Order"}, "childIds": ["2", "3"], "backendDOMNodeId": 1},
+        {"nodeId": "2", "ignored": false, "role": {"value": "textbox"}, "name": {"value": "Email"},
+         "properties": [{"name": "invalid", "value": {"type": "token", "value": "true"}}, {"name": "required", "value": {"type": "boolean", "value": true}}],
+         "childIds": [], "backendDOMNodeId": 2},
+        {"nodeId": "3", "ignored": false, "role": {"value": "textbox"}, "name": {"value": "Name"},
+         "properties": [{"name": "invalid", "value": {"type": "token", "value": "false"}}],
+         "childIds": [], "backendDOMNodeId": 3}
+    ]});
+    let replies = served(
+        &[call("browser_snapshot", json!({"window": "w1"}))],
+        page(&[("Accessibility.getFullAXTree", tree)], &mut Vec::new()),
+    );
+    assert_eq!(
+        replies[0]["result"]["content"][0]["text"],
+        "- RootWebArea \"Order\" [ref=1]\n  \
+         - textbox \"Email\" [ref=2] invalid required\n  \
+         - textbox \"Name\" [ref=3]\n"
     );
 }

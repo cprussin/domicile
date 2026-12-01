@@ -735,6 +735,15 @@ without asking until you forget it in Settings › Agents or with
 `forget-agent`. **Change** in the bar asks again; what you pick applies from
 the agent's next call. See [AGENTS.md](AGENTS.md).
 
+An agent's app usually outlives the desktop: restart Domicile and the server
+still has the old desktop's `DOMICILE_SOCK`. Before each tool, it checks that
+desktop still answers. When it does not, the tools drive the one desktop that
+answers in `$XDG_RUNTIME_DIR` instead, and the agent is told so in that tool's
+answer. You are asked to let it in there, as on any desktop. With several
+desktops running it picks none: the tool's error lists their sockets, and the
+agent names one with `ask_to_use_desktop`'s `desktop`. `domicile mcp --http`
+runs in the desktop it drives and never moves.
+
 Each tool runs a verb and answers what it printed, or its error:
 
 | Tool | Runs |
@@ -751,7 +760,8 @@ Each tool runs a verb and answers what it printed, or its error:
 | `drag` | `drag`, with both points scaled the same way |
 | `scroll` | `pointer`, then `scroll` |
 | `key`, `type_text` | `key [--window <window>] <chord>`, `type [--window <window>] <text>` |
-| `browser_snapshot` | `devtools --window <window> Accessibility.getFullAXTree` once `Domicile.loading` answers the page loaded, then the same for each view the window holds, answered as an outline of the page and each view, one element a line with its ref. A view's refs are `<view>:<element>`. Past 1,500 elements a tree is cut; `from` skips that many elements, `ref` reads one element and what it holds, and `view` one view. For `shell`, then `DOMSnapshot.captureSnapshot` and `list-windows --json`: what the shell marks `data-domicile-private`, and any name or value holding a private window's title or address, reads "(hidden: private window)" |
+| `browser_snapshot` | `devtools --window <window> Accessibility.getFullAXTree` once `Domicile.loading` answers the page loaded, then the same for each view the window holds, answered as an outline of the page and each view, one element a line with its ref. A view's refs are `<view>:<element>`. Past 1,500 elements or 50,000 bytes a tree is cut; `from` skips that many elements, `ref` reads one element and what it holds, and `view` one view. For `shell`, then `DOMSnapshot.captureSnapshot` and `list-windows --json`: what the shell marks `data-domicile-private`, and any name or value holding a private window's title or address, reads "(hidden: private window)" |
+| `browser_text` | `devtools --window <window> [--view <view>] Accessibility.getFullAXTree` once `Domicile.loading` answers the page loaded, answered as plain text: a line for each paragraph, list item and table row, a heading's level in #s, a list item after "- ", and cells split by " \| ", with no refs. Past 50,000 characters it is cut at a line; `from` skips that many characters. Refused for `shell` |
 | `browser_click` | `devtools` scrolling the element into view, finding its box, and clicking its middle; or, given `at`, pressing at that point of the page, in `browser_screenshot`'s pixels, with `button` and `count`. Then `focus-window --agent` on the window, unless it clicked in a view, so `key` and `type_text` type there; when the window can't have the agent's keyboard, the answer says why |
 | `browser_drag` | `devtools` pressing at `from`, moving to `to` in steps, and letting go |
 | `browser_scroll` | `devtools` turning the wheel at `at` by `by` |
