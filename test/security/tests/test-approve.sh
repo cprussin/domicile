@@ -53,7 +53,9 @@ cat > "$WORK/bin/gh" <<STUB
 #!/usr/bin/env bash
 case "\$1 \$2" in
   ("pr view") printf '{"headRefOid":"$HEAD_SHA","baseRefName":"main","title":"Add a \\\\u001b[8mthing","body":"It adds the thing.\\\\r","author":{"login":"someone"}}\n' ;;
-  ("api -H") printf '%s\n' "\$*" >> "$WORK/diffs"; printf 'the diff\n+added \033[8mhidden\r\n' ;;
+  ("api -H") printf '%s\n' "\$*" >> "$WORK/diffs"; printf 'the diff\n+added \033[8mhidden\r\n'
+    # A diff longer than a pipe holds, for a pager quit before its end.
+    [ ! -e "$WORK/long" ] || seq 200000 ;;
   ("api --paginate") printf 'a.ts\n' ;;
   ("pr comment") shift 2; printf '%s\n' "\$@" > "$WORK/comment" ;;
   (*) echo "unexpected gh \$*" >&2; exit 1 ;;
@@ -111,6 +113,18 @@ expect "a fetch that fails says what git answered, and it still shows the diff" 
   "$(not_available env DOMICILE_GATE_REMOTE="file://$WORK/nowhere.git" | grep -q "Couldn't fetch the pull request from file://$WORK/nowhere.git" && echo yes || echo no)"
 expect "run without the flake's gate checks, it says how to get them" "yes" \
   "$(not_available env -u DOMICILE_GATE_FINDINGS | grep -q 'run it with nix run' && echo yes || echo no)"
+
+# Quitting the pager before the end of a long diff still asks to sign.
+printf '#!/usr/bin/env bash\nread -r line\n' > "$WORK/bin/quitter"
+chmod +x "$WORK/bin/quitter"
+touch "$WORK/long"
+printf 'y\n' | PAGER=quitter PATH="$WORK/bin:$PATH" "$ROOT/scripts/approve.sh" 7 > /dev/null 2>&1
+rm "$WORK/long"
+expect "quitting the pager early still asks to sign" "yes" "$([ -e "$WORK/comment" ] && echo yes || echo no)"
+rm -f "$WORK/comment"
+expect "a PAGER with arguments works, as in git" "yes" \
+  "$(printf 'n\n' | PAGER="sed -n 1p" PATH="$WORK/bin:$PATH" "$ROOT/scripts/approve.sh" 7 2>/dev/null \
+    | grep -q '^Sign an approval\|#7' && echo yes || echo no)"
 
 printf 'y\n' | PATH="$WORK/bin:$PATH" "$ROOT/scripts/approve.sh" 7 > /dev/null 2>&1
 sed -n '/BEGIN PGP SIGNATURE/,/END PGP SIGNATURE/p' "$WORK/comment" > "$WORK/sig.asc"
