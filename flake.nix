@@ -912,7 +912,7 @@
         dontFixup = true;
         outputHashMode = "recursive";
         outputHashAlgo = "sha256";
-        outputHash = "sha256-usWHoo4+B7dsZLShZbCHv2RrFUwi3ErCzyWnlV7jqgM=";
+        outputHash = "sha256-mM+pJtRkK1fHkkoi1SkEbC2Wt90vHGBXatACSLu8Yb4=";
       };
 
 
