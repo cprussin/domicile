@@ -1,0 +1,7 @@
+# @domicile-desktop/launch
+
+## 0.0.1
+
+### Patch Changes
+
+- 188ac8e: The flake builds `.#domicile` with the scripts the distribution packages use (`distro/binaries.sh`, `distro/build-workspace.sh`, `distro/stage.sh`), and each package's Nix recipe lives beside it. `test/security/scripts/approve.sh` runs from a checkout without Nix.
