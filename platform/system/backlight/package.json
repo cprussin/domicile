@@ -77,8 +77,10 @@
   },
   "policy": {
     "layer": "system",
-    "capabilities": {
-      "process": "Runs udevadm monitor to hear brightness changes."
+    "programs": {
+      "udevadm": {
+        "why": "Follows brightness changes from the kernel."
+      }
     }
   },
   "private": false,

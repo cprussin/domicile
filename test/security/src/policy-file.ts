@@ -3,18 +3,21 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
-import { CAPABILITIES } from "./capabilities";
 import type { PackagePolicy, Policy } from "./policy";
 import { runCommand } from "./run-command";
 
 /**
  * Each package's policy is the `policy` key of the manifest of this name at the
  * package's root: its layer and clusters, which test/architecture checks, and
- * the capabilities its shipped code uses and every network address it names,
- * which the gate checks and the engine's choke point will read at run time.
+ * what its code uses and every network address it names, which the gate
+ * checks and the engine will read at run time.
  * See docs/PACKAGE-POLICY.md.
  */
 export const POLICY_FILE = "package.json";
+
+/** The path of the package.json holding the policy of the package at `root`. */
+export const manifestOf = (root: string): string =>
+  root === "." ? POLICY_FILE : `${root}/${POLICY_FILE}`;
 
 /** What a desktop does with an endpoint. */
 export const KINDS = [
@@ -31,7 +34,6 @@ const FILES = z.record(z.string(), z.number().int().positive());
  * One of the lists of what a package's code uses (`env`, `programs`, `eval`,
  * `globals`; see ./uses): each entry with why. A name built at run time is
  * `{}`, and it, an `eval` and a `globals` entry list each file using them.
- * Read and shown by approve; not yet enforced, which `capabilities` still is.
  */
 const LIST = z
   .record(
@@ -42,9 +44,6 @@ const LIST = z
 
 /** One package's policy. See `PackagePolicy` in ./policy. */
 export const PACKAGE_POLICY = z.strictObject({
-  // Each capability with why the package needs it: empty only for one the
-  // generator added, which the tree test refuses until someone says why.
-  capabilities: z.partialRecord(z.enum(CAPABILITIES), z.string()).optional(),
   // test/architecture's: written by hand, kept as they are here.
   clusterReason: z.string().optional(),
   endpoints: z
@@ -130,12 +129,12 @@ export const readPolicyAt = async (
   );
   const policies = await Promise.all(
     roots
-      .filter((root) => files.has(`${root}/${POLICY_FILE}`))
+      .filter((root) => files.has(manifestOf(root)))
       .map(async (root): Promise<[string, PackagePolicy][]> => {
         const text = await runCommand([
           "git",
           "show",
-          `${commit}:${root}/${POLICY_FILE}`,
+          `${commit}:${manifestOf(root)}`,
         ]);
         let json: unknown;
         try {

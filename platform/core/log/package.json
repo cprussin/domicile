@@ -6,9 +6,19 @@
   "license": "MIT",
   "name": "@domicile-desktop/log",
   "policy": {
-    "capabilities": {
-      "environment": "Reads XDG_RUNTIME_DIR to find the desk's log, and JOURNAL_STREAM to tell whether its stderr is the journal.",
-      "process": "Points a child process's output at the journal before its caller starts it; it starts nothing itself."
+    "env": {
+      "{}": {
+        "files": {
+          "src/desk.rs": 1
+        },
+        "why": "Reads XDG_RUNTIME_DIR through a named constant."
+      },
+      "JOURNAL_STREAM": {
+        "why": "Tells whether its output goes to the systemd journal."
+      },
+      "XDG_RUNTIME_DIR": {
+        "why": "Finds where to write the desktop's log socket."
+      }
     },
     "layer": "platform"
   },

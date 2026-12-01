@@ -34,9 +34,6 @@
   "license": "MIT",
   "name": "@domicile-desktop/app-settings",
   "policy": {
-    "capabilities": {
-      "process": "Starts its host, the helper the Settings app reads and writes the desktop's settings through."
-    },
     "endpoints": {
       "https://{}": {
         "files": {
@@ -46,7 +43,12 @@
         "why": "Settings' permissions page: turns a site the user typed into its origin by parsing it as a URL. Never fetched or opened."
       }
     },
-    "layer": "app"
+    "layer": "app",
+    "programs": {
+      "domicile-app-host": {
+        "why": "Starts the app host that serves Settings' data over stdin and stdout."
+      }
+    }
   },
   "private": true,
   "scripts": {

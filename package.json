@@ -59,6 +59,22 @@
   "license": "MIT",
   "name": "domicile-monorepo",
   "packageManager": "bun@1.4.4",
+  "policy": {
+    "eval": {
+      "import( pathToFileURL(redirectsAt).href )": {
+        "files": {
+          ".github/scripts/scriptlet-resources.ts": 1
+        },
+        "why": "CI's scriptlet check loads uBlock Origin's redirect list from the pinned checkout it just fetched, a file in the store, never from the network at run time."
+      },
+      "import(pathToFileURL(at).href)": {
+        "files": {
+          ".github/scripts/scriptlet-resources.ts": 1
+        },
+        "why": "CI's scriptlet check loads uBlock Origin's scriptlet list from the pinned checkout it just fetched, a file in the store, never from the network at run time."
+      }
+    }
+  },
   "private": true,
   "scripts": {
     "build:install-modules": "[ $CI$CLAUDE_CODE_REMOTE ] && true || bun install",

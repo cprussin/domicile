@@ -67,15 +67,15 @@ describe("policyFindings", () => {
     ]).length;
 
   it("holds a change to what a package may use or name", () => {
-    expect(flagged({}, { capabilities: { network: "w" } })).toBe(1);
+    expect(flagged({}, { network: "w" })).toBe(1);
     expect(
       flagged(
         { endpoints: { "https://a.test": { kind: "fetched", why: "a" } } },
         { endpoints: { "https://a.test": { kind: "opened", why: "a" } } },
       ),
     ).toBe(1);
-    expect(flagged(undefined, { capabilities: { process: "w" } })).toBe(1);
-    expect(flagged({ capabilities: { process: "w" } }, undefined)).toBe(1);
+    expect(flagged(undefined, { programs: { git: { why: "w" } } })).toBe(1);
+    expect(flagged({ programs: { git: { why: "w" } } }, undefined)).toBe(1);
   });
 
   it("holds a change to what a package's code uses, by name", () => {
@@ -107,10 +107,7 @@ describe("policyFindings", () => {
       flagged({ typeClusterReasons: { A: "x" } }, { typeClusterReasons: {} }),
     ).toBe(0);
     expect(
-      flagged(
-        { capabilities: { network: "w" }, layer: "app" },
-        { capabilities: { network: "w" }, layer: "app" },
-      ),
+      flagged({ layer: "app", network: "w" }, { layer: "app", network: "w" }),
     ).toBe(0);
     expect(flagged(undefined, { clusterReason: "one app" })).toBe(0);
   });
