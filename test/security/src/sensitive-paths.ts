@@ -1,6 +1,7 @@
 import type { ChangedContent } from "./changed-content";
 import type { ChangedFile } from "./changed-file";
 import type { Finding } from "./finding";
+import { SECURITY_KEYS } from "./policy-changes";
 import { sortedKeys } from "./sorted-keys";
 import { GENERATED } from "./unreadable-code";
 
@@ -26,15 +27,6 @@ const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
     })),
   ];
 
-/**
- * The keys of a package's policy that grant what a package may do: what it may
- * use, the addresses it may name and the unreadable files it may hold. The
- * gate holds only what could be a security problem, so its layer, layer
- * exceptions and cluster reasons, which only say how code is laid out, change
- * freely.
- */
-const POLICY_KEYS = ["capabilities", "endpoints", "files"] as const;
-
 // A package's policy is the `policy` key of its package.json.
 const POLICY = new Bun.Glob("{package.json,**/package.json}");
 
@@ -59,7 +51,7 @@ const policyKeysOf = (text: string | undefined): string | undefined => {
   if (!isObject(policy)) {
     return undefined;
   }
-  return JSON.stringify(POLICY_KEYS.map((key) => sortedKeys(policy[key])));
+  return JSON.stringify(SECURITY_KEYS.map((key) => sortedKeys(policy[key])));
 };
 
 /** Whether `path` is a package.json, whose policy {@link policyFindings} reads. */
@@ -90,7 +82,7 @@ export const policyFindings = (
             ? {}
             : { subject: JSON.stringify([was, is]) }),
           rule: "sensitive-path",
-          why: "It changes what a package may use, the addresses it may name or the unreadable files it may hold, which the checks and the engine enforce.",
+          why: "It changes what a package may use, the addresses it may name or the unreadable files it may hold, which the checks and the engine enforce: its policy's security keys, which policy-changes.ts lists. Its layer, layer exceptions and cluster reasons only say how code is laid out, and change freely.",
         },
       ];
     });
