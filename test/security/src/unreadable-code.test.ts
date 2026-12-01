@@ -62,7 +62,7 @@ describe("unreadableCodeFindings", () => {
     expect(
       flagged([
         {
-          line: "const s = atob(x);",
+          line: "x ".repeat(501),
           path: "platform/core/engine/src/third_party/blink/renderer/modules/domicile/domicile_layer.js",
         },
       ]),
@@ -78,9 +78,9 @@ describe("unreadableCodeFindings", () => {
   it("reports a file once per rule", () => {
     expect(
       flagged([
-        { line: "const s = atob(a);", path: "a.ts" },
-        { line: "const s = atob(b);", path: "a.ts" },
+        { line: "x ".repeat(501), path: "a.ts" },
+        { line: "y ".repeat(501), path: "a.ts" },
       ]),
-    ).toEqual(["encoded-text a.ts"]);
+    ).toEqual(["minified a.ts"]);
   });
 });
