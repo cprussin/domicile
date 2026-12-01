@@ -77,6 +77,7 @@ Each agent gets its own pointer, keyboard and clipboard, in native and browser w
 
 ### Fixes
 
+- The shell's page stops while every screen is off: its `requestAnimationFrame` callbacks wait, and the engine flips no frames to dark monitors. [Idle](IDLE.md#blanking)
 - A page your shell loads before the compositor's browser profiles reach the engine, as at the desk's start, is blocked as any other: its requests wait for the config's block lists. Its ads loaded. [Ad and tracker blocking](architecture/AD-BLOCKING.md)
 - `chrome.debugger` attaches to a desk tab as to a Chrome tab, and stays attached as the tab navigates. It refused every one with `Cannot access contents of url "domicile://shell/"`, so Claude in Chrome could not take screenshots, click, type or run script. [Extensions](architecture/EXTENSIONS.md#the-debugger)
 - `Page.reload` from `chrome.debugger` on a desk tab reloads the tab. It reloaded the whole shell. [Extensions](architecture/EXTENSIONS.md#the-debugger)
