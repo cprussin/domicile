@@ -97,10 +97,6 @@ export type EndpointMap = Readonly<
   Record<string, Readonly<Record<string, Endpoint>>>
 >;
 
-/** `path`'s path from the root of its package, `root`. */
-const inPackage = (path: string, root: string): string =>
-  root === "." ? path : path.slice(root.length + 1);
-
 const byKey = <T>([a]: [string, T], [b]: [string, T]): number =>
   a < b ? -1 : 1;
 
