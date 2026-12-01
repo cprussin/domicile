@@ -12,8 +12,8 @@
  */
 import type { Node } from "web-tree-sitter";
 import { descendants, syntaxTree } from "./tree-sitter";
-import type { Use } from "./use";
-import { COMPUTED } from "./use";
+import type { LinePattern, Use } from "./use";
+import { COMPUTED, patternUses } from "./use";
 
 /** Functions that read one environment variable, named by their argument. */
 const ENV_READS = new Set(["std::env::var", "std::env::var_os"]);
@@ -29,10 +29,7 @@ const NETWORK =
   /^(?:std::net::(?:TcpStream|TcpListener|UdpSocket)|(?:tokio|async_std|mio)::net|(?:reqwest|hyper|hyper_util|ureq|isahc|surf|tungstenite|tokio_tungstenite|socket2|quinn)(?:::|$)|libc::(?:socket|connect)$)/u;
 
 /** Line patterns for what the grammar can't read. */
-const FALLBACK: readonly {
-  readonly pattern: RegExp;
-  readonly use: (match: RegExpExecArray, at: number) => Use;
-}[] = [
+const FALLBACK: readonly LinePattern[] = [
   {
     pattern: /\benv::var(?:_os)?\s*\(\s*(?:"([^"\\]*)"\s*\))?/gu,
     use: (match, at) => ({ at, entry: match[1] ?? COMPUTED, key: "env" }),
@@ -56,14 +53,6 @@ const FALLBACK: readonly {
     use: (_match, at) => ({ at, key: "network" }),
   },
 ];
-
-/** Each use line patterns find in `text`, which starts at `offset`. */
-const fallback = (text: string, offset: number): Use[] =>
-  FALLBACK.flatMap(({ pattern, use }) =>
-    [...text.matchAll(pattern)].map((match) =>
-      use(match, offset + match.index),
-    ),
-  );
 
 /** An attribute that marks the next item as a test's. */
 const TEST_ONLY = /^#\[\s*(?:cfg\s*\(\s*test\s*\)|(?:\w+::)*test\s*(?:\(|\]))/u;
@@ -275,7 +264,7 @@ const readTree = (root: Node, offset: number, facts: Facts): Use[] => {
       return true;
     }
     if (node.type === "ERROR") {
-      uses.push(...fallback(node.text, at(node)));
+      uses.push(...patternUses(FALLBACK, node.text, at(node)));
       return true;
     }
     if (node.type === "token_tree" && node.parent?.type !== "token_tree") {
@@ -383,5 +372,5 @@ const macroUses = (tree: Node, offset: number, facts: Facts): Use[] => {
       );
     }
   }
-  return fallback(inner, start);
+  return patternUses(FALLBACK, inner, start);
 };

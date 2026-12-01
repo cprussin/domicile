@@ -6,8 +6,8 @@
  */
 import type { Node } from "web-tree-sitter";
 import { descendants, syntaxTree } from "./tree-sitter";
-import type { Use } from "./use";
-import { COMPUTED } from "./use";
+import type { LinePattern, Use } from "./use";
+import { COMPUTED, patternUses } from "./use";
 
 /** Headers that reach the network. */
 const NETWORK_HEADERS =
@@ -19,10 +19,7 @@ const STARTS =
   /^(?:LaunchProcess|execl|execlp|execle|execv|execvp|execve|execvpe|fexecve|posix_spawn|posix_spawnp|system|popen|fork|vfork)$/u;
 
 /** Line patterns for what the grammar can't read. */
-const FALLBACK: readonly {
-  readonly pattern: RegExp;
-  readonly use: (match: RegExpExecArray, at: number) => Use;
-}[] = [
+const FALLBACK: readonly LinePattern[] = [
   {
     pattern:
       /\b(?:secure_)?getenv\s*\(\s*(?:"([^"\\]*)"\s*\))?|\b(?:GetVar|HasVar)\s*\(\s*(?:"([^"\\]*)")?/gu,
@@ -43,14 +40,6 @@ const FALLBACK: readonly {
     use: (_match, at) => ({ at, key: "network" }),
   },
 ];
-
-/** Each use line patterns find in `text`, which starts at `offset`. */
-const fallback = (text: string, offset: number): Use[] =>
-  FALLBACK.flatMap(({ pattern, use }) =>
-    [...text.matchAll(pattern)].map((match) =>
-      use(match, offset + match.index),
-    ),
-  );
 
 /** The name a call's function has, without its object or namespace. */
 const calledName = (node: Node | null): string | undefined => {
@@ -115,7 +104,7 @@ export const cppUses = (_path: string, text: string): Use[] => {
     if (node.type === "comment") {
       return true;
     } else if (node.type === "ERROR") {
-      uses.push(...fallback(node.text, node.startIndex));
+      uses.push(...patternUses(FALLBACK, node.text, node.startIndex));
       return true;
     } else {
       return false;

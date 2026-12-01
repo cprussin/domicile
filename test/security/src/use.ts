@@ -18,3 +18,21 @@ export type Use =
 /** `source` with its whitespace collapsed: an eval or global entry's text. */
 export const collapsed = (source: string): string =>
   source.replace(/\s+/gu, " ").trim();
+
+/** A line pattern, read where a grammar can't: what each match uses. */
+export type LinePattern = {
+  readonly pattern: RegExp;
+  readonly use: (match: RegExpExecArray, at: number) => Use;
+};
+
+/** Each use `patterns` find in `text`, which starts at `offset` in its file. */
+export const patternUses = (
+  patterns: readonly LinePattern[],
+  text: string,
+  offset: number,
+): Use[] =>
+  patterns.flatMap(({ pattern, use }) =>
+    [...text.matchAll(pattern)].map((match) =>
+      use(match, offset + match.index),
+    ),
+  );
