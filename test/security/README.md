@@ -24,7 +24,7 @@ bun run turbo test --filter=@domicile-desktop/test-security
 
 | Rule | Flags |
 |---|---|
-| `sensitive-path` | A change to `.github/` (CI, its scripts and secrets' users), to `test/security/` (the gate), to a package's `package.json` `policy`'s `capabilities`, `endpoints`, `layer` or `layerExceptions` (what a package may use, name or depend on; its cluster reasons are free), to what configures the other checks, installs or updates (`biome.json`, `turbo.json`, `bunfig.toml`, `renovate.json`, `.npmrc`, `test/architecture/*.json`), or to the check that proves a generated file. |
+| `sensitive-path` | A change to `.github/` (CI, its scripts and secrets' users), to `test/security/` (the gate), to a package's `package.json` `policy`'s `capabilities` or `endpoints` (what a package may use or name), to what configures what CI runs, installs or updates (`turbo.json`, `bunfig.toml`, `renovate.json`, `.gitattributes`, `.gitmodules`, `.npmrc`), or to the check that proves a generated file. The gate holds only what could be a security problem: code-quality settings, such as lint rules, layers, cluster reasons or the clone baseline, change freely. |
 | `hidden-text` | A bidi control or an invisible character. |
 | `lookalike-url` | A URL whose host holds a character outside ASCII. |
 | `link-or-submodule` | A symlink or a submodule. |
@@ -58,10 +58,12 @@ nix run github:cprussin/domicile#approve -- <pull request>
   rule with what to check (`src/rules.ts`); the files changed; and the diff.
   Then it signs `domicile-gate approve`, the repository, the pull request and
   its head with your GPG key, and posts the signature as a comment.
-- The findings come from the log of the gate run behind the `security-gate`
-  status, which only `domicile-gate` posts: the gate prints them there as one
-  `domicile-gate-report <base64 JSON>` line (`--report`). A report of another
-  head is ignored, and without one the diff is shown alone.
+- It finds them itself, without waiting on the gate's run: it fetches the pull
+  request's commits into a partial clone under `~/.cache/domicile-approve`
+  (commits and trees, and only the file contents the checks read) and runs
+  `src/findings.ts`, the gate's own checks, against them with the policy of
+  the flake it was run from: main, for `github:cprussin/domicile#approve`. If
+  it can't, it says why and shows the diff alone.
 - A push voids it: the signature names the head. Except a write-back: see
   below.
 - `approvers.txt` lists the primary key fingerprints that may approve. Their
