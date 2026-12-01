@@ -877,7 +877,7 @@
         dontFixup = true;
         outputHashMode = "recursive";
         outputHashAlgo = "sha256";
-        outputHash = "sha256-+SJ8APOaKlpx+ulL1FsxRlrYX63DmrxrJMsMUcJf5UE=";
+        outputHash = "sha256-DPi+MP2au8WBqONvrbKtqKpAdZYptq2r/4/drwCxnYw=";
       };
 
       # `distro/shell-workspace.sh` and the script it lists manifests with.
