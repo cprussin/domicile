@@ -33,7 +33,7 @@ describe("describePolicyChange", () => {
     ]);
   });
 
-  it("reads a removed capability and a new reason for one", () => {
+  it("reads a removed capability and a new reason for one, in the schema's order", () => {
     expect(
       describePolicyChange(
         "pkg",
@@ -48,16 +48,16 @@ describe("describePolicyChange", () => {
       ).map(({ op, title, was, why }) => ({ op, title, was, why })),
     ).toEqual([
       {
-        op: "removed",
-        title: "No longer reads environment variables (environment)",
-        was: "Reads HOME.",
-        why: undefined,
-      },
-      {
         op: "changed",
         title: "May use the network (network), for a new reason",
         was: "Fetches.",
         why: "Fetches the feed.",
+      },
+      {
+        op: "removed",
+        title: "No longer reads environment variables (environment)",
+        was: "Reads HOME.",
+        why: undefined,
       },
     ]);
   });

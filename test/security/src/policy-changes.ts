@@ -5,16 +5,19 @@
  * security matter, so a new kind of policy entry can't be added without
  * saying how an approver reads it.
  */
-import type { z } from "zod";
+import { z } from "zod";
 
 import type { AddedLine } from "./added-line";
 import type { Capability } from "./capabilities";
-import { capabilitiesOf, packageOf } from "./capabilities";
+import { CAPABILITIES, capabilitiesOf, packageOf } from "./capabilities";
 import type { ChangedContent } from "./changed-content";
 import { endpointsIn as endpointsOnLine } from "./endpoints";
 import { PACKAGE_POLICY } from "./policy-file";
 
 type PackagePolicy = z.infer<typeof PACKAGE_POLICY>;
+
+/** What this reads of a package.json: its policy, if it has one. */
+const MANIFEST = z.object({ policy: PACKAGE_POLICY.optional() });
 
 /** One entry of a package's policy, added, removed or changed. */
 export type PolicyChange = {
@@ -45,9 +48,10 @@ export type PackagePolicyChanges = {
 
 type Context = { readonly root: string; readonly added: readonly AddedLine[] };
 
-type Describer<T> = (
-  before: T | undefined,
-  after: T | undefined,
+/** Reads one key's changes between a package's policy before and after. */
+type Describer = (
+  before: PackagePolicy,
+  after: PackagePolicy,
   context: Context,
 ) => PolicyChange[];
 
@@ -121,41 +125,46 @@ const keyed = <T>(
           ];
     });
 
-const capabilities: Describer<PackagePolicy["capabilities"]> = (
-  before,
-  after,
-  context,
-) =>
-  keyed(before, after).map(({ is, key, was }) => {
-    const capability = key as Capability;
+const capabilities: Describer = (before, after, context) =>
+  CAPABILITIES.flatMap((capability): PolicyChange[] => {
+    const was = before.capabilities?.[capability];
+    const is = after.capabilities?.[capability];
     const titles = CAPABILITY_TITLES[capability];
-    if (was === undefined) {
-      return {
-        check: "Is the why true, and does the package need it?",
-        key: "capabilities",
-        op: "added",
-        title: `${titles.may} (${capability})`,
-        where: whereIn(context, ({ line, path }) =>
-          capabilitiesOf(path, line).includes(capability),
-        ),
-        why: is ?? "",
-      };
+    if (was === is) {
+      return [];
+    } else if (was === undefined) {
+      return [
+        {
+          check: "Is the why true, and does the package need it?",
+          key: "capabilities",
+          op: "added",
+          title: `${titles.may} (${capability})`,
+          where: whereIn(context, ({ line, path }) =>
+            capabilitiesOf(path, line).includes(capability),
+          ),
+          why: is ?? "",
+        },
+      ];
     } else if (is === undefined) {
-      return {
-        key: "capabilities",
-        op: "removed",
-        title: `${titles.not} (${capability})`,
-        was,
-      };
+      return [
+        {
+          key: "capabilities",
+          op: "removed",
+          title: `${titles.not} (${capability})`,
+          was,
+        },
+      ];
     } else {
-      return {
-        check: "Is the new why true?",
-        key: "capabilities",
-        op: "changed",
-        title: `${titles.may} (${capability}), for a new reason`,
-        was,
-        why: is,
-      };
+      return [
+        {
+          check: "Is the new why true?",
+          key: "capabilities",
+          op: "changed",
+          title: `${titles.may} (${capability}), for a new reason`,
+          was,
+          why: is,
+        },
+      ];
     }
   });
 
@@ -164,89 +173,85 @@ const filesText = (files: Readonly<Record<string, number>> | undefined) =>
     .map(([file, count]) => `${file} (${count})`)
     .join(", ");
 
-const endpoints: Describer<PackagePolicy["endpoints"]> = (
-  before,
-  after,
-  context,
-) =>
-  keyed(before, after).flatMap(({ is, key, was }): PolicyChange[] => {
-    const base = { entry: key, key: "endpoints" };
-    if (was === undefined && is !== undefined) {
-      return [
-        {
-          ...base,
-          check: KIND_CHECKS[is.kind] ?? "",
-          op: "added",
-          title: KIND_TITLES[is.kind] ?? is.kind,
-          where: whereIn(context, ({ line, path }) =>
-            endpointsOnLine(path, line).includes(key),
-          ),
-          why: is.why,
-        },
-      ];
-    } else if (is === undefined && was !== undefined) {
-      return [
-        {
-          ...base,
-          op: "removed",
-          title: `No longer names this address (was: ${(KIND_TITLES[was.kind] ?? was.kind).toLowerCase()})`,
-          was: was.why,
-        },
-      ];
-    } else if (was !== undefined && is !== undefined) {
-      const changes: PolicyChange[] = [];
-      if (was.kind !== is.kind) {
-        changes.push({
-          ...base,
-          check: `Does the new kind say truthfully what the desktop does with it? ${KIND_CHECKS[is.kind] ?? ""}`,
-          op: "changed",
-          title: `${KIND_TITLES[is.kind] ?? is.kind}, instead of: ${(KIND_TITLES[was.kind] ?? was.kind).toLowerCase()}`,
-          was: was.why,
-          why: is.why,
-        });
-      } else if (was.why !== is.why) {
-        changes.push({
-          ...base,
-          check: "Is the new why true?",
-          op: "changed",
-          title: `${KIND_TITLES[is.kind] ?? is.kind}, for a new reason`,
-          was: was.why,
-          why: is.why,
-        });
+const endpoints: Describer = (before, after, context) =>
+  keyed(before.endpoints, after.endpoints).flatMap(
+    ({ is, key, was }): PolicyChange[] => {
+      const base = { entry: key, key: "endpoints" };
+      if (was === undefined && is !== undefined) {
+        return [
+          {
+            ...base,
+            check: KIND_CHECKS[is.kind] ?? "",
+            op: "added",
+            title: KIND_TITLES[is.kind] ?? is.kind,
+            where: whereIn(context, ({ line, path }) =>
+              endpointsOnLine(path, line).includes(key),
+            ),
+            why: is.why,
+          },
+        ];
+      } else if (is === undefined && was !== undefined) {
+        return [
+          {
+            ...base,
+            op: "removed",
+            title: `No longer names this address (was: ${(KIND_TITLES[was.kind] ?? was.kind).toLowerCase()})`,
+            was: was.why,
+          },
+        ];
+      } else if (was !== undefined && is !== undefined) {
+        const changes: PolicyChange[] = [];
+        if (was.kind !== is.kind) {
+          changes.push({
+            ...base,
+            check: `Does the new kind say truthfully what the desktop does with it? ${KIND_CHECKS[is.kind] ?? ""}`,
+            op: "changed",
+            title: `${KIND_TITLES[is.kind] ?? is.kind}, instead of: ${(KIND_TITLES[was.kind] ?? was.kind).toLowerCase()}`,
+            was: was.why,
+            why: is.why,
+          });
+        } else if (was.why !== is.why) {
+          changes.push({
+            ...base,
+            check: "Is the new why true?",
+            op: "changed",
+            title: `${KIND_TITLES[is.kind] ?? is.kind}, for a new reason`,
+            was: was.why,
+            why: is.why,
+          });
+        }
+        if (JSON.stringify(was.files) !== JSON.stringify(is.files)) {
+          changes.push({
+            ...base,
+            check:
+              "The host is built at run time: read each file's new uses of it.",
+            op: "changed",
+            title: "Which files build this address changed",
+            was: filesText(was.files),
+            why: filesText(is.files),
+          });
+        }
+        return changes;
+      } else {
+        return [];
       }
-      if (JSON.stringify(was.files) !== JSON.stringify(is.files)) {
-        changes.push({
-          ...base,
-          check:
-            "The host is built at run time: read each file's new uses of it.",
-          op: "changed",
-          title: "Which files build this address changed",
-          was: filesText(was.files),
-          why: filesText(is.files),
-        });
-      }
-      return changes;
-    } else {
-      return [];
-    }
-  });
+    },
+  );
 
 /**
- * How each policy key reads, or `null` for one that only explains code layout
- * and is no security matter. The type requires every key, so adding one to
- * the schema means saying here how an approver reads it.
+ * How each policy key reads, or `undefined` for one that only explains code
+ * layout and is no security matter. The type requires every key, so adding one
+ * to the schema means saying here how an approver reads it.
  */
 const DESCRIBERS: {
-  readonly [K in keyof Required<PackagePolicy>]: Describer<
-    PackagePolicy[K]
-  > | null;
+  readonly [K in keyof Required<PackagePolicy>]: Describer | undefined;
 } = {
   capabilities,
-  clusterReason: null,
+  clusterReason: undefined,
   endpoints,
-  layer: null,
-  layerExceptions: null,
-  typeClusterReasons: null,
+  layer: undefined,
+  layerExceptions: undefined,
+  typeClusterReasons: undefined,
 };
 
 /**
@@ -255,19 +260,11 @@ const DESCRIBERS: {
  * than leave a change out.
  */
 const policyOf = (path: string, text: string | undefined): PackagePolicy => {
-  if (text === undefined) {
-    return {};
-  }
-  const manifest: unknown = JSON.parse(text);
-  const policy =
-    manifest !== null && typeof manifest === "object" && "policy" in manifest
-      ? manifest.policy
-      : undefined;
-  const parsed = PACKAGE_POLICY.safeParse(policy ?? {});
+  const parsed = MANIFEST.safeParse(JSON.parse(text ?? "{}"));
   if (!parsed.success) {
     throw new Error(`${path}'s policy doesn't read: ${parsed.error.message}`);
   }
-  return parsed.data;
+  return parsed.data.policy ?? {};
 };
 
 /** The changes to the policy of one package.json, as an approver reads them. */
@@ -279,10 +276,9 @@ export const describePolicyChange = (
   const before = policyOf(content.path, content.before);
   const after = policyOf(content.path, content.after);
   const context = { added, root };
-  return (Object.keys(DESCRIBERS) as (keyof PackagePolicy)[]).flatMap((key) => {
-    const describe = DESCRIBERS[key] as Describer<unknown> | null;
-    return describe === null ? [] : describe(before[key], after[key], context);
-  });
+  return Object.values(DESCRIBERS).flatMap((describe) =>
+    describe === undefined ? [] : describe(before, after, context),
+  );
 };
 
 /** Each changed package.json's policy changes, leaving out those with none. */

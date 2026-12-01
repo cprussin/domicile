@@ -5,6 +5,8 @@
  * and its diff; and last everything else, with the raw diffs of the policy
  * files too, so nothing the sentences leave out goes unseen.
  */
+import { z } from "zod";
+
 import type { ChangedFile } from "./changed-file";
 import type { Finding } from "./finding";
 import type { PackagePolicyChanges, PolicyChange } from "./policy-changes";
@@ -186,14 +188,10 @@ const versionsIn = (path: string, text: string): Map<string, string[]> => {
   return versions;
 };
 
-const parsedNames = (subject: string | undefined): string[] => {
-  try {
-    const names: unknown = JSON.parse(subject ?? "[]");
-    return Array.isArray(names) ? names.map(String) : [];
-  } catch {
-    return [];
-  }
-};
+/** The names a new-dependency finding's subject lists. */
+const NAMES = z.array(z.string());
+const namesIn = (finding: ShownFinding): string[] =>
+  NAMES.parse(JSON.parse(finding.subject ?? "[]"));
 
 /** The view `approve` pages through before you sign. */
 export const approveView = async ({
@@ -240,7 +238,7 @@ export const approveView = async ({
       ]),
     ),
     ...dependencies.flatMap((finding) =>
-      parsedNames(finding.subject).map((name): [string, string] => [
+      namesIn(finding).map((name): [string, string] => [
         finding.rule,
         `${finding.path}: adds ${name}`,
       ]),
@@ -282,12 +280,12 @@ export const approveView = async ({
   for (const path of lockfiles) {
     const versions = versionsIn(
       path,
-      await run(["git", "show", `${head}:${path}`]).catch(() => ""),
+      await run(["git", "show", `${head}:${path}`]),
     );
     const found = dependencies.filter((finding) => finding.path === path);
     view += section(`Dependencies · ${shown(path)}`);
     for (const finding of found) {
-      for (const name of parsedNames(finding.subject)) {
+      for (const name of namesIn(finding)) {
         const version = versions.get(name)?.join("; ");
         view += `  ${OPS.added} ${bold(shown(name))}${version === undefined ? "" : ` ${shown(version)}`}\n`;
       }
