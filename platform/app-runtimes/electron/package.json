@@ -24,11 +24,6 @@
   "license": "MIT",
   "name": "@domicile-desktop/app-host-electron",
   "policy": {
-    "capabilities": {
-      "environment": "Electron apps read process.env, so the runtime hands them the desktop's environment and sets the variables they expect.",
-      "network": "Electron's net, session.fetch and WebSocket, which apps call to reach their servers; and a maintenance script that reads Electron's release list from npm.",
-      "process": "Electron's utilityProcess, relaunch and child processes that apps start, the desktop's helpers it runs (session bus, inhibitor, domicile subscribe), and a maintenance script's tar."
-    },
     "endpoints": {
       "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd": {
         "kind": "not-fetched",
@@ -43,7 +38,104 @@
         "why": "Build-time only: the Electron surface refresh script downloads that version's typings. Not in the desktop."
       }
     },
-    "layer": "platform"
+    "env": {
+      "{}": {
+        "files": {
+          "src/electron/app.ts": 1,
+          "src/electron/browser-window.ts": 1,
+          "src/electron/utility-process.ts": 1,
+          "src/environment.ts": 1,
+          "src/main.ts": 1
+        },
+        "why": "Hands an Electron app its environment: the app's own process.env, passed whole to the windows and utility processes it starts, as Electron does."
+      }
+    },
+    "eval": {
+      "0, eval": {
+        "files": {
+          "src/__integration__/preload-coverage.test.ts": 1
+        },
+        "why": "Test only: runs the preload bootstrap's source to check which Electron APIs it covers."
+      },
+      "expect.any(Function)": {
+        "files": {
+          "src/electron/page-events.test.ts": 1
+        },
+        "why": "Test only: a matcher that a value is a function; nothing is run."
+      },
+      "Function.prototype": {
+        "files": {
+          "src/__integration__/preload-coverage.test.ts": 1
+        },
+        "why": "Test only: reads a function's source text with Function.prototype.toString; nothing is run."
+      },
+      "import(modulePath)": {
+        "files": {
+          "src/utility-process-child.ts": 1
+        },
+        "why": "Loads the module an Electron app names for a utility process, from the app's own files, as Electron does."
+      },
+      "import(pkg.main)": {
+        "files": {
+          "src/main.ts": 1
+        },
+        "why": "Loads the Electron app's main script, named by its package.json, from the app's own files."
+      },
+      "window.webContents.executeJavaScript(\"1\")": {
+        "files": {
+          "src/electron/browser-window.test.ts": 1
+        },
+        "why": "Test only: checks executeJavaScript waits for the page, with a fixed string."
+      },
+      "window.webContents.executeJavaScript(\"document.title\", true)": {
+        "files": {
+          "src/electron/browser-window.test.ts": 1
+        },
+        "why": "Test only: checks executeJavaScript returns a value, with a fixed string."
+      },
+      "window.webContents.mainFrame.executeJavaScript(\"throw 1\")": {
+        "files": {
+          "src/electron/browser-window.test.ts": 1
+        },
+        "why": "Test only: checks executeJavaScript rejects on a throw, with a fixed string."
+      }
+    },
+    "layer": "platform",
+    "network": "Electron's net, session.fetch and WebSocket, which apps call to reach their servers; and a maintenance script that reads Electron's release list from npm.",
+    "programs": {
+      "{}": {
+        "files": {
+          "src/desktop.ts": 2,
+          "src/electron/utility-process.ts": 1,
+          "src/main.ts": 1
+        },
+        "why": "Starts this runtime again on relaunch (its own executable), and the utility processes and helper programs an Electron app asks for, as Electron does."
+      },
+      "dbus-daemon": {
+        "why": "Test fixture: starts a private session bus for the desktop-bus tests."
+      },
+      "domicile": {
+        "why": "Asks the desktop to open links, inhibit idle and report displays, through the domicile command."
+      },
+      "systemd-inhibit": {
+        "why": "Holds off sleep while an Electron app asks for it, as Electron's powerSaveBlocker does."
+      },
+      "tar": {
+        "why": "Build script only: unpacks Electron's published type definitions to list its API surface."
+      },
+      "wl-copy": {
+        "why": "Writes the clipboard for Electron's clipboard API."
+      },
+      "wl-paste": {
+        "why": "Reads the clipboard for Electron's clipboard API."
+      },
+      "xdg-mime": {
+        "why": "Answers Electron's default-protocol-client queries."
+      },
+      "xdg-settings": {
+        "why": "Sets and reads the default browser for Electron's setAsDefaultProtocolClient."
+      }
+    }
   },
   "private": true,
   "scripts": {
