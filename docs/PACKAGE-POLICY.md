@@ -3,8 +3,10 @@
 Each package of Domicile's own code has a `policy` key in the `package.json` at
 its root holding what the checks need to know about it: which layer it sits in
 and why it may break that layer's rules, why it is one package when its exports
-don't share files, and what its shipped code may use, the capabilities it
-reaches for and every network address it names. Every package has one, `{}` for
+don't share files, and what its code may use: each environment variable it
+reads, program it starts, string it runs as code and global it reaches by a
+computed name, whether it uses the network, and every network address it
+names. Every package has one, `{}` for
 a package that may use nothing; the tree test fails a package without one. A
 Rust crate has a `package.json` too, for its policy and for dependencies across
 languages. Every key is optional and a package lists only those it has. Since
@@ -15,25 +17,25 @@ can read what a package may do. The policy in
 ```json
 {
   "policy": {
-    "capabilities": {
-      "network": "Calls Gmail's API and Google's token endpoint through the browser for the unread count and replies."
-    },
     "endpoints": {
       "https://oauth2.googleapis.com/token": {
         "kind": "fetched",
         "why": "The Gmail bar item: trades the sign-in code, and later the refresh token, for an access token."
       }
     },
-    "layer": "manganese"
+    "layer": "manganese",
+    "network": "Calls Gmail's API and Google's token endpoint through the browser for the unread count and replies."
   }
 }
 ```
 
 The security gate checks a pull request's code against the policy at its head.
 Code that does what its package's policy does not allow fails the gate, and no
-signature passes it. A change to a policy's `capabilities`, `endpoints` or
-`files` is a `sensitive-path` finding, so it merges only with a signed approval
-of its short diff: those say what a package may use, name and hold unreadable.
+signature passes it. A change to a policy's `env`, `programs`, `eval`,
+`globals`, `network`, `endpoints` or `files` is a `sensitive-path` finding, so
+it merges only with a signed approval of its short diff: those say what a
+package may use, name and hold unreadable. They are exactly the keys with a
+describer, below.
 So a pull request that adds a call and the entry allowing it asks only for the
 entry to be signed. Its layer, layer exceptions and cluster reasons only say how
 code is laid out, which the checks enforce but the gate leaves alone, since it
@@ -59,31 +61,63 @@ and [test/architecture-types](/test/architecture-types/README.md):
 | `clusterReason` | Why the package is one package although its exports fall into groups that share no file. One that is one group now fails the check. |
 | `typeClusterReasons` | For a Rust crate, a state type, by name, whose fields fall into groups no method reads together, with why it stays one type. |
 
-## Capabilities and endpoints
+## What code uses, and endpoints
 
-Generated from the code, except for why each capability is needed and each
-address's `kind` and `why`, which are written by hand. Two checks read it:
+Generated from the code, except for each entry's `why` and each address's
+`kind`, which are written by hand. Two checks read it:
 
-- **Before merge**, the security gate holds a pull request whose code uses a
-  capability (`new-capability`) or names an address (`new-endpoint`) that its
-  package lacks there.
+- **Before merge**, the security gate refuses a pull request whose code uses
+  what its package's policy doesn't list (`new-env`, `new-program`,
+  `new-eval`, `new-global`, `new-network`) or names an address it lacks
+  (`new-endpoint`).
 - **At run time**, the engine's choke point allows the requests Domicile's own
   code makes only to the `fetched` addresses. It is report-only until the
-  reports run clean.
+  reports run clean. The other lists get their own choke points next.
 
-### Capabilities
+### Lists
 
-`network`, `process`, `environment` and `dynamic-global`: see
-[test/security/src/capabilities.ts](/test/security/src/capabilities.ts) for
-what counts as each. The SDK's own ways in count as well: a desktop's
-`processes`, used or handed on, is `process`, and `browser.fetch` is
-`network`. A name only quoted, declared as a key or typed is not a use. The
+See [test/security/src/capabilities.ts](/test/security/src/capabilities.ts)
+for what counts as a use of each, in TS, Rust and the engine's C++.
+
+| Key | Entry | Counts in |
+|---|---|---|
+| `env` | An environment variable it reads: `process.env.HOME`, `std::env::var("HOME")`, `getenv("HOME")`. | Shipped desktop code. |
+| `programs` | A program it starts, first in its argv: `Bun.spawn(["git", …])`, a desktop's `processes.run(["pactl", …])`, `Command::new("curl")`. A desktop's `processes` handed on counts too. | Shipped desktop code. |
+| `eval` | A line that runs code from a string: `eval(`, `Function(`, `executeJavaScript(`, a string to `setTimeout`. | Every script, tests and the website too, since CI runs them. |
+| `globals` | A line that reaches a global by a computed name: `globalThis[name]`. | Shipped desktop code. |
+
+Each entry is an object with a `why`. A variable or program named at run time
+(`process.env[key]`, `Command::new(program)`) is the entry `{}`, whose why says
+what names it can be; an `eval` or `globals` entry is its exact line. Those
+also carry a generated `files`: each file that uses them, by its path from the
+package's root, and how many lines there do. A use in any other file, or a new
+line, fails the gate, and one more in a listed file changes its count there,
+which is a policy change. So a call that runs code from a string is approved
+exactly where it is, and any edit to it is a new approval.
+
+`network` is one reason, why the package uses the network at all; where to is
+`endpoints`. A name only quoted, declared as a key or typed is not a use. The
 check reads lines, not code, so a local variable named like one of these (a
-parameter called `fetch`) is still read as a use: rename it. The website is
-left out, as it never runs on a desktop.
+parameter called `fetch`) is still read as a use: rename it.
 
-Each capability says what the package uses it for. A capability new to a
-package comes out of `--write` with an empty reason, and the tree test fails
+```json
+{
+  "policy": {
+    "env": {
+      "HOME": { "why": "Finds the user's config file." },
+      "{}": {
+        "files": { "src/lib.rs": 1 },
+        "why": "Hands its helpers a reader for the XDG base directories."
+      }
+    },
+    "programs": {
+      "journalctl": { "why": "Reads the desktop's log for domicile log." }
+    }
+  }
+}
+```
+
+A new entry comes out of `--write` with an empty `why`, and the tree test fails
 until it is written.
 
 ### Endpoints
@@ -119,9 +153,9 @@ After a code change:
 bun test/security/src/tree-capabilities.ts --write
 ```
 
-A new endpoint comes out with an empty `kind` and `why`, and
-`test/security/tests/test-capabilities-match-the-tree.sh` fails until both are
-filled in.
+A new entry comes out with an empty `why`, and a new endpoint with an empty
+`kind` and `why`, and `test/security/tests/test-capabilities-match-the-tree.sh`
+fails until they are filled in.
 
 ## Unreadable files
 

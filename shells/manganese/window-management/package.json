@@ -89,11 +89,22 @@
   "license": "MIT",
   "name": "@domicile-desktop/manganese-window-management",
   "policy": {
-    "capabilities": {
-      "process": "Launches what the user starts: apps, files, and the Settings and History apps from a browser window."
-    },
     "clusterReason": "The windows and the icons their clients name are one window manager.",
-    "layer": "manganese"
+    "layer": "manganese",
+    "programs": {
+      "{}": {
+        "files": {
+          "src/useWindows.ts": 3
+        },
+        "why": "Launches what the user starts: an app from the launcher, a file with what opens it, a command a key binding names."
+      },
+      "domicile-history": {
+        "why": "Opens the History app from a browser window's menu."
+      },
+      "domicile-settings": {
+        "why": "Opens Settings at privacy from a browser window's menu."
+      }
+    }
   },
   "private": false,
   "publishConfig": {

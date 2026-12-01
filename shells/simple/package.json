@@ -31,10 +31,15 @@
   "license": "MIT",
   "name": "@domicile-desktop/shell-simple",
   "policy": {
-    "capabilities": {
-      "process": "Opens a terminal on Meta+Enter."
-    },
-    "layer": "app"
+    "layer": "app",
+    "programs": {
+      "{}": {
+        "files": {
+          "src/Shell.tsx": 1
+        },
+        "why": "Opens a terminal (TERMINAL_COMMAND) on Meta+Enter."
+      }
+    }
   },
   "private": true,
   "productName": "domicile-shell-simple",

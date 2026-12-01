@@ -8,8 +8,8 @@
 import { z } from "zod";
 
 import type { AddedLine } from "./added-line";
-import type { Capability } from "./capabilities";
-import { CAPABILITIES, capabilitiesOf, packageOf } from "./capabilities";
+import type { List } from "./capabilities";
+import { COMPUTED, inPackage, packageOf, usesOf } from "./capabilities";
 import type { ChangedContent } from "./changed-content";
 import { endpointsIn as endpointsOnLine } from "./endpoints";
 import { PACKAGE_POLICY } from "./policy-file";
@@ -21,7 +21,7 @@ const MANIFEST = z.object({ policy: PACKAGE_POLICY.optional() });
 
 /** One entry of a package's policy, added, removed or changed. */
 export type PolicyChange = {
-  /** The policy key the entry is under, such as `capabilities`. */
+  /** The policy key the entry is under, such as `env`. */
   readonly key: string;
   readonly op: "added" | "removed" | "changed";
   /** What the package may now do, or no longer does, as a sentence. */
@@ -54,21 +54,6 @@ type Describer = (
   after: PackagePolicy,
   context: Context,
 ) => PolicyChange[];
-
-const CAPABILITY_TITLES: Readonly<
-  Record<Capability, { readonly may: string; readonly not: string }>
-> = {
-  "dynamic-global": {
-    may: "May reach globals by a computed name",
-    not: "No longer reaches globals by a computed name",
-  },
-  environment: {
-    may: "May read environment variables",
-    not: "No longer reads environment variables",
-  },
-  network: { may: "May use the network", not: "No longer uses the network" },
-  process: { may: "May run programs", not: "No longer runs programs" },
-};
 
 const KIND_TITLES: Readonly<Record<string, string>> = {
   "": "Names an address, whose kind nobody has picked yet",
@@ -125,53 +110,180 @@ const keyed = <T>(
           ];
     });
 
-const capabilities: Describer = (before, after, context) =>
-  CAPABILITIES.flatMap((capability): PolicyChange[] => {
-    const was = before.capabilities?.[capability];
-    const is = after.capabilities?.[capability];
-    const titles = CAPABILITY_TITLES[capability];
-    if (was === is) {
-      return [];
-    } else if (was === undefined) {
-      return [
-        {
-          check: "Is the why true, and does the package need it?",
-          key: "capabilities",
-          op: "added",
-          title: `${titles.may} (${capability})`,
-          where: whereIn(context, ({ line, path }) =>
-            capabilitiesOf(path, line).includes(capability),
-          ),
-          why: is ?? "",
-        },
-      ];
-    } else if (is === undefined) {
-      return [
-        {
-          key: "capabilities",
-          op: "removed",
-          title: `${titles.not} (${capability})`,
-          was,
-        },
-      ];
-    } else {
-      return [
-        {
-          check: "Is the new why true?",
-          key: "capabilities",
-          op: "changed",
-          title: `${titles.may} (${capability}), for a new reason`,
-          was,
-          why: is,
-        },
-      ];
+/** How a list's entries read: named, and named at run time, by file. */
+const LIST_TITLES: Readonly<
+  Record<
+    List,
+    {
+      readonly may: (entry: string) => string;
+      readonly not: (entry: string) => string;
+      readonly check: string;
     }
-  });
+  >
+> = {
+  env: {
+    check:
+      "Is the why true, and does the package need this variable? A secret in it must go nowhere it doesn't have to.",
+    may: (entry) =>
+      entry === COMPUTED
+        ? "May read environment variables it names at run time"
+        : `May read the environment variable ${entry}`,
+    not: (entry) =>
+      entry === COMPUTED
+        ? "No longer reads environment variables it names at run time"
+        : `No longer reads the environment variable ${entry}`,
+  },
+  eval: {
+    check:
+      "Find what string it runs and where it comes from. It must never come from the network, a page, a file or user input.",
+    may: () => "May run code from a string",
+    not: () => "No longer runs this code from a string",
+  },
+  globals: {
+    check:
+      "Which globals can the computed name be? None of them may reach the network, programs or the environment.",
+    may: () => "May reach a global by a computed name",
+    not: () => "No longer reaches this global by a computed name",
+  },
+  programs: {
+    check:
+      "Is the why true, and does the package need to start it? Check what it is given: nothing a page or the network controls may reach its arguments unchecked.",
+    may: (entry) =>
+      entry === COMPUTED
+        ? "May start programs it names at run time"
+        : `May start the program ${entry}`,
+    not: (entry) =>
+      entry === COMPUTED
+        ? "No longer starts programs it names at run time"
+        : `No longer starts the program ${entry}`,
+  },
+};
 
-const filesText = (files: Readonly<Record<string, number>> | undefined) =>
+const filesOf = (files: Readonly<Record<string, number>> | undefined) =>
   Object.entries(files ?? {})
     .map(([file, count]) => `${file} (${count})`)
     .join(", ");
+
+/** A list's changes: each entry added, removed, or given a new why or files. */
+const list =
+  (key: List): Describer =>
+  (before, after, context) =>
+    keyed(before[key], after[key]).flatMap(
+      ({ is, key: entry, was }): PolicyChange[] => {
+        const titles = LIST_TITLES[key];
+        // An eval or globals entry is its line, which the title can't hold.
+        const shownEntry = key === "eval" || key === "globals" ? { entry } : {};
+        if (was === undefined && is !== undefined) {
+          return [
+            {
+              ...shownEntry,
+              check: titles.check,
+              key,
+              op: "added",
+              title: `${titles.may(entry)}${is.files === undefined ? "" : `, in ${filesOf(is.files)}`}`,
+              where: whereIn(context, ({ line, path }) =>
+                usesOf(path, line).some(
+                  (use) => use.key === key && use.entry === entry,
+                ),
+              ),
+              why: is.why,
+            },
+          ];
+        } else if (is === undefined && was !== undefined) {
+          return [
+            {
+              ...shownEntry,
+              key,
+              op: "removed",
+              title: titles.not(entry),
+              was: was.why,
+            },
+          ];
+        } else if (was !== undefined && is !== undefined) {
+          return [
+            ...(was.why === is.why
+              ? []
+              : [
+                  {
+                    ...shownEntry,
+                    check: "Is the new why true?",
+                    key,
+                    op: "changed" as const,
+                    title: `${titles.may(entry)}, for a new reason`,
+                    was: was.why,
+                    why: is.why,
+                  },
+                ]),
+            ...(JSON.stringify(was.files) === JSON.stringify(is.files)
+              ? []
+              : [
+                  {
+                    ...shownEntry,
+                    check: `Read each new use in these files. ${titles.check}`,
+                    key,
+                    op: "changed" as const,
+                    title: `${titles.may(entry)}: which files, and how often, changed`,
+                    was: filesOf(was.files),
+                    where: whereIn(
+                      context,
+                      ({ line, path }) =>
+                        is.files?.[inPackage(path, context.root)] !==
+                          undefined &&
+                        usesOf(path, line).some(
+                          (use) => use.key === key && use.entry === entry,
+                        ),
+                    ),
+                    why: filesOf(is.files),
+                  },
+                ]),
+          ];
+        } else {
+          return [];
+        }
+      },
+    );
+
+const network: Describer = (before, after, context) => {
+  const was = before.network;
+  const is = after.network;
+  if (was === is) {
+    return [];
+  } else if (was === undefined) {
+    return [
+      {
+        check:
+          "Is the why true, and does the package need the network? Each address it names is listed under endpoints.",
+        key: "network",
+        op: "added",
+        title: "May use the network",
+        where: whereIn(context, ({ line, path }) =>
+          usesOf(path, line).some((use) => use.key === "network"),
+        ),
+        why: is ?? "",
+      },
+    ];
+  } else if (is === undefined) {
+    return [
+      {
+        key: "network",
+        op: "removed",
+        title: "No longer uses the network",
+        was,
+      },
+    ];
+  } else {
+    return [
+      {
+        check: "Is the new why true?",
+        key: "network",
+        op: "changed",
+        title: "May use the network, for a new reason",
+        was,
+        why: is,
+      },
+    ];
+  }
+};
 
 const endpoints: Describer = (before, after, context) =>
   keyed(before.endpoints, after.endpoints).flatMap(
@@ -227,8 +339,8 @@ const endpoints: Describer = (before, after, context) =>
               "The host is built at run time: read each file's new uses of it.",
             op: "changed",
             title: "Which files build this address changed",
-            was: filesText(was.files),
-            why: filesText(is.files),
+            was: filesOf(was.files),
+            why: filesOf(is.files),
           });
         }
         return changes;
@@ -297,14 +409,27 @@ const files: Describer = (before, after) =>
 const DESCRIBERS: {
   readonly [K in keyof Required<PackagePolicy>]: Describer | undefined;
 } = {
-  capabilities,
   clusterReason: undefined,
   endpoints,
+  env: list("env"),
+  eval: list("eval"),
   files,
+  globals: list("globals"),
   layer: undefined,
   layerExceptions: undefined,
+  network,
+  programs: list("programs"),
   typeClusterReasons: undefined,
 };
+
+/**
+ * The policy keys that grant what a package may do, which the gate holds for
+ * a signature: every key with a describer. Its layer and cluster keys only
+ * say how code is laid out, and change freely.
+ */
+export const SECURITY_KEYS: readonly string[] = Object.entries(DESCRIBERS)
+  .filter(([, describe]) => describe !== undefined)
+  .map(([key]) => key);
 
 /**
  * The policy a package.json's text holds, or `{}` for none. One that doesn't

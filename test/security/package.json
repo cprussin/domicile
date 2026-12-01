@@ -15,6 +15,44 @@
   "license": "MIT",
   "name": "@domicile-desktop/test-security",
   "policy": {
+    "eval": {
+      "\"new-eval shells/manganese/clock/src/a.ts shells/manganese/clock eval new Function(other)();\",": {
+        "files": {
+          "src/capability-findings.test.ts": 1
+        },
+        "why": "Test input for the gate's eval rule: text in a test, never run."
+      },
+      "\"new-eval shells/manganese/clock/src/b.ts shells/manganese/clock eval new Function(source)();\",": {
+        "files": {
+          "src/capability-findings.test.ts": 1
+        },
+        "why": "Test input for the gate's eval rule: text in a test, never run."
+      },
+      "const call = \"new Function(source)();\";": {
+        "files": {
+          "src/policy-changes.test.ts": 1
+        },
+        "why": "Test input for the gate's eval rule: text in a test, never run."
+      },
+      "const line = \"const f = new Function(body);\";": {
+        "files": {
+          "src/capabilities.test.ts": 1
+        },
+        "why": "Test input for the gate's eval rule: text in a test, never run."
+      },
+      "const line = \"new Function(source)();\";": {
+        "files": {
+          "src/capability-findings.test.ts": 1
+        },
+        "why": "Test input for the gate's eval rule: text in a test, never run."
+      },
+      "line: \"new Function(other)();\",": {
+        "files": {
+          "src/capability-findings.test.ts": 1
+        },
+        "why": "Test input for the gate's eval rule: text in a test, never run."
+      }
+    },
     "layer": "tool"
   },
   "private": true,

@@ -160,7 +160,7 @@ unallowed="$(commit "fetch, not in the policy")"
 expect "code its package's policy does not allow fails, even signed" \
   '{"description":"1 problem to fix: no signature passes it","state":"failure"}' \
   "$(gate "$unallowed" "$(signed "$unallowed")" 2>/dev/null)"
-policy '{"capabilities": {"network": "It fetches."}}'
+policy '{"network": "It fetches."}'
 allowed="$(commit "fetch, in the policy")"
 expect "the same code with its policy entry needs only the policy signed" \
   '{"description":"1 finding needs a signed approval","state":"failure"}' \
@@ -168,6 +168,19 @@ expect "the same code with its policy entry needs only the policy signed" \
 expect "and passes once it is" \
   '{"description":"Approved: 1 finding","state":"success"}' \
   "$(gate "$allowed" "$(signed "$allowed")" 2>/dev/null)"
+
+branch program
+mkdir -p pkg && policy '{"programs": {"git": {"why": "It reads history."}}}'
+echo 'Bun.spawn(["git", "log"]);' > pkg/a.ts
+listed="$(commit "git, which the policy lists")"
+expect "a program the policy lists passes unsigned" \
+  '{"description":"1 finding needs a signed approval","state":"failure"}' \
+  "$(gate "$listed" '[[]]')"
+echo 'Bun.spawn(["curl", url]);' >> pkg/a.ts
+other="$(commit "curl, which it doesn't")"
+expect "but another program fails, even signed" \
+  '{"description":"1 problem to fix: no signature passes it","state":"failure"}' \
+  "$(gate "$other" "$(signed "$other")" 2>/dev/null)"
 
 branch binary
 mkdir -p pkg && policy '{}'

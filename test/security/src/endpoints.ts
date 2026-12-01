@@ -92,7 +92,7 @@ export type Endpoint = {
   readonly files?: Readonly<Record<string, number>> | undefined;
 };
 
-/** The capability policy's endpoints: each package, and each endpoint it names. */
+/** Every package's endpoints in its policy: each package, and each endpoint it names. */
 export type EndpointMap = Readonly<
   Record<string, Readonly<Record<string, Endpoint>>>
 >;
@@ -101,7 +101,7 @@ const byKey = <T>([a]: [string, T], [b]: [string, T]): number =>
   a < b ? -1 : 1;
 
 /**
- * The endpoints in `lines` (every line of the tree), as the capability policy holds
+ * The endpoints in `lines` (every line of the tree), as its package's policy holds
  * them, with each `kind` and `why` taken from `listed`. A new one's are empty,
  * which the tree test refuses until someone writes them.
  */
@@ -178,8 +178,8 @@ export const endpointFindings = (
           ? `${path} ${endpoint}`
           : `${root} ${endpoint}`,
         why: anyHost(endpoint)
-          ? `${path} names ${endpoint}, which can reach any host, and the capability policy does not list that file for it.`
-          : `${root} names ${endpoint}, which the capability policy does not list for it.`,
+          ? `${path} names ${endpoint}, which can reach any host, and its package's policy does not list that file for it.`
+          : `${root} names ${endpoint}, which its package's policy does not list for it.`,
       }));
   });
 };

@@ -6,9 +6,19 @@
   "license": "MIT",
   "name": "@domicile-desktop/log",
   "policy": {
-    "capabilities": {
-      "environment": "Reads XDG_RUNTIME_DIR to find the desk's log, and JOURNAL_STREAM to tell whether its stderr is the journal.",
-      "process": "Points a child process's output at the journal before its caller starts it; it starts nothing itself."
+    "env": {
+      "{}": {
+        "files": {
+          "src/desk.rs": 1
+        },
+        "why": "Reads DOMICILE_SOCK, the control socket the desktop advertises, to find the desk."
+      },
+      "JOURNAL_STREAM": {
+        "why": "Tells whether its stderr is the journal."
+      },
+      "XDG_RUNTIME_DIR": {
+        "why": "Finds the desk's log in the runtime directory."
+      }
     },
     "layer": "platform"
   },

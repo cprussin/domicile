@@ -36,10 +36,9 @@ bun run turbo test --filter=@domicile-desktop/test-security
 
 | Rule | Flags |
 |---|---|
-| `sensitive-path` | A change to `.github/` (CI, its scripts and secrets' users), to `test/security/` (the gate), to a package's `package.json` `policy`'s `capabilities`, `endpoints` or `files` (what a package may use, name or hold unreadable), to what configures what CI runs, installs or updates (`turbo.json`, `bunfig.toml`, `renovate.json`, `.gitattributes`, `.gitmodules`, `.npmrc`), or to the check that proves a generated file. Code-quality settings, such as lint rules, layers, cluster reasons or the clone baseline, are not security policy and change freely. |
+| `sensitive-path` | A change to `.github/` (CI, its scripts and secrets' users), to `test/security/` (the gate), to a package's `package.json` `policy`'s `env`, `programs`, `eval`, `globals`, `network`, `endpoints` or `files` (what a package may use, name or hold unreadable), to what configures what CI runs, installs or updates (`turbo.json`, `bunfig.toml`, `renovate.json`, `.gitattributes`, `.gitmodules`, `.npmrc`), or to the check that proves a generated file. Code-quality settings, such as lint rules, layers, cluster reasons or the clone baseline, are not security policy and change freely. |
 | `engine-footprint` | An engine patch that edits a Chromium directory not in `engine-footprint.json`. |
 | `engine-network` | An engine patch that edits Chromium's network, sync, crash, metrics, update or sign-in code. |
-| `dynamic-code` | An added `eval(` or `new Function(`. |
 | `new-dependency` | A package new to `bun.lock`, or a crate from crates.io or git new to `Cargo.lock`. A new version passes. |
 | `install-script` | A change to `trustedDependencies`, which lets a dependency run scripts on install. |
 | `build-script` | A new `build.rs`, or a change to a crate's `build` or `proc-macro`. |
@@ -50,7 +49,11 @@ bun run turbo test --filter=@domicile-desktop/test-security
 
 | Rule | Flags |
 |---|---|
-| `new-capability` | Shipped code that uses network, process, environment or dynamic-global access its package lacks in its `package.json` policy ([docs/PACKAGE-POLICY.md](/docs/PACKAGE-POLICY.md)). |
+| `new-env` | Shipped desktop code that reads an environment variable its package's `package.json` policy doesn't list in `env` ([docs/PACKAGE-POLICY.md](/docs/PACKAGE-POLICY.md)); one named at run time is listed as `{}`, for the file it is read in. |
+| `new-program` | Shipped desktop code that starts a program its package's policy doesn't list in `programs`; one named at run time is listed as `{}`, for the file that starts it. |
+| `new-eval` | Any script, tests and the website included, that runs code from a string (`eval(`, `Function(`, `executeJavaScript(`, a string to `setTimeout` or `setInterval`) where its package's policy doesn't list that exact line in `eval`, for its file. |
+| `new-global` | Shipped desktop code that reaches a global by a computed name (`globalThis[…]`) where its package's policy doesn't list that exact line in `globals`, for its file. |
+| `new-network` | Shipped desktop code that uses the network when its package's policy has no `network` reason. |
 | `new-endpoint` | Shipped desktop code that names a URL its package lacks in its policy, where each endpoint also says its kind and why it is reached (a test fails on one that doesn't). Query and fragment are dropped and interpolations read `{}`; reserved test hosts and loopback are not endpoints. |
 | `binary-file` | A binary file, other than an image, video or font, that its package's policy does not pin in `files`. |
 | `encoded-text` | In JS or TS: `String.fromCharCode`, `atob(` or a `\x` escape, in a file its package's policy does not pin. |

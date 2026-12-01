@@ -51,10 +51,12 @@
   "license": "MIT",
   "name": "@domicile-desktop/manganese-bar-module-tray",
   "policy": {
-    "capabilities": {
-      "process": "Opens Settings from the tray's menu."
-    },
-    "layer": "manganese"
+    "layer": "manganese",
+    "programs": {
+      "domicile-settings": {
+        "why": "Opens Settings from the tray's menu."
+      }
+    }
   },
   "private": false,
   "publishConfig": {

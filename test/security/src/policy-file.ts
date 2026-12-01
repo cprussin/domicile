@@ -3,15 +3,14 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
-import { CAPABILITIES } from "./capabilities";
 import type { PackagePolicy, Policy } from "./policy";
 import { runCommand } from "./run-command";
 
 /**
  * Each package's policy is the `policy` key of the manifest of this name at the
  * package's root: its layer and clusters, which test/architecture checks, and
- * the capabilities its shipped code uses and every network address it names,
- * which the gate checks and the engine's choke point will read at run time.
+ * what its code uses and every network address it names, which the gate
+ * checks and the engine's choke point will read at run time.
  * See docs/PACKAGE-POLICY.md.
  */
 export const POLICY_FILE = "package.json";
@@ -24,18 +23,30 @@ export const KINDS = [
   "build-only",
 ] as const;
 
+/** How many lines of each file use an entry listed by file. */
+const FILES = z.record(z.string(), z.number().int().positive());
+
+/**
+ * One of the lists of what a package's code uses (`env`, `programs`, `eval`,
+ * `globals`): each entry with why, empty only for one the generator added,
+ * which the tree test refuses until someone says why.
+ */
+const LIST = z
+  .record(
+    z.string(),
+    z.strictObject({ files: FILES.optional(), why: z.string() }),
+  )
+  .optional();
+
 /** One package's policy. See `PackagePolicy` in ./policy. */
 export const PACKAGE_POLICY = z.strictObject({
-  // Each capability with why the package needs it: empty only for one the
-  // generator added, which the tree test refuses until someone says why.
-  capabilities: z.partialRecord(z.enum(CAPABILITIES), z.string()).optional(),
   // test/architecture's: written by hand, kept as they are here.
   clusterReason: z.string().optional(),
   endpoints: z
     .record(
       z.string(),
       z.strictObject({
-        files: z.record(z.string(), z.number().int().positive()).optional(),
+        files: FILES.optional(),
         // Empty only for a new endpoint the generator added: the tree test
         // refuses it until someone picks one.
         kind: z.enum(KINDS).or(z.literal("")),
@@ -43,6 +54,8 @@ export const PACKAGE_POLICY = z.strictObject({
       }),
     )
     .optional(),
+  env: LIST,
+  eval: LIST,
   // A file the gate would refuse to read (a binary, an encoded blob, a
   // minified or escaped line, a symlink), by its path in the package, pinned
   // to its contents, with why it has to be that way.
@@ -55,8 +68,12 @@ export const PACKAGE_POLICY = z.strictObject({
       }),
     )
     .optional(),
+  globals: LIST,
   layer: z.string().optional(),
   layerExceptions: z.record(z.string(), z.string()).optional(),
+  // Why the package uses the network at all; where to is `endpoints`.
+  network: z.string().optional(),
+  programs: LIST,
   typeClusterReasons: z.record(z.string(), z.string()).optional(),
 });
 

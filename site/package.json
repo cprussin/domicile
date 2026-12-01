@@ -39,6 +39,14 @@
   "license": "MIT",
   "name": "@domicile-desktop/site",
   "policy": {
+    "eval": {
+      "new Function(\"require\", \"exports\", compiled)(requireFrom(modules), exports);": {
+        "files": {
+          "src/make/compile.ts": 1
+        },
+        "why": "The \"Make your own desktop\" preview runs the shell the visitor typed, in their own browser, compiled by sucrase, with imports only from a fixed set of modules. It runs on the website, never on a desktop."
+      }
+    },
     "layer": "app"
   },
   "private": true,

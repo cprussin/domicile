@@ -77,8 +77,13 @@
   },
   "policy": {
     "layer": "system",
-    "capabilities": {
-      "process": "Runs udevadm monitor to hear brightness changes."
+    "programs": {
+      "{}": {
+        "why": "Runs udevadm monitor (UDEVADM) to hear brightness changes.",
+        "files": {
+          "src/watch-brightness.ts": 2
+        }
+      }
     }
   },
   "private": false,

@@ -2,7 +2,7 @@
 // these checks read: its
 // layer, the uses its layer refuses that it is allowed anyway, and why it is
 // one package (or one type) though its parts share nothing. The file also holds
-// the capabilities and addresses test/security checks. See
+// what code uses and the addresses test/security checks. See
 // docs/PACKAGE-POLICY.md.
 
 import { readFileSync } from "node:fs";

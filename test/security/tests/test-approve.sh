@@ -25,7 +25,7 @@ gpg --batch --quiet --passphrase "" --quick-gen-key approver@t ed25519 sign neve
 
 mkdir "$WORK/bin"
 # The pull request, in a repository `approve` fetches from: main, and a head
-# that adds two workflows, an eval, a package whose policy lets it run
+# that adds two workflows, a package whose policy lets it run
 # programs, and a note with an escape sequence in it, which are held for a
 # signature. A later head adds a binary nothing pins, which no signature passes.
 REMOTE="$WORK/remote.git"
@@ -34,9 +34,8 @@ git -C "$WORK/src" -c user.name=t -c user.email=t@t commit -q --allow-empty -m b
 mkdir -p "$WORK/src/.github"
 echo 'on: push' > "$WORK/src/.github/x.yml"
 echo 'on: pull_request' > "$WORK/src/.github/y.yml"
-echo 'eval(x);' > "$WORK/src/e.ts"
 mkdir "$WORK/src/pkg"
-printf '{"name":"pkg","policy":{"capabilities":{"process":"Runs git to read the merge base."}}}\n' > "$WORK/src/pkg/package.json"
+printf '{"name":"pkg","policy":{"programs":{"git":{"why":"Runs git to read the merge base."}}}}\n' > "$WORK/src/pkg/package.json"
 printf 'Bun.spawn(["git"]);\n' > "$WORK/src/pkg/a.ts"
 printf 'plain\n\033[8mhidden\r\n' > "$WORK/src/notes.txt"
 git -C "$WORK/src" add -A
@@ -99,14 +98,14 @@ expect "it shows the title, author and description, with their escapes as text" 
     && grep -qxF '  It adds the thing.^M' <<< "$text" && echo yes || echo no)"
 index="$(sed -n '/^── Why it needs/,/^  Approving says/p' <<< "$text")"
 expect "it lists the findings, a policy change by what it allows" "yes" \
-  "$(grep -q '^── Why it needs your approval (1 policy change, 3 other findings) ─' <<< "$index" \
-    && grep -qx '  capability      pkg: may run programs (process)' <<< "$index" \
+  "$(grep -q '^── Why it needs your approval (1 policy change, 2 other findings) ─' <<< "$index" \
+    && grep -qx '  program         pkg: may start the program git' <<< "$index" \
     && grep -qx '  sensitive-path  .github/x.yml' <<< "$index" && grep -qx '  sensitive-path  .github/y.yml' <<< "$index" \
-    && grep -qx '  dynamic-code    e.ts' <<< "$index" && ! grep -q '^── What fails' <<< "$text" \
+    && ! grep -q '^── What fails' <<< "$text" \
     && echo yes || echo no)"
 policy="$(sed -n '/^── Policy · pkg /,/^── /p' <<< "$text")"
 expect "it reads the policy change as a sentence, with its why and where it is used" "yes" \
-  "$(grep -qx '  + May run programs (process)' <<< "$policy" \
+  "$(grep -qx '  + May start the program git' <<< "$policy" \
     && grep -qx '      Why: "Runs git to read the merge base."' <<< "$policy" \
     && grep -qx '      Where: pkg/a.ts:1  Bun.spawn(\["git"\]);' <<< "$policy" && echo yes || echo no)"
 expect "each other finding comes with what to check and its file's diff" "yes" \
@@ -119,10 +118,10 @@ expect "it keeps its clone, holding no file contents but those the checks read" 
   "$(git -C "$XDG_CACHE_HOME/domicile-approve/cprussin-domicile.git" config remote.origin.partialclonefilter | grep -qx blob:none && echo yes || echo no)"
 expect "it colors each section's heading, each rule and each added policy entry" "yes" \
   "$(grep -q $'^\e\\[1;36m── Why it needs' <<< "$shown" && grep -q $'\e\\[1;33msensitive-path\e\\[0m' <<< "$shown" \
-    && grep -q $'\e\\[1;32m+\e\\[0m \e\\[1mMay run programs' <<< "$shown" && echo yes || echo no)"
+    && grep -q $'\e\\[1;32m+\e\\[0m \e\\[1mMay start the program git' <<< "$shown" && echo yes || echo no)"
 expect "the policy and the findings come before the rest of the diff" "yes" \
   "$([ "$(line_of '── Policy · pkg')" -lt "$(line_of '── .github/x.yml')" ] \
-    && [ "$(line_of '── e.ts')" -lt "$(line_of '── Everything else')" ] && echo yes || echo no)"
+    && [ "$(line_of '── .github/y.yml')" -lt "$(line_of '── Everything else')" ] && echo yes || echo no)"
 
 not_available() {
   shown="$(printf 'n\n' | PATH="$WORK/bin:$PATH" "$@" "$ROOT/scripts/approve.sh" 7 2>/dev/null)"

@@ -7,40 +7,51 @@ const manifest = (policy: unknown): string =>
   JSON.stringify({ name: "pkg", policy });
 
 describe("describePolicyChange", () => {
-  it("reads an added capability with its why, and where the change uses it", () => {
+  it("reads an added program with its why, and where the change uses it", () => {
     expect(
       describePolicyChange(
         "pkg",
         {
-          after: manifest({ capabilities: { process: "Runs git." } }),
+          after: manifest({ programs: { git: { why: "Runs git." } } }),
           before: manifest({}),
           path: "pkg/package.json",
         },
         [
           { line: '  Bun.spawn(["git"]);', number: 4, path: "pkg/a.ts" },
           { line: 'Bun.spawn(["git"]);', number: 1, path: "other/a.ts" },
+          { line: 'Bun.spawn(["tar"]);', number: 5, path: "pkg/a.ts" },
         ],
       ),
     ).toEqual([
       {
-        check: "Is the why true, and does the package need it?",
-        key: "capabilities",
+        check:
+          "Is the why true, and does the package need to start it? Check what it is given: nothing a page or the network controls may reach its arguments unchecked.",
+        key: "programs",
         op: "added",
-        title: "May run programs (process)",
+        title: "May start the program git",
         where: ['pkg/a.ts:4  Bun.spawn(["git"]);'],
         why: "Runs git.",
       },
     ]);
   });
 
-  it("reads a removed capability and a new reason for one, in the schema's order", () => {
+  it("reads each list's changes, in the schema's order", () => {
     expect(
       describePolicyChange(
         "pkg",
         {
-          after: manifest({ capabilities: { network: "Fetches the feed." } }),
+          after: manifest({
+            env: {
+              "{}": { files: { "a.rs": 2 }, why: "Its helpers' reader." },
+            },
+            network: "Fetches the feed.",
+          }),
           before: manifest({
-            capabilities: { environment: "Reads HOME.", network: "Fetches." },
+            env: {
+              "{}": { files: { "a.rs": 1 }, why: "Its helpers' reader." },
+              HOME: { why: "Finds the config." },
+            },
+            network: "Fetches.",
           }),
           path: "pkg/package.json",
         },
@@ -48,16 +59,46 @@ describe("describePolicyChange", () => {
       ).map(({ op, title, was, why }) => ({ op, title, was, why })),
     ).toEqual([
       {
+        op: "removed",
+        title: "No longer reads the environment variable HOME",
+        was: "Finds the config.",
+        why: undefined,
+      },
+      {
         op: "changed",
-        title: "May use the network (network), for a new reason",
+        title:
+          "May read environment variables it names at run time: which files, and how often, changed",
+        was: "a.rs (1)",
+        why: "a.rs (2)",
+      },
+      {
+        op: "changed",
+        title: "May use the network, for a new reason",
         was: "Fetches.",
         why: "Fetches the feed.",
       },
+    ]);
+  });
+
+  it("reads an eval by its text, with the file it is in", () => {
+    const call = "new Function(source)();";
+    expect(
+      describePolicyChange(
+        "pkg",
+        {
+          after: manifest({
+            eval: { [call]: { files: { "a.ts": 1 }, why: "The preview." } },
+          }),
+          before: manifest({}),
+          path: "pkg/package.json",
+        },
+        [{ line: call, number: 3, path: "pkg/a.ts" }],
+      ).map(({ entry, title, where }) => ({ entry, title, where })),
+    ).toEqual([
       {
-        op: "removed",
-        title: "No longer reads environment variables (environment)",
-        was: "Reads HOME.",
-        why: undefined,
+        entry: call,
+        title: "May run code from a string, in a.ts (1)",
+        where: [`pkg/a.ts:3  ${call}`],
       },
     ]);
   });
@@ -201,7 +242,7 @@ describe("describePolicyChange", () => {
       policyChanges(
         [
           {
-            after: manifest({ capabilities: { network: "Fetches." } }),
+            after: manifest({ network: "Fetches." }),
             path: "package.json",
           },
         ],

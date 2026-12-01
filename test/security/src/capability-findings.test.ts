@@ -1,16 +1,24 @@
 import { describe, expect, it } from "bun:test";
 
-import { capabilityFindings, capabilityMap } from "./capability-findings";
+import { useFindings, useMap } from "./capability-findings";
 
 const ROOTS = ["platform/agents/mcp", "shells/manganese/clock"];
 
-describe("capabilityMap", () => {
-  it("lists each package's capabilities, sorted, leaving out packages with none", () => {
+describe("useMap", () => {
+  it("lists each package's uses, keeping each why, and a name built at run time by file", () => {
     expect(
-      capabilityMap(
+      useMap(
         [
           {
-            line: "use std::process::Command;",
+            line: 'Command::new("curl")',
+            path: "platform/agents/mcp/src/a.rs",
+          },
+          {
+            line: "Command::new(program)",
+            path: "platform/agents/mcp/src/a.rs",
+          },
+          {
+            line: "Command::new(other)",
             path: "platform/agents/mcp/src/a.rs",
           },
           {
@@ -23,15 +31,29 @@ describe("capabilityMap", () => {
           },
         ],
         ROOTS,
+        {
+          "platform/agents/mcp": {
+            network: "It serves agents.",
+            programs: { curl: { why: "It asks a server." } },
+          },
+        },
       ),
-    ).toEqual({ "platform/agents/mcp": ["network", "process"] });
+    ).toEqual({
+      "platform/agents/mcp": {
+        network: "It serves agents.",
+        programs: {
+          "{}": { files: { "src/a.rs": 2 }, why: "" },
+          curl: { why: "It asks a server." },
+        },
+      },
+    });
   });
 });
 
-describe("capabilityFindings", () => {
-  it("flags a capability its package is not given, once per file and capability", () => {
+describe("useFindings", () => {
+  it("flags a use its package's policy does not list, once per file and use", () => {
     expect(
-      capabilityFindings(
+      useFindings(
         [
           { line: "fetch(a)", path: "shells/manganese/clock/src/a.ts" },
           { line: "fetch(b)", path: "shells/manganese/clock/src/a.ts" },
@@ -40,16 +62,72 @@ describe("capabilityFindings", () => {
             path: "platform/agents/mcp/src/c.rs",
           },
           {
-            line: "std::process::Command::new(x)",
+            line: 'std::process::Command::new("curl")',
+            path: "platform/agents/mcp/src/c.rs",
+          },
+          {
+            line: 'let v = std::env::var("HOME");',
             path: "platform/agents/mcp/src/c.rs",
           },
         ],
         ROOTS,
-        { "platform/agents/mcp": ["network"] },
+        {
+          "platform/agents/mcp": {
+            env: { HOME: { why: "It finds the config." } },
+            network: "It serves agents.",
+          },
+        },
       ).map((f) => `${f.rule} ${f.path} ${f.why}`),
     ).toEqual([
-      "new-capability shells/manganese/clock/src/a.ts shells/manganese/clock gains network, which the capability policy does not give it.",
-      "new-capability platform/agents/mcp/src/c.rs platform/agents/mcp gains process, which the capability policy does not give it.",
+      "new-network shells/manganese/clock/src/a.ts shells/manganese/clock/src/a.ts uses the network, which shells/manganese/clock's policy does not list.",
+      "new-program platform/agents/mcp/src/c.rs platform/agents/mcp/src/c.rs uses the program `curl`, which platform/agents/mcp's policy does not list.",
+    ]);
+  });
+
+  it("holds a name built at run time to the files its entry lists", () => {
+    const policy = {
+      "platform/agents/mcp": {
+        env: {
+          "{}": { files: { "src/a.rs": 1 }, why: "Its helpers' reader." },
+        },
+      },
+    };
+    const line = "let v = std::env::var(name).ok();";
+    expect(
+      useFindings(
+        [
+          { line, path: "platform/agents/mcp/src/a.rs" },
+          { line, path: "platform/agents/mcp/src/b.rs" },
+        ],
+        ROOTS,
+        policy,
+      ).map((f) => `${f.rule} ${f.path}`),
+    ).toEqual(["new-env platform/agents/mcp/src/b.rs"]);
+  });
+
+  it("holds an eval to its exact text and file", () => {
+    const line = "new Function(source)();";
+    const policy = {
+      "shells/manganese/clock": {
+        eval: { [line]: { files: { "src/a.ts": 1 }, why: "A test." } },
+      },
+    };
+    expect(
+      useFindings(
+        [
+          { line, path: "shells/manganese/clock/src/a.ts" },
+          {
+            line: "new Function(other)();",
+            path: "shells/manganese/clock/src/a.ts",
+          },
+          { line, path: "shells/manganese/clock/src/b.ts" },
+        ],
+        ROOTS,
+        policy,
+      ).map((f) => `${f.rule} ${f.path} ${f.subject}`),
+    ).toEqual([
+      "new-eval shells/manganese/clock/src/a.ts shells/manganese/clock eval new Function(other)();",
+      "new-eval shells/manganese/clock/src/b.ts shells/manganese/clock eval new Function(source)();",
     ]);
   });
 });

@@ -48,12 +48,6 @@ const LINE_RULES: readonly {
   readonly why: string;
 }[] = [
   {
-    applies: () => true,
-    pattern: /\beval\s*\(|\bnew\s+Function\s*\(/u,
-    rule: "dynamic-code",
-    why: "It runs code built at runtime, which no check can read.",
-  },
-  {
     applies: (path) => SCRIPT.match(path),
     pattern: /String\.fromCharCode|\batob\s*\(|\\x[0-9a-fA-F]{2}/u,
     rule: "encoded-text",
@@ -77,7 +71,7 @@ const LINE_RULES: readonly {
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point.
 const CONTROL = /[\u0000-\u001f\u007f]/u;
 
-/** Flags what a person or a check cannot read: binaries, runtime-built code, encoded payloads, minified lines and disguised names. */
+/** Flags what a person or a check cannot read: binaries, encoded payloads, minified lines and disguised names. */
 export const unreadableCodeFindings = ({
   added,
   binaries,

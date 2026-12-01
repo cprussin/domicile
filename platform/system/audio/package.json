@@ -53,8 +53,17 @@
   },
   "policy": {
     "layer": "system",
-    "capabilities": {
-      "process": "Runs pactl and its meters to read and change sound devices and levels."
+    "programs": {
+      "pactl": {
+        "why": "Reads and changes sound devices and levels."
+      },
+      "{}": {
+        "why": "Runs pactl subscribe (SUBSCRIBE) to hear sound changes, and parec for the level meters.",
+        "files": {
+          "src/meters.ts": 1,
+          "src/watch-audio.ts": 1
+        }
+      }
     }
   },
   "private": false,

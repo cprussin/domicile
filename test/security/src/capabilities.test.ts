@@ -1,123 +1,165 @@
 import { describe, expect, it } from "bun:test";
 
-import { capabilitiesOf, packageOf } from "./capabilities";
+import { packageOf, usesOf } from "./capabilities";
 
-describe("capabilitiesOf", () => {
-  it("reads network, process, environment and dynamic-global use in TS", () => {
-    expect(
-      capabilitiesOf("a.ts", 'const r = await fetch("https://x.test");'),
-    ).toEqual(["network"]);
-    expect(
-      capabilitiesOf("a.ts", 'import { createConnection } from "node:net";'),
-    ).toEqual(["network"]);
-    expect(capabilitiesOf("a.ts", "const p = Bun.spawn([cmd]);")).toEqual([
-      "process",
-    ]);
-    expect(capabilitiesOf("a.ts", 'import { $ } from "bun";')).toEqual([
-      "process",
-    ]);
-    expect(capabilitiesOf("a.ts", "const home = process.env.HOME;")).toEqual([
-      "environment",
+/** Each use `usesOf` finds, as `key entry`. */
+const uses = (path: string, line: string): string[] =>
+  usesOf(path, line).map((use) =>
+    use.key === "network" ? "network" : `${use.key} ${use.entry}`,
+  );
+
+describe("usesOf", () => {
+  it("names each environment variable a script reads, or {} for one named at run time", () => {
+    expect(uses("a.ts", "const home = process.env.HOME;")).toEqual([
+      "env HOME",
     ]);
     expect(
-      capabilitiesOf("a.tsx", 'const f = globalThis["fe" + "tch"];'),
-    ).toEqual(["dynamic-global"]);
-    expect(capabilitiesOf("a.ts", "const f = globalThis.fetch;")).toEqual([
-      "network",
+      uses("a.ts", 'const a = Bun.env["A_B"] ?? process.env[key];'),
+    ).toEqual(["env A_B", "env {}"]);
+    expect(uses("a.ts", "spawn(argv, { env: process.env });")).toEqual([
+      "env {}",
     ]);
-    expect(capabilitiesOf("a.ts", "const f = fetch;")).toEqual(["network"]);
-    expect(
-      capabilitiesOf(
-        "a.ts",
-        "const prefetchAll = refetch(x) || query.fetch();",
-      ),
-    ).toEqual([]);
-    // The SDK's fetch and processes are the same powers.
-    expect(capabilitiesOf("a.ts", "await desktop.browser.fetch(url);")).toEqual(
-      ["network"],
-    );
-    expect(capabilitiesOf("a.ts", "    .fetch(TOKEN, {")).toEqual(["network"]);
-    expect(
-      capabilitiesOf("a.ts", 'domicile.processes.launch(["kitty"]);'),
-    ).toEqual(["process"]);
-    expect(
-      capabilitiesOf("a.ts", "const { keyboard, processes } = useDomicile();"),
-    ).toEqual(["process"]);
-    expect(capabilitiesOf("a.ts", "spawnedHost(domicile.processes)")).toEqual([
-      "process",
+    expect(uses("a.ts", 'import { env } from "node:process";')).toEqual([
+      "env {}",
     ]);
-    // Names that are only text, keys or types are not a use.
-    expect(
-      capabilitiesOf(
-        "a.ts",
-        'const BUILT_IN = new Set(["http", "ws", "net"]);',
-      ),
-    ).toEqual([]);
-    expect(
-      capabilitiesOf("a.ts", 'type F = { browser: Pick<Browser, "fetch"> };'),
-    ).toEqual([]);
-    expect(capabilitiesOf("a.ts", "  fetch: Fetch,")).toEqual([]);
-    expect(capabilitiesOf("a.ts", 'properties: ["WebSocket"],')).toEqual([]);
   });
 
-  it("reads nothing on the website, which never runs on a desktop", () => {
-    expect(capabilitiesOf("site/src/a.ts", "processes.launch(argv);")).toEqual(
-      [],
+  it("names each program a script starts, or {} for one named at run time", () => {
+    expect(uses("a.ts", 'Bun.spawn(["git", "status"]);')).toEqual([
+      "programs git",
+    ]);
+    expect(uses("a.ts", 'Bun.spawnSync({ cmd: ["tar", "-x"] });')).toEqual([
+      "programs tar",
+    ]);
+    expect(uses("a.ts", "const p = Bun.spawn([cmd]);")).toEqual([
+      "programs {}",
+    ]);
+    expect(uses("a.ts", "await Bun.$`git log`;")).toEqual(["programs git"]);
+    expect(uses("a.ts", "await Bun.$`${tool} log`;")).toEqual(["programs {}"]);
+    expect(uses("a.ts", 'import { $ } from "bun";')).toEqual(["programs {}"]);
+    expect(uses("a.ts", 'import { spawn } from "node:child_process";')).toEqual(
+      ["programs {}"],
     );
+    // The SDK's processes start programs as the compositor.
+    expect(uses("a.ts", 'domicile.processes.launch(["kitty"]);')).toEqual([
+      "programs kitty",
+    ]);
+    expect(uses("a.ts", "domicile.processes.launch(argv);")).toEqual([
+      "programs {}",
+    ]);
+    expect(
+      uses("a.ts", "const { keyboard, processes } = useDomicile();"),
+    ).toEqual(["programs {}"]);
+    expect(uses("a.ts", "spawnedHost(domicile.processes)")).toEqual([
+      "programs {}",
+    ]);
+    // A type is not a use.
+    expect(
+      uses("a.ts", 'import type { ChildProcess } from "node:child_process";'),
+    ).toEqual([]);
+    expect(
+      uses("a.ts", 'let c: ReturnType<typeof Bun.spawn<"pipe">>;'),
+    ).toEqual([]);
+  });
+
+  it("lists each call that runs code from a string by its text, in tests too", () => {
+    const line = "const f = new Function(body);";
+    expect(uses("a.ts", line)).toEqual([`eval ${line}`]);
+    expect(uses("a.test.ts", line)).toEqual([`eval ${line}`]);
+    expect(uses("a.ts", "half4 c = content.eval(p);")).toEqual([]);
+    expect(uses("a.rs", "Item::Function(f) => f,")).toEqual([]);
+  });
+
+  it("lists a global reached by a computed name by its text", () => {
+    expect(uses("a.tsx", 'const f = globalThis["fe" + "tch"];')).toEqual([
+      'globals const f = globalThis["fe" + "tch"];',
+    ]);
+  });
+
+  it("reads the network as one thing, wherever it goes", () => {
+    expect(uses("a.ts", 'const r = await fetch("https://x.test");')).toEqual([
+      "network",
+    ]);
+    expect(
+      uses("a.ts", 'import { createConnection } from "node:net";'),
+    ).toEqual(["network"]);
+    expect(uses("a.ts", "const f = globalThis.fetch;")).toEqual(["network"]);
+    expect(uses("a.ts", "const f = fetch;")).toEqual(["network"]);
+    expect(
+      uses("a.ts", "const prefetchAll = refetch(x) || query.fetch();"),
+    ).toEqual([]);
+    expect(uses("a.ts", "await desktop.browser.fetch(url);")).toEqual([
+      "network",
+    ]);
+    expect(uses("a.ts", "    .fetch(TOKEN, {")).toEqual(["network"]);
+    // Names that are only text, keys or types are not a use.
+    expect(
+      uses("a.ts", 'const BUILT_IN = new Set(["http", "ws", "net"]);'),
+    ).toEqual([]);
+    expect(
+      uses("a.ts", 'type F = { browser: Pick<Browser, "fetch"> };'),
+    ).toEqual([]);
+    expect(uses("a.ts", "  fetch: Fetch,")).toEqual([]);
+    expect(uses("a.ts", 'properties: ["WebSocket"],')).toEqual([]);
+  });
+
+  it("reads nothing on the website, which never runs on a desktop, but its evals", () => {
+    expect(uses("site/src/a.ts", "processes.launch(argv);")).toEqual([]);
   });
 
   it("reads them in Rust and in the engine's C++ and GN", () => {
-    expect(capabilitiesOf("a.rs", "use std::net::TcpStream;")).toEqual([
+    expect(uses("a.rs", 'let v = std::env::var("X");')).toEqual(["env X"]);
+    expect(uses("a.rs", "let v = std::env::var(name).ok();")).toEqual([
+      "env {}",
+    ]);
+    expect(uses("a.rs", 'let v = std::env::var("X".to_owned() + y);')).toEqual([
+      "env {}",
+    ]);
+    expect(uses("a.rs", 'Command::new("curl")')).toEqual(["programs curl"]);
+    expect(uses("a.rs", "std::process::Command::new(bin)")).toEqual([
+      "programs {}",
+    ]);
+    expect(uses("a.rs", "use std::process::{Command, Stdio};")).toEqual([]);
+    expect(uses("a.rs", "use std::process::Command as Run;")).toEqual([
+      "programs {}",
+    ]);
+    expect(uses("a.rs", "use std::net::TcpStream;")).toEqual(["network"]);
+    expect(uses("a.rs", "let c = reqwest::Client::new();")).toEqual([
       "network",
     ]);
-    expect(capabilitiesOf("a.rs", "let c = reqwest::Client::new();")).toEqual([
-      "network",
-    ]);
-    expect(capabilitiesOf("a.rs", "std::process::Command::new(bin)")).toEqual([
-      "process",
-    ]);
     expect(
-      capabilitiesOf("a.rs", "use std::process::{Command, Stdio};"),
-    ).toEqual(["process"]);
-    expect(
-      capabilitiesOf("a.rs", "use std::net::{Ipv4Addr, TcpStream};"),
-    ).toEqual(["network"]);
-    expect(
-      capabilitiesOf(
-        "a.rs",
-        "use std::process::ExitCode; let a: std::net::Ipv4Addr;",
-      ),
+      uses("a.rs", "use std::process::ExitCode; let a: std::net::Ipv4Addr;"),
     ).toEqual([]);
-    expect(capabilitiesOf("a.rs", 'let v = std::env::var("X");')).toEqual([
-      "environment",
+    expect(uses("a.cc", 'auto size = getenv("XCURSOR_SIZE");')).toEqual([
+      "env XCURSOR_SIZE",
+    ]);
+    expect(uses("a.cc", 'env->GetVar("XCURSOR_PATH"),')).toEqual([
+      "env XCURSOR_PATH",
+    ]);
+    expect(uses("a.cc", "base::LaunchProcess(argv, options);")).toEqual([
+      "programs {}",
     ]);
     expect(
-      capabilitiesOf(
+      uses(
         "a.cc",
         '#include "services/network/public/cpp/simple_url_loader.h"',
       ),
     ).toEqual(["network"]);
-    expect(capabilitiesOf("BUILD.gn", '    "//net",')).toEqual(["network"]);
+    expect(uses("BUILD.gn", '    "//net",')).toEqual(["network"]);
   });
 
   it("reads nothing in a comment line", () => {
-    expect(
-      capabilitiesOf("a.ts", "  // fetch the page, then spawn the helper"),
-    ).toEqual([]);
-    expect(
-      capabilitiesOf("a.rs", "    /// Opens a TcpStream to the relay."),
-    ).toEqual([]);
-    expect(capabilitiesOf("a.ts", "   * process.env is read once.")).toEqual(
+    expect(uses("a.ts", "  // fetch the page, then spawn the helper")).toEqual(
       [],
     );
+    expect(uses("a.rs", "    /// Opens a TcpStream to the relay.")).toEqual([]);
+    expect(uses("a.ts", "   * process.env is read once.")).toEqual([]);
   });
 
-  it("reads nothing in tests, docs and other files", () => {
-    expect(capabilitiesOf("a.test.ts", "fetch(x)")).toEqual([]);
-    expect(
-      capabilitiesOf("pkg/tests/a.rs", "use std::net::TcpStream;"),
-    ).toEqual([]);
-    expect(capabilitiesOf("README.md", "fetch(x)")).toEqual([]);
+  it("reads nothing but evals in tests, and nothing in docs and other files", () => {
+    expect(uses("a.test.ts", "fetch(x)")).toEqual([]);
+    expect(uses("pkg/tests/a.rs", "use std::net::TcpStream;")).toEqual([]);
+    expect(uses("README.md", "fetch(x)")).toEqual([]);
   });
 });
 

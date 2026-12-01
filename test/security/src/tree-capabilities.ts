@@ -1,17 +1,20 @@
 /**
  * Checks every package's policy, the `policy` key of its package.json, against
- * the checkout this runs in: every package has one, which holds exactly the capabilities its shipped code
- * uses, each with why, and the network addresses it names, each with a kind and
- * a reason, and no address whose host is built at run time may be `fetched`.
+ * the checkout this runs in: every package has one, which lists exactly what
+ * its code uses (each environment variable, program, eval and computed
+ * global, and the network), each with why, and the network addresses it
+ * names, each with a kind and a reason; no address whose host is built at run
+ * time may be `fetched`.
  * Each file it pins exists, has the pinned sha256 and says why.
  * With `--write`, rewrites them instead, keeping what was written by hand; a
- * new capability's or address's is empty, to fill in.
+ * new entry's why, or address's kind, is empty, to fill in.
  *
  *   bun test/security/src/tree-capabilities.ts --write
  */
 import { lstat, readFile, readlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { COMPUTED, LISTS } from "./capabilities";
 import { anyHost, READ } from "./endpoints";
 import type { PackagePolicy } from "./policy";
 import { policyMap } from "./policy";
@@ -91,14 +94,19 @@ if (process.argv.includes("--write")) {
         `the policy in ${root}/${POLICY_FILE} differs from the code:\n  code: ${want}\n  file: ${have}`,
       );
     }
-    for (const [capability, why] of Object.entries(
-      listed[root]?.capabilities ?? {},
-    )) {
-      if (why.trim() === "") {
-        problems.push(
-          `${capability} in ${root}: say what the package uses it for`,
-        );
+    for (const key of LISTS) {
+      for (const [entry, { why }] of Object.entries(
+        listed[root]?.[key] ?? {},
+      )) {
+        if (why.trim() === "") {
+          problems.push(
+            `${key} ${entry} in ${root}: say why the package needs it${entry === COMPUTED ? ", and what names it can be" : ""}`,
+          );
+        }
       }
+    }
+    if (listed[root]?.network?.trim() === "") {
+      problems.push(`network in ${root}: say what the package uses it for`);
     }
     for (const [path, { sha256, why }] of Object.entries(
       listed[root]?.files ?? {},

@@ -60,8 +60,17 @@
   },
   "policy": {
     "layer": "system",
-    "capabilities": {
-      "process": "Runs ip, iwctl and the captive portal check to read and change network connections."
+    "programs": {
+      "ip": {
+        "why": "Reads the network interfaces and their addresses."
+      },
+      "{}": {
+        "why": "Runs iwctl to read and change Wi-Fi, and curl for the captive portal check.",
+        "files": {
+          "src/iwd-wifi.ts": 1,
+          "src/portal.ts": 1
+        }
+      }
     },
     "endpoints": {
       "http://www.gstatic.com/generate_204": {

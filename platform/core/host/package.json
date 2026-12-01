@@ -6,10 +6,18 @@
   "license": "MIT",
   "name": "@domicile-desktop/host",
   "policy": {
-    "capabilities": {
-      "process": "Runs the programs the shell asks for through its system calls, at a lower priority with nice."
-    },
-    "layer": "platform"
+    "layer": "platform",
+    "programs": {
+      "{}": {
+        "files": {
+          "src/system.rs": 1
+        },
+        "why": "Runs the programs the shell asks for through its system calls: what a key binding, the launcher or an app names."
+      },
+      "nice": {
+        "why": "Runs the programs it starts at a lower priority, through nice."
+      }
+    }
   },
   "private": true,
   "version": "0.0.0"

@@ -9,17 +9,34 @@
   "license": "MIT",
   "name": "@domicile-desktop/engine",
   "policy": {
-    "capabilities": {
-      "environment": "The DRM cursor reads the cursor theme and size from the environment, as other desktops do; a guard's preload reads its fixture's variable.",
-      "network": "The engine is Chromium: it loads the pages, apps and shell the desktop shows, and its own code makes the requests the network policy lists."
-    },
     "endpoints": {
       "https://github.com/cprussin/domicile/issues": {
         "kind": "opened",
         "why": "A link in the notifications that report an engine or desktop crash, opened only when the user presses it."
       }
     },
-    "layer": "platform"
+    "env": {
+      "{}": {
+        "files": {
+          "src/ui/ozone/platform/drm/domicile/drm_cursor_factory.cc": 1
+        },
+        "why": "The DRM cursor opens base::Environment to read the three cursor search variables listed here, and no others."
+      },
+      "DOMICILE_GUARD_NODE": {
+        "why": "A guard's preload reads the variable its fixture sets, to check an Electron app sees the environment."
+      },
+      "XCURSOR_PATH": {
+        "why": "The DRM cursor finds the cursor theme where the user put it, as other desktops do."
+      },
+      "XDG_DATA_DIRS": {
+        "why": "The DRM cursor looks for the cursor theme in the system's data directories."
+      },
+      "XDG_DATA_HOME": {
+        "why": "The DRM cursor looks for the cursor theme in the user's data directory."
+      }
+    },
+    "layer": "platform",
+    "network": "The engine is Chromium: it loads the pages, apps and shell the desktop shows, and its own code makes the requests the network policy lists; its guards' fixtures fetch their own pages."
   },
   "private": true,
   "scripts": {

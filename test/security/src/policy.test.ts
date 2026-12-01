@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
-import { capabilitiesIn, endpointsIn, policyMap } from "./policy";
+import { endpointsIn, policyMap } from "./policy";
 
 describe("policyMap", () => {
-  it("puts each package's capabilities and endpoints together, leaving out an empty half", () => {
+  it("puts each package's uses and endpoints together, leaving out what is empty", () => {
     const policy = policyMap(
       [
         { line: 'await fetch("https://a.org/x");', path: "pkg/a.ts" },
@@ -11,27 +11,26 @@ describe("policyMap", () => {
       ],
       ["pkg", "other", "gone"],
       {
-        gone: { capabilities: { process: "It ran a helper." } },
+        gone: { programs: { git: { why: "It ran git." } } },
         pkg: {
-          capabilities: { network: "It reads a.org." },
           endpoints: { "https://a.org/x": { kind: "fetched", why: "w" } },
+          network: "It reads a.org.",
         },
       },
     );
     expect(policy).toEqual({
       other: { endpoints: { "https://b.org": { kind: "", why: "" } } },
       pkg: {
-        capabilities: { network: "It reads a.org." },
         endpoints: { "https://a.org/x": { kind: "fetched", why: "w" } },
+        network: "It reads a.org.",
       },
     });
-    expect(capabilitiesIn(policy)).toEqual({ pkg: ["network"] });
     expect(Object.keys(endpointsIn(policy))).toEqual(["other", "pkg"]);
   });
 
-  it("gives a capability new to a package an empty why", () => {
+  it("gives a use new to a package an empty why", () => {
     expect(
-      policyMap([{ line: "Bun.spawn([x]);", path: "pkg/a.ts" }], ["pkg"]),
-    ).toEqual({ pkg: { capabilities: { process: "" } } });
+      policyMap([{ line: 'Bun.spawn(["git"]);', path: "pkg/a.ts" }], ["pkg"]),
+    ).toEqual({ pkg: { programs: { git: { why: "" } } } });
   });
 });

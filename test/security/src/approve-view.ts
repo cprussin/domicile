@@ -83,9 +83,10 @@ const OPS: Readonly<Record<PolicyChange["op"], string>> = {
 
 /** A policy key's name in the list of findings. */
 const LABELS: Readonly<Record<string, string>> = {
-  capabilities: "capability",
   endpoints: "endpoint",
   files: "pinned file",
+  globals: "global",
+  programs: "program",
 };
 
 const describeChange = (change: PolicyChange): string => {

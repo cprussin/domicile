@@ -37,10 +37,18 @@
   "license": "MIT",
   "name": "@domicile-desktop/manganese-bar-module-downloads",
   "policy": {
-    "capabilities": {
-      "process": "Opens a finished download, or its folder, with xdg-open."
-    },
-    "layer": "manganese"
+    "layer": "manganese",
+    "programs": {
+      "{}": {
+        "files": {
+          "src/bar-item.tsx": 1
+        },
+        "why": "Opens a download's folder with xdg-open."
+      },
+      "xdg-open": {
+        "why": "Opens a finished download with the app the user picked for it."
+      }
+    }
   },
   "private": false,
   "publishConfig": {

@@ -6,10 +6,6 @@
   "license": "MIT",
   "name": "@domicile-desktop/compositor",
   "policy": {
-    "capabilities": {
-      "environment": "Reads XDG and session variables, its own DOMICILE_* debugging switches and RUST_LOG, and passes LD_LIBRARY_PATH on to the engine; its build script reads Cargo's variables.",
-      "process": "Starts the engine, the apps the shell launches, screen recording's encoder and agents' helpers, and runs id to learn the user for the lock screen."
-    },
     "endpoints": {
       "https://domicile-desktop.com/docs/install": {
         "kind": "opened",
@@ -20,10 +16,83 @@
         "why": "A link in the notifications that report an engine or desktop crash, opened only when the user presses it."
       }
     },
+    "env": {
+      "{}": {
+        "files": {
+          "src/file_indexing.rs": 1,
+          "src/main.rs": 1,
+          "src/pnp_ids.rs": 1
+        },
+        "why": "Hands its library helpers a reader for their own variables: the XDG base directories and HOME for the state and file index paths, and DOMICILE_PNP_IDS, a stated path to the monitor vendor list."
+      },
+      "CARGO_MANIFEST_DIR": {
+        "why": "Its build script finds its own sources; Cargo sets it."
+      },
+      "CUPS_SERVER": {
+        "why": "The print portal talks to the CUPS server the user picked, as other desktops do."
+      },
+      "DOMICILE_CAST_MONITOR": {
+        "why": "A debugging switch: casts this monitor at start, for testing Miracast without the UI."
+      },
+      "DOMICILE_CAST_TEST_PATTERN": {
+        "why": "A debugging switch: casts a test pattern instead of the screen."
+      },
+      "DOMICILE_CAST_WINDOW": {
+        "why": "A debugging switch: casts the window with this title at start, for testing Miracast without the UI."
+      },
+      "DOMICILE_SPIKE_FIND": {
+        "why": "A debugging switch for the frame spike probes: what to look for."
+      },
+      "DOMICILE_SPIKE_LATENCY": {
+        "why": "A debugging switch: turns on the frame latency run."
+      },
+      "DOMICILE_SPIKE_LATENCY_BUDGET": {
+        "why": "A debugging switch: the latency run's budget."
+      },
+      "DOMICILE_SPIKE_LATENCY_FRAME_MS": {
+        "why": "A debugging switch: the latency run's frame length."
+      },
+      "DOMICILE_SPIKE_PROBE": {
+        "why": "A debugging switch: turns on the frame spike probes."
+      },
+      "HOME": {
+        "why": "Finds the user's home, for the screenshot folder, the portals' files and the programs it starts."
+      },
+      "LD_LIBRARY_PATH": {
+        "why": "Passes the library path on to the engine and the programs it starts, so they find the same libraries."
+      },
+      "OUT_DIR": {
+        "why": "Its build script writes generated code where Cargo says; Cargo sets it."
+      },
+      "PATH": {
+        "why": "Finds the program an app launch names, as a shell would."
+      },
+      "RUST_LOG": {
+        "why": "How much to log, as every Rust program reads it."
+      },
+      "WAYLAND_DISPLAY": {
+        "why": "Tells whether it runs in a window on another desktop, for development."
+      }
+    },
     "layer": "platform",
     "layerExceptions": {
       "test-chrome": "The ScreenCast check's binary, a [[bin]] of the compositor for the same reason, answers its source picker as the shell.",
       "test-client": "The integration tests' Wayland client is a [[bin]] of the compositor, since cargo cannot depend on another package's binary without -Z bindeps, and a [[bin]] cannot use dev-dependencies."
+    },
+    "programs": {
+      "{}": {
+        "files": {
+          "src/portals/recording.rs": 1,
+          "src/spawning.rs": 1
+        },
+        "why": "Starts the engine, the apps the shell launches (found on PATH) and screen recording's encoder, whose binary is found at start."
+      },
+      "id": {
+        "why": "Runs id -un to learn the user's name for the lock screen."
+      },
+      "sh": {
+        "why": "Runs an agent's helper command through sh, as the agent's configuration states it."
+      }
     }
   },
   "private": true,

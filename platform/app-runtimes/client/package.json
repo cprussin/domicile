@@ -23,10 +23,15 @@
   "license": "MIT",
   "name": "@domicile-desktop/app-host-client",
   "policy": {
-    "capabilities": {
-      "process": "Starts the app host an app module runs in."
-    },
-    "layer": "sdk"
+    "layer": "sdk",
+    "programs": {
+      "{}": {
+        "files": {
+          "src/client.ts": 1
+        },
+        "why": "Starts the app host an app module runs in (HOST, the domicile-app-host binary), and nothing else."
+      }
+    }
   },
   "private": true,
   "scripts": {

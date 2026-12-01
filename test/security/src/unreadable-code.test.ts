@@ -24,11 +24,9 @@ describe("unreadableCodeFindings", () => {
     ).toEqual(["binary-file tools/payload.bin"]);
   });
 
-  it("flags code that is built at runtime or hidden in encodings", () => {
+  it("flags code that is hidden in encodings", () => {
     expect(
       flagged([
-        { line: "const f = new Function(body);", path: "a.ts" },
-        { line: "eval(code)", path: "b.js" },
         { line: "const s = String.fromCharCode(104, 105);", path: "c.ts" },
         { line: "const s = atob(x);", path: "d.ts" },
         { line: 'const host = "\\x65vil";', path: "e.ts" },
@@ -37,8 +35,6 @@ describe("unreadableCodeFindings", () => {
         { line: "x ".repeat(501), path: "h.mjs" },
       ]),
     ).toEqual([
-      "dynamic-code a.ts",
-      "dynamic-code b.js",
       "encoded-text c.ts",
       "encoded-text d.ts",
       "encoded-text e.ts",
@@ -53,7 +49,6 @@ describe("unreadableCodeFindings", () => {
       flagged([
         { line: "const evaluate = (x: number) => x;", path: "a.ts" },
         { line: "printf '\\x1b[0m'", path: "b.sh" },
-        { line: "A page never calls `eval(code)`.", path: "docs/CLI.md" },
         { line: `FILTER="${"Suite.*:".repeat(200)}"`, path: "unit-tests.sh" },
         {
           line: '  integrity: "sha512-' + "A".repeat(86) + '==",',
@@ -67,7 +62,7 @@ describe("unreadableCodeFindings", () => {
     expect(
       flagged([
         {
-          line: "eval(x)",
+          line: "const s = atob(x);",
           path: "platform/core/engine/src/third_party/blink/renderer/modules/domicile/domicile_layer.js",
         },
       ]),
@@ -83,9 +78,9 @@ describe("unreadableCodeFindings", () => {
   it("reports a file once per rule", () => {
     expect(
       flagged([
-        { line: "eval(a)", path: "a.ts" },
-        { line: "eval(b)", path: "a.ts" },
+        { line: "const s = atob(a);", path: "a.ts" },
+        { line: "const s = atob(b);", path: "a.ts" },
       ]),
-    ).toEqual(["dynamic-code a.ts"]);
+    ).toEqual(["encoded-text a.ts"]);
   });
 });

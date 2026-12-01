@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { addedLines, binaryFiles } from "./added-lines";
 import { inPackage, packageOf } from "./capabilities";
-import { capabilityFindings } from "./capability-findings";
+import { useFindings } from "./capability-findings";
 import { changedContents } from "./changed-contents";
 import { changedFiles } from "./changed-files";
 import { endpointFindings } from "./endpoints";
@@ -21,7 +21,7 @@ import { fileModes } from "./file-modes";
 import type { Finding, Findings } from "./finding";
 import { hiddenTextFindings } from "./hidden-text";
 import type { Policy } from "./policy";
-import { capabilitiesIn, endpointsIn } from "./policy";
+import { endpointsIn } from "./policy";
 import { readPolicyAt } from "./policy-file";
 import { fixFor, verifyFor } from "./rules";
 import { runCommand } from "./run-command";
@@ -61,12 +61,6 @@ const PINNABLE = new Set([
   "symlink",
 ]);
 
-/**
- * Content rules still held for a signature rather than refused, until the
- * package policy lists each such call.
- */
-const HELD_CONTENT = new Set(["dynamic-code"]);
-
 /** Every finding in the change from commit `from` to commit `to`. */
 export const findingsBetween = async (
   from: string,
@@ -103,7 +97,6 @@ export const findingsBetween = async (
           }),
         ),
       ),
-      ...content.filter(({ rule }) => HELD_CONTENT.has(rule)),
       ...supplyChainFindings(
         await changedContents(
           from,
@@ -134,10 +127,9 @@ export const findingsBetween = async (
     ],
     refused: [
       ...content.filter(
-        ({ path, rule }) =>
-          !HELD_CONTENT.has(rule) && !(PINNABLE.has(rule) && pinned.has(path)),
+        ({ path, rule }) => !(PINNABLE.has(rule) && pinned.has(path)),
       ),
-      ...capabilityFindings(added, roots, capabilitiesIn(policy)),
+      ...useFindings(added, roots, policy),
       ...endpointFindings(added, roots, endpointsIn(policy)),
     ],
   };
@@ -209,7 +201,7 @@ export const reportOf = (head: string, { held, refused }: Findings) => ({
 /**
  * The directories holding a package.json or Cargo.toml in any of `commits`.
  * Both sides count, so neither adding nor removing a manifest moves code into
- * a package with more capabilities: a new package starts with none.
+ * a package whose policy allows more: a new package starts with none.
  */
 const packageRoots = async (commits: readonly string[]): Promise<string[]> => {
   const lists = await Promise.all(

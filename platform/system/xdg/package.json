@@ -6,8 +6,13 @@
   "license": "MIT",
   "name": "@domicile-desktop/xdg",
   "policy": {
-    "capabilities": {
-      "environment": "Reads the XDG base directory variables."
+    "env": {
+      "{}": {
+        "files": {
+          "src/base_dirs.rs": 1
+        },
+        "why": "process_env, the reader the desktop's crates are handed for the XDG base directories, HOME and DOMICILE_TERMINAL."
+      }
     },
     "layer": "platform"
   },

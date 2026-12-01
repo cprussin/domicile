@@ -38,12 +38,23 @@
   "license": "MIT",
   "name": "@domicile-desktop/system-apps",
   "policy": {
-    "capabilities": {
-      "network": "Fetches a web app's page with curl to find its icon.",
-      "process": "Runs curl for web app icons, env for the session's environment, and domicile open --which and a shell query to find what opens a file."
-    },
     "clusterReason": "What a launcher knows of the desk's applications: which are installed and how each is drawn, how one is found by a query, and which the launcher leaves out.",
-    "layer": "system"
+    "layer": "system",
+    "network": "Fetches a web app's page to find its icon.",
+    "programs": {
+      "{}": {
+        "files": {
+          "src/curl.ts": 1
+        },
+        "why": "Runs curl for a web app's icon, with the arguments built from its URL."
+      },
+      "domicile": {
+        "why": "Runs domicile open --which to find what opens a file."
+      },
+      "sh": {
+        "why": "Runs a fixed shell query (WHICH) to find a program on the session's PATH."
+      }
+    }
   },
   "private": false,
   "publishConfig": {

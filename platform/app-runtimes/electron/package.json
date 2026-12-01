@@ -24,11 +24,6 @@
   "license": "MIT",
   "name": "@domicile-desktop/app-host-electron",
   "policy": {
-    "capabilities": {
-      "environment": "Electron apps read process.env, so the runtime hands them the desktop's environment and sets the variables they expect.",
-      "network": "Electron's net, session.fetch and WebSocket, which apps call to reach their servers; and a maintenance script that reads Electron's release list from npm.",
-      "process": "Electron's utilityProcess, relaunch and child processes that apps start, the desktop's helpers it runs (session bus, inhibitor, domicile subscribe), and a maintenance script's tar."
-    },
     "endpoints": {
       "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd": {
         "kind": "not-fetched",
@@ -43,7 +38,56 @@
         "why": "Build-time only: the Electron surface refresh script downloads that version's typings. Not in the desktop."
       }
     },
-    "layer": "platform"
+    "env": {
+      "{}": {
+        "files": {
+          "src/electron/app.ts": 1,
+          "src/electron/browser-window.ts": 1,
+          "src/electron/utility-process.ts": 1,
+          "src/environment.ts": 1,
+          "src/main.ts": 1
+        },
+        "why": "Electron apps read process.env, so the runtime hands them the desktop's environment whole and sets the variables they expect; a utility process inherits it the same way."
+      }
+    },
+    "eval": {
+      "const thrown = window.webContents.mainFrame.executeJavaScript(\"throw 1\");": {
+        "files": {
+          "src/electron/browser-window.test.ts": 1
+        },
+        "why": "A test of Electron's executeJavaScript stand-in: the code is a fixed string in the test, run in a test page."
+      },
+      "const title = window.webContents.executeJavaScript(\"document.title\", true);": {
+        "files": {
+          "src/electron/browser-window.test.ts": 1
+        },
+        "why": "A test of Electron's executeJavaScript stand-in: the code is a fixed string in the test, run in a test page."
+      },
+      "const waiting = window.webContents.executeJavaScript(\"1\");": {
+        "files": {
+          "src/electron/browser-window.test.ts": 1
+        },
+        "why": "A test of Electron's executeJavaScript stand-in: the code is a fixed string in the test, run in a test page."
+      }
+    },
+    "layer": "platform",
+    "network": "Electron's net, session.fetch and WebSocket, which apps call to reach their servers; and a maintenance script that reads Electron's release list from npm.",
+    "programs": {
+      "{}": {
+        "files": {
+          "scripts/electron-surface.ts": 1,
+          "src/desktop-bus-fixture.ts": 1,
+          "src/desktop.ts": 4,
+          "src/electron/utility-process.ts": 1,
+          "src/login-manager.ts": 1,
+          "src/main.ts": 2
+        },
+        "why": "Electron's utilityProcess, relaunch and the child processes apps start, the desktop's helpers it runs (the session bus, the idle inhibitor, login items), and a maintenance script's tar."
+      },
+      "domicile": {
+        "why": "Runs domicile subscribe to follow the desktop's displays for screen.getAllDisplays."
+      }
+    }
   },
   "private": true,
   "scripts": {
