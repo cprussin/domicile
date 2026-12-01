@@ -79,10 +79,12 @@ Each package has its own version, bumped by changesets. A change adds a
 changeset naming the packages it changes: `bun changeset`. See
 [/.changeset/README.md](/.changeset/README.md).
 
-Every package, Bun or Cargo, is in a layer, which says what it may use:
-`test/architecture/layers.json`. A new package fails the check until
-it is listed there. See
-[its README](/test/architecture/README.md#layers).
+Every package, Bun or Cargo, is in a layer, which says what it may use: its
+`package.json` policy's `layer`, one of `test/architecture/layers.json`'s. A
+new package fails the check until it has one. The same file holds what its
+code may use and the network addresses it names; see
+[PACKAGE-POLICY.md](/docs/PACKAGE-POLICY.md) and
+[test/architecture](/test/architecture/README.md#layers).
 
 A new public package goes in `.github/scripts/published-packages`, after what
 it depends on. npm gives a trusted publisher only to a package it has, so
@@ -202,7 +204,7 @@ Checks that need more than bun are tasks outside `test`, never cached:
 `test:engine` (a built Chromium tree, on `crux`), `test:rust` (cargo),
 `test:e2e` (cargo and the Wayland tools), `test:nix` and `test:distro`.
 `bun run check` runs all but `test:engine`. Every check lives in the package it
-checks; there is no top-level `scripts/`.
+checks; see [Where a test lives](/docs/guidelines/TESTING.md#where-a-test-lives).
 
 A package's own tasks are reached the same way:
 `bun run turbo test --filter @domicile-desktop/sdk`. Note that

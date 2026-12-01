@@ -87,6 +87,33 @@ type Runs<'a> = dyn FnMut(&[String]) -> io::Result<Ran> + 'a;
 /// Asks the user to let the agent it names in.
 type Admits<'a> = dyn FnMut(&str) -> Result<Grant, String> + 'a;
 
+/// Which desktop the tools drive, for a server that may outlive it: an agent's
+/// app outlives a desktop restarted under it, and its server keeps the
+/// socket the old one had.
+///
+/// Each answers `None` while the tools drive the same desktop, a sentence for
+/// the agent once they drive another, or why they drive none.
+pub trait Desktops {
+    /// Asked before each tool call.
+    fn check(&mut self) -> Result<Option<String>, String>;
+    /// The agent named the desktop at `socket` in `ask_to_use_desktop`.
+    fn choose(&mut self, socket: &str) -> Result<Option<String>, String>;
+}
+
+/// The desktop this server runs in, which it cannot leave: `domicile mcp
+/// --http`, which the desktop serves.
+pub struct ThisDesktop;
+
+impl Desktops for ThisDesktop {
+    fn check(&mut self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+
+    fn choose(&mut self, _socket: &str) -> Result<Option<String>, String> {
+        Err("This server runs in the desktop it drives, so it drives no other.".to_string())
+    }
+}
+
 /// One agent's conversation with this server: what it is called, what the
 /// user let it do, and the `domicile` it drives. Each transport keeps one per
 /// session.
@@ -94,6 +121,7 @@ pub struct Agent<'a> {
     session: Session,
     domicile: Box<Runs<'a>>,
     admit: Box<Admits<'a>>,
+    desktops: Box<dyn Desktops + 'a>,
 }
 
 impl<'a> Agent<'a> {
@@ -114,7 +142,15 @@ impl<'a> Agent<'a> {
             },
             domicile: Box::new(domicile),
             admit: Box::new(admit),
+            desktops: Box::new(ThisDesktop),
         }
+    }
+
+    /// This agent with its tools driving the desktop `desktops` picks, rather
+    /// than always the one `domicile` reaches.
+    pub fn following(mut self, desktops: impl Desktops + 'a) -> Agent<'a> {
+        self.desktops = Box::new(desktops);
+        self
     }
 
     /// The reply to one JSON-RPC message, or `None` for a notification.
@@ -123,6 +159,7 @@ impl<'a> Agent<'a> {
             message,
             &mut self.domicile,
             &mut self.admit,
+            self.desktops.as_mut(),
             &mut self.session,
         )
     }
@@ -158,9 +195,21 @@ pub const LET_GO_AFTER: Duration = Duration::from_secs(2 * 60);
 /// message comes for `let_go_after`.
 pub fn serve(
     input: impl BufRead + Send + 'static,
+    output: impl Write,
+    domicile: impl FnMut(&[String]) -> io::Result<Ran>,
+    admit: impl FnMut(&str) -> Result<Grant, String>,
+    let_go_after: Duration,
+) -> io::Result<()> {
+    serve_following(input, output, domicile, admit, ThisDesktop, let_go_after)
+}
+
+/// [`serve`], its tools driving the desktop `desktops` picks.
+pub fn serve_following(
+    input: impl BufRead + Send + 'static,
     mut output: impl Write,
     domicile: impl FnMut(&[String]) -> io::Result<Ran>,
     admit: impl FnMut(&str) -> Result<Grant, String>,
+    desktops: impl Desktops,
     let_go_after: Duration,
 ) -> io::Result<()> {
     let (lines, read) = mpsc::channel();
@@ -172,7 +221,7 @@ pub fn serve(
             }
         }
     });
-    let mut agent = Agent::new(domicile, admit);
+    let mut agent = Agent::new(domicile, admit).following(desktops);
     answered_until_idle(&read, let_go_after, &mut agent, |agent, line| {
         let line = line?;
         if line.trim().is_empty() {
@@ -208,6 +257,7 @@ fn answer(
     message: &Value,
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
     admit: &mut impl FnMut(&str) -> Result<Grant, String>,
+    desktops: &mut dyn Desktops,
     session: &mut Session,
 ) -> io::Result<Option<Value>> {
     let Some(id) = message.get("id") else {
@@ -222,10 +272,22 @@ fn answer(
         Some("ping") => result(id, json!({})),
         Some("tools/list") => result(id, json!({"tools": listed_tools()})),
         Some("tools/call") => match params["name"].as_str().and_then(tool) {
-            Some(tool) => result(
-                id,
-                guarded(tool, &params["arguments"], domicile, admit, session, false)?,
-            ),
+            Some(tool) => match moved(tool, &params["arguments"], desktops) {
+                Err(why) => result(id, said(false, why)),
+                Ok(moved) => {
+                    if moved.is_some() {
+                        forget(session);
+                    }
+                    let mut answered =
+                        guarded(tool, &params["arguments"], domicile, admit, session, false)?;
+                    if let (Some(moved), Some(content)) =
+                        (moved, answered["content"].as_array_mut())
+                    {
+                        content.insert(0, json!({"type": "text", "text": moved}));
+                    }
+                    result(id, answered)
+                }
+            },
             None => error(id, INVALID_PARAMS, &format!("no tool {}", params["name"])),
         },
         _ => error(
@@ -235,6 +297,31 @@ fn answer(
         ),
     };
     Ok(Some(reply))
+}
+
+/// Whether the tools drive another desktop from this call on, and why, or why
+/// they drive none. `ask_to_use_desktop` may name one; letting go needs none.
+fn moved(
+    tool: Tool,
+    arguments: &Value,
+    desktops: &mut dyn Desktops,
+) -> Result<Option<String>, String> {
+    match (tool, &arguments["desktop"]) {
+        (Tool::StopUsing, _) => Ok(None),
+        (Tool::AskToUse, Value::String(socket)) => desktops.choose(socket),
+        (Tool::AskToUse, Value::Null) => desktops.check(),
+        (Tool::AskToUse, other) => Err(format!("desktop is a socket's path, not {other}")),
+        _ => desktops.check(),
+    }
+}
+
+/// Drops what the agent had of a desktop it no longer drives: the grant,
+/// which ends its `domicile agent` there, and what it saw and read.
+fn forget(session: &mut Session) {
+    session.grant = None;
+    session.view = None;
+    session.read.clear();
+    session.titles.clear();
 }
 
 /// `initialize`'s result: the client's protocol version when this server
@@ -253,10 +340,32 @@ fn initialized(params: &Value) -> Value {
     })
 }
 
+/// Where an agent's windows open unless the user should see them, for the
+/// instructions and each tool that opens or moves a window: clients that load
+/// tools late may show a tool's description before the instructions, or
+/// without them.
+macro_rules! out_of_the_way {
+    () => {
+        "Unless the user should see it, first make a workspace the user isn't on your own \
+        with send_shell [\"workspace\", \"<name>\"], <name> being one list_shell_commands \
+        takes, such as \"9\" in manganese: the windows you open then open there, not on \
+        the user's workspace."
+    };
+}
+
 /// How an agent should use the tools, sent in `initialize`. Reading a window
-/// as text takes fewer steps and tokens than looking at the desk.
-const INSTRUCTIONS: &str = "Read and act on windows as text first: list_windows, then \
-    browser_snapshot or app_snapshot, then the browser_ and app_ tools by ref. The \
+/// as text takes fewer steps and tokens than looking at the desk. Where its
+/// windows open leads, for clients that cut or skim it.
+const INSTRUCTIONS: &str = concat!(
+    "Before you open a window: ",
+    out_of_the_way!(),
+    " They keep working there while unseen. When what the user asked clearly belongs \
+    in front of them, such as showing them something, stay on their workspace instead. \
+    Read and act on windows as text first: list_windows, then \
+    browser_snapshot or app_snapshot, then the browser_ and app_ tools by ref. To read \
+    a page's words, such as an article or results, take browser_text: a fraction of a \
+    snapshot's size. To search a site, load its search address with browser_navigate \
+    when you know it, rather than typing into its search box. The \
     browser_ tools reach the shell's own bars, panels and dialogs as window \"shell\". \
     Each act answers what it changed in the window, so there is no need to look again. \
     Each call costs a round trip, so when you know several steps ahead, such as click a \
@@ -269,16 +378,13 @@ const INSTRUCTIONS: &str = "Read and act on windows as text first: list_windows,
     can't. They are refused in a window the user is in, and over the shell, which you \
     act on by ref. A tool that acts on a window acts on the one your own keyboard is in \
     when you name none, never the user's: send_shell too, to move a window of yours to \
-    another workspace say. By default, work out of the user's way: before you open a \
-    window, make a workspace they aren't on your own with send_shell [\"workspace\", \
-    \"<name>\"], and the windows you open then open there, where they keep working \
-    while unseen. When what the user asked clearly belongs in front of them, such as \
-    showing them something, stay on their workspace instead. \
+    another workspace say. \
     Call stop_using_desktop as soon as you are done with \
     the desktop. Before you wait on anything else, such as an approval, a background \
     job or the user, call stop_using_desktop too: asking again later is quick, and a \
     remembered agent is not asked at all. An agent that calls nothing for two minutes \
-    is let go.";
+    is let go."
+);
 
 /// What the client calls itself in `initialize`: its title, else its name.
 fn named(params: &Value) -> String {
@@ -346,7 +452,7 @@ struct View {
 const FIT: u32 = 1280;
 
 /// Each tool, by name, in the order `tools/list` gives them.
-const TOOLS: [(&str, Tool); 35] = [
+const TOOLS: [(&str, Tool); 36] = [
     ("list_windows", Tool::Listing("list-windows")),
     ("list_displays", Tool::Listing("list-displays")),
     ("list_inputs", Tool::Listing("list-inputs")),
@@ -367,6 +473,7 @@ const TOOLS: [(&str, Tool); 35] = [
     ("key", Tool::Key),
     ("type_text", Tool::TypeText),
     ("browser_snapshot", Tool::Browser(Browser::Snapshot)),
+    ("browser_text", Tool::Browser(Browser::Text)),
     ("browser_click", Tool::Browser(Browser::Click)),
     ("browser_drag", Tool::Browser(Browser::Drag)),
     ("browser_scroll", Tool::Browser(Browser::Scroll)),
@@ -451,19 +558,28 @@ fn described(tool: Tool) -> (&'static str, Value, Vec<&'static str>) {
             vec![],
         ),
         Tool::SendShell => (
-            "Run a shell command, as a keybinding does, on a window of yours, and answer what it printed. list_shell_commands lists them; those that act on a window take --window <id> after their first word. It acts on the window your keyboard is in, or on the one --window names, which it takes with your keyboard first, as focus_window does. Never on the user's focus: refused in a window the user is in. A command that acts on no window acts on your own desk where the shell allows it, such as workspace <name>, which opens your windows there; others are refused.",
+            concat!(
+                "Run a shell command, as a keybinding does, on a window of yours, and answer what it printed. list_shell_commands lists them; those that act on a window take --window <id> after their first word. It acts on the window your keyboard is in, or on the one --window names, which it takes with your keyboard first, as focus_window does. Never on the user's focus: refused in a window the user is in. A command that acts on no window acts on your own desk where the shell allows it, such as workspace <name>, which opens your windows there; others are refused. Before you open a window: ",
+                out_of_the_way!()
+            ),
             json!({
                 "words": {"type": "array", "items": {"type": "string"}, "description": "The command and its arguments, such as [\"floating\", \"toggle\"] or [\"move\", \"--window\", \"n1\", \"container\", \"to\", \"workspace\", \"3\"]."}
             }),
             vec!["words"],
         ),
         Tool::Exec => (
-            "Start a program as the desktop starts apps, without a shell, its name found on the desktop's PATH. Its windows open held by your own pointer and keyboard, with your keyboard in them, and never take the user's. Fails saying why when it does not start.",
+            concat!(
+                "Start a program as the desktop starts apps, without a shell, its name found on the desktop's PATH. Its windows open held by your own pointer and keyboard, with your keyboard in them, and never take the user's. Fails saying why when it does not start. ",
+                out_of_the_way!()
+            ),
             json!({"argv": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "The program and its arguments, such as [\"kitty\", \"--hold\", \"btop\"]."}}),
             vec!["argv"],
         ),
         Tool::Open => (
-            "Open a file, folder or URL with its default app. What it opens, a file's app or a URL's new browser window, is held by your own pointer and keyboard from the start, and never takes the user's. A URL answers once its page loads, with its window's id and title. A site opened as an app is the user's, since it may be their open one.",
+            concat!(
+                "Open a file, folder or URL with its default app. What it opens, a file's app or a URL's new browser window, is held by your own pointer and keyboard from the start, and never takes the user's. A URL answers once its page loads, with its window's id and title. A site opened as an app is the user's, since it may be their open one. ",
+                out_of_the_way!()
+            ),
             json!({
                 "target": {"type": "string", "description": "An absolute path or a URL."},
                 "app": {"type": "boolean", "description": "Open a site as an app, with no address bar."},
@@ -548,8 +664,8 @@ fn described(tool: Tool) -> (&'static str, Value, Vec<&'static str>) {
             vec!["ref", "text"],
         ),
         Tool::AskToUse => (
-            "Ask the user again to let you use the desktop, after they stopped you or turned you away. Only when the user asks you to: it shows them a dialog.",
-            json!({}),
+            "Ask the user again to let you use the desktop, after they stopped you or turned you away. Only when the user asks you to: it shows them a dialog. When several desktops are running, a tool's error lists their sockets: name the one the user means as desktop.",
+            json!({"desktop": {"type": "string", "description": "A desktop's control socket, as an error listed it."}}),
             vec![],
         ),
         Tool::StopUsing => (
@@ -558,7 +674,10 @@ fn described(tool: Tool) -> (&'static str, Value, Vec<&'static str>) {
             vec![],
         ),
         Tool::Batch => (
-            "Run several tools in one call, in order, such as clicking a field, typing into it and pressing Enter. Stops at the first step that fails. Answers each step's result, numbered, then what changed in each window the steps acted on, read once at the end. Use it whenever you know the next steps without seeing what the first ones did.",
+            concat!(
+                "Run several tools in one call, in order, such as clicking a field, typing into it and pressing Enter. Stops at the first step that fails. Answers each step's result, numbered, then what changed in each window the steps acted on, read once at the end. Use it whenever you know the next steps without seeing what the first ones did. ",
+                out_of_the_way!()
+            ),
             json!({"steps": {
                 "type": "array",
                 "minItems": 1,
@@ -1009,7 +1128,7 @@ fn what_it_did(
         Tool::Scroll => "Scrolled".to_string(),
         Tool::Key => "Pressed a key".to_string(),
         Tool::TypeText => "Typed".to_string(),
-        Tool::Browser(Browser::Snapshot) | Tool::AppSnapshot => {
+        Tool::Browser(Browser::Snapshot | Browser::Text) | Tool::AppSnapshot => {
             format!("Read {}", window("window"))
         }
         Tool::Browser(Browser::Click) | Tool::AppAct("click") => {

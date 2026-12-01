@@ -51,12 +51,17 @@ An agent now has its own pointer, keyboard and clipboard, so it can work in any 
 - Extensions' items show in a page's right-click menu, above Inspect, and right-clicking an extension's icon in the bar, or its row in the tray's menu, shows its own, without a submenu named after it. [Extensions](BROWSER.md#extensions)
 - Bar panels no longer scroll sideways, as the tray's menu did.
 - The browser no longer downloads parts of Chrome it doesn't use, such as its on-device AI models, asks Google for the time or about AI Mode, or connects to your search engine before you search. Left alone, it only fetches certificate, video and hyphenation updates.
+- Codex on your desktop can add it as a local server, which answers in about a tenth of a second where a ChatGPT connector takes about 4. [Agents](AGENTS.md#codex)
 - When memory runs low, pages you can't see, like background tabs and windows on other workspaces, unload as in Chrome, and load again where you left off when you switch to them.
 
 ### Fixes
 
-- Agents can no longer see your private windows in their screenshots: each one is blacked out, with its title, address, history and menus. Reading the desktop's bars, they see "hidden" in place of a private window's title.
+- An agent opens its windows on a workspace of its own even when its app shows it the desktop's instructions late, instead of on the one you're using. Asking for a workspace manganese doesn't have says they are 1 to 10.
+- An app's tray menu entry that shows its window, such as "Show Slack", always brings the window forward. Before, the app could hear the click before the desktop let it raise a window.
+- A screen recording you pause and resume keeps everything after the resume, and stopping it finishes the file. Before, it ended at the pause and the file could not be played to its end.
+- Agents can no longer see your private windows in their screenshots: each one is blacked out, with its title, tab icon, address, history and menus. Reading the desktop's bars, they see "hidden" in place of a private window's title.
 - Choosing a spelling suggestion from the right-click menu in Slack, Claude and other Electron apps replaces the misspelled word, and Cut, Copy and Paste in those menus and in an app's Edit menu work too.
+- Coming back to Claude, or another Electron app whose page is in a view, puts the keyboard back where you were typing, so you no longer click its prompt again.
 - Slack and Claude hear the computer sleep, wake and shut down again, so they reconnect after a suspend.
 - A bar panel easing to a new height, such as when notifications arrive or are cleared, no longer fills the desktop's log with errors.
 - Electron apps that start as you log in, such as Slack and Element, find their saved data even before the desktop has finished loading.
