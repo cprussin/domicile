@@ -1,0 +1,129 @@
+# @domicile-desktop/manganese-browser
+
+## 1.0.0
+
+### Major Changes
+
+- cbfa4d1: Manganese's browser UI moves out of `@domicile-desktop/manganese-window-management` into the new `@domicile-desktop/manganese-browser`: the address bar, menus, find bar, zoom, site permissions and the hooks that read a `<webview>`'s page state. `manganese-window-management/browser/AppMenuBar` and `manganese-window-management/browser/browser-command` are `manganese-browser/AppMenuBar` and `manganese-browser/browser-command`.
+
+### Minor Changes
+
+- 99a0851: The tray's menu groups icons into In the tray, Hidden and a folded list of those turned off, shows each row's pin and `⋯` under the pointer, turns extensions on and off from `⋯`, and names its profile with `ProfileChip`. `ListRow` takes `muted` and hides `actions` too with `endOnHover`; `PanelSection` takes `quiet`; `PanelFooter` centers over an `overPhoto` popover's padding.
+- d984e8c: The engine blocks a website page's popups in each profile whose new `protections.block_popups` is on, which it is unless set: a window opened without a click, one the lists' `$popup` rules name, an opener leaving for an ad the lists' `$popunder` rules name, and a hidden page leaving for another site right after it opened a window. A `<webview>` lists them with `blockedPopups()` and opens one after all with `openBlockedPopup(id)`, and a shield turns it on or off for a site or a window as `blockPopups`. Manganese shows "Popup blocked" beside the shield, with each one to open and "Always allow on this site", and Settings › Privacy has a switch for it.
+- 2c9d3e7: A browser profile's tag in the launcher, such as `!work`, opens sites and searches in that profile and previews them with its cookies. `!private` is `!p`'s twin. `useBrowserProfiles` follows the desk's profiles.
+
+### Patch Changes
+
+- 56c09d7: The repository's packages are grouped by purpose (`platform/`, `shells/`,
+  `apps/`, `test/`, `tools/`, `examples/`) instead of all sitting in `packages/`.
+  Package names are unchanged; each manifest's `repository.directory` follows.
+- 71aa7cc: `@domicile-desktop/react` is `@domicile-desktop/sdk-react` and
+  `@domicile-desktop/component-library` is
+  `@domicile-desktop/sdk-component-library`: import and depend on them by those
+  names. The SDK's directory is `platform/sdk/core`, and `electron-host`'s package is
+  `@domicile-desktop/app-host-electron`.
+- fdf293c: An agent's desktop `screenshot` blacks out private windows, labeled "Contents
+  hidden: private window": every private page, and what the shell marks
+  `data-domicile-private`, such as manganese's private window titles and
+  address bars and Back and Forward menus. A private page's popups, such as a
+  `<select>`'s list, are blacked out with it. `domicile screenshot --fit` takes
+  `--hide-private` for the same, and the engine's command socket answers
+  `private_areas`. Reading the shell, `browser_snapshot` hides what it marks
+  and any name holding a private window's title or address, and the engine
+  refuses `browser_screenshot` of the shell while it shows a private window.
+- 2ac436e: `@domicile-desktop/sdk-react` has the helpers that were in `@domicile-desktop/manganese-host`, which is gone: `use-shell-options`, `use-requests`, `use-named-icons`, `followed-icon-theme`, `watch-host`, `use-provided` and `superseded`. JSX types for `<app>` and `<webview>` are `@domicile-desktop/sdk-react/elements`. `useProvided` throws `<what> was not provided`, and `useDomicile` and `useAppDomicile` use it.
+- Updated dependencies [e011b27]
+- Updated dependencies [0034f1d]
+- Updated dependencies [ee26dd2]
+- Updated dependencies [0317ce5]
+- Updated dependencies [55d3d53]
+- Updated dependencies [56c09d7]
+- Updated dependencies [343876f]
+- Updated dependencies [e8f1f41]
+- Updated dependencies [8ab0523]
+- Updated dependencies [99a0851]
+- Updated dependencies [abaae39]
+- Updated dependencies [9045d2a]
+- Updated dependencies [8635664]
+- Updated dependencies [db55f37]
+- Updated dependencies [c0ef8aa]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [2759ed8]
+- Updated dependencies [1fce39d]
+- Updated dependencies [90e1c93]
+- Updated dependencies [50b429c]
+- Updated dependencies [3838b39]
+- Updated dependencies [0966517]
+- Updated dependencies [d984e8c]
+- Updated dependencies [bd6ceb4]
+- Updated dependencies [fc566f5]
+- Updated dependencies [c7b527c]
+- Updated dependencies [e33f628]
+- Updated dependencies [bf4e447]
+- Updated dependencies [59fc4d9]
+- Updated dependencies [88a71a0]
+- Updated dependencies [082ddd7]
+- Updated dependencies [ec55770]
+- Updated dependencies [79d8d48]
+- Updated dependencies [2c43780]
+- Updated dependencies [75e8028]
+- Updated dependencies [525150c]
+- Updated dependencies [c76af17]
+- Updated dependencies [02e8509]
+- Updated dependencies [cc64389]
+- Updated dependencies [962d6ae]
+- Updated dependencies [27db304]
+- Updated dependencies [28da570]
+- Updated dependencies [44f5935]
+- Updated dependencies [be671b8]
+- Updated dependencies [78733ca]
+- Updated dependencies [7e55522]
+- Updated dependencies [b9abd20]
+- Updated dependencies [28da570]
+- Updated dependencies [71aa7cc]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [089b085]
+- Updated dependencies [bf2bb87]
+- Updated dependencies [330a48e]
+- Updated dependencies [a64fb76]
+- Updated dependencies [432551b]
+- Updated dependencies [c0d8052]
+- Updated dependencies [2a2328a]
+- Updated dependencies [fb2d9c3]
+- Updated dependencies [6f8fea2]
+- Updated dependencies [e8f1f41]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [3cc9d3d]
+- Updated dependencies [34f4903]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [3e5a295]
+- Updated dependencies [96b06ae]
+- Updated dependencies [0e17f91]
+- Updated dependencies [4d479d1]
+- Updated dependencies [a600e5f]
+- Updated dependencies [2243710]
+- Updated dependencies [aecbd9d]
+- Updated dependencies [12b97e0]
+- Updated dependencies [2ac436e]
+- Updated dependencies [1726356]
+- Updated dependencies [0bf1cdc]
+- Updated dependencies [83d6c24]
+- Updated dependencies [24f66a6]
+- Updated dependencies [4809bee]
+- Updated dependencies [a584760]
+- Updated dependencies [786360e]
+- Updated dependencies [c7b527c]
+- Updated dependencies [dc1279f]
+- Updated dependencies [7839ab1]
+- Updated dependencies [68fe399]
+- Updated dependencies [ebfa98f]
+- Updated dependencies [9c59e57]
+- Updated dependencies [90e1c93]
+- Updated dependencies [395b9ed]
+- Updated dependencies [cb357cb]
+- Updated dependencies [3cc9d3d]
+  - @domicile-desktop/sdk@4.0.0
+  - @domicile-desktop/sdk-component-library@3.0.0
+  - @domicile-desktop/sdk-react@1.0.0
+  - @domicile-desktop/manganese-address@1.1.1
+  - @domicile-desktop/manganese-page-requests@1.3.1
