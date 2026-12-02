@@ -107,9 +107,10 @@ if [ -z "$CHECKOUT" ]; then
 fi
 
 # Its own directory, apart from the checkout, so nothing in the checkout is
-# taken for this script's.
+# taken for this script's. The build imports uBlock Origin's code, so it runs
+# without the publish token: only `gh release create` below gets it.
 mkdir "$work/out"
-bun "$ROOT/.github/scripts/scriptlet-resources.ts" "$CHECKOUT" "$work/out/resources.json"
+env -u GH_TOKEN bun "$ROOT/.github/scripts/scriptlet-resources.ts" "$CHECKOUT" "$work/out/resources.json"
 BUILT="$(sha256sum "$work/out/resources.json" | cut -d' ' -f1)"
 echo "built $TAG/resources.json, sha256 $BUILT"
 [ "$BUILT" = "$PIN" ] || {
