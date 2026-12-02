@@ -33,12 +33,8 @@ const FILES = z.record(z.string(), z.number().int().positive());
  * `{}`, and it, an `eval` and a `globals` entry list each file using them.
  * Read and shown by approve; not yet enforced, which `capabilities` still is.
  */
-const LIST = z
-  .record(
-    z.string(),
-    z.strictObject({ files: FILES.optional(), why: z.string() }),
-  )
-  .optional();
+const ENTRY = z.strictObject({ files: FILES.optional(), why: z.string() });
+const LIST = z.record(z.string(), ENTRY).optional();
 
 /** One package's policy. See `PackagePolicy` in ./policy. */
 export const PACKAGE_POLICY = z.strictObject({
@@ -76,8 +72,9 @@ export const PACKAGE_POLICY = z.strictObject({
   globals: LIST,
   layer: z.string().optional(),
   layerExceptions: z.record(z.string(), z.string()).optional(),
-  // Why the package uses the network at all; where to is `endpoints`.
-  network: z.string().optional(),
+  // Why the package uses the network, and, in the format replacing the
+  // sentence, each file using it; where to is `endpoints`.
+  network: z.union([z.string(), ENTRY]).optional(),
   programs: LIST,
   typeClusterReasons: z.record(z.string(), z.string()).optional(),
 });
