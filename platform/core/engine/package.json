@@ -41,6 +41,14 @@
         "why": "Finds cursor themes installed for the user."
       }
     },
+    "globals": {
+      "host[`on${name}`]": {
+        "files": {
+          "scripts/guard-windows-state.js": 2
+        },
+        "why": "A guard script in CI: checks that each window event fires both its listener and its on<event> handler, so it sets and clears host.on<event> for each event name it lists."
+      }
+    },
     "layer": "platform",
     "network": {
       "files": {
