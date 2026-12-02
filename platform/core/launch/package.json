@@ -29,12 +29,33 @@
     "env": {
       "{}": {
         "files": {
-          "src/bin/domicile-open-url.rs": 1,
-          "src/bin/domicile.rs": 18,
-          "src/components.rs": 1,
           "src/electron_wrapper.rs": 1
         },
-        "why": "Reads the XDG base directory variables and the session variables it hands to services, through shared helpers."
+        "why": "electron_wrapper.rs records the whole environment of the Electron app it wraps (std::env::vars_os) into its own 0700 launch directory, so the app starts again on the engine with the environment it was given; nothing leaves the machine."
+      },
+      "DISPLAY": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Tells whether it starts nested inside an X11 session."
+      },
+      "DOMICILE_APP_MODULES": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Development builds only: points the launcher at a locally built app module directory instead of the installed one (components.rs)."
+      },
+      "DOMICILE_BUILDER": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Development builds only: points the launcher at a locally built domicile-builder instead of the installed one (components.rs)."
+      },
+      "DOMICILE_COMPOSITOR": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Development builds only: points the launcher at a locally built compositor instead of the installed one (components.rs)."
       },
       "DOMICILE_ELECTRON_BASH": {
         "files": {
@@ -42,23 +63,102 @@
         },
         "why": "The bash that runs a recorded Electron wrapper script; only the package sets it."
       },
+      "DOMICILE_ELECTRON_HOST": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Development builds only: points the launcher at a locally built Electron host instead of the installed one (components.rs)."
+      },
       "DOMICILE_ELECTRON_LAUNCH": {
         "files": {
           "src/electron_wrapper.rs": 1
         },
         "why": "Where an Electron app's wrapper records its launch; only the wrapper sets it."
       },
+      "DOMICILE_ENGINE": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Development builds only: points the launcher at a locally built engine library instead of the installed one (components.rs)."
+      },
+      "DOMICILE_ENGINE_ARGS": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Extra engine switches the user sets for a debugging run; the launcher passes them to the engine and its log."
+      },
+      "DOMICILE_PAGE": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "The shell module a packaged desktop session names, read like the command's own argument."
+      },
+      "DOMICILE_PERFETTO": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Finds the perfetto binary that records a trace when the user asks for one, instead of the one installed beside the launcher (components.rs)."
+      },
+      "DOMICILE_SHELLS": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Development builds only: points the launcher at a locally built shells directory instead of the installed one (components.rs)."
+      },
+      "DOMICILE_SOFTWARE_COMPOSITING": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Tells the desktop to composite in software, for a machine whose GPU can't (software_compositing.rs)."
+      },
+      "LD_LIBRARY_PATH": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Passes the library path on to the services it starts, so they load the same libraries (spawn.rs)."
+      },
+      "NO_COLOR": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Leaves color out of its output when the user asks (paint.rs)."
+      },
+      "OZONE": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Picks the engine's display backend when the user overrides it."
+      },
       "PATH": {
         "files": {
           "src/bin/domicile.rs": 2,
-          "src/electron_wrapper.rs": 2
+          "src/electron_wrapper.rs": 2,
+          "src/environment.rs": 1
         },
         "why": "Finds programs the user names, and passes PATH on to them."
       },
+      "RUST_LOG": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Passes the user's log filter on to the services it starts (spawn.rs)."
+      },
+      "TERM": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Leaves color out of its output on a terminal that can't show it (paint.rs)."
+      },
+      "WAYLAND_DISPLAY": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Tells whether it starts nested inside another Wayland compositor."
+      },
       "XDG_RUNTIME_DIR": {
         "files": {
-          "src/bin/domicile-open-url.rs": 1,
-          "src/bin/domicile.rs": 4
+          "src/bin/domicile.rs": 3,
+          "src/environment.rs": 1
         },
         "why": "Finds the desktop's sockets."
       },
@@ -67,6 +167,12 @@
           "src/bin/domicile.rs": 1
         },
         "why": "Tells which login session it starts the desktop in."
+      },
+      "XDG_VTNR": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Tells which virtual terminal it starts the desktop on."
       }
     },
     "layer": "platform",

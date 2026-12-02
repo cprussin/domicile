@@ -17,13 +17,6 @@
       }
     },
     "env": {
-      "{}": {
-        "files": {
-          "src/file_indexing.rs": 1,
-          "src/main.rs": 1
-        },
-        "why": "Reads the XDG base directory variables through the shared helpers in file indexing and state paths."
-      },
       "CARGO_MANIFEST_DIR": {
         "files": {
           "build.rs": 1

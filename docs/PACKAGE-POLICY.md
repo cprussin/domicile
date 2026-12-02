@@ -109,6 +109,11 @@ package, such as CI's scripts.
 A shell script's `eval` has no reader, so it is a `dynamic-code` finding held
 for a signature instead.
 
+In Rust, never hand a helper `|name| std::env::var(name)`: the gate sees one
+read named at run time and none of the variables the helper asks for. Give it
+a `process_env` that matches each name it hands out to `std::env::var("NAME")`
+and panics on any other, as `domicile_xdg::base_dirs::process_env` does.
+
 ```json
 {
   "policy": {

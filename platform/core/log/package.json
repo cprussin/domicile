@@ -7,23 +7,11 @@
   "name": "@domicile-desktop/log",
   "policy": {
     "env": {
-      "{}": {
-        "files": {
-          "src/desk.rs": 1
-        },
-        "why": "Reads XDG_RUNTIME_DIR through a named constant."
-      },
       "JOURNAL_STREAM": {
         "files": {
           "src/journal.rs": 1
         },
         "why": "Tells whether its output goes to the systemd journal."
-      },
-      "XDG_RUNTIME_DIR": {
-        "files": {
-          "src/desk.rs": 1
-        },
-        "why": "Finds where to write the desktop's log socket."
       }
     },
     "layer": "platform"
