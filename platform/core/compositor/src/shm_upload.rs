@@ -266,9 +266,9 @@ pub enum CopyError {
 #[cfg(test)]
 mod tests {
     use smithay::backend::allocator::Fourcc;
-    use smithay::backend::renderer::gles::GlesRenderbuffer;
+    use smithay::backend::renderer::gles::{GlesRenderbuffer, GlesRenderer, GlesTexture};
     use smithay::backend::renderer::{Bind as _, ExportMem as _, ImportMem as _, Offscreen as _};
-    use smithay::utils::{Rectangle, Size};
+    use smithay::utils::{Buffer, Rectangle, Size};
 
     use crate::dmabuf_import::headless_renderer;
 
@@ -283,6 +283,30 @@ mod tests {
         255, 255, 255, 255, // bottom right: white
     ];
 
+    /// Draws `texture` whole into `target`, a 2x2 buffer.
+    fn copy_whole(
+        renderer: &mut GlesRenderer,
+        texture: &GlesTexture,
+        target: &mut GlesRenderbuffer,
+    ) {
+        copy(renderer, texture, target, Size::from((2, 2)), None, false).expect("the copy draws");
+    }
+
+    /// `target`'s pixels, read back as `fourcc`.
+    fn read_back(
+        renderer: &mut GlesRenderer,
+        target: &mut GlesRenderbuffer,
+        size: Size<i32, Buffer>,
+        fourcc: Fourcc,
+    ) -> Vec<u8> {
+        let framebuffer = renderer.bind(target).expect("binds");
+        let mapping = renderer
+            .copy_framebuffer(&framebuffer, Rectangle::from_size(size), fourcc)
+            .expect("reads back");
+        drop(framebuffer);
+        renderer.map_texture(&mapping).expect("maps").to_vec()
+    }
+
     #[test]
     fn the_buffer_holds_the_clients_pixels_the_right_way_up() {
         let (mut renderer, _) = headless_renderer().expect("EGL: llvmpipe will do");
@@ -294,22 +318,9 @@ mod tests {
             .create_buffer(Fourcc::Argb8888, size)
             .expect("a renderbuffer");
 
-        copy(
-            &mut renderer,
-            &texture,
-            &mut target,
-            Size::from((2, 2)),
-            None,
-            false,
-        )
-        .expect("the copy draws");
+        copy_whole(&mut renderer, &texture, &mut target);
 
-        let framebuffer = renderer.bind(&mut target).expect("binds");
-        let mapping = renderer
-            .copy_framebuffer(&framebuffer, Rectangle::from_size(size), Fourcc::Argb8888)
-            .expect("reads back");
-        drop(framebuffer);
-        let pixels = renderer.map_texture(&mapping).expect("maps");
+        let pixels = read_back(&mut renderer, &mut target, size, Fourcc::Argb8888);
         assert_eq!(pixels, CORNERS);
     }
 
@@ -323,9 +334,7 @@ mod tests {
         let mut target: GlesRenderbuffer = renderer
             .create_buffer(Fourcc::Argb8888, size)
             .expect("a renderbuffer");
-        let drawn = Size::from((2, 2));
-        copy(&mut renderer, &previous, &mut target, drawn, None, false)
-            .expect("the previous frame draws");
+        copy_whole(&mut renderer, &previous, &mut target);
 
         // Only the top right changes, to transparent. Every other source pixel
         // differs from the target too, so drawing or clearing it would show.
@@ -333,15 +342,17 @@ mod tests {
             .import_memory(&[0; 16], Fourcc::Argb8888, size, false)
             .expect("the next pixels import");
         let area = Rectangle::new((1, 0).into(), (1, 1).into());
-        copy(&mut renderer, &next, &mut target, drawn, Some(area), false)
-            .expect("the changed pixel draws");
+        copy(
+            &mut renderer,
+            &next,
+            &mut target,
+            Size::from((2, 2)),
+            Some(area),
+            false,
+        )
+        .expect("the changed pixel draws");
 
-        let framebuffer = renderer.bind(&mut target).expect("binds");
-        let mapping = renderer
-            .copy_framebuffer(&framebuffer, Rectangle::from_size(size), Fourcc::Argb8888)
-            .expect("reads back");
-        drop(framebuffer);
-        let pixels = renderer.map_texture(&mapping).expect("maps");
+        let pixels = read_back(&mut renderer, &mut target, size, Fourcc::Argb8888);
         let mut expected = CORNERS;
         expected[4..8].fill(0);
         assert_eq!(pixels, expected);
@@ -371,26 +382,9 @@ mod tests {
             .create_buffer(Fourcc::Abgr2101010, size)
             .expect("a renderbuffer");
 
-        copy(
-            &mut renderer,
-            &texture,
-            &mut target,
-            Size::from((2, 2)),
-            None,
-            false,
-        )
-        .expect("the copy draws");
+        copy_whole(&mut renderer, &texture, &mut target);
 
-        let framebuffer = renderer.bind(&mut target).expect("binds");
-        let mapping = renderer
-            .copy_framebuffer(
-                &framebuffer,
-                Rectangle::from_size(size),
-                Fourcc::Abgr2101010,
-            )
-            .expect("reads back");
-        drop(framebuffer);
-        let pixels = renderer.map_texture(&mapping).expect("maps");
+        let pixels = read_back(&mut renderer, &mut target, size, Fourcc::Abgr2101010);
         assert_eq!(pixels, bytes);
     }
 
