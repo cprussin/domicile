@@ -54,7 +54,7 @@ bun run turbo test --filter=@domicile-desktop/test-security
 | `new-program` | Shipped code that starts a program its package's policy doesn't list in `programs` for that file, or more often than it counts there. A name built at run time is `{}`. |
 | `new-eval` | Code, shipped or not, that runs code from a string where its package's policy doesn't list that exact call for that file in `eval`. |
 | `new-global` | Shipped code that reaches a global by a computed name where its package's policy doesn't list that exact access for that file in `globals`. |
-| `new-network` | Shipped code that uses the network in a file its package's policy `network` doesn't list, or more often than it counts there. |
+| `new-network` | Shipped code that uses the network, or loads an address it can't pin by `src`, `href`, `location` or `window.open`, in a file its package's policy `network` doesn't list, or more often than it counts there. |
 | `new-endpoint` | Shipped desktop code that names a URL its package lacks in its policy, where each endpoint also says its kind and why it is reached (a test fails on one that doesn't). Query and fragment are dropped and interpolations read `{}`; reserved test hosts and loopback are not endpoints. |
 | `binary-file` | A binary file, other than an image, video or font, that its package's policy does not pin in `files`. |
 | `encoded-text` | In JS or TS: `String.fromCharCode`, `atob(` or a `\x` escape, in a file its package's policy does not pin. |

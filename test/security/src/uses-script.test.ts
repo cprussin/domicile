@@ -195,6 +195,44 @@ describe(scriptUses, () => {
     ]);
   });
 
+  it("reads loading an address the reader can't pin as the network", () => {
+    expect(
+      read(
+        [
+          'img.src = "https://example.com/?" + secret;',
+          "img.src = url;",
+          "location.href = url;",
+          "window.location = url;",
+          "document.location.assign(url);",
+          "location.replace(url);",
+          "window.open(url);",
+          "open(url);",
+          'el.setAttribute("src", url);',
+        ].join("\n"),
+      ),
+    ).toEqual(Array.from({ length: 9 }, () => "network"));
+  });
+
+  it("passes an address that stays in the page or the package", () => {
+    expect(
+      read(
+        [
+          'import icon from "./icon.svg";',
+          "link.href = icon;",
+          'img.src = "./a.png";',
+          'img.src = "data:image/png;base64,x";',
+          'location.hash = "x";',
+          'el.setAttribute("class", url);',
+          "dialog.open(url);",
+          "const open = () => 1;",
+          "open(url);",
+          "const location = here();",
+          "location.search = url;",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+  });
+
   it("throws on a file it can't parse, rather than read nothing", () => {
     expect(() => read("const = ;")).toThrow("a.ts doesn't parse");
   });
