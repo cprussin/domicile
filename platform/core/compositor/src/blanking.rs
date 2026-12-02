@@ -275,7 +275,12 @@ impl DomicileCompositor {
     /// out when a screen lights. Measured: a kitty's blinking cursor kept an
     /// Arc A380 drawing with every screen asleep.
     fn hold_frames_in_the_dark(&mut self) {
-        let dark = self.every_screen_is_dark();
+        // Every monitor slept by name lights nothing either.
+        let dark = self.the_screens_are_dark()
+            || self
+                .blanking
+                .display_sleep
+                .sleeps_every(self.engine_displays.iter().map(name_of));
         let released = self.held_frames.set_dark(dark);
         self.send_frames(released);
         if dark && self.held_frames.start_trickling() {
