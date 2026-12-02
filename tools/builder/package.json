@@ -62,7 +62,7 @@
         "files": {
           "src/main.ts": 1
         },
-        "why": "Runs itself again (its own executable) for a sub-build."
+        "why": "Runs bun, as its own executable (process.execPath): bun add --ignore-scripts and bun install --ignore-scripts --frozen-lockfile, which download from the npm registry the packages a shell imports, at whatever version the shell names (unpinned unless the shell's lockfile pins them). Install scripts never run."
       }
     }
   },

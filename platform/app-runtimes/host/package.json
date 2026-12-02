@@ -27,7 +27,7 @@
         "files": {
           "src/bin/domicile-app-host.rs": 1
         },
-        "why": "Finds the desktop's socket to talk to the compositor."
+        "why": "Finds the desktop agents' web status file (domicile_mcp::web), to show whether agents can reach the browser."
       }
     },
     "layer": "platform",

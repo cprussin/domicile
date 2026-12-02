@@ -40,7 +40,7 @@
         "files": {
           "src/lib.rs": 1
         },
-        "why": "Finds the user's config file."
+        "why": "Expands a leading ~ in config values to the user's home."
       }
     },
     "layer": "platform"

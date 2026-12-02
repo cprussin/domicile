@@ -65,13 +65,13 @@
         "files": {
           ".github/scripts/scriptlet-resources.ts": 1
         },
-        "why": "CI's scriptlet check loads uBlock Origin's redirect list from the pinned checkout it just fetched, a file in the store, never from the network at run time."
+        "why": "CI's scriptlet check loads uBlock Origin's redirect list from a temporary git clone it just checked out and verified against the pinned commit. It runs with GH_TOKEN removed from its environment; only gh release create gets the token."
       },
       "import(pathToFileURL(at).href)": {
         "files": {
           ".github/scripts/scriptlet-resources.ts": 1
         },
-        "why": "CI's scriptlet check loads uBlock Origin's scriptlet list from the pinned checkout it just fetched, a file in the store, never from the network at run time."
+        "why": "CI's scriptlet check loads uBlock Origin's scriptlet list from a temporary git clone it just checked out and verified against the pinned commit. It runs with GH_TOKEN removed from its environment; only gh release create gets the token."
       }
     }
   },
