@@ -77,17 +77,23 @@ Each agent gets its own pointer, keyboard and clipboard, in native and browser w
 
 ### Fixes
 
+- A window whose client declares it opaque, as terminals do, is drawn opaque though its buffer has alpha, so the page under it is not drawn again each time it changes. [Window compositing](architecture/WINDOW-COMPOSITING.md#opaque-windows)
 - `chrome.debugger` attaches to a desk tab as to a Chrome tab. It refused every one with `Cannot access contents of url "domicile://shell/"`, so Claude in Chrome could not take screenshots, click, type or run script. [Extensions](architecture/EXTENSIONS.md#the-debugger)
+- The shell's page stops while every screen is off: its `requestAnimationFrame` callbacks wait, and the engine flips no frames to dark monitors. [Idle](IDLE.md#blanking)
 - `tabs.group` on a desk answers group ids from 1, as Chrome does: Claude in Chrome took the first group's id, 0, as a failure ("Failed to create Chrome tab group"). [Extensions](architecture/EXTENSIONS.md#tab-groups)
 - The MCP server's `open`, `exec`, `send_shell` and `batch` descriptions say to make a workspace the user isn't on the agent's own first, and its instructions lead with it, for clients that load tools before, or without, the instructions. They name a workspace the shell takes, such as manganese's `9`. [Agents](AGENTS.md)
+- Windows stop drawing while every screen is off: their frame callbacks wait, as a hidden window's do, and go out once a second until a screen lights. A window a cast shows draws on. [Idle](IDLE.md#blanking)
 - An agent's `list_windows` no longer shows a private window's title or address. [Agents](AGENTS.md)
 - An agent's desktop `screenshot` blacks out private windows, labeled "Contents hidden: private window". Mark what else shows a private page, such as its title, `data-domicile-private` and what it draws is blacked out too, its descendants, shadows and outlines included. A private page's popups are blacked out with it. `domicile screenshot --fit` takes `--hide-private` for the same. Reading the shell, `browser_snapshot` hides what it marks and any name holding a private window's title or address, and `browser_screenshot` of the shell is refused while it shows a private window. [Agents](AGENTS.md) · [Private browsing](SHELL-BROWSER-WINDOWS.md#private-browsing)
 - An agent's press on a fullscreen button, such as a video's, in a browser window the user is not in no longer crashes the engine. The page's request is refused. [Fullscreen](SHELL-BROWSER-WINDOWS.md#fullscreen)
+- On a tty, the engine's scanout buffers take the display plane's tiled format, not linear, so compositing a frame takes a fraction of the GPU time.
 - A window that draws in shared memory before the engine falls back to the CPU shows once it does, instead of staying blank until it draws again. [Software output](architecture/A-DESKTOP-ON-A-TTY.md#software-output)
 - The engine no longer begins a frame for a vsync up to half a millisecond before that vsync happens, which it did when a monitor's vblank timing moved, and logged as `Frame latency is negative`.
 - Escape takes the shell's page out of fullscreen before the page sees the key. A video in the shell's page that its fullscreen button made fullscreen kept the focus on that button, where Chromium sends no key to the page, so Escape did nothing. [Keys, clicks and gestures](architecture/ENGINE-BROWSER-BEHAVIOR.md#keys-clicks-and-gestures)
+- A window that draws in shared memory, such as foot, is copied to the GPU only where it changed, not whole on every frame. [Window compositing](architecture/WINDOW-COMPOSITING.md#wl_shm-clients-on-a-gpu)
 - The SDK's `logger` writes an object as its JSON and an error as its stack, so the journal no longer shows `[object Object]`.
 - `Popover`, `ModalDialog` and `Autocomplete` ease their height without a ResizeObserver loop, which the engine logged as the shell's error each time.
+- The page's background is cut out from under windows, not drawn whole beneath them, so a window that changes costs less GPU time.
 - An Electron app's `webContents.focus()` on a view fires `WEBVIEW_FOCUS_REQUEST_EVENT` on that view's `<webview>`, and manganese gives a window's keyboard back to the page or view that had it. Do the same in your shell. [Views](SHELL-BROWSER-WINDOWS.md#views)
 - An Electron app follows logind's sleep and shutdown signals on the system bus, whose policy refused the call it waited on.
 - A window that draws in shared memory no longer tears or shows its popups a frame apart from its content after the engine stalls for half a second. The desktop reused a copy of the window's frame that the engine was still drawing.
