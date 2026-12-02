@@ -6,9 +6,6 @@
   "license": "MIT",
   "name": "@domicile-desktop/config",
   "policy": {
-    "capabilities": {
-      "environment": "Reads HOME to find the user's config file."
-    },
     "endpoints": {
       "https://easylist.to/easylist/easylist.txt": {
         "kind": "fetched",
@@ -33,6 +30,14 @@
       "https://ublockorigin.github.io/uAssets/filters/filters.txt": {
         "kind": "fetched",
         "why": "Default ad-blocking list, downloaded by the engine again when the list's Expires says, or daily."
+      }
+    },
+    "env": {
+      "HOME": {
+        "files": {
+          "src/lib.rs": 1
+        },
+        "why": "Finds the user's config file."
       }
     },
     "layer": "platform"

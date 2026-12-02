@@ -6,10 +6,14 @@
   "license": "MIT",
   "name": "@domicile-desktop/relay",
   "policy": {
-    "capabilities": {
-      "network": "The relay server: listens for desks and agents, and passes each agent's connection through to its desk."
-    },
-    "layer": "platform"
+    "layer": "platform",
+    "network": {
+      "files": {
+        "src/lib.rs": 17,
+        "src/main.rs": 3
+      },
+      "why": "The relay server: listens for desks and agents, and passes each agent's connection through to its desk."
+    }
   },
   "private": true,
   "version": "0.0.0"

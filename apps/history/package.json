@@ -33,10 +33,15 @@
   "license": "MIT",
   "name": "@domicile-desktop/app-history",
   "policy": {
-    "capabilities": {
-      "process": "Starts its host, the helper the History app reads and changes the browser's history through."
-    },
-    "layer": "app"
+    "layer": "app",
+    "programs": {
+      "domicile-app-host": {
+        "files": {
+          "src/index.tsx": 1
+        },
+        "why": "Starts the app host that serves History's data over stdin and stdout."
+      }
+    }
   },
   "private": true,
   "scripts": {
