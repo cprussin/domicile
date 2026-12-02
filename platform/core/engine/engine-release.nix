@@ -21,8 +21,8 @@
 # this repository describes. Two commits that do not move the fork have the
 # same identity and so need no repin between them.
 {
-  identity = "ebca2379bc9d5a509258aaff60093a7cb9fca7edec18dc9c5fc8f9cde8f2a379";
-  commit = "07166674f25b79b31d59985fb5fa5b4996fc6be7";
-  url = "https://github.com/cprussin/domicile-builds/releases/download/engine-sebca2379bc9d/domicile-engine-sebca2379bc9d-linux-x64.tar.zst";
-  hash = "sha256-TIsLT75oMqzH8ysj2ygg0Ye350aMMKgFDfbkU7Y/yvk=";
+  identity = "ef4e010411f1fccdb1aa14d8ecb312645d867d6aecaaabadf8af96b87c3036d6";
+  commit = "11472032911214dead9f1f55c31411761f17c9bc";
+  url = "https://github.com/cprussin/domicile-builds/releases/download/engine-sef4e010411f1/domicile-engine-sef4e010411f1-linux-x64.tar.zst";
+  hash = "sha256-C5bIFZTisSHdn2zEZrlI09Mz7RKcNwqAfubinJONCNk=";
 }
