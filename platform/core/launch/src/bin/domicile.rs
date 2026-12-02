@@ -681,14 +681,14 @@ fn ran_app(entry: &str, fragment: Option<String>, here: &Path) -> Result<ExitCod
 /// - The session bus has no call timeout: the dialog waits on the user.
 fn powered(power: Power) -> Result<ExitCode, String> {
     let session = std::env::var("XDG_SESSION_ID").ok();
-    let (program, args) = power.command(session.as_deref())?;
+    let mut command = power.command(session.as_deref())?;
     let bus = zbus::block_on(zbus::Connection::session())
         .map_err(|why| format!("cannot reach the session bus: {why}"))?;
     match confirmed(&bus, power)? {
-        true => Err(format!(
-            "cannot run {program}: {}",
-            Command::new(program).args(args).exec()
-        )),
+        true => {
+            let program = command.get_program().to_string_lossy().into_owned();
+            Err(format!("cannot run {program}: {}", command.exec()))
+        }
         false => Ok(ExitCode::SUCCESS),
     }
 }

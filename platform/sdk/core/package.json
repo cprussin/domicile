@@ -332,7 +332,7 @@
           "src/bind-keys.ts": 1,
           "src/desktop/desktop.ts": 1
         },
-        "why": "The SDK's processes API and key bindings start the programs a shell names; codegen runs biome from node_modules."
+        "why": "The SDK's processes API and key bindings start the programs a shell names (desktop.ts, bind-keys.ts). Codegen only: codegen/biome.ts runs the workspace's own biome at node_modules/.bin/biome to format generated files."
       }
     },
     "network": {

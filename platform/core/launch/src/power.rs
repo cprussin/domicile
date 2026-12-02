@@ -4,6 +4,7 @@
 //! `loginctl`.
 
 use std::collections::HashMap;
+use std::process::Command;
 
 use domicile_protocol::SHELL_APP_ID;
 use zbus::{ObjectPath, OwnedVariant, Variant};
@@ -22,19 +23,22 @@ pub enum Power {
 }
 
 impl Power {
-    /// The program and arguments that do it.
+    /// The command that does it, each program named here so the security
+    /// gate reads which one runs.
     ///
     /// - Power off and reboot pass `-i` to `systemctl`: the user just said
     ///   yes, so an inhibitor should not refuse it.
     /// - Log out terminates `session` (`XDG_SESSION_ID`), which returns to the
     ///   login manager. It is an error outside a login session.
-    pub fn command(self, session: Option<&str>) -> Result<(&'static str, Vec<String>), String> {
-        let args = |args: &[&str]| args.iter().map(|arg| arg.to_string()).collect();
+    pub fn command(self, session: Option<&str>) -> Result<Command, String> {
         match self {
-            Power::Off => Ok(("systemctl", args(&["poweroff", "-i"]))),
-            Power::Reboot => Ok(("systemctl", args(&["reboot", "-i"]))),
+            Power::Off => Ok(with_args(Command::new("systemctl"), &["poweroff", "-i"])),
+            Power::Reboot => Ok(with_args(Command::new("systemctl"), &["reboot", "-i"])),
             Power::LogOut => match session {
-                Some(session) => Ok(("loginctl", args(&["terminate-session", session]))),
+                Some(session) => Ok(with_args(
+                    Command::new("loginctl"),
+                    &["terminate-session", session],
+                )),
                 None => Err("XDG_SESSION_ID is not set: no login session to log out of".into()),
             },
         }
@@ -69,6 +73,12 @@ impl Power {
             ),
         }
     }
+}
+
+/// `command` with `args` added.
+fn with_args(mut command: Command, args: &[&str]) -> Command {
+    command.args(args);
+    command
 }
 
 /// Asks the user on `bus`. Returns whether they said yes.
