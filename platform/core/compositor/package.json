@@ -40,19 +40,19 @@
         "files": {
           "src/main.rs": 1
         },
-        "why": "Development switch: casts a named monitor without the picker, for cast tests."
+        "why": "Development switch: casts a named monitor without the picker, for cast tests. Read only in a debug build (dev_switches.rs): a release build, which ships, never reads it."
       },
       "DOMICILE_CAST_TEST_PATTERN": {
         "files": {
           "src/main.rs": 1
         },
-        "why": "Development switch: casts a test pattern instead of the screen, for cast tests."
+        "why": "Development switch: casts a test pattern instead of the screen, for cast tests. Read only in a debug build (dev_switches.rs): a release build, which ships, never reads it."
       },
       "DOMICILE_CAST_WINDOW": {
         "files": {
           "src/main.rs": 1
         },
-        "why": "Development switch: casts a named window without the picker, for cast tests."
+        "why": "Development switch: casts a named window without the picker, for cast tests. Read only in a debug build (dev_switches.rs): a release build, which ships, never reads it."
       },
       "DOMICILE_PNP_IDS": {
         "files": {
@@ -64,37 +64,37 @@
         "files": {
           "src/spike_probes.rs": 1
         },
-        "why": "Development switch for the frame-spike probes: centers the probe window."
+        "why": "Development switch for the frame-spike probes: centers the probe window. Read only in a debug build (dev_switches.rs): a release build, which ships, never reads it."
       },
       "DOMICILE_SPIKE_FIND": {
         "files": {
           "src/spike_probes.rs": 1
         },
-        "why": "Development switch for the frame-spike probes: picks which spike to look for."
+        "why": "Development switch for the frame-spike probes: picks which spike to look for. Read only in a debug build (dev_switches.rs): a release build, which ships, never reads it."
       },
       "DOMICILE_SPIKE_LATENCY": {
         "files": {
           "src/latency_run.rs": 1
         },
-        "why": "Development switch: runs the latency measurement the guards use."
+        "why": "Development switch: runs the latency measurement the guards use. Read only in a debug build (dev_switches.rs): a release build, which ships, never reads it."
       },
       "DOMICILE_SPIKE_LATENCY_BUDGET": {
         "files": {
           "src/latency_run.rs": 1
         },
-        "why": "Development switch: the latency budget the latency guard checks against."
+        "why": "Development switch: the latency budget the latency guard checks against. Read only in a debug build (dev_switches.rs): a release build, which ships, never reads it."
       },
       "DOMICILE_SPIKE_LATENCY_FRAME_MS": {
         "files": {
           "src/latency_run.rs": 1
         },
-        "why": "Development switch: the frame length the latency guard assumes."
+        "why": "Development switch: the frame length the latency guard assumes. Read only in a debug build (dev_switches.rs): a release build, which ships, never reads it."
       },
       "DOMICILE_SPIKE_PROBE": {
         "files": {
           "src/spike_probes.rs": 1
         },
-        "why": "Development switch for the frame-spike probes: which probe to run."
+        "why": "Development switch for the frame-spike probes: which probe to run. Read only in a debug build (dev_switches.rs): a release build, which ships, never reads it."
       },
       "HOME": {
         "files": {

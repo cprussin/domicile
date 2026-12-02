@@ -12,7 +12,7 @@
         "files": {
           "src/system.rs": 1
         },
-        "why": "Runs the program a shell asks for through the processes API, which the shell's own policy names."
+        "why": "Runs the program a shell asks for through the processes API. Nothing limits which program at run time yet: the gate holds each shell's own policy to the programs its code starts, and the per-package runtime check is part of the lockdown plan."
       }
     }
   },

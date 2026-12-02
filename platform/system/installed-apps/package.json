@@ -40,18 +40,12 @@
   "policy": {
     "clusterReason": "What a launcher knows of the desk's applications: which are installed and how each is drawn, how one is found by a query, and which the launcher leaves out.",
     "layer": "system",
-    "network": {
-      "files": {
-        "src/favicon.ts": 3
-      },
-      "why": "Fetches a web app's page with curl to find its icon."
-    },
     "programs": {
       "curl": {
         "files": {
           "src/curl.ts": 1
         },
-        "why": "Fetches an installed web app's page to find its icon."
+        "why": "Fetches the page of a web app the user installs, and its icons, to find the app's icon. This is the package's only network access: a page can't fetch other sites, so it goes through curl."
       },
       "domicile": {
         "files": {

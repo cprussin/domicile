@@ -19,16 +19,13 @@
   },
   "files": [
     "src/**",
-    "!src/**/*.test.ts"
+    "!src/**/*.test.ts",
+    "!src/**/*.fixture.ts"
   ],
   "license": "MIT",
   "name": "@domicile-desktop/app-host-electron",
   "policy": {
     "endpoints": {
-      "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd": {
-        "kind": "not-fetched",
-        "why": "The DOCTYPE of a D-Bus config the Electron runtime's desktop bus writes. dbus-daemon never fetches it."
-      },
       "https://registry.npmjs.org/electron": {
         "kind": "build-only",
         "why": "Build-time only: the Electron surface refresh script reads the latest Electron version. Not in the desktop."
@@ -108,12 +105,11 @@
         "src/electron/protocol.ts": 1,
         "src/electron/session.ts": 1,
         "src/electron/web-socket.ts": 1,
-        "src/engine-fixture.ts": 1,
         "src/engine.ts": 1,
         "src/main.ts": 2,
         "src/wayland-bell.ts": 1
       },
-      "why": "Electron's net, session.fetch and WebSocket, which apps call to reach their servers; and a maintenance script that reads Electron's release list from npm."
+      "why": "src/electron/net.ts, session.ts, web-socket.ts and protocol.ts, and src/main.ts handing them WebSocket, are Electron's net, session.fetch and WebSocket APIs, which an app calls to reach its own servers. src/engine.ts and src/wayland-bell.ts connect to local Unix sockets: the engine's and the compositor's. scripts/electron-surface.ts is a maintenance script that reads Electron's release list from npm."
     },
     "programs": {
       "{}": {
@@ -122,13 +118,7 @@
           "src/electron/utility-process.ts": 1,
           "src/main.ts": 1
         },
-        "why": "Starts this runtime again on relaunch (its own executable), and the utility processes and helper programs an Electron app asks for, as Electron does."
-      },
-      "dbus-daemon": {
-        "files": {
-          "src/desktop-bus-fixture.ts": 1
-        },
-        "why": "Test fixture: starts a private session bus for the desktop-bus tests."
+        "why": "src/main.ts starts this runtime again on relaunch, as its own executable. src/desktop.ts runs two of this package's own scripts with process.execPath: choose-file.ts, which asks the file-chooser portal, and safe-storage-password.ts, which reads the app's safeStorage password from the Secret Service. src/electron/utility-process.ts starts the utility process an Electron app asks for, as Electron does."
       },
       "domicile": {
         "files": {
