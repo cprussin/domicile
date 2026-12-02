@@ -204,7 +204,7 @@
         "files": {
           "src/bin/domicile.rs": 1
         },
-        "why": "Fetches a site's page to install it as an app, for domicile install. Only http and https, redirects included."
+        "why": "Fetches a site's page to install it as an app, for domicile install. Only http and https, redirects included; the page may name any http host for its icons, loopback and the LAN included, fetched as a GET and saved only as the app's icon."
       },
       "journalctl": {
         "files": {

@@ -49,7 +49,7 @@
         "files": {
           "src/curl.ts": 1
         },
-        "why": "Fetches the page of a web app the user installs, and its icons, to find the app's icon. Only http and https, redirects included, since the page names its icons' addresses. This is the package's only network access: a page can't fetch other sites, so it goes through curl."
+        "why": "Fetches the page of a web app the user installs, and its icons, to find the app's icon. Only http and https, redirects included, since the page names its icons' addresses; that still lets a page point an icon at any http host, loopback and the LAN included, which curl fetches as a GET and reads only as an image. This is the package's only network access: a page can't fetch other sites, so it goes through curl."
       },
       "domicile": {
         "files": {

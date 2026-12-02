@@ -23,11 +23,11 @@
       },
       "https://claude.ai/api/mcp/auth_callback": {
         "kind": "not-fetched",
-        "why": "Claude's OAuth redirect address, which the agent server allows a client to name and writes into OAuth messages. Domicile never fetches or opens it."
+        "why": "Test only (oauth.rs's #[cfg(test)] tests): Claude's OAuth redirect address, as a client would register it. Never fetched or opened."
       },
       "https://claude.ai/back": {
         "kind": "not-fetched",
-        "why": "A redirect address the agent server refuses when a client registers it. Never fetched."
+        "why": "Test only (oauth.rs's #[cfg(test)] tests): a redirect address the agent server must refuse when a client registers it. Never fetched."
       }
     },
     "layer": "platform",
