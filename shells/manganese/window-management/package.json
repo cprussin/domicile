@@ -93,7 +93,27 @@
       "process": "Launches what the user starts: apps, files, and the Settings and History apps from a browser window."
     },
     "clusterReason": "The windows and the icons their clients name are one window manager.",
-    "layer": "manganese"
+    "layer": "manganese",
+    "programs": {
+      "{}": {
+        "files": {
+          "src/useWindows.ts": 3
+        },
+        "why": "Starts what the user picked: a launcher entry's command, or the app that opens a file."
+      },
+      "domicile-history": {
+        "files": {
+          "src/BrowserWindow.tsx": 1
+        },
+        "why": "Opens History from a browser window's menu."
+      },
+      "domicile-settings": {
+        "files": {
+          "src/BrowserWindow.tsx": 1
+        },
+        "why": "Opens Settings' privacy page from a browser window's menu."
+      }
+    }
   },
   "private": false,
   "publishConfig": {
