@@ -13,7 +13,7 @@
 import { parseSync } from "oxc-parser";
 
 import type { Use } from "./use";
-import { COMPUTED, collapsed } from "./use";
+import { COMPUTED, collapsed, namesEnviron } from "./use";
 
 /** A syntax tree node, as oxc gives it. */
 type Node = {
@@ -563,6 +563,17 @@ export const scriptUses = (path: string, text: string): Use[] => {
         break;
       case "TaggedTemplateExpression":
         tagged(node);
+        break;
+      case "Literal":
+        // `readFile("/proc/self/environ")`: every variable, read as a file.
+        if (typeof node.value === "string" && namesEnviron(node.value)) {
+          uses.push({ at: node.start, entry: COMPUTED, key: "env" });
+        }
+        break;
+      case "TemplateElement":
+        if (namesEnviron(cooked(node) ?? "")) {
+          uses.push({ at: node.start, entry: COMPUTED, key: "env" });
+        }
         break;
       case "MemberExpression":
         member(node, place);

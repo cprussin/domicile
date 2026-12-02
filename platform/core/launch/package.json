@@ -32,9 +32,9 @@
           "src/bin/domicile-open-url.rs": 1,
           "src/bin/domicile.rs": 18,
           "src/components.rs": 1,
-          "src/electron_wrapper.rs": 1
+          "src/electron_wrapper.rs": 2
         },
-        "why": "Reads the XDG base directory variables and the session variables it hands to services, through shared helpers."
+        "why": "Reads the XDG base directory variables and the session variables it hands to services, through shared helpers. electron_wrapper.rs (stop_what_it_started) also reads each process's /proc/<pid>/environ, only to find the processes its own launch started by DOMICILE_ELECTRON_LAUNCH, and stops them."
       },
       "DOMICILE_ELECTRON_BASH": {
         "files": {

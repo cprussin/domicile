@@ -20,15 +20,22 @@
       "{}": {
         "files": {
           "src/file_indexing.rs": 1,
-          "src/main.rs": 1
+          "src/main.rs": 1,
+          "src/portals/mod.rs": 1
         },
-        "why": "Reads the XDG base directory variables through the shared helpers in file indexing and state paths."
+        "why": "Reads the XDG base directory variables through the shared helpers in file indexing and state paths. portals/mod.rs also reads the portal frontend's /proc/<pid>/environ, only to tell whether it was started for this desktop (names_this_desktop), and keeps nothing else from it."
       },
       "CARGO_MANIFEST_DIR": {
         "files": {
           "build.rs": 1
         },
         "why": "Build script only: finds the crate's own sources."
+      },
+      "CARGO_PKG_VERSION": {
+        "files": {
+          "src/notifications.rs": 1
+        },
+        "why": "Compiled in by cargo, not read at run time: the version the notification server reports to clients."
       },
       "CUPS_SERVER": {
         "files": {
@@ -114,9 +121,10 @@
       },
       "OUT_DIR": {
         "files": {
-          "build.rs": 1
+          "build.rs": 1,
+          "src/engine/abi.rs": 1
         },
-        "why": "Build script only: where cargo wants generated files."
+        "why": "Compiled in by cargo, not read at run time: build.rs writes the generated engine ABI there, and engine/abi.rs includes it from there. The generated file loads libdomicile_engine.so (abi::EngineLibrary), and build.rs is held by the build-script rule."
       },
       "PATH": {
         "files": {
@@ -135,6 +143,21 @@
           "src/main.rs": 1
         },
         "why": "Tells whether it runs nested in another compositor's window."
+      }
+    },
+    "eval": {
+      "Library::new(library)": {
+        "files": {
+          "src/gbm.rs": 1,
+          "src/pam.rs": 1
+        },
+        "why": "Loads a system library by its fixed name, not code of its own: gbm.rs loads libgbm.so.1 (gbm::LIBRARY) to allocate GPU buffers, and pam.rs loads libpam.so.0 (pam::LIBRARY) to check the lock screen's passphrase, so neither is a build dependency."
+      },
+      "libloading::Library::new(EGL_LIBRARY)": {
+        "files": {
+          "src/dmabuf_import.rs": 1
+        },
+        "why": "Loads the system's libEGL.so.1 (EGL_LIBRARY) to import client dmabufs, so EGL isn't a build dependency."
       }
     },
     "layer": "platform",

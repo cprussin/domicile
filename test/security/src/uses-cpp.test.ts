@@ -38,6 +38,28 @@ void F() { base::LaunchProcess(command_line, options); execvp(argv[0], argv); }`
       ),
     ).toEqual(["network", "programs {}", "programs {}"]);
   });
+
+  it("reads every variable for environ, and a native library as code", () => {
+    expect(
+      shown(
+        cppUses(
+          "a.cc",
+          [
+            "extern char** environ;",
+            'void f() { ReadFile("/proc/self/environ"); }',
+            "void g() { dlopen(path, RTLD_NOW); }",
+            "void h() { base::LoadNativeLibrary(path, &error); }",
+            "struct S { int environ_count; };",
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual([
+      "env {}",
+      "env {}",
+      "eval dlopen(path, RTLD_NOW)",
+      "eval base::LoadNativeLibrary(path, &error)",
+    ]);
+  });
 });
 
 describe(gnUses, () => {

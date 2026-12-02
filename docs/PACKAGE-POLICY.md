@@ -82,9 +82,9 @@ Generated from the code, except for each entry's `why` and each address's
 
 | Key | Entry |
 |---|---|
-| `env` | An environment variable it reads: `process.env.HOME`, `std::env::var("HOME")`, `getenv("HOME")`. |
+| `env` | An environment variable it reads: `process.env.HOME`, `std::env::var("HOME")`, `getenv("HOME")`, or one cargo compiles in, `env!("CARGO_PKG_VERSION")`. A path to a process's `environ` (`/proc/self/environ`, `/proc/<pid>/environ`, or one joined with `"environ"`) and C's or libc's `environ` read every variable, as `{}`. |
 | `programs` | A program it starts, first in its argv: `Bun.spawn(["git", …])`, a desktop's `processes.run(["pactl", …])`, `Command::new("curl")`. |
-| `eval` | Code it runs from a string, by the call itself: `eval(…)`, `Function(…)`, `executeJavaScript(…)`, a string to `setTimeout`, `import()` of a computed path. |
+| `eval` | Code it runs from a string, by the call itself: `eval(…)`, `Function(…)`, `executeJavaScript(…)`, a string to `setTimeout`, `import()` of a computed path, or a native library loaded by the call itself: `libloading::Library::new(…)`, `dlopen(…)`, `base::LoadNativeLibrary(…)`. |
 | `globals` | A global it reaches by a computed name, by the access itself: `globalThis[name]`. |
 | `network` | Its uses of the network, as one entry: why, and the files using it; where to is `endpoints`. |
 

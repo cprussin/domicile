@@ -7,7 +7,7 @@
 import type { Node } from "web-tree-sitter";
 import { descendants, syntaxTree } from "./tree-sitter";
 import type { LinePattern, Use } from "./use";
-import { COMPUTED, patternUses } from "./use";
+import { COMPUTED, collapsed, namesEnviron, patternUses } from "./use";
 
 /** Headers that reach the network. */
 const NETWORK_HEADERS =
@@ -17,6 +17,14 @@ const ENV_READS = new Set(["getenv", "secure_getenv", "GetVar", "HasVar"]);
 /** Functions that start or become a program, by a name nobody pins. */
 const STARTS =
   /^(?:LaunchProcess|execl|execlp|execle|execv|execvp|execve|execvpe|fexecve|posix_spawn|posix_spawnp|system|popen|fork|vfork)$/u;
+
+/** Functions that load a native library: code the reader can't see. */
+const LOADS = new Set([
+  "LoadNativeLibrary",
+  "LoadNativeLibraryWithOptions",
+  "dlmopen",
+  "dlopen",
+]);
 
 /** Line patterns for what the grammar can't read. */
 const FALLBACK: readonly LinePattern[] = [
@@ -33,6 +41,15 @@ const FALLBACK: readonly LinePattern[] = [
     pattern:
       /\b(?:LaunchProcess|exec[lv]p?e?|posix_spawnp?|system|popen|v?fork)\s*\(/gu,
     use: (_match, at) => ({ at, entry: COMPUTED, key: "programs" }),
+  },
+  {
+    pattern: /"(?:[^"\n]*\/)?environ(?:\/[^"\n]*)?"|\benviron\b(?!")/gu,
+    use: (_match, at) => ({ at, entry: COMPUTED, key: "env" }),
+  },
+  {
+    pattern:
+      /\b(?:LoadNativeLibrary(?:WithOptions)?|dlm?open)\s*\([^)\n]*\)?/gu,
+    use: (match, at) => ({ at, entry: collapsed(match[0]), key: "eval" }),
   },
   {
     pattern:
@@ -130,7 +147,21 @@ export const cppUses = (_path: string, text: string): Use[] => {
         });
       } else if (STARTS.test(name)) {
         uses.push({ at: node.startIndex, entry: COMPUTED, key: "programs" });
+      } else if (LOADS.has(name)) {
+        uses.push({
+          at: node.startIndex,
+          entry: collapsed(node.text),
+          key: "eval",
+        });
       }
+    } else if (
+      // `extern char** environ`, or a path to /proc/<pid>/environ: every
+      // variable at once.
+      (node.type === "identifier" && node.text === "environ") ||
+      (node.type === "string_literal" &&
+        namesEnviron(literal(node) ?? node.text.slice(1, -1)))
+    ) {
+      uses.push({ at: node.startIndex, entry: COMPUTED, key: "env" });
     }
   }
   return uses;

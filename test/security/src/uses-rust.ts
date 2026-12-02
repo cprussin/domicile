@@ -13,12 +13,21 @@
 import type { Node } from "web-tree-sitter";
 import { descendants, syntaxTree } from "./tree-sitter";
 import type { LinePattern, Use } from "./use";
-import { COMPUTED, patternUses } from "./use";
+import { COMPUTED, collapsed, namesEnviron, patternUses } from "./use";
 
 /** Functions that read one environment variable, named by their argument. */
 const ENV_READS = new Set(["std::env::var", "std::env::var_os"]);
 /** Functions that read the whole environment. */
-const ENV_ALL = new Set(["std::env::vars", "std::env::vars_os"]);
+const ENV_ALL = new Set([
+  "libc::environ",
+  "std::env::vars",
+  "std::env::vars_os",
+]);
+/** Macros that read one variable of the build's environment into the code. */
+const ENV_MACROS = /^(?:(?:std|core)::)?(?:option_)?env$/u;
+/** Functions that load a native library: code the reader can't see. */
+const LOADS =
+  /^(?:libloading::(?:os::unix::)?Library::(?:new|open|this)|libc::dl(?:m?open))$/u;
 /** A `Command::new`, of std's or an async runtime's. */
 const COMMAND_NEW = /(?:^|::)process::Command::new$/u;
 /** Functions that start or become a program, by a name nobody pins. */
@@ -37,6 +46,18 @@ const FALLBACK: readonly LinePattern[] = [
   {
     pattern: /\benv::vars(?:_os)?\b/gu,
     use: (_match, at) => ({ at, entry: COMPUTED, key: "env" }),
+  },
+  {
+    pattern: /\b(?:option_)?env!\s*\(\s*(?:"([^"\\]*)")?/gu,
+    use: (match, at) => ({ at, entry: match[1] ?? COMPUTED, key: "env" }),
+  },
+  {
+    pattern: /"(?:[^"\n]*\/)?environ(?:\/[^"\n]*)?"/gu,
+    use: (_match, at) => ({ at, entry: COMPUTED, key: "env" }),
+  },
+  {
+    pattern: /\b(?:Library::(?:new|open|this)|dlm?open)\s*\([^)\n]*\)?/gu,
+    use: (match, at) => ({ at, entry: collapsed(match[0]), key: "eval" }),
   },
   {
     pattern: /\bCommand::new\s*\(\s*(?:"([^"\\]*)"\s*\))?/gu,
@@ -299,7 +320,27 @@ const readTree = (root: Node, offset: number, facts: Facts): Use[] => {
           key: "programs",
         });
         counted.add(function_?.startIndex ?? -1);
+      } else if (paths.some((path) => LOADS.test(path))) {
+        uses.push({ at: at(node), entry: collapsed(node.text), key: "eval" });
+        counted.add(function_?.startIndex ?? -1);
       }
+    } else if (
+      node.type === "macro_invocation" &&
+      ENV_MACROS.test(pathText(node.childForFieldName("macro")?.text ?? ""))
+    ) {
+      const [name] =
+        node.namedChildren.find(({ type }) => type === "token_tree")
+          ?.namedChildren ?? [];
+      uses.push({
+        at: at(node),
+        entry: literal(name ?? null) ?? COMPUTED,
+        key: "env",
+      });
+    } else if (
+      (node.type === "string_literal" || node.type === "raw_string_literal") &&
+      namesEnviron(literal(node) ?? node.text)
+    ) {
+      uses.push({ at: at(node), entry: COMPUTED, key: "env" });
     } else if (
       (node.type === "scoped_identifier" ||
         node.type === "scoped_type_identifier" ||
@@ -328,6 +369,8 @@ const readTree = (root: Node, offset: number, facts: Facts): Use[] => {
         uses.push({ at: at(node), entry: COMPUTED, key: "programs" });
       } else if (paths.some((path) => NETWORK.test(path))) {
         uses.push({ at: at(node), key: "network" });
+      } else if (paths.some((path) => LOADS.test(path))) {
+        uses.push({ at: at(node), entry: collapsed(node.text), key: "eval" });
       }
     }
   }

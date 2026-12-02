@@ -92,4 +92,41 @@ mod tests {
 fn t() { std::process::Command::new("ls"); }`),
     ).toEqual([]);
   });
+
+  it("names a variable cargo compiles in, through macros inside macros", () => {
+    expect(
+      read(`include!(concat!(env!("OUT_DIR"), "/abi.rs"));
+fn f() {
+    let _ = option_env!("TOKEN");
+    let _ = std::env!("X");
+}`),
+    ).toEqual(["env OUT_DIR", "env TOKEN", "env X"]);
+  });
+
+  it("reads every variable for a process's environ file and libc's environ", () => {
+    expect(
+      read(`fn f() {
+    std::fs::read("/proc/self/environ");
+    std::fs::read(format!("/proc/{pid}/environ"));
+    Path::new("/proc/self").join("environ");
+    unsafe { libc::environ };
+    let _ = "/etc/environment";
+}`),
+    ).toEqual(["env {}", "env {}", "env {}", "env {}"]);
+  });
+
+  it("reads a native library loaded as code it can't see", () => {
+    expect(
+      read(`use libloading::Library;
+fn f() {
+    unsafe { Library::new("libpam.so.0") };
+    unsafe { libloading::Library::new(EGL) };
+    unsafe { libc::dlopen(path, 0) };
+}`),
+    ).toEqual([
+      'eval Library::new("libpam.so.0")',
+      "eval libloading::Library::new(EGL)",
+      "eval libc::dlopen(path, 0)",
+    ]);
+  });
 });
