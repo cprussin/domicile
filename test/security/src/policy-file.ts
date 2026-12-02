@@ -3,14 +3,16 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
+import { CAPABILITIES } from "./capabilities";
 import type { PackagePolicy, Policy } from "./policy";
 import { runCommand } from "./run-command";
 
 /**
  * Each package's policy is the `policy` key of the manifest of this name at the
  * package's root: its layer and clusters, which test/architecture checks, and
- * what its code uses and every network address it names, which the gate
- * checks and the engine will read at run time.
+ * what its code uses (in the old format, its capabilities) and every network
+ * address it names, which the gate checks and the engine will read at run
+ * time.
  * See docs/PACKAGE-POLICY.md.
  */
 export const POLICY_FILE = "package.json";
@@ -45,9 +47,10 @@ const LIST = z.record(z.string(), ENTRY).optional();
 
 /** One package's policy. See `PackagePolicy` in ./policy. */
 export const PACKAGE_POLICY = z.strictObject({
-  // The old format's capabilities, each with why: no longer read, and kept
-  // only until the next change removes them from every policy.
-  capabilities: z.record(z.string(), z.string()).optional(),
+  // The old format's capabilities, each with why the package needs it: empty
+  // only for one the generator added, which the tree test refuses until
+  // someone says why.
+  capabilities: z.partialRecord(z.enum(CAPABILITIES), z.string()).optional(),
   // test/architecture's: written by hand, kept as they are here.
   clusterReason: z.string().optional(),
   endpoints: z

@@ -5,6 +5,7 @@
  * hand.
  */
 import type { AddedLine } from "./added-line";
+import type { Capability } from "./capabilities";
 import type { Endpoint, EndpointMap } from "./endpoints";
 import { endpointMap } from "./endpoints";
 import { useMap } from "./use-findings";
@@ -32,7 +33,9 @@ export type PackagePolicy = {
    */
   readonly network?: string | ListEntry | undefined;
   /** The old format's capabilities: no longer read, and carried through. */
-  readonly capabilities?: Readonly<Record<string, string>> | undefined;
+  readonly capabilities?:
+    | Readonly<Partial<Record<Capability, string>>>
+    | undefined;
 };
 
 /**
