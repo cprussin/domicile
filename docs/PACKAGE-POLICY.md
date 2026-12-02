@@ -34,7 +34,7 @@ can read what a package may do. The policy in
 The security gate checks a pull request's code against the policy at its head.
 Code that does what its package's policy does not allow fails the gate, and no
 signature passes it. An entry added to a policy's `endpoints`, `files`,
-or any of the lists below (`env`, `programs`, `eval`, `globals`,
+ or any of the lists below (`env`, `programs`, `eval`, `globals`,
 `network`), or one whose terms or why changed, is a `sensitive-path` finding,
 so it merges only with a signed approval of its short diff: those say what a
 package may use, name and hold unreadable. An entry only removed narrows what
@@ -57,12 +57,12 @@ won't build without one.
 Written by hand and checked by [test/architecture](/test/architecture/README.md)
 and [test/architecture-types](/test/architecture-types/README.md):
 
-| Key                  | Meaning                                                                                                                                     |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `layer`              | One of `test/architecture/layers.json`'s layers. The package may depend only on packages in the layers its own layer may use.               |
-| `layerExceptions`    | A dependency the layer rules would refuse, by package name, with why this one is allowed. One that no longer breaks a rule fails the check. |
-| `clusterReason`      | Why the package is one package although its exports fall into groups that share no file. One that is one group now fails the check.         |
-| `typeClusterReasons` | For a Rust crate, a state type, by name, whose fields fall into groups no method reads together, with why it stays one type.                |
+| Key | Meaning |
+|---|---|
+| `layer` | One of `test/architecture/layers.json`'s layers. The package may depend only on packages in the layers its own layer may use. |
+| `layerExceptions` | A dependency the layer rules would refuse, by package name, with why this one is allowed. One that no longer breaks a rule fails the check. |
+| `clusterReason` | Why the package is one package although its exports fall into groups that share no file. One that is one group now fails the check. |
+| `typeClusterReasons` | For a Rust crate, a state type, by name, whose fields fall into groups no method reads together, with why it stays one type. |
 
 ## What code uses, and endpoints
 
@@ -80,13 +80,13 @@ Generated from the code, except for each entry's `why` and each address's
 
 ### What code uses, by name
 
-| Key        | Entry                                                                                                                                                                                                                                                                                                                                                                                 |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `env`      | An environment variable it reads: `process.env.HOME`, `std::env::var("HOME")`, `getenv("HOME")`.                                                                                                                                                                                                                                                                                      |
-| `programs` | A program it starts, first in its argv: `Bun.spawn(["git", …])`, a desktop's `processes.run(["pactl", …])`, `Command::new("curl")`. `child_process` or `cluster` reached without binding a name, by `import()`, `require` or a re-export, is `{}`, and so is a desktop's `processes` reached by `Reflect`.                                                                            |
-| `eval`     | Code it runs from a string, by the call itself: `eval(…)`, `Function(…)`, `executeJavaScript(…)`, a string to `setTimeout`, `import()` of a computed path. Code the reader can't see counts too, by its import or call: `bun:ffi`, `node:vm`, `node:module` (other than only `builtinModules` and `isBuiltin`), `node:wasi`, a `.node` addon, `process.dlopen` and `process.binding`. |
-| `globals`  | A global it reaches by a computed name, by the access itself: `globalThis[name]`, or any member whose name is built from parts, such as `d["proc" + "esses"]`.                                                                                                                                                                                                                        |
-| `network`  | Its uses of the network, as one entry: why, and the files using it; where to is `endpoints`.                                                                                                                                                                                                                                                                                          |
+| Key | Entry |
+|---|---|
+| `env` | An environment variable it reads: `process.env.HOME`, `std::env::var("HOME")`, `getenv("HOME")`. |
+| `programs` | A program it starts, first in its argv: `Bun.spawn(["git", …])`, a desktop's `processes.run(["pactl", …])`, `Command::new("curl")`. `child_process` or `cluster` reached without binding a name, by `import()`, `require` or a re-export, is `{}`, and so is a desktop's `processes` reached by `Reflect`. |
+| `eval` | Code it runs from a string, by the call itself: `eval(…)`, `Function(…)`, `executeJavaScript(…)`, a string to `setTimeout`, `import()` of a computed path. Code the reader can't see counts too, by its import or call: `bun:ffi`, `node:vm`, `node:module` (other than only `builtinModules` and `isBuiltin`), `node:wasi`, a `.node` addon, `process.dlopen` and `process.binding`. |
+| `globals` | A global it reaches by a computed name, by the access itself: `globalThis[name]`, or any member whose name is built from parts, such as `d["proc" + "esses"]`. |
+| `network` | Its uses of the network, as one entry: why, and the files using it; where to is `endpoints`. |
 
 Each entry is `{ "files": …, "why": … }`: why the package needs it, and each
 file using it, by its path from the package's root, with how many uses there
@@ -145,12 +145,12 @@ An endpoint is a URL with its query and fragment dropped and each
 interpolation written `{}`. Hosts reserved for tests and documentation, and
 loopback, are left out, as are tests, the website and comments.
 
-| `kind`        | Meaning                                                                                                                                                                                                                                                                                     |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fetched`     | The desktop sends a request to it on its own: the only kind the choke point allows.                                                                                                                                                                                                         |
-| `opened`      | Only ever handed to Domicile's open path (`browser.open`, `openPrivate`, `domicile open`), which loads it as a page in a window: a link the user presses, a search they type, an app they start, a window that loads hidden like Messages. Domicile's code never requests it any other way. |
-| `not-fetched` | Text that only looks like a URL, which nothing requests: an XML namespace, a schema id, an OAuth scope name, help text, an address printed for the user.                                                                                                                                    |
-| `build-only`  | Fetched only by a build or maintenance script, never by a desktop.                                                                                                                                                                                                                          |
+| `kind` | Meaning |
+|---|---|
+| `fetched` | The desktop sends a request to it on its own: the only kind the choke point allows. |
+| `opened` | Only ever handed to Domicile's open path (`browser.open`, `openPrivate`, `domicile open`), which loads it as a page in a window: a link the user presses, a search they type, an app they start, a window that loads hidden like Messages. Domicile's code never requests it any other way. |
+| `not-fetched` | Text that only looks like a URL, which nothing requests: an XML namespace, a schema id, an OAuth scope name, help text, an address printed for the user. |
+| `build-only` | Fetched only by a build or maintenance script, never by a desktop. |
 
 `why` says what reaches the endpoint and what it carries.
 
