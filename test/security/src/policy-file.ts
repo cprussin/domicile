@@ -30,11 +30,8 @@ export const KINDS = [
 /** How many uses of an entry each file has. */
 const FILES = z.record(z.string(), z.number().int().positive());
 
-/**
- * One entry of a list, or the network: why, and each file using it. The files
- * are optional, and the network may be a sentence, until the old format goes.
- */
-const ENTRY = z.strictObject({ files: FILES.optional(), why: z.string() });
+/** One entry of a list, or the network: why, and each file using it. */
+const ENTRY = z.strictObject({ files: FILES, why: z.string() });
 
 /**
  * One of the lists of what a package's code uses (`env`, `programs`, `eval`,
@@ -45,9 +42,6 @@ const LIST = z.record(z.string(), ENTRY).optional();
 
 /** One package's policy. See `PackagePolicy` in ./policy. */
 export const PACKAGE_POLICY = z.strictObject({
-  // The old format's capabilities, each with why: no longer read, and kept
-  // only until the next change removes them from every policy.
-  capabilities: z.record(z.string(), z.string()).optional(),
   // test/architecture's: written by hand, kept as they are here.
   clusterReason: z.string().optional(),
   endpoints: z
@@ -81,7 +75,7 @@ export const PACKAGE_POLICY = z.strictObject({
   layerExceptions: z.record(z.string(), z.string()).optional(),
   // Why the package uses the network, and each file using it; where to is
   // `endpoints`.
-  network: z.union([z.string(), ENTRY]).optional(),
+  network: ENTRY.optional(),
   programs: LIST,
   typeClusterReasons: z.record(z.string(), z.string()).optional(),
 });

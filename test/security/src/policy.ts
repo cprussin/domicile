@@ -30,9 +30,7 @@ export type PackagePolicy = {
    * Why the package uses the network, and how many uses each file has; where
    * to is `endpoints`.
    */
-  readonly network?: string | ListEntry | undefined;
-  /** The old format's capabilities: no longer read, and carried through. */
-  readonly capabilities?: Readonly<Record<string, string>> | undefined;
+  readonly network?: ListEntry | undefined;
 };
 
 /**
@@ -42,7 +40,7 @@ export type PackagePolicy = {
  */
 export type ListEntry = {
   readonly why: string;
-  readonly files?: Readonly<Record<string, number>> | undefined;
+  readonly files: Readonly<Record<string, number>>;
 };
 
 /** A file the gate reads only by its hash, with why it has to be that way. */
