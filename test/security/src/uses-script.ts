@@ -148,6 +148,13 @@ const NETWORK_GLOBALS = new Set([
 const GLOBAL_OBJECTS = new Set(["global", "globalThis", "self", "window"]);
 /** The SDK's `processes` methods that start a program. */
 const STARTS = new Set(["launch", "run", "spawn"]);
+/** What starts a worker on a script, which is then code it runs. */
+const WORKERS = new Set(["SharedWorker", "Worker"]);
+/**
+ * A script address that isn't a file of the package: one with a scheme, such
+ * as `data:`, `blob:` or `https:`, or a host, `//cdn.example/x.js`.
+ */
+const NOT_A_FILE = /^\s*(?:[a-z][\d+.a-z-]*:|\/\/)/iu;
 /** Bun's members that reach the network. */
 const BUN_NETWORK = new Set(["connect", "listen", "serve", "udpSocket"]);
 
@@ -362,6 +369,29 @@ export const scriptUses = (path: string, text: string): Use[] => {
     ) {
       uses.push({ at: node.start, entry: source(node), key: "eval" });
     } else if (
+      node.type === "NewExpression" &&
+      workerOf(callee) !== undefined
+    ) {
+      if (
+        !isFileScript(first) ||
+        (workerOf(callee) === "thread" &&
+          !onlyFileOptions(children(node, "arguments")[1]))
+      ) {
+        uses.push({ at: node.start, entry: source(node), key: "eval" });
+      }
+    } else if (named === "importScripts" && global(named)) {
+      if (!children(node, "arguments").every(isFileScript)) {
+        uses.push({ at: node.start, entry: source(node), key: "eval" });
+      }
+    } else if (
+      callee?.type === "MemberExpression" &&
+      memberName(callee) === "register" &&
+      pathOf(child(callee, "object"))?.at(-1) === "serviceWorker"
+    ) {
+      if (!isFileScript(first)) {
+        uses.push({ at: node.start, entry: source(node), key: "eval" });
+      }
+    } else if (
       (named === "setTimeout" || named === "setInterval") &&
       global(named) &&
       (unwrap(first)?.type === "TemplateLiteral" ||
@@ -505,6 +535,70 @@ export const scriptUses = (path: string, text: string): Use[] => {
     ) {
       uses.push({ at: node.start, entry: source(node), key: "eval" });
     }
+  };
+
+  /**
+   * The worker `callee` makes, if it makes one: the global `Worker` or
+   * `SharedWorker` (`"web"`), or `worker_threads`' `Worker` (`"thread"`), by
+   * name or through its namespace.
+   */
+  const workerOf = (callee: Node | undefined): "thread" | "web" | undefined => {
+    const path = pathOf(callee) ?? [];
+    const [root = ""] = path;
+    const named =
+      GLOBAL_OBJECTS.has(root) && global(root) ? path.slice(1) : path;
+    const from = importOf(callee) ?? importOf(child(callee, "object"));
+    if (from !== undefined) {
+      return WORKER_THREADS.has(from.source) &&
+        (from.name === "Worker" ||
+          ((from.name === "*" || from.name === "default") &&
+            path.at(-1) === "Worker"))
+        ? "thread"
+        : undefined;
+    }
+    const [name = ""] = named;
+    return named.length === 1 && WORKERS.has(name) && global(name)
+      ? "web"
+      : undefined;
+  };
+
+  /**
+   * Whether `node` names a worker's script as a file of the package: a
+   * pinned relative path, or `new URL(path, import.meta.url)` of one. Code in
+   * a `data:` or `blob:` address, one from another host, or one built at run
+   * time is code the reader can't see.
+   */
+  const isFileScript = (node: Node | undefined): boolean => {
+    const bare = unwrap(node);
+    const [path, base] = children(bare, "arguments");
+    const isUrl =
+      bare?.type === "NewExpression" &&
+      pathOf(child(bare, "callee"))?.join(".") === "URL" &&
+      global("URL");
+    if (isUrl && pathOf(base)?.join(".") !== "import.meta.url") {
+      return false;
+    }
+    const address = stringOf(isUrl ? path : bare);
+    return address !== undefined && !NOT_A_FILE.test(address);
+  };
+
+  /**
+   * Whether `node`, a `worker_threads` `Worker`'s options, is absent or an
+   * object that can't set `eval`, which runs the script as code.
+   */
+  const onlyFileOptions = (node: Node | undefined): boolean => {
+    const bare = unwrap(node);
+    return (
+      bare === undefined ||
+      (bare.type === "ObjectExpression" &&
+        children(bare, "properties").every(
+          (property) =>
+            property?.type === "Property" &&
+            property.computed !== true &&
+            stringField(child(property, "key"), "name") !== "eval" &&
+            stringOf(child(property, "key")) !== "eval",
+        ))
+    );
   };
 
   /** Uses a `Bun.$` or imported `$` template makes. */
