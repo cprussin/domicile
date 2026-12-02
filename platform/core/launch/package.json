@@ -210,15 +210,15 @@
       },
       "loginctl": {
         "files": {
-          "src/power.rs": 1
+          "src/bin/domicile.rs": 1
         },
-        "why": "Logs out after the user says yes in the desktop's dialog (power.rs: loginctl terminate-session)."
+        "why": "Logs out after the user says yes in the desktop's dialog (domicile.rs's powered, with power.rs's arguments: loginctl terminate-session)."
       },
       "systemctl": {
         "files": {
-          "src/power.rs": 2
+          "src/bin/domicile.rs": 1
         },
-        "why": "Powers off or reboots after the user says yes in the desktop's dialog (power.rs: systemctl poweroff -i, systemctl reboot -i)."
+        "why": "Powers off or reboots after the user says yes in the desktop's dialog (domicile.rs's powered, with power.rs's arguments: systemctl poweroff -i or reboot -i)."
       }
     }
   },

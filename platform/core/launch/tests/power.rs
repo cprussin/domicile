@@ -5,7 +5,7 @@ use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 
 use domicile_launch::notification::connected;
-use domicile_launch::power::{confirmed, Power};
+use domicile_launch::power::{confirmed, Power, Program};
 use domicile_protocol::SHELL_APP_ID;
 use zbus::{OwnedObjectPath, OwnedVariant};
 
@@ -146,26 +146,32 @@ fn an_unknown_answer_is_an_error() {
     assert!(confirmed(&client, Power::Off).is_err());
 }
 
-/// The program and arguments `power` runs, given `session`.
-fn argv(power: Power, session: Option<&str>) -> Vec<String> {
-    let command = power.command(session).expect("a command");
-    std::iter::once(command.get_program())
-        .chain(command.get_args())
-        .map(|arg| arg.to_string_lossy().into_owned())
-        .collect()
-}
-
 #[test]
 fn power_runs_systemctl_ignoring_inhibitors() {
-    assert_eq!(argv(Power::Off, None), ["systemctl", "poweroff", "-i"]);
-    assert_eq!(argv(Power::Reboot, None), ["systemctl", "reboot", "-i"]);
+    assert_eq!(
+        Power::Off.command(None),
+        Ok((
+            Program::Systemctl,
+            vec!["poweroff".to_string(), "-i".to_string()]
+        ))
+    );
+    assert_eq!(
+        Power::Reboot.command(None),
+        Ok((
+            Program::Systemctl,
+            vec!["reboot".to_string(), "-i".to_string()]
+        ))
+    );
 }
 
 #[test]
 fn log_out_terminates_this_login_session() {
     assert_eq!(
-        argv(Power::LogOut, Some("4")),
-        ["loginctl", "terminate-session", "4"]
+        Power::LogOut.command(Some("4")),
+        Ok((
+            Program::Loginctl,
+            vec!["terminate-session".to_string(), "4".to_string()]
+        ))
     );
 }
 
