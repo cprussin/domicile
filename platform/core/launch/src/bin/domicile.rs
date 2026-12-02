@@ -88,7 +88,7 @@ use domicile_launch::notification;
 use domicile_launch::open::{app_opening, claimable, opener, opening, AppOpening, Opening, Places};
 use domicile_launch::paint::{Paint, Style};
 use domicile_launch::platform::platform;
-use domicile_launch::power::{confirmed, Power, Program};
+use domicile_launch::power::{confirmed, Power};
 use domicile_launch::profile_claim::claim;
 use domicile_launch::profile_path::profile_directory;
 use domicile_launch::recent_log::{self, from_the_journal};
@@ -682,14 +682,13 @@ fn ran_app(entry: &str, fragment: Option<String>, here: &Path) -> Result<ExitCod
 fn powered(power: Power) -> Result<ExitCode, String> {
     let session = std::env::var("XDG_SESSION_ID").ok();
     let (program, args) = power.command(session.as_deref())?;
-    let (name, mut command) = match program {
-        Program::Systemctl => ("systemctl", Command::new("systemctl")),
-        Program::Loginctl => ("loginctl", Command::new("loginctl")),
-    };
     let bus = zbus::block_on(zbus::Connection::session())
         .map_err(|why| format!("cannot reach the session bus: {why}"))?;
     match confirmed(&bus, power)? {
-        true => Err(format!("cannot run {name}: {}", command.args(args).exec())),
+        true => Err(format!(
+            "cannot run {program}: {}",
+            Command::new(program).args(args).exec()
+        )),
         false => Ok(ExitCode::SUCCESS),
     }
 }

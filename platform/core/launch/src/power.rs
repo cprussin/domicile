@@ -13,14 +13,6 @@ const BACKEND: &str = "org.freedesktop.impl.portal.desktop.domicile";
 const BACKEND_PATH: &str = "/org/freedesktop/portal/desktop";
 const ACCESS: &str = "org.freedesktop.impl.portal.Access";
 
-/// The program that does it. The caller starts it by its literal name, so
-/// the security gate reads which one runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Program {
-    Systemctl,
-    Loginctl,
-}
-
 /// What to do to the computer or the login session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Power {
@@ -36,13 +28,13 @@ impl Power {
     ///   yes, so an inhibitor should not refuse it.
     /// - Log out terminates `session` (`XDG_SESSION_ID`), which returns to the
     ///   login manager. It is an error outside a login session.
-    pub fn command(self, session: Option<&str>) -> Result<(Program, Vec<String>), String> {
+    pub fn command(self, session: Option<&str>) -> Result<(&'static str, Vec<String>), String> {
         let args = |args: &[&str]| args.iter().map(|arg| arg.to_string()).collect();
         match self {
-            Power::Off => Ok((Program::Systemctl, args(&["poweroff", "-i"]))),
-            Power::Reboot => Ok((Program::Systemctl, args(&["reboot", "-i"]))),
+            Power::Off => Ok(("systemctl", args(&["poweroff", "-i"]))),
+            Power::Reboot => Ok(("systemctl", args(&["reboot", "-i"]))),
             Power::LogOut => match session {
-                Some(session) => Ok((Program::Loginctl, args(&["terminate-session", session]))),
+                Some(session) => Ok(("loginctl", args(&["terminate-session", session]))),
                 None => Err("XDG_SESSION_ID is not set: no login session to log out of".into()),
             },
         }
