@@ -26,18 +26,21 @@ export type PackagePolicy = {
   readonly programs?: Readonly<Record<string, ListEntry>> | undefined;
   readonly eval?: Readonly<Record<string, ListEntry>> | undefined;
   readonly globals?: Readonly<Record<string, ListEntry>> | undefined;
-  /** Why the package uses the network at all; where to is `endpoints`. */
-  readonly network?: string | undefined;
+  /**
+   * Why the package uses the network, and how many uses each file has; where
+   * to is `endpoints`.
+   */
+  readonly network?: ListEntry | undefined;
 };
 
 /**
- * One entry of a list: why the package needs it and, for a name built at run
- * time (`{}`), an `eval` or a `globals` entry, how many uses each file of the
- * package has, by its path from the package's root.
+ * One entry of a list, or the network: why the package needs it, and how many
+ * uses each file of the package has, by its path from the package's root. A
+ * use in a file it doesn't count, or one more than it counts, is new.
  */
 export type ListEntry = {
   readonly why: string;
-  readonly files?: Readonly<Record<string, number>> | undefined;
+  readonly files: Readonly<Record<string, number>>;
 };
 
 /** A file the gate reads only by its hash, with why it has to be that way. */

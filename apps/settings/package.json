@@ -46,6 +46,9 @@
     "layer": "app",
     "programs": {
       "domicile-app-host": {
+        "files": {
+          "src/index.tsx": 1
+        },
         "why": "Starts the app host that serves Settings' data over stdin and stdout."
       }
     }

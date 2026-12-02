@@ -40,15 +40,29 @@
   "policy": {
     "clusterReason": "What a launcher knows of the desk's applications: which are installed and how each is drawn, how one is found by a query, and which the launcher leaves out.",
     "layer": "system",
-    "network": "Fetches a web app's page with curl to find its icon.",
+    "network": {
+      "files": {
+        "src/favicon.ts": 3
+      },
+      "why": "Fetches a web app's page with curl to find its icon."
+    },
     "programs": {
       "curl": {
+        "files": {
+          "src/curl.ts": 1
+        },
         "why": "Fetches an installed web app's page to find its icon."
       },
       "domicile": {
+        "files": {
+          "src/opener.ts": 1
+        },
         "why": "Asks the desktop which app opens a file or link."
       },
       "sh": {
+        "files": {
+          "src/opens.ts": 1
+        },
         "why": "Runs a fixed script that finds which program opens a path; the path is an argument, never part of the script."
       }
     }

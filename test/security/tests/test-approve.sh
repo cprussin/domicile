@@ -36,7 +36,7 @@ echo 'on: push' > "$WORK/src/.github/x.yml"
 echo 'on: pull_request' > "$WORK/src/.github/y.yml"
 echo 'eval "$x"' > "$WORK/src/e.sh"
 mkdir "$WORK/src/pkg"
-printf '{"name":"pkg","policy":{"programs":{"git":{"why":"Reads the merge base."}}}}\n' > "$WORK/src/pkg/package.json"
+printf '{"name":"pkg","policy":{"programs":{"git":{"files":{"a.ts":1,"b.ts":1},"why":"Reads the merge base."}}}}\n' > "$WORK/src/pkg/package.json"
 printf 'Bun.spawn(["git"]);\n' > "$WORK/src/pkg/a.ts"
 # Code the change doesn't touch, which approve still shows beside the entry.
 printf 'export const log = () =>\n  Bun.spawn([\n    "git",\n    "log",\n  ]);\n' > "$WORK/src/pkg/b.ts"
@@ -102,13 +102,13 @@ expect "it shows the title, author and description, with their escapes as text" 
 index="$(sed -n '/^── Why it needs/,/^  Approving says/p' <<< "$text")"
 expect "it lists the findings, a policy change by what it allows" "yes" \
   "$(grep -q '^── Why it needs your approval (1 policy change, 3 other findings) ─' <<< "$index" \
-    && grep -qx '  program         pkg: may start the program git' <<< "$index" \
+    && grep -qx '  program         pkg: may start the program git, in a.ts (1), b.ts (1)' <<< "$index" \
     && grep -qx '  sensitive-path  .github/x.yml' <<< "$index" && grep -qx '  sensitive-path  .github/y.yml' <<< "$index" \
     && grep -qx '  dynamic-code    e.sh' <<< "$index" && ! grep -q '^── What fails' <<< "$text" \
     && echo yes || echo no)"
 policy="$(sed -n '/^── Policy · pkg /,/^── /p' <<< "$text")"
 expect "it reads a list entry by name, with every place the package's code uses it" "yes" \
-  "$(program="$(sed -n '/^  + May start the program git$/,/^$/p' <<< "$policy")"
+  "$(program="$(sed -n '/^  + May start the program git, in a.ts (1), b.ts (1)$/,/^$/p' <<< "$policy")"
     grep -qx '      Why: "Reads the merge base."' <<< "$program" \
     && grep -qx '      Where: pkg/a.ts:1  Bun.spawn(\["git"\]);' <<< "$program" \
     && grep -qx '      Where: pkg/b.ts:2  Bun.spawn(\[' <<< "$program" && echo yes || echo no)"

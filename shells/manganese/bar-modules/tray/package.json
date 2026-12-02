@@ -54,6 +54,9 @@
     "layer": "manganese",
     "programs": {
       "domicile-settings": {
+        "files": {
+          "src/bar-item.tsx": 1
+        },
         "why": "Opens Settings from the tray menu."
       }
     }

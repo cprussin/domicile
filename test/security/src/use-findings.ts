@@ -13,20 +13,17 @@ import type { PlacedUse } from "./uses";
 /** The lists, in the order a policy holds them. */
 export const LISTS: readonly List[] = ["env", "eval", "globals", "programs"];
 
-/**
- * Whether an entry is listed file by file: a name built at run time, and every
- * eval and computed global, since what it reaches depends on where it is.
- */
-export const byFile = (key: List, entry: string): boolean =>
-  entry === COMPUTED || key === "eval" || key === "globals";
-
 /** One package's uses, as its policy holds them. */
 export type PackageUses = {
   -readonly [K in List]?: Record<string, ListEntry>;
-} & { network?: string };
+} & { network?: ListEntry };
 
 const byKey = <T>([a]: [string, T], [b]: [string, T]): number =>
   a < b ? -1 : 1;
+
+/** How many uses each file has, sorted by file, as a policy holds them. */
+const counts = (files: ReadonlyMap<string, number>): Record<string, number> =>
+  Object.fromEntries([...files].sort(byKey));
 
 /**
  * Each package's uses among `uses` (every use in the tree), as its policy
@@ -40,22 +37,24 @@ export const useMap = (
 ): Record<string, PackageUses> => {
   // Package, then list, then entry, then file, then how many uses it has there.
   const used = new Map<string, Map<List, Map<string, Map<string, number>>>>();
-  const network = new Set<string>();
+  // Package, then file, then how many uses of the network it has there.
+  const network = new Map<string, Map<string, number>>();
   for (const use of uses) {
     const root = packageOf(use.path, roots);
+    const file = inPackage(use.path, root);
     if (use.key === "network") {
-      network.add(root);
+      const files = network.get(root) ?? new Map<string, number>();
+      network.set(root, files.set(file, (files.get(file) ?? 0) + 1));
     } else {
       const lists = used.get(root) ?? new Map();
       const entries = lists.get(use.key) ?? new Map();
       const files = entries.get(use.entry) ?? new Map<string, number>();
-      const file = inPackage(use.path, root);
       files.set(file, (files.get(file) ?? 0) + 1);
       used.set(root, lists.set(use.key, entries.set(use.entry, files)));
     }
   }
   return Object.fromEntries(
-    [...new Set([...used.keys(), ...network])].sort().map((root) => {
+    [...new Set([...used.keys(), ...network.keys()])].sort().map((root) => {
       const kept: PackageUses = {};
       for (const key of LISTS) {
         const entries = used.get(root)?.get(key);
@@ -64,17 +63,19 @@ export const useMap = (
             [...entries].sort(byKey).map(([entry, files]) => [
               entry,
               {
-                ...(byFile(key, entry)
-                  ? { files: Object.fromEntries([...files].sort(byKey)) }
-                  : {}),
+                files: counts(files),
                 why: listed[root]?.[key]?.[entry]?.why ?? "",
               },
             ]),
           );
         }
       }
-      if (network.has(root)) {
-        kept.network = listed[root]?.network ?? "";
+      const files = network.get(root);
+      if (files !== undefined) {
+        kept.network = {
+          files: counts(files),
+          why: listed[root]?.network?.why ?? "",
+        };
       }
       return [root, kept];
     }),
@@ -94,31 +95,20 @@ const RULES: Readonly<
 
 /**
  * How many uses of `use`'s entry `policy` allows in the file at `file`:
- * `undefined` for an entry it doesn't list, `Infinity` for one listed for the
- * whole package.
+ * `undefined` for an entry it doesn't list, or doesn't list for that file.
  */
 const allowed = (
   policy: PackagePolicy | undefined,
   use: PlacedUse,
   file: string,
-): number | undefined => {
-  if (use.key === "network") {
-    return policy?.network === undefined ? undefined : Number.POSITIVE_INFINITY;
-  }
-  const entry = policy?.[use.key]?.[use.entry];
-  if (entry === undefined) {
-    return undefined;
-  }
-  return byFile(use.key, use.entry)
-    ? entry.files?.[file]
-    : Number.POSITIVE_INFINITY;
-};
+): number | undefined =>
+  (use.key === "network" ? policy?.network : policy?.[use.key]?.[use.entry])
+    ?.files[file];
 
 /**
  * Flags each use among `uses` (every use in the changed files, at the head)
- * that `policy` doesn't list for its package or, for an entry listed by file,
- * for its file, or that a file uses more often than its policy counts: once
- * per file and entry.
+ * that `policy` doesn't list for its file, or that a file uses more often than
+ * its policy counts: once per file and entry.
  */
 export const useFindings = (
   uses: readonly PlacedUse[],
@@ -152,10 +142,6 @@ export const useFindings = (
       use.key === "network"
         ? "uses the network"
         : `uses the ${thing} ${entry === COMPUTED ? "named at run time" : `\`${entry}\``}`;
-    const listedFor =
-      use.key !== "network" && byFile(use.key, use.entry)
-        ? " for this file"
-        : "";
     return [
       {
         path: use.path,
@@ -163,7 +149,7 @@ export const useFindings = (
         subject: `${root} ${use.key} ${entry}`,
         why:
           limit === undefined
-            ? `${use.path}:${use.line} ${what}, which ${root}'s policy does not list${listedFor}.`
+            ? `${use.path}:${use.line} ${what}, which ${root}'s policy does not list for this file.`
             : `${use.path} ${what} ${count} times, and ${root}'s policy counts ${limit} for this file.`,
       },
     ];

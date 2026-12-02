@@ -27,20 +27,18 @@ export const KINDS = [
   "build-only",
 ] as const;
 
-/** How many uses of an entry listed by file each file has. */
+/** How many uses of an entry each file has. */
 const FILES = z.record(z.string(), z.number().int().positive());
+
+/** One entry of a list, or the network: why, and each file using it. */
+const ENTRY = z.strictObject({ files: FILES, why: z.string() });
 
 /**
  * One of the lists of what a package's code uses (`env`, `programs`, `eval`,
- * `globals`; see ./uses): each entry with why. A name built at run time is
- * `{}`, and it, an `eval` and a `globals` entry list each file using them.
+ * `globals`; see ./uses): each entry with why and each file using it. A name
+ * built at run time is `{}`.
  */
-const LIST = z
-  .record(
-    z.string(),
-    z.strictObject({ files: FILES.optional(), why: z.string() }),
-  )
-  .optional();
+const LIST = z.record(z.string(), ENTRY).optional();
 
 /** One package's policy. See `PackagePolicy` in ./policy. */
 export const PACKAGE_POLICY = z.strictObject({
@@ -75,8 +73,9 @@ export const PACKAGE_POLICY = z.strictObject({
   globals: LIST,
   layer: z.string().optional(),
   layerExceptions: z.record(z.string(), z.string()).optional(),
-  // Why the package uses the network at all; where to is `endpoints`.
-  network: z.string().optional(),
+  // Why the package uses the network, and each file using it; where to is
+  // `endpoints`.
+  network: ENTRY.optional(),
   programs: LIST,
   typeClusterReasons: z.record(z.string(), z.string()).optional(),
 });

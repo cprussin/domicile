@@ -106,7 +106,7 @@ if (process.argv.includes("--write")) {
         }
       }
     }
-    if (listed[root]?.network?.trim() === "") {
+    if (listed[root]?.network?.why.trim() === "") {
       problems.push(`network in ${root}: say what the package uses it for`);
     }
     for (const [path, { sha256, why }] of Object.entries(

@@ -14,9 +14,15 @@
         "why": "Reads the XDG base directory variables (XDG_DATA_HOME, XDG_CONFIG_HOME, XDG_STATE_HOME, XDG_CACHE_HOME) through one helper."
       },
       "HOME": {
+        "files": {
+          "src/bin/domicile-app-host.rs": 1
+        },
         "why": "Finds the user's data directories for the app it hosts."
       },
       "XDG_RUNTIME_DIR": {
+        "files": {
+          "src/bin/domicile-app-host.rs": 1
+        },
         "why": "Finds the desktop's socket to talk to the compositor."
       }
     },

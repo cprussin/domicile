@@ -321,6 +321,9 @@
     "layer": "sdk",
     "programs": {
       "cargo": {
+        "files": {
+          "codegen/generate-config.ts": 1
+        },
         "why": "Codegen only: runs cargo to dump the config schema from the Rust types."
       },
       "{}": {
@@ -332,7 +335,12 @@
         "why": "The SDK's processes API and key bindings start the programs a shell names; codegen runs biome from node_modules."
       }
     },
-    "network": "Loads a shader effect's source from the URL a shell gives it.",
+    "network": {
+      "files": {
+        "src/desktop/effects.ts": 1
+      },
+      "why": "Loads a shader effect's source from the URL a shell gives it."
+    },
     "endpoints": {
       "https://json-schema.org/draft/2020-12/schema": {
         "kind": "not-fetched",

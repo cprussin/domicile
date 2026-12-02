@@ -34,6 +34,9 @@
     },
     "env": {
       "HOME": {
+        "files": {
+          "src/lib.rs": 1
+        },
         "why": "Finds the user's config file."
       }
     },

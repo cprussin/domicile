@@ -37,23 +37,45 @@
         "why": "Reads the XDG base directory variables and the session variables it hands to services, through shared helpers."
       },
       "DOMICILE_ELECTRON_BASH": {
+        "files": {
+          "src/electron_wrapper.rs": 1
+        },
         "why": "The bash that runs a recorded Electron wrapper script; only the package sets it."
       },
       "DOMICILE_ELECTRON_LAUNCH": {
+        "files": {
+          "src/electron_wrapper.rs": 1
+        },
         "why": "Where an Electron app's wrapper records its launch; only the wrapper sets it."
       },
       "PATH": {
+        "files": {
+          "src/bin/domicile.rs": 2,
+          "src/electron_wrapper.rs": 2
+        },
         "why": "Finds programs the user names, and passes PATH on to them."
       },
       "XDG_RUNTIME_DIR": {
+        "files": {
+          "src/bin/domicile-open-url.rs": 1,
+          "src/bin/domicile.rs": 4
+        },
         "why": "Finds the desktop's sockets."
       },
       "XDG_SESSION_ID": {
+        "files": {
+          "src/bin/domicile.rs": 1
+        },
         "why": "Tells which login session it starts the desktop in."
       }
     },
     "layer": "platform",
-    "network": "domicile serves its agents' MCP endpoint on a local port, or the address the user configures.",
+    "network": {
+      "files": {
+        "src/bin/domicile.rs": 3
+      },
+      "why": "domicile serves its agents' MCP endpoint on a local port, or the address the user configures."
+    },
     "programs": {
       "{}": {
         "files": {
@@ -68,9 +90,16 @@
         "why": "Starts the desktop's services and recorder named in the config, and hands links to the domicile command next to its own executable."
       },
       "curl": {
+        "files": {
+          "src/bin/domicile.rs": 1
+        },
         "why": "Fetches a site's page to install it as an app, for domicile install."
       },
       "journalctl": {
+        "files": {
+          "src/bin/domicile.rs": 1,
+          "src/recent_log.rs": 1
+        },
         "why": "Reads the desktop's recent log for domicile log and bug reports."
       }
     }

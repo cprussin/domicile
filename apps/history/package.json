@@ -36,6 +36,9 @@
     "layer": "app",
     "programs": {
       "domicile-app-host": {
+        "files": {
+          "src/index.tsx": 1
+        },
         "why": "Starts the app host that serves History's data over stdin and stdout."
       }
     }

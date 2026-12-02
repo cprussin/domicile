@@ -99,9 +99,15 @@
         "why": "Starts what the user picked: a launcher entry's command, or the app that opens a file."
       },
       "domicile-history": {
+        "files": {
+          "src/BrowserWindow.tsx": 1
+        },
         "why": "Opens History from a browser window's menu."
       },
       "domicile-settings": {
+        "files": {
+          "src/BrowserWindow.tsx": 1
+        },
         "why": "Opens Settings' privacy page from a browser window's menu."
       }
     }

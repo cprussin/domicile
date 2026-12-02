@@ -44,6 +44,9 @@
     "layer": "manganese",
     "programs": {
       "domicile-settings": {
+        "files": {
+          "src/desk-parts.tsx": 1
+        },
         "why": "Opens Settings from quick settings."
       }
     }

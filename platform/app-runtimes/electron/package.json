@@ -101,7 +101,20 @@
       }
     },
     "layer": "platform",
-    "network": "Electron's net, session.fetch and WebSocket, which apps call to reach their servers; and a maintenance script that reads Electron's release list from npm.",
+    "network": {
+      "files": {
+        "scripts/electron-surface.ts": 2,
+        "src/electron/net.ts": 3,
+        "src/electron/protocol.ts": 1,
+        "src/electron/session.ts": 1,
+        "src/electron/web-socket.ts": 1,
+        "src/engine-fixture.ts": 1,
+        "src/engine.ts": 1,
+        "src/main.ts": 2,
+        "src/wayland-bell.ts": 1
+      },
+      "why": "Electron's net, session.fetch and WebSocket, which apps call to reach their servers; and a maintenance script that reads Electron's release list from npm."
+    },
     "programs": {
       "{}": {
         "files": {
@@ -112,27 +125,52 @@
         "why": "Starts this runtime again on relaunch (its own executable), and the utility processes and helper programs an Electron app asks for, as Electron does."
       },
       "dbus-daemon": {
+        "files": {
+          "src/desktop-bus-fixture.ts": 1
+        },
         "why": "Test fixture: starts a private session bus for the desktop-bus tests."
       },
       "domicile": {
+        "files": {
+          "src/desktop.ts": 2,
+          "src/main.ts": 2
+        },
         "why": "Asks the desktop to open links, inhibit idle and report displays, through the domicile command."
       },
       "systemd-inhibit": {
+        "files": {
+          "src/login-manager.ts": 1
+        },
         "why": "Holds off sleep while an Electron app asks for it, as Electron's powerSaveBlocker does."
       },
       "tar": {
+        "files": {
+          "scripts/electron-surface.ts": 1
+        },
         "why": "Build script only: unpacks Electron's published type definitions to list its API surface."
       },
       "wl-copy": {
+        "files": {
+          "src/desktop.ts": 1
+        },
         "why": "Writes the clipboard for Electron's clipboard API."
       },
       "wl-paste": {
+        "files": {
+          "src/desktop.ts": 1
+        },
         "why": "Reads the clipboard for Electron's clipboard API."
       },
       "xdg-mime": {
+        "files": {
+          "src/desktop.ts": 1
+        },
         "why": "Answers Electron's default-protocol-client queries."
       },
       "xdg-settings": {
+        "files": {
+          "src/desktop.ts": 1
+        },
         "why": "Sets and reads the default browser for Electron's setAsDefaultProtocolClient."
       }
     }

@@ -22,12 +22,14 @@ describe("policyMap", () => {
       ],
       ["pkg", "other", "gone"],
       {
-        gone: { programs: { git: { why: "It ran git." } } },
+        gone: {
+          programs: { git: { files: { "a.ts": 1 }, why: "It ran git." } },
+        },
         pkg: {
           endpoints: { "https://a.org/x": { kind: "fetched", why: "w" } },
-          env: { HOME: { why: "Finds the config." } },
+          env: { HOME: { files: { "b.ts": 1 }, why: "Finds the config." } },
           layer: "app",
-          network: "It reads a.org.",
+          network: { files: { "a.ts": 1 }, why: "It reads a.org." },
         },
       },
     );
@@ -35,15 +37,15 @@ describe("policyMap", () => {
       other: { endpoints: { "https://b.org": { kind: "", why: "" } } },
       pkg: {
         endpoints: { "https://a.org/x": { kind: "fetched", why: "w" } },
-        env: { HOME: { why: "Finds the config." } },
+        env: { HOME: { files: { "a.ts": 1 }, why: "Finds the config." } },
         layer: "app",
-        network: "It reads a.org.",
+        network: { files: { "a.ts": 1 }, why: "It reads a.org." },
       },
     });
     expect(Object.keys(endpointsIn(policy))).toEqual(["other", "pkg"]);
   });
 
-  it("gives a new entry an empty why, and lists a computed name by file", () => {
+  it("gives a new entry an empty why, and lists every entry by file", () => {
     expect(
       policyMap(
         [],
@@ -87,7 +89,7 @@ describe("policyMap", () => {
       pkg: {
         programs: {
           "{}": { files: { "a.ts": 2, "b.ts": 1 }, why: "" },
-          git: { why: "" },
+          git: { files: { "a.ts": 1 }, why: "" },
         },
       },
     });

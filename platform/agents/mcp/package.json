@@ -28,7 +28,13 @@
       }
     },
     "layer": "platform",
-    "network": "The agents' MCP server: listens for agents over HTTP, and dials the relay over TLS so agents elsewhere can reach this desk."
+    "network": {
+      "files": {
+        "src/http.rs": 3,
+        "src/web.rs": 14
+      },
+      "why": "The agents' MCP server: listens for agents over HTTP, and dials the relay over TLS so agents elsewhere can reach this desk."
+    }
   },
   "private": true,
   "version": "0.0.0"

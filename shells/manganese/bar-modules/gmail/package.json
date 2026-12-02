@@ -87,7 +87,13 @@
       }
     },
     "layer": "manganese",
-    "network": "Calls Gmail's API and Google's token endpoint through the browser for the unread count and replies."
+    "network": {
+      "files": {
+        "src/gmail-api.ts": 1,
+        "src/google-token.ts": 1
+      },
+      "why": "Calls Gmail's API and Google's token endpoint through the browser for the unread count and replies."
+    }
   },
   "private": false,
   "publishConfig": {

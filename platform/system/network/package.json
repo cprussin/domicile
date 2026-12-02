@@ -62,12 +62,21 @@
     "layer": "system",
     "programs": {
       "curl": {
+        "files": {
+          "src/portal.ts": 1
+        },
         "why": "Checks for a captive portal after joining a network."
       },
       "ip": {
+        "files": {
+          "src/interfaces.ts": 1
+        },
         "why": "Reads interfaces and addresses."
       },
       "iwctl": {
+        "files": {
+          "src/iwd-wifi.ts": 1
+        },
         "why": "Scans and joins Wi-Fi networks through iwd."
       }
     },

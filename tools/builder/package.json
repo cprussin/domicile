@@ -47,7 +47,12 @@
       }
     },
     "layer": "sdk",
-    "network": "The shell dev server: serves the shell and passes Vite's hot updates to it over HTTP.",
+    "network": {
+      "files": {
+        "src/serve.ts": 1
+      },
+      "why": "The shell dev server: serves the shell and passes Vite's hot updates to it over HTTP."
+    },
     "programs": {
       "{}": {
         "files": {

@@ -26,7 +26,12 @@ describe("describePolicyChange", () => {
         "pkg",
         {
           after: manifest({
-            env: { HOME: { why: "Finds the config." } },
+            env: {
+              HOME: {
+                files: { "src/a.ts": 1, "src/c.ts": 1 },
+                why: "Finds the config.",
+              },
+            },
             programs: {
               "{}": {
                 files: { "src/b.ts": 1 },
@@ -63,7 +68,8 @@ describe("describePolicyChange", () => {
           "Is the why true, and does the package need this variable? A secret in it must go nowhere it doesn't have to.",
         key: "env",
         op: "added",
-        title: "May read the environment variable HOME",
+        title:
+          "May read the environment variable HOME, in src/a.ts (1), src/c.ts (1)",
         where: [
           "pkg/src/a.ts:3  process.env.HOME;",
           "pkg/src/c.ts:9  const { HOME } = process.env;",
@@ -89,7 +95,7 @@ describe("describePolicyChange", () => {
         {
           after: manifest({
             eval: { 'eval("1")': { files: { "a.ts": 2 }, why: "w" } },
-            network: "Fetches the feed.",
+            network: { files: { "b.ts": 1 }, why: "Fetches the feed." },
           }),
           before: manifest({
             eval: { 'eval("1")': { files: { "a.ts": 1 }, why: "w" } },
@@ -123,7 +129,7 @@ describe("describePolicyChange", () => {
       {
         entry: undefined,
         op: "added",
-        title: "May use the network",
+        title: "May use the network, in b.ts (1)",
         was: undefined,
         where: ["pkg/b.ts:2  fetch(url);"],
         why: "Fetches the feed.",
@@ -270,7 +276,9 @@ describe("describePolicyChange", () => {
       policyChanges(
         [
           {
-            after: manifest({ network: "Fetches." }),
+            after: manifest({
+              network: { files: { "a.ts": 1 }, why: "Fetches." },
+            }),
             path: "package.json",
           },
         ],

@@ -23,7 +23,10 @@ can read what a package may do. The policy in
       }
     },
     "layer": "manganese",
-    "network": "Calls Gmail's API and Google's token endpoint through the browser for the unread count and replies."
+    "network": {
+      "files": { "src/unread.ts": 2 },
+      "why": "Calls Gmail's API and Google's token endpoint through the browser for the unread count and replies."
+    }
   }
 }
 ```
@@ -83,19 +86,20 @@ Generated from the code, except for each entry's `why` and each address's
 | `programs` | A program it starts, first in its argv: `Bun.spawn(["git", …])`, a desktop's `processes.run(["pactl", …])`, `Command::new("curl")`. |
 | `eval` | Code it runs from a string, by the call itself: `eval(…)`, `Function(…)`, `executeJavaScript(…)`, a string to `setTimeout`, `import()` of a computed path. |
 | `globals` | A global it reaches by a computed name, by the access itself: `globalThis[name]`. |
-| `network` | Why it uses the network at all, one sentence; where to is `endpoints`. |
+| `network` | Its uses of the network, as one entry: why, and the files using it; where to is `endpoints`. |
 
-Each entry is `{ "why": … }`. The code is read from its syntax tree
+Each entry is `{ "files": …, "why": … }`: why the package needs it, and each
+file using it, by its path from the package's root, with how many uses there
+are. The code is read from its syntax tree
 ([test/security/src/uses.ts](/test/security/src/uses.ts): oxc for TS and JS,
 tree-sitter for Rust and C++), so a name is found through a constant holding
 it, an alias it was imported under or a line break, and quoted text, comments
 and types are not uses. Tests and the website count only for `eval`, since CI
 runs them; the rest counts in what a desktop ships. A name the reader can't pin
 to a literal, one built at run time or a desktop's `processes` handed on, is
-the entry `{}`. It and every `eval` and `globals` entry also carry `files`:
-each file using them, by its path from the package's root, and how many uses
-there are. A use in another file, or one more in a listed file, is refused
-until the policy says so. Keep `{}` for what is really chosen at run time, such
+the entry `{}`. A use in a file an entry doesn't count, or one more in a file
+it does, is refused until the policy says so, so listing `curl` for one file
+lets no other file start it. Keep `{}` for what is really chosen at run time, such
 as a program the user picks: write the name where the program starts rather
 than in a constant another file holds.
 
@@ -108,15 +112,26 @@ for a signature instead.
 ```json
 {
   "policy": {
-    "env": { "HOME": { "why": "Finds the user's config file." } },
+    "env": {
+      "HOME": {
+        "files": { "src/config.ts": 1 },
+        "why": "Finds the user's config file."
+      }
+    },
     "programs": {
-      "udevadm": { "why": "Hears brightness changes." },
+      "udevadm": {
+        "files": { "src/brightness.ts": 1 },
+        "why": "Hears brightness changes."
+      },
       "{}": {
         "files": { "src/bind-keys.ts": 1 },
         "why": "Launches the program the user's key binding names."
       }
     },
-    "network": "Fetches a web app's page to find its icon."
+    "network": {
+      "files": { "src/icon.ts": 1 },
+      "why": "Fetches a web app's page to find its icon."
+    }
   }
 }
 ```

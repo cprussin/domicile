@@ -25,57 +25,115 @@
         "why": "Reads the XDG base directory variables through the shared helpers in file indexing and state paths."
       },
       "CARGO_MANIFEST_DIR": {
+        "files": {
+          "build.rs": 1
+        },
         "why": "Build script only: finds the crate's own sources."
       },
       "CUPS_SERVER": {
+        "files": {
+          "src/portals/mod.rs": 1
+        },
         "why": "Honors the user's choice of print server for the print portal."
       },
       "DOMICILE_CAST_MONITOR": {
+        "files": {
+          "src/main.rs": 1
+        },
         "why": "Development switch: casts a named monitor without the picker, for cast tests."
       },
       "DOMICILE_CAST_TEST_PATTERN": {
+        "files": {
+          "src/main.rs": 1
+        },
         "why": "Development switch: casts a test pattern instead of the screen, for cast tests."
       },
       "DOMICILE_CAST_WINDOW": {
+        "files": {
+          "src/main.rs": 1
+        },
         "why": "Development switch: casts a named window without the picker, for cast tests."
       },
       "DOMICILE_PNP_IDS": {
+        "files": {
+          "src/pnp_ids.rs": 1
+        },
         "why": "Finds the monitor vendor list the distro installs, to name displays."
       },
       "DOMICILE_SPIKE_CENTER": {
+        "files": {
+          "src/spike_probes.rs": 1
+        },
         "why": "Development switch for the frame-spike probes: centers the probe window."
       },
       "DOMICILE_SPIKE_FIND": {
+        "files": {
+          "src/spike_probes.rs": 1
+        },
         "why": "Development switch for the frame-spike probes: picks which spike to look for."
       },
       "DOMICILE_SPIKE_LATENCY": {
+        "files": {
+          "src/latency_run.rs": 1
+        },
         "why": "Development switch: runs the latency measurement the guards use."
       },
       "DOMICILE_SPIKE_LATENCY_BUDGET": {
+        "files": {
+          "src/latency_run.rs": 1
+        },
         "why": "Development switch: the latency budget the latency guard checks against."
       },
       "DOMICILE_SPIKE_LATENCY_FRAME_MS": {
+        "files": {
+          "src/latency_run.rs": 1
+        },
         "why": "Development switch: the frame length the latency guard assumes."
       },
       "DOMICILE_SPIKE_PROBE": {
+        "files": {
+          "src/spike_probes.rs": 1
+        },
         "why": "Development switch for the frame-spike probes: which probe to run."
       },
       "HOME": {
+        "files": {
+          "src/portals/mod.rs": 1,
+          "src/portals/screenshot.rs": 1,
+          "src/spawning.rs": 1
+        },
         "why": "Finds where to save screenshots and recordings, and the user's home for programs it starts."
       },
       "LD_LIBRARY_PATH": {
+        "files": {
+          "src/chrome_connection.rs": 1,
+          "src/main.rs": 1,
+          "src/spawning.rs": 1
+        },
         "why": "Passes the library path on to the engine and programs it starts, so they load the same libraries."
       },
       "OUT_DIR": {
+        "files": {
+          "build.rs": 1
+        },
         "why": "Build script only: where cargo wants generated files."
       },
       "PATH": {
+        "files": {
+          "src/spawning.rs": 1
+        },
         "why": "Finds a program the user asked to start on the PATH."
       },
       "RUST_LOG": {
+        "files": {
+          "src/main.rs": 1
+        },
         "why": "Honors the log level the user set."
       },
       "WAYLAND_DISPLAY": {
+        "files": {
+          "src/main.rs": 1
+        },
         "why": "Tells whether it runs nested in another compositor's window."
       }
     },

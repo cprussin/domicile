@@ -27,9 +27,30 @@ describe("useFindings", () => {
     ]);
     expect(
       rules([env("pkg/a.ts", "HOME")], {
-        pkg: { env: { HOME: { why: "w" } } },
+        pkg: { env: { HOME: { files: { "a.ts": 1 }, why: "w" } } },
       }),
     ).toEqual([]);
+  });
+
+  it("holds a named entry to the files and counts listed", () => {
+    const policy: Policy = {
+      pkg: { programs: { curl: { files: { "a.ts": 1 }, why: "w" } } },
+    };
+    const curl = (path: string, line = 1): PlacedUse => ({
+      at: 0,
+      entry: "curl",
+      key: "programs",
+      line,
+      path,
+      text: "",
+    });
+    expect(rules([curl("pkg/a.ts")], policy)).toEqual([]);
+    expect(rules([curl("pkg/b.ts")], policy)).toEqual([
+      "new-program pkg programs curl",
+    ]);
+    expect(rules([curl("pkg/a.ts"), curl("pkg/a.ts", 2)], policy)).toEqual([
+      "new-program pkg programs curl",
+    ]);
   });
 
   it("finds a use once per file and entry", () => {
@@ -51,16 +72,27 @@ describe("useFindings", () => {
     ).toEqual(["new-env pkg env {}"]);
   });
 
-  it("refuses the network to a package without a network why", () => {
-    const fetch: PlacedUse = {
+  it("holds the network to the files and counts listed", () => {
+    const fetch = (path: string, line = 1): PlacedUse => ({
       at: 0,
       key: "network",
-      line: 1,
-      path: "pkg/a.ts",
+      line,
+      path,
       text: "",
+    });
+    const policy: Policy = {
+      pkg: { network: { files: { "a.ts": 1 }, why: "w" } },
     };
-    expect(rules([fetch], {})).toEqual(["new-network pkg network "]);
-    expect(rules([fetch], { pkg: { network: "w" } })).toEqual([]);
+    expect(rules([fetch("pkg/a.ts")], {})).toEqual([
+      "new-network pkg network ",
+    ]);
+    expect(rules([fetch("pkg/a.ts")], policy)).toEqual([]);
+    expect(rules([fetch("pkg/b.ts")], policy)).toEqual([
+      "new-network pkg network ",
+    ]);
+    expect(rules([fetch("pkg/a.ts"), fetch("pkg/a.ts", 2)], policy)).toEqual([
+      "new-network pkg network ",
+    ]);
   });
 
   it("holds every eval to its file", () => {

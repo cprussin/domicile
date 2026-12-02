@@ -47,15 +47,15 @@ export const FIX: Readonly<Record<string, string>> = {
   "new-endpoint":
     "Remove the address, or add it to its package's policy `endpoints` with its kind and why. That policy change is what gets signed.",
   "new-env":
-    "Remove the read, or list the variable in its package's policy `env` with why (bun test/security/src/tree-capabilities.ts --write lists it). A name built at run time is `{}`, listed by file. That policy change is what gets signed.",
+    "Remove the read, or list the variable in its package's policy `env` with why (bun test/security/src/tree-capabilities.ts --write lists it, by file). A name built at run time is `{}`. That policy change is what gets signed.",
   "new-eval":
     "Remove the call, or list it in its package's policy `eval`, by its exact text and file, with where its string comes from and why. That policy change is what gets signed.",
   "new-global":
     "Name the global plainly, or list the access in its package's policy `globals`, by its exact text and file, with why. That policy change is what gets signed.",
   "new-network":
-    "Remove the call, or give its package's policy `network` with why it uses the network; each address goes in `endpoints`. That policy change is what gets signed.",
+    "Remove the call, or list the file in its package's policy `network`, with why it uses the network (the generator lists it); each address goes in `endpoints`. That policy change is what gets signed.",
   "new-program":
-    "Remove the call, or list the program in its package's policy `programs` with why (the generator lists it). A program named at run time is `{}`, listed by file. That policy change is what gets signed.",
+    "Remove the call, or list the program in its package's policy `programs` with why (the generator lists it, by file). A program named at run time is `{}`. That policy change is what gets signed.",
   submodule:
     "Vendor the code, or depend on it through a lockfile or a flake input, which the supply-chain rules read. Nothing may allow a submodule.",
   symlink:
