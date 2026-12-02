@@ -84,7 +84,7 @@ Generated from the code, except for each entry's `why` and each address's
 |---|---|
 | `env` | An environment variable it reads: `process.env.HOME`, `std::env::var("HOME")`, `getenv("HOME")`. |
 | `programs` | A program it starts, first in its argv: `Bun.spawn(["git", …])`, a desktop's `processes.run(["pactl", …])`, `Command::new("curl")`. |
-| `eval` | Code it runs from a string, by the call itself: `eval(…)`, `Function(…)`, `executeJavaScript(…)`, a string to `setTimeout`, `import()` of a computed path. |
+| `eval` | Code it runs from a string, by the call itself: `eval(…)`, `Function(…)`, `executeJavaScript(…)`, a string to `setTimeout`, `import()` of a computed path, a worker started on anything but a file of the package (`new Worker`, `SharedWorker`, `serviceWorker.register` or `importScripts` of a `data:`, `blob:` or remote address, or one built at run time), and a `worker_threads` `Worker` that may set `eval`. |
 | `globals` | A global it reaches by a computed name, by the access itself: `globalThis[name]`. |
 | `network` | Its uses of the network, as one entry: why, and the files using it; where to is `endpoints`. |
 

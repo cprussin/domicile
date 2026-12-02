@@ -195,6 +195,50 @@ describe(scriptUses, () => {
     ]);
   });
 
+  it("reads a worker's script as code unless it is a file of the package", () => {
+    expect(
+      read(
+        [
+          'new Worker(new URL("./w.js", import.meta.url));',
+          'new Worker("./w.js", { type: "module" });',
+          'navigator.serviceWorker.register("/sw.js");',
+          'importScripts("a.js", "b.js");',
+          'new Worker("data:text/javascript,postMessage(1)");',
+          "new Worker(URL.createObjectURL(blob));",
+          "new Worker(new URL(script, import.meta.url));",
+          'new SharedWorker("https://cdn.example/x.js");',
+          'new window.Worker("data:,x");',
+          "navigator.serviceWorker.register(url);",
+          'importScripts("//cdn.example/x.js");',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      'eval new Worker("data:text/javascript,postMessage(1)")',
+      "eval new Worker(URL.createObjectURL(blob))",
+      "eval new Worker(new URL(script, import.meta.url))",
+      'eval new SharedWorker("https://cdn.example/x.js")',
+      'eval new window.Worker("data:,x")',
+      "eval navigator.serviceWorker.register(url)",
+      'eval importScripts("//cdn.example/x.js")',
+    ]);
+  });
+
+  it("reads a worker thread told to run its script as code", () => {
+    expect(
+      read(
+        [
+          'import { Worker } from "node:worker_threads";',
+          'new Worker("./w.js");',
+          'new Worker("x()", { eval: true });',
+        ].join("\n"),
+      ),
+    ).toEqual(["programs {}", 'eval new Worker("x()", { eval: true })']);
+  });
+
+  it("passes a class of its own named Worker", () => {
+    expect(read("const Worker = class {};\nnew Worker(x);")).toEqual([]);
+  });
+
   it("throws on a file it can't parse, rather than read nothing", () => {
     expect(() => read("const = ;")).toThrow("a.ts doesn't parse");
   });
