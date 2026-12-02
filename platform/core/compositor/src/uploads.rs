@@ -193,7 +193,9 @@ impl<B> Uploads<B> {
 
     /// Records that `id` holds nothing known, so it is next drawn whole.
     pub fn spoil(&mut self, id: UploadId) {
-        self.slot_mut(id).expect("only a taken buffer is drawn").stale = Stale::Whole;
+        self.slot_mut(id)
+            .expect("only a taken buffer is drawn")
+            .stale = Stale::Whole;
     }
 
     /// Marks `id` free: viz released it, or its frame never reached viz. A
