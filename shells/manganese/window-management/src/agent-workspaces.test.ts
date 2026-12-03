@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import type { Seat } from "@domicile-desktop/sdk/desktop/seats";
 
-import { workspacesAgentsAreOn } from "./agent-workspaces";
+import { windowsAgentsHold, workspacesAgentsAreOn } from "./agent-workspaces";
+import { appWindowId } from "./window";
 import type { WindowState } from "./window-state";
 import { NO_WINDOWS, reduceWindows, WindowAction } from "./window-state";
 
@@ -38,5 +39,20 @@ describe("workspacesAgentsAreOn", () => {
 
   it("names none before the compositor lists the seats", () => {
     expect(workspacesAgentsAreOn(onOneAndThree(), undefined)).toStrictEqual([]);
+  });
+});
+
+describe("windowsAgentsHold", () => {
+  it("lists each window an agent holds, on any workspace", () => {
+    expect(
+      windowsAgentsHold(onOneAndThree(), [seat(["foot", "kitty"])]),
+    ).toStrictEqual([appWindowId("kitty"), appWindowId("foot")]);
+    expect(windowsAgentsHold(onOneAndThree(), [seat(["foot"])])).toStrictEqual([
+      appWindowId("foot"),
+    ]);
+  });
+
+  it("lists none before the compositor lists the seats", () => {
+    expect(windowsAgentsHold(onOneAndThree(), undefined)).toStrictEqual([]);
   });
 });

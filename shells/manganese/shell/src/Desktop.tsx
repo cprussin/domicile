@@ -54,7 +54,10 @@ import { PortalDialogs } from "@domicile-desktop/manganese-portal-dialogs";
 import { useWallpapers } from "@domicile-desktop/manganese-wallpaper/useWallpapers";
 import { Wallpaper } from "@domicile-desktop/manganese-wallpaper/Wallpaper";
 import type { Wallpapers } from "@domicile-desktop/manganese-wallpaper/wallpapers";
-import { workspacesAgentsAreOn } from "@domicile-desktop/manganese-window-management/agent-workspaces";
+import {
+  windowsAgentsHold,
+  workspacesAgentsAreOn,
+} from "@domicile-desktop/manganese-window-management/agent-workspaces";
 import { desktopClientIcons } from "@domicile-desktop/manganese-window-management/client-icons";
 import type { Direction } from "@domicile-desktop/manganese-window-management/direction";
 import type { FloatingRules } from "@domicile-desktop/manganese-window-management/floating/floating-rules";
@@ -424,11 +427,19 @@ export const Desktop = ({
     [overviewPinch, overviews],
   );
   // A screenshot or cast of a window on another workspace needs its page laid
-  // out to draw.
+  // out to draw, and so does an agent's window there for its clicks to land.
   const captured = useCapturedWindows(domicile);
+  const seats = useSeats();
+  // Kept while agents hold the same windows, though `seats` changes as their
+  // pointers move.
+  const held = useShared(windowsAgentsHold(windows, seats));
+  const drawing = useMemo(
+    () => new Set([...captured, ...held]),
+    [captured, held],
+  );
   const unseen = useMemo(
-    () => unseenOf(windows, screens, captured),
-    [captured, screens, windows],
+    () => unseenOf(windows, screens, drawing),
+    [drawing, screens, windows],
   );
   // With no screen there is no backdrop to end the closing fade.
   useEffect(() => {
@@ -788,7 +799,6 @@ export const Desktop = ({
       screens.map((shown) => [shown.geometry.name, shown.current]),
     ),
   );
-  const seats = useSeats();
   // Kept while the same workspaces have agents, though `workspaces` changes
   // with every window.
   const agentWorkspaces = useShared(

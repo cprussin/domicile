@@ -261,6 +261,11 @@ user's and every other partition, like a separate browser profile:
   with no layout box draws nothing, so the capture would get no frame.
   Manganese draws a hidden tab under the shown one meanwhile, and a window on
   a workspace no screen shows under the wallpaper.
+- **Lay out a hidden window while an agent's seat holds it**, as for a
+  capture: an agent's click at an element of a page never laid out misses it.
+  Agents open their windows on a workspace nobody is looking at, and the
+  window an agent opens is held from the start. Manganese draws these under
+  the wallpaper too.
 - **`toplevelId`** is the window's identifier on
   `ext-foreign-toplevel-list-v1`, for a capture tool, as a native window's is
   ([WRITING-A-SHELL.md](WRITING-A-SHELL.md#windows)). It is `undefined` until

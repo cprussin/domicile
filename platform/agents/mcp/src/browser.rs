@@ -838,9 +838,6 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
             let Some(element) = element else {
                 unreachable!("a click with no ref is a click at a point, above")
             };
-            if let Err(why) = laid_out(page)? {
-                return Ok(Err(why));
-            }
             let node = json!({"backendNodeId": element});
             sent!(page, "DOM.scrollIntoViewIfNeeded", node.clone());
             let quads = sent!(page, "DOM.getContentQuads", node);
@@ -986,36 +983,6 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
             })))
         }
     }
-}
-
-/// Has the shell lay out a browser window it has never drawn, such as one
-/// opened on a workspace nobody is looking at, which `domicile list-windows`
-/// lists with no size. Until it is laid out, a click at one of its page's
-/// elements misses it, though the page reads as laid out. A picture of a
-/// window has the shell lay it out where nobody sees it, and the window keeps
-/// that size, so one pixel's picture does.
-fn laid_out<D: FnMut(&[String]) -> io::Result<Ran>>(
-    page: &mut Page<'_, D>,
-) -> io::Result<Result<(), String>> {
-    if page.window == SHELL || page.view.is_some() {
-        return Ok(Ok(()));
-    }
-    let windows = match page.listed()? {
-        Ok(windows) => windows,
-        Err(why) => return Ok(Err(why)),
-    };
-    let drawn = windows
-        .iter()
-        .find(|listed| listed.id == page.window)
-        .is_none_or(|listed| listed.size.is_some());
-    if !drawn {
-        sent!(
-            page,
-            "Page.captureScreenshot",
-            json!({"format": "webp", "clip": {"x": 0, "y": 0, "width": 1, "height": 1, "scale": 1}})
-        );
-    }
-    Ok(Ok(()))
 }
 
 /// How many moves a drag takes between its ends.

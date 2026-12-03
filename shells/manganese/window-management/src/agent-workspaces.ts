@@ -17,3 +17,15 @@ export const workspacesAgentsAreOn = (
       windowsOn(workspace).some((id) => heldByAnAgent(seats, id)),
     )
     .map(({ name }) => name);
+
+/**
+ * The ids of the windows an agent's seat holds, on any workspace, in the
+ * order the state keeps them.
+ */
+export const windowsAgentsHold = (
+  state: Pick<WindowState, "workspaces">,
+  seats: readonly Seat[] | undefined,
+): readonly string[] =>
+  state.workspaces.flatMap((workspace) =>
+    windowsOn(workspace).filter((id) => heldByAnAgent(seats, id)),
+  );

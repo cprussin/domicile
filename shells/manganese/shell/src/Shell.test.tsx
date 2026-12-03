@@ -2470,6 +2470,35 @@ describe("Shell", () => {
       expect(browser()).toHaveAttribute("hidden");
     });
 
+    // An agent opens its windows on a workspace nobody is looking at, and its
+    // clicks at a page's elements miss a page never laid out.
+    it("lays out a window on another workspace while an agent holds it", async () => {
+      const { container } = await renderShell();
+      domicile.engineOpens("https://example.com");
+      press("braceright");
+      motionsPlayOut(container);
+      const browser = () =>
+        container.querySelector("webview[window='1']")?.closest("section");
+      expect(browser()).toHaveAttribute("hidden");
+
+      const seat = {
+        askingFor: null,
+        askingWhy: null,
+        focused: "1",
+        holds: ["1"],
+        id: "agent-3",
+        name: "Claude Code",
+        pointerX: null,
+        pointerY: null,
+        taken: [],
+      };
+      domicile.set({ seats: [seat] });
+      expect(browser()).not.toHaveAttribute("hidden");
+
+      domicile.set({ seats: [{ ...seat, focused: null, holds: [] }] });
+      expect(browser()).toHaveAttribute("hidden");
+    });
+
     it("keeps a window that is on another workspace mounted and hidden", async () => {
       // Hidden, not unmounted: remounting blanks a portal and reloads a page.
       const { container } = await renderShell();
