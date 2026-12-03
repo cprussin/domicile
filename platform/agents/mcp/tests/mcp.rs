@@ -1082,6 +1082,11 @@ fn a_browser_click_scrolls_the_element_into_view_and_clicks_its_middle() {
     assert_eq!(
         ran,
         [
+            // The shell has never drawn it, so it lays it out first.
+            (
+                "Page.captureScreenshot".to_string(),
+                json!({"format": "webp", "clip": {"x": 0, "y": 0, "width": 1, "height": 1, "scale": 1}})
+            ),
             (
                 "DOM.scrollIntoViewIfNeeded".to_string(),
                 json!({"backendNodeId": 12})
@@ -1100,6 +1105,37 @@ fn a_browser_click_scrolls_the_element_into_view_and_clicks_its_middle() {
             // The agent's keyboard goes where it clicked, as a hand's does.
             ("focus-window --agent 7 w1".to_string(), json!({})),
         ]
+    );
+}
+
+#[test]
+fn a_browser_click_in_a_window_the_shell_draws_takes_no_picture_first() {
+    let mut ran = Vec::new();
+    let answers = [quads()];
+    let replies = {
+        let mut clicked = page(&answers, &mut ran);
+        served(
+            &[call("browser_click", json!({"window": "w1", "ref": 12}))],
+            |args: &[String]| {
+                if args == ["list-windows", "--json"] {
+                    return printed("[{\"id\": \"w1\", \"kind\": \"browser\", \"title\": \"\", \"app\": null, \"pid\": null, \"size\": [1280.0, 720.0], \"focused\": false, \"urgent\": false, \"url\": null, \"private\": false, \"engine_id\": \"1\", \"views\": []}]\n");
+                }
+                clicked(args)
+            },
+        )
+    };
+    assert_eq!(replies[0]["result"]["isError"], false, "{replies:?}");
+    assert_eq!(
+        ran[0],
+        (
+            "DOM.scrollIntoViewIfNeeded".to_string(),
+            json!({"backendNodeId": 12})
+        )
+    );
+    assert!(
+        !ran.iter()
+            .any(|(method, _)| method == "Page.captureScreenshot"),
+        "{ran:?}"
     );
 }
 
