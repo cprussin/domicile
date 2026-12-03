@@ -12,6 +12,8 @@
 //   GUARD popup id=… popup=…     an `extensionpopuprequested` arrived
 //   GUARD window url=… size=…    a popup window was listed, as a side panel
 //                                opens; it is drawn, so its page loads
+//   GUARD icon drawn|refused     the popup window's page icon, drawn in an
+//                                <img> as the shell draws a window's icon
 //
 // The engine's document calls `HostShell` once the module loads.
 
@@ -76,6 +78,19 @@ export const HostShell = (_root, desktop) => {
         tab.style.position = "absolute";
         tab.style.inset = "60% 10% 10% 10%";
         tab.setAttribute("window", window.id);
+        tab.addEventListener("domicile-favicon-change", () => {
+          if (tab.favicon !== "") {
+            const icon = document.createElement("img");
+            icon.addEventListener("load", () => {
+              say("icon drawn");
+            });
+            icon.addEventListener("error", () => {
+              say("icon refused");
+            });
+            icon.src = tab.favicon;
+            document.body.append(icon);
+          }
+        });
         document.body.append(tab);
       }
     }
