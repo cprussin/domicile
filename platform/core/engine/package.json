@@ -96,7 +96,7 @@
   "private": true,
   "scripts": {
     "test:engine": "./scripts/run-checks.sh",
-    "test:nix": "test-runner tests/vm/*.sh",
+    "test:nix": "test-runner --jobs 2 tests/vm/*.sh",
     "test:shell": "test-runner tests/*.sh"
   },
   "type": "module",
