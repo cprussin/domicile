@@ -33,7 +33,8 @@ bun run turbo test --filter=@domicile-desktop/app-host-electron
 bun run turbo run test:nix --filter=@domicile-desktop/app-host-electron   # VM tests, needs nix and KVM
 ```
 
-`tests/vm/` runs Electron apps on a tty desktop's pinned engine in NixOS VMs.
+`tests/vm/` runs Electron apps on a tty desktop's pinned engine in NixOS VMs,
+two at a time.
 See [the e2e harness](../../../test/harnesses/e2e/README.md#nix-and-vm-tests).
 
 `src/__integration__/` runs the host on a fixture app in a child process.

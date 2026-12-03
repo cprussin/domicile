@@ -255,7 +255,7 @@
   },
   "private": true,
   "scripts": {
-    "test:nix": "test-runner tests/vm/*.sh",
+    "test:nix": "test-runner --jobs 2 tests/vm/*.sh",
     "test:types": "tsc --noEmit",
     "test:unit": "bun test"
   },
