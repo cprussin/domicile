@@ -1,3 +1,5 @@
+// What the engine says of the browser windows it lists, as React hooks.
+
 import type { BrowserWindow } from "@domicile-desktop/sdk/desktop/browser";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import { useCallback, useMemo, useSyncExternalStore } from "react";

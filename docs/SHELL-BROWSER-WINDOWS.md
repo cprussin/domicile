@@ -269,7 +269,7 @@ user's and every other partition, like a separate browser profile:
   Manganese lays out, under the wallpaper, the hidden browser windows a seat
   holds and those an agent opened, while any agent is let in: a seat let in
   again holds nothing until its keyboard is in a window, which it moves there
-  only after its first click. The user's own hidden windows stay unloaded.
+  only after its first click. The user's own hidden windows are not laid out.
 - **`toplevelId`** is the window's identifier on
   `ext-foreign-toplevel-list-v1`, for a capture tool, as a native window's is
   ([WRITING-A-SHELL.md](WRITING-A-SHELL.md#windows)). It is `undefined` until

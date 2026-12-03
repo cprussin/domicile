@@ -68,7 +68,7 @@
     "./travel": "./src/travel.ts",
     "./tree/path": "./src/tree/path.ts",
     "./unseen": "./src/unseen.ts",
-    "./useCaptured": "./src/useCaptured.ts",
+    "./useListedBrowserWindows": "./src/useListedBrowserWindows.ts",
     "./useClientIcons": "./src/useClientIcons.ts",
     "./useGrabCursor": "./src/useGrabCursor.ts",
     "./usePointerWarp": "./src/usePointerWarp.ts",

@@ -90,11 +90,11 @@ import type { Aim } from "@domicile-desktop/manganese-window-management/tiled/ai
 import { AimKind } from "@domicile-desktop/manganese-window-management/tiled/aim";
 import type { NodeRef } from "@domicile-desktop/manganese-window-management/tree/path";
 import { unseenOf } from "@domicile-desktop/manganese-window-management/unseen";
+import { useClientIcons } from "@domicile-desktop/manganese-window-management/useClientIcons";
 import {
   useAgentsOpenedWindows,
   useCapturedWindows,
-} from "@domicile-desktop/manganese-window-management/useCaptured";
-import { useClientIcons } from "@domicile-desktop/manganese-window-management/useClientIcons";
+} from "@domicile-desktop/manganese-window-management/useListedBrowserWindows";
 import { usePointerWarp } from "@domicile-desktop/manganese-window-management/usePointerWarp";
 import { useWindows } from "@domicile-desktop/manganese-window-management/useWindows";
 import {
