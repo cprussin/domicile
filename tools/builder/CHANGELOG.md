@@ -1,5 +1,28 @@
 # @domicile-desktop/builder
 
+## 0.2.1
+
+### Patch Changes
+
+- c7b527c: `PortalDialogs` moved from `@domicile-desktop/component-library/PortalDialogs`
+  to the new `@domicile-desktop/manganese-portal-dialogs` package. Each portal's dialog is
+  its own `@domicile-desktop/manganese-portal-dialog-<name>` package, on the shared pieces
+  in `@domicile-desktop/manganese-portal-dialog`, which has `shown-windows` and
+  `source-name`. The component library exports `useSpringFrom` for the modal file
+  picker.
+- 9045d2a: `shellBuild` moved from `@domicile-desktop/component-library/vite-shell` to the
+  new `@domicile-desktop/sdk-vite` package, so the component library holds only
+  UI. The shells, apps and builder import it from there, and `shell-simple` uses
+  it instead of its own copy of the CSS plugin.
+- 71aa7cc: `@domicile-desktop/react` is `@domicile-desktop/sdk-react` and
+  `@domicile-desktop/component-library` is
+  `@domicile-desktop/sdk-component-library`: import and depend on them by those
+  names. The SDK's directory is `platform/sdk/core`, and `electron-host`'s package is
+  `@domicile-desktop/app-host-electron`.
+- Updated dependencies [56c09d7]
+- Updated dependencies [9045d2a]
+  - @domicile-desktop/sdk-vite@1.0.0
+
 ## 0.2.0
 
 ### Minor Changes
