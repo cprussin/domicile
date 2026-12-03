@@ -2472,22 +2472,22 @@ describe("Shell", () => {
 
     // An agent opens its windows on a workspace nobody is looking at, and its
     // clicks at a page's elements miss a page never laid out.
-    it("lays out the browser windows on another workspace while an agent works there", async () => {
+    it("lays out the browser windows on another workspace an agent opened or holds while one is let in", async () => {
       const { container } = await renderShell();
-      domicile.engineOpens("https://example.com");
+      domicile.engineOpens("https://example.com", { agent: "agent-3" });
       domicile.engineOpens("https://example.org");
+      domicile.engineOpens("https://example.net");
       press("braceright");
       motionsPlayOut(container);
       const browser = (id: string) =>
         container.querySelector(`webview[window='${id}']`)?.closest("section");
       expect(browser("1")).toHaveAttribute("hidden");
-      expect(browser("2")).toHaveAttribute("hidden");
 
       const seat = {
         askingFor: null,
         askingWhy: null,
-        focused: "2",
-        holds: ["2"],
+        focused: null,
+        holds: [],
         id: "agent-3",
         name: "Claude Code",
         pointerX: null,
@@ -2495,11 +2495,16 @@ describe("Shell", () => {
         taken: [],
       };
       domicile.set({ seats: [seat] });
-      // The one its keyboard is in, and the one it opened before.
+      // The one it opened, though it holds none yet; not the user's.
+      expect(browser("1")).not.toHaveAttribute("hidden");
+      expect(browser("2")).toHaveAttribute("hidden");
+
+      domicile.set({ seats: [{ ...seat, focused: "2", holds: ["2"] }] });
       expect(browser("1")).not.toHaveAttribute("hidden");
       expect(browser("2")).not.toHaveAttribute("hidden");
+      expect(browser("3")).toHaveAttribute("hidden");
 
-      domicile.set({ seats: [{ ...seat, focused: null, holds: [] }] });
+      domicile.set({ seats: [] });
       expect(browser("1")).toHaveAttribute("hidden");
       expect(browser("2")).toHaveAttribute("hidden");
     });

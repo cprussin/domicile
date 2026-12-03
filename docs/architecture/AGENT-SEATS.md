@@ -90,8 +90,12 @@ it does to a client. It asks the browser instead:
 - A page that runs as shown is still not laid out while its shell hides it,
   and the agent's click at one of its elements, by the box DevTools gives it,
   misses. So a shell lays out the hidden browser windows an agent may drive:
-  manganese, every browser window on a workspace where a seat holds one,
-  under the wallpaper (`unseenOf`).
+  manganese, those a seat holds and those an agent opened while any agent is
+  let in, under the wallpaper (`unseenOf`). A browser window the user opened
+  that an agent first clicks into, on a workspace nobody is looking at, is
+  laid out only once the agent's keyboard follows that click, so that first
+  click by ref still misses. The engine could close this gap by listing a
+  window captured for each agent `devtools` call, waiting for its layout.
 - A drag that starts from an agent's press is carried page to page by the
   browser, never as a platform drag that would move the user's pointer
   (patch 0277).

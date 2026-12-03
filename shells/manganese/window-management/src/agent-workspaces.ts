@@ -20,19 +20,21 @@ export const workspacesAgentsAreOn = (
     .map(({ name }) => name);
 
 /**
- * The ids of the browser windows on a workspace where an agent is working
- * (see {@link workspacesAgentsAreOn}), in the order the state keeps them: the
- * pages an agent may drive there, the one its keyboard is in and the others
- * it opened beside it.
+ * The ids of the browser windows an agent may drive while any agent is let in
+ * (`seats` lists one): those a seat holds and those an agent `opened`, which
+ * a seat let in again holds none of until its keyboard is in one.
  */
 export const agentsBrowserWindows = (
   state: Pick<WindowState, "workspaces">,
   seats: readonly Seat[] | undefined,
+  opened: ReadonlySet<string>,
 ): readonly string[] =>
-  state.workspaces
-    .filter((workspace) =>
-      windowsOn(workspace).some((id) => heldByAnAgent(seats, id)),
-    )
-    .flatMap((workspace) =>
-      windowsOn(workspace).filter((id) => browserIdOf(id) !== undefined),
-    );
+  seats === undefined || seats.length === 0
+    ? []
+    : state.workspaces.flatMap((workspace) =>
+        windowsOn(workspace).filter(
+          (id) =>
+            browserIdOf(id) !== undefined &&
+            (opened.has(id) || heldByAnAgent(seats, id)),
+        ),
+      );

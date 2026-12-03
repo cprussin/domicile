@@ -90,7 +90,10 @@ import type { Aim } from "@domicile-desktop/manganese-window-management/tiled/ai
 import { AimKind } from "@domicile-desktop/manganese-window-management/tiled/aim";
 import type { NodeRef } from "@domicile-desktop/manganese-window-management/tree/path";
 import { unseenOf } from "@domicile-desktop/manganese-window-management/unseen";
-import { useCapturedWindows } from "@domicile-desktop/manganese-window-management/useCaptured";
+import {
+  useAgentsOpenedWindows,
+  useCapturedWindows,
+} from "@domicile-desktop/manganese-window-management/useCaptured";
 import { useClientIcons } from "@domicile-desktop/manganese-window-management/useClientIcons";
 import { usePointerWarp } from "@domicile-desktop/manganese-window-management/usePointerWarp";
 import { useWindows } from "@domicile-desktop/manganese-window-management/useWindows";
@@ -431,9 +434,10 @@ export const Desktop = ({
   // looking at: a click at an element of one never laid out misses it.
   const captured = useCapturedWindows(domicile);
   const seats = useSeats();
-  // Kept while agents work among the same windows, though `seats` changes as
+  // Kept while agents may drive the same windows, though `seats` changes as
   // their pointers move.
-  const driven = useShared(agentsBrowserWindows(windows, seats));
+  const agentsOpened = useAgentsOpenedWindows(domicile);
+  const driven = useShared(agentsBrowserWindows(windows, seats, agentsOpened));
   const drawing = useMemo(
     () => new Set([...captured, ...driven]),
     [captured, driven],

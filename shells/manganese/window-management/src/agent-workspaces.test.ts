@@ -98,22 +98,48 @@ describe("agentsBrowserWindows", () => {
         browserListing("3"),
       ]),
     );
+  const NONE_OPENED: ReadonlySet<string> = new Set();
 
-  it("lists every browser window on a workspace where an agent holds one", () => {
+  it("lists the browser windows a seat holds and those an agent opened", () => {
     expect(
-      agentsBrowserWindows(agentsWorkspace(), [seat(["2"])]),
+      agentsBrowserWindows(
+        agentsWorkspace(),
+        [seat(["2"])],
+        new Set([browserWindowId("1")]),
+      ),
     ).toStrictEqual([browserWindowId("1"), browserWindowId("2")]);
+  });
+
+  it("leaves out the user's browser windows beside them", () => {
+    expect(
+      agentsBrowserWindows(agentsWorkspace(), [seat(["2"])], NONE_OPENED),
+    ).toStrictEqual([browserWindowId("2")]);
   });
 
   it("leaves out native windows, though an agent holds one", () => {
     expect(
-      agentsBrowserWindows(agentsWorkspace(), [seat(["kitty"])]),
-    ).toStrictEqual([browserWindowId("1"), browserWindowId("2")]);
+      agentsBrowserWindows(agentsWorkspace(), [seat(["kitty"])], NONE_OPENED),
+    ).toStrictEqual([]);
   });
 
-  it("lists none before the compositor lists the seats", () => {
-    expect(agentsBrowserWindows(agentsWorkspace(), undefined)).toStrictEqual(
+  // An agent lets go before it waits, and its next seat holds nothing yet.
+  it("lists what an agent opened while a seat that holds nothing is let in", () => {
+    expect(
+      agentsBrowserWindows(
+        agentsWorkspace(),
+        [seat([])],
+        new Set([browserWindowId("1")]),
+      ),
+    ).toStrictEqual([browserWindowId("1")]);
+  });
+
+  it("lists none while no agent is let in", () => {
+    const opened = new Set([browserWindowId("1")]);
+    expect(agentsBrowserWindows(agentsWorkspace(), [], opened)).toStrictEqual(
       [],
     );
+    expect(
+      agentsBrowserWindows(agentsWorkspace(), undefined, opened),
+    ).toStrictEqual([]);
   });
 });
