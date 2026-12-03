@@ -14,14 +14,6 @@
         "why": "Tells whether its output goes to the systemd journal."
       }
     },
-    "env": {
-      "JOURNAL_STREAM": {
-        "files": {
-          "src/journal.rs": 1
-        },
-        "why": "Tells whether its output goes to the systemd journal."
-      }
-    },
     "layer": "platform"
   },
   "private": true,
