@@ -30,7 +30,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # DomicileDisplayRegions 27, DomicileDeskTargeter 4, PlaceholderStage 3,
 # SystemCall 6, PortalRequest 3, FileChoice 13, DisplayCapture 9,
 # CapturedFourcc 1, DisplayCaptureTarget 4, HeldChords 6, ForwardedKeys 5,
-# SitePermissions 12,
+# SitePermissions 10,
 # ControlChannel 32, DeviceChoices 9, SurfaceFrames 8, SurfaceHolds 6,
 # GuestDialogs 6, DownloadTally 6, SurfaceSubmits 4, SurfaceBacklog 4,
 # PrivatePages 3, ShellOrigin 4, AppRoots 4, AppChannel 3, AppDocument 3,
@@ -57,6 +57,8 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # AdBlockerCsp 2, AdBlockerListExpiry 2, AdBlockerIncludes 5, PrivateAreas 3,
 # BeginFrameTime 7, WindowFrame 2, Starvation 4.
 #
+# 1232, and it was 1234 — two SitePermissions cases tested names nothing
+# else used. Before that
 # 1234, and it was 1228 — when a starved frame sink and a late begin frame
 # timer say so are four Starvation and two BeginFrameTime cases. Before that
 # 1228, and it was 1226 — a window's frames viz may not throttle while undrawn
@@ -433,7 +435,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=1234
+FLOOR=1232
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.
