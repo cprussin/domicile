@@ -18,6 +18,7 @@
 //   GUARD answer group=…       `ok` when the popup grouped the tab, found it
 //                              by its group and ungrouped it
 //   GUARD answer debugger=…    the tab's address, read through chrome.debugger
+//                              after it reloaded the tab
 //   GUARD zoom name=… factor=… window `a` or `b`'s element saw its zoom
 //                              change, to two decimal places
 //
