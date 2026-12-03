@@ -87,6 +87,11 @@ it does to a client. It asks the browser instead:
   lays a captured window out, where nobody sees it if it must, and the picture
   is the page's next frame. A shell that ignores `isCaptured` leaves the
   screenshot waiting until it times out.
+- A page that runs as shown is still not laid out while its shell hides it,
+  and the agent's click at one of its elements, by the box DevTools gives it,
+  misses. So a shell lays out the hidden browser windows an agent may drive:
+  manganese, every browser window on a workspace where a seat holds one,
+  under the wallpaper (`unseenOf`).
 - A drag that starts from an agent's press is carried page to page by the
   browser, never as a platform drag that would move the user's pointer
   (patch 0277).

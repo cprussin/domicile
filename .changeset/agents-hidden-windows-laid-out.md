@@ -3,6 +3,6 @@
 "@domicile-desktop/manganese": patch
 ---
 
-Manganese lays out a window an agent holds on a workspace nobody is looking
-at, under the wallpaper, so an agent's clicks at its page's elements land
-before anything has taken a screenshot of it.
+Manganese lays out, under the wallpaper, the browser windows on a workspace
+nobody is looking at where an agent is working, so the agent's clicks at their
+pages' elements land.

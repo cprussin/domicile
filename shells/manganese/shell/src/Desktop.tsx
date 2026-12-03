@@ -55,7 +55,7 @@ import { useWallpapers } from "@domicile-desktop/manganese-wallpaper/useWallpape
 import { Wallpaper } from "@domicile-desktop/manganese-wallpaper/Wallpaper";
 import type { Wallpapers } from "@domicile-desktop/manganese-wallpaper/wallpapers";
 import {
-  windowsAgentsHold,
+  agentsBrowserWindows,
   workspacesAgentsAreOn,
 } from "@domicile-desktop/manganese-window-management/agent-workspaces";
 import { desktopClientIcons } from "@domicile-desktop/manganese-window-management/client-icons";
@@ -427,15 +427,16 @@ export const Desktop = ({
     [overviewPinch, overviews],
   );
   // A screenshot or cast of a window on another workspace needs its page laid
-  // out to draw, and so does an agent's window there for its clicks to land.
+  // out to draw. So do the pages an agent drives on a workspace nobody is
+  // looking at: a click at an element of one never laid out misses it.
   const captured = useCapturedWindows(domicile);
   const seats = useSeats();
-  // Kept while agents hold the same windows, though `seats` changes as their
-  // pointers move.
-  const held = useShared(windowsAgentsHold(windows, seats));
+  // Kept while agents work among the same windows, though `seats` changes as
+  // their pointers move.
+  const driven = useShared(agentsBrowserWindows(windows, seats));
   const drawing = useMemo(
-    () => new Set([...captured, ...held]),
-    [captured, held],
+    () => new Set([...captured, ...driven]),
+    [captured, driven],
   );
   const unseen = useMemo(
     () => unseenOf(windows, screens, drawing),

@@ -2472,20 +2472,22 @@ describe("Shell", () => {
 
     // An agent opens its windows on a workspace nobody is looking at, and its
     // clicks at a page's elements miss a page never laid out.
-    it("lays out a window on another workspace while an agent holds it", async () => {
+    it("lays out the browser windows on another workspace while an agent works there", async () => {
       const { container } = await renderShell();
       domicile.engineOpens("https://example.com");
+      domicile.engineOpens("https://example.org");
       press("braceright");
       motionsPlayOut(container);
-      const browser = () =>
-        container.querySelector("webview[window='1']")?.closest("section");
-      expect(browser()).toHaveAttribute("hidden");
+      const browser = (id: string) =>
+        container.querySelector(`webview[window='${id}']`)?.closest("section");
+      expect(browser("1")).toHaveAttribute("hidden");
+      expect(browser("2")).toHaveAttribute("hidden");
 
       const seat = {
         askingFor: null,
         askingWhy: null,
-        focused: "1",
-        holds: ["1"],
+        focused: "2",
+        holds: ["2"],
         id: "agent-3",
         name: "Claude Code",
         pointerX: null,
@@ -2493,10 +2495,13 @@ describe("Shell", () => {
         taken: [],
       };
       domicile.set({ seats: [seat] });
-      expect(browser()).not.toHaveAttribute("hidden");
+      // The one its keyboard is in, and the one it opened before.
+      expect(browser("1")).not.toHaveAttribute("hidden");
+      expect(browser("2")).not.toHaveAttribute("hidden");
 
       domicile.set({ seats: [{ ...seat, focused: null, holds: [] }] });
-      expect(browser()).toHaveAttribute("hidden");
+      expect(browser("1")).toHaveAttribute("hidden");
+      expect(browser("2")).toHaveAttribute("hidden");
     });
 
     it("keeps a window that is on another workspace mounted and hidden", async () => {

@@ -1,5 +1,5 @@
-// Where the stage lays out a window that no screen shows but whose page must
-// draw: one a capture is taking, or one an agent works in.
+// Where the stage lays out a browser window that no screen shows but whose
+// page must draw: one a capture is taking, or one an agent may drive.
 
 import type { Seen } from "./overview/sight";
 import type { Placement } from "./placement";
@@ -10,8 +10,8 @@ import { workspaceNamed, workspacesOn } from "./window-state";
 import { windowsOn } from "./workspace";
 
 /**
- * A captured or agent's window on a hidden workspace, laid out where nobody
- * sees it.
+ * A captured window, or one an agent may drive, on a hidden workspace, laid
+ * out where nobody sees it.
  */
 export type Unseen = { placement: Placement; screen: string; seen: Seen };
 
