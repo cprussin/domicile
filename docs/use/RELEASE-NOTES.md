@@ -60,7 +60,9 @@ An agent that needs a window you're using asks for it on the window, saying why:
 
 ### Fixes
 
+- Holding Meta over the part of a floating window that hangs onto another monitor no longer moves focus to the window under it, so Meta+drag moves the float and Meta+right-drag resizes it there too.
 - The launcher's preview of a site or search is signed in with your default profile, so it shows the page you'll get. Private rows still preview privately.
+- Sharing a window from a call while it is a background tab keeps its frame rate. Before, the share dropped to a frame a second, and could freeze after you showed the window and hid it again.
 - Settings sits centered under the rule at the bottom of the tray's menu, Quick settings and Wi-Fi.
 - Sharing an Electron app's window, such as Claude's, from a call in Slack or a browser window shows the whole window. Before, the share showed only its frame, without the chat.
 - An agent opens its windows on a workspace of its own even when its app shows it the desktop's instructions late, instead of on the one you're using. Asking for a workspace manganese doesn't have says they are 1 to 10.
@@ -95,6 +97,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - An app's popups and other parts drawn over its window, such as a video's controls, no longer show a frame ahead of the window while the computer is busy.
 - A window no longer briefly shows parts of two frames at once while the computer is busy.
 - Dragging an area on the preview when sharing your screen or taking a screenshot ends when you let go, even past the preview's edge. Before, the drag kept going after you let go.
+- Google Chrome's address bar suggestions, and other app popups that change size on their own, show at their new size as you type. Before, they could stay stretched or squeezed until they next redrew.
 
 ## 1.3.0
 

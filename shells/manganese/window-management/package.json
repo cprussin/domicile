@@ -94,9 +94,9 @@
     "programs": {
       "{}": {
         "files": {
-          "src/useWindows.ts": 3
+          "src/useWindows.ts": 2
         },
-        "why": "Starts what the user picked: a launcher entry's command, or the app that opens a file."
+        "why": "Starts what the user picked: a launcher entry's command, or the terminal the desk's config names."
       },
       "domicile-history": {
         "files": {
@@ -109,6 +109,12 @@
           "src/BrowserWindow.tsx": 1
         },
         "why": "Opens Settings' privacy page from a browser window's menu."
+      },
+      "xdg-open": {
+        "files": {
+          "src/useWindows.ts": 1
+        },
+        "why": "Opens a file the user picked with the app that opens it. A relative path is from the home, where the desktop starts programs."
       }
     }
   },

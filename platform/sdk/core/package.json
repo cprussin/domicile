@@ -339,7 +339,7 @@
       "files": {
         "src/desktop/effects.ts": 1
       },
-      "why": "Loads a shader effect's source from the URL a shell gives it."
+      "why": "Fetches the images a shader effect samples, from any URL the shell gives it."
     },
     "endpoints": {
       "https://json-schema.org/draft/2020-12/schema": {
