@@ -23,6 +23,7 @@
   },
   "private": true,
   "scripts": {
+    "test:nix": "test-runner tests/nix/*.sh",
     "test:shell": "test-runner tests/*.sh",
     "test:types": "tsc --noEmit",
     "test:unit": "bun test"

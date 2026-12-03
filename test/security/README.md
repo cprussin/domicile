@@ -48,14 +48,14 @@ bun run turbo test --filter=@domicile-desktop/test-security
 
 | Rule | Flags |
 |---|---|
-| `sensitive-path` | A change to `.github/` (CI, its scripts and secrets' users), to `test/security/` (the gate), to `tools/auth/` (the logins `approve` and the npm tools run), an entry added to, or changed in, a package's `package.json` `policy`'s `endpoints`, `files`, `env`, `programs`, `eval`, `globals` or `network` (what a package may use, name or hold unreadable; an entry only removed goes through), to what configures what CI runs, installs or updates (`turbo.json`, `bunfig.toml`, `renovate.json`, any `.gitattributes` (a filter or `working-tree-encoding` changes the bytes CI checks out), `.gitmodules`, `.npmrc`), or to the check that proves a generated file. Code-quality settings, such as lint rules, layers, cluster reasons or the clone baseline, are not security policy and change freely. |
+| `sensitive-path` | A change to `.github/` (CI, its scripts and secrets' users), to `test/security/` (the gate), to `tools/auth/` (the logins `approve` and the npm tools run), an entry added to, or changed in, a package's `package.json` `policy`'s `endpoints`, `files`, `env`, `programs`, `eval`, `globals` or `network` (what a package may use, name or hold unreadable; an entry only removed goes through), to what configures what CI runs, installs or updates (`turbo.json`, `bunfig.toml`, `renovate.json`, any `.gitattributes` (a filter or `working-tree-encoding` changes the bytes CI checks out), `.gitmodules`, `.npmrc`), to the tools you run with your GPG key or npm login and what builds them (`flake.nix`, which also names the binary caches `nix run` trusts, `distro/nix/bun.nix`, `tools/npm-claim/`), or to the check that proves a generated file. Code-quality settings, such as lint rules, layers, cluster reasons or the clone baseline, are not security policy and change freely. |
 | `engine-footprint` | An engine patch that edits a Chromium directory not in `engine-footprint.json`. |
 | `engine-network` | An engine patch that edits Chromium's network, sync, crash, metrics, update or sign-in code. |
 | `dynamic-code` | An added `eval(`, `new Function(` or shell `eval` in a file no syntax reader parses, such as a shell script. In TypeScript, JavaScript, Rust and C++ the policy's `eval` list covers it instead. |
 | `new-dependency` | A package new to `bun.lock`, or a crate from crates.io or git new to `Cargo.lock`. A new version passes. |
 | `install-script` | A change to `trustedDependencies`, which lets a dependency run scripts on install. |
 | `build-script` | A new `build.rs`, or a change to a crate's `build` or `proc-macro`. |
-| `flake-input` | A `flake.lock` input that is new or whose origin changed. A new revision passes. |
+| `flake-input` | A `flake.lock` input that is new, whose origin changed, or that is locked to another source or revision: GitHub serves a fork's commits through its parent, so a new revision is held. |
 | `nix-fetch` | In a `.nix` file: a URL to a new place (host and first two path segments), another fetcher, or a new fixed-output derivation. |
 
 ### Refused

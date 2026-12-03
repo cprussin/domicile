@@ -24,6 +24,12 @@ const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
       ),
       why: "It configures what CI runs, installs or updates.",
     },
+    {
+      // The flake also names the binary caches and their keys, and its
+      // nixpkgs overlay builds the bun `approve` runs.
+      glob: new Bun.Glob("{flake.nix,distro/nix/bun.nix,tools/npm-claim/**}"),
+      why: "It builds or is a tool you run with your GPG key or npm login (`approve`, `npm-claim`, `npm-trust-env`), or names whose binaries `nix run` trusts.",
+    },
     ...GENERATED.map(({ check }) => ({
       glob: new Bun.Glob(check),
       why: "It proves a generated file, which the gate does not read, is what its source generates.",
