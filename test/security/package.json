@@ -19,6 +19,15 @@
   "license": "MIT",
   "name": "@domicile-desktop/test-security",
   "policy": {
+    "eval": {
+      "process.chdir": {
+        "files": {
+          "src/held-fingerprint.test.ts": 3,
+          "src/merged-onto.test.ts": 2
+        },
+        "why": "Test: moves the test process into a scratch git repository it just made, to run the gate's git reads there, and moves back after. The repository is one the test just initialized in a temporary directory, with no hooks and only a test identity in its config; it runs only in these tests."
+      }
+    },
     "layer": "tool"
   },
   "private": true,
