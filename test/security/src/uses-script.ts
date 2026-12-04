@@ -236,10 +236,15 @@ const WORKER_THREADS = new Set(
 const NATIVE = new Set([
   "bun:ffi",
   "bun:sqlite",
-  ...["inspector", "module", "sqlite", "vm", "wasi"].flatMap((name) => [
-    name,
-    `node:${name}`,
-  ]),
+  ...[
+    "inspector",
+    "inspector/promises",
+    "module",
+    "repl",
+    "sqlite",
+    "vm",
+    "wasi",
+  ].flatMap((name) => [name, `node:${name}`]),
 ]);
 /** What a native module exports that loads nothing: `module`'s lists of Node's own. */
 const HARMLESS = new Set(["builtinModules", "isBuiltin"]);
@@ -374,10 +379,89 @@ const PLAIN_SPECIFIER =
 const PROCESS = new Set(["process", "node:process"]);
 /** Modules whose import reaches the network. */
 const NETWORK_MODULES = new Set(
-  ["net", "http", "https", "http2", "dgram", "tls", "undici", "ws"].flatMap(
-    (name) => [name, `node:${name}`],
-  ),
+  [
+    "_http_agent",
+    "_http_client",
+    "_http_common",
+    "_http_incoming",
+    "_http_outgoing",
+    "_http_server",
+    "_tls_common",
+    "_tls_wrap",
+    "dgram",
+    "dns",
+    "dns/promises",
+    "http",
+    "http2",
+    "https",
+    "net",
+    "tls",
+    "undici",
+    "ws",
+  ].flatMap((name) => [name, `node:${name}`]),
 );
+/**
+ * Built-in modules reviewed as reaching none of the capabilities: their
+ * imports need no entry. A built-in module on no list is `eval`, so one a
+ * runtime upgrade adds is refused until it is reviewed.
+ */
+const HARMLESS_MODULES = new Set([
+  "bun:test",
+  ...[
+    "_stream_duplex",
+    "_stream_passthrough",
+    "_stream_readable",
+    "_stream_transform",
+    "_stream_wrap",
+    "_stream_writable",
+    "assert",
+    "assert/strict",
+    "async_hooks",
+    "buffer",
+    "console",
+    "constants",
+    "crypto",
+    "diagnostics_channel",
+    "domain",
+    "events",
+    "fs",
+    "fs/promises",
+    "os",
+    "path",
+    "path/posix",
+    "path/win32",
+    "perf_hooks",
+    "punycode",
+    "querystring",
+    "readline",
+    "readline/promises",
+    "stream",
+    "stream/consumers",
+    "stream/promises",
+    "stream/web",
+    "string_decoder",
+    "sys",
+    "timers",
+    "timers/promises",
+    "trace_events",
+    "tty",
+    "url",
+    "util",
+    "util/types",
+    "v8",
+    "zlib",
+  ].flatMap((name) => [name, `node:${name}`]),
+]);
+
+/** Whether a built-in module is on one of the reader's lists. */
+export const isClassified = (module: string): boolean =>
+  HARMLESS_MODULES.has(module) ||
+  NETWORK_MODULES.has(module) ||
+  WORKER_THREADS.has(module) ||
+  CHILD_PROCESS.has(module) ||
+  PROCESS.has(module) ||
+  module === "bun" ||
+  isNative(module);
 /** Globals that reach the network. */
 const NETWORK_GLOBALS = new Set([
   "EventSource",
@@ -992,6 +1076,9 @@ export const scriptUses = (path: string, text: string): Use[] => {
       handedOn("process", node, { key: "", parent: undefined });
     } else if (!bound && module === "bun") {
       handedOn("Bun", node, { key: "", parent: undefined });
+    } else if (isBuiltinModule(module) && !isClassified(module)) {
+      // A built-in module no one has reviewed: refused until it is listed.
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
     }
   };
 
@@ -1676,6 +1763,34 @@ export const scriptUses = (path: string, text: string): Use[] => {
   };
 
   /**
+   * Whether `node` is one of the runtime's shared globals by its own name, as
+   * nothing in the file binds it (`Array`, `globalThis.JSON`). Handed on, it
+   * can be written by a name no rule reads (`const A = Array; A.from = f`).
+   * `Bun` and `process` have rules of their own.
+   */
+  const isSharedGlobal = (node: Node): boolean => {
+    const bare = unwrap(node);
+    let name: string | undefined;
+    if (bare?.type === "Identifier") {
+      name = nameOf(bare);
+    } else if (
+      bare?.type === "MemberExpression" &&
+      isGlobalObject(unwrap(child(bare, "object")))
+    ) {
+      name = memberName(bare);
+    }
+    return (
+      name !== undefined &&
+      name !== "Bun" &&
+      name !== "process" &&
+      SHARED.has(name) &&
+      !PLAIN_FUNCTIONS.has(name) &&
+      (bare?.type === "MemberExpression" ||
+        (bare !== undefined && global(name) && !file.locals.has(bare)))
+    );
+  };
+
+  /**
    * A built-in module, or a member of one, handed on: bound to a name,
    * destructured, passed, returned or awaited into a binding. Its writer
    * then reaches it by a name no rule reads (`const p = fs.promises;
@@ -1684,8 +1799,22 @@ export const scriptUses = (path: string, text: string): Use[] => {
    */
   const builtInHandedOn = (node: Node, place: Place) => {
     const { key, parent } = place;
+    const shared = isSharedGlobal(node);
     if (
-      !isModuleObject(node) ||
+      (!shared && !isModuleObject(node)) ||
+      (shared &&
+        ((CONVERTERS.has(stringField(unwrap(node), "name") ?? "") &&
+          parent?.type === "CallExpression" &&
+          key === "arguments") ||
+          (parent?.type === "BinaryExpression" &&
+            stringField(parent, "operator") === "instanceof" &&
+            key === "right") ||
+          // `class E extends Error`: the class's own members are its own.
+          (parent?.type?.startsWith("Class") === true &&
+            key === "superClass") ||
+          ((parent?.type === "TSEnumMember" ||
+            parent?.type === "TSModuleDeclaration") &&
+            key === "id"))) ||
       // A member of the module, read; but `import(…).then(f)` hands it to `f`.
       (parent?.type === "MemberExpression" &&
         key === "object" &&
@@ -2254,6 +2383,30 @@ const WRITERS = new Set([
  * A built-in module's members that are objects of the module's own, whose
  * members other files call: `fs.promises`, `path.posix`, `module.default`.
  */
+/**
+ * Shared globals handed to a call only to convert or test values
+ * (`.map(String)`, `.filter(Boolean)`): nothing reads their own members.
+ */
+/**
+ * Shared globals that are plain functions nothing reads a member of, so one
+ * handed on can't be changed for another file (`.map(encodeURIComponent)`).
+ */
+const PLAIN_FUNCTIONS = new Set([
+  "atob",
+  "btoa",
+  "decodeURIComponent",
+  "encodeURIComponent",
+  "escape",
+  "fetch",
+  "isFinite",
+  "isNaN",
+  "parseFloat",
+  "parseInt",
+  "queueMicrotask",
+  "structuredClone",
+  "unescape",
+]);
+const CONVERTERS = new Set(["Boolean", "Number", "String"]);
 const MODULE_OBJECTS = new Set(["default", "posix", "promises", "win32"]);
 /** What a re-export hands on of a built-in module: itself, or one of its objects. */
 const MODULE_HANDLES = new Set([...MODULE_OBJECTS, "*"]);

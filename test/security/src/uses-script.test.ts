@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
-import { scriptUses } from "./uses-script";
+import { builtinModules } from "node:module";
+
+import { isClassified, scriptUses } from "./uses-script";
 
 /** What `text` uses, each as `key entry`, in order. */
 const read = (text: string, path = "a.ts") =>
@@ -768,6 +770,7 @@ describe(scriptUses, () => {
       "eval Object.setPrototypeOf",
       "eval prototype: r",
       'eval Reflect.get(Object, "prototype")',
+      'eval Reflect.get(Object, "prototype")',
       "eval function prototype() {}",
       "eval Object.prototype.y",
       "eval Object.getPrototypeOf",
@@ -1107,6 +1110,56 @@ describe(scriptUses, () => {
       'eval import fsp = require("node:fs/promises");',
       "eval import p = fs.promises;",
       "eval import q = process.getBuiltinModule;",
+    ]);
+  });
+
+  it("reads a shared global handed on, as a built-in module handed on", () => {
+    expect(
+      read(
+        [
+          "const A = Array;",
+          "A.from = f;",
+          "const J = globalThis.JSON;",
+          "((a) => {})(Reflect);",
+          "x.map(String).filter(Boolean);",
+          "Array.from(files, String);",
+          "Array.isArray(x);",
+          "x instanceof Error;",
+          "new Map();",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "eval A = Array",
+      "eval J = globalThis.JSON",
+      "eval ((a) => {})(Reflect)",
+    ]);
+  });
+
+  it("knows every built-in module the runtime has, and refuses one it doesn't", () => {
+    expect(
+      builtinModules.filter(
+        (module) =>
+          !isClassified(module) ||
+          (!module.includes(":") &&
+            module !== "bun" &&
+            !isClassified(`node:${module}`)),
+      ),
+    ).toEqual([]);
+    expect(
+      read(
+        [
+          'import { ClientRequest } from "node:_http_client";',
+          'import { open } from "inspector/promises";',
+          "open();",
+          'import { lookup } from "node:dns";',
+          'import x from "node:not-a-module";',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "network",
+      "eval open()",
+      "network",
+      'eval import x from "node:not-a-module";',
     ]);
   });
 });

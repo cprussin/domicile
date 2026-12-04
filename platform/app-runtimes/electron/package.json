@@ -173,6 +173,12 @@
         },
         "why": "The node-module-hooks onLoad hook: loads each listed .js/.mjs script with its node:module imports pointed at domicile:node-module. The contents are the file's own text with only that specifier changed; it adds no code."
       },
+      "createNet(globalThis.WebSocket)": {
+        "files": {
+          "src/electron/net.test.ts": 1
+        },
+        "why": "Test: builds the net module on the runtime's own WebSocket, as main does, to test it. It runs only in this test."
+      },
       "default: fs": {
         "files": {
           "src/main.ts": 1
@@ -193,9 +199,51 @@
       },
       "expect.any(Function)": {
         "files": {
-          "src/electron/page-events.test.ts": 1
+          "src/electron/page-events.test.ts": 2
         },
         "why": "Test only: a matcher that a value is a function; nothing is run."
+      },
+      "expect(() => boxWindow({}, windows())).toThrow(TypeError)": {
+        "files": {
+          "src/electron/message-boxes.test.ts": 1
+        },
+        "why": "Test: hands a built-in error constructor to bun:test's matcher, which only checks what the call throws against it. It runs only in this test."
+      },
+      "expect(() => child.setParentWindow(child)).toThrow(TypeError)": {
+        "files": {
+          "src/electron/page-calls.test.ts": 1
+        },
+        "why": "Test: hands a built-in error constructor to bun:test's matcher, which only checks what the call throws against it. It runs only in this test."
+      },
+      "expect(() => child.setParentWindow(parent)).toThrow(TypeError)": {
+        "files": {
+          "src/electron/page-calls.test.ts": 1
+        },
+        "why": "Test: hands a built-in error constructor to bun:test's matcher, which only checks what the call throws against it. It runs only in this test."
+      },
+      "expect(() => new BrowserWindow({ modal: true, parent })).toThrow(TypeError)": {
+        "files": {
+          "src/electron/page-calls.test.ts": 1
+        },
+        "why": "Test: hands a built-in error constructor to bun:test's matcher, which only checks what the call throws against it. It runs only in this test."
+      },
+      "expect(await failed).toBeInstanceOf(Error)": {
+        "files": {
+          "src/electron/net.test.ts": 1
+        },
+        "why": "Test: hands a built-in constructor to bun:test's matcher, which only checks the value's prototype chain against it. It runs only in this test."
+      },
+      "expect(error).toBeInstanceOf(Error)": {
+        "files": {
+          "src/electron/navigation.test.ts": 1
+        },
+        "why": "Test: hands a built-in constructor to bun:test's matcher, which only checks the value's prototype chain against it. It runs only in this test."
+      },
+      "expect(heard[0]?.[1]).toBeInstanceOf(Error)": {
+        "files": {
+          "src/electron/page-events.test.ts": 1
+        },
+        "why": "Test: hands a built-in constructor to bun:test's matcher, which only checks the value's prototype chain against it. It runs only in this test."
       },
       "Function.prototype": {
         "files": {
@@ -318,6 +366,12 @@
         },
         "why": "The node-module-hooks plugin's setup, written out in its Bun.plugin call: a virtual domicile:node-module whose exports are node:module plus registerHooks (an object, not code), and an onLoad hook for each listed script, kept only if it is a .js or .mjs path (copied to plain strings first), whose contents are the file's own text with only its node:module specifier changed."
       },
+      "spyOn(console, \"error\")": {
+        "files": {
+          "src/electron/safe-storage.test.ts": 1
+        },
+        "why": "Test: bun:test's spyOn swaps console.error for a mock to check or silence what is logged, and restores it after. It runs only in this test."
+      },
       "WITH_HOOKS: WITH_HOOKS = \"domicile:node-module\"": {
         "files": {
           "src/module-hooks.ts": 1
@@ -353,7 +407,7 @@
     "network": {
       "files": {
         "scripts/electron-surface.ts": 2,
-        "src/electron/net.ts": 3,
+        "src/electron/net.ts": 4,
         "src/electron/protocol.ts": 2,
         "src/electron/session.ts": 1,
         "src/electron/web-socket.ts": 1,
@@ -361,7 +415,7 @@
         "src/main.ts": 2,
         "src/wayland-bell.ts": 1
       },
-      "why": "src/electron/net.ts, session.ts, web-socket.ts and protocol.ts, and src/main.ts handing them WebSocket, are Electron's net, session.fetch and WebSocket APIs, which an app calls to reach its own servers; protocol.ts also serves a file an app's handler names, which Bun.file fetches when it is an s3:// URL. src/engine.ts and src/wayland-bell.ts connect to local Unix sockets: the engine's and the compositor's. scripts/electron-surface.ts is a maintenance script that reads Electron's release list from npm."
+      "why": "src/electron/net.ts, session.ts, web-socket.ts and protocol.ts, and src/main.ts handing them WebSocket, are Electron's net, session.fetch and WebSocket APIs, which an app calls to reach its own servers (net.ts also resolves a host name with node:dns for net.resolveHost); protocol.ts also serves a file an app's handler names, which Bun.file fetches when it is an s3:// URL. src/engine.ts and src/wayland-bell.ts connect to local Unix sockets: the engine's and the compositor's. scripts/electron-surface.ts is a maintenance script that reads Electron's release list from npm."
     },
     "programs": {
       "{}": {
