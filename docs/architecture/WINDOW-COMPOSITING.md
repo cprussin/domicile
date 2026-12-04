@@ -416,6 +416,11 @@ GBM buffer and submits that (`uploads.rs`, `shm_upload.rs`).
     frame.
   - The engine holds the surface's later submits behind a fenced one
     (`surface_submits.cc`), so frames reach viz in commit order.
+- **A buffer goes back only once viz's GPU drew from it.** Viz returns a
+  buffer with a sync token that passes when its last draw is issued. Without
+  GPU fences, a read's `EndAccess` (patch 0313) waits on the GPU, so the token
+  passes only once the draw is done; otherwise the compositor's next copy into
+  the buffer tears a draw still queued.
 - **The copy waits for the GPU on the Wayland thread** with an older engine,
   or a driver that cannot export a sync_file (no
   `EGL_ANDROID_native_fence_sync`).
