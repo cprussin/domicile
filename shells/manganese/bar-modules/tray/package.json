@@ -51,7 +51,33 @@
   "license": "MIT",
   "name": "@domicile-desktop/manganese-bar-module-tray",
   "policy": {
+    "eval": {
+      "Object.defineProperties(HTMLElement.prototype, { contentHeight: { configurable: true, value: 0 }, contentWidth: { configurable: true, value: 0 }, loading: { configurable: true, value: false }, })": {
+        "files": {
+          "src/extensions/ExtensionAction.test.tsx": 1
+        },
+        "why": "Test only: gives every element the engine view's contentHeight, contentWidth and loading as plain values, as a fresh view has them."
+      },
+      "Reflect.deleteProperty(HTMLElement.prototype, name)": {
+        "files": {
+          "src/extensions/ExtensionAction.test.tsx": 1
+        },
+        "why": "Test only: deletes the view state (contentHeight, contentWidth, loading) a test gave every element."
+      },
+      "spyOn(console, \"error\")": {
+        "files": {
+          "src/TrayIcon.test.tsx": 2
+        },
+        "why": "Test: bun:test's spyOn swaps console.error for a mock to check or silence what is logged, and restores it after. It runs only in this test."
+      }
+    },
     "layer": "manganese",
+    "network": {
+      "files": {
+        "src/TrayIconsMenu.tsx": 1
+      },
+      "why": "Opens a tray item's own options page in a browser window when the user picks Options in its menu (TrayIconsMenu.tsx)."
+    },
     "programs": {
       "domicile-settings": {
         "files": {
