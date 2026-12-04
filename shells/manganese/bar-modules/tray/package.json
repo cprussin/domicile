@@ -63,6 +63,12 @@
           "src/extensions/ExtensionAction.test.tsx": 1
         },
         "why": "Test only: deletes the view state (contentHeight, contentWidth, loading) a test gave every element."
+      },
+      "spyOn(console, \"error\")": {
+        "files": {
+          "src/TrayIcon.test.tsx": 2
+        },
+        "why": "Test: bun:test's spyOn swaps console.error for a mock to check or silence what is logged, and restores it after. It runs only in this test."
       }
     },
     "layer": "manganese",

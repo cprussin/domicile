@@ -121,6 +121,12 @@
           "src/Shell.test.tsx": 2
         },
         "why": "Test only: stubs getAnimations with a fixed list, then puts the original back."
+      },
+      "spyOn(console, \"error\")": {
+        "files": {
+          "src/shader-effects/useShaderEffects.test.ts": 2
+        },
+        "why": "Test: bun:test's spyOn swaps console.error for a mock to check or silence what is logged, and restores it after. It runs only in this test."
       }
     }
   },

@@ -162,6 +162,13 @@
           "src/pandacss-preset.test.ts": 1
         },
         "why": "Test only: loads each package's panda config from the checkout to check it uses the preset."
+      },
+      "spyOn(console, \"error\")": {
+        "files": {
+          "src/Popover/Popover.test.tsx": 2,
+          "src/usePictureUrl/usePictureUrl.test.ts": 1
+        },
+        "why": "Test: bun:test's spyOn swaps console.error for a mock to check or silence what is logged, and restores it after. It runs only in this test."
       }
     },
     "layer": "ui-kit"

@@ -236,10 +236,15 @@ const WORKER_THREADS = new Set(
 const NATIVE = new Set([
   "bun:ffi",
   "bun:sqlite",
-  ...["inspector", "module", "sqlite", "vm", "wasi"].flatMap((name) => [
-    name,
-    `node:${name}`,
-  ]),
+  ...[
+    "inspector",
+    "inspector/promises",
+    "module",
+    "repl",
+    "sqlite",
+    "vm",
+    "wasi",
+  ].flatMap((name) => [name, `node:${name}`]),
 ]);
 /** What a native module exports that loads nothing: `module`'s lists of Node's own. */
 const HARMLESS = new Set(["builtinModules", "isBuiltin"]);
@@ -374,10 +379,107 @@ const PLAIN_SPECIFIER =
 const PROCESS = new Set(["process", "node:process"]);
 /** Modules whose import reaches the network. */
 const NETWORK_MODULES = new Set(
-  ["net", "http", "https", "http2", "dgram", "tls", "undici", "ws"].flatMap(
-    (name) => [name, `node:${name}`],
-  ),
+  [
+    "_http_agent",
+    "_http_client",
+    "_http_common",
+    "_http_incoming",
+    "_http_outgoing",
+    "_http_server",
+    "_tls_common",
+    "_tls_wrap",
+    "dgram",
+    "dns",
+    "dns/promises",
+    "http",
+    "http2",
+    "https",
+    "net",
+    "tls",
+    "undici",
+    "ws",
+  ].flatMap((name) => [name, `node:${name}`]),
 );
+/**
+ * Package names Bun answers with its own network modules even when no
+ * dependency is installed (`node-fetch` is its `fetch`).
+ */
+const BUN_NETWORK_ALIASES = new Set([
+  "@vercel/fetch",
+  "isomorphic-fetch",
+  "node-fetch",
+]);
+/**
+ * Whether importing `module` reaches the network: a network module, a name
+ * Bun aliases to one, or a path inside `ws`, `undici` or Next's compiled
+ * copies of them (`ws/lib/websocket`, `next/dist/compiled/undici`).
+ */
+const isNetworkModule = (module: string): boolean =>
+  NETWORK_MODULES.has(module) ||
+  BUN_NETWORK_ALIASES.has(module) ||
+  /^(?:ws|undici|next\/dist\/compiled)\//u.test(module);
+/**
+ * Built-in modules reviewed as reaching none of the capabilities: their
+ * imports need no entry. A built-in module on no list is `eval`, so one a
+ * runtime upgrade adds is refused until it is reviewed.
+ */
+const HARMLESS_MODULES = new Set([
+  "bun:test",
+  ...[
+    "_stream_duplex",
+    "_stream_passthrough",
+    "_stream_readable",
+    "_stream_transform",
+    "_stream_wrap",
+    "_stream_writable",
+    "assert",
+    "assert/strict",
+    "async_hooks",
+    "buffer",
+    "console",
+    "constants",
+    "crypto",
+    "diagnostics_channel",
+    "domain",
+    "events",
+    "fs",
+    "fs/promises",
+    "os",
+    "path",
+    "path/posix",
+    "path/win32",
+    "perf_hooks",
+    "punycode",
+    "querystring",
+    "readline",
+    "readline/promises",
+    "stream",
+    "stream/consumers",
+    "stream/promises",
+    "stream/web",
+    "string_decoder",
+    "sys",
+    "timers",
+    "timers/promises",
+    "trace_events",
+    "tty",
+    "url",
+    "util",
+    "util/types",
+    "v8",
+    "zlib",
+  ].flatMap((name) => [name, `node:${name}`]),
+]);
+
+/** Whether a built-in module is on one of the reader's lists. */
+export const isClassified = (module: string): boolean =>
+  HARMLESS_MODULES.has(module) ||
+  isNetworkModule(module) ||
+  WORKER_THREADS.has(module) ||
+  CHILD_PROCESS.has(module) ||
+  PROCESS.has(module) ||
+  module === "bun" ||
+  isNative(module);
 /** Globals that reach the network. */
 const NETWORK_GLOBALS = new Set([
   "EventSource",
@@ -1143,7 +1245,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
     if (!PLAIN_SPECIFIER.test(module)) {
       // Code from a place no reader follows: a URL, data, or a file anywhere.
       uses.push({ at: node.start, entry: source(node), key: "eval" });
-    } else if (NETWORK_MODULES.has(module)) {
+    } else if (isNetworkModule(module)) {
       uses.push({ at: node.start, key: "network" });
     } else if (WORKER_THREADS.has(module)) {
       uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
@@ -1160,6 +1262,9 @@ export const scriptUses = (path: string, text: string): Use[] => {
       handedOn("process", node, { key: "", parent: undefined });
     } else if (!bound && module === "bun") {
       handedOn("Bun", node, { key: "", parent: undefined });
+    } else if (isBuiltinModule(module) && !isClassified(module)) {
+      // A built-in module no one has reviewed: refused until it is listed.
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
     }
   };
 
@@ -1393,6 +1498,15 @@ export const scriptUses = (path: string, text: string): Use[] => {
         ((whole && !memberOf) || PROCESS_NATIVE.has(from.name))
       ) {
         handedOn("process", node, place);
+      } else if (
+        from !== undefined &&
+        PROCESS.has(from.source) &&
+        !whole &&
+        (RETURNS_EMITTER.has(from.name) || !PROCESS_MEMBERS.has(from.name))
+      ) {
+        // `import { off } from "node:process"`, which returns `process`
+        // unbound too; or a member no review cleared.
+        uses.push({ at: node.start, entry: source(node), key: "eval" });
       }
     }
   };
@@ -1863,6 +1977,44 @@ export const scriptUses = (path: string, text: string): Use[] => {
     );
   };
 
+
+  /**
+   * A member of `process`, by a fail-closed list: one no rule reads and no
+   * review cleared (`loadEnvFile`, which sets variables from a file) is
+   * `eval`. Its listener methods return `process` itself, so they pass only
+   * as a call whose result is dropped: `process.on("exit", f);`.
+   */
+  const processMember = (
+    node: Node,
+    property: string | undefined,
+    place: Place,
+  ) => {
+    const name = property ?? "";
+    if (RETURNS_EMITTER.has(name)) {
+      if (
+        !(
+          place.parent?.type === "CallExpression" &&
+          place.key === "callee" &&
+          place.grand?.type === "ExpressionStatement"
+        )
+      ) {
+        // `const p = process.on("x", f)`, ``process.off`x` ``: `process`
+        // handed on.
+        uses.push({
+          at: node.start,
+          entry: source(place.parent ?? node),
+          key: "eval",
+        });
+      }
+    } else if (
+      !PROCESS_MEMBERS.has(name) &&
+      !PROCESS_NATIVE.has(name) &&
+      name !== "execve"
+    ) {
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    }
+  };
+
   /** Uses a member access makes. */
   const member = (node: Node, place: Place) => {
     if (file.counted.has(node)) {
@@ -1881,6 +2033,23 @@ export const scriptUses = (path: string, text: string): Use[] => {
       // `build.onLoad.call(build, …)`, `const h = build.onLoad`: a plugin
       // hook reached other than by calling it, so its call isn't read.
       uses.push({ at: node.start, entry: source(node), key: "eval" });
+    }
+    if (
+      property === "valueOf" ||
+      (property === "species" && named === "Symbol" && global("Symbol"))
+    ) {
+      // `import.meta.valueOf()`, `Array[Symbol.species]`: the object itself,
+      // under a name no rule follows.
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    }
+    const processFrom = importOf(object);
+    if (
+      (named === "process" && isGlobal(object, objectPath, "process")) ||
+      (processFrom !== undefined &&
+        PROCESS.has(processFrom.source) &&
+        (processFrom.name === "*" || processFrom.name === "default"))
+    ) {
+      processMember(node, property, place);
     }
     if (
       property === "getBuiltinModule" &&
@@ -2290,13 +2459,9 @@ export const scriptUses = (path: string, text: string): Use[] => {
       }
       case "CallExpression":
         return loadsBuiltIn(bare);
-      case "AwaitExpression": {
-        const awaited = unwrap(child(bare, "argument"));
-        return (
-          awaited?.type === "ImportExpression" &&
-          isBuiltinModule(stringOf(child(awaited, "source")) ?? "")
-        );
-      }
+      case "AwaitExpression":
+        // `await import("node:fs")`, and `await fs`, which is `fs` itself.
+        return isModuleObject(child(bare, "argument"));
       case "ImportExpression":
         return isBuiltinModule(stringOf(child(bare, "source")) ?? "");
       case "MemberExpression":
@@ -2310,16 +2475,79 @@ export const scriptUses = (path: string, text: string): Use[] => {
   };
 
   /**
+   * Whether `node` is one of the runtime's shared globals by its own name, as
+   * nothing in the file binds it (`Array`, `globalThis.JSON`). Handed on, it
+   * can be written by a name no rule reads (`const A = Array; A.from = f`).
+   * `Bun` and `process` have rules of their own.
+   */
+  const isSharedGlobal = (node: Node): boolean => {
+    const bare = unwrap(node);
+    let name: string | undefined;
+    if (bare?.type === "AwaitExpression") {
+      // `await Array` is `Array`.
+      const awaited = child(bare, "argument");
+      return awaited !== undefined && isSharedGlobal(awaited);
+    } else if (bare?.type === "Identifier") {
+      name = nameOf(bare);
+    } else if (bare?.type === "MemberExpression") {
+      const object = unwrap(child(bare, "object"));
+      if (isGlobalObject(object)) {
+        name = memberName(bare);
+      } else if (
+        object !== undefined &&
+        NAMESPACES.has(
+          stringField(object, "name") ?? memberName(object) ?? "",
+        ) &&
+        isSharedGlobal(object)
+      ) {
+        // `Intl.Collator`, `WebAssembly.Module`: shared like their parent.
+        return true;
+      }
+    }
+    return (
+      name !== undefined &&
+      name !== "Bun" &&
+      name !== "process" &&
+      SHARED.has(name) &&
+      !PLAIN_FUNCTIONS.has(name) &&
+      (bare?.type === "MemberExpression" ||
+        (bare !== undefined && global(name) && !file.locals.has(bare)))
+    );
+  };
+
+  /**
    * A built-in module, or a member of one, handed on: bound to a name,
    * destructured, passed, returned or awaited into a binding. Its writer
    * then reaches it by a name no rule reads (`const p = fs.promises;
    * p.readFile = f`), so the hand-off is `eval`, as `process` handed on is.
    * Reading a member of it or calling it is not a hand-off.
    */
+  /** A shared global's own name: `Symbol` for `Symbol` or `globalThis.Symbol`. */
+  const sharedName = (node: Node): string => {
+    const bare = unwrap(node);
+    return bare?.type === "MemberExpression"
+      ? (memberName(bare) ?? "")
+      : (stringField(bare, "name") ?? "");
+  };
+
   const builtInHandedOn = (node: Node, place: Place) => {
     const { key, parent } = place;
+    const shared = isSharedGlobal(node);
     if (
-      !isModuleObject(node) ||
+      (!shared && !isModuleObject(node)) ||
+      (shared &&
+        ((CONVERTERS.has(stringField(unwrap(node), "name") ?? "") &&
+          parent?.type === "CallExpression" &&
+          key === "arguments") ||
+          (parent?.type === "BinaryExpression" &&
+            stringField(parent, "operator") === "instanceof" &&
+            key === "right") ||
+          // `class E extends Error`: the class's own members are its own.
+          (parent?.type?.startsWith("Class") === true &&
+            key === "superClass") ||
+          ((parent?.type === "TSEnumMember" ||
+            parent?.type === "TSModuleDeclaration") &&
+            key === "id"))) ||
       // A member of the module, read; but `import(…).then(f)` hands it to `f`.
       (parent?.type === "MemberExpression" &&
         key === "object" &&
@@ -2330,7 +2558,8 @@ export const scriptUses = (path: string, text: string): Use[] => {
         place.grand?.type === "ObjectExpression") ||
       (parent?.type === "VariableDeclarator" &&
         key === "init" &&
-        readsOnlyFunctions(child(parent, "id"))) ||
+        readsOnlyFunctions(child(parent, "id")) &&
+        !(shared && takesObjects(sharedName(node), child(parent, "id")))) ||
       (parent?.type === "AwaitExpression" && key === "argument") ||
       (parent?.type === "TaggedTemplateExpression" && key === "tag") ||
       parent?.type === "ExpressionStatement" ||
@@ -2575,12 +2804,24 @@ export const scriptUses = (path: string, text: string): Use[] => {
         // `import cp = require("child_process")`, which hands the module on.
         const reference = child(node, "moduleReference");
         const module = stringField(child(reference, "expression"), "value");
-        if (
-          reference?.type === "TSExternalModuleReference" &&
-          module !== undefined &&
-          node.importKind !== "type"
+        if (node.importKind === "type") {
+          break;
+        } else if (
+          reference?.type !== "TSExternalModuleReference" ||
+          module === undefined
         ) {
+          // `import p = fs.promises`: an alias by a name no rule follows.
+          uses.push({ at: node.start, entry: source(node), key: "eval" });
+        } else {
           imported(node, module, false);
+          if (
+            place.parent?.type === "ExportNamedDeclaration" &&
+            isBuiltinModule(module)
+          ) {
+            // `export import fsp = require("node:fs/promises")`: the module
+            // handed on to whichever file imports this one.
+            uses.push({ at: node.start, entry: source(node), key: "eval" });
+          }
         }
         break;
       }
@@ -2922,6 +3163,93 @@ const WRITERS = new Set([
  * A built-in module's members that are objects of the module's own, whose
  * members other files call: `fs.promises`, `path.posix`, `module.default`.
  */
+/**
+ * Shared globals handed to a call only to convert or test values
+ * (`.map(String)`, `.filter(Boolean)`): nothing reads their own members.
+ */
+/**
+ * Shared globals that are plain functions nothing reads a member of, so one
+ * handed on can't be changed for another file (`.map(encodeURIComponent)`).
+ */
+const PLAIN_FUNCTIONS = new Set([
+  "atob",
+  "btoa",
+  "decodeURIComponent",
+  "encodeURIComponent",
+  "escape",
+  "fetch",
+  "isFinite",
+  "isNaN",
+  "parseFloat",
+  "parseInt",
+  "queueMicrotask",
+  "structuredClone",
+  "unescape",
+]);
+/** Shared globals whose members are shared objects of their own. */
+const NAMESPACES = new Set(["Intl", "WebAssembly"]);
+/**
+ * `process`'s `EventEmitter` methods, which return `process` itself, so a
+ * name for their result is a name for `process`.
+ */
+const RETURNS_EMITTER = new Set([
+  "addListener",
+  "off",
+  "on",
+  "once",
+  "prependListener",
+  "prependOnceListener",
+  "removeAllListeners",
+  "removeListener",
+  "setMaxListeners",
+]);
+/**
+ * `process` members reviewed as reaching no capability, or read by a rule
+ * of their own (`env`). Any other is `eval`. Electron's own (`type`,
+ * `resourcesPath`, `parentPort`) are data or its message port.
+ */
+const PROCESS_MEMBERS = new Set([
+  "abort",
+  "arch",
+  "argv",
+  "argv0",
+  "contextIsolated",
+  "cpuUsage",
+  "cwd",
+  "emit",
+  "emitWarning",
+  "env",
+  "execPath",
+  "exit",
+  "exitCode",
+  "getegid",
+  "geteuid",
+  "getgid",
+  "getuid",
+  "hrtime",
+  "isMainFrame",
+  "kill",
+  "listenerCount",
+  "memoryUsage",
+  "nextTick",
+  "parentPort",
+  "pid",
+  "platform",
+  "ppid",
+  "resourcesPath",
+  "send",
+  "stderr",
+  "stdin",
+  "stdout",
+  "title",
+  "type",
+  "uptime",
+  "version",
+  "versions",
+]);
+/** Well-known symbols that hand back the object they are read off. */
+const SELF_SYMBOLS = new Set(["species"]);
+const CONVERTERS = new Set(["Boolean", "Number", "String"]);
 const MODULE_OBJECTS = new Set(["default", "posix", "promises", "win32"]);
 /** What a re-export hands on of a built-in module: itself, or one of its objects. */
 const MODULE_HANDLES = new Set([...MODULE_OBJECTS, "*"]);
@@ -2931,6 +3259,21 @@ const MODULE_HANDLES = new Set([...MODULE_OBJECTS, "*"]);
  * them one of its own objects (`const { Readable } = await import(…)`), so
  * no name it binds is the module, or an object in it.
  */
+/**
+ * Whether destructuring a shared global takes an object off it rather than
+ * a function: `species` off `Symbol` (which hands back the object it is read
+ * off), or any member of `Intl` or `WebAssembly`.
+ */
+const takesObjects = (name: string, pattern: Node | undefined): boolean =>
+  NAMESPACES.has(name) ||
+  (name === "Symbol" &&
+    children(pattern, "properties").some(
+      (property) =>
+        property?.type !== "Property" ||
+        property.computed === true ||
+        SELF_SYMBOLS.has(keyName(property) ?? ""),
+    ));
+
 const readsOnlyFunctions = (pattern: Node | undefined): boolean =>
   pattern?.type === "ObjectPattern" &&
   children(pattern, "properties").every(
