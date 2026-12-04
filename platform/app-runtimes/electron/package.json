@@ -40,9 +40,10 @@
         "files": {
           "src/electron/browser-window.ts": 1,
           "src/electron/utility-process.ts": 1,
-          "src/main.ts": 1
+          "src/main.ts": 3,
+          "src/utility-process-child.ts": 1
         },
-        "why": "Hands an Electron app its environment: the app's own process.env, passed whole to the windows and utility processes it starts, as Electron does (browser-window.ts, utility-process.ts, main.ts)."
+        "why": "Hands an Electron app its environment: the app's own process.env, passed whole to the windows and utility processes it starts, as Electron does (browser-window.ts, utility-process.ts, main.ts). main.ts and utility-process-child.ts also give the app's process Electron's members (Object.assign onto process: type, parentPort, versions), and main.ts hands process to keepRunningOnUncaughtErrors, which only listens for its uncaught-error events."
       },
       "DBUS_SESSION_BUS_ADDRESS": {
         "files": {
@@ -154,6 +155,19 @@
         },
         "why": "Test only: reads a function's source text with Function.prototype.toString; nothing is run."
       },
+      "import Module from \"node:module\";": {
+        "files": {
+          "src/main.ts": 1,
+          "src/utility-process-child.ts": 1
+        },
+        "why": "Hands Node's module loader to createRegisterHooks (module-hooks.ts), so an app's require('electron') and its other imports resolve to this runtime, in the main process (main.ts) and in a utility process (utility-process-child.ts)."
+      },
+      "import Module, { isBuiltin } from \"node:module\";": {
+        "files": {
+          "src/module-hooks.ts": 1
+        },
+        "why": "module-hooks.ts: registers the resolve hooks that map an app's require('electron') to this runtime, and tells Node's own modules apart with isBuiltin. It loads nothing itself."
+      },
       "import(modulePath)": {
         "files": {
           "src/utility-process-child.ts": 1
@@ -165,6 +179,24 @@
           "src/main.ts": 1
         },
         "why": "Loads the Electron app's main script, named by its package.json, from the app's own files."
+      },
+      "keepRunningOnUncaughtErrors(process, (text) => { say(Priority.Error, `electron-host: ${text}`); })": {
+        "files": {
+          "src/main.ts": 1
+        },
+        "why": "Hands the main process to uncaught-errors.ts, which only adds uncaughtException and unhandledRejection listeners to it, so the app runs on past an error as Electron's main process does."
+      },
+      "Object.assign(process, { parentPort, type: \"utility\" })": {
+        "files": {
+          "src/utility-process-child.ts": 1
+        },
+        "why": "Gives a utility process Electron's process.parentPort and process.type, as Electron's own utility processes have them. It writes two values onto process and loads nothing."
+      },
+      "Object.assign(process, electronProcess(mirror))": {
+        "files": {
+          "src/main.ts": 1
+        },
+        "why": "Adds Electron's process members (electron/process.ts: type, resourcesPath and the like) to the app's main process, as Electron's own main process has them. It writes plain values onto process and loads nothing."
       },
       "window.webContents.executeJavaScript(\"1\")": {
         "files": {

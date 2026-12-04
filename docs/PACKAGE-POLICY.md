@@ -83,9 +83,9 @@ Generated from the code, except for each entry's `why` and each address's
 | Key | Entry |
 |---|---|
 | `env` | An environment variable it reads: `process.env.HOME`, `std::env::var("HOME")`, `getenv("HOME")`, or one cargo compiles in, `env!("CARGO_PKG_VERSION")`. A path to a process's `environ` (`/proc/self/environ`, `/proc/<pid>/environ`, or one joined with `"environ"`) and C's or libc's `environ` read every variable, as `{}`. |
-| `programs` | A program it starts, first in its argv: `Bun.spawn(["git", …])`, a desktop's `processes.run(["pactl", …])`, `Command::new("curl")`. |
-| `eval` | Code it runs from a string, by the call itself: `eval(…)`, `Function(…)`, `executeJavaScript(…)`, a string to `setTimeout`, `import()` of a computed path, or a native library loaded by the call itself: `libloading::Library::new(…)`, `dlopen(…)`, `base::LoadNativeLibrary(…)`. |
-| `globals` | A global it reaches by a computed name, by the access itself: `globalThis[name]`. |
+| `programs` | A program it starts, first in its argv: `Bun.spawn(["git", …])`, a desktop's `processes.run(["pactl", …])`, `Command::new("curl")`. `child_process` or `cluster` reached without binding a name, by `import()`, `require` or a re-export, is `{}`, and so is a desktop's `processes` reached by `Reflect`. |
+| `eval` | Code it runs from a string, by the call itself: `eval(…)`, `Function(…)`, `executeJavaScript(…)`, a string to `setTimeout`, `import()` of a computed path. Code the reader can't see counts too, by its import or call: `bun:ffi`, `node:vm`, `node:module` (other than only `builtinModules` and `isBuiltin`), `node:wasi`, a `.node` addon, `process.dlopen` and `process.binding`, a module named by a URL or an absolute path, a loader reached other than by calling it (`require.call`, `module.constructor`), and `process` handed on whole (`const p = process`, a destructuring, an argument). Bun handed on whole is `programs` `{}` and `network`. `import.meta.require`, `module.require` and `process.getBuiltinModule` read as `require`. A native library loaded by the call itself counts the same: `libloading::Library::new(…)`, `dlopen(…)`, `dlsym(…)`, `base::LoadNativeLibrary(…)`, or a Rust `extern` block. |
+| `globals` | A global it reaches by a computed name, by the access itself: `globalThis[name]`, or any member whose name is built from parts, such as `d["proc" + "esses"]`. |
 | `network` | Its uses of the network, as one entry: why, and the files using it; where to is `endpoints`. |
 
 Each entry is `{ "files": …, "why": … }`: why the package needs it, and each
