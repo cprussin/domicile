@@ -185,10 +185,9 @@ describe(scriptUses, () => {
     }
     expect(
       read(
-        [
-          'const a = ["kitty"];',
-          "domicile.processes.launch([...a]);",
-        ].join("\n"),
+        ['const a = ["kitty"];', "domicile.processes.launch([...a]);"].join(
+          "\n",
+        ),
         "a.mjs",
       ),
     ).toEqual(["programs kitty"]);
