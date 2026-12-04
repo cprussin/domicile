@@ -334,4 +334,7 @@ echo "the compositor's last words:" >&2
 grep -aE "cast|engine|frame sink|subsurface|ERROR|WARN" "$COMP_LOG" | tail -30 | sed 's/^/  /' >&2
 echo "the client said:" >&2
 tail -5 "$CLI_LOG" | sed 's/^/  /' >&2
+# Last, since the runner keeps only a log's tail.
+echo "the verdict ($MODE_READ): $FAILURE" >&2
+echo "measured: $MEASURED (mode frames with-the-bubble stripe-tops off torn)" >&2
 exit 1
