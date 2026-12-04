@@ -126,8 +126,29 @@ type Place = {
 
 /** Modules whose import starts programs. */
 const CHILD_PROCESS = new Set(["child_process", "node:child_process"]);
-/** Modules whose import runs code on another thread. */
-const WORKER_THREADS = new Set(["worker_threads", "node:worker_threads"]);
+/** Modules whose import runs code on another thread or process. */
+const WORKER_THREADS = new Set(
+  ["cluster", "worker_threads"].flatMap((name) => [name, `node:${name}`]),
+);
+/**
+ * Modules whose import runs code no reader sees: native code (`bun:ffi`), a
+ * module loader that takes any path (`module`'s `createRequire`), or a
+ * string as code (`vm`). A `.node` native addon is the same.
+ */
+const NATIVE = new Set([
+  "bun:ffi",
+  ...["module", "vm", "wasi"].flatMap((name) => [name, `node:${name}`]),
+]);
+/** What a native module exports that loads nothing: `module`'s lists of Node's own. */
+const HARMLESS = new Set(["builtinModules", "isBuiltin"]);
+/** `Reflect` functions that reach a member by a name given as a value. */
+const REFLECTS = new Set([
+  "Reflect.get",
+  "Reflect.getOwnPropertyDescriptor",
+  "Reflect.has",
+]);
+/** `process` members that load native code. */
+const PROCESS_NATIVE = new Set(["_linkedBinding", "binding", "dlopen"]);
 /** Modules whose import reads the environment. */
 const PROCESS = new Set(["process", "node:process"]);
 /** Modules whose import reaches the network. */
@@ -202,6 +223,30 @@ export const scriptUses = (path: string, text: string): Use[] => {
     }
   };
 
+  /**
+   * Whether `node` builds a string from pieces, as `"proc" + "esses"` or a
+   * template with a substitution: a name made so a reader can't see it.
+   */
+  const builtString = (node: Node | undefined): boolean => {
+    const bare = unwrap(node);
+    switch (bare?.type) {
+      case "TemplateLiteral":
+        return children(bare, "expressions").length > 0;
+      case "BinaryExpression":
+        return (
+          bare.operator === "+" &&
+          [child(bare, "left"), child(bare, "right")].some(
+            (side) =>
+              stringOf(side) !== undefined ||
+              builtString(side) ||
+              unwrap(side)?.type === "TemplateLiteral",
+          )
+        );
+      default:
+        return false;
+    }
+  };
+
   /** The program an argv `node` starts, or `{}`. */
   const programOf = (node: Node | undefined, depth = 0): string => {
     const first = elementsOf(node)?.[0];
@@ -270,9 +315,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
     const bare = unwrap(node);
     return (
       (bare?.type === "Identifier" && bare.name === "processes") ||
-      (bare?.type === "MemberExpression" &&
-        bare.computed !== true &&
-        stringField(child(bare, "property"), "name") === "processes")
+      (bare?.type === "MemberExpression" && memberName(bare) === "processes")
     );
   };
 
@@ -370,9 +413,16 @@ export const scriptUses = (path: string, text: string): Use[] => {
     ) {
       uses.push({ at: node.start, entry: source(node), key: "eval" });
     } else if (
-      named === "Reflect.get" &&
+      REFLECTS.has(named) &&
       global("Reflect") &&
-      GLOBAL_OBJECTS.has(pathOf(first)?.join(".") ?? "")
+      stringOf(children(node, "arguments")[1]) === "processes"
+    ) {
+      uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+    } else if (
+      REFLECTS.has(named) &&
+      global("Reflect") &&
+      (GLOBAL_OBJECTS.has(pathOf(first)?.join(".") ?? "") ||
+        builtString(children(node, "arguments")[1]))
     ) {
       uses.push({ at: node.start, entry: source(node), key: "globals" });
     } else if (named === "require" && global("require")) {
@@ -380,7 +430,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
       if (module === undefined) {
         uses.push({ at: node.start, entry: source(node), key: "eval" });
       } else {
-        imported(node, module);
+        imported(node, module, false);
       }
     } else {
       const from = importOf(callee) ?? importOf(child(callee, "object"));
@@ -400,12 +450,43 @@ export const scriptUses = (path: string, text: string): Use[] => {
     }
   };
 
-  /** Uses an import of `module` at `node` makes. */
-  const imported = (node: Node, module: string) => {
+  /** Whether the static import `node` binds only names that load nothing. */
+  const onlyHarmless = (node: Node): boolean => {
+    const specifiers = children(node, "specifiers");
+    return (
+      specifiers.length > 0 &&
+      specifiers.every(
+        (specifier) =>
+          specifier?.type === "ImportSpecifier" &&
+          HARMLESS.has(
+            stringField(child(specifier, "imported"), "name") ??
+              stringOf(child(specifier, "imported")) ??
+              "",
+          ),
+      )
+    );
+  };
+
+  /**
+   * Uses an import of `module` at `node` makes. `bound` is whether it binds
+   * names this file's reader follows: a static `import`, whose `child_process`
+   * and `process` names each call and read is counted by. A dynamic `import()`,
+   * a `require` or a re-export hands the module on whole, so it counts here.
+   */
+  const imported = (node: Node, module: string, bound: boolean) => {
     if (NETWORK_MODULES.has(module)) {
       uses.push({ at: node.start, key: "network" });
     } else if (WORKER_THREADS.has(module)) {
       uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+    } else if (
+      (NATIVE.has(module) || module.endsWith(".node")) &&
+      !(bound && onlyHarmless(node))
+    ) {
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    } else if (!bound && CHILD_PROCESS.has(module)) {
+      uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+    } else if (!bound && PROCESS.has(module)) {
+      uses.push({ at: node.start, entry: COMPUTED, key: "env" });
     }
   };
 
@@ -451,11 +532,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
         uses.push({ at: node.start, entry, key: "env" });
       }
       file.counted.add(object);
-    } else if (
-      node.computed !== true &&
-      property === "processes" &&
-      !file.started.has(node)
-    ) {
+    } else if (property === "processes" && !file.started.has(node)) {
       uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
     } else if (
       node.computed === true &&
@@ -463,6 +540,13 @@ export const scriptUses = (path: string, text: string): Use[] => {
       global(root) &&
       property === undefined
     ) {
+      uses.push({ at: node.start, entry: source(node), key: "globals" });
+    } else if (
+      node.computed === true &&
+      property === undefined &&
+      builtString(child(node, "property"))
+    ) {
+      // Any object's member by a name built from pieces.
       uses.push({ at: node.start, entry: source(node), key: "globals" });
     } else if (
       property === "fetch" &&
@@ -478,6 +562,12 @@ export const scriptUses = (path: string, text: string): Use[] => {
       global(root)
     ) {
       uses.push({ at: node.start, key: "network" });
+    } else if (
+      root === "process" &&
+      global("process") &&
+      PROCESS_NATIVE.has(property ?? "")
+    ) {
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
     } else if (property === "sendBeacon") {
       uses.push({ at: node.start, key: "network" });
     } else if (root === "Bun" && global("Bun")) {
@@ -544,7 +634,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
           node.importKind !== "type" &&
           node.exportKind !== "type"
         ) {
-          imported(node, module);
+          imported(node, module, node.type === "ImportDeclaration");
         }
         break;
       }
@@ -553,7 +643,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
         if (module === undefined) {
           uses.push({ at: node.start, entry: source(node), key: "eval" });
         } else {
-          imported(node, module);
+          imported(node, module, false);
         }
         break;
       }
