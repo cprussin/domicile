@@ -291,7 +291,9 @@ describe(scriptUses, () => {
       "env {}",
       'eval import("node:process")',
       "eval Bun.plugin({ setup() {} })",
+      "eval setup() {}",
       "eval plugin({ setup() {} })",
+      "eval setup() {}",
       "eval Module.createRequire(import.meta.url)",
       "eval new inspector.Session()",
       'eval (() => {}).constructor("code")',
@@ -894,7 +896,7 @@ describe(scriptUses, () => {
           "export let P: object;",
           "P = Object.getPrototypeOf({});",
           'readFileSync("/proc/self/environ");',
-          'writeFileSync("/proc/self/' + 'mem", b);',
+          ['writeFileSync("/proc/self/', 'mem", b);'].join(""),
         ].join("\n"),
       ),
     ).toEqual([
@@ -910,7 +912,41 @@ describe(scriptUses, () => {
       "globals documentPictureInPicture.requestWindow()",
       "eval Object.getPrototypeOf({})",
       "env {}",
-      'eval "/proc/self/' + 'mem"',
+      ['eval "/proc/self/', 'mem"'].join(""),
+    ]);
+  });
+  it("reads a plugin's setup, path calls that keep a scheme, built /proc paths and exported patterns", () => {
+    expect(
+      read(
+        [
+          'import path from "node:path";',
+          "const p = { setup: (b) => { b.config.footer = s; } };",
+          'const q = { setup(b) { b.module(n, () => ({ contents: s, loader: "js" })); h(b); b.onLoad(f, load); } };',
+          "class R { setup() { g(arguments); } }",
+          'Bun.file(dirname("s3://b/k/x"));',
+          'Bun.file(path.join(d, "x"));',
+          'Bun.file(format({ dir: d, base: "k" }));',
+          'readFileSync(`/proc/${pid}/` + "environ");',
+          ["writeFileSync(`/proc/self/task/${t}/", "mem`, b);"].join(""),
+          "export let { q: P } = { q: {} };",
+          "P = Object.getPrototypeOf({});",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "eval setup: (b) => { b.config.footer = s; }",
+      "eval b.config",
+      'eval setup(b) { b.module(n, () => ({ contents: s, loader: "js" })); h(b); b.onLoad(f, load); }',
+      "eval h(b)",
+      "eval load",
+      "eval b.onLoad(f, load)",
+      "eval setup() { g(arguments); }",
+      "eval g(arguments)",
+      "network",
+      "network",
+      "env {}",
+      "env {}",
+      ["eval `/proc/self/task/${t}/", "mem`"].join(""),
+      "eval Object.getPrototypeOf({})",
     ]);
   });
 });

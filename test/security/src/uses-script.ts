@@ -542,10 +542,12 @@ export const scriptUses = (path: string, text: string): Use[] => {
   const collectExports = (node: Node, place: Place) => {
     if (
       node.type === "VariableDeclarator" &&
-      place.grand?.type === "ExportNamedDeclaration" &&
-      child(node, "id")?.type === "Identifier"
+      place.grand?.type === "ExportNamedDeclaration"
     ) {
-      exported.add(nameOf(child(node, "id")));
+      // `export let P`, `export let { q: P } = …`, `export let [P] = …`.
+      for (const name of patternNames(child(node, "id"))) {
+        exported.add(name);
+      }
     }
     walkChildren(node, place, collectExports);
   };
@@ -673,11 +675,24 @@ export const scriptUses = (path: string, text: string): Use[] => {
         const callee = unwrap(child(bare, "callee"));
         const from =
           importOf(callee) ?? importOf(unwrap(child(callee, "object")));
-        return (
-          (from !== undefined &&
-            (from.source === "node:path" || from.source === "path")) ||
-          (target && bunFileOf(callee) === "file")
-        );
+        if (from?.source === "node:path" || from?.source === "path") {
+          const method =
+            callee?.type === "MemberExpression"
+              ? memberName(callee)
+              : from.name;
+          // `join`, `resolve` and `normalize` collapse `s3://` to `s3:/`;
+          // `dirname`, `format` and the rest keep it, so their every
+          // argument must be local too.
+          return (
+            method === "join" ||
+            method === "resolve" ||
+            method === "normalize" ||
+            children(bare, "arguments").every((argument) =>
+              isLocalFile(argument, false, depth + 1),
+            )
+          );
+        }
+        return target && bunFileOf(callee) === "file";
       }
       case "NewExpression": {
         const [relative, base] = children(bare, "arguments");
@@ -1339,6 +1354,97 @@ export const scriptUses = (path: string, text: string): Use[] => {
     }
   };
 
+  /**
+   * A string's text as built from parts: a template's or a `+` chain's, each
+   * part read at run time standing for one path segment.
+   */
+  const builtText = (node: Node | undefined): string | undefined => {
+    const bare = unwrap(node);
+    if (bare?.type === "TemplateLiteral") {
+      return children(bare, "quasis")
+        .map((quasi) => cooked(quasi) ?? "")
+        .join("x");
+    } else if (bare?.type === "BinaryExpression" && bare.operator === "+") {
+      return `${builtText(child(bare, "left")) ?? "x"}${builtText(child(bare, "right")) ?? "x"}`;
+    }
+    return stringOf(bare);
+  };
+
+  /**
+   * A path to `/proc/…/environ` or `/proc/…/mem` built from parts: a
+   * template's or a `+` chain's text, each part read at run time standing
+   * for one path segment, as in `` `/proc/${pid}/mem` ``.
+   */
+  const procFile = (node: Node) => {
+    const text = builtText(node);
+    if (text === undefined) {
+      return;
+    }
+    if (namesEnviron(text)) {
+      uses.push({ at: node.start, entry: COMPUTED, key: "env" });
+    }
+    if (namesMemory(text)) {
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    }
+  };
+
+  /**
+   * A bundler plugin's `setup`: what it does with `build` runs as the
+   * bundle's code (`build.module`, `build.config.footer`), so the whole
+   * function is the entry. `build` may only call its own methods there, each
+   * with its callback written out; anything else hands it on.
+   */
+  const setup = (node: Node, value: Node | undefined) => {
+    uses.push({ at: node.start, entry: source(node), key: "eval" });
+    const fn = unwrap(value);
+    if (
+      fn?.type !== "ArrowFunctionExpression" &&
+      fn?.type !== "FunctionExpression"
+    ) {
+      return;
+    }
+    const [param] = children(fn, "params");
+    if (param !== undefined && param.type !== "Identifier") {
+      uses.push({ at: param.start, entry: source(param), key: "eval" });
+    }
+    const name = param?.type === "Identifier" ? nameOf(param) : undefined;
+    const plain = fn.type === "FunctionExpression";
+    const look = (inner: Node, at: Place) => {
+      if (
+        inner.type === "Identifier" &&
+        (nameOf(inner) === name || (plain && nameOf(inner) === "arguments")) &&
+        !(at.parent?.type === "MemberExpression" && at.key === "property") &&
+        !(at.parent?.type === "Property" && at.key === "key")
+      ) {
+        handsOnBuild(inner, at);
+      }
+      walkChildren(inner, at, look);
+    };
+    const body = child(fn, "body");
+    if (body !== undefined) {
+      look(body, { key: "body", parent: fn });
+    }
+  };
+
+  /** A use of `build` in a plugin's `setup`, unless it calls its method. */
+  const handsOnBuild = (node: Node, { grand, key, parent }: Place) => {
+    const called =
+      parent?.type === "MemberExpression" &&
+      key === "object" &&
+      grand?.type === "CallExpression" &&
+      unwrap(child(grand, "callee")) === parent;
+    const callback = called ? children(grand, "arguments").at(-1) : undefined;
+    const written =
+      callback?.type === "ArrowFunctionExpression" ||
+      callback?.type === "FunctionExpression";
+    if (!called) {
+      uses.push({ at: node.start, entry: source(parent ?? node), key: "eval" });
+    } else if (callback !== undefined && !written) {
+      // `build.onLoad(filter, load)`: `load` is defined elsewhere.
+      uses.push({ at: node.start, entry: source(callback), key: "eval" });
+    }
+  };
+
   const visit = (node: Node, place: Place): void => {
     switch (node.type) {
       case "ImportDeclaration":
@@ -1412,6 +1518,12 @@ export const scriptUses = (path: string, text: string): Use[] => {
           place.parent?.type === "JSXAttribute" && written !== undefined
             ? decodeEntities(written)
             : written;
+        if (
+          node.type === "TemplateLiteral" &&
+          place.parent?.type !== "BinaryExpression"
+        ) {
+          procFile(node);
+        }
         const regex = node.regex;
         const pattern =
           typeof regex === "object" &&
@@ -1438,6 +1550,17 @@ export const scriptUses = (path: string, text: string): Use[] => {
         }
         break;
       }
+      case "MethodDefinition":
+      case "PropertyDefinition":
+        if (
+          (node.computed === true
+            ? stringOf(child(node, "key"))
+            : stringField(child(node, "key"), "name")) === "setup"
+        ) {
+          // `class P { setup(build) { … } }`, handed to `Bun.plugin`.
+          setup(node, child(node, "value"));
+        }
+        break;
       case "WithStatement":
         // `with (fn) { constructor(s) }`: names the reader can't tell from
         // globals.
@@ -1450,12 +1573,14 @@ export const scriptUses = (path: string, text: string): Use[] => {
       case "TaggedTemplateExpression":
         tagged(node);
         break;
-      case "TemplateElement":
-        if (namesEnviron(cooked(node) ?? "")) {
-          uses.push({ at: node.start, entry: COMPUTED, key: "env" });
-        }
-        if (namesMemory(cooked(node) ?? "")) {
-          uses.push({ at: node.start, entry: COMPUTED, key: "eval" });
+      case "BinaryExpression":
+        if (
+          !(
+            place.parent?.type === "BinaryExpression" &&
+            place.parent.operator === "+"
+          )
+        ) {
+          procFile(node);
         }
         break;
       case "MemberExpression":
@@ -1522,6 +1647,12 @@ export const scriptUses = (path: string, text: string): Use[] => {
         }
         break;
       case "Property":
+        if (
+          place.parent?.type === "ObjectExpression" &&
+          (keyName(node) ?? stringOf(child(node, "key"))) === "setup"
+        ) {
+          setup(node, child(node, "value"));
+        }
         // `const { processes } = …`: the power to start programs, handed on.
         if (
           place.parent?.type === "ObjectPattern" &&
@@ -1619,7 +1750,7 @@ const opensWindow = (node: Node): boolean => {
 
 /** Whether `text` names a process's memory file: `/proc/self/mem`, `/proc/<pid>/mem`. */
 const namesMemory = (text: string): boolean =>
-  /(?:^|\/)proc\/[^/]*\/mem(?!\w)/u.test(text);
+  /(?:^|\/)proc\/(?:[^/]*\/)*mem(?!\w)/u.test(text);
 
 /** Whether `text` spells either. */
 const spellsTrap = (text: string): boolean =>

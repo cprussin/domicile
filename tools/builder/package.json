@@ -74,6 +74,18 @@
           "src/evaluate.ts": 1
         },
         "why": "Scans the shell config the builder just bundled for its export names, to see whether it exports options. That bundle is the shell's own code, which the builder imports next anyway; a macro in it would run under Bun.build first."
+      },
+      "setup: (build) => { build.onLoad({ filter: /\\.css$/ }, () => ({ contents: \"\", loader: \"js\" })); }": {
+        "files": {
+          "src/evaluate.ts": 1
+        },
+        "why": "The builder's noStyles plugin setup, written out here: its one onLoad hook loads a stylesheet as an empty module."
+      },
+      "setup: (build) => { build.onResolve( { filter: FROM_DOMICILE }, ({ importer, path: specifier }) => ({ path: specifier === \"@domicile-desktop/manganese\" ? path.join(manganese, \"src\", \"index.tsx\") : Bun.resolveSync( specifier, isOurs(domicile, importer) ? path.dirname(importer) : manganese, ), }), ); }": {
+        "files": {
+          "src/evaluate.ts": 1
+        },
+        "why": "The builder's fromDomicile plugin setup, written out here: its one onResolve hook maps a Domicile package import to a path under manganese. Paths only, never contents."
       }
     },
     "layer": "sdk",
