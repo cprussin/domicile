@@ -346,14 +346,6 @@
         "kind": "not-fetched",
         "why": "The $schema id of the JSON Schemas the control protocol and config publish. Never fetched."
       }
-    },
-    "eval": {
-      "kind: \"constructor\"": {
-        "files": {
-          "src/portal.test.ts": 1
-        },
-        "why": "Test only: a portal request whose kind is \"constructor\", to check the SDK never takes a kind from an object's own property names. The string is data for the code under test, never a key read off a function."
-      }
     }
   },
   "private": false,
