@@ -51,6 +51,14 @@
   "license": "MIT",
   "name": "@domicile-desktop/manganese-bar-module-tray",
   "policy": {
+    "eval": {
+      "HTMLElement.prototype": {
+        "files": {
+          "src/extensions/ExtensionAction.test.tsx": 2
+        },
+        "why": "Test only: gives every element the engine view's contentHeight, contentWidth and loading, and deletes them after each test."
+      }
+    },
     "layer": "manganese",
     "network": {
       "files": {

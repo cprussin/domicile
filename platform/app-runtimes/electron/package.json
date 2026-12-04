@@ -149,6 +149,12 @@
         },
         "why": "Test only: runs the preload bootstrap's source to check which Electron APIs it covers."
       },
+      "Base.prototype": {
+        "files": {
+          "src/electron/complete.test.ts": 1
+        },
+        "why": "Test only: the stand-in's local base class, completed with it."
+      },
       "Bun.plugin( moduleHooksPlugin( moduleHooks, createRegisterHooks(Module as unknown as Resolver, warn), ), )": {
         "files": {
           "src/main.ts": 1
@@ -204,6 +210,12 @@
         },
         "why": "Hands Node's module loader to createRegisterHooks (module-hooks.ts), so an app's require('electron') and its other imports resolve to this runtime, in the main process (main.ts) and in a utility process (utility-process-child.ts)."
       },
+      "made.prototype": {
+        "files": {
+          "src/main.ts": 1
+        },
+        "why": "Hands the Electron stand-in classes' prototypes (BaseWindow, BrowserWindow, WebContents and the like, listed in main.ts) to completeInstances, which adds the members Electron has that they lack. None is in the global object's prototype chain. Main process."
+      },
       "Object.assign(process, { parentPort, type: \"utility\" })": {
         "files": {
           "src/utility-process-child.ts": 1
@@ -215,6 +227,36 @@
           "src/main.ts": 1
         },
         "why": "Adds Electron's process members (electron/process.ts: type, resourcesPath and the like) to the app's main process, as Electron's own main process has them. It writes plain values onto process and loads nothing."
+      },
+      "Object.getPrototypeOf(instance)": {
+        "files": {
+          "src/main.ts": 1
+        },
+        "why": "The same, for Menu, MenuItem, NativeImage and Session, whose prototypes main.ts reaches through one instance of each."
+      },
+      "Object.getPrototypeOf(object)": {
+        "files": {
+          "src/electron/complete.ts": 1
+        },
+        "why": "classOf's first step up an object's prototype chain, to name its class in the log line; it reads and compares, and writes nothing."
+      },
+      "Object.getPrototypeOf(proto)": {
+        "files": {
+          "src/electron/complete.ts": 2
+        },
+        "why": "Reads a prototype's parent: once in completeInstances, to find where a stand-in's chain leaves the stand-ins and put a logging Proxy of that parent in between, and once in classOf, to walk an object's chain and name its class in the log line. The Proxy only logs and reads on; it runs nothing it is given."
+      },
+      "Object.setPrototypeOf": {
+        "files": {
+          "src/electron/complete.ts": 1
+        },
+        "why": "Puts that logging Proxy under each stand-in prototype; see Object.getPrototypeOf(proto)."
+      },
+      "Window.prototype": {
+        "files": {
+          "src/electron/complete.test.ts": 2
+        },
+        "why": "Test only: completes a local stand-in class, as main.ts does Electron's."
       },
       "window.webContents.executeJavaScript(\"1\")": {
         "files": {

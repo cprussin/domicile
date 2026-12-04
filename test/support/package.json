@@ -43,6 +43,24 @@
   },
   "policy": {
     "eval": {
+      "(HTMLElement.prototype as Partial<HTMLElement>).getBoundingClientRect": {
+        "files": {
+          "src/popup-layout.ts": 1
+        },
+        "why": "Test support: undrawPopups deletes the getBoundingClientRect override so Element's own shows through."
+      },
+      "HTMLElement.prototype": {
+        "files": {
+          "src/popup-layout.ts": 3
+        },
+        "why": "Test support: drawPopups gives popups a fixed size through getBoundingClientRect, offsetHeight and offsetWidth on every element, and undrawPopups puts the saved descriptors back."
+      },
+      "Node.prototype": {
+        "files": {
+          "src/node-inspection.ts": 1
+        },
+        "why": "Test support: gives DOM nodes Bun's custom inspect symbol, so a failed matcher prints markup rather than a happy-dom object graph."
+      },
       "plugin({ name: \"svg-data-url\", setup: (build) => { build.onLoad({ filter: /\\.svg$/ }, async ({ path }) => ({ exports: { default: `data:image/svg+xml,${encodeURIComponent(await Bun.file(path).text())}`, }, loader: \"object\", })); }, })": {
         "files": {
           "src/svg-data-url.ts": 1
