@@ -879,7 +879,8 @@ export const scriptUses = (path: string, text: string): Use[] => {
     const isUrl =
       bare?.type === "NewExpression" &&
       pathOf(child(bare, "callee"))?.join(".") === "URL" &&
-      global("URL");
+      // The global `URL`, not one the file binds in any scope around it.
+      !isLocal(unwrap(child(bare, "callee")));
     if (isUrl && pathOf(base)?.join(".") !== "import.meta.url") {
       return false;
     }

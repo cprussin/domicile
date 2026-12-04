@@ -195,6 +195,23 @@ describe(scriptUses, () => {
     ]);
   });
 
+  it("reads a worker by a URL the file rebinds in a block or a parameter as code", () => {
+    expect(
+      read(
+        [
+          "{",
+          '  class URL { constructor() { return "data:,x"; } }',
+          '  new Worker(new URL("./w.js", import.meta.url));',
+          "}",
+          'const f = (URL) => new Worker(new URL("./w.js", import.meta.url));',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      'eval new Worker(new URL("./w.js", import.meta.url))',
+      'eval new Worker(new URL("./w.js", import.meta.url))',
+    ]);
+  });
+
   it("reads a worker's script as code unless it is a file of the package", () => {
     expect(
       read(
