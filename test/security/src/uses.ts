@@ -38,9 +38,44 @@ const readerOf = (
     return cppUses;
   } else if (GN.test(path)) {
     return gnUses;
-  } else {
+  } else if (NOT_SCRIPT.test(path)) {
     return undefined;
+  } else {
+    return anyNameUses;
   }
+};
+
+/**
+ * Files that are known to be something other than a script: other code the
+ * gate holds or reads its own way (shell, Python, Nix, C), and data. Any
+ * other file, with no extension or one this doesn't know, can still be
+ * loaded as a script by its path (`import "./setup"`, a package's
+ * `exports`, a loader for any extension), so it is read as one.
+ */
+const NOT_SCRIPT =
+  /\.(?:sh|bash|py|nix|c|nu|fish|elv|ps1|md|json|jsonc|jsonl|toml|ya?ml|css|svg|html|txt|lock|xml|idl|mojom|desktop|service|target|conf|list|portal|patch|patches|chromium|electron|gitignore|dockerignore|envrc|png|jpe?g|webp|gif|ico|mp4|webm|woff2?|ttf|otf|pdf)$/u;
+
+/**
+ * What a file by any other name uses: every use read in each dialect a
+ * bundler or bun could run it as (TypeScript, TSX, JavaScript, JSX) that
+ * parses it. The same text can mean different things in two dialects, so
+ * each reading counts, once. Text no dialect parses, such as a license or
+ * a shell script, can't run as a script, so it uses nothing.
+ */
+const anyNameUses = (path: string, text: string): Use[] => {
+  const uses = new Map<string, Use>();
+  for (const as of [".ts", ".tsx", ".js", ".jsx"]) {
+    let read: Use[];
+    try {
+      read = scriptUses(`${path}${as}`, text);
+    } catch {
+      continue;
+    }
+    for (const use of read) {
+      uses.set(JSON.stringify(use), use);
+    }
+  }
+  return [...uses.values()];
 };
 
 /** Whether any reader reads `path`: a script, Rust, C++ or GN file. */

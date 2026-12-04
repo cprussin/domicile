@@ -36,12 +36,35 @@ describe(usesInFile, () => {
     }
   });
 
-  it("reads Rust, C++ and GN, and nothing else", () => {
+  it("reads a file with no or an unknown extension as a script", () => {
+    const text = 'import { writeFileSync } from "node:fs";\nfetch(url);\n';
+    for (const path of [
+      "pkg/src/setup",
+      "pkg/src/entry.dat",
+      "pkg/.postcssrc",
+    ]) {
+      expect(readsUses(path)).toBe(true);
+      expect(usesInFile(path, text).map(({ key }) => key)).toEqual(["network"]);
+    }
+    expect(
+      usesInFile(
+        "pkg/src/view",
+        "const a = <div>{process.env.HOME}</div>;\n",
+      ).map(({ key }) => key),
+    ).toEqual(["env"]);
+    expect(usesInFile("LICENSE", "MIT License\n\nCopyright (c) you\n")).toEqual(
+      [],
+    );
+  });
+
+  it("reads Rust, C++ and GN, and not data or other code", () => {
     expect(readsUses("a.rs")).toBe(true);
     expect(readsUses("a.cc")).toBe(true);
     expect(readsUses("BUILD.gn")).toBe(true);
     expect(readsUses("a.tsx")).toBe(true);
     expect(readsUses("a.md")).toBe(false);
+    expect(readsUses("a.sh")).toBe(false);
+    expect(readsUses("a.png")).toBe(false);
     expect(usesInFile("a.md", "process.env.HOME")).toEqual([]);
   });
 });
