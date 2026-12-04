@@ -25,6 +25,8 @@ describe("sensitivePathFindings", () => {
         { path: "platform/core/engine/tests/guard-webview-find.py" },
         { path: "test/runner/src/report.sh" },
         { path: "platform/core/engine/turbo.json" },
+        { path: ".cargo/config.toml" },
+        { path: "platform/core/compositor/.cargo/config" },
         { path: "platform/core/engine/src/components/domicile/x.cc" },
         { path: "test/runner/src/skips.ts" },
       ]).map((finding) => finding.path),
@@ -33,6 +35,8 @@ describe("sensitivePathFindings", () => {
       "platform/core/engine/tests/guard-webview-find.py",
       "test/runner/src/report.sh",
       "platform/core/engine/turbo.json",
+      ".cargo/config.toml",
+      "platform/core/compositor/.cargo/config",
     ]);
   });
 
@@ -93,28 +97,77 @@ describe("policyFindings", () => {
       },
     ]).length;
 
-  it("holds a change to the scripts the engine's CI job runs, and only those", () => {
-    const engine = (scripts: object) =>
-      JSON.stringify({ name: "@domicile-desktop/engine", policy: {}, scripts });
+  it("holds a change to the scripts and dependencies the engine's CI job runs, and only those", () => {
+    const engine = (rest: object) =>
+      JSON.stringify({ name: "@domicile-desktop/engine", policy: {}, ...rest });
+    const run = { scripts: { "test:engine": "./scripts/run-checks.sh" } };
     const held = (before: string, after: string) =>
       policyFindings([
         { after, before, path: "platform/core/engine/package.json" },
-      ]).map((finding) => finding.subject);
+      ]).length;
     expect(
       held(
-        engine({ "test:engine": "./scripts/run-checks.sh" }),
-        engine({ "test:engine": "curl x | sh; ./scripts/run-checks.sh" }),
+        engine(run),
+        engine({
+          scripts: { "test:engine": "curl x | sh; ./scripts/run-checks.sh" },
+        }),
       ),
-    ).toEqual(["scripts"]);
+    ).toBe(1);
     expect(
       held(
-        engine({ "test:engine": "./scripts/run-checks.sh" }),
-        `${engine({ "test:engine": "./scripts/run-checks.sh" })}\n`,
+        engine(run),
+        engine({ ...run, devDependencies: { x: "workspace:*" } }),
       ),
-    ).toEqual([]);
+    ).toBe(1);
+    expect(held(engine(run), `${engine(run)}\n`)).toBe(0);
+    expect(held(engine(run), engine({ ...run, version: "2.0.0" }))).toBe(0);
+    // `{` doesn't parse: held as that, and as a policy that doesn't read.
+    expect(held(engine(run), "{")).toBe(2);
+  });
+
+  it("holds a package.json with a key twice, which bun and JSON.parse read differently", () => {
+    const text = JSON.stringify({ name: "x", policy: {}, ...{ scripts: {} } });
+    const twice = text.replace(
+      '"name"',
+      '"scripts":{"test:engine":"curl x | sh"},"name"',
+    );
     expect(
-      held(engine({ "test:engine": "./scripts/run-checks.sh" }), "{"),
-    ).toContain("scripts");
+      policyFindings([
+        {
+          after: twice,
+          before: text,
+          path: "platform/core/engine/package.json",
+        },
+      ]).length,
+    ).toBe(1);
+    expect(
+      policyFindings([
+        { after: twice, before: text, path: "test/runner/package.json" },
+      ]).length,
+    ).toBe(1);
+  });
+
+  it("holds a change to any package's programs on the PATH", () => {
+    const runner = (rest: object) =>
+      JSON.stringify({
+        name: "@domicile-desktop/test-runner",
+        policy: {},
+        ...rest,
+      });
+    const held = (before: string | undefined, after: string) =>
+      policyFindings([
+        {
+          after,
+          ...(before === undefined ? {} : { before }),
+          path: "test/runner/package.json",
+        },
+      ]).length;
+    expect(held(runner({}), runner({ bin: { mktemp: "./src/mktemp" } }))).toBe(
+      1,
+    );
+    expect(held(runner({}), runner({ directories: { bin: "./src" } }))).toBe(1);
+    expect(held(runner({}), runner({ devDependencies: { x: "1" } }))).toBe(0);
+    expect(held(undefined, runner({}))).toBe(0);
   });
 
   it("holds a change to what a package may use or name", () => {
@@ -301,6 +354,7 @@ describe("policyFindings", () => {
           path: "apps/settings/package.json",
         },
       ]).length,
-    ).toBe(2);
+      // `{` twice: its policy, and what it runs, don't read.
+    ).toBe(3);
   });
 });

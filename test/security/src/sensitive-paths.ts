@@ -26,9 +26,13 @@ const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
     },
     {
       glob: new Bun.Glob(
-        "{turbo.json,**/turbo.json,bunfig.toml,renovate.json,.gitattributes,.gitmodules,**/.npmrc}",
+        "{turbo.json,**/turbo.json,turbo.jsonc,**/turbo.jsonc,bunfig.toml,renovate.json,.gitattributes,.gitmodules,**/.npmrc}",
       ),
       why: "It configures what CI runs, installs or updates.",
+    },
+    {
+      glob: new Bun.Glob("{.cargo/**,**/.cargo/**}"),
+      why: "Cargo reads it when CI builds on crux: a rustc-wrapper, linker, runner or [env] there runs or steers any program.",
     },
     ...GENERATED.map(({ check }) => ({
       glob: new Bun.Glob(check),
@@ -43,39 +47,125 @@ const POLICY = new Bun.Glob("{package.json,**/package.json}");
 export const isPolicyFile = (path: string): boolean => POLICY.match(path);
 
 /**
- * Package.json files whose `scripts` CI runs on crux: the engine's
- * `test:engine`, run by the engine job.
+ * Keys of any package.json that choose what runs: `bin` and `directories`
+ * put a workspace's programs on the `PATH` of every script that depends on
+ * it, ahead of the system's (`mktemp` in a check, say).
  */
-const HELD_SCRIPTS = new Set(["platform/core/engine/package.json"]);
+const HELD_KEYS = ["bin", "directories"] as const;
 
 /**
- * The `scripts` of package.json `text`, as text to compare; one that doesn't
- * parse reads as its own text, so any change to it differs.
+ * More keys held in the package.json files whose scripts CI runs on crux:
+ * the engine's `test:engine`, run by the engine job, and the packages whose
+ * programs its dependencies put on that script's `PATH`.
  */
-const scriptsOf = (text: string | undefined): string | undefined => {
+const HELD_KEYS_OF: ReadonlyMap<string, readonly string[]> = new Map([
+  [
+    "platform/core/engine/package.json",
+    [
+      "scripts",
+      "dependencies",
+      "devDependencies",
+      "optionalDependencies",
+      "peerDependencies",
+    ],
+  ],
+]);
+
+/**
+ * The value of each of `keys` in package.json `text`, as text to compare.
+ * Text that isn't strict JSON, or that has a key twice in one object (bun
+ * reads the first, `JSON.parse` the last), reads as its own text, so any
+ * change to it differs.
+ */
+const heldOf = (text: string | undefined, keys: readonly string[]): string => {
   if (text === undefined) {
-    return undefined;
+    // No file has none of them: a new package without them adds nothing.
+    return JSON.stringify(keys.map(() => null));
   }
   try {
-    return JSON.stringify(JSON.parse(text).scripts ?? null);
+    if (hasDuplicateKey(text)) {
+      return text;
+    }
+    const json = JSON.parse(text);
+    return JSON.stringify(keys.map((key) => json?.[key] ?? null));
   } catch {
     return text;
   }
 };
 
-/** Flags a change to the `scripts` of a package.json in `HELD_SCRIPTS`. */
+/**
+ * Whether JSON `text` has an object with the same key twice, at any depth.
+ * Text that isn't JSON throws, as `JSON.parse` would.
+ */
+export const hasDuplicateKey = (text: string): boolean => {
+  // One entry per open object (its keys so far) or array (`undefined`).
+  const open: (Set<string> | undefined)[] = [];
+  let keyNext = false;
+  let at = 0;
+  while (at < text.length) {
+    const char = text[at];
+    if (char === '"') {
+      const end = stringEnd(text, at);
+      const keys = open.at(-1);
+      if (keyNext && keys !== undefined) {
+        const key: string = JSON.parse(text.slice(at, end));
+        if (keys.has(key)) {
+          return true;
+        }
+        keys.add(key);
+        keyNext = false;
+      }
+      at = end;
+      continue;
+    }
+    if (char === "{") {
+      open.push(new Set());
+      keyNext = true;
+    } else if (char === "[") {
+      open.push(undefined);
+    } else if (char === "}" || char === "]") {
+      open.pop();
+    } else if (char === ",") {
+      keyNext = open.at(-1) !== undefined;
+    }
+    at += 1;
+  }
+  return false;
+};
+
+/** The offset just past the JSON string that starts at `start`. */
+const stringEnd = (text: string, start: number): number => {
+  for (let at = start + 1; at < text.length; at += 1) {
+    if (text[at] === "\\") {
+      at += 1;
+    } else if (text[at] === '"') {
+      return at + 1;
+    }
+  }
+  throw new SyntaxError("Unterminated string in JSON");
+};
+
+/**
+ * Flags a change to what a package.json runs: its `HELD_KEYS`, and for the
+ * engine's, its scripts and dependencies. A package.json that doesn't read as
+ * strict JSON with each key once is held on any change.
+ */
 const scriptsFindings = (contents: readonly ChangedContent[]): Finding[] =>
   contents
-    .filter(
-      ({ after, before, path }) =>
-        HELD_SCRIPTS.has(path) && scriptsOf(before) !== scriptsOf(after),
-    )
-    .map(({ path }) => ({
-      path,
-      rule: "sensitive-path",
-      subject: "scripts",
-      why: "The engine's CI job runs its scripts on crux.",
-    }));
+    .filter(({ path }) => isPolicyFile(path))
+    .flatMap(({ after, before, path }) => {
+      const keys = [...HELD_KEYS, ...(HELD_KEYS_OF.get(path) ?? [])];
+      return heldOf(before, keys) === heldOf(after, keys)
+        ? []
+        : [
+            {
+              path,
+              rule: "sensitive-path",
+              subject: JSON.stringify(keys),
+              why: "It changes what CI runs on crux: a package's programs on the PATH, or the engine's scripts and dependencies (or it has a key twice, which bun and the gate read differently).",
+            },
+          ];
+    });
 
 /**
  * Flags each changed package.json whose policy grants something new: an entry
