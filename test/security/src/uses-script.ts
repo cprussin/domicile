@@ -381,6 +381,13 @@ const isReadBunMember = (name: string): boolean =>
 const PLAIN_SPECIFIER =
   /^(?:(?:node:|bun:)?@?[A-Za-z0-9_][\w@.+-]*(?:\/[\w@.+-]+)*|\.\.?(?:\/[\w@.+-]+)+)$/u;
 /**
+ * A specifier that leaves where its name says it goes: through a
+ * `node_modules` folder, which reaches any installed or workspace package by
+ * a path, or a package's path that climbs out of the package with `.` or
+ * `..`.
+ */
+const LEAVES = /(?:^|\/)node_modules(?:\/|$)|^[^.][^]*?\/\.\.?(?:\/|$)/u;
+/**
  * A worker's `importScripts` path that names a script in this file's folder
  * or under it, which the gate reads as a script: no scheme, no absolute
  * path, no `..` (enough reach the origin's root), no query, and a script's
@@ -1723,7 +1730,7 @@ export const scriptUses = (
       // uses but eval no policy counts.
       uses.push({ at: node.start, entry: source(node), key: "eval" });
     }
-    if (!PLAIN_SPECIFIER.test(module)) {
+    if (!PLAIN_SPECIFIER.test(module) || LEAVES.test(module)) {
       // Code from a place no reader follows: a URL, data, or a file anywhere.
       uses.push({ at: node.start, entry: source(node), key: "eval" });
     } else if (isNetworkModule(module)) {

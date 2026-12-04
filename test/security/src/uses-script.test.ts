@@ -730,6 +730,12 @@ describe(scriptUses, () => {
       // A package's own name, or any package's path named like a test's.
       'import "@domicile-desktop/x/src/n.test";',
       'import "x/tests/n";',
+      // A path that leaves where its name says it goes.
+      'import "x/../test-support/src/n";',
+      'import "x/./../y";',
+      'import "../../../node_modules/test-support/src/n";',
+      'export * from "../../../node_modules/.bin/../test-support/src/n";',
+      'import "node_modules/y";',
     ]) {
       expect({ line, uses: evals(line, "platform/x/src/w.ts").length }).toEqual(
         {
