@@ -3010,13 +3010,20 @@ const readFile = (program: Node, path: string): FileFacts => {
     globalThis: globalThisReferences(program, path),
     imports,
     locals: localReferences(program),
-    readOnly: (name) =>
-      !exported.has(name) &&
-      (references.get(name) ?? []).every(
-        ({ node, place: { key, parent } }) =>
-          (parent?.type === "SpreadElement" && key === "argument") ||
-          argvs.has(node),
-      ),
+    readOnly: (name) => {
+      // Copied by spreads alone, or handed to one start and read nowhere
+      // else. A start is known by its shape (`x.processes.run`, `Bun.spawn`),
+      // which a function of the file's can take: one that rewrites the array
+      // must not pin what another start, or a spread after it, runs.
+      const uses = references.get(name) ?? [];
+      const spread = ({ place: { key, parent } }: { place: Place }) =>
+        parent?.type === "SpreadElement" && key === "argument";
+      return (
+        !exported.has(name) &&
+        (uses.every(spread) ||
+          (uses.length === 1 && uses.every(({ node }) => argvs.has(node))))
+      );
+    },
     started: new Set(),
     topLevel,
     wrapperArguments: wrapperArguments(program),

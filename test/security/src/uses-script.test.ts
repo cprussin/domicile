@@ -136,6 +136,35 @@ describe(scriptUses, () => {
     ).toEqual(["programs {}"]);
   });
 
+  it("pins an argv array only when one start alone gets it, since a fake start can rewrite it", () => {
+    expect(
+      read(
+        [
+          'const a = ["true", "x"];',
+          "const run = (Bun: any) => Bun.spawn(a);",
+          "run(o);",
+          "Bun.spawnSync(a);",
+          'const b = ["true", "x"];',
+          "fake.processes.spawn(b);",
+          "Bun.spawnSync([...b]);",
+          'const c = ["git", "x"];',
+          "Bun.spawnSync(c);",
+          'const d = ["git", "x"];',
+          'Bun.spawnSync([...d, "y"]);',
+          "Bun.spawnSync([...d]);",
+          "export {};",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "programs {}",
+      "programs {}",
+      "programs {}",
+      "programs git",
+      "programs git",
+      "programs git",
+    ]);
+  });
+
   it("names a child_process call's program, and {} for the module handed on", () => {
     expect(
       read(
