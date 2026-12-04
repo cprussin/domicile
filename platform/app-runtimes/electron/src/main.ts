@@ -77,7 +77,7 @@ import type { Resolver } from "./module-hooks";
 import {
   createRegisterHooks,
   filesImportingHooks,
-  moduleHooksPlugin,
+  registerModuleHooks,
 } from "./module-hooks";
 import { electronPaths } from "./paths";
 import { quirksOf } from "./quirks";
@@ -502,11 +502,9 @@ const main = async ([resources, ...args]: string[]) => {
         }));
       },
     });
-    Bun.plugin(
-      moduleHooksPlugin(
-        moduleHooks,
-        createRegisterHooks(Module as unknown as Resolver, warn),
-      ),
+    registerModuleHooks(
+      moduleHooks,
+      createRegisterHooks(Module as unknown as Resolver, warn),
     );
     Object.assign(process, electronProcess(mirror));
     Object.assign(process.versions, {
