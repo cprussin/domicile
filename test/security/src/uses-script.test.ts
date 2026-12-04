@@ -197,6 +197,8 @@ describe(scriptUses, () => {
       "globals globalThis[name]",
       "network",
       "globals Reflect.get(self, key)",
+      // As `self[key]`, which could be any method that loads.
+      "network",
     ]);
   });
 
@@ -422,7 +424,7 @@ describe(scriptUses, () => {
           "host[k](u);",
           'img[k]("src", u);',
           "const f = host[k]; f.call(host, u);",
-          "const { [id]: _unread, ...rest } = o;",
+          "function g() { const { [id]: _unread, ...rest } = o; }",
           "arr[i].x; const it = arr[Symbol.iterator]();",
         ].join("\n"),
       ),
@@ -454,6 +456,43 @@ describe(scriptUses, () => {
     ).toEqual(Array.from({ length: 12 }, () => "network"));
   });
 
+  it("reads a method by any key reached through Reflect.get, a wrapper or a binding called", () => {
+    expect(
+      read(
+        [
+          'Reflect.get(host, "openBrowserWindow").call(host, u);',
+          "Reflect.get(img, k);",
+          "(0, el[k])(u);",
+          "(c ? el[k] : g)(u);",
+          "function a() { let f; f = el[k]; f(u); }",
+          "const b = (f = el[k]) => f(u);",
+          "run(host[k], u);",
+          "const o = { f: document[k] };",
+          "export const { [k]: openIt } = d;",
+          "function c() { const n = list[i]; return n.x; }",
+          "const x = state.homes[name] ?? y;",
+        ].join("\n"),
+      ),
+    ).toEqual(Array.from({ length: 9 }, () => "network"));
+  });
+
+  it("reads more attributes that load, and Document.parseHTML", () => {
+    expect(
+      read(
+        [
+          'im.href.baseVal = "https://evil.com/";',
+          "link.imageSrcset = u;",
+          'link.setAttribute("imagesrcset", u);',
+          "document.body.background = u;",
+          'td.setAttribute("background", u);',
+          "obj.data = u;",
+          "Document.parseHTML(s);",
+          "el.style.background = u;",
+        ].join("\n"),
+      ),
+    ).toEqual(Array.from({ length: 7 }, () => "network"));
+  });
+
   it("passes an address that stays in the page or the package", () => {
     expect(
       read(
@@ -471,14 +510,14 @@ describe(scriptUses, () => {
           "location.search = url;",
           'el.innerHTML = "<b>x</b>";',
           "host[`on${name}`] = handler;",
-          'el["data" + "x"] = u;',
+          'el["aria" + "x"] = u;',
           "const { open } = props;",
           'domicile.browser.open("./help.html");',
           "state.location;",
         ].join("\n"),
       ),
       // Each built name is still a member reached by a name built from parts.
-    ).toEqual(["globals host[`on${name}`]", 'globals el["data" + "x"]']);
+    ).toEqual(["globals host[`on${name}`]", 'globals el["aria" + "x"]']);
   });
 
   it("reads child_process reached without a binding as the power to start anything", () => {
@@ -961,6 +1000,8 @@ describe(scriptUses, () => {
       "eval fn",
       "eval constructor(s)",
       "eval f.caller",
+      // A key the tree can't pin, read as `fn[key]`.
+      "network",
       'eval [fn, "constructor"]',
       'eval k: "constructor"',
       "eval [`caller`]",

@@ -518,9 +518,15 @@ const STARTS = new Set(["launch", "run", "spawn"]);
  */
 const LOADS_ADDRESS = new Set([
   "action",
+  "background",
+  // An SVG element's `href` is an `SVGAnimatedString`, set through this.
+  "baseVal",
+  "data",
   "formAction",
   "formaction",
   "href",
+  "imageSrcset",
+  "imagesrcset",
   "ping",
   "poster",
   "src",
@@ -538,6 +544,7 @@ const PARSES_HTML = new Map([
   ["createContextualFragment", 0],
   ["insertAdjacentHTML", 1],
   ["parseFromString", 0],
+  ["parseHTML", 0],
   ["parseHTMLUnsafe", 0],
   ["setHTML", 0],
   ["setHTMLUnsafe", 0],
@@ -906,6 +913,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
     ),
   );
   const source = (node: Node) => collapsed(text.slice(node.start, node.end));
+  const called = calledNames(program);
 
   /** Whether `name` is the global of that name here. */
   const global = (name: string) => !file.topLevel.has(name);
@@ -1737,9 +1745,14 @@ export const scriptUses = (path: string, text: string): Use[] => {
    */
   const unread = (node: Node | undefined): boolean => {
     const bare = unwrap(node);
-    if (bare?.type !== "Identifier" || /\\u/u.test(text)) {
+    if (
+      bare?.type !== "Identifier" ||
+      /\\u/u.test(text) ||
+      file.topLevel.has(nameOf(bare))
+    ) {
       // A name can be written with escapes (`\u005fold`), which no text
-      // search finds.
+      // search finds, and one bound at the top level can be exported
+      // (`export const { [k]: f } = host`) and read by another file.
       return false;
     }
     const name = nameOf(bare).replace(/[$]/gu, "\\$&");
@@ -1752,16 +1765,104 @@ export const scriptUses = (path: string, text: string): Use[] => {
    * Whether `node` reads a method by a key the tree can't pin that could be
    * one that loads: `host[k]`, or a `const` bound once to one.
    */
-  const anyMethod = (node: Node | undefined, depth = 0): boolean => {
+  const anyMethod = (node: Node | undefined): boolean => {
     const bare = unwrap(node);
-    if (bare?.type === "Identifier" && depth < 8) {
-      return anyMethod(file.constant(nameOf(bare)), depth + 1);
-    }
     return (
       bare?.type === "MemberExpression" &&
       bare.computed === true &&
       memberName(bare) === undefined &&
       mayName(child(bare, "object"), child(bare, "property"), loadMethods)
+    );
+  };
+
+  /**
+   * What `node`'s value can be, through what passes a value on unchanged:
+   * a sequence's last, either branch of `?:`, `||`, `&&` or `??`, `await`.
+   */
+  const origins = (node: Node | undefined, depth = 0): (Node | undefined)[] => {
+    const bare = unwrap(node);
+    if (depth > 8) {
+      return [bare];
+    }
+    switch (bare?.type) {
+      case "SequenceExpression":
+        return origins(children(bare, "expressions").at(-1), depth + 1);
+      case "ConditionalExpression":
+        return [
+          ...origins(child(bare, "consequent"), depth + 1),
+          ...origins(child(bare, "alternate"), depth + 1),
+        ];
+      case "LogicalExpression":
+        return [
+          ...origins(child(bare, "left"), depth + 1),
+          ...origins(child(bare, "right"), depth + 1),
+        ];
+      case "AwaitExpression":
+        return origins(child(bare, "argument"), depth + 1);
+      default:
+        return [bare];
+    }
+  };
+
+  /** Methods by a key the tree can't pin that `node`'s value can be. */
+  const methodsIn = (node: Node | undefined): Node[] =>
+    origins(node).filter(
+      (origin): origin is Node => origin !== undefined && anyMethod(origin),
+    );
+
+  /** Reads of a method by an unpinned key already counted where they flow. */
+  const flowed = new Set<Node>();
+
+  /** A use where a method by a key the tree can't pin flows from `node`. */
+  const flows = (at: Node, node: Node | undefined) => {
+    const methods = methodsIn(node);
+    if (methods.length > 0) {
+      for (const method of methods) {
+        flowed.add(method);
+      }
+      uses.push({ at: at.start, key: "network" });
+    }
+  };
+
+  /**
+   * Whether the name `target` binds is never called: no `f(…)`, `new f`,
+   * ``f`…` `` or `.call`/`.apply`/`.bind` off it, under that name anywhere
+   * in the file (`called`).
+   */
+  const neverCalled = (target: Node | undefined): boolean => {
+    const bare = unwrap(target);
+    if (bare?.type === "MemberExpression") {
+      // `copy[key] = …`: stored on an object, which the reader doesn't
+      // follow (as with a value passed on).
+      return true;
+    } else if (PATTERNS.has(bare?.type ?? "")) {
+      return targetsOf(bare).every(neverCalled);
+    }
+    return bare?.type === "Identifier" && !called.has(nameOf(bare));
+  };
+
+  /**
+   * Whether `object` holds methods that load by the kind of object it is,
+   * not by a name the file gives it: the host and the SDK's browser, a
+   * document, a window or the global object, a location, the navigation, or
+   * a prototype (`Document.prototype`).
+   */
+  const sinkBearing = (object: Node | undefined): boolean => {
+    const bare = unwrap(object);
+    const path = pathOf(bare) ?? [];
+    const last = path.at(-1) ?? "";
+    return (
+      // The SDK's host: `host`, or the desktop's (`domicile.host`).
+      (last === "host" &&
+        (path.length === 1 ||
+          ["desk", "desktop", "domicile"].includes(path.at(-2) ?? ""))) ||
+      GLOBAL_OBJECTS.has(last) ||
+      isWindow(bare) ||
+      isDocument(bare) ||
+      isLocation(bare) ||
+      isNavigation(bare) ||
+      isBrowser(bare) ||
+      isPrototype(bare)
     );
   };
 
@@ -1942,6 +2043,9 @@ export const scriptUses = (path: string, text: string): Use[] => {
         ])
         ? "address"
         : undefined;
+    } else if (name === "background" && pathOf(object)?.at(-1) === "style") {
+      // `el.style.background`: CSS, not the `background` attribute.
+      return undefined;
     } else if (ADDRESS_PARTS.has(name)) {
       // `a.host = "evil.com"`, `location.protocol = …`, `meta.httpEquiv =
       // "refresh"`: an address moved part by part, or a refresh.
@@ -2169,10 +2273,23 @@ export const scriptUses = (path: string, text: string): Use[] => {
       ) {
         network();
       }
-    } else if (anyMethod(callee)) {
-      // `host[k](u)`, `img[k]("src", u)`, `const f = host[k]; f(u)`: a
-      // method by a key the tree can't pin could be any that loads.
-      network();
+    } else if (methodsIn(callee).length > 0) {
+      // `host[k](u)`, `(0, host[k])(u)`, `(c ? host[k] : g)(u)`: a method by
+      // a key the tree can't pin could be any that loads.
+      flows(node, callee);
+    } else if (named === "Reflect.get" && global("Reflect")) {
+      // `Reflect.get(host, "openBrowserWindow")`: a member read like
+      // `host.openBrowserWindow`, handed on.
+      const [target, key] = args;
+      const member = stringOf(key);
+      const reaches = [...loadMethods, "browser", "location", "navigation"];
+      if (
+        member === undefined
+          ? mayName(target, key, reaches)
+          : reaches.includes(member) && !isOwnLiteral(target)
+      ) {
+        network();
+      }
     } else if (DESCRIBES.has(named) && global(named.split(".")[0] ?? "")) {
       described(node, named);
     } else if (WRITES.has(named) && global(named.split(".")[0] ?? "")) {
@@ -2295,6 +2412,27 @@ export const scriptUses = (path: string, text: string): Use[] => {
     );
   };
 
+  /**
+   * Whether the value read at `place` goes anywhere at all: bound, passed,
+   * stored, returned or called, rather than only read a member of (other
+   * than `.call`/`.apply`/`.bind`), compared, tested or dropped.
+   */
+  const valueUsed = (place: Place): boolean => {
+    const { key, parent } = place;
+    if (parent?.type === "MemberExpression" && key === "object") {
+      return handsOnValue(place);
+    }
+    return !(
+      onlyTested(place) ||
+      onlyTypeOf(place) ||
+      parent?.type === "ExpressionStatement" ||
+      (parent?.type === "BinaryExpression" &&
+        stringField(parent, "operator") !== "+") ||
+      (parent?.type === "UnaryExpression" &&
+        stringField(parent, "operator") !== "void")
+    );
+  };
+
   const handsOnLoading = (node: Node, place: Place): boolean => {
     const path = pathOf(node);
     if (onlyTypeOf(place) || isWritten(place)) {
@@ -2327,10 +2465,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
       return !isCallee(place);
     }
     const bare = unwrap(node);
-    if (bare?.type === "Identifier") {
-      // `const f = host[k]; f.call(host, u)`.
-      return handsOnValue(place) && anyMethod(bare);
-    } else if (bare?.type !== "MemberExpression") {
+    if (bare?.type !== "MemberExpression") {
       return false;
     }
     const name = memberName(bare);
@@ -2351,9 +2486,13 @@ export const scriptUses = (path: string, text: string): Use[] => {
         ((name === "write" || name === "writeln" || name === "open") &&
           (isDocument(object) || isPrototype(object)))) &&
         !isCallee(place)) ||
-      // `host[k].call(host, u)`: a method by a key the
-      // tree can't pin, handed on.
-      (!isCallee(place) && handsOnValue(place) && anyMethod(bare)) ||
+      // `host[k].call(host, u)`: a method by a key the tree can't pin,
+      // handed on. Off an object that holds such methods by its kind
+      // (`run(host[k], u)`), any use of it at all.
+      (!isCallee(place) &&
+        !flowed.has(bare) &&
+        anyMethod(bare) &&
+        (handsOnValue(place) || (sinkBearing(object) && valueUsed(place)))) ||
       // Any object's `browser`, since the desktop can have any name, but
       // only tested: `if (window.browser)`, `w.browser ? a : b`.
       (name === "browser" && !isMemberObject(place) && !onlyTested(place))
@@ -3336,9 +3475,29 @@ export const scriptUses = (path: string, text: string): Use[] => {
         }
         break;
       case "AssignmentExpression":
+        assigned(node);
+        // `f = host[k]`, then `f(u)` or `run(f)`.
+        if (!neverCalled(child(node, "left"))) {
+          flows(node, child(node, "right"));
+        }
+        break;
       case "ForInStatement":
       case "ForOfStatement":
         assigned(node);
+        break;
+      case "VariableDeclarator":
+      case "AssignmentPattern":
+        // `let f = host[k]`, `(f = host[k]) => f(u)`.
+        if (
+          !neverCalled(
+            child(node, node.type === "VariableDeclarator" ? "id" : "left"),
+          )
+        ) {
+          flows(
+            node,
+            child(node, node.type === "VariableDeclarator" ? "init" : "right"),
+          );
+        }
         break;
       case "MemberExpression":
         objects.add(unwrap(child(node, "object")));
@@ -4431,6 +4590,37 @@ const patternNames = (node: Node | undefined): string[] => {
 };
 
 /** Calls `visit` on each child of `node` that holds code, not only types. */
+/**
+ * Every name the program calls, by any binding of it: a callee (`f(…)`,
+ * `new f`), a tag (``f`…` ``) or the object of `.call`, `.apply` or `.bind`.
+ */
+const calledNames = (program: Node): ReadonlySet<string> => {
+  const names = new Set<string>();
+  const add = (node: Node | undefined) => {
+    const bare = unwrap(node);
+    if (bare?.type === "Identifier") {
+      names.add(nameOf(bare));
+    }
+  };
+  const visit = (node: Node, place: Place) => {
+    if (node.type === "CallExpression" || node.type === "NewExpression") {
+      add(child(node, "callee"));
+    } else if (node.type === "TaggedTemplateExpression") {
+      add(child(node, "tag"));
+    } else if (
+      node.type === "MemberExpression" &&
+      ["apply", "bind", "call"].includes(
+        stringField(child(node, "property"), "name") ?? "",
+      )
+    ) {
+      add(child(node, "object"));
+    }
+    walkChildren(node, place, visit);
+  };
+  visit(program, { key: "", parent: undefined });
+  return names;
+};
+
 const walkChildren = (
   node: Node,
   place: Place,
