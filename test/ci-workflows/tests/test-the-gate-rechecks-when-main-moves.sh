@@ -55,6 +55,26 @@ else
   fail "recheck reads every open pull request" "not every page of open pull requests"
 fi
 
+if has "$RECHECK" '-f base='; then
+  fail "recheck holds every open pull request, whatever its base" "it lists only one base"
+else
+  ok "recheck holds every open pull request, whatever its base"
+fi
+if awk '/^on:/ { on = 1; next } /^[^ ]/ { on = 0 } on' "$GATE" | grep -q '^  schedule:' &&
+  has "$RECHECK" "github.event_name == 'schedule'" &&
+  has "$RECHECK" "context=security-gate-recheck"; then
+  ok "a push to main that started no recheck is rechecked on a schedule"
+else
+  fail "a push to main that started no recheck is rechecked on a schedule" "no schedule, or no mark on main's tip"
+fi
+
+RUN="$(job run)"
+if has "$RUN" '!= "$GITHUB_SHA"'; then
+  ok "a run judges only against the main its rules came from"
+else
+  fail "a run judges only against the main its rules came from" "run doesn't compare the fetched base with GITHUB_SHA"
+fi
+
 FIND="$(job find)"
 if has "$FIND" "push"; then
   fail "a push to main judges no pull request by itself" "find runs on push"
@@ -67,6 +87,11 @@ if has "$POST" 'needs.run.outputs.base' && has "$POST" '[ "$tip" = "$BASE" ]'; t
   ok "a verdict judged against an older main isn't posted"
 else
   fail "a verdict judged against an older main isn't posted" "post doesn't compare run's base with the branch's tip"
+fi
+if has "$POST" "state=pending"; then
+  ok "a verdict posted as main moves is put back to pending"
+else
+  fail "a verdict posted as main moves is put back to pending" "post doesn't recheck the tip after posting"
 fi
 
 if [ "$FAILED" -gt 0 ]; then

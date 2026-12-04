@@ -114,3 +114,12 @@ the detail, when there is one. Remove a gap when it's fixed.
   `FcConfigSubstituteWithPat` → `FcStrHashIgnoreCase`), seen once in
   `guard-webview-tabs`. Not the shared font cache. Rerun it; an ASan engine
   build would find what freed the string.
+
+## Security gate
+
+- **A gate pass can merge in the seconds after main moves.** Each push to
+  main marks every open pull request pending and judges it again, but until
+  that pending lands, the pass judged against the old main stands. A closed
+  pull request reopened after main moved keeps its old pass until its next
+  run. A merge queue would close both, and a repository owned by a user has
+  none. [test/security/README.md](/test/security/README.md#how-it-runs).
