@@ -277,3 +277,22 @@ fn f() {
     ]);
   });
 });
+
+describe("rustUses on names it can't follow", () => {
+  it("reads a re-export, an extern block with no ABI and a pasted name", () => {
+    expect(
+      read(
+        [
+          "mod m { pub use std::env; }",
+          "pub use std::fmt;",
+          "unsafe extern { fn system(c: *const u8) -> i32; }",
+          'fn f() { paste! { [<e nv>]!("HOME") } }',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "eval pub use std::env;",
+      "eval extern { fn system }",
+      "eval [<e nv>]",
+    ]);
+  });
+});

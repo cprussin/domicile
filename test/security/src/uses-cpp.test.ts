@@ -181,3 +181,30 @@ describe(gnUses, () => {
     ).toEqual(["network"]);
   });
 });
+
+describe("cppUses on what only the compiler reads", () => {
+  it("refuses a splice between symbols, digraphs, and reads more starters", () => {
+    expect(
+      shown(
+        cppUses(
+          "a.cc",
+          [
+            "/* x *\\",
+            '/ int f() { std::system("x"); } /* */',
+            "%:define M main",
+            "<:<:gnu::constructor:>:> static void i() {}",
+            'std::vector<::Foo> v; const char* s = "<: %: :>"; // <:',
+            'void g() { wordexp("$(x)", &w, 0); }',
+            "#define X(a) \\",
+            "  foo(a)",
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual([
+      "eval *\\ /",
+      "eval %:define M main",
+      "eval <:<:gnu::constructor:>:> static void i() {}",
+      "programs {}",
+    ]);
+  });
+});

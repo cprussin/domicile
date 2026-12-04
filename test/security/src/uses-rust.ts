@@ -102,9 +102,14 @@ const FALLBACK: readonly LinePattern[] = [
     use: (_match, at) => ({ at, entry: COMPUTED, key: "env" }),
   },
   {
+    // libc's `environ` by any path, as C++'s fallback reads it.
+    pattern: /\b_{0,2}environ\b/gu,
+    use: (_match, at) => ({ at, entry: COMPUTED, key: "env" }),
+  },
+  {
     // The whole block where it closes in what the grammar couldn't read,
     // comments left out, or only its opening where it doesn't.
-    pattern: /\bextern\s+"[^"\n]*"\s*\{(?:[^{}]*\})?/gu,
+    pattern: /\bextern\s*(?:"[^"\n]*"\s*)?\{(?:[^{}]*\})?/gu,
     use: (match, at) => ({
       at,
       entry: collapsed(match[0].replace(/\/\/[^\n]*/gu, "")),
@@ -349,7 +354,7 @@ export const rustUses = (_path: string, text: string): Use[] => {
   // to keep every offset, it reads the block as the block it is.
   const root = syntaxTree(
     "rust",
-    text.replace(/\bunsafe(?=\s+extern\s*")/gu, "      "),
+    text.replace(/\bunsafe(?=\s+extern\s*(?:"|\{))/gu, "      "),
   );
   return readTree(root, 0, factsOf(root));
 };
@@ -440,11 +445,22 @@ const readTree = (root: Node, offset: number, facts: Facts): Use[] => {
     }
     if (node.type === "token_tree" && node.parent?.type !== "token_tree") {
       uses.push(...macroUses(node, offset, facts));
+      // `paste! { [<e nv>]!(…) }`: a name built from pieces, any name.
+      for (const pasted of descendants(node, () => false).filter(
+        (tree) => tree.type === "token_tree" && /^\[\s*</u.test(tree.text),
+      )) {
+        uses.push({
+          at: at(pasted),
+          entry: collapsed(pasted.text),
+          key: "eval",
+        });
+      }
       return true;
     }
     if (node.type === "use_declaration") {
       networkImported(node, uses, at);
       renamedGated(node, uses, at);
+      reexportedGated(node, uses, at);
       return true;
     }
     return false;
@@ -649,6 +665,41 @@ const renamedGated = (
       crateRelative(path).some(isGated)
     ) {
       uses.push({ at: at(node), entry: collapsed(node.text), key: "eval" });
+    }
+  }
+};
+
+/**
+ * The modules a `pub use` hands on to every other module by its own name
+ * (`m::env::var`), which the reader can't follow from there.
+ */
+const REEXPORTED =
+  /^(?:(?:std|core)$|std::(?:env|process|arch|os)(?:::|$)|core::arch(?:::|$)|(?:libc|libloading|nix)(?:::|$))/u;
+
+/**
+ * A `pub use` (any visibility) of a gated function or module: another
+ * module, or crate, reaches it as `m::env::var`, a path the reader takes
+ * for that module's own.
+ */
+const reexportedGated = (
+  node: Node,
+  uses: Use[],
+  at: (node: Node) => number,
+): void => {
+  if (
+    !node.namedChildren.some(({ type }) => type === "visibility_modifier") ||
+    uses.some((use) => use.at === at(node))
+  ) {
+    // Not handed on, or counted already as a rename.
+    return;
+  }
+  for (const { path } of importedPaths(
+    node.childForFieldName("argument"),
+    "",
+  )) {
+    if (crateRelative(path).some(isGated) || REEXPORTED.test(path)) {
+      uses.push({ at: at(node), entry: collapsed(node.text), key: "eval" });
+      return;
     }
   }
 };

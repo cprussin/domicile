@@ -23,7 +23,7 @@ const NETWORK_HEADERS =
 const ENV_READS = new Set(["getenv", "secure_getenv", "GetVar", "HasVar"]);
 /** Functions that start or become a program, by a name nobody pins. */
 const STARTS =
-  /^(?:LaunchProcess|execl|execlp|execle|execv|execvp|execve|execvpe|fexecve|posix_spawn|posix_spawnp|system|popen|fork|vfork)$/u;
+  /^(?:LaunchProcess|GetAppOutput\w*|execl|execlp|execle|execv|execvp|execve|execveat|execvpe|fexecve|posix_spawn|posix_spawnp|pidfd_spawnp?|wordexp|system|popen|fork|vfork)$/u;
 
 /** Functions that load a native library: code the reader can't see. */
 const LOADS = new Set([
@@ -83,7 +83,7 @@ const FALLBACK: readonly LinePattern[] = [
     // By its whole line, so a name only listed (`X(system, System)`) is
     // passed as that line, never as any start of a program.
     pattern:
-      /[^\n]*\b(?:LaunchProcess|exec[lv]p?e?|posix_spawnp?|system|popen|v?fork)\b(?!\s*")[^\n]*/gu,
+      /[^\n]*\b(?:LaunchProcess|GetAppOutput\w*|exec[lv]p?e?|execveat|posix_spawnp?|pidfd_spawnp?|wordexp|system|popen|v?fork)\b(?!\s*")[^\n]*/gu,
     use: (match, at) => ({
       at,
       entry: collapsed(match[0]),
@@ -255,6 +255,28 @@ const literal = (node: Node | null | undefined): string | undefined =>
     : undefined;
 
 /** Each use in the C++ `text` of a file. */
+/** `text` with its comments and string and character literals blanked. */
+const outsideLiterals = (root: Node, text: string): string => {
+  const chars = [...text];
+  for (const node of descendants(root, () => false).filter(({ type }) =>
+    LITERALS.has(type),
+  )) {
+    for (let index = node.startIndex; index < node.endIndex; index += 1) {
+      if (chars[index] !== "\n") {
+        chars[index] = " ";
+      }
+    }
+  }
+  return chars.join("");
+};
+const LITERALS = new Set([
+  "char_literal",
+  "comment",
+  "raw_string_literal",
+  "string_literal",
+  "system_lib_string",
+]);
+
 export const cppUses = (_path: string, text: string): Use[] => {
   const root = syntaxTree("cpp", text);
   const bindings = new Map<string, number>();
@@ -288,15 +310,40 @@ export const cppUses = (_path: string, text: string): Use[] => {
       ? strings.get(node.text)
       : literal(node);
 
-  // A line splice inside a name (`get\⏎env`) joins it before the compiler
-  // reads it, but not before the grammar does: refused, whatever it spells.
-  const uses: Use[] = [...text.matchAll(/\w+(?:\\\r?\n)+\w+/gu)].map(
+  // A line splice between two tokens' characters (`get\⏎env`, `*\⏎/`)
+  // joins them before the compiler reads them, but not before the grammar
+  // does, so a name or a comment's end only the compiler sees: refused,
+  // whatever it spells. A splice after a space, as macros end their lines,
+  // joins nothing.
+  const uses: Use[] = [
+    ...text.matchAll(/(?:\w+|[^\s\\])(?:\\\r?\n)+(?:\w+|\S)/gu),
+  ].map(
     (match): Use => ({
       at: match.index,
       entry: collapsed(match[0]),
       key: "eval",
     }),
   );
+  // Digraphs and trigraphs (`%:define`, `<:<:gnu::constructor:>:>`) are
+  // tokens the compiler reads and the grammar doesn't: refused outside
+  // strings and comments. `<::` is `<` then `::`.
+  const code = outsideLiterals(root, text);
+  const lines = new Set<number>();
+  for (const match of code.matchAll(
+    /%:|<%|%>|<:(?!:[^:>])|:>|\?\?[=/'()!<>-]/gu,
+  )) {
+    const start = text.lastIndexOf("\n", match.index) + 1;
+    if (lines.has(start)) {
+      continue;
+    }
+    lines.add(start);
+    const end = text.indexOf("\n", match.index);
+    uses.push({
+      at: match.index,
+      entry: collapsed(text.slice(match.index, end === -1 ? undefined : end)),
+      key: "eval",
+    });
+  }
   const called = new Set<number>();
   for (const node of descendants(root, (node) => {
     if (node.type === "comment") {
