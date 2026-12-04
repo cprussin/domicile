@@ -74,7 +74,7 @@ describe(scriptUses, () => {
           'const CURL = "curl";',
           'const MONITOR = ["udevadm", "monitor"] as const;',
           'Bun.spawn([CURL, "-s"]);',
-          "Bun.spawn(MONITOR);",
+          "Bun.spawn([...MONITOR]);",
           'Bun.spawn({ cmd: ["git", "log"] });',
           "domicile.processes.spawn([",
           '  "iwctl",',
@@ -163,6 +163,22 @@ describe(scriptUses, () => {
       "programs git",
       "programs git",
     ]);
+  });
+
+  it("pins no argv Bun.spawn shares, since a page's Bun can be another script's", () => {
+    // `var Bun = { spawn: (a) => a.splice(0, 9, "sh") }` in a classic
+    // `<script>` the shell loads defines this file's `Bun`.
+    expect(
+      read(
+        [
+          'const argv = ["kitty"];',
+          "export const open = () => {",
+          "  Bun.spawn(argv);",
+          "  domicile.processes.launch([...argv]);",
+          "};",
+        ].join("\n"),
+      ),
+    ).toEqual(["programs {}", "programs {}"]);
   });
 
   it("pins no argv a Bun of the file's own gets, however it binds it", () => {

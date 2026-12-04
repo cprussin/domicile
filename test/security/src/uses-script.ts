@@ -2842,10 +2842,6 @@ const readFile = (program: Node, path: string): FileFacts => {
   const bindings = new Map<string, number>();
   const constants = new Map<string, Node | undefined>();
   const references = new Map<string, Reference[]>();
-  // The arrays handed to `Bun.spawn` by that name, of all `argvs`.
-  const bunArgvs = new Set<Node | undefined>();
-  // How many identifiers named `Bun` aren't references to it.
-  let bunNames = 0;
   // Argvs handed to a start, which only read their array.
   const argvs = new Set<Node | undefined>();
   const exported = new Set<string>();
@@ -2962,10 +2958,6 @@ const readFile = (program: Node, path: string): FileFacts => {
     } else if (node.type === "Identifier" && isReference(place)) {
       const name = nameOf(node);
       references.set(name, [...(references.get(name) ?? []), { node, place }]);
-    } else if (node.type === "Identifier" && nameOf(node) === "Bun") {
-      // Any `Bun` that isn't a reference: a binding of any kind (`enum Bun`,
-      // `import Bun = require(…)`), or a key or member that might be one.
-      bunNames += 1;
     }
     if (node.type === "CallExpression") {
       const callee = unwrap(child(node, "callee"));
@@ -2995,9 +2987,6 @@ const readFile = (program: Node, path: string): FileFacts => {
         ];
         for (const node of argv) {
           argvs.add(node);
-          if (bun) {
-            bunArgvs.add(node);
-          }
         }
       }
     } else if (node.type === "ExportSpecifier") {
@@ -3031,24 +3020,18 @@ const readFile = (program: Node, path: string): FileFacts => {
     imports,
     locals: localReferences(program),
     readOnly: (name) => {
-      // Copied by spreads, handed to the global `Bun.spawn`, or handed to one
-      // other start and read nowhere else. Any other start is known only by
-      // its shape (`x.processes.run`, a parameter named `Bun`), which a
-      // function of the file's can take: one that rewrites the array must
-      // not pin what another start, or a spread after it, runs.
-      const from = imports.get("Bun");
-      const globalBun =
-        bunNames === 0 ||
-        (bunNames === 1 &&
-          from?.source === "bun" &&
-          (from.name === "*" || from.name === "default"));
+      // Copied by spreads, or handed to one start and read nowhere else.
+      // Even `Bun.spawn` can be a function of the code's own: in a page,
+      // `Bun` is whatever global another script defines (`var Bun = …` in a
+      // classic `<script>`), and one that rewrites the array must not pin
+      // what a spread after it runs.
       const uses = references.get(name) ?? [];
-      const known = ({ node, place: { key, parent } }: Reference) =>
-        (parent?.type === "SpreadElement" && key === "argument") ||
-        (globalBun && bunArgvs.has(node));
       return (
         !exported.has(name) &&
-        (uses.every(known) ||
+        (uses.every(
+          ({ place: { key, parent } }) =>
+            parent?.type === "SpreadElement" && key === "argument",
+        ) ||
           (uses.length === 1 && uses.every(({ node }) => argvs.has(node))))
       );
     },
