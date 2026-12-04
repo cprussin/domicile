@@ -1,6 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
+import { mkdtempSync } from "node:fs";
 import { builtinModules } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { isClassified, scriptUses } from "./uses-script";
 
@@ -724,6 +727,7 @@ describe(scriptUses, () => {
         ].join("\n"),
       ),
     ).toEqual([
+      "eval globalThis.valueOf",
       "globals globalThis.valueOf",
       "globals globalThis.globalThis",
       "globals window.top",
@@ -738,7 +742,7 @@ describe(scriptUses, () => {
           "function f() { return this.valueOf(); }",
         ].join("\n"),
       ),
-    ).toEqual(["globals this.valueOf"]);
+    ).toEqual(["eval this.valueOf", "globals this.valueOf"]);
   });
 
   it("reads a prototype handed on or written as code", () => {
@@ -763,6 +767,7 @@ describe(scriptUses, () => {
         ].join("\n"),
       ),
     ).toEqual([
+      "eval Object.prototype.valueOf",
       "eval Object.prototype.valueOf",
       'eval Object.defineProperty(Object.prototype, "zz", d)',
       "eval Object.getPrototypeOf(x).zz",
@@ -1161,5 +1166,75 @@ describe(scriptUses, () => {
       "network",
       'eval import x from "node:not-a-module";',
     ]);
+  });
+
+  it("reads calls that return their own object as that object", () => {
+    expect(
+      read(
+        [
+          'import.meta.valueOf().require("node:child_process");',
+          "const A = await Array;",
+          "const S = Array[Symbol.species];",
+          'const p = process.on("x", f);',
+          'process.on("exit", f);',
+          "const C = Intl.Collator;",
+          'new Intl.NumberFormat("en");',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "eval import.meta.valueOf",
+      "eval A = await Array",
+      "eval Symbol.species",
+      'eval process.on("x", f)',
+      "eval C = Intl.Collator",
+    ]);
+  });
+
+  it("reads the package names Bun answers with its own network modules", () => {
+    // Names Bun answers itself, from a directory with no packages and
+    // installs off. Any that isn't a file path must be on a list.
+    const candidates = [
+      "@vercel/fetch",
+      "abort-controller",
+      "isomorphic-fetch",
+      "next/dist/compiled/node-fetch",
+      "next/dist/compiled/undici",
+      "next/dist/compiled/ws",
+      "node-fetch",
+      "undici",
+      "utf-8-validate",
+      "ws",
+      "ws/lib/websocket",
+    ];
+    const harmless = new Set(["abort-controller", "utf-8-validate"]);
+    const resolved = Bun.spawnSync({
+      cmd: [
+        process.execPath,
+        "--no-install",
+        "-e",
+        `for (const n of ${JSON.stringify(candidates)}) { try { console.log(n, Bun.resolveSync(n, process.cwd())); } catch {} }`,
+      ],
+      cwd: mkdtempSync(join(tmpdir(), "aliases-")),
+    })
+      .stdout.toString()
+      .trim()
+      .split("\n")
+      .map((line) => line.split(" "));
+    expect(
+      resolved
+        .filter(([, to]) => !to?.startsWith("/"))
+        .map(([name]) => name ?? "")
+        .filter((name) => !isClassified(name) && !harmless.has(name)),
+    ).toEqual([]);
+    expect(
+      read(
+        [
+          'import f from "node-fetch";',
+          'import { fetch as g } from "isomorphic-fetch";',
+          'import w from "ws/lib/websocket";',
+          'import u from "next/dist/compiled/undici";',
+        ].join("\n"),
+      ),
+    ).toEqual(Array(4).fill("network"));
   });
 });

@@ -401,6 +401,24 @@ const NETWORK_MODULES = new Set(
   ].flatMap((name) => [name, `node:${name}`]),
 );
 /**
+ * Package names Bun answers with its own network modules even when no
+ * dependency is installed (`node-fetch` is its `fetch`).
+ */
+const BUN_NETWORK_ALIASES = new Set([
+  "@vercel/fetch",
+  "isomorphic-fetch",
+  "node-fetch",
+]);
+/**
+ * Whether importing `module` reaches the network: a network module, a name
+ * Bun aliases to one, or a path inside `ws`, `undici` or Next's compiled
+ * copies of them (`ws/lib/websocket`, `next/dist/compiled/undici`).
+ */
+const isNetworkModule = (module: string): boolean =>
+  NETWORK_MODULES.has(module) ||
+  BUN_NETWORK_ALIASES.has(module) ||
+  /^(?:ws|undici|next\/dist\/compiled)\//u.test(module);
+/**
  * Built-in modules reviewed as reaching none of the capabilities: their
  * imports need no entry. A built-in module on no list is `eval`, so one a
  * runtime upgrade adds is refused until it is reviewed.
@@ -456,7 +474,7 @@ const HARMLESS_MODULES = new Set([
 /** Whether a built-in module is on one of the reader's lists. */
 export const isClassified = (module: string): boolean =>
   HARMLESS_MODULES.has(module) ||
-  NETWORK_MODULES.has(module) ||
+  isNetworkModule(module) ||
   WORKER_THREADS.has(module) ||
   CHILD_PROCESS.has(module) ||
   PROCESS.has(module) ||
@@ -1059,7 +1077,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
     if (!PLAIN_SPECIFIER.test(module)) {
       // Code from a place no reader follows: a URL, data, or a file anywhere.
       uses.push({ at: node.start, entry: source(node), key: "eval" });
-    } else if (NETWORK_MODULES.has(module)) {
+    } else if (isNetworkModule(module)) {
       uses.push({ at: node.start, key: "network" });
     } else if (WORKER_THREADS.has(module)) {
       uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
@@ -1334,6 +1352,28 @@ export const scriptUses = (path: string, text: string): Use[] => {
       // `build.onLoad.call(build, …)`, `const h = build.onLoad`: a plugin
       // hook reached other than by calling it, so its call isn't read.
       uses.push({ at: node.start, entry: source(node), key: "eval" });
+    }
+    if (
+      property === "valueOf" ||
+      (property === "species" && named === "Symbol" && global("Symbol"))
+    ) {
+      // `import.meta.valueOf()`, `Array[Symbol.species]`: the object itself,
+      // under a name no rule follows.
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    }
+    if (
+      called &&
+      RETURNS_EMITTER.has(property ?? "") &&
+      place.grand?.type !== "ExpressionStatement" &&
+      ((named === "process" && isGlobal(object, objectPath, "process")) ||
+        PROCESS.has(importOf(object)?.source ?? ""))
+    ) {
+      // `const p = process.on("x", f)`: `process` handed on.
+      uses.push({
+        at: node.start,
+        entry: source(place.parent ?? node),
+        key: "eval",
+      });
     }
     if (
       property === "getBuiltinModule" &&
@@ -1743,13 +1783,9 @@ export const scriptUses = (path: string, text: string): Use[] => {
       }
       case "CallExpression":
         return loadsBuiltIn(bare);
-      case "AwaitExpression": {
-        const awaited = unwrap(child(bare, "argument"));
-        return (
-          awaited?.type === "ImportExpression" &&
-          isBuiltinModule(stringOf(child(awaited, "source")) ?? "")
-        );
-      }
+      case "AwaitExpression":
+        // `await import("node:fs")`, and `await fs`, which is `fs` itself.
+        return isModuleObject(child(bare, "argument"));
       case "ImportExpression":
         return isBuiltinModule(stringOf(child(bare, "source")) ?? "");
       case "MemberExpression":
@@ -1771,13 +1807,26 @@ export const scriptUses = (path: string, text: string): Use[] => {
   const isSharedGlobal = (node: Node): boolean => {
     const bare = unwrap(node);
     let name: string | undefined;
-    if (bare?.type === "Identifier") {
+    if (bare?.type === "AwaitExpression") {
+      // `await Array` is `Array`.
+      const awaited = child(bare, "argument");
+      return awaited !== undefined && isSharedGlobal(awaited);
+    } else if (bare?.type === "Identifier") {
       name = nameOf(bare);
-    } else if (
-      bare?.type === "MemberExpression" &&
-      isGlobalObject(unwrap(child(bare, "object")))
-    ) {
-      name = memberName(bare);
+    } else if (bare?.type === "MemberExpression") {
+      const object = unwrap(child(bare, "object"));
+      if (isGlobalObject(object)) {
+        name = memberName(bare);
+      } else if (
+        object !== undefined &&
+        NAMESPACES.has(
+          stringField(object, "name") ?? memberName(object) ?? "",
+        ) &&
+        isSharedGlobal(object)
+      ) {
+        // `Intl.Collator`, `WebAssembly.Module`: shared like their parent.
+        return true;
+      }
     }
     return (
       name !== undefined &&
@@ -2405,6 +2454,23 @@ const PLAIN_FUNCTIONS = new Set([
   "queueMicrotask",
   "structuredClone",
   "unescape",
+]);
+/** Shared globals whose members are shared objects of their own. */
+const NAMESPACES = new Set(["Intl", "WebAssembly"]);
+/**
+ * `process`'s `EventEmitter` methods, which return `process` itself, so a
+ * name for their result is a name for `process`.
+ */
+const RETURNS_EMITTER = new Set([
+  "addListener",
+  "off",
+  "on",
+  "once",
+  "prependListener",
+  "prependOnceListener",
+  "removeAllListeners",
+  "removeListener",
+  "setMaxListeners",
 ]);
 const CONVERTERS = new Set(["Boolean", "Number", "String"]);
 const MODULE_OBJECTS = new Set(["default", "posix", "promises", "win32"]);
