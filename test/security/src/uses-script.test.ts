@@ -180,6 +180,10 @@ describe(scriptUses, () => {
       ["a.ts", "export namespace N { export type T = 1; }"],
       ["a.ts", "export declare const d: number;"],
       ["a.tsx", "export default interface I {}"],
+      ["a.ts", "type T = 1; export default T;"],
+      ["a.ts", "interface T {} export default T;"],
+      ["a.ts", "export function f(): void;"],
+      ["a.tsx", "export default function f(): void;"],
     ] as const) {
       expect(
         read(

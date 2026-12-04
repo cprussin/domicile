@@ -3127,26 +3127,50 @@ const isModuleSyntax = (statement: Node | undefined): boolean =>
   );
 
 /**
- * Whether `statement` is module syntax that its code keeps with its types
- * dropped: not `export type X`, `export interface I`, `export declare …` or
- * `export { type A }`, which the transpiler drops whole. `export {}` stays.
+ * Whether `statement` is module syntax the transpiler surely keeps once
+ * types are dropped. Only forms known to stay count, so one it may drop
+ * (`export type X`, an overload `export function f(): void;`, `export
+ * default T` of a type) fails closed: `export {}`, `export { a }` (kept as
+ * at least `export {}`), `export * from`, a value declaration exported,
+ * `export default` of a body or a value expression other than a bare name,
+ * and an import for its side effects alone.
  */
 const keepsModuleSyntax = (statement: Node | undefined): boolean => {
+  const declaration = child(statement, "declaration");
   const specifiers = children(statement, "specifiers");
-  return (
-    isModuleSyntax(statement) &&
-    !(
-      emitsNothing(statement) &&
-      (specifiers.length > 0 ||
-        child(statement, "declaration") !== undefined ||
-        statement?.exportKind === "type")
-    ) &&
-    !(
-      statement?.type === "ExportNamedDeclaration" &&
-      specifiers.length > 0 &&
-      specifiers.every((specifier) => specifier?.exportKind === "type")
-    )
-  );
+  switch (statement?.type) {
+    case "ImportDeclaration":
+      return isModuleSyntax(statement);
+    case "ExportAllDeclaration":
+      return statement.exportKind !== "type";
+    case "ExportNamedDeclaration":
+      return (
+        statement.exportKind !== "type" &&
+        (declaration === undefined
+          ? specifiers.length === 0 ||
+            specifiers.some((specifier) => specifier?.exportKind !== "type")
+          : declaration.declare !== true &&
+            (declaration.type === "VariableDeclaration" ||
+              declaration.type === "ClassDeclaration" ||
+              declaration.type === "TSEnumDeclaration" ||
+              (declaration.type === "FunctionDeclaration" &&
+                child(declaration, "body") !== undefined)))
+      );
+    case "ExportDefaultDeclaration":
+      return (
+        declaration !== undefined &&
+        declaration.type !== "Identifier" &&
+        !TYPE_ONLY.has(declaration.type) &&
+        declaration.type !== "TSDeclareFunction" &&
+        !(
+          (declaration.type === "FunctionDeclaration" ||
+            declaration.type === "FunctionExpression") &&
+          child(declaration, "body") === undefined
+        )
+      );
+    default:
+      return false;
+  }
 };
 
 /** Whether `body`'s directives include `"use strict"`. */
