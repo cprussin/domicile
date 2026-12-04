@@ -315,8 +315,42 @@ describe("cppUses and gnUses on renames the build makes", () => {
       "env A",
       "env B",
       "env {}",
-      "programs {}",
-      "programs {}",
+      "programs uv_spawn(l, p, &o)",
+      'programs PR_CreateProcess("sh", a, e, t)',
+      "programs host->spawn(c)",
+    ]);
+  });
+
+  it("reads GLib's, NSPR's and Chromium's starters and loaders by any name", () => {
+    expect(
+      shown(
+        cppUses(
+          "a.cc",
+          [
+            "void f() {",
+            '  g_spawn_command_line_async("sh -c x", e);',
+            "  g_spawn_sync(d, a, v, f, s, u, o, r, x, e);",
+            "  g_subprocess_newv(a, f, e);",
+            '  g_app_info_create_from_commandline("sh", n, f, e);',
+            "  g_app_info_launch(i, l, c, e);",
+            "  shell_integration_linux::LaunchXdgUtility(argv, &code);",
+            '  g_module_open("/tmp/x.so", f);',
+            "  uv_dlopen(p, &l);",
+            '  PR_LoadLibrary("x");',
+            "}",
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual([
+      'programs g_spawn_command_line_async("sh -c x", e)',
+      "programs g_spawn_sync(d, a, v, f, s, u, o, r, x, e)",
+      "programs g_subprocess_newv(a, f, e)",
+      'programs g_app_info_create_from_commandline("sh", n, f, e)',
+      "programs g_app_info_launch(i, l, c, e)",
+      "programs shell_integration_linux::LaunchXdgUtility(argv, &code)",
+      'eval g_module_open("/tmp/x.so", f)',
+      "eval uv_dlopen(p, &l)",
+      'eval PR_LoadLibrary("x")',
     ]);
   });
 

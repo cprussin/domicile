@@ -34,14 +34,20 @@ const readsEnv = (name: string): boolean =>
   ENV_READS.has(name) || /getenv/iu.test(name);
 
 /**
+ * Starters by a library's name: GLib's spawn, subprocess and app launchers,
+ * NSPR's `PR_CreateProcess`, and Chromium's `LaunchXdgUtility`, whose argv[0]
+ * is any program.
+ */
+const LIBRARY_STARTS =
+  /spawn|^g_subprocess_|^g_app_info_launch|_from_commandline$|^PR_CreateProcess|^LaunchXdgUtility$/iu;
+
+/**
  * Whether `name` starts or becomes a program: one of `STARTS` under libc's
- * own prefix (`__libc_system`), any `*_spawn` (`uv_spawn`), or NSPR's
- * `PR_CreateProcess`.
+ * own prefix (`__libc_system`), or any `LIBRARY_STARTS` name, which takes in
+ * `spawn` anywhere in a name (`uv_spawn`, `g_spawn_sync`).
  */
 const startsProgram = (name: string): boolean =>
-  STARTS.test(name.replace(/^_*(?:libc_)?/u, "")) ||
-  /^\w+_spawnp?$/u.test(name) ||
-  /^PR_CreateProcess/u.test(name);
+  STARTS.test(name.replace(/^_*(?:libc_)?/u, "")) || LIBRARY_STARTS.test(name);
 
 /** Functions that load a native library: code the reader can't see. */
 const LOADS = new Set([
@@ -55,6 +61,13 @@ const LOADS = new Set([
   "dlsym",
   "dlvsym",
 ]);
+/**
+ * Whether `name` loads a native library: one of `LOADS`, any `dlopen`
+ * (`uv_dlopen`), GLib's `g_module_open` or NSPR's `PR_LoadLibrary`.
+ */
+const loadsLibrary = (name: string): boolean =>
+  LOADS.has(name) || /dlopen|^g_module_open|^PR_LoadLibrary/u.test(name);
+
 /** Chromium's native library types, which load code by any name. */
 const NATIVE_LIBRARY = /NativeLibrary/u;
 /**
@@ -101,7 +114,7 @@ const FALLBACK: readonly LinePattern[] = [
     // By its whole line, so a name only listed (`X(system, System)`) is
     // passed as that line, never as any start of a program.
     pattern:
-      /[^\n]*\b(?:_*(?:libc_)?(?:LaunchProcess|GetAppOutput\w*|f?exec[lv]p?e?|execveat|posix_spawnp?|pidfd_spawnp?|wordexp|system|popen|v?fork)|\w+_spawnp?|PR_CreateProcess\w*)\b(?!\s*")[^\n]*/gu,
+      /[^\n]*\b(?:_*(?:libc_)?(?:LaunchProcess|GetAppOutput\w*|f?exec[lv]p?e?|execveat|posix_spawnp?|pidfd_spawnp?|wordexp|system|popen|v?fork)|\w*spawn\w*|g_subprocess_\w*|g_app_info_launch\w*|\w+_from_commandline|PR_CreateProcess\w*|LaunchXdgUtility)\b(?!\s*")[^\n]*/gu,
     use: (match, at) => ({
       at,
       entry: collapsed(match[0]),
@@ -238,6 +251,13 @@ const calledNode = (node: Node | null): Node | null => {
 /** Whether `node`, an identifier, is the name a declaration gives. */
 const isDeclared = (node: Node): boolean => {
   const parent = node.parent;
+  if (
+    // `void Host::Spawn(...)`: the name a qualified definition declares.
+    parent?.type === "qualified_identifier" &&
+    parent.childForFieldName("name")?.equals(node) === true
+  ) {
+    return isDeclared(parent);
+  }
   return (
     (parent?.type === "function_declarator" ||
       parent?.type === "init_declarator" ||
@@ -252,7 +272,7 @@ const isDeclared = (node: Node): boolean => {
 
 /** The use a function of `ENV_READS`, `STARTS` or `LOADS` handed on makes. */
 const handedOn = (node: Node): Use => {
-  if (LOADS.has(node.text)) {
+  if (loadsLibrary(node.text)) {
     return {
       at: node.startIndex,
       entry: collapsed(node.parent?.text ?? node.text),
@@ -265,6 +285,18 @@ const handedOn = (node: Node): Use => {
     key: startsProgram(node.text) ? "programs" : "env",
   };
 };
+
+/**
+ * Whether `node`, a name not called here, is a function handed on: any name
+ * of `ENV_READS`, `STARTS` or `LOADS`. A type is one only by a libc name, so
+ * a struct such as `ChromeLineSpawn` is not a starter.
+ */
+const handsOn = (node: Node): boolean =>
+  node.type === "identifier"
+    ? readsEnv(node.text) || startsProgram(node.text) || loadsLibrary(node.text)
+    : readsEnv(node.text) ||
+      STARTS.test(node.text.replace(/^_*(?:libc_)?/u, "")) ||
+      LOADS.has(node.text);
 
 /**
  * The name of the function `declaration` declares with C linkage, inside an
@@ -509,7 +541,7 @@ export const cppUses = (_path: string, text: string): Use[] => {
       (node.type === "identifier" || node.type === "type_identifier") &&
       !called.has(node.startIndex) &&
       !isDeclared(node) &&
-      (readsEnv(node.text) || startsProgram(node.text) || LOADS.has(node.text))
+      handsOn(node)
     ) {
       // `auto load = &dlopen`: the function handed on, to be called by
       // another name.
@@ -528,8 +560,16 @@ export const cppUses = (_path: string, text: string): Use[] => {
           key: "env",
         });
       } else if (startsProgram(name)) {
-        uses.push({ at: node.startIndex, entry: COMPUTED, key: "programs" });
-      } else if (LOADS.has(name)) {
+        // libc's starters run any program, as `{}`; a library's, by the call
+        // itself, so a pin on one can't be spent on another.
+        uses.push({
+          at: node.startIndex,
+          entry: STARTS.test(name.replace(/^_*(?:libc_)?/u, ""))
+            ? COMPUTED
+            : collapsed(node.text),
+          key: "programs",
+        });
+      } else if (loadsLibrary(name)) {
         uses.push({
           at: node.startIndex,
           entry: collapsed(node.text),

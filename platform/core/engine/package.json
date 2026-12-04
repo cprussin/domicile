@@ -374,6 +374,12 @@
       "why": "The engine is Chromium: it loads the pages, apps and shell the desktop shows, and its own code makes the requests the network policy lists."
     },
     "programs": {
+      "channel_->Spawn(argv, from.IsNull() ? g_empty_string : from)": {
+        "files": {
+          "src/third_party/blink/renderer/modules/domicile/domicile_host.cc": 1
+        },
+        "why": "host.spawn(): the shell asks the compositor, over its control channel, to start a client program by its argv (a keybinding's or the launcher's command). The engine starts nothing itself."
+      },
       "X(system, System) \\": {
         "files": {
           "src/third_party/blink/renderer/modules/domicile/domicile_event_names.h": 1
