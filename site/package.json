@@ -40,6 +40,12 @@
   "name": "@domicile-desktop/site",
   "policy": {
     "eval": {
+      "import { createRequire } from \"node:module\";": {
+        "files": {
+          "src/app/make/tailwind.js/route.ts": 1
+        },
+        "why": "Build time only, on Vercel: resolves where the tailwindcss package is installed, to serve its browser build from this site. It loads no module from that require."
+      },
       "new Function(\"require\", \"exports\", compiled)": {
         "files": {
           "src/make/compile.ts": 1

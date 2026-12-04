@@ -154,6 +154,19 @@
         },
         "why": "Test only: reads a function's source text with Function.prototype.toString; nothing is run."
       },
+      "import Module from \"node:module\";": {
+        "files": {
+          "src/main.ts": 1,
+          "src/utility-process-child.ts": 1
+        },
+        "why": "Hands Node's module loader to createRegisterHooks (module-hooks.ts), so an app's require('electron') and its other imports resolve to this runtime, in the main process (main.ts) and in a utility process (utility-process-child.ts)."
+      },
+      "import Module, { isBuiltin } from \"node:module\";": {
+        "files": {
+          "src/module-hooks.ts": 1
+        },
+        "why": "module-hooks.ts: registers the resolve hooks that map an app's require('electron') to this runtime, and tells Node's own modules apart with isBuiltin. It loads nothing itself."
+      },
       "import(modulePath)": {
         "files": {
           "src/utility-process-child.ts": 1
