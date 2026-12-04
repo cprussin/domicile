@@ -59,6 +59,18 @@
           "src/components/domicile/ad_blocking/filter_engine.rs": 1
         },
         "why": "The cxx bridge that exports the ad blocker's Rust filter engine (building filter sets from lists and checking requests, CSP, popups and cosmetic rules) to the engine's C++; it declares Rust functions for C++ to call and loads nothing."
+      },
+      "fs = require(\"node:fs\")": {
+        "files": {
+          "scripts/guard-electron-node-app/preload.js": 1
+        },
+        "why": "Guard fixture: the node-integration test app's preload loads fs and timers by require, as an Electron app's preload would, to check node integration reaches them. It runs only in that guard."
+      },
+      "timers = require(\"node:timers\")": {
+        "files": {
+          "scripts/guard-electron-node-app/preload.js": 1
+        },
+        "why": "Guard fixture: the node-integration test app's preload loads fs and timers by require, as an Electron app's preload would, to check node integration reaches them. It runs only in that guard."
       }
     },
     "globals": {

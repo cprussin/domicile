@@ -144,9 +144,18 @@ export const registerModuleHooks = (
         exports: { ...withHooks, default: withHooks },
         loader: "object",
       }));
-      if (files.length > 0) {
+      // Only scripts, whatever the caller lists: a file loaded here runs as
+      // JavaScript, so a `.txt` would run although nothing reads it as code.
+      // Copied as plain strings first, so no object of the caller's answers
+      // the check one way and the filter another.
+      const scripts = Array.from(files, String).filter((file) =>
+        /\.m?js$/.test(file),
+      );
+      if (scripts.length > 0) {
         build.onLoad(
-          { filter: new RegExp(`^(?:${files.map(escapeRegExp).join("|")})$`) },
+          {
+            filter: new RegExp(`^(?:${scripts.map(escapeRegExp).join("|")})$`),
+          },
           async ({ path }) => ({
             contents: (await readFile(path, "utf8")).replace(
               /(from\s*)(["'])(?:node:)?module\2/g,
