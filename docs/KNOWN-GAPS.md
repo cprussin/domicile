@@ -124,5 +124,12 @@ the detail, when there is one. Remove a gap when it's fixed.
   doesn't (an event GitHub dropped). A closed pull request reopened after
   main moved keeps its old pass until that run too. A merge queue would
   close both, and a repository owned by a user has none. The gate fails any
-  pull request whose commits or title skip CI, since those start no run.
+  pull request whose commits, title or body skip CI, since those start no run.
   [test/security/README.md](/test/security/README.md#how-it-runs).
+- **Many open pull requests can hold every one of them pending.** Each
+  recheck dispatches the gate once per open pull request with
+  `GITHUB_TOKEN`, whose rate limit those runs share. Enough pull requests
+  spend it, so dispatches fail and every pull request stays pending until
+  they stop. It fails closed: nothing stale passes. Dispatching with the
+  gate app's token (it would need `actions: write`) would give it its own
+  limit.

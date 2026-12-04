@@ -42,9 +42,11 @@ bun run turbo test --filter=@domicile-desktop/test-security
   the merge base decide it. Each push to main marks every open pull request
   pending and judges it again, and a verdict is posted only if main is still
   where it was judged. A schedule rechecks a tip of main no recheck marked
-  (a dropped event, a recheck cut short), and a pull request whose commits or
-  title skip CI fails. A pass can still merge before its pending lands
-  ([KNOWN-GAPS.md](/docs/KNOWN-GAPS.md#security-gate)).
+  (a dropped event, a recheck cut short), and once it is marked, dispatches
+  again a pull request left pending with no gate run coming, up to three
+  times ([scripts/recheck.sh](scripts/recheck.sh)). A pull request whose
+  commits, title or body skip CI fails. A pass can still merge before its
+  pending lands ([KNOWN-GAPS.md](/docs/KNOWN-GAPS.md#security-gate)).
 - The workflow's own jobs pass whenever the gate ran: the verdict is only in
   the status. A job that shares the status's name would hold a stale failure,
   since a comment's run reports its check on main, not on the pull request.

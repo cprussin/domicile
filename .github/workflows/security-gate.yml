@@ -1,4 +1,8 @@
 name: Security gate
+# Names the pull request or head each run judges, so `recheck` can tell which
+# have a run coming (test/security/scripts/recheck.sh). Numbers and hashes only.
+run-name: >-
+  Security gate${{ inputs.pull-request && format(' #{0}', inputs.pull-request) || '' }}${{ github.event.issue.number && format(' #{0}', github.event.issue.number) || '' }}${{ github.event.workflow_run.head_sha && format(' {0}', github.event.workflow_run.head_sha) || '' }}
 
 # Fails a pull request whose changes a person must approve, until that person
 # signs an approval of its head. See test/security/README.md.
@@ -168,13 +172,14 @@ jobs:
           # Every source that answers is used.
           KEY: EEE7C55211F97C63F0180F00426ABF93ACE024D0
         run: |
-          # A head or title GitHub skips CI for starts no gate run when it
+          # A head, title or body GitHub skips CI for starts no gate run when it
           # comes back or merges, so it keeps a pass judged against an older
           # main: never pass one.
           skips='\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|^skip-checks: *true'
-          if { jq -r .title pr.json; git log --format=%B "refs/gate/base..$HEAD"; } |
+          # The body too: a merge can take it as its commit message.
+          if { jq -r '.title, .body // ""' pr.json; git log --format=%B "refs/gate/base..$HEAD"; } |
             grep -qiE -- "$skips"; then
-            echo 'verdict={"state":"failure","description":"A commit or the title skips CI, so the gate cannot follow it"}' >> "$GITHUB_OUTPUT"
+            echo 'verdict={"state":"failure","description":"A commit, the title or the body skips CI, so the gate cannot follow it"}' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           verdict="$(bun test/security/src/main.ts \
@@ -276,8 +281,9 @@ jobs:
   # against the old main's policies and merge base. Each is marked pending
   # and judged again. Every open pull request, whatever its base: one moved
   # off main and back would keep its pass. A pass can still merge in the
-  # seconds before the pending lands (docs/KNOWN-GAPS.md). Reads nothing from
-  # any pull request but its number and head.
+  # seconds before the pending lands (docs/KNOWN-GAPS.md). Once main's tip is
+  # marked rechecked, each run sweeps up a pull request whose run ended
+  # without a verdict. See test/security/scripts/recheck.sh.
   recheck:
     if: github.event_name == 'push' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
@@ -296,51 +302,15 @@ jobs:
           private-key: ${{ secrets.GATE_APP_PRIVATE_KEY }}
           permission-statuses: write
           permission-pull-requests: read
-      - name: Whether main's tip was rechecked
-        id: done
-        env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-        run: |
-          marked="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/statuses?per_page=100" --jq \
-            'any(.[]; .context == "security-gate-recheck" and .state == "success" and .creator.login == "domicile-gate[bot]" and .creator.type == "Bot")')"
-          echo "marked=$marked" >> "$GITHUB_OUTPUT"
+      # Only the script, from main's own checkout: nothing from a pull request.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: test/security/scripts/recheck.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Hold each open pull request and judge it again
-        if: steps.done.outputs.marked != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           APP_TOKEN: ${{ steps.app.outputs.token }}
           MAIN: ${{ github.ref_name }}
-        run: |
-          set +e
-          failed=0
-          GH_TOKEN="$APP_TOKEN" gh api --paginate -X GET "repos/$GITHUB_REPOSITORY/pulls" \
-            -f state=open -f per_page=100 --jq '.[] | "\(.number) \(.head.sha)"' > open.txt || {
-            echo "::error::couldn't list the open pull requests" >&2
-            exit 1
-          }
-          # Every pending first, with the app's own rate limit, so none is
-          # left on a stale pass if a dispatch fails.
-          while read -r number head; do
-            [[ "$number" =~ ^[0-9]+$ && "$head" =~ ^[0-9a-f]{40}$ ]] || {
-              echo "::error::not a pull request: $number $head" >&2
-              failed=1
-              continue
-            }
-            GH_TOKEN="$APP_TOKEN" gh api "repos/$GITHUB_REPOSITORY/statuses/$head" \
-              -f context=security-gate -f state=pending \
-              -f description="$MAIN moved, so this is checked against it again" \
-              -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null ||
-              failed=1
-          done < open.txt
-          while read -r number head; do
-            [[ "$number" =~ ^[0-9]+$ ]] || continue
-            gh workflow run security-gate.yml --repo "$GITHUB_REPOSITORY" --ref "$MAIN" \
-              -f pull-request="$number" || failed=1
-          done < open.txt
-          [ "$failed" = 0 ] || exit 1
-          # Only after every pull request was held and dispatched: the
-          # schedule rechecks a tip without this mark.
-          GH_TOKEN="$APP_TOKEN" gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
-            -f context=security-gate-recheck -f state=success \
-            -f description="Every open pull request was judged again against this commit" \
-            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
+        run: test/security/scripts/recheck.sh

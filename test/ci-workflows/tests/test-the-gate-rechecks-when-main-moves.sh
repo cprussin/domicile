@@ -34,57 +34,52 @@ else
 fi
 
 RECHECK="$(job recheck)"
-if has "$RECHECK" "github.event_name == 'push'"; then
-  ok "recheck runs only for a push"
+if [ "$(grep -E '^    if:' <<<"$RECHECK")" = "    if: github.event_name == 'push' || github.event_name == 'schedule'" ]; then
+  ok "recheck runs for a push to main and the schedule, and nothing else"
 else
-  fail "recheck runs only for a push" "its if: isn't the push event"
+  fail "recheck runs for a push to main and the schedule, and nothing else" "its if: is something else"
 fi
-if has "$RECHECK" "state=pending" && has "$RECHECK" "context=security-gate"; then
-  ok "recheck marks each open pull request pending"
+# What recheck does is test/security/scripts/recheck.sh's, tested by
+# test/security/tests/test-recheck.sh.
+if has "$RECHECK" "run: test/security/scripts/recheck.sh" &&
+  has "$RECHECK" "sparse-checkout: test/security/scripts/recheck.sh" &&
+  has "$RECHECK" "persist-credentials: false"; then
+  ok "recheck runs main's own script, and nothing else from the checkout"
 else
-  fail "recheck marks each open pull request pending" "no pending security-gate status"
+  fail "recheck runs main's own script, and nothing else from the checkout" "not a sparse checkout of the script"
 fi
-if has "$RECHECK" "gh workflow run security-gate.yml" && has "$RECHECK" "pull-request="; then
-  ok "recheck judges each open pull request again"
+if [ "$(grep -c 'create-github-app-token' <<<"$RECHECK")" = 1 ] &&
+  has "$RECHECK" 'APP_TOKEN: ${{ steps.app.outputs.token }}' &&
+  has "$RECHECK" 'GH_TOKEN: ${{ github.token }}'; then
+  ok "recheck holds with the app's token and dispatches with GITHUB_TOKEN"
 else
-  fail "recheck judges each open pull request again" "no dispatch of security-gate.yml"
+  fail "recheck holds with the app's token and dispatches with GITHUB_TOKEN" "its tokens aren't the app's and GITHUB_TOKEN"
 fi
-if has "$RECHECK" "state=open" && has "$RECHECK" "--paginate"; then
-  ok "recheck reads every open pull request"
-else
-  fail "recheck reads every open pull request" "not every page of open pull requests"
-fi
-
-if has "$RECHECK" '-f base='; then
-  fail "recheck holds every open pull request, whatever its base" "it lists only one base"
-else
-  ok "recheck holds every open pull request, whatever its base"
-fi
-if awk '/^on:/ { on = 1; next } /^[^ ]/ { on = 0 } on' "$GATE" | grep -q '^  schedule:' &&
-  has "$RECHECK" "github.event_name == 'schedule'" &&
-  has "$RECHECK" "context=security-gate-recheck"; then
+if awk '/^on:/ { on = 1; next } /^[^ ]/ { on = 0 } on' "$GATE" | grep -q '^  schedule:'; then
   ok "a push to main that started no recheck is rechecked on a schedule"
 else
-  fail "a push to main that started no recheck is rechecked on a schedule" "no schedule, or no mark on main's tip"
+  fail "a push to main that started no recheck is rechecked on a schedule" "no schedule"
+fi
+# The sweep finds a pull request's run by its title.
+RUN_NAME="$(grep -A1 '^run-name:' "$GATE" | tail -1)"
+if has "$RUN_NAME" "inputs.pull-request" && has "$RUN_NAME" "github.event.issue.number" &&
+  has "$RUN_NAME" "github.event.workflow_run.head_sha"; then
+  ok "each run is named for its pull request or head"
+else
+  fail "each run is named for its pull request or head" "run-name doesn't name them"
 fi
 
 RUN="$(job run)"
-if has "$RUN" "skip ci" && has "$RUN" "skip-checks"; then
-  ok "a pull request that skips CI never passes"
+if has "$RUN" "skip ci" && has "$RUN" "skip-checks" && has "$RUN" ".title, .body"; then
+  ok "a pull request whose commits, title or body skip CI never passes"
 else
-  fail "a pull request that skips CI never passes" "run doesn't fail a skip directive"
+  fail "a pull request whose commits, title or body skip CI never passes" "run doesn't fail a skip directive"
 fi
 TRIGGER="$ROOT/.github/workflows/security-gate-trigger.yml"
 if grep -qE '^ +types: \[.*edited' "$TRIGGER"; then
   ok "an edited title or base runs the gate"
 else
   fail "an edited title or base runs the gate" "the trigger doesn't run on edited"
-fi
-if [ "$(grep -c 'create-github-app-token' <<<"$RECHECK")" = 1 ] &&
-  [ "$(grep -n 'create-github-app-token' <<<"$RECHECK" | cut -d: -f1)" -lt "$(grep -n 'state=open' <<<"$RECHECK" | cut -d: -f1)" ]; then
-  ok "recheck lists the pull requests with the app's own rate limit"
-else
-  fail "recheck lists the pull requests with the app's own rate limit" "no app token before the listing"
 fi
 if has "$RUN" '!= "$GITHUB_SHA"'; then
   ok "a run judges only against the main its rules came from"
@@ -105,7 +100,8 @@ if has "$POST" 'needs.run.outputs.base' && has "$POST" '[ "$tip" = "$BASE" ]'; t
 else
   fail "a verdict judged against an older main isn't posted" "post doesn't compare run's base with the branch's tip"
 fi
-if has "$POST" "state=pending"; then
+if [ "$(grep -n 'state=pending' <<<"$POST" | cut -d: -f1)" -gt "$(grep -n 'state="$STATE"' <<<"$POST" | cut -d: -f1)" ] &&
+  has "$POST" '[ "$tip" != "$BASE" ]'; then
   ok "a verdict posted as main moves is put back to pending"
 else
   fail "a verdict posted as main moves is put back to pending" "post doesn't recheck the tip after posting"
