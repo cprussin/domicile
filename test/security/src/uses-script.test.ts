@@ -619,12 +619,54 @@ describe(scriptUses, () => {
       "function g(Map) {} Map = f;",
       "try {} catch (JSON) {} JSON.parse = f;",
       "{ const encodeURI = 1; } encodeURI = f;",
+      // A name bound where the write doesn't run: in the body after a
+      // parameter's default, in the cases after a switch's discriminant,
+      // by a class after its decorators, or in a namespace.
+      "function g(x = (JSON.parse = f)) { const JSON = 1; }",
+      "switch ((JSON.parse = f)) { default: const JSON = 1; }",
+      "(@(d(JSON.parse = f)) class JSON {});",
+      "namespace N { const JSON = 1; } JSON.parse = f;",
+      "const g = function JSON() {}; JSON.parse = f;",
     ]) {
       expect({
         eval: read(line).some((use) => use.startsWith("eval")),
         line,
       }).toEqual({ eval: true, line });
     }
+  });
+
+  it("reads a classic script's declarations as the page's globals", () => {
+    const classic = (text: string) => read(text, "a.js");
+    expect(classic("var location = u;")).toEqual(["globals var location"]);
+    expect(classic("function Map() {}")).toEqual(["globals function Map"]);
+    expect(classic("const fetch = f;")).toEqual(["globals const fetch"]);
+    expect(classic("class JSON {}")).toEqual(["globals class JSON"]);
+    expect(classic("var a, { b } = c;")).toEqual([
+      "globals var a",
+      "globals var b",
+    ]);
+    // A `var` in a block or a loop is the global too, and so is a sloppy
+    // block's function.
+    expect(classic("{ var location = u; }")).toEqual(["globals var location"]);
+    expect(classic("for (var open of xs) {}")).toEqual(["globals var open"]);
+    expect(classic("if (a) { function fetch() {} }")).toEqual([
+      "globals function fetch",
+    ]);
+    // `"use strict"` doesn't keep a classic script's names its own.
+    expect(classic('"use strict"; var open = f;')).toEqual([
+      "globals var open",
+    ]);
+    // Names in a block or a function are the script's own.
+    expect(classic("{ const a = 1; let b; class C {} }")).toEqual([]);
+    expect(classic("(() => { var location = 1; function f() {} })();")).toEqual(
+      [],
+    );
+    expect(classic("class C { static { var x; } }")).toEqual([
+      "globals class C",
+    ]);
+    // A module's and a TypeScript file's are their own.
+    expect(classic("var location = u; export {};")).toEqual([]);
+    expect(read("var location = u;")).toEqual([]);
   });
 
   it("counts a store that already loads once", () => {

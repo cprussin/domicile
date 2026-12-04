@@ -1072,6 +1072,22 @@ export const scriptUses = (path: string, text: string): Use[] => {
   );
   const source = (node: Node) => collapsed(text.slice(node.start, node.end));
   const called = calledNames(program);
+  for (const declaration of classicDeclarations(program, path)) {
+    const kind = stringField(declaration, "kind") ?? "function";
+    const names =
+      declaration.type === "VariableDeclaration"
+        ? children(declaration, "declarations").flatMap((declarator) =>
+            patternNames(child(declarator, "id")),
+          )
+        : [nameOf(child(declaration, "id"))];
+    for (const name of names) {
+      uses.push({
+        at: declaration.start,
+        entry: `${declaration.type === "ClassDeclaration" ? "class" : kind} ${name}`,
+        key: "globals",
+      });
+    }
+  }
 
   /** Whether `name` is the global of that name here. */
   const global = (name: string) => !file.topLevel.has(name);
@@ -5119,7 +5135,7 @@ const readFile = (program: Node, path: string): FileFacts => {
     imports,
     instanceThis: instanceThis(program, imports, bindings, reassigned),
     plainClasses: plainClasses(program, imports, bindings, reassigned),
-    ...localReferences(program),
+    ...localReferences(program, path),
     classes: new Set(
       [...classNames].filter((name) => bindings.get(name) === 1),
     ),
@@ -5162,24 +5178,38 @@ const LOOPS = new Set(["ForInStatement", "ForOfStatement", "ForStatement"]);
  */
 const localReferences = (
   program: Node,
+  path: string,
 ): { locals: Set<Node>; parameters: Set<Node> } => {
   const locals = new Set<Node>();
   const parameters = new Set<Node>();
+  // In a classic script a top-level declaration is no local: see
+  // `classicScript`.
+  const classic = classicScript(program, path);
   // Each scope's names, and which of them are its function's parameters.
   const params = new WeakMap<Set<string>, Set<string>>();
+  // Children that run outside the scope their node opens: a parameter's
+  // default runs before the body's names exist, a `switch`'s discriminant
+  // before its cases', a class expression's decorators before its name.
+  const outside = (node: Node, key: string): boolean =>
+    (key === "discriminant" && node.type === "SwitchStatement") ||
+    (key === "decorators" && node.type === "ClassExpression");
   const walk = (node: Node, place: Place, scopes: readonly Set<string>[]) => {
     let inner = scopes;
+    let head: readonly Set<string>[] | undefined;
     if (node.type === "Program" || FUNCTIONS.has(node.type)) {
+      const body = node.type === "Program" ? node : child(node, "body");
+      const own = new Set<string>(
+        children(node, "params").flatMap(patternNames),
+      );
       const names = new Set<string>([
-        ...children(node, "params").flatMap(patternNames),
-        ...hoisted(node.type === "Program" ? node : child(node, "body")),
-        ...lexical(
-          children(
-            node.type === "Program" ? node : child(node, "body"),
-            "body",
-          ),
-        ),
+        ...own,
+        ...(node.type === "Program" && classic
+          ? []
+          : [...hoisted(body), ...lexical(children(body, "body"))]),
       ]);
+      // The parameters, and the function expression's own name, without the
+      // body's declarations.
+      head = [...scopes, own];
       if (node.type === "Program") {
         for (const statement of children(node, "body")) {
           for (const specifier of children(statement, "specifiers")) {
@@ -5202,16 +5232,24 @@ const localReferences = (
         }
       }
       if (node.type === "FunctionExpression") {
-        const own = stringField(child(node, "id"), "name");
-        if (own !== undefined) {
-          names.add(own);
+        const name = stringField(child(node, "id"), "name");
+        if (name !== undefined) {
+          names.add(name);
+          own.add(name);
         }
       }
       params.set(
         names,
         new Set(children(node, "params").flatMap(patternNames)),
       );
+      params.set(own, new Set(children(node, "params").flatMap(patternNames)));
       inner = [...scopes, names];
+    } else if (node.type === "TSModuleBlock") {
+      // A namespace's body: its declarations are its own.
+      inner = [
+        ...scopes,
+        new Set([...hoisted(node), ...lexical(children(node, "body"))]),
+      ];
     } else if (BLOCKS.has(node.type)) {
       const statements =
         node.type === "SwitchStatement"
@@ -5240,8 +5278,14 @@ const localReferences = (
         parameters.add(node);
       }
     }
+    const scopeOf = (key: string): readonly Set<string>[] => {
+      if (head !== undefined && key === "params") {
+        return head;
+      }
+      return outside(node, key) ? scopes : inner;
+    };
     walkChildren(node, place, (next, nextPlace) =>
-      walk(next, nextPlace, inner),
+      walk(next, nextPlace, scopeOf(nextPlace.key)),
     );
   };
   walk(program, { key: "", parent: undefined }, []);
@@ -5269,6 +5313,50 @@ const isModuleSyntax = (statement: Node | undefined): boolean =>
     (statement.importKind === "type" ||
       children(statement, "specifiers").length > 0)
   );
+
+/**
+ * Whether the file at `path` may be a browser's classic script: a `.js` file
+ * with no module syntax. There every top-level declaration is shared with
+ * the page's other scripts, strict or not: a `var` or function is the global
+ * itself (`var location = u` navigates, `function fetch` replaces it), and a
+ * `let`, `const` or class shadows the global for every other script.
+ */
+const classicScript = (program: Node, path: string): boolean =>
+  path.endsWith(".js") && !children(program, "body").some(isModuleSyntax);
+
+/**
+ * Each declaration of a classic script that writes its globals: a `let`,
+ * `const` or class at the top; a `var` anywhere outside a function, in a
+ * block or a loop's head too; and a function outside a function, since a
+ * sloppy block's function is also the global's (Annex B).
+ */
+const classicDeclarations = (program: Node, path: string): Node[] => {
+  const found: Node[] = [];
+  if (!classicScript(program, path)) {
+    return found;
+  }
+  const walk = (node: Node, place: Place) => {
+    const top = place.parent?.type === "Program";
+    if (
+      (node.type === "VariableDeclaration" &&
+        (top || stringField(node, "kind") === "var")) ||
+      node.type === "FunctionDeclaration" ||
+      (node.type === "ClassDeclaration" && top)
+    ) {
+      found.push(node);
+    }
+    // A function's or a class's body, and a static block, has its own scope.
+    if (
+      !FUNCTIONS.has(node.type) &&
+      node.type !== "ClassBody" &&
+      node.type !== "StaticBlock"
+    ) {
+      walkChildren(node, place, walk);
+    }
+  };
+  walk(program, { key: "", parent: undefined });
+  return found;
+};
 
 /** Whether `body`'s directives include `"use strict"`. */
 const strictBody = (body: Node | undefined): boolean =>
