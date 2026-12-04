@@ -94,7 +94,35 @@
   "license": "MIT",
   "name": "@domicile-desktop/manganese",
   "policy": {
-    "layer": "app"
+    "layer": "app",
+    "globals": {
+      "view: View = globalThis": {
+        "files": {
+          "src/shader-effects/useDevicePixelRatio.ts": 1
+        },
+        "why": "useDevicePixelRatio defaults its view to the page's window, to read devicePixelRatio and watch it change with matchMedia."
+      }
+    },
+    "network": {
+      "files": {
+        "src/inbox-drawer.ts": 2
+      },
+      "why": "Opens an inbox the user picks in the inbox drawer in its app window (inbox-drawer.ts)."
+    },
+    "eval": {
+      "Element.prototype": {
+        "files": {
+          "src/Shell.test.tsx": 1
+        },
+        "why": "Test only: keeps the original getAnimations to put it back."
+      },
+      "Element.prototype.getAnimations": {
+        "files": {
+          "src/Shell.test.tsx": 2
+        },
+        "why": "Test only: stubs getAnimations with a fixed list, then puts the original back."
+      }
+    }
   },
   "private": false,
   "productName": "domicile-shell-manganese",
