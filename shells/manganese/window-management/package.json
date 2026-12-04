@@ -91,6 +91,12 @@
   "policy": {
     "clusterReason": "The windows and the icons their clients name are one window manager.",
     "layer": "manganese",
+    "network": {
+      "files": {
+        "src/BrowserWindow.tsx": 1
+      },
+      "why": "The browser window points its page at the address the user typed or a link opened in it (BrowserWindow.tsx's navigate), as any browser does. The page loads in the engine, under its own network rules, not the shell's."
+    },
     "programs": {
       "{}": {
         "files": {
