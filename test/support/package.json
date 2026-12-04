@@ -42,6 +42,56 @@
     "react": "catalog:"
   },
   "policy": {
+    "eval": {
+      "(HTMLElement.prototype as Partial<HTMLElement>).getBoundingClientRect": {
+        "files": {
+          "src/popup-layout.ts": 1
+        },
+        "why": "Test support: undrawPopups deletes the getBoundingClientRect override so Element's own shows through."
+      },
+      "build.onLoad({ filter: /\\.svg$/ }, async ({ path }) => ({ exports: { default: `data:image/svg+xml,${encodeURIComponent(await Bun.file(path).text())}`, }, loader: \"object\", }))": {
+        "files": {
+          "src/svg-data-url.ts": 1
+        },
+        "why": "Test-only Bun plugin hook: loads an imported .svg as an object whose default export is the file's text as a data: URL. It returns data, not code."
+      },
+      "HTMLElement.prototype": {
+        "files": {
+          "src/popup-layout.ts": 1
+        },
+        "why": "Test support: the prototype inside undrawPopups' `delete (HTMLElement.prototype as Partial<HTMLElement>).getBoundingClientRect`, which drops drawPopups' override."
+      },
+      "Object.defineProperties(HTMLElement.prototype, { getBoundingClientRect: { configurable: true, value(this: HTMLElement) { return isPopup(this) ? DOMRect.fromRect({ ...size, x: 0, y: 0 }) : elementRect.call(this); }, }, offsetHeight: { configurable: true, get(this: HTMLElement) { return isPopup(this) ? size.height : 0; }, }, offsetWidth: { configurable: true, get(this: HTMLElement) { return isPopup(this) ? size.width : 0; }, }, })": {
+        "files": {
+          "src/popup-layout.ts": 1
+        },
+        "why": "Test support: drawPopups gives popups a fixed size through getBoundingClientRect, offsetHeight and offsetWidth on every element."
+      },
+      "Object.defineProperties(HTMLElement.prototype, unpatched)": {
+        "files": {
+          "src/popup-layout.ts": 1
+        },
+        "why": "Test support: undrawPopups puts the descriptors it saved back."
+      },
+      "Object.defineProperty(Node.prototype, INSPECT_CUSTOM, { configurable: true, // Not an arrow function: the protocol passes the node as `this`. value: function inspectNode(this: Node) { return describeNode(this); }, writable: true, })": {
+        "files": {
+          "src/node-inspection.ts": 1
+        },
+        "why": "Test support: gives DOM nodes Bun's custom inspect symbol, so a failed matcher prints markup rather than a happy-dom object graph."
+      },
+      "plugin({ name: \"svg-data-url\", setup: (build) => { build.onLoad({ filter: /\\.svg$/ }, async ({ path }) => ({ exports: { default: `data:image/svg+xml,${encodeURIComponent(await Bun.file(path).text())}`, }, loader: \"object\", })); }, })": {
+        "files": {
+          "src/svg-data-url.ts": 1
+        },
+        "why": "Test runs only: answers an import of an .svg with its data: URL as the default export (loader \"object\"), as the bundler does; no string is run as code."
+      },
+      "setup: (build) => { build.onLoad({ filter: /\\.svg$/ }, async ({ path }) => ({ exports: { default: `data:image/svg+xml,${encodeURIComponent(await Bun.file(path).text())}`, }, loader: \"object\", })); }": {
+        "files": {
+          "src/svg-data-url.ts": 1
+        },
+        "why": "Test-only svg-data-url plugin setup, written out here: its one onLoad hook loads an .svg as an object holding the file as a data: URL. Data, not code."
+      }
+    },
     "layer": "tool"
   },
   "private": true,
