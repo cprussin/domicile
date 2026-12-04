@@ -53,6 +53,14 @@
   "license": "MIT",
   "name": "@domicile-desktop/manganese-launcher",
   "policy": {
+    "eval": {
+      "Element.prototype": {
+        "files": {
+          "src/Launcher.test.tsx": 1
+        },
+        "why": "Test only: spyOn(Element.prototype, \"scrollIntoView\") records which row scrolled into view."
+      }
+    },
     "layer": "manganese"
   },
   "private": false,

@@ -102,6 +102,20 @@
         },
         "why": "useDevicePixelRatio defaults its view to the page's window, to read devicePixelRatio and watch it change with matchMedia."
       }
+    },
+    "eval": {
+      "Element.prototype": {
+        "files": {
+          "src/Shell.test.tsx": 1
+        },
+        "why": "Test only: keeps the original getAnimations to put it back."
+      },
+      "Element.prototype.getAnimations": {
+        "files": {
+          "src/Shell.test.tsx": 2
+        },
+        "why": "Test only: stubs getAnimations with a fixed list, then puts the original back."
+      }
     }
   },
   "private": false,
