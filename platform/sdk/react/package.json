@@ -123,7 +123,20 @@
     "react-dom": "catalog:"
   },
   "policy": {
-    "layer": "sdk"
+    "layer": "sdk",
+    "eval": {
+      "spyOn(console, \"error\")": {
+        "files": {
+          "src/domicile-provider.test.tsx": 1,
+          "src/mount.test.tsx": 1,
+          "src/nested-shell.test.tsx": 1,
+          "src/use-named-icons.test.ts": 1,
+          "src/use-provided.test.tsx": 1,
+          "src/use-requests.test.ts": 1
+        },
+        "why": "Test: bun:test's spyOn swaps console.error for a mock to check or silence what is logged, and restores it after. It runs only in this test."
+      }
+    }
   },
   "private": false,
   "publishConfig": {

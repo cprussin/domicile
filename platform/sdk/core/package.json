@@ -346,6 +346,44 @@
         "kind": "not-fetched",
         "why": "The $schema id of the JSON Schemas the control protocol and config publish. Never fetched."
       }
+    },
+    "eval": {
+      "Bun.build({ entrypoints: [ENTRY], format: \"esm\", minify: true, target: \"browser\", })": {
+        "files": {
+          "codegen/generate-engine-layer.ts": 1
+        },
+        "why": "Codegen only: bundles the SDK's layer.ts, minified, into the engine's domicile_layer.js; it runs no plugin and no macro, and nothing it bundles."
+      },
+      "expect(() => messageBox(written({ cancelId: 2 }))).toThrow(RangeError)": {
+        "files": {
+          "src/message-box.test.ts": 1
+        },
+        "why": "Test: hands a built-in error constructor to bun:test's matcher, which only checks what the call throws against it. It runs only in this test."
+      },
+      "expect(() => messageBox(written({ defaultId: 2 }))).toThrow(RangeError)": {
+        "files": {
+          "src/message-box.test.ts": 1
+        },
+        "why": "Test: hands a built-in error constructor to bun:test's matcher, which only checks what the call throws against it. It runs only in this test."
+      },
+      "expect(fetched).toBeInstanceOf(Promise)": {
+        "files": {
+          "src/fake-host.test.ts": 1
+        },
+        "why": "Test: hands a built-in constructor to bun:test's matcher, which only checks the value's prototype chain against it. It runs only in this test."
+      },
+      "sink: LogSink = console": {
+        "files": {
+          "src/logger.ts": 1
+        },
+        "why": "The logger's default sink is the global console, which it only calls (info, warn, error) to print each line."
+      },
+      "spyOn(console, \"error\")": {
+        "files": {
+          "src/followed-icon-theme.test.ts": 1
+        },
+        "why": "Test: bun:test's spyOn swaps console.error for a mock to check or silence what is logged, and restores it after. It runs only in this test."
+      }
     }
   },
   "private": false,
