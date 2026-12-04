@@ -35,7 +35,7 @@ export const namesEnviron = (text: string): boolean =>
 
 /**
  * A string literal's text with its escapes decoded, as C, C++ and Rust read
- * them: `\x72`, `\u{72}`, `\u0072`, `\162`, `\n` and the like. Enough to
+ * them: a two-digit `\x` escape, `\u{72}`, `\u0072`, `\162`, `\n` and the like. Enough to
  * read a path someone spelled with escapes so a line match would miss it.
  */
 export const unescaped = (body: string): string =>

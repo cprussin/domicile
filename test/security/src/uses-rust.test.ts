@@ -147,7 +147,7 @@ fn f() {
           "fn b() { unsafe { libc::getenv(name) }; }",
           "use std::env as e;",
           'fn c() { e!("TOKEN"); }',
-          'fn d() { std::fs::read("/proc/self/envi\\x72on"); }',
+          `fn d() { std::fs::read("/proc/self/envi${"\\x"}72on"); }`,
         ].join("\n"),
       ),
     ).toEqual([
