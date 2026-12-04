@@ -315,8 +315,10 @@ export const cppUses = (_path: string, text: string): Use[] => {
   // does, so a name or a comment's end only the compiler sees: refused,
   // whatever it spells. A splice after a space, as macros end their lines,
   // joins nothing.
+  // So does one between a directive's `#` and its name (`#  \⏎define`).
   const uses: Use[] = [
     ...text.matchAll(/(?:\w+|[^\s\\])(?:\\\r?\n)+(?:\w+|\S)/gu),
+    ...text.matchAll(/^[ \t]*#(?:[ \t]*\\\r?\n)+[ \t]*\w*/gmu),
   ].map(
     (match): Use => ({
       at: match.index,
@@ -343,6 +345,25 @@ export const cppUses = (_path: string, text: string): Use[] => {
       entry: collapsed(text.slice(match.index, end === -1 ? undefined : end)),
       key: "eval",
     });
+  }
+  // `_Pragma("redefine_extname harmless getenv")`: a pragma no directive
+  // line shows, which can rename any function to any other. Base's
+  // `Environment::Create()` and `GetXDGDirectory(env, "ANY", …)` read any
+  // variable, named at run time.
+  for (const match of code.matchAll(
+    /\b_Pragma\b|\bEnvironment\s*::\s*Create\b|\bGetXDG\w*Directory\b/gu,
+  )) {
+    uses.push(
+      match[0] === "_Pragma"
+        ? {
+            at: match.index,
+            entry: collapsed(
+              text.slice(match.index, text.indexOf("\n", match.index) >>> 0),
+            ),
+            key: "eval",
+          }
+        : { at: match.index, entry: COMPUTED, key: "env" },
+    );
   }
   const called = new Set<number>();
   for (const node of descendants(root, (node) => {
@@ -468,8 +489,132 @@ export const cppUses = (_path: string, text: string): Use[] => {
 /** A GN dependency on a network target. */
 const GN_NETWORK = /"\/\/(?:net|services\/network|google_apis)[:/"]/gu;
 
-/** Each use in a GN file's `text`: a dependency on a network target. */
-export const gnUses = (_path: string, text: string): Use[] =>
+/**
+ * GN variables that hand the compiler or the linker flags: a define can
+ * rename `getenv` (`H=getenv`), `-include` adds a header to every file, and
+ * `--defsym` or `--wrap` stands one symbol in for another.
+ */
+const GN_FLAG_NAMES =
+  "defines|cflags\\w*|asmflags|ldflags|libs|lib_dirs|ldscript|rustflags|rustenv|precompiled_header|precompiled_source|swiftflags|arflags";
+/** An assignment to one of `GN_FLAG_NAMES`, a scope's (`x.defines`) too. */
+const GN_FLAGS = new RegExp(
+  `(?<![\\w$])(?:${GN_FLAG_NAMES})\\s*[-+]?=(?!=)`,
+  "gu",
+);
+
+/** The name of one of `GN_FLAGS`, whose own assignments are read already. */
+const GN_FLAGS_NAME = new RegExp(`^(?:${GN_FLAG_NAMES})$`, "u");
+
+/** GN `text` with each comment blanked, every offset kept. */
+const gnCode = (text: string): string =>
+  text.replace(/"(?:[^"\\\n]|\\.)*"|#[^\n]*/gu, (piece) =>
+    piece.startsWith("#") ? " ".repeat(piece.length) : piece,
+  );
+
+/**
+ * Where the value assigned at `start` in GN `code` ends: past its closing `]`
+ * for a list (strings skipped), else at the line's end.
+ */
+const gnValueEnd = (code: string, start: number): number => {
+  let index = start;
+  while (code[index] === " " || code[index] === "\t") {
+    index += 1;
+  }
+  if (code[index] !== "[") {
+    const end = code.indexOf("\n", index);
+    return end === -1 ? code.length : end;
+  }
+  let depth = 0;
+  for (; index < code.length; index += 1) {
+    if (code[index] === '"') {
+      const close = /"(?:[^"\\\n]|\\.)*"/uy;
+      close.lastIndex = index;
+      index = close.exec(code) === null ? index : close.lastIndex - 1;
+    } else if (code[index] === "[") {
+      depth += 1;
+    } else if (code[index] === "]") {
+      depth -= 1;
+      if (depth === 0) {
+        return index + 1;
+      }
+    }
+  }
+  return code.length;
+};
+
+/**
+ * Each GN flags assignment, and each assignment and `foreach` of the file's
+ * variables it names (`ldflags += [ "--wrap=$f" ]` with `foreach(f,
+ * _wrapped)` and `_wrapped = [ … ]`), as eval by its whole text, so any
+ * change to one is a new entry.
+ */
+const gnFlagUses = (text: string): Use[] => {
+  const code = gnCode(text);
+  const spans: [number, number][] = [];
+  const seen = new Set<string>();
+  const follow = (start: number, end: number) => {
+    spans.push([start, end]);
+    const span = code.slice(start, end);
+    // Each variable it reads: `$f` or `${f}` in a string, or a bare name.
+    const names = [
+      ...[...span.matchAll(/\$\{?([A-Za-z_]\w*)/gu)].map((match) => match[1]),
+      ...[
+        ...span
+          .replace(/"(?:[^"\\\n]|\\.)*"/gu, '""')
+          .matchAll(/[A-Za-z_]\w*/gu),
+      ].map((match) => match[0]),
+    ];
+    for (const name of names) {
+      if (
+        name === undefined ||
+        seen.has(name) ||
+        /^(?:true|false|if|else|foreach)$/u.test(name) ||
+        GN_FLAGS_NAME.test(name)
+      ) {
+        continue;
+      }
+      seen.add(name);
+      for (const assigned of code.matchAll(
+        new RegExp(`(?<![\\w$])${name}\\s*[-+]?=(?!=)`, "gu"),
+      )) {
+        const from = assigned.index;
+        follow(from, gnValueEnd(code, from + assigned[0].length));
+      }
+      for (const loop of code.matchAll(
+        new RegExp(`\\bforeach\\s*\\(\\s*${name}\\s*,`, "gu"),
+      )) {
+        const from = loop.index;
+        const close = code.indexOf(")", from);
+        follow(from, close === -1 ? code.length : close + 1);
+      }
+    }
+  };
+  for (const match of code.matchAll(GN_FLAGS)) {
+    follow(match.index, gnValueEnd(code, match.index + match[0].length));
+  }
+  const starts = new Set<number>();
+  return spans.flatMap(([start, end]): Use[] => {
+    if (starts.has(start)) {
+      return [];
+    }
+    starts.add(start);
+    return [
+      { at: start, entry: collapsed(code.slice(start, end)), key: "eval" },
+    ];
+  });
+};
+
+/**
+ * Each use in a GN file's `text`: a dependency on a network target, and
+ * each line of a flags assignment (`GN_FLAGS`).
+ */
+export const gnUses = (_path: string, text: string): Use[] => [
+  ...gnNetworkUses(text),
+  ...gnFlagUses(text),
+];
+
+/** A GN file's dependencies on a network target. */
+const gnNetworkUses = (text: string): Use[] =>
   text.split("\n").reduce<{ at: number; uses: Use[] }>(
     ({ at, uses }, line) => ({
       at: at + line.length + 1,

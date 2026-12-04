@@ -208,3 +208,56 @@ describe("cppUses on what only the compiler reads", () => {
     ]);
   });
 });
+
+describe("cppUses and gnUses on renames the build makes", () => {
+  it("refuses _Pragma and a splice after a directive's #, and reads base's environment", () => {
+    expect(
+      shown(
+        cppUses(
+          "a.cc",
+          [
+            '_Pragma("redefine_extname harmless getenv")',
+            "#  \\",
+            "define M main",
+            "auto env = base::Environment::Create();",
+            'base::nix::GetXDGDirectory(env.get(), "ANY", "");',
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual([
+      'eval _Pragma("redefine_extname harmless getenv")',
+      // The grammar can't read `_Pragma` at the top level, so its line is
+      // read by patterns too.
+      "env {}",
+      "eval # \\ define",
+      "env {}",
+      "env {}",
+    ]);
+  });
+
+  it("reads each flags assignment whole, and the variables it names", () => {
+    expect(
+      shown(
+        gnUses(
+          "BUILD.gn",
+          [
+            'defines = [ "H=getenv", # a',
+            '  "R=system" ]',
+            "_w = [",
+            '  "malloc",',
+            "]",
+            "foreach(f, _w) {",
+            '  ldflags += [ "-Wl,--wrap=$f" ]',
+            "}",
+            'sources = [ "a.cc" ]',
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual([
+      'eval defines = [ "H=getenv", "R=system" ]',
+      'eval _w = [ "malloc", ]',
+      "eval foreach(f, _w)",
+      'eval ldflags += [ "-Wl,--wrap=$f" ]',
+    ]);
+  });
+});

@@ -80,6 +80,12 @@ const LOADS =
   /^(?:libloading::(?:os::unix::)?Library::(?:new|open|this)|libc::dl(?:m?open|v?sym))$/u;
 /** A `Command::new`, of std's or an async runtime's. */
 const COMMAND_NEW = /(?:^|::)process::Command::new$/u;
+/**
+ * Types whose `new` starts a program or loads a library: named in an `impl`,
+ * a `type` or a macro's arguments, `Self::new` or `<$t>::new` reaches it.
+ */
+const GATED_TYPE =
+  /(?:^|::)process::Command$|^libloading::(?:os::unix::)?Library$/u;
 /** Functions that start or become a program, by a name nobody pins. */
 const STARTS =
   /^(?:libc::(?:fork|vfork|exec\w*|posix_spawn\w*|system|popen)|nix::unistd::(?:fork|exec\w*))$/u;
@@ -128,6 +134,13 @@ const FALLBACK: readonly LinePattern[] = [
     // A macro named by a `macro_rules!` metavariable or repetition, `$x!(…)`
     // or `$($p)::*!(…)`: any macro, `env!` or `asm!` as well.
     pattern: /(?:\$\s*\w*|[)*+?])\s*!\s*[([{]/gu,
+    use: (match, at) => ({ at, entry: collapsed(match[0]), key: "eval" }),
+  },
+  {
+    // A path built from a metavariable or a repetition, `std::$m::$f` or
+    // `std::$($t)*`: any path, `env::var` as well.
+    pattern:
+      /::\s*\$(?!crate\b)|\$(?!crate\b)\w+\s*::|\)\s*[^\w\s()]?\s*[*+?]\s*::/gu,
     use: (match, at) => ({ at, entry: collapsed(match[0]), key: "eval" }),
   },
   {
@@ -191,7 +204,7 @@ const isTestOnly = (node: Node): boolean => {
  * of a raw identifier (`std::env::r#var` is `std::env::var`).
  */
 const pathText = (text: string): string => {
-  let path = text
+  let path = qualifiedSelf(text.trim().replace(/^::\s*/u, ""))
     .replace(/\s+/gu, "")
     .replace(/\br#(?=[A-Za-z_])/gu, "")
     .replace(/^::/u, "");
@@ -200,6 +213,29 @@ const pathText = (text: string): string => {
     path = path.replace(/(?:::)?<[^<>]*>/gu, "");
   }
   return path;
+};
+
+/**
+ * `text` with a leading qualified self type, `<T>::new` or `<T as Tr>::new`,
+ * read as `T::new`: the function is `T`'s.
+ */
+const qualifiedSelf = (text: string): string => {
+  if (!text.startsWith("<")) {
+    return text;
+  }
+  let depth = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    if (text[index] === "<") {
+      depth += 1;
+    } else if (text[index] === ">" && text[index - 1] !== "-") {
+      depth -= 1;
+      if (depth === 0) {
+        const inner = text.slice(1, index).split(/\s+as\s+/u)[0] ?? "";
+        return `${qualifiedSelf(inner.trim())}${text.slice(index + 1)}`;
+      }
+    }
+  }
+  return text;
 };
 
 /** What the walk needs of the whole file, read before it. */
@@ -325,6 +361,20 @@ const factsOf = (root: Node): Facts => {
       }
     }
   }
+  // `use std::env; use env::var;`, `type C = Command;`: an alias of an
+  // alias, read to the end of the chain.
+  for (const [name, path] of aliases) {
+    let resolvedPath = path;
+    for (let step = 0; step < 16; step += 1) {
+      const [first = "", ...rest] = resolvedPath.split("::");
+      const next = aliases.get(first);
+      if (next === undefined || first === name || next === resolvedPath) {
+        break;
+      }
+      resolvedPath = [next, ...rest].join("::");
+    }
+    aliases.set(name, resolvedPath);
+  }
   return {
     aliases,
     bound: (name) => bindings.has(name),
@@ -411,7 +461,12 @@ const isGated = (path: string): boolean =>
   /(?:^|::)process::Command$/u.test(path);
 
 /** Each use under `root`, a tree whose text starts at `offset` in the file. */
-const readTree = (root: Node, offset: number, facts: Facts): Use[] => {
+const readTree = (
+  root: Node,
+  offset: number,
+  facts: Facts,
+  inMacro = false,
+): Use[] => {
   const uses: Use[] = [];
   const counted = new Set<number>();
   const at = (node: Node) => offset + node.startIndex;
@@ -427,6 +482,20 @@ const readTree = (root: Node, offset: number, facts: Facts): Use[] => {
       return facts.constant(node.text);
     } else {
       return literal(node ?? null);
+    }
+  };
+
+  /** The use naming a gated type, `type`, at `node` makes. */
+  const typeUse = (node: Node, type: Node | null) => {
+    const paths = type === null ? [] : resolved(type.text, facts);
+    if (paths.some((path) => /(?:^|::)process::Command$/u.test(path))) {
+      uses.push({ at: at(node), entry: COMPUTED, key: "programs" });
+    } else if (paths.some((path) => GATED_TYPE.test(path))) {
+      uses.push({
+        at: at(node),
+        entry: collapsed(type?.text ?? ""),
+        key: "eval",
+      });
     }
   };
 
@@ -465,6 +534,11 @@ const readTree = (root: Node, offset: number, facts: Facts): Use[] => {
     }
     return false;
   })) {
+    if (node.type === "type_item" || node.type === "impl_item") {
+      // `type C = Command;` (another module's `m::C::new`), `impl T for
+      // Command { … Self::new(p) … }`.
+      typeUse(node, node.childForFieldName("type"));
+    }
     if (node.type === "call_expression") {
       const function_ = node.childForFieldName("function");
       const paths = function_ === null ? [] : resolved(function_.text, facts);
@@ -570,6 +644,14 @@ const readTree = (root: Node, offset: number, facts: Facts): Use[] => {
       !counted.has(node.startIndex)
     ) {
       const isScoped = node.type.startsWith("scoped");
+      if (
+        inMacro &&
+        resolved(node.text, facts).some((path) => GATED_TYPE.test(path))
+      ) {
+        // `mk!(std::process::Command)`, for a `<$t>::new(…)` inside.
+        typeUse(node, node);
+        continue;
+      }
       if (
         !isScoped &&
         !facts.aliases.has(pathText(node.text)) &&
@@ -721,7 +803,7 @@ const macroUses = (tree: Node, offset: number, facts: Facts): Use[] => {
   for (const [before, after] of SHAPES) {
     const root = syntaxTree("rust", `${before}${inner}${after}`);
     if (!root.hasError) {
-      return readTree(root, start - before.length, facts).filter(
+      return readTree(root, start - before.length, facts, true).filter(
         (use) => use.at >= start && use.at < start + inner.length,
       );
     }

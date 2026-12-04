@@ -296,3 +296,40 @@ describe("rustUses on names it can't follow", () => {
     ]);
   });
 });
+
+describe("rustUses on aliases, qualified paths and built paths", () => {
+  it("reads an alias of an alias, and a gated type however its new is reached", () => {
+    expect(
+      read(
+        [
+          "use std::env;",
+          "use env::var;",
+          "use std::process::Command;",
+          "type C = Command;",
+          "impl Mk for std::process::Command { fn mk(p: &str) -> Self { Self::new(p) } }",
+          'macro_rules! mk { ($t:ty) => { <$t>::new("sh") } }',
+          'fn f() { var("HOME"); C::new("sh"); <std::process::Command>::new("sh"); mk!(std::process::Command); }',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "programs {}",
+      "programs {}",
+      "env HOME",
+      "programs sh",
+      "programs sh",
+      "programs {}",
+    ]);
+  });
+
+  it("reads a path built from a metavariable", () => {
+    expect(
+      read(
+        [
+          "macro_rules! s { ($($t:tt)*) => { std::$($t)* } }",
+          "macro_rules! t { ($m:ident, $f:ident) => { std::$m::$f } }",
+          "macro_rules! u { () => { $crate::x::y() } }",
+        ].join("\n"),
+      ),
+    ).toEqual(["eval ::$", "eval ::$", "eval ::$"]);
+  });
+});
