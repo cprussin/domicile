@@ -137,11 +137,35 @@
       }
     },
     "eval": {
+      "...Module": {
+        "files": {
+          "src/module-hooks.ts": 1
+        },
+        "why": "module-hooks.ts copies Node's module loader with a registerHooks added, for the app files that import node:module to load instead of the builtin. It loads nothing itself."
+      },
       "0, eval": {
         "files": {
           "src/__integration__/preload-coverage.test.ts": 1
         },
         "why": "Test only: runs the preload bootstrap's source to check which Electron APIs it covers."
+      },
+      "Bun.plugin( moduleHooksPlugin( moduleHooks, createRegisterHooks(Module as unknown as Resolver, warn), ), )": {
+        "files": {
+          "src/main.ts": 1
+        },
+        "why": "Loads the app files that import node:module (found by filesImportingHooks in the app's own mirrored files) with that import pointed at the copy with registerHooks; each file's own text is what runs, with only the module name rewritten. Main process."
+      },
+      "Bun.plugin( moduleHooksPlugin( z.array(z.string()).parse(JSON.parse(moduleHooks)), createRegisterHooks(Module as unknown as Resolver, (why) => { say(Priority.Warning, `electron-host: ${why}`); }), ), )": {
+        "files": {
+          "src/utility-process-child.ts": 1
+        },
+        "why": "The same module hooks plugin in a utility process, for the files the main process found and passed it as JSON."
+      },
+      "Bun.plugin({ name: \"electron\", setup: (build) => { // `default` for `import electron from \"electron\"`, which Electron's // CommonJS module answers with the whole module. const exports = { ...electron, default: electron }; for (const name of [\"electron\", \"electron/main\"]) { build.module(name, () => ({ exports, loader: \"object\" })); } // Electron's fs without its asar reading. The host mirrors the app // to plain files, so Node's own fs is it. build.module(\"original-fs\", () => ({ exports: { ...fs, default: fs }, loader: \"object\", })); }, })": {
+        "files": {
+          "src/main.ts": 1
+        },
+        "why": "Answers an app's import of electron, electron/main and original-fs with this runtime's own objects (loader \"object\"): no string is run as code."
       },
       "expect.any(Function)": {
         "files": {
@@ -154,19 +178,6 @@
           "src/__integration__/preload-coverage.test.ts": 1
         },
         "why": "Test only: reads a function's source text with Function.prototype.toString; nothing is run."
-      },
-      "import Module from \"node:module\";": {
-        "files": {
-          "src/main.ts": 1,
-          "src/utility-process-child.ts": 1
-        },
-        "why": "Hands Node's module loader to createRegisterHooks (module-hooks.ts), so an app's require('electron') and its other imports resolve to this runtime, in the main process (main.ts) and in a utility process (utility-process-child.ts)."
-      },
-      "import Module, { isBuiltin } from \"node:module\";": {
-        "files": {
-          "src/module-hooks.ts": 1
-        },
-        "why": "module-hooks.ts: registers the resolve hooks that map an app's require('electron') to this runtime, and tells Node's own modules apart with isBuiltin. It loads nothing itself."
       },
       "import(modulePath)": {
         "files": {
@@ -185,6 +196,13 @@
           "src/main.ts": 1
         },
         "why": "Hands the main process to uncaught-errors.ts, which only adds uncaughtException and unhandledRejection listeners to it, so the app runs on past an error as Electron's main process does."
+      },
+      "Module as unknown": {
+        "files": {
+          "src/main.ts": 1,
+          "src/utility-process-child.ts": 1
+        },
+        "why": "Hands Node's module loader to createRegisterHooks (module-hooks.ts), so an app's require('electron') and its other imports resolve to this runtime, in the main process (main.ts) and in a utility process (utility-process-child.ts)."
       },
       "Object.assign(process, { parentPort, type: \"utility\" })": {
         "files": {

@@ -94,7 +94,15 @@
   "license": "MIT",
   "name": "@domicile-desktop/manganese",
   "policy": {
-    "layer": "app"
+    "layer": "app",
+    "globals": {
+      "view: View = globalThis": {
+        "files": {
+          "src/shader-effects/useDevicePixelRatio.ts": 1
+        },
+        "why": "useDevicePixelRatio defaults its view to the page's window, to read devicePixelRatio and watch it change with matchMedia."
+      }
+    }
   },
   "private": false,
   "productName": "domicile-shell-manganese",
