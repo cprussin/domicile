@@ -899,6 +899,7 @@ describe(scriptUses, () => {
           "Bun.fetch(u);",
           "new Bun.WebView();",
           "Bun.sleep(1);",
+          "Bun.JSONC.parse(s);",
           'import { cron } from "bun";',
           'cron("x", "* * * * *", "t");',
           'open("about:blank");',

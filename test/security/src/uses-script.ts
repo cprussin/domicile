@@ -338,6 +338,7 @@ const BUN_PROGRAMS = new Set(["$", "spawn", "spawnSync"]);
 const BUN_HARMLESS = new Set([
   "CryptoHasher",
   "Glob",
+  "JSONC",
   "TOML",
   "YAML",
   "argv",
