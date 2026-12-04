@@ -11,9 +11,11 @@
  * at worst asks for a why the code doesn't need.
  */
 import { isBuiltin } from "node:module";
+import { posix } from "node:path";
 
 import { parseSync } from "oxc-parser";
 
+import { NOT_DESKTOP, NOT_SHIPPED } from "./package-of";
 import type { Use } from "./use";
 import { COMPUTED, collapsed, namesEnviron } from "./use";
 
@@ -386,6 +388,19 @@ const PLAIN_SPECIFIER =
  */
 const SCRIPT_PATH =
   /^(?:\.\/)?(?:[\w@+-][\w@+-]*(?:\.[\w@+-]+)*\/)*[\w@+-]+(?:\.[\w@+-]+)*\.[cm]?[jt]sx?$/u;
+/**
+ * Whether a file at `path`, whose uses count, loads by the relative `module`
+ * a file whose uses don't: a test, fixture or example, or the website's.
+ */
+const reachesUncounted = (path: string, module: string): boolean => {
+  const uncounted = (file: string) =>
+    NOT_SHIPPED.test(file) || NOT_DESKTOP.test(file);
+  return (
+    module.startsWith(".") &&
+    !uncounted(path) &&
+    uncounted(posix.normalize(posix.join(posix.dirname(path), module)))
+  );
+};
 /** Modules whose import reads the environment. */
 const PROCESS = new Set(["process", "node:process"]);
 /** Modules whose import reaches the network. */
@@ -1677,6 +1692,11 @@ export const scriptUses = (
    * a `require` or a re-export hands the module on whole, so it counts here.
    */
   const imported = (node: Node, module: string, bound: boolean) => {
+    if (reachesUncounted(path, module)) {
+      // Shipped code running a test, fixture or the website's file, whose
+      // uses but eval no policy counts.
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    }
     if (!PLAIN_SPECIFIER.test(module)) {
       // Code from a place no reader follows: a URL, data, or a file anywhere.
       uses.push({ at: node.start, entry: source(node), key: "eval" });

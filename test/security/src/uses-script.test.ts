@@ -697,6 +697,33 @@ describe(scriptUses, () => {
     expect(read('importScripts("w.js", "./x/y.mjs");')).toEqual([]);
   });
 
+  it("reads shipped code that runs a test, fixture or example file as code", () => {
+    const evals = (line: string, path: string) =>
+      read(line, path).filter((use) => use.startsWith("eval"));
+    for (const line of [
+      'import "./fixtures/n.js";',
+      'import { n } from "../tests/n.ts";',
+      'export * from "./n.test.ts";',
+      'await import("./examples/n.js");',
+      'importScripts("./fixtures/w.js");',
+    ]) {
+      expect({ line, uses: evals(line, "platform/x/src/w.ts").length }).toEqual(
+        { line, uses: 1 },
+      );
+      // A test reading its own fixture runs nothing that ships.
+      expect({ line, uses: evals(line, "platform/x/src/w.test.ts") }).toEqual({
+        line,
+        uses: [],
+      });
+    }
+    expect(
+      evals('import "./fixtures-list.js";', "platform/x/src/w.ts"),
+    ).toEqual([]);
+    expect(
+      evals('import "../../../site/n.js";', "platform/x/src/w.ts"),
+    ).toHaveLength(1);
+  });
+
   it("reads TypeScript that is JavaScript too as both", () => {
     // A type argument to TypeScript, a comparison around an import to a
     // browser that loads the file as written.
