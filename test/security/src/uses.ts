@@ -12,7 +12,7 @@
 import { NOT_DESKTOP, NOT_SHIPPED } from "./package-of";
 import { isGenerated } from "./unreadable-code";
 import type { Use } from "./use";
-import { CPP, collapsed, GN, RUST, SCRIPT } from "./use";
+import { CPP, GN, RUST, SCRIPT } from "./use";
 import { cppUses, gnUses } from "./uses-cpp";
 import { rustUses } from "./uses-rust";
 import { scriptUses } from "./uses-script";
@@ -66,7 +66,9 @@ const NOT_SCRIPT = /\.(?:json|jsonc|toml|ya?ml|css|html|txt|xml)$/u;
  * is read even then, and when no dialect parses cleanly, so is what bun's
  * own transpiler makes of the text, in each loader it could use. A use found
  * only there is placed on line 1. Text bun's transpiler rejects too, such as
- * Markdown, a shell script or a binary, bun won't run, and it uses nothing.
+ * Markdown, a shell script or a binary, bun won't run, and it uses nothing;
+ * but a macro call there (which bun runs as it loads the file, and which the
+ * transpiler is kept from running) can't be read past, so it throws.
  */
 const anyNameUses = (path: string, text: string): Use[] => {
   const { clean, uses } = dialectUses(path, text);
@@ -79,11 +81,15 @@ const anyNameUses = (path: string, text: string): Use[] => {
     try {
       read = dialectUses(path, transpiled(text, loader)).uses;
     } catch (error) {
-      if (!(error instanceof Error && /macro/iu.test(error.message))) {
-        continue;
+      if (refusesMacros(error)) {
+        // Bun runs a macro's module as it loads the file, and with macros
+        // refused the transpiler shows nothing else of it: no entry can
+        // allow what the gate can't read.
+        throw new Error(
+          `${path} calls a macro in text oxc can't parse, so the gate can't read what it uses: write it so it parses`,
+        );
       }
-      // Bun runs a macro import's module as it loads the file.
-      read = [{ at: 0, entry: collapsed(text.slice(0, 200)), key: "eval" }];
+      continue;
     }
     for (const [name, { count, use }] of excess(uses, read)) {
       if (count > (extra.get(name)?.count ?? 0)) {
@@ -97,6 +103,26 @@ const anyNameUses = (path: string, text: string): Use[] => {
       Array.from({ length: count }, () => ({ ...use, at: 0 })),
     ),
   ];
+};
+
+/**
+ * Whether bun's transpiler refused `error`'s text for calling a macro, on
+ * the error itself or any it gathers (two or more calls throw an
+ * `AggregateError` whose own message is only "Parse error").
+ */
+const refusesMacros = (error: unknown): boolean => {
+  const errors =
+    typeof error === "object" && error !== null && "errors" in error
+      ? error.errors
+      : [];
+  return [error, ...(Array.isArray(errors) ? errors : [])].some(
+    (each) =>
+      /macro/iu.test(each instanceof Error ? each.message : String(each)) ||
+      (typeof each === "object" &&
+        each !== null &&
+        "message" in each &&
+        /macro/iu.test(String(each.message))),
+  );
 };
 
 /** The loaders bun's transpiler could run a file by any name with. */

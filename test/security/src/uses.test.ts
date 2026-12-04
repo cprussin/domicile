@@ -116,12 +116,17 @@ describe(usesInFile, () => {
     }
   });
 
-  it("counts a macro import in text oxc can't parse, and never runs it", () => {
-    const text =
-      'import { m } from "./mac.ts" with { type: "macro" };\nm();\nclass A { n!() {} }\n';
-    expect(usesInFile("pkg/src/boot", text).map(({ key }) => key)).toEqual([
-      "eval",
-    ]);
+  it("refuses a macro call in text oxc can't parse, and never runs it", () => {
+    const one = 'import { m } from "./mac.ts" with { type: "macro" };\n';
+    const two = 'import { m as n } from "./mac.ts" with { type: "macro" };\n';
+    for (const text of [
+      `${one}m();\nfetch(url);\nclass A { n!() {} }\n`,
+      `${one}${two}m();\nn();\nfetch(url);\nclass A { n!() {} }\n`,
+    ]) {
+      expect(() => usesInFile("pkg/src/boot", text)).toThrow(
+        "calls a macro in text oxc can't parse",
+      );
+    }
   });
 
   it("reads Rust, C++ and GN, and not what bun and vite load as data", () => {
