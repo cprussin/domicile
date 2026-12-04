@@ -13,21 +13,36 @@
 import type { Node } from "web-tree-sitter";
 import { descendants, syntaxTree } from "./tree-sitter";
 import type { LinePattern, Use } from "./use";
-import { COMPUTED, collapsed, namesEnviron, patternUses } from "./use";
+import {
+  COMPUTED,
+  collapsed,
+  namesEnviron,
+  patternUses,
+  quoted,
+  unescaped,
+} from "./use";
 
 /** Functions that read one environment variable, named by their argument. */
-const ENV_READS = new Set(["std::env::var", "std::env::var_os"]);
+const ENV_READS = new Set([
+  "libc::getenv",
+  "libc::secure_getenv",
+  "std::env::var",
+  "std::env::var_os",
+]);
 /** Functions that read the whole environment. */
 const ENV_ALL = new Set([
   "libc::environ",
   "std::env::vars",
   "std::env::vars_os",
 ]);
-/** Macros that read one variable of the build's environment into the code. */
+/**
+ * Macros that read one variable of the build's environment into the code,
+ * matched against the macro's path after the file's `use` aliases.
+ */
 const ENV_MACROS = /^(?:(?:std|core)::)?(?:option_)?env$/u;
 /** Functions that load a native library: code the reader can't see. */
 const LOADS =
-  /^(?:libloading::(?:os::unix::)?Library::(?:new|open|this)|libc::dl(?:m?open))$/u;
+  /^(?:libloading::(?:os::unix::)?Library::(?:new|open|this)|libc::dl(?:m?open|v?sym))$/u;
 /** A `Command::new`, of std's or an async runtime's. */
 const COMMAND_NEW = /(?:^|::)process::Command::new$/u;
 /** Functions that start or become a program, by a name nobody pins. */
@@ -48,6 +63,20 @@ const FALLBACK: readonly LinePattern[] = [
     use: (_match, at) => ({ at, entry: COMPUTED, key: "env" }),
   },
   {
+    pattern: /\b(?:secure_)?getenv\s*\(/gu,
+    use: (_match, at) => ({ at, entry: COMPUTED, key: "env" }),
+  },
+  {
+    // The whole block where it closes in what the grammar couldn't read,
+    // comments left out, or only its opening where it doesn't.
+    pattern: /\bextern\s+"[^"\n]*"\s*\{(?:[^{}]*\})?/gu,
+    use: (match, at) => ({
+      at,
+      entry: collapsed(match[0].replace(/\/\/[^\n]*/gu, "")),
+      key: "eval",
+    }),
+  },
+  {
     pattern: /\b(?:option_)?env!\s*\(\s*(?:"([^"\\]*)")?/gu,
     use: (match, at) => ({ at, entry: match[1] ?? COMPUTED, key: "env" }),
   },
@@ -56,7 +85,8 @@ const FALLBACK: readonly LinePattern[] = [
     use: (_match, at) => ({ at, entry: COMPUTED, key: "env" }),
   },
   {
-    pattern: /\b(?:Library::(?:new|open|this)|dlm?open)\s*\([^)\n]*\)?/gu,
+    pattern:
+      /\b(?:Library::(?:new|open|this)|dlm?open|dlv?sym)\s*\([^)\n]*\)?/gu,
     use: (match, at) => ({ at, entry: collapsed(match[0]), key: "eval" }),
   },
   {
@@ -238,7 +268,13 @@ const literal = (node: Node | null): string | undefined => {
 
 /** Each use in the Rust `text` of a file, `path` naming it in errors. */
 export const rustUses = (_path: string, text: string): Use[] => {
-  const root = syntaxTree("rust", text);
+  // The grammar predates Rust 2024's `unsafe extern` blocks and reads one as
+  // an error, its declarations as loose items. Without the `unsafe`, blanked
+  // to keep every offset, it reads the block as the block it is.
+  const root = syntaxTree(
+    "rust",
+    text.replace(/\bunsafe(?=\s+extern\s*")/gu, "      "),
+  );
   return readTree(root, 0, factsOf(root));
 };
 
@@ -326,7 +362,9 @@ const readTree = (root: Node, offset: number, facts: Facts): Use[] => {
       }
     } else if (
       node.type === "macro_invocation" &&
-      ENV_MACROS.test(pathText(node.childForFieldName("macro")?.text ?? ""))
+      resolved(node.childForFieldName("macro")?.text ?? "", facts).some(
+        (path) => ENV_MACROS.test(path),
+      )
     ) {
       const [name] =
         node.namedChildren.find(({ type }) => type === "token_tree")
@@ -338,9 +376,13 @@ const readTree = (root: Node, offset: number, facts: Facts): Use[] => {
       });
     } else if (
       (node.type === "string_literal" || node.type === "raw_string_literal") &&
-      namesEnviron(literal(node) ?? node.text)
+      namesEnviron(literal(node) ?? unescaped(quoted(node.text)))
     ) {
       uses.push({ at: at(node), entry: COMPUTED, key: "env" });
+    } else if (node.type === "foreign_mod_item") {
+      // An `extern "C" { … }` block: what it declares is called or read with
+      // nothing the reader follows, by any name, `dlopen` or `environ` as well.
+      uses.push({ at: at(node), entry: externEntry(node), key: "eval" });
     } else if (
       (node.type === "scoped_identifier" ||
         node.type === "scoped_type_identifier" ||
@@ -375,6 +417,38 @@ const readTree = (root: Node, offset: number, facts: Facts): Use[] => {
     }
   }
   return uses;
+};
+
+/**
+ * An `extern` block as an entry: the attributes on it, its ABI, then each
+ * attribute, macro and the name of each function and static it declares, so
+ * `#[link(name = "c")]`, `#[link_name = "system"]` and `include!` all show.
+ */
+const externEntry = (node: Node): string => {
+  const abi = node.namedChildren.find(({ type }) => type === "extern_modifier");
+  const outer: string[] = [];
+  for (
+    let sibling = node.previousNamedSibling;
+    sibling?.type === "attribute_item";
+    sibling = sibling.previousNamedSibling
+  ) {
+    outer.unshift(collapsed(sibling.text));
+  }
+  const items = (node.childForFieldName("body")?.namedChildren ?? []).flatMap(
+    (item) => {
+      const name = item.childForFieldName("name")?.text ?? "";
+      if (item.type === "attribute_item" || item.type === "macro_invocation") {
+        return [collapsed(item.text)];
+      } else if (item.type === "function_signature_item") {
+        return [`fn ${name}`];
+      } else if (item.type === "static_item") {
+        return [`static ${name}`];
+      }
+      return [];
+    },
+  );
+  const head = [...outer, collapsed(abi?.text ?? "extern")].join(" ");
+  return `${head} { ${items.join(", ")} }`;
 };
 
 /** The network a `use` brings in: counted where it is imported. */

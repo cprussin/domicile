@@ -129,4 +129,29 @@ fn f() {
       "eval libc::dlopen(path, 0)",
     ]);
   });
+
+  it("reads dlsym, an extern block, getenv, an aliased env! and an escaped environ path", () => {
+    expect(
+      read(
+        [
+          'fn a() { unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"system".as_ptr()) }; }',
+          '#[link(name = "c")] extern "C" { static __environ: *const *const u8; }',
+          'extern "C" { #[link_name = "system"] fn run(command: *const u8); }',
+          'unsafe extern "C" { include!("a.h"); fn system(command: *const u8) -> i32; }',
+          "fn b() { unsafe { libc::getenv(name) }; }",
+          "use std::env as e;",
+          'fn c() { e!("TOKEN"); }',
+          'fn d() { std::fs::read("/proc/self/envi\\x72on"); }',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      'eval libc::dlsym(libc::RTLD_DEFAULT, c"system".as_ptr())',
+      'eval #[link(name = "c")] extern "C" { static __environ }',
+      'eval extern "C" { #[link_name = "system"], fn run }',
+      'eval extern "C" { include!("a.h"), fn system }',
+      "env {}",
+      "env TOKEN",
+      "env {}",
+    ]);
+  });
 });

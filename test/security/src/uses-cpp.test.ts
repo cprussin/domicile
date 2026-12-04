@@ -60,6 +60,21 @@ void F() { base::LaunchProcess(command_line, options); execvp(argv[0], argv); }`
       "eval base::LoadNativeLibrary(path, &error)",
     ]);
   });
+
+  it("reads dlsym, every name of environ and an escaped environ path", () => {
+    expect(
+      shown(
+        cppUses(
+          "a.cc",
+          [
+            'void a() { dlsym(RTLD_DEFAULT, "getenv"); }',
+            "void b() { auto e = __environ; }",
+            'void c() { open("/proc/self/envi\\162on", 0); }',
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual(['eval dlsym(RTLD_DEFAULT, "getenv")', "env {}", "env {}"]);
+  });
 });
 
 describe(gnUses, () => {

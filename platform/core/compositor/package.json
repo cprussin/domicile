@@ -143,18 +143,23 @@
       }
     },
     "eval": {
-      "Library::new(library)": {
+      "Library::new(\"libgbm.so.1\")": {
         "files": {
-          "src/gbm.rs": 1,
+          "src/gbm.rs": 1
+        },
+        "why": "Loads the system's libgbm.so.1 by its fixed name to allocate GPU buffers, so GBM isn't a build dependency."
+      },
+      "Library::new(\"libpam.so.0\")": {
+        "files": {
           "src/pam.rs": 1
         },
-        "why": "Loads a system library by its fixed name, not code of its own: gbm.rs loads libgbm.so.1 (gbm::LIBRARY) to allocate GPU buffers, and pam.rs loads libpam.so.0 (pam::LIBRARY) to check the lock screen's passphrase, so neither is a build dependency."
+        "why": "Loads the system's libpam.so.0 by its fixed name to check the lock screen's passphrase, so PAM isn't a build dependency."
       },
-      "libloading::Library::new(EGL_LIBRARY)": {
+      "libloading::Library::new(\"libEGL.so.1\")": {
         "files": {
           "src/dmabuf_import.rs": 1
         },
-        "why": "Loads the system's libEGL.so.1 (EGL_LIBRARY) to import client dmabufs, so EGL isn't a build dependency."
+        "why": "Loads the system's libEGL.so.1 by its fixed name to import client dmabufs, so EGL isn't a build dependency."
       }
     },
     "layer": "platform",

@@ -41,6 +41,20 @@
         "why": "Finds cursor themes installed for the user."
       }
     },
+    "eval": {
+      "extern \"C++\" { include!(\"components/domicile/ad_blocking/domains.h\"), fn domain_length, fn is_public_suffix }": {
+        "files": {
+          "src/components/domicile/ad_blocking/filter_engine.rs": 1
+        },
+        "why": "The cxx bridge from the ad blocker's Rust into the engine's own domains.h, which answers registrable-domain and public-suffix questions from Chromium's domain registry; it reaches no library beyond the engine itself."
+      },
+      "extern \"Rust\" { fn new_filter_set, fn add_list, fn build, fn list_expires_hours, fn list_includes, fn assembled_list, fn use_scriptlets, fn check, fn csp_directives, fn check_popup, fn cosmetics, fn hidden_class_id_selectors }": {
+        "files": {
+          "src/components/domicile/ad_blocking/filter_engine.rs": 1
+        },
+        "why": "The cxx bridge that exports the ad blocker's Rust filter engine (building filter sets from lists and checking requests, CSP, popups and cosmetic rules) to the engine's C++; it declares Rust functions for C++ to call and loads nothing."
+      }
+    },
     "globals": {
       "host[`on${name}`]": {
         "files": {

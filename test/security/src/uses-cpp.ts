@@ -7,7 +7,14 @@
 import type { Node } from "web-tree-sitter";
 import { descendants, syntaxTree } from "./tree-sitter";
 import type { LinePattern, Use } from "./use";
-import { COMPUTED, collapsed, namesEnviron, patternUses } from "./use";
+import {
+  COMPUTED,
+  collapsed,
+  namesEnviron,
+  patternUses,
+  quoted,
+  unescaped,
+} from "./use";
 
 /** Headers that reach the network. */
 const NETWORK_HEADERS =
@@ -24,7 +31,11 @@ const LOADS = new Set([
   "LoadNativeLibraryWithOptions",
   "dlmopen",
   "dlopen",
+  "dlsym",
+  "dlvsym",
 ]);
+/** C's array of the whole environment, by each name libc gives it. */
+const ENVIRON = /^_{0,2}environ$/u;
 
 /** Line patterns for what the grammar can't read. */
 const FALLBACK: readonly LinePattern[] = [
@@ -43,12 +54,12 @@ const FALLBACK: readonly LinePattern[] = [
     use: (_match, at) => ({ at, entry: COMPUTED, key: "programs" }),
   },
   {
-    pattern: /"(?:[^"\n]*\/)?environ(?:\/[^"\n]*)?"|\benviron\b(?!")/gu,
+    pattern: /"(?:[^"\n]*\/)?environ(?:\/[^"\n]*)?"|\b_{0,2}environ\b(?!")/gu,
     use: (_match, at) => ({ at, entry: COMPUTED, key: "env" }),
   },
   {
     pattern:
-      /\b(?:LoadNativeLibrary(?:WithOptions)?|dlm?open)\s*\([^)\n]*\)?/gu,
+      /\b(?:LoadNativeLibrary(?:WithOptions)?|dlm?open|dlv?sym)\s*\([^)\n]*\)?/gu,
     use: (match, at) => ({ at, entry: collapsed(match[0]), key: "eval" }),
   },
   {
@@ -157,9 +168,9 @@ export const cppUses = (_path: string, text: string): Use[] => {
     } else if (
       // `extern char** environ`, or a path to /proc/<pid>/environ: every
       // variable at once.
-      (node.type === "identifier" && node.text === "environ") ||
-      (node.type === "string_literal" &&
-        namesEnviron(literal(node) ?? node.text.slice(1, -1)))
+      (node.type === "identifier" && ENVIRON.test(node.text)) ||
+      ((node.type === "string_literal" || node.type === "raw_string_literal") &&
+        namesEnviron(literal(node) ?? unescaped(quoted(node.text))))
     ) {
       uses.push({ at: node.startIndex, entry: COMPUTED, key: "env" });
     }
