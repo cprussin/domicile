@@ -284,8 +284,10 @@ describe(scriptUses, () => {
       "eval import.meta.require",
       "programs {}",
       "network",
+      'eval require("bun")',
       "programs {}",
       "network",
+      'eval export * from "bun";',
       "env {}",
       'eval import("node:process")',
       "eval Bun.plugin({ setup() {} })",
@@ -387,8 +389,10 @@ describe(scriptUses, () => {
       "eval g = globalThis.process",
       "programs {}",
       "network",
+      "eval { spawn } = Bun",
       "programs {}",
       "network",
+      'eval Reflect.get(Bun, "spawn")',
       "eval P.dlopen",
       "programs git",
     ]);
@@ -837,6 +841,35 @@ describe(scriptUses, () => {
       "globals document.defaultView",
       "globals frame.contentWindow",
       "globals window.opener",
+    ]);
+  });
+
+  it("reads Bun's members no rule reads, open, an exported prototype and __lookupGetter__", () => {
+    expect(
+      read(
+        [
+          "export {};",
+          'Bun.FFI.dlopen("libc.so.6", {});',
+          "Bun.fetch(u);",
+          "new Bun.WebView();",
+          "Bun.sleep(1);",
+          'import { cron } from "bun";',
+          'cron("x", "* * * * *", "t");',
+          'open("about:blank");',
+          'window.open("about:blank");',
+          'globalThis.__lookupGetter__("self")();',
+          "export const P = Object.getPrototypeOf({});",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      'eval Bun.FFI.dlopen("libc.so.6", {})',
+      "eval Bun.fetch(u)",
+      "eval new Bun.WebView()",
+      'eval cron("x", "* * * * *", "t")',
+      'globals open("about:blank")',
+      "globals window.open",
+      "eval globalThis.__lookupGetter__",
+      "eval Object.getPrototypeOf({})",
     ]);
   });
 });
