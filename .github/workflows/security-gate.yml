@@ -18,6 +18,9 @@ name: Security gate
 # environment, which only main may use, so a pull request's own workflow
 # cannot post the status.
 on:
+  # main moved: every open pull request is judged again (`recheck`).
+  push:
+    branches: [main]
   # A push to a pull request (security-gate-trigger.yml).
   workflow_run:
     workflows: [Security gate trigger]
@@ -88,7 +91,9 @@ jobs:
       cancel-in-progress: true
     runs-on: ubuntu-latest
     outputs:
+      base: ${{ steps.pr.outputs.base }}
       head: ${{ steps.pr.outputs.head }}
+      target: ${{ steps.pr.outputs.target }}
       verdict: ${{ steps.gate.outputs.verdict }}
     steps:
       # main: the default for every event.
@@ -134,6 +139,7 @@ jobs:
           done | jq -R . | jq -s . > writeback-stamps.json
           {
             echo "number=$PR"
+            echo "base=$(git rev-parse refs/gate/base)"
             echo "head=$head"
             echo "target=$base_ref"
           } >> "$GITHUB_OUTPUT"
@@ -165,8 +171,8 @@ jobs:
   # Posts the verdict with the gate's key. Runs nothing from the pull request
   # or the checkout: no code, no install. The verdict and head come from `run`,
   # which parsed the pull request's code, so both are checked here: the head
-  # must still be the pull request's, and the verdict only a state and a short
-  # plain description.
+  # must still be the pull request's, the base still its branch's tip, and the
+  # verdict only a state and a short plain description.
   post:
     needs: [find, run]
     # Same group as `run`: a newer run cancels this one before it posts a stale
@@ -183,15 +189,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ needs.find.outputs.number }}
           HEAD: ${{ needs.run.outputs.head }}
+          BASE: ${{ needs.run.outputs.base }}
           VERDICT: ${{ needs.run.outputs.verdict }}
         run: |
-          [[ "$HEAD" =~ ^[0-9a-f]{40}$ ]] || {
-            echo "::error::run's head is not a commit" >&2
+          [[ "$HEAD" =~ ^[0-9a-f]{40}$ && "$BASE" =~ ^[0-9a-f]{40}$ ]] || {
+            echo "::error::run's head or base is not a commit" >&2
             exit 1
           }
-          current="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)"
+          read -r current target < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '"\(.head.sha) \(.base.ref)"')
           [ "$current" = "$HEAD" ] || {
             echo "the pull request moved since it was checked; its next run checks it" >&2
+            exit 1
+          }
+          # A verdict holds only against the base it was judged on: once main
+          # moves, `recheck` judges the pull request again.
+          tip="$(gh api "repos/$GITHUB_REPOSITORY/branches/$target" --jq .commit.sha)"
+          [ "$tip" = "$BASE" ] || {
+            echo "$target moved since the pull request was checked; its next run checks it" >&2
             exit 1
           }
           state="$(jq -er '.state | select(. == "success" or . == "failure")' <<< "$VERDICT")" || {
@@ -224,3 +238,44 @@ jobs:
             -f state="$STATE" \
             -f description="$DESCRIPTION" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+  # main moved, so every open pull request's verdict is stale: it was judged
+  # against the old main's policies and merge base. Each is marked pending at
+  # once, so none merges on a pass judged against the old main, and judged
+  # again. Reads nothing from any pull request but its number and head.
+  recheck:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: gate
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          client-id: ${{ vars.GATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.GATE_APP_PRIVATE_KEY }}
+          permission-statuses: write
+      - name: Hold each open pull request and judge it again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+          MAIN: ${{ github.ref_name }}
+        run: |
+          gh api --paginate -X GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=open -f base="$MAIN" -f per_page=100 \
+            --jq '.[] | "\(.number) \(.head.sha)"' |
+            while read -r number head; do
+              [[ "$number" =~ ^[0-9]+$ && "$head" =~ ^[0-9a-f]{40}$ ]] || {
+                echo "::error::not a pull request: $number $head" >&2
+                exit 1
+              }
+              GH_TOKEN="$APP_TOKEN" gh api "repos/$GITHUB_REPOSITORY/statuses/$head" \
+                -f context=security-gate -f state=pending \
+                -f description="$MAIN moved, so this is checked against it again" \
+                -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
+              gh workflow run security-gate.yml --repo "$GITHUB_REPOSITORY" --ref "$MAIN" \
+                -f pull-request="$number"
+            done

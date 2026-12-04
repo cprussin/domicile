@@ -38,6 +38,10 @@ bun run turbo test --filter=@domicile-desktop/test-security
   just a state and a short plain description. The parsing job still runs on
   main's ref, with what any such job can reach, such as main's Actions cache:
   nothing that publishes may restore from it.
+- A verdict holds only against the main it was judged on: its policies and
+  the merge base decide it. Each push to main marks every open pull request
+  into it pending and judges it again, and a verdict is posted only if main
+  is still where it was judged.
 - The workflow's own jobs pass whenever the gate ran: the verdict is only in
   the status. A job that shares the status's name would hold a stale failure,
   since a comment's run reports its check on main, not on the pull request.
