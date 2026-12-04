@@ -1249,6 +1249,14 @@ export const scriptUses = (path: string, text: string): Use[] => {
       uses.push({ at: node.start, entry: source(node), key: "eval" });
     }
     if (
+      property === "getBuiltinModule" &&
+      !(named === "process" && isGlobal(object, objectPath, "process"))
+    ) {
+      // `globalThis.process.getBuiltinModule`, `P.getBuiltinModule` off a
+      // `node:process` import: a loader reached by a name no rule follows.
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    }
+    if (
       isWritten(place) &&
       !isPrototype(object) &&
       (isBuiltIn(object) ||
@@ -1618,7 +1626,9 @@ export const scriptUses = (path: string, text: string): Use[] => {
     const named = (pathOf(callee) ?? []).join(".");
     return (
       ((named === "require" && !bound.has("require")) ||
-        (named === "process.getBuiltinModule" && !bound.has("process")) ||
+        // `getBuiltinModule` off any object: `globalThis.process`, an import
+        // of `node:process`.
+        memberName(callee ?? node) === "getBuiltinModule" ||
         named === "import.meta.require" ||
         (named === "module.require" && !bound.has("module"))) &&
       isBuiltinModule(stringOf(first) ?? "")
@@ -1903,6 +1913,24 @@ export const scriptUses = (path: string, text: string): Use[] => {
           node.exportKind !== "type"
         ) {
           imported(node, module, node.type === "ImportDeclaration");
+          if (
+            node.type !== "ImportDeclaration" &&
+            isBuiltinModule(module) &&
+            // `bun` handed on whole is `eval` already.
+            !uses.some((use) => use.at === node.start && use.key === "eval") &&
+            (node.type === "ExportAllDeclaration" ||
+              children(node, "specifiers").some((specifier) =>
+                MODULE_HANDLES.has(
+                  stringField(child(specifier, "local"), "name") ??
+                    stringField(child(specifier, "local"), "value") ??
+                    "",
+                ),
+              ))
+          ) {
+            // `export { promises } from "node:fs"`, `export * from …`: the
+            // module handed on to whichever file imports this one.
+            uses.push({ at: node.start, entry: source(node), key: "eval" });
+          }
         }
         if (!attributesReadData(children(node, "attributes"))) {
           uses.push({ at: node.start, entry: source(node), key: "eval" });
@@ -2215,6 +2243,8 @@ const WRITERS = new Set([
  * members other files call: `fs.promises`, `path.posix`, `module.default`.
  */
 const MODULE_OBJECTS = new Set(["default", "posix", "promises", "win32"]);
+/** What a re-export hands on of a built-in module: itself, or one of its objects. */
+const MODULE_HANDLES = new Set([...MODULE_OBJECTS, "*"]);
 
 /**
  * Whether a destructuring takes only plain members off a module, none of
@@ -2491,6 +2521,24 @@ const readFile = (program: Node, path: string): FileFacts => {
           }
         }
       }
+    } else if (
+      declaration?.type === "TSImportEqualsDeclaration" &&
+      declaration.importKind !== "type" &&
+      child(declaration, "moduleReference")?.type ===
+        "TSExternalModuleReference"
+    ) {
+      // `import fs = require("node:fs")`: the module's default, as
+      // `import fs from` binds it.
+      const local = nameOf(child(declaration, "id"));
+      topLevel.add(local);
+      imports.set(local, {
+        name: "default",
+        source:
+          stringField(
+            child(child(declaration, "moduleReference"), "expression"),
+            "value",
+          ) ?? "",
+      });
     } else if (statement !== undefined && emitsNothing(statement)) {
       // `declare const process`: the global still, at run time.
     } else if (declaration?.type === "VariableDeclaration") {

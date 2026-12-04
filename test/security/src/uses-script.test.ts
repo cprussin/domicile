@@ -217,6 +217,7 @@ describe(scriptUses, () => {
       'eval c = require("child_process")',
       "programs {}",
       "programs {}",
+      'eval export * from "node:child_process";',
       "programs {}",
       "programs {}",
       'eval p = require("node:process")',
@@ -1059,6 +1060,33 @@ describe(scriptUses, () => {
       'eval { promises: q } = require("fs")',
       'eval { default: r } = await import("node:fs/promises")',
       'eval process.getBuiltinModule("node:fs/promises").readFile = g',
+    ]);
+  });
+
+  it("reads TS import-equals, re-exports and getBuiltinModule off any object", () => {
+    expect(
+      read(
+        [
+          'import fsp = require("node:fs/promises");',
+          "fsp.readFile = f;",
+          'export { promises } from "node:fs";',
+          'export { default as d } from "node:fs/promises";',
+          'export * as n from "node:fs";',
+          'export { join } from "node:path";',
+          'globalThis.process.getBuiltinModule("node:fs/promises").readFile = f;',
+          'import P from "node:process";',
+          'const m = P.getBuiltinModule("node:fs/promises");',
+          "const g = self.process.getBuiltinModule;",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "eval fsp.readFile = f",
+      'eval export { promises } from "node:fs";',
+      'eval export { default as d } from "node:fs/promises";',
+      'eval export * as n from "node:fs";',
+      'eval globalThis.process.getBuiltinModule("node:fs/promises").readFile = f',
+      'eval m = P.getBuiltinModule("node:fs/promises")',
+      "eval self.process.getBuiltinModule",
     ]);
   });
 });
