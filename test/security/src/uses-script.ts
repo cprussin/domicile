@@ -148,6 +148,26 @@ const NETWORK_GLOBALS = new Set([
 const GLOBAL_OBJECTS = new Set(["global", "globalThis", "self", "window"]);
 /** The SDK's `processes` methods that start a program. */
 const STARTS = new Set(["launch", "run", "spawn"]);
+/**
+ * Properties and attributes that load the address they're given: set to one
+ * the reader can't pin to the package's own files, they reach the network.
+ */
+const LOADS_ADDRESS = new Set([
+  "action",
+  "formAction",
+  "formaction",
+  "href",
+  "ping",
+  "poster",
+  "src",
+  "srcset",
+  "srcSet",
+]);
+/**
+ * An address that stays on the page or in the package: no scheme and no
+ * host, or a scheme that carries its content, `data:`, `blob:`, `about:`.
+ */
+const STAYS = /^(?!\s*(?:[a-z][\d+.a-z-]*:|\/\/))|^\s*(?:about|blob|data):/iu;
 /** Bun's members that reach the network. */
 const BUN_NETWORK = new Set(["connect", "listen", "serve", "udpSocket"]);
 
@@ -362,6 +382,21 @@ export const scriptUses = (path: string, text: string): Use[] => {
     ) {
       uses.push({ at: node.start, entry: source(node), key: "eval" });
     } else if (
+      (named === "open" && !file.bound(path[0] ?? "")) ||
+      (callee?.type === "MemberExpression" &&
+        (memberName(callee) === "assign" || memberName(callee) === "replace") &&
+        isLocation(child(callee, "object")))
+    ) {
+      uses.push({ at: node.start, key: "network" });
+    } else if (
+      callee?.type === "MemberExpression" &&
+      (memberName(callee) === "setAttribute" ||
+        memberName(callee) === "setAttributeNS") &&
+      LOADS_ADDRESS.has(stringOf(children(node, "arguments").at(-2)) ?? "") &&
+      !stays(children(node, "arguments").at(-1))
+    ) {
+      uses.push({ at: node.start, key: "network" });
+    } else if (
       (named === "setTimeout" || named === "setInterval") &&
       global(named) &&
       (unwrap(first)?.type === "TemplateLiteral" ||
@@ -438,6 +473,52 @@ export const scriptUses = (path: string, text: string): Use[] => {
       ) {
         uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
       }
+    }
+  };
+
+  /** Whether `node`, an address, is one the reader pins to the page. */
+  const stays = (node: Node | undefined): boolean => {
+    // `import icon from "./icon.svg"`: the bundler's address for a file of
+    // the package.
+    const from = importOf(node);
+    if (
+      from !== undefined &&
+      from.name === "default" &&
+      /^\.\.?\//u.test(from.source)
+    ) {
+      return true;
+    }
+    const address = stringOf(node);
+    return address !== undefined && STAYS.test(address);
+  };
+
+  /** Whether `node` is the page's location: `location`, `window.location`. */
+  const isLocation = (node: Node | undefined): boolean => {
+    const path = pathOf(node) ?? [];
+    const [root = ""] = path;
+    const named = (
+      (GLOBAL_OBJECTS.has(root) || root === "document") && global(root)
+        ? path.slice(1)
+        : path
+    ).join(".");
+    return named === "location" && !file.bound(path[0] ?? "");
+  };
+
+  /**
+   * Uses an assignment makes: loading an address by setting what loads it,
+   * `img.src = …` or `location.href = …`, reaches the network.
+   */
+  const assigned = (node: Node) => {
+    const target = unwrap(child(node, "left"));
+    const value = child(node, "right");
+    const loads =
+      isLocation(target) ||
+      (target?.type === "MemberExpression" &&
+        ((isLocation(child(target, "object")) &&
+          memberName(target) !== "hash") ||
+          LOADS_ADDRESS.has(memberName(target) ?? "")));
+    if (loads && !stays(value)) {
+      uses.push({ at: node.start, key: "network" });
     }
   };
 
@@ -564,6 +645,10 @@ export const scriptUses = (path: string, text: string): Use[] => {
       case "TaggedTemplateExpression":
         tagged(node);
         break;
+      case "AssignmentExpression":
+        assigned(node);
+        break;
+
       case "MemberExpression":
         member(node, place);
         break;
@@ -647,6 +732,8 @@ type FileFacts = {
   readonly imports: ReadonlyMap<string, { source: string; name: string }>;
   /** What the `const` bound once in the file under `name` holds. */
   readonly constant: (name: string) => Node | undefined;
+  /** Whether the file binds `name` anywhere, in any scope. */
+  readonly bound: (name: string) => boolean;
   /** Whether every use of the array `const` `name` only reads it. */
   readonly readOnly: (name: string) => boolean;
   /** Nodes already counted, which the walk passes over. */
@@ -806,6 +893,7 @@ const readFile = (program: Node): FileFacts => {
   collect(program, { key: "", parent: undefined });
 
   return {
+    bound: (name) => bindings.has(name),
     constant: (name) =>
       bindings.get(name) === 1 ? constants.get(name) : undefined,
     counted: new Set(),

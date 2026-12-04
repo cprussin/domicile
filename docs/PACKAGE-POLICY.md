@@ -86,7 +86,7 @@ Generated from the code, except for each entry's `why` and each address's
 | `programs` | A program it starts, first in its argv: `Bun.spawn(["git", …])`, a desktop's `processes.run(["pactl", …])`, `Command::new("curl")`. |
 | `eval` | Code it runs from a string, by the call itself: `eval(…)`, `Function(…)`, `executeJavaScript(…)`, a string to `setTimeout`, `import()` of a computed path. |
 | `globals` | A global it reaches by a computed name, by the access itself: `globalThis[name]`. |
-| `network` | Its uses of the network, as one entry: why, and the files using it; where to is `endpoints`. |
+| `network` | Its uses of the network, as one entry: why, and the files using it; where to is `endpoints`. Loading an address the reader can't pin to the page or the package counts too: setting `src`, `href`, `srcset`, `action`, `poster` or `ping` (as a property or by `setAttribute`), writing `location`, `location.assign`/`replace` and `window.open`. A relative address, a `data:`, `blob:` or `about:` one, or a file imported from the package doesn't. |
 
 Each entry is `{ "files": …, "why": … }`: why the package needs it, and each
 file using it, by its path from the package's root, with how many uses there
