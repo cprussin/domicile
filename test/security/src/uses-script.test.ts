@@ -890,6 +890,33 @@ describe(scriptUses, () => {
     ]);
   });
 
+  it("reads a harmless Bun member handed on as code, as any shared object is", () => {
+    expect(
+      read(
+        [
+          'import { JSONC, TOML } from "bun";',
+          "const J = Bun.JSONC;",
+          "h(Bun.TOML);",
+          "[Bun.YAML].forEach(g);",
+          "const s = Bun.stdout;",
+          "g(JSONC);",
+          "const { parse } = Bun.JSONC;",
+          "Bun.JSONC.parse(t);",
+          "TOML.parse(t);",
+          "Bun.sleep(1);",
+          "Bun.hash(t);",
+          "export {};",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "eval J = Bun.JSONC",
+      "eval h(Bun.TOML)",
+      "eval [Bun.YAML]",
+      "eval s = Bun.stdout",
+      "eval g(JSONC)",
+    ]);
+  });
+
   it("reads Bun's members no rule reads, open, an exported prototype and __lookupGetter__", () => {
     expect(
       read(

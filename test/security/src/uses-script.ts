@@ -1326,6 +1326,18 @@ export const scriptUses = (
           key: "eval",
         });
       } else if (
+        from?.source === "bun" &&
+        !whole &&
+        BUN_HARMLESS.has(from.name) &&
+        handsOn(node, place, false)
+      ) {
+        // `import { JSONC } from "bun"; g(JSONC)`: shared, as `Bun.JSONC` is.
+        uses.push({
+          at: node.start,
+          entry: source(place.parent ?? node),
+          key: "eval",
+        });
+      } else if (
         from !== undefined &&
         PROCESS.has(from.source) &&
         from.name === "execve"
@@ -1633,6 +1645,17 @@ export const scriptUses = (
           entry: listedAs(node, place),
           key: "eval",
         });
+      } else if (
+        BUN_HARMLESS.has(property ?? "") &&
+        handsOn(node, place, false)
+      ) {
+        // Every file shares it, as it shares `JSON`: handed on, it can be
+        // written by a name no rule reads (`const J = Bun.JSONC; J.parse = f`).
+        uses.push({
+          at: node.start,
+          entry: source(place.parent ?? node),
+          key: "eval",
+        });
       }
     } else if (
       (property === "eval" || property === "Function") &&
@@ -1904,10 +1927,24 @@ export const scriptUses = (
   };
 
   const builtInHandedOn = (node: Node, place: Place) => {
-    const { key, parent } = place;
     const shared = isSharedGlobal(node);
+    if ((shared || isModuleObject(node)) && handsOn(node, place, shared)) {
+      uses.push({
+        at: node.start,
+        entry: source(place.parent ?? node),
+        key: "eval",
+      });
+    }
+  };
+
+  /**
+   * Whether `node`, a shared object, is handed on at `place`: bound to a
+   * name, destructured into objects, passed, returned or awaited into a
+   * binding, rather than read, called or written where it is.
+   */
+  const handsOn = (node: Node, place: Place, shared: boolean): boolean => {
+    const { key, parent } = place;
     if (
-      (!shared && !isModuleObject(node)) ||
       (shared &&
         ((CONVERTERS.has(stringField(unwrap(node), "name") ?? "") &&
           parent?.type === "CallExpression" &&
@@ -1940,21 +1977,18 @@ export const scriptUses = (
       onlyCompared(place) ||
       isWritten(place)
     ) {
-      return;
+      return false;
     }
     if (node.type === "Identifier" && !isReference(place)) {
-      return;
+      return false;
     }
     const writer = (pathOf(unwrap(child(parent, "callee"))) ?? []).join(".");
-    if (
+    // `Object.assign(require("node:fs"), …)`: read as the write it is.
+    return !(
       parent?.type === "CallExpression" &&
       children(parent, "arguments")[0] === node &&
       WRITERS.has(writer)
-    ) {
-      // `Object.assign(require("node:fs"), …)`: read as the write it is.
-      return;
-    }
-    uses.push({ at: node.start, entry: source(parent ?? node), key: "eval" });
+    );
   };
 
   /**
