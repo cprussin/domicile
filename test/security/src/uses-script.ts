@@ -379,10 +379,13 @@ const isReadBunMember = (name: string): boolean =>
 const PLAIN_SPECIFIER =
   /^(?:(?:node:|bun:)?@?[A-Za-z0-9_][\w@.+-]*(?:\/[\w@.+-]+)*|\.\.?(?:\/[\w@.+-]+)+)$/u;
 /**
- * A worker's `importScripts` path that names a file beside this one: no
- * scheme, no absolute path, no query.
+ * A worker's `importScripts` path that names a script in this file's folder
+ * or under it, which the gate reads as a script: no scheme, no absolute
+ * path, no `..` (enough reach the origin's root), no query, and a script's
+ * extension, since a worker runs what it fetches whatever its name.
  */
-const SCRIPT_PATH = /^(?:\.\.?\/)*[\w@+-][\w@.+-]*(?:\/[\w@.+-]+)*$/u;
+const SCRIPT_PATH =
+  /^(?:\.\/)?(?:[\w@+-][\w@+-]*(?:\.[\w@+-]+)*\/)*[\w@+-]+(?:\.[\w@+-]+)*\.[cm]?[jt]sx?$/u;
 /** Modules whose import reads the environment. */
 const PROCESS = new Set(["process", "node:process"]);
 /** Modules whose import reaches the network. */
@@ -1068,7 +1071,6 @@ export const scriptUses = (
       `${path} doesn't parse, so the gate can't read what it uses: ${failure?.message ?? "no program"}`,
     );
   }
-  texts.set(program, text);
   const file = readFile(program, path);
   // A pragma, a comment naming `jsx`, `jsxImportSource` or `bun` after an
   // at sign, changes the code Bun emits or how it runs it (`eval` as the JSX
@@ -4530,6 +4532,18 @@ export const scriptUses = (
     // Until no new name is bound to a prototype.
   }
   visit(program, { key: "", parent: undefined });
+  // TypeScript that is JavaScript too is read as both: a page may load it as
+  // written, where it means what JavaScript says. `Object<import(u)>(0)` is
+  // a type argument to TypeScript, and an import of `u` to a browser.
+  const asScript = path.replace(/\.[cm]?ts(x?)$/u, ".js$1");
+  if (asScript !== path && parseSync(asScript, text).errors.length === 0) {
+    const read = new Set(uses.map((use) => JSON.stringify(use)));
+    uses.push(
+      ...scriptUses(asScript, text).filter(
+        (use) => !read.has(JSON.stringify(use)),
+      ),
+    );
+  }
   return uses;
 };
 
@@ -5358,28 +5372,11 @@ const isModuleSyntax = (statement: Node | undefined): boolean =>
  * itself (`var location = u` navigates, `function fetch` replaces it), and a
  * `let`, `const` or class shadows the global for every other script.
  */
-const classicScript = (program: Node, path: string): boolean => {
-  const known = classic.get(program);
-  if (known !== undefined) {
-    return known;
-  }
-  const text = texts.get(program);
-  // A page loads a script by any name, so only its text decides: no module
-  // syntax, and JavaScript a browser parses, not TypeScript's.
-  const found =
-    !children(program, "body").some((statement) =>
-      MODULE_SYNTAX.has(statement?.type ?? ""),
-    ) &&
-    (/\.[cm]?jsx?$/u.test(path) ||
-      (text !== undefined &&
-        parseSync(path.replace(/\.[cm]?tsx?$/u, ".js"), text).errors.length ===
-          0));
-  classic.set(program, found);
-  return found;
-};
-/** Whether each program read is a classic script, and the text of each. */
-const classic = new WeakMap<Node, boolean>();
-const texts = new WeakMap<Node, string>();
+const classicScript = (program: Node, path: string): boolean =>
+  /\.[cm]?jsx?$/u.test(path) &&
+  !children(program, "body").some((statement) =>
+    MODULE_SYNTAX.has(statement?.type ?? ""),
+  );
 
 /**
  * Each declaration of a classic script that writes its globals: a `let`,

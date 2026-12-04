@@ -119,10 +119,10 @@ describe(usesInFile, () => {
           `process.env.HOME;\nfetch(url);\n${last}\n`,
         ).map(({ key, line }) => [key, line]),
       ).toEqual([
-        // Read as a classic script, the class is a global.
-        ["globals", 1],
         ["env", 1],
         ["network", 1],
+        // Read as a classic script, the class is a global.
+        ["globals", 1],
       ]);
     }
   });

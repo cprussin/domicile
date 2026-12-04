@@ -682,13 +682,34 @@ describe(scriptUses, () => {
       "const i = self.importScripts;",
       // A parameter of the name is counted too.
       'function f(importScripts) { importScripts("https://e"); }',
+      // A worker runs what it fetches, whatever its name: only a script
+      // the gate reads as one is read like an import.
+      'importScripts("payload.txt");',
+      // Enough `..` reach the origin's root.
+      'importScripts("../../../../tmp/x.js");',
+      'importScripts("a/../w.js");',
     ]) {
       expect({
         eval: read(line).some((use) => use.startsWith("eval")),
         line,
       }).toEqual({ eval: true, line });
     }
-    expect(read('importScripts("w.js", "./x/y.js", "../z.js");')).toEqual([]);
+    expect(read('importScripts("w.js", "./x/y.mjs");')).toEqual([]);
+  });
+
+  it("reads TypeScript that is JavaScript too as both", () => {
+    // A type argument to TypeScript, a comparison around an import to a
+    // browser that loads the file as written.
+    for (const path of ["a.ts", "a.tsx", "a.mts", "a.cts"]) {
+      expect(
+        read('Object<import("https://e/x.js")>(0);', path).some((use) =>
+          use.startsWith("eval import("),
+        ),
+      ).toBe(true);
+    }
+    expect(read('new Object<import("https://e/x.js")>(0);')).toEqual([
+      'eval import("https://e/x.js")',
+    ]);
   });
 
   it("reads a classic script's declarations as the page's globals", () => {
@@ -1208,7 +1229,11 @@ describe(scriptUses, () => {
         "globals return this;",
       ]);
     }
-    expect(readScript(code, "a.mts")).toEqual(["globals const o"]);
+    // Loaded as written, as a classic script, `.mts` is sloppy too.
+    expect(readScript(code, "a.mts")).toEqual([
+      "globals const o",
+      "globals return this;",
+    ]);
     expect(readScript(`"use strict";\n${code}`, "a.ts")).toEqual([
       "globals const o",
     ]);
