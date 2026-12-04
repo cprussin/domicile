@@ -26,7 +26,7 @@ const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
     },
     {
       glob: new Bun.Glob(
-        "{turbo.json,**/turbo.json,turbo.jsonc,**/turbo.jsonc,bunfig.toml,renovate.json,.gitattributes,.gitmodules,**/.npmrc}",
+        "{turbo.json,**/turbo.json,turbo.jsonc,**/turbo.jsonc,bunfig.toml,**/bunfig.toml,renovate.json,.gitattributes,.gitmodules,**/.npmrc}",
       ),
       why: "It configures what CI runs, installs or updates.",
     },
@@ -47,22 +47,22 @@ const POLICY = new Bun.Glob("{package.json,**/package.json}");
 export const isPolicyFile = (path: string): boolean => POLICY.match(path);
 
 /**
- * Keys of any package.json that choose what runs: `bin` and `directories`
- * put a workspace's programs on the `PATH` of every script that depends on
- * it, ahead of the system's (`mktemp` in a check, say).
+ * Keys of any package.json that choose what runs: `scripts`, which turbo runs
+ * as tasks across the workspace graph (the shell guard builds ~40 workspaces
+ * on crux), and `bin` and `directories`, which put a workspace's programs on
+ * the `PATH` of every script that depends on it, ahead of the system's
+ * (`mktemp` in a check, say).
  */
-const HELD_KEYS = ["bin", "directories"] as const;
+const HELD_KEYS = ["scripts", "bin", "directories"] as const;
 
 /**
- * More keys held in the package.json files whose scripts CI runs on crux:
- * the engine's `test:engine`, run by the engine job, and the packages whose
- * programs its dependencies put on that script's `PATH`.
+ * More keys held in the engine's package.json: the packages whose programs
+ * its dependencies put on `test:engine`'s `PATH`.
  */
 const HELD_KEYS_OF: ReadonlyMap<string, readonly string[]> = new Map([
   [
     "platform/core/engine/package.json",
     [
-      "scripts",
       "dependencies",
       "devDependencies",
       "optionalDependencies",
@@ -162,7 +162,7 @@ const scriptsFindings = (contents: readonly ChangedContent[]): Finding[] =>
               path,
               rule: "sensitive-path",
               subject: JSON.stringify(keys),
-              why: "It changes what CI runs on crux: a package's programs on the PATH, or the engine's scripts and dependencies (or it has a key twice, which bun and the gate read differently).",
+              why: "It changes what CI runs on crux: a package's scripts or programs on the PATH, or the engine's dependencies (or it has a key twice, which bun and the gate read differently).",
             },
           ];
     });
