@@ -126,6 +126,9 @@ type Place = {
   readonly grand?: Node | undefined;
 };
 
+/** An identifier that reads a name, and where it sits. */
+type Reference = { readonly node: Node; readonly place: Place };
+
 /**
  * The globals every script in a Bun process shares and calls: the language's
  * own, and Bun's and Node's. A write to one, or to its members, changes
@@ -2838,7 +2841,9 @@ const readFile = (program: Node, path: string): FileFacts => {
   const imports = new Map<string, { source: string; name: string }>();
   const bindings = new Map<string, number>();
   const constants = new Map<string, Node | undefined>();
-  const references = new Map<string, { node: Node; place: Place }[]>();
+  const references = new Map<string, Reference[]>();
+  // The arrays handed to `Bun.spawn` by that name, of all `argvs`.
+  const bunArgvs = new Set<Node | undefined>();
   // Argvs handed to a start, which only read their array.
   const argvs = new Set<Node | undefined>();
   const exported = new Set<string>();
@@ -2960,16 +2965,18 @@ const readFile = (program: Node, path: string): FileFacts => {
       const property = stringField(child(callee, "property"), "name") ?? "";
       const object = unwrap(child(callee, "object"));
       const first = unwrap(children(node, "arguments")[0]);
+      const bun =
+        (property === "spawn" || property === "spawnSync") &&
+        stringField(object, "name") === "Bun";
       if (
         callee?.type === "MemberExpression" &&
-        ((STARTS.has(property) &&
-          (stringField(object, "name") === "processes" ||
-            stringField(child(object, "property"), "name") === "processes")) ||
-          ((property === "spawn" || property === "spawnSync") &&
-            stringField(object, "name") === "Bun"))
+        (bun ||
+          (STARTS.has(property) &&
+            (stringField(object, "name") === "processes" ||
+              stringField(child(object, "property"), "name") === "processes")))
       ) {
-        argvs.add(first);
-        argvs.add(
+        const argv = [
+          first,
           unwrap(
             child(
               children(first, "properties").find(
@@ -2978,7 +2985,13 @@ const readFile = (program: Node, path: string): FileFacts => {
               "value",
             ),
           ),
-        );
+        ];
+        for (const node of argv) {
+          argvs.add(node);
+          if (bun) {
+            bunArgvs.add(node);
+          }
+        }
       }
     } else if (node.type === "ExportSpecifier") {
       exported.add(stringField(child(node, "local"), "name") ?? "");
@@ -3011,16 +3024,24 @@ const readFile = (program: Node, path: string): FileFacts => {
     imports,
     locals: localReferences(program),
     readOnly: (name) => {
-      // Copied by spreads alone, or handed to one start and read nowhere
-      // else. A start is known by its shape (`x.processes.run`, `Bun.spawn`),
-      // which a function of the file's can take: one that rewrites the array
-      // must not pin what another start, or a spread after it, runs.
+      // Copied by spreads, handed to the global `Bun.spawn`, or handed to one
+      // other start and read nowhere else. Any other start is known only by
+      // its shape (`x.processes.run`, a parameter named `Bun`), which a
+      // function of the file's can take: one that rewrites the array must
+      // not pin what another start, or a spread after it, runs.
+      const from = imports.get("Bun");
+      const globalBun =
+        !bindings.has("Bun") ||
+        (bindings.get("Bun") === 1 &&
+          from?.source === "bun" &&
+          (from.name === "*" || from.name === "default"));
       const uses = references.get(name) ?? [];
-      const spread = ({ place: { key, parent } }: { place: Place }) =>
-        parent?.type === "SpreadElement" && key === "argument";
+      const known = ({ node, place: { key, parent } }: Reference) =>
+        (parent?.type === "SpreadElement" && key === "argument") ||
+        (globalBun && bunArgvs.has(node));
       return (
         !exported.has(name) &&
-        (uses.every(spread) ||
+        (uses.every(known) ||
           (uses.length === 1 && uses.every(({ node }) => argvs.has(node))))
       );
     },
