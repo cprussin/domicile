@@ -557,6 +557,17 @@ describe(scriptUses, () => {
       "img.go = img.go2 || pick(img, k);",
       "Object.assign(img, { go: pick(img, k) });",
       "export function set(h, v) { h.go = v; }",
+      // An element of a list, a reviver's result, an own class that hands
+      // back an element, a rebound `this`, a getter's result, and a global
+      // another file can define.
+      "img.go = list(img, k)[0];",
+      "img.go = list(img, k)?.[0];",
+      'img.go = JSON.parse("0", () => pick(img, k));',
+      'img.go = JSON.parse("0", () => ({ map: () => pick(img, k) })).map();',
+      "class C { constructor() { return img; } } const h = new C(); h.go = pick(img, k);",
+      "const o = { m() { img.go = this; } }; o.m.call(pick(img, k));",
+      "Object.assign(img, { get go() { return pick(img, k); } });",
+      "img.go = new Widget();",
     ]) {
       expect({ line, uses: each(line) }).toEqual({ line, uses: ["network"] });
     }
@@ -570,6 +581,8 @@ describe(scriptUses, () => {
       "img.go = Object.keys(o).filter(Boolean);",
       "img.go = Math.max(a, b);",
       "img.go = new Map();",
+      "img.go = new URL(u);",
+      "img.go = JSON.parse(text);",
       "class X {} img.go = new X();",
       "img.go = img.go || new Set();",
       "class C { #go; set(v) { this.#go = v; } }",

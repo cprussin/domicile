@@ -989,8 +989,27 @@ const DATA_NAMESPACES = new Set([
   "String",
   "performance",
 ]);
-/** Globals whose `new` can make a function. */
-const CALLABLE_MAKERS = new Set(["Function", "Object", "Proxy"]);
+/** Built-in constructors whose `new` never makes a function. */
+const DATA_MAKERS = new Set([
+  "AbortController",
+  "Array",
+  "ArrayBuffer",
+  "CSSStyleSheet",
+  "Date",
+  "Error",
+  "Map",
+  "RangeError",
+  "RegExp",
+  "Set",
+  "TextDecoder",
+  "TextEncoder",
+  "TypeError",
+  "URL",
+  "URLSearchParams",
+  "Uint8Array",
+  "WeakMap",
+  "WeakSet",
+]);
 /** Global functions whose result is never a function. */
 const DATA_FUNCTIONS = new Set([
   "Boolean",
@@ -1997,6 +2016,13 @@ export const scriptUses = (path: string, text: string): Use[] => {
         return true;
       case "MemberExpression": {
         const name = memberName(bare);
+        if (
+          bare.computed === true &&
+          stringOf(child(bare, "property")) === undefined
+        ) {
+          // `list[0]`, `o[k]`: an element can hold any value.
+          return false;
+        }
         if (name === undefined) {
           return !anyMethod(bare) && !isOwnLiteral(child(bare, "object"));
         }
@@ -2193,17 +2219,20 @@ export const scriptUses = (path: string, text: string): Use[] => {
       case "AssignmentExpression":
       case "JSXElement":
       case "JSXFragment":
-      case "ThisExpression":
         return true;
+      case "ThisExpression":
+        // A plain class's own instance; any other `this` is whatever the
+        // function is called on (`o.m.call(f)`).
+        return file.instanceThis.has(bare);
       case "NewExpression": {
-        // A global's instance, never a function, but for a `Proxy` of one or
-        // `new Object(f)`, which is `f`; or a plain class of the file's own.
+        // A built-in that only makes data, or a plain class of the file's
+        // own. Any other global can be one another file defines.
         const maker = unwrap(child(bare, "callee"));
         return (
           maker?.type === "Identifier" &&
           (isLocal(maker)
             ? file.plainClasses.has(nameOf(maker))
-            : !CALLABLE_MAKERS.has(nameOf(maker)))
+            : DATA_MAKERS.has(nameOf(maker)))
         );
       }
       case "Identifier":
@@ -2257,8 +2286,9 @@ export const scriptUses = (path: string, text: string): Use[] => {
     return (
       made?.type === "NewExpression" &&
       maker?.type === "Identifier" &&
-      (file.classes.has(nameOf(maker)) ||
-        (PLAIN_BASES.has(nameOf(maker)) && !isLocal(maker))) &&
+      (isLocal(maker)
+        ? file.plainClasses.has(nameOf(maker))
+        : PLAIN_BASES.has(nameOf(maker))) &&
       file.onlyMembers(name)
     );
   };
@@ -2370,6 +2400,15 @@ export const scriptUses = (path: string, text: string): Use[] => {
       // any object, an object literal too, can have a `map` that returns a
       // function.
       const receiver = unwrap(child(callee, "object"));
+      if (
+        memberName(callee) === "parse" &&
+        receiver?.type === "Identifier" &&
+        nameOf(receiver) === "JSON" &&
+        children(bare, "arguments").length !== 1
+      ) {
+        // `JSON.parse(text, reviver)` returns whatever the reviver does.
+        return false;
+      }
       return (
         DATA_METHODS.has(memberName(callee) ?? "") &&
         (["ArrayExpression", "Literal", "TemplateLiteral"].includes(
@@ -2847,17 +2886,17 @@ export const scriptUses = (path: string, text: string): Use[] => {
           property.computed === true
             ? stringOf(key)
             : (stringField(key, "name") ?? stringOf(key));
+        // A getter is called, and what it returns is stored.
+        const value =
+          property.kind === "get" ? undefined : setTo(child(property, "value"));
         storeOnto(
           node.start,
           target,
           name === undefined ? undefined : `.${name}`,
-          setTo(child(property, "value")),
+          value,
         );
         const kind = loadsBy(target, name, key);
-        if (
-          kind !== undefined &&
-          !pinned(kind, setTo(child(property, "value")))
-        ) {
+        if (kind !== undefined && !pinned(kind, value)) {
           network();
         }
       }
