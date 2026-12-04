@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import {
+  decodedSeries,
   mailedPatch,
   patchCodeFindings,
   patchedFiles,
@@ -114,6 +115,18 @@ describe("mailedPatch", () => {
   it("reads the series' own patches as they are", async () => {
     const plain = mail("8bit", `---\n${diff}`);
     expect(await mailedPatch(plain)).toContain('+int p = system("x");');
+  });
+});
+
+describe("decodedSeries", () => {
+  it("holds a patch that isn't an mbox, which git am may read another way", async () => {
+    const [side] = await decodedSeries([
+      {
+        after: `content-transfer-encoding: base64\n\n---\n${created("base/a.cc", "int x;")}`,
+        path: `${series}/0300-a.patch`,
+      },
+    ]);
+    expect(patchCodeFindings(side === undefined ? [] : [side]).length).toBe(1);
   });
 });
 

@@ -79,8 +79,9 @@ export const mailedPatch = async (text: string): Promise<string> => {
 
 /**
  * `files` with each side's text replaced by the patch `git am` reads from
- * it. A side `git` can't read as mail reads as text no diff can be found in,
- * so the change is held as unreadable.
+ * it. A side that isn't an mbox (its first line a `From `), or that `git`
+ * can't read as mail, reads as text no diff can be found in, so the change
+ * is held as unreadable.
  */
 export const decodedSeries = async (
   files: readonly ChangedContent[],
@@ -90,6 +91,12 @@ export const decodedSeries = async (
       const decode = async (text: string | undefined) => {
         if (text === undefined) {
           return undefined;
+        }
+        if (!text.startsWith("From ")) {
+          // git am picks the mail format from the first patch's first line:
+          // only an mbox (a column-0 `From `) is decoded as mailinfo
+          // decodes it here. StGit or HG would read the body another way.
+          return UNREADABLE;
         }
         try {
           return await mailedPatch(text);
