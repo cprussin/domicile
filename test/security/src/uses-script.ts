@@ -13,7 +13,7 @@
 import { parseSync } from "oxc-parser";
 
 import type { Use } from "./use";
-import { COMPUTED, collapsed } from "./use";
+import { COMPUTED, collapsed, namesEnviron } from "./use";
 
 /** A syntax tree node, as oxc gives it. */
 type Node = {
@@ -236,12 +236,10 @@ const BUN_HARMLESS = new Set([
   "CryptoHasher",
   "Glob",
   "TOML",
-  "Transpiler",
   "YAML",
   "argv",
   "deepEquals",
   "escapeHTML",
-  "file",
   "hash",
   "inspect",
   "main",
@@ -257,11 +255,12 @@ const BUN_HARMLESS = new Set([
   "stringWidth",
   "version",
   "which",
-  "write",
 ]);
 /** Whether `name` is a member of Bun some rule here reads, or a harmless one. */
 const isReadBunMember = (name: string): boolean =>
   BUN_HARMLESS.has(name) ||
+  name === "file" ||
+  name === "write" ||
   BUN_PROGRAMS.has(name) ||
   BUN_NETWORK.has(name) ||
   name === "env" ||
@@ -568,6 +567,18 @@ export const scriptUses = (path: string, text: string): Use[] => {
     prototypes.names.add(nameOf(target));
     return added;
   };
+  /** The names an `export let`, `var` or `const` declares, anywhere. */
+  const exported = new Set<string>();
+  const collectExports = (node: Node, place: Place) => {
+    if (
+      node.type === "VariableDeclarator" &&
+      place.grand?.type === "ExportNamedDeclaration" &&
+      child(node, "id")?.type === "Identifier"
+    ) {
+      exported.add(nameOf(child(node, "id")));
+    }
+    walkChildren(node, place, collectExports);
+  };
   const bindAll = (node: Node, place: Place): boolean => {
     let more = false;
     // An exported name is read in other files, which don't follow it, so
@@ -579,7 +590,12 @@ export const scriptUses = (path: string, text: string): Use[] => {
       more = bind(child(node, "id"), child(node, "init"));
     } else if (
       node.type === "AssignmentExpression" &&
-      stringField(node, "operator") === "="
+      stringField(node, "operator") === "=" &&
+      // `export let P; P = proto` hands it on as well.
+      !(
+        child(node, "left")?.type === "Identifier" &&
+        exported.has(nameOf(child(node, "left")))
+      )
     ) {
       more = bind(child(node, "left"), child(node, "right"));
     }
@@ -631,6 +647,82 @@ export const scriptUses = (path: string, text: string): Use[] => {
     return name === undefined ? undefined : file.imports.get(name);
   };
 
+  /** `"file"` or `"write"` when `node` is Bun's `file` or `write`. */
+  const bunFileOf = (node: Node | undefined): string | undefined => {
+    const path = pathOf(node) ?? [];
+    const named = globalNamed(path);
+    const from = importOf(node);
+    if (
+      (named === "Bun.file" || named === "Bun.write") &&
+      isGlobal(node, path, "Bun")
+    ) {
+      return named.slice("Bun.".length);
+    } else if (
+      from?.source === "bun" &&
+      (from.name === "file" || from.name === "write")
+    ) {
+      return from.name;
+    }
+    return undefined;
+  };
+
+  /**
+   * Whether `node` names a local file for `Bun.file` or `Bun.write`, not an
+   * `s3://` object: a string with no scheme, a path built by `node:path`,
+   * `import.meta`'s own paths, a template that starts with one, a relative
+   * `new URL(…, import.meta.url)`, a `const` bound to one, or (as `write`'s
+   * target) a `Bun.file` the reader checks on its own.
+   */
+  const isLocalFile = (
+    node: Node | undefined,
+    target: boolean,
+    depth = 0,
+  ): boolean => {
+    const bare = depth > 8 ? undefined : unwrap(node);
+    const text = bare === undefined ? undefined : stringOf(bare);
+    if (text !== undefined) {
+      return !/^[a-z][\w+.-]*:/iu.test(text);
+    }
+    switch (bare?.type) {
+      case "TemplateLiteral": {
+        const [lead] = children(bare, "quasis");
+        const [inner] = children(bare, "expressions");
+        return (
+          /^\.{0,2}\//u.test(cooked(lead) ?? "") ||
+          ((cooked(lead) ?? "") === "" && isLocalFile(inner, false, depth + 1))
+        );
+      }
+      case "Identifier":
+        return isLocalFile(file.constant(nameOf(bare)), false, depth + 1);
+      case "MemberExpression":
+        return (
+          pathOf(child(bare, "object"))?.join(".") === "import.meta" &&
+          ["dir", "dirname", "path"].includes(memberName(bare) ?? "")
+        );
+      case "CallExpression": {
+        const callee = unwrap(child(bare, "callee"));
+        const from =
+          importOf(callee) ?? importOf(unwrap(child(callee, "object")));
+        return (
+          (from !== undefined &&
+            (from.source === "node:path" || from.source === "path")) ||
+          (target && bunFileOf(callee) === "file")
+        );
+      }
+      case "NewExpression": {
+        const [relative, base] = children(bare, "arguments");
+        return (
+          pathOf(child(bare, "callee"))?.join(".") === "URL" &&
+          global("URL") &&
+          isLocalFile(relative, false, depth + 1) &&
+          pathOf(base)?.join(".") === "import.meta.url"
+        );
+      }
+      default:
+        return false;
+    }
+  };
+
   /** The environment variable `node`, the environment's object, reads here. */
   const variableOf = (node: Node, { key, parent }: Place): string[] => {
     if (
@@ -675,6 +767,20 @@ export const scriptUses = (path: string, text: string): Use[] => {
     const path = pathOf(callee) ?? [];
     const named = globalNamed(path);
     const from = importOf(callee);
+    const bunFile = bunFileOf(callee);
+    const hook = callee?.type === "MemberExpression" ? memberName(callee) : "";
+    if (hook === "onLoad" || hook === "onResolve" || hook === "onBeforeParse") {
+      // A bundler plugin's hook: what it answers is loaded as code.
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    }
+    if (hook === "open" && children(node, "arguments").length >= 3) {
+      // `document.open(url, name, features)`: a new window, as `open`.
+      uses.push({ at: node.start, entry: source(node), key: "globals" });
+    }
+    if (bunFile !== undefined && !isLocalFile(first, bunFile === "write")) {
+      // `Bun.file("s3://b/k", { endpoint })`: S3, at any endpoint.
+      uses.push({ at: node.start, key: "network" });
+    }
     if (
       ((named === "Bun.spawn" || named === "Bun.spawnSync") &&
         isGlobal(callee, path, "Bun")) ||
@@ -914,7 +1020,11 @@ export const scriptUses = (path: string, text: string): Use[] => {
     if (prototypes.names.has(name)) {
       prototypeValue(node, place);
     }
-    if (name === "open" && global(name) && !file.locals.has(node)) {
+    if (
+      (name === "open" || name === "documentPictureInPicture") &&
+      global(name) &&
+      !file.locals.has(node)
+    ) {
       // `open("about:blank")`: a new window, with its own globals.
       uses.push({
         at: node.start,
@@ -1025,6 +1135,12 @@ export const scriptUses = (path: string, text: string): Use[] => {
         uses.push({ at: node.start, entry: COMPUTED, key: "env" });
       } else if (
         from?.source === "bun" &&
+        (from.name === "file" || from.name === "write") &&
+        !(place.parent?.type === "CallExpression" && place.key === "callee")
+      ) {
+        uses.push({ at: node.start, key: "network" });
+      } else if (
+        from?.source === "bun" &&
         !whole &&
         !isReadBunMember(from.name)
       ) {
@@ -1070,6 +1186,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
       isGlobalObject(object) &&
       (GLOBAL_OBJECTS.has(property ?? "") ||
         property === "frames" ||
+        property === "documentPictureInPicture" ||
         property === "open" ||
         property === "opener" ||
         property === "parent" ||
@@ -1238,6 +1355,12 @@ export const scriptUses = (path: string, text: string): Use[] => {
         !(place.parent?.type === "CallExpression" && place.key === "callee")
       ) {
         uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+      } else if (
+        (property === "file" || property === "write") &&
+        !(place.parent?.type === "CallExpression" && place.key === "callee")
+      ) {
+        // Handed on, it may reach S3: see `isLocalFile`.
+        uses.push({ at: node.start, key: "network" });
       } else if (property !== undefined && !isReadBunMember(property)) {
         // `Bun.FFI`, `Bun.fetch`, `Bun.WebView`, `Bun.cron`: what no rule here
         // reads.
@@ -1425,6 +1548,18 @@ export const scriptUses = (path: string, text: string): Use[] => {
         // is passed.
         const written = plainText(node);
         // A JSX attribute's string is HTML: `k="&#99;onstructor"`.
+        if (
+          node.type === "Literal" &&
+          typeof node.value === "string" &&
+          namesEnviron(node.value)
+        ) {
+          // `readFile("/proc/self/environ")`: every variable, read as a file.
+          uses.push({ at: node.start, entry: COMPUTED, key: "env" });
+        }
+        if (namesMemory(written ?? "")) {
+          // `/proc/self/mem`: written, it patches the process's own code.
+          uses.push({ at: node.start, entry: source(node), key: "eval" });
+        }
         const text =
           place.parent?.type === "JSXAttribute" && written !== undefined
             ? decodeEntities(written)
@@ -1483,6 +1618,14 @@ export const scriptUses = (path: string, text: string): Use[] => {
         break;
       case "TaggedTemplateExpression":
         tagged(node);
+        break;
+      case "TemplateElement":
+        if (namesEnviron(cooked(node) ?? "")) {
+          uses.push({ at: node.start, entry: COMPUTED, key: "env" });
+        }
+        if (namesMemory(cooked(node) ?? "")) {
+          uses.push({ at: node.start, entry: COMPUTED, key: "eval" });
+        }
         break;
       case "MemberExpression":
         objects.add(unwrap(child(node, "object")));
@@ -1571,6 +1714,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
     walkChildren(node, place, visit);
   };
 
+  collectExports(program, { key: "", parent: undefined });
   while (bindAll(program, { key: "", parent: undefined })) {
     // Until no new name is bound to a prototype.
   }
@@ -1621,6 +1765,10 @@ const spellsPrototype = (text: string): boolean =>
   text === "prepareStackTrace" ||
   text === "prototype" ||
   text === "setPrototypeOf";
+
+/** Whether `text` names a process's memory file: `/proc/self/mem`, `/proc/<pid>/mem`. */
+const namesMemory = (text: string): boolean =>
+  /(?:^|\/)proc\/[^/]*\/mem(?!\w)/u.test(text);
 
 /** Whether `text` spells either. */
 const spellsTrap = (text: string): boolean =>

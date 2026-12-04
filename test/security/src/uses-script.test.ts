@@ -1022,4 +1022,39 @@ describe(scriptUses, () => {
       "eval Object.getPrototypeOf({})",
     ]);
   });
+
+  it("reads the transpiler, S3 files, plugin hooks, new windows and /proc files", () => {
+    expect(
+      read(
+        [
+          'import { join } from "node:path";',
+          'new Bun.Transpiler({ loader: "ts" }).transformSync(s);',
+          'Bun.file("s3://b/k", o);',
+          'Bun.file("./a.txt");',
+          "Bun.write(Bun.file(p), x);",
+          'Bun.write(join(d, "x"), x);',
+          "Bun.file(`${import.meta.dir}/x`);",
+          "const f = Bun.file;",
+          'build.onLoad({ filter: /x/ }, () => ({ contents: s, loader: "js" }));',
+          'document.open(u, "n", "f");',
+          "documentPictureInPicture.requestWindow();",
+          "export let P: object;",
+          "P = Object.getPrototypeOf({});",
+          'readFileSync("/proc/self/environ");',
+          'writeFileSync("/proc/self/' + 'mem", b);',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      'eval new Bun.Transpiler({ loader: "ts" })',
+      "network",
+      "network",
+      "network",
+      'eval build.onLoad({ filter: /x/ }, () => ({ contents: s, loader: "js" }))',
+      'globals document.open(u, "n", "f")',
+      "globals documentPictureInPicture.requestWindow()",
+      "eval Object.getPrototypeOf({})",
+      "env {}",
+      'eval "/proc/self/' + 'mem"',
+    ]);
+  });
 });
