@@ -521,18 +521,39 @@ describe(scriptUses, () => {
           'function v() {} for (v of a); v.call(img, "src", u);',
           'img.go = pick(img, k); img.go("src", u);',
           'class E extends HTMLElement { m() { this.#go = pick(this, k); this.#go("src", u); } }',
+          // A method's `this` is whatever it's called on, even in a plain class.
+          'class P { m() { this.#go = pick(this, k); this.#go("src", u); } }',
           // Each passes: a descriptor's setter, a method on its own name,
-          // a plain class's or a ref's member, a method called nowhere,
-          // `Buffer.from`.
+          // a plain class's own instance as it's made, a ref's member, a
+          // method called nowhere, `Buffer.from`.
           'Object.getOwnPropertyDescriptor(p, "value").set.call(el, "");',
           "const q = make(); q.f.call(q, a);",
-          'class P { m() { this.#go = pick(this, k); this.#go("src", u); } }',
+          'class Q { constructor() { this.go = pick(this, k); this.go("src", u); } }',
           'import { useRef } from "react"; const r = useRef(null); r.current = pick(x, k); r.current();',
           "obj.stored = pick(img, k);",
           "Buffer.from(b, 0, n);",
         ].join("\n"),
       ),
-    ).toEqual(Array.from({ length: 11 }, () => "network"));
+    ).toEqual(Array.from({ length: 12 }, () => "network"));
+  });
+
+  it("reads a method stored by any write and called by any name", () => {
+    expect(
+      read(
+        [
+          '[img.a] = [pick(img, k)]; img.a("src", u);',
+          '({ x: img.b } = { x: pick(img, k) }); img.b("src", u);',
+          'for (img.c of [pick(img, k)]); img.c("src", u);',
+          'Object.assign(img, { d: pick(img, k) }); img.d("src", u);',
+          'Object.defineProperty(img, "e", { value: pick(img, k) }); img.e("src", u);',
+          'Object.defineProperties(img, { f: { value: pick(img, k) } }); img.f("src", u);',
+          'Reflect.defineProperty(img, "g", { get: () => pick(img, k) }); img.g("src", u);',
+          'Reflect.set(img, "h", pick(img, k)); img.h("src", u);',
+          'img.i = pick(img, k); img["i"]("src", u);',
+          'img.j ||= pick(img, k); img.j("src", u);',
+        ].join("\n"),
+      ),
+    ).toEqual(Array.from({ length: 10 }, () => "network"));
   });
 
   it("reads SVG animation values and attribute nodes", () => {

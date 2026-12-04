@@ -2126,41 +2126,52 @@ export const scriptUses = (path: string, text: string): Use[] => {
     );
   };
 
-  /** Whether the file calls a member by `target`'s name as a method. */
-  const calledMember = (target: Node): boolean => {
-    const property = child(target, "property");
-    const name = stringField(property, "name") ?? memberName(target) ?? "";
-    return called.has(
-      `.${property?.type === "PrivateIdentifier" ? "#" : ""}${name}`,
-    );
-  };
-
   /**
-   * Uses a write to a named member makes when what it stores could be a
+   * Uses a store onto a named member makes when what it stores could be a
    * method by a key the reader can't pin, however it got there (`img.go =
    * pick(img, k)`, then `img.go("src", u)`): anything but a plain value or
-   * a function the reader knows, onto anything but a plain value the file
-   * makes.
+   * a function the reader knows (`value`; `undefined` when the reader can't
+   * tell what is stored, as in a pattern), onto anything but a plain value
+   * the file makes, when the file calls that member as a method. `name` is
+   * the member as `.go`, or `undefined` when its key isn't pinned.
    */
-  const storesMethod = (node: Node) => {
-    const target = unwrap(child(node, "left"));
+  const storeOnto = (
+    at: number,
+    holder: Node | undefined,
+    name: string | undefined,
+    value: Node | undefined,
+  ) => {
     if (
-      target?.type !== "MemberExpression" ||
-      memberName(target) === undefined ||
-      plainHolder(child(target, "object")) ||
+      plainHolder(holder) ||
       // `img.go = img[k]`: counted where it flows.
-      methodsIn(child(node, "right")).length > 0 ||
-      !calledMember(target)
+      (value !== undefined && methodsIn(value).length > 0) ||
+      // By a key the tree can't pin, it's called by one too
+      // (`img[n] = v; img[n]("src", u)`), which counts there.
+      name === undefined ||
+      !called.has(name)
     ) {
       return;
     }
     if (
-      resolvedOrigins(child(node, "right")).some(
+      value === undefined ||
+      resolvedOrigins(value).some(
         (origin) => !plainValue(origin) && !knownFunction(origin),
       )
     ) {
-      uses.push({ at: node.start, key: "network" });
+      uses.push({ at, key: "network" });
     }
+  };
+
+  /** A member's name as `calledNames` keeps it: `.go`, `.#go`. */
+  const calledAs = (target: Node): string | undefined => {
+    const property = child(target, "property");
+    const name =
+      target.computed === true
+        ? stringOf(property)
+        : stringField(property, "name");
+    return name === undefined
+      ? undefined
+      : `.${property?.type === "PrivateIdentifier" ? "#" : ""}${name}`;
   };
 
   /**
@@ -2182,12 +2193,12 @@ export const scriptUses = (path: string, text: string): Use[] => {
     });
 
   /** The name `node` is read by: a member's, or a name's own. */
-  const readName = (node: Node | undefined): string | undefined =>
-    node?.type === "MemberExpression"
-      ? memberName(node)
-      : node?.type === "Identifier"
-        ? nameOf(node)
-        : undefined;
+  const readName = (node: Node | undefined): string | undefined => {
+    if (node?.type === "MemberExpression") {
+      return memberName(node);
+    }
+    return node?.type === "Identifier" ? nameOf(node) : undefined;
+  };
 
   /** Whether `node` is a `from` (any array's or typed array's), whose `this` for its function comes third. */
   const takesThisAfter = (node: Node | undefined): boolean =>
@@ -2545,6 +2556,17 @@ export const scriptUses = (path: string, text: string): Use[] => {
     const operator = stringField(node, "operator") ?? "=";
     const direct = !PATTERNS.has(left?.type ?? "");
     for (const target of targetsOf(left)) {
+      if (
+        target?.type === "MemberExpression" &&
+        ["=", "||=", "&&=", "??="].includes(operator)
+      ) {
+        storeOnto(
+          node.start,
+          child(target, "object"),
+          calledAs(target),
+          direct && node.type === "AssignmentExpression" ? value : undefined,
+        );
+      }
       const kind = loadsAt(target);
       if (
         kind !== undefined &&
@@ -2589,6 +2611,12 @@ export const scriptUses = (path: string, text: string): Use[] => {
           property.computed === true
             ? stringOf(key)
             : (stringField(key, "name") ?? stringOf(key));
+        storeOnto(
+          node.start,
+          target,
+          name === undefined ? undefined : `.${name}`,
+          setTo(child(property, "value")),
+        );
         const kind = loadsBy(target, name, key);
         if (
           kind !== undefined &&
@@ -2622,6 +2650,13 @@ export const scriptUses = (path: string, text: string): Use[] => {
       const kind = loadsBy(target, stringOf(rest[0]), rest[0]);
       const value =
         named === "Reflect.set" ? rest[1] : descriptorValue(rest[1]);
+      const name = stringOf(rest[0]);
+      storeOnto(
+        node.start,
+        target,
+        name === undefined ? undefined : `.${name}`,
+        value,
+      );
       if (kind !== undefined && !pinned(kind, value)) {
         network();
       }
@@ -3975,7 +4010,6 @@ export const scriptUses = (path: string, text: string): Use[] => {
         if (stores(child(node, "left"))) {
           flows(node, child(node, "right"));
         }
-        storesMethod(node);
         break;
       case "FunctionDeclaration":
       case "FunctionExpression":
@@ -5191,6 +5225,10 @@ const instanceThis = (
       let nextOwn = own;
       if (isClass) {
         nextOwn = plain(child(node, "superClass"));
+      } else if (next.type === "MethodDefinition") {
+        // A method's `this` is whatever it's called on (a listener's
+        // element, `.call(img)`); only the constructor's is the new instance.
+        nextOwn = own && stringField(next, "kind") === "constructor";
       } else if (
         next.type === "FunctionDeclaration" ||
         (next.type === "FunctionExpression" &&
@@ -5220,13 +5258,21 @@ const calledNames = (program: Node): ReadonlySet<string> => {
     const bare = unwrap(node);
     if (bare?.type === "Identifier") {
       names.add(nameOf(bare));
-    } else if (bare?.type === "MemberExpression" && bare.computed !== true) {
-      // `img.go(…)`, `this.#go(…)`: a member called as a method, as `.go`
-      // or `.#go`.
+    } else if (bare?.type === "MemberExpression") {
+      // `img.go(…)`, `img["go"](…)`, `this.#go(…)`: a member called as a
+      // method, as `.go` or `.#go`.
       const property = child(bare, "property");
-      names.add(
-        `.${property?.type === "PrivateIdentifier" ? "#" : ""}${stringField(property, "name") ?? ""}`,
-      );
+      const pinned =
+        property?.type === "Literal"
+          ? stringField(property, "value")
+          : undefined;
+      const name =
+        bare.computed === true ? pinned : stringField(property, "name");
+      if (name !== undefined) {
+        names.add(
+          `.${property?.type === "PrivateIdentifier" ? "#" : ""}${name}`,
+        );
+      }
     }
   };
   const visit = (node: Node, place: Place) => {
