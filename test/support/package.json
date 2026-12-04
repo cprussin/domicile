@@ -44,6 +44,7 @@
     "react": "catalog:"
   },
   "policy": {
+    "clusterReason": "Helpers every package's tests share, from fakes for the platform to the one place a test patches elements or spies on the console: one package, so each test suite depends on one.",
     "eval": {
       "build.onLoad({ filter: /\\.svg$/ }, async ({ path }) => ({ exports: { default: `data:image/svg+xml,${encodeURIComponent(await Bun.file(path).text())}`, }, loader: \"object\", }))": {
         "files": {
