@@ -250,6 +250,12 @@ const NETWORK_GLOBALS = new Set([
   "XMLHttpRequest",
   "fetch",
 ]);
+/** Calls that only read an object's own members' descriptors. */
+const DESCRIBES = new Set([
+  "Object.getOwnPropertyDescriptor",
+  "Object.getOwnPropertyDescriptors",
+  "Reflect.getOwnPropertyDescriptor",
+]);
 /** What a global object is called. */
 const GLOBAL_OBJECTS = new Set(["global", "globalThis", "self", "window"]);
 /** The SDK's `processes` methods that start a program. */
@@ -445,6 +451,19 @@ export const scriptUses = (path: string, text: string): Use[] => {
     node.computed === true
       ? stringOf(child(node, "property"))
       : stringField(child(node, "property"), "name");
+
+  /** Whether `node` is a prototype: `X.prototype`, `x.__proto__`, `Object.getPrototypeOf(x)`. */
+  const isPrototype = (node: Node | undefined): boolean => {
+    const bare = unwrap(node);
+    if (bare?.type === "MemberExpression") {
+      const name = memberName(bare);
+      return name === "prototype" || name === "__proto__";
+    }
+    return (
+      bare?.type === "CallExpression" &&
+      memberName(unwrap(child(bare, "callee")) ?? bare) === "getPrototypeOf"
+    );
+  };
 
   /** Whether `node` is the environment's object: `process.env` and its kin. */
   const isEnvironment = (node: Node | undefined): boolean => {
@@ -670,14 +689,52 @@ export const scriptUses = (path: string, text: string): Use[] => {
     return source(parent ?? node);
   };
 
-  /** Whether `node`, at `place`, is only compared or asked about: `x === window`, `"a" in window`. */
+  /**
+   * Whether `node`, at `place`, is only compared or asked about: `x === window`,
+   * `"a" in window`. Only strict comparisons: `==`, `!=` and `instanceof` call
+   * the value's own `valueOf`, `Symbol.toPrimitive` or `Symbol.hasInstance`,
+   * which a prototype can supply, with the value as `this`.
+   */
   const onlyCompared = ({ key, parent }: Place): boolean =>
     parent?.type === "BinaryExpression" &&
-    (["==", "===", "!=", "!=="].includes(
-      stringField(parent, "operator") ?? "",
-    ) ||
-      (["in", "instanceof"].includes(stringField(parent, "operator") ?? "") &&
-        key === "right"));
+    (stringField(parent, "operator") === "===" ||
+      stringField(parent, "operator") === "!==" ||
+      (stringField(parent, "operator") === "in" && key === "right"));
+
+  /**
+   * Whether the global object is what `node` is: a global object's name, or a
+   * sloppy script's `this`.
+   */
+  const isGlobalObject = (node: Node | undefined): boolean =>
+    node !== undefined &&
+    ((node.type === "Identifier" &&
+      GLOBAL_OBJECTS.has(nameOf(node)) &&
+      global(nameOf(node)) &&
+      !file.locals.has(node)) ||
+      (node.type === "ThisExpression" && file.globalThis.has(node)));
+
+  /**
+   * Uses a prototype at `node` makes where it reaches more than a member read:
+   * `X.prototype` or `Object.getPrototypeOf(x)` handed on, as to
+   * `Object.defineProperty`. A getter or function put on a prototype the global
+   * object inherits from runs with the global object as `this`, for a plain
+   * `zz` or `globalThis.zz` read, so it hands the global object on.
+   */
+  const prototypeValue = (node: Node, place: Place) => {
+    const described =
+      place.parent?.type === "CallExpression" &&
+      unwrap(children(place.parent, "arguments")[0]) === node &&
+      DESCRIBES.has(pathOf(child(place.parent, "callee"))?.join(".") ?? "") &&
+      global(pathOf(child(place.parent, "callee"))?.[0] ?? "");
+    if (
+      !onlyCompared(place) &&
+      !onlyTypeOf(place) &&
+      !described &&
+      !(place.parent?.type === "MemberExpression" && place.key === "object")
+    ) {
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    }
+  };
 
   /** Each member's object, through any wrapper: `globalThis` in `(globalThis as Shape).x`. */
   const objects = new Set<Node | undefined>();
@@ -724,7 +781,10 @@ export const scriptUses = (path: string, text: string): Use[] => {
       !(
         // `Reflect.get(globalThis, key)` is read as the access it makes.
         place.parent?.type === "CallExpression" &&
-        REFLECTS.has(pathOf(child(place.parent, "callee"))?.join(".") ?? "")
+        REFLECTS.has(pathOf(child(place.parent, "callee"))?.join(".") ?? "") &&
+        // Not a receiver: `Reflect.get(o, "g", globalThis)` runs a getter
+        // with the global object as `this`.
+        unwrap(children(place.parent, "arguments")[0]) === node
       ) &&
       !(place.parent?.type === "MemberExpression" && place.key === "object")
     ) {
@@ -804,7 +864,37 @@ export const scriptUses = (path: string, text: string): Use[] => {
     const named = globalNamed(objectPath);
     const memberOf =
       place.parent?.type === "MemberExpression" && place.key === "object";
+    if (isPrototype(object) && isWritten(place)) {
+      // `Object.prototype.zz = …`: see `prototypeValue`.
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    }
     if (
+      isGlobalObject(object) &&
+      (GLOBAL_OBJECTS.has(property ?? "") ||
+        property === "frames" ||
+        property === "parent" ||
+        property === "top" ||
+        property === "valueOf")
+    ) {
+      // `globalThis.self`, `globalThis.valueOf()`: the global object itself,
+      // under a name the reader doesn't follow.
+      uses.push({ at: node.start, entry: source(node), key: "globals" });
+    } else if (property !== undefined && spellsPrototype(property)) {
+      if (property === "prototype" || property === "getPrototypeOf") {
+        if (
+          property === "prototype" ||
+          !(place.parent?.type === "CallExpression" && place.key === "callee")
+        ) {
+          prototypeValue(node, place);
+        }
+      } else {
+        // `__proto__`, `setPrototypeOf`, `__defineGetter__`: a prototype
+        // changed; `prepareStackTrace`, `getFunction`, `getThis`: V8's call
+        // sites, whose functions include CommonJS's wrapper (with its
+        // `require`) and whose `this` can be the global object.
+        uses.push({ at: node.start, entry: source(node), key: "eval" });
+      }
+    } else if (
       GLOBAL_OBJECTS.has(root) &&
       global(root) &&
       ALIASED.has(property ?? "") &&
@@ -1009,6 +1099,11 @@ export const scriptUses = (path: string, text: string): Use[] => {
       case "CallExpression":
       case "NewExpression":
         call(node);
+        if (
+          memberName(unwrap(child(node, "callee")) ?? node) === "getPrototypeOf"
+        ) {
+          prototypeValue(node, place);
+        }
         break;
       case "Literal":
       case "TemplateLiteral": {
@@ -1016,7 +1111,12 @@ export const scriptUses = (path: string, text: string): Use[] => {
         // `Reflect.get(fn, "constructor")`, `[fn, "constructor"]`,
         // `{ k: "constructor" }`. Only a key written out, or a comparison,
         // is passed.
-        const text = plainText(node);
+        const written = plainText(node);
+        // A JSX attribute's string is HTML: `k="&#99;onstructor"`.
+        const text =
+          place.parent?.type === "JSXAttribute" && written !== undefined
+            ? decodeEntities(written)
+            : written;
         const regex = node.regex;
         const pattern =
           typeof regex === "object" &&
@@ -1026,7 +1126,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
             ? regex.pattern
             : "";
         if (
-          (spellsFunction(text ?? "") || holdsSpelling(pattern)) &&
+          (spellsTrap(text ?? "") || holdsSpelling(pattern)) &&
           !isConstructorKey(place) &&
           !onlyCompared(place) &&
           !(place.parent?.type === "SwitchCase" && place.key === "test") &&
@@ -1094,8 +1194,8 @@ export const scriptUses = (path: string, text: string): Use[] => {
         }
         if (
           (node.type === "JSXText"
-            ? holdsSpelling(stringField(node, "value") ?? "")
-            : spellsFunction(nameOf(node))) &&
+            ? holdsSpelling(decodeEntities(stringField(node, "value") ?? ""))
+            : spellsTrap(nameOf(node))) &&
           !isConstructorKey(place) &&
           !(
             place.parent?.type === "MemberExpression" &&
@@ -1127,11 +1227,12 @@ export const scriptUses = (path: string, text: string): Use[] => {
           uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
         } else if (
           place.parent?.type === "ObjectPattern" &&
-          (keyName(node) === "constructor" ||
+          (spellsTrap(keyName(node) ?? "") ||
             (node.computed === true &&
-              stringOf(child(node, "key")) === "constructor"))
+              spellsTrap(stringOf(child(node, "key")) ?? "")))
         ) {
           // `const { constructor: F } = fn`: `Function`, which runs a string.
+          // `const { prototype: p } = Object` likewise hands on a prototype.
           uses.push({ at: node.start, entry: source(node), key: "eval" });
         }
         break;
@@ -1171,9 +1272,69 @@ const plainText = (node: Node): string | undefined => {
 const spellsFunction = (text: string): boolean =>
   text === "caller" || text === "constructor";
 
-/** Whether any word of `text` spells `Function`'s way in. */
+/**
+ * Whether `text` names a way to a prototype, or to V8's call sites: what
+ * `prototypeValue` and `member` read as a member, as a name anywhere else.
+ * Compared, like `spellsFunction`.
+ */
+const spellsPrototype = (text: string): boolean =>
+  text === "__defineGetter__" ||
+  text === "__defineSetter__" ||
+  text === "__proto__" ||
+  text === "getFunction" ||
+  text === "getPrototypeOf" ||
+  text === "getThis" ||
+  text === "prepareStackTrace" ||
+  text === "prototype" ||
+  text === "setPrototypeOf";
+
+/** Whether `text` spells either. */
+const spellsTrap = (text: string): boolean =>
+  spellsFunction(text) || spellsPrototype(text);
+
+/** Whether any word of `text` spells either. */
 const holdsSpelling = (text: string): boolean =>
-  text.split(/\b/u).some(spellsFunction);
+  text.split(/\b/u).some(spellsTrap);
+
+/**
+ * JSX text or an attribute's string as Bun reads it: its character references
+ * decoded. A named one never stands for a letter, so it reads as a space.
+ */
+const decodeEntities = (text: string): string =>
+  text
+    .replace(/&#(\d+);?/gu, (_, code: string) => codePoint(Number(code)))
+    .replace(/&#x([\da-f]+);?/giu, (_, code: string) =>
+      codePoint(Number.parseInt(code, 16)),
+    )
+    .replace(/&\w+;/gu, " ");
+
+/** The character at `code`, or a space where there is none. */
+const codePoint = (code: number): string =>
+  code <= 0x10_ff_ff ? String.fromCodePoint(code) : " ";
+
+/**
+ * Whether a node at `place` is written, not read: an assignment's target, an
+ * update, a `delete`, or a target in a destructuring or a `for` head.
+ */
+const isWritten = ({ grand, key, parent }: Place): boolean => {
+  switch (parent?.type) {
+    case "AssignmentExpression":
+    case "AssignmentPattern":
+    case "ForInStatement":
+    case "ForOfStatement":
+      return key === "left";
+    case "UpdateExpression":
+    case "ArrayPattern":
+    case "RestElement":
+      return true;
+    case "UnaryExpression":
+      return parent.operator === "delete";
+    case "Property":
+      return grand?.type === "ObjectPattern" && key === "value";
+    default:
+      return false;
+  }
+};
 
 /**
  * Whether a name or literal at `place` is a class's own constructor's key,
