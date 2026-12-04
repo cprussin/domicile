@@ -89,10 +89,10 @@ pulls() {
   shift
   printf '%s\n' "$@" | jq -R 'split(" ") | {number: (.[0] | tonumber), head: {sha: .[1]}}' | jq -s . >"$out"
 }
-bot_status() { # <sha> <state> <description> <seconds ago> [creator]
+bot_status() { # <sha> <state> <description> <seconds ago> [creator] [judged base]
   jq -n --arg s "$2" --arg d "$3" --arg u "$(date -u -d "@$(($(date +%s) - $4))" +%Y-%m-%dT%H:%M:%SZ)" \
-    --arg c "${5:-domicile-gate[bot]}" \
-    '[{context: "security-gate", state: $s, description: $d, updated_at: $u, creator: {login: $c, type: "Bot"}}]' \
+    --arg c "${5:-domicile-gate[bot]}" --arg t "https://github.test/o/r/actions/runs/1?base=${6:-$TIP}" \
+    '[{context: "security-gate", state: $s, description: $d, updated_at: $u, target_url: $t, creator: {login: $c, type: "Bot"}}]' \
     >"$STATE/statuses.$1"
 }
 mark_tip() { # [creator] [seconds ago]
@@ -181,16 +181,26 @@ expect "dispatches again only a pull request the gate left pending with no run c
 expect "and counts the try" 1 "$(grep -c "status app $A context=security-gate state=pending description=main moved, so this is checked against it again (try 2)" "$STATE/log")"
 expect "and doesn't mark the tip again" 0 "$(grep -c "status app $TIP" "$STATE/log")"
 
-echo "a verdict older than the tip's mark"
+echo "a pass judged on another main"
 fresh missed
-mark_tip domicile-gate[bot] 120
-pulls "$STATE/open" "1 $A" "2 $B" "3 $C"
-bot_status "$A" success "Approved" 600
-bot_status "$B" failure "2 findings need a signed approval" 600
+mark_tip
+pulls "$STATE/open" "1 $A" "2 $B" "3 $C" "4 $D"
+OLD=2222222222222222222222222222222222222222
+bot_status "$A" success "Approved" 600 domicile-gate[bot] "$OLD"
+bot_status "$B" success "Approved" 30 domicile-gate[bot] "${TIP}x"
 bot_status "$C" success "Approved" 30
+bot_status "$D" failure "2 findings need a signed approval" 600 domicile-gate[bot] "$OLD"
 expect "exits 0" 0 "$(run)"
-expect "is held and judged again, as the recheck missed it" \
+expect "is held and judged again, however new; a pass on this main and a failure are left" \
   "status app $A;dispatch actions pull-request=1;status app $B;dispatch actions pull-request=2;" "$(lines)"
+
+echo "a pass with no base stamped"
+fresh unstamped
+mark_tip
+pulls "$STATE/open" "1 $A"
+jq '.[0].target_url = "https://github.test/o/r/actions/runs/1"' <<<'[{"context":"security-gate","state":"success","description":"Approved","updated_at":"2026-01-01T00:00:00Z","creator":{"login":"domicile-gate[bot]","type":"Bot"}}]' >"$STATE/statuses.$A"
+expect "exits 0" 0 "$(run)"
+expect "is judged again" "status app $A;dispatch actions pull-request=1;" "$(lines)"
 
 echo "a pending the gate put back with no try counted"
 fresh put-back

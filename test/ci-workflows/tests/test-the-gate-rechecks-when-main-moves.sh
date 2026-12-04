@@ -113,6 +113,17 @@ else
   fail "a head near GitHub's 1000 statuses fails, so a pending always fits" "post doesn't count the head's statuses"
 fi
 
+if has "$POST" 'group: security-gate-post-${{ needs.run.outputs.head }}' && has "$POST" "cancel-in-progress: false"; then
+  ok "posts on one head run one at a time, so its count of statuses holds"
+else
+  fail "posts on one head run one at a time, so its count of statuses holds" "post's concurrency isn't one queue per head"
+fi
+if has "$POST" '?base=$BASE"' && has "$POST" "if: always() && steps.verdict.outcome == 'success'"; then
+  ok "a verdict names the main it was judged on, and the pending goes back whatever the post did"
+else
+  fail "a verdict names the main it was judged on, and the pending goes back whatever the post did" "no base in the target or no always() put-back"
+fi
+
 if [ "$FAILED" -gt 0 ]; then
   echo "$FAILED failed"
   exit 1

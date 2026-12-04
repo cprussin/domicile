@@ -5,10 +5,10 @@
 # A verdict holds only against the main it was judged on. Once per tip of
 # main, every open pull request is held pending and its gate run dispatched,
 # then the tip gets a `security-gate-recheck` mark. With the mark there, each
-# run sweeps instead: a pull request whose verdict is older than the mark was
-# missed, and is held and dispatched; one the gate left pending, with no gate
-# run for it queued or running, is dispatched again, at most TRIES times,
-# since a run can end without a verdict (canceled by an older run, or
+# run sweeps instead: a pass judged on another main (missed by the recheck,
+# or posted after it) is held and dispatched; a pull request the gate left
+# pending, with no gate run for it queued or running, is dispatched again,
+# at most TRIES times, since a run can end without a verdict (canceled, or
 # stopped because main moved under it).
 #
 # Reads nothing from a pull request but its number, its head and the gate's
@@ -109,7 +109,7 @@ active_runs() {
 
 # Each pull request the gate left pending, with no run for it, dispatched again.
 sweep() {
-  local failed=0 listed runs number head latest state updated description tries
+  local failed=0 listed runs number head latest state updated description target tries
   listed="$(open_pulls)" || return 1
   runs="$(active_runs)" || return 1
   while read -r number head; do
@@ -120,15 +120,16 @@ sweep() {
     }
     # The gate's own latest status: GitHub lists the newest first.
     latest="$(app api "repos/$REPO/commits/$head/statuses?per_page=100" --jq \
-      "[.[] | select(.context == \"security-gate\" and $BOT)][0] // {} | [.state // \"\", .updated_at // \"\", .description // \"\"] | @tsv")" || {
+      "[.[] | select(.context == \"security-gate\" and $BOT)][0] // {} | [.state // \"\", .updated_at // \"\", .description // \"\", .target_url // \"\"] | @tsv")" || {
       failed=1
       continue
     }
-    IFS=$'\t' read -r state updated description <<<"$latest"
-    if [[ "$state" = success || "$state" = failure ]]; then
-      # A verdict older than the mark was judged against an older main: the
-      # recheck missed this pull request (a listing shifted under it).
-      if [ "$(date -d "$updated" +%s)" -lt "$(date -d "$marked_at" +%s)" ]; then
+    IFS=$'\t' read -r state updated description target <<<"$latest"
+    if [ "$state" = success ]; then
+      # A pass judged on another main, which the recheck missed (a listing
+      # shifted under it) or which landed after it: judged again. `post`
+      # stamps the base it was judged on.
+      if [[ ! "$target" =~ [?\&]base=([0-9a-f]{40})$ || "${BASH_REMATCH[1]}" != "$GITHUB_SHA" ]]; then
         hold "$number" "$head" "$MOVED (try 1)" || failed=1
         dispatch "$number" || failed=1
       fi

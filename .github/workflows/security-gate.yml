@@ -201,11 +201,14 @@ jobs:
   # verdict only a state and a short plain description.
   post:
     needs: [find, run]
-    # Same group as `run`: a newer run cancels this one before it posts a stale
-    # verdict.
+    # One post at a time per head, whichever pull request it is for: a status
+    # belongs to the commit, and the count of its statuses below must not
+    # race another post's. Queued, not canceled: a post checks for itself
+    # that its verdict is still the head's and main's, and stamps the main it
+    # was judged on, so `recheck` judges a stale one again.
     concurrency:
-      group: security-gate-${{ needs.find.outputs.number }}
-      cancel-in-progress: true
+      group: security-gate-post-${{ needs.run.outputs.head }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment: gate
     steps:
@@ -272,11 +275,21 @@ jobs:
           STATE: ${{ steps.verdict.outputs.state }}
           DESCRIPTION: ${{ steps.verdict.outputs.description }}
         run: |
+          # The base it was judged on, which `recheck` reads back: a pass
+          # judged on any other main is judged again.
           gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD" \
             -f context=security-gate \
             -f state="$STATE" \
             -f description="$DESCRIPTION" \
-            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID?base=$BASE"
+      - name: Put the pending back if main moved
+        if: always() && steps.verdict.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          HEAD: ${{ needs.run.outputs.head }}
+          BASE: ${{ needs.run.outputs.base }}
+          TARGET: ${{ steps.verdict.outputs.target }}
+        run: |
           # The branch may have moved after the check above, and `recheck`'s
           # pending landed before this: put the pending back.
           tip="$(gh api "repos/$GITHUB_REPOSITORY/branches/$TARGET" --jq .commit.sha)"
