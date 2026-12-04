@@ -42,6 +42,9 @@ describe(usesInFile, () => {
       "pkg/src/setup",
       "pkg/src/entry.dat",
       "pkg/.postcssrc",
+      "pkg/src/helper.py",
+      "pkg/src/icons.md",
+      "pkg/src/a.png",
     ]) {
       expect(readsUses(path)).toBe(true);
       expect(usesInFile(path, text).map(({ key }) => key)).toEqual(["network"]);
@@ -57,14 +60,35 @@ describe(usesInFile, () => {
     );
   });
 
-  it("reads Rust, C++ and GN, and not data or other code", () => {
+  it("reads a file with no extension as the CommonJS bun runs it as", () => {
+    for (const text of [
+      "return;\nfetch(url);\n",
+      "new.target;\nfetch(url);\n",
+    ]) {
+      expect(usesInFile("pkg/src/ret", text).map(({ key }) => key)).toEqual([
+        "network",
+      ]);
+    }
+  });
+
+  it("reads Rust, C++ and GN, and not what bun and vite load as data", () => {
     expect(readsUses("a.rs")).toBe(true);
     expect(readsUses("a.cc")).toBe(true);
     expect(readsUses("BUILD.gn")).toBe(true);
     expect(readsUses("a.tsx")).toBe(true);
-    expect(readsUses("a.md")).toBe(false);
-    expect(readsUses("a.sh")).toBe(false);
-    expect(readsUses("a.png")).toBe(false);
-    expect(usesInFile("a.md", "process.env.HOME")).toEqual([]);
+    for (const data of [
+      "a.json",
+      "a.jsonc",
+      "a.toml",
+      "a.yaml",
+      "a.yml",
+      "a.css",
+      "a.html",
+      "a.txt",
+      "a.xml",
+    ]) {
+      expect(readsUses(data)).toBe(false);
+      expect(usesInFile(data, "process.env.HOME")).toEqual([]);
+    }
   });
 });

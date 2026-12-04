@@ -51,6 +51,66 @@ const children = (
 };
 
 /** `node[key]`, when it is a string. */
+/**
+ * The import attribute `type`s that load a file as data. Any other, such as
+ * `ts` or `js`, runs the file as code whatever its name.
+ */
+const DATA_TYPES = new Set([
+  "css",
+  "file",
+  "json",
+  "jsonc",
+  "json5",
+  "text",
+  "toml",
+  "yaml",
+]);
+
+/** The key an import attribute or object property names, when written out. */
+const keyName = (node: Node | undefined): string | undefined => {
+  const key = child(node, "key");
+  return node?.computed === true
+    ? undefined
+    : (stringField(key, "name") ?? stringField(key, "value"));
+};
+
+/**
+ * Whether `attributes` (an import's `with { … }`) could load its file as
+ * code: a `type` that isn't data, or one the reader can't pin.
+ */
+const attributesRunCode = (attributes: readonly (Node | undefined)[]) =>
+  attributes.some((attribute) => {
+    const name = keyName(attribute);
+    const type = child(attribute, "value");
+    return (
+      name === undefined ||
+      (name === "type" &&
+        !(type?.type === "Literal" && DATA_TYPES.has(String(type.value))))
+    );
+  });
+
+/**
+ * Whether a dynamic import's `options` could load its file as code: anything
+ * but `{ with: { type: "<data>" } }` written out.
+ */
+const optionsRunCode = (options: Node | undefined): boolean => {
+  if (options === undefined) {
+    return false;
+  }
+  if (options.type !== "ObjectExpression") {
+    return true;
+  }
+  return children(options, "properties").some((property) => {
+    const value = child(property, "value");
+    return (
+      property?.type !== "Property" ||
+      keyName(property) !== "with" ||
+      value?.type !== "ObjectExpression" ||
+      attributesRunCode(children(value, "properties"))
+    );
+  });
+};
+
 const stringField = (
   node: Node | undefined,
   key: string,
@@ -539,6 +599,10 @@ export const scriptUses = (path: string, text: string): Use[] => {
       case "ExportAllDeclaration":
       case "ExportNamedDeclaration": {
         const module = stringField(child(node, "source"), "value");
+        if (attributesRunCode(children(node, "attributes"))) {
+          // `import x from "./a.md" with { type: "ts" }`: runs any file as code.
+          uses.push({ at: node.start, entry: source(node), key: "eval" });
+        }
         if (
           module !== undefined &&
           node.importKind !== "type" &&
@@ -550,9 +614,10 @@ export const scriptUses = (path: string, text: string): Use[] => {
       }
       case "ImportExpression": {
         const module = stringOf(child(node, "source"));
-        if (module === undefined) {
+        if (module === undefined || optionsRunCode(child(node, "options"))) {
           uses.push({ at: node.start, entry: source(node), key: "eval" });
-        } else {
+        }
+        if (module !== undefined) {
           imported(node, module);
         }
         break;

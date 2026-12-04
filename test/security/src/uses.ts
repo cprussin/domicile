@@ -46,25 +46,27 @@ const readerOf = (
 };
 
 /**
- * Files that are known to be something other than a script: other code the
- * gate holds or reads its own way (shell, Python, Nix, C), and data. Any
- * other file, with no extension or one this doesn't know, can still be
- * loaded as a script by its path (`import "./setup"`, a package's
- * `exports`, a loader for any extension), so it is read as one.
+ * Files that are data to bun and to vite, which load them as such when
+ * imported without an attribute: never run as a script. (An import with a
+ * `type` attribute that runs code is a use of its own.) Every other file,
+ * whatever its name, can be loaded as a script by its path (`import
+ * "./setup"`, a package's `exports`, a loader for any extension), so it is
+ * read as one.
  */
-const NOT_SCRIPT =
-  /\.(?:sh|bash|py|nix|c|nu|fish|elv|ps1|md|json|jsonc|jsonl|toml|ya?ml|css|svg|html|txt|lock|xml|idl|mojom|desktop|service|target|conf|list|portal|patch|patches|chromium|electron|gitignore|dockerignore|envrc|png|jpe?g|webp|gif|ico|mp4|webm|woff2?|ttf|otf|pdf)$/u;
+const NOT_SCRIPT = /\.(?:json|jsonc|toml|ya?ml|css|html|txt|xml)$/u;
 
 /**
- * What a file by any other name uses: every use read in each dialect a
- * bundler or bun could run it as (TypeScript, TSX, JavaScript, JSX) that
- * parses it. The same text can mean different things in two dialects, so
- * each reading counts, once. Text no dialect parses, such as a license or
- * a shell script, can't run as a script, so it uses nothing.
+ * What a file by any other name uses: every use read in each dialect bun or
+ * a bundler could run it as (a TypeScript, TSX, JavaScript or JSX module,
+ * or a CommonJS script, as bun runs a file with no extension) that parses
+ * it. The same text can mean different things in two dialects, so each
+ * reading counts, once. Text no dialect parses, such as Markdown, a shell
+ * script or a binary, is not JavaScript to bun or a bundler either, so
+ * nothing runs it as a script and it uses nothing.
  */
 const anyNameUses = (path: string, text: string): Use[] => {
   const uses = new Map<string, Use>();
-  for (const as of [".ts", ".tsx", ".js", ".jsx"]) {
+  for (const as of [".ts", ".tsx", ".js", ".jsx", ".cjs", ".cts"]) {
     let read: Use[];
     try {
       read = scriptUses(`${path}${as}`, text);
