@@ -121,6 +121,13 @@ expect "holds every pull request with the app's token, then dispatches each, the
 expect "holds with the first try" 2 "$(grep -c 'state=pending description=main moved, so this is checked against it again (try 1)' "$STATE/log")"
 expect "marks the tip as rechecked" 1 "$(grep -c "status app $TIP context=security-gate-recheck state=success" "$STATE/log")"
 
+echo "pull requests that share a head"
+fresh shared
+pulls "$STATE/open" "7 $A" "8 $A" "9 $B"
+expect "exits 0" 0 "$(run)"
+expect "hold the head once, and dispatch each" \
+  "status app $A;status app $B;dispatch actions pull-request=7;dispatch actions pull-request=8;dispatch actions pull-request=9;status app $TIP;" "$(lines)"
+
 echo "a pull request missed as the list shifts"
 fresh shifted
 pulls "$STATE/open.1" "7 $A"

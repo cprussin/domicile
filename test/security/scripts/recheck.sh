@@ -42,7 +42,13 @@ open_pulls() {
 
 valid() { [[ "$1" =~ ^[0-9]+$ && "$2" =~ ^[0-9a-f]{40}$ ]]; }
 
+# Each head held once per run, whichever pull requests share it: a status
+# belongs to the commit, and holds aren't counted with `post`'s, so many
+# pull requests at one head mustn't spend its 1000 statuses.
+declare -A HEADS_HELD=()
 hold() {
+  [ -z "${HEADS_HELD[$2]:-}" ] || return 0
+  HEADS_HELD[$2]=1
   app api "repos/$REPO/statuses/$2" -f context=security-gate -f state=pending \
     -f description="$3" -f target_url="$URL" >/dev/null
 }

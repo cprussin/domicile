@@ -247,11 +247,13 @@ jobs:
           }
           # GitHub takes 1000 statuses per commit and context, then refuses
           # more: a pass posted near that would leave no room for the pending
-          # that voids it once main moves. Past 990, the head fails.
+          # that voids it once main moves. Past 950, the head fails: room for
+          # the holds `recheck` posts between this count and the post, one
+          # per head per run.
           pages="$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$HEAD/statuses?per_page=100" \
             --jq '[.[] | select(.context == "security-gate")] | length')" || exit 1
           posted="$(awk '{ n += $1 } END { print n + 0 }' <<< "$pages")"
-          if [ "$posted" -ge 990 ]; then
+          if [ "$posted" -ge 950 ]; then
             state=failure
             description="The gate ran too often on this commit to judge it again. Push a new commit"
           fi
