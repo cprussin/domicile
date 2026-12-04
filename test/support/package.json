@@ -49,6 +49,12 @@
         },
         "why": "Test support: undrawPopups deletes the getBoundingClientRect override so Element's own shows through."
       },
+      "build.onLoad({ filter: /\\.svg$/ }, async ({ path }) => ({ exports: { default: `data:image/svg+xml,${encodeURIComponent(await Bun.file(path).text())}`, }, loader: \"object\", }))": {
+        "files": {
+          "src/svg-data-url.ts": 1
+        },
+        "why": "Test-only Bun plugin hook: loads an imported .svg as an object whose default export is the file's text as a data: URL. It returns data, not code."
+      },
       "HTMLElement.prototype": {
         "files": {
           "src/popup-layout.ts": 1
@@ -79,11 +85,11 @@
         },
         "why": "Test runs only: answers an import of an .svg with its data: URL as the default export (loader \"object\"), as the bundler does; no string is run as code."
       },
-      "build.onLoad({ filter: /\\.svg$/ }, async ({ path }) => ({ exports: { default: `data:image/svg+xml,${encodeURIComponent(await Bun.file(path).text())}`, }, loader: \"object\", }))": {
+      "setup: (build) => { build.onLoad({ filter: /\\.svg$/ }, async ({ path }) => ({ exports: { default: `data:image/svg+xml,${encodeURIComponent(await Bun.file(path).text())}`, }, loader: \"object\", })); }": {
         "files": {
           "src/svg-data-url.ts": 1
         },
-        "why": "Test-only Bun plugin hook: loads an imported .svg as an object whose default export is the file's text as a data: URL. It returns data, not code."
+        "why": "Test-only svg-data-url plugin setup, written out here: its one onLoad hook loads an .svg as an object holding the file as a data: URL. Data, not code."
       }
     },
     "layer": "tool"
