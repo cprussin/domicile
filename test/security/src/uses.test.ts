@@ -71,6 +71,29 @@ describe(usesInFile, () => {
     }
   });
 
+  it("reads what a file with no extension uses though no dialect accepts it", () => {
+    for (const last of [
+      "class A { declare x = 1 }",
+      "abstract class A { abstract x = 1 }",
+      "class A { x?: number = 1; y!: number = 2 }",
+      "class A { constructor(): void {} }",
+      "function f(a?: number = 1) {}",
+      "function f(...a?: number[]) {}",
+      "class A { get x(): number { return 1 } set x(v): void {} }",
+      "class A { private private x }",
+      "let x!: number = 1;",
+      "function f(): asserts { }",
+      "class A { abstract m() {} }",
+    ]) {
+      expect(
+        usesInFile(
+          "pkg/src/boot",
+          `process.env.HOME;\nfetch(url);\n${last}\n`,
+        ).map(({ key }) => key),
+      ).toEqual(["env", "network"]);
+    }
+  });
+
   it("reads Rust, C++ and GN, and not what bun and vite load as data", () => {
     expect(readsUses("a.rs")).toBe(true);
     expect(readsUses("a.cc")).toBe(true);

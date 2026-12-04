@@ -60,16 +60,19 @@ const NOT_SCRIPT = /\.(?:json|jsonc|toml|ya?ml|css|html|txt|xml)$/u;
  * a bundler could run it as (a TypeScript, TSX, JavaScript or JSX module,
  * or a CommonJS script, as bun runs a file with no extension) that parses
  * it. The same text can mean different things in two dialects, so each
- * reading counts, once. Text no dialect parses, such as Markdown, a shell
- * script or a binary, is not JavaScript to bun or a bundler either, so
- * nothing runs it as a script and it uses nothing.
+ * reading counts, once. A dialect's parser reporting errors is no proof
+ * bun won't run the text (bun's transpiler lets through TypeScript the
+ * parser rejects, such as `class A { declare x = 1 }`), so the tree the
+ * parser recovers is read even then. Text no dialect gets a tree from, such
+ * as Markdown, a shell script or a binary, recovers to an empty one and
+ * uses nothing.
  */
 const anyNameUses = (path: string, text: string): Use[] => {
   const uses = new Map<string, Use>();
   for (const as of [".ts", ".tsx", ".js", ".jsx", ".cjs", ".cts"]) {
     let read: Use[];
     try {
-      read = scriptUses(`${path}${as}`, text);
+      read = scriptUses(`${path}${as}`, text, { partial: true });
     } catch {
       continue;
     }

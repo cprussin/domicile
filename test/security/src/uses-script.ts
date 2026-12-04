@@ -211,11 +211,18 @@ const STARTS = new Set(["launch", "run", "spawn"]);
 /** Bun's members that reach the network. */
 const BUN_NETWORK = new Set(["connect", "listen", "serve", "udpSocket"]);
 
-/** Each use in the TS or JS `text` of the file at `path`. */
-export const scriptUses = (path: string, text: string): Use[] => {
+/**
+ * Each use in the TS or JS `text` of the file at `path`. With `partial`, the
+ * tree the parser recovers from text it reports errors in is read too.
+ */
+export const scriptUses = (
+  path: string,
+  text: string,
+  { partial = false }: { readonly partial?: boolean } = {},
+): Use[] => {
   const { errors, program } = parseSync(path, text);
   const failure = errors[0];
-  if (failure !== undefined || !isNode(program)) {
+  if ((failure !== undefined && !partial) || !isNode(program)) {
     throw new Error(
       `${path} doesn't parse, so the gate can't read what it uses: ${failure?.message ?? "no program"}`,
     );
