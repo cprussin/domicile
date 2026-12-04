@@ -13,8 +13,10 @@
 # the window's one `<app>`; the bubble is in the window's frame, which embeds
 # it (`domicile_surface_set_children`). The compositor casts its monitor to
 # PipeWire (`DOMICILE_CAST_MONITOR`), and `domicile-test-cast-reader` prints
-# where both colors are in each frame. The claim: in every frame that shows
-# the bubble, its top is the stripe's.
+# where both colors are in each frame. The claims: in every frame that shows
+# the bubble, its top is the stripe's, and the stripe is the bubble's height.
+# A taller stripe is the window's content from two commits in one frame: viz
+# drew the compositor's copy of the window before the copy was done.
 #
 # Control: NEGATIVE=1 runs the client with `--late-bubble`, which moves the
 # bubble to where the stripe was the frame before. The bubble must be off its
@@ -220,8 +222,9 @@ wait "$READING"
 echo "the reader stopped with $? after $(grep -c '^frame ' "$FRAMES_LOG") frame(s)"
 
 # How many frames came, how many show the bubble, at how many stripe tops,
-# and in how many the bubble is not at the stripe: more than a pixel of
-# rounding from its top, or with no stripe at all.
+# in how many the bubble is not at the stripe (more than a pixel of rounding
+# from its top, or with no stripe at all), and in how many the stripe is not
+# the bubble's height (more than a pixel of rounding).
 #
 # `platform/core/engine/tests/test-scrolling-bubble-guard.sh` runs this function directly.
 measure() { # the reader's frames
@@ -233,8 +236,9 @@ measure() { # the reader's frames
       for (i = 1; i < NF; i++) {
         if ($(i + 1) != "at") continue
         split($(i + 2), place, ",")
-        if ($i == bubble) at_bubble = place[2]
-        if ($i == stripe) at_stripe = place[2]
+        split($(i + 3), size, "x")
+        if ($i == bubble) { at_bubble = place[2]; bubble_tall = size[2] }
+        if ($i == stripe) { at_stripe = place[2]; stripe_tall = size[2] }
       }
       if (at_bubble == "") next
       with++
@@ -242,21 +246,23 @@ measure() { # the reader's frames
       if (!(at_stripe in seen)) { seen[at_stripe] = 1; tops++ }
       apart = at_bubble - at_stripe
       if (apart < -1 || apart > 1) off++
+      taller = stripe_tall - bubble_tall
+      if (taller < -1 || taller > 1) torn++
     }
-    END { print frames + 0, with + 0, tops + 0, off + 0 }
+    END { print frames + 0, with + 0, tops + 0, off + 0, torn + 0 }
   ' "$1"
 }
 
 MEASURED="$MODE $(measure "$FRAMES_LOG")"
 echo
 echo "measured: $MEASURED"
-echo "  (mode frames with-the-bubble stripe-tops off)"
+echo "  (mode frames with-the-bubble stripe-tops off torn)"
 
 # Which end to blame. `platform/core/engine/tests/test-scrolling-bubble-guard.sh` runs this block
-# directly. MEASURED is "<mode> <frames> <with> <tops> <off>".
+# directly. MEASURED is "<mode> <frames> <with> <tops> <off> <torn>".
 FAILURE=""
 PASSED=""
-read -r MODE_READ FRAMES_READ WITH TOPS OFF <<<"$MEASURED"
+read -r MODE_READ FRAMES_READ WITH TOPS OFF TORN <<<"$MEASURED"
 if [ "${MODE_READ:-}" != "sync" ] && [ "${MODE_READ:-}" != "control" ]; then
   FAILURE="there is no measurement here this guard can place ($MEASURED): \
 the run did not get as far as reading, or ran a mode this guard does not know"
@@ -270,6 +276,10 @@ never opened it"
 elif [ "$TOPS" -lt 5 ]; then
   FAILURE="the window did not scroll in the captured frames: its stripe was \
 at $TOPS place(s), so no frame could show a lag"
+elif [ "$TORN" -gt 0 ]; then
+  FAILURE="THE WINDOW TORE: in $TORN of $WITH captured frames its stripe is \
+not the bubble's height. The frame showed the window's content from two \
+commits: viz drew the compositor's copy of it before the copy was done"
 elif [ "$MODE_READ" = "sync" ] && [ "$OFF" -gt 0 ]; then
   FAILURE="THE BUBBLE LAGGED: in $OFF of $WITH captured frames the bubble is \
 not at its window's stripe. The window's frame showed the subsurface a \
@@ -295,7 +305,7 @@ echo "the frames, first and last:" >&2
 head -5 "$FRAMES_LOG" | sed 's/^/  /' >&2
 tail -5 "$FRAMES_LOG" | sed 's/^/  /' >&2
 # The first and last frames are often fine: a lag shows in a few between.
-echo "the frames with the bubble off its stripe, by number (at most 20):" >&2
+echo "the frames with the bubble off its stripe or the stripe torn, by number (at most 20):" >&2
 awk -v bubble="#$BUBBLE" -v stripe="#$STRIPE" '
   /^frame / {
     frames++
@@ -304,12 +314,14 @@ awk -v bubble="#$BUBBLE" -v stripe="#$STRIPE" '
     for (i = 1; i < NF; i++) {
       if ($(i + 1) != "at") continue
       split($(i + 2), place, ",")
-      if ($i == bubble) at_bubble = place[2]
-      if ($i == stripe) at_stripe = place[2]
+      split($(i + 3), size, "x")
+      if ($i == bubble) { at_bubble = place[2]; bubble_tall = size[2] }
+      if ($i == stripe) { at_stripe = place[2]; stripe_tall = size[2] }
     }
     if (at_bubble == "") next
     apart = at_bubble - at_stripe
-    if (at_stripe == "" || apart < -1 || apart > 1) print "  " frames ": " $0
+    taller = stripe_tall - bubble_tall
+    if (at_stripe == "" || apart < -1 || apart > 1 || taller < -1 || taller > 1) print "  " frames ": " $0
   }
 ' "$FRAMES_LOG" | head -20 >&2
 echo "the reader said:" >&2

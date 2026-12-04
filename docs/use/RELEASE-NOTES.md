@@ -102,7 +102,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - History shows pages you visit while it is open even if you scroll to the end of the list as it updates. Before, the new pages could be left out until you searched or opened it again.
 - Each extension on the Extensions page in Settings has room between its profiles, site access and file access, with no lines between them.
 - An app's popups and other parts drawn over its window, such as a video's controls, no longer show a frame ahead of the window while the computer is busy.
-- A window no longer briefly shows parts of two frames at once while the computer is busy.
+- A window no longer briefly shows parts of two frames at once. Before, it could while the computer was busy, and on some graphics drivers at any time.
 - Dragging an area on the preview when sharing your screen or taking a screenshot ends when you let go, even past the preview's edge. Before, the drag kept going after you let go.
 - Google Chrome's address bar suggestions, and other app popups that change size on their own, show at their new size as you type. Before, they could stay stretched or squeezed until they next redrew.
 
