@@ -31,7 +31,7 @@ export type Use =
  * reads every variable, as `{}`.
  */
 export const namesEnviron = (text: string): boolean =>
-  /(?:^|\/)environ(?:$|\/)/u.test(text);
+  /(?:^|\/)environ(?!\w)/u.test(text);
 
 /**
  * A string literal's text with its escapes decoded, as C, C++ and Rust read

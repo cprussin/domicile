@@ -9,6 +9,35 @@ const shown = (uses: ReturnType<typeof cppUses>) =>
     .map((use) => ("entry" in use ? `${use.key} ${use.entry}` : use.key));
 
 describe(cppUses, () => {
+  it("reads code that runs early, assembly, macros and functions handed on", () => {
+    expect(
+      shown(
+        cppUses(
+          "a.cc",
+          [
+            "__attribute__((constructor)) static void i(int c, char** v, char** e) {}",
+            "int main(int c, char** v, char** e) { return 0; }",
+            'void f() { asm volatile("syscall"); }',
+            "#define L dlopen",
+            "#define CAT(a, b) a##b",
+            "auto g = &dlopen;",
+            "auto h = getenv;",
+            'int o = open("/proc/self/environ\\0", 0);',
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual([
+      "eval __attribute__((constructor))",
+      "env {}",
+      'eval asm volatile("syscall")',
+      "eval dlopen",
+      "eval #define CAT(a, b) a##b",
+      "eval &dlopen",
+      "env {}",
+      "env {}",
+    ]);
+  });
+
   it("names each variable read, and {} for one named at run time", () => {
     expect(
       shown(

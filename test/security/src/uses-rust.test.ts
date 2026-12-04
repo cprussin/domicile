@@ -100,7 +100,12 @@ fn f() {
     let _ = option_env!("TOKEN");
     let _ = std::env!("X");
 }`),
-    ).toEqual(["env OUT_DIR", "env TOKEN", "env X"]);
+    ).toEqual([
+      'eval include!(concat!(env!("OUT_DIR"), "/abi.rs"))',
+      "env OUT_DIR",
+      "env TOKEN",
+      "env X",
+    ]);
   });
 
   it("reads every variable for a process's environ file and libc's environ", () => {
@@ -152,6 +157,37 @@ fn f() {
       "env {}",
       "env TOKEN",
       "env {}",
+    ]);
+  });
+
+  it("reads raw identifiers, metavariable macros, includes, link attributes and assembly", () => {
+    expect(
+      read(
+        [
+          'fn a() { std::env::r#var("X"); }',
+          "fn b() { unsafe { libc::r#dlopen(p, 0) }; }",
+          'fn c() { r#env!("Y"); }',
+          'macro_rules! m { ($x:ident) => { $x!("SECRET") } }',
+          'static B: &[u8] = include_bytes!(concat!("/proc/self/envi", "ron"));',
+          'static S: &str = include_str!("a.txt");',
+          'fn d() { std::fs::read("/proc/self/environ\\0"); }',
+          '#[unsafe(link_section = ".init_array")] static I: fn() = i;',
+          "#[no_mangle] pub fn getenv() {}",
+          'fn e() { unsafe { core::arch::asm!("syscall") }; }',
+          '#[link(name = "x")] /* c */ extern "C" { fn f(); }',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "env X",
+      "eval libc::r#dlopen(p, 0)",
+      "env Y",
+      "eval $x!",
+      'eval include_bytes!(concat!("/proc/self/envi", "ron"))',
+      "env {}",
+      'eval #[unsafe(link_section = ".init_array")] I',
+      "eval #[no_mangle] getenv",
+      'eval core::arch::asm!("syscall")',
+      'eval #[link(name = "x")] extern "C" { fn f }',
     ]);
   });
 });

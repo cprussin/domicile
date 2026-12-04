@@ -143,6 +143,12 @@
       }
     },
     "eval": {
+      "include!(concat!(env!(\"OUT_DIR\"), \"/engine_abi.rs\"))": {
+        "files": {
+          "src/engine/abi.rs": 1
+        },
+        "why": "Includes the engine ABI bindings build.rs generates into OUT_DIR (engine_abi.rs). The build-script rule holds build.rs, which writes that file from the engine's own ABI header."
+      },
       "Library::new(\"libgbm.so.1\")": {
         "files": {
           "src/gbm.rs": 1

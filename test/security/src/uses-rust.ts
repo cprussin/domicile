@@ -40,6 +40,19 @@ const ENV_ALL = new Set([
  * matched against the macro's path after the file's `use` aliases.
  */
 const ENV_MACROS = /^(?:(?:std|core)::)?(?:option_)?env$/u;
+/**
+ * Macros that read a file into the build, code or bytes: by a path the tree
+ * doesn't pin, as `concat!`, any file, `/proc/self/environ` included.
+ */
+const INCLUDES = /^(?:(?:std|core)::)?include(?:_bytes|_str)?$/u;
+/** Macros of machine code, which can make any system call. */
+const ASSEMBLY = /^(?:(?:std|core)::arch::)?(?:asm|global_asm|naked_asm)$/u;
+/**
+ * Attributes that hand code to the loader or the linker by name: a function
+ * in `.init_array` runs with the environment as its third argument, and an
+ * unmangled or renamed symbol can stand in for libc's own.
+ */
+const LINKS = /\b(?:link_section|no_mangle|export_name)\b/u;
 /** Functions that load a native library: code the reader can't see. */
 const LOADS =
   /^(?:libloading::(?:os::unix::)?Library::(?:new|open|this)|libc::dl(?:m?open|v?sym))$/u;
@@ -81,8 +94,26 @@ const FALLBACK: readonly LinePattern[] = [
     use: (match, at) => ({ at, entry: match[1] ?? COMPUTED, key: "env" }),
   },
   {
-    pattern: /"(?:[^"\n]*\/)?environ(?:\/[^"\n]*)?"/gu,
+    pattern: /"(?:[^"\n]*\/)?environ(?!\w)[^"\n]*"/gu,
     use: (_match, at) => ({ at, entry: COMPUTED, key: "env" }),
+  },
+  {
+    // A macro named by a `macro_rules!` metavariable, `$x!(…)`: any macro,
+    // `env!` or `asm!` as well.
+    pattern: /\$\w+\s*!/gu,
+    use: (match, at) => ({ at, entry: collapsed(match[0]), key: "eval" }),
+  },
+  {
+    pattern: /\b(?:asm|global_asm|naked_asm)!\s*[([{][^\n]*/gu,
+    use: (match, at) => ({ at, entry: collapsed(match[0]), key: "eval" }),
+  },
+  {
+    pattern: /\binclude(?:_bytes|_str)?!\s*\(\s*(?!"[^"\\]*"\s*\))[^\n]*/gu,
+    use: (match, at) => ({ at, entry: collapsed(match[0]), key: "eval" }),
+  },
+  {
+    pattern: /#!?\[[^\]\n]*\b(?:link_section|no_mangle|export_name)\b[^\n]*/gu,
+    use: (match, at) => ({ at, entry: collapsed(match[0]), key: "eval" }),
   },
   {
     pattern:
@@ -125,9 +156,15 @@ const isTestOnly = (node: Node): boolean => {
   return false;
 };
 
-/** `text` as a path, without whitespace, a leading `::` or generics. */
+/**
+ * `text` as a path, without whitespace, a leading `::`, generics or the `r#`
+ * of a raw identifier (`std::env::r#var` is `std::env::var`).
+ */
 const pathText = (text: string): string => {
-  let path = text.replace(/\s+/gu, "").replace(/^::/u, "");
+  let path = text
+    .replace(/\s+/gu, "")
+    .replace(/\br#(?=[A-Za-z_])/gu, "")
+    .replace(/^::/u, "");
   for (let before = ""; before !== path; ) {
     before = path;
     path = path.replace(/(?:::)?<[^<>]*>/gu, "");
@@ -158,7 +195,8 @@ const importedPaths = (
       const path = pathText(
         `${prefix}${node.childForFieldName("path")?.text ?? ""}`,
       );
-      const alias = node.childForFieldName("alias")?.text;
+      const raw = node.childForFieldName("alias")?.text;
+      const alias = raw === undefined ? undefined : pathText(raw);
       return [{ path, ...(alias === undefined ? {} : { local: alias }) }];
     }
     case "scoped_use_list": {
@@ -321,7 +359,7 @@ const readTree = (root: Node, offset: number, facts: Facts): Use[] => {
       return true;
     }
     if (node.type === "ERROR") {
-      uses.push(...patternUses(FALLBACK, node.text, at(node)));
+      uses.push(...patternUses(FALLBACK, unraw(node.text), at(node)));
       return true;
     }
     if (node.type === "token_tree" && node.parent?.type !== "token_tree") {
@@ -363,6 +401,37 @@ const readTree = (root: Node, offset: number, facts: Facts): Use[] => {
     } else if (
       node.type === "macro_invocation" &&
       resolved(node.childForFieldName("macro")?.text ?? "", facts).some(
+        (path) => ASSEMBLY.test(path),
+      )
+    ) {
+      uses.push({ at: at(node), entry: collapsed(node.text), key: "eval" });
+    } else if (
+      node.type === "macro_invocation" &&
+      resolved(node.childForFieldName("macro")?.text ?? "", facts).some(
+        (path) => INCLUDES.test(path),
+      ) &&
+      literal(
+        node.namedChildren.find(({ type }) => type === "token_tree")
+          ?.namedChildren[0] ?? null,
+      ) === undefined
+    ) {
+      // `include_bytes!(concat!(…))`: a file the tree can't name, read in.
+      uses.push({ at: at(node), entry: collapsed(node.text), key: "eval" });
+    } else if (
+      (node.type === "attribute_item" ||
+        node.type === "inner_attribute_item") &&
+      LINKS.test(node.text)
+    ) {
+      const item = node.nextNamedSibling;
+      const name = item?.childForFieldName("name")?.text;
+      uses.push({
+        at: at(node),
+        entry: collapsed(`${node.text}${name === undefined ? "" : ` ${name}`}`),
+        key: "eval",
+      });
+    } else if (
+      node.type === "macro_invocation" &&
+      resolved(node.childForFieldName("macro")?.text ?? "", facts).some(
         (path) => ENV_MACROS.test(path),
       )
     ) {
@@ -397,7 +466,7 @@ const readTree = (root: Node, offset: number, facts: Facts): Use[] => {
       const isScoped = node.type.startsWith("scoped");
       if (
         !isScoped &&
-        !facts.aliases.has(node.text) &&
+        !facts.aliases.has(pathText(node.text)) &&
         facts.globs.length === 0
       ) {
         continue;
@@ -429,10 +498,14 @@ const externEntry = (node: Node): string => {
   const outer: string[] = [];
   for (
     let sibling = node.previousNamedSibling;
-    sibling?.type === "attribute_item";
+    sibling?.type === "attribute_item" ||
+    sibling?.type === "line_comment" ||
+    sibling?.type === "block_comment";
     sibling = sibling.previousNamedSibling
   ) {
-    outer.unshift(collapsed(sibling.text));
+    if (sibling.type === "attribute_item") {
+      outer.unshift(collapsed(sibling.text));
+    }
   }
   const items = (node.childForFieldName("body")?.namedChildren ?? []).flatMap(
     (item) => {
@@ -489,5 +562,12 @@ const macroUses = (tree: Node, offset: number, facts: Facts): Use[] => {
       );
     }
   }
-  return patternUses(FALLBACK, inner, start);
+  return patternUses(FALLBACK, unraw(inner), start);
 };
+
+/**
+ * `text` with each raw identifier's `r#` moved after it, as blanks, so line
+ * patterns read `env::r#var` as `env::var` and every offset after it stays.
+ */
+const unraw = (text: string): string =>
+  text.replace(/\br#([A-Za-z_]\w*)/gu, "$1  ");

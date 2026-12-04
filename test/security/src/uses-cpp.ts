@@ -34,6 +34,11 @@ const LOADS = new Set([
   "dlsym",
   "dlvsym",
 ]);
+/**
+ * Attributes that run a function before `main`, with the environment as its
+ * third argument, or place it where the loader runs it.
+ */
+const RUNS_EARLY = /\b(?:constructor|init_priority|section)\b/u;
 /** C's array of the whole environment, by each name libc gives it. */
 const ENVIRON = /^_{0,2}environ$/u;
 
@@ -41,7 +46,7 @@ const ENVIRON = /^_{0,2}environ$/u;
 const FALLBACK: readonly LinePattern[] = [
   {
     pattern:
-      /\b(?:secure_)?getenv\s*\(\s*(?:"([^"\\]*)"\s*\))?|\b(?:GetVar|HasVar)\s*\(\s*(?:"([^"\\]*)")?/gu,
+      /\b(?:secure_)?getenv\b(?:\s*\(\s*(?:"([^"\\]*)"\s*\))?)?|\b(?:GetVar|HasVar)\b(?:\s*\(\s*(?:"([^"\\]*)")?)?/gu,
     use: (match, at) => ({
       at,
       entry: match[1] ?? match[2] ?? COMPUTED,
@@ -50,16 +55,21 @@ const FALLBACK: readonly LinePattern[] = [
   },
   {
     pattern:
-      /\b(?:LaunchProcess|exec[lv]p?e?|posix_spawnp?|system|popen|v?fork)\s*\(/gu,
+      /\b(?:LaunchProcess|exec[lv]p?e?|posix_spawnp?|system|popen|v?fork)\b(?!\s*")/gu,
     use: (_match, at) => ({ at, entry: COMPUTED, key: "programs" }),
   },
   {
-    pattern: /"(?:[^"\n]*\/)?environ(?:\/[^"\n]*)?"|\b_{0,2}environ\b(?!")/gu,
+    pattern: /"(?:[^"\n]*\/)?environ(?!\w)[^"\n]*"|\b_{0,2}environ\b(?!")/gu,
     use: (_match, at) => ({ at, entry: COMPUTED, key: "env" }),
   },
   {
     pattern:
-      /\b(?:LoadNativeLibrary(?:WithOptions)?|dlm?open|dlv?sym)\s*\([^)\n]*\)?/gu,
+      /\b(?:LoadNativeLibrary(?:WithOptions)?|dlm?open|dlv?sym)\b(?:\s*\([^)\n]*\)?)?/gu,
+    use: (match, at) => ({ at, entry: collapsed(match[0]), key: "eval" }),
+  },
+  {
+    pattern:
+      /\b(?:__asm__|__asm|asm)\b\s*(?:volatile|__volatile__|goto|inline\s*)*\([^\n]*|__attribute__\s*\(\([^\n]*\b(?:constructor|init_priority|section)\b[^\n]*|\[\[[^\]\n]*\b(?:constructor|init_priority|section)\b[^\n]*/gu,
     use: (match, at) => ({ at, entry: collapsed(match[0]), key: "eval" }),
   },
   {
@@ -84,6 +94,50 @@ const calledName = (node: Node | null): string | undefined => {
     default:
       return undefined;
   }
+};
+
+/** The identifier naming a call's function, without its object or namespace. */
+const calledNode = (node: Node | null): Node | null => {
+  switch (node?.type) {
+    case "qualified_identifier":
+    case "template_function":
+      return calledNode(node.childForFieldName("name"));
+    case "field_expression":
+      return calledNode(node.childForFieldName("field"));
+    default:
+      return node ?? null;
+  }
+};
+
+/** Whether `node`, an identifier, is the name a declaration gives. */
+const isDeclared = (node: Node): boolean => {
+  const parent = node.parent;
+  return (
+    (parent?.type === "function_declarator" ||
+      parent?.type === "init_declarator" ||
+      parent?.type === "field_declaration" ||
+      parent?.type === "declaration" ||
+      parent?.type === "parameter_declaration" ||
+      parent?.type === "pointer_declarator" ||
+      parent?.type === "reference_declarator") &&
+    parent.childForFieldName("declarator")?.equals(node) === true
+  );
+};
+
+/** The use a function of `ENV_READS`, `STARTS` or `LOADS` handed on makes. */
+const handedOn = (node: Node): Use => {
+  if (LOADS.has(node.text)) {
+    return {
+      at: node.startIndex,
+      entry: collapsed(node.parent?.text ?? node.text),
+      key: "eval",
+    };
+  }
+  return {
+    at: node.startIndex,
+    entry: COMPUTED,
+    key: STARTS.test(node.text) ? "programs" : "env",
+  };
 };
 
 /** The string a C++ string literal holds, if it holds one without escapes. */
@@ -128,11 +182,23 @@ export const cppUses = (_path: string, text: string): Use[] => {
       : literal(node);
 
   const uses: Use[] = [];
+  const called = new Set<number>();
   for (const node of descendants(root, (node) => {
     if (node.type === "comment") {
       return true;
     } else if (node.type === "ERROR") {
       uses.push(...patternUses(FALLBACK, node.text, node.startIndex));
+      return true;
+    } else if (node.type === "preproc_arg") {
+      // A macro's body: read by line, and `##` builds a name no line shows.
+      uses.push(...patternUses(FALLBACK, node.text, node.startIndex));
+      if (node.text.includes("##")) {
+        uses.push({
+          at: node.startIndex,
+          entry: collapsed(node.parent?.text ?? node.text),
+          key: "eval",
+        });
+      }
       return true;
     } else {
       return false;
@@ -146,7 +212,44 @@ export const cppUses = (_path: string, text: string): Use[] => {
       ) {
         uses.push({ at: node.startIndex, key: "network" });
       }
+    } else if (node.type === "gnu_asm_expression") {
+      uses.push({
+        at: node.startIndex,
+        entry: collapsed(node.text),
+        key: "eval",
+      });
+    } else if (
+      (node.type === "attribute_specifier" ||
+        node.type === "attribute_declaration") &&
+      RUNS_EARLY.test(node.text)
+    ) {
+      uses.push({
+        at: node.startIndex,
+        entry: collapsed(node.text),
+        key: "eval",
+      });
+    } else if (
+      node.type === "function_declarator" &&
+      node.childForFieldName("declarator")?.text === "main" &&
+      (node.childForFieldName("parameters")?.namedChildren.length ?? 0) >= 3
+    ) {
+      // `main(argc, argv, envp)`: the whole environment as its third argument.
+      uses.push({ at: node.startIndex, entry: COMPUTED, key: "env" });
+    } else if (
+      node.type === "identifier" &&
+      !called.has(node.startIndex) &&
+      !isDeclared(node) &&
+      (ENV_READS.has(node.text) ||
+        STARTS.test(node.text) ||
+        LOADS.has(node.text))
+    ) {
+      // `auto load = &dlopen`: the function handed on, to be called by
+      // another name.
+      uses.push(handedOn(node));
     } else if (node.type === "call_expression") {
+      called.add(
+        calledNode(node.childForFieldName("function"))?.startIndex ?? -1,
+      );
       const name = calledName(node.childForFieldName("function")) ?? "";
       const [argument] =
         node.childForFieldName("arguments")?.namedChildren ?? [];

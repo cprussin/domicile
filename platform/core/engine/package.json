@@ -42,6 +42,12 @@
       }
     },
     "eval": {
+      "#define DOMICILE_ATTRIBUTE_EVENT_LISTENER(lower_name, function_name) \\ EventListener* on##lower_name() { \\ return GetAttributeEventListener( \\ domicile_event_names::function_name()); \\ } \\ void setOn##lower_name(EventListener* listener) { \\ SetAttributeEventListener(domicile_event_names::function_name(), \\ listener); \\ }": {
+        "files": {
+          "src/third_party/blink/renderer/modules/domicile/domicile_host.h": 1
+        },
+        "why": "Pastes each event's name onto on and setOn (on##lower_name) to declare the host element's onfoo attribute listeners, one per name in domicile_event_names.h; it names no function to call."
+      },
       "extern \"C++\" { include!(\"components/domicile/ad_blocking/domains.h\"), fn domain_length, fn is_public_suffix }": {
         "files": {
           "src/components/domicile/ad_blocking/filter_engine.rs": 1
@@ -126,6 +132,14 @@
         "src/content/browser/domicile/domicile_code_cache.cc": 1
       },
       "why": "The engine is Chromium: it loads the pages, apps and shell the desktop shows, and its own code makes the requests the network policy lists."
+    },
+    "programs": {
+      "{}": {
+        "files": {
+          "src/third_party/blink/renderer/modules/domicile/domicile_event_names.h": 1
+        },
+        "why": "Not a program: `system` is the name of the host element's system event in the DOMICILE_EVENT_NAMES list, which DOMICILE_ATTRIBUTE_EVENT_LISTENER pastes into the onsystem attribute's listener names. The reader can't tell a macro argument from libc's system, so it counts it."
+      }
     }
   },
   "private": true,
