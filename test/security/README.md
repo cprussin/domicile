@@ -128,9 +128,11 @@ test/security/scripts/approve.sh <pull request>
   and after, or else the file's change as it would land: from main's tip to
   the head merged onto it, a diff with three lines of context but no line
   numbers, each hunk with as much more context as makes its old lines unique in
-  main (a binary file: its contents on both sides; a head that
-  conflicts: that, by its head), read as bytes. Main changing the same file
-  elsewhere, with or without a rebase, fixing a conflict elsewhere, refreshing a
+  main (a binary file: its contents on both sides; a held file that
+  conflicts, or that the merge moves or drops, as git following main's rename
+  would: that, by its head), read as bytes. Main changing the same file
+  elsewhere, with or without a rebase, a conflict in a file no finding holds or
+  fixing it, refreshing a
   hash or changing code that no finding is about keeps it. A change to anything
   a finding judged ends it, as does main changing lines within three of the
   change, or the edit landing on another identical block. The fingerprint

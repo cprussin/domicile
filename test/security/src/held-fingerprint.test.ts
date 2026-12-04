@@ -193,7 +193,7 @@ describe("heldFingerprint", () => {
     );
   });
 
-  it("counts a head that conflicts with main by its head", async () => {
+  it("counts a held file that conflicts with main by its head", async () => {
     const root = await commit({ "w.yml": ORIGINAL }, "root");
     const head = await pullRequest(root, writeSecond(ORIGINAL));
     await git("checkout", "-q", "--detach", root);
@@ -207,6 +207,65 @@ describe("heldFingerprint", () => {
     );
     expect(await fingerprint(main, other)).not.toBe(
       await fingerprint(main, head),
+    );
+  });
+  it("keeps through a conflict in a file no finding holds", async () => {
+    const root = await commit(
+      { "other.txt": "a\n", "w.yml": ORIGINAL },
+      "root",
+    );
+    await git("checkout", "-q", "--detach", root);
+    const signed = await commit(
+      { "other.txt": "head\n", "w.yml": writeSecond(ORIGINAL) },
+      "pull request",
+    );
+    await git("checkout", "-q", "--detach", root);
+    const main = await commit({ "other.txt": "main\n" }, "main");
+    expect(
+      (
+        await Bun.$`git -C ${repo} merge-tree --write-tree ${main} ${signed}`
+          .quiet()
+          .nothrow()
+      ).exitCode,
+    ).toBe(1);
+    expect(await fingerprint(main, signed)).toBe(
+      await fingerprint(root, signed),
+    );
+  });
+  it("ends when main renames the held file away", async () => {
+    // Git follows the rename, landing each head's edit on `v.yml` and leaving
+    // `w.yml` unchanged whatever the head does to it.
+    const root = await commit({ "w.yml": ORIGINAL }, "root");
+    const one = await pullRequest(root, writeSecond(ORIGINAL));
+    const other = await pullRequest(
+      root,
+      writeSecond(ORIGINAL).replace("contents: write", "contents: none"),
+    );
+    await git("checkout", "-q", "--detach", root);
+    await git("mv", "w.yml", "v.yml");
+    const main = await commit({}, "main");
+    expect(await fingerprint(main, other)).not.toBe(
+      await fingerprint(main, one),
+    );
+  });
+  it("ends when main moves the folder a head adds a held file to", async () => {
+    // Git follows the move, so the file lands at `b/w.yml` whatever it holds.
+    const root = await commit({ "keep.txt": "x\n" }, "root");
+    await git("checkout", "-q", "--detach", root);
+    await Bun.$`mkdir -p ${repo}/a`;
+    const main = await commit({ "a/keep.txt": "y\n" }, "main");
+    await git("mv", "a", "b");
+    const moved = await commit({}, "moved");
+    const held = { ...FINDING, path: "a/w.yml" } as Finding;
+    const head = async (body: string) => {
+      await git("checkout", "-q", "--detach", main);
+      return commit({ "a/w.yml": body }, "pull request");
+    };
+    const one = await head("one\n");
+    const other = await head("other\n");
+    process.chdir(repo);
+    expect(await heldFingerprint([held], moved, other)).not.toBe(
+      await heldFingerprint([held], moved, one),
     );
   });
   it("ends when main later moves which copy of a block comes first", async () => {

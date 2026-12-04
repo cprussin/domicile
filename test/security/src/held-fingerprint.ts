@@ -19,15 +19,16 @@ export const heldFingerprint = async (
   from: string,
   to: string,
 ): Promise<string> => {
-  const landed = await mergedTree(from, to);
+  const { conflicted, tree } = await mergedTree(from, to);
   const entries = await Promise.all(
     findings.map(async ({ path, rule, subject }) => [
       rule,
       path,
       subject ??
-        (landed === undefined
+        (conflicted.has(path) ||
+        (await present(tree, path)) !== (await present(to, path))
           ? `conflict ${to}`
-          : await changeOf(from, landed, path)),
+          : await changeOf(from, tree, path)),
     ]),
   );
   // Each finding once, in one order, whatever order the rules ran in.
@@ -68,21 +69,35 @@ const gitBytes = async (args: readonly string[]): Promise<Uint8Array> => {
   return stdout;
 };
 
-/** The tree of `head` merged onto `base`, or undefined where it conflicts. */
+/** The tree of `head` merged onto `base`, and the paths that conflict in it. */
 const mergedTree = async (
   base: string,
   head: string,
-): Promise<string | undefined> => {
-  const args = ["merge-tree", "--write-tree", "--no-messages", base, head];
+): Promise<{ conflicted: ReadonlySet<string>; tree: string }> => {
+  const args = [
+    "-c",
+    "core.quotePath=false",
+    "merge-tree",
+    "--write-tree",
+    "-z",
+    "--name-only",
+    "--no-messages",
+    base,
+    head,
+  ];
   const { code, stderr, stdout } = await git(args);
-  if (code === 1) {
-    return undefined;
-  }
-  const tree = asText(stdout).split("\n")[0]?.trim();
-  if (code !== 0 || tree === undefined || !/^[0-9a-f]{40,64}$/.test(tree)) {
+  // The tree, then each conflicted path, each ending in a NUL.
+  const [tree, ...paths] = Buffer.from(stdout).toString("utf8").split("\0");
+  if (
+    (code !== 0 && code !== 1) ||
+    tree === undefined ||
+    !/^[0-9a-f]{40,64}$/.test(tree) ||
+    paths.pop() !== "" ||
+    (code === 0) !== (paths.length === 0)
+  ) {
     throw new Error(`git ${args.join(" ")} exited ${code}: ${stderr}`);
   }
-  return tree;
+  return { conflicted: new Set(paths), tree };
 };
 
 /**
@@ -199,6 +214,10 @@ const uniqueContext = (
     }
   }
 };
+
+/** Whether `path` is at `commit` (a commit or a tree). */
+const present = async (commit: string, path: string): Promise<boolean> =>
+  (await git(["cat-file", "-e", `${commit}:${path}`])).code === 0;
 
 /** The sha256 of `path` at `commit`, or `-` where it is not there. */
 const contentsHash = async (commit: string, path: string): Promise<string> => {
