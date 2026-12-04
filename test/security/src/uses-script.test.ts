@@ -568,6 +568,14 @@ describe(scriptUses, () => {
       "const o = { m() { img.go = this; } }; o.m.call(pick(img, k));",
       "Object.assign(img, { get go() { return pick(img, k); } });",
       "img.go = new Widget();",
+      // A spread reviver, a class name another binding takes or a write
+      // replaces, and `this` in a computed key, which is the caller's.
+      'img.go = JSON.parse(...["0", () => pick(img, k)]);',
+      "class C {} C = function () { return pick(img, k); }; img.go = new C();",
+      "class C {} function f(C) { img.go = new C(); }",
+      "class B {} B = function () { return pick(img, k); }; class C extends B {} img.go = new C();",
+      'function f() { class P { [(img.go = this, "x")] = 1; } } f.call(pick(img, k));',
+      "img.go = requestAnimationFrame(f);",
     ]) {
       expect({ line, uses: each(line) }).toEqual({ line, uses: ["network"] });
     }
@@ -591,6 +599,14 @@ describe(scriptUses, () => {
       'const style = img.style; style.setProperty("opacity", v);',
     ]) {
       expect({ line, uses: each(line) }).toEqual({ line, uses: [] });
+    }
+  });
+
+  it("reads a write over a global the store rule trusts as eval", () => {
+    for (const name of ["CSSStyleSheet", "encodeURI", "decodeURI"]) {
+      expect(
+        read(`globalThis.${name} = f;`).some((use) => use.startsWith("eval")),
+      ).toBe(true);
     }
   });
 

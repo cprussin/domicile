@@ -220,6 +220,9 @@ const SHARED = new Set([
   "setTimeout",
   "structuredClone",
   "unescape",
+  "CSSStyleSheet",
+  "encodeURI",
+  "decodeURI",
 ]);
 
 /** Modules whose import starts programs. */
@@ -1024,8 +1027,6 @@ const DATA_FUNCTIONS = new Set([
   "decodeURI",
   "setTimeout",
   "setInterval",
-  "requestAnimationFrame",
-  "requestIdleCallback",
   "structuredClone",
 ]);
 /** `Object` and `Reflect` functions that write a member by a name given as a value. */
@@ -2232,7 +2233,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
           maker?.type === "Identifier" &&
           (isLocal(maker)
             ? file.plainClasses.has(nameOf(maker))
-            : DATA_MAKERS.has(nameOf(maker)))
+            : DATA_MAKERS.has(nameOf(maker)) && SHARED.has(nameOf(maker)))
         );
       }
       case "Identifier":
@@ -2404,7 +2405,8 @@ export const scriptUses = (path: string, text: string): Use[] => {
         memberName(callee) === "parse" &&
         receiver?.type === "Identifier" &&
         nameOf(receiver) === "JSON" &&
-        children(bare, "arguments").length !== 1
+        (children(bare, "arguments").length !== 1 ||
+          children(bare, "arguments")[0]?.type === "SpreadElement")
       ) {
         // `JSON.parse(text, reviver)` returns whatever the reviver does.
         return false;
@@ -2417,12 +2419,14 @@ export const scriptUses = (path: string, text: string): Use[] => {
           madeData(receiver, depth + 1) ||
           (receiver?.type === "Identifier" &&
             DATA_NAMESPACES.has(nameOf(receiver)) &&
+            SHARED.has(nameOf(receiver)) &&
             !isLocal(receiver)))
       );
     }
     return (
       callee?.type === "Identifier" &&
       DATA_FUNCTIONS.has(nameOf(callee)) &&
+      SHARED.has(nameOf(callee)) &&
       !isLocal(callee)
     );
   };
@@ -5113,8 +5117,8 @@ const readFile = (program: Node, path: string): FileFacts => {
     functions,
     globalThis: globalThisReferences(program, path),
     imports,
-    instanceThis: instanceThis(program, imports, bindings),
-    plainClasses: plainClasses(program, imports, bindings),
+    instanceThis: instanceThis(program, imports, bindings, reassigned),
+    plainClasses: plainClasses(program, imports, bindings, reassigned),
     ...localReferences(program),
     classes: new Set(
       [...classNames].filter((name) => bindings.get(name) === 1),
@@ -5496,6 +5500,7 @@ const plainBases = (
   program: Node,
   imports: ReadonlyMap<string, { source: string; name: string }>,
   bindings: ReadonlyMap<string, number>,
+  reassigned: ReadonlySet<string>,
 ): {
   classes: ReadonlyMap<string, Node>;
   plain: (base: Node | undefined) => boolean;
@@ -5511,6 +5516,12 @@ const plainBases = (
     walkChildren(node, place, gather);
   };
   gather(program, { key: "", parent: undefined });
+  // A class by its name only when nothing else in the file takes that name
+  // (a parameter, a block's `const`) or writes it (`C = function () {…}`).
+  const once = (name: string) =>
+    declared.get(name) === 1 &&
+    bindings.get(name) === 1 &&
+    !reassigned.has(name);
   const plain = (base: Node | undefined, depth = 0): boolean => {
     const bare = unwrap(base);
     if (bare === undefined) {
@@ -5524,14 +5535,13 @@ const plainBases = (
       return from.source === "node:events" || from.source === "events";
     } else if (classes.has(name)) {
       return (
-        declared.get(name) === 1 &&
-        plain(child(classes.get(name), "superClass"), depth + 1)
+        once(name) && plain(child(classes.get(name), "superClass"), depth + 1)
       );
     }
     return PLAIN_BASES.has(name) && !bindings.has(name);
   };
   return {
-    classes: new Map([...classes].filter(([name]) => declared.get(name) === 1)),
+    classes: new Map([...classes].filter(([name]) => once(name))),
     plain,
   };
 };
@@ -5544,9 +5554,10 @@ const instanceThis = (
   program: Node,
   imports: ReadonlyMap<string, { source: string; name: string }>,
   bindings: ReadonlyMap<string, number>,
+  reassigned: ReadonlySet<string>,
 ): ReadonlySet<Node> => {
   const found = new Set<Node>();
-  const { plain } = plainBases(program, imports, bindings);
+  const { plain } = plainBases(program, imports, bindings, reassigned);
   const inside = (node: Node, place: Place, own: boolean): void => {
     if (node.type === "ThisExpression" && own) {
       found.add(node);
@@ -5556,7 +5567,12 @@ const instanceThis = (
     walkChildren(node, place, (next, nextPlace) => {
       let nextOwn = own;
       if (isClass) {
-        nextOwn = plain(child(node, "superClass"));
+        // Only the body: `extends`, a name and decorators run outside it.
+        nextOwn = nextPlace.key === "body" && plain(child(node, "superClass"));
+      } else if (nextPlace.key === "key" && node.computed === true) {
+        // `[this.x] = 1`, `static [this.x]`: a key runs as the class is
+        // made, with the enclosing function's `this`.
+        nextOwn = false;
       } else if (next.type === "MethodDefinition") {
         // A method's `this` is whatever it's called on (a listener's
         // element, `.call(img)`); only the constructor's is the new instance.
@@ -5588,8 +5604,9 @@ const plainClasses = (
   program: Node,
   imports: ReadonlyMap<string, { source: string; name: string }>,
   bindings: ReadonlyMap<string, number>,
+  reassigned: ReadonlySet<string>,
 ): ReadonlySet<string> => {
-  const { classes, plain } = plainBases(program, imports, bindings);
+  const { classes, plain } = plainBases(program, imports, bindings, reassigned);
   const returnsValue = (node: Node): boolean => {
     let found = false;
     const look = (next: Node, place: Place) => {
