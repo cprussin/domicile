@@ -95,6 +95,13 @@ it does to a client. It asks the browser instead:
   that an agent first clicks into, on a workspace nobody is looking at, is
   laid out only once the agent's keyboard follows that click, so that first
   click by ref still misses.
+- A popup an agent's input opens, such as a `<select>`'s list, grabs nothing
+  of the user's: no mouse capture, and the shell's view hands it none of the
+  user's keys (patch 0311). Upstream's grab sent the user's next click
+  anywhere to the popup, which only closed it and focused the agent's page.
+  The agent's keys still reach it through its page. Upstream still closes
+  it when the user presses in its page, when its page loses a focus the
+  user gave it, or when another popup opens over the same shell.
 - A drag that starts from an agent's press is carried page to page by the
   browser, never as a platform drag that would move the user's pointer
   (patch 0277).
