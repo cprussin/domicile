@@ -33,6 +33,12 @@
       }
     },
     "eval": {
+      "Bun.build({ entrypoints: [entry], format: \"esm\", outdir: scratch, plugins: [fromDomicile(domicile), noStyles], target: \"bun\", })": {
+        "files": {
+          "src/evaluate.ts": 1
+        },
+        "why": "Bundles a shell's config entry with the builder's own two plugins (fromDomicile resolves Domicile's packages, noStyles empties stylesheet imports), so the builder can import it and read its exports. Build time only."
+      },
       "import(await bundled(entry, domicile))": {
         "files": {
           "src/evaluate.ts": 1
