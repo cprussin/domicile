@@ -162,12 +162,6 @@
           "src/pandacss-preset.test.ts": 1
         },
         "why": "Test only: loads each package's panda config from the checkout to check it uses the preset."
-      },
-      "Object.getPrototypeOf(control)": {
-        "files": {
-          "src/_control/clearControl.ts": 1
-        },
-        "why": "Reads the input's own class's value setter, to clear it the way React notices. It reads the descriptor and calls the setter on the control; it writes nothing to the prototype."
       }
     },
     "layer": "ui-kit"
