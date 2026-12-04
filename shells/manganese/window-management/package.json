@@ -90,6 +90,20 @@
   "name": "@domicile-desktop/manganese-window-management",
   "policy": {
     "clusterReason": "The windows and the icons their clients name are one window manager.",
+    "eval": {
+      "HTMLElement.prototype": {
+        "files": {
+          "src/BrowserWindow.test.tsx": 1
+        },
+        "why": "Test only: replaces focus to record whether it was asked to scroll."
+      },
+      "HTMLElement.prototype.focus": {
+        "files": {
+          "src/BrowserWindow.test.tsx": 1
+        },
+        "why": "Test only: puts the original focus back."
+      }
+    },
     "layer": "manganese",
     "programs": {
       "{}": {

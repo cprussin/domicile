@@ -484,7 +484,7 @@ describe(scriptUses, () => {
           'Reflect.get(fn, "constructor");',
           'const k = "constructor";',
           "Object.getOwnPropertyDescriptor(proto, k);",
-          "x.constructor.prototype;",
+          "x.constructor.prototype.isPrototypeOf(y);",
         ].join("\n"),
       ),
     ).toEqual([
@@ -677,6 +677,126 @@ describe(scriptUses, () => {
       "eval constructor: 0",
       "eval <constructor />",
       "eval <b>constructor</b>",
+    ]);
+  });
+
+  it("passes only strict comparisons, which call nothing on either side", () => {
+    expect(
+      read(
+        [
+          "export {};",
+          "void ((() => {}).constructor == 0);",
+          "void (globalThis != 0);",
+          "void ({} instanceof globalThis);",
+          "void (fn.constructor === F);",
+          'void ("constructor" !== k);',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "eval (() => {}).constructor == 0",
+      "globals globalThis != 0",
+      "globals {} instanceof globalThis",
+    ]);
+  });
+
+  it("reads the global object reached through its own members", () => {
+    expect(
+      read(
+        [
+          "export {};",
+          "globalThis.valueOf();",
+          "globalThis.globalThis.process;",
+          "window.top;",
+          "self.frames;",
+          "global.global;",
+          'Reflect.get(o, "g", globalThis);',
+          'window.addEventListener("x", f);',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "globals globalThis.valueOf",
+      "globals globalThis.globalThis",
+      "globals window.top",
+      "globals self.frames",
+      "globals global.global",
+      'globals Reflect.get(o, "g", globalThis)',
+    ]);
+    expect(
+      read(
+        [
+          "module.exports = {};",
+          "function f() { return this.valueOf(); }",
+        ].join("\n"),
+      ),
+    ).toEqual(["globals this.valueOf"]);
+  });
+
+  it("reads a prototype handed on or written as code", () => {
+    expect(
+      read(
+        [
+          "export {};",
+          "Object.prototype.valueOf = f;",
+          'Object.defineProperty(Object.prototype, "zz", d);',
+          "Object.getPrototypeOf(x).zz = f;",
+          "const q = Object.getPrototypeOf(x);",
+          "Object.getPrototypeOf(x) === Object.prototype;",
+          'Object.getOwnPropertyDescriptor(HTMLElement.prototype, "x");',
+          "Array.prototype.slice.call(a);",
+          "x.__proto__;",
+          "Object.setPrototypeOf(a, b);",
+          "const { prototype: r } = Object;",
+          'Reflect.get(Object, "prototype");',
+          "function prototype() {}",
+          "[Object.prototype.y] = v;",
+          "const g = Object.getPrototypeOf;",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "eval Object.prototype.valueOf",
+      "eval Object.prototype",
+      "eval Object.getPrototypeOf(x).zz",
+      "eval Object.getPrototypeOf(x)",
+      "eval x.__proto__",
+      "eval Object.setPrototypeOf",
+      "eval prototype: r",
+      'eval Reflect.get(Object, "prototype")',
+      "eval function prototype() {}",
+      "eval Object.prototype.y",
+      "eval Object.getPrototypeOf",
+    ]);
+  });
+
+  it("reads JSX character references as Bun decodes them", () => {
+    expect(
+      read(
+        [
+          "export {};",
+          "f[(<b>&#99;onstructor</b>).props.children];",
+          'f[(<a k="&#x63;onstructor" />).props.k];',
+          'f[(<a k="c&amp;onstructor" />).props.k];',
+        ].join("\n"),
+        "a.tsx",
+      ),
+    ).toEqual(["eval <b>&#99;onstructor</b>", 'eval k="&#x63;onstructor"']);
+  });
+
+  it("reads V8's call sites as code", () => {
+    expect(
+      read(
+        [
+          "module.exports = {};",
+          "Error.prepareStackTrace = (_, s) => s;",
+          "new Error().stack[0].getFunction();",
+          "s.getThis();",
+          'const k = "prepareStackTrace";',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "eval Error.prepareStackTrace",
+      "eval new Error().stack[0].getFunction",
+      "eval s.getThis",
+      'eval k = "prepareStackTrace"',
     ]);
   });
 });
