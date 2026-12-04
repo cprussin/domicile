@@ -229,6 +229,7 @@ describe(scriptUses, () => {
       "programs {}",
       "programs {}",
       "env {}",
+      'eval require("node:process")',
     ]);
   });
 
@@ -243,16 +244,69 @@ describe(scriptUses, () => {
           'require("./x.node");',
           'process.dlopen(m, "x.node");',
           'process.binding("spawn_sync");',
+          'import "bun:ffi";',
+          'dlopen("libc.so.6", {});',
+          "vm.runInThisContext(code);",
+          "const r = createRequire(import.meta.url);",
+          "r(name);",
         ].join("\n"),
       ),
     ).toEqual([
-      'eval import { dlopen } from "bun:ffi";',
       'eval import("bun:ffi")',
-      'eval import vm from "node:vm";',
-      'eval import { createRequire } from "node:module";',
       'eval require("./x.node")',
       "eval process.dlopen",
       "eval process.binding",
+      'eval import "bun:ffi";',
+      'eval dlopen("libc.so.6", {})',
+      "eval vm.runInThisContext(code)",
+      "eval createRequire(import.meta.url)",
+    ]);
+  });
+
+  it("reads the global object, import.meta, bun and process handed on, and Function by any function's constructor", () => {
+    expect(
+      read(
+        [
+          "const g = globalThis;",
+          "f(window);",
+          "const m = import.meta;",
+          "const r = import.meta.require;",
+          'const b = require("bun");',
+          'export * from "bun";',
+          'const p = await import("node:process");',
+          "Bun.plugin({ setup() {} });",
+          'import { plugin } from "bun";',
+          "plugin({ setup() {} });",
+          'import Module from "node:module";',
+          'Module.createRequire(import.meta.url)("node:child_process");',
+          "Module.builtinModules;",
+          'import { Database } from "bun:sqlite";',
+          'import * as inspector from "node:inspector";',
+          "new inspector.Session();",
+          '(() => {}).constructor("code")();',
+          "const F = Object.getPrototypeOf(async () => {}).constructor;",
+          'typeof window === "undefined";',
+          "x.constructor === Foo;",
+          "x.constructor.name;",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "globals g = globalThis",
+      "globals f(window)",
+      "eval m = import.meta",
+      "eval import.meta.require",
+      "programs {}",
+      "network",
+      "programs {}",
+      "network",
+      "env {}",
+      'eval import("node:process")',
+      "eval Bun.plugin({ setup() {} })",
+      "eval plugin({ setup() {} })",
+      "eval Module.createRequire(import.meta.url)",
+      "eval new inspector.Session()",
+      'eval (() => {}).constructor("code")',
+      "eval F = Object.getPrototypeOf(async () => {}).constructor",
     ]);
   });
 
