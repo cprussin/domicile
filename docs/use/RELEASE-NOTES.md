@@ -37,7 +37,7 @@ Workspace switches blur as they slide, the overview blurs your wallpaper, and wi
 
 ![Claude opening a page in its own window and searching there with its own pointer while you type in yours, then you taking its window over and giving it back](../media/release-agents.png)
 
-An agent now has its own pointer, keyboard and clipboard, so it can work in any app or browser window while you keep working in yours, without ever taking your typing. A page it opens gets its own window beside yours. A ring shows which windows it's using: click or type in one to take it over, and give it back from the banner. An idle agent leaves after two minutes. Agents work on a workspace you aren't on unless the task is better done in front of you, and keep working there while you can't see it; a violet dot on a workspace in the bar shows an agent is working there. An agent picks a workspace of its own first, and every window it opens opens there, never under where you're working.
+An agent now has its own pointer, keyboard and clipboard, so it can work in any app or browser window while you keep working in yours, without ever taking your typing. A page it opens gets its own window beside yours. A ring shows which windows it's using: click or type in one to take it over, and give it back from the banner. An idle agent leaves after two minutes. Agents work on a workspace you aren't on unless the task is better done in front of you, and keep working there while you can't see it; a violet dot on a workspace in the bar shows an agent is working there. Every window an agent opens opens on a workspace of its own, never under where you're working, unless it's showing you something.
 
 An agent that needs a window you're using asks for it on the window, saying why: **Hand over** lets it work there until you click or type in it again, and **Not now** turns it away.
 
@@ -61,6 +61,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 
 ### Fixes
 
+- The overview opens sooner, the first time too: the other workspaces' windows stay laid out while it's closed, so opening only moves them into their tiles. Their pages stay idle as before. [#2458](https://github.com/cprussin/domicile/issues/2458)
 - Google Chrome and other apps that wait for every buffer back before drawing again no longer freeze when a new frame of theirs can't be shown, such as one whose buffer the desktop can't use. Before, the window stayed frozen until you reopened it. [#2458](https://github.com/cprussin/domicile/issues/2458)
 - Two-finger scrolling a page, Settings among them, goes as far as in Chrome, and a flick glides at the speed your fingers lifted at. Before, a page moved less than half as far and flicks died early.
 - Holding Meta over the part of a floating window that hangs onto another monitor no longer moves focus to the window under it, so Meta+drag moves the float and Meta+right-drag resizes it there too.
@@ -69,7 +70,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - A background-tab window you share draws at 60 frames a second, not as fast as it can. Before, it drew hundreds a second for the share, which loaded the computer.
 - Settings sits centered under the rule at the bottom of the tray's menu, Quick settings and Wi-Fi.
 - Sharing an Electron app's window, such as Claude's, from a call in Slack or a browser window shows the whole window. Before, the share showed only its frame, without the chat.
-- An agent opens its windows on a workspace of its own even when its app shows it the desktop's instructions late, instead of on the one you're using. Asking for a workspace manganese doesn't have says they are 1 to 10.
+- An agent opens its windows on a workspace of its own even when its app shows it the desktop's instructions late or not at all, as ChatGPT's doesn't, instead of on the one you're using. Asking for a workspace manganese doesn't have says they are 1 to 10.
 - An app's tray menu entry that shows its window, such as "Show Slack", always brings the window forward. Before, the app could hear the click before the desktop let it raise a window.
 - A screen recording you pause and resume keeps everything after the resume, and stopping it finishes the file. Before, it ended at the pause and the file could not be played to its end.
 - Agents can no longer see your private windows in their screenshots: each one is blacked out, with its title, tab icon, address, history and menus. Reading the desktop's bars, they see "hidden" in place of a private window's title.
@@ -105,6 +106,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - A window no longer briefly shows parts of two frames at once while the computer is busy.
 - Dragging an area on the preview when sharing your screen or taking a screenshot ends when you let go, even past the preview's edge. Before, the drag kept going after you let go.
 - Google Chrome's address bar suggestions, and other app popups that change size on their own, show at their new size as you type. Before, they could stay stretched or squeezed until they next redrew.
+- Merging two tab groups side by side, such as with Meta+W, keeps their tab strip solid as the tabs slide together. Before, part of the strip went see-through until the tabs settled.
 
 ## 1.3.0
 
