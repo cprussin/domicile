@@ -45,6 +45,14 @@
         "why": "Manganese's wallpaper photos, from a fixed list of Wikimedia Commons files."
       }
     },
+    "eval": {
+      "spyOn(console, \"error\")": {
+        "files": {
+          "src/useWallpapers.test.ts": 1
+        },
+        "why": "Test: bun:test's spyOn swaps console.error for a mock to check or silence what is logged, and restores it after. It runs only in this test."
+      }
+    },
     "layer": "manganese"
   },
   "private": false,
