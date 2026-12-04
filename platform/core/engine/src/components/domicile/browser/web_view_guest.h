@@ -534,6 +534,11 @@ class WebViewGuest : public mojom::WebViewGuest,
   // or nullopt for DevTools sent with none (`domicile devtools` by hand).
   void NoteAgentInput(std::optional<std::string> seat);
 
+  // Whether an agent's input, not a person's, last pressed or keyed in this
+  // page. A popup the page opens then is the agent's, and grabs none of the
+  // user's input: see content::SetDomicileAgentsPopupTest.
+  bool agent_drove_last() const { return agent_drove_last_; }
+
   // The agent seat whose input last pressed or keyed in this page, or nullopt
   // when a person's did, or an agent's with no seat named. Its copies and
   // pastes use that seat's clipboard, not the desktop's.

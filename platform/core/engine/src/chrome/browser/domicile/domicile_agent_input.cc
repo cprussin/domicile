@@ -986,6 +986,11 @@ void StartAgentInput() {
          blink::DragOperationsMask allowed) {
         return AgentSeatsInPages::Get().TakeDrag(source, data, allowed);
       }));
+  content::SetDomicileAgentsPopupTest(
+      base::BindRepeating([](content::WebContents* page) {
+        WebViewGuest* guest = WebViewGuest::FromWebContents(page);
+        return guest != nullptr && guest->agent_drove_last();
+      }));
   content::SetDomicileClipboardChooser(
       base::BindRepeating([](content::RenderFrameHost& frame) {
         return AgentSeatsInPages::Get().ClipboardFor(frame);
