@@ -211,9 +211,10 @@
         "src/components/domicile/browser/site_privacy.cc": 1,
         "src/components/domicile/browser/web_view_guest.cc": 5,
         "src/components/domicile/renderer/cosmetic_filters.cc": 1,
+        "src/components/domicile/renderer/procedural_filters/procedural_filters.js": 1,
         "src/content/browser/domicile/domicile_code_cache.cc": 1
       },
-      "why": "The engine is Chromium: it loads the pages, apps and shell the desktop shows, and its own code makes the requests the network policy lists. The guard scripts in scripts/ are CI checks that point webviews and windows at the test pages their harness serves, or at chrome:// pages. Some guards also open app windows on their harness pages (openAppWindow), or set a test element's style by a property they name at run time."
+      "why": "The engine is Chromium: it loads the pages, apps and shell the desktop shows, and its own code makes the requests the network policy lists. The guard scripts in scripts/ are CI checks that point webviews and windows at the test pages their harness serves, or at chrome:// pages. Some guards also open app windows on their harness pages (openAppWindow), or set a test element's style by a property they name at run time. The procedural cosmetic filters bind each operator's function, looked up by the rule's type in their own table of operator functions (ruleTypeToFuncMap), to its argument: a function by a key the reader can't pin."
     }
   },
   "private": true,

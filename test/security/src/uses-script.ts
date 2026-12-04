@@ -494,6 +494,11 @@ const DESCRIBES = new Set([
   "Object.getOwnPropertyDescriptors",
   "Reflect.getOwnPropertyDescriptor",
 ]);
+/**
+ * What setting a member loads: an address, HTML, or a part of an address
+ * (`a.host`) or a refresh (`meta.httpEquiv`), which nothing pins.
+ */
+type Loads = "address" | "html" | "part";
 /** What a global object is called. */
 const GLOBAL_OBJECTS = new Set(["global", "globalThis", "self", "window"]);
 /**
@@ -547,6 +552,219 @@ const ASSET =
 const PAGE = "https://pinned.invalid/a/";
 /** Schemes whose address carries its content, or the page's own. */
 const CONTENT_SCHEMES = new Set(["about:", "blob:", "data:"]);
+/**
+ * Media types a `data:` address can carry and still stay: none a frame or a
+ * stylesheet reads as a document that loads more (HTML, SVG, XML, CSS).
+ */
+const INERT_DATA =
+  /^(?:text\/plain|application\/(?:json|octet-stream)|image\/(?:avif|bmp|gif|jpeg|png|webp|x-icon|vnd\.microsoft\.icon)|(?:audio|video|font)\/[\w.-]+)?$/u;
+
+/** Whether the `data:` address `address` carries only an inert media type. */
+const inertData = (address: string): boolean => {
+  let header: string;
+  try {
+    header = decodeURIComponent(
+      address.slice("data:".length).split(",")[0] ?? "",
+    )
+      .trim()
+      .toLowerCase();
+  } catch {
+    return false;
+  }
+  return (
+    !/html|xml|svg/u.test(header) &&
+    INERT_DATA.test(header.split(";")[0]?.trim() ?? "")
+  );
+};
+
+/** Whether the one address `address` resolves on the page's own host or carries inert content. */
+const staysOne = (address: string): boolean => {
+  if (!URL.canParse(address, PAGE)) {
+    return false;
+  }
+  // A scheme of its own leaves the page whatever the page's scheme is:
+  // `https:evil.com` stays on an `https:` page but not on `domicile:`.
+  const scheme = /^([A-Za-z][\w+.-]*):/u
+    .exec(
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: URL parsers strip these.
+      address.replace(/[\t\n\r]/gu, "").replace(/^[\u0000-\u0020]+/u, ""),
+    )?.[1]
+    ?.toLowerCase();
+  if (scheme === "data") {
+    return inertData(
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: URL parsers strip these.
+      address.replace(/[\t\n\r]/gu, "").replace(/^[\u0000-\u0020]+/u, ""),
+    );
+  } else if (scheme !== undefined) {
+    return CONTENT_SCHEMES.has(`${scheme}:`);
+  }
+  return new URL(address, PAGE).host === new URL(PAGE).host;
+};
+
+/**
+ * Whether the address text `address` stays: whole, each run of it between
+ * spaces, and each run between spaces or commas: each address a list of them
+ * could hold (`srcset`'s candidates, which a comma ends after a descriptor,
+ * `ping`'s).
+ */
+const addressStays = (address: string): boolean =>
+  staysOne(address) &&
+  [/[\t\n\f\r ]+/u, /[\t\n\f\r ,]+/u].every((between) =>
+    address
+      .split(between)
+      .every(
+        (piece) => piece === "" || staysOne(piece.replace(/^,+|,+$/gu, "")),
+      ),
+  );
+
+/** Attributes whose value loads nothing: CSS, namespaces and plain text. */
+const INERT_ATTRIBUTE =
+  /^(?:alt|aria-[\w-]*|class|data-[\w-]*|dir|id|lang|role|style|title|xml:\w+|xmlns(?::\w+)?)$/u;
+/** The character references an attribute's value may use and still be read. */
+const NAMED_REFERENCES: Readonly<Record<string, string>> = {
+  amp: "&",
+  apos: "'",
+  gt: ">",
+  lt: "<",
+  quot: '"',
+};
+
+/**
+ * An attribute's value as the HTML parser reads it, its character references
+ * decoded; `undefined` for a named one other than `NAMED_REFERENCES`, whose
+ * reading depends on the parser's whole table (`&colon;`).
+ */
+const attributeValue = (raw: string): string | undefined => {
+  let known = true;
+  const value = raw.replace(
+    /&(?:#(\d+);?|#[xX]([\da-fA-F]+);?|([A-Za-z][A-Za-z\d]*)(;?))/gu,
+    (
+      whole,
+      decimal: string | undefined,
+      hex: string | undefined,
+      name: string | undefined,
+      end: string | undefined,
+    ) => {
+      if (decimal !== undefined) {
+        return codePoint(Number(decimal));
+      } else if (hex !== undefined) {
+        return codePoint(Number.parseInt(hex, 16));
+      }
+      const named =
+        end === ";" && Object.hasOwn(NAMED_REFERENCES, name ?? "")
+          ? NAMED_REFERENCES[name ?? ""]
+          : undefined;
+      if (named === undefined) {
+        known = false;
+        return whole;
+      }
+      return named;
+    },
+  );
+  return known ? value : undefined;
+};
+
+/**
+ * Whether the HTML `html` loads nothing off the page once parsed: no
+ * `http-equiv` (a refresh navigates), each attribute's value but those of
+ * `INERT_ATTRIBUTE` an address that stays, and a `srcdoc` HTML that does the
+ * same. It reads every `<` that starts a tag, even in a comment or in another
+ * attribute's value, so it reads at least each tag the parser does.
+ */
+const htmlStays = (html: string, depth = 0): boolean => {
+  if (depth > 4) {
+    return false;
+  }
+  const space = /[\t\n\f\r ]/u;
+  for (const tag of html.matchAll(/<[A-Za-z][^\t\n\f\r />]*/gu)) {
+    let at = tag.index + tag[0].length;
+    for (;;) {
+      while (at < html.length && /[\t\n\f\r /]/u.test(html[at] ?? "")) {
+        at += 1;
+      }
+      if (at >= html.length || html[at] === ">") {
+        break;
+      }
+      const nameStart = at;
+      at += 1;
+      while (at < html.length && !/[\t\n\f\r />=]/u.test(html[at] ?? "")) {
+        at += 1;
+      }
+      const name = html.slice(nameStart, at).toLowerCase();
+      while (at < html.length && space.test(html[at] ?? "")) {
+        at += 1;
+      }
+      let raw = "";
+      if (html[at] === "=") {
+        at += 1;
+        while (at < html.length && space.test(html[at] ?? "")) {
+          at += 1;
+        }
+        const quote = html[at];
+        if (quote === '"' || quote === "'") {
+          const end = html.indexOf(quote, at + 1);
+          if (end === -1) {
+            return false;
+          }
+          raw = html.slice(at + 1, end);
+          at = end + 1;
+        } else {
+          const start = at;
+          while (at < html.length && !/[\t\n\f\r >]/u.test(html[at] ?? "")) {
+            at += 1;
+          }
+          raw = html.slice(start, at);
+        }
+      }
+      if (!attributeStays(name, raw, depth)) {
+        return false;
+      }
+    }
+  }
+  return true;
+};
+
+/** Whether the attribute `name`, written `raw` in HTML, loads nothing off the page. */
+const attributeStays = (name: string, raw: string, depth: number): boolean => {
+  if (name === "http-equiv") {
+    return false;
+  } else if (INERT_ATTRIBUTE.test(name)) {
+    return true;
+  }
+  const value = attributeValue(raw);
+  if (value === undefined) {
+    return false;
+  }
+  return name === "srcdoc" ? htmlStays(value, depth + 1) : addressStays(value);
+};
+/** The parts of an address its own setters change: never pinned. */
+const ADDRESS_PARTS = new Set([
+  "host",
+  "hostname",
+  "httpEquiv",
+  "port",
+  "protocol",
+]);
+/**
+ * Methods that load an address or HTML they're given, on some object: what a
+ * call by a key the tree can't pin, or a descriptor read, could reach.
+ */
+const LOAD_METHODS = new Set([
+  "assign",
+  "execCommand",
+  "navigate",
+  "open",
+  "openApp",
+  "openPrivate",
+  "replace",
+  "setAttribute",
+  "setAttributeNS",
+  "write",
+  "writeln",
+  ...PARSES_HTML.keys(),
+]);
+/** `execCommand` commands that insert HTML or an address. */
+const LOADING_COMMANDS = new Set(["createlink", "inserthtml", "insertimage"]);
 /** Names of a page's other windows, each with its own `location` and `open`. */
 const WINDOWS = new Set([
   "contentWindow",
@@ -586,6 +804,8 @@ const PLAIN_MAKERS = new Set([
   "Uint32Array",
   "Uint8Array",
   "Uint8ClampedArray",
+  "URL",
+  "URLSearchParams",
   "WeakMap",
 ]);
 /** Operators whose result is a number or a boolean, never a name or address. */
@@ -1512,6 +1732,47 @@ export const scriptUses = (path: string, text: string): Use[] => {
   };
 
   /**
+   * Whether `node` is a name bound and never read: the file's text holds it
+   * once, as `_old` in `const { [key]: _old, ...others } = o`.
+   */
+  const unread = (node: Node | undefined): boolean => {
+    const bare = unwrap(node);
+    if (bare?.type !== "Identifier" || /\\u/u.test(text)) {
+      // A name can be written with escapes (`\u005fold`), which no text
+      // search finds.
+      return false;
+    }
+    const name = nameOf(bare).replace(/[$]/gu, "\\$&");
+    return (
+      text.match(new RegExp(`(?<![\\w$])${name}(?![\\w$])`, "gu"))?.length === 1
+    );
+  };
+
+  /**
+   * Whether `node` reads a method by a key the tree can't pin that could be
+   * one that loads: `host[k]`, or a `const` bound once to one.
+   */
+  const anyMethod = (node: Node | undefined, depth = 0): boolean => {
+    const bare = unwrap(node);
+    if (bare?.type === "Identifier" && depth < 8) {
+      return anyMethod(file.constant(nameOf(bare)), depth + 1);
+    }
+    return (
+      bare?.type === "MemberExpression" &&
+      bare.computed === true &&
+      memberName(bare) === undefined &&
+      mayName(child(bare, "object"), child(bare, "property"), loadMethods)
+    );
+  };
+
+  /** Every method that loads an address or HTML on some object. */
+  const loadMethods: ReadonlySet<string> = new Set([
+    ...LOAD_METHODS,
+    ...HOST_OPENS,
+    ...BROWSER_OPENS,
+  ]);
+
+  /**
    * Whether `node`, an address, is one the reader pins to the page: a string
    * that resolves on the page's own host or carries its content, or a file of
    * the package imported for its address (`import icon from "./icon.svg"`)
@@ -1529,19 +1790,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
       return true;
     }
     const address = stringOf(bare);
-    if (address === undefined || !URL.canParse(address, PAGE)) {
-      return false;
-    }
-    // A scheme of its own leaves the page whatever the page's scheme is:
-    // `https:evil.com` stays on an `https:` page but not on `domicile:`.
-    const scheme = /^([A-Za-z][\w+.-]*):/u.exec(
-      // biome-ignore lint/suspicious/noControlCharactersInRegex: URL parsers strip these.
-      address.replace(/[\t\n\r]/gu, "").replace(/^[\u0000-\u0020]+/u, ""),
-    )?.[1];
-    if (scheme !== undefined) {
-      return CONTENT_SCHEMES.has(`${scheme.toLowerCase()}:`);
-    }
-    return new URL(address, PAGE).host === new URL(PAGE).host;
+    return address !== undefined && addressStays(address);
   };
 
   /**
@@ -1567,15 +1816,49 @@ export const scriptUses = (path: string, text: string): Use[] => {
     );
   };
 
-  /** Whether `value`, set to load `kind` by `operator`, is pinned to the page. */
+  /**
+   * Whether `value`, set to load `kind` by `operator`, is pinned to the page:
+   * an address that stays, or HTML whose every address does. A part of an
+   * address (`a.host`) never is: it moves whatever address is there.
+   */
   const pinned = (
-    kind: "address" | "html",
+    kind: Loads,
     value: Node | undefined,
     operator = "=",
-  ): boolean =>
-    operator === "=" &&
-    (isNumeric(value) ||
-      (kind === "html" ? stringOf(value) !== undefined : stays(value)));
+  ): boolean => {
+    if (operator !== "=" || kind === "part") {
+      return false;
+    } else if (isNumeric(value)) {
+      return true;
+    } else if (kind === "html") {
+      const html = stringOf(value);
+      return html !== undefined && htmlStays(html);
+    }
+    return stays(value);
+  };
+
+  /**
+   * Whether `key`, a computed key the tree doesn't pin, could name a member
+   * that loads on `object`: any, unless `object` is a plain value of the
+   * file's own, the key a number, or a template whose text rules them out.
+   */
+  const mayName = (
+    object: Node | undefined,
+    key: Node | undefined,
+    names: Iterable<string>,
+  ): boolean => {
+    const start = builtString(key) ? leadingText(key) : undefined;
+    const symbol = pathOf(key);
+    return !(
+      isOwnLiteral(object) ||
+      isNumeric(key) ||
+      // `x[Symbol.iterator]`: a symbol, never a name.
+      (symbol?.length === 2 && symbol[0] === "Symbol" && global("Symbol")) ||
+      (start !== undefined &&
+        start !== "" &&
+        ![...names].some((loads) => loads.startsWith(start)))
+    );
+  };
 
   /**
    * Whether `node` is a window other than through a binding of the file's:
@@ -1644,23 +1927,25 @@ export const scriptUses = (path: string, text: string): Use[] => {
     object: Node | undefined,
     name: string | undefined,
     key?: Node | undefined,
-  ): "address" | "html" | undefined => {
+  ): Loads | undefined => {
     if (name === undefined) {
       // A key the tree doesn't pin could name any of them
       // (`img["SRC".toLowerCase()]`), unless it is a plain object of the
       // file's own, or a template whose text already rules them all out
       // (`el[`on${name}`]`).
-      const start = builtString(key) ? leadingText(key) : undefined;
-      return isOwnLiteral(object) ||
-        isNumeric(key) ||
-        (start !== undefined &&
-          start !== "" &&
-          !isLocation(object) &&
-          ![...LOADS_ADDRESS, ...LOADS_HTML, "location"].some((loads) =>
-            loads.startsWith(start),
-          ))
-        ? undefined
-        : "address";
+      return (isLocation(object) && !isNumeric(key)) ||
+        mayName(object, key, [
+          ...LOADS_ADDRESS,
+          ...LOADS_HTML,
+          ...ADDRESS_PARTS,
+          "location",
+        ])
+        ? "address"
+        : undefined;
+    } else if (ADDRESS_PARTS.has(name)) {
+      // `a.host = "evil.com"`, `location.protocol = …`, `meta.httpEquiv =
+      // "refresh"`: an address moved part by part, or a refresh.
+      return isOwnLiteral(object) ? undefined : "part";
     } else if (
       name === "location" ||
       LOADS_ADDRESS.has(name) ||
@@ -1672,9 +1957,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
   };
 
   /** What setting `target`, an assignment's or a pattern's, loads. */
-  const loadsAt = (
-    target: Node | undefined,
-  ): "address" | "html" | undefined => {
+  const loadsAt = (target: Node | undefined): Loads | undefined => {
     const bare = unwrap(target);
     if (isLocation(bare)) {
       return "address";
@@ -1806,11 +2089,11 @@ export const scriptUses = (path: string, text: string): Use[] => {
   };
 
   /** What setting the attribute `name` loads; a name not pinned could be any. */
-  const attributeLoads = (
-    name: string | undefined,
-  ): "address" | "html" | undefined => {
+  const attributeLoads = (name: string | undefined): Loads | undefined => {
     if (name === undefined || ADDRESS_ATTRIBUTES.has(name)) {
       return "address";
+    } else if (name === "http-equiv") {
+      return "part";
     }
     return LOADS_HTML.has(name) ? "html" : undefined;
   };
@@ -1875,8 +2158,52 @@ export const scriptUses = (path: string, text: string): Use[] => {
       !stays(first)
     ) {
       network();
+    } else if (name === "execCommand") {
+      // `document.execCommand("insertImage", false, u)` once `designMode`
+      // is on.
+      const command = stringOf(first)?.toLowerCase();
+      const kind = command === "inserthtml" ? "html" : "address";
+      if (
+        command === undefined ||
+        (LOADING_COMMANDS.has(command) && !pinned(kind, args[2]))
+      ) {
+        network();
+      }
+    } else if (anyMethod(callee)) {
+      // `host[k](u)`, `img[k]("src", u)`, `const f = host[k]; f(u)`: a
+      // method by a key the tree can't pin could be any that loads.
+      network();
+    } else if (DESCRIBES.has(named) && global(named.split(".")[0] ?? "")) {
+      described(node, named);
     } else if (WRITES.has(named) && global(named.split(".")[0] ?? "")) {
       written(node, named);
+    }
+  };
+
+  /**
+   * Uses a descriptor read makes: a setter or a method that loads, taken off
+   * its object to be called another way:
+   * `Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src").set`.
+   */
+  const described = (node: Node, named: string) => {
+    const [target, key] = children(node, "arguments");
+    const name = stringOf(key);
+    let loads: boolean;
+    if (named === "Object.getOwnPropertyDescriptors") {
+      loads = !isOwnLiteral(target);
+    } else if (name === undefined) {
+      loads = mayName(target, key, [
+        ...loadMethods,
+        ...LOADS_ADDRESS,
+        ...LOADS_HTML,
+        ...ADDRESS_PARTS,
+        "location",
+      ]);
+    } else {
+      loads = loadsBy(target, name) !== undefined || loadMethods.has(name);
+    }
+    if (loads) {
+      uses.push({ at: node.start, key: "network" });
     }
   };
 
@@ -1895,8 +2222,20 @@ export const scriptUses = (path: string, text: string): Use[] => {
     );
     return (
       name === "browser" ||
+      // `const { openBrowserWindow } = host`, `const { write } = document`,
+      // `const { setAttribute } = img`: a method that loads, off any object.
+      name === "setAttribute" ||
+      name === "setAttributeNS" ||
+      name === "write" ||
+      name === "writeln" ||
+      name === "execCommand" ||
+      PARSES_HTML.has(name) ||
+      HOST_OPENS.has(name) ||
+      (BROWSER_OPENS.has(name) && isBrowser(source)) ||
+      ((name === "assign" || name === "replace") && isLocation(source)) ||
+      (name === "navigate" && isNavigation(source)) ||
       (["location", "navigation", "open"].includes(name) &&
-        (isWindow(source) || isDocument(source)))
+        (isWindow(source) || isDocument(source) || isPrototype(source)))
     );
   };
 
@@ -1939,9 +2278,44 @@ export const scriptUses = (path: string, text: string): Use[] => {
    * `navigate`, or the SDK's `browser`. A reader can't follow what is then
    * done with it.
    */
+  /**
+   * Whether the value read at `place` is a function handed on to be called
+   * another way: `.call`/`.apply`/`.bind` read off it, or `Reflect.apply`.
+   */
+  const handsOnValue = (place: Place): boolean => {
+    const { key, parent } = place;
+    if (parent?.type === "MemberExpression" && key === "object") {
+      return ["apply", "bind", "call"].includes(memberName(parent) ?? "");
+    }
+    return (
+      parent?.type === "CallExpression" &&
+      key === "arguments" &&
+      globalNamed(pathOf(child(parent, "callee")) ?? []) === "Reflect.apply" &&
+      global("Reflect")
+    );
+  };
+
   const handsOnLoading = (node: Node, place: Place): boolean => {
+    const path = pathOf(node);
     if (onlyTypeOf(place) || isWritten(place)) {
       return false;
+    } else if (
+      path !== undefined &&
+      globalNamed(path) === "Audio" &&
+      isGlobal(node, path, "Audio") &&
+      !(place.parent?.type === "TSEnumMember" && place.key === "id")
+    ) {
+      // `const A = Audio`, `Reflect.construct(Audio, [u])`: what loads its
+      // argument, handed on to be made another way.
+      return (
+        !(place.parent?.type === "NewExpression" && place.key === "callee") &&
+        !isMemberObject(place) &&
+        !onlyCompared(place) &&
+        !(
+          place.parent?.type === "BinaryExpression" &&
+          stringField(place.parent, "operator") === "instanceof"
+        )
+      );
     } else if (
       (isLocation(node) || isNavigation(node)) &&
       (unwrap(node)?.type === "Identifier" ||
@@ -1953,7 +2327,10 @@ export const scriptUses = (path: string, text: string): Use[] => {
       return !isCallee(place);
     }
     const bare = unwrap(node);
-    if (bare?.type !== "MemberExpression") {
+    if (bare?.type === "Identifier") {
+      // `const f = host[k]; f.call(host, u)`.
+      return handsOnValue(place) && anyMethod(bare);
+    } else if (bare?.type !== "MemberExpression") {
       return false;
     }
     const name = memberName(bare);
@@ -1966,11 +2343,17 @@ export const scriptUses = (path: string, text: string): Use[] => {
         // a method that loads, handed on to be called another way.
         name === "setAttribute" ||
         name === "setAttributeNS" ||
+        name === "execCommand" ||
         (name !== undefined && PARSES_HTML.has(name)) ||
         (name !== undefined && HOST_OPENS.has(name)) ||
+        // `Document.prototype.write.call(document, h)`,
+        // `Window.prototype.open.call(window, u)`.
         ((name === "write" || name === "writeln" || name === "open") &&
-          isDocument(object))) &&
+          (isDocument(object) || isPrototype(object)))) &&
         !isCallee(place)) ||
+      // `host[k].call(host, u)`: a method by a key the
+      // tree can't pin, handed on.
+      (!isCallee(place) && handsOnValue(place) && anyMethod(bare)) ||
       // Any object's `browser`, since the desktop can have any name, but
       // only tested: `if (window.browser)`, `w.browser ? a : b`.
       (name === "browser" && !isMemberObject(place) && !onlyTested(place))
@@ -2845,8 +3228,12 @@ export const scriptUses = (path: string, text: string): Use[] => {
       case "NewExpression":
         call(node);
         if (
-          pathOf(child(node, "callee"))?.join(".") === "Audio" &&
-          global("Audio") &&
+          globalNamed(pathOf(child(node, "callee")) ?? []) === "Audio" &&
+          isGlobal(
+            child(node, "callee"),
+            pathOf(child(node, "callee")) ?? [],
+            "Audio",
+          ) &&
           children(node, "arguments").length > 0 &&
           !stays(children(node, "arguments")[0])
         ) {
@@ -3059,10 +3446,27 @@ export const scriptUses = (path: string, text: string): Use[] => {
           uses.push({ at: node.start, key: "network" });
         } else if (
           place.parent?.type === "ObjectPattern" &&
-          node.computed !== true &&
           destructuresLoading(
-            stringField(child(node, "key"), "name") ?? "",
+            (node.computed === true
+              ? stringOf(child(node, "key"))
+              : stringField(child(node, "key"), "name")) ?? "",
             place.grand,
+          )
+        ) {
+          // `const { location } = window`: what loads addresses, handed on.
+          uses.push({ at: node.start, key: "network" });
+        } else if (
+          place.parent?.type === "ObjectPattern" &&
+          node.computed === true &&
+          stringOf(child(node, "key")) === undefined &&
+          !unread(child(node, "value")) &&
+          mayName(
+            child(
+              place.grand,
+              place.grand?.type === "AssignmentExpression" ? "right" : "init",
+            ),
+            child(node, "key"),
+            [...loadMethods, "browser", "location", "navigation"],
           )
         ) {
           // `const { location } = window`: what loads addresses, handed on.
