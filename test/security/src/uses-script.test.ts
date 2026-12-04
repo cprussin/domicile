@@ -213,6 +213,7 @@ describe(scriptUses, () => {
           'Bun.$`git${"-x"} hi`;',
           'Bun.$`${"./git-x"} hi`;',
           'Bun.$`git ${"a"}x`;',
+          "await Bun.$`git\\t/x`.text();",
           "await bun.$`sh -c x`;",
           "await globalThis.Bun.$`sh -c x`;",
           "await bun.$`git status`;",
@@ -221,7 +222,7 @@ describe(scriptUses, () => {
         ].join("\n"),
       ).filter((use) => use.startsWith("programs")),
     ).toEqual([
-      ...Array.from({ length: 8 }, () => "programs {}"),
+      ...Array.from({ length: 9 }, () => "programs {}"),
       "programs sh",
       "programs sh",
       "programs git",

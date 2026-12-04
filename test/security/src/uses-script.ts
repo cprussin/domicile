@@ -72,6 +72,18 @@ const cooked = (element: Node | undefined): string | undefined => {
     : undefined;
 };
 
+/** Whether a template part holds no escape, so its raw text is its cooked. */
+const unescaped = (element: Node | undefined): boolean => {
+  const value = element?.value;
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "raw" in value &&
+    typeof value.raw === "string" &&
+    !value.raw.includes("\\")
+  );
+};
+
 /** An identifier's name, which every one has. */
 const nameOf = (node: Node | undefined): string => {
   const name = stringField(node, "name");
@@ -1774,7 +1786,11 @@ export const scriptUses = (
    * stand alone, or be read (`.text()`) where it is written.
    */
   const shellProgram = (quasi: Node | undefined, place: Place) => {
-    const parts = children(quasi, "quasis").map((part) => cooked(part));
+    // Bun's shell reads the raw text, where `\t` is a `t`: a part with an
+    // escape reads apart from its cooked text, so isn't pinned.
+    const parts = children(quasi, "quasis").map((part) =>
+      unescaped(part) ? cooked(part) : undefined,
+    );
     const expressions = children(quasi, "expressions");
     const apart = expressions.every((part, i) => {
       const bare = unwrap(part);
