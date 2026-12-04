@@ -19,7 +19,13 @@ const packageJson = z.looseObject({
 });
 
 const cargoToml = z.looseObject({
-  lib: z.looseObject({ "proc-macro": z.boolean().optional() }).optional(),
+  // Cargo takes the old `proc_macro` spelling too.
+  lib: z
+    .looseObject({
+      proc_macro: z.boolean().optional(),
+      "proc-macro": z.boolean().optional(),
+    })
+    .optional(),
   package: z.looseObject({ build: z.unknown().optional() }).optional(),
 });
 
@@ -145,6 +151,7 @@ const cargoTomlFindings = (file: ChangedContent): Finding[] => {
     return JSON.stringify([
       manifest.package?.build,
       manifest.lib?.["proc-macro"],
+      manifest.lib?.proc_macro,
     ]);
   };
   return build(file.before) === build(file.after)
