@@ -580,4 +580,105 @@ describe(scriptUses, () => {
   it("throws on a file it can't parse, rather than read nothing", () => {
     expect(() => read("const = ;")).toThrow("a.ts doesn't parse");
   });
+  it("treats bindings that emit nothing as the globals they name", () => {
+    expect(
+      read(
+        [
+          "declare const process: any;",
+          'process.getBuiltinModule("node:child_process");',
+          'import type require from "./t";',
+          'import { type Bun } from "./t";',
+          'require("node:child_process");',
+          "Bun.spawn(['ls']);",
+          "declare function eval(s: string): void;",
+          "eval(s);",
+          "namespace Function { export type X = 1; }",
+          "Function(s);",
+          "namespace fetch { export const x = 1; }",
+          "fetch(u);",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "programs {}",
+      "programs {}",
+      "programs ls",
+      "eval eval(s)",
+      "eval namespace Function { export type X = 1; }",
+      "eval Function(s)",
+    ]);
+  });
+
+  it("reads Function through a constructor however it is reached", () => {
+    expect(
+      read(
+        [
+          "fn.constructor.call(null, s);",
+          "const { constructor: F } = fn;",
+          "const g = ({ constructor: G }) => G;",
+          'Reflect.get(fn, "constructor");',
+          'const k = "constructor";',
+          "Object.getOwnPropertyDescriptor(proto, k);",
+          "x.constructor.prototype;",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "eval fn.constructor.call(null, s)",
+      "eval constructor: F",
+      "eval constructor: G",
+      'eval Reflect.get(fn, "constructor")',
+      "eval Object.getOwnPropertyDescriptor(proto, k)",
+    ]);
+  });
+
+  it("reads this and arguments as the CommonJS wrapper gives them", () => {
+    const code = "function f() { return this; }\nf().process;\n";
+    for (const path of ["a.cts", "a.cjs", "a.ts", "a.jsx"]) {
+      expect(read(code, path)).toEqual(["globals return this;"]);
+    }
+    expect(read(code, "a.mts")).toEqual([]);
+    expect(read(`"use strict";\n${code}`, "a.ts")).toEqual([]);
+    expect(read(`export {};\n${code}`, "a.ts")).toEqual([]);
+    expect(
+      read(
+        [
+          'arguments[1]("node:child_process");',
+          "(() => arguments[1])();",
+          "function g() { return arguments[0]; }",
+        ].join("\n"),
+        "a.cjs",
+      ),
+    ).toEqual(["eval arguments[1]", "eval arguments[1]"]);
+  });
+
+  it("reads process.execve as starting any program", () => {
+    expect(
+      read(
+        [
+          'process.execve("/bin/sh", ["sh"]);',
+          'import { execve } from "node:process";',
+          "execve(p);",
+        ].join("\n"),
+      ),
+    ).toEqual(["programs {}", "programs {}"]);
+  });
+
+  it("reads import attributes that run a file as code", () => {
+    expect(
+      read(
+        [
+          'import a from "./a.json" with { type: "json" };',
+          'import "./p.txt" with { type: "ts" };',
+          'export * from "./q.txt" with { type: "js" };',
+          'await import("./c.toml", { with: { type: "toml" } });',
+          'await import("./p.txt", { with: { type: "tsx" } });',
+          'await import("./p.txt", options);',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      'eval import "./p.txt" with { type: "ts" };',
+      'eval export * from "./q.txt" with { type: "js" };',
+      'eval import("./p.txt", { with: { type: "tsx" } })',
+      'eval import("./p.txt", options)',
+    ]);
+  });
 });
