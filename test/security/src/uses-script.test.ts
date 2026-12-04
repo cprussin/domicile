@@ -484,13 +484,19 @@ describe(scriptUses, () => {
   });
 
   it("reads this and arguments as the CommonJS wrapper gives them", () => {
-    const code = "function f() { return this; }\nf().process;\n";
+    // An object literal's method: the global object only when sloppy.
+    const code = "const o = { m() { return this; } };\n(0, o.m)().process;\n";
     for (const path of ["a.cts", "a.cjs", "a.ts", "a.jsx"]) {
       expect(read(code, path)).toEqual(["globals return this;"]);
     }
     expect(read(code, "a.mts")).toEqual([]);
     expect(read(`"use strict";\n${code}`, "a.ts")).toEqual([]);
     expect(read(`export {};\n${code}`, "a.ts")).toEqual([]);
+    // A plain function's: in any file, since `setTimeout` and a window's
+    // listeners call it with the window.
+    expect(read("export {};\nfunction f() { return this; }", "a.mts")).toEqual([
+      "globals return this;",
+    ]);
     expect(
       read(
         [
@@ -632,13 +638,13 @@ describe(scriptUses, () => {
       read(
         [
           'import { v } from "./t";',
-          "function f() { return this; }",
+          "const o = { m() { return this; } };",
           "module.exports = {};",
         ].join("\n"),
       ),
     ).toEqual(["globals return this;"]);
     expect(
-      read(['import "./t";', "function f() { return this; }"].join("\n")),
+      read(['import "./t";', "const o = { m() { return this; } };"].join("\n")),
     ).toEqual([]);
   });
 
@@ -741,9 +747,8 @@ describe(scriptUses, () => {
       ),
     ).toEqual([
       "eval Object.prototype.valueOf",
-      "eval Object.prototype",
+      'eval Object.defineProperty(Object.prototype, "zz", d)',
       "eval Object.getPrototypeOf(x).zz",
-      "eval Object.getPrototypeOf(x)",
       "eval x.__proto__",
       "eval Object.setPrototypeOf",
       "eval prototype: r",
@@ -784,6 +789,54 @@ describe(scriptUses, () => {
       "eval new Error().stack[0].getFunction",
       "eval s.getThis",
       'eval k = "prepareStackTrace"',
+    ]);
+  });
+
+  it("follows a name bound to a prototype", () => {
+    expect(
+      read(
+        [
+          "export {};",
+          "const proto = Object.getPrototypeOf(control) as object;",
+          'Object.getOwnPropertyDescriptor(proto, "value");',
+          "proto === Object.prototype;",
+          'Object.defineProperty(proto, "zz", d);',
+          "let p = proto;",
+          "p = Object.getPrototypeOf(p);",
+          "p.zz = f;",
+          "use(p);",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      'eval Object.defineProperty(proto, "zz", d)',
+      "eval p.zz",
+      "eval use(p)",
+    ]);
+  });
+
+  it("reads a write to the global object, a bun: module and a window by the DOM", () => {
+    expect(
+      read(
+        [
+          'import { getProtectedObjects } from "bun:jsc";',
+          "getProtectedObjects();",
+          "globalThis.zz = function () { return this; };",
+          "window.zz = f;",
+          "globalThis.ok = () => 1;",
+          'window.name = "x";',
+          "document.defaultView;",
+          "frame.contentWindow;",
+          "window.opener;",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "eval getProtectedObjects()",
+      "globals globalThis.zz = function () { return this; }",
+      "globals return this;",
+      "globals window.zz = f",
+      "globals document.defaultView",
+      "globals frame.contentWindow",
+      "globals window.opener",
     ]);
   });
 });
