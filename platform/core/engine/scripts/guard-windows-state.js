@@ -79,18 +79,131 @@ export const HostShell = (_root, desktop) => {
     );
   }
 
+  // What the name being checked heard. Its on<name> handler is `markHeard`,
+  // a function of this file's, set by its own name: a computed name could
+  // set any of the desktop's members.
+  let heard = { handler: false, listener: false };
+  const markHeard = () => {
+    heard.handler = true;
+  };
+  const setHandler = {
+    appearancechanged: (on) => {
+      host.onappearancechanged = on ? markHeard : null;
+    },
+    browsermemoryshort: (on) => {
+      host.onbrowsermemoryshort = on ? markHeard : null;
+    },
+    browserprofileschanged: (on) => {
+      host.onbrowserprofileschanged = on ? markHeard : null;
+    },
+    browserwindowschanged: (on) => {
+      host.onbrowserwindowschanged = on ? markHeard : null;
+    },
+    castsinkschanged: (on) => {
+      host.oncastsinkschanged = on ? markHeard : null;
+    },
+    clipboardchanged: (on) => {
+      host.onclipboardchanged = on ? markHeard : null;
+    },
+    compositorreplaced: (on) => {
+      host.oncompositorreplaced = on ? markHeard : null;
+    },
+    configoverrides: (on) => {
+      host.onconfigoverrides = on ? markHeard : null;
+    },
+    displayschanged: (on) => {
+      host.ondisplayschanged = on ? markHeard : null;
+    },
+    downloadschanged: (on) => {
+      host.ondownloadschanged = on ? markHeard : null;
+    },
+    extensioncommandpressed: (on) => {
+      host.onextensioncommandpressed = on ? markHeard : null;
+    },
+    extensioncommandschanged: (on) => {
+      host.onextensioncommandschanged = on ? markHeard : null;
+    },
+    extensionpopuprequested: (on) => {
+      host.onextensionpopuprequested = on ? markHeard : null;
+    },
+    extensionschanged: (on) => {
+      host.onextensionschanged = on ? markHeard : null;
+    },
+    focusedwindowchanged: (on) => {
+      host.onfocusedwindowchanged = on ? markHeard : null;
+    },
+    focusrequested: (on) => {
+      host.onfocusrequested = on ? markHeard : null;
+    },
+    gesture: (on) => {
+      host.ongesture = on ? markHeard : null;
+    },
+    idlechanged: (on) => {
+      host.onidlechanged = on ? markHeard : null;
+    },
+    installedextensionschanged: (on) => {
+      host.oninstalledextensionschanged = on ? markHeard : null;
+    },
+    lockedchanged: (on) => {
+      host.onlockedchanged = on ? markHeard : null;
+    },
+    modifierschanged: (on) => {
+      host.onmodifierschanged = on ? markHeard : null;
+    },
+    notificationschanged: (on) => {
+      host.onnotificationschanged = on ? markHeard : null;
+    },
+    pictureinpicturevideoschanged: (on) => {
+      host.onpictureinpicturevideoschanged = on ? markHeard : null;
+    },
+    portalrequests: (on) => {
+      host.onportalrequests = on ? markHeard : null;
+    },
+    seatschanged: (on) => {
+      host.onseatschanged = on ? markHeard : null;
+    },
+    shadereffectlost: (on) => {
+      host.onshadereffectlost = on ? markHeard : null;
+    },
+    shelloptionschanged: (on) => {
+      host.onshelloptionschanged = on ? markHeard : null;
+    },
+    shortcut: (on) => {
+      host.onshortcut = on ? markHeard : null;
+    },
+    shortcutrelease: (on) => {
+      host.onshortcutrelease = on ? markHeard : null;
+    },
+    system: (on) => {
+      host.onsystem = on ? markHeard : null;
+    },
+    themechanged: (on) => {
+      host.onthemechanged = on ? markHeard : null;
+    },
+    traychanged: (on) => {
+      host.ontraychanged = on ? markHeard : null;
+    },
+    windowschanged: (on) => {
+      host.onwindowschanged = on ? markHeard : null;
+    },
+    windowsthemechanged: (on) => {
+      host.onwindowsthemechanged = on ? markHeard : null;
+    },
+  };
   const missing = EVENT_NAMES.flatMap((name) => {
-    const heard = { handler: false, listener: false };
+    const set = setHandler[name];
+    if (set === undefined) {
+      throw new Error(`guard-windows-state: no on${name} setter for ${name}`);
+    }
+    heard = { handler: false, listener: false };
     const listener = () => {
       heard.listener = true;
     };
     host.addEventListener(name, listener);
-    host[`on${name}`] = () => {
-      heard.handler = true;
-    };
+    set(true);
     host.dispatchEvent(new Event(name));
     host.removeEventListener(name, listener);
-    host[`on${name}`] = null;
+    set(false);
     return [
       ...(heard.listener ? [] : [name]),
       ...(heard.handler ? [] : [`on${name}`]),
