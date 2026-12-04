@@ -321,6 +321,22 @@ describe("cppUses and gnUses on renames the build makes", () => {
     ]);
   });
 
+  it("reads Chromium's child process launchers and command prefixes", () => {
+    expect(
+      shown(
+        cppUses(
+          "a.cc",
+          [
+            'void f(base::CommandLine* c) { c->AppendSwitchASCII(switches::kRendererCmdPrefix, "sh"); }',
+            'void g(base::CommandLine* c) { c->AppendSwitchASCII("utility-cmd-prefix", "sh"); }',
+            "void h() { BrowserChildProcessHost::Create(t, d, m); }",
+            "void i() { for (BrowserChildProcessHostIterator it; !it.Done(); ++it) {} }",
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual(["programs {}", "programs {}", "programs {}"]);
+  });
+
   it("reads GLib's, NSPR's and Chromium's starters and loaders by any name", () => {
     expect(
       shown(

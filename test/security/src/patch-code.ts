@@ -5,15 +5,109 @@
  * readers see only files in this repository, so the code inside a patch is
  * read here, file by file, the way `git apply` reads it.
  */
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ChangedContent } from "./changed-content";
+import type { ChangedFile } from "./changed-file";
 import type { Finding } from "./finding";
+import { runCommand } from "./run-command";
 import { readerOf } from "./uses";
 
+/** The series' patches: regular `.patch` files at the top of `patches/`. */
+export const SERIES = new Bun.Glob("platform/core/engine/patches/*.patch");
+
+const PATCHES = "platform/core/engine/patches/";
+
 /**
- * Every `.patch` file under the series, at any depth: `scripts/apply.sh`
- * applies what `find patches -name '*.patch'` lists.
+ * Holds anything under `patches/` other than a top-level `.patch` file.
+ * `scripts/apply.sh` hands `git am` whatever `find patches -name '*.patch'`
+ * lists, and `git am` reads a directory by that name as a Maildir
+ * (`0300-x.patch/cur/1`), so a patch can hide below one.
  */
-export const SERIES = new Bun.Glob("platform/core/engine/patches/**/*.patch");
+export const seriesLayoutFindings = (
+  files: readonly ChangedFile[],
+): Finding[] =>
+  files
+    .flatMap(({ oldPath, path }) => [
+      path,
+      ...(oldPath === undefined ? [] : [oldPath]),
+    ])
+    .filter((path) => path.startsWith(PATCHES) && !SERIES.match(path))
+    .map((path) => ({
+      path,
+      rule: "engine-patch-code",
+      why: "It is in the engine's patch series but is not a top-level .patch file, which git am may still apply (a .patch directory is read as a Maildir).",
+    }));
+
+/**
+ * The patch text `git am` applies from mail `text`: each message split out
+ * with `git mailsplit` and decoded with `git mailinfo`, as `git am` does,
+ * so a quoted-printable, base64 or format=flowed body is read as the diff
+ * it decodes to, not as its encoding.
+ */
+export const mailedPatch = async (text: string): Promise<string> => {
+  const directory = await mkdtemp(join(tmpdir(), "gate-patch-"));
+  try {
+    const mail = join(directory, "mail");
+    const split = join(directory, "split");
+    await writeFile(mail, text);
+    await mkdir(split);
+    await runCommand(["git", "mailsplit", `-o${split}`, mail]);
+    const patches: string[] = [];
+    for (const message of (await readdir(split)).sort()) {
+      const patch = join(directory, `${message}.patch`);
+      // `git am --keep-non-patch` runs mailinfo with -b; -u re-encodes to UTF-8.
+      await runCommand(
+        ["git", "mailinfo", "-b", "-u", join(directory, "msg"), patch],
+        await readFile(join(split, message), "utf8"),
+      );
+      patches.push(await readFile(patch, "utf8"));
+    }
+    return patches.join("\n");
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+};
+
+/**
+ * `files` with each side's text replaced by the patch `git am` reads from
+ * it. A side `git` can't read as mail reads as text no diff can be found in,
+ * so the change is held as unreadable.
+ */
+export const decodedSeries = async (
+  files: readonly ChangedContent[],
+): Promise<ChangedContent[]> =>
+  Promise.all(
+    files.map(async ({ after, before, path }) => {
+      const decode = async (text: string | undefined) => {
+        if (text === undefined) {
+          return undefined;
+        }
+        try {
+          return await mailedPatch(text);
+        } catch {
+          return UNREADABLE;
+        }
+      };
+      const [was, is] = await Promise.all([decode(before), decode(after)]);
+      return {
+        path,
+        ...(was === undefined ? {} : { before: was }),
+        ...(is === undefined ? {} : { after: is }),
+      };
+    }),
+  );
+
+/** What a side of a patch git can't read as mail reads as: one unparsed file. */
+const UNREADABLE = "diff --git ?\n";
 
 /** One file a patch edits, as `git apply` reads it. */
 export type PatchedFile = {
@@ -89,6 +183,14 @@ export const patchedFiles = (text: string): PatchedFile[] => {
   while (index < lines.length) {
     const line = lines[index] ?? "";
     const git = /^diff --git (\S+|"[^"]*") (\S+|"[^"]*")\s*$/u.exec(line);
+    if (git === null && line.startsWith("diff --git ")) {
+      // Names the parser can't split (a space in a name): held whole.
+      const file = start();
+      file.target = line;
+      file.headers.push(line);
+      index += 1;
+      continue;
+    }
     if (git !== null) {
       const file = start();
       name(file, git[1] ?? "", false);
@@ -148,9 +250,27 @@ export const patchedFiles = (text: string): PatchedFile[] => {
     }
     index += 1;
   }
-  return files.flatMap(({ paths, target, added, headers }) =>
-    target === undefined ? [] : [{ added, headers, paths: [...paths], target }],
-  );
+  return files.flatMap(({ paths, target, added, headers }) => {
+    if (target === undefined) {
+      return [];
+    }
+    // Two names without a rename or copy: git may edit either (an old name
+    // that is a prefix of the new one wins), so the section is held.
+    const renamed = headers.some((header) =>
+      /^(?:rename|copy) (?:from|to) /u.test(header),
+    );
+    return [
+      {
+        added,
+        headers:
+          paths.size > 1 && !renamed
+            ? [...headers, `names ${[...paths].join(" ")}`]
+            : headers,
+        paths: [...paths],
+        target,
+      },
+    ];
+  });
 };
 
 /** Chromium's root build file: it sets which scripts GN may run, and how. */
@@ -235,7 +355,7 @@ export const patchCodeFindings = (
     ];
     if (headers.length > 0) {
       return held(
-        "It changes a Chromium file's mode, name or binary content.",
+        "It changes a Chromium file's mode, name or binary content, or names it two ways.",
         { headers, target },
       );
     }

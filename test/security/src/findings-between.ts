@@ -20,7 +20,12 @@ import type { Finding, Findings } from "./finding";
 import { hiddenTextFindings } from "./hidden-text";
 import { inPackage, packageOf } from "./package-of";
 import { packageRoots } from "./package-uses";
-import { patchCodeFindings, SERIES } from "./patch-code";
+import {
+  decodedSeries,
+  patchCodeFindings,
+  SERIES,
+  seriesLayoutFindings,
+} from "./patch-code";
 import type { Policy } from "./policy";
 import { endpointsIn } from "./policy";
 import { readPolicyAt } from "./policy-file";
@@ -88,10 +93,12 @@ export const findingsBetween = async (
     }),
   ];
   const pinned = await pinnedFiles(to, roots, policy, content);
-  const series = await changedContents(
-    from,
-    to,
-    files.filter((file) => SERIES.match(file.path)),
+  const series = await decodedSeries(
+    await changedContents(
+      from,
+      to,
+      files.filter((file) => SERIES.match(file.path)),
+    ),
   );
   return {
     held: [
@@ -119,6 +126,7 @@ export const findingsBetween = async (
           files.filter((file) => SUPPLY_CHAIN_FILES.match(file.path)),
         ),
       ),
+      ...seriesLayoutFindings(files),
       ...patchCodeFindings(series),
       ...engineFootprintFindings(
         series,

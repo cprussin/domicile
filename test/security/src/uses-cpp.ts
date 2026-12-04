@@ -49,6 +49,16 @@ const LIBRARY_STARTS =
 const startsProgram = (name: string): boolean =>
   STARTS.test(name.replace(/^_*(?:libc_)?/u, "")) || LIBRARY_STARTS.test(name);
 
+/**
+ * Chromium's ways to start a program as a child process: a switch that
+ * prefixes or replaces every child's command line (a renderer's, a
+ * utility's, the GPU's), and the hosts that launch a command line of their
+ * own. A launcher by its switch's text is in `LAUNCH_SWITCHES`.
+ */
+const CHROMIUM_LAUNCHERS =
+  /^(?:k\w*CmdPrefix|kGpuLauncher|kBrowserSubprocessPath|BrowserChildProcessHost|ChildProcessLauncher|ChildProcessLauncherHelper)$/u;
+const LAUNCH_SWITCHES = /cmd-prefix|gpu-launcher|browser-subprocess-path/u;
+
 /** Functions that load a native library: code the reader can't see. */
 const LOADS = new Set([
   "GetFunctionPointerFromNativeLibrary",
@@ -524,6 +534,17 @@ export const cppUses = (_path: string, text: string): Use[] => {
       // `main(argc, argv, envp)`, or `main(argc, argv, ...)`: the whole
       // environment as its third argument.
       uses.push({ at: node.startIndex, entry: COMPUTED, key: "env" });
+    } else if (
+      ((node.type === "identifier" ||
+        node.type === "type_identifier" ||
+        node.type === "namespace_identifier") &&
+        CHROMIUM_LAUNCHERS.test(node.text)) ||
+      (node.type === "string_content" && LAUNCH_SWITCHES.test(node.text))
+    ) {
+      // `switches::kRendererCmdPrefix`, `"utility-cmd-prefix"`,
+      // `BrowserChildProcessHost::Create(…)->Launch(…)`: Chromium starts the
+      // program they name for each child process.
+      uses.push({ at: node.startIndex, entry: COMPUTED, key: "programs" });
     } else if (
       (node.type === "identifier" ||
         node.type === "type_identifier" ||
