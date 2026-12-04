@@ -498,12 +498,41 @@ describe(scriptUses, () => {
           "function q(f) { f.call(x); f.apply(x); f.bind(); }",
           "function w() {} w.call(img, a, b);",
           "Object.prototype.hasOwnProperty.call(o, k);",
-          "o.f.bind(o); o.f.call(o, a);",
+          "p.f.bind(p); p.f.call(p, a);",
           'function e(f) { f.call({}, a); [h].forEach(f, "x"); }',
           "a.reduce((at, key) => at[key], o);",
         ].join("\n"),
       ),
     ).toEqual(Array.from({ length: 13 }, () => "network"));
+  });
+
+  it("reads what a function is under a name, and a method stored and called", () => {
+    expect(
+      read(
+        [
+          "const fe = [].forEach; fe.call([h], g, d);",
+          "const fa = Array.prototype.forEach; Reflect.apply(fa, [h], a);",
+          "function y(g) { Uint8Array.from([h], g, d); }",
+          "function z(g) { const { from } = Array; from([h], g, d); }",
+          'Object.getOwnPropertyDescriptor(o, "go").value.call(img, "src", u);',
+          'Reflect.get(o, "go").call(img, "src", u);',
+          'arr.pop().go.call(arr.pop(), "src", u);',
+          'function w() {} [w] = a; w.call(img, "src", u);',
+          'function v() {} for (v of a); v.call(img, "src", u);',
+          'img.go = pick(img, k); img.go("src", u);',
+          'class E extends HTMLElement { m() { this.#go = pick(this, k); this.#go("src", u); } }',
+          // Each passes: a descriptor's setter, a method on its own name,
+          // a plain class's or a ref's member, a method called nowhere,
+          // `Buffer.from`.
+          'Object.getOwnPropertyDescriptor(p, "value").set.call(el, "");',
+          "const q = make(); q.f.call(q, a);",
+          'class P { m() { this.#go = pick(this, k); this.#go("src", u); } }',
+          'import { useRef } from "react"; const r = useRef(null); r.current = pick(x, k); r.current();',
+          "obj.stored = pick(img, k);",
+          "Buffer.from(b, 0, n);",
+        ].join("\n"),
+      ),
+    ).toEqual(Array.from({ length: 11 }, () => "network"));
   });
 
   it("reads SVG animation values and attribute nodes", () => {

@@ -1902,28 +1902,25 @@ export const scriptUses = (path: string, text: string): Use[] => {
         const root = pathOf(bare)?.[0];
         const holder = unwrap(child(bare, "object"));
         if (
-          (self !== undefined &&
-            holder !== undefined &&
-            source(holder) === source(unwrap(self) ?? self)) ||
-          (holder?.type === "CallExpression" &&
+          (holder !== undefined && sameObject(holder, self)) ||
+          (["get", "set"].includes(name) &&
+            holder?.type === "CallExpression" &&
             DESCRIBES.has(globalNamed(pathOf(child(holder, "callee")) ?? [])))
         ) {
           // `o.f.bind(o)`: a method called on its own object, as `o.f(…)`
-          // is. `getOwnPropertyDescriptor(p, "value").set`: a descriptor's,
-          // counted there if its key loads.
+          // is. `getOwnPropertyDescriptor(p, "value").set`: a descriptor's
+          // accessor, counted there if its key loads.
           return !INVOKERS.has(name);
         }
         return (
-          !INVOKERS.has(name) &&
-          !ITERATORS.has(name) &&
-          name !== "from" &&
-          name !== "fromAsync" &&
-          // A built-in's method (`Object.prototype.hasOwnProperty`), or a
-          // method that loads, counted where it's read. Any other object's
-          // member can hold what was stored there (`o.f = img[k]`,
-          // `{ f: img[k] }`, `class { m = img[k] }`).
-          ((root !== undefined && SHARED.has(root) && global(root)) ||
-            loadMethods.has(name))
+          !passesThis(bare) &&
+          !takesThisAfter(bare) &&
+          // A built-in's method (`Object.prototype.hasOwnProperty`). Any
+          // other object's member can hold what was stored there (`o.f =
+          // img[k]`, `{ f: img[k] }`, `class { m = img[k] }`).
+          root !== undefined &&
+          SHARED.has(root) &&
+          global(root)
         );
       }
       case "Identifier": {
@@ -1934,7 +1931,9 @@ export const scriptUses = (path: string, text: string): Use[] => {
           !isLocal(bare) ||
           // A method by a key the tree can't pin, counted where it's bound.
           flowed.has(unwrap(value) ?? bare) ||
-          (file.functions.has(name) && file.boundOnce(name)) ||
+          (file.functions.has(name) &&
+            file.boundOnce(name) &&
+            !file.reassigned.has(name)) ||
           (value !== undefined &&
             depth < 8 &&
             knownFunction(value, undefined, depth + 1))
@@ -1943,18 +1942,44 @@ export const scriptUses = (path: string, text: string): Use[] => {
       case "CallExpression": {
         // `Reflect.get(img, "setAttribute")`, read as the member it names,
         // which counts where it's read if it loads.
-        const key = stringOf(children(bare, "arguments")[1]);
+        // Only off a built-in, as `o.<name>` would be.
+        const [target, keyNode] = children(bare, "arguments");
+        const key = stringOf(keyNode);
+        const root = pathOf(target)?.[0];
         return (
           globalNamed(pathOf(child(bare, "callee")) ?? []) === "Reflect.get" &&
           global("Reflect") &&
           key !== undefined &&
           !INVOKERS.has(key) &&
-          !ITERATORS.has(key)
+          !ITERATORS.has(key) &&
+          root !== undefined &&
+          SHARED.has(root) &&
+          global(root)
         );
       }
       default:
         return false;
     }
+  };
+
+  /**
+   * Whether `holder`, the object a method is read off, is the `this` it's
+   * called with, `self`: the same `this`, or the same name bound once (or
+   * a global) and never written. A
+   * call or a member can be another object each time it's read.
+   */
+  const sameObject = (holder: Node, self: Node | undefined): boolean => {
+    const other = unwrap(self);
+    if (holder.type === "ThisExpression") {
+      return other?.type === "ThisExpression";
+    }
+    return (
+      holder.type === "Identifier" &&
+      other?.type === "Identifier" &&
+      nameOf(holder) === nameOf(other) &&
+      (file.boundOnce(nameOf(holder)) || !isLocal(holder)) &&
+      !file.reassigned.has(nameOf(holder))
+    );
   };
 
   /**
@@ -2010,30 +2035,30 @@ export const scriptUses = (path: string, text: string): Use[] => {
         args.some((arg) => arg?.type === "SpreadElement"))
     ) {
       [called, self] = [child(callee, "object"), args[0]];
-      const inner = unwrap(called);
-      const innerName =
-        inner?.type === "MemberExpression" ? memberName(inner) : undefined;
-      if (
-        innerName !== undefined &&
-        (INVOKERS.has(innerName) ||
-          ITERATORS.has(innerName) ||
-          innerName === "from" ||
-          innerName === "fromAsync")
-      ) {
-        // `Array.prototype.forEach.call(list, d[k], d)`: the `this` that
-        // matters is a later argument.
-        uses.push({ at: node.start, key: "network" });
-        return;
-      }
-    } else if (
-      (named === "Array.from" || named === "Array.fromAsync") &&
-      global("Array")
-    ) {
+    } else if (resolvedOrigins(callee).some(takesThisAfter)) {
+      // `Array.from(a, f, d)`, `Uint8Array.from(…)`, `const { from } =
+      // Array; from(a, f, d)`.
       [, called, self] = args;
     } else if (name !== undefined && ITERATORS.has(name)) {
       [called, self] = args;
     }
-    if (called === undefined || plainThis(self)) {
+    if (called === undefined) {
+      return;
+    }
+    if (
+      named === "Reflect.apply" || (name !== undefined && INVOKERS.has(name))
+        ? resolvedOrigins(called).some(
+            (origin) => takesThisAfter(origin) || passesThis(origin),
+          )
+        : false
+    ) {
+      // `Array.prototype.forEach.call(list, d[k], d)`, `const fe =
+      // [].forEach; fe.call([h], d[k], d)`: the `this` that matters is a
+      // later argument.
+      uses.push({ at: node.start, key: "network" });
+      return;
+    }
+    if (plainThis(self)) {
       return;
     }
     const unknown = origins(called).filter(
@@ -2047,6 +2072,137 @@ export const scriptUses = (path: string, text: string): Use[] => {
       }
       uses.push({ at: node.start, key: "network" });
     }
+  };
+
+  /**
+   * Whether `node` is a value that is never a function: a literal, an
+   * object, array or JSX the file makes, what an operator or `new` gives, or
+   * `this`.
+   */
+  const plainValue = (node: Node | undefined): boolean => {
+    const bare = unwrap(node);
+    switch (bare?.type) {
+      case "Literal":
+      case "TemplateLiteral":
+      case "ObjectExpression":
+      case "ArrayExpression":
+      case "NewExpression":
+      case "BinaryExpression":
+      case "UnaryExpression":
+      case "UpdateExpression":
+      case "AssignmentExpression":
+      case "JSXElement":
+      case "JSXFragment":
+      case "ThisExpression":
+        return true;
+      case "Identifier":
+        return (
+          (nameOf(bare) === "undefined" && !isLocal(bare)) || isOwnLiteral(bare)
+        );
+      default:
+        return false;
+    }
+  };
+
+  /**
+   * Whether `object` is never an element: a plain value the file makes, a
+   * class's own instance (`this` in a class that extends nothing), or a
+   * React ref (`const ref = useRef(…)`).
+   */
+  const plainHolder = (object: Node | undefined): boolean => {
+    const bare = unwrap(object);
+    if (bare?.type === "ThisExpression") {
+      return file.instanceThis.has(bare);
+    }
+    const made = unwrap(
+      bare?.type === "Identifier" ? file.constant(nameOf(bare)) : undefined,
+    );
+    const maker = importOf(child(made, "callee"));
+    return (
+      isOwnLiteral(bare) ||
+      (made?.type === "CallExpression" &&
+        maker?.source === "react" &&
+        (maker.name === "useRef" || maker.name === "createRef"))
+    );
+  };
+
+  /** Whether the file calls a member by `target`'s name as a method. */
+  const calledMember = (target: Node): boolean => {
+    const property = child(target, "property");
+    const name = stringField(property, "name") ?? memberName(target) ?? "";
+    return called.has(
+      `.${property?.type === "PrivateIdentifier" ? "#" : ""}${name}`,
+    );
+  };
+
+  /**
+   * Uses a write to a named member makes when what it stores could be a
+   * method by a key the reader can't pin, however it got there (`img.go =
+   * pick(img, k)`, then `img.go("src", u)`): anything but a plain value or
+   * a function the reader knows, onto anything but a plain value the file
+   * makes.
+   */
+  const storesMethod = (node: Node) => {
+    const target = unwrap(child(node, "left"));
+    if (
+      target?.type !== "MemberExpression" ||
+      memberName(target) === undefined ||
+      plainHolder(child(target, "object")) ||
+      // `img.go = img[k]`: counted where it flows.
+      methodsIn(child(node, "right")).length > 0 ||
+      !calledMember(target)
+    ) {
+      return;
+    }
+    if (
+      resolvedOrigins(child(node, "right")).some(
+        (origin) => !plainValue(origin) && !knownFunction(origin),
+      )
+    ) {
+      uses.push({ at: node.start, key: "network" });
+    }
+  };
+
+  /**
+   * What `node`'s value can be, through `origins` and each `const` it names
+   * (`const fe = [].forEach`).
+   */
+  const resolvedOrigins = (
+    node: Node | undefined,
+    depth = 0,
+  ): (Node | undefined)[] =>
+    origins(node).flatMap((origin) => {
+      const value =
+        origin?.type === "Identifier"
+          ? file.constant(nameOf(origin))
+          : undefined;
+      return value !== undefined && depth < 8
+        ? resolvedOrigins(value, depth + 1)
+        : [origin];
+    });
+
+  /** The name `node` is read by: a member's, or a name's own. */
+  const readName = (node: Node | undefined): string | undefined =>
+    node?.type === "MemberExpression"
+      ? memberName(node)
+      : node?.type === "Identifier"
+        ? nameOf(node)
+        : undefined;
+
+  /** Whether `node` is a `from` (any array's or typed array's), whose `this` for its function comes third. */
+  const takesThisAfter = (node: Node | undefined): boolean =>
+    ["from", "fromAsync"].includes(readName(node) ?? "") &&
+    // `Buffer.from(buffer, offset, length)` takes no function.
+    !(
+      node?.type === "MemberExpression" &&
+      pathOf(node)?.join(".") === "Buffer.from" &&
+      global("Buffer")
+    );
+
+  /** Whether `node` is a method that calls a function with a `this` it's given: `call`, `forEach`. */
+  const passesThis = (node: Node | undefined): boolean => {
+    const name = readName(node) ?? "";
+    return INVOKERS.has(name) || ITERATORS.has(name);
   };
 
   /**
@@ -3819,6 +3975,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
         if (stores(child(node, "left"))) {
           flows(node, child(node, "right"));
         }
+        storesMethod(node);
         break;
       case "FunctionDeclaration":
       case "FunctionExpression":
@@ -3849,7 +4006,8 @@ export const scriptUses = (path: string, text: string): Use[] => {
       case "MemberExpression":
         objects.add(unwrap(child(node, "object")));
         member(node, place);
-        if (handsOnLoading(node, place)) {
+        // Counted already where it's called another way.
+        if (!flowed.has(node) && handsOnLoading(node, place)) {
           uses.push({ at: node.start, key: "network" });
         }
         break;
@@ -4406,6 +4564,16 @@ type FileFacts = {
   readonly exported: ReadonlySet<string>;
   /** Names a function declaration of the file binds. */
   readonly functions: ReadonlySet<string>;
+  /**
+   * Names written after they're bound: by an assignment, a pattern, a
+   * `for…in`/`for…of` or `++`.
+   */
+  readonly reassigned: ReadonlySet<string>;
+  /**
+   * Each `this` in a method of a class that extends nothing: its own plain
+   * instance, never an element.
+   */
+  readonly instanceThis: ReadonlySet<Node>;
   /** Whether every use of the array `const` `name` only reads it. */
   readonly readOnly: (name: string) => boolean;
   /** Nodes already counted, which the walk passes over. */
@@ -4431,6 +4599,7 @@ const readFile = (program: Node, path: string): FileFacts => {
   const argvs = new Set<Node | undefined>();
   const exported = new Set<string>();
   const functions = new Set<string>();
+  const reassigned = new Set<string>();
 
   const bind = (name: string) => {
     bindings.set(name, (bindings.get(name) ?? 0) + 1);
@@ -4500,6 +4669,22 @@ const readFile = (program: Node, path: string): FileFacts => {
   }
 
   const collect = (node: Node, place: Place): void => {
+    if (node.type === "AssignmentExpression") {
+      for (const name of patternNames(unwrap(child(node, "left")))) {
+        reassigned.add(name);
+      }
+    } else if (
+      (node.type === "ForInStatement" || node.type === "ForOfStatement") &&
+      child(node, "left")?.type !== "VariableDeclaration"
+    ) {
+      for (const name of patternNames(unwrap(child(node, "left")))) {
+        reassigned.add(name);
+      }
+    } else if (node.type === "UpdateExpression") {
+      for (const name of patternNames(unwrap(child(node, "argument")))) {
+        reassigned.add(name);
+      }
+    }
     if (node.type === "VariableDeclarator") {
       const id = child(node, "id");
       const kind = stringField(place.parent, "kind");
@@ -4604,6 +4789,7 @@ const readFile = (program: Node, path: string): FileFacts => {
     functions,
     globalThis: globalThisReferences(program, path),
     imports,
+    instanceThis: instanceThis(program, imports, bindings),
     locals: localReferences(program),
     readOnly: (name) =>
       !exported.has(name) &&
@@ -4612,6 +4798,7 @@ const readFile = (program: Node, path: string): FileFacts => {
           (parent?.type === "SpreadElement" && key === "argument") ||
           argvs.has(node),
       ),
+    reassigned,
     started: new Set(),
     topLevel,
     wrapperArguments: wrapperArguments(program),
@@ -4946,6 +5133,82 @@ const patternNames = (node: Node | undefined): string[] => {
   }
 };
 
+/**
+ * Globals a class can extend and still never be an element, a document or
+ * a location: what a method that loads checks its `this` is.
+ */
+const PLAIN_BASES = new Set(["Array", "Error", "EventTarget", "Map", "Set"]);
+
+/**
+ * Each `this` in a method or field of a class whose instances are never an
+ * element: one that extends nothing, a plain global (`EventTarget`), a
+ * built-in module's class (`EventEmitter` from `node:events`) or such a
+ * class of the file's own.
+ */
+const instanceThis = (
+  program: Node,
+  imports: ReadonlyMap<string, { source: string; name: string }>,
+  bindings: ReadonlyMap<string, number>,
+): ReadonlySet<Node> => {
+  const found = new Set<Node>();
+  const classes = new Map<string, Node>();
+  const declared = new Map<string, number>();
+  const gather = (node: Node, place: Place): void => {
+    if (node.type === "ClassDeclaration") {
+      const name = stringField(child(node, "id"), "name") ?? "";
+      classes.set(name, node);
+      declared.set(name, (declared.get(name) ?? 0) + 1);
+    }
+    walkChildren(node, place, gather);
+  };
+  gather(program, { key: "", parent: undefined });
+  const plain = (base: Node | undefined, depth = 0): boolean => {
+    const bare = unwrap(base);
+    if (bare === undefined) {
+      return true;
+    } else if (bare.type !== "Identifier" || depth > 8) {
+      return false;
+    }
+    const name = nameOf(bare);
+    const from = imports.get(name);
+    if (from !== undefined) {
+      return from.source === "node:events" || from.source === "events";
+    } else if (classes.has(name)) {
+      return (
+        declared.get(name) === 1 &&
+        plain(child(classes.get(name), "superClass"), depth + 1)
+      );
+    }
+    return PLAIN_BASES.has(name) && !bindings.has(name);
+  };
+  const inside = (node: Node, place: Place, own: boolean): void => {
+    if (node.type === "ThisExpression" && own) {
+      found.add(node);
+    }
+    const isClass =
+      node.type === "ClassDeclaration" || node.type === "ClassExpression";
+    walkChildren(node, place, (next, nextPlace) => {
+      let nextOwn = own;
+      if (isClass) {
+        nextOwn = plain(child(node, "superClass"));
+      } else if (
+        next.type === "FunctionDeclaration" ||
+        (next.type === "FunctionExpression" &&
+          !(
+            nextPlace.parent?.type === "MethodDefinition" &&
+            nextPlace.key === "value"
+          ))
+      ) {
+        // A plain function's `this` is whatever it's called with.
+        nextOwn = false;
+      }
+      inside(next, nextPlace, nextOwn);
+    });
+  };
+  inside(program, { key: "", parent: undefined }, false);
+  return found;
+};
+
 /** Calls `visit` on each child of `node` that holds code, not only types. */
 /**
  * Every name the program calls, by any binding of it: a callee (`f(…)`,
@@ -4957,6 +5220,13 @@ const calledNames = (program: Node): ReadonlySet<string> => {
     const bare = unwrap(node);
     if (bare?.type === "Identifier") {
       names.add(nameOf(bare));
+    } else if (bare?.type === "MemberExpression" && bare.computed !== true) {
+      // `img.go(…)`, `this.#go(…)`: a member called as a method, as `.go`
+      // or `.#go`.
+      const property = child(bare, "property");
+      names.add(
+        `.${property?.type === "PrivateIdentifier" ? "#" : ""}${stringField(property, "name") ?? ""}`,
+      );
     }
   };
   const visit = (node: Node, place: Place) => {
