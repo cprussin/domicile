@@ -739,11 +739,11 @@ export const scriptUses = (path: string, text: string): Use[] => {
     const from = importOf(callee);
     const bunFile = bunFileOf(callee);
     const hook = callee?.type === "MemberExpression" ? memberName(callee) : "";
-    if (hook === "onLoad" || hook === "onResolve" || hook === "onBeforeParse") {
+    if (isPluginHook(hook)) {
       // A bundler plugin's hook: what it answers is loaded as code.
       uses.push({ at: node.start, entry: source(node), key: "eval" });
     }
-    if (hook === "open" && children(node, "arguments").length >= 3) {
+    if (hook === "open" && opensWindow(node)) {
       // `document.open(url, name, features)`: a new window, as `open`.
       uses.push({ at: node.start, entry: source(node), key: "globals" });
     }
@@ -1111,6 +1111,13 @@ export const scriptUses = (path: string, text: string): Use[] => {
     const named = globalNamed(objectPath);
     const memberOf =
       place.parent?.type === "MemberExpression" && place.key === "object";
+    const called =
+      place.parent?.type === "CallExpression" && place.key === "callee";
+    if (!called && isPluginHook(property)) {
+      // `build.onLoad.call(build, …)`, `const h = build.onLoad`: a plugin
+      // hook reached other than by calling it, so its call isn't read.
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    }
     if (isPrototype(object) && isWritten(place)) {
       // `Object.prototype.zz = …`: see `prototypeValue`.
       uses.push({ at: node.start, entry: source(node), key: "eval" });
@@ -1523,6 +1530,13 @@ export const scriptUses = (path: string, text: string): Use[] => {
           uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
         } else if (
           place.parent?.type === "ObjectPattern" &&
+          isPluginHook(keyName(node))
+        ) {
+          // `const { onLoad } = build`: a hook taken off its object, so no
+          // call of it is read.
+          uses.push({ at: node.start, entry: source(node), key: "eval" });
+        } else if (
+          place.parent?.type === "ObjectPattern" &&
           (spellsTrap(keyName(node) ?? "") ||
             (node.computed === true &&
               spellsTrap(stringOf(child(node, "key")) ?? "")))
@@ -1589,6 +1603,19 @@ const spellsPrototype = (text: string): boolean =>
   text === "prepareStackTrace" ||
   text === "prototype" ||
   text === "setPrototypeOf";
+
+/** Whether a method is a bundler plugin's hook, whose answer is loaded. */
+const isPluginHook = (name: string | undefined): boolean =>
+  name === "onLoad" || name === "onResolve" || name === "onBeforeParse";
+
+/**
+ * Whether an `.open(…)` call may be `document.open(url, name, features)`,
+ * which opens a window: three arguments or more, or any spread.
+ */
+const opensWindow = (node: Node): boolean => {
+  const args = children(node, "arguments");
+  return args.length >= 3 || args.some((arg) => arg?.type === "SpreadElement");
+};
 
 /** Whether `text` names a process's memory file: `/proc/self/mem`, `/proc/<pid>/mem`. */
 const namesMemory = (text: string): boolean =>
