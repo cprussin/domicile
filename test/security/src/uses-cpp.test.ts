@@ -291,6 +291,66 @@ describe("cppUses and gnUses on renames the build makes", () => {
     ).toEqual(['eval cc_wrapper = "sh -c x"']);
   });
 
+  it("reads C declarations, prefixed env and start names, and libuv's and NSPR's", () => {
+    expect(
+      shown(
+        cppUses(
+          "a.cc",
+          [
+            'extern "C" int __libc_system(const char*);',
+            'extern "C" { char* __libc_secure_getenv(const char*); }',
+            'extern "C" { EXPORT Id\ndomicile_own(int a); }',
+            'void f() { __libc_system("id"); __libc_secure_getenv("HOME"); }',
+            'void g() { uv_os_getenv("A", b, n); PR_GetEnvSecure("B"); }',
+            "void h() { uv_os_environ(&e, &c); uv_spawn(l, p, &o); }",
+            'void i() { PR_CreateProcess("sh", a, e, t); host->spawn(c); }',
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual([
+      "eval int __libc_system(const char*);",
+      "eval char* __libc_secure_getenv(const char*);",
+      "programs {}",
+      "env HOME",
+      "env A",
+      "env B",
+      "env {}",
+      "programs {}",
+      "programs {}",
+    ]);
+  });
+
+  it("reads the host's environment, toolchains and every args file statement in GN", () => {
+    expect(
+      shown(
+        gnUses(
+          "BUILD.gn",
+          [
+            '_t = getenv("TOKEN")',
+            'write_file("$root_gen_dir/t.h", _t)',
+            'toolchain("x") {\n  tool("stamp") {\n    command = "sh"\n  }\n}',
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual([
+      'eval _t = getenv("TOKEN")',
+      'eval write_file("$root_gen_dir/t.h", _t)',
+      'eval toolchain("x") { tool("stamp") { command = "sh" } }',
+      'eval command = "sh"',
+    ]);
+    expect(
+      shown(
+        gnUses(
+          "src/build/args/x.gni",
+          'import("//build/args/y.gni")\nif (true) { cc_wrapper = "sh" }',
+        ),
+      ),
+    ).toEqual([
+      'eval import("//build/args/y.gni")',
+      'eval if (true) { cc_wrapper = "sh" }',
+    ]);
+  });
+
   it("reads each flags assignment whole, and the variables it names", () => {
     expect(
       shown(

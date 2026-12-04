@@ -333,6 +333,14 @@ describe("rustUses on aliases, qualified paths and built paths", () => {
     ).toEqual(["env HOME", "env PATH"]);
   });
 
+  it("reads libc's fexecve and execveat", () => {
+    expect(
+      read(
+        "fn f() { libc::fexecve(fd, a, e); libc::execveat(d, p, a, e, 0); }",
+      ),
+    ).toEqual(["programs {}", "programs {}"]);
+  });
+
   it("reads a path built from a metavariable", () => {
     expect(
       read(

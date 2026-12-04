@@ -25,6 +25,24 @@ const ENV_READS = new Set(["getenv", "secure_getenv", "GetVar", "HasVar"]);
 const STARTS =
   /^(?:LaunchProcess|GetAppOutput\w*|execl|execlp|execle|execv|execvp|execve|execveat|execvpe|fexecve|posix_spawn|posix_spawnp|pidfd_spawnp?|wordexp|system|popen|fork|vfork)$/u;
 
+/**
+ * Whether `name` reads one environment variable: `getenv` under any prefix
+ * or case (`__libc_secure_getenv`, `uv_os_getenv`, `PR_GetEnv`), or
+ * Chromium's `GetVar`/`HasVar`.
+ */
+const readsEnv = (name: string): boolean =>
+  ENV_READS.has(name) || /getenv/iu.test(name);
+
+/**
+ * Whether `name` starts or becomes a program: one of `STARTS` under libc's
+ * own prefix (`__libc_system`), any `*_spawn` (`uv_spawn`), or NSPR's
+ * `PR_CreateProcess`.
+ */
+const startsProgram = (name: string): boolean =>
+  STARTS.test(name.replace(/^_*(?:libc_)?/u, "")) ||
+  /^\w+_spawnp?$/u.test(name) ||
+  /^PR_CreateProcess/u.test(name);
+
 /** Functions that load a native library: code the reader can't see. */
 const LOADS = new Set([
   "GetFunctionPointerFromNativeLibrary",
@@ -66,13 +84,13 @@ const SAFE_ATTRIBUTES = new Set([
 /** Where an attribute list starts: GNU's, Microsoft's or the standard's. */
 const ATTRIBUTE_START = /\b__attribute__\b|\b__declspec\b|\[\[/gu;
 /** C's array of the whole environment, by each name libc gives it. */
-const ENVIRON = /^_{0,2}environ$/u;
+const ENVIRON = /^(?:\w+_)?_{0,2}environ$/u;
 
 /** Line patterns for what the grammar can't read. */
 const FALLBACK: readonly LinePattern[] = [
   {
     pattern:
-      /\b(?:secure_)?getenv\b(?:\s*\(\s*(?:"([^"\\]*)"\s*\))?)?|\b(?:GetVar|HasVar)\b(?:\s*\(\s*(?:"([^"\\]*)")?)?/gu,
+      /\w*[Gg][Ee][Tt][Ee][Nn][Vv]\w*(?:\s*\(\s*(?:"([^"\\]*)"\s*\))?)?|\b(?:GetVar|HasVar)\b(?:\s*\(\s*(?:"([^"\\]*)")?)?/gu,
     use: (match, at) => ({
       at,
       entry: match[1] ?? match[2] ?? COMPUTED,
@@ -83,7 +101,7 @@ const FALLBACK: readonly LinePattern[] = [
     // By its whole line, so a name only listed (`X(system, System)`) is
     // passed as that line, never as any start of a program.
     pattern:
-      /[^\n]*\b(?:LaunchProcess|GetAppOutput\w*|exec[lv]p?e?|execveat|posix_spawnp?|pidfd_spawnp?|wordexp|system|popen|v?fork)\b(?!\s*")[^\n]*/gu,
+      /[^\n]*\b(?:_*(?:libc_)?(?:LaunchProcess|GetAppOutput\w*|f?exec[lv]p?e?|execveat|posix_spawnp?|pidfd_spawnp?|wordexp|system|popen|v?fork)|\w+_spawnp?|PR_CreateProcess\w*)\b(?!\s*")[^\n]*/gu,
     use: (match, at) => ({
       at,
       entry: collapsed(match[0]),
@@ -91,7 +109,8 @@ const FALLBACK: readonly LinePattern[] = [
     }),
   },
   {
-    pattern: /"(?:[^"\n]*\/)?environ(?!\w)[^"\n]*"|\b_{0,2}environ\b(?!")/gu,
+    pattern:
+      /"(?:[^"\n]*\/)?environ(?!\w)[^"\n]*"|\b(?:\w+_)?_{0,2}environ\b(?!")/gu,
     use: (_match, at) => ({ at, entry: COMPUTED, key: "env" }),
   },
   {
@@ -243,8 +262,39 @@ const handedOn = (node: Node): Use => {
   return {
     at: node.startIndex,
     entry: COMPUTED,
-    key: STARTS.test(node.text) ? "programs" : "env",
+    key: startsProgram(node.text) ? "programs" : "env",
   };
+};
+
+/**
+ * The name of the function `declaration` declares with C linkage, inside an
+ * `extern "C"` block or after `extern "C"`, without defining it.
+ */
+const cDeclared = (declaration: Node): string | undefined => {
+  let declarator = declaration.childForFieldName("declarator");
+  while (
+    declarator !== null &&
+    declarator.type !== "function_declarator" &&
+    (declarator.type === "pointer_declarator" ||
+      declarator.type === "reference_declarator" ||
+      declarator.type === "parenthesized_declarator")
+  ) {
+    declarator = declarator.childForFieldName("declarator") ?? null;
+  }
+  if (declarator?.type !== "function_declarator") {
+    return undefined;
+  }
+  for (let at: Node | null = declaration.parent; at !== null; at = at.parent) {
+    if (at.type === "linkage_specification") {
+      return at.childForFieldName("value")?.text === '"C"'
+        ? // Its last name: `EXPORT Type\nname(…)` can read as one declarator.
+          (/\w+$/u.exec(
+            declarator.childForFieldName("declarator")?.text.trim() ?? "",
+          )?.[0] ?? "")
+        : undefined;
+    }
+  }
+  return undefined;
 };
 
 /** The string a C++ string literal holds, if it holds one without escapes. */
@@ -420,6 +470,19 @@ export const cppUses = (_path: string, text: string): Use[] => {
         key: "eval",
       });
     } else if (
+      node.type === "declaration" &&
+      cDeclared(node) !== undefined &&
+      !/^domicile_/u.test(cDeclared(node) ?? "")
+    ) {
+      // `extern "C" int __libc_system(const char*);`: a C function the
+      // reader has no list for, which links to any symbol by its name. The
+      // engine's own C ABI (`domicile_*`) is defined in its own code.
+      uses.push({
+        at: node.startIndex,
+        entry: collapsed(node.text),
+        key: "eval",
+      });
+    } else if (
       node.type === "function_declarator" &&
       node.childForFieldName("declarator")?.text.replace(/[()\s]/gu, "") ===
         "main" &&
@@ -446,9 +509,7 @@ export const cppUses = (_path: string, text: string): Use[] => {
       (node.type === "identifier" || node.type === "type_identifier") &&
       !called.has(node.startIndex) &&
       !isDeclared(node) &&
-      (ENV_READS.has(node.text) ||
-        STARTS.test(node.text) ||
-        LOADS.has(node.text))
+      (readsEnv(node.text) || startsProgram(node.text) || LOADS.has(node.text))
     ) {
       // `auto load = &dlopen`: the function handed on, to be called by
       // another name.
@@ -460,13 +521,13 @@ export const cppUses = (_path: string, text: string): Use[] => {
       const name = calledName(node.childForFieldName("function")) ?? "";
       const [argument] =
         node.childForFieldName("arguments")?.namedChildren ?? [];
-      if (ENV_READS.has(name)) {
+      if (readsEnv(name)) {
         uses.push({
           at: node.startIndex,
           entry: stringOf(argument ?? undefined) ?? COMPUTED,
           key: "env",
         });
-      } else if (STARTS.test(name)) {
+      } else if (startsProgram(name)) {
         uses.push({ at: node.startIndex, entry: COMPUTED, key: "programs" });
       } else if (LOADS.has(name)) {
         uses.push({
@@ -500,7 +561,7 @@ const GN_NETWORK = /"\/\/(?:net|services\/network|google_apis)[:/"]/gu;
  * time.
  */
 const GN_FLAG_NAMES =
-  "defines|cflags\\w*|asmflags|ldflags|libs|lib_dirs|ldscript|rustflags|rustenv|precompiled_header|precompiled_source|swiftflags|arflags|aliased_deps|externs|script|args";
+  "defines|cflags\\w*|asmflags|ldflags|libs|lib_dirs|ldscript|rustflags|rustenv|precompiled_header|precompiled_source|swiftflags|arflags|aliased_deps|externs|script|args|command";
 /** An assignment to one of `GN_FLAG_NAMES`, a scope's (`x.defines`) too. */
 const GN_FLAGS = new RegExp(
   `(?<![\\w$])(?:${GN_FLAG_NAMES})\\s*[-+]?=(?!=)`,
@@ -650,8 +711,10 @@ const gnFlagUses = (path: string, text: string): Use[] => {
   }
   // Code or variables from a file or program the reader doesn't see:
   // `read_file(…, "scope")` forwarded into a target brings its `defines`.
+  // `getenv` brings a variable of the build host's into the build, and
+  // `write_file` can write it into code that's compiled.
   for (const match of code.matchAll(
-    /(?<![\w$])(?:exec_script|read_file)\s*\(|(?<![\w$])forward_variables_from\s*\(\s*(?!invoker\b)/gu,
+    /(?<![\w$])(?:exec_script|read_file|getenv|write_file)\s*\(|(?<![\w$])forward_variables_from\s*\(\s*(?!invoker\b)/gu,
   )) {
     const end = code.indexOf("\n", match.index);
     follow(
@@ -659,11 +722,21 @@ const gnFlagUses = (path: string, text: string): Use[] => {
       end === -1 ? code.length : end,
     );
   }
-  if (!/(?:^|\/)BUILD\.gn$|\.gni$/u.test(path)) {
-    // An args file (`build/args/*.gn`): every build argument it sets, as
-    // `cc_wrapper`, which runs any command around each compile.
-    for (const match of code.matchAll(/^[ \t]*[A-Za-z_]\w*\s*[-+]?=/gmu)) {
-      follow(match.index, gnValueEnd(code, match.index + match[0].length));
+  // A toolchain's tools run any `command` they're given at build time.
+  for (const match of code.matchAll(/(?<![\w$])(?:toolchain|tool)\s*\(/gu)) {
+    const start = code.lastIndexOf("\n", match.index) + 1;
+    follow(start, gnValueEnd(code, start));
+  }
+  if (
+    /(?:^|\/)build\/args\//u.test(path) ||
+    !/(?:^|\/)BUILD\.gn$|\.gni$/u.test(path)
+  ) {
+    // An args file (`build/args/*`, or any other `.gn` but BUILD.gn): every
+    // statement, as `cc_wrapper = …`, which runs any command around each
+    // compile, or an `if` or `import()` that sets one.
+    for (const match of code.matchAll(/^[ \t]*(?=\S)/gmu)) {
+      const start = match.index + match[0].length;
+      follow(start, gnValueEnd(code, start));
     }
   }
   const starts = new Set<number>();

@@ -88,7 +88,7 @@ const GATED_TYPE =
   /(?:^|::)process::Command$|^libloading::(?:os::unix::)?Library$/u;
 /** Functions that start or become a program, by a name nobody pins. */
 const STARTS =
-  /^(?:libc::(?:fork|vfork|exec\w*|posix_spawn\w*|system|popen)|nix::unistd::(?:fork|exec\w*))$/u;
+  /^(?:libc::(?:v?fork|\w*exec\w*|posix_spawn\w*|pidfd_spawnp?|system|popen|wordexp)|nix::unistd::(?:fork|\w*exec\w*))$/u;
 /** Paths that reach the network. */
 const NETWORK =
   /^(?:std::net::(?:TcpStream|TcpListener|UdpSocket)|(?:tokio|async_std|mio)::net|(?:reqwest|hyper|hyper_util|ureq|isahc|surf|tungstenite|tokio_tungstenite|socket2|quinn)(?:::|$)|libc::(?:socket|connect)$)/u;
@@ -169,7 +169,7 @@ const FALLBACK: readonly LinePattern[] = [
   },
   {
     pattern:
-      /\b(?:libc::(?:fork|vfork|exec\w*|posix_spawn\w*|system|popen)|unistd::(?:fork|exec\w*))\b/gu,
+      /\b(?:libc::(?:v?fork|\w*exec\w*|posix_spawn\w*|pidfd_spawnp?|system|popen|wordexp)|unistd::(?:fork|\w*exec\w*))\b/gu,
     use: (_match, at) => ({ at, entry: COMPUTED, key: "programs" }),
   },
   {
