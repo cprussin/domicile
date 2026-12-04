@@ -473,6 +473,7 @@ describe(scriptUses, () => {
       "eval new inspector.Session()",
       'eval (() => {}).constructor("code")',
       "eval F = Object.getPrototypeOf(async () => {}).constructor",
+      "eval x.constructor.name",
     ]);
   });
 
@@ -822,10 +823,12 @@ describe(scriptUses, () => {
       ),
     ).toEqual([
       "eval fn",
+      "eval constructor(s)",
       "eval f.caller",
       'eval [fn, "constructor"]',
       'eval k: "constructor"',
       "eval [`caller`]",
+      'eval "constructor": 1',
       'eval fn["constructor"];',
     ]);
   });
@@ -857,6 +860,54 @@ describe(scriptUses, () => {
       "eval @jsxRuntime classic",
       "eval @jsx eval",
       "eval @jsxImportSource data:text/javascript,x",
+    ]);
+  });
+  it("reads a bun pragma as code", () => {
+    expect(
+      read(
+        '// @bun @bun-cjs\n(function (exports, require) { require("x"); });',
+        "a.js",
+      ),
+    ).toEqual(["eval @bun @bun-cjs"]);
+  });
+
+  it("reads a file whose imports bind names but which exports nothing as CommonJS", () => {
+    expect(
+      read(
+        [
+          'import { v } from "./t";',
+          "function f() { return this; }",
+          "module.exports = {};",
+        ].join("\n"),
+      ),
+    ).toEqual(["globals return this;"]);
+    expect(
+      read(['import "./t";', "function f() { return this; }"].join("\n")),
+    ).toEqual([]);
+  });
+
+  it("reads constructor or caller spelled as a name, a regex or JSX as code", () => {
+    expect(
+      read(
+        [
+          "enum E { constructor }",
+          "fn[/constructor/.source];",
+          "function caller() {}",
+          "Object.keys({ constructor: 0 });",
+          "const j = <constructor />;",
+          "const k = <b>constructor</b>;",
+          "class C { constructor() {} }",
+          'x.constructor === "y";',
+        ].join("\n"),
+        "a.tsx",
+      ),
+    ).toEqual([
+      "eval constructor",
+      "eval /constructor/.source",
+      "eval function caller() {}",
+      "eval constructor: 0",
+      "eval <constructor />",
+      "eval <b>constructor</b>",
     ]);
   });
 });

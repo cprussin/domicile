@@ -143,12 +143,6 @@
         },
         "why": "module-hooks.ts copies Node's module loader with a registerHooks added, for the app files that import node:module to load instead of the builtin. It loads nothing itself."
       },
-      "[ \"$$typeof\", \"__esModule\", \"asymmetricMatch\", \"constructor\", \"default\", \"inspect\", \"nodeType\", \"then\", \"toJSON\", ]": {
-        "files": {
-          "src/electron/complete.ts": 1
-        },
-        "why": "Not a lookup: \"constructor\" is one of the names runtimes and libraries probe any object for, which the completion proxy answers as missing (PROBED.has(key)); nothing reads a key off a function by it."
-      },
       "0, eval": {
         "files": {
           "src/__integration__/preload-coverage.test.ts": 1
