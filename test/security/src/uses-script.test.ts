@@ -170,10 +170,21 @@ describe(scriptUses, () => {
 
   it("pins no argv a classic script names at its top, which the page's other scripts share", () => {
     // Another `<script>` on the page can run `a[0] = "sh"`.
-    for (const path of ["a.js", "a.ts"]) {
+    for (const [path, head] of [
+      ["a.js", ""],
+      ["a.mjs", ""],
+      ["a.ts", "export type X = 1;"],
+      ["a.ts", "export interface X {}"],
+      ["a.ts", "export { type X };"],
+      ["a.ts", 'export type { X } from "./x";'],
+      ["a.ts", "export namespace N { export type T = 1; }"],
+      ["a.ts", "export declare const d: number;"],
+      ["a.tsx", "export default interface I {}"],
+    ] as const) {
       expect(
         read(
           [
+            head,
             'const a = ["kitty"];',
             "function open() {",
             "  domicile.processes.launch([...a]);",
@@ -185,10 +196,12 @@ describe(scriptUses, () => {
     }
     expect(
       read(
-        ['const a = ["kitty"];', "domicile.processes.launch([...a]);"].join(
-          "\n",
-        ),
-        "a.mjs",
+        [
+          'const a = ["kitty"];',
+          "domicile.processes.launch([...a]);",
+          "export {};",
+        ].join("\n"),
+        "a.ts",
       ),
     ).toEqual(["programs kitty"]);
   });

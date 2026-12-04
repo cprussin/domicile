@@ -2979,10 +2979,10 @@ const readFile = (program: Node, path: string): FileFacts => {
     walkChildren(node, place, collect);
   };
   collect(program, { key: "", parent: undefined });
-  // A file with no module syntax can be a page's classic `<script>`.
-  const classic =
-    !/\.[cm][jt]s$/u.test(path) &&
-    !children(program, "body").some(isModuleSyntax);
+  // A file with no module syntax left once its types are dropped can be a
+  // page's classic `<script>`, whatever its extension: only an `export` it
+  // keeps proves it a module, being a syntax error in a classic script.
+  const classic = !children(program, "body").some(keepsModuleSyntax);
 
   return {
     constant: (name) =>
@@ -3125,6 +3125,29 @@ const isModuleSyntax = (statement: Node | undefined): boolean =>
     (statement.importKind === "type" ||
       children(statement, "specifiers").length > 0)
   );
+
+/**
+ * Whether `statement` is module syntax that its code keeps with its types
+ * dropped: not `export type X`, `export interface I`, `export declare …` or
+ * `export { type A }`, which the transpiler drops whole. `export {}` stays.
+ */
+const keepsModuleSyntax = (statement: Node | undefined): boolean => {
+  const specifiers = children(statement, "specifiers");
+  return (
+    isModuleSyntax(statement) &&
+    !(
+      emitsNothing(statement) &&
+      (specifiers.length > 0 ||
+        child(statement, "declaration") !== undefined ||
+        statement?.exportKind === "type")
+    ) &&
+    !(
+      statement?.type === "ExportNamedDeclaration" &&
+      specifiers.length > 0 &&
+      specifiers.every((specifier) => specifier?.exportKind === "type")
+    )
+  );
+};
 
 /** Whether `body`'s directives include `"use strict"`. */
 const strictBody = (body: Node | undefined): boolean =>
