@@ -716,12 +716,75 @@ describe(scriptUses, () => {
         uses: [],
       });
     }
+    // Bun finds a name with no extension, or a folder's index.
+    for (const line of [
+      'import "./x.test";',
+      'import "./x.stories";',
+      'import "./tests";',
+      'import "./fixtures";',
+      'import "../examples";',
+      'export * from "./__tests__";',
+      "await import(`./x.test`);",
+      'require("./x.test");',
+      'import "./.storybook/main";',
+      // A package's own name, or any package's path named like a test's.
+      'import "@domicile-desktop/x/src/n.test";',
+      'import "x/tests/n";',
+    ]) {
+      expect({ line, uses: evals(line, "platform/x/src/w.ts").length }).toEqual(
+        {
+          line,
+          uses: 1,
+        },
+      );
+    }
     expect(
       evals('import "./fixtures-list.js";', "platform/x/src/w.ts"),
     ).toEqual([]);
     expect(
       evals('import "../../../site/n.js";', "platform/x/src/w.ts"),
     ).toHaveLength(1);
+  });
+
+  it("reads shipped code that imports a test package by its name as code", () => {
+    const evals = (line: string, path: string) =>
+      scriptUses(path, `${line}\nexport {};`, {
+        uncountedPackages: new Set(["@domicile-desktop/test-support"]),
+      }).filter(({ key }) => key === "eval");
+    for (const line of [
+      'import "@domicile-desktop/test-support";',
+      'import { f } from "@domicile-desktop/test-support/console-error";',
+      'export * from "@domicile-desktop/test-support/patch-elements";',
+    ]) {
+      expect({ line, uses: evals(line, "platform/x/src/w.ts").length }).toEqual(
+        {
+          line,
+          uses: 1,
+        },
+      );
+      expect({ line, uses: evals(line, "platform/x/src/w.test.ts") }).toEqual({
+        line,
+        uses: [],
+      });
+    }
+    expect(
+      evals('import "@domicile-desktop/sdk";', "platform/x/src/w.ts"),
+    ).toEqual([]);
+    // Read in another dialect, the file is still the one at its own path.
+    expect(
+      scriptUses(
+        "platform/x/src/a.test.ts",
+        'import "./tests/n.ts";\nexport {};',
+        {
+          file: "platform/x/src/a.test",
+        },
+      ).filter(({ key }) => key === "eval"),
+    ).toHaveLength(1);
+    expect(
+      scriptUses("platform/x/src/a.ts", 'import "./tests/n.ts";\nexport {};', {
+        file: "platform/x/src/a.test.ts",
+      }).filter(({ key }) => key === "eval"),
+    ).toEqual([]);
   });
 
   it("reads TypeScript that is JavaScript too as both", () => {

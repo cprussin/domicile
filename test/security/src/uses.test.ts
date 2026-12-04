@@ -1,8 +1,22 @@
 import { describe, expect, it } from "bun:test";
 
-import { readsUses, usesInFile } from "./uses";
+import { readsUses, usesInFile as usesInFileOf } from "./uses";
 
-describe(usesInFile, () => {
+/** `usesInFile` in a workspace with no uncounted packages. */
+const usesInFile = (path: string, text: string) =>
+  usesInFileOf(path, text, new Set());
+
+describe(usesInFileOf, () => {
+  it("reads a file named like a test, but with no extension, as shipped", () => {
+    expect(
+      usesInFileOf(
+        "platform/x/src/a.test",
+        'import "./tests/n.ts";',
+        new Set(),
+      ).map(({ key }) => key),
+    ).toContain("eval");
+  });
+
   it("places each use on its line, with the line's text", () => {
     expect(
       usesInFile(

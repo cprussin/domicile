@@ -15,7 +15,7 @@ import { posix } from "node:path";
 
 import { parseSync } from "oxc-parser";
 
-import { NOT_DESKTOP, NOT_SHIPPED } from "./package-of";
+import { isUncounted } from "./package-of";
 import type { Use } from "./use";
 import { COMPUTED, collapsed, namesEnviron } from "./use";
 
@@ -389,16 +389,33 @@ const PLAIN_SPECIFIER =
 const SCRIPT_PATH =
   /^(?:\.\/)?(?:[\w@+-][\w@+-]*(?:\.[\w@+-]+)*\/)*[\w@+-]+(?:\.[\w@+-]+)*\.[cm]?[jt]sx?$/u;
 /**
- * Whether a file at `path`, whose uses count, loads by the relative `module`
- * a file whose uses don't: a test, fixture or example, or the website's.
+ * Whether a file at `path`, whose uses count, loads by `module` a file whose
+ * uses don't: a test, fixture or example, or the website's. By a relative
+ * path, or a package's name: one of `packages`, or a path in any package
+ * named like a test's. Bun resolves a name with no extension, or a folder's
+ * index, so each is read as either.
  */
-const reachesUncounted = (path: string, module: string): boolean => {
-  const uncounted = (file: string) =>
-    NOT_SHIPPED.test(file) || NOT_DESKTOP.test(file);
+const reachesUncounted = (
+  path: string,
+  module: string,
+  packages: ReadonlySet<string>,
+): boolean => {
+  if (isUncounted(path)) {
+    return false;
+  }
+  const reaches = (file: string) =>
+    [file, `${file}/`, `${file}.js`].some(isUncounted);
+  if (module.startsWith(".")) {
+    return reaches(posix.normalize(posix.join(posix.dirname(path), module)));
+  }
+  const name = module
+    .split("/")
+    .slice(0, module.startsWith("@") ? 2 : 1)
+    .join("/");
   return (
-    module.startsWith(".") &&
-    !uncounted(path) &&
-    uncounted(posix.normalize(posix.join(posix.dirname(path), module)))
+    packages.has(name) ||
+    (module.length > name.length &&
+      reaches(posix.normalize(`package${module.slice(name.length)}`)))
   );
 };
 /** Modules whose import reads the environment. */
@@ -1070,15 +1087,24 @@ const PATTERNS = new Set([
 /** Bun's members that reach the network. */
 const BUN_NETWORK = new Set(["connect", "listen", "serve", "udpSocket"]);
 
-/**
- * Each use in the TS or JS `text` of the file at `path`. With `partial`, the
- * tree the parser recovers from text it reports errors in is read too.
- */
+/** How `scriptUses` reads a file. */
+export type ScriptReading = {
+  /** Read too the tree the parser recovers from text it reports errors in. */
+  readonly partial?: boolean;
+  /** The file's own path, when `path` only names the dialect it's read in. */
+  readonly file?: string;
+  /** The workspace packages whose code counts for nothing (./package-of). */
+  readonly uncountedPackages?: ReadonlySet<string>;
+};
+
+/** Each use in the TS or JS `text` of the file at `path`. */
 export const scriptUses = (
   path: string,
   text: string,
-  { partial = false }: { readonly partial?: boolean } = {},
+  reading: ScriptReading = {},
 ): Use[] => {
+  const { file: own = path, partial = false } = reading;
+  const uncountedPackages = reading.uncountedPackages ?? new Set<string>();
   const { comments, errors, program } = parseSync(path, text);
   const failure = errors[0];
   if ((failure !== undefined && !partial) || !isNode(program)) {
@@ -1692,7 +1718,7 @@ export const scriptUses = (
    * a `require` or a re-export hands the module on whole, so it counts here.
    */
   const imported = (node: Node, module: string, bound: boolean) => {
-    if (reachesUncounted(path, module)) {
+    if (reachesUncounted(own, module, uncountedPackages)) {
       // Shipped code running a test, fixture or the website's file, whose
       // uses but eval no policy counts.
       uses.push({ at: node.start, entry: source(node), key: "eval" });
@@ -4559,7 +4585,7 @@ export const scriptUses = (
   if (asScript !== path && parseSync(asScript, text).errors.length === 0) {
     const read = new Set(uses.map((use) => JSON.stringify(use)));
     uses.push(
-      ...scriptUses(asScript, text).filter(
+      ...scriptUses(asScript, text, { ...reading, file: own }).filter(
         (use) => !read.has(JSON.stringify(use)),
       ),
     );
