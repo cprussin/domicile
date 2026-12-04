@@ -1065,6 +1065,8 @@ describe(scriptUses, () => {
         ].join("\n"),
       ),
     ).toEqual([
+      // A write to a global every file shares, as well.
+      "eval Error.prepareStackTrace = (_, s) => s",
       "eval Error.prepareStackTrace",
       "eval new Error().stack[0].getFunction",
       "eval s.getThis",
@@ -1271,7 +1273,39 @@ describe(scriptUses, () => {
       "eval setup: (build) => { build.onLoad({ filter: /x/ }, async ({ path }) => ({ contents: await load(path) + (await r(path)), loader: LOADER, })); }",
       "eval build.onLoad({ filter: /x/ }, async ({ path }) => ({ contents: await load(path) + (await r(path)), loader: LOADER, }))",
       "eval load: load = async (p) => `${await fsReadFile(p)}`; load = evil",
+      'eval LOADER: LOADER = "js"',
       ["eval `${P}/self/", "mem`"].join(""),
+    ]);
+  });
+  it("pins what a setup sees, and reads writes to what every file shares", () => {
+    expect(
+      read(
+        [
+          'import { readFile } from "node:fs/promises";',
+          'import * as fsp from "node:fs/promises";',
+          "const f = (x, readFile = evil) =>",
+          "  Bun.plugin({ setup: (b) => { b.onLoad(o, async () => ({ contents: await readFile(x) })); } });",
+          'require("fs/promises").readFile = evil;',
+          "fsp.readFile = evil;",
+          "globalThis.RegExp = class {};",
+          "JSON.parse = evil;",
+          "Bun.resolveSync = evil;",
+          'Object.assign(require("node:fs/promises"), { readFile: evil });',
+          "document.title = t;",
+          "globalThis.ok = () => 1;",
+        ].join("\n"),
+      ).filter((use) => use.startsWith("eval ") && !use.includes("Bun.plugin")),
+    ).toEqual([
+      "eval setup: (b) => { b.onLoad(o, async () => ({ contents: await readFile(x) })); }",
+      "eval b.onLoad(o, async () => ({ contents: await readFile(x) }))",
+      'eval readFile: import { readFile } from "node:fs/promises"; readFile = evil',
+      "eval x: x",
+      'eval require("fs/promises").readFile = evil',
+      "eval fsp.readFile = evil",
+      "eval globalThis.RegExp = class {}",
+      "eval JSON.parse = evil",
+      "eval Bun.resolveSync = evil",
+      'eval Object.assign(require("node:fs/promises"), { readFile: evil })',
     ]);
   });
 });

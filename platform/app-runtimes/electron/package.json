@@ -242,15 +242,21 @@
       },
       "Object.assign(process, { parentPort, type: \"utility\" })": {
         "files": {
-          "src/utility-process-child.ts": 1
+          "src/utility-process-child.ts": 2
         },
         "why": "Gives a utility process Electron's process.parentPort and process.type, as Electron's own utility processes have them. It writes two values onto process and loads nothing."
       },
       "Object.assign(process, electronProcess(mirror))": {
         "files": {
-          "src/main.ts": 1
+          "src/main.ts": 2
         },
         "why": "Adds Electron's process members (electron/process.ts: type, resourcesPath and the like) to the app's main process, as Electron's own main process has them. It writes plain values onto process and loads nothing."
+      },
+      "Object.assign(process.versions, { chrome: engine.browser.chromeVersion, electron: ELECTRON_VERSION, })": {
+        "files": {
+          "src/main.ts": 1
+        },
+        "why": "Sets process.versions.chrome and .electron to the engine's Chromium version and the Electron version Domicile emulates, as Electron apps expect. Strings only."
       },
       "Object.getPrototypeOf(instance)": {
         "files": {
@@ -263,6 +269,30 @@
           "src/electron/complete.ts": 1
         },
         "why": "Puts the logging Proxy (see the new Proxy(parent, …) entry) under each stand-in prototype."
+      },
+      "process.argv = [ \"electron\", \"--password-store=gnome-libsecret\", \"--hidden\", \"file.txt\", ]": {
+        "files": {
+          "src/electron/app.test.ts": 1
+        },
+        "why": "Test-only: a fixed argv for app.test.ts's command-line checks."
+      },
+      "process.argv = [process.execPath, ...args]": {
+        "files": {
+          "src/main.ts": 1
+        },
+        "why": "Gives the Electron app's main the argv Electron would: the executable, then the app's own arguments."
+      },
+      "process.argv = [process.execPath, modulePath, ...args]": {
+        "files": {
+          "src/utility-process-child.ts": 1
+        },
+        "why": "Gives a utilityProcess child the argv Electron would: the executable, the module it runs, then its arguments."
+      },
+      "process.argv = argv": {
+        "files": {
+          "src/electron/app.test.ts": 1
+        },
+        "why": "Test-only: sets the argv app.test.ts checks Electron's app reads."
       },
       "registerHooks: registerHooks: ReturnType<typeof createRegisterHooks>": {
         "files": {
@@ -281,6 +311,12 @@
           "src/module-hooks.ts": 1
         },
         "why": "The node-module-hooks plugin's setup, written out here: a virtual domicile:node-module whose exports are node:module plus registerHooks (an object, not code), and the onLoad hook that points listed scripts' node:module imports at it."
+      },
+      "WITH_HOOKS: WITH_HOOKS = \"domicile:node-module\"": {
+        "files": {
+          "src/module-hooks.ts": 1
+        },
+        "why": "The virtual module name the node-module-hooks plugin registers and points listed scripts' node:module imports at. Its value is written out here: a plain bare specifier, not code."
       },
       "Window.prototype": {
         "files": {

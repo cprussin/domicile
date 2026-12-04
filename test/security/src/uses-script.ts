@@ -126,6 +126,67 @@ type Place = {
   readonly grand?: Node | undefined;
 };
 
+/**
+ * The globals every script in a Bun process shares and calls: the language's
+ * own, and Bun's and Node's. A write to one, or to its members, changes
+ * what other files' code does. A page's own (`document`, `window.Image`) are
+ * left to the DOM known gap: no plugin runs there.
+ */
+const SHARED = new Set([
+  "AbortController",
+  "Array",
+  "ArrayBuffer",
+  "Atomics",
+  "BigInt",
+  "Blob",
+  "Boolean",
+  "Buffer",
+  "Bun",
+  "DataView",
+  "Date",
+  "Error",
+  "Function",
+  "Headers",
+  "Intl",
+  "JSON",
+  "Map",
+  "Math",
+  "Number",
+  "Object",
+  "Promise",
+  "Proxy",
+  "Reflect",
+  "RegExp",
+  "Request",
+  "Response",
+  "Set",
+  "SharedArrayBuffer",
+  "String",
+  "Symbol",
+  "TextDecoder",
+  "TextEncoder",
+  "URL",
+  "URLSearchParams",
+  "Uint8Array",
+  "WeakMap",
+  "WeakSet",
+  "WebAssembly",
+  "atob",
+  "btoa",
+  "console",
+  "decodeURIComponent",
+  "encodeURIComponent",
+  "escape",
+  "fetch",
+  "process",
+  "queueMicrotask",
+  "setImmediate",
+  "setInterval",
+  "setTimeout",
+  "structuredClone",
+  "unescape",
+]);
+
 /** Modules whose import starts programs. */
 const CHILD_PROCESS = new Set(["child_process", "node:child_process"]);
 /** Modules whose import runs code on another thread or process. */
@@ -924,6 +985,19 @@ export const scriptUses = (path: string, text: string): Use[] => {
     const from = importOf(callee);
     const bunFile = bunFileOf(callee);
     const hook = callee?.type === "MemberExpression" ? memberName(callee) : "";
+    if (
+      (named === "Object.assign" ||
+        named === "Object.defineProperty" ||
+        named === "Object.defineProperties" ||
+        named === "Reflect.set" ||
+        named === "Reflect.defineProperty") &&
+      isBuiltIn(first) &&
+      !isPrototype(first)
+    ) {
+      // `Object.assign(require("node:fs/promises"), { readFile })`: a
+      // write to what every file shares, by another name.
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    }
     if (isPluginHook(hook)) {
       // A bundler plugin's hook: what it answers is loaded as code.
       uses.push({ at: node.start, entry: source(node), key: "eval" });
@@ -1773,6 +1847,20 @@ export const scriptUses = (path: string, text: string): Use[] => {
       // hook reached other than by calling it, so its call isn't read.
       uses.push({ at: node.start, entry: source(node), key: "eval" });
     }
+    if (
+      isChanged(place) &&
+      !isPrototype(object) &&
+      (isBuiltIn(object) ||
+        (isGlobalObject(object) && SHARED.has(property ?? "")))
+    ) {
+      // `JSON.parse = f`, `require("node:fs/promises").readFile = f`: what
+      // every other file calls, changed.
+      uses.push({
+        at: node.start,
+        entry: source(place.parent ?? node),
+        key: "eval",
+      });
+    }
     if (isPrototype(object) && isChanged(place)) {
       // `Object.prototype.zz = …`: see `prototypeValue`.
       uses.push({ at: node.start, entry: source(node), key: "eval" });
@@ -2074,6 +2162,57 @@ export const scriptUses = (path: string, text: string): Use[] => {
     }
   };
 
+  /** Every name the file binds anywhere, in any scope. */
+  const bound = new Set<string>();
+  const collectBound = (node: Node, place: Place) => {
+    for (const name of bindingsOf(node)) {
+      bound.add(name);
+    }
+    walkChildren(node, place, collectBound);
+  };
+  collectBound(program, { key: "", parent: undefined });
+
+  /**
+   * Whether `node` is, or is a member of, something every file shares: a
+   * global nothing in the file binds (`JSON`, `RegExp`, `globalThis`, `Bun`,
+   * `process`), or a built-in module, imported, `require`d or `import()`ed.
+   * A write to it changes what other files' code calls.
+   */
+  const isBuiltIn = (node: Node | undefined): boolean => {
+    let base = unwrap(node);
+    let under: string | undefined;
+    while (base?.type === "MemberExpression") {
+      under = memberName(base);
+      base = unwrap(child(base, "object"));
+    }
+    if (isGlobalObject(base)) {
+      // `globalThis.JSON.parse`: the shared global under its own name.
+      return SHARED.has(under ?? "");
+    }
+    if (base?.type === "AwaitExpression") {
+      base = unwrap(child(base, "argument"));
+    }
+    if (base?.type === "Identifier") {
+      const name = nameOf(base);
+      const from = file.imports.get(name);
+      return from === undefined
+        ? !bound.has(name) && SHARED.has(name)
+        : isBuiltinModule(from.source);
+    } else if (base?.type === "ImportExpression") {
+      return isBuiltinModule(stringOf(child(base, "source")) ?? "");
+    } else if (base?.type === "CallExpression") {
+      const callee = unwrap(child(base, "callee"));
+      const [first] = children(base, "arguments");
+      return (
+        callee?.type === "Identifier" &&
+        nameOf(callee) === "require" &&
+        !bound.has("require") &&
+        isBuiltinModule(stringOf(first) ?? "")
+      );
+    }
+    return false;
+  };
+
   /**
    * The names a plugin's `setup` reads from outside its own text, each
    * pinned by its declarations and every write to it (`readFile` swapped for
@@ -2111,14 +2250,21 @@ export const scriptUses = (path: string, text: string): Use[] => {
     };
     look(fn, { key: "value", parent: node });
     for (const [outside, at] of read) {
-      if (own.has(outside) || stringOf(at) !== undefined) {
+      if (own.has(outside)) {
         continue;
       }
       const from = file.imports.get(outside);
-      if (from !== undefined && isBuiltinModule(from.source)) {
+      const declared = declarationsOf(outside);
+      if (
+        from !== undefined &&
+        isBuiltinModule(from.source) &&
+        declared.length === 1
+      ) {
+        // The import is the name's only binding in the file, so it is the
+        // one `setup` sees; a write to the module's members is `eval` on
+        // its own (see `isBuiltIn`).
         continue;
       }
-      const declared = declarationsOf(outside);
       if (from === undefined && declared.length === 0) {
         // A global: nothing in the file binds it.
         continue;
@@ -2152,7 +2298,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
             ),
           ).includes(name))
       ) {
-        found.push(source(inner));
+        found.push(source(inner).replace(/;$/u, ""));
       }
       if (
         inner.type === "FunctionDeclaration" ||
@@ -2437,6 +2583,20 @@ export const scriptUses = (path: string, text: string): Use[] => {
           if (handsOnLoading(node, place)) {
             uses.push({ at: node.start, key: "network" });
           }
+        }
+        if (
+          node.type === "Identifier" &&
+          isChanged(place) &&
+          !bound.has(nameOf(node)) &&
+          !file.imports.has(nameOf(node)) &&
+          SHARED.has(nameOf(node))
+        ) {
+          // `RegExp = class {}`: a global replaced, in a sloppy file.
+          uses.push({
+            at: node.start,
+            entry: source(place.parent ?? node),
+            key: "eval",
+          });
         }
         if (
           (node.type === "JSXText"
