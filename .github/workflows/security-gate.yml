@@ -168,6 +168,15 @@ jobs:
           # Every source that answers is used.
           KEY: EEE7C55211F97C63F0180F00426ABF93ACE024D0
         run: |
+          # A head or title GitHub skips CI for starts no gate run when it
+          # comes back or merges, so it keeps a pass judged against an older
+          # main: never pass one.
+          skips='\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|^skip-checks: *true'
+          if { jq -r .title pr.json; git log --format=%B "refs/gate/base..$HEAD"; } |
+            grep -qiE -- "$skips"; then
+            echo 'verdict={"state":"failure","description":"A commit or the title skips CI, so the gate cannot follow it"}' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           verdict="$(bun test/security/src/main.ts \
             --repository "$GITHUB_REPOSITORY" --pull-request "$PR" \
             --base refs/gate/base --head "$HEAD" \
@@ -278,21 +287,23 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - name: Whether main's tip was rechecked
-        id: done
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          marked="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/statuses?per_page=100" --jq \
-            'any(.[]; .context == "security-gate-recheck" and .state == "success" and .creator.login == "domicile-gate[bot]" and .creator.type == "Bot")')"
-          echo "marked=$marked" >> "$GITHUB_OUTPUT"
+      # The app's own rate limit, not GITHUB_TOKEN's, for everything but the
+      # dispatches: a spent GITHUB_TOKEN can't stop a single pending.
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        if: steps.done.outputs.marked != 'true'
         id: app
         with:
           client-id: ${{ vars.GATE_APP_CLIENT_ID }}
           private-key: ${{ secrets.GATE_APP_PRIVATE_KEY }}
           permission-statuses: write
+          permission-pull-requests: read
+      - name: Whether main's tip was rechecked
+        id: done
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          marked="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/statuses?per_page=100" --jq \
+            'any(.[]; .context == "security-gate-recheck" and .state == "success" and .creator.login == "domicile-gate[bot]" and .creator.type == "Bot")')"
+          echo "marked=$marked" >> "$GITHUB_OUTPUT"
       - name: Hold each open pull request and judge it again
         if: steps.done.outputs.marked != 'true'
         env:
@@ -302,7 +313,7 @@ jobs:
         run: |
           set +e
           failed=0
-          gh api --paginate -X GET "repos/$GITHUB_REPOSITORY/pulls" \
+          GH_TOKEN="$APP_TOKEN" gh api --paginate -X GET "repos/$GITHUB_REPOSITORY/pulls" \
             -f state=open -f per_page=100 --jq '.[] | "\(.number) \(.head.sha)"' > open.txt || {
             echo "::error::couldn't list the open pull requests" >&2
             exit 1

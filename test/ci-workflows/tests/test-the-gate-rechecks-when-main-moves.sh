@@ -69,6 +69,23 @@ else
 fi
 
 RUN="$(job run)"
+if has "$RUN" "skip ci" && has "$RUN" "skip-checks"; then
+  ok "a pull request that skips CI never passes"
+else
+  fail "a pull request that skips CI never passes" "run doesn't fail a skip directive"
+fi
+TRIGGER="$ROOT/.github/workflows/security-gate-trigger.yml"
+if grep -qE '^ +types: \[.*edited' "$TRIGGER"; then
+  ok "an edited title or base runs the gate"
+else
+  fail "an edited title or base runs the gate" "the trigger doesn't run on edited"
+fi
+if [ "$(grep -c 'create-github-app-token' <<<"$RECHECK")" = 1 ] &&
+  [ "$(grep -n 'create-github-app-token' <<<"$RECHECK" | cut -d: -f1)" -lt "$(grep -n 'state=open' <<<"$RECHECK" | cut -d: -f1)" ]; then
+  ok "recheck lists the pull requests with the app's own rate limit"
+else
+  fail "recheck lists the pull requests with the app's own rate limit" "no app token before the listing"
+fi
 if has "$RUN" '!= "$GITHUB_SHA"'; then
   ok "a run judges only against the main its rules came from"
 else
