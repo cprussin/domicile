@@ -235,6 +235,69 @@ describe(scriptUses, () => {
     ).toEqual(["programs {}", 'eval new Worker("x()", { eval: true })']);
   });
 
+  it("reads a worker script as a file only when it is a plain relative path", () => {
+    expect(
+      read(
+        [
+          'new Worker("\\u0001data:text/javascript,1");',
+          'new Worker("da\\tta:x");',
+          'new Worker("/\\\\evil.example/x.js");',
+          'new Worker("/tmp/x.js");',
+          'new Worker("../../x.js");',
+          'navigator.serviceWorker.register("/sw.js");',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      'eval new Worker("\\u0001data:text/javascript,1")',
+      'eval new Worker("da\\tta:x")',
+      'eval new Worker("/\\\\evil.example/x.js")',
+      'eval new Worker("/tmp/x.js")',
+      'eval new Worker("../../x.js")',
+    ]);
+  });
+
+  it("reads a worker whose options can run more than its script as code", () => {
+    expect(
+      read(
+        [
+          'new Worker("./w.js", { type: "module", name: "w" });',
+          'new Worker("./w.js", { preload: ["/tmp/p.js"] });',
+          'new Worker("./w.js", { ...options });',
+          'import { Worker as Thread } from "node:worker_threads";',
+          'new Thread("./w.js", { execArgv: ["--import", "data:,x"] });',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      'eval new Worker("./w.js", { preload: ["/tmp/p.js"] })',
+      'eval new Worker("./w.js", { ...options })',
+      "programs {}",
+      'eval new Thread("./w.js", { execArgv: ["--import", "data:,x"] })',
+    ]);
+  });
+
+  it("reads Worker or importScripts handed on rather than called as code", () => {
+    expect(
+      read(
+        [
+          "const W = Worker;",
+          "const S = globalThis.SharedWorker;",
+          "class X extends Worker {}",
+          'Reflect.construct(Worker, ["x"]);',
+          'new (0, Worker)("x");',
+          "const load = importScripts;",
+          "typeof Worker;",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "eval W = Worker",
+      "eval globalThis.SharedWorker",
+      "eval class X extends Worker {}",
+      'eval Reflect.construct(Worker, ["x"])',
+      "eval 0, Worker",
+      "eval load = importScripts",
+    ]);
+  });
+
   it("passes a class of its own named Worker", () => {
     expect(read("const Worker = class {};\nnew Worker(x);")).toEqual([]);
   });

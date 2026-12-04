@@ -206,10 +206,33 @@ const STARTS = new Set(["launch", "run", "spawn"]);
 /** What starts a worker on a script, which is then code it runs. */
 const WORKERS = new Set(["SharedWorker", "Worker"]);
 /**
- * A script address that isn't a file of the package: one with a scheme, such
- * as `data:`, `blob:` or `https:`, or a host, `//cdn.example/x.js`.
+ * A worker script that is a file of the package: a plain path relative to the
+ * file, with no scheme, host, `..`, backslash, space or control character,
+ * which a URL parser would otherwise clean up into another address.
  */
-const NOT_A_FILE = /^\s*(?:[a-z][\d+.a-z-]*:|\/\/)/iu;
+const RELATIVE_SCRIPT = /^(?:\.\/)?[\w@-][\w@.-]*(?:\/[\w@-][\w@.-]*)*$/u;
+/**
+ * The same from the site's root, which a service worker's script may be: the
+ * browser registers only one from the page's own origin.
+ */
+const ROOTED_SCRIPT = /^\/[\w@-][\w@.-]*(?:\/[\w@-][\w@.-]*)*$/u;
+/**
+ * Worker options that only describe it. Others can run code besides its
+ * script: Node's `eval` and `execArgv`, Bun's `preload`, `env` and `argv`.
+ */
+const WORKER_OPTIONS = new Set([
+  "credentials",
+  "name",
+  "resourceLimits",
+  "stderr",
+  "stdin",
+  "stdout",
+  "transferList",
+  "type",
+  "workerData",
+]);
+/** Globals that start code on a script, read only where they are called. */
+const SCRIPT_LOADERS = new Set(["SharedWorker", "Worker", "importScripts"]);
 /** Bun's members that reach the network. */
 const BUN_NETWORK = new Set(["connect", "listen", "serve", "udpSocket"]);
 
@@ -515,15 +538,18 @@ export const scriptUses = (path: string, text: string): Use[] => {
       node.type === "NewExpression" &&
       workerOf(callee) !== undefined
     ) {
+      file.counted.add(callee);
       if (
         !isFileScript(first) ||
-        (workerOf(callee) === "thread" &&
-          !onlyFileOptions(children(node, "arguments")[1]))
+        !onlyFileOptions(children(node, "arguments")[1])
       ) {
         uses.push({ at: node.start, entry: source(node), key: "eval" });
       }
-    } else if (named === "importScripts" && global(named)) {
-      if (!children(node, "arguments").every(isFileScript)) {
+    } else if (named === "importScripts" && isGlobal(callee, path, named)) {
+      file.counted.add(callee);
+      if (
+        !children(node, "arguments").every((script) => isFileScript(script))
+      ) {
         uses.push({ at: node.start, entry: source(node), key: "eval" });
       }
     } else if (
@@ -531,7 +557,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
       memberName(callee) === "register" &&
       pathOf(child(callee, "object"))?.at(-1) === "serviceWorker"
     ) {
-      if (!isFileScript(first)) {
+      if (!isFileScript(first, ROOTED_SCRIPT)) {
         uses.push({ at: node.start, entry: source(node), key: "eval" });
       }
     } else if (
@@ -645,6 +671,17 @@ export const scriptUses = (path: string, text: string): Use[] => {
     } else if (name === "processes" && !file.started.has(node)) {
       uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
     } else if (
+      SCRIPT_LOADERS.has(name) &&
+      !file.locals.has(node) &&
+      !onlyTypeOf(place)
+    ) {
+      // Called, it was read in `call`; anything else hands it on unread.
+      uses.push({
+        at: node.start,
+        entry: source(place.parent ?? node),
+        key: "eval",
+      });
+    } else if (
       ALIASED.has(name) &&
       !file.locals.has(node) &&
       !onlyTypeOf(place) &&
@@ -694,6 +731,13 @@ export const scriptUses = (path: string, text: string): Use[] => {
     const memberOf =
       place.parent?.type === "MemberExpression" && place.key === "object";
     if (
+      GLOBAL_OBJECTS.has(root) &&
+      global(root) &&
+      SCRIPT_LOADERS.has(property ?? "") &&
+      !onlyTypeOf(place)
+    ) {
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    } else if (
       GLOBAL_OBJECTS.has(root) &&
       global(root) &&
       ALIASED.has(property ?? "") &&
@@ -813,7 +857,9 @@ export const scriptUses = (path: string, text: string): Use[] => {
         : undefined;
     }
     const [name = ""] = named;
-    return named.length === 1 && WORKERS.has(name) && global(name)
+    return named.length === 1 &&
+      WORKERS.has(name) &&
+      (path[0] !== name || !isLocal(rootOf(callee)))
       ? "web"
       : undefined;
   };
@@ -824,7 +870,10 @@ export const scriptUses = (path: string, text: string): Use[] => {
    * a `data:` or `blob:` address, one from another host, or one built at run
    * time is code the reader can't see.
    */
-  const isFileScript = (node: Node | undefined): boolean => {
+  const isFileScript = (
+    node: Node | undefined,
+    alsoRooted?: RegExp,
+  ): boolean => {
     const bare = unwrap(node);
     const [path, base] = children(bare, "arguments");
     const isUrl =
@@ -835,12 +884,15 @@ export const scriptUses = (path: string, text: string): Use[] => {
       return false;
     }
     const address = stringOf(isUrl ? path : bare);
-    return address !== undefined && !NOT_A_FILE.test(address);
+    return (
+      address !== undefined &&
+      (RELATIVE_SCRIPT.test(address) || alsoRooted?.test(address) === true)
+    );
   };
 
   /**
-   * Whether `node`, a `worker_threads` `Worker`'s options, is absent or an
-   * object that can't set `eval`, which runs the script as code.
+   * Whether `node`, a worker's options, is absent or an object of only
+   * `WORKER_OPTIONS`, each by a fixed key.
    */
   const onlyFileOptions = (node: Node | undefined): boolean => {
     const bare = unwrap(node);
@@ -851,8 +903,11 @@ export const scriptUses = (path: string, text: string): Use[] => {
           (property) =>
             property?.type === "Property" &&
             property.computed !== true &&
-            stringField(child(property, "key"), "name") !== "eval" &&
-            stringOf(child(property, "key")) !== "eval",
+            WORKER_OPTIONS.has(
+              stringField(child(property, "key"), "name") ??
+                stringOf(child(property, "key")) ??
+                "",
+            ),
         ))
     );
   };
