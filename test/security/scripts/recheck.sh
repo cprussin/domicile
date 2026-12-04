@@ -8,7 +8,7 @@
 # run sweeps instead: a pull request whose verdict is older than the mark was
 # missed, and is held and dispatched; one the gate left pending, with no gate
 # run for it queued or running, is dispatched again, at most TRIES times,
-# since a run can end without a verdict (cancelled by an older run, or
+# since a run can end without a verdict (canceled by an older run, or
 # stopped because main moved under it).
 #
 # Reads nothing from a pull request but its number, its head and the gate's
