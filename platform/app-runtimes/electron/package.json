@@ -150,12 +150,6 @@
         },
         "why": "Test only: runs the preload bootstrap's source to check which Electron APIs it covers."
       },
-      "Base.prototype": {
-        "files": {
-          "src/electron/complete.test.ts": 1
-        },
-        "why": "Test only: the stand-in's local base class, completed with it."
-      },
       "Bun.plugin({ name: \"electron\", setup: (build) => { // `default` for `import electron from \"electron\"`, which Electron's // CommonJS module answers with the whole module. const exports = { ...electron, default: electron }; for (const name of [\"electron\", \"electron/main\"]) { build.module(name, () => ({ exports, loader: \"object\" })); } // Electron's fs without its asar reading. The host mirrors the app // to plain files, so Node's own fs is it. build.module(\"original-fs\", () => ({ exports: { ...fs, default: fs }, loader: \"object\", })); }, })": {
         "files": {
           "src/main.ts": 1
@@ -235,12 +229,6 @@
         },
         "why": "Hands the Electron stand-in classes' prototypes (BaseWindow, BrowserWindow, WebContents and the like, listed in main.ts) to completeInstances, which adds the members Electron has that they lack. None is in the global object's prototype chain. Main process."
       },
-      "new Proxy(parent, { get: (target, key, receiver) => { if ( typeof key === \"string\" && !isProbed(key) && // Private by convention: Node's EventEmitter reads its `_events` // before it sets them. !key.startsWith(\"_\") && !(key in target) ) { logged(`${classOf(receiver, types) ?? type}.${key}`); } return Reflect.get(target, key, receiver); }, })": {
-        "files": {
-          "src/electron/complete.ts": 1
-        },
-        "why": "Wraps the first prototype past the stand-ins (Object.prototype for NativeImage) in a Proxy whose trap, written out here, logs a read of a member Electron's typings don't list and reads on; it writes nothing. Object.setPrototypeOf puts it under the stand-in."
-      },
       "Object.assign(process, { parentPort, type: \"utility\" })": {
         "files": {
           "src/utility-process-child.ts": 2
@@ -264,12 +252,6 @@
           "src/main.ts": 1
         },
         "why": "The same, for Menu, MenuItem, NativeImage and Session, whose prototypes main.ts reaches through one instance of each."
-      },
-      "Object.setPrototypeOf": {
-        "files": {
-          "src/electron/complete.ts": 1
-        },
-        "why": "Puts the logging Proxy (see the new Proxy(parent, …) entry) under each stand-in prototype."
       },
       "process.argv = [process.execPath, ...args]": {
         "files": {
@@ -309,7 +291,7 @@
       },
       "Window.prototype": {
         "files": {
-          "src/electron/complete.test.ts": 2
+          "src/electron/complete.test.ts": 1
         },
         "why": "Test only: completes a local stand-in class, as main.ts does Electron's."
       },
