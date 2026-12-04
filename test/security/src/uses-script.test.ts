@@ -212,6 +212,56 @@ describe(scriptUses, () => {
     ]);
   });
 
+  it("reads a worker by a URL a namespace binds as code", () => {
+    expect(
+      read(
+        [
+          "namespace N {",
+          "  class URL extends globalThis.URL {}",
+          '  new Worker(new URL("./w.js", import.meta.url));',
+          "}",
+          "namespace Evil { export const X = 1; }",
+          "export import URL = Evil.X;",
+          'new Worker(new URL("./w.js", import.meta.url));',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      'eval new Worker(new URL("./w.js", import.meta.url))',
+      'eval new Worker(new URL("./w.js", import.meta.url))',
+    ]);
+  });
+
+  it("reads a write to the global URL as code, since a worker trusts it", () => {
+    expect(
+      read(
+        [
+          "globalThis.URL = class extends URL {};",
+          "URL = X;",
+          "URL ||= X;",
+          "self.URL = X;",
+          "URL.prototype.toString = () => s;",
+          "URL.prototype[Symbol.toPrimitive] = f;",
+          "delete URL.prototype.href;",
+          "({ URL } = o);",
+          'Object.defineProperty(URL.prototype, "href", d);',
+          "Reflect.setPrototypeOf(URL, X);",
+          "const R = URL;",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "eval globalThis.URL = class extends URL {}",
+      "eval URL = X",
+      "eval URL ||= X",
+      "eval self.URL = X",
+      "eval URL.prototype.toString = () => s",
+      "eval URL.prototype[Symbol.toPrimitive] = f",
+      "eval delete URL.prototype.href",
+      "eval { URL } = o",
+      'eval Object.defineProperty(URL.prototype, "href", d)',
+      "eval Reflect.setPrototypeOf(URL, X)",
+    ]);
+  });
+
   it("reads a worker's script as code unless it is a file of the package", () => {
     expect(
       read(

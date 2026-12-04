@@ -145,6 +145,17 @@ const NATIVE = new Set([
 ]);
 /** What a native module exports that loads nothing: `module`'s lists of Node's own. */
 const HARMLESS = new Set(["builtinModules", "isBuiltin"]);
+/** `Object` and `Reflect` functions that change the object they are given. */
+const URL_WRITES = new Set([
+  "Object.assign",
+  "Object.defineProperties",
+  "Object.defineProperty",
+  "Object.setPrototypeOf",
+  "Reflect.defineProperty",
+  "Reflect.deleteProperty",
+  "Reflect.set",
+  "Reflect.setPrototypeOf",
+]);
 /** `Reflect` functions that reach a member by a name given as a value. */
 const REFLECTS = new Set([
   "Reflect.get",
@@ -1028,6 +1039,33 @@ export const scriptUses = (path: string, text: string): Use[] => {
     }
   };
 
+  /**
+   * Whether `node`, something written to, is the global `URL` or reached
+   * from it: `URL`, `URL.prototype.toString`, `globalThis.URL`. The reader
+   * trusts `new URL(path, import.meta.url)` only while `URL` is the real one.
+   */
+  const isGlobalUrl = (node: Node | undefined): boolean => {
+    const root = rootOf(node);
+    if (root?.type !== "Identifier" || isLocal(root)) {
+      return false;
+    } else if (nameOf(root) === "URL") {
+      return true;
+    }
+    return GLOBAL_OBJECTS.has(nameOf(root)) && pathOf(node)?.[1] === "URL";
+  };
+
+  /** Uses a write to the global `URL` through `Object` or `Reflect` makes. */
+  const urlWritten = (node: Node) => {
+    const named = globalNamed(pathOf(child(node, "callee")) ?? []);
+    if (
+      URL_WRITES.has(named) &&
+      global(named.split(".")[0] ?? "") &&
+      isGlobalUrl(children(node, "arguments")[0])
+    ) {
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    }
+  };
+
   const visit = (node: Node, place: Place): void => {
     switch (node.type) {
       case "ImportDeclaration":
@@ -1068,6 +1106,24 @@ export const scriptUses = (path: string, text: string): Use[] => {
       case "CallExpression":
       case "NewExpression":
         call(node);
+        urlWritten(node);
+        break;
+      case "AssignmentExpression":
+      case "ForInStatement":
+      case "ForOfStatement":
+        if (targetsOf(child(node, "left")).some(isGlobalUrl)) {
+          uses.push({ at: node.start, entry: source(node), key: "eval" });
+        }
+        break;
+      case "UpdateExpression":
+      case "UnaryExpression":
+        if (
+          (node.type === "UpdateExpression" ||
+            stringField(node, "operator") === "delete") &&
+          isGlobalUrl(child(node, "argument"))
+        ) {
+          uses.push({ at: node.start, entry: source(node), key: "eval" });
+        }
         break;
       case "TaggedTemplateExpression":
         tagged(node);
@@ -1375,13 +1431,41 @@ const readFile = (program: Node, path: string): FileFacts => {
 };
 
 /** Nodes that start a scope of their own for `let`, `const` and `class`. */
-const BLOCKS = new Set(["BlockStatement", "StaticBlock", "SwitchStatement"]);
+const BLOCKS = new Set([
+  "BlockStatement",
+  "StaticBlock",
+  "SwitchStatement",
+  "TSModuleBlock",
+]);
 /** Nodes that start a function's scope, which `var` is bound in. */
 const FUNCTIONS = new Set([
   "ArrowFunctionExpression",
   "FunctionDeclaration",
   "FunctionExpression",
 ]);
+/** The targets a pattern or an assignment's left side writes. */
+const targetsOf = (node: Node | undefined): (Node | undefined)[] => {
+  const bare = unwrap(node);
+  switch (bare?.type) {
+    case "ObjectPattern":
+      return children(bare, "properties").flatMap((property) =>
+        targetsOf(
+          property?.type === "RestElement"
+            ? child(property, "argument")
+            : child(property, "value"),
+        ),
+      );
+    case "ArrayPattern":
+      return children(bare, "elements").flatMap(targetsOf);
+    case "RestElement":
+      return targetsOf(child(bare, "argument"));
+    case "AssignmentPattern":
+      return targetsOf(child(bare, "left"));
+    default:
+      return [bare];
+  }
+};
+
 /** Loops whose head can bind a name for the loop. */
 const LOOPS = new Set(["ForInStatement", "ForOfStatement", "ForStatement"]);
 
@@ -1538,7 +1622,9 @@ const lexical = (statements: readonly (Node | undefined)[]): string[] =>
     if (
       declaration?.type === "FunctionDeclaration" ||
       declaration?.type === "ClassDeclaration" ||
-      declaration?.type === "TSEnumDeclaration"
+      declaration?.type === "TSEnumDeclaration" ||
+      declaration?.type === "TSImportEqualsDeclaration" ||
+      declaration?.type === "TSModuleDeclaration"
     ) {
       const name = stringField(child(declaration, "id"), "name");
       return name === undefined ? [] : [name];
