@@ -83,9 +83,8 @@ Generated from the code, except for each entry's `why` and each address's
 | Key | Entry |
 |---|---|
 | `env` | An environment variable it reads: `process.env.HOME`, `std::env::var("HOME")`, `getenv("HOME")`. |
-| `programs` | A program it starts, first in its argv: `Bun.spawn(["git", …])`, a desktop's `processes.run(["pactl", …])`, `Command::new("curl")`. |
-| `eval` | Code it runs from a string, by the call itself: `eval(…)`, `Function(…)`, `executeJavaScript(…)`, a string to `setTimeout`, `import()` of a computed path. |
-| `globals` | A global it reaches by a computed name, by the access itself: `globalThis[name]`. |
+| `programs` | A program it starts, first in its argv: `Bun.spawn(["git", …])`, a desktop's `processes.run(["pactl", …])`, `Command::new("curl")`. `child_process` or `cluster` reached without binding a name, by `import()`, `require` or a re-export, is `{}`, and so is a desktop's `processes` reached by `Reflect`. |
+| `globals` | A global it reaches by a computed name, by the access itself: `globalThis[name]`, or any member whose name is built from parts, such as `d["proc" + "esses"]`. |
 | `network` | Its uses of the network, as one entry: why, and the files using it; where to is `endpoints`. Loading an address the reader can't pin to the page or the package counts too: setting `src`, `href`, `srcset`, `action`, `poster` or `ping` (as a property or by `setAttribute`), writing `location`, `location.assign`/`replace` and `window.open`. A relative address, a `data:`, `blob:` or `about:` one, or a file imported from the package doesn't. |
 
 Each entry is `{ "files": …, "why": … }`: why the package needs it, and each
