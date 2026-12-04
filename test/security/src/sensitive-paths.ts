@@ -11,6 +11,10 @@ const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
       why: "CI runs it with this repository's secrets and on crux.",
     },
     {
+      glob: new Bun.Glob("platform/core/engine/{scripts,tests}/**"),
+      why: "The engine's CI job runs it on crux (applying the patch series, the guards and the release checks), where the tree, its build cache and later jobs' secrets persist.",
+    },
+    {
       glob: new Bun.Glob("test/security/**"),
       why: "It is the security gate.",
     },

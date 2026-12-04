@@ -18,6 +18,19 @@ describe("sensitivePathFindings", () => {
     ]);
   });
 
+  it("flags a change to the scripts and guards the engine's CI job runs", () => {
+    expect(
+      sensitivePathFindings([
+        { path: "platform/core/engine/scripts/apply.sh" },
+        { path: "platform/core/engine/tests/guard-webview-find.py" },
+        { path: "platform/core/engine/src/components/domicile/x.cc" },
+      ]).map((finding) => finding.path),
+    ).toEqual([
+      "platform/core/engine/scripts/apply.sh",
+      "platform/core/engine/tests/guard-webview-find.py",
+    ]);
+  });
+
   it("flags a change to the login library approve and the npm tools run", () => {
     expect(
       sensitivePathFindings([
