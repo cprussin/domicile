@@ -1977,7 +1977,6 @@ export const scriptUses = (path: string, text: string): Use[] => {
     );
   };
 
-
   /**
    * A member of `process`, by a fail-closed list: one no rule reads and no
    * review cleared (`loadEnvFile`, which sets variables from a file) is
