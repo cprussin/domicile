@@ -165,6 +165,25 @@ describe(scriptUses, () => {
     ]);
   });
 
+  it("pins no argv a Bun of the file's own gets, however it binds it", () => {
+    for (const binding of [
+      'import Bun = require("./fake");',
+      "enum Bun { spawn = 1 }",
+    ]) {
+      expect(
+        read(
+          [
+            binding,
+            'const a = ["true", "x"];',
+            "Bun.spawn(a);",
+            "globalThis.Bun.spawnSync([...a]);",
+            "export {};",
+          ].join("\n"),
+        ),
+      ).toEqual(["programs {}"]);
+    }
+  });
+
   it("names a child_process call's program, and {} for the module handed on", () => {
     expect(
       read(

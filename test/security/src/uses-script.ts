@@ -2844,6 +2844,8 @@ const readFile = (program: Node, path: string): FileFacts => {
   const references = new Map<string, Reference[]>();
   // The arrays handed to `Bun.spawn` by that name, of all `argvs`.
   const bunArgvs = new Set<Node | undefined>();
+  // How many identifiers named `Bun` aren't references to it.
+  let bunNames = 0;
   // Argvs handed to a start, which only read their array.
   const argvs = new Set<Node | undefined>();
   const exported = new Set<string>();
@@ -2960,7 +2962,12 @@ const readFile = (program: Node, path: string): FileFacts => {
     } else if (node.type === "Identifier" && isReference(place)) {
       const name = nameOf(node);
       references.set(name, [...(references.get(name) ?? []), { node, place }]);
-    } else if (node.type === "CallExpression") {
+    } else if (node.type === "Identifier" && nameOf(node) === "Bun") {
+      // Any `Bun` that isn't a reference: a binding of any kind (`enum Bun`,
+      // `import Bun = require(…)`), or a key or member that might be one.
+      bunNames += 1;
+    }
+    if (node.type === "CallExpression") {
       const callee = unwrap(child(node, "callee"));
       const property = stringField(child(callee, "property"), "name") ?? "";
       const object = unwrap(child(callee, "object"));
@@ -3031,8 +3038,8 @@ const readFile = (program: Node, path: string): FileFacts => {
       // not pin what another start, or a spread after it, runs.
       const from = imports.get("Bun");
       const globalBun =
-        !bindings.has("Bun") ||
-        (bindings.get("Bun") === 1 &&
+        bunNames === 0 ||
+        (bunNames === 1 &&
           from?.source === "bun" &&
           (from.name === "*" || from.name === "default"));
       const uses = references.get(name) ?? [];
