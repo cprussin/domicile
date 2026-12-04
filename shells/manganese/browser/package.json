@@ -77,6 +77,14 @@
   "name": "@domicile-desktop/manganese-browser",
   "policy": {
     "clusterReason": "The pieces a browser window is drawn from: its bars, menus, popups and views, each placed by the shell on its own.",
+    "eval": {
+      "spyOn(console, \"error\")": {
+        "files": {
+          "src/useSitePrivacy.test.ts": 3
+        },
+        "why": "Test: bun:test's spyOn swaps console.error for a mock to check or silence what is logged, and restores it after. It runs only in this test."
+      }
+    },
     "layer": "manganese"
   },
   "private": false,

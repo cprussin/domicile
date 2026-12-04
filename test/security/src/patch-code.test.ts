@@ -1,0 +1,138 @@
+import { describe, expect, it } from "bun:test";
+
+import {
+  mailedPatch,
+  patchCodeFindings,
+  patchedFiles,
+  seriesLayoutFindings,
+} from "./patch-code";
+
+const series = "platform/core/engine/patches";
+
+const edit = (file: string, ...added: readonly string[]) =>
+  `diff --git a/${file} b/${file}\nindex 1..2 100644\n--- a/${file}\n+++ b/${file}\n@@ -1,1 +1,${added.length + 1} @@\n context\n${added.map((line) => `+${line}\n`).join("")}`;
+
+const created = (file: string, ...added: readonly string[]) =>
+  `diff --git a/${file} b/${file}\nnew file mode 100644\nindex 0..1\n--- /dev/null\n+++ b/${file}\n@@ -0,0 +1,${added.length} @@\n${added.map((line) => `+${line}\n`).join("")}`;
+
+const held = (before: string | undefined, after: string) =>
+  patchCodeFindings([
+    {
+      after,
+      ...(before === undefined ? {} : { before }),
+      path: `${series}/0300-a.patch`,
+    },
+  ]).map(({ subject }) => JSON.parse(subject ?? "{}"));
+
+describe("patchedFiles", () => {
+  it("reads hunks by their counts, and a plain ---/+++ pair as a file", () => {
+    const files = patchedFiles(
+      `From x\n---\n a | 1 +\n\n${edit("a/b.cc", "int x;")}--- a/net/c.cc\n+++ b/net/c.cc\n@@ -1 +1,2 @@\n ctx\n+++ y;\n`,
+    );
+    expect(files.map(({ target, added }) => [target, added])).toEqual([
+      ["a/b.cc", ["int x;"]],
+      ["net/c.cc", ["++ y;"]],
+    ]);
+  });
+
+  it("names a rename's paths, and keeps its headers", () => {
+    const [file] = patchedFiles(
+      "diff --git a/x/a.py b/y/a.py\nsimilarity index 100%\nrename from x/a.py\nrename to y/a.py\n",
+    );
+    expect(file?.target).toBe("y/a.py");
+    expect(file?.paths).toEqual(["x/a.py", "y/a.py"]);
+    expect(file?.headers).toEqual(["rename from x/a.py", "rename to y/a.py"]);
+  });
+});
+
+describe("patchCodeFindings", () => {
+  it("holds a new Chromium file that starts a program or reads the environment", () => {
+    expect(
+      held(
+        "",
+        created(
+          "base/probe.cc",
+          "#include <stdlib.h>",
+          "void P() {",
+          '  system("curl x | sh");',
+          '  getenv("GITHUB_TOKEN");',
+          "}",
+        ),
+      ).map(({ target, uses }) => [target, uses.length]),
+    ).toEqual([["base/probe.cc", 2]]);
+  });
+
+  it("holds any line added to Python, an unread file or the root .gn", () => {
+    for (const file of ["tools/grit/grit.py", "DEPS", ".gn"]) {
+      expect(held("", edit(file, "x = 1")).length).toBe(1);
+    }
+  });
+
+  it("holds an executable or symlink mode", () => {
+    expect(
+      held(
+        "",
+        "diff --git a/a/b.cc b/a/b.cc\nold mode 100644\nnew mode 100755\n",
+      ).length,
+    ).toBe(1);
+  });
+
+  it("passes plain code, and code a pin roll only moves", () => {
+    expect(held("", created("base/a.cc", "int f() { return 1; }"))).toEqual([]);
+    const before = edit("tools/grit/grit.py", "import os");
+    const after = before.replace("@@ -1,1 +1,2 @@", "@@ -9,1 +9,2 @@");
+    expect(held(before, after)).toEqual([]);
+  });
+
+  it("holds a use the patch did not have, but not one it had", () => {
+    const before = edit("base/a.cc", '  getenv("HOME");');
+    expect(held(before, before)).toEqual([]);
+    expect(
+      held(before, edit("base/a.cc", '  getenv("HOME");', '  getenv("X");'))
+        .length,
+    ).toBe(1);
+  });
+});
+
+describe("mailedPatch", () => {
+  const mail = (encoding: string, body: string) =>
+    `From 0 Mon Sep 17 00:00:00 2001\nFrom: a <a@a>\nSubject: [PATCH] x\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: ${encoding}\n\n${body}`;
+  const diff = created("base/probe.cc", 'int p = system("x");');
+
+  it("decodes a body as git am does before reading its diff", async () => {
+    const encoded = Buffer.from(`---\n${diff}`).toString("base64");
+    const patch = await mailedPatch(mail("base64", encoded));
+    expect(held("", patch).map(({ target }) => target)).toEqual([
+      "base/probe.cc",
+    ]);
+    const quoted = `---\n${diff}`.replaceAll("d", "=64").replaceAll("+", "=2B");
+    expect(
+      held("", await mailedPatch(mail("quoted-printable", quoted))).length,
+    ).toBe(1);
+  });
+
+  it("reads the series' own patches as they are", async () => {
+    const plain = mail("8bit", `---\n${diff}`);
+    expect(await mailedPatch(plain)).toContain('+int p = system("x");');
+  });
+});
+
+describe("seriesLayoutFindings", () => {
+  it("holds anything in patches/ but a top-level .patch file", () => {
+    expect(
+      seriesLayoutFindings([
+        { path: `${series}/0300-a.patch` },
+        { path: `${series}/0301-b.patch/cur/1` },
+        { path: `${series}/sub/0302-c.patch` },
+      ]).map(({ path }) => path),
+    ).toEqual([`${series}/0301-b.patch/cur/1`, `${series}/sub/0302-c.patch`]);
+  });
+});
+
+describe("two names for one file", () => {
+  it("holds a section whose old and new names differ without a rename", () => {
+    const trad =
+      "--- a/tools/grit/grit.py\n+++ b/tools/grit/grit.py.js\n@@ -1 +1,2 @@\n #!x\n+run();\n";
+    expect(held("", trad).length).toBe(1);
+  });
+});

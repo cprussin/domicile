@@ -15,6 +15,10 @@ const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
       why: "It is the security gate.",
     },
     {
+      glob: new Bun.Glob("platform/core/engine/src/**/*.py"),
+      why: "A Python file in the engine's tree, which an action runs (or imports beside the script it runs: Python looks in the script's own directory first) on crux at build time, and whose output is compiled into the engine.",
+    },
+    {
       glob: new Bun.Glob("tools/auth/**"),
       why: "approve runs it beside your GPG key, and the npm tools with your npm login.",
     },
