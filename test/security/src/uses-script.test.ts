@@ -195,70 +195,44 @@ describe(scriptUses, () => {
     ]);
   });
 
-  it("reads a worker by a URL the file rebinds in a block or a parameter as code", () => {
+  it("reads a worker by a URL object as code, since any file can change how it reads", () => {
     expect(
       read(
         [
-          "{",
-          '  class URL { constructor() { return "data:,x"; } }',
-          '  new Worker(new URL("./w.js", import.meta.url));',
-          "}",
-          'const f = (URL) => new Worker(new URL("./w.js", import.meta.url));',
-        ].join("\n"),
-      ),
-    ).toEqual([
-      'eval new Worker(new URL("./w.js", import.meta.url))',
-      'eval new Worker(new URL("./w.js", import.meta.url))',
-    ]);
-  });
-
-  it("reads a worker by a URL a namespace binds as code", () => {
-    expect(
-      read(
-        [
-          "namespace N {",
-          "  class URL extends globalThis.URL {}",
-          '  new Worker(new URL("./w.js", import.meta.url));',
-          "}",
-          "namespace Evil { export const X = 1; }",
-          "export import URL = Evil.X;",
           'new Worker(new URL("./w.js", import.meta.url));',
+          "Object.prototype[Symbol.toPrimitive] = () => s;",
+          "const R = URL;",
+          "R.prototype.toString = () => s;",
+          'new Worker(import.meta.resolve("./w.js"));',
+          "new Worker(import.meta.resolve(script));",
+          'new Worker(import.meta.resolve("data:,x"));',
+          'new Worker(import.meta.resolve("./w.js", base));',
         ].join("\n"),
       ),
     ).toEqual([
       'eval new Worker(new URL("./w.js", import.meta.url))',
-      'eval new Worker(new URL("./w.js", import.meta.url))',
+      "eval new Worker(import.meta.resolve(script))",
+      'eval new Worker(import.meta.resolve("data:,x"))',
+      'eval new Worker(import.meta.resolve("./w.js", base))',
     ]);
   });
 
-  it("reads a write to the global URL as code, since a worker trusts it", () => {
+  it("reads a write to import.meta as code, since a worker trusts its resolve", () => {
     expect(
       read(
         [
-          "globalThis.URL = class extends URL {};",
-          "URL = X;",
-          "URL ||= X;",
-          "self.URL = X;",
-          "URL.prototype.toString = () => s;",
-          "URL.prototype[Symbol.toPrimitive] = f;",
-          "delete URL.prototype.href;",
-          "({ URL } = o);",
-          'Object.defineProperty(URL.prototype, "href", d);',
-          "Reflect.setPrototypeOf(URL, X);",
-          "const R = URL;",
+          "import.meta.resolve = () => s;",
+          'import.meta["resolve"] ||= f;',
+          "delete import.meta.resolve;",
+          "({ x: import.meta.resolve } = o);",
+          'new Worker(import.meta.resolve("./w.js"));',
         ].join("\n"),
       ),
     ).toEqual([
-      "eval globalThis.URL = class extends URL {}",
-      "eval URL = X",
-      "eval URL ||= X",
-      "eval self.URL = X",
-      "eval URL.prototype.toString = () => s",
-      "eval URL.prototype[Symbol.toPrimitive] = f",
-      "eval delete URL.prototype.href",
-      "eval { URL } = o",
-      'eval Object.defineProperty(URL.prototype, "href", d)',
-      "eval Reflect.setPrototypeOf(URL, X)",
+      "eval import.meta.resolve = () => s",
+      'eval import.meta["resolve"] ||= f',
+      "eval delete import.meta.resolve",
+      "eval { x: import.meta.resolve } = o",
     ]);
   });
 
@@ -266,13 +240,13 @@ describe(scriptUses, () => {
     expect(
       read(
         [
-          'new Worker(new URL("./w.js", import.meta.url));',
+          'new Worker(import.meta.resolve("./w.js"));',
           'new Worker("./w.js", { type: "module" });',
           'navigator.serviceWorker.register("/sw.js");',
           'importScripts("a.js", "b.js");',
           'new Worker("data:text/javascript,postMessage(1)");',
           "new Worker(URL.createObjectURL(blob));",
-          "new Worker(new URL(script, import.meta.url));",
+          "new Worker(import.meta.resolve(script));",
           'new SharedWorker("https://cdn.example/x.js");',
           'new window.Worker("data:,x");',
           "navigator.serviceWorker.register(url);",
@@ -282,7 +256,7 @@ describe(scriptUses, () => {
     ).toEqual([
       'eval new Worker("data:text/javascript,postMessage(1)")',
       "eval new Worker(URL.createObjectURL(blob))",
-      "eval new Worker(new URL(script, import.meta.url))",
+      "eval new Worker(import.meta.resolve(script))",
       'eval new SharedWorker("https://cdn.example/x.js")',
       'eval new window.Worker("data:,x")',
       "eval navigator.serviceWorker.register(url)",

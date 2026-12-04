@@ -19,28 +19,22 @@ export const HostShell = () => {
     // reads each one as a file of the package.
     reply(
       dedicated(
-        new Worker(
-          new URL("./guard-shell-workers-classic.js", import.meta.url),
-          {
-            type: "classic",
-          },
-        ),
+        new Worker(import.meta.resolve("./guard-shell-workers-classic.js"), {
+          type: "classic",
+        }),
       ),
     ),
     reply(
       dedicated(
-        new Worker(
-          new URL("./guard-shell-workers-module.js", import.meta.url),
-          {
-            type: "module",
-          },
-        ),
+        new Worker(import.meta.resolve("./guard-shell-workers-module.js"), {
+          type: "module",
+        }),
       ),
     ),
     reply(
       shared(
         new SharedWorker(
-          new URL("./guard-shell-workers-classic.js", import.meta.url),
+          import.meta.resolve("./guard-shell-workers-classic.js"),
           { name: "guard-shell-workers-classic", type: "classic" },
         ),
       ),
@@ -48,7 +42,7 @@ export const HostShell = () => {
     reply(
       shared(
         new SharedWorker(
-          new URL("./guard-shell-workers-module.js", import.meta.url),
+          import.meta.resolve("./guard-shell-workers-module.js"),
           { name: "guard-shell-workers-module", type: "module" },
         ),
       ),

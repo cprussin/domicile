@@ -145,17 +145,6 @@ const NATIVE = new Set([
 ]);
 /** What a native module exports that loads nothing: `module`'s lists of Node's own. */
 const HARMLESS = new Set(["builtinModules", "isBuiltin"]);
-/** `Object` and `Reflect` functions that change the object they are given. */
-const URL_WRITES = new Set([
-  "Object.assign",
-  "Object.defineProperties",
-  "Object.defineProperty",
-  "Object.setPrototypeOf",
-  "Reflect.defineProperty",
-  "Reflect.deleteProperty",
-  "Reflect.set",
-  "Reflect.setPrototypeOf",
-]);
 /** `Reflect` functions that reach a member by a name given as a value. */
 const REFLECTS = new Set([
   "Reflect.get",
@@ -966,25 +955,27 @@ export const scriptUses = (path: string, text: string): Use[] => {
 
   /**
    * Whether `node` names a worker's script as a file of the package: a
-   * pinned relative path, or `new URL(path, import.meta.url)` of one. Code in
-   * a `data:` or `blob:` address, one from another host, or one built at run
-   * time is code the reader can't see.
+   * pinned relative path, or `import.meta.resolve("./w.js")` of a literal
+   * one. A string, so no prototype is read on the way, unlike a `URL` object
+   * whose `toString` any file can replace. Code in a `data:` or `blob:`
+   * address, one from another host, or one built at run time is code the
+   * reader can't see.
    */
   const isFileScript = (
     node: Node | undefined,
     alsoRooted?: RegExp,
   ): boolean => {
     const bare = unwrap(node);
-    const [path, base] = children(bare, "arguments");
-    const isUrl =
-      bare?.type === "NewExpression" &&
-      pathOf(child(bare, "callee"))?.join(".") === "URL" &&
-      // The global `URL`, not one the file binds in any scope around it.
-      !isLocal(unwrap(child(bare, "callee")));
-    if (isUrl && pathOf(base)?.join(".") !== "import.meta.url") {
-      return false;
-    }
-    const address = stringOf(isUrl ? path : bare);
+    const resolved =
+      bare?.type === "CallExpression" &&
+      pathOf(child(bare, "callee"))?.join(".") === "import.meta.resolve";
+    const [path, ...rest] = children(bare, "arguments");
+    // Only a literal, with no base: nothing else to change where it points.
+    const literal =
+      rest.length === 0 && path?.type === "Literal"
+        ? stringField(path, "value")
+        : undefined;
+    const address = resolved ? literal : stringOf(bare);
     return (
       address !== undefined &&
       (RELATIVE_SCRIPT.test(address) || alsoRooted?.test(address) === true)
@@ -1040,31 +1031,11 @@ export const scriptUses = (path: string, text: string): Use[] => {
   };
 
   /**
-   * Whether `node`, something written to, is the global `URL` or reached
-   * from it: `URL`, `URL.prototype.toString`, `globalThis.URL`. The reader
-   * trusts `new URL(path, import.meta.url)` only while `URL` is the real one.
+   * Whether `node`, something written to, is reached from `import.meta`:
+   * `import.meta.resolve = …` would name a worker's script by anything.
    */
-  const isGlobalUrl = (node: Node | undefined): boolean => {
-    const root = rootOf(node);
-    if (root?.type !== "Identifier" || isLocal(root)) {
-      return false;
-    } else if (nameOf(root) === "URL") {
-      return true;
-    }
-    return GLOBAL_OBJECTS.has(nameOf(root)) && pathOf(node)?.[1] === "URL";
-  };
-
-  /** Uses a write to the global `URL` through `Object` or `Reflect` makes. */
-  const urlWritten = (node: Node) => {
-    const named = globalNamed(pathOf(child(node, "callee")) ?? []);
-    if (
-      URL_WRITES.has(named) &&
-      global(named.split(".")[0] ?? "") &&
-      isGlobalUrl(children(node, "arguments")[0])
-    ) {
-      uses.push({ at: node.start, entry: source(node), key: "eval" });
-    }
-  };
+  const isMetaWrite = (node: Node | undefined): boolean =>
+    rootOf(node)?.type === "MetaProperty";
 
   const visit = (node: Node, place: Place): void => {
     switch (node.type) {
@@ -1106,12 +1077,11 @@ export const scriptUses = (path: string, text: string): Use[] => {
       case "CallExpression":
       case "NewExpression":
         call(node);
-        urlWritten(node);
         break;
       case "AssignmentExpression":
       case "ForInStatement":
       case "ForOfStatement":
-        if (targetsOf(child(node, "left")).some(isGlobalUrl)) {
+        if (targetsOf(child(node, "left")).some(isMetaWrite)) {
           uses.push({ at: node.start, entry: source(node), key: "eval" });
         }
         break;
@@ -1120,7 +1090,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
         if (
           (node.type === "UpdateExpression" ||
             stringField(node, "operator") === "delete") &&
-          isGlobalUrl(child(node, "argument"))
+          isMetaWrite(child(node, "argument"))
         ) {
           uses.push({ at: node.start, entry: source(node), key: "eval" });
         }
