@@ -107,6 +107,8 @@ const anyNameUses = (path: string, text: string): Use[] => {
 
 /** What bun's transpiler says of a macro call when macros are refused. */
 const MACROS_REFUSED = "Macros are disabled";
+/** How many errors bun's transpiler keeps of one file. */
+const KEPT_ERRORS = 256;
 
 /**
  * Whether bun's transpiler refused `error`'s text for calling a macro, on
@@ -118,12 +120,17 @@ const refusesMacros = (error: unknown): boolean => {
     typeof error === "object" && error !== null && "errors" in error
       ? error.errors
       : [];
-  return [error, ...(Array.isArray(errors) ? errors : [])].some(
-    (each) =>
-      typeof each === "object" &&
-      each !== null &&
-      "message" in each &&
-      String(each.message) === MACROS_REFUSED,
+  // Bun keeps only the first `KEPT_ERRORS`: past them, its visit (and with
+  // macros on, a macro call) goes on unreported.
+  return (
+    (Array.isArray(errors) && errors.length >= KEPT_ERRORS) ||
+    [error, ...(Array.isArray(errors) ? errors : [])].some(
+      (each) =>
+        typeof each === "object" &&
+        each !== null &&
+        "message" in each &&
+        String(each.message) === MACROS_REFUSED,
+    )
   );
 };
 

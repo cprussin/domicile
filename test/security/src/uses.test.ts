@@ -122,6 +122,8 @@ describe(usesInFile, () => {
     for (const text of [
       `${one}m();\nfetch(url);\nclass A { n!() {} }\n`,
       `${one}${two}m();\nn();\nfetch(url);\nclass A { n!() {} }\n`,
+      // Past the errors bun keeps, the refusal goes unreported.
+      `${one}${"({ __proto__: 1, __proto__: 2 });\n".repeat(256)}m();\nclass A { n!() {} }\n`,
     ]) {
       expect(() => usesInFile("pkg/src/boot", text)).toThrow(
         "calls a macro in text oxc can't parse",
