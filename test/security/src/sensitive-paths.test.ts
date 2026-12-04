@@ -36,6 +36,8 @@ describe("sensitivePathFindings", () => {
         { path: "apps/history/.npmrc" },
         { path: ".env" },
         { path: "apps/history/.env.local" },
+        { path: ".gitattributes" },
+        { path: "apps/history/src/.gitattributes" },
       ]).map((finding) => finding.path),
     ).toEqual([
       "turbo.json",
@@ -44,6 +46,8 @@ describe("sensitivePathFindings", () => {
       "apps/history/.npmrc",
       ".env",
       "apps/history/.env.local",
+      ".gitattributes",
+      "apps/history/src/.gitattributes",
     ]);
   });
 
