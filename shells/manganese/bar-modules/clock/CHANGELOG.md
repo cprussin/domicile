@@ -1,5 +1,53 @@
 # @domicile-desktop/manganese-bar-module-clock
 
+## 1.0.5
+
+### Patch Changes
+
+- 56c09d7: The repository's packages are grouped by purpose (`platform/`, `shells/`,
+  `apps/`, `test/`, `tools/`, `examples/`) instead of all sitting in `packages/`.
+  Package names are unchanged; each manifest's `repository.directory` follows.
+- 71aa7cc: `@domicile-desktop/react` is `@domicile-desktop/sdk-react` and
+  `@domicile-desktop/component-library` is
+  `@domicile-desktop/sdk-component-library`: import and depend on them by those
+  names. The SDK's directory is `platform/sdk/core`, and `electron-host`'s package is
+  `@domicile-desktop/app-host-electron`.
+- Updated dependencies [0034f1d]
+- Updated dependencies [56c09d7]
+- Updated dependencies [8ab0523]
+- Updated dependencies [99a0851]
+- Updated dependencies [9045d2a]
+- Updated dependencies [8635664]
+- Updated dependencies [db55f37]
+- Updated dependencies [1fce39d]
+- Updated dependencies [50b429c]
+- Updated dependencies [0966517]
+- Updated dependencies [e33f628]
+- Updated dependencies [bf4e447]
+- Updated dependencies [88a71a0]
+- Updated dependencies [ec55770]
+- Updated dependencies [525150c]
+- Updated dependencies [02e8509]
+- Updated dependencies [cc64389]
+- Updated dependencies [27db304]
+- Updated dependencies [b9abd20]
+- Updated dependencies [71aa7cc]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [a64fb76]
+- Updated dependencies [fb2d9c3]
+- Updated dependencies [87eba5d]
+- Updated dependencies [6f8fea2]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [96b06ae]
+- Updated dependencies [4d479d1]
+- Updated dependencies [0bf1cdc]
+- Updated dependencies [c7b527c]
+- Updated dependencies [dc1279f]
+- Updated dependencies [68fe399]
+- Updated dependencies [9c59e57]
+- Updated dependencies [3cc9d3d]
+  - @domicile-desktop/sdk-component-library@3.0.0
+
 ## 1.0.4
 
 ### Patch Changes
