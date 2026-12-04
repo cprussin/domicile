@@ -256,7 +256,7 @@ const duplicateKeyFindings = (file: ChangedContent): Finding[] => {
         finding(
           file.path,
           "install-script",
-          "It has the same key twice in one object, which bun and the gate read differently.",
+          "It has the same key twice in one object, or a comment or single quote bun never writes, which bun and the gate may read differently.",
           new Bun.CryptoHasher("sha256").update(file.after).digest("hex"),
         ),
       ]
@@ -300,12 +300,24 @@ export const patchFilesOf = (lock: string | undefined): string[] => {
     : [];
 };
 
-/** Flags a change to a file `patchedDependencies` names. */
+/**
+ * Whether `path`, from `patchFilesOf`, names a file in the repository the
+ * way git does: relative, and inside it. `../<checkout>/patches/x.patch` is
+ * the same file to bun but never matches the path git reports a change to.
+ */
+const isPlainPatchPath = (path: string): boolean =>
+  !path.startsWith("/") && !path.split("/").includes("..");
+
+/**
+ * Flags a change to a file `patchedDependencies` names. A patch named by a
+ * path whose changes the gate can't see is held on every pull request until
+ * the lockfile names it plainly.
+ */
 export const patchFileFindings = (
   paths: readonly string[],
   patchFiles: readonly string[],
-): Finding[] =>
-  paths
+): Finding[] => [
+  ...paths
     .filter((path) => patchFiles.includes(path))
     .map((path) =>
       finding(
@@ -314,7 +326,17 @@ export const patchFileFindings = (
         "bun install applies it to a dependency's code.",
         path,
       ),
-    );
+    ),
+  ...[...new Set(patchFiles.filter((path) => !isPlainPatchPath(path)))].map(
+    (path) =>
+      finding(
+        "bun.lock",
+        "install-script",
+        "It names a patch bun install applies by an absolute path or one outside the repository, so the gate can't see changes to it.",
+        path,
+      ),
+  ),
+];
 
 const packageJsonFindings = (file: ChangedContent): Finding[] => [
   ...duplicateKeyFindings(file),

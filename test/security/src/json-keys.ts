@@ -1,10 +1,19 @@
 /**
+ * What JSON has outside its strings: its whitespace, punctuation, numbers,
+ * `true`, `false` and `null`.
+ */
+const JSON_OUTSIDE_STRINGS = /^[ \t\n\r{}[\],:0-9eE+\-.truefalsn]$/u;
+
+/**
  * Whether JSON or JSONC `text` has an object with the same key twice, at any
  * depth. Parsers disagree on which one wins: bun takes the first, while
  * `JSON.parse` and `Bun.JSONC.parse` take the last, so the gate would read
  * a different file than bun installs from. Keys are compared decoded, so
- * `"a"`, `'a'` and `"\u0061"` are the same key. Comments are skipped. Text with an
- * unterminated string or comment throws.
+ * `"a"` and `"\u0061"` are the same key. Text bun never writes throws, since
+ * bun and the gate's parsers needn't agree on it: outside a string, anything
+ * but JSON's own characters, such as a comment (bun ends a `//` comment at
+ * more than a newline) or a single-quoted string; so does an unterminated
+ * string.
  */
 export const hasDuplicateKey = (text: string): boolean => {
   // One entry per open object (its keys so far) or array (`undefined`).
@@ -13,7 +22,12 @@ export const hasDuplicateKey = (text: string): boolean => {
   let at = 0;
   while (at < text.length) {
     const char = text[at];
-    if (char === '"' || char === "'") {
+    if (char !== '"' && !JSON_OUTSIDE_STRINGS.test(char ?? "")) {
+      throw new SyntaxError(
+        `${JSON.stringify(char)} at ${at}, which bun never writes outside a string`,
+      );
+    }
+    if (char === '"') {
       const end = stringEnd(text, at, char);
       const keys = open.at(-1);
       if (keyNext && keys !== undefined) {
@@ -25,19 +39,6 @@ export const hasDuplicateKey = (text: string): boolean => {
         keyNext = false;
       }
       at = end;
-      continue;
-    }
-    if (char === "/" && text[at + 1] === "/") {
-      const end = text.indexOf("\n", at);
-      at = end === -1 ? text.length : end;
-      continue;
-    }
-    if (char === "/" && text[at + 1] === "*") {
-      const end = text.indexOf("*/", at + 2);
-      if (end === -1) {
-        throw new SyntaxError("Unterminated comment in JSONC");
-      }
-      at = end + 2;
       continue;
     }
     if (char === "{") {
