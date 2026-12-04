@@ -1,6 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
-import { supplyChainFindings } from "./supply-chain";
+import {
+  patchFileFindings,
+  patchFilesOf,
+  supplyChainFindings,
+} from "./supply-chain";
 
 const flagged = (
   files: readonly { path: string; before?: string; after?: string }[],
@@ -14,6 +18,66 @@ describe("supplyChainFindings", () => {
       `{\n  "packages": {\n${packages.map((p) => `    ${p},`).join("\n")}\n  }\n}\n`;
     const zod = (version: string) =>
       `"zod": ["zod@${version}", "", {}, "sha512-x"]`;
+
+    it("flags a package from anywhere but npm at a plain version, under any name", () => {
+      const vite = (spec: string, registry = "") =>
+        `"vite": ["vite@${spec}", "${registry}", {}, "sha512-v"]`;
+      for (const [spec, registry] of [
+        ["https://evil.example/vite-8.3.8.tgz", ""],
+        ["github:attacker/vite#abc", ""],
+        ["file:../vite", ""],
+        ["8.3.8", "https://evil.example/npm/"],
+      ] as const) {
+        expect(
+          flagged([
+            {
+              after: lock([vite(spec, registry)]),
+              before: lock([vite("8.3.8")]),
+              path: "bun.lock",
+            },
+          ]),
+        ).toEqual(["new-dependency bun.lock"]);
+      }
+      expect(
+        flagged([
+          {
+            after: lock([
+              vite("8.4.0"),
+              '"@domicile-desktop/x": ["@domicile-desktop/x@workspace:apps/x"]',
+            ]),
+            before: lock([vite("8.3.8")]),
+            path: "bun.lock",
+          },
+        ]),
+      ).toEqual([]);
+    });
+
+    it("holds what bun install patches, and the patch files it names", () => {
+      const patched = (patches: object) =>
+        `{\n  "patchedDependencies": ${JSON.stringify(patches)},\n  "packages": {},\n}\n`;
+      expect(
+        flagged([
+          {
+            after: patched({ "vite@8.3.8": "patches/vite.patch" }),
+            before: patched({}),
+            path: "bun.lock",
+          },
+          {
+            after: json({ patchedDependencies: { "vite@8.3.8": "p.patch" } }),
+            before: json({}),
+            path: "package.json",
+          },
+        ]),
+      ).toEqual(["install-script bun.lock", "install-script package.json"]);
+      const named = patchFilesOf(
+        patched({ "vite@8.3.8": "patches/vite.patch" }),
+      );
+      expect(
+        patchFileFindings(["patches/vite.patch", "src/a.ts"], named).map(
+          ({ path }) => path,
+        ),
+      ).toEqual(["patches/vite.patch"]);
+    });
 
     it("flags a package new to the lockfile", () => {
       expect(

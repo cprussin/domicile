@@ -52,8 +52,8 @@ bun run turbo test --filter=@domicile-desktop/test-security
 | `engine-footprint` | An engine patch that edits a Chromium directory not in `engine-footprint.json`. |
 | `engine-network` | An engine patch that edits Chromium's network, sync, crash, metrics, update or sign-in code. |
 | `dynamic-code` | An added `eval(`, `new Function(` or shell `eval` in a file no syntax reader parses, such as a shell script. In TypeScript, JavaScript, Rust and C++ the policy's `eval` list covers it instead. |
-| `new-dependency` | A package new to `bun.lock`, or a crate from crates.io or git new to `Cargo.lock`. A new version passes. |
-| `install-script` | A change to `trustedDependencies`, which lets a dependency run scripts on install. |
+| `new-dependency` | A package new to `bun.lock`, a `bun.lock` package that comes from anywhere but npm at a plain version (a tarball URL, git, GitHub, a file or link, another registry), or a crate from crates.io or git new to `Cargo.lock`. A new version passes. |
+| `install-script` | A change to `trustedDependencies`, which lets a dependency run scripts on install, or to `patchedDependencies` (in a `package.json` or `bun.lock`) or a patch file it names, which `bun install` applies to a dependency's code. |
 | `build-script` | A new `build.rs`, or a change to a crate's `build` or `proc-macro`. |
 | `flake-input` | A `flake.lock` input that is new or whose origin changed. A new revision passes. |
 | `nix-fetch` | In a `.nix` file: a URL to a new place (host and first two path segments), another fetcher, or a new fixed-output derivation. |

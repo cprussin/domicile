@@ -47,11 +47,19 @@ export const supplyChainFindings = (
     } else {
       switch (name) {
         case "bun.lock":
-          return newNames(
-            file,
-            bunLockNames,
-            "A package new to the lockfile, from npm.",
-          );
+          return [
+            ...newNames(
+              file,
+              bunLockNames,
+              "A package new to the lockfile, from npm.",
+            ),
+            ...newNames(
+              file,
+              bunLockSources,
+              "A package the lockfile installs from somewhere other than npm at a plain version: a tarball URL, git, GitHub, a file or link, or another registry.",
+            ),
+            ...patchedDependencyFindings(file, (text) => bunLock(text)),
+          ];
         case "Cargo.lock":
           return newNames(
             file,
@@ -118,7 +126,118 @@ const cargoLockNames = (text: string): Set<string> =>
       ),
   );
 
-const packageJsonFindings = (file: ChangedContent): Finding[] => {
+/** `bun.lock` read as the JSONC it is, or `undefined` for text that isn't. */
+const bunLock = (text: string): Record<string, unknown> | undefined => {
+  try {
+    const parsed: unknown = Bun.JSONC.parse(text);
+    return typeof parsed === "object" && parsed !== null
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** A version npm serves by number: `1.2.3`, `1.2.3-beta.1`. */
+const PLAIN_VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]*)?$/u;
+
+/**
+ * Each lockfile package that doesn't come from npm's registry at a plain
+ * version, as `<install path> <name@spec> <registry>`: what `bun install
+ * --frozen-lockfile` fetches from wherever its spec or registry says (a
+ * tarball URL, `github:`, `git+`, `file:`, `link:`), under any name. A
+ * workspace's own packages are the repository's code. A lockfile that
+ * doesn't parse is one entry, its whole text.
+ */
+const bunLockSources = (text: string): Set<string> => {
+  if (text === "") {
+    return new Set();
+  }
+  const lock = bunLock(text);
+  const packages = lock?.["packages"];
+  if (typeof packages !== "object" || packages === null) {
+    return new Set([text]);
+  }
+  return new Set(
+    Object.entries(packages).flatMap(([path, entry]) => {
+      const [spec, registry] = Array.isArray(entry) ? entry : [];
+      const at = typeof spec === "string" ? spec.lastIndexOf("@") : -1;
+      const version = typeof spec === "string" ? spec.slice(at + 1) : "";
+      if (version.startsWith("workspace:")) {
+        return [];
+      }
+      return at > 0 &&
+        PLAIN_VERSION.test(version) &&
+        (registry === undefined || registry === "")
+        ? []
+        : [`${path} ${JSON.stringify(spec)} ${JSON.stringify(registry)}`];
+    }),
+  );
+};
+
+/**
+ * Flags a change to `patchedDependencies`, which has `bun install` apply a
+ * patch file to a dependency's code (none is patched today).
+ */
+const patchedDependencyFindings = (
+  file: ChangedContent,
+  read: (text: string) => Record<string, unknown> | undefined,
+): Finding[] => {
+  const patched = (text: string | undefined) =>
+    JSON.stringify(read(text ?? "{}")?.["patchedDependencies"] ?? null);
+  return patched(file.before) === patched(file.after)
+    ? []
+    : [
+        finding(
+          file.path,
+          "install-script",
+          "It changes which dependencies bun install patches, and with what.",
+          JSON.stringify([patched(file.before), patched(file.after)]),
+        ),
+      ];
+};
+
+/**
+ * The files `patchedDependencies` in `lock`, the root `bun.lock`, names: the
+ * patches `bun install` applies, which change a dependency's code.
+ */
+export const patchFilesOf = (lock: string | undefined): string[] => {
+  const patched = bunLock(lock ?? "")?.["patchedDependencies"];
+  return typeof patched === "object" && patched !== null
+    ? Object.values(patched).filter(
+        (path): path is string => typeof path === "string",
+      )
+    : [];
+};
+
+/** Flags a change to a file `patchedDependencies` names. */
+export const patchFileFindings = (
+  paths: readonly string[],
+  patchFiles: readonly string[],
+): Finding[] =>
+  paths
+    .filter((path) => patchFiles.includes(path))
+    .map((path) =>
+      finding(
+        path,
+        "install-script",
+        "bun install applies it to a dependency's code.",
+        path,
+      ),
+    );
+
+const packageJsonFindings = (file: ChangedContent): Finding[] => [
+  ...trustedFindings(file),
+  ...patchedDependencyFindings(file, (text) => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return { patchedDependencies: text };
+    }
+  }),
+];
+
+const trustedFindings = (file: ChangedContent): Finding[] => {
   const before = packageJson.parse(JSON.parse(file.before ?? "{}"));
   const after = packageJson.parse(JSON.parse(file.after ?? "{}"));
   const changed =
