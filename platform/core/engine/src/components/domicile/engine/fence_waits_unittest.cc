@@ -3,6 +3,8 @@
 
 #include "components/domicile/engine/fence_waits.h"
 
+#include <unistd.h>
+
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -101,6 +103,9 @@ TEST_F(FenceWaitsTest, NothingIsReportedAfterTheWaitsGo) {
   auto waits = std::make_unique<FenceWaits>(base::BindLambdaForTesting(
       [&](uint64_t ticket) { signaled.push_back(ticket); }));
   Fence fence = AFence();
+  // Kept open, so the pipe outlives the watch's end and Signal can write.
+  base::ScopedFD kept(HANDLE_EINTR(dup(fence.waited.get())));
+  CHECK(kept.is_valid());
   waits->Wait(7, std::move(fence.waited));
 
   waits.reset();
