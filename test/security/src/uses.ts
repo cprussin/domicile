@@ -12,7 +12,7 @@
 import { NOT_DESKTOP, NOT_SHIPPED } from "./package-of";
 import { isGenerated } from "./unreadable-code";
 import type { Use } from "./use";
-import { CPP, GN, RUST, SCRIPT } from "./use";
+import { CPP, collapsed, GN, RUST, SCRIPT } from "./use";
 import { cppUses, gnUses } from "./uses-cpp";
 import { rustUses } from "./uses-rust";
 import { scriptUses } from "./uses-script";
@@ -58,29 +58,109 @@ const NOT_SCRIPT = /\.(?:json|jsonc|toml|ya?ml|css|html|txt|xml)$/u;
 /**
  * What a file by any other name uses: every use read in each dialect bun or
  * a bundler could run it as (a TypeScript, TSX, JavaScript or JSX module,
- * or a CommonJS script, as bun runs a file with no extension) that parses
- * it. The same text can mean different things in two dialects, so each
- * reading counts, once. A dialect's parser reporting errors is no proof
- * bun won't run the text (bun's transpiler lets through TypeScript the
- * parser rejects, such as `class A { declare x = 1 }`), so the tree the
- * parser recovers is read even then. Text no dialect gets a tree from, such
- * as Markdown, a shell script or a binary, recovers to an empty one and
- * uses nothing.
+ * or a CommonJS script, as bun runs a file with no extension). The same text
+ * can mean different things in two dialects, so each reading counts, once.
+ *
+ * A parser reporting errors is no proof bun won't run the text: bun's
+ * transpiler lets through TypeScript oxc rejects. So the tree oxc recovers
+ * is read even then, and when no dialect parses cleanly, so is what bun's
+ * own transpiler makes of the text, in each loader it could use. A use found
+ * only there is placed on line 1. Text bun's transpiler rejects too, such as
+ * Markdown, a shell script or a binary, bun won't run, and it uses nothing.
  */
 const anyNameUses = (path: string, text: string): Use[] => {
+  const { clean, uses } = dialectUses(path, text);
+  if (clean) {
+    return uses;
+  }
+  const extra = new Map<string, { count: number; use: Use }>();
+  for (const loader of LOADERS) {
+    let read: Use[];
+    try {
+      read = dialectUses(path, transpiled(text, loader)).uses;
+    } catch (error) {
+      if (!(error instanceof Error && /macro/iu.test(error.message))) {
+        continue;
+      }
+      // Bun runs a macro import's module as it loads the file.
+      read = [{ at: 0, entry: collapsed(text.slice(0, 200)), key: "eval" }];
+    }
+    for (const [name, { count, use }] of excess(uses, read)) {
+      if (count > (extra.get(name)?.count ?? 0)) {
+        extra.set(name, { count, use });
+      }
+    }
+  }
+  return [
+    ...uses,
+    ...[...extra.values()].flatMap(({ count, use }) =>
+      Array.from({ length: count }, () => ({ ...use, at: 0 })),
+    ),
+  ];
+};
+
+/** The loaders bun's transpiler could run a file by any name with. */
+const LOADERS = ["ts", "tsx", "js", "jsx"] as const;
+
+/**
+ * Bun's transpiler option that refuses macros: transpiling a macro import
+ * otherwise runs its module, which is the PR's code. (An empty map runs it
+ * too.) Bun takes `false`, which its types leave out.
+ */
+const NO_MACROS = false as unknown as Bun.MacroMap;
+
+/** `text` as bun's transpiler makes it, with `loader` and no macros. */
+const transpiled = (text: string, loader: (typeof LOADERS)[number]): string =>
+  new Bun.Transpiler({ loader, macro: NO_MACROS }).transformSync(text);
+
+/** Each use, by what it names, and how many of it `read` has beyond `had`. */
+const excess = (
+  had: readonly Use[],
+  read: readonly Use[],
+): Map<string, { count: number; use: Use }> => {
+  const named = (use: Use) =>
+    JSON.stringify([use.key, "entry" in use ? use.entry : undefined]);
+  const counts = new Map<string, { count: number; use: Use }>();
+  for (const use of read) {
+    const name = named(use);
+    counts.set(name, { count: (counts.get(name)?.count ?? 0) + 1, use });
+  }
+  for (const use of had) {
+    const found = counts.get(named(use));
+    if (found !== undefined) {
+      found.count -= 1;
+    }
+  }
+  return new Map([...counts].filter(([, { count }]) => count > 0));
+};
+
+/**
+ * The union of the uses read in each dialect, the tree oxc recovers from
+ * errors included, and whether any dialect parsed `text` without one.
+ */
+const dialectUses = (
+  path: string,
+  text: string,
+): { clean: boolean; uses: Use[] } => {
   const uses = new Map<string, Use>();
+  let clean = false;
   for (const as of [".ts", ".tsx", ".js", ".jsx", ".cjs", ".cts"]) {
     let read: Use[];
     try {
-      read = scriptUses(`${path}${as}`, text, { partial: true });
+      read = scriptUses(`${path}${as}`, text);
+      clean = true;
     } catch {
-      continue;
+      try {
+        read = scriptUses(`${path}${as}`, text, { partial: true });
+      } catch {
+        continue;
+      }
     }
     for (const use of read) {
       uses.set(JSON.stringify(use), use);
     }
   }
-  return [...uses.values()];
+  return { clean, uses: [...uses.values()] };
 };
 
 /** Whether any reader reads `path`: a script, Rust, C++ or GN file. */

@@ -94,6 +94,36 @@ describe(usesInFile, () => {
     }
   });
 
+  it("reads what bun's transpiler runs of text oxc can't parse", () => {
+    for (const last of [
+      "class A { n!() {} }",
+      "class A { static n!() {} }",
+      "class A { constructor!() {} }",
+      "class A { #p!() {} }",
+      "class A { [k]!() {} }",
+      "abstract class A { abstract n!(): void }",
+      "class A { m?() {} n!() {} }",
+    ]) {
+      expect(
+        usesInFile(
+          "pkg/src/boot",
+          `process.env.HOME;\nfetch(url);\n${last}\n`,
+        ).map(({ key, line }) => [key, line]),
+      ).toEqual([
+        ["env", 1],
+        ["network", 1],
+      ]);
+    }
+  });
+
+  it("counts a macro import in text oxc can't parse, and never runs it", () => {
+    const text =
+      'import { m } from "./mac.ts" with { type: "macro" };\nm();\nclass A { n!() {} }\n';
+    expect(usesInFile("pkg/src/boot", text).map(({ key }) => key)).toEqual([
+      "eval",
+    ]);
+  });
+
   it("reads Rust, C++ and GN, and not what bun and vite load as data", () => {
     expect(readsUses("a.rs")).toBe(true);
     expect(readsUses("a.cc")).toBe(true);
