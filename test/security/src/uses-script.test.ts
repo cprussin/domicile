@@ -195,6 +195,19 @@ describe(scriptUses, () => {
     ]);
   });
 
+  it("reads every variable for a process's environ file", () => {
+    expect(
+      read(
+        [
+          'readFileSync("/proc/self/environ");',
+          "readFile(`/proc/${pid}/environ`);",
+          'join("/proc/self", "environ");',
+          'readFile("/etc/environment");',
+        ].join("\n"),
+      ),
+    ).toEqual(["env {}", "env {}", "env {}"]);
+  });
+
   it("throws on a file it can't parse, rather than read nothing", () => {
     expect(() => read("const = ;")).toThrow("a.ts doesn't parse");
   });
