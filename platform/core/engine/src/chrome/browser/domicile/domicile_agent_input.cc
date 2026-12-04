@@ -304,6 +304,13 @@ class AgentSeatsInPages : public ui::EventObserver {
     return false;
   }
 
+  // The user's own key reached `page` (WebViewGuest's PersonKeyedCallback): a
+  // key the page gets, not the shell's chord or a modifier on the way to one,
+  // as when focus passes over a window.
+  void PersonKeyed(content::WebContents& page) {
+    PersonUsed(PersonInput::kKeyDelivered, BrowserWindowOfPage(&page));
+  }
+
  private:
   struct Reached {
     std::optional<std::string> window;
@@ -928,13 +935,6 @@ class AgentSeatsInPages : public ui::EventObserver {
       default:
         NOTREACHED() << "observed only the events above";
     }
-  }
-
-  // The user's own key reached `page` (WebViewGuest's PersonKeyedCallback): a
-  // key the page gets, not the shell's chord or a modifier on the way to one,
-  // as when focus passes over a window.
-  void PersonKeyed(content::WebContents& page) {
-    PersonUsed(PersonInput::kKeyDelivered, BrowserWindowOfPage(&page));
   }
 
   // The user's `input` reached browser window `window`, or none: each agent
