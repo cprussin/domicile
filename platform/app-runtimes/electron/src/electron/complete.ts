@@ -15,13 +15,18 @@ const PROBED = new Set([
   "$$typeof",
   "__esModule",
   "asymmetricMatch",
-  "constructor",
   "default",
   "inspect",
   "nodeType",
   "then",
   "toJSON",
 ]);
+/**
+ * Whether `key` is one runtimes and libraries probe for: `PROBED`, or
+ * `constructor`, compared here rather than listed, so no list holds it.
+ */
+const isProbed = (key: string): boolean =>
+  key === "constructor" || PROBED.has(key);
 
 type Hooks = {
   /** Gives up on running the app here; never returns. */
@@ -124,7 +129,7 @@ export const completeElectron = (
             get: (target, key) => {
               if (
                 typeof key === "string" &&
-                !PROBED.has(key) &&
+                !isProbed(key) &&
                 !(key in target)
               ) {
                 once(
@@ -234,7 +239,7 @@ export const completeInstances = (
         get: (target, key, receiver) => {
           if (
             typeof key === "string" &&
-            !PROBED.has(key) &&
+            !isProbed(key) &&
             // Private by convention: Node's EventEmitter reads its `_events`
             // before it sets them.
             !key.startsWith("_") &&
