@@ -48,14 +48,14 @@ bun run turbo test --filter=@domicile-desktop/test-security
 
 | Rule | Flags |
 |---|---|
-| `sensitive-path` | A change to `.github/` (CI, its scripts and secrets' users), to `test/security/` (the gate), to a Python file in the engine's tree (`platform/core/engine/src/**/*.py`, which the build runs or imports beside a script it runs), to `tools/auth/` (the logins `approve` and the npm tools run), an entry added to, or changed in, a package's `package.json` `policy`'s `endpoints`, `files`, `env`, `programs`, `eval`, `globals` or `network` (what a package may use, name or hold unreadable; an entry only removed goes through), to what configures what CI runs, installs or updates (`turbo.json`, `bunfig.toml`, `renovate.json`, `.gitattributes`, `.gitmodules`, `.npmrc`), or to the check that proves a generated file. Code-quality settings, such as lint rules, layers, cluster reasons or the clone baseline, are not security policy and change freely. |
+| `sensitive-path` | A change to `.github/` (CI, its scripts and secrets' users), to `test/security/` (the gate), to a Python file in the engine's tree (`platform/core/engine/src/**/*.py`, which the build runs or imports beside a script it runs), to `tools/auth/` (the logins `approve` and the npm tools run), an entry added to, or changed in, a package's `package.json` `policy`'s `endpoints`, `files`, `env`, `programs`, `eval`, `globals` or `network` (what a package may use, name or hold unreadable; an entry only removed goes through), to what configures what CI runs, installs or updates (`turbo.json`, `bunfig.toml`, `renovate.json`, any `.gitattributes` (a filter or `working-tree-encoding` changes the bytes CI checks out), `.gitmodules`, `.npmrc`), or to the check that proves a generated file. Code-quality settings, such as lint rules, layers, cluster reasons or the clone baseline, are not security policy and change freely. |
 | `engine-footprint` | An engine patch that edits a Chromium directory not in `engine-footprint.json`. |
 | `engine-patch-code` | What a changed engine patch newly adds to a Chromium file, read from the diff `git am` decodes from the mail (`git mailsplit` + `git mailinfo`), hunk by hunk: a use the file's reader finds (or code it can't parse), any line in a file no reader reads (Python, `DEPS`, …) or in the root `.gn`, a mode, rename, copy or binary header, or a file named two ways without a rename. Also anything under `patches/` that is not a top-level `.patch` file (`git am` reads a `.patch` directory as a Maildir). |
 | `engine-network` | An engine patch that edits Chromium's network, sync, crash, metrics, update or sign-in code. |
 | `dynamic-code` | An added `eval(`, `new Function(` or shell `eval` in a file no syntax reader parses, such as a shell script. In TypeScript, JavaScript, Rust and C++ the policy's `eval` list covers it instead. |
 | `new-dependency` | A package new to `bun.lock`, or a crate from crates.io or git new to `Cargo.lock`. A new version passes. |
 | `install-script` | A change to `trustedDependencies`, which lets a dependency run scripts on install. |
-| `build-script` | A new `build.rs`, or a change to a crate's `build` or `proc-macro`. |
+| `build-script` | A new `build.rs`, or a change to a crate's `build`, its `[lib]` table (`proc-macro` in either spelling, or a `proc-macro` crate type) or its old-style `[project]` table. |
 | `crate-rename` | A `Cargo.toml` dependency renamed or un-renamed (`harmless = { package = "libc" }`), in any dependency table: the Rust reader would read `harmless::getenv` as that name's, not libc's. |
 | `flake-input` | A `flake.lock` input that is new or whose origin changed. A new revision passes. |
 | `nix-fetch` | In a `.nix` file: a URL to a new place (host and first two path segments), another fetcher, or a new fixed-output derivation. |
@@ -113,7 +113,8 @@ test/security/scripts/approve.sh <pull request>
   doesn't know stops the report rather than go unshown. Text from the pull
   request is shown with its control, bidi and zero-width characters as text.
   While anything is refused it offers nothing to sign, since no signature
-  passes it. Otherwise it signs `domicile-gate approve`, the repository, the pull request and
+  passes it, nor while the pull request doesn't merge cleanly into main,
+  since merging main in makes a new head. Otherwise it signs `domicile-gate approve`, the repository, the pull request and
   the findings' fingerprint with your GPG key, and posts the signature as a
   comment.
 - It finds them itself, without waiting on the gate's run: it fetches the pull
