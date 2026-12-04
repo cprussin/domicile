@@ -5,10 +5,11 @@
 # A verdict holds only against the main it was judged on. Once per tip of
 # main, every open pull request is held pending and its gate run dispatched,
 # then the tip gets a `security-gate-recheck` mark. With the mark there, each
-# run sweeps instead: a pull request the gate left pending, with no gate run
-# for it queued or running, is dispatched again, at most TRIES times, since a
-# run can end without a verdict (cancelled by an older run, or stopped
-# because main moved under it).
+# run sweeps instead: a pull request whose verdict is older than the mark was
+# missed, and is held and dispatched; one the gate left pending, with no gate
+# run for it queued or running, is dispatched again, at most TRIES times,
+# since a run can end without a verdict (cancelled by an older run, or
+# stopped because main moved under it).
 #
 # Reads nothing from a pull request but its number, its head and the gate's
 # own statuses on it.
@@ -124,6 +125,15 @@ sweep() {
       continue
     }
     IFS=$'\t' read -r state updated description <<<"$latest"
+    if [[ "$state" = success || "$state" = failure ]]; then
+      # A verdict older than the mark was judged against an older main: the
+      # recheck missed this pull request (a listing shifted under it).
+      if [ "$(date -d "$updated" +%s)" -lt "$(date -d "$marked_at" +%s)" ]; then
+        hold "$number" "$head" "$MOVED (try 1)" || failed=1
+        dispatch "$number" || failed=1
+      fi
+      continue
+    fi
     [ "$state" = pending ] || continue
     [ $(($(date +%s) - $(date -d "$updated" +%s))) -ge "$SETTLE_SECONDS" ] || continue
     # The run's title names the pull request or its head (`run-name`).
@@ -142,9 +152,10 @@ sweep() {
   [ "$failed" = 0 ]
 }
 
-marked="$(app api "repos/$REPO/commits/$GITHUB_SHA/statuses?per_page=100" --jq \
-  "any(.[]; .context == \"security-gate-recheck\" and .state == \"success\" and $BOT)")" || exit 1
-if [ "$marked" = true ]; then
+# When the gate marked main's tip rechecked, if it did.
+marked_at="$(app api "repos/$REPO/commits/$GITHUB_SHA/statuses?per_page=100" --jq \
+  "[.[] | select(.context == \"security-gate-recheck\" and .state == \"success\" and $BOT)] | last | .created_at // \"\"")" || exit 1
+if [ -n "$marked_at" ]; then
   sweep
 else
   recheck

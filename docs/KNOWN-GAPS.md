@@ -132,4 +132,10 @@ the detail, when there is one. Remove a gap when it's fixed.
   spend it, so dispatches fail and every pull request stays pending until
   they stop. It fails closed: nothing stale passes. Dispatching with the
   gate app's token (it would need `actions: write`) would give it its own
-  limit.
+  limit. The sweep also reads at most the 1000 gate runs GitHub lists: past
+  that, it dispatches one with a run already coming, which spends a try.
+- **Another pull request with the same head can fail or hold one.** A status
+  belongs to a commit, not a pull request, so anyone can open a pull request
+  from a fork at another's head and have its runs post over that head's
+  verdict: a failure, or a run that ends with none and leaves it pending.
+  It fails closed: nothing passes that the gate didn't pass.

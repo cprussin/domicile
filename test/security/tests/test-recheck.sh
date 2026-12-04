@@ -95,9 +95,9 @@ bot_status() { # <sha> <state> <description> <seconds ago> [creator]
     '[{context: "security-gate", state: $s, description: $d, updated_at: $u, creator: {login: $c, type: "Bot"}}]' \
     >"$STATE/statuses.$1"
 }
-mark_tip() {
-  jq -n --arg c "${1:-domicile-gate[bot]}" \
-    '[{context: "security-gate-recheck", state: "success", creator: {login: $c, type: "Bot"}}]' >"$STATE/statuses.$TIP"
+mark_tip() { # [creator] [seconds ago]
+  jq -n --arg c "${1:-domicile-gate[bot]}" --arg t "$(date -u -d "@$(($(date +%s) - ${2:-60}))" +%Y-%m-%dT%H:%M:%SZ)" \
+    '[{context: "security-gate-recheck", state: "success", created_at: $t, creator: {login: $c, type: "Bot"}}]' >"$STATE/statuses.$TIP"
 }
 run() {
   PATH="$WORK/bin:$PATH" STATE="$STATE" GITHUB_REPOSITORY=o/r GITHUB_SHA="$TIP" \
@@ -168,7 +168,7 @@ mark_tip
 pulls "$STATE/open" "1 $A" "2 $B" "3 $C" "4 $D" "5 $E" "6 $F" "7 $G"
 bot_status "$A" pending "main moved, so this is checked against it again (try 1)" 600
 bot_status "$B" pending "main moved, so this is checked against it again (try 1)" 600
-bot_status "$C" success "Approved" 600
+bot_status "$C" success "Approved" 30
 bot_status "$D" pending "main moved, so this is checked against it again (try 3)" 600
 bot_status "$E" pending "main moved, so this is checked against it again (try 1)" 30
 bot_status "$F" pending "main moved, so this is checked against it again" 600 someone
@@ -180,6 +180,17 @@ expect "dispatches again only a pull request the gate left pending with no run c
   "status app $A;dispatch actions pull-request=1;" "$(lines)"
 expect "and counts the try" 1 "$(grep -c "status app $A context=security-gate state=pending description=main moved, so this is checked against it again (try 2)" "$STATE/log")"
 expect "and doesn't mark the tip again" 0 "$(grep -c "status app $TIP" "$STATE/log")"
+
+echo "a verdict older than the tip's mark"
+fresh missed
+mark_tip domicile-gate[bot] 120
+pulls "$STATE/open" "1 $A" "2 $B" "3 $C"
+bot_status "$A" success "Approved" 600
+bot_status "$B" failure "2 findings need a signed approval" 600
+bot_status "$C" success "Approved" 30
+expect "exits 0" 0 "$(run)"
+expect "is held and judged again, as the recheck missed it" \
+  "status app $A;dispatch actions pull-request=1;status app $B;dispatch actions pull-request=2;" "$(lines)"
 
 echo "a pending the gate put back with no try counted"
 fresh put-back

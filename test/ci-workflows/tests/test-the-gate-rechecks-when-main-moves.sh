@@ -107,6 +107,12 @@ else
   fail "a verdict posted as main moves is put back to pending" "post doesn't recheck the tip after posting"
 fi
 
+if has "$POST" '[ "$posted" -ge 990 ]' && has "$POST" "state=failure"; then
+  ok "a head near GitHub's 1000 statuses fails, so a pending always fits"
+else
+  fail "a head near GitHub's 1000 statuses fails, so a pending always fits" "post doesn't count the head's statuses"
+fi
+
 if [ "$FAILED" -gt 0 ]; then
   echo "$FAILED failed"
   exit 1
