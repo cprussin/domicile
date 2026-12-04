@@ -173,6 +173,12 @@
         },
         "why": "Answers an app's import of electron, electron/main and original-fs with this runtime's own objects (loader \"object\"): no string is run as code."
       },
+      "build.onLoad( { filter: new RegExp(`^(?:${files.map(escapeRegExp).join(\"|\")})$`) }, async ({ path }) => ({ contents: (await readFile(path, \"utf8\")).replace( /(from\\s*)([\"'])(?:node:)?module\\2/g, `$1$2${WITH_HOOKS}$2`, ), loader: \"js\", }), )": {
+        "files": {
+          "src/module-hooks.ts": 1
+        },
+        "why": "Bun plugin hook for the app's main: loads each listed script that imports registerHooks from node:module with that import pointed at domicile:node-module instead. The contents it returns are the file's own text with only that specifier changed; it adds no code."
+      },
       "expect.any(Function)": {
         "files": {
           "src/electron/page-events.test.ts": 1
@@ -246,6 +252,18 @@
         },
         "why": "Puts the logging Proxy (see the new Proxy(parent, …) entry) under each stand-in prototype."
       },
+      "setup: (build) => { // `default` for `import electron from \"electron\"`, which Electron's // CommonJS module answers with the whole module. const exports = { ...electron, default: electron }; for (const name of [\"electron\", \"electron/main\"]) { build.module(name, () => ({ exports, loader: \"object\" })); } // Electron's fs without its asar reading. The host mirrors the app // to plain files, so Node's own fs is it. build.module(\"original-fs\", () => ({ exports: { ...fs, default: fs }, loader: \"object\", })); }": {
+        "files": {
+          "src/main.ts": 1
+        },
+        "why": "The electron plugin's setup, written out here: maps electron, electron/main and original-fs to virtual modules whose exports are objects (Electron's API and Node's fs), never code from a string."
+      },
+      "setup: (build) => { const withHooks = { ...Module, registerHooks }; build.module(WITH_HOOKS, () => ({ exports: { ...withHooks, default: withHooks }, loader: \"object\", })); if (files.length > 0) { build.onLoad( { filter: new RegExp(`^(?:${files.map(escapeRegExp).join(\"|\")})$`) }, async ({ path }) => ({ contents: (await readFile(path, \"utf8\")).replace( /(from\\s*)([\"'])(?:node:)?module\\2/g, `$1$2${WITH_HOOKS}$2`, ), loader: \"js\", }), ); } }": {
+        "files": {
+          "src/module-hooks.ts": 1
+        },
+        "why": "The node-module-hooks plugin's setup, written out here: a virtual domicile:node-module whose exports are node:module plus registerHooks (an object, not code), and the onLoad hook that points listed scripts' node:module imports at it."
+      },
       "Window.prototype": {
         "files": {
           "src/electron/complete.test.ts": 2
@@ -269,24 +287,6 @@
           "src/electron/browser-window.test.ts": 1
         },
         "why": "Test only: checks executeJavaScript rejects on a throw, with a fixed string."
-      },
-      "build.onLoad( { filter: new RegExp(`^(?:${files.map(escapeRegExp).join(\"|\")})$`) }, async ({ path }) => ({ contents: (await readFile(path, \"utf8\")).replace( /(from\\s*)([\"'])(?:node:)?module\\2/g, `$1$2${WITH_HOOKS}$2`, ), loader: \"js\", }), )": {
-        "files": {
-          "src/module-hooks.ts": 1
-        },
-        "why": "Bun plugin hook for the app's main: loads each listed script that imports registerHooks from node:module with that import pointed at domicile:node-module instead. The contents it returns are the file's own text with only that specifier changed; it adds no code."
-      },
-      "setup: (build) => { // `default` for `import electron from \"electron\"`, which Electron's // CommonJS module answers with the whole module. const exports = { ...electron, default: electron }; for (const name of [\"electron\", \"electron/main\"]) { build.module(name, () => ({ exports, loader: \"object\" })); } // Electron's fs without its asar reading. The host mirrors the app // to plain files, so Node's own fs is it. build.module(\"original-fs\", () => ({ exports: { ...fs, default: fs }, loader: \"object\", })); }": {
-        "files": {
-          "src/main.ts": 1
-        },
-        "why": "The electron plugin's setup, written out here: maps electron, electron/main and original-fs to virtual modules whose exports are objects (Electron's API and Node's fs), never code from a string."
-      },
-      "setup: (build) => { const withHooks = { ...Module, registerHooks }; build.module(WITH_HOOKS, () => ({ exports: { ...withHooks, default: withHooks }, loader: \"object\", })); if (files.length > 0) { build.onLoad( { filter: new RegExp(`^(?:${files.map(escapeRegExp).join(\"|\")})$`) }, async ({ path }) => ({ contents: (await readFile(path, \"utf8\")).replace( /(from\\s*)([\"'])(?:node:)?module\\2/g, `$1$2${WITH_HOOKS}$2`, ), loader: \"js\", }), ); } }": {
-        "files": {
-          "src/module-hooks.ts": 1
-        },
-        "why": "The node-module-hooks plugin's setup, written out here: a virtual domicile:node-module whose exports are node:module plus registerHooks (an object, not code), and the onLoad hook that points listed scripts' node:module imports at it."
       }
     },
     "layer": "platform",

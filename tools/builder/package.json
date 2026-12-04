@@ -39,18 +39,6 @@
         },
         "why": "Bundles a shell's config entry with the builder's own two plugins (fromDomicile resolves Domicile's packages, noStyles empties stylesheet imports), so the builder can import it and read its exports. Build time only."
       },
-      "import(await bundled(entry, domicile))": {
-        "files": {
-          "src/evaluate.ts": 1
-        },
-        "why": "Loads the shell entry it just bundled, to read its exports."
-      },
-      "import(module)": {
-        "files": {
-          "src/evaluate.ts": 1
-        },
-        "why": "Loads a shell's own build options file."
-      },
       "build.onLoad({ filter: /\\.css$/ }, () => ({ contents: \"\", loader: \"js\" }))": {
         "files": {
           "src/evaluate.ts": 1
@@ -62,6 +50,18 @@
           "src/evaluate.ts": 1
         },
         "why": "The builder's fromDomicile plugin hook: resolves an import of a Domicile package to manganese's own source or to the package under manganese. It returns a path only, never contents."
+      },
+      "import(await bundled(entry, domicile))": {
+        "files": {
+          "src/evaluate.ts": 1
+        },
+        "why": "Loads the shell entry it just bundled, to read its exports."
+      },
+      "import(module)": {
+        "files": {
+          "src/evaluate.ts": 1
+        },
+        "why": "Loads a shell's own build options file."
       },
       "new Bun.Transpiler({ loader })": {
         "files": {
