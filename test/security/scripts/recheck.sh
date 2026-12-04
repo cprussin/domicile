@@ -115,9 +115,15 @@ active_runs() {
 
 # Each pull request the gate left pending, with no run for it, dispatched again.
 sweep() {
-  local failed=0 listed runs number head latest state updated description target tries
+  local failed=0 listed runs runs_failed=0 number head latest state updated description target tries
   listed="$(open_pulls)" || return 1
-  runs="$(active_runs)" || return 1
+  # Without the runs, no pending is dispatched again, but every stale pass
+  # is still held: GITHUB_TOKEN's rate limit is the pull requests' to spend.
+  runs="$(active_runs)" || {
+    echo "::error::couldn't list the gate's runs" >&2
+    runs_failed=1
+    failed=1
+  }
   while read -r number head; do
     [ -n "$number" ] || continue
     valid "$number" "$head" || {
@@ -141,7 +147,7 @@ sweep() {
       fi
       continue
     fi
-    [ "$state" = pending ] || continue
+    [ "$state" = pending ] && [ "$runs_failed" = 0 ] || continue
     [ $(($(date +%s) - $(date -d "$updated" +%s))) -ge "$SETTLE_SECONDS" ] || continue
     # The run's title names the pull request or its head (`run-name`).
     if grep -qxF "Security gate #$number" <<<"$runs" || grep -qF "$head" <<<"$runs"; then

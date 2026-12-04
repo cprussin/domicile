@@ -121,8 +121,10 @@ the detail, when there is one. Remove a gap when it's fixed.
   marks every open pull request pending and judges it again, but until that
   pending lands, the pass judged against the old main stands: seconds after
   a push that starts its run, up to the 10-minute schedule after one that
-  doesn't (an event GitHub dropped). A closed pull request reopened after
-  main moved keeps its old pass until that run too. A merge queue would
+  doesn't (an event GitHub dropped). A head that passed against an older
+  main can come back the same way, until its pull request's run posts or
+  the next sweep holds it: a closed pull request reopened, an open one
+  pushed back to that head, or a new one opened at it. A merge queue would
   close both, and a repository owned by a user has none. The gate fails any
   pull request whose commits, title or body skip CI, since those start no run.
   [test/security/README.md](/test/security/README.md#how-it-runs).

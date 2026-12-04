@@ -31,7 +31,8 @@ G=0000000000000000000000000000000000000000
 mkdir "$WORK/bin"
 # The stub. Open pull requests: state/open.<n> for the n-th listing, else
 # state/open. A commit's statuses: state/statuses.<sha>. Gate runs of one
-# status: state/runs.<status>. `fail-dispatch` fails every dispatch.
+# status: state/runs.<status>. `fail-dispatch` fails every dispatch,
+# `fail-runs` every listing of the gate's runs.
 cat >"$WORK/bin/gh" <<'GH'
 #!/usr/bin/env bash
 set -u
@@ -73,6 +74,7 @@ api\ repos/o/r/commits/*/statuses*)
   answer "$file"
   ;;
 api\ repos/o/r/actions/workflows/security-gate.yml/runs*)
+  [ -e "$state/fail-runs" ] && exit 1
   status="${args[1]#*status=}"
   status="${status%%&*}"
   file="$state/runs.$status"
@@ -200,6 +202,17 @@ bot_status "$D" failure "2 findings need a signed approval" 600 domicile-gate[bo
 expect "exits 0" 0 "$(run)"
 expect "is held and judged again, however new; a pass on this main and a failure are left" \
   "status app $A;dispatch actions pull-request=1;status app $B;dispatch actions pull-request=2;" "$(lines)"
+
+echo "a list of the gate's runs that fails"
+fresh no-runs
+mark_tip
+pulls "$STATE/open" "1 $A" "2 $B"
+bot_status "$A" success "Approved" 600 domicile-gate[bot] 2222222222222222222222222222222222222222
+bot_status "$B" pending "main moved, so this is checked against it again (try 1)" 600
+touch "$STATE/fail-runs"
+expect "fails" 1 "$(run)"
+expect "still holds and judges again a pass on another main, but dispatches no pending again" \
+  "status app $A;dispatch actions pull-request=1;" "$(lines)"
 
 echo "a pass with no base stamped"
 fresh unstamped
