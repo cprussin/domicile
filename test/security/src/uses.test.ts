@@ -10,6 +10,15 @@ describe(usesInFile, () => {
         'const a = 1;\n  process.env.HOME;\nBun.spawn([\n  "git",\n]);\n',
       ),
     ).toEqual([
+      // With no module syntax, a page may load it as a classic script.
+      {
+        at: 0,
+        entry: "const a",
+        key: "globals",
+        line: 1,
+        path: "pkg/src/a.ts",
+        text: "const a = 1;",
+      },
       {
         at: 15,
         entry: "HOME",
@@ -52,7 +61,7 @@ describe(usesInFile, () => {
     expect(
       usesInFile(
         "pkg/src/view",
-        "const a = <div>{process.env.HOME}</div>;\n",
+        "const a = <div>{process.env.HOME}</div>;\nexport {};\n",
       ).map(({ key }) => key),
     ).toEqual(["env"]);
     expect(usesInFile("LICENSE", "MIT License\n\nCopyright (c) you\n")).toEqual(
@@ -86,10 +95,7 @@ describe(usesInFile, () => {
       "class A { abstract m() {} }",
     ]) {
       expect(
-        usesInFile(
-          "pkg/src/boot",
-          `process.env.HOME;\nfetch(url);\n${last}\n`,
-        )
+        usesInFile("pkg/src/boot", `process.env.HOME;\nfetch(url);\n${last}\n`)
           // Read as a classic script, the declaration is a global too.
           .filter(({ key }) => key !== "globals")
           .map(({ key }) => key),
@@ -113,10 +119,10 @@ describe(usesInFile, () => {
           `process.env.HOME;\nfetch(url);\n${last}\n`,
         ).map(({ key, line }) => [key, line]),
       ).toEqual([
-        ["env", 1],
-        ["network", 1],
         // Read as a classic script, the class is a global.
         ["globals", 1],
+        ["env", 1],
+        ["network", 1],
       ]);
     }
   });

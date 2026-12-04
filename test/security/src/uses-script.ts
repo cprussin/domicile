@@ -378,6 +378,11 @@ const isReadBunMember = (name: string): boolean =>
  */
 const PLAIN_SPECIFIER =
   /^(?:(?:node:|bun:)?@?[A-Za-z0-9_][\w@.+-]*(?:\/[\w@.+-]+)*|\.\.?(?:\/[\w@.+-]+)+)$/u;
+/**
+ * A worker's `importScripts` path that names a file beside this one: no
+ * scheme, no absolute path, no query.
+ */
+const SCRIPT_PATH = /^(?:\.\.?\/)*[\w@+-][\w@.+-]*(?:\/[\w@.+-]+)*$/u;
 /** Modules whose import reads the environment. */
 const PROCESS = new Set(["process", "node:process"]);
 /** Modules whose import reaches the network. */
@@ -1063,6 +1068,7 @@ export const scriptUses = (
       `${path} doesn't parse, so the gate can't read what it uses: ${failure?.message ?? "no program"}`,
     );
   }
+  texts.set(program, text);
   const file = readFile(program, path);
   // A pragma, a comment naming `jsx`, `jsxImportSource` or `bun` after an
   // at sign, changes the code Bun emits or how it runs it (`eval` as the JSX
@@ -1548,6 +1554,24 @@ export const scriptUses = (
       // A bundler plugin's hook: what it answers is loaded as code.
       uses.push({ at: node.start, entry: source(node), key: "eval" });
     }
+    if (named === "importScripts") {
+      // A worker fetches each script and runs it. A literal path beside
+      // this file is read like an import of it; anything else, a URL or a
+      // name built at run time, is code from a place no reader follows.
+      // Counted whether or not the name is the global.
+      file.counted.add(callee);
+      const scripts = children(node, "arguments");
+      const paths = scripts.map((script) =>
+        script?.type === "SpreadElement" ? undefined : stringOf(script),
+      );
+      if (paths.every((path) => path !== undefined && SCRIPT_PATH.test(path))) {
+        for (const path of paths) {
+          imported(node, path?.startsWith(".") ? path : `./${path}`, false);
+        }
+      } else {
+        uses.push({ at: node.start, entry: source(node), key: "eval" });
+      }
+    }
     if (hook === "open" && opensWindow(node)) {
       // `document.open(url, name, features)`: a new window, as `open`.
       uses.push({ at: node.start, entry: source(node), key: "globals" });
@@ -1793,7 +1817,10 @@ export const scriptUses = (
       });
     } else if (NETWORK_GLOBALS.has(name) && global(name)) {
       uses.push({ at: node.start, key: "network" });
-    } else if ((name === "eval" || name === "Function") && global(name)) {
+    } else if (
+      ((name === "eval" || name === "Function") && global(name)) ||
+      name === "importScripts"
+    ) {
       uses.push({
         at: node.start,
         entry: source(place.parent ?? node),
@@ -3613,7 +3640,9 @@ export const scriptUses = (
         });
       }
     } else if (
-      (property === "eval" || property === "Function") &&
+      (property === "eval" ||
+        property === "Function" ||
+        property === "importScripts") &&
       GLOBAL_OBJECTS.has(root) &&
       global(root) &&
       !(place.parent?.type === "CallExpression" && place.key === "callee")
@@ -5329,8 +5358,28 @@ const isModuleSyntax = (statement: Node | undefined): boolean =>
  * itself (`var location = u` navigates, `function fetch` replaces it), and a
  * `let`, `const` or class shadows the global for every other script.
  */
-const classicScript = (program: Node, path: string): boolean =>
-  path.endsWith(".js") && !children(program, "body").some(isModuleSyntax);
+const classicScript = (program: Node, path: string): boolean => {
+  const known = classic.get(program);
+  if (known !== undefined) {
+    return known;
+  }
+  const text = texts.get(program);
+  // A page loads a script by any name, so only its text decides: no module
+  // syntax, and JavaScript a browser parses, not TypeScript's.
+  const found =
+    !children(program, "body").some((statement) =>
+      MODULE_SYNTAX.has(statement?.type ?? ""),
+    ) &&
+    (/\.[cm]?jsx?$/u.test(path) ||
+      (text !== undefined &&
+        parseSync(path.replace(/\.[cm]?tsx?$/u, ".js"), text).errors.length ===
+          0));
+  classic.set(program, found);
+  return found;
+};
+/** Whether each program read is a classic script, and the text of each. */
+const classic = new WeakMap<Node, boolean>();
+const texts = new WeakMap<Node, string>();
 
 /**
  * Each declaration of a classic script that writes its globals: a `let`,

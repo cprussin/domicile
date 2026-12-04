@@ -8,10 +8,20 @@ import { join } from "node:path";
 import { isClassified, scriptUses } from "./uses-script";
 
 /** What `text` uses, each as `key entry`, in order. */
-const read = (text: string, path = "a.ts") =>
-  scriptUses(path, text)
+/** Each use in `text`, read as a module unless `as` says otherwise. */
+const read = (
+  text: string,
+  path = "a.ts",
+  as: "module" | "script" = "module",
+) =>
+  scriptUses(path, as === "module" ? `${text}\nexport {};` : text)
     .sort((a, b) => a.at - b.at)
     .map((use) => ("entry" in use ? `${use.key} ${use.entry}` : use.key));
+/**
+ * Each use in `text` as written: with no module syntax, a page may load it
+ * as a classic script, and Bun runs it as CommonJS.
+ */
+const readScript = (text: string, path = "a.ts") => read(text, path, "script");
 
 describe(scriptUses, () => {
   it("reads an import whose attributes could run its file as code as eval", () => {
@@ -660,8 +670,29 @@ describe(scriptUses, () => {
     }
   });
 
+  it("reads a worker's importScripts as code, but for a file beside it", () => {
+    for (const line of [
+      'importScripts("https://e/x.js");',
+      'self.importScripts("https://e/x.js");',
+      "globalThis.importScripts(u);",
+      'importScripts("/w.js");',
+      'importScripts("w.js", u);',
+      "importScripts(...a);",
+      'const i = importScripts; i("w.js");',
+      "const i = self.importScripts;",
+      // A parameter of the name is counted too.
+      'function f(importScripts) { importScripts("https://e"); }',
+    ]) {
+      expect({
+        eval: read(line).some((use) => use.startsWith("eval")),
+        line,
+      }).toEqual({ eval: true, line });
+    }
+    expect(read('importScripts("w.js", "./x/y.js", "../z.js");')).toEqual([]);
+  });
+
   it("reads a classic script's declarations as the page's globals", () => {
-    const classic = (text: string) => read(text, "a.js");
+    const classic = (text: string) => readScript(text, "a.js");
     expect(classic("var location = u;")).toEqual(["globals var location"]);
     expect(classic("function Map() {}")).toEqual(["globals function Map"]);
     expect(classic("const fetch = f;")).toEqual(["globals const fetch"]);
@@ -689,9 +720,17 @@ describe(scriptUses, () => {
     expect(classic("class C { static { var x; } }")).toEqual([
       "globals class C",
     ]);
-    // A module's and a TypeScript file's are their own.
+    // A page loads a script by any name: only module syntax, or TypeScript
+    // a browser can't parse, keeps a file's names its own.
+    for (const path of ["a.mjs", "a.cjs", "a.jsx", "a.ts", "a.tsx", "a.mts"]) {
+      expect(readScript("var location = u;", path)).toEqual([
+        "globals var location",
+      ]);
+    }
     expect(classic("var location = u; export {};")).toEqual([]);
-    expect(read("var location = u;")).toEqual([]);
+    // TypeScript runs only compiled, by Bun or a bundler, never as written.
+    expect(readScript("var location: string = u;")).toEqual([]);
+    expect(readScript("enum fetch { a }\nvar open = f;")).toEqual([]);
   });
 
   it("counts a store that already loads once", () => {
@@ -1163,18 +1202,24 @@ describe(scriptUses, () => {
     // An object literal's method: the global object only when sloppy.
     const code = "const o = { m() { return this; } };\n(0, o.m)().process;\n";
     for (const path of ["a.cts", "a.cjs", "a.ts", "a.jsx"]) {
-      expect(read(code, path)).toEqual(["globals return this;"]);
+      // `o` is a classic script's global too.
+      expect(readScript(code, path)).toEqual([
+        "globals const o",
+        "globals return this;",
+      ]);
     }
-    expect(read(code, "a.mts")).toEqual([]);
-    expect(read(`"use strict";\n${code}`, "a.ts")).toEqual([]);
-    expect(read(`export {};\n${code}`, "a.ts")).toEqual([]);
+    expect(readScript(code, "a.mts")).toEqual(["globals const o"]);
+    expect(readScript(`"use strict";\n${code}`, "a.ts")).toEqual([
+      "globals const o",
+    ]);
+    expect(readScript(`export {};\n${code}`, "a.ts")).toEqual([]);
     // A plain function's: in any file, since `setTimeout` and a window's
     // listeners call it with the window.
-    expect(read("export {};\nfunction f() { return this; }", "a.mts")).toEqual([
-      "globals return this;",
-    ]);
     expect(
-      read(
+      readScript("export {};\nfunction f() { return this; }", "a.mts"),
+    ).toEqual(["globals return this;"]);
+    expect(
+      readScript(
         [
           'arguments[1]("node:child_process");',
           "(() => arguments[1])();",
@@ -1182,7 +1227,7 @@ describe(scriptUses, () => {
         ].join("\n"),
         "a.cjs",
       ),
-    ).toEqual(["eval arguments[1]", "eval arguments[1]"]);
+    ).toEqual(["eval arguments[1]", "eval arguments[1]", "globals function g"]);
   });
 
   it("reads process.execve as starting any program", () => {
@@ -1276,7 +1321,7 @@ describe(scriptUses, () => {
 
   it("reads this in an object literal's methods as the global in a sloppy file", () => {
     expect(
-      read(
+      readScript(
         [
           'import type { Q } from "./t";',
           "const o = { m() { return this; }, get g() { return this; } };",
@@ -1314,7 +1359,7 @@ describe(scriptUses, () => {
 
   it("reads a file whose imports bind names but which exports nothing as CommonJS", () => {
     expect(
-      read(
+      readScript(
         [
           'import { v } from "./t";',
           "const o = { m() { return this; } };",
@@ -1323,7 +1368,9 @@ describe(scriptUses, () => {
       ),
     ).toEqual(["globals return this;"]);
     expect(
-      read(['import "./t";', "const o = { m() { return this; } };"].join("\n")),
+      readScript(
+        ['import "./t";', "const o = { m() { return this; } };"].join("\n"),
+      ),
     ).toEqual([]);
   });
 
