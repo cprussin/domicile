@@ -14,8 +14,10 @@ const json = (value: unknown) => JSON.stringify(value);
 
 describe("supplyChainFindings", () => {
   describe("bun.lock", () => {
+    const WORKSPACES =
+      '"workspaces": { "": {}, "apps/x": {}, "platform/x": {} }';
     const lock = (packages: readonly string[]) =>
-      `{\n  "packages": {\n${packages.map((p) => `    ${p},`).join("\n")}\n  }\n}\n`;
+      `{\n  ${WORKSPACES},\n  "packages": {\n${packages.map((p) => `    ${p},`).join("\n")}\n  }\n}\n`;
     const zod = (version: string) =>
       `"zod": ["zod@${version}", "", {}, "sha512-x"]`;
 
@@ -54,7 +56,7 @@ describe("supplyChainFindings", () => {
 
     it("holds what bun install patches, and the patch files it names", () => {
       const patched = (patches: object) =>
-        `{\n  "patchedDependencies": ${JSON.stringify(patches)},\n  "packages": {},\n}\n`;
+        `{\n  ${WORKSPACES},\n  "patchedDependencies": ${JSON.stringify(patches)},\n  "packages": {},\n}\n`;
       expect(
         flagged([
           {
@@ -77,6 +79,73 @@ describe("supplyChainFindings", () => {
           ({ path }) => path,
         ),
       ).toEqual(["patches/vite.patch"]);
+      expect(
+        patchFilesOf(
+          patched({
+            "a@1.0.0": "./patches/a.patch",
+            "b@1.0.0": "patches//b.patch",
+          }),
+        ),
+      ).toEqual(["patches/a.patch", "patches/b.patch"]);
+    });
+
+    it("holds a lockfile or package.json with a key twice, which bun reads first and the gate last", () => {
+      const vite = '"vite": ["vite@8.3.8", "", {}, "sha512-v"]';
+      const evil =
+        '"vite": ["vite@https://evil.example/x.tgz", "", {}, "sha512-v"]';
+      expect(
+        flagged([
+          {
+            after: `{ ${WORKSPACES}, "packages": { ${evil} }, "packages": { ${vite} } }`,
+            before: lock([vite]),
+            path: "bun.lock",
+          },
+          {
+            after: `{ "patchedDependencies": { "a@1.0.0": "x.patch" }, "patchedDependencies": null }`,
+            before: json({}),
+            path: "package.json",
+          },
+        ]),
+      ).toEqual(["install-script bun.lock", "install-script package.json"]);
+    });
+
+    it("reads a workspace package only by a workspace the lockfile has", () => {
+      for (const spec of [
+        "is-number@https://registry.npmjs.org/is-number/-/is-number-6.0.0.tgz?x@workspace:y",
+        "is-number@workspace:apps/nope",
+        "is-number@workspace:",
+      ]) {
+        expect(
+          flagged([
+            {
+              after: lock([`"is-number": ["${spec}", {}]`]),
+              before: lock([]),
+              path: "bun.lock",
+            },
+          ]),
+        ).toEqual(["new-dependency bun.lock", "new-dependency bun.lock"]);
+      }
+    });
+
+    it("finds a new package however the lockfile is laid out", () => {
+      expect(
+        flagged([
+          {
+            after: lock([
+              zod("4.0.0"),
+              '"is-odd":["is-odd@3.0.1","",{},"sha512-y"]',
+            ]),
+            before: lock([zod("4.0.0")]),
+            path: "bun.lock",
+          },
+        ]),
+      ).toEqual(["new-dependency bun.lock"]);
+    });
+
+    it("flags removing the lockfile", () => {
+      expect(
+        flagged([{ before: lock([zod("4.0.0")]), path: "bun.lock" }]),
+      ).toEqual(["new-dependency bun.lock"]);
     });
 
     it("flags a package new to the lockfile", () => {

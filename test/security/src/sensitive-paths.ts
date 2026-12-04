@@ -20,9 +20,9 @@ const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
     },
     {
       glob: new Bun.Glob(
-        "{turbo.json,bunfig.toml,renovate.json,.gitattributes,.gitmodules,**/.npmrc}",
+        "{turbo.json,bunfig.toml,renovate.json,.gitattributes,.gitmodules,**/.npmrc,.env*,**/.env*}",
       ),
-      why: "It configures what CI runs, installs or updates.",
+      why: "It configures what CI runs, installs or updates. An .env file can point bun install at another registry.",
     },
     ...GENERATED.map(({ check }) => ({
       glob: new Bun.Glob(check),

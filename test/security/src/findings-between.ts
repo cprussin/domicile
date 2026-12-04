@@ -115,7 +115,13 @@ export const findingsBetween = async (
         await changedContents(
           from,
           to,
-          files.filter((file) => SUPPLY_CHAIN_FILES.match(file.path)),
+          files.flatMap(({ oldPath, path }) =>
+            // A lockfile or manifest renamed away is checked at its old
+            // path, as removed.
+            [path, ...(oldPath === undefined ? [] : [oldPath])]
+              .filter((at) => SUPPLY_CHAIN_FILES.match(at))
+              .map((at) => ({ path: at })),
+          ),
         ),
       ),
       // The patches `bun install` applies, as the root lockfile names them
