@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests the events `guard-webview-click-mouse.py` sends, without an engine.
 #
-# Two mistakes the engine accepts silently, making the guard fail with a
+# Mistakes the engine accepts silently, making the guard fail with a
 # misleading message:
 #
 #   - A press with no `buttons` bit set. Blink reads button state from that
@@ -9,6 +9,7 @@
 #   - A press with no release, which leaves a button held for the rest of the
 #     run.
 #   - A move with a button held, which drags instead of hovering.
+#   - A drag that lets go of Meta partway, which a shell would see end early.
 #
 # The transport is covered by `test-webview-devtools.sh`.
 set -u
@@ -136,6 +137,37 @@ expect("with no button held", ("none", 0), (moved["button"], moved["buttons"]))
 expect("to the point it was given", (512, 400), (moved["x"], moved["y"]))
 client.close()
 server.close()
+
+print()
+print("what a drag with Meta held is, on the wire")
+client, server = socket.socketpair()
+for identifier in (1, 2, 3):
+    server.sendall(server_frame(json.dumps({"id": identifier, "result": {}}).encode()))
+driver.drag(client, 512, 400, 600, "right", driver.META)
+sent = [read_client_frame(server)["params"] for _ in range(3)]
+expect(
+    "a press, a move and a release, in that order",
+    ["mousePressed", "mouseMoved", "mouseReleased"],
+    [event["type"] for event in sent],
+)
+# A move with nothing held hovers; a drag has to keep the button down.
+expect(
+    "the button held through the move and let go at the end",
+    [2, 2, 0],
+    [event["buttons"] for event in sent],
+)
+expect(
+    "ending where it was dragged to",
+    [(512, 400), (600, 400), (600, 400)],
+    [(event["x"], event["y"]) for event in sent],
+)
+# A modifier dropped from any event would end the press's routing early.
+expect("Meta held on every event", [4, 4, 4], [event["modifiers"] for event in sent])
+client.close()
+server.close()
+
+print()
+expect("a plain press holds no modifiers", 0, driver.pressing(1, 1)["modifiers"])
 
 print()
 if failed == 0:

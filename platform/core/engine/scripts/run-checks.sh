@@ -92,6 +92,7 @@ TOGETHER=(
   guard-ad-blocking-before-config
   guard-webview-history-new-window
   guard-webview-click
+  guard-webview-meta-press
   guard-notification-server-late
   guard-webview-fullscreen
   guard-webview-moved
