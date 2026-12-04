@@ -1,5 +1,7 @@
 ---
+"@domicile-desktop/engine": patch
 "@domicile-desktop/sdk": patch
+"domicile": patch
 "@domicile-desktop/sdk-component-library": patch
 "@domicile-desktop/system-audio": patch
 "@domicile-desktop/system-backlight": patch
