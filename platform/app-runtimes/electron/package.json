@@ -216,11 +216,11 @@
         },
         "why": "Hands the Electron stand-in classes' prototypes (BaseWindow, BrowserWindow, WebContents and the like, listed in main.ts) to completeInstances, which adds the members Electron has that they lack. None is in the global object's prototype chain. Main process."
       },
-      "new Proxy(parent, logging(type))": {
+      "new Proxy(parent, { get: (target, key, receiver) => { if ( typeof key === \"string\" && !isProbed(key) && // Private by convention: Node's EventEmitter reads its `_events` // before it sets them. !key.startsWith(\"_\") && !(key in target) ) { logged(`${classOf(receiver, types) ?? type}.${key}`); } return Reflect.get(target, key, receiver); }, })": {
         "files": {
           "src/electron/complete.ts": 1
         },
-        "why": "Wraps the first parent past the stand-ins in a Proxy that logs a read of a member Electron's typings don't list and reads on; it runs nothing it is given. Put under the stand-in by Object.setPrototypeOf."
+        "why": "Wraps the first prototype past the stand-ins (Object.prototype for NativeImage) in a Proxy whose trap, written out here, logs a read of a member Electron's typings don't list and reads on; it writes nothing. Object.setPrototypeOf puts it under the stand-in."
       },
       "Object.assign(process, { parentPort, type: \"utility\" })": {
         "files": {
@@ -244,19 +244,7 @@
         "files": {
           "src/electron/complete.ts": 1
         },
-        "why": "Puts the logging Proxy (see new Proxy(parent, logging(type))) under each stand-in prototype."
-      },
-      "types.get(link)": {
-        "files": {
-          "src/electron/complete.ts": 1
-        },
-        "why": "classOf looks each prototype up an object's chain in the types map, to name its class in the log line; it reads, and writes nothing."
-      },
-      "types.has(parent)": {
-        "files": {
-          "src/electron/complete.ts": 1
-        },
-        "why": "Checks whether a stand-in prototype's parent is itself a stand-in, as a key of the types map; it reads, and writes nothing."
+        "why": "Puts the logging Proxy (see the new Proxy(parent, …) entry) under each stand-in prototype."
       },
       "Window.prototype": {
         "files": {

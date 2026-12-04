@@ -348,6 +348,14 @@
         "kind": "not-fetched",
         "why": "The $schema id of the JSON Schemas the control protocol and config publish. Never fetched."
       }
+    },
+    "eval": {
+      "Bun.build({ entrypoints: [ENTRY], format: \"esm\", minify: true, target: \"browser\", })": {
+        "files": {
+          "codegen/generate-engine-layer.ts": 1
+        },
+        "why": "Codegen only: bundles the SDK's layer.ts, minified, into the engine's domicile_layer.js; it runs no plugin and no macro, and nothing it bundles."
+      }
     }
   },
   "private": false,

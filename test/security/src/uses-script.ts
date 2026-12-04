@@ -228,6 +228,45 @@ const LOADS_NOTHING = new Set(["exports", "resolve"]);
 /** What `bun` exports that starts programs or reaches the network. */
 const BUN_PROGRAMS = new Set(["$", "spawn", "spawnSync"]);
 /**
+ * Bun's members that reach nothing gated: files, hashing, formats, timers
+ * and the like. Any other member (`FFI`, `fetch`, `WebView`, `cron`, `build`)
+ * counts as `eval`, by what it sits in.
+ */
+const BUN_HARMLESS = new Set([
+  "CryptoHasher",
+  "Glob",
+  "TOML",
+  "Transpiler",
+  "YAML",
+  "argv",
+  "deepEquals",
+  "escapeHTML",
+  "file",
+  "hash",
+  "inspect",
+  "main",
+  "nanoseconds",
+  "randomUUIDv7",
+  "resolveSync",
+  "revision",
+  "sleep",
+  "sleepSync",
+  "stderr",
+  "stdin",
+  "stdout",
+  "stringWidth",
+  "version",
+  "which",
+  "write",
+]);
+/** Whether `name` is a member of Bun some rule here reads, or a harmless one. */
+const isReadBunMember = (name: string): boolean =>
+  BUN_HARMLESS.has(name) ||
+  BUN_PROGRAMS.has(name) ||
+  BUN_NETWORK.has(name) ||
+  name === "env" ||
+  name === "plugin";
+/**
  * A module specifier every reader can follow: a package, `node:` or `bun:`
  * module, or a path relative to the file. No scheme (`data:`, `https:`,
  * `file:`), absolute path, backslash or control character.
@@ -499,6 +538,8 @@ export const scriptUses = (path: string, text: string): Use[] => {
       uses.push(
         { at, entry: COMPUTED, key: "programs" },
         { at, key: "network" },
+        // `FFI`, `build` and the rest no rule reads.
+        { at, entry, key: "eval" },
       );
     } else if (name === "process") {
       uses.push(
@@ -667,7 +708,12 @@ export const scriptUses = (path: string, text: string): Use[] => {
   };
   const bindAll = (node: Node, place: Place): boolean => {
     let more = false;
-    if (node.type === "VariableDeclarator") {
+    // An exported name is read in other files, which don't follow it, so
+    // binding a prototype to one hands it on.
+    if (
+      node.type === "VariableDeclarator" &&
+      place.grand?.type !== "ExportNamedDeclaration"
+    ) {
       more = bind(child(node, "id"), child(node, "init"));
     } else if (
       node.type === "AssignmentExpression" &&
@@ -980,6 +1026,14 @@ export const scriptUses = (path: string, text: string): Use[] => {
     if (prototypes.names.has(name)) {
       prototypeValue(node, place);
     }
+    if (name === "open" && global(name) && !file.locals.has(node)) {
+      // `open("about:blank")`: a new window, with its own globals.
+      uses.push({
+        at: node.start,
+        entry: listedAs(node, place),
+        key: "globals",
+      });
+    }
     if (file.wrapperArguments.has(node) && !file.locals.has(node)) {
       // `arguments[1]` is CommonJS's `require`.
       uses.push({
@@ -1070,6 +1124,16 @@ export const scriptUses = (path: string, text: string): Use[] => {
         uses.push({ at: node.start, key: "network" });
       } else if (from?.source === "bun" && from.name === "env") {
         uses.push({ at: node.start, entry: COMPUTED, key: "env" });
+      } else if (
+        from?.source === "bun" &&
+        !whole &&
+        !isReadBunMember(from.name)
+      ) {
+        uses.push({
+          at: node.start,
+          entry: listedAs(node, place),
+          key: "eval",
+        });
       } else if (
         from !== undefined &&
         PROCESS.has(from.source) &&
@@ -1573,6 +1637,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
       isGlobalObject(object) &&
       (GLOBAL_OBJECTS.has(property ?? "") ||
         property === "frames" ||
+        property === "open" ||
         property === "opener" ||
         property === "parent" ||
         property === "top" ||
@@ -1602,7 +1667,8 @@ export const scriptUses = (path: string, text: string): Use[] => {
         }
       } else {
         // `__proto__`, `setPrototypeOf`, `__defineGetter__`: a prototype
-        // changed; `prepareStackTrace`, `getFunction`, `getThis`: V8's call
+        // changed; `__lookupGetter__`: an accessor taken off its object, as
+        // the global object's `self`, which then answers it; `prepareStackTrace`, `getFunction`, `getThis`: V8's call
         // sites, whose functions include CommonJS's wrapper (with its
         // `require`) and whose `this` can be the global object.
         uses.push({ at: node.start, entry: source(node), key: "eval" });
@@ -1732,6 +1798,14 @@ export const scriptUses = (path: string, text: string): Use[] => {
         !(place.parent?.type === "CallExpression" && place.key === "callee")
       ) {
         uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+      } else if (property !== undefined && !isReadBunMember(property)) {
+        // `Bun.FFI`, `Bun.fetch`, `Bun.WebView`, `Bun.cron`: what no rule here
+        // reads.
+        uses.push({
+          at: node.start,
+          entry: listedAs(node, place),
+          key: "eval",
+        });
       }
     } else if (
       (property === "eval" || property === "Function") &&
@@ -2042,6 +2116,8 @@ const spellsFunction = (text: string): boolean =>
 const spellsPrototype = (text: string): boolean =>
   text === "__defineGetter__" ||
   text === "__defineSetter__" ||
+  text === "__lookupGetter__" ||
+  text === "__lookupSetter__" ||
   text === "__proto__" ||
   text === "getFunction" ||
   text === "getPrototypeOf" ||

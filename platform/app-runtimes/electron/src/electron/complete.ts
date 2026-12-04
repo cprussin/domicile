@@ -228,33 +228,39 @@ export const completeInstances = (
   }
   // A read that falls past every prototype here is of a member Electron's
   // typings don't list, which Electron may still have.
-  const logging = (type: InstanceType): ProxyHandler<object> => ({
-    get: (target, key, receiver) => {
-      if (
-        typeof key === "string" &&
-        !isProbed(key) &&
-        // Private by convention: Node's EventEmitter reads its `_events`
-        // before it sets them.
-        !key.startsWith("_") &&
-        !(key in target)
-      ) {
-        const name = `${classOf(receiver, types) ?? type}.${key}`;
-        if (!warned.has(name)) {
-          warned.add(name);
-          hooks.warn(
-            `${app} reached for ${name}, which Domicile's Electron doesn't have`,
-          );
-        }
-      }
-      return Reflect.get(target, key, receiver);
-    },
-  });
+  // The gate reads `parent` as a prototype: it is only compared, and handed
+  // to `new Proxy` with its handler written out, whose trap only reads.
+  const logged = (name: string) => {
+    if (!warned.has(name)) {
+      warned.add(name);
+      hooks.warn(
+        `${app} reached for ${name}, which Domicile's Electron doesn't have`,
+      );
+    }
+  };
   for (const [proto, type] of types) {
     const parent = Object.getPrototypeOf(proto) as object;
-    if (types.has(parent)) {
+    if ([...types.keys()].some((known) => known === parent)) {
       continue;
     }
-    Object.setPrototypeOf(proto, new Proxy(parent, logging(type)));
+    Object.setPrototypeOf(
+      proto,
+      new Proxy(parent, {
+        get: (target, key, receiver) => {
+          if (
+            typeof key === "string" &&
+            !isProbed(key) &&
+            // Private by convention: Node's EventEmitter reads its `_events`
+            // before it sets them.
+            !key.startsWith("_") &&
+            !(key in target)
+          ) {
+            logged(`${classOf(receiver, types) ?? type}.${key}`);
+          }
+          return Reflect.get(target, key, receiver);
+        },
+      }),
+    );
   }
 };
 
@@ -265,9 +271,10 @@ const classOf = (object: unknown, types: ReadonlyMap<object, InstanceType>) => {
     link !== null;
     link = Object.getPrototypeOf(link) as object | null
   ) {
-    const type = types.get(link);
-    if (type !== undefined) {
-      return type;
+    for (const [known, type] of types) {
+      if (known === link) {
+        return type;
+      }
     }
   }
   return undefined;
