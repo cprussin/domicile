@@ -104,6 +104,69 @@ void F() { base::LaunchProcess(command_line, options); execvp(argv[0], argv); }`
       ),
     ).toEqual(['eval dlsym(RTLD_DEFAULT, "getenv")', "env {}", "env {}"]);
   });
+  it("refuses a line splice inside a name", () => {
+    expect(
+      shown(
+        cppUses(
+          "a.cc",
+          [
+            'void f() { get\\\nenv("HOME"); }',
+            'void g() { sys\\\ntem("x"); }',
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual(["eval get\\ env", "eval sys\\ tem"]);
+  });
+
+  it("reads macros that hide an attribute, asm or main, and passes only known attributes", () => {
+    expect(
+      shown(
+        cppUses(
+          "a.cc",
+          [
+            "#define A(x) __attribute__((x))",
+            "#define B __attribute__",
+            "#define AS asm",
+            "#define M main",
+            '#define EXPORT __attribute__((visibility("default")))',
+            'static int s(const char*) __attribute__((weakref("system")));',
+            "[[nodiscard]] int k();",
+            "[[gnu::constructor]] void c();",
+            "int main(int c, char** v, ...) { return 0; }",
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual([
+      "eval __attribute__((x))",
+      "eval __attribute__",
+      "eval #define AS asm",
+      "eval #define M main",
+      'eval __attribute__((weakref("system")))',
+      "eval [[gnu::constructor]]",
+      "env {}",
+    ]);
+  });
+
+  it("reads functions handed on as template arguments, and Chromium's loaders", () => {
+    expect(
+      shown(
+        cppUses(
+          "a.cc",
+          [
+            "void a() { c<getenv>(); c<system>(); c<dlopen>(); }",
+            'void b() { base::ScopedNativeLibrary lib(base::FilePath("libc.so.6")); }',
+            "void d() { base::LoadSystemLibrary(name); }",
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual([
+      "env {}",
+      "programs {}",
+      "eval dlopen",
+      "eval base::ScopedNativeLibrary",
+      "eval base::LoadSystemLibrary(name)",
+    ]);
+  });
 });
 
 describe(gnUses, () => {

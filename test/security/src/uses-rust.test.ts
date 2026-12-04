@@ -24,6 +24,7 @@ fn f() {
     tokio::process::Command::new(&GIT);
 }`),
     ).toEqual([
+      "eval use std::process::Command as Run;",
       "env HOME",
       "env git",
       "programs git",
@@ -155,6 +156,7 @@ fn f() {
       'eval extern "C" { #[link_name = "system"], fn run }',
       'eval extern "C" { include!("a.h"), fn system }',
       "env {}",
+      "eval use std::env as e;",
       "env TOKEN",
       "env {}",
     ]);
@@ -181,13 +183,97 @@ fn f() {
       "env X",
       "eval libc::r#dlopen(p, 0)",
       "env Y",
-      "eval $x!",
+      "eval $x!(",
       'eval include_bytes!(concat!("/proc/self/envi", "ron"))',
       "env {}",
       'eval #[unsafe(link_section = ".init_array")] I',
       "eval #[no_mangle] getenv",
       'eval core::arch::asm!("syscall")',
       'eval #[link(name = "x")] extern "C" { fn f }',
+    ]);
+  });
+
+  it("reads gated macros and functions reached through another module", () => {
+    expect(
+      read(
+        [
+          'fn a() { crate::env!("X"); }',
+          'fn b() { unsafe { super::asm!("syscall") }; }',
+          'static B: &[u8] = crate::include_bytes!(concat!("/proc/self/envi", "ron"));',
+          "pub use core::arch::asm as zz;",
+          'fn c() { crate::m::env::var("Y"); }',
+          "fn d() { unsafe { super::getenv(p) }; }",
+          "fn e() { unsafe { crate::dlopen(p, 0) }; }",
+          "fn f() { unsafe { super::super::environ }; }",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "env X",
+      'eval super::asm!("syscall")',
+      'eval crate::include_bytes!(concat!("/proc/self/envi", "ron"))',
+      "eval pub use core::arch::asm as zz;",
+      "env Y",
+      "env {}",
+      "eval crate::dlopen(p, 0)",
+      "env {}",
+    ]);
+  });
+
+  it("reads a module named by self as that module", () => {
+    expect(
+      read(
+        [
+          "use std::env::{self as x};",
+          'fn a() { x::var("X"); }',
+          "use core::arch::{self as y};",
+          'fn b() { unsafe { y::asm!("nop") }; }',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "eval use std::env::{self as x};",
+      "env X",
+      'eval y::asm!("nop")',
+    ]);
+  });
+
+  it("reads a macro_rules! body's macros and attributes built from metavariables", () => {
+    expect(
+      read(
+        [
+          'macro_rules! a { ($x:ident) => { $ x ! ("A") } }',
+          'macro_rules! b { ($x:ident) => { $x/* c */!("B") } }',
+          'macro_rules! c { ($($p:ident)::*) => { $($p)::*!("C") } }',
+          "macro_rules! d { ($m:meta) => { #[used] #[$m] static I: fn() = i; } }",
+          "macro_rules! e { ($n:meta) => { #[\n$n\n] pub fn f() {} } }",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "eval $ x ! (",
+      "eval $x !(",
+      "eval *!(",
+      "eval #[$m]",
+      "eval #[ $n ]",
+    ]);
+  });
+
+  it("reads what the grammar can't parse past comments, spaces and brackets in strings", () => {
+    expect(
+      read(
+        [
+          "macro_rules! my { (@ $($t:tt)*) => { $($t)* } }",
+          'my!(@ env ! ("HOME"));',
+          'my!(@ include_bytes/**/!(concat!("/proc/self/envi", "ron")));',
+          'my!(@ core::arch::asm ! ("syscall"));',
+          'my!(@ #[used] #[cfg_attr(all(), doc = "]", link_section = ".init_array")] static I: fn() = i;);',
+          'my!(@ "http://x" env!("Z"));',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "env HOME",
+      'eval include_bytes !(concat!("/proc/self/envi", "ron"))',
+      'eval asm ! ("syscall")',
+      'eval @ #[used] #[cfg_attr(all(), doc = "]", link_section = ".init_array")] static I: fn() = i;',
+      "env Z",
     ]);
   });
 });

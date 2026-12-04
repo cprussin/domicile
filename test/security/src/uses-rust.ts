@@ -39,14 +39,36 @@ const ENV_ALL = new Set([
  * Macros that read one variable of the build's environment into the code,
  * matched against the macro's path after the file's `use` aliases.
  */
-const ENV_MACROS = /^(?:(?:std|core)::)?(?:option_)?env$/u;
+const ENV_MACROS = /(?:^|::)(?:option_)?env$/u;
 /**
  * Macros that read a file into the build, code or bytes: by a path the tree
  * doesn't pin, as `concat!`, any file, `/proc/self/environ` included.
  */
-const INCLUDES = /^(?:(?:std|core)::)?include(?:_bytes|_str)?$/u;
-/** Macros of machine code, which can make any system call. */
-const ASSEMBLY = /^(?:(?:std|core)::arch::)?(?:asm|global_asm|naked_asm)$/u;
+const INCLUDES = /(?:^|::)include(?:_bytes|_str)?$/u;
+/**
+ * Macros of machine code, which can make any system call. These and the two
+ * above are matched by their last segment, whatever reaches them:
+ * `crate::env!` and `super::asm!` are std's through another module's `use`.
+ */
+const ASSEMBLY = /(?:^|::)(?:asm|global_asm|naked_asm)$/u;
+/** The first segments of a path that start in this crate, not another's. */
+const CRATE_RELATIVE = /^(?:(?:crate|super|self|\$crate)(?:::|$))+/u;
+/**
+ * Where a path this crate reaches through another module of its own may
+ * really lead: `crate::m::env::var` is `std::env::var` after `m`'s
+ * `use std::env`, and `super::getenv` is libc's.
+ */
+const GATED_ROOTS = [
+  "core",
+  "core::arch",
+  "libc",
+  "libloading",
+  "nix::unistd",
+  "std",
+  "std::arch",
+  "std::env",
+  "std::process",
+];
 /**
  * Attributes that hand code to the loader or the linker by name: a function
  * in `.init_array` runs with the environment as its third argument, and an
@@ -68,11 +90,11 @@ const NETWORK =
 /** Line patterns for what the grammar can't read. */
 const FALLBACK: readonly LinePattern[] = [
   {
-    pattern: /\benv::var(?:_os)?\s*\(\s*(?:"([^"\\]*)"\s*\))?/gu,
+    pattern: /\benv\s*::\s*var(?:_os)?\s*\(\s*(?:"([^"\\]*)"\s*\))?/gu,
     use: (match, at) => ({ at, entry: match[1] ?? COMPUTED, key: "env" }),
   },
   {
-    pattern: /\benv::vars(?:_os)?\b/gu,
+    pattern: /\benv\s*::\s*vars(?:_os)?\b/gu,
     use: (_match, at) => ({ at, entry: COMPUTED, key: "env" }),
   },
   {
@@ -90,7 +112,7 @@ const FALLBACK: readonly LinePattern[] = [
     }),
   },
   {
-    pattern: /\b(?:option_)?env!\s*\(\s*(?:"([^"\\]*)")?/gu,
+    pattern: /\b(?:option_)?env\s*!\s*[([{]\s*(?:"([^"\\]*)")?/gu,
     use: (match, at) => ({ at, entry: match[1] ?? COMPUTED, key: "env" }),
   },
   {
@@ -98,21 +120,24 @@ const FALLBACK: readonly LinePattern[] = [
     use: (_match, at) => ({ at, entry: COMPUTED, key: "env" }),
   },
   {
-    // A macro named by a `macro_rules!` metavariable, `$x!(…)`: any macro,
-    // `env!` or `asm!` as well.
-    pattern: /\$\w+\s*!/gu,
+    // A macro named by a `macro_rules!` metavariable or repetition, `$x!(…)`
+    // or `$($p)::*!(…)`: any macro, `env!` or `asm!` as well.
+    pattern: /(?:\$\s*\w*|[)*+?])\s*!\s*[([{]/gu,
     use: (match, at) => ({ at, entry: collapsed(match[0]), key: "eval" }),
   },
   {
-    pattern: /\b(?:asm|global_asm|naked_asm)!\s*[([{][^\n]*/gu,
+    pattern: /\b(?:asm|global_asm|naked_asm)\s*!\s*[([{][^\n]*/gu,
     use: (match, at) => ({ at, entry: collapsed(match[0]), key: "eval" }),
   },
   {
-    pattern: /\binclude(?:_bytes|_str)?!\s*\(\s*(?!"[^"\\]*"\s*\))[^\n]*/gu,
+    pattern:
+      /\binclude(?:_bytes|_str)?\s*!\s*[([{]\s*(?!"[^"\\]*"\s*[)\]}])[^\n]*/gu,
     use: (match, at) => ({ at, entry: collapsed(match[0]), key: "eval" }),
   },
   {
-    pattern: /#!?\[[^\]\n]*\b(?:link_section|no_mangle|export_name)\b[^\n]*/gu,
+    // Wherever it stands: an attribute can span lines or hold a `]` in a
+    // string, and one built from a metavariable shows only its words.
+    pattern: /[^\n]*\b(?:link_section|no_mangle|export_name)\b[^\n]*/gu,
     use: (match, at) => ({ at, entry: collapsed(match[0]), key: "eval" }),
   },
   {
@@ -180,6 +205,8 @@ type Facts = {
   readonly globs: readonly string[];
   /** The string held by the `const` or `static` bound once under `name`. */
   readonly constant: (name: string) => string | undefined;
+  /** Whether the file binds `name` itself: a local, parameter or item. */
+  readonly bound: (name: string) => boolean;
 };
 
 /** Each path `node`, a `use` argument under `prefix`, brings in, by local name. */
@@ -192,9 +219,10 @@ const importedPaths = (
   }
   switch (node.type) {
     case "use_as_clause": {
+      // `use std::env::{self as e}` names `std::env` itself.
       const path = pathText(
         `${prefix}${node.childForFieldName("path")?.text ?? ""}`,
-      );
+      ).replace(/::self$/u, "");
       const raw = node.childForFieldName("alias")?.text;
       const alias = raw === undefined ? undefined : pathText(raw);
       return [{ path, ...(alias === undefined ? {} : { local: alias }) }];
@@ -258,6 +286,15 @@ const factsOf = (root: Node): Facts => {
       if (name !== undefined && type !== undefined) {
         aliases.set(name, pathText(type));
       }
+    } else if (
+      node.type === "function_item" ||
+      node.type === "struct_item" ||
+      node.type === "enum_item" ||
+      node.type === "union_item" ||
+      node.type === "mod_item" ||
+      node.type === "trait_item"
+    ) {
+      bind(node.childForFieldName("name")?.text ?? "");
     } else if (node.type === "const_item" || node.type === "static_item") {
       const name = node.childForFieldName("name")?.text ?? "";
       bind(name);
@@ -285,6 +322,7 @@ const factsOf = (root: Node): Facts => {
   }
   return {
     aliases,
+    bound: (name) => bindings.has(name),
     constant: (name) =>
       bindings.get(name) === 1 ? strings.get(name) : undefined,
     globs,
@@ -321,13 +359,51 @@ const resolved = (text: string, facts: Facts): string[] => {
   const [first = "", ...rest] = pathText(text).split("::");
   const alias = facts.aliases.get(first);
   if (alias !== undefined) {
-    return [[alias, ...rest].join("::")];
+    return crateRelative([alias, ...rest].join("::"));
   }
+  // Through a glob of this crate's own module, only a name the file doesn't
+  // bind itself: `use super::*` brings in what that module's `use` did.
+  const globbed = facts.globs.map((glob) => [glob, first, ...rest].join("::"));
   return [
-    [first, ...rest].join("::"),
-    ...facts.globs.map((glob) => [glob, first, ...rest].join("::")),
+    ...crateRelative([first, ...rest].join("::")),
+    ...(facts.bound(first)
+      ? globbed
+      : globbed.flatMap((path) => crateRelative(path, false))),
   ];
 };
+
+/**
+ * `path`, and when it starts in this crate (`crate::`, `super::`), each
+ * gated path its tail could be after another module's `use`: that module
+ * isn't read with this file, so the reader assumes the worst of it.
+ */
+const crateRelative = (path: string, deep = true): string[] => {
+  const tail = path.replace(CRATE_RELATIVE, "");
+  if (tail === path) {
+    return [path];
+  }
+  const segments = tail.split("::");
+  // Written out, any module along the way may be another's `use`; through a
+  // glob, only the module globbed.
+  return [
+    path,
+    ...(deep ? segments : segments.slice(0, 1)).flatMap((_segment, index) =>
+      GATED_ROOTS.map((root) => [root, ...segments.slice(index)].join("::")),
+    ),
+  ];
+};
+
+/** Whether `path`, resolved, is a function or macro the gate reads. */
+const isGated = (path: string): boolean =>
+  ENV_READS.has(path) ||
+  ENV_ALL.has(path) ||
+  STARTS.test(path) ||
+  LOADS.test(path) ||
+  COMMAND_NEW.test(path) ||
+  ENV_MACROS.test(path) ||
+  INCLUDES.test(path) ||
+  ASSEMBLY.test(path) ||
+  /(?:^|::)process::Command$/u.test(path);
 
 /** Each use under `root`, a tree whose text starts at `offset` in the file. */
 const readTree = (root: Node, offset: number, facts: Facts): Use[] => {
@@ -359,7 +435,7 @@ const readTree = (root: Node, offset: number, facts: Facts): Use[] => {
       return true;
     }
     if (node.type === "ERROR") {
-      uses.push(...patternUses(FALLBACK, unraw(node.text), at(node)));
+      uses.push(...unparsedUses(node.text, at(node)));
       return true;
     }
     if (node.type === "token_tree" && node.parent?.type !== "token_tree") {
@@ -368,6 +444,7 @@ const readTree = (root: Node, offset: number, facts: Facts): Use[] => {
     }
     if (node.type === "use_declaration") {
       networkImported(node, uses, at);
+      renamedGated(node, uses, at);
       return true;
     }
     return false;
@@ -416,6 +493,19 @@ const readTree = (root: Node, offset: number, facts: Facts): Use[] => {
       ) === undefined
     ) {
       // `include_bytes!(concat!(…))`: a file the tree can't name, read in.
+      uses.push({ at: at(node), entry: collapsed(node.text), key: "eval" });
+    } else if (
+      (node.type === "attribute_item" ||
+        node.type === "inner_attribute_item") &&
+      /\$(?!crate\b)/u.test(node.text.replace(/"(?:[^"\\]|\\.)*"/gu, '""'))
+    ) {
+      // `#[$m]` in a `macro_rules!` body: any attribute, `link_section` too.
+      uses.push({ at: at(node), entry: collapsed(node.text), key: "eval" });
+    } else if (
+      node.type === "macro_invocation" &&
+      /\$(?!crate\b)/u.test(node.childForFieldName("macro")?.text ?? "")
+    ) {
+      // `$x!(…)`: any macro, `env!` or `asm!` as well.
       uses.push({ at: at(node), entry: collapsed(node.text), key: "eval" });
     } else if (
       (node.type === "attribute_item" ||
@@ -540,6 +630,29 @@ const networkImported = (
   }
 };
 
+/**
+ * A `use` that gives a gated function or macro another name: another module
+ * can reach it by that name (`super::zz!`), which the reader can't follow.
+ */
+const renamedGated = (
+  node: Node,
+  uses: Use[],
+  at: (node: Node) => number,
+): void => {
+  for (const { local, path } of importedPaths(
+    node.childForFieldName("argument"),
+    "",
+  )) {
+    if (
+      local !== undefined &&
+      local !== path.split("::").at(-1) &&
+      crateRelative(path).some(isGated)
+    ) {
+      uses.push({ at: at(node), entry: collapsed(node.text), key: "eval" });
+    }
+  }
+};
+
 /** Shapes a macro's arguments are tried as, around their text. */
 const SHAPES = [
   ["fn __gate() { __gate(", "); }"],
@@ -562,7 +675,105 @@ const macroUses = (tree: Node, offset: number, facts: Facts): Use[] => {
       );
     }
   }
-  return patternUses(FALLBACK, unraw(inner), start);
+  return unparsedUses(inner, start);
+};
+
+/**
+ * Each use in `text`, Rust the grammar couldn't read, starting at `offset`:
+ * by line patterns, comments blanked so a comment between `env` and `!` hides nothing, and an
+ * attribute that holds a metavariable (`#[$m]`), which can be any attribute,
+ * `link_section` as well.
+ */
+const unparsedUses = (text: string, offset: number): Use[] => {
+  const { code, bare } = blanked(unraw(text));
+  return [
+    ...patternUses(FALLBACK, code, offset),
+    ...[...bare.matchAll(/#\s*!?\s*\[[^;{}]*?\$/gu)].map(
+      (match): Use => ({
+        at: offset + match.index,
+        entry: collapsed(
+          text.slice(match.index, match.index + match[0].length),
+        ),
+        key: "eval",
+      }),
+    ),
+  ];
+};
+
+/** A char literal, as opposed to a lifetime: `'a'`, `'\n'`, `'\u{1F600}'`. */
+const CHAR = /'(?:\\(?:x[0-9A-Fa-f]{2}|u\{[0-9A-Fa-f]+\}|.)|[^\\'\n])'/uy;
+/** A raw string's opening, `r#"` or `br##"`: its hashes. */
+const RAW_OPEN = /b?r(#*)"/uy;
+
+/**
+ * Rust `text` with its comments blanked (`code`), and also the inside of
+ * each string and char literal (`bare`), every offset kept.
+ */
+const blanked = (text: string): { code: string; bare: string } => {
+  let code = "";
+  let bare = "";
+  const keep = (piece: string) => {
+    code += piece;
+    bare += piece;
+  };
+  const blank = (piece: string) => piece.replace(/[^\n]/gu, " ");
+  let index = 0;
+  while (index < text.length) {
+    const rest = text.slice(index);
+    RAW_OPEN.lastIndex = index;
+    CHAR.lastIndex = index;
+    const raw = /\w/u.test(text[index - 1] ?? "") ? null : RAW_OPEN.exec(text);
+    const char = CHAR.exec(text);
+    if (rest.startsWith("//")) {
+      const end = rest.indexOf("\n");
+      const piece = end === -1 ? rest : rest.slice(0, end);
+      code += blank(piece);
+      bare += blank(piece);
+      index += piece.length;
+    } else if (rest.startsWith("/*")) {
+      // Block comments nest.
+      let depth = 0;
+      let end = 0;
+      do {
+        if (rest.startsWith("/*", end)) {
+          depth += 1;
+          end += 2;
+        } else if (rest.startsWith("*/", end)) {
+          depth -= 1;
+          end += 2;
+        } else {
+          end += 1;
+        }
+      } while (depth > 0 && end < rest.length);
+      code += blank(rest.slice(0, end));
+      bare += blank(rest.slice(0, end));
+      index += end;
+    } else if (raw !== null) {
+      const close = `"${raw[1]}`;
+      const end = text.indexOf(close, index + raw[0].length);
+      const stop = end === -1 ? text.length : end + close.length;
+      code += text.slice(index, stop);
+      bare += raw[0] + blank(text.slice(index + raw[0].length, stop));
+      index = stop;
+    } else if (text[index] === '"') {
+      let end = index + 1;
+      while (end < text.length && text[end] !== '"') {
+        end += text[end] === "\\" ? 2 : 1;
+      }
+      const stop = Math.min(end + 1, text.length);
+      code += text.slice(index, stop);
+      bare += `"${blank(text.slice(index + 1, stop))}`;
+      index = stop;
+    } else if (char === null) {
+      keep(text[index] ?? "");
+      index += 1;
+    } else {
+      code += char[0];
+      bare += blank(char[0]);
+      index += char[0].length;
+    }
+  }
+  return { bare, code };
 };
 
 /**

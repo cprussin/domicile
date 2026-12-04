@@ -134,11 +134,11 @@
       "why": "The engine is Chromium: it loads the pages, apps and shell the desktop shows, and its own code makes the requests the network policy lists."
     },
     "programs": {
-      "{}": {
+      "X(system, System) \\": {
         "files": {
           "src/third_party/blink/renderer/modules/domicile/domicile_event_names.h": 1
         },
-        "why": "Not a program: `system` is the name of the host element's system event in the DOMICILE_EVENT_NAMES list, which DOMICILE_ATTRIBUTE_EVENT_LISTENER pastes into the onsystem attribute's listener names. The reader can't tell a macro argument from libc's system, so it counts it."
+        "why": "Not a program: `system` is the name of the host element's system event in the DOMICILE_EVENT_NAMES list, which DOMICILE_ATTRIBUTE_EVENT_LISTENER pastes into the onsystem attribute's listener names. The reader can't tell a macro argument from libc's system, so it counts that line, pinned to its text."
       }
     }
   },

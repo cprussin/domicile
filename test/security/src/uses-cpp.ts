@@ -27,18 +27,44 @@ const STARTS =
 
 /** Functions that load a native library: code the reader can't see. */
 const LOADS = new Set([
+  "GetFunctionPointerFromNativeLibrary",
+  "LoadLibraryAndPrintError",
   "LoadNativeLibrary",
   "LoadNativeLibraryWithOptions",
+  "LoadSystemLibrary",
   "dlmopen",
   "dlopen",
   "dlsym",
   "dlvsym",
 ]);
+/** Chromium's native library types, which load code by any name. */
+const NATIVE_LIBRARY = /NativeLibrary/u;
 /**
- * Attributes that run a function before `main`, with the environment as its
- * third argument, or place it where the loader runs it.
+ * The only attributes the reader passes: ones that change no symbol and run
+ * nothing. Any other (`constructor`, `section`, `weakref("system")`,
+ * `alias`, `ifunc`, `cleanup`) can run code before `main`, with the
+ * environment as its third argument, or stand one function in for another.
  */
-const RUNS_EARLY = /\b(?:constructor|init_priority|section)\b/u;
+const SAFE_ATTRIBUTES = new Set([
+  "always_inline",
+  "clang::lifetimebound",
+  "cold",
+  "deprecated",
+  "fallthrough",
+  "hot",
+  "likely",
+  "maybe_unused",
+  "no_unique_address",
+  "nodiscard",
+  "noinline",
+  "noreturn",
+  "unlikely",
+  "unused",
+  "visibility",
+  "warn_unused_result",
+]);
+/** Where an attribute list starts: GNU's, Microsoft's or the standard's. */
+const ATTRIBUTE_START = /\b__attribute__\b|\b__declspec\b|\[\[/gu;
 /** C's array of the whole environment, by each name libc gives it. */
 const ENVIRON = /^_{0,2}environ$/u;
 
@@ -54,9 +80,15 @@ const FALLBACK: readonly LinePattern[] = [
     }),
   },
   {
+    // By its whole line, so a name only listed (`X(system, System)`) is
+    // passed as that line, never as any start of a program.
     pattern:
-      /\b(?:LaunchProcess|exec[lv]p?e?|posix_spawnp?|system|popen|v?fork)\b(?!\s*")/gu,
-    use: (_match, at) => ({ at, entry: COMPUTED, key: "programs" }),
+      /[^\n]*\b(?:LaunchProcess|exec[lv]p?e?|posix_spawnp?|system|popen|v?fork)\b(?!\s*")[^\n]*/gu,
+    use: (match, at) => ({
+      at,
+      entry: collapsed(match[0]),
+      key: "programs",
+    }),
   },
   {
     pattern: /"(?:[^"\n]*\/)?environ(?!\w)[^"\n]*"|\b_{0,2}environ\b(?!")/gu,
@@ -64,12 +96,12 @@ const FALLBACK: readonly LinePattern[] = [
   },
   {
     pattern:
-      /\b(?:LoadNativeLibrary(?:WithOptions)?|dlm?open|dlv?sym)\b(?:\s*\([^)\n]*\)?)?/gu,
+      /\w*NativeLibrary\w*|\b(?:LoadSystemLibrary|LoadLibraryAndPrintError|dlm?open|dlv?sym)\b(?:\s*\([^)\n]*\)?)?/gu,
     use: (match, at) => ({ at, entry: collapsed(match[0]), key: "eval" }),
   },
   {
     pattern:
-      /\b(?:__asm__|__asm|asm)\b\s*(?:volatile|__volatile__|goto|inline\s*)*\([^\n]*|__attribute__\s*\(\([^\n]*\b(?:constructor|init_priority|section)\b[^\n]*|\[\[[^\]\n]*\b(?:constructor|init_priority|section)\b[^\n]*/gu,
+      /\b(?:__asm__|__asm|asm)\b\s*(?:volatile|__volatile__|goto|inline\s*)*\([^\n]*/gu,
     use: (match, at) => ({ at, entry: collapsed(match[0]), key: "eval" }),
   },
   {
@@ -77,6 +109,81 @@ const FALLBACK: readonly LinePattern[] = [
       /#include\s+"(?:net\/|services\/network\/|content\/public\/browser\/(?:storage_partition|url_loader)|google_apis\/)/gu,
     use: (_match, at) => ({ at, key: "network" }),
   },
+];
+
+/**
+ * Each attribute list in `text` that holds an attribute outside
+ * `SAFE_ATTRIBUTES`, or that doesn't close where the reader can see it (a
+ * macro holding only `__attribute__`, or `[[`), by where it starts.
+ */
+const unsafeAttributes = (text: string): { at: number; text: string }[] =>
+  [...text.matchAll(ATTRIBUTE_START)].flatMap((match) => {
+    const start = match.index;
+    let open = start + match[0].length;
+    if (match[0] === "__attribute__") {
+      const rest = /^\s*\(\(/u.exec(text.slice(open));
+      if (rest === null) {
+        return [{ at: start, text: match[0] }];
+      }
+      open += rest[0].length;
+    } else if (match[0] === "__declspec") {
+      const rest = /^\s*\(/u.exec(text.slice(open));
+      if (rest === null) {
+        return [{ at: start, text: match[0] }];
+      }
+      open += rest[0].length;
+    }
+    // The list, to the bracket that closes it, in pieces at its commas.
+    let depth = 0;
+    let end = open;
+    const items: string[] = [""];
+    for (; end < text.length; end += 1) {
+      const char = text[end] ?? "";
+      if (depth === 0 && (char === ")" || char === "]")) {
+        break;
+      } else if (char === "(" || char === "[") {
+        depth += 1;
+      } else if (char === ")" || char === "]") {
+        depth -= 1;
+      } else if (char === "," && depth === 0) {
+        items.push("");
+        continue;
+      }
+      items[items.length - 1] += char;
+    }
+    const names = items.map(
+      (item) =>
+        /^\s*([\w:]+)/u
+          .exec(item)?.[1]
+          ?.replace(/^(?:gnu|__gnu__)::/u, "")
+          .replace(/^__(\w+)__$/u, "$1") ?? "",
+    );
+    const closed = end < text.length;
+    return closed &&
+      names.every((name) => name === "" || SAFE_ATTRIBUTES.has(name))
+      ? []
+      : [
+          {
+            at: start,
+            text: text.slice(start, Math.min(end + 2, text.length)),
+          },
+        ];
+  });
+
+/**
+ * Each use in `text`, C++ the grammar couldn't read or a macro's body,
+ * starting at `offset`: by line patterns, and each attribute list the
+ * reader can't pass.
+ */
+const unparsedUses = (text: string, offset: number): Use[] => [
+  ...patternUses(FALLBACK, text, offset),
+  ...unsafeAttributes(text).map(
+    (attribute): Use => ({
+      at: offset + attribute.at,
+      entry: collapsed(attribute.text),
+      key: "eval",
+    }),
+  ),
 ];
 
 /** The name a call's function has, without its object or namespace. */
@@ -181,18 +288,31 @@ export const cppUses = (_path: string, text: string): Use[] => {
       ? strings.get(node.text)
       : literal(node);
 
-  const uses: Use[] = [];
+  // A line splice inside a name (`get\⏎env`) joins it before the compiler
+  // reads it, but not before the grammar does: refused, whatever it spells.
+  const uses: Use[] = [...text.matchAll(/\w+(?:\\\r?\n)+\w+/gu)].map(
+    (match): Use => ({
+      at: match.index,
+      entry: collapsed(match[0]),
+      key: "eval",
+    }),
+  );
   const called = new Set<number>();
   for (const node of descendants(root, (node) => {
     if (node.type === "comment") {
       return true;
     } else if (node.type === "ERROR") {
-      uses.push(...patternUses(FALLBACK, node.text, node.startIndex));
+      uses.push(...unparsedUses(node.text, node.startIndex));
       return true;
     } else if (node.type === "preproc_arg") {
-      // A macro's body: read by line, and `##` builds a name no line shows.
-      uses.push(...patternUses(FALLBACK, node.text, node.startIndex));
-      if (node.text.includes("##")) {
+      // A macro's body: read by line. `##` builds a name no line shows, and
+      // `asm` or `main` hides where the reader looks for them (`AS volatile`,
+      // `int M(…)`).
+      uses.push(...unparsedUses(node.text, node.startIndex));
+      if (
+        node.text.includes("##") ||
+        /\b(?:__asm__|__asm|asm|main)\b/u.test(node.text)
+      ) {
         uses.push({
           at: node.startIndex,
           entry: collapsed(node.parent?.text ?? node.text),
@@ -220,8 +340,9 @@ export const cppUses = (_path: string, text: string): Use[] => {
       });
     } else if (
       (node.type === "attribute_specifier" ||
-        node.type === "attribute_declaration") &&
-      RUNS_EARLY.test(node.text)
+        node.type === "attribute_declaration" ||
+        node.type === "ms_declspec_modifier") &&
+      unsafeAttributes(node.text).length > 0
     ) {
       uses.push({
         at: node.startIndex,
@@ -230,13 +351,29 @@ export const cppUses = (_path: string, text: string): Use[] => {
       });
     } else if (
       node.type === "function_declarator" &&
-      node.childForFieldName("declarator")?.text === "main" &&
-      (node.childForFieldName("parameters")?.namedChildren.length ?? 0) >= 3
+      node.childForFieldName("declarator")?.text.replace(/[()\s]/gu, "") ===
+        "main" &&
+      ((node.childForFieldName("parameters")?.namedChildren.length ?? 0) >= 3 ||
+        node.childForFieldName("parameters")?.text.includes("...") === true)
     ) {
-      // `main(argc, argv, envp)`: the whole environment as its third argument.
+      // `main(argc, argv, envp)`, or `main(argc, argv, ...)`: the whole
+      // environment as its third argument.
       uses.push({ at: node.startIndex, entry: COMPUTED, key: "env" });
     } else if (
-      node.type === "identifier" &&
+      (node.type === "identifier" ||
+        node.type === "type_identifier" ||
+        node.type === "field_identifier" ||
+        node.type === "namespace_identifier") &&
+      NATIVE_LIBRARY.test(node.text) &&
+      !called.has(node.startIndex)
+    ) {
+      uses.push({
+        at: node.startIndex,
+        entry: collapsed(node.parent?.text ?? node.text),
+        key: "eval",
+      });
+    } else if (
+      (node.type === "identifier" || node.type === "type_identifier") &&
       !called.has(node.startIndex) &&
       !isDeclared(node) &&
       (ENV_READS.has(node.text) ||
