@@ -19,14 +19,12 @@ const packageJson = z.looseObject({
 });
 
 const cargoToml = z.looseObject({
-  // Cargo takes the old `proc_macro` spelling too.
-  lib: z
-    .looseObject({
-      proc_macro: z.boolean().optional(),
-      "proc-macro": z.boolean().optional(),
-    })
-    .optional(),
+  // Any of it can make the crate a proc macro (`proc-macro`, the old
+  // `proc_macro`, `crate-type = ["proc-macro"]`), which runs at build time.
+  lib: z.unknown().optional(),
   package: z.looseObject({ build: z.unknown().optional() }).optional(),
+  // `[project]`, Cargo's old name for `[package]`, held whole.
+  project: z.unknown().optional(),
 });
 
 const flakeLock = z.object({
@@ -150,8 +148,8 @@ const cargoTomlFindings = (file: ChangedContent): Finding[] => {
     const manifest = cargoToml.parse(Bun.TOML.parse(text ?? ""));
     return JSON.stringify([
       manifest.package?.build,
-      manifest.lib?.["proc-macro"],
-      manifest.lib?.proc_macro,
+      manifest.lib,
+      manifest.project,
     ]);
   };
   return build(file.before) === build(file.after)
