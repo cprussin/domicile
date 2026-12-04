@@ -1237,4 +1237,30 @@ describe(scriptUses, () => {
       ),
     ).toEqual(Array(4).fill("network"));
   });
+
+  it("reads process by a fail-closed list of members, and species destructured", () => {
+    expect(
+      read(
+        [
+          'import { removeAllListeners } from "node:process";',
+          'removeAllListeners("x");',
+          "process.off`x`;",
+          'process.off!("x", f);',
+          "process.loadEnvFile(f);",
+          'process.on("exit", f);',
+          "process.exit(process.argv.length);",
+          "const { species } = Symbol;",
+          "const { iterator } = Symbol;",
+          "const { Collator } = Intl;",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "eval removeAllListeners",
+      "eval process.off`x`",
+      "eval process.off!",
+      "eval process.loadEnvFile",
+      "eval { species } = Symbol",
+      "eval { Collator } = Intl",
+    ]);
+  });
 });

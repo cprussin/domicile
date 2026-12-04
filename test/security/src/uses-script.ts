@@ -1330,7 +1330,53 @@ export const scriptUses = (path: string, text: string): Use[] => {
         ((whole && !memberOf) || PROCESS_NATIVE.has(from.name))
       ) {
         handedOn("process", node, place);
+      } else if (
+        from !== undefined &&
+        PROCESS.has(from.source) &&
+        !whole &&
+        (RETURNS_EMITTER.has(from.name) || !PROCESS_MEMBERS.has(from.name))
+      ) {
+        // `import { off } from "node:process"`, which returns `process`
+        // unbound too; or a member no review cleared.
+        uses.push({ at: node.start, entry: source(node), key: "eval" });
       }
+    }
+  };
+
+  /**
+   * A member of `process`, by a fail-closed list: one no rule reads and no
+   * review cleared (`loadEnvFile`, which sets variables from a file) is
+   * `eval`. Its listener methods return `process` itself, so they pass only
+   * as a call whose result is dropped: `process.on("exit", f);`.
+   */
+  const processMember = (
+    node: Node,
+    property: string | undefined,
+    place: Place,
+  ) => {
+    const name = property ?? "";
+    if (RETURNS_EMITTER.has(name)) {
+      if (
+        !(
+          place.parent?.type === "CallExpression" &&
+          place.key === "callee" &&
+          place.grand?.type === "ExpressionStatement"
+        )
+      ) {
+        // `const p = process.on("x", f)`, ``process.off`x` ``: `process`
+        // handed on.
+        uses.push({
+          at: node.start,
+          entry: source(place.parent ?? node),
+          key: "eval",
+        });
+      }
+    } else if (
+      !PROCESS_MEMBERS.has(name) &&
+      !PROCESS_NATIVE.has(name) &&
+      name !== "execve"
+    ) {
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
     }
   };
 
@@ -1361,19 +1407,14 @@ export const scriptUses = (path: string, text: string): Use[] => {
       // under a name no rule follows.
       uses.push({ at: node.start, entry: source(node), key: "eval" });
     }
+    const processFrom = importOf(object);
     if (
-      called &&
-      RETURNS_EMITTER.has(property ?? "") &&
-      place.grand?.type !== "ExpressionStatement" &&
-      ((named === "process" && isGlobal(object, objectPath, "process")) ||
-        PROCESS.has(importOf(object)?.source ?? ""))
+      (named === "process" && isGlobal(object, objectPath, "process")) ||
+      (processFrom !== undefined &&
+        PROCESS.has(processFrom.source) &&
+        (processFrom.name === "*" || processFrom.name === "default"))
     ) {
-      // `const p = process.on("x", f)`: `process` handed on.
-      uses.push({
-        at: node.start,
-        entry: source(place.parent ?? node),
-        key: "eval",
-      });
+      processMember(node, property, place);
     }
     if (
       property === "getBuiltinModule" &&
@@ -1846,6 +1887,14 @@ export const scriptUses = (path: string, text: string): Use[] => {
    * p.readFile = f`), so the hand-off is `eval`, as `process` handed on is.
    * Reading a member of it or calling it is not a hand-off.
    */
+  /** A shared global's own name: `Symbol` for `Symbol` or `globalThis.Symbol`. */
+  const sharedName = (node: Node): string => {
+    const bare = unwrap(node);
+    return bare?.type === "MemberExpression"
+      ? (memberName(bare) ?? "")
+      : (stringField(bare, "name") ?? "");
+  };
+
   const builtInHandedOn = (node: Node, place: Place) => {
     const { key, parent } = place;
     const shared = isSharedGlobal(node);
@@ -1874,7 +1923,8 @@ export const scriptUses = (path: string, text: string): Use[] => {
         place.grand?.type === "ObjectExpression") ||
       (parent?.type === "VariableDeclarator" &&
         key === "init" &&
-        readsOnlyFunctions(child(parent, "id"))) ||
+        readsOnlyFunctions(child(parent, "id")) &&
+        !(shared && takesObjects(sharedName(node), child(parent, "id")))) ||
       (parent?.type === "AwaitExpression" && key === "argument") ||
       (parent?.type === "TaggedTemplateExpression" && key === "tag") ||
       parent?.type === "ExpressionStatement" ||
@@ -2472,6 +2522,54 @@ const RETURNS_EMITTER = new Set([
   "removeListener",
   "setMaxListeners",
 ]);
+/**
+ * `process` members reviewed as reaching no capability, or read by a rule
+ * of their own (`env`). Any other is `eval`. Electron's own (`type`,
+ * `resourcesPath`, `parentPort`) are data or its message port.
+ */
+const PROCESS_MEMBERS = new Set([
+  "abort",
+  "arch",
+  "argv",
+  "argv0",
+  "chdir",
+  "contextIsolated",
+  "cpuUsage",
+  "cwd",
+  "emit",
+  "emitWarning",
+  "env",
+  "execArgv",
+  "execPath",
+  "exit",
+  "exitCode",
+  "getegid",
+  "geteuid",
+  "getgid",
+  "getuid",
+  "hrtime",
+  "isMainFrame",
+  "kill",
+  "listenerCount",
+  "memoryUsage",
+  "nextTick",
+  "parentPort",
+  "pid",
+  "platform",
+  "ppid",
+  "resourcesPath",
+  "send",
+  "stderr",
+  "stdin",
+  "stdout",
+  "title",
+  "type",
+  "uptime",
+  "version",
+  "versions",
+]);
+/** Well-known symbols that hand back the object they are read off. */
+const SELF_SYMBOLS = new Set(["species"]);
 const CONVERTERS = new Set(["Boolean", "Number", "String"]);
 const MODULE_OBJECTS = new Set(["default", "posix", "promises", "win32"]);
 /** What a re-export hands on of a built-in module: itself, or one of its objects. */
@@ -2482,6 +2580,21 @@ const MODULE_HANDLES = new Set([...MODULE_OBJECTS, "*"]);
  * them one of its own objects (`const { Readable } = await import(…)`), so
  * no name it binds is the module, or an object in it.
  */
+/**
+ * Whether destructuring a shared global takes an object off it rather than
+ * a function: `species` off `Symbol` (which hands back the object it is read
+ * off), or any member of `Intl` or `WebAssembly`.
+ */
+const takesObjects = (name: string, pattern: Node | undefined): boolean =>
+  NAMESPACES.has(name) ||
+  (name === "Symbol" &&
+    children(pattern, "properties").some(
+      (property) =>
+        property?.type !== "Property" ||
+        property.computed === true ||
+        SELF_SYMBOLS.has(keyName(property) ?? ""),
+    ));
+
 const readsOnlyFunctions = (pattern: Node | undefined): boolean =>
   pattern?.type === "ObjectPattern" &&
   children(pattern, "properties").every(
