@@ -7,8 +7,7 @@
 #include <string_view>
 
 #include "net/base/registry_controlled_domains/registry_controlled_domain.h"
-#include "net/base/url_util.h"
-#include "url/url_canon.h"
+#include "url/gurl.h"
 
 namespace domicile::ad_blocking {
 
@@ -26,10 +25,11 @@ std::string_view View(rust::Str text) {
 // Chromium's registry CHECKs that the host it is handed is canonical, so a
 // rule in a list would crash the engine.
 bool IsCanonical(std::string_view host) {
-  url::CanonHostInfo info;
-  const std::string canonical = net::CanonicalizeHost(host, &info);
-  return !canonical.empty() && info.family != url::CanonHostInfo::BROKEN &&
-         canonical == host;
+  if (host.empty()) {
+    return false;
+  }
+  const GURL url(std::string("https://").append(host));
+  return url.is_valid() && url.host_piece() == host;
 }
 
 }  // namespace
