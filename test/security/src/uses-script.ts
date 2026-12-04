@@ -126,8 +126,114 @@ type Place = {
 
 /** Modules whose import starts programs. */
 const CHILD_PROCESS = new Set(["child_process", "node:child_process"]);
-/** Modules whose import runs code on another thread. */
-const WORKER_THREADS = new Set(["worker_threads", "node:worker_threads"]);
+/** Modules whose import runs code on another thread or process. */
+const WORKER_THREADS = new Set(
+  ["cluster", "worker_threads"].flatMap((name) => [name, `node:${name}`]),
+);
+/**
+ * Modules whose import runs code no reader sees: native code (`bun:ffi`), a
+ * module loader that takes any path (`module`'s `createRequire`), or a
+ * string as code (`vm`). A `.node` native addon is the same.
+ */
+const NATIVE = new Set([
+  "bun:ffi",
+  "bun:sqlite",
+  ...["inspector", "module", "sqlite", "vm", "wasi"].flatMap((name) => [
+    name,
+    `node:${name}`,
+  ]),
+]);
+/** What a native module exports that loads nothing: `module`'s lists of Node's own. */
+const HARMLESS = new Set(["builtinModules", "isBuiltin"]);
+/** `Reflect` functions that reach a member by a name given as a value. */
+const REFLECTS = new Set([
+  "Reflect.get",
+  "Reflect.getOwnPropertyDescriptor",
+  "Reflect.has",
+]);
+/**
+ * `process` members that load native code or modules: native bindings, the
+ * main module's `require`, and `getBuiltinModule` (counted as an import where
+ * it is called on a pinned name).
+ */
+const PROCESS_NATIVE = new Set([
+  "_linkedBinding",
+  "binding",
+  "dlopen",
+  "getBuiltinModule",
+  "mainModule",
+]);
+/** Import attribute `type`s whose module Bun reads as data, never as code. */
+const DATA_TYPES = new Set(["file", "json", "jsonc", "text", "toml", "yaml"]);
+
+/** A property's name, when it is written out: `a` in `{ a: 1 }` or `{ "a": 1 }`. */
+const keyName = (property: Node | undefined): string | undefined => {
+  if (property?.type !== "Property" || property.computed === true) {
+    return undefined;
+  }
+  const key = child(property, "key");
+  return stringField(key, "name") ?? stringField(key, "value");
+};
+
+/**
+ * Whether import attributes (`with { type: "json" }`) leave the module read
+ * as data. Any other `type` (`"ts"`, `"js"`) runs the file as code whatever
+ * its name, so a `.txt` the reader never parses would run.
+ */
+const attributesReadData = (attributes: (Node | undefined)[]): boolean =>
+  attributes.every((attribute) => {
+    const key = child(attribute, "key");
+    const value = stringField(child(attribute, "value"), "value");
+    return (
+      (stringField(key, "name") ?? stringField(key, "value")) === "type" &&
+      value !== undefined &&
+      DATA_TYPES.has(value)
+    );
+  });
+
+/** Whether a dynamic import's options are written out and read data only. */
+const optionsReadData = (options: Node | undefined): boolean =>
+  options === undefined ||
+  (options.type === "ObjectExpression" &&
+    children(options, "properties").every((property) => {
+      const value = child(property, "value");
+      return (
+        (keyName(property) === "with" || keyName(property) === "assert") &&
+        value?.type === "ObjectExpression" &&
+        children(value, "properties").every(
+          (attribute) =>
+            keyName(attribute) === "type" &&
+            DATA_TYPES.has(
+              stringField(child(attribute, "value"), "value") ?? "",
+            ),
+        )
+      );
+    }));
+
+/** Calls that load a module by its name, as `require` does. */
+const LOADERS = new Set([
+  "import.meta.require",
+  "module.require",
+  "process.getBuiltinModule",
+  "require",
+]);
+/**
+ * Globals whose power a reader follows only through their members, so a
+ * reference that hands the object itself on (`const p = process`, a
+ * destructuring, an argument) counts as everything it could reach.
+ */
+const ALIASED = new Set(["Bun", "module", "process", "require"]);
+/** Members of `module` and `require` that load nothing. */
+const LOADS_NOTHING = new Set(["exports", "resolve"]);
+/** What `bun` exports that starts programs or reaches the network. */
+const BUN_PROGRAMS = new Set(["$", "spawn", "spawnSync"]);
+/**
+ * A module specifier every reader can follow: a package, `node:` or `bun:`
+ * module, or a path relative to the file. No scheme (`data:`, `https:`,
+ * `file:`), absolute path, backslash or control character.
+ */
+const PLAIN_SPECIFIER =
+  /^(?:(?:node:|bun:)?@?[A-Za-z0-9_][\w@.+-]*(?:\/[\w@.+-]+)*|\.\.?(?:\/[\w@.+-]+)+)$/u;
 /** Modules whose import reads the environment. */
 const PROCESS = new Set(["process", "node:process"]);
 /** Modules whose import reaches the network. */
@@ -144,28 +250,147 @@ const NETWORK_GLOBALS = new Set([
   "XMLHttpRequest",
   "fetch",
 ]);
+/** Calls that only read an object's own members' descriptors. */
+const DESCRIBES = new Set([
+  "Object.getOwnPropertyDescriptor",
+  "Object.getOwnPropertyDescriptors",
+  "Reflect.getOwnPropertyDescriptor",
+]);
 /** What a global object is called. */
 const GLOBAL_OBJECTS = new Set(["global", "globalThis", "self", "window"]);
+/**
+ * Whether `module` runs code no reader sees: one of `NATIVE`, a `.node`
+ * addon, or any `bun:` module but `bun:test` (`bun:jsc` hands out the global
+ * object and an inspector).
+ */
+const isNative = (module: string): boolean =>
+  NATIVE.has(module) ||
+  module.endsWith(".node") ||
+  (module.startsWith("bun:") && module !== "bun:test");
 /** The SDK's `processes` methods that start a program. */
 const STARTS = new Set(["launch", "run", "spawn"]);
+/** What starts a worker on a script, which is then code it runs. */
+const WORKERS = new Set(["SharedWorker", "Worker"]);
+/**
+ * A worker script that is a file of the package: a plain path relative to the
+ * file, with no scheme, host, `..`, backslash, space or control character,
+ * which a URL parser would otherwise clean up into another address.
+ */
+const RELATIVE_SCRIPT = /^(?:\.\/)?[\w@-][\w@.-]*(?:\/[\w@-][\w@.-]*)*$/u;
+/**
+ * The same from the site's root, which a service worker's script may be: the
+ * browser registers only one from the page's own origin.
+ */
+const ROOTED_SCRIPT = /^\/[\w@-][\w@.-]*(?:\/[\w@-][\w@.-]*)*$/u;
+/**
+ * Worker options that only describe it. Others can run code besides its
+ * script: Node's `eval` and `execArgv`, Bun's `preload`, `env` and `argv`.
+ */
+const WORKER_OPTIONS = new Set([
+  "credentials",
+  "name",
+  "resourceLimits",
+  "stderr",
+  "stdin",
+  "stdout",
+  "transferList",
+  "type",
+  "workerData",
+]);
+/** Globals that start code on a script, read only where they are called. */
+const SCRIPT_LOADERS = new Set(["SharedWorker", "Worker", "importScripts"]);
 /** Bun's members that reach the network. */
 const BUN_NETWORK = new Set(["connect", "listen", "serve", "udpSocket"]);
 
 /** Each use in the TS or JS `text` of the file at `path`. */
 export const scriptUses = (path: string, text: string): Use[] => {
-  const { errors, program } = parseSync(path, text);
+  const { comments, errors, program } = parseSync(path, text);
   const failure = errors[0];
   if (failure !== undefined || !isNode(program)) {
     throw new Error(
       `${path} doesn't parse, so the gate can't read what it uses: ${failure?.message ?? "no program"}`,
     );
   }
-  const file = readFile(program);
-  const uses: Use[] = [];
+  const file = readFile(program, path);
+  // A pragma, a comment naming `jsx`, `jsxImportSource` or `bun` after an
+  // at sign, changes the code Bun emits or how it runs it (`eval` as the JSX
+  // factory, an import of a `data:` URL, a CommonJS wrapper handed the real
+  // `require`) from a comment the reader never reads as code.
+  const uses: Use[] = comments.flatMap((comment) =>
+    [...comment.value.matchAll(/@(?:jsx\w*|bun\b)[^\S\n]*\S*/gu)].map(
+      (match): Use => ({
+        at: comment.start + 2 + match.index,
+        entry: collapsed(match[0]),
+        key: "eval",
+      }),
+    ),
+  );
   const source = (node: Node) => collapsed(text.slice(node.start, node.end));
 
   /** Whether `name` is the global of that name here. */
   const global = (name: string) => !file.topLevel.has(name);
+
+  /**
+   * A dotted path as the global it names, without a global object in front:
+   * `globalThis.process.dlopen` is `process.dlopen`. A namespace or default
+   * import of `process` or `bun` reads as the global.
+   */
+  const globalNamed = (path: readonly string[]): string => {
+    const [root = "", ...rest] = path;
+    if (GLOBAL_OBJECTS.has(root) && global(root)) {
+      return rest.join(".");
+    }
+    const from = global(root) ? undefined : file.imports.get(root);
+    const whole = from?.name === "*" || from?.name === "default";
+    if (whole && PROCESS.has(from?.source ?? "")) {
+      return ["process", ...rest].join(".");
+    } else if (whole && from?.source === "bun") {
+      return ["Bun", ...rest].join(".");
+    }
+    return path.join(".");
+  };
+
+  /** Whether `node` names one of the file's own bindings, not a global. */
+  const isLocal = (node: Node | undefined): boolean =>
+    node !== undefined && file.locals.has(node);
+
+  /**
+   * Whether `node`, whose dotted path is `path`, starts at the global `name`
+   * (after `globalNamed`), not at a binding of the file's that shadows it.
+   */
+  const isGlobal = (
+    node: Node | undefined,
+    path: readonly string[],
+    name: string,
+  ): boolean =>
+    globalNamed(path).split(".")[0] === name &&
+    (path[0] !== name || !isLocal(rootOf(node)));
+
+  /**
+   * Uses of handing `name`, one of `ALIASED`, on whole, where a reader can't
+   * follow what is done with it: all it could reach.
+   */
+  const handedOn = (name: string, node: Node, place: Place) => {
+    const at = node.start;
+    const entry = source(place.parent ?? node);
+    if (name === "Bun") {
+      uses.push(
+        { at, entry: COMPUTED, key: "programs" },
+        { at, key: "network" },
+      );
+    } else if (name === "process") {
+      uses.push(
+        { at, entry: COMPUTED, key: "env" },
+        { at, entry, key: "eval" },
+      );
+    } else {
+      uses.push({ at, entry, key: "eval" });
+    }
+  };
+
+  /** Whether `node`, at `place`, is only asked its type: `typeof process`. */
+  const onlyTypeOf = ({ parent }: Place): boolean =>
+    parent?.type === "UnaryExpression" && parent.operator === "typeof";
 
   /** The string `node` is pinned to, if any. */
   const stringOf = (node: Node | undefined, depth = 0): string | undefined => {
@@ -202,6 +427,30 @@ export const scriptUses = (path: string, text: string): Use[] => {
     }
   };
 
+  /**
+   * Whether `node` builds a string from pieces, as `"proc" + "esses"` or a
+   * template with a substitution: a name made so a reader can't see it.
+   */
+  const builtString = (node: Node | undefined): boolean => {
+    const bare = unwrap(node);
+    switch (bare?.type) {
+      case "TemplateLiteral":
+        return children(bare, "expressions").length > 0;
+      case "BinaryExpression":
+        return (
+          bare.operator === "+" &&
+          [child(bare, "left"), child(bare, "right")].some(
+            (side) =>
+              stringOf(side) !== undefined ||
+              builtString(side) ||
+              unwrap(side)?.type === "TemplateLiteral",
+          )
+        );
+      default:
+        return false;
+    }
+  };
+
   /** The program an argv `node` starts, or `{}`. */
   const programOf = (node: Node | undefined, depth = 0): string => {
     const first = elementsOf(node)?.[0];
@@ -222,7 +471,8 @@ export const scriptUses = (path: string, text: string): Use[] => {
           `${nameOf(child(bare, "meta"))}.${nameOf(child(bare, "property"))}`,
         ];
       case "ThisExpression":
-        return ["this"];
+        // In a sloppy script's plain function, `this` is the global object.
+        return [file.globalThis.has(bare) ? "globalThis" : "this"];
       case "MemberExpression": {
         const object = pathOf(child(bare, "object"));
         const property = memberName(bare);
@@ -240,6 +490,59 @@ export const scriptUses = (path: string, text: string): Use[] => {
     node.computed === true
       ? stringOf(child(node, "property"))
       : stringField(child(node, "property"), "name");
+
+  /** Whether `node` is a prototype: `X.prototype`, `x.__proto__`, `Object.getPrototypeOf(x)`. */
+  const isPrototype = (node: Node | undefined): boolean => {
+    const bare = unwrap(node);
+    if (bare?.type === "Identifier") {
+      return prototypes.names.has(nameOf(bare));
+    } else if (bare?.type === "MemberExpression") {
+      const name = memberName(bare);
+      return name === "prototype" || name === "__proto__";
+    }
+    return (
+      bare?.type === "CallExpression" &&
+      memberName(unwrap(child(bare, "callee")) ?? bare) === "getPrototypeOf"
+    );
+  };
+
+  /**
+   * The names bound to a prototype (`const p = X.prototype`,
+   * `p = Object.getPrototypeOf(p)`, and names bound to those), each of whose
+   * uses counts as the prototype's own, and the values so bound. By name, so
+   * a shadowing name counts too.
+   */
+  const prototypes = { bound: new Set<Node>(), names: new Set<string>() };
+  const bind = (target: Node | undefined, value: Node | undefined) => {
+    const bare = unwrap(value);
+    if (
+      target?.type !== "Identifier" ||
+      bare === undefined ||
+      !isPrototype(bare)
+    ) {
+      return false;
+    }
+    prototypes.bound.add(bare);
+    const added = !prototypes.names.has(nameOf(target));
+    prototypes.names.add(nameOf(target));
+    return added;
+  };
+  const bindAll = (node: Node, place: Place): boolean => {
+    let more = false;
+    if (node.type === "VariableDeclarator") {
+      more = bind(child(node, "id"), child(node, "init"));
+    } else if (
+      node.type === "AssignmentExpression" &&
+      stringField(node, "operator") === "="
+    ) {
+      more = bind(child(node, "left"), child(node, "right"));
+    }
+    let inner = false;
+    walkChildren(node, place, (next, nextPlace) => {
+      inner = bindAll(next, nextPlace) || inner;
+    });
+    return more || inner;
+  };
 
   /** Whether `node` is the environment's object: `process.env` and its kin. */
   const isEnvironment = (node: Node | undefined): boolean => {
@@ -270,9 +573,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
     const bare = unwrap(node);
     return (
       (bare?.type === "Identifier" && bare.name === "processes") ||
-      (bare?.type === "MemberExpression" &&
-        bare.computed !== true &&
-        stringField(child(bare, "property"), "name") === "processes")
+      (bare?.type === "MemberExpression" && memberName(bare) === "processes")
     );
   };
 
@@ -326,12 +627,16 @@ export const scriptUses = (path: string, text: string): Use[] => {
     const callee = unwrap(child(node, "callee"));
     const [first] = children(node, "arguments");
     const path = pathOf(callee) ?? [];
-    const named = (
-      GLOBAL_OBJECTS.has(path[0] ?? "") && global(path[0] ?? "")
-        ? path.slice(1)
-        : path
-    ).join(".");
-    if ((named === "Bun.spawn" || named === "Bun.spawnSync") && global("Bun")) {
+    const named = globalNamed(path);
+    const from = importOf(callee);
+    if (
+      ((named === "Bun.spawn" || named === "Bun.spawnSync") &&
+        isGlobal(callee, path, "Bun")) ||
+      (from?.source === "bun" &&
+        (from.name === "spawn" || from.name === "spawnSync"))
+    ) {
+      file.counted.add(callee);
+      file.counted.add(unwrap(child(callee, "object")));
       const options = unwrap(first);
       const command =
         options?.type === "ObjectExpression"
@@ -362,6 +667,32 @@ export const scriptUses = (path: string, text: string): Use[] => {
     ) {
       uses.push({ at: node.start, entry: source(node), key: "eval" });
     } else if (
+      node.type === "NewExpression" &&
+      workerOf(callee) !== undefined
+    ) {
+      file.counted.add(callee);
+      if (
+        !isFileScript(first) ||
+        !onlyFileOptions(children(node, "arguments")[1])
+      ) {
+        uses.push({ at: node.start, entry: source(node), key: "eval" });
+      }
+    } else if (named === "importScripts" && isGlobal(callee, path, named)) {
+      file.counted.add(callee);
+      if (
+        !children(node, "arguments").every((script) => isFileScript(script))
+      ) {
+        uses.push({ at: node.start, entry: source(node), key: "eval" });
+      }
+    } else if (
+      callee?.type === "MemberExpression" &&
+      memberName(callee) === "register" &&
+      pathOf(child(callee, "object"))?.at(-1) === "serviceWorker"
+    ) {
+      if (!isFileScript(first, ROOTED_SCRIPT)) {
+        uses.push({ at: node.start, entry: source(node), key: "eval" });
+      }
+    } else if (
       (named === "setTimeout" || named === "setInterval") &&
       global(named) &&
       (unwrap(first)?.type === "TemplateLiteral" ||
@@ -370,17 +701,29 @@ export const scriptUses = (path: string, text: string): Use[] => {
     ) {
       uses.push({ at: node.start, entry: source(node), key: "eval" });
     } else if (
-      named === "Reflect.get" &&
+      REFLECTS.has(named) &&
       global("Reflect") &&
-      GLOBAL_OBJECTS.has(pathOf(first)?.join(".") ?? "")
+      stringOf(children(node, "arguments")[1]) === "processes"
+    ) {
+      uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+    } else if (
+      REFLECTS.has(named) &&
+      global("Reflect") &&
+      (GLOBAL_OBJECTS.has(pathOf(first)?.join(".") ?? "") ||
+        builtString(children(node, "arguments")[1]))
     ) {
       uses.push({ at: node.start, entry: source(node), key: "globals" });
-    } else if (named === "require" && global("require")) {
+    } else if (
+      LOADERS.has(named) &&
+      isGlobal(callee, path, named.split(".")[0] ?? "")
+    ) {
+      file.counted.add(callee);
+      file.counted.add(unwrap(child(callee, "object")));
       const module = stringOf(first);
       if (module === undefined) {
         uses.push({ at: node.start, entry: source(node), key: "eval" });
       } else {
-        imported(node, module);
+        imported(node, module, false);
       }
     } else {
       const from = importOf(callee) ?? importOf(child(callee, "object"));
@@ -400,14 +743,121 @@ export const scriptUses = (path: string, text: string): Use[] => {
     }
   };
 
-  /** Uses an import of `module` at `node` makes. */
-  const imported = (node: Node, module: string) => {
-    if (NETWORK_MODULES.has(module)) {
+  /**
+   * Uses an import of `module` at `node` makes. `bound` is whether it binds
+   * names this file's reader follows: a static `import`, whose `child_process`
+   * and `process` names each call and read is counted by. A dynamic `import()`,
+   * a `require` or a re-export hands the module on whole, so it counts here.
+   */
+  const imported = (node: Node, module: string, bound: boolean) => {
+    if (!PLAIN_SPECIFIER.test(module)) {
+      // Code from a place no reader follows: a URL, data, or a file anywhere.
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    } else if (NETWORK_MODULES.has(module)) {
       uses.push({ at: node.start, key: "network" });
     } else if (WORKER_THREADS.has(module)) {
       uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+    } else if (
+      isNative(module) &&
+      !(bound && children(node, "specifiers").length > 0)
+    ) {
+      // A static import that binds names is counted by each use of them, in
+      // `reference`; one that binds none runs the module for what it does.
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    } else if (!bound && CHILD_PROCESS.has(module)) {
+      uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+    } else if (!bound && PROCESS.has(module)) {
+      handedOn("process", node, { key: "", parent: undefined });
+    } else if (!bound && module === "bun") {
+      handedOn("Bun", node, { key: "", parent: undefined });
     }
   };
+
+  /**
+   * The text a use at `node` is listed by: the call it makes or is the object
+   * of (`Module.createRequire(x)`), else what it sits in.
+   */
+  const listedAs = (node: Node, { grand, key, parent }: Place): string => {
+    const calls = (node?: Node) =>
+      node?.type === "CallExpression" || node?.type === "NewExpression";
+    if (parent !== undefined && calls(parent) && key === "callee") {
+      return source(parent);
+    } else if (
+      parent?.type === "MemberExpression" &&
+      key === "object" &&
+      grand !== undefined &&
+      calls(grand) &&
+      child(grand, "callee") === parent
+    ) {
+      return source(grand);
+    }
+    return source(parent ?? node);
+  };
+
+  /**
+   * Whether `node`, at `place`, is only compared or asked about: `x === window`,
+   * `"a" in window`. Only strict comparisons: `==`, `!=` and `instanceof` call
+   * the value's own `valueOf`, `Symbol.toPrimitive` or `Symbol.hasInstance`,
+   * which a prototype can supply, with the value as `this`.
+   */
+  const onlyCompared = ({ key, parent }: Place): boolean =>
+    parent?.type === "BinaryExpression" &&
+    (stringField(parent, "operator") === "===" ||
+      stringField(parent, "operator") === "!==" ||
+      (stringField(parent, "operator") === "in" && key === "right"));
+
+  /**
+   * Whether the global object is what `node` is: a global object's name, or a
+   * sloppy script's `this`.
+   */
+  const isGlobalObject = (node: Node | undefined): boolean =>
+    node !== undefined &&
+    ((node.type === "Identifier" &&
+      GLOBAL_OBJECTS.has(nameOf(node)) &&
+      global(nameOf(node)) &&
+      !file.locals.has(node)) ||
+      (node.type === "ThisExpression" && file.globalThis.has(node)));
+
+  /**
+   * Uses a prototype at `node` makes where it reaches more than a member read:
+   * `X.prototype` or `Object.getPrototypeOf(x)` handed on, as to
+   * `Object.defineProperty`. A getter or function put on a prototype the global
+   * object inherits from runs with the global object as `this`, for a plain
+   * `zz` or `globalThis.zz` read, so it hands the global object on.
+   */
+  const prototypeValue = (node: Node, place: Place) => {
+    const callee = pathOf(child(place.parent, "callee"));
+    const described =
+      place.parent?.type === "CallExpression" &&
+      unwrap(children(place.parent, "arguments")[0]) === node &&
+      (DESCRIBES.has(callee?.join(".") ?? "") ||
+        (callee?.length === 2 && callee[1] === "getPrototypeOf")) &&
+      global(callee?.[0] ?? "");
+    if (
+      !onlyCompared(place) &&
+      !onlyTypeOf(place) &&
+      !described &&
+      !prototypes.bound.has(node) &&
+      // The name itself, bound again.
+      !(
+        place.parent?.type === "AssignmentExpression" && place.key === "left"
+      ) &&
+      !(place.parent?.type === "MemberExpression" && place.key === "object")
+    ) {
+      // Listed by the call it is handed to, so another call is a new use.
+      const call =
+        place.parent?.type === "CallExpression" ||
+        place.parent?.type === "NewExpression";
+      uses.push({
+        at: node.start,
+        entry: source(call && place.parent !== undefined ? place.parent : node),
+        key: "eval",
+      });
+    }
+  };
+
+  /** Each member's object, through any wrapper: `globalThis` in `(globalThis as Shape).x`. */
+  const objects = new Set<Node | undefined>();
 
   /** Uses an identifier in code (not a key, a type or a declaration) makes. */
   const reference = (node: Node, place: Place) => {
@@ -415,7 +865,17 @@ export const scriptUses = (path: string, text: string): Use[] => {
     if (file.counted.has(node)) {
       return;
     }
-    if (NETWORK_GLOBALS.has(name) && global(name)) {
+    if (prototypes.names.has(name)) {
+      prototypeValue(node, place);
+    }
+    if (file.wrapperArguments.has(node) && !file.locals.has(node)) {
+      // `arguments[1]` is CommonJS's `require`.
+      uses.push({
+        at: node.start,
+        entry: source(place.parent ?? node),
+        key: "eval",
+      });
+    } else if (NETWORK_GLOBALS.has(name) && global(name)) {
       uses.push({ at: node.start, key: "network" });
     } else if ((name === "eval" || name === "Function") && global(name)) {
       uses.push({
@@ -425,37 +885,226 @@ export const scriptUses = (path: string, text: string): Use[] => {
       });
     } else if (name === "processes" && !file.started.has(node)) {
       uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+    } else if (
+      SCRIPT_LOADERS.has(name) &&
+      !file.locals.has(node) &&
+      !onlyTypeOf(place)
+    ) {
+      // Called, it was read in `call`; anything else hands it on unread.
+      uses.push({
+        at: node.start,
+        entry: source(place.parent ?? node),
+        key: "eval",
+      });
+    } else if (
+      ALIASED.has(name) &&
+      !file.locals.has(node) &&
+      !onlyTypeOf(place) &&
+      !(place.parent?.type === "MemberExpression" && place.key === "object")
+    ) {
+      // Its members are read in `member`; the object itself, handed on, is all of them.
+      handedOn(name, node, place);
+    } else if (
+      GLOBAL_OBJECTS.has(name) &&
+      !file.locals.has(node) &&
+      !onlyTypeOf(place) &&
+      !onlyCompared(place) &&
+      !objects.has(node) &&
+      // `declare global { … }` names no value.
+      place.parent?.type !== "TSModuleDeclaration" &&
+      !(
+        // `Reflect.get(globalThis, key)` is read as the access it makes.
+        place.parent?.type === "CallExpression" &&
+        REFLECTS.has(pathOf(child(place.parent, "callee"))?.join(".") ?? "") &&
+        // Not a receiver: `Reflect.get(o, "g", globalThis)` runs a getter
+        // with the global object as `this`.
+        unwrap(children(place.parent, "arguments")[0]) === node
+      ) &&
+      !(place.parent?.type === "MemberExpression" && place.key === "object")
+    ) {
+      // The global object handed on whole: every global, by any name.
+      uses.push({
+        at: node.start,
+        entry: source(place.parent ?? node),
+        key: "globals",
+      });
     } else if (isEnvironment(node)) {
       for (const entry of variableOf(node, place)) {
         uses.push({ at: node.start, entry, key: "env" });
       }
     } else {
-      const from = file.imports.get(name);
-      if (
-        from !== undefined &&
-        CHILD_PROCESS.has(from.source) &&
-        !global(name)
-      ) {
+      const from = global(name) ? undefined : file.imports.get(name);
+      const whole = from?.name === "*" || from?.name === "default";
+      const memberOf =
+        place.parent?.type === "MemberExpression" && place.key === "object";
+      if (from !== undefined && CHILD_PROCESS.has(from.source)) {
         uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+      } else if (
+        from !== undefined &&
+        isNative(from.source) &&
+        !HARMLESS.has(from.name) &&
+        !(
+          memberOf &&
+          place.parent !== undefined &&
+          HARMLESS.has(memberName(place.parent) ?? "")
+        )
+      ) {
+        // What a native module binds, each time it is used.
+        uses.push({
+          at: node.start,
+          entry: listedAs(node, place),
+          key: "eval",
+        });
+      } else if (from?.source === "bun" && from.name === "plugin") {
+        uses.push({
+          at: node.start,
+          entry: listedAs(node, place),
+          key: "eval",
+        });
+      } else if (from?.source === "bun" && whole && !memberOf) {
+        handedOn("Bun", node, place);
+      } else if (from?.source === "bun" && BUN_PROGRAMS.has(from.name)) {
+        uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+      } else if (from?.source === "bun" && BUN_NETWORK.has(from.name)) {
+        uses.push({ at: node.start, key: "network" });
+      } else if (from?.source === "bun" && from.name === "env") {
+        uses.push({ at: node.start, entry: COMPUTED, key: "env" });
+      } else if (
+        from !== undefined &&
+        PROCESS.has(from.source) &&
+        from.name === "execve"
+      ) {
+        // Replaces the process with any program.
+        uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+      } else if (
+        from !== undefined &&
+        PROCESS.has(from.source) &&
+        ((whole && !memberOf) || PROCESS_NATIVE.has(from.name))
+      ) {
+        handedOn("process", node, place);
       }
     }
   };
 
   /** Uses a member access makes. */
   const member = (node: Node, place: Place) => {
+    if (file.counted.has(node)) {
+      return;
+    }
     const object = unwrap(child(node, "object"));
     const property = memberName(node);
-    const root = pathOf(object)?.join(".") ?? "";
-    if (isEnvironment(node)) {
+    const objectPath = pathOf(object) ?? [];
+    const root = objectPath.join(".");
+    const named = globalNamed(objectPath);
+    const memberOf =
+      place.parent?.type === "MemberExpression" && place.key === "object";
+    if (isPrototype(object) && isWritten(place)) {
+      // `Object.prototype.zz = …`: see `prototypeValue`.
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    }
+    if (
+      isGlobalObject(object) &&
+      (GLOBAL_OBJECTS.has(property ?? "") ||
+        property === "frames" ||
+        property === "opener" ||
+        property === "parent" ||
+        property === "top" ||
+        property === "valueOf")
+    ) {
+      // `globalThis.self`, `globalThis.valueOf()`: the global object itself,
+      // under a name the reader doesn't follow.
+      uses.push({ at: node.start, entry: source(node), key: "globals" });
+    } else if (isGlobalObject(object) && isWritten(place) && !inert(place)) {
+      // `globalThis.zz = function () { return this; }`: a function on the
+      // global object, called as its method, gets it as `this`.
+      uses.push({
+        at: node.start,
+        entry: source(place.parent ?? node),
+        key: "globals",
+      });
+    } else if (property === "defaultView" || property === "contentWindow") {
+      // A document's or a frame's window: a global object.
+      uses.push({ at: node.start, entry: source(node), key: "globals" });
+    } else if (property !== undefined && spellsPrototype(property)) {
+      if (property === "prototype" || property === "getPrototypeOf") {
+        if (
+          property === "prototype" ||
+          !(place.parent?.type === "CallExpression" && place.key === "callee")
+        ) {
+          prototypeValue(node, place);
+        }
+      } else {
+        // `__proto__`, `setPrototypeOf`, `__defineGetter__`: a prototype
+        // changed; `prepareStackTrace`, `getFunction`, `getThis`: V8's call
+        // sites, whose functions include CommonJS's wrapper (with its
+        // `require`) and whose `this` can be the global object.
+        uses.push({ at: node.start, entry: source(node), key: "eval" });
+      }
+    } else if (
+      GLOBAL_OBJECTS.has(root) &&
+      global(root) &&
+      SCRIPT_LOADERS.has(property ?? "") &&
+      !onlyTypeOf(place)
+    ) {
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    } else if (
+      GLOBAL_OBJECTS.has(root) &&
+      global(root) &&
+      ALIASED.has(property ?? "") &&
+      !memberOf &&
+      !onlyTypeOf(place)
+    ) {
+      // `globalThis.process`, handed on whole.
+      handedOn(property ?? "", node, place);
+    } else if (
+      (named === "module" || named === "require") &&
+      isGlobal(object, objectPath, named) &&
+      !LOADS_NOTHING.has(property ?? "")
+    ) {
+      // `module.constructor`, `require.call`: a loader reached another way.
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    } else if (
+      root === "import.meta" &&
+      (property === "require" || property === undefined)
+    ) {
+      // `import.meta.require` other than called: a loader handed on.
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    } else if (property === "caller") {
+      // `f.caller`: in CommonJS, the module wrapper, whose `arguments[1]` is
+      // `require`.
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    } else if (
+      property === "constructor" &&
+      !(
+        memberOf &&
+        place.parent !== undefined &&
+        memberName(place.parent) === "prototype"
+      ) &&
+      !onlyCompared(place)
+    ) {
+      // `(() => {}).constructor`: any function's is `Function`, which runs a
+      // string as code.
+      uses.push({ at: node.start, entry: listedAs(node, place), key: "eval" });
+    } else if (
+      named === "process" &&
+      isGlobal(object, objectPath, "process") &&
+      node.computed === true &&
+      property === undefined
+    ) {
+      handedOn("process", node, place);
+    } else if (
+      named === "Bun" &&
+      isGlobal(object, objectPath, "Bun") &&
+      node.computed === true &&
+      property === undefined
+    ) {
+      handedOn("Bun", node, place);
+    } else if (isEnvironment(node)) {
       for (const entry of variableOf(node, place)) {
         uses.push({ at: node.start, entry, key: "env" });
       }
       file.counted.add(object);
-    } else if (
-      node.computed !== true &&
-      property === "processes" &&
-      !file.started.has(node)
-    ) {
+    } else if (property === "processes" && !file.started.has(node)) {
       uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
     } else if (
       node.computed === true &&
@@ -463,6 +1112,13 @@ export const scriptUses = (path: string, text: string): Use[] => {
       global(root) &&
       property === undefined
     ) {
+      uses.push({ at: node.start, entry: source(node), key: "globals" });
+    } else if (
+      node.computed === true &&
+      property === undefined &&
+      builtString(child(node, "property"))
+    ) {
+      // Any object's member by a name built from pieces.
       uses.push({ at: node.start, entry: source(node), key: "globals" });
     } else if (
       property === "fetch" &&
@@ -478,10 +1134,30 @@ export const scriptUses = (path: string, text: string): Use[] => {
       global(root)
     ) {
       uses.push({ at: node.start, key: "network" });
+    } else if (
+      named === "process" &&
+      isGlobal(object, objectPath, "process") &&
+      property === "execve"
+    ) {
+      // Replaces the process with any program.
+      uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+    } else if (
+      named === "process" &&
+      isGlobal(object, objectPath, "process") &&
+      PROCESS_NATIVE.has(property ?? "")
+    ) {
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
     } else if (property === "sendBeacon") {
       uses.push({ at: node.start, key: "network" });
-    } else if (root === "Bun" && global("Bun")) {
-      if (BUN_NETWORK.has(property ?? "")) {
+    } else if (named === "Bun" && isGlobal(object, objectPath, "Bun")) {
+      if (property === "plugin") {
+        // A plugin's `onLoad` can hand any string to the loader as code.
+        uses.push({
+          at: node.start,
+          entry: listedAs(node, place),
+          key: "eval",
+        });
+      } else if (BUN_NETWORK.has(property ?? "")) {
         uses.push({ at: node.start, key: "network" });
       } else if (
         property === "$" &&
@@ -505,6 +1181,84 @@ export const scriptUses = (path: string, text: string): Use[] => {
     ) {
       uses.push({ at: node.start, entry: source(node), key: "eval" });
     }
+  };
+
+  /**
+   * The worker `callee` makes, if it makes one: the global `Worker` or
+   * `SharedWorker` (`"web"`), or `worker_threads`' `Worker` (`"thread"`), by
+   * name or through its namespace.
+   */
+  const workerOf = (callee: Node | undefined): "thread" | "web" | undefined => {
+    const path = pathOf(callee) ?? [];
+    const [root = ""] = path;
+    const named =
+      GLOBAL_OBJECTS.has(root) && global(root) ? path.slice(1) : path;
+    const from = importOf(callee) ?? importOf(child(callee, "object"));
+    if (from !== undefined) {
+      return WORKER_THREADS.has(from.source) &&
+        (from.name === "Worker" ||
+          ((from.name === "*" || from.name === "default") &&
+            path.at(-1) === "Worker"))
+        ? "thread"
+        : undefined;
+    }
+    const [name = ""] = named;
+    return named.length === 1 &&
+      WORKERS.has(name) &&
+      (path[0] !== name || !isLocal(rootOf(callee)))
+      ? "web"
+      : undefined;
+  };
+
+  /**
+   * Whether `node` names a worker's script as a file of the package: a
+   * pinned relative path, or `import.meta.resolve("./w.js")` of a literal
+   * one. A string, so no prototype is read on the way, unlike a `URL` object
+   * whose `toString` any file can replace. Code in a `data:` or `blob:`
+   * address, one from another host, or one built at run time is code the
+   * reader can't see.
+   */
+  const isFileScript = (
+    node: Node | undefined,
+    alsoRooted?: RegExp,
+  ): boolean => {
+    const bare = unwrap(node);
+    const resolved =
+      bare?.type === "CallExpression" &&
+      pathOf(child(bare, "callee"))?.join(".") === "import.meta.resolve";
+    const [path, ...rest] = children(bare, "arguments");
+    // Only a literal, with no base: nothing else to change where it points.
+    const literal =
+      rest.length === 0 && path?.type === "Literal"
+        ? stringField(path, "value")
+        : undefined;
+    const address = resolved ? literal : stringOf(bare);
+    return (
+      address !== undefined &&
+      (RELATIVE_SCRIPT.test(address) || alsoRooted?.test(address) === true)
+    );
+  };
+
+  /**
+   * Whether `node`, a worker's options, is absent or an object of only
+   * `WORKER_OPTIONS`, each by a fixed key.
+   */
+  const onlyFileOptions = (node: Node | undefined): boolean => {
+    const bare = unwrap(node);
+    return (
+      bare === undefined ||
+      (bare.type === "ObjectExpression" &&
+        children(bare, "properties").every(
+          (property) =>
+            property?.type === "Property" &&
+            property.computed !== true &&
+            WORKER_OPTIONS.has(
+              stringField(child(property, "key"), "name") ??
+                stringOf(child(property, "key")) ??
+                "",
+            ),
+        ))
+    );
   };
 
   /** Uses a `Bun.$` or imported `$` template makes. */
@@ -533,6 +1287,13 @@ export const scriptUses = (path: string, text: string): Use[] => {
     }
   };
 
+  /**
+   * Whether `node`, something written to, is reached from `import.meta`:
+   * `import.meta.resolve = …` would name a worker's script by anything.
+   */
+  const isMetaWrite = (node: Node | undefined): boolean =>
+    rootOf(node)?.type === "MetaProperty";
+
   const visit = (node: Node, place: Place): void => {
     switch (node.type) {
       case "ImportDeclaration":
@@ -544,42 +1305,190 @@ export const scriptUses = (path: string, text: string): Use[] => {
           node.importKind !== "type" &&
           node.exportKind !== "type"
         ) {
-          imported(node, module);
+          imported(node, module, node.type === "ImportDeclaration");
+        }
+        if (!attributesReadData(children(node, "attributes"))) {
+          uses.push({ at: node.start, entry: source(node), key: "eval" });
+        }
+        break;
+      }
+      case "TSImportEqualsDeclaration": {
+        // `import cp = require("child_process")`, which hands the module on.
+        const reference = child(node, "moduleReference");
+        const module = stringField(child(reference, "expression"), "value");
+        if (
+          reference?.type === "TSExternalModuleReference" &&
+          module !== undefined &&
+          node.importKind !== "type"
+        ) {
+          imported(node, module, false);
         }
         break;
       }
       case "ImportExpression": {
         const module = stringOf(child(node, "source"));
-        if (module === undefined) {
+        if (module === undefined || !optionsReadData(child(node, "options"))) {
           uses.push({ at: node.start, entry: source(node), key: "eval" });
         } else {
-          imported(node, module);
+          imported(node, module, false);
         }
         break;
       }
       case "CallExpression":
       case "NewExpression":
         call(node);
+        if (
+          memberName(unwrap(child(node, "callee")) ?? node) === "getPrototypeOf"
+        ) {
+          prototypeValue(node, place);
+        }
+        break;
+      case "Literal":
+      case "TemplateLiteral": {
+        // `"constructor"` or `"caller"` anywhere it can become a key:
+        // `Reflect.get(fn, "constructor")`, `[fn, "constructor"]`,
+        // `{ k: "constructor" }`. Only a key written out, or a comparison,
+        // is passed.
+        const written = plainText(node);
+        // A JSX attribute's string is HTML: `k="&#99;onstructor"`.
+        const text =
+          place.parent?.type === "JSXAttribute" && written !== undefined
+            ? decodeEntities(written)
+            : written;
+        const regex = node.regex;
+        const pattern =
+          typeof regex === "object" &&
+          regex !== null &&
+          "pattern" in regex &&
+          typeof regex.pattern === "string"
+            ? regex.pattern
+            : "";
+        if (
+          (spellsTrap(text ?? "") || holdsSpelling(pattern)) &&
+          !isConstructorKey(place) &&
+          !onlyCompared(place) &&
+          !(place.parent?.type === "SwitchCase" && place.key === "test") &&
+          !(
+            place.parent?.type === "MemberExpression" &&
+            place.key === "property"
+          )
+        ) {
+          uses.push({
+            at: node.start,
+            entry: source(place.parent ?? node),
+            key: "eval",
+          });
+        }
+        break;
+      }
+      case "WithStatement":
+        // `with (fn) { constructor(s) }`: names the reader can't tell from
+        // globals.
+        uses.push({
+          at: node.start,
+          entry: source(child(node, "object") ?? node),
+          key: "eval",
+        });
+        break;
+      case "AssignmentExpression":
+      case "ForInStatement":
+      case "ForOfStatement":
+        if (targetsOf(child(node, "left")).some(isMetaWrite)) {
+          uses.push({ at: node.start, entry: source(node), key: "eval" });
+        }
+        break;
+      case "UpdateExpression":
+      case "UnaryExpression":
+        if (
+          (node.type === "UpdateExpression" ||
+            stringField(node, "operator") === "delete") &&
+          isMetaWrite(child(node, "argument"))
+        ) {
+          uses.push({ at: node.start, entry: source(node), key: "eval" });
+        }
         break;
       case "TaggedTemplateExpression":
         tagged(node);
         break;
       case "MemberExpression":
+        objects.add(unwrap(child(node, "object")));
         member(node, place);
         break;
+      case "MetaProperty":
+        // `import.meta` handed on whole, with its `require`.
+        if (
+          nameOf(child(node, "meta")) === "import" &&
+          !(place.parent?.type === "MemberExpression" && place.key === "object")
+        ) {
+          uses.push({
+            at: node.start,
+            entry: source(place.parent ?? node),
+            key: "eval",
+          });
+        }
+        break;
+      case "ThisExpression":
+        // A sloppy script's global object, as `this`, handed on whole.
+        if (
+          file.globalThis.has(node) &&
+          !onlyCompared(place) &&
+          !(place.parent?.type === "MemberExpression" && place.key === "object")
+        ) {
+          uses.push({
+            at: node.start,
+            entry: source(place.parent ?? node),
+            key: "globals",
+          });
+        }
+        break;
       case "Identifier":
-        if (isReference(place)) {
+      case "JSXIdentifier":
+      case "JSXText":
+        if (node.type === "Identifier" && isReference(place)) {
           reference(node, place);
+        }
+        if (
+          (node.type === "JSXText"
+            ? holdsSpelling(decodeEntities(stringField(node, "value") ?? ""))
+            : spellsTrap(nameOf(node))) &&
+          !isConstructorKey(place) &&
+          !(
+            place.parent?.type === "MemberExpression" &&
+            place.key === "property" &&
+            place.parent.computed !== true
+          ) &&
+          !(
+            place.parent?.type === "Property" &&
+            place.grand?.type === "ObjectPattern" &&
+            place.key === "key"
+          )
+        ) {
+          // `enum E { constructor }`, `function caller() {}` then
+          // `fn[caller.name]`, `{ constructor: 0 }` then `Object.keys`, or
+          // `<constructor />`: the name, as a string, wherever it's written.
+          uses.push({
+            at: node.start,
+            entry: source(place.parent ?? node),
+            key: "eval",
+          });
         }
         break;
       case "Property":
         // `const { processes } = …`: the power to start programs, handed on.
         if (
           place.parent?.type === "ObjectPattern" &&
-          node.computed !== true &&
-          stringField(child(node, "key"), "name") === "processes"
+          keyName(node) === "processes"
         ) {
           uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+        } else if (
+          place.parent?.type === "ObjectPattern" &&
+          (spellsTrap(keyName(node) ?? "") ||
+            (node.computed === true &&
+              spellsTrap(stringOf(child(node, "key")) ?? "")))
+        ) {
+          // `const { constructor: F } = fn`: `Function`, which runs a string.
+          // `const { prototype: p } = Object` likewise hands on a prototype.
+          uses.push({ at: node.start, entry: source(node), key: "eval" });
         }
         break;
       default:
@@ -588,9 +1497,127 @@ export const scriptUses = (path: string, text: string): Use[] => {
     walkChildren(node, place, visit);
   };
 
+  while (bindAll(program, { key: "", parent: undefined })) {
+    // Until no new name is bound to a prototype.
+  }
   visit(program, { key: "", parent: undefined });
   return uses;
 };
+
+/** The identifier a dotted path starts at: `a` in `a.b.c`. */
+const rootOf = (node: Node | undefined): Node | undefined => {
+  const bare = unwrap(node);
+  return bare?.type === "MemberExpression"
+    ? rootOf(child(bare, "object"))
+    : bare;
+};
+
+/** The text a string literal, or a template with nothing in it, holds. */
+const plainText = (node: Node): string | undefined => {
+  if (node.type === "Literal") {
+    return stringField(node, "value");
+  }
+  return children(node, "expressions").length === 0
+    ? cooked(children(node, "quasis")[0])
+    : undefined;
+};
+
+/**
+ * Whether `text` spells `Function`'s way in: a function's `constructor`, or
+ * its `caller` (CommonJS's wrapper, with its `require`). Compared, so the
+ * reader's own source holds no such name as data.
+ */
+const spellsFunction = (text: string): boolean =>
+  text === "caller" || text === "constructor";
+
+/**
+ * Whether `text` names a way to a prototype, or to V8's call sites: what
+ * `prototypeValue` and `member` read as a member, as a name anywhere else.
+ * Compared, like `spellsFunction`.
+ */
+const spellsPrototype = (text: string): boolean =>
+  text === "__defineGetter__" ||
+  text === "__defineSetter__" ||
+  text === "__proto__" ||
+  text === "getFunction" ||
+  text === "getPrototypeOf" ||
+  text === "getThis" ||
+  text === "prepareStackTrace" ||
+  text === "prototype" ||
+  text === "setPrototypeOf";
+
+/** Whether `text` spells either. */
+const spellsTrap = (text: string): boolean =>
+  spellsFunction(text) || spellsPrototype(text);
+
+/** Whether any word of `text` spells either. */
+const holdsSpelling = (text: string): boolean =>
+  text.split(/\b/u).some(spellsTrap);
+
+/**
+ * JSX text or an attribute's string as Bun reads it: its character references
+ * decoded. A named one never stands for a letter, so it reads as a space.
+ */
+const decodeEntities = (text: string): string =>
+  text
+    .replace(/&#(\d+);?/gu, (_, code: string) => codePoint(Number(code)))
+    .replace(/&#x([\da-f]+);?/giu, (_, code: string) =>
+      codePoint(Number.parseInt(code, 16)),
+    )
+    .replace(/&\w+;/gu, " ");
+
+/** The character at `code`, or a space where there is none. */
+const codePoint = (code: number): string =>
+  code <= 0x10_ff_ff ? String.fromCodePoint(code) : " ";
+
+/**
+ * Whether what is written at `place` can't be a function with its own
+ * `this`: a literal, an arrow function or a class.
+ */
+const inert = ({ key, parent }: Place): boolean =>
+  parent?.type === "AssignmentExpression" &&
+  key === "left" &&
+  INERT.has(unwrap(child(parent, "right"))?.type ?? "");
+/** Values that can't be called with a `this` of the caller's choosing. */
+const INERT = new Set([
+  "ArrowFunctionExpression",
+  "ClassExpression",
+  "Literal",
+  "TemplateLiteral",
+]);
+
+/**
+ * Whether a node at `place` is written, not read: an assignment's target, an
+ * update, a `delete`, or a target in a destructuring or a `for` head.
+ */
+const isWritten = ({ grand, key, parent }: Place): boolean => {
+  switch (parent?.type) {
+    case "AssignmentExpression":
+    case "AssignmentPattern":
+    case "ForInStatement":
+    case "ForOfStatement":
+      return key === "left";
+    case "UpdateExpression":
+    case "ArrayPattern":
+    case "RestElement":
+      return true;
+    case "UnaryExpression":
+      return parent.operator === "delete";
+    case "Property":
+      return grand?.type === "ObjectPattern" && key === "value";
+    default:
+      return false;
+  }
+};
+
+/**
+ * Whether a name or literal at `place` is a class's own constructor's key,
+ * `constructor() {}` or `"constructor"() {}`, which names no value.
+ */
+const isConstructorKey = ({ key, parent }: Place): boolean =>
+  key === "key" &&
+  parent?.type === "MethodDefinition" &&
+  stringField(parent, "kind") === "constructor";
 
 /** Whether an identifier at `place` is read as a value, not a name or type. */
 const isReference = ({ grand, key, parent }: Place): boolean => {
@@ -616,10 +1643,12 @@ const isReference = ({ grand, key, parent }: Place): boolean => {
     case "ClassDeclaration":
     case "ClassExpression":
       return key === "body" || key === "superClass";
+    case "ExportSpecifier":
+      // `export { cp }` hands a binding on; `export { x } from "m"` names one.
+      return key === "local" && child(grand, "source") === undefined;
     case "ImportSpecifier":
     case "ImportDefaultSpecifier":
     case "ImportNamespaceSpecifier":
-    case "ExportSpecifier":
     case "LabeledStatement":
     case "BreakStatement":
     case "ContinueStatement":
@@ -653,10 +1682,16 @@ type FileFacts = {
   readonly counted: Set<Node | undefined>;
   /** `processes` nodes a start was called on: counted there. */
   readonly started: Set<Node | undefined>;
+  /** Identifiers in code that name a binding of the file, in any scope. */
+  readonly locals: ReadonlySet<Node>;
+  /** Each `this` that is the global object: in a sloppy script's plain function. */
+  readonly globalThis: ReadonlySet<Node>;
+  /** Each `arguments` outside any plain function: a CommonJS wrapper's. */
+  readonly wrapperArguments: ReadonlySet<Node>;
 };
 
 /** The facts about `program` the walk reads. */
-const readFile = (program: Node): FileFacts => {
+const readFile = (program: Node, path: string): FileFacts => {
   const topLevel = new Set<string>();
   const imports = new Map<string, { source: string; name: string }>();
   const bindings = new Map<string, number>();
@@ -680,12 +1715,13 @@ const readFile = (program: Node): FileFacts => {
       const module = stringField(child(declaration, "source"), "value") ?? "";
       for (const specifier of children(declaration, "specifiers")) {
         const local = stringField(child(specifier, "local"), "name");
-        if (local !== undefined) {
+        if (
+          local !== undefined &&
+          declaration.importKind !== "type" &&
+          specifier?.importKind !== "type"
+        ) {
           topLevel.add(local);
-          if (
-            declaration.importKind !== "type" &&
-            specifier?.importKind !== "type"
-          ) {
+          {
             imports.set(local, {
               name: importedName(specifier),
               source: module,
@@ -693,6 +1729,8 @@ const readFile = (program: Node): FileFacts => {
           }
         }
       }
+    } else if (statement !== undefined && emitsNothing(statement)) {
+      // `declare const process`: the global still, at run time.
     } else if (declaration?.type === "VariableDeclaration") {
       for (const declarator of children(declaration, "declarations")) {
         for (const name of patternNames(child(declarator, "id"))) {
@@ -809,7 +1847,9 @@ const readFile = (program: Node): FileFacts => {
     constant: (name) =>
       bindings.get(name) === 1 ? constants.get(name) : undefined,
     counted: new Set(),
+    globalThis: globalThisReferences(program, path),
     imports,
+    locals: localReferences(program),
     readOnly: (name) =>
       !exported.has(name) &&
       (references.get(name) ?? []).every(
@@ -819,7 +1859,342 @@ const readFile = (program: Node): FileFacts => {
       ),
     started: new Set(),
     topLevel,
+    wrapperArguments: wrapperArguments(program),
   };
+};
+
+/** Nodes that start a scope of their own for `let`, `const` and `class`. */
+const BLOCKS = new Set([
+  "BlockStatement",
+  "StaticBlock",
+  "SwitchStatement",
+  "TSModuleBlock",
+]);
+/** Nodes that start a function's scope, which `var` is bound in. */
+const FUNCTIONS = new Set([
+  "ArrowFunctionExpression",
+  "FunctionDeclaration",
+  "FunctionExpression",
+]);
+/** The targets a pattern or an assignment's left side writes. */
+const targetsOf = (node: Node | undefined): (Node | undefined)[] => {
+  const bare = unwrap(node);
+  switch (bare?.type) {
+    case "ObjectPattern":
+      return children(bare, "properties").flatMap((property) =>
+        targetsOf(
+          property?.type === "RestElement"
+            ? child(property, "argument")
+            : child(property, "value"),
+        ),
+      );
+    case "ArrayPattern":
+      return children(bare, "elements").flatMap(targetsOf);
+    case "RestElement":
+      return targetsOf(child(bare, "argument"));
+    case "AssignmentPattern":
+      return targetsOf(child(bare, "left"));
+    default:
+      return [bare];
+  }
+};
+
+/** Loops whose head can bind a name for the loop. */
+const LOOPS = new Set(["ForInStatement", "ForOfStatement", "ForStatement"]);
+
+/**
+ * The identifiers in code that name one of the file's own bindings in a scope
+ * around them, rather than a global: `process` inside a function that takes a
+ * `process` parameter is that parameter, while `process` beside it is the
+ * global.
+ */
+const localReferences = (program: Node): Set<Node> => {
+  const locals = new Set<Node>();
+  const walk = (node: Node, place: Place, scopes: readonly Set<string>[]) => {
+    let inner = scopes;
+    if (node.type === "Program" || FUNCTIONS.has(node.type)) {
+      const names = new Set<string>([
+        ...children(node, "params").flatMap(patternNames),
+        ...hoisted(node.type === "Program" ? node : child(node, "body")),
+        ...lexical(
+          children(
+            node.type === "Program" ? node : child(node, "body"),
+            "body",
+          ),
+        ),
+      ]);
+      if (node.type === "Program") {
+        for (const statement of children(node, "body")) {
+          for (const specifier of children(statement, "specifiers")) {
+            const local = stringField(child(specifier, "local"), "name");
+            if (
+              local !== undefined &&
+              statement?.type === "ImportDeclaration" &&
+              statement.importKind !== "type" &&
+              specifier?.importKind !== "type"
+            ) {
+              names.add(local);
+            }
+          }
+          if (
+            statement?.type === "TSImportEqualsDeclaration" &&
+            statement.importKind !== "type"
+          ) {
+            names.add(nameOf(child(statement, "id")));
+          }
+        }
+      }
+      if (node.type === "FunctionExpression") {
+        const own = stringField(child(node, "id"), "name");
+        if (own !== undefined) {
+          names.add(own);
+        }
+      }
+      inner = [...scopes, names];
+    } else if (BLOCKS.has(node.type)) {
+      const statements =
+        node.type === "SwitchStatement"
+          ? children(node, "cases").flatMap((entry) =>
+              children(entry, "consequent"),
+            )
+          : children(node, "body");
+      inner = [...scopes, new Set(lexical(statements))];
+    } else if (LOOPS.has(node.type)) {
+      const head = child(node, node.type === "ForStatement" ? "init" : "left");
+      inner = [...scopes, new Set(lexical([head]))];
+    } else if (node.type === "CatchClause") {
+      inner = [...scopes, new Set(patternNames(child(node, "param")))];
+    } else if (node.type === "ClassExpression") {
+      const own = stringField(child(node, "id"), "name");
+      inner = [...scopes, new Set(own === undefined ? [] : [own])];
+    } else if (
+      node.type === "Identifier" &&
+      isReference(place) &&
+      scopes.some((scope) => scope.has(nameOf(node)))
+    ) {
+      locals.add(node);
+    }
+    walkChildren(node, place, (next, nextPlace) =>
+      walk(next, nextPlace, inner),
+    );
+  };
+  walk(program, { key: "", parent: undefined }, []);
+  return locals;
+};
+
+/** Module syntax, which makes a `.js` file strict. */
+const MODULE_SYNTAX = new Set([
+  "ExportAllDeclaration",
+  "ExportDefaultDeclaration",
+  "ExportNamedDeclaration",
+  "ImportDeclaration",
+]);
+
+/**
+ * Whether `statement` makes Bun run its file as a module: an export, or an
+ * import for its side effects alone. An import that binds names doesn't:
+ * Bun drops it when its names are unused or only types, and runs the rest
+ * as CommonJS, so the reader assumes it does.
+ */
+const isModuleSyntax = (statement: Node | undefined): boolean =>
+  MODULE_SYNTAX.has(statement?.type ?? "") &&
+  !(
+    statement?.type === "ImportDeclaration" &&
+    (statement.importKind === "type" ||
+      children(statement, "specifiers").length > 0)
+  );
+
+/** Whether `body`'s directives include `"use strict"`. */
+const strictBody = (body: Node | undefined): boolean =>
+  children(body, "body").some(
+    (statement) => stringField(statement, "directive") === "use strict",
+  );
+
+/**
+ * Each `this` that is the global object: in a sloppy script (`.cjs`, or a
+ * `.js` file with no module syntax and no `"use strict"`), inside a plain
+ * function that isn't a method or in a class, or at the top of a `.js` one.
+ */
+const globalThisReferences = (program: Node, path: string): Set<Node> => {
+  const found = new Set<Node>();
+  const statements = children(program, "body");
+  // Bun runs any file without module syntax as CommonJS, but `.mjs` and `.mts`.
+  const sloppy =
+    !/\.m[jt]s$/u.test(path) &&
+    !statements.some(isModuleSyntax) &&
+    !strictBody(program);
+  // `global`: whether `this` here is the global object; `strict`: whether
+  // the code here is strict, as in a class or under `"use strict"`.
+  const walk = (node: Node, place: Place, global: boolean, strict: boolean) => {
+    let [innerGlobal, innerStrict] = [global, strict];
+    if (node.type === "ClassDeclaration" || node.type === "ClassExpression") {
+      [innerGlobal, innerStrict] = [false, true];
+    } else if (
+      node.type === "FunctionDeclaration" ||
+      node.type === "FunctionExpression"
+    ) {
+      // An object literal's method or accessor is sloppy too: detached
+      // (`const g = o.m; g()`), its `this` is the global object. Strict, a
+      // plain function's `this` is still the window when it is handed to
+      // `setTimeout` or a window's `addEventListener`.
+      innerStrict = strict || strictBody(child(node, "body"));
+      innerGlobal =
+        place.parent?.type !== "MethodDefinition" &&
+        (!innerStrict ||
+          !(
+            place.parent?.type === "Property" &&
+            (place.parent.method === true ||
+              stringField(place.parent, "kind") !== "init")
+          ));
+    } else if (node.type === "ThisExpression" && global) {
+      found.add(node);
+    }
+    walkChildren(node, place, (next, nextPlace) =>
+      walk(next, nextPlace, innerGlobal, innerStrict),
+    );
+  };
+  // At the top, `this` is a classic script's global object, but CommonJS
+  // module's `exports`.
+  walk(
+    program,
+    { key: "", parent: undefined },
+    sloppy && path.endsWith(".js"),
+    !sloppy,
+  );
+  return found;
+};
+
+/** Declarations TypeScript erases: they bind no name at run time. */
+const TYPE_ONLY = new Set(["TSInterfaceDeclaration", "TSTypeAliasDeclaration"]);
+
+/**
+ * Whether `declaration` emits nothing at run time, so the name it gives
+ * still means the global there: `declare const process`, `import type`, an
+ * interface, or a namespace of only types.
+ */
+const emitsNothing = (declaration: Node | undefined): boolean => {
+  if (declaration === undefined) {
+    return true;
+  }
+  const inner =
+    declaration.type === "ExportNamedDeclaration" ||
+    declaration.type === "ExportDefaultDeclaration"
+      ? child(declaration, "declaration")
+      : declaration;
+  if (
+    declaration.exportKind === "type" ||
+    declaration.importKind === "type" ||
+    inner?.declare === true ||
+    TYPE_ONLY.has(inner?.type ?? "")
+  ) {
+    return true;
+  } else if (inner?.type === "TSModuleDeclaration") {
+    const body = child(inner, "body");
+    // `namespace A.B {}` nests its body; `import X = T.Q` in one may name
+    // only a type, and is taken as emitting nothing.
+    return body?.type === "TSModuleDeclaration"
+      ? emitsNothing(body)
+      : children(body, "body").every(
+          (statement) =>
+            statement?.type === "TSImportEqualsDeclaration" ||
+            emitsNothing(statement),
+        );
+  } else if (inner?.type === "EmptyStatement") {
+    return true;
+  }
+  return (
+    declaration.type === "ExportNamedDeclaration" &&
+    inner === undefined &&
+    children(declaration, "specifiers").length === 0
+  );
+};
+
+/**
+ * Each `arguments` read outside any plain function: in CommonJS, the module
+ * wrapper's `(exports, require, module, …)`, so `arguments[1]` is `require`.
+ */
+const wrapperArguments = (program: Node): Set<Node> => {
+  const found = new Set<Node>();
+  const walk = (node: Node, place: Place) => {
+    if (
+      node.type === "FunctionDeclaration" ||
+      node.type === "FunctionExpression"
+    ) {
+      return;
+    } else if (
+      node.type === "Identifier" &&
+      nameOf(node) === "arguments" &&
+      isReference(place)
+    ) {
+      found.add(node);
+    }
+    walkChildren(node, place, walk);
+  };
+  walk(program, { key: "", parent: undefined });
+  return found;
+};
+
+/** The names `let`, `const`, `class` and function declarations among `statements` bind. */
+const lexical = (statements: readonly (Node | undefined)[]): string[] =>
+  statements.flatMap((statement) => {
+    if (statement !== undefined && emitsNothing(statement)) {
+      return [];
+    }
+    const declaration =
+      statement?.type === "ExportNamedDeclaration" ||
+      statement?.type === "ExportDefaultDeclaration"
+        ? child(statement, "declaration")
+        : statement;
+    if (
+      declaration?.type === "VariableDeclaration" &&
+      declaration.kind !== "var"
+    ) {
+      return children(declaration, "declarations").flatMap((declarator) =>
+        patternNames(child(declarator, "id")),
+      );
+    }
+    if (
+      declaration?.type === "FunctionDeclaration" ||
+      declaration?.type === "ClassDeclaration" ||
+      declaration?.type === "TSEnumDeclaration" ||
+      declaration?.type === "TSImportEqualsDeclaration" ||
+      declaration?.type === "TSModuleDeclaration"
+    ) {
+      const name = stringField(child(declaration, "id"), "name");
+      return name === undefined ? [] : [name];
+    }
+    return [];
+  });
+
+/** The names `var` binds anywhere in `node`, short of a nested function. */
+const hoisted = (node: Node | undefined): string[] => {
+  if (node === undefined) {
+    return [];
+  }
+  const names: string[] = [];
+  const walk = (inner: Node, place: Place) => {
+    if (
+      (FUNCTIONS.has(inner.type) ||
+        inner.type === "TSModuleDeclaration" ||
+        inner.type === "StaticBlock") &&
+      inner !== node
+    ) {
+      // Scopes of their own: a `var` there binds nothing outside.
+      return;
+    }
+    if (
+      inner.type === "VariableDeclaration" &&
+      inner.kind === "var" &&
+      inner.declare !== true
+    ) {
+      for (const declarator of children(inner, "declarations")) {
+        names.push(...patternNames(child(declarator, "id")));
+      }
+    }
+    walkChildren(inner, place, walk);
+  };
+  walk(node, { key: "", parent: undefined });
+  return names;
 };
 
 /** The names a binding pattern binds. */

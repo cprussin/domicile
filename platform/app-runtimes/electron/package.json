@@ -40,9 +40,10 @@
         "files": {
           "src/electron/browser-window.ts": 1,
           "src/electron/utility-process.ts": 1,
-          "src/main.ts": 1
+          "src/main.ts": 3,
+          "src/utility-process-child.ts": 1
         },
-        "why": "Hands an Electron app its environment: the app's own process.env, passed whole to the windows and utility processes it starts, as Electron does (browser-window.ts, utility-process.ts, main.ts)."
+        "why": "Hands an Electron app its environment: the app's own process.env, passed whole to the windows and utility processes it starts, as Electron does (browser-window.ts, utility-process.ts, main.ts). main.ts and utility-process-child.ts also give the app's process Electron's members (Object.assign onto process: type, parentPort, versions), and main.ts hands process to keepRunningOnUncaughtErrors, which only listens for its uncaught-error events."
       },
       "DBUS_SESSION_BUS_ADDRESS": {
         "files": {
@@ -136,11 +137,41 @@
       }
     },
     "eval": {
+      "...Module": {
+        "files": {
+          "src/module-hooks.ts": 1
+        },
+        "why": "module-hooks.ts copies Node's module loader with a registerHooks added, for the app files that import node:module to load instead of the builtin. It loads nothing itself."
+      },
       "0, eval": {
         "files": {
           "src/__integration__/preload-coverage.test.ts": 1
         },
         "why": "Test only: runs the preload bootstrap's source to check which Electron APIs it covers."
+      },
+      "Base.prototype": {
+        "files": {
+          "src/electron/complete.test.ts": 1
+        },
+        "why": "Test only: the stand-in's local base class, completed with it."
+      },
+      "Bun.plugin( moduleHooksPlugin( moduleHooks, createRegisterHooks(Module as unknown as Resolver, warn), ), )": {
+        "files": {
+          "src/main.ts": 1
+        },
+        "why": "Loads the app files that import node:module (found by filesImportingHooks in the app's own mirrored files) with that import pointed at the copy with registerHooks; each file's own text is what runs, with only the module name rewritten. Main process."
+      },
+      "Bun.plugin( moduleHooksPlugin( z.array(z.string()).parse(JSON.parse(moduleHooks)), createRegisterHooks(Module as unknown as Resolver, (why) => { say(Priority.Warning, `electron-host: ${why}`); }), ), )": {
+        "files": {
+          "src/utility-process-child.ts": 1
+        },
+        "why": "The same module hooks plugin in a utility process, for the files the main process found and passed it as JSON."
+      },
+      "Bun.plugin({ name: \"electron\", setup: (build) => { // `default` for `import electron from \"electron\"`, which Electron's // CommonJS module answers with the whole module. const exports = { ...electron, default: electron }; for (const name of [\"electron\", \"electron/main\"]) { build.module(name, () => ({ exports, loader: \"object\" })); } // Electron's fs without its asar reading. The host mirrors the app // to plain files, so Node's own fs is it. build.module(\"original-fs\", () => ({ exports: { ...fs, default: fs }, loader: \"object\", })); }, })": {
+        "files": {
+          "src/main.ts": 1
+        },
+        "why": "Answers an app's import of electron, electron/main and original-fs with this runtime's own objects (loader \"object\"): no string is run as code."
       },
       "expect.any(Function)": {
         "files": {
@@ -165,6 +196,73 @@
           "src/main.ts": 1
         },
         "why": "Loads the Electron app's main script, named by its package.json, from the app's own files."
+      },
+      "keepRunningOnUncaughtErrors(process, (text) => { say(Priority.Error, `electron-host: ${text}`); })": {
+        "files": {
+          "src/main.ts": 1
+        },
+        "why": "Hands the main process to uncaught-errors.ts, which only adds uncaughtException and unhandledRejection listeners to it, so the app runs on past an error as Electron's main process does."
+      },
+      "Module as unknown": {
+        "files": {
+          "src/main.ts": 1,
+          "src/utility-process-child.ts": 1
+        },
+        "why": "Hands Node's module loader to createRegisterHooks (module-hooks.ts), so an app's require('electron') and its other imports resolve to this runtime, in the main process (main.ts) and in a utility process (utility-process-child.ts)."
+      },
+      "made.prototype": {
+        "files": {
+          "src/main.ts": 1
+        },
+        "why": "Hands the Electron stand-in classes' prototypes (BaseWindow, BrowserWindow, WebContents and the like, listed in main.ts) to completeInstances, which adds the members Electron has that they lack. None is in the global object's prototype chain. Main process."
+      },
+      "new Proxy(parent, logging(type))": {
+        "files": {
+          "src/electron/complete.ts": 1
+        },
+        "why": "Wraps the first parent past the stand-ins in a Proxy that logs a read of a member Electron's typings don't list and reads on; it runs nothing it is given. Put under the stand-in by Object.setPrototypeOf."
+      },
+      "Object.assign(process, { parentPort, type: \"utility\" })": {
+        "files": {
+          "src/utility-process-child.ts": 1
+        },
+        "why": "Gives a utility process Electron's process.parentPort and process.type, as Electron's own utility processes have them. It writes two values onto process and loads nothing."
+      },
+      "Object.assign(process, electronProcess(mirror))": {
+        "files": {
+          "src/main.ts": 1
+        },
+        "why": "Adds Electron's process members (electron/process.ts: type, resourcesPath and the like) to the app's main process, as Electron's own main process has them. It writes plain values onto process and loads nothing."
+      },
+      "Object.getPrototypeOf(instance)": {
+        "files": {
+          "src/main.ts": 1
+        },
+        "why": "The same, for Menu, MenuItem, NativeImage and Session, whose prototypes main.ts reaches through one instance of each."
+      },
+      "Object.setPrototypeOf": {
+        "files": {
+          "src/electron/complete.ts": 1
+        },
+        "why": "Puts the logging Proxy (see new Proxy(parent, logging(type))) under each stand-in prototype."
+      },
+      "types.get(link)": {
+        "files": {
+          "src/electron/complete.ts": 1
+        },
+        "why": "classOf looks each prototype up an object's chain in the types map, to name its class in the log line; it reads, and writes nothing."
+      },
+      "types.has(parent)": {
+        "files": {
+          "src/electron/complete.ts": 1
+        },
+        "why": "Checks whether a stand-in prototype's parent is itself a stand-in, as a key of the types map; it reads, and writes nothing."
+      },
+      "Window.prototype": {
+        "files": {
+          "src/electron/complete.test.ts": 2
+        },
+        "why": "Test only: completes a local stand-in class, as main.ts does Electron's."
       },
       "window.webContents.executeJavaScript(\"1\")": {
         "files": {
