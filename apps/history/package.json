@@ -33,14 +33,6 @@
   "license": "MIT",
   "name": "@domicile-desktop/app-history",
   "policy": {
-    "globals": {
-      "window": {
-        "files": {
-          "src/browser.ts": 1
-        },
-        "why": "browser.ts defaults its page to the real document and window, to follow their focus and visibility; it only adds and removes a focus listener on the window."
-      }
-    },
     "layer": "app",
     "programs": {
       "domicile-app-host": {
