@@ -205,12 +205,18 @@ RUST_LOG="info,domicile_compositor=debug,domicile_portal=debug" \
   "$DESK/bin/manganese" >"$LOG" 2>&1 &
 DESK_PID=$!
 STARTED+=("$DESK_PID")
+# Up once the page has agreed the protocol and the compositor has published
+# its session. The page's connection is answered off the compositor's main
+# thread, so on a loaded runner it agrees before the compositor publishes.
+session() { ls "$XDG_RUNTIME_DIR"/domicile-*/session.json 2>/dev/null | head -1; }
 for _ in $(seq 1 360); do
-  grep -aq "chrome agreed the protocol" "$LOG" && break
+  grep -aq "chrome agreed the protocol" "$LOG" && [ -n "$(session)" ] && break
   kill -0 "$DESK_PID" 2>/dev/null || early "FAIL: the desk exited as it started"
   sleep 0.5
 done
 grep -aq "chrome agreed the protocol" "$LOG" || fail "FAIL: the desk never came up"
+SESSION="$(session)"
+[ -n "$SESSION" ] || fail "FAIL: the desk published no session in $XDG_RUNTIME_DIR"
 # `domicile <verb>` finds the desk by this, as an app inside it would.
 SOCK="$(ls "$XDG_RUNTIME_DIR"/domicile-ipc.*.sock 2>/dev/null | head -1)"
 [ -n "$SOCK" ] || fail "FAIL: the desk made no control socket in $XDG_RUNTIME_DIR"
@@ -223,6 +229,17 @@ cp "$DOMICILE/share/xdg-desktop-portal/domicile-portals.conf" "$XDG_CONFIG_HOME/
 XDG_DESKTOP_PORTAL_DIR="$DOMICILE/share/xdg-desktop-portal/portals" \
   "$PORTAL/libexec/xdg-desktop-portal" --replace --verbose >"$WORK/portal.log" 2>&1 &
 STARTED+=($!)
+# Up once it owns its name: a page that asks sooner is refused, NotReadableError.
+portal_up() {
+  "$DBUS/bin/dbus-send" --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
+    org.freedesktop.DBus.NameHasOwner string:org.freedesktop.portal.Desktop 2>/dev/null |
+    grep -q "boolean true"
+}
+for _ in $(seq 1 120); do
+  portal_up && break
+  sleep 0.5
+done
+portal_up || fail "FAIL: the portal frontend never took its name on the bus"
 
 D="$DOMICILE/bin/domicile"
 titles() { "$D" list-windows --json 2>/dev/null | "$JQ" -r '.[].title'; }
@@ -258,8 +275,6 @@ wait_until_hidden() { # app id seconds
   return 1
 }
 
-SESSION="$(ls "$XDG_RUNTIME_DIR"/domicile-*/session.json 2>/dev/null | head -1)"
-[ -n "$SESSION" ] || fail "FAIL: the desk published no session in $XDG_RUNTIME_DIR"
 WAYLAND_DISPLAY="$("$JQ" -r .wayland_display "$SESSION")" \
   "$TEST_CLIENT" --title Hidden >"$WORK/hidden.log" 2>&1 &
 STARTED+=($!)

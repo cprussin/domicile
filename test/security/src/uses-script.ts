@@ -540,11 +540,18 @@ const SCRIPT_LOADERS = new Set(["SharedWorker", "Worker", "importScripts"]);
 /** Bun's members that reach the network. */
 const BUN_NETWORK = new Set(["connect", "listen", "serve", "udpSocket"]);
 
-/** Each use in the TS or JS `text` of the file at `path`. */
-export const scriptUses = (path: string, text: string): Use[] => {
+/**
+ * Each use in the TS or JS `text` of the file at `path`. With `partial`, the
+ * tree the parser recovers from text it reports errors in is read too.
+ */
+export const scriptUses = (
+  path: string,
+  text: string,
+  { partial = false }: { readonly partial?: boolean } = {},
+): Use[] => {
   const { comments, errors, program } = parseSync(path, text);
   const failure = errors[0];
-  if (failure !== undefined || !isNode(program)) {
+  if ((failure !== undefined && !partial) || !isNode(program)) {
     throw new Error(
       `${path} doesn't parse, so the gate can't read what it uses: ${failure?.message ?? "no program"}`,
     );
@@ -2353,7 +2360,8 @@ export const scriptUses = (path: string, text: string): Use[] => {
         const module = stringOf(child(node, "source"));
         if (module === undefined || !optionsReadData(child(node, "options"))) {
           uses.push({ at: node.start, entry: source(node), key: "eval" });
-        } else {
+        }
+        if (module !== undefined) {
           imported(node, module, false);
         }
         break;
