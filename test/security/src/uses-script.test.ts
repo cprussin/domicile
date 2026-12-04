@@ -174,6 +174,45 @@ describe(scriptUses, () => {
     ]);
   });
 
+  it("names a shell command's program only when the shell reads nothing more into it", () => {
+    expect(
+      read(
+        [
+          'import { exec } from "node:child_process";',
+          'exec("git x\\nsh");',
+          "Bun.$`true && sh`;",
+          "Bun.$`true\nsh`;",
+          "Bun.$`true $(sh)`;",
+          'Bun.$`true ${{ raw: "; sh" }}`;',
+          "Bun.$`true ${x}`;",
+          "Bun.$`git --version`.env({ PATH: d });",
+          "Bun.$`git --version`.quiet();",
+          "Bun.$`git log --format=%H ${1}`.text();",
+          'await Bun.$`git log ${"a b"}`;',
+          "exec(`git status`);",
+        ].join("\n"),
+      ).filter((use) => use.startsWith("programs")),
+    ).toEqual([
+      ...Array.from({ length: 8 }, () => "programs {}"),
+      "programs git",
+      "programs git",
+      "programs git",
+    ]);
+  });
+
+  it("reads a write to import.meta.env as code, since it is process.env", () => {
+    expect(
+      read(
+        [
+          "import.meta.env.PATH = d;",
+          'import.meta.env["LD_PRELOAD"] = d;',
+          "delete import.meta.env.X;",
+          "export {};",
+        ].join("\n"),
+      ).filter((use) => use.startsWith("eval")),
+    ).toHaveLength(3);
+  });
+
   it("names a child_process call's program, and {} for the module handed on", () => {
     expect(
       read(

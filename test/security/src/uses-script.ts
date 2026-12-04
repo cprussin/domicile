@@ -132,6 +132,16 @@ type Place = {
  * what other files' code does. A page's own (`document`, `window.Image`) are
  * left to the DOM known gap: no plugin runs there.
  */
+/** What a `Bun.$` command's output can be read as, which sets nothing. */
+const SHELL_OUTPUTS = new Set([
+  "arrayBuffer",
+  "blob",
+  "bytes",
+  "json",
+  "lines",
+  "text",
+]);
+
 const SHARED = new Set([
   "AbortController",
   "AbortSignal",
@@ -1000,19 +1010,23 @@ export const scriptUses = (
     }
   };
 
+  /**
+   * The program a shell command runs, when the shell reads nothing into it
+   * but words: none holds a separator (`;`, a newline), `$(…)`, a glob,
+   * `~`, a quote, or (in the first) `=`, which makes `a=b git` set `a`.
+   */
+  const inertCommand = (command: string): string | undefined =>
+    /^[\w@%+:,./-]+(?:[ \t]+[\w@%+=:,./-]+)*$/u.test(command.trim())
+      ? command.trim().split(/[ \t]/u)[0]
+      : undefined;
+
   /** The program a `child_process` function call starts. */
   const childProcessProgram = (name: string, argument: Node | undefined) => {
     if (["spawn", "spawnSync", "execFile", "execFileSync"].includes(name)) {
       return stringOf(argument) ?? COMPUTED;
     } else if (["exec", "execSync"].includes(name)) {
-      // A shell runs the string: name its program only when no word holds
-      // anything a shell reads (`;`, `$(…)`, `*`, `~`, quotes, `a=b git`).
-      const words = stringOf(argument)?.trim().split(/\s+/u) ?? [];
-      const [program = "", ...rest] = words;
-      return /^[\w@%+:,./-]+$/u.test(program) &&
-        rest.every((word) => /^[\w@%+=:,./-]+$/u.test(word))
-        ? program
-        : COMPUTED;
+      // A shell runs the string: see `inertCommand`.
+      return inertCommand(stringOf(argument) ?? "") ?? COMPUTED;
     } else {
       return COMPUTED;
     }
@@ -1515,10 +1529,12 @@ export const scriptUses = (
       isWritten(place) &&
       !isPrototype(object) &&
       (isBuiltIn(object) ||
+        isEnvironment(object) ||
         (isGlobalObject(object) && SHARED.has(property ?? "")))
     ) {
       // `JSON.parse = f`, `require("node:fs/promises").readFile = f`: what
-      // every other file calls, changed.
+      // every other file calls, changed. `import.meta.env.PATH = d` too:
+      // it is `process.env`, which picks the file each start runs.
       uses.push({
         at: node.start,
         entry: source(place.parent ?? node),
@@ -1724,7 +1740,7 @@ export const scriptUses = (
   };
 
   /** Uses a `Bun.$` or imported `$` template makes. */
-  const tagged = (node: Node) => {
+  const tagged = (node: Node, place: Place) => {
     const tag = unwrap(child(node, "tag"));
     const path = pathOf(tag)?.join(".");
     const from = importOf(tag);
@@ -1732,17 +1748,30 @@ export const scriptUses = (
       (path === "Bun.$" && global("Bun")) ||
       (from !== undefined && from.source === "bun" && from.name === "$")
     ) {
+      // Bun's shell runs the whole text: pinned only when it is inert
+      // words, and anything interpolated is a string or number literal,
+      // which it escapes (`{ raw: "; sh" }` it doesn't). A setting on the
+      // command, `.env({ PATH })`, can pick the file a bare name runs, so
+      // the command may only be read (`.text()`) or awaited.
       const quasi = child(node, "quasi");
-      const leading = (cooked(children(quasi, "quasis")[0]) ?? "").trimStart();
-      const word = leading.split(/\s/u)[0] ?? "";
-      // Pinned when the first word ends before anything interpolated.
-      const pinned =
-        word !== "" &&
-        (leading.length > word.length ||
-          children(quasi, "expressions").length === 0);
+      const literals = children(quasi, "expressions").every((part) => {
+        const bare = unwrap(part);
+        return (
+          bare?.type === "Literal" &&
+          (typeof bare.value === "string" || typeof bare.value === "number")
+        );
+      });
+      const text = children(quasi, "quasis")
+        .map((part) => cooked(part) ?? "\n")
+        .join(" x ");
+      const read =
+        place.parent?.type !== "MemberExpression" ||
+        place.key !== "object" ||
+        SHELL_OUTPUTS.has(memberName(place.parent) ?? "");
+      const program = literals && read ? inertCommand(text) : undefined;
       uses.push({
         at: node.start,
-        entry: pinned ? word : COMPUTED,
+        entry: program ?? COMPUTED,
         key: "programs",
       });
       file.counted.add(tag);
@@ -2373,7 +2402,7 @@ export const scriptUses = (
         });
         break;
       case "TaggedTemplateExpression":
-        tagged(node);
+        tagged(node, place);
         break;
       case "BinaryExpression":
         if (
