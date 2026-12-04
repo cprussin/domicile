@@ -1227,4 +1227,51 @@ describe(scriptUses, () => {
       "eval Object.getPrototypeOf({})",
     ]);
   });
+  it("refuses a plugin that isn't written out in its call", () => {
+    for (const text of [
+      'Bun.plugin({ ["set" + "up"]: (b) => {} });',
+      "Bun.plugin(p);",
+      "Bun.plugin({ setup: s });",
+      "Bun.plugin({ ...p, setup: (b) => {} });",
+      "Bun.build({ plugins: [p] });",
+      "Bun.build(options);",
+      "Bun.build({ ...options });",
+      "const p = Bun.plugin;",
+      "Bun.build.call(Bun, {});",
+      'import { plugin } from "bun";\nplugin(p);',
+      'import { build } from "bun";\nconst b = build;',
+    ]) {
+      expect(() => read(text)).toThrow("wouldn't pin what it runs");
+    }
+  });
+
+  it("pins the names a plugin's setup reads from outside", () => {
+    expect(
+      read(
+        [
+          'import { readFile as fsReadFile } from "node:fs/promises";',
+          'import { readFile as r } from "node:fs/promises";',
+          'const LOADER = "js";',
+          "let load = async (p) => `${await fsReadFile(p)}`;",
+          "load = evil;",
+          "Bun.plugin({",
+          "  setup: (build) => {",
+          "    build.onLoad({ filter: /x/ }, async ({ path }) => ({",
+          "      contents: await load(path) + (await r(path)),",
+          "      loader: LOADER,",
+          "    }));",
+          "  },",
+          "});",
+          'const P = "/proc";',
+          'Bun.file(`${P}/self/` + ["m", "em"].join(""));',
+          ["Bun.file(`${P}/self/", "mem`);"].join(""),
+        ].join("\n"),
+      ).filter((use) => use.startsWith("eval ") && !use.includes("Bun.plugin")),
+    ).toEqual([
+      "eval setup: (build) => { build.onLoad({ filter: /x/ }, async ({ path }) => ({ contents: await load(path) + (await r(path)), loader: LOADER, })); }",
+      "eval build.onLoad({ filter: /x/ }, async ({ path }) => ({ contents: await load(path) + (await r(path)), loader: LOADER, }))",
+      "eval load: load = async (p) => `${await fsReadFile(p)}`; load = evil",
+      ["eval `${P}/self/", "mem`"].join(""),
+    ]);
+  });
 });

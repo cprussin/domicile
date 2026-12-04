@@ -10,6 +10,8 @@
  * them at its top level: one bound only inside a function still counts, which
  * at worst asks for a why the code doesn't need.
  */
+import { isBuiltin } from "node:module";
+
 import { parseSync } from "oxc-parser";
 
 import type { Use } from "./use";
@@ -1235,7 +1237,11 @@ export const scriptUses = (path: string, text: string): Use[] => {
           entry: listedAs(node, place),
           key: "eval",
         });
-      } else if (from?.source === "bun" && from.name === "plugin") {
+      } else if (
+        from?.source === "bun" &&
+        (from.name === "plugin" || from.name === "build")
+      ) {
+        writtenOut(from.name, node, place);
         uses.push({
           at: node.start,
           entry: listedAs(node, place),
@@ -1915,6 +1921,9 @@ export const scriptUses = (path: string, text: string): Use[] => {
     } else if (property === "sendBeacon") {
       uses.push({ at: node.start, key: "network" });
     } else if (named === "Bun" && isGlobal(object, objectPath, "Bun")) {
+      if (property === "plugin" || property === "build") {
+        writtenOut(property, node, place);
+      }
       if (property === "plugin") {
         // A plugin's `onLoad` can hand any string to the loader as code.
         uses.push({
@@ -1995,9 +2004,13 @@ export const scriptUses = (path: string, text: string): Use[] => {
   const builtText = (node: Node | undefined): string | undefined => {
     const bare = unwrap(node);
     if (bare?.type === "TemplateLiteral") {
+      const parts = children(bare, "expressions");
       return children(bare, "quasis")
-        .map((quasi) => cooked(quasi) ?? "")
-        .join("x");
+        .map(
+          (quasi, i) =>
+            `${cooked(quasi) ?? ""}${i < parts.length ? (builtText(parts[i]) ?? "x") : ""}`,
+        )
+        .join("");
     } else if (bare?.type === "BinaryExpression" && bare.operator === "+") {
       return `${builtText(child(bare, "left")) ?? "x"}${builtText(child(bare, "right")) ?? "x"}`;
     }
@@ -2043,6 +2056,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
     }
     const name = param?.type === "Identifier" ? nameOf(param) : undefined;
     const plain = fn.type === "FunctionExpression";
+    outsideNames(node, fn);
     const look = (inner: Node, at: Place) => {
       if (
         inner.type === "Identifier" &&
@@ -2057,6 +2071,148 @@ export const scriptUses = (path: string, text: string): Use[] => {
     const body = child(fn, "body");
     if (body !== undefined) {
       look(body, { key: "body", parent: fn });
+    }
+  };
+
+  /**
+   * The names a plugin's `setup` reads from outside its own text, each
+   * pinned by its declarations and every write to it (`readFile` swapped for
+   * one that adds code to what `onLoad` answers). Globals, imports of
+   * built-in modules and `const`s bound to a string need none.
+   */
+  const outsideNames = (node: Node, fn: Node) => {
+    const own = new Set<string>();
+    const read = new Map<string, Node>();
+    const look = (inner: Node, at: Place) => {
+      if (inner.type === "MetaProperty") {
+        return;
+      }
+      for (const binding of bindingsOf(inner)) {
+        own.add(binding);
+      }
+      if (
+        inner.type === "Identifier" &&
+        !(
+          at.parent?.type === "MemberExpression" &&
+          at.key === "property" &&
+          at.parent.computed !== true
+        ) &&
+        !(
+          at.parent?.type === "Property" &&
+          at.key === "key" &&
+          at.parent.computed !== true
+        ) &&
+        !(at.parent?.type === "LabeledStatement" && at.key === "label") &&
+        !read.has(nameOf(inner))
+      ) {
+        read.set(nameOf(inner), inner);
+      }
+      walkChildren(inner, at, look);
+    };
+    look(fn, { key: "value", parent: node });
+    for (const [outside, at] of read) {
+      if (own.has(outside) || stringOf(at) !== undefined) {
+        continue;
+      }
+      const from = file.imports.get(outside);
+      if (from !== undefined && isBuiltinModule(from.source)) {
+        continue;
+      }
+      const declared = declarationsOf(outside);
+      if (from === undefined && declared.length === 0) {
+        // A global: nothing in the file binds it.
+        continue;
+      }
+      uses.push({
+        at: at.start,
+        entry: `${outside}: ${declared.join("; ")}`,
+        key: "eval",
+      });
+    }
+  };
+
+  /** The text of each declaration of, and each write to, `name` in the file. */
+  const declarationsOf = (name: string): string[] => {
+    const found: string[] = [];
+    const find = (inner: Node, at: Place) => {
+      if (
+        (inner.type === "ImportDeclaration" &&
+          bindingsOf(inner).includes(name)) ||
+        ((inner.type === "VariableDeclarator" ||
+          inner.type === "FunctionDeclaration" ||
+          inner.type === "ClassDeclaration" ||
+          inner.type === "CatchClause") &&
+          bindingsOf(inner).includes(name)) ||
+        ((inner.type === "AssignmentExpression" ||
+          inner.type === "UpdateExpression") &&
+          patternNames(
+            child(
+              inner,
+              inner.type === "UpdateExpression" ? "argument" : "left",
+            ),
+          ).includes(name))
+      ) {
+        found.push(source(inner));
+      }
+      if (
+        inner.type === "FunctionDeclaration" ||
+        inner.type === "FunctionExpression" ||
+        inner.type === "ArrowFunctionExpression"
+      ) {
+        for (const param of children(inner, "params")) {
+          if (param !== undefined && patternNames(param).includes(name)) {
+            found.push(source(param));
+          }
+        }
+      }
+      walkChildren(inner, at, find);
+    };
+    find(program, { key: "", parent: undefined });
+    return found;
+  };
+
+  /**
+   * Refuses a plugin `Bun.plugin` or `Bun.build` gets other than written out
+   * in the call: the call is the entry, so a plugin defined elsewhere (a
+   * name, a call, a `setup` added later or under a built key) could change
+   * with the entry still matching. So could the function itself, handed on.
+   */
+  const writtenOut = (name: string, node: Node, place: Place) => {
+    const call = place.parent;
+    const refuse = (why: string) => {
+      throw new Error(
+        `${path}: ${source(call ?? node)}: ${why}, so the gate's entry for the call wouldn't pin what it runs`,
+      );
+    };
+    if (!(call?.type === "CallExpression" && place.key === "callee")) {
+      refuse(`Bun's ${name} is used other than by calling it`);
+      return;
+    }
+    const [first] = children(call, "arguments");
+    if (name === "plugin") {
+      if (!isWrittenPlugin(first)) {
+        refuse("its plugin isn't an object written out with a setup function");
+      }
+      return;
+    }
+    if (first === undefined) {
+      return;
+    }
+    if (!isPlainObject(first)) {
+      refuse("its options aren't an object written out");
+    }
+    const plugins = children(first, "properties").find(
+      (property) => keyName(property) === "plugins",
+    );
+    if (plugins === undefined) {
+      return;
+    }
+    const list = unwrap(child(plugins, "value"));
+    if (
+      list?.type !== "ArrayExpression" ||
+      !children(list, "elements").every(isWrittenPlugin)
+    ) {
+      refuse("its plugins aren't objects written out with a setup function");
     }
   };
 
@@ -2414,6 +2570,71 @@ const spellsPrototype = (text: string): boolean =>
   text === "prepareStackTrace" ||
   text === "prototype" ||
   text === "setPrototypeOf";
+
+/** Whether a module is built into Node or Bun: `node:fs`, `fs`, `bun`. */
+const isBuiltinModule = (source: string): boolean =>
+  source.startsWith("node:") || source === "bun" || isBuiltin(source);
+
+/**
+ * The names a declaration binds: a variable's pattern, a function's or a
+ * class's name, a catch clause's parameter, an import's local names, and a
+ * function's parameters.
+ */
+const bindingsOf = (node: Node): string[] => {
+  switch (node.type) {
+    case "VariableDeclarator":
+      return patternNames(child(node, "id"));
+    case "FunctionDeclaration":
+    case "FunctionExpression":
+    case "ArrowFunctionExpression":
+    case "ClassDeclaration":
+    case "ClassExpression": {
+      const id = child(node, "id");
+      return [
+        ...(id?.type === "Identifier" ? [nameOf(id)] : []),
+        ...children(node, "params").flatMap(patternNames),
+      ];
+    }
+    case "CatchClause":
+      return patternNames(child(node, "param"));
+    case "ImportDeclaration":
+      return children(node, "specifiers").flatMap((specifier) =>
+        patternNames(child(specifier, "local")),
+      );
+    default:
+      return [];
+  }
+};
+
+/** An object literal with no spread, no built key and no accessor. */
+const isPlainObject = (node: Node | undefined): boolean => {
+  const bare = unwrap(node);
+  return (
+    bare?.type === "ObjectExpression" &&
+    children(bare, "properties").every(
+      (property) =>
+        property?.type === "Property" &&
+        property.computed !== true &&
+        property.kind === "init",
+    )
+  );
+};
+
+/** A Bun plugin written out: an object literal whose `setup` is a function. */
+const isWrittenPlugin = (node: Node | undefined): boolean => {
+  if (!isPlainObject(node)) {
+    return false;
+  }
+  const setups = children(unwrap(node), "properties").filter(
+    (property) => keyName(property) === "setup",
+  );
+  const value = unwrap(child(setups[0], "value"));
+  return (
+    setups.length === 1 &&
+    (value?.type === "ArrowFunctionExpression" ||
+      value?.type === "FunctionExpression")
+  );
+};
 
 /** Whether a method is a bundler plugin's hook, whose answer is loaded. */
 const isPluginHook = (name: string | undefined): boolean =>
