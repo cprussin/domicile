@@ -366,8 +366,6 @@ describe(scriptUses, () => {
           "host[`on${name}`] = handler;",
           'el["data" + "x"] = u;',
           "const { open } = props;",
-          "if (window.browser) {}",
-          "settings.browser;",
           'domicile.browser.open("./help.html");',
           "state.location;",
         ].join("\n"),
@@ -612,5 +610,70 @@ describe(scriptUses, () => {
 
   it("throws on a file it can't parse, rather than read nothing", () => {
     expect(() => read("const = ;")).toThrow("a.ts doesn't parse");
+  });
+  it("reads an address with a scheme of its own as leaving the page", () => {
+    expect(
+      read(
+        [
+          'f.src = "https:evil.com/x";',
+          'f.src = "https:/evil.com/x";',
+          'location.href = " \\thttp:evil.com";',
+          'img.src = "blob:x";',
+          'img.src = "./a.png";',
+        ].join("\n"),
+      ),
+    ).toEqual(["network", "network", "network"]);
+  });
+
+  it("reads a write by a key or source the tree can't pin", () => {
+    expect(
+      read(
+        [
+          'img["SRC".toLowerCase()] = u;',
+          "img[k] = u;",
+          "Reflect.set(img, k, u);",
+          "Object.assign(img, { [k]: u });",
+          "Object.assign(img, o);",
+          "Object.assign(img, { ...o });",
+          "Object.defineProperties(img, ds);",
+          "const own = {};",
+          "own[k] = u;",
+          "Object.assign(own, o);",
+        ].join("\n"),
+      ),
+    ).toEqual(Array.from({ length: 7 }, () => "network"));
+  });
+
+  it("reads a loading method handed on, and spread into document.open", () => {
+    expect(
+      read(
+        [
+          'img.setAttribute.call(img, "src", u);',
+          "Reflect.apply(img.setAttribute, img, args);",
+          "el.insertAdjacentHTML.call(el, p, h);",
+          "document.write.call(document, h);",
+          "const f = host.openBrowserWindow;",
+          "document.open(...args);",
+          'host.openAppWindow(u, "", "new", "");',
+          "el.setHTML(h);",
+          "f.contentDocument.write(h);",
+          "el.ownerDocument.open(u, n, w);",
+          "new Audio(u);",
+          'new Audio("./a.mp3");',
+        ].join("\n"),
+      ),
+    ).toEqual(Array.from({ length: 11 }, () => "network"));
+  });
+
+  it("reads the desktop's browser under any name", () => {
+    expect(
+      read(
+        [
+          "const b = d.browser;",
+          "const { browser: c } = d;",
+          "const g = ({ browser: e }) => e;",
+        ].join("\n"),
+      ),
+    ).toEqual(["network", "network", "network"]);
   });
 });

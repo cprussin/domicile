@@ -337,10 +337,11 @@
     },
     "network": {
       "files": {
-        "src/desktop/browser.ts": 2,
-        "src/desktop/effects.ts": 1
+        "src/desktop/browser.ts": 3,
+        "src/desktop/effects.ts": 1,
+        "src/fake-host.ts": 1
       },
-      "why": "Fetches the images a shader effect samples, from any URL the shell gives it, and browser.open, openPrivate and openApp hand the shell's address to the engine to open in a browser window (browser.ts), where the page loads under the engine's own network rules."
+      "why": "Fetches the images a shader effect samples, from any URL the shell gives it, and browser.open, openPrivate and openApp hand the shell's address to the engine to open in a browser or app window (browser.ts: openBrowserWindow, openAppWindow, openPrivateBrowserWindow), where the page loads under the engine's own network rules. fake-host.ts, the tests' stand-in host, copies changed state onto its own state object, a write the reader can't pin."
     },
     "endpoints": {
       "https://json-schema.org/draft/2020-12/schema": {

@@ -69,6 +69,8 @@
         "scripts/guard-agent-private-areas.js": 1,
         "scripts/guard-app-module-app/app.js": 1,
         "scripts/guard-app-only-in-shell.js": 1,
+        "scripts/guard-app-routes-input.js": 1,
+        "scripts/guard-app-window-reuse.js": 2,
         "scripts/guard-browser-protections.js": 1,
         "scripts/guard-domicile-fetch.js": 3,
         "scripts/guard-exit-unload.js": 1,
@@ -79,6 +81,8 @@
         "scripts/guard-extension-tab-partition.js": 1,
         "scripts/guard-extension-tray-extension/popup.js": 1,
         "scripts/guard-extension-tray.js": 1,
+        "scripts/guard-notification-site-icon.js": 1,
+        "scripts/guard-notification-window.js": 1,
         "scripts/guard-pdf-after-hiding.js": 1,
         "scripts/guard-pdf-scaled-text.js": 1,
         "scripts/guard-pdf-zoom.js": 1,
@@ -91,7 +95,7 @@
         "scripts/guard-webview-activate.js": 1,
         "scripts/guard-webview-active-tab.js": 1,
         "scripts/guard-webview-app-window-extension/background.js": 1,
-        "scripts/guard-webview-app-window.js": 1,
+        "scripts/guard-webview-app-window.js": 2,
         "scripts/guard-webview-beforeunload.js": 1,
         "scripts/guard-webview-browser-page.js": 2,
         "scripts/guard-webview-chrome-sheets.js": 1,
@@ -135,7 +139,7 @@
         "scripts/guard-webview-scale-animation.js": 1,
         "scripts/guard-webview-sign-in-with.js": 2,
         "scripts/guard-webview-sign-in.js": 1,
-        "scripts/guard-webview-slide-screen-rects.js": 1,
+        "scripts/guard-webview-slide-screen-rects.js": 2,
         "scripts/guard-webview-spellcheck.js": 1,
         "scripts/guard-webview-survives-load-shell.js": 2,
         "scripts/guard-webview-tabs-extension/popup.js": 1,
@@ -189,7 +193,7 @@
         "src/components/domicile/renderer/cosmetic_filters.cc": 1,
         "src/content/browser/domicile/domicile_code_cache.cc": 1
       },
-      "why": "The engine is Chromium: it loads the pages, apps and shell the desktop shows, and its own code makes the requests the network policy lists. The guard scripts in scripts/ are CI checks that point webviews and windows at the test pages their harness serves, or at chrome:// pages."
+      "why": "The engine is Chromium: it loads the pages, apps and shell the desktop shows, and its own code makes the requests the network policy lists. The guard scripts in scripts/ are CI checks that point webviews and windows at the test pages their harness serves, or at chrome:// pages. Some guards also open app windows on their harness pages (openAppWindow), or set a test element's style by a property they name at run time."
     }
   },
   "private": true,

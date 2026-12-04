@@ -238,16 +238,24 @@
     "layer": "platform",
     "network": {
       "files": {
-        "scripts/electron-surface.ts": 2,
-        "src/electron/net.ts": 3,
+        "scripts/electron-surface.ts": 7,
+        "src/asar-fixture.ts": 2,
+        "src/electron/browser-window.ts": 2,
+        "src/electron/complete.ts": 8,
+        "src/electron/native-image.ts": 1,
+        "src/electron/net.ts": 4,
         "src/electron/protocol.ts": 1,
+        "src/electron/schemes.ts": 1,
         "src/electron/session.ts": 1,
+        "src/electron/touch-bar.ts": 1,
+        "src/electron/web-request.ts": 2,
         "src/electron/web-socket.ts": 1,
         "src/engine.ts": 1,
-        "src/main.ts": 2,
+        "src/main.ts": 4,
+        "src/png.ts": 1,
         "src/wayland-bell.ts": 1
       },
-      "why": "src/electron/net.ts, session.ts, web-socket.ts and protocol.ts, and src/main.ts handing them WebSocket, are Electron's net, session.fetch and WebSocket APIs, which an app calls to reach its own servers. src/engine.ts and src/wayland-bell.ts connect to local Unix sockets: the engine's and the compositor's. scripts/electron-surface.ts is a maintenance script that reads Electron's release list from npm."
+      "why": "src/electron/net.ts, session.ts, web-socket.ts and protocol.ts, and src/main.ts handing them WebSocket, are Electron's net, session.fetch and WebSocket APIs, which an app calls to reach its own servers. src/engine.ts and src/wayland-bell.ts connect to local Unix sockets: the engine's and the compositor's. scripts/electron-surface.ts is a maintenance script that reads Electron's release list from npm. The rest are writes the reader counts because it can't pin their key or source, and none is to an element (the main process has no DOM): complete.ts defines stubs on Electron's modules and prototypes by name; asar-fixture.ts, schemes.ts, net.ts, web-request.ts and electron-surface.ts fill plain maps of files, schemes, headers and API members; png.ts and native-image.ts write pixels into typed arrays; browser-window.ts and touch-bar.ts copy options onto their own instance; and main.ts adds Electron's process members to process and hands engine.browser (the engine's version details) to electronUserAgent."
     },
     "programs": {
       "{}": {

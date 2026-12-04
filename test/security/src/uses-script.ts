@@ -234,6 +234,7 @@ const PARSES_HTML = new Map([
   ["insertAdjacentHTML", 1],
   ["parseFromString", 0],
   ["parseHTMLUnsafe", 0],
+  ["setHTML", 0],
   ["setHTMLUnsafe", 0],
 ]);
 /**
@@ -255,12 +256,94 @@ const WINDOWS = new Set([
   "parent",
   "top",
 ]);
-/** What a shell names the SDK's desktop object, whose `browser` opens addresses. */
-const DESKTOPS = new Set(["desk", "desktop", "domicile"]);
 /** The SDK's `browser` methods that open an address. */
 const BROWSER_OPENS = new Set(["open", "openApp", "openPrivate"]);
 /** The host's methods that open an address in a browser window. */
-const HOST_OPENS = new Set(["openBrowserWindow", "openPrivateBrowserWindow"]);
+const HOST_OPENS = new Set([
+  "openAppWindow",
+  "openBrowserWindow",
+  "openPrivateBrowserWindow",
+]);
+/** Globals that make a plain value, never an element: `new Uint8Array(n)`. */
+const PLAIN_MAKERS = new Set([
+  "Array",
+  "Array.from",
+  "Buffer.alloc",
+  "Buffer.from",
+  "CustomEvent",
+  "Error",
+  "Event",
+  "Float32Array",
+  "Float64Array",
+  "Int16Array",
+  "Int32Array",
+  "Int8Array",
+  "Map",
+  "Object.create",
+  "Object.fromEntries",
+  "Set",
+  "Uint16Array",
+  "Uint32Array",
+  "Uint8Array",
+  "Uint8ClampedArray",
+  "WeakMap",
+]);
+/** Operators whose result is a number or a boolean, never a name or address. */
+const NUMERIC_OPERATORS = new Set([
+  "!=",
+  "!==",
+  "%",
+  "&",
+  "*",
+  "**",
+  "-",
+  "/",
+  "<",
+  "<<",
+  "<=",
+  "==",
+  "===",
+  ">",
+  ">=",
+  ">>",
+  ">>>",
+  "^",
+  "in",
+  "instanceof",
+  "|",
+]);
+
+/**
+ * Whether `node` is a number or a boolean by its form: a literal, `a * 4`,
+ * `-x`, `i++`, or `at + 3` (a number, or a string ending in digits, which
+ * names no member that loads). As a value, it can't leave the page.
+ */
+const isNumeric = (node: Node | undefined): boolean => {
+  const bare = unwrap(node);
+  switch (bare?.type) {
+    case "Literal":
+      return typeof bare.value === "number" || typeof bare.value === "boolean";
+    case "UpdateExpression":
+      return true;
+    case "UnaryExpression":
+      return ["-", "+", "~", "!"].includes(stringField(bare, "operator") ?? "");
+    case "BinaryExpression": {
+      const operator = stringField(bare, "operator") ?? "";
+      const left = unwrap(child(bare, "left"));
+      return (
+        NUMERIC_OPERATORS.has(operator) ||
+        (operator === "+" &&
+          (isNumeric(child(bare, "right")) ||
+            (left?.type === "Literal" && isNumeric(left))))
+      );
+    }
+    default:
+      return false;
+  }
+};
+
+/** Names of a document other than through `document`. */
+const DOCUMENTS = new Set(["contentDocument", "document", "ownerDocument"]);
 /** `Object` and `Reflect` functions that write a member by a name given as a value. */
 const WRITES = new Set([
   "Object.assign",
@@ -825,8 +908,39 @@ export const scriptUses = (path: string, text: string): Use[] => {
     if (address === undefined || !URL.canParse(address, PAGE)) {
       return false;
     }
-    const url = new URL(address, PAGE);
-    return url.host === new URL(PAGE).host || CONTENT_SCHEMES.has(url.protocol);
+    // A scheme of its own leaves the page whatever the page's scheme is:
+    // `https:evil.com` stays on an `https:` page but not on `domicile:`.
+    const scheme = /^([A-Za-z][\w+.-]*):/u.exec(
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: URL parsers strip these.
+      address.replace(/[\t\n\r]/gu, "").replace(/^[\u0000-\u0020]+/u, ""),
+    )?.[1];
+    if (scheme !== undefined) {
+      return CONTENT_SCHEMES.has(`${scheme.toLowerCase()}:`);
+    }
+    return new URL(address, PAGE).host === new URL(PAGE).host;
+  };
+
+  /**
+   * Whether `node` is a plain value the file makes itself, never an element:
+   * an object or array literal, a typed array, a `Map`, or a `const` bound
+   * once to one. No write to it loads anything.
+   */
+  const isOwnLiteral = (node: Node | undefined, depth = 0): boolean => {
+    const bare = unwrap(node);
+    if (bare?.type === "ObjectExpression" || bare?.type === "ArrayExpression") {
+      return true;
+    } else if (
+      bare?.type === "NewExpression" ||
+      bare?.type === "CallExpression"
+    ) {
+      const callee = pathOf(child(bare, "callee"))?.join(".") ?? "";
+      return PLAIN_MAKERS.has(callee) && global(callee.split(".")[0] ?? "");
+    }
+    return (
+      bare?.type === "Identifier" &&
+      depth < 8 &&
+      isOwnLiteral(file.constant(nameOf(bare)), depth + 1)
+    );
   };
 
   /** Whether `value`, set to load `kind` by `operator`, is pinned to the page. */
@@ -836,7 +950,8 @@ export const scriptUses = (path: string, text: string): Use[] => {
     operator = "=",
   ): boolean =>
     operator === "=" &&
-    (kind === "html" ? stringOf(value) !== undefined : stays(value));
+    (isNumeric(value) ||
+      (kind === "html" ? stringOf(value) !== undefined : stays(value)));
 
   /**
    * Whether `node` is a window other than through a binding of the file's:
@@ -869,7 +984,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
 
   /** Whether `node` is a document: `document` or any object's `document`. */
   const isDocument = (node: Node | undefined): boolean =>
-    pathOf(node)?.at(-1) === "document";
+    DOCUMENTS.has(pathOf(node)?.at(-1) ?? "");
 
   /** Whether `node` is the page's navigation: `navigation`, `window.navigation`. */
   const isNavigation = (node: Node | undefined): boolean => {
@@ -878,10 +993,6 @@ export const scriptUses = (path: string, text: string): Use[] => {
       ? nameOf(bare) === "navigation" && !isLocal(bare)
       : bare?.type === "MemberExpression" && memberName(bare) === "navigation";
   };
-
-  /** Whether `node` is the SDK's desktop object, by the name shells give it. */
-  const isDesktop = (node: Node | undefined): boolean =>
-    DESKTOPS.has(pathOf(node)?.at(-1) ?? "");
 
   /** Whether `node` is the SDK's `browser`: `browser` or any object's `browser`. */
   const isBrowser = (node: Node | undefined): boolean => {
@@ -911,16 +1022,21 @@ export const scriptUses = (path: string, text: string): Use[] => {
     key?: Node | undefined,
   ): "address" | "html" | undefined => {
     if (name === undefined) {
-      // A key the tree doesn't pin could name one only if it is built from
-      // parts that could spell it: `el["s" + "rc"]`, not `el[`on${name}`]`.
+      // A key the tree doesn't pin could name any of them
+      // (`img["SRC".toLowerCase()]`), unless it is a plain object of the
+      // file's own, or a template whose text already rules them all out
+      // (`el[`on${name}`]`).
       const start = builtString(key) ? leadingText(key) : undefined;
-      return start !== undefined &&
-        (isLocation(object) ||
-          [...LOADS_ADDRESS, ...LOADS_HTML, "location"].some((loads) =>
+      return isOwnLiteral(object) ||
+        isNumeric(key) ||
+        (start !== undefined &&
+          start !== "" &&
+          !isLocation(object) &&
+          ![...LOADS_ADDRESS, ...LOADS_HTML, "location"].some((loads) =>
             loads.startsWith(start),
           ))
-        ? "address"
-        : undefined;
+        ? undefined
+        : "address";
     } else if (
       name === "location" ||
       LOADS_ADDRESS.has(name) ||
@@ -1008,11 +1124,17 @@ export const scriptUses = (path: string, text: string): Use[] => {
       setTo: (value: Node | undefined) => Node | undefined,
     ) => {
       const bare = unwrap(object);
-      if (bare?.type !== "ObjectExpression") {
+      if (isOwnLiteral(target)) {
+        return;
+      } else if (bare?.type !== "ObjectExpression") {
+        // `Object.assign(img, o)`: any key, set to anything.
+        network();
         return;
       }
       for (const property of children(bare, "properties")) {
         if (property?.type !== "Property") {
+          // `{ ...o }`: any key, set to anything.
+          network();
           continue;
         }
         const key = child(property, "key");
@@ -1095,7 +1217,11 @@ export const scriptUses = (path: string, text: string): Use[] => {
       network();
     } else if (name === "navigate" && isNavigation(object) && !stays(first)) {
       network();
-    } else if (name === "open" && isDocument(object) && args.length >= 3) {
+    } else if (
+      name === "open" &&
+      isDocument(object) &&
+      (args.length >= 3 || args.some((arg) => arg?.type === "SpreadElement"))
+    ) {
       // `document.open(url, name, features)` is `window.open`.
       network();
     } else if (
@@ -1144,9 +1270,24 @@ export const scriptUses = (path: string, text: string): Use[] => {
       declaration?.type === "AssignmentExpression" ? "right" : "init",
     );
     return (
-      (name === "browser" && isDesktop(source)) ||
+      name === "browser" ||
       (["location", "navigation", "open"].includes(name) &&
         (isWindow(source) || isDocument(source)))
+    );
+  };
+
+  /** Whether the read at `place` is only tested for truth or compared. */
+  const onlyTested = (place: Place): boolean => {
+    const { key, parent } = place;
+    return (
+      onlyCompared(place) ||
+      (key === "test" &&
+        (parent?.type === "IfStatement" ||
+          parent?.type === "ConditionalExpression" ||
+          parent?.type === "WhileStatement" ||
+          parent?.type === "DoWhileStatement")) ||
+      (parent?.type === "UnaryExpression" &&
+        stringField(parent, "operator") === "!")
     );
   };
 
@@ -1196,9 +1337,19 @@ export const scriptUses = (path: string, text: string): Use[] => {
     return (
       ((((name === "assign" || name === "replace") && isLocation(object)) ||
         (name === "navigate" && isNavigation(object)) ||
-        (name !== undefined && BROWSER_OPENS.has(name) && isBrowser(object))) &&
+        (name !== undefined && BROWSER_OPENS.has(name) && isBrowser(object)) ||
+        // `img.setAttribute.call(img, "src", u)`, `const f = host.openAppWindow`:
+        // a method that loads, handed on to be called another way.
+        name === "setAttribute" ||
+        name === "setAttributeNS" ||
+        (name !== undefined && PARSES_HTML.has(name)) ||
+        (name !== undefined && HOST_OPENS.has(name)) ||
+        ((name === "write" || name === "writeln" || name === "open") &&
+          isDocument(object))) &&
         !isCallee(place)) ||
-      (name === "browser" && isDesktop(object) && !isMemberObject(place))
+      // Any object's `browser`, since the desktop can have any name, but
+      // only tested: `if (window.browser)`, `w.browser ? a : b`.
+      (name === "browser" && !isMemberObject(place) && !onlyTested(place))
     );
   };
 
@@ -1404,6 +1555,15 @@ export const scriptUses = (path: string, text: string): Use[] => {
         break;
       case "NewExpression":
         call(node);
+        if (
+          pathOf(child(node, "callee"))?.join(".") === "Audio" &&
+          global("Audio") &&
+          children(node, "arguments").length > 0 &&
+          !stays(children(node, "arguments")[0])
+        ) {
+          // `new Audio(u)` is `audio.src = u`.
+          uses.push({ at: node.start, key: "network" });
+        }
         break;
       case "TaggedTemplateExpression":
         tagged(node);
@@ -1463,6 +1623,14 @@ export const scriptUses = (path: string, text: string): Use[] => {
           stringField(child(node, "key"), "name") === "processes"
         ) {
           uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+        } else if (
+          place.parent?.type === "ObjectPattern" &&
+          node.computed !== true &&
+          stringField(child(node, "key"), "name") === "browser"
+        ) {
+          // `({ browser: b }) => b.open(u)`: the SDK's browser, by any name,
+          // from a desktop that can have any name.
+          uses.push({ at: node.start, key: "network" });
         } else if (
           place.parent?.type === "ObjectPattern" &&
           node.computed !== true &&

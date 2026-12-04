@@ -44,6 +44,13 @@
       }
     },
     "layer": "app",
+    "network": {
+      "files": {
+        "src/pages/PrivacyPage.tsx": 1,
+        "src/pages/ProfilesPage.tsx": 1
+      },
+      "why": "Not the SDK's browser: settings.browser is the browser section of the desktop's settings, read on the privacy page and written on the profiles page as data. The reader counts any object's browser handed on, since the desktop's own can have any name."
+    },
     "programs": {
       "domicile-app-host": {
         "files": {
