@@ -208,13 +208,18 @@ describe(scriptUses, () => {
           'const p = require("node:process");',
         ].join("\n"),
       ),
+      // A built-in module handed on, as well.
     ).toEqual([
+      'eval cp = await import("node:child_process")',
+      "programs {}",
+      'eval import("child_process").then',
+      "programs {}",
+      'eval c = require("child_process")',
       "programs {}",
       "programs {}",
       "programs {}",
       "programs {}",
-      "programs {}",
-      "programs {}",
+      'eval p = require("node:process")',
       "env {}",
       'eval require("node:process")',
     ]);
@@ -282,12 +287,14 @@ describe(scriptUses, () => {
       "globals f(window)",
       "eval m = import.meta",
       "eval import.meta.require",
+      'eval b = require("bun")',
       "programs {}",
       "network",
       'eval require("bun")',
       "programs {}",
       "network",
       'eval export * from "bun";',
+      'eval p = await import("node:process")',
       "env {}",
       'eval import("node:process")',
       "eval Bun.plugin({ setup() {} })",
@@ -362,7 +369,7 @@ describe(scriptUses, () => {
           "export { other, env };",
         ].join("\n"),
       ),
-    ).toEqual(["programs {}", "programs {}", "env {}"]);
+    ).toEqual(["programs {}", "eval other", "programs {}", "env {}"]);
   });
 
   it("reads process and Bun handed on whole as all they reach", () => {
@@ -1028,6 +1035,30 @@ describe(scriptUses, () => {
       "eval JSON.parse = evil",
       "eval Bun.resolveSync = evil",
       'eval Object.assign(require("node:fs/promises"), { readFile: evil })',
+    ]);
+  });
+  it("reads a built-in module handed on by any name", () => {
+    expect(
+      read(
+        [
+          'import fs from "node:fs";',
+          'import { promises } from "node:fs";',
+          "const p = fs.promises;",
+          "f(promises);",
+          'const { promises: q } = require("fs");',
+          'const { default: r } = await import("node:fs/promises");',
+          'process.getBuiltinModule("node:fs/promises").readFile = g;',
+          'const { readFile, Readable } = require("node:fs");',
+          "fs.readFile(x);",
+          "const o = { ...fs };",
+        ].join("\n"),
+      ).filter((use) => use.startsWith("eval ")),
+    ).toEqual([
+      "eval p = fs.promises",
+      "eval f(promises)",
+      'eval { promises: q } = require("fs")',
+      'eval { default: r } = await import("node:fs/promises")',
+      'eval process.getBuiltinModule("node:fs/promises").readFile = g',
     ]);
   });
 });
