@@ -1047,7 +1047,7 @@ export const scriptUses = (
         named === "Object.defineProperties" ||
         named === "Reflect.set" ||
         named === "Reflect.defineProperty") &&
-      isBuiltIn(first) &&
+      (isBuiltIn(first) || isEnvironment(first)) &&
       !isPrototype(first)
     ) {
       // `Object.assign(require("node:fs/promises"), { readFile })`: a
@@ -1742,40 +1742,61 @@ export const scriptUses = (
   /** Uses a `Bun.$` or imported `$` template makes. */
   const tagged = (node: Node, place: Place) => {
     const tag = unwrap(child(node, "tag"));
-    const path = pathOf(tag)?.join(".");
+    const path = pathOf(tag) ?? [];
     const from = importOf(tag);
+    const whole = importOf(child(tag, "object"));
     if (
-      (path === "Bun.$" && global("Bun")) ||
-      (from !== undefined && from.source === "bun" && from.name === "$")
+      (globalNamed(path) === "Bun.$" && isGlobal(tag, path, "Bun")) ||
+      (from?.source === "bun" && from.name === "$") ||
+      // `import * as bun from "bun"`, then `bun.$`.
+      (tag?.type === "MemberExpression" &&
+        memberName(tag) === "$" &&
+        whole?.source === "bun" &&
+        (whole.name === "*" || whole.name === "default"))
     ) {
-      // Bun's shell runs the whole text: pinned only when it is inert
-      // words, and anything interpolated is a string or number literal,
-      // which it escapes (`{ raw: "; sh" }` it doesn't). A setting on the
-      // command, `.env({ PATH })`, can pick the file a bare name runs, so
-      // the command may only be read (`.text()`) or awaited.
-      const quasi = child(node, "quasi");
-      const literals = children(quasi, "expressions").every((part) => {
-        const bare = unwrap(part);
-        return (
-          bare?.type === "Literal" &&
-          (typeof bare.value === "string" || typeof bare.value === "number")
-        );
-      });
-      const text = children(quasi, "quasis")
-        .map((part) => cooked(part) ?? "\n")
-        .join(" x ");
-      const read =
-        place.parent?.type !== "MemberExpression" ||
-        place.key !== "object" ||
-        SHELL_OUTPUTS.has(memberName(place.parent) ?? "");
-      const program = literals && read ? inertCommand(text) : undefined;
       uses.push({
         at: node.start,
-        entry: program ?? COMPUTED,
+        entry: shellProgram(child(node, "quasi"), place) ?? COMPUTED,
         key: "programs",
       });
       file.counted.add(tag);
     }
+  };
+
+  /**
+   * The program a `Bun.$` command runs, if the reader can pin it. Bun's
+   * shell runs the whole text, so it must be inert words (`inertCommand`),
+   * and anything interpolated a string or number literal, which it escapes
+   * (`{ raw: "; sh" }` it doesn't) but pastes into the word around it
+   * (`git${"-x"}` runs `git-x`): so each stands apart, between spaces, after
+   * the program. A setting on the command, `.env({ PATH })` or `.cwd(d)`,
+   * can pick the file a bare name runs, so the command may only be awaited,
+   * stand alone, or be read (`.text()`) where it is written.
+   */
+  const shellProgram = (quasi: Node | undefined, place: Place) => {
+    const parts = children(quasi, "quasis").map((part) => cooked(part));
+    const expressions = children(quasi, "expressions");
+    const apart = expressions.every((part, i) => {
+      const bare = unwrap(part);
+      const after = parts[i + 1];
+      return (
+        bare?.type === "Literal" &&
+        (typeof bare.value === "string" || typeof bare.value === "number") &&
+        /\S[ \t]$/u.test(parts[i] ?? "") &&
+        after !== undefined &&
+        (/^[ \t]/u.test(after) ||
+          (after === "" && i === expressions.length - 1))
+      );
+    });
+    const read =
+      place.parent?.type === "AwaitExpression" ||
+      place.parent?.type === "ExpressionStatement" ||
+      (place.parent?.type === "MemberExpression" &&
+        place.key === "object" &&
+        SHELL_OUTPUTS.has(memberName(place.parent) ?? ""));
+    return apart && read && parts.every((part) => part !== undefined)
+      ? inertCommand(parts.join(" x "))
+      : undefined;
   };
 
   /**

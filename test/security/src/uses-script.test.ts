@@ -200,6 +200,36 @@ describe(scriptUses, () => {
     ]);
   });
 
+  it("reads {} for a Bun.$ command given settings by any route, or a literal pasted into its program", () => {
+    expect(
+      read(
+        [
+          'import * as bun from "bun";',
+          "const p = Bun.$`git`;",
+          "await (Bun.$`git` as any).env({ PATH: d });",
+          "Bun.$`git`!.cwd(d);",
+          "f(Bun.$`git`);",
+          "[Bun.$`git`][0].env({});",
+          'Bun.$`git${"-x"} hi`;',
+          'Bun.$`${"./git-x"} hi`;',
+          'Bun.$`git ${"a"}x`;',
+          "await bun.$`sh -c x`;",
+          "await globalThis.Bun.$`sh -c x`;",
+          "await bun.$`git status`;",
+          "await globalThis.Bun.$`git status`;",
+          'Bun.$`git log ${"a"}`;',
+        ].join("\n"),
+      ).filter((use) => use.startsWith("programs")),
+    ).toEqual([
+      ...Array.from({ length: 8 }, () => "programs {}"),
+      "programs sh",
+      "programs sh",
+      "programs git",
+      "programs git",
+      "programs git",
+    ]);
+  });
+
   it("reads a write to import.meta.env as code, since it is process.env", () => {
     expect(
       read(
@@ -207,10 +237,12 @@ describe(scriptUses, () => {
           "import.meta.env.PATH = d;",
           'import.meta.env["LD_PRELOAD"] = d;',
           "delete import.meta.env.X;",
+          "Object.assign(import.meta.env, { PATH: d });",
+          'Reflect.set(import.meta.env, "PATH", d);',
           "export {};",
         ].join("\n"),
       ).filter((use) => use.startsWith("eval")),
-    ).toHaveLength(3);
+    ).toHaveLength(5);
   });
 
   it("names a child_process call's program, and {} for the module handed on", () => {
