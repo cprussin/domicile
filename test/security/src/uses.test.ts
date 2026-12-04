@@ -129,6 +129,15 @@ describe(usesInFile, () => {
     }
   });
 
+  it("reads prose that names a macro as prose", () => {
+    expect(
+      usesInFile(
+        ".changeset/a.md",
+        "The gate holds a crate that becomes a proc macro.\n",
+      ),
+    ).toEqual([]);
+  });
+
   it("reads Rust, C++ and GN, and not what bun and vite load as data", () => {
     expect(readsUses("a.rs")).toBe(true);
     expect(readsUses("a.cc")).toBe(true);

@@ -105,6 +105,9 @@ const anyNameUses = (path: string, text: string): Use[] => {
   ];
 };
 
+/** What bun's transpiler says of a macro call when macros are refused. */
+const MACROS_REFUSED = "Macros are disabled";
+
 /**
  * Whether bun's transpiler refused `error`'s text for calling a macro, on
  * the error itself or any it gathers (two or more calls throw an
@@ -117,11 +120,10 @@ const refusesMacros = (error: unknown): boolean => {
       : [];
   return [error, ...(Array.isArray(errors) ? errors : [])].some(
     (each) =>
-      /macro/iu.test(each instanceof Error ? each.message : String(each)) ||
-      (typeof each === "object" &&
-        each !== null &&
-        "message" in each &&
-        /macro/iu.test(String(each.message))),
+      typeof each === "object" &&
+      each !== null &&
+      "message" in each &&
+      String(each.message) === MACROS_REFUSED,
   );
 };
 
