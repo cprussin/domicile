@@ -136,6 +136,39 @@ describe(scriptUses, () => {
     ).toEqual(["programs {}"]);
   });
 
+  it("reads {} for a start whose options could pick another file than the program it names", () => {
+    expect(
+      read(
+        [
+          'import { execFileSync, spawn } from "node:child_process";',
+          'Bun.spawnSync({ cmd: ["true"], "cmd": ["echo"] });',
+          'Bun.spawnSync({ cmd: ["true"], ...o });',
+          'Bun.spawnSync({ cmd: ["true"], ["cmd"]: ["echo"] });',
+          'Bun.spawnSync(["git"], { env: { PATH: d } });',
+          'Bun.spawnSync(["git"], opts);',
+          'execFileSync("git", [], { env: { PATH: d } });',
+          'spawn("git", { env: { ...o } });',
+          'Bun.spawnSync({ cmd: ["git"], cwd: d });',
+          'Bun.spawnSync(["git"], { env: { ...process.env, X: "1" } });',
+          'Bun.spawnSync(["git"], { env: process.env, stdout: "pipe" });',
+          'spawn("git", ["x"], { cwd: d });',
+        ].join("\n"),
+      ).filter((use) => use.startsWith("programs")),
+    ).toEqual([
+      "programs {}",
+      "programs {}",
+      "programs {}",
+      "programs {}",
+      "programs {}",
+      "programs {}",
+      "programs {}",
+      "programs git",
+      "programs git",
+      "programs git",
+      "programs git",
+    ]);
+  });
+
   it("names a child_process call's program, and {} for the module handed on", () => {
     expect(
       read(

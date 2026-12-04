@@ -677,6 +677,60 @@ export const scriptUses = (
     return stringOf(first) ?? COMPUTED;
   };
 
+  /** A property's key as written, or undefined when it is built. */
+  const keyOf = (property: Node | undefined): string | undefined => {
+    if (property?.type !== "Property") {
+      return undefined;
+    }
+    const key = child(property, "key");
+    return property.computed === true
+      ? stringOf(key)
+      : (stringField(key, "name") ?? stringOf(key));
+  };
+
+  /** Whether `node` is the process's own environment, `process.env`. */
+  const isProcessEnv = (node: Node | undefined): boolean => {
+    const path = pathOf(unwrap(node)) ?? [];
+    return (
+      globalNamed(path) === "process.env" &&
+      isGlobal(unwrap(node), path, "process")
+    );
+  };
+
+  /**
+   * Whether a start's options may set `PATH`, which picks the file a bare
+   * program name runs (`{ env: { PATH: dir } }` makes `git` any file):
+   * options the reader can't see, a spread or built key, or an `env` other
+   * than `process.env` or a literal without `PATH`. `undefined` sets none.
+   */
+  const setsPath = (options: Node | undefined): boolean => {
+    const bare = unwrap(options);
+    if (bare === undefined) {
+      return false;
+    } else if (bare.type !== "ObjectExpression") {
+      return true;
+    }
+    return children(bare, "properties").some((property) => {
+      const key = keyOf(property);
+      if (key === undefined) {
+        return true;
+      } else if (key !== "env") {
+        return false;
+      }
+      const env = unwrap(child(property, "value"));
+      if (isProcessEnv(env)) {
+        return false;
+      } else if (env?.type !== "ObjectExpression") {
+        return true;
+      }
+      return children(env, "properties").some((entry) =>
+        entry?.type === "SpreadElement"
+          ? !isProcessEnv(child(entry, "argument"))
+          : keyOf(entry) === undefined || keyOf(entry) === "PATH",
+      );
+    });
+  };
+
   /** What `node` names as a dotted path, `process.env`, if it is one. */
   const pathOf = (node: Node | undefined): string[] | undefined => {
     const bare = unwrap(node);
@@ -995,18 +1049,26 @@ export const scriptUses = (
       file.counted.add(callee);
       file.counted.add(unwrap(child(callee, "object")));
       const options = unwrap(first);
-      const command =
-        options?.type === "ObjectExpression"
-          ? child(
-              children(options, "properties").find(
-                (property) =>
-                  property?.type === "Property" &&
-                  stringField(child(property, "key"), "name") === "cmd",
-              ),
-              "value",
-            )
-          : first;
-      uses.push({ at: node.start, entry: programOf(command), key: "programs" });
+      let command = first;
+      let settings = children(node, "arguments")[1];
+      if (options?.type === "ObjectExpression") {
+        // Bun takes the last `cmd`: name one only when it is the only one,
+        // with no spread or built key that could carry another.
+        const properties = children(options, "properties");
+        const keys = properties.map(keyOf);
+        const only =
+          !keys.includes(undefined) &&
+          keys.filter((key) => key === "cmd").length === 1;
+        command = only
+          ? child(properties[keys.indexOf("cmd")], "value")
+          : undefined;
+        settings = options;
+      }
+      uses.push({
+        at: node.start,
+        entry: setsPath(settings) ? COMPUTED : programOf(command),
+        key: "programs",
+      });
     } else if (
       callee?.type === "MemberExpression" &&
       callee.computed !== true &&
@@ -1065,9 +1127,15 @@ export const scriptUses = (
             : from.name;
         file.counted.add(callee);
         file.counted.add(unwrap(child(callee, "object")));
+        // Its options come after the program, and after an argv array.
+        const rest = children(node, "arguments").slice(1);
+        const options =
+          unwrap(rest[0])?.type === "ArrayExpression" ? rest.slice(1) : rest;
         uses.push({
           at: node.start,
-          entry: childProcessProgram(name ?? "", first),
+          entry: options.some(setsPath)
+            ? COMPUTED
+            : childProcessProgram(name ?? "", first),
           key: "programs",
         });
       }
