@@ -35,11 +35,17 @@
   "name": "@domicile-desktop/manganese-bar-module-workspace-switcher",
   "policy": {
     "eval": {
-      "HTMLElement.prototype": {
+      "Object.defineProperty(HTMLElement.prototype, \"offsetLeft\", { ...offsetLeft, get(this: HTMLElement) { reads.push(this.tagName); return get.call(this); }, })": {
         "files": {
-          "src/Workspaces.test.tsx": 2
+          "src/Workspaces.test.tsx": 1
         },
-        "why": "Test only: wraps offsetLeft's getter to record which elements read it, then puts the original back."
+        "why": "Test only: wraps offsetLeft's getter to record which elements read it."
+      },
+      "Object.defineProperty(HTMLElement.prototype, \"offsetLeft\", offsetLeft)": {
+        "files": {
+          "src/Workspaces.test.tsx": 1
+        },
+        "why": "Test only: puts the original offsetLeft back."
       }
     },
     "layer": "manganese"
