@@ -144,9 +144,17 @@ const LOADERS = ["ts", "tsx", "js", "jsx"] as const;
  */
 const NO_MACROS = false as unknown as Bun.MacroMap;
 
-/** `text` as bun's transpiler makes it, with `loader` and no macros. */
+/**
+ * `text` as bun's transpiler makes it, with `loader` and no macros. Dead code
+ * stays: the default browser target folds `process.browser` and `NODE_ENV`,
+ * and would drop a branch, and the macro call in it, that bun runs.
+ */
 const transpiled = (text: string, loader: (typeof LOADERS)[number]): string =>
-  new Bun.Transpiler({ loader, macro: NO_MACROS }).transformSync(text);
+  new Bun.Transpiler({
+    deadCodeElimination: false,
+    loader,
+    macro: NO_MACROS,
+  }).transformSync(text);
 
 /** Each use, by what it names, and how many of it `read` has beyond `had`. */
 const excess = (
