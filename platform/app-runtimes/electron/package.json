@@ -11,6 +11,7 @@
   "devDependencies": {
     "@cprussin/tsconfig": "catalog:",
     "@domicile-desktop/test-runner": "workspace:*",
+    "@domicile-desktop/test-support": "workspace:*",
     "@types/bun": "catalog:",
     "typescript": "catalog:"
   },
@@ -173,12 +174,6 @@
         },
         "why": "The node-module-hooks onLoad hook: loads each listed .js/.mjs script with its node:module imports pointed at domicile:node-module. The contents are the file's own text with only that specifier changed; it adds no code."
       },
-      "createNet(globalThis.WebSocket)": {
-        "files": {
-          "src/electron/net.test.ts": 1
-        },
-        "why": "Test: builds the net module on the runtime's own WebSocket, as main does, to test it. It runs only in this test."
-      },
       "default: fs": {
         "files": {
           "src/main.ts": 1
@@ -196,54 +191,6 @@
           "src/module-hooks.ts": 1
         },
         "why": "Escapes each listed script's path for the node-module-hooks onLoad filter. It only shapes the filter."
-      },
-      "expect.any(Function)": {
-        "files": {
-          "src/electron/page-events.test.ts": 2
-        },
-        "why": "Test only: a matcher that a value is a function; nothing is run."
-      },
-      "expect(() => boxWindow({}, windows())).toThrow(TypeError)": {
-        "files": {
-          "src/electron/message-boxes.test.ts": 1
-        },
-        "why": "Test: hands a built-in error constructor to bun:test's matcher, which only checks what the call throws against it. It runs only in this test."
-      },
-      "expect(() => child.setParentWindow(child)).toThrow(TypeError)": {
-        "files": {
-          "src/electron/page-calls.test.ts": 1
-        },
-        "why": "Test: hands a built-in error constructor to bun:test's matcher, which only checks what the call throws against it. It runs only in this test."
-      },
-      "expect(() => child.setParentWindow(parent)).toThrow(TypeError)": {
-        "files": {
-          "src/electron/page-calls.test.ts": 1
-        },
-        "why": "Test: hands a built-in error constructor to bun:test's matcher, which only checks what the call throws against it. It runs only in this test."
-      },
-      "expect(() => new BrowserWindow({ modal: true, parent })).toThrow(TypeError)": {
-        "files": {
-          "src/electron/page-calls.test.ts": 1
-        },
-        "why": "Test: hands a built-in error constructor to bun:test's matcher, which only checks what the call throws against it. It runs only in this test."
-      },
-      "expect(await failed).toBeInstanceOf(Error)": {
-        "files": {
-          "src/electron/net.test.ts": 1
-        },
-        "why": "Test: hands a built-in constructor to bun:test's matcher, which only checks the value's prototype chain against it. It runs only in this test."
-      },
-      "expect(error).toBeInstanceOf(Error)": {
-        "files": {
-          "src/electron/navigation.test.ts": 1
-        },
-        "why": "Test: hands a built-in constructor to bun:test's matcher, which only checks the value's prototype chain against it. It runs only in this test."
-      },
-      "expect(heard[0]?.[1]).toBeInstanceOf(Error)": {
-        "files": {
-          "src/electron/page-events.test.ts": 1
-        },
-        "why": "Test: hands a built-in constructor to bun:test's matcher, which only checks the value's prototype chain against it. It runs only in this test."
       },
       "Function.prototype": {
         "files": {
@@ -324,12 +271,6 @@
         },
         "why": "Puts the logging Proxy (see the new Proxy(parent, …) entry) under each stand-in prototype."
       },
-      "process.argv = [ \"electron\", \"--password-store=gnome-libsecret\", \"--hidden\", \"file.txt\", ]": {
-        "files": {
-          "src/electron/app.test.ts": 1
-        },
-        "why": "Test-only: a fixed argv for app.test.ts's command-line checks."
-      },
       "process.argv = [process.execPath, ...args]": {
         "files": {
           "src/main.ts": 1
@@ -341,12 +282,6 @@
           "src/utility-process-child.ts": 1
         },
         "why": "Gives a utilityProcess child the argv Electron would: the executable, the module it runs, then its arguments."
-      },
-      "process.argv = argv": {
-        "files": {
-          "src/electron/app.test.ts": 1
-        },
-        "why": "Test-only: sets the argv app.test.ts checks Electron's app reads."
       },
       "registerHooks: registerHooks: ReturnType<typeof createRegisterHooks>": {
         "files": {
@@ -365,12 +300,6 @@
           "src/module-hooks.ts": 1
         },
         "why": "The node-module-hooks plugin's setup, written out in its Bun.plugin call: a virtual domicile:node-module whose exports are node:module plus registerHooks (an object, not code), and an onLoad hook for each listed script, kept only if it is a .js or .mjs path (copied to plain strings first), whose contents are the file's own text with only its node:module specifier changed."
-      },
-      "spyOn(console, \"error\")": {
-        "files": {
-          "src/electron/safe-storage.test.ts": 1
-        },
-        "why": "Test: bun:test's spyOn swaps console.error for a mock to check or silence what is logged, and restores it after. It runs only in this test."
       },
       "WITH_HOOKS: WITH_HOOKS = \"domicile:node-module\"": {
         "files": {

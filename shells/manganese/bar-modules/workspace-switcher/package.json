@@ -34,20 +34,6 @@
   "license": "MIT",
   "name": "@domicile-desktop/manganese-bar-module-workspace-switcher",
   "policy": {
-    "eval": {
-      "Object.defineProperty(HTMLElement.prototype, \"offsetLeft\", { ...offsetLeft, get(this: HTMLElement) { reads.push(this.tagName); return get.call(this); }, })": {
-        "files": {
-          "src/Workspaces.test.tsx": 1
-        },
-        "why": "Test only: wraps offsetLeft's getter to record which elements read it."
-      },
-      "Object.defineProperty(HTMLElement.prototype, \"offsetLeft\", offsetLeft)": {
-        "files": {
-          "src/Workspaces.test.tsx": 1
-        },
-        "why": "Test only: puts the original offsetLeft back."
-      }
-    },
     "layer": "manganese"
   },
   "private": false,

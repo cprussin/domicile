@@ -94,35 +94,7 @@
   "license": "MIT",
   "name": "@domicile-desktop/manganese",
   "policy": {
-    "layer": "app",
-    "globals": {
-      "view: View = globalThis": {
-        "files": {
-          "src/shader-effects/useDevicePixelRatio.ts": 1
-        },
-        "why": "useDevicePixelRatio defaults its view to the page's window, to read devicePixelRatio and watch it change with matchMedia."
-      }
-    },
-    "eval": {
-      "Element.prototype": {
-        "files": {
-          "src/Shell.test.tsx": 1
-        },
-        "why": "Test only: keeps the original getAnimations to put it back."
-      },
-      "Element.prototype.getAnimations": {
-        "files": {
-          "src/Shell.test.tsx": 2
-        },
-        "why": "Test only: stubs getAnimations with a fixed list, then puts the original back."
-      },
-      "spyOn(console, \"error\")": {
-        "files": {
-          "src/shader-effects/useShaderEffects.test.ts": 2
-        },
-        "why": "Test: bun:test's spyOn swaps console.error for a mock to check or silence what is logged, and restores it after. It runs only in this test."
-      }
-    }
+    "layer": "app"
   },
   "private": false,
   "productName": "domicile-shell-manganese",
