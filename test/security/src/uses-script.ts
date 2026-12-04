@@ -3159,7 +3159,8 @@ const keepsModuleSyntax = (statement: Node | undefined): boolean => {
     case "ExportDefaultDeclaration":
       return (
         declaration !== undefined &&
-        declaration.type !== "Identifier" &&
+        // `export default (T as any)` of a type is dropped as `T` is.
+        unwrap(declaration)?.type !== "Identifier" &&
         !TYPE_ONLY.has(declaration.type) &&
         declaration.type !== "TSDeclareFunction" &&
         !(

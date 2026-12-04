@@ -184,6 +184,12 @@ describe(scriptUses, () => {
       ["a.ts", "interface T {} export default T;"],
       ["a.ts", "export function f(): void;"],
       ["a.tsx", "export default function f(): void;"],
+      ["a.ts", "type T = 1; export default (T);"],
+      ["a.ts", "type T = 1; export default T as any;"],
+      ["a.ts", "type T = 1; export default T!;"],
+      ["a.ts", "type T = 1; export default <any>T;"],
+      ["a.ts", "type T = 1; export default T satisfies any;"],
+      ["a.ts", "type T<X> = X; export default T<number>;"],
     ] as const) {
       expect(
         read(
