@@ -140,6 +140,24 @@ describe("supplyChainFindings", () => {
     ).toEqual(["build-script c/Cargo.toml", "build-script d/build.rs"]);
   });
 
+  it("flags a dependency renamed in Cargo.toml", () => {
+    expect(
+      flagged([
+        {
+          after:
+            '[package]\nname = "c"\n[target.x.dependencies]\nharmless = { package = "libc", version = "0.2" }\n',
+          before: '[package]\nname = "c"\n',
+          path: "c/Cargo.toml",
+        },
+        {
+          after: '[dependencies]\nlibc = "0.2.1"\n',
+          before: '[dependencies]\nlibc = "0.2"\n',
+          path: "d/Cargo.toml",
+        },
+      ]),
+    ).toEqual(["crate-rename c/Cargo.toml"]);
+  });
+
   it("flags a flake input that is new or comes from somewhere else", () => {
     const lock = (nodes: Record<string, unknown>) =>
       json({ nodes: { root: {}, ...nodes } });
