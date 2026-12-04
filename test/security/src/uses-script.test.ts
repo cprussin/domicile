@@ -576,6 +576,14 @@ describe(scriptUses, () => {
       "class B {} B = function () { return pick(img, k); }; class C extends B {} img.go = new C();",
       'function f() { class P { [(img.go = this, "x")] = 1; } } f.call(pick(img, k));',
       "img.go = requestAnimationFrame(f);",
+      // A write through a TS wrapper, a decorator that replaces the class, a
+      // field decorator's `this`, and a base that returns an element.
+      "class C {} [C as any] = [function () { return pick(img, k); }]; img.go = new C();",
+      "class C {} ({ a: C! } = o); img.go = new C();",
+      "function f() {} [f as any] = [pick(img, k)]; img.go = f;",
+      "@((t) => function () { return pick(img, k); }) class C {} img.go = new C();",
+      "function f() { class P { @((img.go = this, (t) => t)) q = 1; } } f.call(pick(img, k));",
+      "class A { constructor() { return img; } } class B extends A { f = (this.go = pick(this, k)); } new B();",
     ]) {
       expect({ line, uses: each(line) }).toEqual({ line, uses: ["network"] });
     }
@@ -603,10 +611,19 @@ describe(scriptUses, () => {
   });
 
   it("reads a write over a global the store rule trusts as eval", () => {
-    for (const name of ["CSSStyleSheet", "encodeURI", "decodeURI"]) {
-      expect(
-        read(`globalThis.${name} = f;`).some((use) => use.startsWith("eval")),
-      ).toBe(true);
+    for (const line of [
+      "globalThis.CSSStyleSheet = f;",
+      "globalThis.encodeURI = f;",
+      "globalThis.decodeURI = f;",
+      // A binding of the name in another scope doesn't make it local here.
+      "function g(Map) {} Map = f;",
+      "try {} catch (JSON) {} JSON.parse = f;",
+      "{ const encodeURI = 1; } encodeURI = f;",
+    ]) {
+      expect({
+        eval: read(line).some((use) => use.startsWith("eval")),
+        line,
+      }).toEqual({ eval: true, line });
     }
   });
 

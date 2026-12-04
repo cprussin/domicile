@@ -3736,7 +3736,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
       const name = nameOf(base);
       const from = file.imports.get(name);
       return from === undefined
-        ? !bound.has(name) && SHARED.has(name)
+        ? !isLocal(base) && SHARED.has(name)
         : isBuiltinModule(from.source);
     } else if (base?.type === "ImportExpression") {
       return isBuiltinModule(stringOf(child(base, "source")) ?? "");
@@ -4363,7 +4363,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
         if (
           node.type === "Identifier" &&
           isChanged(place) &&
-          !bound.has(nameOf(node)) &&
+          !isLocal(node) &&
           !file.imports.has(nameOf(node)) &&
           SHARED.has(nameOf(node))
         ) {
@@ -5230,7 +5230,8 @@ const localReferences = (
       inner = [...scopes, new Set(own === undefined ? [] : [own])];
     } else if (
       node.type === "Identifier" &&
-      isReference(place) &&
+      // A pattern's target too: `const { process } = o` binds a local.
+      (isReference(place) || isChanged(place)) &&
       scopes.some((scope) => scope.has(nameOf(node)))
     ) {
       locals.add(node);
@@ -5479,6 +5480,13 @@ const patternNames = (node: Node | undefined): string[] => {
       return patternNames(child(node, "left"));
     case "TSParameterProperty":
       return patternNames(child(node, "parameter"));
+    case "TSAsExpression":
+    case "TSSatisfiesExpression":
+    case "TSNonNullExpression":
+    case "TSTypeAssertion":
+    case "ParenthesizedExpression":
+      // `[C as any] = …`, `({ a: C! } = …)`: still a write to `C`.
+      return patternNames(child(node, "expression"));
     default:
       return [];
   }
@@ -5511,7 +5519,12 @@ const plainBases = (
     if (node.type === "ClassDeclaration") {
       const name = stringField(child(node, "id"), "name") ?? "";
       classes.set(name, node);
-      declared.set(name, (declared.get(name) ?? 0) + 1);
+      // A decorator can replace the class with anything: never `once`.
+      declared.set(
+        name,
+        (declared.get(name) ?? 0) +
+          (children(node, "decorators").length > 0 ? 2 : 1),
+      );
     }
     walkChildren(node, place, gather);
   };
@@ -5557,7 +5570,19 @@ const instanceThis = (
   reassigned: ReadonlySet<string>,
 ): ReadonlySet<Node> => {
   const found = new Set<Node>();
-  const { plain } = plainBases(program, imports, bindings, reassigned);
+  const { classes, plain } = plainBases(program, imports, bindings, reassigned);
+  const plainOwn = plainClasses(program, imports, bindings, reassigned);
+  // `this` in a derived class is what the base's constructor returned: a
+  // base of the file's own must return nothing, up the chain.
+  const plainThis = (node: Node): boolean => {
+    const base = unwrap(child(node, "superClass"));
+    return (
+      plain(base) &&
+      (base?.type !== "Identifier" ||
+        !classes.has(nameOf(base)) ||
+        plainOwn.has(nameOf(base)))
+    );
+  };
   const inside = (node: Node, place: Place, own: boolean): void => {
     if (node.type === "ThisExpression" && own) {
       found.add(node);
@@ -5568,7 +5593,11 @@ const instanceThis = (
       let nextOwn = own;
       if (isClass) {
         // Only the body: `extends`, a name and decorators run outside it.
-        nextOwn = nextPlace.key === "body" && plain(child(node, "superClass"));
+        nextOwn = nextPlace.key === "body" && plainThis(node);
+      } else if (nextPlace.key === "decorators") {
+        // A member's or parameter's decorator runs as the class is made,
+        // with the enclosing function's `this`.
+        nextOwn = false;
       } else if (nextPlace.key === "key" && node.computed === true) {
         // `[this.x] = 1`, `static [this.x]`: a key runs as the class is
         // made, with the enclosing function's `this`.
