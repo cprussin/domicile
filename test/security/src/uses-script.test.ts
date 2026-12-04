@@ -1247,6 +1247,7 @@ describe(scriptUses, () => {
           "process.off`x`;",
           'process.off!("x", f);',
           "process.loadEnvFile(f);",
+          'process.execArgv.push("-e", code);',
           'process.on("exit", f);',
           "process.exit(process.argv.length);",
           "const { species } = Symbol;",
@@ -1259,6 +1260,7 @@ describe(scriptUses, () => {
       "eval process.off`x`",
       "eval process.off!",
       "eval process.loadEnvFile",
+      "eval process.execArgv",
       "eval { species } = Symbol",
       "eval { Collator } = Intl",
     ]);
