@@ -2249,6 +2249,7 @@ source_set("unit_tests") {
     "//components/domicile/engine:broker_socket_unit_tests",
     "//components/domicile/engine:buffer_color_unit_tests",
     "//components/domicile/engine:event_queue_unit_tests",
+    "//components/domicile/engine:fence_waits_unit_tests",
     "//components/domicile/engine:probe_wait_unit_tests",
     "//components/domicile/engine:surface_alpha_unit_tests",
     "//components/domicile/engine:surface_crop_unit_tests",
