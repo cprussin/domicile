@@ -507,6 +507,36 @@ const isNative = (module: string): boolean =>
   (module.startsWith("bun:") && module !== "bun:test");
 /** The SDK's `processes` methods that start a program. */
 const STARTS = new Set(["launch", "run", "spawn"]);
+/** What starts a worker on a script, which is then code it runs. */
+const WORKERS = new Set(["SharedWorker", "Worker"]);
+/**
+ * A worker script that is a file of the package: a plain path relative to the
+ * file, with no scheme, host, `..`, backslash, space or control character,
+ * which a URL parser would otherwise clean up into another address.
+ */
+const RELATIVE_SCRIPT = /^(?:\.\/)?[\w@-][\w@.-]*(?:\/[\w@-][\w@.-]*)*$/u;
+/**
+ * The same from the site's root, which a service worker's script may be: the
+ * browser registers only one from the page's own origin.
+ */
+const ROOTED_SCRIPT = /^\/[\w@-][\w@.-]*(?:\/[\w@-][\w@.-]*)*$/u;
+/**
+ * Worker options that only describe it. Others can run code besides its
+ * script: Node's `eval` and `execArgv`, Bun's `preload`, `env` and `argv`.
+ */
+const WORKER_OPTIONS = new Set([
+  "credentials",
+  "name",
+  "resourceLimits",
+  "stderr",
+  "stdin",
+  "stdout",
+  "transferList",
+  "type",
+  "workerData",
+]);
+/** Globals that start code on a script, read only where they are called. */
+const SCRIPT_LOADERS = new Set(["SharedWorker", "Worker", "importScripts"]);
 /** Bun's members that reach the network. */
 const BUN_NETWORK = new Set(["connect", "listen", "serve", "udpSocket"]);
 
@@ -1024,6 +1054,32 @@ export const scriptUses = (
     ) {
       uses.push({ at: node.start, entry: source(node), key: "eval" });
     } else if (
+      node.type === "NewExpression" &&
+      workerOf(callee) !== undefined
+    ) {
+      file.counted.add(callee);
+      if (
+        !isFileScript(first) ||
+        !onlyFileOptions(children(node, "arguments")[1])
+      ) {
+        uses.push({ at: node.start, entry: source(node), key: "eval" });
+      }
+    } else if (named === "importScripts" && isGlobal(callee, path, named)) {
+      file.counted.add(callee);
+      if (
+        !children(node, "arguments").every((script) => isFileScript(script))
+      ) {
+        uses.push({ at: node.start, entry: source(node), key: "eval" });
+      }
+    } else if (
+      callee?.type === "MemberExpression" &&
+      memberName(callee) === "register" &&
+      pathOf(child(callee, "object"))?.at(-1) === "serviceWorker"
+    ) {
+      if (!isFileScript(first, ROOTED_SCRIPT)) {
+        uses.push({ at: node.start, entry: source(node), key: "eval" });
+      }
+    } else if (
       (named === "setTimeout" || named === "setInterval") &&
       global(named) &&
       (unwrap(first)?.type === "TemplateLiteral" ||
@@ -1231,6 +1287,17 @@ export const scriptUses = (
       });
     } else if (name === "processes" && !file.started.has(node)) {
       uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+    } else if (
+      SCRIPT_LOADERS.has(name) &&
+      !file.locals.has(node) &&
+      !onlyTypeOf(place)
+    ) {
+      // Called, it was read in `call`; anything else hands it on unread.
+      uses.push({
+        at: node.start,
+        entry: source(place.parent ?? node),
+        key: "eval",
+      });
     } else if (
       ALIASED.has(name) &&
       !file.locals.has(node) &&
@@ -1493,6 +1560,13 @@ export const scriptUses = (
     } else if (
       GLOBAL_OBJECTS.has(root) &&
       global(root) &&
+      SCRIPT_LOADERS.has(property ?? "") &&
+      !onlyTypeOf(place)
+    ) {
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
+    } else if (
+      GLOBAL_OBJECTS.has(root) &&
+      global(root) &&
       ALIASED.has(property ?? "") &&
       !memberOf &&
       !onlyTypeOf(place)
@@ -1643,6 +1717,84 @@ export const scriptUses = (
     }
   };
 
+  /**
+   * The worker `callee` makes, if it makes one: the global `Worker` or
+   * `SharedWorker` (`"web"`), or `worker_threads`' `Worker` (`"thread"`), by
+   * name or through its namespace.
+   */
+  const workerOf = (callee: Node | undefined): "thread" | "web" | undefined => {
+    const path = pathOf(callee) ?? [];
+    const [root = ""] = path;
+    const named =
+      GLOBAL_OBJECTS.has(root) && global(root) ? path.slice(1) : path;
+    const from = importOf(callee) ?? importOf(child(callee, "object"));
+    if (from !== undefined) {
+      return WORKER_THREADS.has(from.source) &&
+        (from.name === "Worker" ||
+          ((from.name === "*" || from.name === "default") &&
+            path.at(-1) === "Worker"))
+        ? "thread"
+        : undefined;
+    }
+    const [name = ""] = named;
+    return named.length === 1 &&
+      WORKERS.has(name) &&
+      (path[0] !== name || !isLocal(rootOf(callee)))
+      ? "web"
+      : undefined;
+  };
+
+  /**
+   * Whether `node` names a worker's script as a file of the package: a
+   * pinned relative path, or `import.meta.resolve("./w.js")` of a literal
+   * one. A string, so no prototype is read on the way, unlike a `URL` object
+   * whose `toString` any file can replace. Code in a `data:` or `blob:`
+   * address, one from another host, or one built at run time is code the
+   * reader can't see.
+   */
+  const isFileScript = (
+    node: Node | undefined,
+    alsoRooted?: RegExp,
+  ): boolean => {
+    const bare = unwrap(node);
+    const resolved =
+      bare?.type === "CallExpression" &&
+      pathOf(child(bare, "callee"))?.join(".") === "import.meta.resolve";
+    const [path, ...rest] = children(bare, "arguments");
+    // Only a literal, with no base: nothing else to change where it points.
+    const literal =
+      rest.length === 0 && path?.type === "Literal"
+        ? stringField(path, "value")
+        : undefined;
+    const address = resolved ? literal : stringOf(bare);
+    return (
+      address !== undefined &&
+      (RELATIVE_SCRIPT.test(address) || alsoRooted?.test(address) === true)
+    );
+  };
+
+  /**
+   * Whether `node`, a worker's options, is absent or an object of only
+   * `WORKER_OPTIONS`, each by a fixed key.
+   */
+  const onlyFileOptions = (node: Node | undefined): boolean => {
+    const bare = unwrap(node);
+    return (
+      bare === undefined ||
+      (bare.type === "ObjectExpression" &&
+        children(bare, "properties").every(
+          (property) =>
+            property?.type === "Property" &&
+            property.computed !== true &&
+            WORKER_OPTIONS.has(
+              stringField(child(property, "key"), "name") ??
+                stringOf(child(property, "key")) ??
+                "",
+            ),
+        ))
+    );
+  };
+
   /** Uses a `Bun.$` or imported `$` template makes. */
   const tagged = (node: Node) => {
     const tag = unwrap(child(node, "tag"));
@@ -1668,6 +1820,13 @@ export const scriptUses = (
       file.counted.add(tag);
     }
   };
+
+  /**
+   * Whether `node`, something written to, is reached from `import.meta`:
+   * `import.meta.resolve = …` would name a worker's script by anything.
+   */
+  const isMetaWrite = (node: Node | undefined): boolean =>
+    rootOf(node)?.type === "MetaProperty";
 
   /**
    * A string's text as built from parts: a template's or a `+` chain's, each
@@ -2291,6 +2450,23 @@ export const scriptUses = (
           entry: source(child(node, "object") ?? node),
           key: "eval",
         });
+        break;
+      case "AssignmentExpression":
+      case "ForInStatement":
+      case "ForOfStatement":
+        if (targetsOf(child(node, "left")).some(isMetaWrite)) {
+          uses.push({ at: node.start, entry: source(node), key: "eval" });
+        }
+        break;
+      case "UpdateExpression":
+      case "UnaryExpression":
+        if (
+          (node.type === "UpdateExpression" ||
+            stringField(node, "operator") === "delete") &&
+          isMetaWrite(child(node, "argument"))
+        ) {
+          uses.push({ at: node.start, entry: source(node), key: "eval" });
+        }
         break;
       case "TaggedTemplateExpression":
         tagged(node);
@@ -3024,13 +3200,41 @@ const readFile = (program: Node, path: string): FileFacts => {
 };
 
 /** Nodes that start a scope of their own for `let`, `const` and `class`. */
-const BLOCKS = new Set(["BlockStatement", "StaticBlock", "SwitchStatement"]);
+const BLOCKS = new Set([
+  "BlockStatement",
+  "StaticBlock",
+  "SwitchStatement",
+  "TSModuleBlock",
+]);
 /** Nodes that start a function's scope, which `var` is bound in. */
 const FUNCTIONS = new Set([
   "ArrowFunctionExpression",
   "FunctionDeclaration",
   "FunctionExpression",
 ]);
+/** The targets a pattern or an assignment's left side writes. */
+const targetsOf = (node: Node | undefined): (Node | undefined)[] => {
+  const bare = unwrap(node);
+  switch (bare?.type) {
+    case "ObjectPattern":
+      return children(bare, "properties").flatMap((property) =>
+        targetsOf(
+          property?.type === "RestElement"
+            ? child(property, "argument")
+            : child(property, "value"),
+        ),
+      );
+    case "ArrayPattern":
+      return children(bare, "elements").flatMap(targetsOf);
+    case "RestElement":
+      return targetsOf(child(bare, "argument"));
+    case "AssignmentPattern":
+      return targetsOf(child(bare, "left"));
+    default:
+      return [bare];
+  }
+};
+
 /** Loops whose head can bind a name for the loop. */
 const LOOPS = new Set(["ForInStatement", "ForOfStatement", "ForStatement"]);
 
@@ -3288,7 +3492,9 @@ const lexical = (statements: readonly (Node | undefined)[]): string[] =>
     if (
       declaration?.type === "FunctionDeclaration" ||
       declaration?.type === "ClassDeclaration" ||
-      declaration?.type === "TSEnumDeclaration"
+      declaration?.type === "TSEnumDeclaration" ||
+      declaration?.type === "TSImportEqualsDeclaration" ||
+      declaration?.type === "TSModuleDeclaration"
     ) {
       const name = stringField(child(declaration, "id"), "name");
       return name === undefined ? [] : [name];
