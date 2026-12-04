@@ -386,7 +386,7 @@ const PLAIN_SPECIFIER =
  * a path, or a package's path that climbs out of the package with `.` or
  * `..`.
  */
-const LEAVES = /(?:^|\/)node_modules(?:\/|$)|^[^.][^]*?\/\.\.?(?:\/|$)/u;
+const LEAVES = /(?:^|\/)node_modules(?:\/|$)|^[^.].*?\/\.\.?(?:\/|$)/u;
 /**
  * A worker's `importScripts` path that names a script in this file's folder
  * or under it, which the gate reads as a script: no scheme, no absolute
@@ -413,7 +413,9 @@ const reachesUncounted = (
   const reaches = (file: string) =>
     [file, `${file}/`, `${file}.js`].some(isUncounted);
   if (module.startsWith(".")) {
-    return reaches(posix.normalize(posix.join(posix.dirname(path), module)));
+    const target = posix.normalize(posix.join(posix.dirname(path), module));
+    // Above the repository: a file anywhere, which nothing reads.
+    return target === ".." || target.startsWith("../") || reaches(target);
   }
   const name = module
     .split("/")
@@ -1688,6 +1690,9 @@ export const scriptUses = (
         builtString(children(node, "arguments")[1]))
     ) {
       uses.push({ at: node.start, entry: source(node), key: "globals" });
+    } else if (/^import\.meta\.glob/u.test(named)) {
+      // Vite's glob import: each file it matches is bundled and run.
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
     } else if (
       LOADERS.has(named) &&
       isGlobal(callee, path, named.split(".")[0] ?? "")

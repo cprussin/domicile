@@ -736,6 +736,11 @@ describe(scriptUses, () => {
       'import "../../../node_modules/test-support/src/n";',
       'export * from "../../../node_modules/.bin/../test-support/src/n";',
       'import "node_modules/y";',
+      // Above the repository: a file anywhere.
+      'import "../../../../outside/x";',
+      // Vite bundles each file a glob matches.
+      'export const m = import.meta.glob("./tests/*.ts", { eager: true });',
+      'export const m = import.meta.globEager("./*.ts");',
     ]) {
       expect({ line, uses: evals(line, "platform/x/src/w.ts").length }).toEqual(
         {
@@ -1185,6 +1190,7 @@ describe(scriptUses, () => {
           'import a from "../a/b.js";',
           'import c from "@scope/pkg/sub";',
         ].join("\n"),
+        "pkg/src/a.ts",
       ),
     ).toEqual([]);
   });
