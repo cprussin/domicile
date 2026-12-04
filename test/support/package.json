@@ -51,11 +51,23 @@
       },
       "HTMLElement.prototype": {
         "files": {
-          "src/popup-layout.ts": 3
+          "src/popup-layout.ts": 1
         },
-        "why": "Test support: drawPopups gives popups a fixed size through getBoundingClientRect, offsetHeight and offsetWidth on every element, and undrawPopups puts the saved descriptors back."
+        "why": "Test support: the prototype inside undrawPopups' `delete (HTMLElement.prototype as Partial<HTMLElement>).getBoundingClientRect`, which drops drawPopups' override."
       },
-      "Node.prototype": {
+      "Object.defineProperties(HTMLElement.prototype, { getBoundingClientRect: { configurable: true, value(this: HTMLElement) { return isPopup(this) ? DOMRect.fromRect({ ...size, x: 0, y: 0 }) : elementRect.call(this); }, }, offsetHeight: { configurable: true, get(this: HTMLElement) { return isPopup(this) ? size.height : 0; }, }, offsetWidth: { configurable: true, get(this: HTMLElement) { return isPopup(this) ? size.width : 0; }, }, })": {
+        "files": {
+          "src/popup-layout.ts": 1
+        },
+        "why": "Test support: drawPopups gives popups a fixed size through getBoundingClientRect, offsetHeight and offsetWidth on every element."
+      },
+      "Object.defineProperties(HTMLElement.prototype, unpatched)": {
+        "files": {
+          "src/popup-layout.ts": 1
+        },
+        "why": "Test support: undrawPopups puts the descriptors it saved back."
+      },
+      "Object.defineProperty(Node.prototype, INSPECT_CUSTOM, { configurable: true, // Not an arrow function: the protocol passes the node as `this`. value: function inspectNode(this: Node) { return describeNode(this); }, writable: true, })": {
         "files": {
           "src/node-inspection.ts": 1
         },

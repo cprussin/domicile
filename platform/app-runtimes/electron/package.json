@@ -216,6 +216,12 @@
         },
         "why": "Hands the Electron stand-in classes' prototypes (BaseWindow, BrowserWindow, WebContents and the like, listed in main.ts) to completeInstances, which adds the members Electron has that they lack. None is in the global object's prototype chain. Main process."
       },
+      "new Proxy(parent, logging(type))": {
+        "files": {
+          "src/electron/complete.ts": 1
+        },
+        "why": "Wraps the first parent past the stand-ins in a Proxy that logs a read of a member Electron's typings don't list and reads on; it runs nothing it is given. Put under the stand-in by Object.setPrototypeOf."
+      },
       "Object.assign(process, { parentPort, type: \"utility\" })": {
         "files": {
           "src/utility-process-child.ts": 1
@@ -234,23 +240,23 @@
         },
         "why": "The same, for Menu, MenuItem, NativeImage and Session, whose prototypes main.ts reaches through one instance of each."
       },
-      "Object.getPrototypeOf(object)": {
-        "files": {
-          "src/electron/complete.ts": 1
-        },
-        "why": "classOf's first step up an object's prototype chain, to name its class in the log line; it reads and compares, and writes nothing."
-      },
-      "Object.getPrototypeOf(proto)": {
-        "files": {
-          "src/electron/complete.ts": 2
-        },
-        "why": "Reads a prototype's parent: once in completeInstances, to find where a stand-in's chain leaves the stand-ins and put a logging Proxy of that parent in between, and once in classOf, to walk an object's chain and name its class in the log line. The Proxy only logs and reads on; it runs nothing it is given."
-      },
       "Object.setPrototypeOf": {
         "files": {
           "src/electron/complete.ts": 1
         },
-        "why": "Puts that logging Proxy under each stand-in prototype; see Object.getPrototypeOf(proto)."
+        "why": "Puts the logging Proxy (see new Proxy(parent, logging(type))) under each stand-in prototype."
+      },
+      "types.get(link)": {
+        "files": {
+          "src/electron/complete.ts": 1
+        },
+        "why": "classOf looks each prototype up an object's chain in the types map, to name its class in the log line; it reads, and writes nothing."
+      },
+      "types.has(parent)": {
+        "files": {
+          "src/electron/complete.ts": 1
+        },
+        "why": "Checks whether a stand-in prototype's parent is itself a stand-in, as a key of the types map; it reads, and writes nothing."
       },
       "Window.prototype": {
         "files": {

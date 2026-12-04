@@ -52,11 +52,17 @@
   "name": "@domicile-desktop/manganese-bar-module-tray",
   "policy": {
     "eval": {
-      "HTMLElement.prototype": {
+      "Object.defineProperties(HTMLElement.prototype, { contentHeight: { configurable: true, value: 0 }, contentWidth: { configurable: true, value: 0 }, loading: { configurable: true, value: false }, })": {
         "files": {
-          "src/extensions/ExtensionAction.test.tsx": 2
+          "src/extensions/ExtensionAction.test.tsx": 1
         },
-        "why": "Test only: gives every element the engine view's contentHeight, contentWidth and loading, and deletes them after each test."
+        "why": "Test only: gives every element the engine view's contentHeight, contentWidth and loading as plain values, as a fresh view has them."
+      },
+      "Reflect.deleteProperty(HTMLElement.prototype, name)": {
+        "files": {
+          "src/extensions/ExtensionAction.test.tsx": 1
+        },
+        "why": "Test only: deletes the view state (contentHeight, contentWidth, loading) a test gave every element."
       }
     },
     "layer": "manganese",

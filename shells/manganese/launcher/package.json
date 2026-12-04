@@ -54,11 +54,11 @@
   "name": "@domicile-desktop/manganese-launcher",
   "policy": {
     "eval": {
-      "Element.prototype": {
+      "spyOn( Element.prototype, \"scrollIntoView\", )": {
         "files": {
           "src/Launcher.test.tsx": 1
         },
-        "why": "Test only: spyOn(Element.prototype, \"scrollIntoView\") records which row scrolled into view."
+        "why": "Test only: records which row scrolled into view."
       }
     },
     "layer": "manganese"
