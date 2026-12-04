@@ -267,11 +267,12 @@ export const scriptUses = (path: string, text: string): Use[] => {
     );
   }
   const file = readFile(program, path);
-  // A JSX pragma, a comment naming `jsx` or `jsxImportSource` after an at
-  // sign, changes the code Bun emits (to `eval`, or an import of a `data:`
-  // URL) from a comment the reader never reads as code.
+  // A pragma, a comment naming `jsx`, `jsxImportSource` or `bun` after an
+  // at sign, changes the code Bun emits or how it runs it (`eval` as the JSX
+  // factory, an import of a `data:` URL, a CommonJS wrapper handed the real
+  // `require`) from a comment the reader never reads as code.
   const uses: Use[] = comments.flatMap((comment) =>
-    [...comment.value.matchAll(/@jsx\w*[^\S\n]*\S*/gu)].map(
+    [...comment.value.matchAll(/@(?:jsx\w*|bun\b)[^\S\n]*\S*/gu)].map(
       (match): Use => ({
         at: comment.start + 2 + match.index,
         entry: collapsed(match[0]),
@@ -834,7 +835,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
       !(
         memberOf &&
         place.parent !== undefined &&
-        ["name", "prototype"].includes(memberName(place.parent) ?? "")
+        memberName(place.parent) === "prototype"
       ) &&
       !onlyCompared(place)
     ) {
@@ -1016,9 +1017,17 @@ export const scriptUses = (path: string, text: string): Use[] => {
         // `{ k: "constructor" }`. Only a key written out, or a comparison,
         // is passed.
         const text = plainText(node);
+        const regex = node.regex;
+        const pattern =
+          typeof regex === "object" &&
+          regex !== null &&
+          "pattern" in regex &&
+          typeof regex.pattern === "string"
+            ? regex.pattern
+            : "";
         if (
-          (text === "constructor" || text === "caller") &&
-          !isWrittenKey(place) &&
+          (spellsFunction(text ?? "") || holdsSpelling(pattern)) &&
+          !isConstructorKey(place) &&
           !onlyCompared(place) &&
           !(place.parent?.type === "SwitchCase" && place.key === "test") &&
           !(
@@ -1078,8 +1087,35 @@ export const scriptUses = (path: string, text: string): Use[] => {
         }
         break;
       case "Identifier":
-        if (isReference(place)) {
+      case "JSXIdentifier":
+      case "JSXText":
+        if (node.type === "Identifier" && isReference(place)) {
           reference(node, place);
+        }
+        if (
+          (node.type === "JSXText"
+            ? holdsSpelling(stringField(node, "value") ?? "")
+            : spellsFunction(nameOf(node))) &&
+          !isConstructorKey(place) &&
+          !(
+            place.parent?.type === "MemberExpression" &&
+            place.key === "property" &&
+            place.parent.computed !== true
+          ) &&
+          !(
+            place.parent?.type === "Property" &&
+            place.grand?.type === "ObjectPattern" &&
+            place.key === "key"
+          )
+        ) {
+          // `enum E { constructor }`, `function caller() {}` then
+          // `fn[caller.name]`, `{ constructor: 0 }` then `Object.keys`, or
+          // `<constructor />`: the name, as a string, wherever it's written.
+          uses.push({
+            at: node.start,
+            entry: source(place.parent ?? node),
+            key: "eval",
+          });
         }
         break;
       case "Property":
@@ -1128,18 +1164,25 @@ const plainText = (node: Node): string | undefined => {
 };
 
 /**
- * Whether a literal at `place` is a key written out: `{ "constructor": 1 }`
- * or a class's `"constructor"() {}`. A pattern's key is read where the
- * pattern is.
+ * Whether `text` spells `Function`'s way in: a function's `constructor`, or
+ * its `caller` (CommonJS's wrapper, with its `require`). Compared, so the
+ * reader's own source holds no such name as data.
  */
-const isWrittenKey = ({ key, parent }: Place): boolean =>
+const spellsFunction = (text: string): boolean =>
+  text === "caller" || text === "constructor";
+
+/** Whether any word of `text` spells `Function`'s way in. */
+const holdsSpelling = (text: string): boolean =>
+  text.split(/\b/u).some(spellsFunction);
+
+/**
+ * Whether a name or literal at `place` is a class's own constructor's key,
+ * `constructor() {}` or `"constructor"() {}`, which names no value.
+ */
+const isConstructorKey = ({ key, parent }: Place): boolean =>
   key === "key" &&
-  parent?.computed !== true &&
-  (parent?.type === "Property" ||
-    parent?.type === "MethodDefinition" ||
-    parent?.type === "PropertyDefinition" ||
-    parent?.type === "TSPropertySignature" ||
-    parent?.type === "TSMethodSignature");
+  parent?.type === "MethodDefinition" &&
+  stringField(parent, "kind") === "constructor";
 
 /** Whether an identifier at `place` is read as a value, not a name or type. */
 const isReference = ({ grand, key, parent }: Place): boolean => {
@@ -1485,21 +1528,18 @@ const MODULE_SYNTAX = new Set([
 ]);
 
 /**
- * Whether `statement` makes Bun run its file as a module. A type-only import
- * doesn't: TypeScript erases it, and Bun runs the rest as CommonJS.
+ * Whether `statement` makes Bun run its file as a module: an export, or an
+ * import for its side effects alone. An import that binds names doesn't:
+ * Bun drops it when its names are unused or only types, and runs the rest
+ * as CommonJS, so the reader assumes it does.
  */
-const isModuleSyntax = (statement: Node | undefined): boolean => {
-  const specifiers = children(statement, "specifiers");
-  return (
-    MODULE_SYNTAX.has(statement?.type ?? "") &&
-    !(
-      statement?.type === "ImportDeclaration" &&
-      (statement.importKind === "type" ||
-        (specifiers.length > 0 &&
-          specifiers.every((specifier) => specifier?.importKind === "type")))
-    )
+const isModuleSyntax = (statement: Node | undefined): boolean =>
+  MODULE_SYNTAX.has(statement?.type ?? "") &&
+  !(
+    statement?.type === "ImportDeclaration" &&
+    (statement.importKind === "type" ||
+      children(statement, "specifiers").length > 0)
   );
-};
 
 /** Whether `body`'s directives include `"use strict"`. */
 const strictBody = (body: Node | undefined): boolean =>
