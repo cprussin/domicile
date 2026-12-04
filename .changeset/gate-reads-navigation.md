@@ -1,4 +1,4 @@
 ---
 ---
 
-The security gate now reads this as a use its package's policy must list: Read loading an address by src, href, location or window.open as the network.
+The security gate now reads loading an address or HTML it can't pin as the network: `src`, `href` and their kin however they are set, any window's `location`, `open`, `navigation.navigate`, the SDK's `browser.open`, `openPrivate` and `openApp`, and HTML set or parsed from a string.
