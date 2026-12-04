@@ -40,6 +40,12 @@
   "policy": {
     "clusterReason": "What a launcher knows of the desk's applications: which are installed and how each is drawn, how one is found by a query, and which the launcher leaves out.",
     "layer": "system",
+    "network": {
+      "files": {
+        "src/favicon.ts": 1
+      },
+      "why": "Parses a fetched site's page as HTML (favicon.ts) only to read its icon links; the parsed document is never shown, so nothing in it loads."
+    },
     "programs": {
       "curl": {
         "files": {

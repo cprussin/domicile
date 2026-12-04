@@ -33,7 +33,22 @@
   "license": "MIT",
   "name": "@domicile-desktop/app-history",
   "policy": {
+    "globals": {
+      "window": {
+        "files": {
+          "src/browser.ts": 1
+        },
+        "why": "browser.ts defaults its page to the real document and window, to follow their focus and visibility; it only adds and removes a focus listener on the window."
+      }
+    },
     "layer": "app",
+    "network": {
+      "files": {
+        "src/App.tsx": 1,
+        "src/useHistory.ts": 1
+      },
+      "why": "The app's Browser (browser.ts), handed to App and useHistory as browser, opens a visited page in a new browser window (openInNewWindow), where the engine loads it under its own network rules."
+    },
     "programs": {
       "domicile-app-host": {
         "files": {

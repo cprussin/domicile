@@ -337,14 +337,24 @@
     },
     "network": {
       "files": {
-        "src/desktop/effects.ts": 1
+        "src/desktop/browser.ts": 3,
+        "src/desktop/effects.ts": 1,
+        "src/fake-host.ts": 1
       },
-      "why": "Fetches the images a shader effect samples, from any URL the shell gives it."
+      "why": "Fetches the images a shader effect samples, from any URL the shell gives it, and browser.open, openPrivate and openApp hand the shell's address to the engine to open in a browser or app window (browser.ts: openBrowserWindow, openAppWindow, openPrivateBrowserWindow), where the page loads under the engine's own network rules. fake-host.ts, the tests' stand-in host, copies changed state onto its own state object, a write the reader can't pin."
     },
     "endpoints": {
       "https://json-schema.org/draft/2020-12/schema": {
         "kind": "not-fetched",
         "why": "The $schema id of the JSON Schemas the control protocol and config publish. Never fetched."
+      }
+    },
+    "eval": {
+      "Bun.build({ entrypoints: [ENTRY], format: \"esm\", minify: true, target: \"browser\", })": {
+        "files": {
+          "codegen/generate-engine-layer.ts": 1
+        },
+        "why": "Codegen only: bundles the SDK's layer.ts, minified, into the engine's domicile_layer.js; it runs no plugin and no macro, and nothing it bundles."
       }
     }
   },
