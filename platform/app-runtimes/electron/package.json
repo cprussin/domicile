@@ -161,17 +161,23 @@
         },
         "why": "Answers an app's import of electron, electron/main and original-fs with this runtime's own objects (loader \"object\"): no string is run as code."
       },
-      "Bun.plugin({ name: \"node-module-hooks\", setup: (build) => { const withHooks = { ...Module, registerHooks }; build.module(WITH_HOOKS, () => ({ exports: { ...withHooks, default: withHooks }, loader: \"object\", })); if (files.length > 0) { build.onLoad( { filter: new RegExp(`^(?:${files.map(escapeRegExp).join(\"|\")})$`) }, async ({ path }) => ({ contents: (await readFile(path, \"utf8\")).replace( /(from\\s*)([\"'])(?:node:)?module\\2/g, `$1$2${WITH_HOOKS}$2`, ), loader: \"js\", }), ); } }, })": {
+      "Bun.plugin({ name: \"node-module-hooks\", setup: (build) => { const withHooks = { ...Module, registerHooks }; build.module(WITH_HOOKS, () => ({ exports: { ...withHooks, default: withHooks }, loader: \"object\", })); // Only scripts, whatever the caller lists: a file loaded here runs as // JavaScript, so a `.txt` would run although nothing reads it as code. // Copied as plain strings first, so no object of the caller's answers // the check one way and the filter another. const scripts = Array.from(files, String).filter((file) => /\\.m?js$/.test(file), ); if (scripts.length > 0) { build.onLoad( { filter: new RegExp(`^(?:${scripts.map(escapeRegExp).join(\"|\")})$`), }, async ({ path }) => ({ contents: (await readFile(path, \"utf8\")).replace( /(from\\s*)([\"'])(?:node:)?module\\2/g, `$1$2${WITH_HOOKS}$2`, ), loader: \"js\", }), ); } }, })": {
         "files": {
           "src/module-hooks.ts": 1
         },
-        "why": "Registers the node-module-hooks plugin, written out in this call: a virtual domicile:node-module whose exports are node:module plus registerHooks (an object, not code), and an onLoad hook that loads each listed script with its node:module imports pointed there. The contents are the file's own text with only that specifier changed."
+        "why": "Registers the node-module-hooks plugin, written out in this call: a virtual domicile:node-module whose exports are node:module plus registerHooks (an object, not code), and an onLoad hook that loads each listed .js/.mjs script (copied to plain strings and filtered by extension here, whatever the caller passes) with its node:module imports pointed there. The contents are the file's own text with only that specifier changed."
       },
-      "build.onLoad( { filter: new RegExp(`^(?:${files.map(escapeRegExp).join(\"|\")})$`) }, async ({ path }) => ({ contents: (await readFile(path, \"utf8\")).replace( /(from\\s*)([\"'])(?:node:)?module\\2/g, `$1$2${WITH_HOOKS}$2`, ), loader: \"js\", }), )": {
+      "build.onLoad( { filter: new RegExp(`^(?:${scripts.map(escapeRegExp).join(\"|\")})$`), }, async ({ path }) => ({ contents: (await readFile(path, \"utf8\")).replace( /(from\\s*)([\"'])(?:node:)?module\\2/g, `$1$2${WITH_HOOKS}$2`, ), loader: \"js\", }), )": {
         "files": {
           "src/module-hooks.ts": 1
         },
-        "why": "Bun plugin hook for the app's main: loads each listed script that imports registerHooks from node:module with that import pointed at domicile:node-module instead. The contents it returns are the file's own text with only that specifier changed; it adds no code."
+        "why": "The node-module-hooks onLoad hook: loads each listed .js/.mjs script with its node:module imports pointed at domicile:node-module. The contents are the file's own text with only that specifier changed; it adds no code."
+      },
+      "default: fs": {
+        "files": {
+          "src/main.ts": 1
+        },
+        "why": "The electron plugin exports Node's own fs as the virtual original-fs module (loader object), as Electron gives its apps an fs without asar reading. The app's main already runs in this process with Node's modules."
       },
       "electron: electron: Record<string, unknown> = { app, autoUpdater: createAutoUpdater(), BaseWindow, BrowserView, BrowserWindow, ClipboardItem, clipboard: createClipboard({ run: runCommandSync }), contentTracing: createContentTracing(tmpdir), crashReporter: createCrashReporter(), desktopCapturer, dialog: createDialog({ askMessageBox: async (window, options) => { const over = boxWindow(window, BaseWindow); if (over === undefined) { // Electron shows it on its own; the engine shows boxes only // over a page. return unsupported( `${app.getName()} shows a message box before any of its windows has a page, which Domicile's engine can't show yet`, ); } return await messageBoxes.ask(over, options); }, choose: desktop.choose, chooseSync: desktop.chooseSync, isDirectory: (path) => statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false, printError: (text) => { // Electron's error box on a desktop with no dialog for it. say(Priority.Error, text); }, }), globalShortcut: createGlobalShortcut(warn), ImageView, ipcMain, Menu, MenuItem, MessageChannelMain, MessagePortMain, Notification: createNotification(desktop.notifications, { appId: pkg.appId, name: app.getName(), }), nativeImage, nativeTheme, net: createNet(WebSocket), netLog: createNetLog(), powerMonitor: createPowerMonitor( desktopState.statuses, idleSeconds, connectLoginManager(pkg.productName), ), powerSaveBlocker: createPowerSaveBlocker(() => { const inhibitor = Bun.spawn( [\"domicile\", \"inhibit-idle\", \"--\", \"sleep\", \"infinity\"], { stdio: [\"ignore\", \"ignore\", \"inherit\"] }, ); return { stop: () => inhibitor.kill() }; }), protocol: { ...session.defaultSession.protocol, registerSchemesAsPrivileged: createSchemeRegistration({ app: pkg.name, recordPath: join( env.XDG_STATE_HOME ?? join(home, \".local/state\"), \"domicile/electron-schemes.json\", ), refuse: unsupported, registered: engine.schemes, }), }, safeStorage: createSafeStorage({ backend: () => selectBackend( app.commandLine.getSwitchValue(\"password-store\"), env.XDG_CURRENT_DESKTOP, (why) => unsupported(`${pkg.productName} ${why}`), ), password: () => desktop.safeStoragePassword(app.getName()), }), screen: createScreen(listDisplays, desktopState.displays), session, shell: createShell(runCommand, { ringBell: () => ringBell(waylandSocket(env)), trash: createTrash({ homeTrash: join( env.XDG_DATA_HOME ?? join(home, \".local/share\"), \"Trash\", ), now: () => new Date(), uid: userInfo().uid, }), }), systemPreferences, TouchBar, Tray: createTray({ connect: desktop.connect, menus: { click, model }, name: app.getName, }), utilityProcess: createUtilityProcess( appEvents.childProcessGone, moduleHooks, ), View, WebContentsView, WebSocket, webContents, webFrameMain, }": {
         "files": {
@@ -201,7 +207,7 @@
         "files": {
           "src/module-hooks.ts": 1
         },
-        "why": "The node-module-hooks plugin's list of scripts to load through it: it only shapes the onLoad filter. What it loads is each file's own text."
+        "why": "The node-module-hooks plugin's list of scripts to load through it. Setup copies it to plain strings and keeps only .js/.mjs paths, so it only picks which script files load through the hook; each loads as its own text."
       },
       "import(modulePath)": {
         "files": {
@@ -223,8 +229,8 @@
       },
       "Module as unknown": {
         "files": {
-          "src/main.ts": 1,
-          "src/utility-process-child.ts": 1
+          "src/main.ts": 2,
+          "src/utility-process-child.ts": 2
         },
         "why": "Hands Node's module loader to createRegisterHooks (module-hooks.ts), so an app's require('electron') and its other imports resolve to this runtime, in the main process (main.ts) and in a utility process (utility-process-child.ts)."
       },
@@ -306,11 +312,11 @@
         },
         "why": "The electron plugin's setup, written out here: maps electron, electron/main and original-fs to virtual modules whose exports are objects (Electron's API and Node's fs), never code from a string."
       },
-      "setup: (build) => { const withHooks = { ...Module, registerHooks }; build.module(WITH_HOOKS, () => ({ exports: { ...withHooks, default: withHooks }, loader: \"object\", })); if (files.length > 0) { build.onLoad( { filter: new RegExp(`^(?:${files.map(escapeRegExp).join(\"|\")})$`) }, async ({ path }) => ({ contents: (await readFile(path, \"utf8\")).replace( /(from\\s*)([\"'])(?:node:)?module\\2/g, `$1$2${WITH_HOOKS}$2`, ), loader: \"js\", }), ); } }": {
+      "setup: (build) => { const withHooks = { ...Module, registerHooks }; build.module(WITH_HOOKS, () => ({ exports: { ...withHooks, default: withHooks }, loader: \"object\", })); // Only scripts, whatever the caller lists: a file loaded here runs as // JavaScript, so a `.txt` would run although nothing reads it as code. // Copied as plain strings first, so no object of the caller's answers // the check one way and the filter another. const scripts = Array.from(files, String).filter((file) => /\\.m?js$/.test(file), ); if (scripts.length > 0) { build.onLoad( { filter: new RegExp(`^(?:${scripts.map(escapeRegExp).join(\"|\")})$`), }, async ({ path }) => ({ contents: (await readFile(path, \"utf8\")).replace( /(from\\s*)([\"'])(?:node:)?module\\2/g, `$1$2${WITH_HOOKS}$2`, ), loader: \"js\", }), ); } }": {
         "files": {
           "src/module-hooks.ts": 1
         },
-        "why": "The node-module-hooks plugin's setup, written out here: a virtual domicile:node-module whose exports are node:module plus registerHooks (an object, not code), and the onLoad hook that points listed scripts' node:module imports at it."
+        "why": "The node-module-hooks plugin's setup, written out in its Bun.plugin call: a virtual domicile:node-module whose exports are node:module plus registerHooks (an object, not code), and an onLoad hook for each listed script, kept only if it is a .js or .mjs path (copied to plain strings first), whose contents are the file's own text with only its node:module specifier changed."
       },
       "WITH_HOOKS: WITH_HOOKS = \"domicile:node-module\"": {
         "files": {

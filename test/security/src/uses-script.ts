@@ -134,10 +134,14 @@ type Place = {
  */
 const SHARED = new Set([
   "AbortController",
+  "AbortSignal",
+  "AggregateError",
   "Array",
   "ArrayBuffer",
   "Atomics",
   "BigInt",
+  "BigInt64Array",
+  "BigUint64Array",
   "Blob",
   "Boolean",
   "Buffer",
@@ -145,9 +149,21 @@ const SHARED = new Set([
   "DataView",
   "Date",
   "Error",
+  "EvalError",
+  "Event",
+  "EventTarget",
+  "File",
+  "FinalizationRegistry",
+  "Float32Array",
+  "Float64Array",
+  "FormData",
   "Function",
   "Headers",
+  "Int16Array",
+  "Int32Array",
+  "Int8Array",
   "Intl",
+  "Iterator",
   "JSON",
   "Map",
   "Math",
@@ -155,6 +171,9 @@ const SHARED = new Set([
   "Object",
   "Promise",
   "Proxy",
+  "RangeError",
+  "ReadableStream",
+  "ReferenceError",
   "Reflect",
   "RegExp",
   "Request",
@@ -163,21 +182,37 @@ const SHARED = new Set([
   "SharedArrayBuffer",
   "String",
   "Symbol",
+  "SyntaxError",
   "TextDecoder",
   "TextEncoder",
+  "TransformStream",
+  "TypeError",
+  "URIError",
   "URL",
   "URLSearchParams",
+  "Uint16Array",
+  "Uint32Array",
   "Uint8Array",
+  "Uint8ClampedArray",
   "WeakMap",
+  "WeakRef",
   "WeakSet",
   "WebAssembly",
+  "WebSocket",
+  "WritableStream",
   "atob",
   "btoa",
   "console",
+  "crypto",
   "decodeURIComponent",
   "encodeURIComponent",
   "escape",
   "fetch",
+  "isFinite",
+  "isNaN",
+  "parseFloat",
+  "parseInt",
+  "performance",
   "process",
   "queueMicrotask",
   "setImmediate",
@@ -2201,17 +2236,117 @@ export const scriptUses = (path: string, text: string): Use[] => {
     } else if (base?.type === "ImportExpression") {
       return isBuiltinModule(stringOf(child(base, "source")) ?? "");
     } else if (base?.type === "CallExpression") {
-      const callee = unwrap(child(base, "callee"));
-      const [first] = children(base, "arguments");
-      return (
-        callee?.type === "Identifier" &&
-        nameOf(callee) === "require" &&
-        !bound.has("require") &&
-        isBuiltinModule(stringOf(first) ?? "")
-      );
+      return loadsBuiltIn(base);
     }
     return false;
   };
+
+  /**
+   * Whether a call loads a built-in module by name: `require("node:fs")`,
+   * `process.getBuiltinModule(…)`, `import.meta.require(…)`,
+   * `module.require(…)`.
+   */
+  const loadsBuiltIn = (node: Node): boolean => {
+    const callee = unwrap(child(node, "callee"));
+    const [first] = children(node, "arguments");
+    const named = (pathOf(callee) ?? []).join(".");
+    return (
+      ((named === "require" && !bound.has("require")) ||
+        (named === "process.getBuiltinModule" && !bound.has("process")) ||
+        named === "import.meta.require" ||
+        (named === "module.require" && !bound.has("module"))) &&
+      isBuiltinModule(stringOf(first) ?? "")
+    );
+  };
+
+  /**
+   * Whether `node` is a built-in module, or a member of one: an import of it
+   * (`import fs from "node:fs"`, `import { promises }`), a call that loads
+   * it, an awaited `import()` of it, or any member of those (`fs.promises`).
+   */
+  const isModuleObject = (node: Node | undefined): boolean => {
+    const bare = unwrap(node);
+    switch (bare?.type) {
+      case "Identifier": {
+        // The module itself, or one of its own objects by name.
+        const from = file.imports.get(nameOf(bare));
+        return (
+          from !== undefined &&
+          isBuiltinModule(from.source) &&
+          (from.name === "*" ||
+            from.name === "default" ||
+            MODULE_OBJECTS.has(from.name))
+        );
+      }
+      case "CallExpression":
+        return loadsBuiltIn(bare);
+      case "AwaitExpression": {
+        const awaited = unwrap(child(bare, "argument"));
+        return (
+          awaited?.type === "ImportExpression" &&
+          isBuiltinModule(stringOf(child(awaited, "source")) ?? "")
+        );
+      }
+      case "ImportExpression":
+        return isBuiltinModule(stringOf(child(bare, "source")) ?? "");
+      case "MemberExpression":
+        return (
+          MODULE_OBJECTS.has(memberName(bare) ?? "") &&
+          isModuleObject(child(bare, "object"))
+        );
+      default:
+        return false;
+    }
+  };
+
+  /**
+   * A built-in module, or a member of one, handed on: bound to a name,
+   * destructured, passed, returned or awaited into a binding. Its writer
+   * then reaches it by a name no rule reads (`const p = fs.promises;
+   * p.readFile = f`), so the hand-off is `eval`, as `process` handed on is.
+   * Reading a member of it or calling it is not a hand-off.
+   */
+  const builtInHandedOn = (node: Node, place: Place) => {
+    const { key, parent } = place;
+    if (
+      !isModuleObject(node) ||
+      // A member of the module, read; but `import(…).then(f)` hands it to `f`.
+      (parent?.type === "MemberExpression" &&
+        key === "object" &&
+        node.type !== "ImportExpression") ||
+      (parent?.type === "CallExpression" && key === "callee") ||
+      (parent?.type === "NewExpression" && key === "callee") ||
+      (parent?.type === "SpreadElement" &&
+        place.grand?.type === "ObjectExpression") ||
+      (parent?.type === "VariableDeclarator" &&
+        key === "init" &&
+        readsOnlyFunctions(child(parent, "id"))) ||
+      (parent?.type === "AwaitExpression" && key === "argument") ||
+      (parent?.type === "TaggedTemplateExpression" && key === "tag") ||
+      parent?.type === "ExpressionStatement" ||
+      onlyTypeOf(place) ||
+      onlyCompared(place) ||
+      isChanged(place)
+    ) {
+      return;
+    }
+    if (node.type === "Identifier" && !isReference(place)) {
+      return;
+    }
+    const writer = (pathOf(unwrap(child(parent, "callee"))) ?? []).join(".");
+    if (
+      parent?.type === "CallExpression" &&
+      children(parent, "arguments")[0] === node &&
+      WRITERS.has(writer)
+    ) {
+      // `Object.assign(require("node:fs"), …)`: read as the write it is.
+      return;
+    }
+    uses.push({ at: node.start, entry: source(parent ?? node), key: "eval" });
+  };
+
+  /**
+   * The names a plugin's `setup` reads from outside its own text, each
 
   /**
    * The names a plugin's `setup` reads from outside its own text, each
@@ -2382,6 +2517,15 @@ export const scriptUses = (path: string, text: string): Use[] => {
   };
 
   const visit = (node: Node, place: Place): void => {
+    if (
+      node.type === "Identifier" ||
+      node.type === "CallExpression" ||
+      node.type === "AwaitExpression" ||
+      node.type === "ImportExpression" ||
+      node.type === "MemberExpression"
+    ) {
+      builtInHandedOn(node, place);
+    }
     switch (node.type) {
       case "ImportDeclaration":
       case "ExportAllDeclaration":
@@ -2733,7 +2877,38 @@ const spellsPrototype = (text: string): boolean =>
 
 /** Whether a module is built into Node or Bun: `node:fs`, `fs`, `bun`. */
 const isBuiltinModule = (source: string): boolean =>
-  source.startsWith("node:") || source === "bun" || isBuiltin(source);
+  source.startsWith("node:") ||
+  source === "bun" ||
+  (!source.includes(":") && isBuiltin(source));
+
+/** The calls that write members onto their first argument. */
+const WRITERS = new Set([
+  "Object.assign",
+  "Object.defineProperties",
+  "Object.defineProperty",
+  "Reflect.defineProperty",
+  "Reflect.set",
+]);
+
+/**
+ * A built-in module's members that are objects of the module's own, whose
+ * members other files call: `fs.promises`, `path.posix`, `module.default`.
+ */
+const MODULE_OBJECTS = new Set(["default", "posix", "promises", "win32"]);
+
+/**
+ * Whether a destructuring takes only plain members off a module, none of
+ * them one of its own objects (`const { Readable } = await import(…)`), so
+ * no name it binds is the module, or an object in it.
+ */
+const readsOnlyFunctions = (pattern: Node | undefined): boolean =>
+  pattern?.type === "ObjectPattern" &&
+  children(pattern, "properties").every(
+    (property) =>
+      property?.type === "Property" &&
+      property.computed !== true &&
+      !MODULE_OBJECTS.has(keyName(property) ?? "default"),
+  );
 
 /**
  * The names a declaration binds: a variable's pattern, a function's or a
