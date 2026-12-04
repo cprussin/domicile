@@ -289,7 +289,7 @@ const BUN_NETWORK = new Set(["connect", "listen", "serve", "udpSocket"]);
 
 /** Each use in the TS or JS `text` of the file at `path`. */
 export const scriptUses = (path: string, text: string): Use[] => {
-  const { errors, program } = parseSync(path, text);
+  const { comments, errors, program } = parseSync(path, text);
   const failure = errors[0];
   if (failure !== undefined || !isNode(program)) {
     throw new Error(
@@ -297,7 +297,18 @@ export const scriptUses = (path: string, text: string): Use[] => {
     );
   }
   const file = readFile(program, path);
-  const uses: Use[] = [];
+  // A JSX pragma, a comment naming `jsx` or `jsxImportSource` after an at
+  // sign, changes the code Bun emits (to `eval`, or an import of a `data:`
+  // URL) from a comment the reader never reads as code.
+  const uses: Use[] = comments.flatMap((comment) =>
+    [...comment.value.matchAll(/@jsx\w*[^\S\n]*\S*/gu)].map(
+      (match): Use => ({
+        at: comment.start + 2 + match.index,
+        entry: collapsed(match[0]),
+        key: "eval",
+      }),
+    ),
+  );
   const source = (node: Node) => collapsed(text.slice(node.start, node.end));
 
   /** Whether `name` is the global of that name here. */
@@ -888,6 +899,10 @@ export const scriptUses = (path: string, text: string): Use[] => {
     ) {
       // `import.meta.require` other than called: a loader handed on.
       uses.push({ at: node.start, entry: source(node), key: "eval" });
+    } else if (property === "caller") {
+      // `f.caller`: in CommonJS, the module wrapper, whose `arguments[1]` is
+      // `require`.
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
     } else if (
       property === "constructor" &&
       !(
@@ -1152,14 +1167,40 @@ export const scriptUses = (path: string, text: string): Use[] => {
       case "CallExpression":
       case "NewExpression":
         call(node);
+        break;
+      case "Literal":
+      case "TemplateLiteral": {
+        // `"constructor"` or `"caller"` anywhere it can become a key:
+        // `Reflect.get(fn, "constructor")`, `[fn, "constructor"]`,
+        // `{ k: "constructor" }`. Only a key written out, or a comparison,
+        // is passed.
+        const text = plainText(node);
         if (
-          children(node, "arguments").some(
-            (argument) => stringOf(argument) === "constructor",
+          (text === "constructor" || text === "caller") &&
+          !isWrittenKey(place) &&
+          !onlyCompared(place) &&
+          !(place.parent?.type === "SwitchCase" && place.key === "test") &&
+          !(
+            place.parent?.type === "MemberExpression" &&
+            place.key === "property"
           )
         ) {
-          // `Reflect.get(fn, "constructor")`: `Function`, reached by name.
-          uses.push({ at: node.start, entry: source(node), key: "eval" });
+          uses.push({
+            at: node.start,
+            entry: source(place.parent ?? node),
+            key: "eval",
+          });
         }
+        break;
+      }
+      case "WithStatement":
+        // `with (fn) { constructor(s) }`: names the reader can't tell from
+        // globals.
+        uses.push({
+          at: node.start,
+          entry: source(child(node, "object") ?? node),
+          key: "eval",
+        });
         break;
       case "AssignmentExpression":
       case "ForInStatement":
@@ -1251,6 +1292,30 @@ const rootOf = (node: Node | undefined): Node | undefined => {
     ? rootOf(child(bare, "object"))
     : bare;
 };
+
+/** The text a string literal, or a template with nothing in it, holds. */
+const plainText = (node: Node): string | undefined => {
+  if (node.type === "Literal") {
+    return stringField(node, "value");
+  }
+  return children(node, "expressions").length === 0
+    ? cooked(children(node, "quasis")[0])
+    : undefined;
+};
+
+/**
+ * Whether a literal at `place` is a key written out: `{ "constructor": 1 }`
+ * or a class's `"constructor"() {}`. A pattern's key is read where the
+ * pattern is.
+ */
+const isWrittenKey = ({ key, parent }: Place): boolean =>
+  key === "key" &&
+  parent?.computed !== true &&
+  (parent?.type === "Property" ||
+    parent?.type === "MethodDefinition" ||
+    parent?.type === "PropertyDefinition" ||
+    parent?.type === "TSPropertySignature" ||
+    parent?.type === "TSMethodSignature");
 
 /** Whether an identifier at `place` is read as a value, not a name or type. */
 const isReference = ({ grand, key, parent }: Place): boolean => {
@@ -1623,6 +1688,23 @@ const MODULE_SYNTAX = new Set([
   "ImportDeclaration",
 ]);
 
+/**
+ * Whether `statement` makes Bun run its file as a module. A type-only import
+ * doesn't: TypeScript erases it, and Bun runs the rest as CommonJS.
+ */
+const isModuleSyntax = (statement: Node | undefined): boolean => {
+  const specifiers = children(statement, "specifiers");
+  return (
+    MODULE_SYNTAX.has(statement?.type ?? "") &&
+    !(
+      statement?.type === "ImportDeclaration" &&
+      (statement.importKind === "type" ||
+        (specifiers.length > 0 &&
+          specifiers.every((specifier) => specifier?.importKind === "type")))
+    )
+  );
+};
+
 /** Whether `body`'s directives include `"use strict"`. */
 const strictBody = (body: Node | undefined): boolean =>
   children(body, "body").some(
@@ -1640,7 +1722,7 @@ const globalThisReferences = (program: Node, path: string): Set<Node> => {
   // Bun runs any file without module syntax as CommonJS, but `.mjs` and `.mts`.
   const sloppy =
     !/\.m[jt]s$/u.test(path) &&
-    !statements.some((statement) => MODULE_SYNTAX.has(statement?.type ?? "")) &&
+    !statements.some(isModuleSyntax) &&
     !strictBody(program);
   if (!sloppy) {
     return found;
@@ -1655,12 +1737,10 @@ const globalThisReferences = (program: Node, path: string): Set<Node> => {
       node.type === "FunctionDeclaration" ||
       node.type === "FunctionExpression"
     ) {
-      const method =
-        place.parent?.type === "MethodDefinition" ||
-        (place.parent?.type === "Property" &&
-          (place.parent.method === true || place.parent.kind !== "init"));
+      // An object literal's method or accessor is sloppy too: detached
+      // (`const g = o.m; g()`), its `this` is the global object.
       innerStrict = strict || strictBody(child(node, "body"));
-      innerGlobal = !innerStrict && !method;
+      innerGlobal = !innerStrict && place.parent?.type !== "MethodDefinition";
     } else if (node.type === "ThisExpression" && global) {
       found.add(node);
     }
@@ -1699,7 +1779,18 @@ const emitsNothing = (declaration: Node | undefined): boolean => {
   ) {
     return true;
   } else if (inner?.type === "TSModuleDeclaration") {
-    return children(child(inner, "body"), "body").every(emitsNothing);
+    const body = child(inner, "body");
+    // `namespace A.B {}` nests its body; `import X = T.Q` in one may name
+    // only a type, and is taken as emitting nothing.
+    return body?.type === "TSModuleDeclaration"
+      ? emitsNothing(body)
+      : children(body, "body").every(
+          (statement) =>
+            statement?.type === "TSImportEqualsDeclaration" ||
+            emitsNothing(statement),
+        );
+  } else if (inner?.type === "EmptyStatement") {
+    return true;
   }
   return (
     declaration.type === "ExportNamedDeclaration" &&
@@ -1772,7 +1863,13 @@ const hoisted = (node: Node | undefined): string[] => {
   }
   const names: string[] = [];
   const walk = (inner: Node, place: Place) => {
-    if (FUNCTIONS.has(inner.type) && inner !== node) {
+    if (
+      (FUNCTIONS.has(inner.type) ||
+        inner.type === "TSModuleDeclaration" ||
+        inner.type === "StaticBlock") &&
+      inner !== node
+    ) {
+      // Scopes of their own: a `var` there binds nothing outside.
       return;
     }
     if (
