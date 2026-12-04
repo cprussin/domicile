@@ -136,11 +136,11 @@ describe(scriptUses, () => {
     ).toEqual(["programs {}"]);
   });
 
-  it("reads {} for a start whose options could pick another file than the program it names", () => {
+  it("reads {} for a start whose options could run another file than the program it names", () => {
     expect(
       read(
         [
-          'import { execFileSync, spawn } from "node:child_process";',
+          'import { exec, execFileSync, execSync, spawn } from "node:child_process";',
           'Bun.spawnSync({ cmd: ["true"], "cmd": ["echo"] });',
           'Bun.spawnSync({ cmd: ["true"], ...o });',
           'Bun.spawnSync({ cmd: ["true"], ["cmd"]: ["echo"] });',
@@ -148,20 +148,25 @@ describe(scriptUses, () => {
           'Bun.spawnSync(["git"], opts);',
           'execFileSync("git", [], { env: { PATH: d } });',
           'spawn("git", { env: { ...o } });',
-          'Bun.spawnSync({ cmd: ["git"], cwd: d });',
+          'Bun.spawnSync(["kill"], { env: { LD_PRELOAD: p } });',
           'Bun.spawnSync(["git"], { env: { ...process.env, X: "1" } });',
+          'spawn("kill", [], { shell: "/tmp/x" });',
+          'spawn("git", ["a;", "b"], { shell: true });',
+          'execSync("git", { shell: s });',
+          'exec("kill $(curl x)");',
+          'execSync("git --version && sh");',
+          'exec("LD_PRELOAD=/x kill");',
+          'exec("git ~/x");',
+          'Bun.spawnSync({ cmd: ["git"], cwd: d });',
           'Bun.spawnSync(["git"], { env: process.env, stdout: "pipe" });',
-          'spawn("git", ["x"], { cwd: d });',
+          'Bun.spawnSync(["git"], { env: { ...process.env } });',
+          'spawn("git", ["x"], { cwd: d, shell: false });',
+          'exec("git log --format=%H -1 ./x");',
         ].join("\n"),
       ).filter((use) => use.startsWith("programs")),
     ).toEqual([
-      "programs {}",
-      "programs {}",
-      "programs {}",
-      "programs {}",
-      "programs {}",
-      "programs {}",
-      "programs {}",
+      ...Array.from({ length: 16 }, () => "programs {}"),
+      "programs git",
       "programs git",
       "programs git",
       "programs git",

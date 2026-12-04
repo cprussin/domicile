@@ -698,12 +698,15 @@ export const scriptUses = (
   };
 
   /**
-   * Whether a start's options may set `PATH`, which picks the file a bare
-   * program name runs (`{ env: { PATH: dir } }` makes `git` any file):
-   * options the reader can't see, a spread or built key, or an `env` other
-   * than `process.env` or a literal without `PATH`. `undefined` sets none.
+   * Whether a start's options may run a file other than the program it
+   * names: options the reader can't see, a spread or built key, a `shell`
+   * other than `false` (`{ shell: "/tmp/x" }` runs `/tmp/x -c git`, and any
+   * shell runs what the arguments spell), or an `env` that sets anything
+   * (`PATH` picks the file a bare name runs, `LD_PRELOAD` loads one into
+   * it). An `env` of `process.env`, or a literal of only its spread, sets
+   * nothing new. `undefined` sets nothing.
    */
-  const setsPath = (options: Node | undefined): boolean => {
+  const runsOther = (options: Node | undefined): boolean => {
     const bare = unwrap(options);
     if (bare === undefined) {
       return false;
@@ -712,21 +715,24 @@ export const scriptUses = (
     }
     return children(bare, "properties").some((property) => {
       const key = keyOf(property);
+      const value = unwrap(child(property, "value"));
       if (key === undefined) {
         return true;
+      } else if (key === "shell") {
+        return !(value?.type === "Literal" && value.value === false);
       } else if (key !== "env") {
         return false;
       }
-      const env = unwrap(child(property, "value"));
+      const env = value;
       if (isProcessEnv(env)) {
         return false;
       } else if (env?.type !== "ObjectExpression") {
         return true;
       }
-      return children(env, "properties").some((entry) =>
-        entry?.type === "SpreadElement"
-          ? !isProcessEnv(child(entry, "argument"))
-          : keyOf(entry) === undefined || keyOf(entry) === "PATH",
+      return children(env, "properties").some(
+        (entry) =>
+          entry?.type !== "SpreadElement" ||
+          !isProcessEnv(child(entry, "argument")),
       );
     });
   };
@@ -999,8 +1005,14 @@ export const scriptUses = (
     if (["spawn", "spawnSync", "execFile", "execFileSync"].includes(name)) {
       return stringOf(argument) ?? COMPUTED;
     } else if (["exec", "execSync"].includes(name)) {
-      const command = stringOf(argument);
-      return command?.trim().split(/\s+/u)[0] || COMPUTED;
+      // A shell runs the string: name its program only when no word holds
+      // anything a shell reads (`;`, `$(…)`, `*`, `~`, quotes, `a=b git`).
+      const words = stringOf(argument)?.trim().split(/\s+/u) ?? [];
+      const [program = "", ...rest] = words;
+      return /^[\w@%+:,./-]+$/u.test(program) &&
+        rest.every((word) => /^[\w@%+=:,./-]+$/u.test(word))
+        ? program
+        : COMPUTED;
     } else {
       return COMPUTED;
     }
@@ -1066,7 +1078,7 @@ export const scriptUses = (
       }
       uses.push({
         at: node.start,
-        entry: setsPath(settings) ? COMPUTED : programOf(command),
+        entry: runsOther(settings) ? COMPUTED : programOf(command),
         key: "programs",
       });
     } else if (
@@ -1133,7 +1145,7 @@ export const scriptUses = (
           unwrap(rest[0])?.type === "ArrayExpression" ? rest.slice(1) : rest;
         uses.push({
           at: node.start,
-          entry: options.some(setsPath)
+          entry: options.some(runsOther)
             ? COMPUTED
             : childProcessProgram(name ?? "", first),
           key: "programs",
