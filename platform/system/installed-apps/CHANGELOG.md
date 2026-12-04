@@ -1,5 +1,104 @@
 # @domicile-desktop/system-apps
 
+## 2.0.0
+
+### Major Changes
+
+- 8635664: The compositor names and draws the desk's applications for a shell: `domicile.apps.names(ids)` names app IDs by their desktop entries, as notifications do, `domicile.apps.icons(names, { contexts, size, theme })` finds icons by name as `data:` URLs with the lookup the tray and notifications use, and `domicile.apps.terminal()` names the terminal the desk's config sets.
+  
+  `@domicile-desktop/system-apps` no longer reads icon themes or the desk's environment: `data-dirs` and `terminal` are gone, `appIcons` and `themedIcons` take no data directories and ask for the names wanted together in one call, and `describeApps` names apps by `domicile.apps.names`, so an app with no entry is drawn by the icon its id names. A shell's `DialogDesktop` now needs `apps.names`, `apps.icons` and `apps.terminal`. A tray item whose icon has no plain version falls back to its `-symbolic` one.
+- ec55770: The compositor reads the desk's applications for a shell: `domicile.apps.installed()` lists every desktop entry with the argv that starts it, `domicile.apps.openers(path)` names what opens a file with the argv each opens it with, the application `domicile open` runs first, and `domicile.apps.defaults(type)` names `mimeapps.list`'s defaults. They are the readers `domicile open` uses, so the launcher's "Open with" and what Enter opens agree by construction rather than by two parsers kept alike.
+  
+  `@domicile-desktop/system-apps` no longer parses desktop entries, `Exec` lines, `mimeapps.list` or shared MIME info: `desktop-entry`, `mime-apps` and `openers` are gone, `installedApps` takes only the desktop, and `findApps` searches the SDK's `InstalledApp`. A shell's `DialogDesktop` now needs `apps`. "Open with" now offers a text file of no known type the apps for text, as opening it does, and a `Terminal` application started from a notification on a desk with no terminal starts nothing rather than running with no terminal.
+
+### Patch Changes
+
+- 56c09d7: The repository's packages are grouped by purpose (`platform/`, `shells/`,
+  `apps/`, `test/`, `tools/`, `examples/`) instead of all sitting in `packages/`.
+  Package names are unchanged; each manifest's `repository.directory` follows.
+- 7c1bae7: Tighter process and network access:
+  
+  - Opening a file from the shell runs `xdg-open` directly, and finding an app's opener runs `domicile open --which` directly, with no `sh -c` in between. Programs the compositor starts now start in the home, so a relative path is from there.
+  - Fetching a web app's page and icons, and `domicile install`, follow only http and https, redirects included: a page can no longer point its icon at a local `file:`.
+  - `domicile power-off`, `reboot` and `log-out` start `systemctl` and `loginctl` by name.
+  - Screen recording runs only the `domicile-recorder` beside the compositor, never one from the `PATH`.
+  - The splash screen ignores a supervisor pid that is not a single process, so a bad `progress.json` can never stop every process the user owns.
+- 71aa7cc: `@domicile-desktop/react` is `@domicile-desktop/sdk-react` and
+  `@domicile-desktop/component-library` is
+  `@domicile-desktop/sdk-component-library`: import and depend on them by those
+  names. The SDK's directory is `platform/sdk/core`, and `electron-host`'s package is
+  `@domicile-desktop/app-host-electron`.
+- d2812c8: A file that reads as text but whose type no app opens, such as a PEM key
+  (`application/x-x509-ca-cert`), opens as `text/plain`: `domicile open` runs
+  its default, and `openers` offers text/plain's apps. An app for the type
+  still comes first.
+- Updated dependencies [e011b27]
+- Updated dependencies [ee26dd2]
+- Updated dependencies [0317ce5]
+- Updated dependencies [55d3d53]
+- Updated dependencies [56c09d7]
+- Updated dependencies [343876f]
+- Updated dependencies [e8f1f41]
+- Updated dependencies [abaae39]
+- Updated dependencies [8635664]
+- Updated dependencies [c0ef8aa]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [2759ed8]
+- Updated dependencies [90e1c93]
+- Updated dependencies [3838b39]
+- Updated dependencies [d984e8c]
+- Updated dependencies [bd6ceb4]
+- Updated dependencies [fc566f5]
+- Updated dependencies [59fc4d9]
+- Updated dependencies [082ddd7]
+- Updated dependencies [ec55770]
+- Updated dependencies [79d8d48]
+- Updated dependencies [2c43780]
+- Updated dependencies [75e8028]
+- Updated dependencies [c76af17]
+- Updated dependencies [962d6ae]
+- Updated dependencies [28da570]
+- Updated dependencies [44f5935]
+- Updated dependencies [be671b8]
+- Updated dependencies [78733ca]
+- Updated dependencies [7e55522]
+- Updated dependencies [28da570]
+- Updated dependencies [71aa7cc]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [089b085]
+- Updated dependencies [bf2bb87]
+- Updated dependencies [330a48e]
+- Updated dependencies [432551b]
+- Updated dependencies [c0d8052]
+- Updated dependencies [2a2328a]
+- Updated dependencies [e8f1f41]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [3cc9d3d]
+- Updated dependencies [34f4903]
+- Updated dependencies [3e5a295]
+- Updated dependencies [96b06ae]
+- Updated dependencies [0e17f91]
+- Updated dependencies [a600e5f]
+- Updated dependencies [2243710]
+- Updated dependencies [aecbd9d]
+- Updated dependencies [12b97e0]
+- Updated dependencies [f9a241c]
+- Updated dependencies [1726356]
+- Updated dependencies [83d6c24]
+- Updated dependencies [24f66a6]
+- Updated dependencies [4809bee]
+- Updated dependencies [a584760]
+- Updated dependencies [786360e]
+- Updated dependencies [c7b527c]
+- Updated dependencies [7839ab1]
+- Updated dependencies [00a880a]
+- Updated dependencies [68fe399]
+- Updated dependencies [ebfa98f]
+- Updated dependencies [90e1c93]
+- Updated dependencies [395b9ed]
+- Updated dependencies [cb357cb]
+  - @domicile-desktop/sdk@4.0.0
+
 ## 1.3.0
 
 ### Minor Changes
