@@ -858,6 +858,8 @@ const PLAIN_MAKERS = new Set([
   "Object.create",
   "Object.fromEntries",
   "Set",
+  // A deep copy of plain data: it throws on a function or an element.
+  "structuredClone",
   "Uint16Array",
   "Uint32Array",
   "Uint8Array",
@@ -922,6 +924,91 @@ const isNumeric = (node: Node | undefined): boolean => {
 
 /** Names of a document other than through `document`. */
 const DOCUMENTS = new Set(["contentDocument", "document", "ownerDocument"]);
+/** Methods whose result is never a function: copies, strings, numbers. */
+const DATA_METHODS = new Set([
+  "concat",
+  "entries",
+  "filter",
+  "flat",
+  "flatMap",
+  "from",
+  "join",
+  "keys",
+  "map",
+  "now",
+  "padEnd",
+  "padStart",
+  "parse",
+  "repeat",
+  "replace",
+  "replaceAll",
+  "slice",
+  "sort",
+  "splice",
+  "split",
+  "stringify",
+  "toFixed",
+  "toLowerCase",
+  "toSorted",
+  "toSpliced",
+  "toString",
+  "toUpperCase",
+  "trim",
+  "trimEnd",
+  "trimStart",
+  "values",
+  "with",
+  "max",
+  "min",
+  "round",
+  "floor",
+  "ceil",
+  "abs",
+  "random",
+  "getTime",
+  "indexOf",
+  "includes",
+  "some",
+  "every",
+  "findIndex",
+  "lastIndexOf",
+  "localeCompare",
+  "startsWith",
+  "endsWith",
+  "has",
+  "test",
+]);
+/** Globals whose `DATA_METHODS` never return a function. */
+const DATA_NAMESPACES = new Set([
+  "Array",
+  "Date",
+  "JSON",
+  "Math",
+  "Number",
+  "Object",
+  "String",
+  "performance",
+]);
+/** Globals whose `new` can make a function. */
+const CALLABLE_MAKERS = new Set(["Function", "Object", "Proxy"]);
+/** Global functions whose result is never a function. */
+const DATA_FUNCTIONS = new Set([
+  "Boolean",
+  "Number",
+  "String",
+  "BigInt",
+  "parseFloat",
+  "parseInt",
+  "encodeURIComponent",
+  "decodeURIComponent",
+  "encodeURI",
+  "decodeURI",
+  "setTimeout",
+  "setInterval",
+  "requestAnimationFrame",
+  "requestIdleCallback",
+  "structuredClone",
+]);
 /** `Object` and `Reflect` functions that write a member by a name given as a value. */
 const WRITES = new Set([
   "Object.assign",
@@ -1850,6 +1937,20 @@ export const scriptUses = (path: string, text: string): Use[] => {
         ];
       case "AwaitExpression":
         return origins(child(bare, "argument"), depth + 1);
+      case "AssignmentExpression": {
+        // `(x = v)` is `v`; `(x ||= v)` either. Any other operator makes a
+        // number or a string.
+        const operator = stringField(bare, "operator") ?? "=";
+        if (operator === "=") {
+          return origins(child(bare, "right"), depth + 1);
+        } else if (["||=", "&&=", "??="].includes(operator)) {
+          return [
+            ...origins(child(bare, "left"), depth + 1),
+            ...origins(child(bare, "right"), depth + 1),
+          ];
+        }
+        return [bare];
+      }
       default:
         return [bare];
     }
@@ -2086,7 +2187,6 @@ export const scriptUses = (path: string, text: string): Use[] => {
       case "TemplateLiteral":
       case "ObjectExpression":
       case "ArrayExpression":
-      case "NewExpression":
       case "BinaryExpression":
       case "UnaryExpression":
       case "UpdateExpression":
@@ -2095,9 +2195,22 @@ export const scriptUses = (path: string, text: string): Use[] => {
       case "JSXFragment":
       case "ThisExpression":
         return true;
+      case "NewExpression": {
+        // A global's instance, never a function, but for a `Proxy` of one or
+        // `new Object(f)`, which is `f`; or a plain class of the file's own.
+        const maker = unwrap(child(bare, "callee"));
+        return (
+          maker?.type === "Identifier" &&
+          (isLocal(maker)
+            ? file.plainClasses.has(nameOf(maker))
+            : !CALLABLE_MAKERS.has(nameOf(maker)))
+        );
+      }
       case "Identifier":
         return (
-          (nameOf(bare) === "undefined" && !isLocal(bare)) || isOwnLiteral(bare)
+          (nameOf(bare) === "undefined" && !isLocal(bare)) ||
+          isOwnLiteral(bare) ||
+          assetImport(bare)
         );
       default:
         return false;
@@ -2127,13 +2240,38 @@ export const scriptUses = (path: string, text: string): Use[] => {
   };
 
   /**
+   * Whether `holder` stays in this file, so a member stored on it is called
+   * only here: a `const` the file makes with `new` of a plain or own class,
+   * never exported and only ever read as a member's object. Anything else
+   * leaves: an import or export, a parameter, a global, `this` in a method,
+   * a member, a call's result, an element (the DOM reaches it from any file).
+   */
+  const staysHere = (holder: Node | undefined): boolean => {
+    const bare = unwrap(holder);
+    if (bare?.type !== "Identifier" || !isLocal(bare)) {
+      return false;
+    }
+    const name = nameOf(bare);
+    const made = unwrap(file.constant(name));
+    const maker = unwrap(child(made, "callee"));
+    return (
+      made?.type === "NewExpression" &&
+      maker?.type === "Identifier" &&
+      (file.classes.has(nameOf(maker)) ||
+        (PLAIN_BASES.has(nameOf(maker)) && !isLocal(maker))) &&
+      file.onlyMembers(name)
+    );
+  };
+
+  /**
    * Uses a store onto a named member makes when what it stores could be a
    * method by a key the reader can't pin, however it got there (`img.go =
    * pick(img, k)`, then `img.go("src", u)`): anything but a plain value or
    * a function the reader knows (`value`; `undefined` when the reader can't
    * tell what is stored, as in a pattern), onto anything but a plain value
-   * the file makes, when the file calls that member as a method. `name` is
-   * the member as `.go`, or `undefined` when its key isn't pinned.
+   * the file makes. `name` is the member as `.go`, or `undefined` when its
+   * key isn't pinned. A holder that stays in the file counts only when the
+   * file calls that member.
    */
   const storeOnto = (
     at: number,
@@ -2143,23 +2281,111 @@ export const scriptUses = (path: string, text: string): Use[] => {
   ) => {
     if (
       plainHolder(holder) ||
+      ownFunction(holder) ||
+      // A prototype's member, written, is `eval` where it's written, as is
+      // `process` or a member of it.
+      isPrototype(holder) ||
+      (pathOf(holder)?.[0] === "process" && global("process")) ||
       // `img.go = img[k]`: counted where it flows.
       (value !== undefined && methodsIn(value).length > 0) ||
       // By a key the tree can't pin, it's called by one too
       // (`img[n] = v; img[n]("src", u)`), which counts there.
       name === undefined ||
-      !called.has(name)
+      // A private member is reached only inside its class, so in this file,
+      // and only on the class's own instances: `this.#go = v` on any other
+      // object throws.
+      (!called.has(name) && (name.startsWith(".#") || staysHere(holder)))
     ) {
       return;
     }
     if (
       value === undefined ||
       resolvedOrigins(value).some(
-        (origin) => !plainValue(origin) && !knownFunction(origin),
+        (origin) =>
+          !plainValue(origin) &&
+          !knownFunction(origin) &&
+          !madeData(origin) &&
+          !sameMember(origin, holder, name),
       )
     ) {
       uses.push({ at, key: "network" });
     }
+  };
+
+  /**
+   * Whether `origin` reads the member a store writes, off the same name
+   * (`cc.queue = cc.queue || new Set`): what is already there, put back.
+   * The name is never written, so it holds the same object at both ends.
+   */
+  const sameMember = (
+    origin: Node | undefined,
+    holder: Node | undefined,
+    name: string,
+  ): boolean => {
+    const bare = unwrap(origin);
+    const object = unwrap(child(bare, "object"));
+    const held = unwrap(holder);
+    return (
+      bare?.type === "MemberExpression" &&
+      calledAs(bare) === name &&
+      object?.type === "Identifier" &&
+      held?.type === "Identifier" &&
+      nameOf(object) === nameOf(held) &&
+      !file.reassigned.has(nameOf(held))
+    );
+  };
+
+  /**
+   * Whether `holder` is a function or class the file makes as a `const`
+   * (`const Menu = () => …`), so never an element: a method stored on it is
+   * called with it as `this`, where a DOM method throws. Taken off it, the
+   * method is counted where it's read (`img.go = Menu.go`) or called with
+   * another `this` (`Menu.go.call(img, …)`).
+   */
+  const ownFunction = (holder: Node | undefined): boolean => {
+    const bare = unwrap(holder);
+    if (bare?.type !== "Identifier" || !isLocal(bare)) {
+      return false;
+    }
+    const made = unwrap(file.constant(nameOf(bare)));
+    return (
+      made?.type === "ArrowFunctionExpression" ||
+      made?.type === "FunctionExpression" ||
+      made?.type === "ClassExpression"
+    );
+  };
+
+  /**
+   * Whether `node` is a call that never returns a function: an array's or
+   * string's copy, a number, a parse, a timer's id.
+   */
+  const madeData = (node: Node | undefined, depth = 0): boolean => {
+    const bare = unwrap(node);
+    if (bare?.type !== "CallExpression" || depth > 8) {
+      return false;
+    }
+    const callee = unwrap(child(bare, "callee"));
+    if (callee?.type === "MemberExpression") {
+      // Only off a value written right there, or made by another such call:
+      // any object, an object literal too, can have a `map` that returns a
+      // function.
+      const receiver = unwrap(child(callee, "object"));
+      return (
+        DATA_METHODS.has(memberName(callee) ?? "") &&
+        (["ArrayExpression", "Literal", "TemplateLiteral"].includes(
+          receiver?.type ?? "",
+        ) ||
+          madeData(receiver, depth + 1) ||
+          (receiver?.type === "Identifier" &&
+            DATA_NAMESPACES.has(nameOf(receiver)) &&
+            !isLocal(receiver)))
+      );
+    }
+    return (
+      callee?.type === "Identifier" &&
+      DATA_FUNCTIONS.has(nameOf(callee)) &&
+      !isLocal(callee)
+    );
   };
 
   /** A member's name as `calledNames` keeps it: `.go`, `.#go`. */
@@ -2321,6 +2547,22 @@ export const scriptUses = (path: string, text: string): Use[] => {
   ]);
 
   /**
+   * Whether `node` is a file of the package imported for its address (`import
+   * icon from "./icon.svg"`), a string, under a name the file binds nowhere
+   * else.
+   */
+  const assetImport = (node: Node | undefined): boolean => {
+    const bare = unwrap(node);
+    const from = importOf(bare);
+    return (
+      from !== undefined &&
+      from.name === "default" &&
+      ASSET.test(from.source) &&
+      file.boundOnce(nameOf(bare))
+    );
+  };
+
+  /**
    * Whether `node`, an address, is one the reader pins to the page: a string
    * that resolves on the page's own host or carries its content, or a file of
    * the package imported for its address (`import icon from "./icon.svg"`)
@@ -2328,13 +2570,7 @@ export const scriptUses = (path: string, text: string): Use[] => {
    */
   const stays = (node: Node | undefined): boolean => {
     const bare = unwrap(node);
-    const from = importOf(bare);
-    if (
-      from !== undefined &&
-      from.name === "default" &&
-      ASSET.test(from.source) &&
-      file.boundOnce(nameOf(bare))
-    ) {
+    if (assetImport(bare)) {
       return true;
     }
     const address = stringOf(bare);
@@ -2556,17 +2792,6 @@ export const scriptUses = (path: string, text: string): Use[] => {
     const operator = stringField(node, "operator") ?? "=";
     const direct = !PATTERNS.has(left?.type ?? "");
     for (const target of targetsOf(left)) {
-      if (
-        target?.type === "MemberExpression" &&
-        ["=", "||=", "&&=", "??="].includes(operator)
-      ) {
-        storeOnto(
-          node.start,
-          child(target, "object"),
-          calledAs(target),
-          direct && node.type === "AssignmentExpression" ? value : undefined,
-        );
-      }
       const kind = loadsAt(target);
       if (
         kind !== undefined &&
@@ -2576,7 +2801,18 @@ export const scriptUses = (path: string, text: string): Use[] => {
           pinned(kind, value, operator)
         )
       ) {
+        // Counted already, whatever it stores.
         uses.push({ at: node.start, key: "network" });
+      } else if (
+        target?.type === "MemberExpression" &&
+        ["=", "||=", "&&=", "??="].includes(operator)
+      ) {
+        storeOnto(
+          node.start,
+          child(target, "object"),
+          calledAs(target),
+          direct && node.type === "AssignmentExpression" ? value : undefined,
+        );
       }
     }
   };
@@ -4610,12 +4846,23 @@ type FileFacts = {
   readonly instanceThis: ReadonlySet<Node>;
   /** Whether every use of the array `const` `name` only reads it. */
   readonly readOnly: (name: string) => boolean;
+  /** Names a class declaration of the file binds, once. */
+  readonly classes: ReadonlySet<string>;
+  /** Of those, the ones whose `new` is always their own plain instance. */
+  readonly plainClasses: ReadonlySet<string>;
+  /**
+   * Whether `name` is never exported and every reference to it is a
+   * member's object (`x.go`): it is never passed, returned or stored.
+   */
+  readonly onlyMembers: (name: string) => boolean;
   /** Nodes already counted, which the walk passes over. */
   readonly counted: Set<Node | undefined>;
   /** `processes` nodes a start was called on: counted there. */
   readonly started: Set<Node | undefined>;
   /** Identifiers in code that name a binding of the file, in any scope. */
   readonly locals: ReadonlySet<Node>;
+  /** Identifiers in code that name a parameter of a function they're in. */
+  readonly parameters: ReadonlySet<Node>;
   /** Each `this` that is the global object: in a sloppy script's plain function. */
   readonly globalThis: ReadonlySet<Node>;
   /** Each `arguments` outside any plain function: a CommonJS wrapper's. */
@@ -4633,6 +4880,7 @@ const readFile = (program: Node, path: string): FileFacts => {
   const argvs = new Set<Node | undefined>();
   const exported = new Set<string>();
   const functions = new Set<string>();
+  const classNames = new Set<string>();
   const reassigned = new Set<string>();
 
   const bind = (name: string) => {
@@ -4752,6 +5000,9 @@ const readFile = (program: Node, path: string): FileFacts => {
       const name = stringField(child(node, "id"), "name");
       if (name !== undefined) {
         bind(name);
+        if (node.type === "ClassDeclaration") {
+          classNames.add(name);
+        }
       }
     } else if (node.type === "CatchClause") {
       for (const name of patternNames(child(node, "param"))) {
@@ -4824,7 +5075,17 @@ const readFile = (program: Node, path: string): FileFacts => {
     globalThis: globalThisReferences(program, path),
     imports,
     instanceThis: instanceThis(program, imports, bindings),
-    locals: localReferences(program),
+    plainClasses: plainClasses(program, imports, bindings),
+    ...localReferences(program),
+    classes: new Set(
+      [...classNames].filter((name) => bindings.get(name) === 1),
+    ),
+    onlyMembers: (name) =>
+      !exported.has(name) &&
+      (references.get(name) ?? []).every(
+        ({ place: { key, parent } }) =>
+          parent?.type === "MemberExpression" && key === "object",
+      ),
     readOnly: (name) =>
       !exported.has(name) &&
       (references.get(name) ?? []).every(
@@ -4856,8 +5117,13 @@ const LOOPS = new Set(["ForInStatement", "ForOfStatement", "ForStatement"]);
  * `process` parameter is that parameter, while `process` beside it is the
  * global.
  */
-const localReferences = (program: Node): Set<Node> => {
+const localReferences = (
+  program: Node,
+): { locals: Set<Node>; parameters: Set<Node> } => {
   const locals = new Set<Node>();
+  const parameters = new Set<Node>();
+  // Each scope's names, and which of them are its function's parameters.
+  const params = new WeakMap<Set<string>, Set<string>>();
   const walk = (node: Node, place: Place, scopes: readonly Set<string>[]) => {
     let inner = scopes;
     if (node.type === "Program" || FUNCTIONS.has(node.type)) {
@@ -4898,6 +5164,10 @@ const localReferences = (program: Node): Set<Node> => {
           names.add(own);
         }
       }
+      params.set(
+        names,
+        new Set(children(node, "params").flatMap(patternNames)),
+      );
       inner = [...scopes, names];
     } else if (BLOCKS.has(node.type)) {
       const statements =
@@ -4921,13 +5191,17 @@ const localReferences = (program: Node): Set<Node> => {
       scopes.some((scope) => scope.has(nameOf(node)))
     ) {
       locals.add(node);
+      const scope = scopes.findLast((names) => names.has(nameOf(node)));
+      if (scope !== undefined && params.get(scope)?.has(nameOf(node))) {
+        parameters.add(node);
+      }
     }
     walkChildren(node, place, (next, nextPlace) =>
       walk(next, nextPlace, inner),
     );
   };
   walk(program, { key: "", parent: undefined }, []);
-  return locals;
+  return { locals, parameters };
 };
 
 /** Module syntax, which makes a `.js` file strict. */
@@ -5174,17 +5448,19 @@ const patternNames = (node: Node | undefined): string[] => {
 const PLAIN_BASES = new Set(["Array", "Error", "EventTarget", "Map", "Set"]);
 
 /**
- * Each `this` in a method or field of a class whose instances are never an
- * element: one that extends nothing, a plain global (`EventTarget`), a
- * built-in module's class (`EventEmitter` from `node:events`) or such a
- * class of the file's own.
+ * The classes the file declares once, and whether a class with a given base
+ * is never an element: one that extends nothing, a plain global
+ * (`EventTarget`), a built-in module's class (`EventEmitter` from
+ * `node:events`) or such a class of the file's own.
  */
-const instanceThis = (
+const plainBases = (
   program: Node,
   imports: ReadonlyMap<string, { source: string; name: string }>,
   bindings: ReadonlyMap<string, number>,
-): ReadonlySet<Node> => {
-  const found = new Set<Node>();
+): {
+  classes: ReadonlyMap<string, Node>;
+  plain: (base: Node | undefined) => boolean;
+} => {
   const classes = new Map<string, Node>();
   const declared = new Map<string, number>();
   const gather = (node: Node, place: Place): void => {
@@ -5215,6 +5491,23 @@ const instanceThis = (
     }
     return PLAIN_BASES.has(name) && !bindings.has(name);
   };
+  return {
+    classes: new Map([...classes].filter(([name]) => declared.get(name) === 1)),
+    plain,
+  };
+};
+
+/**
+ * Each `this` in a method or field of a class whose instances are never an
+ * element: see {@link plainBases}.
+ */
+const instanceThis = (
+  program: Node,
+  imports: ReadonlyMap<string, { source: string; name: string }>,
+  bindings: ReadonlyMap<string, number>,
+): ReadonlySet<Node> => {
+  const found = new Set<Node>();
+  const { plain } = plainBases(program, imports, bindings);
   const inside = (node: Node, place: Place, own: boolean): void => {
     if (node.type === "ThisExpression" && own) {
       found.add(node);
@@ -5245,6 +5538,65 @@ const instanceThis = (
   };
   inside(program, { key: "", parent: undefined }, false);
   return found;
+};
+
+/**
+ * Classes the file declares once whose `new` is always their own instance,
+ * never a function: a plain base (see {@link plainBases}) and a constructor
+ * that returns nothing.
+ */
+const plainClasses = (
+  program: Node,
+  imports: ReadonlyMap<string, { source: string; name: string }>,
+  bindings: ReadonlyMap<string, number>,
+): ReadonlySet<string> => {
+  const { classes, plain } = plainBases(program, imports, bindings);
+  const returnsValue = (node: Node): boolean => {
+    let found = false;
+    const look = (next: Node, place: Place) => {
+      if (
+        next.type === "FunctionDeclaration" ||
+        next.type === "FunctionExpression" ||
+        next.type === "ArrowFunctionExpression"
+      ) {
+        return;
+      } else if (
+        next.type === "ReturnStatement" &&
+        child(next, "argument") !== undefined
+      ) {
+        found = true;
+      }
+      walkChildren(next, place, look);
+    };
+    walkChildren(node, { key: "", parent: undefined }, look);
+    return found;
+  };
+  // `super()` is what the base's constructor returns, so every class of the
+  // file's own up the chain must return nothing.
+  const returnsNothing = (node: Node | undefined, depth = 0): boolean => {
+    if (node === undefined || depth > 8) {
+      return node === undefined;
+    }
+    const base = unwrap(child(node, "superClass"));
+    return (
+      !children(child(node, "body"), "body").some(
+        (member) =>
+          member?.type === "MethodDefinition" &&
+          stringField(member, "kind") === "constructor" &&
+          returnsValue(child(member, "value") as Node),
+      ) &&
+      (base?.type !== "Identifier" ||
+        !classes.has(nameOf(base)) ||
+        returnsNothing(classes.get(nameOf(base)), depth + 1))
+    );
+  };
+  return new Set(
+    [...classes]
+      .filter(
+        ([, node]) => plain(child(node, "superClass")) && returnsNothing(node),
+      )
+      .map(([name]) => name),
+  );
 };
 
 /** Calls `visit` on each child of `node` that holds code, not only types. */

@@ -523,18 +523,66 @@ describe(scriptUses, () => {
           'class E extends HTMLElement { m() { this.#go = pick(this, k); this.#go("src", u); } }',
           // A method's `this` is whatever it's called on, even in a plain class.
           'class P { m() { this.#go = pick(this, k); this.#go("src", u); } }',
+          // Stored on what another file can reach, and called there.
+          "obj.stored = pick(img, k);",
           // Each passes: a descriptor's setter, a method on its own name,
-          // a plain class's own instance as it's made, a ref's member, a
-          // method called nowhere, `Buffer.from`.
+          // a plain class's own instance as it's made, a ref's member,
+          // `Buffer.from`.
           'Object.getOwnPropertyDescriptor(p, "value").set.call(el, "");',
           "const q = make(); q.f.call(q, a);",
           'class Q { constructor() { this.go = pick(this, k); this.go("src", u); } }',
           'import { useRef } from "react"; const r = useRef(null); r.current = pick(x, k); r.current();',
-          "obj.stored = pick(img, k);",
           "Buffer.from(b, 0, n);",
         ].join("\n"),
       ),
-    ).toEqual(Array.from({ length: 12 }, () => "network"));
+    ).toEqual(Array.from({ length: 13 }, () => "network"));
+  });
+
+  it("reads a store another file can call, of anything not plain", () => {
+    const setup =
+      'import { pick } from "./b"; export const img = document.querySelector("img");';
+    const each = (line: string) => read(`${setup}\n${line}`);
+    // Another file can call `img.go("src", u)`: no call here is needed.
+    for (const line of [
+      "img.go = pick(img, k);",
+      "img.go = (t = pick(img, k));",
+      "img.go ||= pick(img, k);",
+      "img.go = new Proxy(pick(img, k), {});",
+      "class X { constructor() { return pick(img, k); } } img.go = new X();",
+      "class A { constructor() { return pick(img, k); } } class X extends A {} img.go = new X();",
+      "class X extends Y {} img.go = new X();",
+      // Any object, a literal too, can have a `map` that returns a function.
+      "const box = { map: () => pick(img, k) }; img.go = box.map();",
+      "img.go = list.filter(Boolean);",
+      "img.go = img.go2 || pick(img, k);",
+      "Object.assign(img, { go: pick(img, k) });",
+      "export function set(h, v) { h.go = v; }",
+    ]) {
+      expect({ line, uses: each(line) }).toEqual({ line, uses: ["network"] });
+    }
+    // Plain values, functions the reader knows, data, a private member, a
+    // member put back, an asset's address, a function's own member, or a
+    // plain class's instance.
+    for (const line of [
+      'img.go = "x";',
+      "img.go = () => 1;",
+      "img.go = [1, 2].map(String);",
+      "img.go = Object.keys(o).filter(Boolean);",
+      "img.go = Math.max(a, b);",
+      "img.go = new Map();",
+      "class X {} img.go = new X();",
+      "img.go = img.go || new Set();",
+      "class C { #go; set(v) { this.#go = v; } }",
+      'import icon from "./icon.svg"; img.go = icon;',
+      "const Menu = () => 1; Menu.Item = pick(img, k);",
+      'const style = img.style; style.setProperty("opacity", v);',
+    ]) {
+      expect({ line, uses: each(line) }).toEqual({ line, uses: [] });
+    }
+  });
+
+  it("counts a store that already loads once", () => {
+    expect(read("img.src = pick(img, k);")).toEqual(["network"]);
   });
 
   it("reads a method stored by any write and called by any name", () => {

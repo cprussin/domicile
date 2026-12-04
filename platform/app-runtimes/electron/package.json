@@ -323,7 +323,7 @@
         "src/electron/complete.ts": 9,
         "src/electron/menu.ts": 1,
         "src/electron/native-image.ts": 1,
-        "src/electron/net.ts": 5,
+        "src/electron/net.ts": 4,
         "src/electron/protocol.ts": 2,
         "src/electron/schemes.ts": 1,
         "src/electron/session.ts": 1,
