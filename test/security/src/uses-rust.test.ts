@@ -312,13 +312,25 @@ describe("rustUses on aliases, qualified paths and built paths", () => {
         ].join("\n"),
       ),
     ).toEqual([
-      "programs {}",
-      "programs {}",
+      "programs Command",
+      "programs std::process::Command",
       "env HOME",
       "programs sh",
       "programs sh",
-      "programs {}",
+      "programs std::process::Command",
     ]);
+  });
+
+  it("keeps every path a name is bound to, in any module", () => {
+    expect(
+      read(
+        [
+          'mod a { use std::env; fn f() { env::var("HOME"); } }',
+          "mod b { use core::fmt as env; type std = u8; }",
+          'fn g() { std::env::var("PATH"); }',
+        ].join("\n"),
+      ),
+    ).toEqual(["env HOME", "env PATH"]);
   });
 
   it("reads a path built from a metavariable", () => {

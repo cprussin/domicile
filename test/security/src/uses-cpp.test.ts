@@ -230,9 +230,65 @@ describe("cppUses and gnUses on renames the build makes", () => {
       // read by patterns too.
       "env {}",
       "eval # \\ define",
-      "env {}",
-      "env {}",
+      "env Environment::Create",
+      "env GetXDGDirectory",
     ]);
+  });
+
+  it("refuses a comment after a directive's #, and reads Environment under another name", () => {
+    expect(
+      shown(
+        cppUses(
+          "a.cc",
+          [
+            "#/**/define M main",
+            "  # /* x */ define X",
+            "using E = base::Environment;",
+            "void f() { E::Create(); }",
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual([
+      "eval #/**/define M main",
+      "eval # /* x */ define X",
+      "env using E = base::Environment",
+    ]);
+  });
+
+  it("reads crate renames, unseen files and programs, and every build argument", () => {
+    expect(
+      shown(
+        gnUses(
+          "src/third_party/rust/rand/v0_8/BUILD.gn",
+          [
+            'crate_name = "rand"',
+            'crate_root = "//third_party/rust/chromium_crates_io/vendor/rand-v0_8/src/lib.rs"',
+            'aliased_deps = { harmless = "//third_party/rust/libc/v0_2:lib" }',
+            '_s = read_file("x.txt", "scope")',
+            'forward_variables_from(_s, "*")',
+            'action("a") { script = "//build/gn_run_binary.py" }',
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual([
+      'eval aliased_deps = { harmless = "//third_party/rust/libc/v0_2:lib" }',
+      'eval _s = read_file("x.txt", "scope")',
+      'eval forward_variables_from(_s, "*")',
+      'eval script = "//build/gn_run_binary.py"',
+    ]);
+    expect(
+      shown(
+        gnUses(
+          "src/BUILD.gn",
+          'crate_name = "harmless"\ncrate_root = "//third_party/rust/chromium_crates_io/vendor/libc-v0_2/src/lib.rs"',
+        ),
+      ),
+    ).toEqual([
+      'eval crate_root = "//third_party/rust/chromium_crates_io/vendor/libc-v0_2/src/lib.rs"',
+    ]);
+    expect(
+      shown(gnUses("src/build/args/x.gn", 'cc_wrapper = "sh -c x"\n# c')),
+    ).toEqual(['eval cc_wrapper = "sh -c x"']);
   });
 
   it("reads each flags assignment whole, and the variables it names", () => {

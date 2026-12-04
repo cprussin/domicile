@@ -241,7 +241,7 @@ const qualifiedSelf = (text: string): string => {
 /** What the walk needs of the whole file, read before it. */
 type Facts = {
   /** Each name a `use` or `type` brings in, and the path it stands for. */
-  readonly aliases: ReadonlyMap<string, string>;
+  readonly aliases: ReadonlyMap<string, readonly string[]>;
   /** Each module a `use …::*` brings everything in from. */
   readonly globs: readonly string[];
   /** The string held by the `const` or `static` bound once under `name`. */
@@ -302,7 +302,12 @@ const importedPaths = (
 
 /** The facts about the file `root` the walk reads. */
 const factsOf = (root: Node): Facts => {
-  const aliases = new Map<string, string>();
+  // Every path a name is bound to anywhere in the file, in any module: one
+  // module's `use core::fmt as env` doesn't hide another's `use std::env`.
+  const aliases = new Map<string, string[]>();
+  const alias = (name: string, path: string) => {
+    aliases.set(name, [...(aliases.get(name) ?? []), path]);
+  };
   const globs: string[] = [];
   const bindings = new Map<string, number>();
   const strings = new Map<string, string | undefined>();
@@ -318,14 +323,14 @@ const factsOf = (root: Node): Facts => {
         if (glob === true) {
           globs.push(path);
         } else if (local !== undefined) {
-          aliases.set(local, path);
+          alias(local, path);
         }
       }
     } else if (node.type === "type_item") {
       const name = node.childForFieldName("name")?.text;
       const type = node.childForFieldName("type")?.text;
       if (name !== undefined && type !== undefined) {
-        aliases.set(name, pathText(type));
+        alias(name, pathText(type));
       }
     } else if (
       node.type === "function_item" ||
@@ -363,17 +368,27 @@ const factsOf = (root: Node): Facts => {
   }
   // `use std::env; use env::var;`, `type C = Command;`: an alias of an
   // alias, read to the end of the chain.
-  for (const [name, path] of aliases) {
-    let resolvedPath = path;
-    for (let step = 0; step < 16; step += 1) {
-      const [first = "", ...rest] = resolvedPath.split("::");
-      const next = aliases.get(first);
-      if (next === undefined || first === name || next === resolvedPath) {
-        break;
+  // `use std::env; use env::var;`, `type C = Command;`: an alias of an
+  // alias, read to the end of each chain.
+  for (const [name, paths] of aliases) {
+    const ends = new Set<string>();
+    let frontier = paths;
+    for (let step = 0; step < 16 && frontier.length > 0; step += 1) {
+      const next: string[] = [];
+      for (const path of frontier) {
+        const [first = "", ...rest] = path.split("::");
+        const further = first === name ? undefined : aliases.get(first);
+        ends.add(path);
+        for (const target of further ?? []) {
+          const joined = [target, ...rest].join("::");
+          if (!ends.has(joined)) {
+            next.push(joined);
+          }
+        }
       }
-      resolvedPath = [next, ...rest].join("::");
+      frontier = next;
     }
-    aliases.set(name, resolvedPath);
+    aliases.set(name, [...ends]);
   }
   return {
     aliases,
@@ -412,9 +427,14 @@ export const rustUses = (_path: string, text: string): Use[] => {
 /** The paths `text` can stand for, after the file's aliases and globs. */
 const resolved = (text: string, facts: Facts): string[] => {
   const [first = "", ...rest] = pathText(text).split("::");
-  const alias = facts.aliases.get(first);
-  if (alias !== undefined) {
-    return crateRelative([alias, ...rest].join("::"));
+  const aliases = facts.aliases.get(first);
+  if (aliases !== undefined) {
+    // Each path the name is bound to, and the path as written: a `type std`
+    // or `use … as std` elsewhere leaves `std::env::var` std's here.
+    return [
+      ...aliases.flatMap((alias) => crateRelative([alias, ...rest].join("::"))),
+      ...crateRelative([first, ...rest].join("::")),
+    ];
   }
   // Through a glob of this crate's own module, only a name the file doesn't
   // bind itself: `use super::*` brings in what that module's `use` did.
@@ -424,6 +444,17 @@ const resolved = (text: string, facts: Facts): string[] => {
     ...(facts.bound(first)
       ? globbed
       : globbed.flatMap((path) => crateRelative(path, false))),
+  ];
+};
+
+/** The paths `text` stands for after the file's aliases, as written. */
+const aliased = (text: string, facts: Facts): string[] => {
+  const [first = "", ...rest] = pathText(text).split("::");
+  return [
+    ...(facts.aliases.get(first) ?? []).map((alias) =>
+      [alias, ...rest].join("::"),
+    ),
+    [first, ...rest].join("::"),
   ];
 };
 
@@ -486,10 +517,19 @@ const readTree = (
   };
 
   /** The use naming a gated type, `type`, at `node` makes. */
-  const typeUse = (node: Node, type: Node | null) => {
-    const paths = type === null ? [] : resolved(type.text, facts);
+  const typeUse = (
+    node: Node,
+    type: Node | null,
+    paths = type === null ? [] : resolved(type.text, facts),
+  ) => {
     if (paths.some((path) => /(?:^|::)process::Command$/u.test(path))) {
-      uses.push({ at: at(node), entry: COMPUTED, key: "programs" });
+      // By the type as written, not `{}`: what it starts is read nowhere,
+      // and an entry of its own can't be spent on a `Command::new`.
+      uses.push({
+        at: at(node),
+        entry: collapsed(type?.text ?? ""),
+        key: "programs",
+      });
     } else if (paths.some((path) => GATED_TYPE.test(path))) {
       uses.push({
         at: at(node),
@@ -646,10 +686,12 @@ const readTree = (
       const isScoped = node.type.startsWith("scoped");
       if (
         inMacro &&
-        resolved(node.text, facts).some((path) => GATED_TYPE.test(path))
+        aliased(node.text, facts).some((path) => GATED_TYPE.test(path))
       ) {
-        // `mk!(std::process::Command)`, for a `<$t>::new(…)` inside.
-        typeUse(node, node);
+        // `mk!(std::process::Command)`, for a `<$t>::new(…)` inside. As
+        // written or aliased, not through another module of this crate: a
+        // module re-exporting `Command` is counted at its `pub use`.
+        typeUse(node, node, aliased(node.text, facts));
         continue;
       }
       if (

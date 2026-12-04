@@ -319,6 +319,8 @@ export const cppUses = (_path: string, text: string): Use[] => {
   const uses: Use[] = [
     ...text.matchAll(/(?:\w+|[^\s\\])(?:\\\r?\n)+(?:\w+|\S)/gu),
     ...text.matchAll(/^[ \t]*#(?:[ \t]*\\\r?\n)+[ \t]*\w*/gmu),
+    // A comment there (`#/**/define`) hides the directive from the grammar.
+    ...text.matchAll(/^[ \t]*(?:#|%:)[ \t]*\/[*/][^\n]*/gmu),
   ].map(
     (match): Use => ({
       at: match.index,
@@ -347,23 +349,23 @@ export const cppUses = (_path: string, text: string): Use[] => {
     });
   }
   // `_Pragma("redefine_extname harmless getenv")`: a pragma no directive
-  // line shows, which can rename any function to any other. Base's
-  // `Environment::Create()` and `GetXDGDirectory(env, "ANY", …)` read any
-  // variable, named at run time.
+  // line shows, which can rename any function to any other.
+  for (const match of code.matchAll(/\b_Pragma\b/gu)) {
+    const end = text.indexOf("\n", match.index);
+    uses.push({
+      at: match.index,
+      entry: collapsed(text.slice(match.index, end === -1 ? undefined : end)),
+      key: "eval",
+    });
+  }
+  // Base's `Environment::Create()` and `GetXDGDirectory(env, "ANY", …)` read
+  // any variable, named at run time; so does an `Environment` under another
+  // name (`using E = base::Environment;`). Each by its own text, not `{}`,
+  // so its entry can't be spent on another read.
   for (const match of code.matchAll(
-    /\b_Pragma\b|\bEnvironment\s*::\s*Create\b|\bGetXDG\w*Directory\b/gu,
+    /\bEnvironment\s*::\s*Create\b|\bGetXDG\w*Directory\b|\b(?:using\s+\w+\s*=|typedef\b|#\s*define\s+\w+)[^;\n]*\bEnvironment\b(?!\s*::)/gu,
   )) {
-    uses.push(
-      match[0] === "_Pragma"
-        ? {
-            at: match.index,
-            entry: collapsed(
-              text.slice(match.index, text.indexOf("\n", match.index) >>> 0),
-            ),
-            key: "eval",
-          }
-        : { at: match.index, entry: COMPUTED, key: "env" },
-    );
+    uses.push({ at: match.index, entry: collapsed(match[0]), key: "env" });
   }
   const called = new Set<number>();
   for (const node of descendants(root, (node) => {
@@ -492,10 +494,13 @@ const GN_NETWORK = /"\/\/(?:net|services\/network|google_apis)[:/"]/gu;
 /**
  * GN variables that hand the compiler or the linker flags: a define can
  * rename `getenv` (`H=getenv`), `-include` adds a header to every file, and
- * `--defsym` or `--wrap` stands one symbol in for another.
+ * `--defsym` or `--wrap` stands one symbol in for another. A Rust crate's
+ * `aliased_deps` or `externs` names one crate as another (`harmless` for
+ * `libc`), and an `action`'s `script` and `args` run a program at build
+ * time.
  */
 const GN_FLAG_NAMES =
-  "defines|cflags\\w*|asmflags|ldflags|libs|lib_dirs|ldscript|rustflags|rustenv|precompiled_header|precompiled_source|swiftflags|arflags";
+  "defines|cflags\\w*|asmflags|ldflags|libs|lib_dirs|ldscript|rustflags|rustenv|precompiled_header|precompiled_source|swiftflags|arflags|aliased_deps|externs|script|args";
 /** An assignment to one of `GN_FLAG_NAMES`, a scope's (`x.defines`) too. */
 const GN_FLAGS = new RegExp(
   `(?<![\\w$])(?:${GN_FLAG_NAMES})\\s*[-+]?=(?!=)`,
@@ -505,6 +510,44 @@ const GN_FLAGS = new RegExp(
 /** The name of one of `GN_FLAGS`, whose own assignments are read already. */
 const GN_FLAGS_NAME = new RegExp(`^(?:${GN_FLAG_NAMES})$`, "u");
 
+/**
+ * Whether the `crate_root = …` assignment `assignment`, in the GN file at
+ * `path` with comment-blanked `code`, builds the crate's own code: a path
+ * inside its directory, or Chromium's vendored copy of the crate the
+ * directory and `crate_name` both name (`third_party/rust/rand/v0_8` and
+ * `vendor/rand-v0_8`). Any other root builds another crate's code under
+ * this name.
+ */
+const ownCrateRoot = (
+  path: string,
+  code: string,
+  assignment: string,
+): boolean => {
+  const root = /"([^"$]*)"\s*$/u.exec(assignment)?.[1];
+  if (root === undefined) {
+    return false;
+  } else if (!root.startsWith("/") && !root.split("/").includes("..")) {
+    return true;
+  }
+  const vendored =
+    /^\/\/third_party\/rust\/chromium_crates_io\/vendor\/([\w-]+)-v(\w+)\//u.exec(
+      root,
+    );
+  const directory =
+    /(?:^|\/)third_party\/rust\/(\w+)\/v(\w+)\/BUILD\.gn$/u.exec(path);
+  const names = [
+    ...code.matchAll(/(?<![\w$])crate_name\s*=\s*"([^"]*)"/gu),
+  ].map((match) => match[1]);
+  const crate = vendored?.[1]?.replaceAll("-", "_");
+  return (
+    vendored !== null &&
+    directory !== null &&
+    crate === directory[1] &&
+    vendored[2] === directory[2] &&
+    names.every((name) => name === crate)
+  );
+};
+
 /** GN `text` with each comment blanked, every offset kept. */
 const gnCode = (text: string): string =>
   text.replace(/"(?:[^"\\\n]|\\.)*"|#[^\n]*/gu, (piece) =>
@@ -512,30 +555,33 @@ const gnCode = (text: string): string =>
   );
 
 /**
- * Where the value assigned at `start` in GN `code` ends: past its closing `]`
- * for a list (strings skipped), else at the line's end.
+ * Where the value assigned at `start` in GN `code` ends: the first line end
+ * outside brackets, strings and parentheses that no operator continues
+ * (`args = [ … ] + rebase_path(outputs, "//x")` runs on past its `]`).
  */
 const gnValueEnd = (code: string, start: number): number => {
-  let index = start;
-  while (code[index] === " " || code[index] === "\t") {
-    index += 1;
-  }
-  if (code[index] !== "[") {
-    const end = code.indexOf("\n", index);
-    return end === -1 ? code.length : end;
-  }
   let depth = 0;
-  for (; index < code.length; index += 1) {
-    if (code[index] === '"') {
+  for (let index = start; index < code.length; index += 1) {
+    const char = code[index] ?? "";
+    if (char === '"') {
       const close = /"(?:[^"\\\n]|\\.)*"/uy;
       close.lastIndex = index;
       index = close.exec(code) === null ? index : close.lastIndex - 1;
-    } else if (code[index] === "[") {
+    } else if ("[{(".includes(char)) {
       depth += 1;
-    } else if (code[index] === "]") {
+    } else if ("]})".includes(char)) {
       depth -= 1;
-      if (depth === 0) {
-        return index + 1;
+      if (depth < 0) {
+        return index;
+      }
+    } else if (char === "\n" && depth === 0) {
+      const before = code.slice(start, index).trimEnd();
+      const after = code.slice(index).trimStart();
+      if (
+        !/[-+=|&!<>,]$/u.test(before) &&
+        !/^(?:[-+](?!=)|\|\||&&)/u.test(after)
+      ) {
+        return index;
       }
     }
   }
@@ -548,11 +594,15 @@ const gnValueEnd = (code: string, start: number): number => {
  * _wrapped)` and `_wrapped = [ … ]`), as eval by its whole text, so any
  * change to one is a new entry.
  */
-const gnFlagUses = (text: string): Use[] => {
+const gnFlagUses = (path: string, text: string): Use[] => {
   const code = gnCode(text);
   const spans: [number, number][] = [];
   const seen = new Set<string>();
   const follow = (start: number, end: number) => {
+    if (spans.some(([from, to]) => start >= from && start < to)) {
+      // Inside a span already read whole.
+      return;
+    }
     spans.push([start, end]);
     const span = code.slice(start, end);
     // Each variable it reads: `$f` or `${f}` in a string, or a bare name.
@@ -592,6 +642,30 @@ const gnFlagUses = (text: string): Use[] => {
   for (const match of code.matchAll(GN_FLAGS)) {
     follow(match.index, gnValueEnd(code, match.index + match[0].length));
   }
+  for (const match of code.matchAll(/(?<![\w$])crate_root\s*=/gu)) {
+    const end = gnValueEnd(code, match.index + match[0].length);
+    if (!ownCrateRoot(path, code, code.slice(match.index, end))) {
+      follow(match.index, end);
+    }
+  }
+  // Code or variables from a file or program the reader doesn't see:
+  // `read_file(…, "scope")` forwarded into a target brings its `defines`.
+  for (const match of code.matchAll(
+    /(?<![\w$])(?:exec_script|read_file)\s*\(|(?<![\w$])forward_variables_from\s*\(\s*(?!invoker\b)/gu,
+  )) {
+    const end = code.indexOf("\n", match.index);
+    follow(
+      code.lastIndexOf("\n", match.index) + 1,
+      end === -1 ? code.length : end,
+    );
+  }
+  if (!/(?:^|\/)BUILD\.gn$|\.gni$/u.test(path)) {
+    // An args file (`build/args/*.gn`): every build argument it sets, as
+    // `cc_wrapper`, which runs any command around each compile.
+    for (const match of code.matchAll(/^[ \t]*[A-Za-z_]\w*\s*[-+]?=/gmu)) {
+      follow(match.index, gnValueEnd(code, match.index + match[0].length));
+    }
+  }
   const starts = new Set<number>();
   return spans.flatMap(([start, end]): Use[] => {
     if (starts.has(start)) {
@@ -608,9 +682,9 @@ const gnFlagUses = (text: string): Use[] => {
  * Each use in a GN file's `text`: a dependency on a network target, and
  * each line of a flags assignment (`GN_FLAGS`).
  */
-export const gnUses = (_path: string, text: string): Use[] => [
+export const gnUses = (path: string, text: string): Use[] => [
   ...gnNetworkUses(text),
-  ...gnFlagUses(text),
+  ...gnFlagUses(path, text),
 ];
 
 /** A GN file's dependencies on a network target. */

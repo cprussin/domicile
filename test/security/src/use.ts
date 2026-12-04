@@ -4,7 +4,7 @@
 export const SCRIPT = /\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts)$/u;
 export const RUST = /\.rs$/u;
 export const CPP = /\.(?:cc|cpp|h|mm)$/u;
-export const GN = /(?:^|\/)BUILD\.gn$|\.gni$/u;
+export const GN = /\.gni?$/u;
 
 /** Whether one of the readers in ./uses parses `path`. */
 export const parsed = (path: string): boolean =>

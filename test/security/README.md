@@ -55,6 +55,7 @@ bun run turbo test --filter=@domicile-desktop/test-security
 | `new-dependency` | A package new to `bun.lock`, or a crate from crates.io or git new to `Cargo.lock`. A new version passes. |
 | `install-script` | A change to `trustedDependencies`, which lets a dependency run scripts on install. |
 | `build-script` | A new `build.rs`, or a change to a crate's `build` or `proc-macro`. |
+| `crate-rename` | A `Cargo.toml` dependency renamed or un-renamed (`harmless = { package = "libc" }`), in any dependency table: the Rust reader would read `harmless::getenv` as that name's, not libc's. |
 | `flake-input` | A `flake.lock` input that is new or whose origin changed. A new revision passes. |
 | `nix-fetch` | In a `.nix` file: a URL to a new place (host and first two path segments), another fetcher, or a new fixed-output derivation. |
 
