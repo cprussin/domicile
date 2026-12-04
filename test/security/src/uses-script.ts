@@ -2842,8 +2842,6 @@ const readFile = (program: Node, path: string): FileFacts => {
   const bindings = new Map<string, number>();
   const constants = new Map<string, Node | undefined>();
   const references = new Map<string, Reference[]>();
-  // Argvs handed to a start, which only read their array.
-  const argvs = new Set<Node | undefined>();
   const exported = new Set<string>();
 
   const bind = (name: string) => {
@@ -2959,37 +2957,7 @@ const readFile = (program: Node, path: string): FileFacts => {
       const name = nameOf(node);
       references.set(name, [...(references.get(name) ?? []), { node, place }]);
     }
-    if (node.type === "CallExpression") {
-      const callee = unwrap(child(node, "callee"));
-      const property = stringField(child(callee, "property"), "name") ?? "";
-      const object = unwrap(child(callee, "object"));
-      const first = unwrap(children(node, "arguments")[0]);
-      const bun =
-        (property === "spawn" || property === "spawnSync") &&
-        stringField(object, "name") === "Bun";
-      if (
-        callee?.type === "MemberExpression" &&
-        (bun ||
-          (STARTS.has(property) &&
-            (stringField(object, "name") === "processes" ||
-              stringField(child(object, "property"), "name") === "processes")))
-      ) {
-        const argv = [
-          first,
-          unwrap(
-            child(
-              children(first, "properties").find(
-                (option) => stringField(child(option, "key"), "name") === "cmd",
-              ),
-              "value",
-            ),
-          ),
-        ];
-        for (const node of argv) {
-          argvs.add(node);
-        }
-      }
-    } else if (node.type === "ExportSpecifier") {
+    if (node.type === "ExportSpecifier") {
       exported.add(stringField(child(node, "local"), "name") ?? "");
     } else if (node.type === "ExportDefaultDeclaration") {
       exported.add(
@@ -3011,6 +2979,10 @@ const readFile = (program: Node, path: string): FileFacts => {
     walkChildren(node, place, collect);
   };
   collect(program, { key: "", parent: undefined });
+  // A file with no module syntax can be a page's classic `<script>`.
+  const classic =
+    !/\.[cm][jt]s$/u.test(path) &&
+    !children(program, "body").some(isModuleSyntax);
 
   return {
     constant: (name) =>
@@ -3020,19 +2992,19 @@ const readFile = (program: Node, path: string): FileFacts => {
     imports,
     locals: localReferences(program),
     readOnly: (name) => {
-      // Copied by spreads, or handed to one start and read nowhere else.
-      // Even `Bun.spawn` can be a function of the code's own: in a page,
-      // `Bun` is whatever global another script defines (`var Bun = …` in a
-      // classic `<script>`), and one that rewrites the array must not pin
-      // what a spread after it runs.
+      // Copied by spreads alone, each when its start runs. Handed whole to
+      // anything, even a call shaped like a start (`Bun.spawn`, where a
+      // page's `Bun` can be another script's), the array can be rewritten
+      // before a start runs it. A classic script's top-level names are
+      // every other classic script's on the page, like exported ones.
       const uses = references.get(name) ?? [];
       return (
         !exported.has(name) &&
-        (uses.every(
+        !(classic && topLevel.has(name)) &&
+        uses.every(
           ({ place: { key, parent } }) =>
             parent?.type === "SpreadElement" && key === "argument",
-        ) ||
-          (uses.length === 1 && uses.every(({ node }) => argvs.has(node))))
+        )
       );
     },
     started: new Set(),

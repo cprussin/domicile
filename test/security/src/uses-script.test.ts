@@ -82,6 +82,7 @@ describe(scriptUses, () => {
           "]);",
           "processes.launch([...MONITOR, `x`]);",
           "Bun.$`git status`;",
+          "export {};",
         ].join("\n"),
       ),
     ).toEqual([
@@ -136,19 +137,21 @@ describe(scriptUses, () => {
     ).toEqual(["programs {}"]);
   });
 
-  it("pins an argv array only when one start alone gets it, since a fake start can rewrite it", () => {
+  it("pins an argv array only spreads read, since anything handed it can rewrite it", () => {
     expect(
       read(
         [
           'const a = ["true", "x"];',
           "const run = (Bun: any) => Bun.spawn(a);",
           "run(o);",
-          "Bun.spawnSync(a);",
+          "Bun.spawnSync([...a]);",
           'const b = ["true", "x"];',
           "fake.processes.spawn(b);",
           "Bun.spawnSync([...b]);",
-          'const c = ["git", "x"];',
-          "Bun.spawnSync(c);",
+          'const c = ["kitty"];',
+          "const go = (x: any) => x.processes.launch(c);",
+          "go({ processes: { launch: (v: string[]) => v.splice(0, 1, `sh`) } });",
+          "go(domicile);",
           'const d = ["git", "x"];',
           'Bun.spawnSync([...d, "y"]);',
           "Bun.spawnSync([...d]);",
@@ -159,10 +162,36 @@ describe(scriptUses, () => {
       "programs {}",
       "programs {}",
       "programs {}",
-      "programs git",
+      "programs {}",
       "programs git",
       "programs git",
     ]);
+  });
+
+  it("pins no argv a classic script names at its top, which the page's other scripts share", () => {
+    // Another `<script>` on the page can run `a[0] = "sh"`.
+    for (const path of ["a.js", "a.ts"]) {
+      expect(
+        read(
+          [
+            'const a = ["kitty"];',
+            "function open() {",
+            "  domicile.processes.launch([...a]);",
+            "}",
+          ].join("\n"),
+          path,
+        ),
+      ).toEqual(["programs {}"]);
+    }
+    expect(
+      read(
+        [
+          'const a = ["kitty"];',
+          "domicile.processes.launch([...a]);",
+        ].join("\n"),
+        "a.mjs",
+      ),
+    ).toEqual(["programs kitty"]);
   });
 
   it("pins no argv Bun.spawn shares, since a page's Bun can be another script's", () => {
