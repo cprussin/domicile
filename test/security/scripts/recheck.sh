@@ -3,20 +3,23 @@
 # (security-gate.yml's `recheck`, on a push to main and on a schedule).
 #
 # A verdict holds only against the main it was judged on. Once per tip of
-# main, every open pull request is held pending and its gate run dispatched,
-# then the tip gets a `security-gate-recheck` mark. With the mark there, each
-# run sweeps instead: a pass judged on another main (missed by the recheck,
-# or posted after it) is held and dispatched; a pull request the gate left
-# pending, with no gate run for it queued or running, is dispatched again,
-# at most TRIES times, since a run can end without a verdict (canceled, or
-# stopped because main moved under it).
+# main, every open pull request is held pending, then the tip gets a
+# `security-gate-recheck` mark. With the mark there, each run sweeps
+# instead: a pass judged on another main (missed by the recheck, or posted
+# after it) is held; a pull request the gate left pending, with no gate run
+# coming for it, is held again, at most TRIES times, since a run can end
+# without a verdict (canceled, or stopped because main moved under it).
+#
+# Each pull request held is written to GITHUB_OUTPUT's `pull-requests`, for
+# `rejudge` to judge them all in one job: one run per pull request would
+# fill the runners every time main moves.
 #
 # Reads nothing from a pull request but its number, its head and the gate's
 # own statuses on it.
 #
 # Environment: GITHUB_REPOSITORY, GITHUB_SHA (main's tip), GITHUB_RUN_ID,
-# GITHUB_SERVER_URL, MAIN (main's name), APP_TOKEN (the gate app's token:
-# statuses and the pull request list), GH_TOKEN (GITHUB_TOKEN: dispatches and
+# GITHUB_SERVER_URL, GITHUB_OUTPUT, MAIN (main's name), APP_TOKEN (the gate
+# app's token: statuses and the pull request list), GH_TOKEN (GITHUB_TOKEN:
 # the list of gate runs).
 set -u
 
@@ -24,7 +27,7 @@ REPO="$GITHUB_REPOSITORY"
 URL="$GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID"
 BOT='.creator.login == "domicile-gate[bot]" and .creator.type == "Bot"'
 MOVED="$MAIN moved, so this is checked against it again"
-# How often a pull request left pending is dispatched, the first included.
+# How often a pull request left pending is judged, the first included.
 TRIES=3
 # Rounds of listing the open pull requests until a listing finds none new.
 ROUNDS=5
@@ -53,13 +56,15 @@ hold() {
     -f description="$3" -f target_url="$URL" >/dev/null
 }
 
-dispatch() {
-  gh workflow run security-gate.yml --repo "$REPO" --ref "$MAIN" -f pull-request="$1"
+# The pull requests held, for `rejudge`.
+declare -A JUDGE=()
+judge() {
+  JUDGE[$1]=1
 }
 
-# Every open pull request held, then dispatched. The list is paged by
-# position, so a pull request closed while it is read shifts the next page and
-# one can be missed: list again until a listing finds none not yet held.
+# Every open pull request held. The list is paged by position, so a pull
+# request closed while it is read shifts the next page and one can be
+# missed: list again until a listing finds none not yet held.
 recheck() {
   local failed=0 round listed number head
   local -A held=()
@@ -80,15 +85,11 @@ recheck() {
       [ -n "${held[$number]:-}" ] || new+=("$number $head")
     done <<<"$listed"
     [ "${#new[@]}" -gt 0 ] || break
-    # Every pending first, with the app's own rate limit, so none is left on
-    # a stale pass if a dispatch fails.
     for entry in "${new[@]}"; do
       read -r number head <<<"$entry"
       hold "$number" "$head" "$MOVED (try 1)" || failed=1
       held[$number]=1
-    done
-    for entry in "${new[@]}"; do
-      dispatch "${entry%% *}" || failed=1
+      judge "$number"
     done
   done
   if [ "$round" -gt "$ROUNDS" ]; then
@@ -96,34 +97,41 @@ recheck() {
     failed=1
   fi
   [ "$failed" = 0 ] || return 1
-  # Only after every pull request was held and dispatched: until then, each
-  # run rechecks this tip.
+  # Only after every pull request was held: until then, each run rechecks
+  # this tip.
   app api "repos/$REPO/statuses/$GITHUB_SHA" \
     -f context=security-gate-recheck -f state=success \
     -f description="Every open pull request was judged again against this commit" \
     -f target_url="$URL" >/dev/null
 }
 
-# The title of each gate run queued, waiting or running.
+# Each gate run queued, waiting or running but this one: its id, event and
+# title.
 active_runs() {
   local status
   for status in queued requested waiting pending in_progress; do
     gh api --paginate "repos/$REPO/actions/workflows/security-gate.yml/runs?status=$status&per_page=100" \
-      --jq '.workflow_runs[].display_title' || return 1
+      --jq ".workflow_runs[] | select(.id != $GITHUB_RUN_ID) | \"\\(.id) \\(.event) \\(.display_title)\"" || return 1
   done
 }
 
-# Each pull request the gate left pending, with no run for it, dispatched again.
+# Each stale pass held, and each pull request the gate left pending, with no
+# run coming for it, held again.
 sweep() {
   local failed=0 listed runs runs_failed=0 number head latest state updated description target tries
   listed="$(open_pulls)" || return 1
-  # Without the runs, no pending is dispatched again, but every stale pass
-  # is still held: GITHUB_TOKEN's rate limit is the pull requests' to spend.
+  # Without the runs, no pending is judged again, but every stale pass is
+  # still held: GITHUB_TOKEN's rate limit is the pull requests' to spend.
   runs="$(active_runs)" || {
     echo "::error::couldn't list the gate's runs" >&2
     runs_failed=1
     failed=1
   }
+  # Another recheck queued or running judges what it held, and may hold more:
+  # leave the pendings to it.
+  if grep -qE '^[0-9]+ (push|schedule) ' <<<"$runs"; then
+    runs_failed=1
+  fi
   while read -r number head; do
     [ -n "$number" ] || continue
     valid "$number" "$head" || {
@@ -143,14 +151,14 @@ sweep() {
       # stamps the base it was judged on.
       if [[ ! "$target" =~ [?\&]base=([0-9a-f]{40})$ || "${BASH_REMATCH[1]}" != "$GITHUB_SHA" ]]; then
         hold "$number" "$head" "$MOVED (try 1)" || failed=1
-        dispatch "$number" || failed=1
+        judge "$number"
       fi
       continue
     fi
     [ "$state" = pending ] && [ "$runs_failed" = 0 ] || continue
     [ $(($(date +%s) - $(date -d "$updated" +%s))) -ge "$SETTLE_SECONDS" ] || continue
     # The run's title names the pull request or its head (`run-name`).
-    if grep -qxF "Security gate #$number" <<<"$runs" || grep -qF "$head" <<<"$runs"; then
+    if grep -qE "^[0-9]+ [a-z_]+ Security gate #$number\$" <<<"$runs" || grep -qF "$head" <<<"$runs"; then
       continue
     fi
     tries=1
@@ -160,7 +168,7 @@ sweep() {
       continue
     fi
     hold "$number" "$head" "$MOVED (try $((tries + 1)))" || failed=1
-    dispatch "$number" || failed=1
+    judge "$number"
   done <<<"$listed"
   [ "$failed" = 0 ]
 }
@@ -173,3 +181,6 @@ if [ -n "$marked_at" ]; then
 else
   recheck
 fi
+result=$?
+echo "pull-requests=$(printf '%s\n' "${!JUDGE[@]}" | sort -n | xargs)" >>"$GITHUB_OUTPUT"
+exit "$result"

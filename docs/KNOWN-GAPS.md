@@ -128,14 +128,14 @@ the detail, when there is one. Remove a gap when it's fixed.
   close both, and a repository owned by a user has none. The gate fails any
   pull request whose commits, title or body skip CI, since those start no run.
   [test/security/README.md](/test/security/README.md#how-it-runs).
-- **Many open pull requests can hold every one of them pending.** Each
-  recheck dispatches the gate once per open pull request with
-  `GITHUB_TOKEN`, whose rate limit those runs share. Enough pull requests
-  spend it, so dispatches fail and every pull request stays pending until
-  they stop. It fails closed: nothing stale passes. Dispatching with the
-  gate app's token (it would need `actions: write`) would give it its own
-  limit. The sweep also reads at most the 1000 gate runs GitHub lists: past
-  that, it dispatches one with a run already coming, which spends a try.
+- **Many open pull requests can hold every one of them pending.** A
+  recheck judges every open pull request with `GITHUB_TOKEN`, and dispatches
+  a run for each pass, and pull requests' own runs share that token's rate
+  limit. Enough pull requests spend it, so judging fails and every pull
+  request stays pending until they stop. It fails closed: nothing stale
+  passes. The sweep also reads at most the 1000 gate runs GitHub lists:
+  past that, it judges again one with a run already coming, which spends a
+  try.
 - **Another pull request with the same head can fail or hold one.** A status
   belongs to a commit, not a pull request, so anyone can open a pull request
   from a fork at another's head and have its runs post over that head's

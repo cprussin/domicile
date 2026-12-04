@@ -2,6 +2,7 @@
 # Tests that a security gate pass never outlives the main it was judged
 # against. When main moves, every open pull request into it is marked pending
 # and judged again, and a verdict judged against an older main is not posted.
+# What the jobs' scripts do is tested beside them, in test/security/tests/.
 set -u
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -51,9 +52,33 @@ fi
 if [ "$(grep -c 'create-github-app-token' <<<"$RECHECK")" = 1 ] &&
   has "$RECHECK" 'APP_TOKEN: ${{ steps.app.outputs.token }}' &&
   has "$RECHECK" 'GH_TOKEN: ${{ github.token }}'; then
-  ok "recheck holds with the app's token and dispatches with GITHUB_TOKEN"
+  ok "recheck holds with the app's token and lists runs with GITHUB_TOKEN"
 else
-  fail "recheck holds with the app's token and dispatches with GITHUB_TOKEN" "its tokens aren't the app's and GITHUB_TOKEN"
+  fail "recheck holds with the app's token and lists runs with GITHUB_TOKEN" "its tokens aren't the app's and GITHUB_TOKEN"
+fi
+if has "$RECHECK" "group: security-gate-recheck" &&
+  has "$RECHECK" "cancel-in-progress: \${{ github.event_name == 'push' }}"; then
+  ok "a push to main cancels the recheck of an older main"
+else
+  fail "a push to main cancels the recheck of an older main" "recheck's concurrency doesn't cancel for a push"
+fi
+
+# Every pull request held is judged in one job without the key, and only its
+# failures are posted from it: each pass is judged again in a run of its own.
+REJUDGE="$(job rejudge)"
+if has "$REJUDGE" "needs: recheck" && has "$REJUDGE" "test/security/scripts/judge.sh" &&
+  ! has "$REJUDGE" "environment:" && ! has "$REJUDGE" "secrets." &&
+  has "$REJUDGE" '[ "$tip" = "$GITHUB_SHA" ] || break'; then
+  ok "rejudge judges every pull request held, without the key, until main moves on"
+else
+  fail "rejudge judges every pull request held, without the key, until main moves on" "rejudge isn't keyless, or doesn't use judge.sh, or doesn't stop"
+fi
+REPOST="$(job repost)"
+if has "$REPOST" "needs: rejudge" && has "$REPOST" "run: test/security/scripts/post.sh --confirm-passes" &&
+  has "$REPOST" "sparse-checkout: test/security/scripts/post.sh"; then
+  ok "repost posts only failures, and has each pass judged again on its own"
+else
+  fail "repost posts only failures, and has each pass judged again on its own" "repost doesn't run post.sh --confirm-passes from a sparse checkout"
 fi
 if awk '/^on:/ { on = 1; next } /^[^ ]/ { on = 0 } on' "$GATE" | grep -q '^  schedule:'; then
   ok "a push to main that started no recheck is rechecked on a schedule"
@@ -70,7 +95,9 @@ else
 fi
 
 RUN="$(job run)"
-if has "$RUN" "skip ci" && has "$RUN" "skip-checks" && has "$RUN" ".title, .body"; then
+JUDGE="$(cat "$ROOT/test/security/scripts/judge.sh")"
+if has "$RUN" "test/security/scripts/judge.sh" && has "$JUDGE" "skip ci" &&
+  has "$JUDGE" "skip-checks" && has "$JUDGE" ".title, .body"; then
   ok "a pull request whose commits, title or body skip CI never passes"
 else
   fail "a pull request whose commits, title or body skip CI never passes" "run doesn't fail a skip directive"
@@ -81,7 +108,7 @@ if grep -qE '^ +types: \[.*edited' "$TRIGGER"; then
 else
   fail "an edited title or base runs the gate" "the trigger doesn't run on edited"
 fi
-if has "$RUN" '!= "$GITHUB_SHA"'; then
+if has "$JUDGE" '[ "$base" != "$GITHUB_SHA" ]'; then
   ok "a run judges only against the main its rules came from"
 else
   fail "a run judges only against the main its rules came from" "run doesn't compare the fetched base with GITHUB_SHA"
@@ -94,40 +121,20 @@ else
   ok "a push to main judges no pull request by itself"
 fi
 
+# What a post checks is test/security/scripts/post.sh's, tested by
+# test/security/tests/test-post.sh.
 POST="$(job post)"
-if has "$POST" 'needs.run.outputs.base' && has "$POST" '[ "$tip" = "$BASE" ]'; then
-  ok "a verdict judged against an older main isn't posted"
+if has "$POST" "test/security/scripts/post.sh" && ! has "$POST" "--confirm-passes" &&
+  has "$POST" "sparse-checkout: test/security/scripts/post.sh" &&
+  has "$POST" "needs.run.outputs.base"; then
+  ok "post posts run's verdict through main's own script, which checks it is still the head's and main's"
 else
-  fail "a verdict judged against an older main isn't posted" "post doesn't compare run's base with the branch's tip"
+  fail "post posts run's verdict through main's own script, which checks it is still the head's and main's" "post doesn't run post.sh from a sparse checkout"
 fi
-if has "$POST" '[ "$target" = "$TARGET" ] && [ "$target" = "$DEFAULT_BRANCH" ]' &&
-  has "$POST" 'branch="$DEFAULT_BRANCH"' && has "$POST" 'branches/$BRANCH'; then
-  ok "a pass is checked against main's tip, however the pull request was retargeted"
-else
-  fail "a pass is checked against main's tip, however the pull request was retargeted" "post checks a pass against the pull request's current base"
-fi
-if [ "$(grep -n 'state=pending' <<<"$POST" | cut -d: -f1)" -gt "$(grep -n 'state="$STATE"' <<<"$POST" | cut -d: -f1)" ] &&
-  has "$POST" '[ "$tip" != "$BASE" ]'; then
-  ok "a verdict posted as main moves is put back to pending"
-else
-  fail "a verdict posted as main moves is put back to pending" "post doesn't recheck the tip after posting"
-fi
-
-if has "$POST" '[ "$posted" -ge 950 ]' && has "$POST" "state=failure"; then
-  ok "a head near GitHub's 1000 statuses fails, so a pending always fits"
-else
-  fail "a head near GitHub's 1000 statuses fails, so a pending always fits" "post doesn't count the head's statuses"
-fi
-
 if has "$POST" 'group: security-gate-post-${{ needs.run.outputs.head }}' && has "$POST" "cancel-in-progress: false"; then
   ok "posts on one head run one at a time, so its count of statuses holds"
 else
   fail "posts on one head run one at a time, so its count of statuses holds" "post's concurrency isn't one queue per head"
-fi
-if has "$POST" '?base=$BASE"' && has "$POST" "if: always() && steps.verdict.outcome == 'success'"; then
-  ok "a verdict names the main it was judged on, and the pending goes back whatever the post did"
-else
-  fail "a verdict names the main it was judged on, and the pending goes back whatever the post did" "no base in the target or no always() put-back"
 fi
 
 if [ "$FAILED" -gt 0 ]; then

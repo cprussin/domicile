@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests `scripts/recheck.sh`, which keeps every gate verdict judged against
 # main's tip. `gh` is a stub: it answers from files in a state directory and
-# logs each status it posts and each run it dispatches, with the token used.
+# logs each status it posts, with the token used. What the script leaves for
+# `rejudge` is read from its GITHUB_OUTPUT.
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -31,8 +32,8 @@ G=0000000000000000000000000000000000000000
 mkdir "$WORK/bin"
 # The stub. Open pull requests: state/open.<n> for the n-th listing, else
 # state/open. A commit's statuses: state/statuses.<sha>. Gate runs of one
-# status: state/runs.<status>. `fail-dispatch` fails every dispatch,
-# `fail-runs` every listing of the gate's runs.
+# status: state/runs.<status>. `fail-runs` fails every listing of the gate's
+# runs.
 cat >"$WORK/bin/gh" <<'GH'
 #!/usr/bin/env bash
 set -u
@@ -51,10 +52,6 @@ while [ "$#" -gt 0 ]; do
 done
 answer() { if [ -n "$jq_expr" ]; then jq -r "$jq_expr" "$1"; else cat "$1"; fi; }
 case "${args[*]}" in
-"workflow run security-gate.yml")
-  [ -e "$state/fail-dispatch" ] && exit 1
-  echo "dispatch $GH_TOKEN ${fields[*]}" >>"$state/log"
-  ;;
 "api repos/o/r/pulls")
   n=$(($(cat "$state/listings" 2>/dev/null || echo 0) + 1))
   echo "$n" >"$state/listings"
@@ -104,7 +101,7 @@ mark_tip() { # [creator] [seconds ago]
 run() {
   PATH="$WORK/bin:$PATH" STATE="$STATE" GITHUB_REPOSITORY=o/r GITHUB_SHA="$TIP" \
     GITHUB_RUN_ID=9 GITHUB_SERVER_URL=https://github.test MAIN=main \
-    APP_TOKEN=app GH_TOKEN=actions "$RECHECK" >/dev/null 2>"$STATE/stderr"
+    APP_TOKEN=app GH_TOKEN=actions GITHUB_OUTPUT="$STATE/output" "$RECHECK" >/dev/null 2>"$STATE/stderr"
   echo "$?"
 }
 fresh() {
@@ -113,13 +110,15 @@ fresh() {
   : >"$STATE/log"
 }
 lines() { cut -d' ' -f1-3 "$STATE/log" | tr '\n' ';'; }
+judged() { sed -n 's/^pull-requests=//p' "$STATE/output"; }
 
 echo "a tip of main not yet rechecked"
 fresh moved
 pulls "$STATE/open" "7 $A" "8 $B"
 expect "exits 0" 0 "$(run)"
-expect "holds every pull request with the app's token, then dispatches each, then marks the tip" \
-  "status app $A;status app $B;dispatch actions pull-request=7;dispatch actions pull-request=8;status app $TIP;" "$(lines)"
+expect "holds every pull request with the app's token, then marks the tip" \
+  "status app $A;status app $B;status app $TIP;" "$(lines)"
+expect "and leaves each to be judged" "7 8" "$(judged)"
 expect "holds with the first try" 2 "$(grep -c 'state=pending description=main moved, so this is checked against it again (try 1)' "$STATE/log")"
 expect "marks the tip as rechecked" 1 "$(grep -c "status app $TIP context=security-gate-recheck state=success" "$STATE/log")"
 
@@ -127,36 +126,32 @@ echo "pull requests that share a head"
 fresh shared
 pulls "$STATE/open" "7 $A" "8 $A" "9 $B"
 expect "exits 0" 0 "$(run)"
-expect "hold the head once, and dispatch each" \
-  "status app $A;status app $B;dispatch actions pull-request=7;dispatch actions pull-request=8;dispatch actions pull-request=9;status app $TIP;" "$(lines)"
+expect "hold the head once, and leave each to be judged" \
+  "status app $A;status app $B;status app $TIP;" "$(lines)"
+expect "each of them" "7 8 9" "$(judged)"
 
 echo "a pull request missed as the list shifts"
 fresh shifted
 pulls "$STATE/open.1" "7 $A"
 pulls "$STATE/open" "7 $A" "8 $B"
 expect "exits 0" 0 "$(run)"
-expect "lists again until none is new, holding and dispatching the one missed" \
-  "status app $A;dispatch actions pull-request=7;status app $B;dispatch actions pull-request=8;status app $TIP;" "$(lines)"
+expect "lists again until none is new, holding the one missed" \
+  "status app $A;status app $B;status app $TIP;" "$(lines)"
+expect "and leaving it to be judged" "7 8" "$(judged)"
 
 echo "a list that never settles"
 fresh unsettled
 for n in 1 2 3 4 5 6; do pulls "$STATE/open.$n" "$n $(printf '%040d' "$n")"; done
 expect "fails" 1 "$(run)"
 expect "and doesn't mark the tip" 0 "$(grep -c "status app $TIP" "$STATE/log")"
-
-echo "a dispatch that fails"
-fresh refused
-pulls "$STATE/open" "7 $A"
-touch "$STATE/fail-dispatch"
-expect "fails" 1 "$(run)"
-expect "still holds the pull request" 1 "$(grep -c "status app $A context=security-gate state=pending" "$STATE/log")"
-expect "and doesn't mark the tip" 0 "$(grep -c "status app $TIP" "$STATE/log")"
+expect "but leaves what it held to be judged" "1 2 3 4 5" "$(judged)"
 
 echo "a pending that fails"
 fresh unheld
 pulls "$STATE/open" "7 $A"
 touch "$STATE/fail-status"
 expect "fails" 1 "$(run)"
+expect "and doesn't mark the tip" 0 "$(grep -c "status app $TIP" "$STATE/log")"
 
 echo "a pull request list that isn't numbers and heads"
 fresh forged
@@ -169,7 +164,7 @@ fresh forged-mark
 mark_tip someone
 pulls "$STATE/open" "7 $A"
 expect "exits 0" 0 "$(run)"
-expect "rechecks anyway" "status app $A;dispatch actions pull-request=7;status app $TIP;" "$(lines)"
+expect "rechecks anyway" "status app $A;status app $TIP;" "$(lines)"
 
 echo "a tip of main already rechecked: the sweep"
 fresh sweep
@@ -182,11 +177,12 @@ bot_status "$D" pending "main moved, so this is checked against it again (try 3)
 bot_status "$E" pending "main moved, so this is checked against it again (try 1)" 30
 bot_status "$F" pending "main moved, so this is checked against it again" 600 someone
 bot_status "$G" pending "main moved, so this is checked against it again" 600
-echo '{"workflow_runs":[{"display_title":"Security gate #2"}]}' >"$STATE/runs.queued"
-echo "{\"workflow_runs\":[{\"display_title\":\"Security gate $G\"}]}" >"$STATE/runs.in_progress"
+echo '{"workflow_runs":[{"id":20,"event":"workflow_dispatch","display_title":"Security gate #2"},{"id":9,"event":"schedule","display_title":"Security gate"}]}' >"$STATE/runs.queued"
+echo "{\"workflow_runs\":[{\"id\":21,\"event\":\"workflow_run\",\"display_title\":\"Security gate $G\"}]}" >"$STATE/runs.in_progress"
 expect "exits 0" 0 "$(run)"
-expect "dispatches again only a pull request the gate left pending with no run coming" \
-  "status app $A;dispatch actions pull-request=1;" "$(lines)"
+expect "holds again only a pull request the gate left pending with no run coming" \
+  "status app $A;" "$(lines)"
+expect "and leaves only it to be judged" "1" "$(judged)"
 expect "and counts the try" 1 "$(grep -c "status app $A context=security-gate state=pending description=main moved, so this is checked against it again (try 2)" "$STATE/log")"
 expect "and doesn't mark the tip again" 0 "$(grep -c "status app $TIP" "$STATE/log")"
 
@@ -201,7 +197,8 @@ bot_status "$C" success "Approved" 30
 bot_status "$D" failure "2 findings need a signed approval" 600 domicile-gate[bot] "$OLD"
 expect "exits 0" 0 "$(run)"
 expect "is held and judged again, however new; a pass on this main and a failure are left" \
-  "status app $A;dispatch actions pull-request=1;status app $B;dispatch actions pull-request=2;" "$(lines)"
+  "status app $A;status app $B;" "$(lines)"
+expect "both left to be judged" "1 2" "$(judged)"
 
 echo "a list of the gate's runs that fails"
 fresh no-runs
@@ -211,8 +208,9 @@ bot_status "$A" success "Approved" 600 domicile-gate[bot] 2222222222222222222222
 bot_status "$B" pending "main moved, so this is checked against it again (try 1)" 600
 touch "$STATE/fail-runs"
 expect "fails" 1 "$(run)"
-expect "still holds and judges again a pass on another main, but dispatches no pending again" \
-  "status app $A;dispatch actions pull-request=1;" "$(lines)"
+expect "still holds a pass on another main, but no pending again" \
+  "status app $A;" "$(lines)"
+expect "and leaves only the pass to be judged" "1" "$(judged)"
 
 echo "a pass with no base stamped"
 fresh unstamped
@@ -220,7 +218,8 @@ mark_tip
 pulls "$STATE/open" "1 $A"
 jq '.[0].target_url = "https://github.test/o/r/actions/runs/1"' <<<'[{"context":"security-gate","state":"success","description":"Approved","updated_at":"2026-01-01T00:00:00Z","creator":{"login":"domicile-gate[bot]","type":"Bot"}}]' >"$STATE/statuses.$A"
 expect "exits 0" 0 "$(run)"
-expect "is judged again" "status app $A;dispatch actions pull-request=1;" "$(lines)"
+expect "is held" "status app $A;" "$(lines)"
+expect "and judged again" "1" "$(judged)"
 
 echo "a pending the gate put back with no try counted"
 fresh put-back
@@ -235,9 +234,21 @@ fresh prefix
 mark_tip
 pulls "$STATE/open" "1 $A"
 bot_status "$A" pending "main moved, so this is checked against it again (try 1)" 600
-echo '{"workflow_runs":[{"display_title":"Security gate #10"}]}' >"$STATE/runs.queued"
+echo '{"workflow_runs":[{"id":20,"event":"workflow_dispatch","display_title":"Security gate #10"}]}' >"$STATE/runs.queued"
 expect "exits 0" 0 "$(run)"
-expect "dispatches #1" "status app $A;dispatch actions pull-request=1;" "$(lines)"
+expect "holds #1 again" "status app $A;" "$(lines)"
+expect "and judges it" "1" "$(judged)"
+
+echo "another recheck coming"
+fresh batch
+mark_tip
+pulls "$STATE/open" "1 $A" "2 $B"
+bot_status "$A" pending "main moved, so this is checked against it again (try 1)" 600
+bot_status "$B" success "Approved" 600 domicile-gate[bot] 2222222222222222222222222222222222222222
+echo '{"workflow_runs":[{"id":20,"event":"push","display_title":"Security gate"}]}' >"$STATE/runs.in_progress"
+expect "exits 0" 0 "$(run)"
+expect "leaves the pendings to it, but still holds a stale pass" "status app $B;" "$(lines)"
+expect "and judges only that" "2" "$(judged)"
 
 if [ "$FAILED" -gt 0 ]; then
   echo "$FAILED case(s) wrong"
