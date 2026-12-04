@@ -42,6 +42,14 @@
     "react": "catalog:"
   },
   "policy": {
+    "eval": {
+      "plugin({ name: \"svg-data-url\", setup: (build) => { build.onLoad({ filter: /\\.svg$/ }, async ({ path }) => ({ exports: { default: `data:image/svg+xml,${encodeURIComponent(await Bun.file(path).text())}`, }, loader: \"object\", })); }, })": {
+        "files": {
+          "src/svg-data-url.ts": 1
+        },
+        "why": "Test runs only: answers an import of an .svg with its data: URL as the default export (loader \"object\"), as the bundler does; no string is run as code."
+      }
+    },
     "layer": "tool"
   },
   "private": true,

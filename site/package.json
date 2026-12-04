@@ -40,7 +40,7 @@
   "name": "@domicile-desktop/site",
   "policy": {
     "eval": {
-      "import { createRequire } from \"node:module\";": {
+      "createRequire(join(process.cwd(), \"package.json\"))": {
         "files": {
           "src/app/make/tailwind.js/route.ts": 1
         },
