@@ -75,7 +75,7 @@
         },
         "why": "Loads a shell's own build options file."
       },
-      "isOurs: import { isOurs, manganeseIn } from \"./bundle\";": {
+      "isOurs: import { isOurs, manganeseIn } from \"./bundle\"": {
         "files": {
           "src/evaluate.ts": 1
         },
