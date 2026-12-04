@@ -83,9 +83,9 @@ Generated from the code, except for each entry's `why` and each address's
 | Key | Entry |
 |---|---|
 | `env` | An environment variable it reads: `process.env.HOME`, `std::env::var("HOME")`, `getenv("HOME")`. |
-| `programs` | A program it starts, first in its argv: `Bun.spawn(["git", …])`, a desktop's `processes.run(["pactl", …])`, `Command::new("curl")`. |
-| `eval` | Code it runs from a string, by the call itself: `eval(…)`, `Function(…)`, `executeJavaScript(…)`, a string to `setTimeout`, `import()` of a computed path, a worker started on anything but a file of the package (`new Worker`, `SharedWorker`, `serviceWorker.register` or `importScripts` of a `data:`, `blob:` or remote address, or one built at run time), and a `worker_threads` `Worker` that may set `eval`. |
-| `globals` | A global it reaches by a computed name, by the access itself: `globalThis[name]`. |
+| `programs` | A program it starts, first in its argv: `Bun.spawn(["git", …])`, a desktop's `processes.run(["pactl", …])`, `Command::new("curl")`. `child_process` or `cluster` reached without binding a name, by `import()`, `require` or a re-export, is `{}`, and so is a desktop's `processes` reached by `Reflect`. |
+| `eval` | Code it runs from a string, by the call itself: `eval(…)`, `Function(…)`, `executeJavaScript(…)`, a string to `setTimeout`, `import()` of a computed path. Code the reader can't see counts too, by its import or call: `bun:ffi`, `node:vm`, `node:module` (other than only `builtinModules` and `isBuiltin`), `node:wasi`, a `.node` addon, `process.dlopen` and `process.binding`, a module named by a URL or an absolute path, a loader reached other than by calling it (`require.call`, `module.constructor`), and `process` handed on whole (`const p = process`, a destructuring, an argument). Bun handed on whole is `programs` `{}` and `network`. `import.meta.require`, `module.require` and `process.getBuiltinModule` read as `require`. So does a worker started on anything but a file of the package (`new Worker`, `SharedWorker`, `serviceWorker.register` or `importScripts` of a `data:`, `blob:` or remote address, or one built at run time), and a `worker_threads` `Worker` that may set `eval`. |
+| `globals` | A global it reaches by a computed name, by the access itself: `globalThis[name]`, or any member whose name is built from parts, such as `d["proc" + "esses"]`. |
 | `network` | Its uses of the network, as one entry: why, and the files using it; where to is `endpoints`. |
 
 Each entry is `{ "files": …, "why": … }`: why the package needs it, and each

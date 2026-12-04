@@ -41,18 +41,12 @@
         "why": "Finds cursor themes installed for the user."
       }
     },
-    "eval": {
-      "new SharedWorker(new URL(script, import.meta.url), { name: `guard-shell-workers-${type}`, type, })": {
+    "globals": {
+      "host[`on${name}`]": {
         "files": {
-          "scripts/guard-shell-workers.js": 1
+          "scripts/guard-windows-state.js": 2
         },
-        "why": "A guard script in CI: starts a shared worker from each of guard-shell-workers-classic.js and guard-shell-workers-module.js, files beside it, which `script` names; it loads no code from a string."
-      },
-      "new Worker(new URL(script, import.meta.url), { type })": {
-        "files": {
-          "scripts/guard-shell-workers.js": 1
-        },
-        "why": "A guard script in CI: starts a dedicated worker from each of guard-shell-workers-classic.js and guard-shell-workers-module.js, files beside it, which `script` names; it loads no code from a string."
+        "why": "A guard script in CI: checks that each window event fires both its listener and its on<event> handler, so it sets and clears host.on<event> for each event name it lists."
       }
     },
     "layer": "platform",
