@@ -1941,12 +1941,24 @@ export const scriptUses = (path: string, text: string): Use[] => {
         // `import cp = require("child_process")`, which hands the module on.
         const reference = child(node, "moduleReference");
         const module = stringField(child(reference, "expression"), "value");
-        if (
-          reference?.type === "TSExternalModuleReference" &&
-          module !== undefined &&
-          node.importKind !== "type"
+        if (node.importKind === "type") {
+          break;
+        } else if (
+          reference?.type !== "TSExternalModuleReference" ||
+          module === undefined
         ) {
+          // `import p = fs.promises`: an alias by a name no rule follows.
+          uses.push({ at: node.start, entry: source(node), key: "eval" });
+        } else {
           imported(node, module, false);
+          if (
+            place.parent?.type === "ExportNamedDeclaration" &&
+            isBuiltinModule(module)
+          ) {
+            // `export import fsp = require("node:fs/promises")`: the module
+            // handed on to whichever file imports this one.
+            uses.push({ at: node.start, entry: source(node), key: "eval" });
+          }
         }
         break;
       }

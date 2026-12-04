@@ -578,6 +578,7 @@ describe(scriptUses, () => {
     ).toEqual([
       "eval namespace Function { ; }",
       "eval namespace Function { import X = T.Q; }",
+      "eval import X = T.Q;",
       "eval Function(s)",
     ]);
   });
@@ -1087,6 +1088,25 @@ describe(scriptUses, () => {
       'eval globalThis.process.getBuiltinModule("node:fs/promises").readFile = f',
       'eval m = P.getBuiltinModule("node:fs/promises")',
       "eval self.process.getBuiltinModule",
+    ]);
+  });
+
+  it("reads an import-equals of a name, and one exported, as handing a module on", () => {
+    expect(
+      read(
+        [
+          'export import fsp = require("node:fs/promises");',
+          'import fs = require("node:fs");',
+          "import p = fs.promises;",
+          "import q = process.getBuiltinModule;",
+          'export import l = require("./local");',
+          'import type T = require("node:fs");',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      'eval import fsp = require("node:fs/promises");',
+      "eval import p = fs.promises;",
+      "eval import q = process.getBuiltinModule;",
     ]);
   });
 });
