@@ -100,6 +100,12 @@ if has "$POST" 'needs.run.outputs.base' && has "$POST" '[ "$tip" = "$BASE" ]'; t
 else
   fail "a verdict judged against an older main isn't posted" "post doesn't compare run's base with the branch's tip"
 fi
+if has "$POST" '[ "$target" = "$TARGET" ] && [ "$target" = "$DEFAULT_BRANCH" ]' &&
+  has "$POST" 'branch="$DEFAULT_BRANCH"' && has "$POST" 'branches/$BRANCH'; then
+  ok "a pass is checked against main's tip, however the pull request was retargeted"
+else
+  fail "a pass is checked against main's tip, however the pull request was retargeted" "post checks a pass against the pull request's current base"
+fi
 if [ "$(grep -n 'state=pending' <<<"$POST" | cut -d: -f1)" -gt "$(grep -n 'state="$STATE"' <<<"$POST" | cut -d: -f1)" ] &&
   has "$POST" '[ "$tip" != "$BASE" ]'; then
   ok "a verdict posted as main moves is put back to pending"

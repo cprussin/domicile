@@ -220,6 +220,8 @@ jobs:
           HEAD: ${{ needs.run.outputs.head }}
           BASE: ${{ needs.run.outputs.base }}
           VERDICT: ${{ needs.run.outputs.verdict }}
+          TARGET: ${{ needs.run.outputs.target }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           [[ "$HEAD" =~ ^[0-9a-f]{40}$ && "$BASE" =~ ^[0-9a-f]{40}$ ]] || {
             echo "::error::run's head or base is not a commit" >&2
@@ -230,15 +232,26 @@ jobs:
             echo "the pull request moved since it was checked; its next run checks it" >&2
             exit 1
           }
-          # A verdict holds only against the base it was judged on: once main
-          # moves, `recheck` judges the pull request again.
-          tip="$(gh api "repos/$GITHUB_REPOSITORY/branches/$target" --jq .commit.sha)"
-          [ "$tip" = "$BASE" ] || {
-            echo "$target moved since the pull request was checked; its next run checks it" >&2
-            exit 1
-          }
           state="$(jq -er '.state | select(. == "success" or . == "failure")' <<< "$VERDICT")" || {
             echo "::error::run's verdict has no state" >&2
+            exit 1
+          }
+          # A pass holds only for main, judged at main's tip: a pull request
+          # retargeted since `run` to a branch still at an old main's tip
+          # must not carry that pass back to main.
+          branch="$target"
+          if [ "$state" = success ]; then
+            [ "$target" = "$TARGET" ] && [ "$target" = "$DEFAULT_BRANCH" ] || {
+              echo "the pull request's base changed since it was checked; its next run checks it" >&2
+              exit 1
+            }
+            branch="$DEFAULT_BRANCH"
+          fi
+          # A verdict holds only against the base it was judged on: once main
+          # moves, `recheck` judges the pull request again.
+          tip="$(gh api "repos/$GITHUB_REPOSITORY/branches/$branch" --jq .commit.sha)"
+          [ "$tip" = "$BASE" ] || {
+            echo "$branch moved since the pull request was checked; its next run checks it" >&2
             exit 1
           }
           description="$(jq -er '.description | select(type == "string" and test("^[A-Za-z0-9 :,.]{1,140}$"))' <<< "$VERDICT")" || {
@@ -260,7 +273,7 @@ jobs:
           {
             echo "state=$state"
             echo "description=$description"
-            echo "target=$target"
+            echo "branch=$branch"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app
@@ -273,7 +286,6 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           HEAD: ${{ needs.run.outputs.head }}
           BASE: ${{ needs.run.outputs.base }}
-          TARGET: ${{ steps.verdict.outputs.target }}
           STATE: ${{ steps.verdict.outputs.state }}
           DESCRIPTION: ${{ steps.verdict.outputs.description }}
         run: |
@@ -290,15 +302,16 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           HEAD: ${{ needs.run.outputs.head }}
           BASE: ${{ needs.run.outputs.base }}
-          TARGET: ${{ steps.verdict.outputs.target }}
+          BRANCH: ${{ steps.verdict.outputs.branch }}
         run: |
           # The branch may have moved after the check above, and `recheck`'s
-          # pending landed before this: put the pending back.
-          tip="$(gh api "repos/$GITHUB_REPOSITORY/branches/$TARGET" --jq .commit.sha)"
+          # pending landed before this: put the pending back. For a pass, the
+          # branch is main, whatever the pull request targets now.
+          tip="$(gh api "repos/$GITHUB_REPOSITORY/branches/$BRANCH" --jq .commit.sha)"
           if [ "$tip" != "$BASE" ]; then
             gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD" \
               -f context=security-gate -f state=pending \
-              -f description="$TARGET moved, so this is checked against it again" \
+              -f description="$BRANCH moved, so this is checked against it again" \
               -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           fi
 
