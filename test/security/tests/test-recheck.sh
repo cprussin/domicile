@@ -32,8 +32,8 @@ G=0000000000000000000000000000000000000000
 mkdir "$WORK/bin"
 # The stub. Open pull requests: state/open.<n> for the n-th listing, else
 # state/open. A commit's statuses: state/statuses.<sha>. Gate runs of one
-# status: state/runs.<status>. `fail-runs` fails every listing of the gate's
-# runs.
+# status: state/runs.<status>. main's tip: state/tip, else TIP. `fail-runs`
+# fails every listing of the gate's runs.
 cat >"$WORK/bin/gh" <<'GH'
 #!/usr/bin/env bash
 set -u
@@ -58,6 +58,9 @@ case "${args[*]}" in
   file="$state/open.$n"
   [ -e "$file" ] || file="$state/open"
   answer "$file"
+  ;;
+"api repos/o/r/branches/main")
+  cat "$state/tip" 2>/dev/null || echo "$TIP"
   ;;
 api\ repos/o/r/statuses/*)
   [ -e "$state/fail-status" ] && exit 1
@@ -99,7 +102,7 @@ mark_tip() { # [creator] [seconds ago]
     '[{context: "security-gate-recheck", state: "success", created_at: $t, creator: {login: $c, type: "Bot"}}]' >"$STATE/statuses.$TIP"
 }
 run() {
-  PATH="$WORK/bin:$PATH" STATE="$STATE" GITHUB_REPOSITORY=o/r GITHUB_SHA="$TIP" \
+  PATH="$WORK/bin:$PATH" STATE="$STATE" TIP="$TIP" GITHUB_REPOSITORY=o/r GITHUB_SHA="$TIP" \
     GITHUB_RUN_ID=9 GITHUB_SERVER_URL=https://github.test MAIN=main \
     APP_TOKEN=app GH_TOKEN=actions GITHUB_OUTPUT="$STATE/output" "$RECHECK" >/dev/null 2>"$STATE/stderr"
   echo "$?"
@@ -129,6 +132,17 @@ expect "exits 0" 0 "$(run)"
 expect "hold the head once, and leave each to be judged" \
   "status app $A;status app $B;status app $TIP;" "$(lines)"
 expect "each of them" "7 8 9" "$(judged)"
+
+echo "a run for a main that moved on"
+fresh moved-on
+mark_tip
+pulls "$STATE/open" "7 $A" "8 $B"
+bot_status "$A" success "Approved" 600
+echo 3333333333333333333333333333333333333333 >"$STATE/tip"
+expect "exits 0" 0 "$(run)"
+expect "holds every pull request, as a pass judged on this run's main is stale too" \
+  "status app $A;status app $B;" "$(lines)"
+expect "and judges none against the old main" "" "$(judged)"
 
 echo "a pull request missed as the list shifts"
 fresh shifted

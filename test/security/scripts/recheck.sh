@@ -99,6 +99,7 @@ recheck() {
   [ "$failed" = 0 ] || return 1
   # Only after every pull request was held: until then, each run rechecks
   # this tip.
+  [ "$MARK" = true ] || return 0
   app api "repos/$REPO/statuses/$GITHUB_SHA" \
     -f context=security-gate-recheck -f state=success \
     -f description="Every open pull request was judged again against this commit" \
@@ -172,6 +173,20 @@ sweep() {
   done <<<"$listed"
   [ "$failed" = 0 ]
 }
+
+# A run started for an older main, which a newer run's recheck queued after
+# it can't cancel: hold every pull request, but neither mark that main nor
+# judge against it. The next run, for main's tip, does both.
+MARK=true
+tip="$(app api "repos/$REPO/branches/$MAIN" --jq .commit.sha)" || exit 1
+if [ "$tip" != "$GITHUB_SHA" ]; then
+  echo "::warning::$MAIN moved on to $tip; holding every pull request for its recheck" >&2
+  MARK=false
+  recheck
+  result=$?
+  echo "pull-requests=" >>"$GITHUB_OUTPUT"
+  exit "$result"
+fi
 
 # When the gate marked main's tip rechecked, if it did.
 marked_at="$(app api "repos/$REPO/commits/$GITHUB_SHA/statuses?per_page=100" --jq \

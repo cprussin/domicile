@@ -54,8 +54,10 @@ done | jq -R . | jq -s . > "$work/writeback-stamps.json"
 # back or merges, so it keeps a pass judged against an older main: never
 # pass one. The body too: a merge can take it as its commit message.
 skips='\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|^skip-checks: *true'
-if { jq -r '.title, .body // ""' "$work/pr.json"; git log --format=%B "refs/gate/base..$head"; } |
-  grep -qiE -- "$skips"; then
+# Read whole before matching: under pipefail, `grep -q` stopping early would
+# fail the writer with SIGPIPE, and the match with it.
+messages="$(jq -r '.title, .body // ""' "$work/pr.json"; git log --format=%B "refs/gate/base..$head")"
+if grep -qiE -- "$skips" <<<"$messages"; then
   verdict='{"state":"failure","description":"A commit, the title or the body skips CI, so the gate cannot follow it"}'
 else
   # Anything but main fails: a status belongs to a commit, so one judged
