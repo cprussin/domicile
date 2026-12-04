@@ -1026,10 +1026,12 @@ export const scriptUses = (
    * The program a shell command runs, when the shell reads nothing into it
    * but words: none holds a separator (`;`, a newline), `$(…)`, a glob,
    * `~`, a quote, or (in the first) `=`, which makes `a=b git` set `a`.
+   * Words part at spaces alone: Bun's shell keeps a tab in its word, and
+   * neither shell takes a no-break space or other Unicode space as one.
    */
   const inertCommand = (command: string): string | undefined =>
-    /^[\w@%+:,./-]+(?:[ \t]+[\w@%+=:,./-]+)*$/u.test(command.trim())
-      ? command.trim().split(/[ \t]/u)[0]
+    /^[ \n]*[\w@%+:,./-]+(?: +[\w@%+=:,./-]+)*[ \n]*$/u.test(command)
+      ? command.trim().split(" ")[0]
       : undefined;
 
   /** The program a `child_process` function call starts. */
@@ -1798,9 +1800,9 @@ export const scriptUses = (
       return (
         bare?.type === "Literal" &&
         (typeof bare.value === "string" || typeof bare.value === "number") &&
-        /\S[ \t]$/u.test(parts[i] ?? "") &&
+        /\S $/u.test(parts[i] ?? "") &&
         after !== undefined &&
-        (/^[ \t]/u.test(after) ||
+        (after.startsWith(" ") ||
           (after === "" && i === expressions.length - 1))
       );
     });
