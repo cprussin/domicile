@@ -41,6 +41,14 @@
   "license": "MIT",
   "name": "@domicile-desktop/manganese-bar-module-volume",
   "policy": {
+    "eval": {
+      "spyOn(console, \"error\")": {
+        "files": {
+          "src/ask.test.ts": 1
+        },
+        "why": "Test: bun:test's spyOn swaps console.error for a mock to check or silence what is logged, and restores it after. It runs only in this test."
+      }
+    },
     "layer": "manganese"
   },
   "private": false,
