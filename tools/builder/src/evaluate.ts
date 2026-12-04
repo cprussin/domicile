@@ -6,7 +6,7 @@
 // compositor does not run JavaScript, so Bun evaluates them here. See
 // `docs/WRITING-A-SHELL.md#options`.
 
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -47,7 +47,7 @@ export const extractOptions = async (
 ): Promise<void> => {
   const module = await bundled(entry, domicile);
   const { exports } = new Bun.Transpiler({ loader: "js" }).scan(
-    await Bun.file(module).text(),
+    readFileSync(module, "utf8"),
   );
   if (exports.includes("options")) {
     const { options } = await import(module);

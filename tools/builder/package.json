@@ -50,6 +50,30 @@
           "src/evaluate.ts": 1
         },
         "why": "Loads a shell's own build options file."
+      },
+      "build.onLoad({ filter: /\\.css$/ }, () => ({ contents: \"\", loader: \"js\" }))": {
+        "files": {
+          "src/evaluate.ts": 1
+        },
+        "why": "The builder's noStyles plugin hook: loads a stylesheet import as an empty module, so a config can be imported outside a page. It returns empty contents."
+      },
+      "build.onResolve( { filter: FROM_DOMICILE }, ({ importer, path: specifier }) => ({ path: specifier === \"@domicile-desktop/manganese\" ? path.join(manganese, \"src\", \"index.tsx\") : Bun.resolveSync( specifier, isOurs(domicile, importer) ? path.dirname(importer) : manganese, ), }), )": {
+        "files": {
+          "src/evaluate.ts": 1
+        },
+        "why": "The builder's fromDomicile plugin hook: resolves an import of a Domicile package to manganese's own source or to the package under manganese. It returns a path only, never contents."
+      },
+      "new Bun.Transpiler({ loader })": {
+        "files": {
+          "src/graph.ts": 1
+        },
+        "why": "Scans each of a shell's source files for its imports, to list the files a shell build depends on. These are the shell's own files, which the build then bundles and runs; a macro in them would run under Bun.build too."
+      },
+      "new Bun.Transpiler({ loader: \"js\" })": {
+        "files": {
+          "src/evaluate.ts": 1
+        },
+        "why": "Scans the shell config the builder just bundled for its export names, to see whether it exports options. That bundle is the shell's own code, which the builder imports next anyway; a macro in it would run under Bun.build first."
       }
     },
     "layer": "sdk",
