@@ -905,6 +905,10 @@ describe(scriptUses, () => {
           "TOML.parse(t);",
           "Bun.sleep(1);",
           "Bun.hash(t);",
+          "const K = await Bun.JSONC;",
+          "const T = await TOML;",
+          "g(await await globalThis.Bun.YAML);",
+          "const h = Bun.hash;",
           "export {};",
         ].join("\n"),
       ),
@@ -914,6 +918,10 @@ describe(scriptUses, () => {
       "eval [Bun.YAML]",
       "eval s = Bun.stdout",
       "eval g(JSONC)",
+      "eval K = await Bun.JSONC",
+      "eval T = await TOML",
+      "eval g(await await globalThis.Bun.YAML)",
+      "eval h = Bun.hash",
     ]);
   });
 

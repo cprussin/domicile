@@ -1326,18 +1326,6 @@ export const scriptUses = (
           key: "eval",
         });
       } else if (
-        from?.source === "bun" &&
-        !whole &&
-        BUN_HARMLESS.has(from.name) &&
-        handsOn(node, place, false)
-      ) {
-        // `import { JSONC } from "bun"; g(JSONC)`: shared, as `Bun.JSONC` is.
-        uses.push({
-          at: node.start,
-          entry: source(place.parent ?? node),
-          key: "eval",
-        });
-      } else if (
         from !== undefined &&
         PROCESS.has(from.source) &&
         from.name === "execve"
@@ -1645,17 +1633,6 @@ export const scriptUses = (
           entry: listedAs(node, place),
           key: "eval",
         });
-      } else if (
-        BUN_HARMLESS.has(property ?? "") &&
-        handsOn(node, place, false)
-      ) {
-        // Every file shares it, as it shares `JSON`: handed on, it can be
-        // written by a name no rule reads (`const J = Bun.JSONC; J.parse = f`).
-        uses.push({
-          at: node.start,
-          entry: source(place.parent ?? node),
-          key: "eval",
-        });
       }
     } else if (
       (property === "eval" || property === "Function") &&
@@ -1926,9 +1903,44 @@ export const scriptUses = (
       : (stringField(bare, "name") ?? "");
   };
 
+  /**
+   * Whether `node` is one of Bun's harmless members that is an object or
+   * function every file shares (`Bun.JSONC`, `globalThis.Bun.hash`, an
+   * imported `JSONC`), or an `await` of one, which is the same object.
+   */
+  const isBunShared = (node: Node | undefined): boolean => {
+    const bare = unwrap(node);
+    if (bare?.type === "AwaitExpression") {
+      return isBunShared(child(bare, "argument"));
+    } else if (bare?.type === "MemberExpression") {
+      const object = child(bare, "object");
+      const path = pathOf(object) ?? [];
+      return (
+        BUN_HARMLESS.has(memberName(bare) ?? "") &&
+        globalNamed(path) === "Bun" &&
+        isGlobal(object, path, "Bun")
+      );
+    } else if (bare?.type === "Identifier") {
+      const from = file.imports.get(nameOf(bare));
+      return from?.source === "bun" && BUN_HARMLESS.has(from.name);
+    }
+    return false;
+  };
+
   const builtInHandedOn = (node: Node, place: Place) => {
     const shared = isSharedGlobal(node);
-    if ((shared || isModuleObject(node)) && handsOn(node, place, shared)) {
+    if (isBunShared(node) && handsOn(node, place, false)) {
+      // Every file shares it, as it shares `JSON`: handed on, it can be
+      // written by a name no rule reads (`const J = Bun.JSONC; J.parse = f`).
+      uses.push({
+        at: node.start,
+        entry: source(place.parent ?? node),
+        key: "eval",
+      });
+    } else if (
+      (shared || isModuleObject(node)) &&
+      handsOn(node, place, shared)
+    ) {
       uses.push({
         at: node.start,
         entry: source(place.parent ?? node),
