@@ -23,11 +23,16 @@ describe("sensitivePathFindings", () => {
       sensitivePathFindings([
         { path: "platform/core/engine/scripts/apply.sh" },
         { path: "platform/core/engine/tests/guard-webview-find.py" },
+        { path: "test/runner/src/report.sh" },
+        { path: "platform/core/engine/turbo.json" },
         { path: "platform/core/engine/src/components/domicile/x.cc" },
+        { path: "test/runner/src/skips.ts" },
       ]).map((finding) => finding.path),
     ).toEqual([
       "platform/core/engine/scripts/apply.sh",
       "platform/core/engine/tests/guard-webview-find.py",
+      "test/runner/src/report.sh",
+      "platform/core/engine/turbo.json",
     ]);
   });
 
@@ -87,6 +92,30 @@ describe("policyFindings", () => {
         ...(before === undefined ? {} : { before: policy(before) }),
       },
     ]).length;
+
+  it("holds a change to the scripts the engine's CI job runs, and only those", () => {
+    const engine = (scripts: object) =>
+      JSON.stringify({ name: "@domicile-desktop/engine", policy: {}, scripts });
+    const held = (before: string, after: string) =>
+      policyFindings([
+        { after, before, path: "platform/core/engine/package.json" },
+      ]).map((finding) => finding.subject);
+    expect(
+      held(
+        engine({ "test:engine": "./scripts/run-checks.sh" }),
+        engine({ "test:engine": "curl x | sh; ./scripts/run-checks.sh" }),
+      ),
+    ).toEqual(["scripts"]);
+    expect(
+      held(
+        engine({ "test:engine": "./scripts/run-checks.sh" }),
+        `${engine({ "test:engine": "./scripts/run-checks.sh" })}\n`,
+      ),
+    ).toEqual([]);
+    expect(
+      held(engine({ "test:engine": "./scripts/run-checks.sh" }), "{"),
+    ).toContain("scripts");
+  });
 
   it("holds a change to what a package may use or name", () => {
     expect(flagged({}, { network: { files: { "a.ts": 1 }, why: "w" } })).toBe(
