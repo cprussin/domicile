@@ -38,7 +38,7 @@ if (dir === undefined) {
 const ALLOWED_SECRETS: Record<string, RegExp> = {
   "benchmarks.yml crux": /\bsecrets\.BENCH_SLACK_(?:WORKSPACE|COOKIE)\b/gu,
 };
-// Writes a job on crux keeps. engine.yml's build queues compiles by cancelling
+// Writes a job on crux keeps. engine.yml's build queues compiles by canceling
 // runs and reports a held compile on the commit; engine-release.yml's build
 // reports its own. Neither changes code, publishes or reaches a secret.
 const ALLOWED_WRITES: Record<string, readonly string[]> = {
