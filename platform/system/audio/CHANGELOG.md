@@ -1,5 +1,96 @@
 # @domicile-desktop/system-audio
 
+## 2.0.0
+
+### Major Changes
+
+- 6dd0c95: The SDK has `@domicile-desktop/sdk/sysfs` (`SysfsDesktop`, `sysfsEntries`, `sysfsLine`, `anyOf`) for reading `/sys`, and `@domicile-desktop/sdk/streams` (`eachOf`) for following a stream to its end. `system-audio`, `system-battery` and `system-bluetooth` no longer export their own `SysfsDesktop` from `./hardware`; take it from `@domicile-desktop/sdk/sysfs`.
+- b92e007: Without a sound server, the watch waits twice as long before each try, up to `Timing.reopenMaxMs` (a minute), and goes back to `reopenMs` after a subscription that read the server. Each try ran `pactl` three times every 5 seconds.
+
+### Patch Changes
+
+- 4521f7e: The security gate counts a store onto an object another file can reach as the network when what it stores could be a method taken off an element, since that file can call it there. The code it flagged now keeps that state in private fields, closures or fresh copies instead, with no change in behavior, and the SDK's `WatchState` holds a watch's listening and whether it stopped.
+- 56c09d7: The repository's packages are grouped by purpose (`platform/`, `shells/`,
+  `apps/`, `test/`, `tools/`, `examples/`) instead of all sitting in `packages/`.
+  Package names are unchanged; each manifest's `repository.directory` follows.
+- 71aa7cc: `@domicile-desktop/react` is `@domicile-desktop/sdk-react` and
+  `@domicile-desktop/component-library` is
+  `@domicile-desktop/sdk-component-library`: import and depend on them by those
+  names. The SDK's directory is `platform/sdk/core`, and `electron-host`'s package is
+  `@domicile-desktop/app-host-electron`.
+- 59fc4d9: `perDesktop` and the followed icon theme (`sharedIconTheme`, `followIconTheme`) are not React, so they move from `@domicile-desktop/sdk-react` to `@domicile-desktop/sdk`: import them from `@domicile-desktop/sdk/per-desktop` and `@domicile-desktop/sdk/followed-icon-theme`.
+- Updated dependencies [aecbd9d]
+- Updated dependencies [4809bee]
+- Updated dependencies [4521f7e]
+- Updated dependencies [e011b27]
+- Updated dependencies [00a880a]
+- Updated dependencies [56c09d7]
+- Updated dependencies [8de878a]
+- Updated dependencies [55d3d53]
+- Updated dependencies [7e55522]
+- Updated dependencies [395b9ed]
+- Updated dependencies [ebfa98f]
+- Updated dependencies [a584760]
+- Updated dependencies [90e1c93]
+- Updated dependencies [96b06ae]
+- Updated dependencies [2243710]
+- Updated dependencies [75e8028]
+- Updated dependencies [0317ce5]
+- Updated dependencies [f9a241c]
+- Updated dependencies [28da570]
+- Updated dependencies [2ac436e]
+- Updated dependencies [c0ef8aa]
+- Updated dependencies [cb357cb]
+- Updated dependencies [71aa7cc]
+- Updated dependencies [330a48e]
+- Updated dependencies [fc566f5]
+- Updated dependencies [8635664]
+- Updated dependencies [ec55770]
+- Updated dependencies [c7b527c]
+- Updated dependencies [e8f1f41]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [83d6c24]
+- Updated dependencies [44f5935]
+- Updated dependencies [089b085]
+- Updated dependencies [3cc9d3d]
+- Updated dependencies [ee26dd2]
+- Updated dependencies [082ddd7]
+- Updated dependencies [90e1c93]
+- Updated dependencies [2c43780]
+- Updated dependencies [2759ed8]
+- Updated dependencies [962d6ae]
+- Updated dependencies [bf2bb87]
+- Updated dependencies [34f4903]
+- Updated dependencies [79d8d48]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [0e17f91]
+- Updated dependencies [d984e8c]
+- Updated dependencies [be671b8]
+- Updated dependencies [343876f]
+- Updated dependencies [3838b39]
+- Updated dependencies [abaae39]
+- Updated dependencies [bd6ceb4]
+- Updated dependencies [59fc4d9]
+- Updated dependencies [68fe399]
+- Updated dependencies [432551b]
+- Updated dependencies [12b97e0]
+- Updated dependencies [786360e]
+- Updated dependencies [1726356]
+- Updated dependencies [24f66a6]
+- Updated dependencies [78733ca]
+- Updated dependencies [28da570]
+- Updated dependencies [c76af17]
+- Updated dependencies [a600e5f]
+- Updated dependencies [e8f1f41]
+- Updated dependencies [3e5a295]
+- Updated dependencies [2a2328a]
+- Updated dependencies [7839ab1]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [c7b527c]
+- Updated dependencies [c0d8052]
+  - @domicile-desktop/sdk@4.0.0
+  - @domicile-desktop/sdk-react@1.0.0
+
 ## 1.2.0
 
 ### Minor Changes
