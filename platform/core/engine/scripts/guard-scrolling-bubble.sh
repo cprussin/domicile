@@ -146,6 +146,8 @@ rm -f "$COMP_SOCK" "$COMP_SOCK.session" "$ENGINE_LOG" "$COMP_LOG" "$FRAMES_LOG"
 rm -rf "$PROFILE"; mkdir -p "$PROFILE"
 "$CHROMIUM/$OUT/chrome" \
   --ozone-platform=wayland \
+  --trace-startup=viz,gpu,gpu.capture,wayland,toplevel,disabled-by-default-viz.gpu_composite_time \
+  --trace-startup-duration=45 --trace-startup-format=json --trace-startup-file="$STAGE/trace.json" \
   --app="domicile://shell/" \
   --domicile-shell-root="$SCRIPTS" \
   --domicile-shell-module=guard-scrolling-bubble.js \
@@ -168,7 +170,7 @@ for _ in $(seq 1 240); do [ -S "$BROKER" ] && break; sleep 0.5; done
 #    window.
 LD_LIBRARY_PATH="$CHROMIUM/$OUT${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 RUST_LOG="${RUST_LOG:-info,domicile_compositor=debug}" \
-DOMICILE_CAST_MONITOR=domicile-0 \
+DOMICILE_FILL_CHECK=1 DOMICILE_CAST_MONITOR=domicile-0 \
   "$COMPOSITOR" \
     --chrome-socket "$COMP_SOCK" \
     --session "$COMP_SOCK.session" \
@@ -222,6 +224,12 @@ pw-link "domicile-cast:capture_1" "domicile-test-cast-reader:input_1" ||
   echo "pw-link could not link the cast to the reader; the verdict says what that cost" >&2
 wait "$READING"
 echo "the reader stopped with $? after $(grep -c '^frame ' "$FRAMES_LOG") frame(s)"
+# EXPERIMENT: keep the trace and logs.
+for _ in $(seq 1 120); do [ -s "$STAGE/trace.json" ] && tail -c 4 "$STAGE/trace.json" | grep -q "}" && break; sleep 1; done
+KEEP="/tmp/bubble-trace/$(date +%s)-$MODE-$$"
+mkdir -p "$KEEP"
+cp "$STAGE/trace.json" "$FRAMES_LOG" "$COMP_LOG" "$READER_LOG" "$KEEP/" 2>/dev/null
+echo "kept the trace in $KEEP ($(du -sh "$KEEP" | cut -f1))"
 
 # How many frames came, how many show the bubble, at how many stripe tops,
 # in how many the bubble is not at the stripe (more than a pixel of rounding
@@ -257,6 +265,12 @@ measure() { # the reader's frames
 
 MEASURED="$MODE $(measure "$FRAMES_LOG")"
 echo
+echo "reader: $(grep -c 'EXPERIMENT held-changed' "$READER_LOG") changed while held, $(grep -c 'EXPERIMENT held-same' "$READER_LOG") same; $(grep -m4 'held-changed' "$READER_LOG" | tr '\n' ' ')" >&2
+echo "gpu check: $(grep -c 'gpu check: CHANGED' "$COMP_LOG") changed, $(grep -c 'gpu check: same' "$COMP_LOG") same, $(grep -c 'gpu check: unread' "$COMP_LOG") unread; $(grep -m4 'gpu check: CHANGED' "$COMP_LOG" | tr '\n' ' ')" >&2
+echo "fill check: $(grep -c 'EXP fill check: DIFFER' "$COMP_LOG") differ, $(grep -c 'EXP fill check: same' "$COMP_LOG") same" >&2
+grep 'EXP fill check: DIFFER' "$COMP_LOG" | head -12 | sed 's/.*EXP fill check: DIFFER/  differ:/' >&2
+echo "capture wait: $(grep -c 'capture wait: WAITED' "$COMP_LOG") waited, $(grep -c 'capture wait: ready' "$COMP_LOG") ready; $(grep -m3 'capture wait: WAITED' "$COMP_LOG" | tr '\n' ' ')" >&2
+echo "capture check: $(grep -c 'capture check: CHANGED' "$COMP_LOG") changed, $(grep -c 'capture check: same' "$COMP_LOG") same, $(grep -c 'capture check: cannot' "$COMP_LOG") unmappable; $(grep -m3 'capture check: \(CHANGED\|cannot\)' "$COMP_LOG" | tr '\n' ' ')" >&2
 echo "measured: $MEASURED"
 echo "  (mode frames with-the-bubble stripe-tops off torn)"
 
@@ -360,5 +374,11 @@ awk -v stripe="#$STRIPE" -v bubble="#$BUBBLE" '
   }
 ' "$FRAMES_LOG" >&2
 echo "the verdict ($MODE_READ): $FAILURE" >&2
+echo "reader: $(grep -c 'EXPERIMENT held-changed' "$READER_LOG") changed while held, $(grep -c 'EXPERIMENT held-same' "$READER_LOG") same; $(grep -m4 'held-changed' "$READER_LOG" | tr '\n' ' ')" >&2
+echo "gpu check: $(grep -c 'gpu check: CHANGED' "$COMP_LOG") changed, $(grep -c 'gpu check: same' "$COMP_LOG") same, $(grep -c 'gpu check: unread' "$COMP_LOG") unread; $(grep -m4 'gpu check: CHANGED' "$COMP_LOG" | tr '\n' ' ')" >&2
+echo "fill check: $(grep -c 'EXP fill check: DIFFER' "$COMP_LOG") differ, $(grep -c 'EXP fill check: same' "$COMP_LOG") same" >&2
+grep 'EXP fill check: DIFFER' "$COMP_LOG" | head -12 | sed 's/.*EXP fill check: DIFFER/  differ:/' >&2
+echo "capture wait: $(grep -c 'capture wait: WAITED' "$COMP_LOG") waited, $(grep -c 'capture wait: ready' "$COMP_LOG") ready; $(grep -m3 'capture wait: WAITED' "$COMP_LOG" | tr '\n' ' ')" >&2
+echo "capture check: $(grep -c 'capture check: CHANGED' "$COMP_LOG") changed, $(grep -c 'capture check: same' "$COMP_LOG") same, $(grep -c 'capture check: cannot' "$COMP_LOG") unmappable; $(grep -m3 'capture check: \(CHANGED\|cannot\)' "$COMP_LOG" | tr '\n' ' ')" >&2
 echo "measured: $MEASURED (mode frames with-the-bubble stripe-tops off torn)" >&2
 exit 1

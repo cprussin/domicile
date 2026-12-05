@@ -1297,6 +1297,7 @@ impl Streams {
             capturer.release(capture, id);
             return self.next_due();
         };
+        tracing::info!(id, t = mono_us(), "EXP capture arrived");
         let kept = captured.map_err(|why| why.to_string()).and_then(|frame| {
             let (snapshot, kept) = captured::snapshot(&frame, renderer.as_deref_mut())
                 .map_err(|why| why.to_string())?;
@@ -1316,6 +1317,39 @@ impl Streams {
         };
         let content = frame.content;
         let damage = frame.damage.unwrap_or(content);
+        if std::env::var_os("DOMICILE_GPU_CHECK").is_some() {
+            if let Some(renderer) = renderer.as_deref_mut() {
+                if let Some(before) = self.captures.frame(display) {
+                    let now_cols = gpu_columns(renderer, &before.snapshot, before.content);
+                    GPU_PREV.with(|prev| {
+                        let prev = prev.borrow();
+                        match (prev.as_ref(), now_cols) {
+                            (Some(then), Some(now)) if *then == now => {
+                                tracing::info!("gpu check: same while held")
+                            }
+                            (Some(then), Some(now)) => {
+                                let rows: Vec<usize> = then
+                                    .chunks(8)
+                                    .zip(now.chunks(8))
+                                    .enumerate()
+                                    .filter(|(_, (a, b))| a != b)
+                                    .map(|(i, _)| i)
+                                    .collect();
+                                tracing::info!(
+                                    changed_rows = rows.len(),
+                                    first = rows.first().copied(),
+                                    last = rows.last().copied(),
+                                    "gpu check: CHANGED while held"
+                                )
+                            }
+                            _ => tracing::info!("gpu check: unread"),
+                        }
+                    });
+                }
+                let cols = gpu_columns(renderer, &snapshot, content);
+                GPU_PREV.with(|prev| *prev.borrow_mut() = cols);
+            }
+        }
         self.captures
             .keep(capture, id, Frame { snapshot, content }, kept, capturer);
         self.develop(renderer.as_deref_mut(), capturer);
@@ -2298,6 +2332,7 @@ fn step(
         .expect("PipeWire adds a buffer before lending it");
     // A hidden pointer is off every source, as it is off the screen.
     let cursor = plan(cast.cursor, view.pointer.filter(|_| !sprite.is_hidden()));
+    tracing::info!(buffer = ?buffer, t = mono_us(), "EXP fill into");
     let fence = match fill(target, format, &view.layers, cursor, sprite, renderer) {
         Ok(fence) => fence,
         Err(why) => return Outcome::Failed(why),
@@ -2329,7 +2364,25 @@ fn fill(
             let stride = stride as usize;
             // SAFETY: the buffer is lent to this thread until it is sent.
             let bytes = unsafe { mapping.bytes() };
-            paint(layers, bytes, stride, format.pixel, renderer)?;
+            let mut renderer = renderer;
+            let check = std::env::var_os("DOMICILE_FILL_CHECK").is_some();
+            let before = if check {
+                renderer.as_deref_mut().and_then(|r| fill_columns(r, layers))
+            } else {
+                None
+            };
+            paint(layers, bytes, stride, format.pixel, renderer.as_deref_mut())?;
+            if check {
+                let after = renderer.as_deref_mut().and_then(|r| fill_columns(r, layers));
+                let out = output_columns(bytes, stride, format.size, layers);
+                let (b, a, o) = (bands(&before), bands(&after), bands(&out));
+                if o != b || o != a || b != a {
+                    tracing::info!(t = mono_us(), before = %b, out = %o, after = %a, "EXP fill check: DIFFER");
+                } else {
+                    tracing::info!(t = mono_us(), bands = %o, "EXP fill check: same");
+                }
+            }
+            tracing::info!(t = mono_us(), "EXP filled");
             if let Plan::Embed { at } = cursor {
                 embed(bytes, stride, format.size, sprite, at);
             }
@@ -4224,4 +4277,107 @@ mod tests {
             unstarted: None,
         }
     }
+}
+
+thread_local! {
+    static GPU_PREV: std::cell::RefCell<Option<Vec<u8>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// EXPERIMENT: columns x=40 and x=240 of a captured frame, read on the GPU.
+fn gpu_columns(renderer: &mut GlesRenderer, snapshot: &Snapshot, content: Rect) -> Option<Vec<u8>> {
+    let height = content.3;
+    let column = move |x: i32, to: i32| crate::casting::gpu::Layer {
+        snapshot,
+        from: (content.0 + x, content.1, 1, height),
+        to: (to, 0, 1, height),
+        transform: smithay::utils::Transform::Normal,
+    };
+    let layers = [column(40, 0), column(240, 1)];
+    let mut out = vec![0u8; 8 * height as usize];
+    crate::casting::gpu::read_drawn(renderer, &layers, (2, height as u32), &mut out, 8).ok()?;
+    Some(out)
+}
+
+/// EXPERIMENT: CLOCK_MONOTONIC in microseconds, as Chromium's trace stamps.
+pub fn mono_us() -> i64 {
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: a valid timespec.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
+    ts.tv_sec * 1_000_000 + ts.tv_nsec / 1_000
+}
+
+/// EXPERIMENT: x=40 and x=240 of the (first) layer's capture, in capture
+/// pixels mapped like the layer, read on the GPU now: 2 pixels a row.
+fn fill_columns(renderer: &mut GlesRenderer, layers: &[Layer]) -> Option<Vec<u8>> {
+    let layer = layers.first()?;
+    gpu_columns(renderer, layer.snapshot, layer.from)
+}
+
+/// EXPERIMENT: the same columns of the painted output, 2 pixels a row.
+fn output_columns(bytes: &[u8], stride: usize, size: (u32, u32), layers: &[Layer]) -> Option<Vec<u8>> {
+    let layer = layers.first()?;
+    let (from, to) = (layer.from, layer.to);
+    let height = from.3 as usize;
+    let mut out = Vec::with_capacity(height * 8);
+    for row in 0..height {
+        let y = to.1 as usize + row * to.3 as usize / from.3 as usize;
+        for x in [40i32, 240] {
+            let x = (to.0 + x * to.2 / from.2) as usize;
+            if y >= size.1 as usize || x >= size.0 as usize {
+                out.extend_from_slice(&[0, 0, 0, 0]);
+                continue;
+            }
+            let at = y * stride + x * 4;
+            out.extend_from_slice(&bytes[at..at + 4]);
+        }
+    }
+    Some(out)
+}
+
+/// EXPERIMENT: where the stripe (#339966) and bubble (#C04020) are down each
+/// column, as row ranges, whatever the byte order.
+fn bands(columns: &Option<Vec<u8>>) -> String {
+    let Some(columns) = columns else {
+        return "unread".into();
+    };
+    let kind = |p: &[u8]| -> char {
+        let close = |a: u8, b: u8| a.abs_diff(b) < 12;
+        let is = |r: u8, g: u8, b: u8| {
+            (close(p[0], b) && close(p[1], g) && close(p[2], r))
+                || (close(p[0], r) && close(p[1], g) && close(p[2], b))
+        };
+        if is(0x33, 0x99, 0x66) {
+            's'
+        } else if is(0xC0, 0x40, 0x20) {
+            'b'
+        } else {
+            '.'
+        }
+    };
+    let mut text = String::new();
+    for column in 0..2 {
+        let mut last = '.';
+        let mut start = 0;
+        let rows = columns.len() / 8;
+        for row in 0..=rows {
+            let now = if row < rows {
+                let at = row * 8 + column * 4;
+                kind(&columns[at..at + 4])
+            } else {
+                '.'
+            };
+            if now != last {
+                if last != '.' {
+                    text.push_str(&format!("{last}{start}-{row} "));
+                }
+                start = row;
+                last = now;
+            }
+        }
+        text.push('|');
+    }
+    text
 }

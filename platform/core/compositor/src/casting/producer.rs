@@ -1109,6 +1109,7 @@ impl Cast {
         fence: Option<OwnedFd>,
     ) {
         if !self.state.borrow().lent.contains(&buffer) {
+            tracing::info!(buffer = buffer.0, "EXP filled a buffer not lent");
             // Removed while it was being filled, as on a resize.
             return;
         }
@@ -1155,6 +1156,7 @@ impl Cast {
             // queued.
             unsafe {
                 let sprite = sprite.as_deref().unwrap_or(&self.shared.sprite);
+                tracing::info!(buffer = buffer.0, seq = state.sequence, "EXP queued");
                 write_metas(raw, state.sequence, &damage, cursor, sprite);
                 pw::sys::pw_stream_queue_buffer(self.stream.as_raw_ptr(), raw);
             }
@@ -1170,6 +1172,18 @@ impl Cast {
             }
             // SAFETY: a buffer `add_buffer` numbered.
             let id = BufferId(unsafe { (*raw).user_data } as usize as u32);
+            // SAFETY: a buffer of this stream, just dequeued.
+            let (metas, busy) = unsafe {
+                let spa_buffer = &*(*raw).buffer;
+                let kinds: Vec<u32> = std::slice::from_raw_parts(spa_buffer.metas, spa_buffer.n_metas as usize)
+                    .iter()
+                    .map(|meta| meta.type_)
+                    .collect();
+                let busy = find_meta(raw, spa::sys::SPA_META_Busy)
+                    .map(|(data, _)| (*data.cast::<spa::sys::spa_meta_busy>()).count);
+                (kinds, busy)
+            };
+            tracing::info!(buffer = id.0, ?metas, ?busy, "EXP lent");
             state.lent.insert(id);
             self.shared.tell(ToWayland::Lent {
                 stream: self.id,
