@@ -14,12 +14,21 @@ close_titled() { # title regex
 }
 
 # Waits until the shell hears `send-shell`: the desktop is up before the
-# shell's page has bound its commands.
+# shell's page has bound its commands. Until the shell is built, the desk shows
+# the splash, so a shell that never listens says what the splash last showed,
+# and when each step began.
 shell_listening() {
-  local said
-  for _ in $(seq 1 60); do
+  local said splash state last="" steps=""
+  splash="$(dirname "$DOMICILE_ELECTRON_SOCK")/splash"
+  for i in $(seq 1 60); do
     if said="$("$DOMICILE_BIN" send-shell workspace 1 2>&1)"; then
       return 0
+    fi
+    state="$(cat "$splash/progress.json" 2>/dev/null || echo "no progress.json")"
+    [ -e "$splash/ended" ] && state="$state, ended"
+    if [ "$state" != "$last" ]; then
+      steps+="  at $((i / 2)).$((i % 2 * 5))s: $state"$'\n'
+      last="$state"
     fi
     case "$said" in
       *"no page of this desktop listens"*) sleep 0.5 ;;
@@ -27,6 +36,8 @@ shell_listening() {
     esac
   done
   echo "the example shell never heard send-shell: $said" >&2
+  echo "the splash at $splash showed:" >&2
+  printf '%s' "$steps" >&2
   exit 1
 }
 
