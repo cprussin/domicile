@@ -141,7 +141,8 @@ TEST_F(AdBlockerTest, ADomainOptionReadsThePage) {
 TEST_F(AdBlockerTest, AnEntityInAToOptionIsReadWithoutCrashing) {
   Build({"$removeparam=asc_source,to=aboutamazon.com|amazon.*|amzn.to\n"
          "||tikimall.$doc,to=tikimall.*|~tiki.vn\n"
-         "||ads.example^$to=shop.*\n"},
+         "||ads.example^$to=shop.*\n"
+         "||ip.example^$to=1.2.3.4|[::1]\n"},
         {});
   EXPECT_FALSE(
       Blocks("https://www.amazon.com/dp/1?asc_source=x", "https://news.example/"));
@@ -155,6 +156,10 @@ TEST_F(AdBlockerTest, AHostThatIsNotCanonicalHasNoDomain) {
   EXPECT_EQ(ad_blocking::domain_length("Shop.Example.com"), 16u);
   EXPECT_FALSE(ad_blocking::is_public_suffix("*"));
   EXPECT_FALSE(ad_blocking::is_public_suffix("co.*"));
+  // Nor is an IP address, which the registry CHECKs a suffix is not.
+  EXPECT_FALSE(ad_blocking::is_public_suffix("1.2.3.4"));
+  EXPECT_FALSE(ad_blocking::is_public_suffix("[::1]"));
+  EXPECT_EQ(ad_blocking::domain_length("1.2.3.4"), 7u);
   // A canonical host still reads Chromium's registry.
   EXPECT_EQ(ad_blocking::domain_length("www.news.example.co.uk"), 13u);
   EXPECT_TRUE(ad_blocking::is_public_suffix("co.uk"));

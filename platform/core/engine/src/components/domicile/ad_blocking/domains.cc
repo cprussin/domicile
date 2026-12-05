@@ -23,13 +23,14 @@ std::string_view View(rust::Str text) {
 // hosts the lists name as well as requests' hosts, and a list's can be none:
 // uBlock Origin's entities, `amazon.*` in `$to=amazon.*`, are not hosts.
 // Chromium's registry CHECKs that the host it is handed is canonical, so a
-// rule in a list would crash the engine.
+// rule in a list would crash the engine. Nor is an IP address, as in
+// `$to=1.2.3.4`: the registry CHECKs that a suffix it is asked about is none.
 bool IsCanonical(std::string_view host) {
   if (host.empty()) {
     return false;
   }
   const GURL url(std::string("https://").append(host));
-  return url.is_valid() && url.host_piece() == host;
+  return url.is_valid() && !url.HostIsIPAddress() && url.host() == host;
 }
 
 }  // namespace
