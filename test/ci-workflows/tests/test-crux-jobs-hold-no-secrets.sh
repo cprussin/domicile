@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Checks that no job on crux names a secret, holds a token that writes
-# contents, or keeps git credentials from its checkout.
+# Checks that no job on our own runners reads a secret, holds a token that
+# writes, or keeps git's credentials from its checkout.
 #
 # Crux runs every pull request's code, and what one run leaves there the next
 # run meets. So a secret there is a secret every pull request can reach. See
@@ -8,62 +8,188 @@
 set -u
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+CHECK="$(dirname "$0")/crux-jobs-hold-no-secrets.ts"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
 FAILED=0
-ok() { printf '  ok    %s\n' "$1"; }
-fail() {
-  printf '  FAIL  %s\n    %s\n' "$1" "$2"
-  FAILED=$((FAILED + 1))
+# What the check prints, then how it exited: a crash must not read as a pass.
+check() { # dir
+  bun "$CHECK" "$1"
+  echo "exit $?"
 }
-
-# The benchmarks sign in to a throwaway Slack test workspace from crux, which
-# is what they measure. Its cookie reaches nothing else.
-ALLOWED='^benchmarks\.yml crux: secrets\.BENCH_SLACK_(WORKSPACE|COOKIE)$'
-
-# Each self-hosted job's lines, comments out, as "<file> <job>: <line>".
-crux_lines() {
-  for file in "$ROOT"/.github/workflows/*.yml; do
-    awk -v f="$(basename "$file")" '
-      /^jobs:/ { in_jobs = 1; next }
-      in_jobs && /^  [a-z][a-z-]*:[[:space:]]*$/ {
-        flush(); name = $1; sub(/:$/, "", name); n = 0; crux = 0; next }
-      in_jobs && name != "" {
-        line = $0; sub(/[[:space:]]+#.*$/, "", line)
-        if (line ~ /^[[:space:]]*#/ || line ~ /^[[:space:]]*$/) next
-        if (line ~ /runs-on:.*self-hosted/) crux = 1
-        lines[++n] = line }
-      function flush(   i) {
-        if (crux) for (i = 1; i <= n; i++) print f, name ": " lines[i] }
-      END { flush() }' "$file"
-  done
-}
-
-lines="$(crux_lines)"
-[ -n "$lines" ] && ok "found the crux jobs" || fail "found the crux jobs" "no self-hosted job in any workflow"
-
-secrets="$(printf '%s\n' "$lines" | grep -oE '^[^:]+: .*secrets\.[A-Za-z_]+' |
-  sed -E 's/^([^:]+): .*(secrets\.[A-Za-z_]+)$/\1: \2/' |
-  grep -v 'secrets\.GITHUB_TOKEN$' | grep -vE "$ALLOWED")"
-[ -z "$secrets" ] && ok "no crux job reads a secret" || fail "no crux job reads a secret" "$secrets"
-
-# An environment on a crux job is allowed: a job gets only the secrets it
-# names, which the check above reads, and an environment's branch rule keeps
-# the job to main (the benchmarks' `publish`).
-
-writes="$(printf '%s\n' "$lines" | grep -E ': +contents: write')"
-[ -z "$writes" ] && ok "no crux job's token writes contents" || fail "no crux job's token writes contents" "$writes"
-
-# Every checkout on crux says persist-credentials: false.
-checkouts="$(printf '%s\n' "$lines" | grep -cE 'uses: actions/checkout@')"
-kept="$(printf '%s\n' "$lines" | grep -cE 'persist-credentials: false')"
-[ "$checkouts" = "$kept" ] && ok "every crux checkout leaves git's credentials out ($checkouts)" ||
-  fail "every crux checkout leaves git's credentials out" "$checkouts checkouts, $kept say persist-credentials: false"
-
-# A workflow-level `contents: write` reaches any crux job that sets none.
-for file in "$ROOT"/.github/workflows/*.yml; do
-  printf '%s\n' "$lines" | grep -q "^$(basename "$file") " || continue
-  if awk '/^permissions:/ {on=1; next} on && /^[^ ]/ {exit} on' "$file" | grep -q 'contents: write'; then
-    fail "$(basename "$file") grants no contents: write to every job" "set it on the jobs off crux that need it"
+expect() { # name wanted got
+  if [ "$3" = "$2" ]; then
+    printf '  ok    %s\n' "$1"
+  else
+    printf '  FAIL  %s\n    wanted: %s\n    got:    %s\n' "$1" "$2" "$3"
+    FAILED=$((FAILED + 1))
   fi
-done
+}
 
-[ "$FAILED" -eq 0 ] || { echo "$FAILED failed"; exit 1; }
+expect "no workflow here does" "exit 0" "$(check "$ROOT/.github/workflows")"
+
+mkdir "$WORK/wf"
+cat > "$WORK/wf/top-env.yml" <<'YML'
+on: push
+permissions: {contents: read}
+env:
+  LEAK: ${{ secrets.DOMICILE_BUILDS_TOKEN }}
+jobs:
+  build:
+    runs-on: [self-hosted, crux]
+    steps:
+      - run: "true"
+  hosted:
+    runs-on: ubuntu-latest
+    steps:
+      - run: "true"
+YML
+cat > "$WORK/wf/writes.yml" <<'YML'
+on: push
+permissions: write-all
+jobs:
+  all:
+    runs-on: [self-hosted, crux]
+    steps:
+      - run: "true"
+  oidc:
+    runs-on: [self-hosted, crux]
+    permissions: {contents: read, id-token: write}
+    steps:
+      - run: "true"
+  unset:
+    runs-on: [self-hosted, crux]
+    permissions:
+    steps:
+      - run: "true"
+  hosted:
+    runs-on: ubuntu-latest
+    steps:
+      - run: "true"
+YML
+cat > "$WORK/wf/labels.yml" <<'YML'
+on: push
+permissions: {contents: read}
+jobs:
+  list:
+    runs-on:
+      - self-hosted
+      - crux
+    env: {X: "${{ secrets.X }}"}
+    steps:
+      - run: "true"
+  bare:
+    runs-on: crux
+    steps:
+      - run: "${{ secrets['X'] }}"
+  expression:
+    runs-on: ${{ inputs.runner }}
+    steps:
+      - run: "${{ toJSON(SECRETS) }}"
+  group:
+    runs-on: {group: crux}
+    steps:
+      - run: "true"
+YML
+cat > "$WORK/wf/checkouts.yml" <<'YML'
+on: push
+permissions: {contents: read}
+jobs:
+  build:
+    runs-on: [self-hosted, crux]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: true
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: "false"
+      - uses: Actions/Checkout@v7
+YML
+cat > "$WORK/wf/fine.yml" <<'YML'
+on: push
+permissions: {contents: read}
+jobs:
+  build:
+    runs-on: [self-hosted, crux]
+    env: {GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"}
+    steps:
+      - run: "true"
+  publish:
+    runs-on: ubuntu-latest
+    permissions: {contents: write}
+    env: {X: "${{ secrets.X }}"}
+    steps:
+      - uses: actions/checkout@v7
+YML
+cat > "$WORK/wf/calls.yml" <<'YML'
+on: push
+permissions: {contents: read}
+jobs:
+  local:
+    uses: ./.github/workflows/fine.yml
+    secrets: inherit
+  remote:
+    uses: someone/else/.github/workflows/x.yml@v1
+YML
+cat > "$WORK/wf/defaults.yml" <<'YML'
+on: push
+jobs:
+  build:
+    runs-on: [self-hosted, crux]
+    steps:
+      - run: "true"
+YML
+cat > "$WORK/wf/benchmarks.yml" <<'YML'
+on: push
+permissions: {contents: read}
+jobs:
+  crux:
+    runs-on: [self-hosted, crux]
+    env:
+      W: ${{ secrets.BENCH_SLACK_WORKSPACE }}
+      C: ${{ secrets.BENCH_SLACK_COOKIE }}
+    steps:
+      - run: "true"
+  hold:
+    runs-on: [self-hosted, crux]
+    env: {C: "${{ secrets.BENCH_SLACK_COOKIE }}"}
+    steps:
+      - run: "true"
+YML
+cat > "$WORK/wf/anchors.yml" <<'YML'
+on: push
+permissions: {contents: read}
+x: &crux [self-hosted, crux]
+jobs:
+  build:
+    runs-on: *crux
+    steps:
+      - run: "true"
+YML
+touch "$WORK/wf/other.yaml"
+expect "it lists each secret, write, kept credential and what it can't read, on any runner of ours" \
+  "other.yaml - a .yaml workflow, which this check doesn't read
+anchors.yml - a YAML anchor, alias, tag or merge key, which GitHub doesn't expand like this check
+benchmarks.yml hold reads a secret
+calls.yml remote a reusable workflow this check doesn't read, someone/else/.github/workflows/x.yml@v1
+checkouts.yml build 0: a checkout that keeps git's credentials
+checkouts.yml build 1: a checkout that keeps git's credentials
+checkouts.yml build 4: a checkout that keeps git's credentials
+defaults.yml build names no permissions, so it gets the repository's default
+labels.yml list reads a secret
+labels.yml bare reads a secret
+labels.yml expression reads a secret
+top-env.yml build reads a secret
+writes.yml all gets a token that writes *
+writes.yml oidc gets a token that writes id-token
+writes.yml unset gets a token that writes *
+exit 0" \
+  "$(check "$WORK/wf")"
+
+exit "$FAILED"
