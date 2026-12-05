@@ -141,11 +141,21 @@ type Place = {
 };
 
 /**
- * The globals every script in a Bun process shares and calls: the language's
- * own, and Bun's and Node's. A write to one, or to its members, changes
- * what other files' code does. A page's own (`document`, `window.Image`) are
- * left to the DOM known gap: no plugin runs there.
+ * Shell builtins and keywords that run what follows them rather than a file
+ * of their name: `eval ./x`, `. ./x` and `trap ./x EXIT` all run `./x`.
  */
+const SHELL_RUNNERS = new Set([
+  ".",
+  "builtin",
+  "command",
+  "coproc",
+  "eval",
+  "exec",
+  "source",
+  "time",
+  "trap",
+]);
+
 /** What a `Bun.$` command's output can be read as, which sets nothing. */
 const SHELL_OUTPUTS = new Set([
   "arrayBuffer",
@@ -156,6 +166,12 @@ const SHELL_OUTPUTS = new Set([
   "text",
 ]);
 
+/**
+ * The globals every script in a Bun process shares and calls: the language's
+ * own, and Bun's and Node's. A write to one, or to its members, changes
+ * what other files' code does. A page's own (`document`, `window.Image`) are
+ * left to the DOM known gap: no plugin runs there.
+ */
 const SHARED = new Set([
   "AbortController",
   "AbortSignal",
@@ -1437,6 +1453,22 @@ export const scriptUses = (
     });
   };
 
+  /**
+   * `program` as a start runs it: a path that isn't absolute (`./tool`,
+   * `bin/tool`) is found from the start's `cwd`, so a `cwd` option picks the
+   * file it runs. A bare name is found on `PATH`, which `runsOther` reads.
+   */
+  const fromCwd = (program: string, options: (Node | undefined)[]) =>
+    program.includes("/") &&
+    !program.startsWith("/") &&
+    options.some((option) =>
+      children(unwrap(option), "properties").some(
+        (property) => keyOf(property) === "cwd",
+      ),
+    )
+      ? COMPUTED
+      : program;
+
   /** What `node` names as a dotted path, `process.env`, if it is one. */
   const pathOf = (node: Node | undefined): string[] | undefined => {
     const bare = unwrap(node);
@@ -1558,10 +1590,13 @@ export const scriptUses = (
       (PROCESS.has(imported.source) || imported.source === "bun")
     ) {
       // `import { env }`, or `import process` then `process.env`; `bun`'s
-      // likewise.
+      // likewise. Another name's `env`, `import { $ } from "bun"` then
+      // `$.env(o)`, is that name's.
       return imported.name === "env"
         ? rest.length === 0
-        : rest.length === 1 && rest[0] === "env";
+        : (imported.name === "*" || imported.name === "default") &&
+            rest.length === 1 &&
+            rest[0] === "env";
     }
     const named = (GLOBAL_OBJECTS.has(root) && global(root) ? rest : path).join(
       ".",
@@ -1711,10 +1746,16 @@ export const scriptUses = (
    * Words part at spaces alone: Bun's shell keeps a tab in its word, and
    * neither shell takes a no-break space or other Unicode space as one.
    */
-  const inertCommand = (command: string): string | undefined =>
-    /^[ \n]*[\w@%+:,./-]+(?: +[\w@%+=:,./-]+)*[ \n]*$/u.test(command)
-      ? command.trim().split(" ")[0]
+  const inertCommand = (command: string): string | undefined => {
+    const program = /^[ \n]*[\w@%+:,./-]+(?: +[\w@%+=:,./-]+)*[ \n]*$/u.test(
+      command,
+    )
+      ? command.trim().split(/[ \n]/u)[0]
       : undefined;
+    return program === undefined || SHELL_RUNNERS.has(program)
+      ? undefined
+      : program;
+  };
 
   /** The program a `child_process` function call starts. */
   const childProcessProgram = (name: string, argument: Node | undefined) => {
@@ -1806,7 +1847,9 @@ export const scriptUses = (
       }
       uses.push({
         at: node.start,
-        entry: runsOther(settings) ? COMPUTED : programOf(command),
+        entry: runsOther(settings)
+          ? COMPUTED
+          : fromCwd(programOf(command), [settings]),
         key: "programs",
       });
     } else if (
@@ -1897,7 +1940,7 @@ export const scriptUses = (
           at: node.start,
           entry: options.some(runsOther)
             ? COMPUTED
-            : childProcessProgram(name ?? "", first),
+            : fromCwd(childProcessProgram(name ?? "", first), options),
           key: "programs",
         });
       }

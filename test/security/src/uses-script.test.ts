@@ -170,7 +170,13 @@ describe(scriptUses, () => {
           'exec("\\u00a0/usr/bin/true");',
           'exec("./git\\u3000");',
           'exec("git\tstatus");',
+          'Bun.spawnSync(["./tool"], { cwd: d });',
+          'Bun.spawn({ cmd: ["bin/tool"], cwd: d });',
+          'spawn("../bin/tool", [], { cwd: d });',
+          'execSync("./tool --x", { cwd: d });',
           'Bun.spawnSync({ cmd: ["git"], cwd: d });',
+          'Bun.spawnSync({ cmd: ["/usr/bin/git"], cwd: d });',
+          'Bun.spawnSync(["./tool"]);',
           'Bun.spawnSync(["git"], { env: process.env, stdout: "pipe" });',
           'Bun.spawnSync(["git"], { env: { ...process.env } });',
           'spawn("git", ["x"], { cwd: d, shell: false });',
@@ -178,8 +184,10 @@ describe(scriptUses, () => {
         ].join("\n"),
       ).filter((use) => use.startsWith("programs")),
     ).toEqual([
-      ...Array.from({ length: 19 }, () => "programs {}"),
+      ...Array.from({ length: 23 }, () => "programs {}"),
       "programs git",
+      "programs /usr/bin/git",
+      "programs ./tool",
       "programs git",
       "programs git",
       "programs git",
@@ -191,8 +199,14 @@ describe(scriptUses, () => {
     expect(
       read(
         [
-          'import { exec } from "node:child_process";',
+          'import { exec, execSync } from "node:child_process";',
           'exec("git x\\nsh");',
+          'exec(". ./x");',
+          'exec("eval ./x");',
+          'exec("exec ./x");',
+          'exec("command ./x");',
+          'execSync("trap ./x EXIT");',
+          'exec("time ./x");',
           "Bun.$`true && sh`;",
           "Bun.$`true\nsh`;",
           "Bun.$`true $(sh)`;",
@@ -206,7 +220,7 @@ describe(scriptUses, () => {
         ].join("\n"),
       ).filter((use) => use.startsWith("programs")),
     ).toEqual([
-      ...Array.from({ length: 8 }, () => "programs {}"),
+      ...Array.from({ length: 14 }, () => "programs {}"),
       "programs git",
       "programs git",
       "programs git",
@@ -245,6 +259,20 @@ describe(scriptUses, () => {
       "programs git",
       "programs git",
     ]);
+  });
+
+  it("reads {} for settings given to an imported $, not the environment", () => {
+    expect(
+      read(
+        [
+          'import { $, $ as sh } from "bun";',
+          "$.env({ PATH: d });",
+          'sh["env"](o);',
+          "$.cwd(d);",
+          "await $`git status`;",
+        ].join("\n"),
+      ),
+    ).toEqual(["programs {}", "programs {}", "programs {}", "programs git"]);
   });
 
   it("reads a write to import.meta.env as code, since it is process.env", () => {
