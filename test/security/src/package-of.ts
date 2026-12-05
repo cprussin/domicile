@@ -3,9 +3,14 @@
  * ships.
  */
 
-/** Tests, stories and their Storybook config, fixtures and benchmarks: run by CI, not shipped. */
+/**
+ * Tests, stories and their Storybook config, fixtures and benchmarks, the
+ * repository's checks and this gate: run by CI, not shipped. The checks and
+ * the gate are under test/ until they move to tools/testing and
+ * tools/security-gate.
+ */
 export const NOT_SHIPPED =
-  /(?:\.(?:test|spec|stories|fixture|bench)\.[a-z]+$|(?:^|\/)(?:tests?|__tests__|benches|fixtures|examples|\.storybook)\/|(?:^|\/)[a-z_]*unittest[a-z_]*\.cc$|_browsertest\.cc$)/u;
+  /(?:\.(?:test|spec|stories|fixture|bench)\.[a-z]+$|(?:^|\/)(?:tests?|__tests__|benches|fixtures|examples|\.storybook)\/|^tools\/(?:testing|security-gate)\/|(?:^|\/)[a-z_]*unittest[a-z_]*\.cc$|_browsertest\.cc$)/u;
 
 /** The website: it runs on visitors' browsers and Vercel, never on a desktop. */
 export const NOT_DESKTOP = /^site\//u;
