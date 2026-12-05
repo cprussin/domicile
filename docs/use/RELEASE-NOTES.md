@@ -45,6 +45,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 
 ### Also new
 
+- `domicile trace --category <c>` records another trace category beside the usual ones, such as `disabled-by-default-devtools.timeline.invalidationTracking` for what made styles recalculate. [The CLI](../CLI.md)
 - Type a profile's tag in the launcher, `!` and its id such as `!work`, to open a site or search in that profile, with a preview signed in as it is. `!private` is the same as `!p`, and private rows show the Private profile's chip. [The launcher](LAUNCHER.md)
 - A site or search in the launcher has a row for each of your profiles, not just Private, each with its chip. [The launcher](LAUNCHER.md)
 - Screenshots and screen casts of a browser window on another workspace work, as they already did for a tab behind another, and so do an agent's screenshots of a window you can't see.
@@ -61,7 +62,6 @@ An agent that needs a window you're using asks for it on the window, saying why:
 
 ### Fixes
 
-- The overview opens sooner, the first time too: the other workspaces' windows stay laid out while it's closed, so opening only moves them into their tiles. Their pages stay idle as before. [#2458](https://github.com/cprussin/domicile/issues/2458)
 - Google Chrome and other apps that wait for every buffer back before drawing again no longer freeze when a new frame of theirs can't be shown, such as one whose buffer the desktop can't use. Before, the window stayed frozen until you reopened it. [#2458](https://github.com/cprussin/domicile/issues/2458)
 - Two-finger scrolling a page, Settings among them, goes as far as in Chrome, and a flick glides at the speed your fingers lifted at. Before, a page moved less than half as far and flicks died early.
 - Holding Meta over the part of a floating window that hangs onto another monitor no longer moves focus to the window under it, so Meta+drag moves the float and Meta+right-drag resizes it there too.

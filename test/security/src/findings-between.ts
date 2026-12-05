@@ -19,7 +19,7 @@ import { fileModes } from "./file-modes";
 import type { Finding, Findings } from "./finding";
 import { hiddenTextFindings } from "./hidden-text";
 import { inPackage, packageOf } from "./package-of";
-import { packageRoots } from "./package-uses";
+import { packageRoots, uncountedPackagesAt } from "./package-uses";
 import type { Policy } from "./policy";
 import { endpointsIn } from "./policy";
 import { readPolicyAt } from "./policy-file";
@@ -29,7 +29,12 @@ import {
   policyFindings,
   sensitivePathFindings,
 } from "./sensitive-paths";
-import { SUPPLY_CHAIN_FILES, supplyChainFindings } from "./supply-chain";
+import {
+  patchFileFindings,
+  patchFilesOf,
+  SUPPLY_CHAIN_FILES,
+  supplyChainFindings,
+} from "./supply-chain";
 import { unreadableCodeFindings } from "./unreadable-code";
 import { useFindings } from "./use-findings";
 import { readsUses, usesInFile } from "./uses";
@@ -78,6 +83,7 @@ export const findingsBetween = async (
   const files = await changedFiles(from, to);
   const added = await addedLines(from, to);
   const roots = await packageRoots([from, to]);
+  const uncounted = await uncountedPackagesAt(to);
   const policy = await readPolicyAt(to, roots);
   const content = [
     ...hiddenTextFindings({ added, modes: await fileModes(from, to) }),
@@ -110,7 +116,26 @@ export const findingsBetween = async (
         await changedContents(
           from,
           to,
-          files.filter((file) => SUPPLY_CHAIN_FILES.match(file.path)),
+          files.flatMap(({ oldPath, path }) =>
+            // A lockfile or manifest renamed away is checked at its old
+            // path, as removed.
+            [path, ...(oldPath === undefined ? [] : [oldPath])]
+              .filter((at) => SUPPLY_CHAIN_FILES.match(at))
+              .map((at) => ({ path: at })),
+          ),
+        ),
+      ),
+      // The patches `bun install` applies, as the root lockfile names them
+      // before or after the change.
+      ...patchFileFindings(
+        files.flatMap(({ oldPath, path }) =>
+          oldPath === undefined ? [path] : [path, oldPath],
+        ),
+        (await changedContents(from, to, [{ path: "bun.lock" }])).flatMap(
+          ({ after, before }) => [
+            ...patchFilesOf(after),
+            ...patchFilesOf(before),
+          ],
         ),
       ),
       ...engineFootprintFindings(
@@ -147,7 +172,7 @@ export const findingsBetween = async (
             files.filter(({ path }) => readsUses(path)),
           )
         ).flatMap(({ after, path }) =>
-          after === undefined ? [] : usesInFile(path, after),
+          after === undefined ? [] : usesInFile(path, after, uncounted),
         ),
         roots,
         policy,
