@@ -9,7 +9,7 @@ use domicile_test_architecture::splits;
 
 /// The repository root.
 fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
 
 /// The workspace's members, from the root `Cargo.toml`'s `members`.
