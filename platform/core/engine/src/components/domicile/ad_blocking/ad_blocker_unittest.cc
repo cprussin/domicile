@@ -160,6 +160,36 @@ TEST_F(AdBlockerTest, AHostThatIsNotCanonicalHasNoDomain) {
   EXPECT_TRUE(ad_blocking::is_public_suffix("co.uk"));
 }
 
+TEST_F(AdBlockerTest, AHostsOnlyListKeepsItsHostsAndNothingElse) {
+  EXPECT_EQ(AdBlocker::HostsOnly("[Adblock Plus 2.0]\n"
+                                 "! Expires: 1 day\n"
+                                 "||ads.example^\n"
+                                 "  ||track-1.ads_2.example^  \r\n"
+                                 "@@||news.example^\n"
+                                 "||cdn.example^$redirect=noop.js\n"
+                                 "||page.example^$csp=script-src 'none'\n"
+                                 "||Upper.example^\n"
+                                 "||a..example^\n"
+                                 "||.example^\n"
+                                 "||^\n"
+                                 "||ads.example/path^\n"
+                                 "||amazon.*^\n"
+                                 "news.example##.ad\n"
+                                 "news.example##+js(set, a, 1)\n"
+                                 "!#include more.txt\n"
+                                 "/ads/*\n"),
+            "||ads.example^\n||track-1.ads_2.example^\n");
+}
+
+TEST_F(AdBlockerTest, OnlyAnHttpsListCanBeHostsOnly) {
+  EXPECT_TRUE(AdBlocker::IsHostsOnly(
+      "https://lists.example/serverlist.php?format=abp#hosts-only"));
+  EXPECT_FALSE(AdBlocker::IsHostsOnly("https://lists.example/list.txt"));
+  EXPECT_FALSE(AdBlocker::IsHostsOnly("/etc/lists/mine.txt#hosts-only"));
+  EXPECT_FALSE(
+      AdBlocker::IsHostsOnly("https://lists.example/list.txt#hosts-only-not"));
+}
+
 TEST_F(AdBlockerTest, SeveralListsAllApply) {
   Build({"||one.example^\n", "||two.example^\n"}, {});
   EXPECT_TRUE(Blocks("https://one.example/a.js", "https://news.example/"));
