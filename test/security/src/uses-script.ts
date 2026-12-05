@@ -140,6 +140,9 @@ type Place = {
   readonly grand?: Node | undefined;
 };
 
+/** An identifier that reads a name, and where it sits. */
+type Reference = { readonly node: Node; readonly place: Place };
+
 /**
  * Shell builtins and keywords that run, call or load another file rather
  * than one of their name: `eval ./x`, `. ./x` and `trap ./x EXIT` run `./x`,
@@ -5480,9 +5483,7 @@ const readFile = (program: Node, path: string): FileFacts => {
   const imports = new Map<string, { source: string; name: string }>();
   const bindings = new Map<string, number>();
   const constants = new Map<string, Node | undefined>();
-  const references = new Map<string, { node: Node; place: Place }[]>();
-  // Argvs handed to a start, which only read their array.
-  const argvs = new Set<Node | undefined>();
+  const references = new Map<string, Reference[]>();
   const exported = new Set<string>();
   const functions = new Set<string>();
   const classNames = new Set<string>();
@@ -5622,32 +5623,8 @@ const readFile = (program: Node, path: string): FileFacts => {
     } else if (node.type === "Identifier" && isReference(place)) {
       const name = nameOf(node);
       references.set(name, [...(references.get(name) ?? []), { node, place }]);
-    } else if (node.type === "CallExpression") {
-      const callee = unwrap(child(node, "callee"));
-      const property = stringField(child(callee, "property"), "name") ?? "";
-      const object = unwrap(child(callee, "object"));
-      const first = unwrap(children(node, "arguments")[0]);
-      if (
-        callee?.type === "MemberExpression" &&
-        ((STARTS.has(property) &&
-          (stringField(object, "name") === "processes" ||
-            stringField(child(object, "property"), "name") === "processes")) ||
-          ((property === "spawn" || property === "spawnSync") &&
-            stringField(object, "name") === "Bun"))
-      ) {
-        argvs.add(first);
-        argvs.add(
-          unwrap(
-            child(
-              children(first, "properties").find(
-                (option) => stringField(child(option, "key"), "name") === "cmd",
-              ),
-              "value",
-            ),
-          ),
-        );
-      }
-    } else if (node.type === "ExportSpecifier") {
+    }
+    if (node.type === "ExportSpecifier") {
       exported.add(stringField(child(node, "local"), "name") ?? "");
     } else if (node.type === "ExportDefaultDeclaration") {
       exported.add(
@@ -5669,6 +5646,10 @@ const readFile = (program: Node, path: string): FileFacts => {
     walkChildren(node, place, collect);
   };
   collect(program, { key: "", parent: undefined });
+  // A file with no module syntax left once its types are dropped can be a
+  // page's classic `<script>`, whatever its extension: only an `export` it
+  // keeps proves it a module, being a syntax error in a classic script.
+  const classic = !children(program, "body").some(keepsModuleSyntax);
 
   return {
     boundOnce: (name) => bindings.get(name) === 1,
@@ -5691,13 +5672,22 @@ const readFile = (program: Node, path: string): FileFacts => {
         ({ place: { key, parent } }) =>
           parent?.type === "MemberExpression" && key === "object",
       ),
-    readOnly: (name) =>
-      !exported.has(name) &&
-      (references.get(name) ?? []).every(
-        ({ node, place: { key, parent } }) =>
-          (parent?.type === "SpreadElement" && key === "argument") ||
-          argvs.has(node),
-      ),
+    readOnly: (name) => {
+      // Copied by spreads alone, each when its start runs. Handed whole to
+      // anything, even a call shaped like a start (`Bun.spawn`, where a
+      // page's `Bun` can be another script's), the array can be rewritten
+      // before a start runs it. A classic script's top-level names are
+      // every other classic script's on the page, like exported ones.
+      const uses = references.get(name) ?? [];
+      return (
+        !exported.has(name) &&
+        !(classic && topLevel.has(name)) &&
+        uses.every(
+          ({ place: { key, parent } }) =>
+            parent?.type === "SpreadElement" && key === "argument",
+        )
+      );
+    },
     reassigned,
     started: new Set(),
     topLevel,
@@ -5864,6 +5854,54 @@ const isModuleSyntax = (statement: Node | undefined): boolean =>
     (statement.importKind === "type" ||
       children(statement, "specifiers").length > 0)
   );
+
+/**
+ * Whether `statement` is module syntax the transpiler surely keeps once
+ * types are dropped. Only forms known to stay count, so one it may drop
+ * (`export type X`, an overload `export function f(): void;`, `export
+ * default T` of a type) fails closed: `export {}`, `export { a }` (kept as
+ * at least `export {}`), `export * from`, a value declaration exported,
+ * `export default` of a body or a value expression other than a bare name,
+ * and an import for its side effects alone.
+ */
+const keepsModuleSyntax = (statement: Node | undefined): boolean => {
+  const declaration = child(statement, "declaration");
+  const specifiers = children(statement, "specifiers");
+  switch (statement?.type) {
+    case "ImportDeclaration":
+      return isModuleSyntax(statement);
+    case "ExportAllDeclaration":
+      return statement.exportKind !== "type";
+    case "ExportNamedDeclaration":
+      return (
+        statement.exportKind !== "type" &&
+        (declaration === undefined
+          ? specifiers.length === 0 ||
+            specifiers.some((specifier) => specifier?.exportKind !== "type")
+          : declaration.declare !== true &&
+            (declaration.type === "VariableDeclaration" ||
+              declaration.type === "ClassDeclaration" ||
+              declaration.type === "TSEnumDeclaration" ||
+              (declaration.type === "FunctionDeclaration" &&
+                child(declaration, "body") !== undefined)))
+      );
+    case "ExportDefaultDeclaration":
+      return (
+        declaration !== undefined &&
+        // `export default (T as any)` of a type is dropped as `T` is.
+        unwrap(declaration)?.type !== "Identifier" &&
+        !TYPE_ONLY.has(declaration.type) &&
+        declaration.type !== "TSDeclareFunction" &&
+        !(
+          (declaration.type === "FunctionDeclaration" ||
+            declaration.type === "FunctionExpression") &&
+          child(declaration, "body") === undefined
+        )
+      );
+    default:
+      return false;
+  }
+};
 
 /**
  * Whether the file at `path` may be a browser's classic script: a `.js` file
