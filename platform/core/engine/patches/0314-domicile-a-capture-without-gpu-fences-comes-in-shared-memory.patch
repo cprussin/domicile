@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 5 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a capture without GPU fences comes in shared memory
+
+Without GPU fences (`gl::GLFence::IsGpuFenceSupported()` is false, as on
+NVIDIA's driver), a frame captured into a native-handle buffer reached its
+consumer before the GPU finished writing it. A screen cast then showed
+frames cut off partway, the rows below the cut still holding the frame
+before (measured on crux: 31 torn frames in 12 runs, none once the
+consumer waited 50 ms). A capture asking for a native-handle buffer gets
+shared memory there instead: its readback waits for the GPU.
+
+Verified: not built locally; built and tested by the Engine workflow.
+---
+ .../video_capture/frame_sink_video_capturer_impl.cc         | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/components/viz/service/frame_sinks/video_capture/frame_sink_video_capturer_impl.cc b/components/viz/service/frame_sinks/video_capture/frame_sink_video_capturer_impl.cc
+index 43fcf97..fb1bb9a 100644
+--- a/components/viz/service/frame_sinks/video_capture/frame_sink_video_capturer_impl.cc
++++ b/components/viz/service/frame_sinks/video_capture/frame_sink_video_capturer_impl.cc
+@@ -46,6 +46,7 @@
+ #include "ui/gfx/geometry/point.h"
+ #include "ui/gfx/geometry/rect.h"
+ #include "ui/gfx/geometry/size.h"
++#include "ui/gl/gl_fence.h"
+ 
+ using media::VideoCaptureOracle;
+ using media::VideoFrame;
+@@ -448,6 +449,18 @@ void FrameSinkVideoCapturerImpl::Start(
+   }
+ 
+   buffer_format_preference_ = buffer_format_preference;
++  // domicile: without GPU fences (as on NVIDIA's driver), a frame captured
++  // into a native-handle buffer reached its consumer before the GPU finished
++  // writing it, so a screen cast showed frames cut off partway (measured on
++  // `crux`: gone when the consumer waited 50 ms). Captures go through shared
++  // memory there: its readback waits for the GPU.
++  if (buffer_format_preference_ ==
++          mojom::BufferFormatPreference::kPreferSharedImageWithNativeHandle &&
++      !gl::GLFence::IsGpuFenceSupported()) {
++    LOG(WARNING) << "domicile: this GPU has no fences, so a capture asked "
++                    "for in a dmabuf comes in shared memory";
++    buffer_format_preference_ = mojom::BufferFormatPreference::kDefault;
++  }
+ 
+   TRACE_EVENT_INSTANT("gpu.capture", "Start", "buffer_format_preference",
+                       buffer_format_preference);
+-- 
+2.43.0
+

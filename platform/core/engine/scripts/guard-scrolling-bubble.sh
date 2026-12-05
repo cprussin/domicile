@@ -13,12 +13,10 @@
 # the window's one `<app>`; the bubble is in the window's frame, which embeds
 # it (`domicile_surface_set_children`). The compositor casts its monitor to
 # PipeWire (`DOMICILE_CAST_MONITOR`), and `domicile-test-cast-reader` prints
-# where both colors are in each frame. The claim: in every frame that shows
-# the bubble, its top is the stripe's.
-#
-# Frames whose stripe is not the bubble's height are counted and printed
-# (`torn`), but fail nothing yet: some are the cast's own frames cut off
-# partway, which a follow-up fixes before the count becomes a claim.
+# where both colors are in each frame. The claims: in every frame that shows
+# the bubble, its top is the stripe's, and the stripe is the bubble's height.
+# A taller stripe is the window's content from two commits in one frame: viz
+# drew the compositor's copy of the window before the copy was done.
 #
 # Control: NEGATIVE=1 runs the client with `--late-bubble`, which moves the
 # bubble to where the stripe was the frame before. The bubble must be off its
@@ -278,6 +276,10 @@ never opened it"
 elif [ "$TOPS" -lt 5 ]; then
   FAILURE="the window did not scroll in the captured frames: its stripe was \
 at $TOPS place(s), so no frame could show a lag"
+elif [ "$TORN" -gt 0 ]; then
+  FAILURE="THE WINDOW TORE: in $TORN of $WITH captured frames its stripe is \
+not the bubble's height. The frame showed the window's content from two \
+commits: viz drew the compositor's copy of it before the copy was done"
 elif [ "$MODE_READ" = "sync" ] && [ "$OFF" -gt 0 ]; then
   FAILURE="THE BUBBLE LAGGED: in $OFF of $WITH captured frames the bubble is \
 not at its window's stripe. The window's frame showed the subsurface a \

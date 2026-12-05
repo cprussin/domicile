@@ -66,6 +66,7 @@
     "components/viz/service",
     "components/viz/service/display",
     "components/viz/service/frame_sinks",
+    "components/viz/service/frame_sinks/video_capture",
     "components/viz/service/surfaces",
     "components/viz/test",
     "components/web_modal",

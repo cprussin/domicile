@@ -239,7 +239,9 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   output, which only viz has: the engine runs a `FrameSinkVideoCapturer` on
   the display's root frame sink and sends each frame's dmabuf over the broker
   socket. Frames come in shared memory instead when the GPU cannot make
-  dmabufs, as nested in a Wayland session with no render node. A capture viz
+  dmabufs, as nested in a Wayland session with no render node, or has no
+  fences, as on NVIDIA's driver (patch 0314): a dmabuf there reached the
+  compositor before the GPU finished it. A capture viz
   stops fails every stream and shot on it with viz's cause, such as a first
   frame it could not allocate. One producer keeps cursor modes and restore tokens in one place.
   The producer is the compositor's `src/casting/`, behind the handle in
