@@ -207,6 +207,9 @@ describe(scriptUses, () => {
           'exec("command ./x");',
           'execSync("trap ./x EXIT");',
           'exec("time ./x");',
+          'execSync("mapfile -C ./x -c 1");',
+          'execSync("readarray -C ./x -c 1");',
+          'exec("enable -f ./x.so x");',
           "Bun.$`true && sh`;",
           "Bun.$`true\nsh`;",
           "Bun.$`true $(sh)`;",
@@ -220,7 +223,7 @@ describe(scriptUses, () => {
         ].join("\n"),
       ).filter((use) => use.startsWith("programs")),
     ).toEqual([
-      ...Array.from({ length: 14 }, () => "programs {}"),
+      ...Array.from({ length: 17 }, () => "programs {}"),
       "programs git",
       "programs git",
       "programs git",

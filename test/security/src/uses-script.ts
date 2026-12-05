@@ -141,16 +141,21 @@ type Place = {
 };
 
 /**
- * Shell builtins and keywords that run what follows them rather than a file
- * of their name: `eval ./x`, `. ./x` and `trap ./x EXIT` all run `./x`.
+ * Shell builtins and keywords that run, call or load another file rather
+ * than one of their name: `eval ./x`, `. ./x` and `trap ./x EXIT` run `./x`,
+ * bash's `mapfile -C ./x` calls it for each line read, and `enable -f ./x.so`
+ * loads it. `/bin/sh` is bash on NixOS.
  */
 const SHELL_RUNNERS = new Set([
   ".",
   "builtin",
   "command",
   "coproc",
+  "enable",
   "eval",
   "exec",
+  "mapfile",
+  "readarray",
   "source",
   "time",
   "trap",
