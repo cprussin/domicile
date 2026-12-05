@@ -305,7 +305,7 @@ echo "the frames, first and last:" >&2
 head -5 "$FRAMES_LOG" | sed 's/^/  /' >&2
 tail -5 "$FRAMES_LOG" | sed 's/^/  /' >&2
 # The first and last frames are often fine: a lag shows in a few between.
-echo "the frames with the bubble off its stripe or the stripe torn, by number (at most 20):" >&2
+echo "the frames with the bubble off its stripe or the stripe torn, by number (at most 10):" >&2
 awk -v bubble="#$BUBBLE" -v stripe="#$STRIPE" '
   /^frame / {
     frames++
@@ -323,7 +323,7 @@ awk -v bubble="#$BUBBLE" -v stripe="#$STRIPE" '
     taller = stripe_tall - bubble_tall
     if (at_stripe == "" || apart < -1 || apart > 1 || taller < -1 || taller > 1) print "  " frames ": " $0
   }
-' "$FRAMES_LOG" | head -20 >&2
+' "$FRAMES_LOG" | head -10 >&2
 echo "the reader said:" >&2
 tail -10 "$READER_LOG" | sed 's/^/  /' >&2
 echo "the page said:" >&2
@@ -334,7 +334,33 @@ echo "the compositor's last words:" >&2
 grep -aE "cast|engine|frame sink|subsurface|ERROR|WARN" "$COMP_LOG" | tail -30 | sed 's/^/  /' >&2
 echo "the client said:" >&2
 tail -5 "$CLI_LOG" | sed 's/^/  /' >&2
-# Last, since the runner keeps only a log's tail.
+# Last, since the runner keeps only a log's tail. Each torn frame comes with
+# the frames on either side, which show where the stripe was and went.
+echo "the torn frames, each between its neighbors (at most 4):" >&2
+awk -v stripe="#$STRIPE" -v bubble="#$BUBBLE" '
+  /^frame / {
+    frames++
+    line[frames] = $0
+    at_bubble = ""
+    stripe_tall = ""
+    for (i = 1; i < NF; i++) {
+      if ($(i + 1) != "at") continue
+      split($(i + 3), size, "x")
+      if ($i == bubble) { at_bubble = 1; bubble_tall = size[2] }
+      if ($i == stripe) stripe_tall = size[2]
+    }
+    if (at_bubble == "" || stripe_tall == "") next
+    taller = stripe_tall - bubble_tall
+    if (taller < -1 || taller > 1) torn[++count] = frames
+  }
+  END {
+    for (n = 1; n <= count && n <= 4; n++) {
+      f = torn[n]
+      for (g = f - 1; g <= f + 1; g++)
+        if (g in line) print "  " (g == f ? "TORN " : "     ") g ": " line[g]
+    }
+  }
+' "$FRAMES_LOG" >&2
 echo "the verdict ($MODE_READ): $FAILURE" >&2
 echo "measured: $MEASURED (mode frames with-the-bubble stripe-tops off torn)" >&2
 exit 1
