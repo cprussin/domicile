@@ -90,11 +90,13 @@ impl DomicileCompositor {
         }
     }
 
-    /// Run the engine's pending work and act on its events.
+    /// Run the engine's pending work and act on its events, then take back or
+    /// report the holds past their deadline.
     ///
-    /// Called only from the engine's calloop source, because the ABI's
-    /// callbacks fire inside `dispatch`.
+    /// Called only from calloop sources, the engine's and the hold deadline's,
+    /// because the ABI's callbacks fire inside `dispatch`.
     fn pump_the_engine(&mut self) {
+        let monotonic = self.monotonic();
         let Some(session) = self.engine.as_mut() else {
             return;
         };
@@ -102,7 +104,7 @@ impl DomicileCompositor {
             events,
             releases,
             shown,
-        } = session.dispatch(Instant::now());
+        } = session.dispatch(Instant::now(), monotonic);
         let overdue = session.overdue(Instant::now());
         self.take_back(releases.into_iter().chain(overdue));
         for (app_id, frame) in shown {
@@ -535,12 +537,9 @@ impl DomicileCompositor {
             .insert_source(Timer::from_deadline(due), |_, _, data: &mut CalloopData| {
                 let state = &mut data.state;
                 state.hold_deadline = None;
-                let overdue = state
-                    .engine
-                    .as_mut()
-                    .map(|session| session.overdue(Instant::now()))
-                    .unwrap_or_default();
-                state.take_back(overdue);
+                // The engine's events first: a loop that fell behind can find
+                // its release, or its newer frame taken, waiting unread.
+                state.pump_the_engine();
                 state.arm_the_hold_deadline();
                 TimeoutAction::Drop
             })
@@ -599,7 +598,9 @@ impl DomicileCompositor {
                     Some(CommittedBuffer::Gpu(dmabuf)) => {
                         Some(FrameDescriptor::Dmabuf(descriptor_from(&dmabuf)))
                     }
-                    Some(CommittedBuffer::Pixels { .. }) | None => None,
+                    Some(CommittedBuffer::Pixels { .. } | CommittedBuffer::SinglePixel) | None => {
+                        None
+                    }
                 },
                 Submitted::Upload(id) => uploads.get(*id).map(Upload::describe),
             },

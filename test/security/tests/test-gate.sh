@@ -151,7 +151,7 @@ policy() { # policy-json
 
 branch hidden
 mkdir -p pkg && policy '{}'
-printf 'const a = "\xe2\x80\xae";\n' > pkg/a.ts
+printf 'export const a = "\xe2\x80\xae";\n' > pkg/a.ts
 hidden="$(commit hidden)"
 expect "hidden text fails, even signed" \
   '{"description":"1 problem to fix: no signature passes it","state":"failure"}' \
@@ -191,6 +191,34 @@ changed="$(commit "the binary, changed")"
 expect "a pinned binary that changed fails" \
   '{"description":"1 problem to fix: no signature passes it","state":"failure"}' \
   "$(gate "$changed" "$(signed "$changed")" 2>/dev/null)"
+
+# A branch made before main dropped a policy entry is held to main's policy as
+# it is now, not to the older copy it carries.
+branch stale
+mkdir -p pkg && policy '{"network": {"files": {"a.ts": 1}, "why": "It fetches."}}'
+echo 'export const a = 1;' > pkg/a.ts
+listed="$(commit "an entry, before any use")"
+git checkout -q -B dropped "$listed"
+policy '{}'
+dropped="$(commit "main drops the entry")"
+git checkout -q -B stale "$listed"
+echo 'await fetch(url);' > pkg/a.ts
+stale="$(commit "fetch, on the branch that still has the entry")"
+expect "a stale branch's use of an entry main dropped fails, even signed" \
+  '{"description":"1 problem to fix: no signature passes it","state":"failure"}' \
+  "$(base="$dropped" gate "$stale" "$(signed "$stale")" 2>/dev/null)"
+expect "and approve shows the same" "new-network 0" \
+  "$(bun "$ROOT/src/findings.ts" --checkout "$ROOT/../.." --base "$dropped" --head "$stale" \
+    | jq -r '"\(.refused[0].rule) \(.held | length)"')"
+expect "while main still has it, it passes" \
+  '{"description":"Nothing needs approval","state":"success"}' \
+  "$(base="$listed" gate "$stale" '[[]]')"
+git checkout -q -B conflicted "$listed"
+echo 'export const a = 2;' > pkg/a.ts
+conflicted="$(commit "the same line, changed on main")"
+expect "a branch that doesn't merge cleanly into main fails" \
+  '{"description":"Does not merge cleanly into main: merge main into it","state":"failure"}' \
+  "$(base="$conflicted" gate "$stale" '[[]]')"
 
 mv "$WORK/keys.asc" "$WORK/gone.asc"
 gate "$ci" "$comments" > /dev/null 2>&1
