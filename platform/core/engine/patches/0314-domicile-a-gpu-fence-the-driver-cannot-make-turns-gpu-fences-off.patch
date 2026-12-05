@@ -1,0 +1,117 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 5 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a GPU fence the driver cannot make turns GPU fences
+ off
+
+On `crux` (NVIDIA's driver under ANGLE), the EGL display says it supports
+EGL_ANDROID_native_fence_sync, so `gl::GLFence::IsGpuFenceSupported()` is
+true, but every eglCreateSyncKHR for a native fence fails ("Failed to
+create GPU fence"). Accesses to ozone images then ended with no fence and
+no wait:
+
+- A read of a window's buffer passed its sync token once the draw was
+  issued, not drawn (patch 0313's wait only ran without GPU fences).
+- A screen capture viz drew into a dmabuf reached the compositor before
+  the GPU finished it: a cast showed frames cut off partway (31 torn in
+  12 runs; none when the compositor waited 50 ms before sampling).
+
+- The first fence that cannot be made turns `IsGpuFenceSupported()` off for
+  the process, so callers take their no-fence paths.
+- An ozone image's `EndAccess` with no fence to hand over waits on the GPU,
+  after a write as well as a read (0313 waited after reads only).
+
+Verified: not built locally; built and tested by the Engine workflow.
+---
+ .../shared_image/gl_ozone_image_representation.cc  | 17 ++++++++-----
+ ui/gl/gl_fence.cc                                  | 28 ++++++++++++++++++++--
+ 2 files changed, 37 insertions(+), 8 deletions(-)
+
+diff --git a/gpu/command_buffer/service/shared_image/gl_ozone_image_representation.cc b/gpu/command_buffer/service/shared_image/gl_ozone_image_representation.cc
+index ce95385..049794e 100644
+--- a/gpu/command_buffer/service/shared_image/gl_ozone_image_representation.cc
++++ b/gpu/command_buffer/service/shared_image/gl_ozone_image_representation.cc
+@@ -93,12 +93,17 @@ void GLTexturePassthroughOzoneImageRepresentation::EndAccess() {
+     } else {
+       DLOG(ERROR) << "Failed to create GPU fence";
+     }
+-  } else if (!gl::GLFence::IsGpuFenceSupported() && readonly) {
+-    // domicile: without a fence to hand over, the read must be done on the
+-    // GPU before the access ends. A buffer's next writer may be another
+-    // process, such as the compositor copying a window's next frame into a
+-    // buffer viz just gave back: it waits only for the sync token released
+-    // after this, which otherwise passes once the draw is issued, not drawn.
++  }
++  if (fence.is_null() && !gl::GLFence::IsGpuFenceSupported()) {
++    // domicile: without a fence to hand over (a fence that could not be
++    // made turns GPU fences off, see gl_fence.cc), the access must be done
++    // on the GPU before it ends, as the buffer's next user may be another
++    // process that waits for nothing else:
++    // - after a read, the compositor copying a window's next frame into a
++    //   buffer viz just gave back, which waits only for the sync token
++    //   released after this, passed once the draw is issued, not drawn;
++    // - after a write, the compositor sampling a screen capture viz drew
++    //   into a dmabuf, which otherwise showed it half drawn.
+     if (auto gl_fence = gl::GLFence::Create()) {
+       gl_fence->ClientWait();
+     } else {
+diff --git a/ui/gl/gl_fence.cc b/ui/gl/gl_fence.cc
+index 35e5256..f8beba5 100644
+--- a/ui/gl/gl_fence.cc
++++ b/ui/gl/gl_fence.cc
+@@ -4,7 +4,10 @@
+ 
+ #include "ui/gl/gl_fence.h"
+ 
++#include <atomic>
++
+ #include "base/compiler_specific.h"
++#include "base/logging.h"
+ #include "base/notimplemented.h"
+ #include "build/build_config.h"
+ #include "ui/gl/gl_bindings.h"
+@@ -91,8 +94,20 @@ void GLFence::Invalidate() {
+   NOTIMPLEMENTED();
+ }
+ 
++// domicile: set once a GPU fence the driver says it supports could not be
++// made, as on NVIDIA's driver under ANGLE, whose eglCreateSyncKHR fails for
++// EGL_SYNC_NATIVE_FENCE_ANDROID. From then on callers take their paths for no
++// GPU fences, which wait on the GPU some other way, instead of handing over
++// no fence and no wait.
++namespace {
++std::atomic<bool> g_gpu_fence_failed{false};
++}  // namespace
++
+ bool GLFence::IsGpuFenceSupported() {
+ #if defined(USE_GL_FENCE_ANDROID_NATIVE_FENCE_SYNC)
++  if (g_gpu_fence_failed.load(std::memory_order_relaxed)) {
++    return false;
++  }
+   return gl::GLSurfaceEGL::GetGLDisplayEGL()
+       ->IsAndroidNativeFenceSyncSupported();
+ #elif BUILDFLAG(IS_WIN)
+@@ -125,9 +140,18 @@ std::unique_ptr<GLFence> GLFence::CreateFromGpuFenceHandle(
+ 
+ // static
+ std::unique_ptr<GLFence> GLFence::CreateForGpuFence() {
+-  DCHECK(IsGpuFenceSupported());
++  // domicile: not IsGpuFenceSupported(), which a failed fence turns off
++  // while a caller may have checked it just before.
++  DCHECK(gl::GLSurfaceEGL::GetGLDisplayEGL()
++             ->IsAndroidNativeFenceSyncSupported());
+ #if defined(USE_GL_FENCE_ANDROID_NATIVE_FENCE_SYNC)
+-  return GLFenceAndroidNativeFenceSync::CreateForGpuFence();
++  auto fence = GLFenceAndroidNativeFenceSync::CreateForGpuFence();
++  if (!fence && !g_gpu_fence_failed.exchange(true)) {
++    LOG(WARNING) << "domicile: the driver could not make a GPU fence it says "
++                    "it supports; from now on this process waits on the GPU "
++                    "as without GPU fences";
++  }
++  return fence;
+ #elif BUILDFLAG(IS_WIN)
+   return GLFenceWin::CreateForGpuFence();
+ #else
+-- 
+2.43.0
+

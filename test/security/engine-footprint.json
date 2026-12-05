@@ -152,6 +152,7 @@
     "ui/events/ozone/evdev",
     "ui/events/types",
     "ui/gfx/linux",
+    "ui/gl",
     "ui/ozone/platform/drm",
     "ui/ozone/platform/drm/common",
     "ui/ozone/platform/drm/gpu",
