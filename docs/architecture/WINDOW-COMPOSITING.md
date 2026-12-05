@@ -420,7 +420,11 @@ GBM buffer and submits that (`uploads.rs`, `shm_upload.rs`).
   buffer with a sync token that passes when its last draw is issued. Without
   GPU fences, a read's `EndAccess` (patch 0313) waits on the GPU, so the token
   passes only once the draw is done; otherwise the compositor's next copy into
-  the buffer tears a draw still queued.
+  the buffer tears a draw still queued. A driver that says it has GPU fences
+  but cannot make one (NVIDIA's, under ANGLE) counts as having none from the
+  first that fails (patch 0314), and an access with no fence to hand over
+  waits on the GPU after a write too, so a screen capture viz drew is done
+  before the compositor samples it.
 - **The copy waits for the GPU on the Wayland thread** with an older engine,
   or a driver that cannot export a sync_file (no
   `EGL_ANDROID_native_fence_sync`).
