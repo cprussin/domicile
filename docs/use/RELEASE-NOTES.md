@@ -68,6 +68,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - Holding Meta over the part of a floating window that hangs onto another monitor no longer moves focus to the window under it, so Meta+drag moves the float and Meta+right-drag resizes it there too.
 - The launcher's preview of a site or search is signed in with your default profile, so it shows the page you'll get. Private rows still preview privately.
 - Sharing a window from a call while it is a background tab keeps its frame rate. Before, the share dropped to a frame a second, and could freeze after you showed the window and hid it again.
+- Sharing your screen again no longer hangs every desktop dialog and share for good when the app closes its last share at the moment the share ends. Before, the next share never started.
 - A background-tab window you share draws at 60 frames a second, not as fast as it can. Before, it drew hundreds a second for the share, which loaded the computer.
 - Settings sits centered under the rule at the bottom of the tray's menu, Quick settings and Wi-Fi.
 - Sharing an Electron app's window, such as Claude's, from a call in Slack or a browser window shows the whole window. Before, the share showed only its frame, without the chat.
@@ -90,6 +91,8 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - A Wi-Fi network's sign-in page, as at a hotel or an airport, now opens even when the network is slow to answer at first.
 - Switching tabs no longer slides the new tab past the edge of its group.
 - `domicile logs` and `domicile export-logs` include casting's lines and those of `domicile` commands run from a binding.
+- An extension's page, such as Claude in Chrome's side panel, shows its icon, and no longer logs an error each time it opens.
+- The desktop's log no longer shows a frame stall error for a window that is still opening.
 - A tab or window drag that the system cancels, such as a touch taken over by a gesture, no longer drops it, and a tab moved along its strip goes back where it was.
 - Element no longer says it is open in another window after you log out and quickly in again.
 - Text files no app claims by type, such as a `.pem` key, open in your text editor instead of saying no app can open them.
