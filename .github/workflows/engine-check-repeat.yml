@@ -60,6 +60,9 @@ jobs:
 
       # Each run takes the render node and drops it after. See
       # crux-check-repeat.sh.
+      - name: Clear old traces (EXPERIMENT)
+        run: rm -rf /tmp/bubble-trace
+
       - name: Run the check
         env:
           CHECK: ${{ inputs.check }}
@@ -68,6 +71,14 @@ jobs:
         run: |
           DOMICILE_CHROMIUM="$ENGINE" DOMICILE_ENGINE_OUT=. \
             nix develop .#full --command .github/scripts/crux-check-repeat.sh "$CHECK" "$TIMES"
+
+      - name: Keep the traces (EXPERIMENT)
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: bubble-traces
+          path: /tmp/bubble-trace/
+          retention-days: 3
 
       # A run the job's timeout killed still holds it.
       - name: Drop the render node

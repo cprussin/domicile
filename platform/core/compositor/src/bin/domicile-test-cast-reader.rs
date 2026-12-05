@@ -97,10 +97,24 @@ fn read(frames: u32, colors: Vec<u32>) -> Result<(), pw::Error> {
                 let Some(bytes) = datas[0].data() else {
                     return;
                 };
+                let mut ts = libc::timespec {
+                    tv_sec: 0,
+                    tv_nsec: 0,
+                };
+                // SAFETY: a valid timespec.
+                unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
+                eprintln!(
+                    "EXP frame {} t={}",
+                    seen.get(),
+                    ts.tv_sec * 1_000_000 + ts.tv_nsec / 1_000
+                );
+                // EXPERIMENT: copy at once, read the copy, then see whether
+                // the buffer changed while held.
+                let copy = bytes.to_vec();
                 let at = (size.height as usize / 2) * stride + (size.width as usize / 2) * 4;
-                let pixel = &bytes[at..at + 4];
+                let pixel = &copy[at..at + 4];
                 let found = where_each_is(
-                    bytes,
+                    &copy,
                     stride,
                     (size.width as usize, size.height as usize),
                     &colors,
@@ -109,6 +123,17 @@ fn read(frames: u32, colors: Vec<u32>) -> Result<(), pw::Error> {
                     "frame {}x{} {} {} {} {}{found}",
                     size.width, size.height, pixel[0], pixel[1], pixel[2], pixel[3]
                 );
+                if bytes[..] != copy[..] {
+                    let live = where_each_is(
+                        bytes,
+                        stride,
+                        (size.width as usize, size.height as usize),
+                        &colors,
+                    );
+                    eprintln!("EXPERIMENT held-changed frame {}: copy{found} live{live}", seen.get());
+                } else {
+                    eprintln!("EXPERIMENT held-same");
+                }
                 seen.set(seen.get() + 1);
                 if seen.get() >= frames {
                     main_loop.quit();
