@@ -42,8 +42,8 @@ const ALLOWED_SECRETS: Record<string, RegExp> = {
 // runs and reports a held compile on the commit; engine-release.yml's build
 // reports its own. Neither changes code, publishes or reaches a secret.
 const ALLOWED_WRITES: Record<string, readonly string[]> = {
-  "engine.yml build": ["actions", "statuses"],
   "engine-release.yml release": ["statuses"],
+  "engine.yml build": ["actions", "statuses"],
 };
 
 // Any secret but GITHUB_TOKEN, in any form: `secrets.X`, `secrets['X']`,
@@ -181,6 +181,4 @@ for (const [file, workflow] of workflows) {
   }
 }
 
-for (const finding of findings) {
-  console.log(finding);
-}
+process.stdout.write(findings.map((line) => `${line}\n`).join(""));
