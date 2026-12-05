@@ -12,7 +12,7 @@
 set -u
 
 PACKAGE="$(cd "$(dirname "$0")/.." && pwd)"
-ROOT="$(cd "$PACKAGE/../.." && pwd)"
+ROOT="$(cd "$PACKAGE/../../.." && pwd)"
 cd "$ROOT"
 
 # Generated files say near their top not to edit them.

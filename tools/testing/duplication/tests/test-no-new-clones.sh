@@ -11,7 +11,7 @@
 set -u
 
 PACKAGE="$(cd "$(dirname "$0")/.." && pwd)"
-ROOT="$(cd "$PACKAGE/../.." && pwd)"
+ROOT="$(cd "$PACKAGE/../../.." && pwd)"
 JSCPD="$PACKAGE/node_modules/.bin/jscpd"
 [ -x "$JSCPD" ] || {
   echo "FAIL: $JSCPD is missing; run bun install"

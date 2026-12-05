@@ -5,7 +5,7 @@ import { workspaces } from "../../../../package.json";
 import { skipFaults } from "./skips";
 
 /** The repository's root, from this file. */
-const ROOT = join(import.meta.dir, "..", "..", "..");
+const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 
 /**
  * Every check, as `[path, contents]`: each package's `tests/*.sh`.

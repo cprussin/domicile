@@ -34,7 +34,7 @@ const verdict = (pid: string): { status: number; out: string } => {
 };
 
 /** The repository root, from this file. */
-const ROOT = join(import.meta.dir, "..", "..", "..", "..");
+const ROOT = join(import.meta.dir, "..", "..", "..", "..", "..");
 
 /**
  * Every script in each package's `tests/`, as
