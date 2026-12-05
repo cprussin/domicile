@@ -10,11 +10,11 @@ pub mod __interfaces {
     use wayland_client::backend as wayland_backend;
     use wayland_protocols::xdg::shell::client::__interfaces::*;
     wayland_scanner::generate_interfaces!(
-        "../../platform/core/compositor/protocols/domicile-anchor-v1.xml"
+        "../../../platform/core/compositor/protocols/domicile-anchor-v1.xml"
     );
 }
 use self::__interfaces::*;
 
 wayland_scanner::generate_client_code!(
-    "../../platform/core/compositor/protocols/domicile-anchor-v1.xml"
+    "../../../platform/core/compositor/protocols/domicile-anchor-v1.xml"
 );
