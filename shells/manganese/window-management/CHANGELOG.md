@@ -1,5 +1,226 @@
 # @domicile-desktop/manganese-window-management
 
+## 3.0.0
+
+### Major Changes
+
+- 0317ce5: Pointer lock and confinement come with the SDK. `followPointerLock`,
+  `lockFor` (`@domicile-desktop/sdk/pointer-lock`) and `confinementAsk`,
+  `confinementBoxes` (`@domicile-desktop/sdk/pointer-confinement`) grant them to
+  the window with the keyboard, whose client asked. `usePointerLock` and
+  `usePointerConfinement` are in `@domicile-desktop/sdk-react/pointer-lock` and
+  `@domicile-desktop/sdk-react/pointer-confinement`;
+  `@domicile-desktop/manganese-window-management/usePointerLock` is gone. The
+  simple shell locks and confines the pointer for games and VM viewers.
+- cbfa4d1: Manganese's browser UI moves out of `@domicile-desktop/manganese-window-management` into the new `@domicile-desktop/manganese-browser`: the address bar, menus, find bar, zoom, site permissions and the hooks that read a `<webview>`'s page state. `manganese-window-management/browser/AppMenuBar` and `manganese-window-management/browser/browser-command` are `manganese-browser/AppMenuBar` and `manganese-browser/browser-command`.
+
+### Minor Changes
+
+- 9511236: Move windows on springs: opening, closing, tab contents, restacking, the scratchpad, workspace switches and picture-in-picture. A workspace switch turned back midway reverses from where it is, a tab switch slides the revealed tab in from its side, and a moving tab's ring and shadow fade as a layer of their own.
+- d85cc61: The overview opens and closes on a spring and follows a four-finger pinch, turning back if the fingers do. Its tiles size by a scale transform, and card swaps and workspace rings slide on a spring. Add `useOverviewPinch` and a `progress` prop on `OverviewBackdrop`.
+- 1fce39d: `domicile exec --agent <session>` and `domicile open --agent <session>` start a program whose windows open held by the agent's seat, without an activation token. The MCP server's `exec` and `open` use them. Manganese opens a window an agent holds without taking the user's focus.
+- 1fce39d: Manganese shows what agents are using: a violet ring and the agent's name around each window it uses, its own named pointer, a "You're using this window" banner with Give back on a window the user took, and the windows it uses in the agent pill with Take over. The component library adds the `agent` and `onAgent` colors.
+- d984e8c: The engine blocks a website page's popups in each profile whose new `protections.block_popups` is on, which it is unless set: a window opened without a click, one the lists' `$popup` rules name, an opener leaving for an ad the lists' `$popunder` rules name, and a hidden page leaving for another site right after it opened a window. A `<webview>` lists them with `blockedPopups()` and opens one after all with `openBlockedPopup(id)`, and a shield turns it on or off for a site or a window as `blockPopups`. Manganese shows "Popup blocked" beside the shield, with each one to open and "Always allow on this site", and Settings › Privacy has a switch for it.
+- e3ccef6: The shield in the address bar has a switch for each protection beside ad blocking: Hide cookie banners, Remove tracking from links and Hide your device's details. Turning one off asks how long, this window only or always on the site, and reloads the page, as turning them all off does.
+- 2a2328a: A shell command that acts on a window takes `--window <id>` after its first word (`domicile send-shell move --window <id> right`) and runs on that window, not the user's focus, and an agent's `send_shell` takes one for a window its seat holds, so an agent can move its own window to another workspace. A shell marks such commands `window: true` in `bindKeys`' `commands`, and `onCommand` gets the window as its second argument.
+- 3cc9d3d: Shader effects in manganese: workspace switches blur windows along their slide, the overview throws the wallpaper out of focus, glass dialogs such as the launcher are frosted, and the theme wipe comes in behind a soft edge. They are on by default, off under reduced motion, and switched with `shell_options.effects.windows`. Each effect takes `--device-pixel-ratio`, which the shell sets on `<html>`, so it measures in CSS pixels. Add `WINDOW_EFFECTS` and the `_slideBlur` and `_depthOfField` conditions.
+- c18b1a0: An agent seat's pointer and keyboard reach browser windows at desk positions. The compositor sends each step to the browser as `agent_input`, which hit tests the desk point to the page under it, refuses the shell's own page, carries drags between pages, and answers `agent_input_reached`. The user's own press or key in a browser window an agent holds takes it. Manganese draws an agent's ring, name and pointer on browser windows too, and its agent pill lists the browser windows an agent uses.
+- 6f8fea2: Taking a window from an agent says so plainly. The window's ring turns amber and its tag reads "Paused", a banner slides down under its title bar with Give back and Hide, the agent's pointer turns gray there, and the agent pill turns amber. Rings fade in and out. Adds the `agentPaused` color token.
+- 0e17f91: An agent asks the user for a window they are using with `ask_for_window`, and the shell hands it over or says not now.
+- 06fcd97: Every command and MCP tool that acts on a window takes the window's id, and acts on the driver's focus without one: an agent's own focus for an agent. `close-window`, `kill-window`, `accessibility`, `accessibility-act` and `devtools` take it as `--window <id>`, and `close_window` takes `window`. Manganese runs any window command on a named window.
+- aecbd9d: `domicile completions` asks the shell for placeholders only it knows: `bindKeys` takes `onComplete(args)`, which returns the words that can follow. Manganese completes its workspace names after `workspace` and `move container to workspace`.
+- 8c99222: Browser windows have a shield at the end of the address field. It shows how many ads and trackers were blocked on the page and turns protections off for this window only or always on the site, then reloads.
+- 20b26f3: Send a window flying into its workspace's chip in the bar, grow a client's dialog out of the window it is for, and land a dropped window on a spring. The window model remembers the window each client window is a dialog for (`opener`), and the workspace switcher marks each chip with `WORKSPACE_CHIP`.
+- bfc6e43: A browser window's context menu draws extensions' items above Inspect. Manganese keeps its browser keys (`BROWSER_KEYS`), such as Ctrl+F and Ctrl+R, from extensions.
+- 68fe399: `domicile open --agent <session> <url>` opens a new browser window held by the agent's seat, listed with `agent` so the shell opens it without the user's focus; the engine's `open_url` answers with the window's id. Manganese opens a window an agent holds in a group of its own beside the user's. `domicile list-windows` gives browser windows `focused` and `size` from the engine's new `browser_windows` command.
+- ebfa98f: A shell command an agent sends names the agent's seat (`onCommand(args, window, agent)`), and `ShellCommandHelp.agent` marks a command an agent runs on its own desk. In manganese, an agent's `workspace <name>` makes that workspace the agent's own: every window it opens opens there, and no screen changes.
+- bf012f0: Right-clicking an extension's action in the tray opens the items the extension adds to its menu. `manganese-window-management` exports `AppMenuEntries` from `./browser/AppMenuBar`.
+
+### Patch Changes
+
+- d81b449: Holding Meta over a float where it spills onto another screen no longer moves
+  focus to that screen's window.
+- f984684: A canceled window or tab drag drops nothing, and a tab moved along its strip
+  goes back to its slot.
+- 56c09d7: The repository's packages are grouped by purpose (`platform/`, `shells/`,
+  `apps/`, `test/`, `tools/`, `examples/`) instead of all sitting in `packages/`.
+  Package names are unchanged; each manifest's `repository.directory` follows.
+- 8b27261: `domicile open --app <module>#<fragment>` opens an app module's window at that fragment, which the app reads as `location.hash`, and `domicile-settings <page>` opens Settings on that page. The shield's Privacy settings opens Settings on the Privacy page.
+- 8635664: The compositor names and draws the desk's applications for a shell: `domicile.apps.names(ids)` names app IDs by their desktop entries, as notifications do, `domicile.apps.icons(names, { contexts, size, theme })` finds icons by name as `data:` URLs with the lookup the tray and notifications use, and `domicile.apps.terminal()` names the terminal the desk's config sets.
+  
+  `@domicile-desktop/system-apps` no longer reads icon themes or the desk's environment: `data-dirs` and `terminal` are gone, `appIcons` and `themedIcons` take no data directories and ask for the names wanted together in one call, and `describeApps` names apps by `domicile.apps.names`, so an app with no entry is drawn by the icon its id names. A shell's `DialogDesktop` now needs `apps.names`, `apps.icons` and `apps.terminal`. A tray item whose icon has no plain version falls back to its `-symbolic` one.
+- 7c1bae7: Tighter process and network access:
+  
+  - Opening a file from the shell runs `xdg-open` directly, and finding an app's opener runs `domicile open --which` directly, with no `sh -c` in between. Programs the compositor starts now start in the home, so a relative path is from there.
+  - Fetching a web app's page and icons, and `domicile install`, follow only http and https, redirects included: a page can no longer point its icon at a local `file:`.
+  - `domicile power-off`, `reboot` and `log-out` start `systemctl` and `loginctl` by name.
+  - Screen recording runs only the `domicile-recorder` beside the compositor, never one from the `PATH`.
+  - The splash screen ignores a supervisor pid that is not a single process, so a bad `progress.json` can never stop every process the user owns.
+- 6dd0c95: The SDK has `@domicile-desktop/sdk/sysfs` (`SysfsDesktop`, `sysfsEntries`, `sysfsLine`, `anyOf`) for reading `/sys`, and `@domicile-desktop/sdk/streams` (`eachOf`) for following a stream to its end. `system-audio`, `system-battery` and `system-bluetooth` no longer export their own `SysfsDesktop` from `./hardware`; take it from `@domicile-desktop/sdk/sysfs`.
+- d095a02: An agent's screenshot blacks out a private window's tab icon along with its title.
+- 59fc4d9: `perDesktop` and the followed icon theme (`sharedIconTheme`, `followIconTheme`) are not React, so they move from `@domicile-desktop/sdk-react` to `@domicile-desktop/sdk`: import them from `@domicile-desktop/sdk/per-desktop` and `@domicile-desktop/sdk/followed-icon-theme`.
+- ec55770: The compositor reads the desk's applications for a shell: `domicile.apps.installed()` lists every desktop entry with the argv that starts it, `domicile.apps.openers(path)` names what opens a file with the argv each opens it with, the application `domicile open` runs first, and `domicile.apps.defaults(type)` names `mimeapps.list`'s defaults. They are the readers `domicile open` uses, so the launcher's "Open with" and what Enter opens agree by construction rather than by two parsers kept alike.
+  
+  `@domicile-desktop/system-apps` no longer parses desktop entries, `Exec` lines, `mimeapps.list` or shared MIME info: `desktop-entry`, `mime-apps` and `openers` are gone, `installedApps` takes only the desktop, and `findApps` searches the SDK's `InstalledApp`. A shell's `DialogDesktop` now needs `apps`. "Open with" now offers a text file of no known type the apps for text, as opening it does, and a `Terminal` application started from a notification on a desk with no terminal starts nothing rather than running with no terminal.
+- 72d3e73: The focus glow and the selection tint share one `BoxOverlay` that follows their box of windows.
+- d3dcb84: A browser window an agent works in runs as shown on a hidden workspace, a screenshot of it is refused at once rather than timing out, the MCP server hints agents to work on a workspace the user isn't on, its batch results read a line a step, and manganese's workspace switcher dots workspaces an agent is working on.
+- 4fc311d: Manganese lays out, under the wallpaper, the browser windows an agent opened
+  or holds on a workspace nobody is looking at, while an agent is let in, so
+  the agent's clicks at their pages' elements reach them.
+- 27db304: The helpers only the package's tests and stories use are no longer published
+  with it.
+- 2b6671c: Two tab groups merged side by side keep a solid tab strip as their tabs slide
+  together.
+- 71aa7cc: `@domicile-desktop/react` is `@domicile-desktop/sdk-react` and
+  `@domicile-desktop/component-library` is
+  `@domicile-desktop/sdk-component-library`: import and depend on them by those
+  names. The SDK's directory is `platform/sdk/core`, and `electron-host`'s package is
+  `@domicile-desktop/app-host-electron`.
+- 330a48e: A browser window gives the keyboard back to the page or Electron view that had
+  it, and a view's `webContents.focus()` asks for the keyboard in that view.
+- fdf293c: An agent's desktop `screenshot` blacks out private windows, labeled "Contents
+  hidden: private window": every private page, and what the shell marks
+  `data-domicile-private`, such as manganese's private window titles and
+  address bars and Back and Forward menus. A private page's popups, such as a
+  `<select>`'s list, are blacked out with it. `domicile screenshot --fit` takes
+  `--hide-private` for the same, and the engine's command socket answers
+  `private_areas`. Reading the shell, `browser_snapshot` hides what it marks
+  and any name holding a private window's title or address, and the engine
+  refuses `browser_screenshot` of the shell while it shows a private window.
+- 33ff97a: Screenshots and screen casts of a browser window on another workspace work. Manganese lays a captured window on a workspace no screen shows out under the wallpaper, as it lays a captured tab out under the tab in front of it, so its page keeps drawing. An agent's `devtools` `Page.captureScreenshot` lists its window as captured until it answers, in place of being refused for a window nobody draws, and the MCP server's `browser_screenshot` takes a window on another workspace.
+- 5701ee7: `useNamedIcons` reads icons by name from a desktop's icon lookup. The tray's menu icons and the windows' icons use it.
+- eb50db0: Agents see in each window tool's description to open their windows on a
+  workspace of their own, and an unknown workspace says they are 1 to 10.
+- 04cf220: A tab switch's slide is clipped to the revealed tab's frame, so it no longer draws past its tab group's edge.
+- 7ef68c9: A window an agent holds no longer takes the user's keyboard when it asks for focus, such as a page the agent drives focusing a field.
+- 2ac436e: `@domicile-desktop/sdk-react` has the helpers that were in `@domicile-desktop/manganese-host`, which is gone: `use-shell-options`, `use-requests`, `use-named-icons`, `followed-icon-theme`, `watch-host`, `use-provided` and `superseded`. JSX types for `<app>` and `<webview>` are `@domicile-desktop/sdk-react/elements`. `useProvided` throws `<what> was not provided`, and `useDomicile` and `useAppDomicile` use it.
+- 338bc2a: An agent that chose no workspace opens its windows on one the user isn't on,
+  and `open` and `exec` take `show_to_user` to open beside the user's instead.
+- 4521f7e: The security gate counts a store onto an object another file can reach as the network when what it stores could be a method taken off an element, since that file can call it there. The code it flagged now keeps that state in private fields, closures or fresh copies instead, with no change in behavior, and the SDK's `WatchState` holds a watch's listening and whether it stopped.
+- c7b527c: `PortalDialogs` moved from `@domicile-desktop/component-library/PortalDialogs`
+  to the new `@domicile-desktop/manganese-portal-dialogs` package. Each portal's dialog is
+  its own `@domicile-desktop/manganese-portal-dialog-<name>` package, on the shared pieces
+  in `@domicile-desktop/manganese-portal-dialog`, which has `shown-windows` and
+  `source-name`. The component library exports `useSpringFrom` for the modal file
+  picker.
+- cf81dad: Closing a window fades it and shrinks it a little. A closing tab's contents close the same way, about the window's middle, instead of shrinking into the tab.
+- 00a880a: An Electron view's `webContents.focus()` no longer raises its window, so Claude
+  Desktop stops taking the window back from a tab the user just picked.
+- 9c59e57: A workspace switch turned back, and every scratchpad stow, slide forwards on their spring from where the window is instead of playing the opposite slide backwards, which started in the spring's still tail. `turnedBack` in `springs` gives the offset.
+- cb357cb: `domicile.pointer.warp(x, y, onlyOver, unlessOver)` moves the pointer only while it is over one of the `onlyOver` boxes and not over `unlessOver`; the engine checks. `onlyOver` is required. Manganese passes every other shown window's frame, so switching tabs or moving focus with the pointer over the top bar no longer warps it.
+- Updated dependencies [e011b27]
+- Updated dependencies [8de878a]
+- Updated dependencies [0034f1d]
+- Updated dependencies [ee26dd2]
+- Updated dependencies [0317ce5]
+- Updated dependencies [55d3d53]
+- Updated dependencies [56c09d7]
+- Updated dependencies [343876f]
+- Updated dependencies [e8f1f41]
+- Updated dependencies [8ab0523]
+- Updated dependencies [99a0851]
+- Updated dependencies [abaae39]
+- Updated dependencies [9045d2a]
+- Updated dependencies [8635664]
+- Updated dependencies [db55f37]
+- Updated dependencies [7c1bae7]
+- Updated dependencies [c0ef8aa]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [2759ed8]
+- Updated dependencies [1fce39d]
+- Updated dependencies [90e1c93]
+- Updated dependencies [50b429c]
+- Updated dependencies [3838b39]
+- Updated dependencies [0966517]
+- Updated dependencies [d984e8c]
+- Updated dependencies [bd6ceb4]
+- Updated dependencies [fc566f5]
+- Updated dependencies [c7b527c]
+- Updated dependencies [e33f628]
+- Updated dependencies [bf4e447]
+- Updated dependencies [59fc4d9]
+- Updated dependencies [88a71a0]
+- Updated dependencies [082ddd7]
+- Updated dependencies [ec55770]
+- Updated dependencies [79d8d48]
+- Updated dependencies [2c43780]
+- Updated dependencies [75e8028]
+- Updated dependencies [525150c]
+- Updated dependencies [c76af17]
+- Updated dependencies [02e8509]
+- Updated dependencies [cc64389]
+- Updated dependencies [962d6ae]
+- Updated dependencies [dd97531]
+- Updated dependencies [27db304]
+- Updated dependencies [dd18fa8]
+- Updated dependencies [28da570]
+- Updated dependencies [44f5935]
+- Updated dependencies [be671b8]
+- Updated dependencies [cbfa4d1]
+- Updated dependencies [78733ca]
+- Updated dependencies [7e55522]
+- Updated dependencies [b9abd20]
+- Updated dependencies [28da570]
+- Updated dependencies [71aa7cc]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [089b085]
+- Updated dependencies [bf2bb87]
+- Updated dependencies [330a48e]
+- Updated dependencies [fdf293c]
+- Updated dependencies [a64fb76]
+- Updated dependencies [432551b]
+- Updated dependencies [c0d8052]
+- Updated dependencies [2a2328a]
+- Updated dependencies [fb2d9c3]
+- Updated dependencies [87eba5d]
+- Updated dependencies [6f8fea2]
+- Updated dependencies [e8f1f41]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [3cc9d3d]
+- Updated dependencies [34f4903]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [3e5a295]
+- Updated dependencies [96b06ae]
+- Updated dependencies [0e17f91]
+- Updated dependencies [4d479d1]
+- Updated dependencies [a600e5f]
+- Updated dependencies [2243710]
+- Updated dependencies [d2812c8]
+- Updated dependencies [aecbd9d]
+- Updated dependencies [12b97e0]
+- Updated dependencies [2ac436e]
+- Updated dependencies [f9a241c]
+- Updated dependencies [1726356]
+- Updated dependencies [4521f7e]
+- Updated dependencies [0bf1cdc]
+- Updated dependencies [83d6c24]
+- Updated dependencies [24f66a6]
+- Updated dependencies [4809bee]
+- Updated dependencies [4521f7e]
+- Updated dependencies [a584760]
+- Updated dependencies [786360e]
+- Updated dependencies [c7b527c]
+- Updated dependencies [dc1279f]
+- Updated dependencies [7839ab1]
+- Updated dependencies [00a880a]
+- Updated dependencies [2c9d3e7]
+- Updated dependencies [68fe399]
+- Updated dependencies [ebfa98f]
+- Updated dependencies [9c59e57]
+- Updated dependencies [90e1c93]
+- Updated dependencies [395b9ed]
+- Updated dependencies [cb357cb]
+- Updated dependencies [3cc9d3d]
+  - @domicile-desktop/sdk@4.0.0
+  - @domicile-desktop/sdk-component-library@3.0.0
+  - @domicile-desktop/sdk-react@1.0.0
+  - @domicile-desktop/manganese-address@1.1.1
+  - @domicile-desktop/manganese-bar@1.2.0
+  - @domicile-desktop/manganese-browser@1.0.0
+  - @domicile-desktop/manganese-page-requests@1.3.1
+  - @domicile-desktop/manganese-portal-dialog@1.0.0
+  - @domicile-desktop/system-apps@2.0.0
+
 ## 2.0.0
 
 ### Major Changes
