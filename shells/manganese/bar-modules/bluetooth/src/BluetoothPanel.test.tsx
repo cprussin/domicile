@@ -1,4 +1,4 @@
-import { describe, expect, it, spyOn } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import { Err, Ok } from "@cprussin/option-result";
 import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
 import type { SystemError } from "@domicile-desktop/sdk/system";
@@ -7,6 +7,7 @@ import type {
   Bluetooth,
   Device,
 } from "@domicile-desktop/system-bluetooth/bluetooth";
+import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error";
 import { restOn } from "@domicile-desktop/test-support/rest-on";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -95,9 +96,10 @@ describe("BluetoothPanel", () => {
 
       await userEvent.click(screen.getByRole("switch", { name: "Bluetooth" }));
 
-      const note = screen
-        .getByText("Couldn't turn Bluetooth off")
-        .closest("[role=status]");
+      // The refusal is shown once the request's answer resolves.
+      const note = (
+        await screen.findByText("Couldn't turn Bluetooth off")
+      ).closest("[role=status]");
       expect(note).toHaveAttribute("data-tone", "warning");
       expect(note).toHaveAttribute(
         "title",
@@ -139,7 +141,7 @@ describe("BluetoothPanel", () => {
         message: "org.bluez.Error.NotReady: Resource Not Ready",
       };
       const logged = new Promise<unknown[]>((resolve) => {
-        spyOn(console, "error").mockImplementationOnce((...args) => {
+        spyOnConsoleError().mockImplementationOnce((...args) => {
           resolve(args);
         });
       });
@@ -267,10 +269,11 @@ describe("BluetoothPanel", () => {
         row("MX Master 3").getByRole("button", { name: "Connect" }),
       );
 
+      // The refusal is shown once the request's answer resolves.
       expect(
-        row("MX Master 3")
-          .getByText("Couldn't connect")
-          .closest("[role=status]"),
+        (await row("MX Master 3").findByText("Couldn't connect")).closest(
+          "[role=status]",
+        ),
       ).toHaveAttribute("title", "org.bluez.Error.Failed: Page Timeout");
     });
   });

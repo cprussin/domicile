@@ -20,7 +20,8 @@ bun run turbo test --filter=@domicile-desktop/test-security
 ## How it runs
 
 - `.github/workflows/security-gate.yml` runs `src/main.ts` from main's checkout
-  on each push to a pull request, and again on each new comment. A push
+  on each push to a pull request, and again on each new comment that holds an
+  armored PGP signature (no other comment can change the verdict). A push
   reaches it as `workflow_run` of `security-gate-trigger.yml`, a pull request
   run with no secrets, so `pull_request_target` stays blocked (GitHub's
   default on public repositories). Nothing from that run is trusted.
@@ -33,11 +34,24 @@ bun run turbo test --filter=@domicile-desktop/test-security
   `gate` environment, which only main may use.
 - The job that parses the pull request's code has no key, so a parser
   exploited can't take it, and its status can only be that pull request's at
-  its head. A second job, with the key and nothing from the checkout, posts
-  the verdict only if the head is still the pull request's and the verdict is
-  just a state and a short plain description. The parsing job still runs on
+  its head. A second job, with the key and nothing from the checkout but
+  [scripts/post.sh](scripts/post.sh), posts the verdict only if the head is
+  still the pull request's and the verdict is just a state and a short plain
+  description. The parsing job still runs on
   main's ref, with what any such job can reach, such as main's Actions cache:
   nothing that publishes may restore from it.
+- A verdict holds only against the main it was judged on: its policies and
+  the merge base decide it. Each push to main marks every open pull request
+  pending and judges them all again in one job without the key, and a
+  verdict is posted only if main is still where it was judged. That job's
+  failures are posted, but each pass is judged again in a run of its own
+  before it is: one pull request that broke the shared job could have
+  written any other's verdict. A schedule rechecks a tip of main no recheck
+  marked (a dropped event, a recheck cut short), and once it is marked,
+  judges again a pull request left pending with no gate run coming, up to
+  three times ([scripts/recheck.sh](scripts/recheck.sh)). A pull request whose
+  commits, title or body skip CI fails. A pass can still merge before its
+  pending lands ([KNOWN-GAPS.md](/docs/KNOWN-GAPS.md#security-gate)).
 - The workflow's own jobs pass whenever the gate ran: the verdict is only in
   the status. A job that shares the status's name would hold a stale failure,
   since a comment's run reports its check on main, not on the pull request.
@@ -48,14 +62,14 @@ bun run turbo test --filter=@domicile-desktop/test-security
 
 | Rule | Flags |
 |---|---|
-| `sensitive-path` | A change to `.github/` (CI, its scripts and secrets' users), to `test/security/` (the gate), to `tools/auth/` (the logins `approve` and the npm tools run), an entry added to, or changed in, a package's `package.json` `policy`'s `endpoints`, `files`, `env`, `programs`, `eval`, `globals` or `network` (what a package may use, name or hold unreadable; an entry only removed goes through), to what configures what CI runs, installs or updates (`turbo.json`, `bunfig.toml`, `renovate.json`, `.gitattributes`, `.gitmodules`, `.npmrc`), or to the check that proves a generated file. Code-quality settings, such as lint rules, layers, cluster reasons or the clone baseline, are not security policy and change freely. |
+| `sensitive-path` | A change to `.github/` (CI, its scripts and secrets' users), to `platform/core/engine/scripts/`, `platform/core/engine/tests/`, the test runner's shell (`test/runner/**/*.sh`), any `package.json`'s `scripts`, `bin` or `directories` and the engine's dependencies (what CI runs on crux, and the programs it finds on `PATH`), any `package.json` with a key twice (bun reads the first, the gate the last), or `.cargo/` anywhere (cargo's wrapper, linker, runner and env), to `test/security/` (the gate), to `tools/auth/` (the logins `approve` and the npm tools run), an entry added to, or changed in, a package's `package.json` `policy`'s `endpoints`, `files`, `env`, `programs`, `eval`, `globals` or `network` (what a package may use, name or hold unreadable; an entry only removed goes through), to what configures what CI runs, installs or updates (any `turbo.json` or `turbo.jsonc`, any `bunfig.toml`, `renovate.json`, any `.gitattributes` (a filter or `working-tree-encoding` changes the bytes CI checks out), `.gitmodules`, `.npmrc`, `.env` files, which can point `bun install` at another registry), to the tools you run with your GPG key or npm login and what builds them (`flake.nix`, which also names the binary caches `nix run` trusts, `distro/nix/bun.nix`, `tools/npm-claim/`), or to the check that proves a generated file. Code-quality settings, such as lint rules, layers, cluster reasons or the clone baseline, are not security policy and change freely. |
 | `engine-footprint` | An engine patch that edits a Chromium directory not in `engine-footprint.json`. |
 | `engine-network` | An engine patch that edits Chromium's network, sync, crash, metrics, update or sign-in code. |
 | `dynamic-code` | An added `eval(`, `new Function(` or shell `eval` in a file no syntax reader parses, such as a shell script. In TypeScript, JavaScript, Rust and C++ the policy's `eval` list covers it instead. |
-| `new-dependency` | A package new to `bun.lock`, or a crate from crates.io or git new to `Cargo.lock`. A new version passes. |
-| `install-script` | A change to `trustedDependencies`, which lets a dependency run scripts on install. |
-| `build-script` | A new `build.rs`, or a change to a crate's `build` or `proc-macro`. |
-| `flake-input` | A `flake.lock` input that is new or whose origin changed. A new revision passes. |
+| `new-dependency` | A package new to `bun.lock`, a `bun.lock` package that comes from anywhere but npm at a plain version (a tarball URL, git, GitHub, a file or link, another registry), a removed `bun.lock` (bun then resolves afresh), or a crate from crates.io or git new to `Cargo.lock`. Names come from the parsed lockfile, and a workspace package is only one whose `workspace:` path is one of the lockfile's `workspaces`. A new version passes. |
+| `install-script` | A change to `trustedDependencies`, which lets a dependency run scripts on install, or to `patchedDependencies` (in a `package.json` or `bun.lock`) or a patch file it names, which `bun install` applies to a dependency's code (its path read as git spells it; one named by an absolute path or one outside the repository is held on every pull request). Also a `bun.lock` or `package.json` with the same key twice in one object, since bun reads the first and the gate the last, or with anything outside its strings that JSON doesn't have, such as a comment or a single quote, which bun never writes. |
+| `build-script` | A new `build.rs`, or a change to a crate's `build`, its `[lib]` table (`proc-macro` in either spelling, or a `proc-macro` crate type) or its old-style `[project]` table. |
+| `flake-input` | A `flake.lock` input that is new, whose origin changed, or that is locked to another source or revision: GitHub serves a fork's commits through its parent, so a new revision is held. |
 | `nix-fetch` | In a `.nix` file: a URL to a new place (host and first two path segments), another fetcher, or a new fixed-output derivation. |
 
 ### Refused
@@ -64,9 +78,9 @@ bun run turbo test --filter=@domicile-desktop/test-security
 |---|---|
 | `new-env` | Shipped code that reads an environment variable its package's `package.json` policy doesn't list in `env` for that file, or more often than it counts there ([docs/PACKAGE-POLICY.md](/docs/PACKAGE-POLICY.md)). A name built at run time is `{}`. |
 | `new-program` | Shipped code that starts a program its package's policy doesn't list in `programs` for that file, or more often than it counts there. A name built at run time is `{}`. |
-| `new-eval` | Code, shipped or not, that runs code from a string where its package's policy doesn't list that exact call for that file in `eval`. |
-| `new-global` | Shipped code that reaches a global by a computed name where its package's policy doesn't list that exact access for that file in `globals`. |
-| `new-network` | Shipped code that uses the network in a file its package's policy `network` doesn't list, or more often than it counts there. |
+| `new-eval` | Code, shipped or not, that runs code from a string, or loads code the reader can't see (`bun:ffi`, `bun:sqlite`, `node:sqlite`, `node:inspector`, `node:vm`, `node:module`, `node:wasi`, a `.node` addon, `Bun.plugin`, a Bun member no rule reads (`Bun.FFI`, `Bun.Transpiler`), a bundler plugin's `setup` or hook, `/proc/self/mem`, a function's `.constructor`, a prototype handed on or written, V8's call sites, an import attribute `type` that runs a file as code, the CommonJS wrapper's `arguments` or `.caller`, `with`, a JSX or `@bun` pragma, `import.meta` handed on, `process.dlopen`, `process.binding`, a module named by a URL or an absolute path, `process`, a loader, a built-in module or a shared global handed on whole, a built-in module re-exported, or one on no reviewed list), or starts a worker on code that isn't a file of its package, where its package's policy doesn't list that exact call for that file in `eval`. |
+| `new-global` | Shipped code that reaches a global by a computed name, hands the global object on whole, or reaches any member by a name built from parts, where its package's policy doesn't list that exact access for that file in `globals`. |
+| `new-network` | Shipped code that uses the network, or loads an address or HTML it can't pin (by `src`, `href`, any window's `location`, `open`, `navigation.navigate`, the SDK's `browser.open`, `innerHTML` and its kin), in a file its package's policy `network` doesn't list, or more often than it counts there. |
 | `new-endpoint` | Shipped desktop code that names a URL its package lacks in its policy, where each endpoint also says its kind and why it is reached (a test fails on one that doesn't). Query and fragment are dropped and interpolations read `{}`; reserved test hosts and loopback are not endpoints. |
 | `binary-file` | A binary file, other than an image, video or font, that its package's policy does not pin in `files`. |
 | `encoded-text` | In JS or TS: `String.fromCharCode`, `atob(` or a `\x` escape, in a file its package's policy does not pin. |
@@ -111,7 +125,8 @@ test/security/scripts/approve.sh <pull request>
   doesn't know stops the report rather than go unshown. Text from the pull
   request is shown with its control, bidi and zero-width characters as text.
   While anything is refused it offers nothing to sign, since no signature
-  passes it. Otherwise it signs `domicile-gate approve`, the repository, the pull request and
+  passes it, nor while the pull request doesn't merge cleanly into main,
+  since merging main in makes a new head. Otherwise it signs `domicile-gate approve`, the repository, the pull request and
   the findings' fingerprint with your GPG key, and posts the signature as a
   comment.
 - It finds them itself, without waiting on the gate's run: it fetches the pull
