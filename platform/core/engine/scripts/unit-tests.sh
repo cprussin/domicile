@@ -52,11 +52,15 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # ChannelDisconnectOrder 2, BrokerSocket 3, ShaderEffectCompile 22,
 # ShaderFilter 11, ShaderEffects 7, ShadedImageFilter 11, ShaderEffectsHost 9,
 # MeshVertices 2, MeshEffectBounds 1, StalledPercent 3, ProtectionSettings 2,
-# AdBlocker 31, AdBlockRequestType 1, AgentClipboards 6, CosmeticStylesheet 3, SitePrivacy 7,
+# AdBlocker 35, AdBlockRequestType 1, AgentClipboards 6, CosmeticStylesheet 3, SitePrivacy 7,
 # LinkTracking 4, DeviceDetails 4, AdBlockerScriptlets 3, AdBlockerDecide 7,
 # AdBlockerCsp 2, AdBlockerListExpiry 2, AdBlockerIncludes 5, PrivateAreas 3,
 # BeginFrameTime 5, WindowFrame 2, FenceWaits 4.
 #
+# 1238, and it was 1236 — a `#hosts-only` list keeping only its
+# `||host^` rules is two AdBlocker cases. Before that
+# 1236, and it was 1234 — hosts the lists name that are no host, uBlock
+# Origin's `amazon.*` in `$to=`, are two AdBlocker cases. Before that
 # 1234, and it was 1233 — the engine waiting for an shm copy's fence itself
 # is four FenceWaits cases, less the two FrameSinkBroker ones and the
 # SurfaceSubmits one of the browser fencing it. Before that 1233, and it
@@ -436,7 +440,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=1234
+FLOOR=1238
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.
