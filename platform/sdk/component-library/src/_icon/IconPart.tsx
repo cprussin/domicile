@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 
 import { css, cx } from "../../styled-system/css";
+import { useIconLive } from "./IconLive";
 
 type Props = {
   /** Replays `cueStyles` each time it goes up; see `useCue`. */
@@ -30,7 +31,8 @@ type Props = {
 /**
  * One part of an animated icon. Its state, its cue and its hover motion each
  * get their own group, so they add up rather than replace one another: the
- * bell can swing for a new notification while it is pointed at.
+ * bell can swing for a new notification while it is pointed at. A motion the
+ * part doesn't have, or can't play yet (see `IconFrame`), gets no group.
  */
 export const IconPart = ({
   cue = 0,
@@ -43,31 +45,43 @@ export const IconPart = ({
   origin = [128, 128],
   state,
   stateStyles,
-}: Props) => (
-  <g
-    className={cx(partStyles, stateStyles)}
-    data-part={name}
-    data-state={state}
-    style={
-      {
-        "--part-order": order,
-        "--part-origin": `${origin[0].toString()}px ${origin[1].toString()}px`,
-        "--part-x": direction[0],
-        "--part-y": direction[1],
-      } as CSSProperties
-    }
-  >
+}: Props) => {
+  const live = useIconLive();
+  const path = <path d={d} />;
+  const hovered =
+    hoverStyles === undefined || !live ? (
+      path
+    ) : (
+      <g className={cx(partStyles, hoverStyles)}>{path}</g>
+    );
+  return (
     <g
-      className={cx(partStyles, cueStyles)}
-      data-cued={cue > 0 ? "" : undefined}
-      key={cue}
+      className={cx(partStyles, stateStyles)}
+      data-part={name}
+      data-state={state}
+      style={
+        {
+          "--part-order": order,
+          "--part-origin": `${origin[0].toString()}px ${origin[1].toString()}px`,
+          "--part-x": direction[0],
+          "--part-y": direction[1],
+        } as CSSProperties
+      }
     >
-      <g className={cx(partStyles, hoverStyles)}>
-        <path d={d} />
-      </g>
+      {cueStyles === undefined ? (
+        hovered
+      ) : (
+        <g
+          className={cx(partStyles, cueStyles)}
+          data-cued={cue > 0 ? "" : undefined}
+          key={cue}
+        >
+          {hovered}
+        </g>
+      )}
     </g>
-  </g>
-);
+  );
+};
 
 // Every animation is a flourish; state changes are transitions, which reduced
 // motion shortens. So reduced motion drops the animations.
