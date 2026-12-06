@@ -27,23 +27,23 @@ images, and read array uniforms the shell sets per element.
 Verified: not built. This repository cannot build Chromium; the engine job builds it on `crux`.
 ---
  cc/paint/filter_operation.cc                  | 15 ++++---
- cc/paint/filter_operation.h                   | 34 ++++++++++++++-
+ cc/paint/filter_operation.h                   | 34 +++++++++++++++-
  cc/paint/filter_operations.cc                 | 15 +++++++
  cc/paint/filter_operations.h                  |  5 +++
  cc/trees/property_tree.cc                     | 12 ++++--
  .../viz/service/display/skia_renderer.cc      | 28 +++++++++++++
  .../viz/service/display/surface_aggregator.cc | 10 +++++
- .../compositing/frame_sink_manager.mojom      | 37 ++++++++++++++---
+ .../compositing/frame_sink_manager.mojom      | 37 +++++++++++++++---
  .../filter_operation_mojom_traits.cc          | 10 ++++-
  .../filter_operation_mojom_traits.h           |  8 ++++
  .../mojom/compositing/filter_operation.mojom  |  2 +
  .../bindings/generated_in_modules.gni         |  4 ++
  .../renderer/bindings/idl_in_modules.gni      |  2 +
- .../core/animation/compositor_animations.cc   | 41 ++++++++++++++++---
+ .../core/animation/compositor_animations.cc   | 39 ++++++++++++++++---
  .../blink/renderer/core/paint/paint_layer.cc  |  4 ++
  .../graphics/compositor_filter_operations.cc  | 15 +++++++
  .../graphics/compositor_filter_operations.h   |  3 ++
- 17 files changed, 221 insertions(+), 24 deletions(-)
+ 17 files changed, 220 insertions(+), 23 deletions(-)
 
 diff --git a/cc/paint/filter_operation.cc b/cc/paint/filter_operation.cc
 index 09e156b..ba1fc8a 100644
@@ -256,10 +256,10 @@ index a308c6a..9e6455b 100644
    property_trees()->set_changed(true);
    property_trees()->effect_tree_mutable().set_needs_update(true);
 diff --git a/components/viz/service/display/skia_renderer.cc b/components/viz/service/display/skia_renderer.cc
-index d727a4d..f0afa20 100644
+index 46f6dd0..a411e5f 100644
 --- a/components/viz/service/display/skia_renderer.cc
 +++ b/components/viz/service/display/skia_renderer.cc
-@@ -3527,6 +3527,34 @@ void SkiaRenderer::DrawRenderPassQuad(
+@@ -3499,6 +3499,34 @@ void SkiaRenderer::DrawRenderPassQuad(
            ? GetRenderPassLogicalBounds(quad->render_pass_id)
            : gfx::RectF(content_image->width(), content_image->height());
  
@@ -295,10 +295,10 @@ index d727a4d..f0afa20 100644
    // advanced filtering/effects at which point it's basically a tiled quad.
    if (!rpdq_params.image_filter && !rpdq_params.backdrop_filter &&
 diff --git a/components/viz/service/display/surface_aggregator.cc b/components/viz/service/display/surface_aggregator.cc
-index 73348d1..62603ef 100644
+index db8a94e..60b8e16 100644
 --- a/components/viz/service/display/surface_aggregator.cc
 +++ b/components/viz/service/display/surface_aggregator.cc
-@@ -1466,6 +1466,16 @@ void SurfaceAggregator::CopyQuadsToPass(
+@@ -1465,6 +1465,16 @@ void SurfaceAggregator::CopyQuadsToPass(
            aggregated_quad->filters = domicile::ResolveShaderEffects(
                aggregated_quad->filters, manager_->domicile_shader_effects(),
                owner, domicile_shader_effects_drawn_);
@@ -457,7 +457,7 @@ index 7d17c69..18d8b8b 100644
    "//third_party/blink/renderer/modules/domicile/domicile_browser_window.idl",
    "//third_party/blink/renderer/modules/domicile/domicile_cast_sink.idl",
 diff --git a/third_party/blink/renderer/core/animation/compositor_animations.cc b/third_party/blink/renderer/core/animation/compositor_animations.cc
-index 7d4c7c2..0018617 100644
+index 53620f0..1657e0a 100644
 --- a/third_party/blink/renderer/core/animation/compositor_animations.cc
 +++ b/third_party/blink/renderer/core/animation/compositor_animations.cc
 @@ -33,6 +33,7 @@
@@ -468,7 +468,7 @@ index 7d4c7c2..0018617 100644
  
  #include "base/debug/dump_without_crashing.h"
  #include "cc/animation/animation_id_provider.h"
-@@ -62,6 +63,7 @@
+@@ -65,6 +66,7 @@
  #include "third_party/blink/renderer/core/paint/compositing/compositing_reason_finder.h"
  #include "third_party/blink/renderer/core/paint/filter_effect_builder.h"
  #include "third_party/blink/renderer/core/paint/object_paint_properties.h"
@@ -476,7 +476,7 @@ index 7d4c7c2..0018617 100644
  #include "third_party/blink/renderer/platform/animation/animation_translation_util.h"
  #include "third_party/blink/renderer/platform/animation/compositor_animation.h"
  #include "third_party/blink/renderer/platform/graphics/compositing/paint_artifact_compositor.h"
-@@ -225,6 +227,24 @@ bool IsPartOfSVGResource(const LayoutObject& layout_object) {
+@@ -228,6 +230,24 @@ bool IsPartOfSVGResource(const LayoutObject& layout_object) {
    return false;
  }
  
@@ -500,8 +500,8 @@ index 7d4c7c2..0018617 100644
 +
  }  // namespace
  
- CompositorElementIdNamespace
-@@ -392,6 +412,8 @@ CompositorAnimations::CheckCanStartEffectOnCompositor(
+ CompositorAnimations::FailureReasons
+@@ -416,6 +436,8 @@ CompositorAnimations::CheckCanStartEffectOnCompositor(
      const PropertySpecificKeyframeVector& keyframes =
          *keyframe_effect.GetPropertySpecificKeyframes(property);
      DCHECK_GE(keyframes.size(), 2U);
@@ -510,23 +510,21 @@ index 7d4c7c2..0018617 100644
      for (const auto& keyframe : keyframes) {
        if (keyframe->Composite() != EffectModel::kCompositeReplace &&
            !keyframe->IsNeutral()) {
-@@ -411,12 +433,19 @@ CompositorAnimations::CheckCanStartEffectOnCompositor(
+@@ -444,11 +466,18 @@ CompositorAnimations::CheckCanStartEffectOnCompositor(
          case CSSPropertyID::kTransform:
            break;
          case CSSPropertyID::kFilter:
--          if (keyframe->GetCompositorKeyframeValue() &&
--              To<CompositorKeyframeFilterOperations>(
--                  keyframe->GetCompositorKeyframeValue())
+-          if (keyframe_value &&
+-              To<CompositorKeyframeFilterOperations>(keyframe_value)
 -                  ->Operations()
 -                  .HasFilterThatMovesPixels()) {
 -            state.disposition |= kFilterRelatedPropertyMayMovePixels;
 +          // Domicile: a shader effect draws no further than its outset, so
 +          // one whose outset holds through every keyframe keeps the layer's
 +          // bounds, and runs here.
-+          if (keyframe->GetCompositorKeyframeValue()) {
++          if (keyframe_value) {
 +            const std::optional<Vector<float>> outsets = DomicileShaderOutsets(
-+                To<CompositorKeyframeFilterOperations>(
-+                    keyframe->GetCompositorKeyframeValue())
++                To<CompositorKeyframeFilterOperations>(keyframe_value)
 +                    ->Operations());
 +            if (!outsets || (filter_outsets && *filter_outsets != *outsets)) {
 +              state.disposition |= kFilterRelatedPropertyMayMovePixels;
@@ -537,7 +535,7 @@ index 7d4c7c2..0018617 100644
            break;
          case CSSPropertyID::kBackdropFilter:
 diff --git a/third_party/blink/renderer/core/paint/paint_layer.cc b/third_party/blink/renderer/core/paint/paint_layer.cc
-index 19aadac..321cb9c 100644
+index 8f65a8d..7c06753 100644
 --- a/third_party/blink/renderer/core/paint/paint_layer.cc
 +++ b/third_party/blink/renderer/core/paint/paint_layer.cc
 @@ -54,6 +54,7 @@
@@ -548,16 +546,16 @@ index 19aadac..321cb9c 100644
  #include "third_party/blink/renderer/core/css/properties/longhands.h"
  #include "third_party/blink/renderer/core/css/style_request.h"
  #include "third_party/blink/renderer/core/dom/document.h"
-@@ -2615,6 +2616,8 @@ void PaintLayer::UpdateCompositorFilterOperationsForFilter(
-                           style.UsedColorScheme(),
-                           GetLayoutObject().IsInCanvasSubtree())
-           .BuildFilterOperations(filter);
+@@ -2625,6 +2626,8 @@ void PaintLayer::UpdateCompositorFilterOperationsForFilter(
+   if (auto* resource_info = ResourceInfo()) {
+     resource_info->SetReferenceFilters(std::move(reference_filters));
+   }
 +  // Domicile: a shader effect's arrays are the element's, not its style's.
 +  DomicileShaderEffects::AttachArrays(GetLayoutObject().GetNode(), operations);
  }
  
  void PaintLayer::UpdateCompositorFilterOperationsForBackdropFilter(
-@@ -2658,6 +2661,7 @@ void PaintLayer::UpdateCompositorFilterOperationsForBackdropFilter(
+@@ -2668,6 +2671,7 @@ void PaintLayer::UpdateCompositorFilterOperationsForBackdropFilter(
                            style.UsedColorScheme(),
                            GetLayoutObject().IsInCanvasSubtree())
            .BuildFilterOperations(filter_operations, /*contains_backdrop=*/true);
@@ -612,6 +610,3 @@ index f47b0ac..3623ad2 100644
  
    void Clear();
    bool IsEmpty() const;
--- 
-2.43.0
-

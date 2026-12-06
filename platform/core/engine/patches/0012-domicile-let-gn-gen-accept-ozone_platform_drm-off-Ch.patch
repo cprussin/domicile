@@ -242,7 +242,7 @@ index 459f049..25fc311 100644
      ":gbm",
      "//base/test:test_support",
 diff --git a/ui/ozone/platform/drm/common/drm_util.cc b/ui/ozone/platform/drm/common/drm_util.cc
-index c2649d5..c48eadf 100644
+index 2b08b35..fcf9753 100644
 --- a/ui/ozone/platform/drm/common/drm_util.cc
 +++ b/ui/ozone/platform/drm/common/drm_util.cc
 @@ -25,7 +25,9 @@
@@ -550,7 +550,7 @@ index c948403..ef7f315 100644
    SendCursorMoveLocked();
  }
 diff --git a/ui/ozone/platform/drm/host/drm_display_host_manager.cc b/ui/ozone/platform/drm/host/drm_display_host_manager.cc
-index 4efc9b5..f7f97f0 100644
+index cc25205..cf54039 100644
 --- a/ui/ozone/platform/drm/host/drm_display_host_manager.cc
 +++ b/ui/ozone/platform/drm/host/drm_display_host_manager.cc
 @@ -17,6 +17,7 @@

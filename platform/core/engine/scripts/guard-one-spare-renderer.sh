@@ -7,10 +7,10 @@
 # Headless and software-composited. It counts the engine's processes, so it
 # needs no pixels and no client.
 #
-# Why: Chromium's field trial testing config turns on `MultipleSpareRPHs`
-# with `count` 2. Each spare is an idle renderer of ~35 MiB that a desk at
-# rest holds for nothing. Upstream's default is 1. Patch 0242 makes the
-# testing config's study ask for 1.
+# Why: each spare is an idle renderer of ~35 MiB that a desk at rest holds for
+# nothing. Upstream's default is 1, but Chromium's field trial testing config
+# turned on `MultipleSpareRPHs` with `count` 2 until 161.0.8206, and could
+# again.
 #
 # The engine starts more renderers than the shell's and the spares, so this
 # compares two launches: the engine as built, and the same engine told to keep
@@ -158,9 +158,8 @@ console"
 one spare asked for)"
   else
     FAILURE="AN IDLE DESK KEPT $((GOT - ONE)) MORE RENDERER(S) THAN WITH ONE \
-SPARE ($GOT, not $ONE): each idle spare holds ~35 MiB. The field trial testing \
-config asks for 2 through MultipleSpareRPHs; patch 0242 makes that \
-study ask for 1"
+SPARE ($GOT, not $ONE): each idle spare holds ~35 MiB. Check the field trial \
+testing config for a study that turns on MultipleSpareRPHs"
   fi
   ;;
 "control 1 "*)

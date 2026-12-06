@@ -26,15 +26,15 @@ A popup the user opened is untouched.
 
 scripts/guard-agent-popup.sh drives it.
 ---
- .../render_widget_host_view_aura.cc              | 16 +++++++++++++++-
- .../renderer_host/render_widget_host_view_aura.h |  4 ++++
- 2 files changed, 19 insertions(+), 1 deletion(-)
+ .../render_widget_host_view_aura.cc             | 17 ++++++++++++++++-
+ .../render_widget_host_view_aura.h              |  4 ++++
+ 2 files changed, 20 insertions(+), 1 deletion(-)
 
 diff --git a/content/browser/renderer_host/render_widget_host_view_aura.cc b/content/browser/renderer_host/render_widget_host_view_aura.cc
-index 9b7535d..46a1c8c 100644
+index 90394be..e197ac8 100644
 --- a/content/browser/renderer_host/render_widget_host_view_aura.cc
 +++ b/content/browser/renderer_host/render_widget_host_view_aura.cc
-@@ -37,6 +37,7 @@
+@@ -39,6 +39,7 @@
  #include "components/viz/common/surfaces/local_surface_id.h"
  #include "content/browser/accessibility/browser_accessibility_state_impl.h"
  #include "content/browser/bad_message.h"
@@ -42,19 +42,20 @@ index 9b7535d..46a1c8c 100644
  #include "content/browser/gpu/compositor_util.h"
  #include "content/browser/renderer_host/delegated_frame_host_client_aura.h"
  #include "content/browser/renderer_host/dip_util.h"
-@@ -486,6 +487,11 @@ void RenderWidgetHostViewAura::InitAsPopup(
+@@ -507,6 +508,12 @@ void RenderWidgetHostViewAura::InitAsPopup(
+   // `this` until this returns, and stop using it once destruction is pending.
+   ScopedInputDispatchPin pin(this);
  
-   popup_parent_host_view_ =
-       static_cast<RenderWidgetHostViewAura*>(parent_host_view);
 +  // Domicile's engine fork. A popup an agent's input opened, such as a
 +  // <select>'s list, grabs nothing of the user's: no capture, and its parent
 +  // hands it neither the user's keys nor their clicks. Decided before
 +  // SetPopupChild, which hands the parent's event handler its popup.
 +  domicile_agents_popup_ = DomicileIsAgentsPopup(host());
- 
-   // TransientWindowClient may be NULL during tests.
-   aura::client::TransientWindowClient* transient_window_client =
-@@ -3521,7 +3527,8 @@ RenderWidgetHostViewAura::GetTouchSelectionControllerClientManager() {
++
+   auto* parent = static_cast<RenderWidgetHostViewAura*>(parent_host_view);
+   if (parent->destroy_pending() || !parent->window_) {
+     Shutdown();
+@@ -3635,7 +3642,8 @@ RenderWidgetHostViewAura::GetTouchSelectionControllerClientManager() {
  }
  
  bool RenderWidgetHostViewAura::NeedsInputGrab() {
@@ -64,7 +65,7 @@ index 9b7535d..46a1c8c 100644
  }
  
  bool RenderWidgetHostViewAura::NeedsMouseCapture() {
-@@ -4046,6 +4053,13 @@ void RenderWidgetHostViewAura::OnTextSelectionChanged(
+@@ -4187,6 +4195,13 @@ void RenderWidgetHostViewAura::FlushPendingSelectionClipboard() {
  void RenderWidgetHostViewAura::SetPopupChild(
      RenderWidgetHostViewAura* popup_child_host_view) {
    popup_child_host_view_ = popup_child_host_view;
@@ -79,10 +80,10 @@ index 9b7535d..46a1c8c 100644
        popup_child_host_view,
        popup_child_host_view ? popup_child_host_view->event_handler() : nullptr);
 diff --git a/content/browser/renderer_host/render_widget_host_view_aura.h b/content/browser/renderer_host/render_widget_host_view_aura.h
-index c28c6b0..c2add49 100644
+index 8d92a1b..02dcc44 100644
 --- a/content/browser/renderer_host/render_widget_host_view_aura.h
 +++ b/content/browser/renderer_host/render_widget_host_view_aura.h
-@@ -806,6 +806,10 @@ class CONTENT_EXPORT RenderWidgetHostViewAura
+@@ -819,6 +819,10 @@ class CONTENT_EXPORT RenderWidgetHostViewAura
    // again while inside shutdown, causing a double-free.
    bool in_shutdown_;
  
@@ -93,6 +94,3 @@ index c28c6b0..c2add49 100644
    // Prevents mutual recursion between `InternalSetBounds()` and
    // `OnBoundsChanged()`:
    //
--- 
-2.43.0
-
