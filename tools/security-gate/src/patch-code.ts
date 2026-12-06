@@ -285,9 +285,7 @@ export const patchedFiles = (text: string): PatchedFile[] => {
     }
     // Two names without a rename or copy: git may edit either (an old name
     // that is a prefix of the new one wins), so the section is held.
-    const renamed = headers.some((header) =>
-      /^(?:rename|copy) /u.test(header),
-    );
+    const renamed = headers.some((header) => /^(?:rename|copy) /u.test(header));
     return [
       {
         added,
