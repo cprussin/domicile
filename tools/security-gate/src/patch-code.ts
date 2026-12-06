@@ -65,17 +65,27 @@ export const mailedPatch = async (text: string): Promise<string> => {
     await writeFile(mail, text);
     await mkdir(split);
     await runCommand(["git", "mailsplit", `-o${split}`, mail]);
-    const patches: string[] = [];
-    for (const message of (await readdir(split)).sort()) {
-      const patch = join(directory, `${message}.patch`);
-      // `git am --keep-non-patch` runs mailinfo with -b; -u re-encodes to UTF-8.
-      await runCommand(
-        ["git", "mailinfo", "-b", "-u", join(directory, "msg"), patch],
-        await readFile(join(split, message), "utf8"),
-      );
-      patches.push(await readFile(patch, "utf8"));
+    const messages = await readdir(split);
+    // Each patch in the series is one commit. git am reads each message on
+    // its own (skipping some, and guessing -p afresh), so a file of several
+    // isn't read as one text: it is held.
+    if (messages.length !== 1) {
+      return UNREADABLE;
     }
-    return patches.join("\n");
+    const patch = join(directory, "patch");
+    // `git am --keep-non-patch` runs mailinfo with -b; -u re-encodes to UTF-8.
+    await runCommand(
+      ["git", "mailinfo", "-b", "-u", join(directory, "msg"), patch],
+      await readFile(join(split, messages[0] ?? ""), "utf8"),
+    );
+    const decoded = await readFile(patch, "utf8");
+    // Git ends a name at a NUL or a carriage return, and compilers end a
+    // line at a lone carriage return, where the gate reads on: no series
+    // patch has a control character but a tab, so one is held.
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: the point.
+    return /[\u0000-\u0008\u000b-\u001f\u007f]/u.test(decoded)
+      ? UNREADABLE
+      : decoded;
   } finally {
     await rm(directory, { force: true, recursive: true });
   }
@@ -140,7 +150,7 @@ export type PatchedFile = {
  * or submodule mode, a rename or copy, binary content.
  */
 const RISKY_HEADER =
-  /^(?:(?:new file |new )mode (?!100644\s*$)|rename |copy |GIT binary patch|Binary files )/u;
+  /^(?:(?:new file |new )mode (?!100644\s*$)|rename |copy |GIT binary patch|(?:Binary )?[Ff]iles )/u;
 
 /** A path from a header, without its quoting, timestamp or `a/`/`b/` prefix. */
 const headerPath = (raw: string): string | undefined => {
@@ -232,7 +242,11 @@ export const patchedFiles = (text: string): PatchedFile[] => {
       (lines[index + 1] ?? "").startsWith("+++ ")
     ) {
       // Outside a `diff --git` header, this pair starts a file of its own.
+      // Git may guess another -p from such a section for the rest of the
+      // patch, and ends its names at a carriage return; no series patch has
+      // one, so it is held.
       const file = current !== undefined && !current.hunked ? current : start();
+      file.headers.push(`not a diff --git section: ${line}`);
       name(file, line.slice(4), false);
       name(file, (lines[index + 1] ?? "").slice(4), true);
       index += 2;
@@ -253,7 +267,9 @@ export const patchedFiles = (text: string): PatchedFile[] => {
         } else if (body.startsWith("-")) {
           old -= 1;
         } else if (body.startsWith("\\")) {
-          // "\ No newline at end of file"
+          // "\ No newline at end of file" joins the line before it to the
+          // next, wherever it is; no series patch has one, so it is held.
+          file.headers.push(body);
         } else {
           // Context: a space, or an empty line `git apply` reads as one.
           old -= 1;

@@ -183,3 +183,42 @@ describe("git's other rename spelling", () => {
     ]);
   });
 });
+
+describe("what git am reads another way", () => {
+  const mail = (body: string) =>
+    `From 0 Mon Sep 17 00:00:00 2001\nFrom: a <a@a>\nSubject: [PATCH] x\n\n---\n${body}`;
+
+  it("holds a control character, where git ends a name or a compiler a line", async () => {
+    for (const odd of ["\u0000", "\r"]) {
+      const patch = await mailedPatch(
+        mail(edit(`tools/grit/grit.py${odd}.cc`, "int x;")),
+      );
+      expect(held("", patch).length).toBe(1);
+    }
+  });
+
+  it("holds a file of several messages, which git am reads one by one", async () => {
+    const patch = await mailedPatch(
+      `${mail(edit("base/a.cc", "int x;"))}${mail(edit("base/b.cc", "int y;"))}`,
+    );
+    expect(held("", patch).length).toBe(1);
+  });
+
+  it("holds a section without diff --git, from which git may guess -p", () => {
+    expect(
+      held("", "--- /dev/null\n+++ x.cc\n@@ -0,0 +1 @@\n+int x;\n").length,
+    ).toBe(1);
+  });
+
+  it("holds a no-newline mark, which joins the lines around it", () => {
+    const patch =
+      'diff --git a/base/a.cc b/base/a.cc\n--- a/base/a.cc\n+++ b/base/a.cc\n@@ -1 +1,3 @@\n ctx\n+void f() { sys\n\\ No newline at end of file\n+tem("x"); }\n';
+    expect(held("", patch).length).toBe(1);
+  });
+
+  it("holds a Files … differ line, which git applies as a binary swap", () => {
+    const patch =
+      "diff --git a/tools/grit/grit.py b/tools/grit/grit.py\nindex 1111111..2222222 100644\nFiles a/tools/grit/grit.py and b/tools/grit/grit.py differ\n";
+    expect(held("", patch).length).toBe(1);
+  });
+});
