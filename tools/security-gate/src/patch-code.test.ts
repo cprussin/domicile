@@ -157,3 +157,18 @@ describe("quoted names", () => {
     expect(held("", patch).length).toBe(1);
   });
 });
+
+describe("a diff --git header's names in any order", () => {
+  it("holds a ---/+++ line that renames the section, wherever it is", () => {
+    const git = "diff --git a/tools/grit/foo.cc b/tools/grit/foo.cc\n";
+    const hunk = "@@ -1 +1,2 @@\n import sys\n+run()\n";
+    for (const header of [
+      "+++ b/tools/grit/grit.py\n--- a/tools/grit/grit.py\n",
+      "index 1..2 100644\n+++ b/tools/grit/grit.py\n--- a/tools/grit/grit.py\n",
+      "--- a/tools/grit/foo.cc\nindex 1..2 100644\n+++ b/tools/grit/grit.py\n",
+      '--- a/tools/grit/foo.cc\nindex 1..2 100644\n+++ "b/tools/grit/grit.py\\000.cc"\n',
+    ]) {
+      expect(held("", `${git}${header}${hunk}`).length).toBe(1);
+    }
+  });
+});

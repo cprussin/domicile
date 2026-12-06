@@ -170,10 +170,11 @@ export const patchedFiles = (text: string): PatchedFile[] => {
     added: string[];
     headers: string[];
     hunked: boolean;
+    git: boolean;
   }[] = [];
   let current: (typeof files)[number] | undefined;
-  const start = () => {
-    current = { added: [], headers: [], hunked: false, paths: new Set() };
+  const start = (git = false) => {
+    current = { added: [], git, headers: [], hunked: false, paths: new Set() };
     files.push(current);
     return current;
   };
@@ -201,16 +202,28 @@ export const patchedFiles = (text: string): PatchedFile[] => {
     const git = /^diff --git (\S+|"[^"]*") (\S+|"[^"]*")\s*$/u.exec(line);
     if (git === null && line.startsWith("diff --git ")) {
       // Names the parser can't split (a space in a name): held whole.
-      const file = start();
+      const file = start(true);
       file.target = line;
       file.headers.push(line);
       index += 1;
       continue;
     }
     if (git !== null) {
-      const file = start();
+      const file = start(true);
       name(file, git[1] ?? "", false);
       name(file, git[2] ?? "", true);
+      index += 1;
+      continue;
+    }
+    if (
+      current?.git === true &&
+      !current.hunked &&
+      (line.startsWith("--- ") || line.startsWith("+++ "))
+    ) {
+      // Git reads each header line of a `diff --git` section on its own, in
+      // any order, and a `---` or `+++` name replaces the section's, so each
+      // is a name of the file (two names are then held).
+      name(current, line.slice(4), line.startsWith("+++ "));
       index += 1;
       continue;
     }
@@ -218,8 +231,7 @@ export const patchedFiles = (text: string): PatchedFile[] => {
       line.startsWith("--- ") &&
       (lines[index + 1] ?? "").startsWith("+++ ")
     ) {
-      // Inside a `diff --git` section before its first hunk, this pair names
-      // the same file; anywhere else it starts a file of its own.
+      // Outside a `diff --git` header, this pair starts a file of its own.
       const file = current !== undefined && !current.hunked ? current : start();
       name(file, line.slice(4), false);
       name(file, (lines[index + 1] ?? "").slice(4), true);
