@@ -7,7 +7,8 @@
 # bun.lock, and CI wants a changeset. The script does those four things,
 # commits as domicile CI (an author Renovate ignores, so it keeps rebasing and
 # automerging) and pushes. A branch that needs nothing is left alone, and a nix
-# failure other than a hash mismatch fails the job.
+# failure other than a hash mismatch fails the job. A stale hash is caught even
+# when nix substitutes the old output for it.
 #
 # `bun` and `nix` are stubbed; `git` runs against a local remote.
 set -u
@@ -76,19 +77,27 @@ case "$*" in
   *) echo "bun called with: $*" >&2; exit 1 ;;
 esac
 BUN
-  # nix reports whatever mismatch $NIX_SAYS names for node-modules.
+  # nix reports whatever mismatch $NIX_SAYS names for node-modules. A
+  # `substituted` build passes, as one does when the binary cache holds the
+  # output of the hash still named, and only a rebuild shows the mismatch.
   cat >"$WORK/bin/nix" <<'NIX'
 #!/usr/bin/env bash
+mismatch() {
+  printf "error: hash mismatch in fixed-output derivation '/nix/store/x-domicile-node-modules-0.0.0.drv':\n         specified: %s\n            got:    %s\n" \
+    "$OLD_NM" "$NEW_NM" >&2
+  exit 1
+}
 case "$*" in
   "build --no-link .#node-modules")
     case "${NIX_SAYS:-}" in
-      mismatch)
-        printf "error: hash mismatch in fixed-output derivation '/nix/store/x-domicile-node-modules-0.0.0.drv':\n         specified: %s\n            got:    %s\n" \
-          "$OLD_NM" "$NEW_NM" >&2
-        exit 1 ;;
+      mismatch) mismatch ;;
       broken) echo "error: builder failed" >&2; exit 1 ;;
     esac ;;
-  "build --no-link .#shell-modules") ;;
+  "build --no-link --rebuild .#node-modules")
+    case "${NIX_SAYS:-}" in
+      substituted) mismatch ;;
+    esac ;;
+  "build --no-link .#shell-modules" | "build --no-link --rebuild .#shell-modules") ;;
   *) echo "nix called with: $*" >&2; exit 1 ;;
 esac
 NIX
@@ -121,6 +130,14 @@ expect "domicile CI authors the commit" ci@domicile.invalid \
 expect "the commit says it has no release notes" "Release-notes: none" \
   "$(git -C "$WORK/remote" log -1 --format=%b renovate/all | grep Release-notes)"
 
+echo "A stale hash whose old output nix substitutes"
+setup
+NIX_SAYS=substituted run
+expect "it succeeds" 0 "$?"
+expect "the node-modules hash is refreshed" \
+  "$(printf '  outputHash = "%s";\n  outputHash = "%s";' "$NEW_NM" "$OLD_SM")" \
+  "$(remote_file distro/nix/workspace.nix)"
+
 echo "A second run on the fixed-up branch"
 tip="$(remote_tip)"
 git -C "$WORK/repo" fetch -q origin
@@ -137,6 +154,21 @@ git -C "$WORK/repo" push -q origin renovate/all
 NIX_SAYS= run
 expect "it succeeds" 0 "$?"
 expect "no second changeset is added" "" "$(remote_file .changeset/renovate-all.md)"
+
+echo "A branch whose changeset name main already holds"
+setup
+git -C "$WORK/repo" checkout -q main
+printf -- '---\n---\n' >"$WORK/repo/.changeset/renovate-all.md"
+git -C "$WORK/repo" add -A
+git -C "$WORK/repo" commit -qm "a stray changeset"
+git -C "$WORK/repo" push -q origin main
+git -C "$WORK/repo" checkout -q renovate/all
+git -C "$WORK/repo" rebase -q main
+git -C "$WORK/repo" push -q -f origin renovate/all
+NIX_SAYS= run
+expect "it succeeds" 0 "$?"
+expect "the branch adds a changeset of its own" 1 \
+  "$(git -C "$WORK/remote" diff --name-only --diff-filter=A main...renovate/all -- .changeset/ | wc -l | tr -d ' ')"
 
 echo "A nix build that fails for another reason"
 setup
