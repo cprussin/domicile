@@ -182,6 +182,11 @@ export const patchedFiles = (text: string): PatchedFile[] => {
     raw: string,
     isTarget: boolean,
   ) => {
+    // Git decodes a quoted name's escapes (`\000` ends it), which the gate
+    // doesn't, so a quoted name is held. No series patch has one.
+    if (raw.trimStart().startsWith('"')) {
+      file.headers.push(`quoted name ${raw}`);
+    }
     const path = headerPath(raw);
     if (path !== undefined) {
       file.paths.add(path);
@@ -366,7 +371,7 @@ export const patchCodeFindings = (
     ];
     if (headers.length > 0) {
       return held(
-        "It changes a Chromium file's mode, name or binary content, or names it two ways.",
+        "It changes a Chromium file's mode, name or binary content, or names it two ways or in quotes.",
         { headers, target },
       );
     }

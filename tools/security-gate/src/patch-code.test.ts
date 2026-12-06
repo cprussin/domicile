@@ -149,3 +149,11 @@ describe("two names for one file", () => {
     expect(held("", trad).length).toBe(1);
   });
 });
+
+describe("quoted names", () => {
+  it("holds a quoted name, whose escapes git decodes", () => {
+    const nul = (side: string) => `"${side}/tools/grit/grit.py\\000.cc"`;
+    const patch = `diff --git ${nul("a")} ${nul("b")}\n--- ${nul("a")}\n+++ ${nul("b")}\n@@ -1 +1,2 @@\n import sys\n+run()\n`;
+    expect(held("", patch).length).toBe(1);
+  });
+});
