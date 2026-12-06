@@ -222,3 +222,33 @@ describe("what git am reads another way", () => {
     expect(held("", patch).length).toBe(1);
   });
 });
+
+describe("round 16: what else git am reads another way", () => {
+  it("holds a no-newline mark after a hunk's last line", () => {
+    const patch =
+      "diff --git a/base/a.cc b/base/a.cc\n--- a/base/a.cc\n+++ b/base/a.cc\n@@ -1 +1,2 @@\n ctx\n+void f() { sys\n\\ No newline at end of file\n";
+    expect(held("", patch).length).toBe(1);
+  });
+
+  it("holds a line git doesn't read in a diff --git header", () => {
+    const patch =
+      "diff --git a/net/base/a.cc b/net/base/a.cc\n\n--- a/net/base/a.cc\n+++ b/net/base/a.cc\n@@ -1 +1,2 @@\n ctx\n+int x;\n";
+    expect(held("", patch).length).toBe(1);
+  });
+
+  it("holds a hunk with no context after the first line", () => {
+    const patch =
+      "diff --git a/base/a.cc b/base/a.cc\n--- a/base/a.cc\n+++ b/base/a.cc\n@@ -2,0 +3 @@\n+int x;\n";
+    expect(held("", patch).length).toBe(1);
+  });
+
+  it("holds a side that isn't UTF-8", async () => {
+    const [side] = await decodedSeries([
+      {
+        after: `From 0 Mon Sep 17 00:00:00 2001\nSubject: x �\n\n---\n${edit("base/a.cc", "int x;")}`,
+        path: `${series}/0300-a.patch`,
+      },
+    ]);
+    expect(patchCodeFindings(side === undefined ? [] : [side]).length).toBe(1);
+  });
+});

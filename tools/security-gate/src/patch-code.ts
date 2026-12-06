@@ -83,7 +83,7 @@ export const mailedPatch = async (text: string): Promise<string> => {
     // line at a lone carriage return, where the gate reads on: no series
     // patch has a control character but a tab, so one is held.
     // biome-ignore lint/suspicious/noControlCharactersInRegex: the point.
-    return /[\u0000-\u0008\u000b-\u001f\u007f]/u.test(decoded)
+    return /[\u0000-\u0008\u000b-\u001f\u007f\uFFFD]/u.test(decoded)
       ? UNREADABLE
       : decoded;
   } finally {
@@ -106,7 +106,10 @@ export const decodedSeries = async (
         if (text === undefined) {
           return undefined;
         }
-        if (!text.startsWith("From ")) {
+        // A side that isn't UTF-8 reached the gate with U+FFFD in place of
+        // its bytes, which mailinfo would read as they are (a MIME boundary,
+        // say): the series is all UTF-8, so one is held.
+        if (!text.startsWith("From ") || text.includes("\uFFFD")) {
           // git am picks the mail format from the first patch's first line:
           // only an mbox (a column-0 `From `) is decoded as mailinfo
           // decodes it here. StGit or HG would read the body another way.
@@ -151,6 +154,10 @@ export type PatchedFile = {
  */
 const RISKY_HEADER =
   /^(?:(?:new file |new )mode (?!100644\s*$)|rename |copy |GIT binary patch|(?:Binary )?[Ff]iles )/u;
+
+/** The lines git's apply.c reads in a `diff --git` header (with `---`/`+++`). */
+const GIT_HEADER =
+  /^(?:(?:old|new) mode |deleted file mode |new file mode |(?:rename|copy) (?:from|to) |rename (?:old|new) |(?:dis)?similarity index |index )/u;
 
 /** A path from a header, without its quoting, timestamp or `a/`/`b/` prefix. */
 const headerPath = (raw: string): string | undefined => {
@@ -256,6 +263,11 @@ export const patchedFiles = (text: string): PatchedFile[] => {
     if (hunk !== null) {
       const file = current ?? start();
       file.hunked = true;
+      // A hunk with no context after line 1 appends onto a line the file
+      // already has, which may lack its newline; no series patch has one.
+      if (/^@@ -[1-9]\d*,0 /u.test(line)) {
+        file.headers.push(line);
+      }
       let old = Number(hunk[1] ?? "1");
       let added = Number(hunk[2] ?? "1");
       index += 1;
@@ -280,6 +292,18 @@ export const patchedFiles = (text: string): PatchedFile[] => {
       continue;
     }
     if (current !== undefined) {
+      // Git takes a `\` line after a hunk's last line as part of the hunk:
+      // it joins that line to whatever a later hunk adds after it.
+      if (line.startsWith("\\")) {
+        current.headers.push(line);
+      }
+      // Any other line ends a `diff --git` header, and one right after the
+      // `diff --git` line makes git drop it and read what follows as a
+      // traditional patch, guessing -p from it. No series patch has one.
+      const last = index === lines.length - 1 && line === "";
+      if (current.git && !current.hunked && !last && !GIT_HEADER.test(line)) {
+        current.headers.push(`ends the header: ${line}`);
+      }
       // Git also reads `rename old`/`rename new` as a rename's names.
       const rename = /^(?:rename|copy) (from|to|old|new) (.*)$/u.exec(line);
       if (rename !== null) {
