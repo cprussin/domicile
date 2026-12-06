@@ -63,7 +63,7 @@ says() { # $1 MEASURED, $2 what the sentence must contain
 echo "the claim — the engine as built"
 expect "as many as with one spare is the pass" "pass" "$(verdict "claim 1 7 7")"
 expect "one more is a failure" "fail" "$(verdict "claim 1 8 7")"
-expect "and names the patch" "yes" "$(says "claim 1 8 7" "patch 0242")"
+expect "and names the feature" "yes" "$(says "claim 1 8 7" "MultipleSpareRPHs")"
 expect "a shell that never ran is a failure" "fail" "$(verdict "claim 0 0 0")"
 
 echo
