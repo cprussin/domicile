@@ -18,17 +18,34 @@ export const isUncounted = (path: string): boolean =>
   NOT_SHIPPED.test(path) || NOT_DESKTOP.test(path);
 
 /**
+ * The directories NOT_SHIPPED names only from the repository's root. A
+ * package rooted above one of them reaches its files by its name and a
+ * subpath (`@d/tools/testing/x`), which `reachesUncounted` reads relative to
+ * the package, so that package counts as uncounted itself.
+ */
+const UNCOUNTED_FROM_ROOT = ["tools/testing", "tools/security-gate"];
+
+/**
+ * Whether the package rooted at `root` counts for nothing, or holds code
+ * under it that counts for nothing and that its name reaches.
+ */
+export const holdsUncounted = (root: string): boolean =>
+  isUncounted(`${root}/package.json`) ||
+  UNCOUNTED_FROM_ROOT.some((directory) => directory.startsWith(`${root}/`));
+
+/**
  * The names of the packages among `manifests` (each package.json's text by
  * its package's root) whose code counts for nothing: a test, fixture or
- * example package, or the website. Bun links every workspace package by
- * name, declared as a dependency or not.
+ * example package, or the website, or holds such code under it: a package
+ * rooted above a directory in {@link UNCOUNTED_FROM_ROOT}. Bun links every
+ * workspace package by name, declared as a dependency or not.
  */
 export const uncountedPackagesOf = (
   manifests: Iterable<readonly [string, string]>,
 ): Set<string> =>
   new Set(
     [...manifests].flatMap(([root, text]) => {
-      if (!isUncounted(`${root}/package.json`)) {
+      if (!holdsUncounted(root)) {
         return [];
       }
       const { name } = JSON.parse(text) as { name?: unknown };
