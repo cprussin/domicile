@@ -67,6 +67,23 @@ describe("typedAddress", () => {
       );
     });
 
+    it("searches for a line with an `@` in it rather than loading the host after it", () => {
+      // A URL reads text before `@` as a login, so loading `@prussin.net` or
+      // `connor@prussin.net` would open prussin.net and drop the `@`.
+      expect(typedAddress("@prussin.net")).toStrictEqual(
+        TypedAddress.Search(
+          "@prussin.net",
+          "https://google.com/search?q=%40prussin.net",
+        ),
+      );
+      expect(typedAddress("connor@prussin.net")).toStrictEqual(
+        TypedAddress.Search(
+          "connor@prussin.net",
+          "https://google.com/search?q=connor%40prussin.net",
+        ),
+      );
+    });
+
     it("sends a tagged query to the engine the tag names", () => {
       expect(typedAddress("!wiki mesa")).toStrictEqual(
         TypedAddress.Search(
