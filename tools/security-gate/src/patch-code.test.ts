@@ -172,3 +172,14 @@ describe("a diff --git header's names in any order", () => {
     }
   });
 });
+
+describe("git's other rename spelling", () => {
+  it("holds rename old/new, which git reads as rename from/to", () => {
+    const patch =
+      "diff --git a/tools/grit/foo.cc b/tools/grit/foo.cc\nrename old tools/grit/grit.py\nrename new tools/grit/grit.py\n@@ -1 +1,2 @@\n import sys\n+run()\n";
+    expect(held("", patch).length).toBe(1);
+    expect(patchedFiles(patch).map(({ target }) => target)).toEqual([
+      "tools/grit/grit.py",
+    ]);
+  });
+});

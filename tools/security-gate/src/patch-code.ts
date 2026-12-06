@@ -140,7 +140,7 @@ export type PatchedFile = {
  * or submodule mode, a rename or copy, binary content.
  */
 const RISKY_HEADER =
-  /^(?:(?:new file |new )mode (?!100644\s*$)|rename (?:from|to) |copy (?:from|to) |GIT binary patch|Binary files )/u;
+  /^(?:(?:new file |new )mode (?!100644\s*$)|rename |copy |GIT binary patch|Binary files )/u;
 
 /** A path from a header, without its quoting, timestamp or `a/`/`b/` prefix. */
 const headerPath = (raw: string): string | undefined => {
@@ -264,12 +264,13 @@ export const patchedFiles = (text: string): PatchedFile[] => {
       continue;
     }
     if (current !== undefined) {
-      const rename = /^(?:rename|copy) (?:from|to) (.*)$/u.exec(line);
+      // Git also reads `rename old`/`rename new` as a rename's names.
+      const rename = /^(?:rename|copy) (from|to|old|new) (.*)$/u.exec(line);
       if (rename !== null) {
         // These carry no a/ or b/ prefix.
-        current.paths.add(rename[1] ?? "");
-        if (line.includes(" to ")) {
-          current.target = rename[1] ?? "";
+        current.paths.add(rename[2] ?? "");
+        if (rename[1] === "to" || rename[1] === "new") {
+          current.target = rename[2] ?? "";
         }
       }
       if (RISKY_HEADER.test(line)) {
@@ -285,7 +286,7 @@ export const patchedFiles = (text: string): PatchedFile[] => {
     // Two names without a rename or copy: git may edit either (an old name
     // that is a prefix of the new one wins), so the section is held.
     const renamed = headers.some((header) =>
-      /^(?:rename|copy) (?:from|to) /u.test(header),
+      /^(?:rename|copy) /u.test(header),
     );
     return [
       {
