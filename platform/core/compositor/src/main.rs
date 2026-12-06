@@ -153,6 +153,7 @@ mod selections;
 mod shell_config;
 mod shm_upload;
 mod shortcuts_inhibit;
+mod single_pixel;
 mod spawning;
 mod spike_probes;
 mod subsurfaces;
@@ -226,7 +227,7 @@ use smithay::backend::renderer::gles::GlesRenderer;
 /// Log messages that tests and operators search for by text.
 ///
 /// Renaming one means updating the tests named on it. Not a complete list:
-/// `test/harnesses/e2e/tests/e2e-dmabuf.sh` and `tests/` also match unnamed messages such as
+/// `tools/testing/harnesses/e2e/tests/e2e-dmabuf.sh` and `tests/` also match unnamed messages such as
 /// `toplevel drew`.
 mod grepped {
     /// A chrome message that failed to parse.

@@ -16,13 +16,13 @@
 # `identity` is that series — the pin, `patches/` and `src/` hashed by
 # content, the same value `engine-series-stamp.sh` uses to decide whether the
 # shared checkout needs rebuilding. It is here so that
-# `test/ci-workflows/tests/test-the-pinned-engine-is-this-series.sh` can ask, without
+# `tools/testing/ci-workflows/tests/test-the-pinned-engine-is-this-series.sh` can ask, without
 # downloading anything, whether the engine this repository pins is the engine
 # this repository describes. Two commits that do not move the fork have the
 # same identity and so need no repin between them.
 {
-  identity = "bb88f16c09a588c80fdd01ba185e65f472728209547310fc1cba783bc47165f4";
-  commit = "8b3f58922253c56b6c863127d666d6bbb9d2bd4e";
-  url = "https://github.com/cprussin/domicile-builds/releases/download/engine-official-sbb88f16c09a5/domicile-engine-sbb88f16c09a5-linux-x64.tar.zst";
-  hash = "sha256-BDeqps2dsjUpw+GROPMYCJKGZiLJiiNr63MduXXOyu4=";
+  identity = "9189be758f8b5f9189b13923c552e924eb0d99083da534ee54b2d614492a6308";
+  commit = "e1b32d77d07362492fcdb2eeda5d417f473213be";
+  url = "https://github.com/cprussin/domicile-builds/releases/download/engine-official-s9189be758f8b/domicile-engine-s9189be758f8b-linux-x64.tar.zst";
+  hash = "sha256-Wx6KMoDy/dyKE7uRCFoEPLiv+18JYaX2Nd1PQkwu6Pk=";
 }

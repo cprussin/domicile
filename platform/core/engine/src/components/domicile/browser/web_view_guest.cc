@@ -114,6 +114,7 @@
 #include "third_party/blink/public/mojom/frame/media_player_action.mojom.h"
 #include "third_party/blink/public/mojom/media/capture_handle_config.mojom.h"
 #include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
+#include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/base/clipboard/clipboard_buffer.h"
 #include "ui/base/clipboard/scoped_clipboard_writer.h"
 #include "ui/base/page_transition_types.h"
@@ -300,6 +301,12 @@ ExtensionKeysCallback& ExtensionKeysSlot() {
   return *keys;
 }
 
+// Storage for SetPersonKeyed's callback.
+PersonKeyedCallback& PersonKeyedSlot() {
+  static base::NoDestructor<PersonKeyedCallback> keyed;
+  return *keyed;
+}
+
 // The guests' camera and microphone. See SetMediaAccess.
 MediaAccess* g_media_access = nullptr;
 
@@ -335,6 +342,13 @@ const ExtensionMenusCallback& ExtensionMenus() {
   // //chrome sets it in StartDesk, with the window host.
   CHECK(!ExtensionMenusSlot().is_null());
   return ExtensionMenusSlot();
+}
+
+// Tells the agent seats of the person's key. See SetPersonKeyed.
+const PersonKeyedCallback& PersonKeyed() {
+  // //chrome sets it in StartDesk, with the agent seats.
+  CHECK(!PersonKeyedSlot().is_null());
+  return PersonKeyedSlot();
 }
 
 // Finds an extension's key. See SetExtensionKeys.
@@ -1164,6 +1178,11 @@ void WebViewGuest::SetExtensionMenus(ExtensionMenusCallback menus) {
 }
 
 // static
+void WebViewGuest::SetPersonKeyed(PersonKeyedCallback keyed) {
+  CHECK(PersonKeyedSlot().is_null());
+  PersonKeyedSlot() = std::move(keyed);
+}
+
 void WebViewGuest::SetExtensionKeys(ExtensionKeysCallback keys) {
   CHECK(ExtensionKeysSlot().is_null());
   ExtensionKeysSlot() = std::move(keys);
@@ -2024,6 +2043,10 @@ content::KeyboardEventProcessingResult WebViewGuest::PreHandleKeyboardEvent(
   }
   if (!ui::KeycodeConverter::IsDomKeyForModifier(key)) {
     client_->KeyDelivered();
+    // An Electron app's page is no browser window, which agent seats hold.
+    if (!app_page_) {
+      PersonKeyed().Run(*guest_contents_);
+    }
   }
   return content::KeyboardEventProcessingResult::NOT_HANDLED;
 }
@@ -2947,6 +2970,45 @@ void WebViewGuest::DidUpdateFaviconURL(
     blink::mojom::FaviconUpdateReason reason) {
   // Report only changes; scripts touching any head link trigger this.
   const GURL icon = BestFavicon(candidates);
+  if (icon != linked_favicon_) {
+    linked_favicon_ = icon;
+    ReportFaviconAt(icon);
+  }
+}
+
+void WebViewGuest::ReportFaviconAt(const GURL& icon) {
+  CHECK(guest_contents_);
+  favicon_reads_.InvalidateWeakPtrs();
+  if (icon.is_empty() || icon.SchemeIsHTTPOrHTTPS()) {
+    ReportFavicon(icon);
+  } else {
+    // The guest's page loads its own extension's resources, which the shell
+    // may load only when the extension lists them as web accessible.
+    guest_contents_->DownloadImage(
+        icon, /*is_favicon=*/true, /*preferred_size=*/gfx::Size(),
+        /*max_bitmap_size=*/0, /*bypass_cache=*/false,
+        base::BindOnce(&WebViewGuest::FaviconRead,
+                       favicon_reads_.GetWeakPtr()));
+  }
+}
+
+void WebViewGuest::FaviconRead(int id,
+                               int http_status_code,
+                               const GURL& image_url,
+                               const std::vector<SkBitmap>& bitmaps,
+                               const std::vector<gfx::Size>& sizes) {
+  const auto largest = std::ranges::max_element(
+      bitmaps, {}, [](const SkBitmap& bitmap) { return bitmap.width(); });
+  if (largest == bitmaps.end()) {
+    ReportFavicon(GURL());
+  } else {
+    scoped_refptr<base::RefCountedMemory> png =
+        gfx::Image::CreateFrom1xBitmap(*largest).As1xPNGBytes();
+    ReportFavicon(GURL(PngAsDataUrl(base::span<const uint8_t>(*png))));
+  }
+}
+
+void WebViewGuest::ReportFavicon(const GURL& icon) {
   if (icon != reported_favicon_) {
     reported_favicon_ = icon;
     client_->FaviconChanged(icon);
@@ -3071,10 +3133,9 @@ void WebViewGuest::PrimaryPageChanged(content::Page& page) {
   }
   EnableAutoResize();
   EndFind();
-  if (!reported_favicon_.is_empty()) {
-    reported_favicon_ = GURL();
-    client_->FaviconChanged(reported_favicon_);
-  }
+  favicon_reads_.InvalidateWeakPtrs();
+  linked_favicon_ = GURL();
+  ReportFavicon(GURL());
   ReportDescription(std::string());
   ReportSitePermissions();
 }
