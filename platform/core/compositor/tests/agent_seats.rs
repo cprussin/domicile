@@ -843,6 +843,13 @@ fn the_user_takes_a_window_from_an_agent_by_touching_it() {
         })
         .expect("the chrome forwards the user's finger");
 
+    // The chrome and the agent talk on separate sockets: until the user's
+    // finger has reached the window, the agent may still be the one in it.
+    assert!(
+        desk.other.0.wait_for_trace(".down(0, ", 1),
+        "the user's finger never reached the window they touched; it traced:\n{}",
+        desk.other.0.trace()
+    );
     let refused = as_the_agent(&compositor, session, click_at(1100.0, 100.0));
     assert!(
         refused
