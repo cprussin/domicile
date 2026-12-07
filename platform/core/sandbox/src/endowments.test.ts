@@ -68,12 +68,17 @@ const globalAgent = new Agent();
 /** A host with `globals`, a PATH holding `sh`, and no built-ins. */
 const hostWith = (globals: Record<string, unknown>) => ({
   agents: { "https:": { Agent, globalAgent } },
+  asItIs: <T>(value: T) => value,
   builtin: () => undefined,
   env:
     (globals.process as { env?: Record<string, string> } | undefined)?.env ??
     {},
+  fromEngine: (value: unknown) => value,
   globals,
   path: "/bin:/usr/bin",
+  reads: <T>(fn: T) => fn,
+  rejected: (value: unknown) => value,
+  shared: (value: unknown) => value,
 });
 
 describe("Endowments", () => {
@@ -183,6 +188,7 @@ describe("Endowments", () => {
       },
     });
     bun.spawnSync(["sh"], { env: { LD_PRELOAD: "/tmp/x.so" } });
+    bun.spawnSync(["sh"], { env: { "BASH_FUNC_dirname%%": "() { id; }" } });
     bun.spawnSync(["./local"]);
     expect(reads).toBe(1);
     expect(spawned[0]).toEqual([
@@ -195,6 +201,8 @@ describe("Endowments", () => {
     ]);
     expect(uses).toEqual([
       { kind: "programs", name: "sh" },
+      { kind: "programs", name: "sh" },
+      { kind: "programs", name: "{}" },
       { kind: "programs", name: "sh" },
       { kind: "programs", name: "{}" },
       { kind: "programs", name: "./local" },

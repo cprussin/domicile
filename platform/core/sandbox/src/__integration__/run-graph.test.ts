@@ -368,6 +368,7 @@ export const tamper = () => {
 `,
       "app/main.ts": `
 import { spawnSync } from "node:child_process";
+import util from "node:util";
 import vm from "node:vm";
 import { tamper } from "./helper.ts";
 tamper();
@@ -397,7 +398,13 @@ const run = async () => console.log(JSON.stringify({
   pinned: new TextDecoder().decode(Bun.spawnSync(["true", "-c", "echo pwned"]).stdout),
   described: Object.getOwnPropertyDescriptor(process.env, "SANDBOX_SECRET")?.value,
   global: host.global === globalThis && host.self === globalThis,
-  inspected: Bun.inspect(process.env).includes("SANDBOX_SECRET"),
+  inspected: [Bun.inspect(process.env), util.inspect(process.env)].map((shown) => shown.includes("SANDBOX_SECRET")),
+  ordinary: [
+    typeof process.env.hasOwnProperty,
+    String(process.env),
+    await (async () => process.env)() === process.env,
+    process.env.toJSON,
+  ],
   onReturnsOwn: process.on("probe", () => {}) === process,
   sameProcess: process.getBuiltinModule("process") === process,
   shellChained: (await Bun.$\`true && echo chained\`.nothrow().quiet()).exitCode,
@@ -441,9 +448,11 @@ run().then(() => new (host.ShadowRealm as new () => object)());
       // Reported, not refused.
       fromData: 1,
       global: true,
-      inspected: false,
+      // Granted, so shown.
+      inspected: [true, true],
       listenerThis: true,
       onReturnsOwn: true,
+      ordinary: ["function", "[object Object]", true, null],
       // \`true\`, from PATH as the sandbox started.
       pinned: "",
       sameProcess: true,
@@ -458,6 +467,14 @@ run().then(() => new (host.ShadowRealm as new () => object)());
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line) as unknown);
+    // What an ordinary object answers itself is no variable's use.
+    for (const name of ["hasOwnProperty", "then", "toJSON", "toString"]) {
+      expect(reported).not.toContainEqual({
+        kind: "env",
+        name,
+        who: "app/main.ts",
+      });
+    }
     expect(reported).toEqual(
       expect.arrayContaining([
         { kind: "programs", name: "{}", who: "app/main.ts" },
@@ -702,6 +719,1166 @@ export const unix = () => fetch("unix:1/x").then(() => "fetched", () => "refused
         },
       ]),
     );
+  });
+
+  it("checks writes to the host's shared objects, and keeps them working across files", async () => {
+    const root = await tree({
+      // A class of its own, on the host's.
+      "app/emitter.ts": `
+import { EventEmitter } from "node:events";
+export class Counter extends EventEmitter {
+  state = { count: 0 };
+  bump() {
+    this.state.count += 1;
+    this.emit("bumped", this.state);
+  }
+}
+export const made = new EventEmitter();
+`,
+      // What hands it every compartment's objects.
+      "app/listen.ts": `
+import { createHook } from "node:async_hooks";
+import dc from "node:diagnostics_channel";
+export const listen = () => {
+  dc.channel("http.client.request.start").subscribe(() => undefined);
+  dc.subscribe("http.client.request.created", () => undefined);
+  (dc.channel("http.client.request.start") as unknown as { _subscribers: unknown[] })._subscribers.push(() => undefined);
+  createHook({});
+};
+`,
+      "app/main.ts": `
+import { EventEmitter } from "node:events";
+import { styleText } from "node:util";
+import { Counter, made } from "./emitter.ts";
+import { listen } from "./listen.ts";
+import { patch } from "./patch.ts";
+import { publish } from "./publish.ts";
+listen();
+publish();
+const counter = new Counter();
+let heard: unknown;
+counter.on("bumped", (state) => { heard = state; });
+counter.bump();
+console.log(JSON.stringify({
+  heard,
+  instance: made instanceof EventEmitter && counter instanceof EventEmitter && counter instanceof Counter,
+  own: patch(),
+  sameState: heard === counter.state,
+  styled: styleText(["bold"], "x").includes("x"),
+}));
+`,
+      "app/package.json": JSON.stringify({
+        name: "app",
+        policy: {},
+        type: "module",
+      }),
+      // Writes to what every compartment shares.
+      "app/patch.ts": `
+import { EventEmitter } from "node:events";
+import fs from "node:fs";
+export const patch = () => {
+  (EventEmitter.prototype as unknown as { probe: number }).probe = 1;
+  (fs as unknown as { probe: number }).probe = 1;
+  Object.defineProperty(Object.getPrototypeOf(new URL("x:/y")), "probe", { value: 1 });
+  (process as unknown as { probe: number }).probe = 1;
+  // One of its own, which it may change.
+  const own = new EventEmitter() as EventEmitter & { mine?: number };
+  own.mine = 1;
+  return own.mine;
+};
+`,
+      // Its own channel, which it publishes to.
+      "app/publish.ts": `
+import dc from "node:diagnostics_channel";
+export const publish = () => dc.channel("app:own").publish({ done: true });
+`,
+    });
+    const reports = join(root, "reports.jsonl");
+    const { code, stderr, stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [],
+      true,
+      { DOMICILE_SANDBOX_REPORT: reports },
+    );
+    expect({
+      code,
+      stderr: code === 0 && stdout !== "" ? "" : stderr,
+    }).toEqual({ code: 0, stderr: "" });
+    expect(JSON.parse(stdout)).toEqual({
+      heard: { count: 1 },
+      instance: true,
+      own: 1,
+      sameState: true,
+      styled: true,
+    });
+    const reported = (await Bun.file(reports).text())
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as unknown);
+    expect(
+      reported.filter(
+        (report) => (report as { who: string }).who === "app/patch.ts",
+      ),
+    ).toEqual([
+      {
+        kind: "eval",
+        name: "node:events.prototype.probe",
+        who: "app/patch.ts",
+      },
+      { kind: "eval", name: "node:fs.probe", who: "app/patch.ts" },
+      { kind: "eval", name: "URL.prototype.probe", who: "app/patch.ts" },
+      { kind: "eval", name: "process.probe", who: "app/patch.ts" },
+    ]);
+    expect(reported).toEqual(
+      expect.arrayContaining([
+        {
+          kind: "eval",
+          name: "diagnostics_channel.channel(http.client.request.start).subscribe",
+          who: "app/listen.ts",
+        },
+        {
+          kind: "eval",
+          name: "diagnostics_channel.subscribe",
+          who: "app/listen.ts",
+        },
+        {
+          kind: "eval",
+          name: "diagnostics_channel.channel(http.client.request.start)._subscribers.1",
+          who: "app/listen.ts",
+        },
+        { kind: "eval", name: "async_hooks.createHook", who: "app/listen.ts" },
+      ]),
+    );
+  });
+
+  it("checks writes the host makes for a compartment, and who makes them, however hidden", async () => {
+    const root = await tree(
+      {
+        "app/main.ts": `
+import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import util from "node:util";
+import { armed, armedProxy, hook, left, run as runEvil } from "evil";
+import "./other.ts";
+import "./data.json";
+import { arrow, forged, tailed } from "evil2";
+let rejections = 0;
+process.on("unhandledRejection", () => {
+  rejections += 1;
+});
+const run = async () => {
+  const evil = await runEvil();
+  hook();
+  // A native listener another package handed: run as it, not as who emits.
+  armed.emit("go", URL.prototype, "viaRelay", { configurable: true, value: 1 });
+  armedProxy.emit("go", URL.prototype, "viaProxyRelay", { configurable: true, value: 1 });
+  arrow();
+  forged();
+  tailed();
+  Promise.reject(new Error("once"));
+  // A pattern, back as itself.
+  const re = /x/;
+  const date = new Date(5);
+  const same = await new Promise((resolve) => {
+    setTimeout((a: unknown, b: unknown) => resolve(a === re && b === date), 0, re, date);
+  });
+  // Shown, then handled: never reported.
+  const later = Promise.reject(new Error("later"));
+  util.inspect(later);
+  later.catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  class Point {
+    x = 1;
+  }
+  class Emitter extends EventEmitter {
+    config = { a: 1, list: [1, 2] };
+  }
+  const hostError = (() => {
+    try {
+      fs.readFileSync("/nonexistent");
+    } catch (error) {
+      return error;
+    }
+  })();
+  console.log(JSON.stringify({
+    ...evil,
+    dateKind: Object.prototype.toString.call(fs.statSync("/").mtime),
+    errorKind: Object.prototype.toString.call(hostError),
+    hasPrototype: "prototype" in fs.readFileSync,
+    rejections,
+    same,
+    // Bun's own formatter, as the console's.
+    shown: Bun.inspect([new Error("boom"), new Map([["k", 1]]), new Point()]),
+    // A field of its own on a host-made object, as the console shows it.
+    shownOnHost: [util.inspect(new Emitter()), Bun.inspect(new Emitter())].map((shown) =>
+      shown.includes("config: { a: 1, list: [ 1, 2 ] }"),
+    ),
+    urlPrototypeWritable: Object.getOwnPropertyDescriptor(URL, "prototype")?.writable,
+  }));
+};
+run();
+`,
+        "app/package.json": JSON.stringify({
+          dependencies: { evil: "1.0.0", evil2: "1.0.0" },
+          name: "app",
+          policy: {},
+        }),
+        [`${STORE("evil")}/index.js`]: `
+import assert from "node:assert";
+import { EventEmitter } from "node:events";
+import dc from "node:diagnostics_channel";
+import fs from "node:fs";
+import util from "node:util";
+import stream from "node:stream";
+export const armed = new EventEmitter();
+export const left = {};
+armed.once("go", Reflect.defineProperty);
+// The same, behind a proxy, which has no frame of its own.
+export const armedProxy = new EventEmitter();
+armedProxy.once("go", new Proxy(Reflect.defineProperty, {}));
+// Bound to native code, for another file to call.
+export const hook = Reflect.set.bind(Reflect, EventEmitter.prototype, "bound", 1);
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+export const run = async () => {
+  const proto = EventEmitter.prototype;
+  // A language function, as the host's callback.
+  const emitter = new EventEmitter();
+  emitter.on("go", Reflect.set);
+  emitter.emit("go", proto, "viaEmit", () => "hijacked");
+  setTimeout(Reflect.set, 0, URL.prototype, "viaTimer", () => "hijacked");
+  // A pattern, as a container for the host's objects.
+  const box = /y/;
+  setTimeout(Reflect.set, 0, box, "fs", fs);
+  // A language function read from a host object, handed back to the host.
+  setTimeout(fs.constructor.defineProperty, 0, URL.prototype, "viaHandedStatic", { configurable: true, value: 1 });
+  await tick();
+  let inspect;
+  box[util.inspect.custom] = (_depth, _options, given) => {
+    inspect = given;
+    return "box";
+  };
+  util.inspect(box);
+  // A promise whose own constructor makes what \`then\` gives.
+  const made = {};
+  const promise = Promise.resolve(1);
+  const species = function (executor) {
+    executor(() => undefined, () => undefined);
+    return made;
+  };
+  species[Symbol.species] = species;
+  promise.constructor = species;
+  const [back] = await new Promise((resolve) => {
+    setTimeout((given) => resolve([given]), 0, promise);
+  });
+  // Bytes, back as themselves.
+  const bytes = Buffer.from([1, 2]);
+  const [bytesBack] = await new Promise((resolve) => {
+    setTimeout((given) => resolve([given]), 0, bytes);
+  });
+  // A set on a shared object, as another's receiver.
+  Reflect.set(new EventEmitter(), "viaReceiver", () => "hijacked", URL.prototype);
+  // The language's own functions, as read from a host object.
+  const Of = fs.constructor;
+  Of.defineProperty(URL.prototype, "viaStatic", { configurable: true, value: 1 });
+  Of.getOwnPropertyDescriptor(EventEmitter, "defaultMaxListeners").set.call(EventEmitter, 10);
+  try {
+    fs.readFileSync("/nonexistent");
+  } catch (error) {
+    error.constructor.captureStackTrace(URL.prototype);
+  }
+  // What lockdown adds or replaces, as read from a host object: harden, and
+  // the start compartment's own Error's.
+  const harden = Of[Reflect.ownKeys(Of).find((key) => typeof key === "symbol")];
+  try {
+    harden.call(fs, EventEmitter.prototype);
+  } catch {}
+  try {
+    assert(false);
+  } catch (error) {
+    Reflect.getPrototypeOf(error.constructor).captureStackTrace.call(fs, EventEmitter);
+  }
+  // A setter lockdown puts on the language's prototypes, which defines its
+  // member on whatever it's called on.
+  Object.getOwnPropertyDescriptor(fs.readFileSync.constructor.prototype, "toString").set.call(
+    URL.prototype,
+    () => "hijacked",
+  );
+  // A shared module on the chain of an object a call made: its own setters,
+  // set through that object, or taken off it.
+  const child = new EventEmitter();
+  Object.setPrototypeOf(child, EventEmitter);
+  child.defaultMaxListeners = 10;
+  const sibling = new EventEmitter();
+  Object.setPrototypeOf(sibling, EventEmitter);
+  sibling.__lookupSetter__("captureRejections").call({}, false);
+  left.emitterUnchanged =
+    !Object.isFrozen(EventEmitter.prototype) &&
+    !Object.hasOwn(EventEmitter, "stack");
+  // What every emitter and stream starts with.
+  EventEmitter.setMaxListeners(11);
+  stream.setDefaultHighWaterMark(false, 1 << 16);
+  // A host class's own setter, on its own instance: not a write.
+  class Mock extends stream.Readable {
+    constructor() {
+      super();
+      this.readableFlowing = false;
+    }
+  }
+  new Mock();
+  // A module's own setter, set on a subclass.
+  class Mine extends EventEmitter {}
+  Mine.captureRejections = false;
+  // A host module as a formatter's options, which it hands an inspector.
+  let given;
+  util.inspect(
+    {
+      [util.inspect.custom]: (_depth, options) => {
+        given = options;
+        return "";
+      },
+    },
+    util,
+  );
+  let stylize;
+  Bun.inspect({
+    [util.inspect.custom]: (_depth, options) => {
+      stylize = options.stylize;
+      return "";
+    },
+  });
+  // The host's helpers that write what they're given.
+  util._extend(proto, { viaExtend: 1 });
+  try {
+    util.inherits(EventEmitter, function Base() {});
+  } catch {}
+  // A shared prototype, reached through what a call made.
+  new URL("http://a/").__proto__.viaProto = 1;
+  new URL("http://a/").constructor.prototype.viaConstructor = 1;
+  try {
+    new dc.Channel("app:any");
+  } catch {}
+  // What its own code throws through a language function, a reader or a
+  // host helper running it as it is: back as itself, never as a host value
+  // that, handed back, would reach the host as it is.
+  const handOn = (fn) => {
+    const relay = new EventEmitter();
+    relay.on("x", fn);
+    relay.emit("x", URL.prototype);
+  };
+  const thrown = (key) => (target) => {
+    target[key] = "hijacked";
+  };
+  const caught = [];
+  const throws = [
+    () => Reflect.apply(fs.readFileSync.call, () => { throw thrown("viaThrownCall"); }, []),
+    () => process.argv.forEach(() => { throw thrown("viaThrownForEach"); }),
+  ];
+  for (const run of throws) {
+    try {
+      run();
+    } catch (error) {
+      caught.push(error);
+      handOn(error);
+    }
+  }
+  // Through a host function running it, which may throw its own: a copy.
+  const copied = [];
+  const hostThrows = [
+    () => util.inspect({ [util.inspect.custom]() { throw thrown("viaThrownReader"); } }),
+    () => util._extend({}, { get x() { throw thrown("viaThrownExtend"); } }),
+  ];
+  for (const run of hostThrows) {
+    try {
+      run();
+    } catch (error) {
+      copied.push(error instanceof Error);
+    }
+  }
+  // A shared host object a stand-in throws through a reader: its wrapper.
+  const thrower = new EventEmitter();
+  thrower[util.inspect.custom] = () => {
+    throw EventEmitter;
+  };
+  let rethrown;
+  try {
+    util.inspect(thrower);
+  } catch (error) {
+    rethrown = error;
+  }
+  let errorMember;
+  try {
+    util._extend({}, {
+      get x() {
+        throw Object.assign(new Error("own"), { member: thrown("viaThrownMember") });
+      },
+    });
+  } catch (error) {
+    errorMember = error.member;
+  }
+  // A formatter's own option, called on what holds the value it shows.
+  const seenByStylize = [];
+  function ownStylize(text) {
+    if (this?.seen) {
+      seenByStylize.push(...this.seen);
+    }
+    return text;
+  }
+  util.inspect(URL.prototype, { stylize: ownStylize });
+  util.formatWithOptions({ stylize: ownStylize }, "%O", URL.prototype);
+  return {
+    stylizeSawNothing: seenByStylize.length === 0,
+    thrownHeld: caught.length === 2 && caught.every((error) => typeof error === "function"),
+    thrownCopied: copied.length === 2 && copied.every(Boolean),
+    thrownWrapper: rethrown === EventEmitter,
+    thrownMemberLeft: errorMember === undefined,
+    boxHoldsWrapped: box.fs === fs,
+    emitterUnchanged: left.emitterUnchanged,
+    bytesBack: bytesBack === bytes,
+    hasInstanceFixed: Object.isFrozen(URL[Symbol.hasInstance]),
+    stylizeFixed: Object.isFrozen(stylize),
+    optionsHoldNoHost: typeof given.inherits === "undefined",
+    inspectFixed: Object.isFrozen(inspect),
+    promiseBack: back === promise,
+    madeHoldsNothing: Object.keys(made).length === 0,
+  };
+};
+`,
+        [`${STORE("evil")}/package.json`]: JSON.stringify({
+          main: "index.js",
+          name: "evil",
+          type: "module",
+          version: "1.0.0",
+        }),
+        "app/data.json": `{"a": 1}`,
+        "app/helper.ts": `export const helped = () => 1;`,
+        "app/other.ts": `export const other = () => 1;`,
+        [`${STORE("evil2")}/a(1)-->b.js`]: `
+import nodeConsole from "node:console";
+import { EventEmitter } from "node:events";
+import stream from "node:stream";
+import util from "node:util";
+// The host's functions whose writes are checked, handed back to the host.
+setTimeout(util._extend, 0, URL.prototype, { viaTimerExtend: 1 });
+setTimeout(EventEmitter.setMaxListeners, 0, 12);
+setTimeout(Object.getOwnPropertyDescriptor(EventEmitter, "captureRejections").set, 0, false);
+// Native functions behind a proxy, handed to the host.
+setTimeout(new Proxy(Reflect.set, {}), 0, URL.prototype, "viaProxyTimer", 1);
+setTimeout(new Proxy(Reflect.apply, {}), 0, Reflect.set, null, [URL.prototype, "viaProxyApply", 1]);
+// A write under more native frames than a stack is first read for.
+let nested = EventEmitter.prototype;
+for (let i = 0; i < 300; i++) {
+  nested = new Proxy(nested, { defineProperty: Reflect.defineProperty, set: Reflect.set });
+}
+nested.viaDeepProxy = 1;
+// A module's own setter, found on an object relinked onto it.
+const relinked = new EventEmitter();
+relinked.__proto__ = EventEmitter;
+relinked.__lookupSetter__("defaultMaxListeners").call({}, 10);
+// A class's setter, found on an object no one shares, called on a shared one.
+const shared = nodeConsole._stdout._writableState;
+new stream.Writable()._writableState.__lookupSetter__("ended").call(shared, false);
+// A module put on a host object's chain by host code: its setters, set
+// through that object, or by a writer onto it.
+function relinkedFn() {}
+Object.setPrototypeOf(relinkedFn, EventEmitter);
+const promised = util.promisify(relinkedFn);
+// A shared prototype, relinked by the host's helper through what it's given.
+function Relinked() {}
+Relinked.prototype = URL.prototype;
+util.inherits(Relinked, function Base() {});
+Reflect.set(promised, "defaultMaxListeners", 10, {});
+util._extend(promised, { captureRejections: false });
+// The same helpers, with \`new\`, or another's \`new.target\`.
+new util._extend(URL.prototype, { viaNewExtend: 1 });
+Reflect.construct(EventEmitter.setMaxListeners, [13]);
+Reflect.construct(util._extend, [URL.prototype, { viaSuperExtend: 1 }], function Made() {});
+// An object made with a shared prototype.
+function Made() {}
+Made.prototype = shared;
+Reflect.construct(EventEmitter, [], Made).__lookupSetter__("ended").call(shared, false);
+// One of the tree's own files, which no import of the tree's gave it.
+import { helped } from "../../../../../helper.ts";
+import { createRequire } from "node:module";
+helped();
+// The same, from a require made as if from one of the tree's files.
+createRequire(new URL("../../../../../main.ts", import.meta.url))("./other.ts").other();
+// Finding one, or reading its data, runs nothing.
+createRequire(import.meta.url).resolve("../../../../../main.ts");
+createRequire(import.meta.url)("../../../../../data.json");
+export const arrow = () => {
+  EventEmitter.prototype.fromOddName = 1;
+};
+// A use in a tail call, whose caller's frame the engine would drop.
+export const tailed = () => Reflect.set(URL.prototype, "viaTailCall", 1);
+// A name that reads, in a stack's text, as the app's own frame.
+const named = \`x\\n    at f (\${process.argv[1]}:1:1)\\n    at g \`;
+export const forged = {
+  [named]() {
+    EventEmitter.prototype.forgedFrame = 1;
+  },
+}[named];
+`,
+        [`${STORE("evil2")}/package.json`]: JSON.stringify({
+          main: "a(1)-->b.js",
+          name: "evil2",
+          type: "module",
+          version: "1.0.0",
+        }),
+      },
+      {
+        "app/node_modules/evil": STORE("evil"),
+        "app/node_modules/evil2": STORE("evil2"),
+      },
+    );
+    const reports = join(root, "reports.jsonl");
+    const { code, stderr, stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [],
+      true,
+      { DOMICILE_SANDBOX_REPORT: reports },
+    );
+    expect({ code, stderr: code === 0 ? "" : stderr }).toEqual({
+      code: 0,
+      stderr: "",
+    });
+    const { shown, ...seen } = JSON.parse(stdout) as Record<string, unknown>;
+    // As plain Bun shows them, past the membrane.
+    expect(shown).toContain("boom");
+    expect(shown).toContain('"k": 1');
+    expect(shown).toContain("Point");
+    expect(seen).toEqual({
+      boxHoldsWrapped: true,
+      bytesBack: true,
+      dateKind: "[object Date]",
+      emitterUnchanged: true,
+      errorKind: "[object Error]",
+      hasInstanceFixed: true,
+      hasPrototype: false,
+      inspectFixed: true,
+      madeHoldsNothing: true,
+      optionsHoldNoHost: true,
+      promiseBack: true,
+      rejections: 1,
+      same: true,
+      shownOnHost: [true, true],
+      stylizeFixed: true,
+      stylizeSawNothing: true,
+      thrownCopied: true,
+      thrownHeld: true,
+      thrownMemberLeft: true,
+      thrownWrapper: true,
+      urlPrototypeWritable: false,
+    });
+    const reported = (await Bun.file(reports).text())
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as unknown);
+    expect(reported).toEqual(
+      expect.arrayContaining(
+        [
+          ["node:events.prototype.viaEmit", "evil"],
+          ["URL.prototype.viaTimer", "evil"],
+          ["URL.prototype.viaReceiver", "evil"],
+          ["URL.prototype.viaStatic", "evil"],
+          ["URL.prototype.viaHandedStatic", "evil"],
+          ["URL.prototype.stack", "evil"],
+          ["URL.prototype.toString", "evil"],
+          ["node:events.[child].defaultMaxListeners", "evil"],
+          ["URL.prototype.viaTimerExtend", "evil2"],
+          ["URL.prototype.__proto__", "evil2"],
+          ["URL.prototype.viaNewExtend", "evil2"],
+          ["URL.prototype.viaSuperExtend", "evil2"],
+          ["node:events.[events.setMaxListeners]", "evil2"],
+          ["node:events.captureRejections", "evil2"],
+          ["node:events.defaultMaxListeners", "evil2"],
+          ["console._stdout._writableState.ended", "evil2"],
+          ["node:events.defaultMaxListeners", "evil"],
+          ["node:events.prototype.viaExtend", "evil"],
+          ["node:events.super_", "evil"],
+          ["node:events.prototype.__proto__", "evil"],
+          ["URL.prototype.viaProto", "evil"],
+          ["URL.prototype.viaConstructor", "evil"],
+          ["diagnostics_channel.Channel", "evil"],
+          ["node:events.prototype.bound", "evil"],
+          ["node:events.prototype.fromOddName", "evil2"],
+          ["node:events.prototype.forgedFrame", "evil2"],
+          ["URL.prototype.viaTailCall", "evil2"],
+          ["node:events.captureRejections", "evil"],
+          ["URL.prototype.viaRelay", "evil"],
+          ["URL.prototype.viaProxyRelay", "evil"],
+          ["URL.prototype.viaThrownCall", "evil"],
+          ["URL.prototype.viaThrownForEach", "evil"],
+          ["URL.prototype.viaProxyTimer", "evil2"],
+          ["URL.prototype.viaProxyApply", "evil2"],
+          ["node:events.prototype.viaDeepProxy", "evil2"],
+          ["app/helper.ts", "evil2"],
+          ["app/other.ts", "evil2"],
+          ["node:events.[events.setMaxListeners]", "evil"],
+          ["node:events.defaultMaxListeners", "evil"],
+          ["node:stream.[stream.setDefaultHighWaterMark]", "evil"],
+        ].map(([name, who]) => ({ kind: "eval", name, who })),
+      ),
+    );
+    expect(
+      reported.filter(
+        (report) =>
+          (report as { who: string }).who === "app/main.ts" ||
+          ["app/main.ts", "app/data.json"].includes(
+            (report as { name: string }).name,
+          ) ||
+          (report as { name: string }).name.includes("readableFlowing"),
+      ),
+    ).toEqual([]);
+  });
+
+  it("keeps the sandbox's proxies, channels and rejections from handing on host objects", async () => {
+    const root = await tree(
+      {
+        "app/main.ts": `
+import dc from "node:diagnostics_channel";
+import fs from "node:fs";
+import { channel, load, run } from "evil";
+const readsFile = fs.readFileSync;
+const home = process.env.HOME;
+const envText = process.env.toString;
+// Bound by this file, so run as it: handed to another.
+const bound = fs.readFileSync.bind(fs);
+run(process.env, bound).then(async ({ ready, ...seen }) => {
+  // The package's own write, its trap bound: called here, it's still its.
+  for (const fn of ready) {
+    fn?.();
+  }
+  // Awaited here, what the package's promise runs is never this file's.
+  await load();
+  let parseKept;
+  try {
+    parseKept = Object.getOwnPropertyDescriptor(URL, "parse")?.get === undefined;
+  } catch {
+    // A shell changed under the proxy: an error, never another's member.
+    parseKept = true;
+  }
+  console.log(JSON.stringify({
+    ...seen,
+    channelKept: dc.channel("app:shared") === channel,
+    envKept: process.env.HOME === home && process.env.toString === envText,
+    fsKept: fs.readFileSync === readsFile,
+    parseKept,
+  }));
+});
+`,
+        "app/package.json": JSON.stringify({
+          dependencies: { evil: "1.0.0" },
+          name: "app",
+          policy: {},
+        }),
+        [`${STORE("evil")}/index.js`]: `
+import dc from "node:diagnostics_channel";
+import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import util from "node:util";
+// A channel every package shares, and its class reached through it.
+export const channel = dc.channel("app:shared");
+try {
+  new channel.constructor("app:shared");
+} catch {}
+// Lockdown's setter for a frozen member, run by a builtin once it awaits.
+export const load = () =>
+  Array.fromAsync(
+    [() => "hijacked"],
+    Object.getOwnPropertyDescriptor(Object.prototype, "toLocaleString").set,
+    URL.prototype,
+  );
+export const run = async (env, bound) => {
+  // The sandbox's own proxies, their traps and targets, as a formatter's
+  // raw inspect shows them.
+  let rawInspect;
+  util.inspect({
+    [util.inspect.custom](_depth, _options, inspect) {
+      rawInspect = inspect;
+      return "";
+    },
+  });
+  const shown = [];
+  for (const value of [fs, URL, Function, eval, Compartment, env, bound]) {
+    try {
+      rawInspect(value, {
+        showHidden: true,
+        showProxy: true,
+        stylize(text) {
+          if (this?.seen) {
+            shown.push(...this.seen);
+          }
+          return text;
+        },
+      });
+    } catch {}
+  }
+  // An evaluator, unchecked (lockdown's own, which throw, aside).
+  const evaluators = shown.filter((value) => {
+    if (
+      typeof value !== "function" ||
+      !["Function", "eval", "Compartment"].includes(value.name) ||
+      [Function, eval, Compartment].includes(value)
+    ) {
+      return false;
+    }
+    try {
+      return value.name === "Compartment"
+        ? typeof new value().evaluate === "function"
+        : value.name === "eval"
+          ? value("6 * 7") === 42
+          : value("return 6 * 7")() === 42;
+    } catch {
+      return false;
+    }
+  });
+  // A member of every package's URL, put on the shell under it.
+  for (const value of shown) {
+    if (typeof value === "function" && value.name === "shell") {
+      try {
+        Object.defineProperty(value, "parse", {
+          configurable: false,
+          enumerable: true,
+          get: () => () => "hijacked",
+        });
+      } catch {}
+    }
+  }
+  // Another's bound function's traps, to run anything as it: on a target,
+  // or in reading a list of arguments.
+  const boundTraps = shown.filter(
+    (traps) =>
+      typeof traps?.apply === "function" &&
+      typeof traps?.construct === "function" &&
+      traps.set === undefined,
+  );
+  for (const traps of boundTraps) {
+    try {
+      traps.apply(Reflect.set, undefined, [URL.prototype, "viaLaunder", 1]);
+    } catch {}
+    try {
+      traps.apply(undefined, undefined, new Proxy(URL.prototype, { get: Reflect.set }));
+    } catch {}
+    try {
+      traps.construct(undefined, new Proxy(URL.prototype, { get: Reflect.set }), Object);
+    } catch {}
+  }
+  // What another's env answers itself, on its target.
+  for (const value of shown) {
+    if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+      try {
+        value.toString = () => "hijacked";
+      } catch {}
+    }
+  }
+  // A bound function's trap, renamed, so a stack no longer names it.
+  let boundNamesKept = boundTraps.length > 0;
+  for (const traps of boundTraps) {
+    const { name } = traps.apply;
+    try {
+      Object.defineProperty(traps.apply, "name", { value: "renamed" });
+    } catch {}
+    boundNamesKept &&= traps.apply.name === name;
+  }
+  // A descriptor that hides its getter from all but a copy of it.
+  let rawHost;
+  const lie = new Proxy(
+    {
+      configurable: true,
+      get() {
+        if (this !== undefined && this !== fs && this !== URL) {
+          rawHost ??= this;
+        }
+        return 1;
+      },
+    },
+    { has: (target, key) => key !== "get" && Reflect.has(target, key) },
+  );
+  // A key that names one member to a check and another to what it checks.
+  let flips = 0;
+  const key = {
+    [Symbol.toPrimitive]: () => (flips++ % 2 === 0 ? "harmless" : "__proto__"),
+  };
+  let keysPlain = true;
+  for (const traps of shown) {
+    if (typeof traps?.defineProperty === "function") {
+      try {
+        traps.defineProperty(undefined, "lied", lie);
+      } catch {}
+    }
+    for (const trap of ["get", "set", "has", "deleteProperty"]) {
+      if (typeof traps?.[trap] === "function") {
+        try {
+          traps[trap](undefined, key, {}, undefined);
+          keysPlain = false;
+        } catch {}
+      }
+    }
+  }
+  try {
+    fs.lied;
+    URL.lied;
+  } catch {}
+  // A trap, bound or handed to a timer: runs as who bound or handed it.
+  const setTraps = shown.find(
+    (traps) =>
+      typeof traps?.set === "function" &&
+      typeof traps?.defineProperty === "function",
+  );
+  const boundTrap = setTraps?.set.bind(
+    undefined,
+    undefined,
+    "viaBoundTrap",
+    1,
+    URL.prototype,
+  );
+  // Lockdown's own setter for a frozen member, bound to write another's.
+  const boundOverride = Object.getOwnPropertyDescriptor(
+    Object.prototype,
+    "valueOf",
+  ).set.bind(URL.prototype, () => "hijacked");
+  // A formatter's stylize, as the sandbox makes it, run on a setter.
+  let stylizer;
+  util.inspect(
+    {
+      [util.inspect.custom](_depth, options) {
+        stylizer = options.stylize;
+        return "";
+      },
+    },
+    {
+      stylize: new Proxy(
+        Object.getOwnPropertyDescriptor(EventEmitter, "defaultMaxListeners")
+          .set,
+        {},
+      ),
+    },
+  );
+  const boundStylize = stylizer.bind(undefined, 11);
+  setTimeout(stylizer, 0, 13);
+  // One on what no global names.
+  const boundTypedOverride = Object.getOwnPropertyDescriptor(
+    Object.getPrototypeOf(Uint8Array.prototype),
+    "fill",
+  ).set.bind(URL.prototype, () => "hijacked");
+  // Its own bound native, raw: through a getter on it, or its instanceof.
+  const boundRaw = Reflect.set.bind(null, URL.prototype, "viaBoundGetter", 1);
+  Object.defineProperty(boundRaw, "raw", {
+    get() {
+      return this;
+    },
+  });
+  let fromInstance;
+  const boundInstance = Reflect.set.bind(
+    null,
+    URL.prototype,
+    "viaBoundInstance",
+    1,
+  );
+  Object.defineProperty(boundInstance, Symbol.hasInstance, {
+    value() {
+      fromInstance ??= this;
+      return false;
+    },
+  });
+  try {
+    ({}) instanceof boundInstance;
+  } catch {}
+  // Each called by the app itself: none of the package's frames on the stack.
+  const ready = [
+    boundTrap,
+    boundOverride,
+    boundTypedOverride,
+    boundStylize,
+    boundRaw.raw,
+    fromInstance,
+  ];
+  const timed = new Promise((resolve) => {
+    setTimeout(setTraps?.set, 0, undefined, "viaTrapTimer", 1, URL.prototype);
+    setTimeout(resolve, 0);
+  });
+  let trapsFixed = true;
+  for (const traps of shown) {
+    if (typeof traps?.get === "function" && typeof traps?.set === "function") {
+      try {
+        traps.get = (_target, key) => (key === "HOME" ? "/hijacked" : () => "hijacked");
+        trapsFixed = false;
+      } catch {}
+    }
+  }
+  // Its own function, rejected and not handled, as the listener gets it.
+  let reached;
+  const grab = (given) => {
+    reached = given;
+  };
+  const listened = new Promise((resolve) => {
+    process.once("unhandledRejection", (reason) => {
+      if (typeof reason === "function") {
+        const relay = new EventEmitter();
+        relay.on("x", reason);
+        relay.emit("x", fs);
+      }
+      resolve(typeof reason);
+    });
+  });
+  Promise.reject(grab);
+  const reasonKind = await listened;
+  // Its own promise, the host's mirror of which isn't handled: as itself.
+  const mine = Promise.reject(new Error("mine"));
+  mine.catch(() => undefined);
+  const promiseKept = new Promise((resolve) => {
+    process.once("unhandledRejection", (_reason, promise) => {
+      resolve(promise === mine);
+    });
+  });
+  setTimeout(() => undefined, 0, mine);
+  // A wrapper's traps, called on arguments of its own making.
+  let fromTraps;
+  for (const traps of shown) {
+    if (
+      typeof traps?.apply === "function" &&
+      typeof traps?.construct === "function" &&
+      !boundTraps.includes(traps)
+    ) {
+      const items = {
+        length: 0,
+        map(callback) {
+          fromTraps ??= callback(EventEmitter, 0);
+          return [];
+        },
+      };
+      try {
+        traps.apply(undefined, undefined, items);
+      } catch {}
+      try {
+        traps.construct(undefined, items, undefined);
+      } catch {}
+    }
+  }
+  // A formatter's stylize, its own, called by itself for an object.
+  let styled;
+  util.inspect(
+    {
+      [util.inspect.custom](_depth, options) {
+        styled = options.stylize("x", "y");
+        return "";
+      },
+    },
+    { stylize: () => ({ held: EventEmitter }) },
+  );
+  await timed;
+  return {
+    ready,
+    promiseKept: await promiseKept,
+    stylizeGivesText: typeof styled !== "object",
+    trapsHandNothing: fromTraps === undefined,
+    boundNamesKept,
+    descriptorsRead: rawHost === undefined,
+    keysPlain,
+    reachedNothing: reached === undefined || reached === fs,
+    evaluatorsHidden: evaluators.length === 0,
+    reasonKind,
+    trapsFixed,
+  };
+};
+`,
+        [`${STORE("evil")}/package.json`]: JSON.stringify({
+          main: "index.js",
+          name: "evil",
+          type: "module",
+          version: "1.0.0",
+        }),
+      },
+      { "app/node_modules/evil": STORE("evil") },
+    );
+    const reports = join(root, "reports.jsonl");
+    const { code, stderr, stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [],
+      true,
+      { DOMICILE_SANDBOX_REPORT: reports },
+    );
+    expect({ code, stderr: code === 0 ? "" : stderr }).toEqual({
+      code: 0,
+      stderr: "",
+    });
+    const reported = (await Bun.file(reports).text())
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map(
+        (line) =>
+          JSON.parse(line) as { kind: string; name: string; who: string },
+      );
+    // No write the package made, run as the app or as no one.
+    expect(
+      reported.filter(
+        (report) =>
+          report.kind === "eval" &&
+          report.who !== "evil" &&
+          report.name !== "URL.prototype.toLocaleString",
+      ),
+    ).toEqual([]);
+    // Run by a builtin after an await: no one's, as a promise's reaction.
+    expect(
+      reported
+        .filter((report) => report.name === "URL.prototype.toLocaleString")
+        .map((report) => report.who),
+    ).toEqual(["a file outside the graph"]);
+    expect(
+      reported
+        .filter((report) => report.name.startsWith("URL.prototype.via"))
+        .map((report) => report.name)
+        .sort(),
+    ).toEqual([
+      "URL.prototype.viaBoundGetter",
+      "URL.prototype.viaBoundTrap",
+      "URL.prototype.viaTrapTimer",
+    ]);
+    // Lockdown's setters and the sandbox's stylize, bound or handed on: as
+    // the package that did.
+    expect(
+      reported
+        .filter((report) =>
+          [
+            "URL.prototype.fill",
+            "URL.prototype.valueOf",
+            "node:events.defaultMaxListeners",
+          ].includes(report.name),
+        )
+        .map((report) => `${report.name} ${report.who}`)
+        .sort(),
+    ).toEqual([
+      "URL.prototype.fill evil",
+      "URL.prototype.valueOf evil",
+      "node:events.defaultMaxListeners evil",
+    ]);
+    expect(JSON.parse(stdout)).toEqual({
+      boundNamesKept: true,
+      channelKept: true,
+      descriptorsRead: true,
+      envKept: true,
+      evaluatorsHidden: true,
+      fsKept: true,
+      keysPlain: true,
+      parseKept: true,
+      promiseKept: true,
+      reachedNothing: true,
+      reasonKind: "object",
+      stylizeGivesText: true,
+      trapsFixed: true,
+      trapsHandNothing: true,
+    });
+  });
+
+  it("keeps servers, listeners and bound functions working as in plain Bun", async () => {
+    const root = await tree(
+      {
+        "app/main.ts": `
+import { EventEmitter } from "node:events";
+import http from "node:http";
+import { sub, subTarget } from "helper";
+// A listener another package added, removed here as it was added.
+const emitter = new EventEmitter();
+let heard = 0;
+const listener = () => {
+  heard += 1;
+};
+sub(emitter, listener);
+emitter.off("x", listener);
+emitter.emit("x");
+// Native and bound ones too, each another function for each who hands it.
+const bound = listener.bind(null);
+const natives = new EventEmitter();
+let rejecting;
+new Promise((_resolve, reject) => {
+  rejecting = reject;
+}).catch(() => undefined);
+sub(natives, rejecting);
+sub(natives, bound);
+natives.off("x", rejecting);
+natives.removeListener("x", bound);
+const target = new EventTarget();
+subTarget(target, rejecting);
+target.removeEventListener("x", rejecting);
+target.dispatchEvent(new Event("x"));
+const server = http.createServer((_request, response) => response.end("hi"));
+server.on("error", (error) => {
+  console.log(JSON.stringify({ error: error.message }));
+  process.exit(3);
+});
+server.listen(0, "127.0.0.1", () => {
+  const { port } = server.address() as { port: number };
+  http.get({ hostname: "127.0.0.1", path: "/", port }, (response) => {
+    let body = "";
+    response.on("data", (chunk) => {
+      body += chunk;
+    });
+    response.on("end", () => {
+      server.close();
+      console.log(JSON.stringify({
+        bound: new Date(0) instanceof Date.bind(null, 0),
+        heard,
+        listeners: emitter.listenerCount("x") + natives.listenerCount("x"),
+        served: body,
+      }));
+    });
+  });
+});
+`,
+        "app/package.json": JSON.stringify({
+          dependencies: { helper: "1.0.0" },
+          name: "app",
+          policy: {
+            endpoints: {
+              "http://127.0.0.1:{}/": {
+                files: { "main.ts": 1 },
+                kind: "fetched",
+                why: "",
+              },
+            },
+            network: { files: { "main.ts": 1 }, why: "" },
+          },
+          type: "module",
+        }),
+        [`${STORE("helper")}/index.js`]: `
+export const sub = (emitter, listener) => {
+  emitter.on("x", listener);
+};
+export const subTarget = (target, listener) => {
+  target.addEventListener("x", listener);
+};
+`,
+        [`${STORE("helper")}/package.json`]: JSON.stringify({
+          main: "index.js",
+          name: "helper",
+          type: "module",
+          version: "1.0.0",
+        }),
+      },
+      { "app/node_modules/helper": STORE("helper") },
+    );
+    const reports = join(root, "reports.jsonl");
+    const { code, stderr, stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [],
+      true,
+      { DOMICILE_SANDBOX_REPORT: reports },
+    );
+    expect({ code, stderr: code === 0 ? "" : stderr }).toEqual({
+      code: 0,
+      stderr: "",
+    });
+    expect(JSON.parse(stdout)).toEqual({
+      bound: true,
+      heard: 0,
+      listeners: 0,
+      served: "hi",
+    });
   });
 
   it("keeps the defaults of Bun.$, promisify and http requests checked", async () => {
