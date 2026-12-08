@@ -90,7 +90,7 @@ pub(super) fn described(tool: Browser) -> (&'static str, Value, Vec<&'static str
             vec![],
         ),
         Browser::Find => (
-            "Find the elements of a browser window's page, or one of its views, whose words hold those of `query`, once it stops loading: up to 20, those holding the most of its words first, each a line with its role, a little of its text and the ref the other browser tools take. Far smaller than browser_snapshot or browser_text: use it to find one fact, link or field on a long page, such as a date in an article or a button to click.",
+            "Find the elements of a browser window's page, or one of its views, whose words hold any of `query`'s, once it stops loading: up to 20, those holding the most of its words first, each a line with its role, a little of its text and the ref the other browser tools take. Far smaller than browser_snapshot or browser_text: use it to find one fact, link or field on a long page, such as a date in an article or a button to click.",
             json!({
                 "window": window,
                 "view": view.clone(),
@@ -624,9 +624,12 @@ fn found_in<D: FnMut(&[String]) -> io::Result<Ran>>(
             Err(why) => return Ok(Err(why)),
         }
     } else {
-        page.title = tree["nodes"][0]["name"]["value"]
-            .as_str()
-            .map(str::to_string);
+        // A view's title is no window's.
+        if page.view.is_none() {
+            page.title = tree["nodes"][0]["name"]["value"]
+                .as_str()
+                .map(str::to_string);
+        }
         PrivateMarks::default()
     };
     let prefix = page
@@ -639,11 +642,21 @@ fn found_in<D: FnMut(&[String]) -> io::Result<Ran>>(
 /// The elements of Accessibility.getFullAXTree's nodes whose name or value
 /// holds any of `query`'s words, whatever their case: a line for each, up to
 /// [`MOST_FOUND`], those holding the most words first, then those holding
-/// the whole query, then in the page's order. A text is found as the element
+/// the whole query, then in the page's order. A query's words under 3
+/// characters are left out when it has a longer one. A text is found as the element
 /// it is in, which a ref can click. Nothing of a private window is found.
 fn found(tree: &Value, query: &str, prefix: &str, marks: &PrivateMarks) -> String {
-    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-    let whole_query = words.join(" ");
+    let all: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let whole_query = all.join(" ");
+    // A word under 3 characters, such as "in", is within too many others to
+    // find by, unless the query has no longer one.
+    let words: Vec<String> = match all.iter().any(|word| word.chars().count() >= 3) {
+        true => all
+            .into_iter()
+            .filter(|word| word.chars().count() >= 3)
+            .collect(),
+        false => all,
+    };
     let nodes: Vec<&Value> = tree["nodes"]
         .as_array()
         .map_or(Vec::new(), |nodes| nodes.iter().collect());
@@ -662,6 +675,30 @@ fn found(tree: &Value, query: &str, prefix: &str, marks: &PrivateMarks) -> Strin
             }
         }
     }
+    // What the page shows, as a snapshot lists it: nothing within an element
+    // of a private window, which also keeps the elements a text is found as
+    // out of one.
+    let mut shown: HashSet<&str> = HashSet::new();
+    let mut unvisited: Vec<&Value> = nodes.first().copied().into_iter().collect();
+    while let Some(node) = unvisited.pop() {
+        if node["backendDOMNodeId"]
+            .as_u64()
+            .is_some_and(|element| marks.nodes.contains(&element))
+        {
+            continue;
+        }
+        let Some(id) = node["nodeId"].as_str() else {
+            continue;
+        };
+        if !shown.insert(id) {
+            continue;
+        }
+        for child in node["childIds"].as_array().into_iter().flatten() {
+            if let Some(child) = child.as_str().and_then(|id| by_id.get(id)) {
+                unvisited.push(child);
+            }
+        }
+    }
     // Each element found: its best score, its place in the page, and the
     // line that says it.
     let mut found: HashMap<u64, ((usize, bool), usize, String)> = HashMap::new();
@@ -670,10 +707,7 @@ fn found(tree: &Value, query: &str, prefix: &str, marks: &PrivateMarks) -> Strin
         if node["ignored"].as_bool().unwrap_or(false) || role == "InlineTextBox" {
             continue;
         }
-        if node["backendDOMNodeId"]
-            .as_u64()
-            .is_some_and(|element| marks.nodes.contains(&element))
-        {
+        if !node["nodeId"].as_str().is_some_and(|id| shown.contains(id)) {
             continue;
         }
         let name = node["name"]["value"].as_str().unwrap_or("");
@@ -687,7 +721,7 @@ fn found(tree: &Value, query: &str, prefix: &str, marks: &PrivateMarks) -> Strin
         if said == HIDDEN {
             continue;
         }
-        let lower = said.to_lowercase();
+        let (lower, _) = lowered(&said);
         let matched = words
             .iter()
             .filter(|word| lower.contains(word.as_str()))
@@ -695,7 +729,8 @@ fn found(tree: &Value, query: &str, prefix: &str, marks: &PrivateMarks) -> Strin
         if matched == 0 {
             continue;
         }
-        let score = (matched, lower.contains(&whole_query));
+        let spaced = lower.split_whitespace().collect::<Vec<_>>().join(" ");
+        let score = (matched, spaced.contains(&whole_query));
         // A text is found as the nearest element it is in that the page
         // doesn't leave out.
         let mut element = *node;
@@ -719,10 +754,7 @@ fn found(tree: &Value, query: &str, prefix: &str, marks: &PrivateMarks) -> Strin
             continue;
         }
         let role = element["role"]["value"].as_str().unwrap_or("");
-        let line = format!(
-            "- {role} {:?} [ref={prefix}{id}]\n",
-            around(&said, &lower, &words)
-        );
+        let line = format!("- {role} {:?} [ref={prefix}{id}]\n", around(&said, &words));
         let place = found.get(&id).map_or(place, |(_, first, _)| *first);
         found.insert(id, (score, place, line));
     }
@@ -747,23 +779,33 @@ fn found(tree: &Value, query: &str, prefix: &str, marks: &PrivateMarks) -> Strin
     lines
 }
 
+/// `said` in lower case, and for each of its bytes the place in `said` of
+/// the character it lowers, which may be longer or shorter in bytes.
+fn lowered(said: &str) -> (String, Vec<usize>) {
+    let mut lower = String::with_capacity(said.len());
+    let mut places = Vec::with_capacity(said.len());
+    for (place, character) in said.chars().enumerate() {
+        for lowered in character.to_lowercase() {
+            lower.push(lowered);
+            places.extend(std::iter::repeat_n(place, lowered.len_utf8()));
+        }
+    }
+    (lower, places)
+}
+
 /// Up to [`LONGEST`] characters of `said` around the first of `words` it
-/// holds, as `lower`, its lower case, finds it, marked … where cut.
-fn around(said: &str, lower: &str, words: &[String]) -> String {
+/// holds whatever their case, marked … where cut.
+fn around(said: &str, words: &[String]) -> String {
     let count = said.chars().count();
     if count <= LONGEST {
         return said.to_string();
     }
-    // Lower case is as long as the text in most scripts; where it isn't, a
-    // place in one is no place in the other, so take the start.
-    let at = match lower.len() == said.len() {
-        true => words
-            .iter()
-            .filter_map(|word| lower.find(word.as_str()))
-            .min()
-            .map_or(0, |at| said[..at].chars().count()),
-        false => 0,
-    };
+    let (lower, places) = lowered(said);
+    let at = words
+        .iter()
+        .filter_map(|word| lower.find(word.as_str()))
+        .min()
+        .map_or(0, |at| places[at]);
     let start = at.saturating_sub(LONGEST / 4).min(count - LONGEST);
     let shown: String = said.chars().skip(start).take(LONGEST).collect();
     format!(

@@ -3631,6 +3631,97 @@ fn browser_find_answers_twenty_and_says_how_many_more_hold_its_words() {
 }
 
 #[test]
+fn browser_find_finds_a_fields_value_and_reads_a_view_with_its_refs() {
+    let chat = json!({"nodes": [
+        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "name": {"value": "Claude"}, "childIds": ["2"], "backendDOMNodeId": 1},
+        {"nodeId": "2", "ignored": false, "role": {"value": "textbox"}, "name": {"value": "Message"}, "value": {"value": "Plan the release"}, "childIds": [], "backendDOMNodeId": 12}
+    ]});
+    let mut ran = Vec::new();
+    let replies = served(
+        &[call(
+            "browser_find",
+            json!({"window": "w1", "view": "9", "query": "release"}),
+        )],
+        electron_window(
+            &[
+                ("Domicile.loading", json!({"loading": false})),
+                ("Accessibility.getFullAXTree", chat),
+            ],
+            &mut ran,
+        ),
+    );
+    assert_eq!(replies[0]["result"]["isError"], false, "{replies:?}");
+    assert_eq!(
+        replies[0]["result"]["content"][0]["text"],
+        "- textbox \"Message: Plan the release\" [ref=9:12]\n"
+    );
+    assert!(
+        ran.iter().all(|(view, _, _)| view.as_deref() == Some("9")),
+        "{ran:?}"
+    );
+}
+
+#[test]
+fn browser_find_leaves_out_a_querys_short_words_beside_longer_ones() {
+    let replies = served(
+        &[call(
+            "browser_find",
+            json!({"window": "w1", "query": "sign in"}),
+        )],
+        page(
+            &[
+                ("Domicile.loading", json!({"loading": false})),
+                (
+                    "Accessibility.getFullAXTree",
+                    json!({"nodes": [
+                        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "childIds": ["2", "3"], "backendDOMNodeId": 1},
+                        {"nodeId": "2", "ignored": false, "role": {"value": "link"}, "name": {"value": "Main menu"}, "childIds": [], "backendDOMNodeId": 2},
+                        {"nodeId": "3", "ignored": false, "role": {"value": "button"}, "name": {"value": "Sign in"}, "childIds": [], "backendDOMNodeId": 3}
+                    ]}),
+                ),
+            ],
+            &mut Vec::new(),
+        ),
+    );
+    assert_eq!(
+        replies[0]["result"]["content"][0]["text"],
+        "- button \"Sign in\" [ref=3]\n"
+    );
+}
+
+#[test]
+fn browser_find_shows_a_long_text_whose_lower_case_is_another_length_around_its_words() {
+    // The Kelvin sign lowers to a k a third its length; Ⱥ to one half again
+    // longer.
+    let long = format!(
+        "\u{212A} {} first release {} \u{023A}\u{023A}",
+        "a".repeat(300),
+        "b".repeat(300)
+    );
+    let replies = served(
+        &[call(
+            "browser_find",
+            json!({"window": "w1", "query": "release"}),
+        )],
+        page(
+            &[
+                ("Domicile.loading", json!({"loading": false})),
+                (
+                    "Accessibility.getFullAXTree",
+                    json!({"nodes": [
+                        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "childIds": ["2"], "backendDOMNodeId": 1},
+                        {"nodeId": "2", "ignored": false, "role": {"value": "paragraph"}, "name": {"value": long}, "childIds": [], "backendDOMNodeId": 2}
+                    ]}),
+                ),
+            ],
+            &mut Vec::new(),
+        ),
+    );
+    let text = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("first release"), "{text}");
+}
+
+#[test]
 fn browser_find_says_when_nothing_holds_its_words() {
     let replies = served(
         &[call(
@@ -3671,15 +3762,17 @@ fn browser_find_in_the_shell_finds_nothing_of_a_private_window() {
         {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "name": {"value": "Domicile"}, "childIds": ["2", "4"], "backendDOMNodeId": 1},
         {"nodeId": "2", "ignored": false, "role": {"value": "tab"}, "name": {"value": "Search help"}, "childIds": ["3"], "backendDOMNodeId": 2},
         {"nodeId": "3", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "Search help"}, "childIds": [], "backendDOMNodeId": 3},
-        // A private window's tab, named by its title, which is marked.
-        {"nodeId": "4", "ignored": false, "role": {"value": "tab"}, "name": {"value": "my search - Google Search"}, "childIds": ["5"], "backendDOMNodeId": 4},
-        {"nodeId": "5", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "my search - Google Search"}, "childIds": [], "backendDOMNodeId": 5}
+        // A private window's tab, marked, named by its title.
+        {"nodeId": "4", "ignored": false, "role": {"value": "tab"}, "name": {"value": "my search - Google Search"}, "childIds": ["5", "6"], "backendDOMNodeId": 4},
+        {"nodeId": "5", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "my search - Google Search"}, "childIds": [], "backendDOMNodeId": 5},
+        // Its title cut short by a style's ::after, which no DOM node holds.
+        {"nodeId": "6", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "my search - Goo…"}, "childIds": []}
     ]});
     let snapshot = json!({
         "documents": [{"nodes": {
-            "parentIndex": [-1, 0, 1, 0, 3, 4],
-            "backendNodeId": [1, 2, 3, 4, 7, 5],
-            "attributes": [[], [], [], [], [0, 1], []]
+            "parentIndex": [-1, 0, 1, 0, 3],
+            "backendNodeId": [1, 2, 3, 4, 5],
+            "attributes": [[], [], [], [0, 1], []]
         }}],
         "strings": ["data-domicile-private", ""]
     });
