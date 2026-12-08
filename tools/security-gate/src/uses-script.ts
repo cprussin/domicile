@@ -3174,6 +3174,7 @@ export const scriptUses = (
     const fromObject = (
       object: Node | undefined,
       setTo: (value: Node | undefined) => Node | undefined,
+      loadsWith = setTo,
     ) => {
       const bare = unwrap(object);
       if (isOwnLiteral(target)) {
@@ -3195,32 +3196,74 @@ export const scriptUses = (
             ? stringOf(key)
             : (stringField(key, "name") ?? stringOf(key));
         // A getter is called, and what it returns is stored.
-        const value =
-          property.kind === "get" ? undefined : setTo(child(property, "value"));
+        const stored = (to: typeof setTo) =>
+          property.kind === "get" ? undefined : to(child(property, "value"));
+        // `{ a: img[k] }`: a method by a key the reader can't pin, stored.
+        flows(node, stored(setTo));
         storeOnto(
           node.start,
           target,
           name === undefined ? undefined : `.${name}`,
-          value,
+          stored(setTo),
         );
         const kind = loadsBy(target, name, key);
-        if (kind !== undefined && !pinned(kind, value)) {
+        if (kind !== undefined && !pinned(kind, stored(loadsWith))) {
           network();
         }
       }
     };
-    const descriptorValue = (descriptor: Node | undefined) => {
+    /**
+     * The node a descriptor literal sets its `name` member to: the last one
+     * written. `null` when the reader can't tell (not a literal, a spread, a
+     * key it can't pin, or an accessor of the descriptor's own, which
+     * `defineProperty` calls); `undefined` when it sets none.
+     */
+    const descriptorMember = (
+      descriptor: Node | undefined,
+      name: string,
+    ): Node | null | undefined => {
       const bare = unwrap(descriptor);
-      return bare?.type === "ObjectExpression"
-        ? child(
-            children(bare, "properties").find(
-              (property) =>
-                property?.type === "Property" &&
-                property.computed !== true &&
-                stringField(child(property, "key"), "name") === "value",
-            ),
-            "value",
-          )
+      if (bare?.type !== "ObjectExpression") {
+        return null;
+      }
+      let found: Node | undefined;
+      for (const property of children(bare, "properties")) {
+        const key = child(property, "key");
+        const keyName =
+          property?.computed === true
+            ? stringOf(key)
+            : (stringField(key, "name") ?? stringOf(key));
+        if (property?.type !== "Property" || keyName === undefined) {
+          return null;
+        } else if (keyName === name) {
+          if (property.kind !== "init") {
+            return null;
+          }
+          found = child(property, "value");
+        }
+      }
+      return found;
+    };
+    /** The value a descriptor sets, if the reader can tell. */
+    const descriptorValue = (descriptor: Node | undefined) =>
+      descriptorMember(descriptor, "value") ?? undefined;
+    /**
+     * What reading the member a descriptor defines gives, if the reader can
+     * tell: its value, or what its getter returns when that is an arrow with
+     * an expression body (`get: () => +size`).
+     */
+    const descriptorRead = (descriptor: Node | undefined) => {
+      const value = descriptorMember(descriptor, "value");
+      const getter = descriptorMember(descriptor, "get");
+      if (value === null || getter === null) {
+        return undefined;
+      } else if (value !== undefined) {
+        return value;
+      }
+      const bare = unwrap(getter);
+      return bare?.type === "ArrowFunctionExpression" &&
+        bare.expression === true
+        ? child(bare, "body")
         : undefined;
     };
     if (named === "Object.assign") {
@@ -3228,17 +3271,21 @@ export const scriptUses = (
         fromObject(source, (value) => value);
       }
     } else if (named === "Object.defineProperties") {
-      fromObject(rest[0], descriptorValue);
+      fromObject(rest[0], descriptorRead, descriptorValue);
     } else {
       const kind = loadsBy(target, stringOf(rest[0]), rest[0]);
       const value =
         named === "Reflect.set" ? rest[1] : descriptorValue(rest[1]);
       const name = stringOf(rest[0]);
+      const read = named === "Reflect.set" ? rest[1] : descriptorRead(rest[1]);
+      // `{ get: () => img[k] }`: a method by a key the reader can't pin,
+      // stored.
+      flows(node, read);
       storeOnto(
         node.start,
         target,
         name === undefined ? undefined : `.${name}`,
-        value,
+        read,
       );
       if (kind !== undefined && !pinned(kind, value)) {
         network();
@@ -4881,6 +4928,7 @@ export const scriptUses = (
             ? holdsSpelling(decodeEntities(stringField(node, "value") ?? ""))
             : spellsTrap(nameOf(node))) &&
           !isConstructorKey(place) &&
+          !(isLocal(node) && readsOnly(node, place)) &&
           !(
             place.parent?.type === "MemberExpression" &&
             place.key === "property" &&
@@ -5318,6 +5366,47 @@ const isChanged = ({ grand, key, parent }: Place): boolean => {
       return false;
   }
 };
+
+/**
+ * Whether the name at `place` only reads a value: `p === null`, `m.get(p)`.
+ * For one of the file's own bindings, the name counts where it is bound; a
+ * read never makes it a string (`fn.name`, a key, an export's name). Only the
+ * places listed in `READS` are reads: anything else (a shorthand property, an
+ * export, a TS parameter property, enum or namespace) counts. A global's
+ * name counts wherever it is read (`constructor` is the global object's).
+ */
+const readsOnly = (node: Node, place: Place): boolean =>
+  node.type === "Identifier" &&
+  place.parent !== undefined &&
+  READS.get(place.parent.type)?.has(place.key) === true &&
+  !(place.parent.type === "Property" && place.parent.shorthand === true) &&
+  !isChanged(place);
+
+/** Where a name, by its parent's type and its key there, only reads a value. */
+const READS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
+  Object.entries({
+    ArrayExpression: ["elements"],
+    AssignmentExpression: ["right"],
+    AwaitExpression: ["argument"],
+    BinaryExpression: ["left", "right"],
+    CallExpression: ["arguments", "callee"],
+    ConditionalExpression: ["alternate", "consequent", "test"],
+    ExpressionStatement: ["expression"],
+    IfStatement: ["test"],
+    LogicalExpression: ["left", "right"],
+    MemberExpression: ["object"],
+    NewExpression: ["arguments", "callee"],
+    ParenthesizedExpression: ["expression"],
+    Property: ["value"],
+    ReturnStatement: ["argument"],
+    TSAsExpression: ["expression"],
+    TSNonNullExpression: ["expression"],
+    TSSatisfiesExpression: ["expression"],
+    UnaryExpression: ["argument"],
+    VariableDeclarator: ["init"],
+    WhileStatement: ["test"],
+  }).map(([type, keys]) => [type, new Set(keys)]),
+);
 
 /**
  * Whether a name or literal at `place` is a class's own constructor's key,

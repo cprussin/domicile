@@ -1178,6 +1178,47 @@ describe(scriptUses, () => {
     ).toEqual(Array.from({ length: 10 }, () => "network"));
   });
 
+  it("reads a descriptor's last value, and none from a key it can't pin or an accessor of its own", () => {
+    expect(
+      read(
+        [
+          'Object.defineProperty(img, "a", { value: 1, value: pick(img, k) }); img.a("src", u);',
+          'Object.defineProperty(img, "b", { value: 1, ["val" + "ue"]: pick(img, k) }); img.b("src", u);',
+          'Object.defineProperty(img, "c", { get value() { return pick(img, k); } }); img.c("src", u);',
+          'Object.defineProperty(img, "d", { get: () => 1, get: () => pick(img, k) }); img.d("src", u);',
+          'Object.defineProperty(img, "e", { get: () => { return 1; } }); img.e("src", u);',
+        ].join("\n"),
+      ),
+    ).toEqual(Array.from({ length: 5 }, () => "network"));
+  });
+
+  it("reads a method by a key it can't pin stored by a write through Object or Reflect", () => {
+    expect(
+      read(
+        [
+          'Object.defineProperty(img, "a", { get: () => img[k] }); img.a("src", u);',
+          'Object.defineProperties(img, { b: { get: () => img[k] } }); img.b("src", u);',
+          'Reflect.defineProperty(img, "c", { get: () => (0, img[k]) }); img.c("src", u);',
+          'Object.defineProperty(img, "d", { value: img[k] }); img.d("src", u);',
+          'Object.assign(img, { e: img[k] }); img.e("src", u);',
+          'Reflect.set(img, "f", img[k]); img.f("src", u);',
+        ].join("\n"),
+      ),
+    ).toEqual(Array.from({ length: 6 }, () => "network"));
+  });
+
+  it("reads what a getter that is an arrow returns as what it stores", () => {
+    expect(
+      read(
+        [
+          "let size = 1;",
+          'Object.defineProperty(img, "a", { get: () => +size, set: (to) => { size = +to; } }); img.a("src", u);',
+          'Object.defineProperties(img, { b: { get: () => size + 1 } }); img.b("src", u);',
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+  });
+
   it("reads SVG animation values and attribute nodes", () => {
     expect(
       read(
@@ -1971,6 +2012,38 @@ describe(scriptUses, () => {
         ['import "./t";', "const o = { m() { return this; } };"].join("\n"),
       ),
     ).toEqual([]);
+  });
+
+  it("counts a trap name of the file's own where it is bound, not where it is read", () => {
+    expect(
+      read(
+        [
+          "export {};",
+          "const m = new Map();",
+          "const f = (prototype: object) => m.get(prototype) === prototype;",
+          "export class P { constructor(public caller: Function) {} }",
+          "export enum getPrototypeOf { a }",
+          "namespace constructor { export const a = 1; }",
+          "export const k = constructor.a;",
+          "const __proto__ = 1;",
+          "enum E { __proto__ = 2 }",
+          "export * as caller from './x';",
+          "const o = { __proto__ };",
+        ].join("\n"),
+        "a.ts",
+      ),
+    ).toEqual([
+      "eval (prototype: object) => m.get(prototype) === prototype",
+      "eval public caller: Function",
+      "eval enum getPrototypeOf { a }",
+      "eval namespace constructor { export const a = 1; }",
+      "eval __proto__ = 1",
+      "eval __proto__ = 2",
+      "eval export * as caller from './x';",
+      // A shorthand's key and value, each the name.
+      "eval __proto__",
+      "eval __proto__",
+    ]);
   });
 
   it("reads constructor or caller spelled as a name, a regex or JSX as code", () => {
