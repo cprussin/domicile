@@ -1,6 +1,6 @@
 {
   "catalog": {
-    "@babel/parser": "~7.28.3",
+    "@babel/parser": "~8.1.0",
     "@base-ui/react": "^1.9.0",
     "@biomejs/biome": "^2.6.8",
     "@changesets/cli": "^3.0.3",
@@ -12,9 +12,9 @@
     "@pandacss/preset-base": "^2.6.0",
     "@pandacss/preset-panda": "^2.6.0",
     "@phosphor-icons/react": "^2.1.10",
-    "@storybook/addon-docs": "^10.6.7",
-    "@storybook/addon-themes": "^10.6.7",
-    "@storybook/react-vite": "^10.6.7",
+    "@storybook/addon-docs": "^11.0.0",
+    "@storybook/addon-themes": "^11.0.0",
+    "@storybook/react-vite": "^11.0.0",
     "@tailwindcss/browser": "^4.3.5",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
