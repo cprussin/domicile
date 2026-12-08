@@ -2201,6 +2201,40 @@ fn stop_using_desktop_before_any_use_asks_nothing() {
 }
 
 #[test]
+fn what_an_agent_read_of_a_view_is_listed_with_its_windows_title() {
+    let (grant, did) = reaching(two_windows());
+    let mut grant = Some(grant);
+    served_letting(
+        &[
+            call(
+                "browser_find",
+                json!({"window": "w1", "view": "9", "query": "send"}),
+            ),
+            call("browser_text", json!({"window": "w1", "view": "9"})),
+        ],
+        |args| match args[0].as_str() {
+            "devtools" => printed(&format!(
+                "{}\n",
+                match method_of(args) {
+                    "Domicile.loading" => json!({"loading": false}),
+                    "Accessibility.getFullAXTree" => json!({"nodes": [
+                        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "name": {"value": "Chat"}, "childIds": [], "backendDOMNodeId": 1}
+                    ]}),
+                    "DOMSnapshot.captureSnapshot" => laid_out(&[(1, "block")]),
+                    method => unasked(method),
+                }
+            )),
+            _ => printed(""),
+        },
+        move |_| Ok(grant.take().expect("asked once")),
+    );
+    assert_eq!(
+        *did.borrow(),
+        ["Searched Pull requests", "Read Pull requests"]
+    );
+}
+
+#[test]
 fn what_an_agent_did_is_listed_with_the_windows_title_and_never_what_it_typed() {
     let (grant, did) = reaching(two_windows());
     let mut grant = Some(grant);
@@ -3719,6 +3753,61 @@ fn browser_find_shows_a_long_text_whose_lower_case_is_another_length_around_its_
     );
     let text = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
     assert!(text.contains("first release"), "{text}");
+}
+
+#[test]
+fn browser_find_finds_a_word_ending_in_sigma_whatever_its_case() {
+    let replies = served(
+        &[
+            call("browser_find", json!({"window": "w1", "query": "ΟΔΟΣ"})),
+            call("browser_find", json!({"window": "w1", "query": "οδος"})),
+        ],
+        page(
+            &[
+                ("Domicile.loading", json!({"loading": false})),
+                (
+                    "Accessibility.getFullAXTree",
+                    json!({"nodes": [
+                        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "childIds": ["2"], "backendDOMNodeId": 1},
+                        {"nodeId": "2", "ignored": false, "role": {"value": "heading"}, "name": {"value": "ΟΔΟΣ ΠΑΝΕΠΙΣΤΗΜΙΟΥ"}, "childIds": [], "backendDOMNodeId": 2}
+                    ]}),
+                ),
+            ],
+            &mut Vec::new(),
+        ),
+    );
+    for reply in &replies {
+        assert_eq!(
+            reply["result"]["content"][0]["text"],
+            "- heading \"ΟΔΟΣ ΠΑΝΕΠΙΣΤΗΜΙΟΥ\" [ref=2]\n"
+        );
+    }
+}
+
+#[test]
+fn browser_find_finds_the_whole_query_across_any_spaces_between_its_words() {
+    let replies = served(
+        &[call(
+            "browser_find",
+            json!({"window": "w1", "query": "release notes"}),
+        )],
+        page(
+            &[
+                ("Domicile.loading", json!({"loading": false})),
+                (
+                    "Accessibility.getFullAXTree",
+                    json!({"nodes": [
+                        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "childIds": ["2", "3"], "backendDOMNodeId": 1},
+                        {"nodeId": "2", "ignored": false, "role": {"value": "button"}, "name": {"value": "Notes on the release"}, "childIds": [], "backendDOMNodeId": 2},
+                        {"nodeId": "3", "ignored": false, "role": {"value": "link"}, "name": {"value": "Release\u{a0}\n notes"}, "childIds": [], "backendDOMNodeId": 3}
+                    ]}),
+                ),
+            ],
+            &mut Vec::new(),
+        ),
+    );
+    let text = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.starts_with("- link "), "{text}");
 }
 
 #[test]

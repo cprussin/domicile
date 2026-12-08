@@ -646,7 +646,11 @@ fn found_in<D: FnMut(&[String]) -> io::Result<Ran>>(
 /// characters are left out when it has a longer one. A text is found as the element
 /// it is in, which a ref can click. Nothing of a private window is found.
 fn found(tree: &Value, query: &str, prefix: &str, marks: &PrivateMarks) -> String {
-    let all: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    // Lowered as the page's words are.
+    let all: Vec<String> = query
+        .split_whitespace()
+        .map(|word| lowered(word).0)
+        .collect();
     let whole_query = all.join(" ");
     // A word under 3 characters, such as "in", is within too many others to
     // find by, unless the query has no longer one.
@@ -779,13 +783,16 @@ fn found(tree: &Value, query: &str, prefix: &str, marks: &PrivateMarks) -> Strin
     lines
 }
 
-/// `said` in lower case, and for each of its bytes the place in `said` of
-/// the character it lowers, which may be longer or shorter in bytes.
+/// `said` in lower case a character at a time, with a word's last sigma, ς,
+/// as any other, σ, so a word matches however it is cased and wherever it
+/// ends, and for each of its bytes the place in `said` of the character it
+/// lowers, which may be longer or shorter in bytes.
 fn lowered(said: &str) -> (String, Vec<usize>) {
     let mut lower = String::with_capacity(said.len());
     let mut places = Vec::with_capacity(said.len());
     for (place, character) in said.chars().enumerate() {
         for lowered in character.to_lowercase() {
+            let lowered = if lowered == 'ς' { 'σ' } else { lowered };
             lower.push(lowered);
             places.extend(std::iter::repeat_n(place, lowered.len_utf8()));
         }
@@ -1636,9 +1643,12 @@ fn text_of<D: FnMut(&[String]) -> io::Result<Ran>>(
         Err(why) => return Ok(Err(why)),
     };
     let tree = sent!(page, "Accessibility.getFullAXTree", json!({}));
-    page.title = tree["nodes"][0]["name"]["value"]
-        .as_str()
-        .map(str::to_string);
+    // A view's title is no window's.
+    if page.view.is_none() {
+        page.title = tree["nodes"][0]["name"]["value"]
+            .as_str()
+            .map(str::to_string);
+    }
     // Read after the tree, so every element the tree has is laid out in it.
     let snapshot = sent!(
         page,
