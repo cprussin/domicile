@@ -191,6 +191,7 @@ TOGETHER=(
   guard-domicile-fetch
   guard-shell-workers
   guard-video-codecs
+  guard-widevine
   guard-browser-brand
   guard-mobile-user-agent
 )
@@ -245,6 +246,7 @@ ONCE=(
   guard-shell-workers
   guard-shortcut-chords
   guard-video-codecs
+  guard-widevine
   guard-windows-state
 )
 
