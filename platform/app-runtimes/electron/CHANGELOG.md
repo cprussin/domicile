@@ -1,5 +1,60 @@
 # @domicile-desktop/electron-host
 
+## 1.0.0
+
+### Major Changes
+
+- 71aa7cc: `@domicile-desktop/react` is `@domicile-desktop/sdk-react` and
+  `@domicile-desktop/component-library` is
+  `@domicile-desktop/sdk-component-library`: import and depend on them by those
+  names. The SDK's directory is `platform/sdk/core`, and `electron-host`'s package is
+  `@domicile-desktop/app-host-electron`.
+
+### Patch Changes
+
+- e011b27: An Electron app's page calls, and the results and DevTools events that answer them, go both ways as lines the wire's schema names: the engine reads and writes them with the generated reader and writer, and electron-host's types and parsers for them are generated too. The C++ wire generator carries a JSON object open to any key as a `base::DictValue`.
+- 8de878a: Code reaches the page's globals by name instead of handing them around: a
+  logger calls the console, the shell reads its pixel ratio and the history
+  app listens for focus on the window directly, and an Electron app's
+  `app.commandLine` reads the command line it was given. Nothing changes in
+  what is shown or read. A read of a member Electron's typings don't list,
+  on an object an Electron app gets, no longer logs a warning.
+- 39ab528: An Electron app's sign-in and certificate questions, and its answers, go both ways as lines the wire's schema names. A certificate travels as its chain, leaf first, and electron-host nests it into Electron's `issuerCert` for the app.
+- cc7a7f1: The Electron app host and the builder run each package's code in its own SES compartment, with JavaScript's built-ins frozen, from a module graph compiled when the distro is built. The security gate reads `ses` and `Compartment` as `eval`.
+- 05b7917: An Electron app's `webContents.setZoomLevel` and `setZoomFactor` zoom its page,
+  `WebContentsView.setBackgroundColor` colors its page's background, and a
+  frame's `origin` is the one the engine committed, `file://` for a file.
+- 241b857: Looking at a browser window reads what its page notified, and an inbox's window what the inbox notified. An Electron app closes its notifications once one of its windows takes the keyboard.
+- 7c1bae7: Tighter process and network access:
+  
+  - Opening a file from the shell runs `xdg-open` directly, and finding an app's opener runs `domicile open --which` directly, with no `sh -c` in between. Programs the compositor starts now start in the home, so a relative path is from there.
+  - Fetching a web app's page and icons, and `domicile install`, follow only http and https, redirects included: a page can no longer point its icon at a local `file:`.
+  - `domicile power-off`, `reboot` and `log-out` start `systemctl` and `loginctl` by name.
+  - Screen recording runs only the `domicile-recorder` beside the compositor, never one from the `PATH`.
+  - The splash screen ignores a supervisor pid that is not a single process, so a bad `progress.json` can never stop every process the user owns.
+- c0ef8aa: An Electron app's menu bar, popup menus and message boxes go to the engine as lines its schema names, so the engine reads them with the generated reader rather than a parser of its own. The wire's C++ generator now declares ahead a struct that a list in it holds, as a menu entry holds its submenu.
+- aaea8da: An Electron app's `win.focus()` or `webContents.focus()` asked before it heard
+  it lost the keyboard is refused, so Claude Desktop stops taking its window back
+  from a tab the user just picked in its group.
+- 7e55522: An Electron app's page input, sound, menu-shortcut and user-agent requests, and what the engine says of its page (console messages, preload errors, cursors, held keys and mouse events, input events and the rest), go both ways as lines the wire's schema names. The engine reads and writes them with the generated reader and writer, and electron-host's types and parsers for them are generated too. The C++ wire generator gives each struct a member-by-member `==`.
+- 549119e: VSCodium runs on the engine. Electron apps' mains get `original-fs` and `module.registerHooks` (resolve hooks for `require`), and VSCodium's schemes register from the engine's first start. `domicile open --electron` follows wrappers into an app's own `sh` launcher, says when one exits without starting a program, and kills whatever following them started.
+- bf2bb87: What the engine says of an Electron app's sessions (session call results, cookie changes, preconnects, service worker changes, loaded dictionaries and GPU updates) are lines the wire's schema names, so every line the engine sends an Electron app now is. A service worker's changes come as `service_worker_running_status`, `service_worker_registration_completed` and `service_worker_console_message` rather than one `service_worker` line. electron-host checks the cookies `cookies.get` gives against the schema. The zod generator reads an `int64` integer.
+- 330a48e: A browser window gives the keyboard back to the page or Electron view that had
+  it, and a view's `webContents.focus()` asks for the keyboard in that view.
+- c441cdf: Bytes an Electron app sends over IPC, or a page sends it, arrive as bytes, so VSCodium's window gets past its splash.
+- 3e5a295: An Electron app's session calls (cookies, storage, caches, the user agent, DNS and shared dictionaries) go to the engine as lines the wire's schema names, read with the generated reader, and electron-host's type for them is generated. The C++ wire generator reads and writes a tagged union flattened into a line, as a session call's `method` is.
+- 96b06ae: The desktop's error log no longer fills with a shell's ResizeObserver loops and `[object Object]`, and Electron apps follow logind on the system bus. `easeHeight` starts easing as a popup's content changes, before layout, rather than resizing it while a ResizeObserver answers; the SDK's `logger` writes objects as JSON and errors as their stacks; electron-host waits on the bus with `GetId`, which the system bus's policy allows, not `Peer.Ping`.
+- 4521f7e: Electron apps read `powerMonitor.onBatteryPower` fresh each time, instead of the value it had when the app started.
+- 72f64f7: The Electron host spells out the options of each program it runs, so the security gate can tell they set no `PATH`.
+- ddbe7b2: An Electron app's main process sees `process.versions.chrome`, the engine's full Chrome version, as Electron's does. Claude desktop 18.19841.1 reads it as it starts and crashed without it.
+- 2243710: An Electron app's IPC with its pages, its message ports and `executeJavaScript` go both ways as lines the wire's schema names: the engine reads and writes them with the generated reader and writer, and electron-host's types and parsers for them are generated too. The schema generators now write the schema `true`, any JSON value, as `unknown`.
+- 7c1bae7: The package no longer ships its test fixtures: the fake desktop bus, which starts `dbus-daemon`, and the fake engine.
+- 04e0e64: An Electron app's protocol handlers and `session.webRequest` listeners go both ways as lines the wire's schema names: the engine reads and writes them with the generated reader and writer, and electron-host's types and parsers for them are generated too. A protocol answer the schema refuses still fails the page's request it names.
+- b61deb5: The runtime sandbox gives each file of Domicile's packages, and each dependency, its own compartment, and reports each use (environment variable, program, network, code from a string or native code) its policy doesn't grant. A policy's `dependencies` grants a dependency what it may use; the security gate reads it as a policy change.
+- f1f12a6: An Electron app's permission request handler and downloads go both ways as lines the wire's schema names: the engine reads and writes them with the generated reader and writer, and electron-host's types and parsers for them are generated too.
+- 63aab6f: A file an Electron app's protocol handler fetches keeps its Content-Type, so VSCodium's workbench loads on a fresh start instead of stopping at its splash.
+- 0c61d96: The Electron socket's window and navigation lines come from one schema in app-host-electron: its request types and event parsers, and the engine's reader and writer of the same lines, are generated from it rather than each side keeping its own copy. A request with a missing field is refused with the path of what is missing.
+
 ## 0.1.0
 
 ### Minor Changes
