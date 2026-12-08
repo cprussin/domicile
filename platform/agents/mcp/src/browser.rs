@@ -1519,7 +1519,8 @@ fn paged(lines: &[String], from: usize) -> String {
 /// spaces run together. A heading starts with a # for each level, a list item
 /// with "- ", and a table's cells share their row's line, split by " | ".
 /// An element whose display in `displays` is inline, such as a span, runs on
-/// within its line whatever its role, except a heading, which starts its own.
+/// within its line whatever its role, except a heading, which starts its own
+/// unless it is in a table's cell.
 fn lines_of(tree: &Value, displays: &HashMap<u64, String>) -> Vec<String> {
     let nodes: Vec<&Value> = tree["nodes"]
         .as_array()
