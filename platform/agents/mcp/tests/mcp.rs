@@ -122,6 +122,7 @@ fn initialize_names_the_server_and_offers_tools() {
         "list_windows",
         "browser_snapshot",
         "browser_text",
+        "browser_find",
         "app_snapshot",
         "screenshot",
     ] {
@@ -229,6 +230,7 @@ fn tools_list_describes_each_tool() {
             "type_text",
             "browser_snapshot",
             "browser_text",
+            "browser_find",
             "browser_click",
             "browser_drag",
             "browser_scroll",
@@ -3485,6 +3487,218 @@ fn browser_text_of_a_long_page_is_cut_at_a_line_and_says_how_to_read_on() {
     assert_eq!(
         replies[2]["result"]["content"][0]["text"],
         "… it holds 100100 characters, so none from 100100\n"
+    );
+}
+
+/// A page with an article's paragraph, its text split by a link within it,
+/// a heading and a link of the page's own.
+fn an_article() -> Value {
+    json!({"nodes": [
+        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "name": {"value": "Rust"}, "childIds": ["2", "4", "9"], "backendDOMNodeId": 1},
+        {"nodeId": "2", "ignored": false, "role": {"value": "heading"}, "name": {"value": "History"}, "childIds": ["3"], "backendDOMNodeId": 2},
+        {"nodeId": "3", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "History"}, "childIds": [], "backendDOMNodeId": 3},
+        {"nodeId": "4", "ignored": false, "role": {"value": "paragraph"}, "childIds": ["5", "6", "8"], "backendDOMNodeId": 4},
+        {"nodeId": "5", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "On January 20, 2012, Rust 0.1 became the first public release of "}, "childIds": [], "backendDOMNodeId": 5},
+        {"nodeId": "6", "ignored": false, "role": {"value": "link"}, "name": {"value": "Rust"}, "childIds": ["7"], "backendDOMNodeId": 6},
+        {"nodeId": "7", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "Rust"}, "childIds": [], "backendDOMNodeId": 7},
+        {"nodeId": "8", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": ", a release long in the making."}, "childIds": [], "backendDOMNodeId": 8},
+        {"nodeId": "9", "ignored": false, "role": {"value": "link"}, "name": {"value": "Release notes"}, "childIds": ["10"], "backendDOMNodeId": 9},
+        {"nodeId": "10", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "Release notes"}, "childIds": [], "backendDOMNodeId": 10}
+    ]})
+}
+
+#[test]
+fn browser_find_answers_the_elements_holding_the_most_of_its_words_first_with_refs() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[call(
+            "browser_find",
+            json!({"window": "w1", "query": "First RELEASE"}),
+        )],
+        page(
+            &[
+                ("Domicile.loading", json!({"loading": false})),
+                ("Accessibility.getFullAXTree", an_article()),
+            ],
+            &mut ran,
+        ),
+    );
+    assert_eq!(replies[0]["result"]["isError"], false, "{replies:?}");
+    // A text is found as the paragraph it is in, once, by its best text.
+    assert_eq!(
+        replies[0]["result"]["content"][0]["text"],
+        "- paragraph \"On January 20, 2012, Rust 0.1 became the first public release of \" [ref=4]\n\
+         - link \"Release notes\" [ref=9]\n"
+    );
+    // It reads only the tree: no layout, and nothing it acts with.
+    let methods: Vec<&str> = ran.iter().map(|(method, _)| method.as_str()).collect();
+    assert_eq!(methods, ["Domicile.loading", "Accessibility.getFullAXTree"]);
+}
+
+#[test]
+fn browser_find_ranks_the_whole_query_before_its_words_apart() {
+    let replies = served(
+        &[call(
+            "browser_find",
+            json!({"window": "w1", "query": "release notes"}),
+        )],
+        page(
+            &[
+                ("Domicile.loading", json!({"loading": false})),
+                (
+                    "Accessibility.getFullAXTree",
+                    json!({"nodes": [
+                        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "childIds": ["2", "3"], "backendDOMNodeId": 1},
+                        {"nodeId": "2", "ignored": false, "role": {"value": "button"}, "name": {"value": "Notes on the release"}, "childIds": [], "backendDOMNodeId": 2},
+                        {"nodeId": "3", "ignored": false, "role": {"value": "link"}, "name": {"value": "Release notes"}, "childIds": [], "backendDOMNodeId": 3}
+                    ]}),
+                ),
+            ],
+            &mut Vec::new(),
+        ),
+    );
+    assert_eq!(
+        replies[0]["result"]["content"][0]["text"],
+        "- link \"Release notes\" [ref=3]\n- button \"Notes on the release\" [ref=2]\n"
+    );
+}
+
+#[test]
+fn browser_find_shows_a_long_text_around_the_words_it_holds() {
+    let long = format!("{} first release {}", "a".repeat(300), "b".repeat(300));
+    let replies = served(
+        &[call(
+            "browser_find",
+            json!({"window": "w1", "query": "release"}),
+        )],
+        page(
+            &[
+                ("Domicile.loading", json!({"loading": false})),
+                (
+                    "Accessibility.getFullAXTree",
+                    json!({"nodes": [
+                        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "childIds": ["2"], "backendDOMNodeId": 1},
+                        {"nodeId": "2", "ignored": false, "role": {"value": "paragraph"}, "childIds": ["3"], "backendDOMNodeId": 2},
+                        {"nodeId": "3", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": long}, "childIds": [], "backendDOMNodeId": 3}
+                    ]}),
+                ),
+            ],
+            &mut Vec::new(),
+        ),
+    );
+    let text = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("first release"), "{text}");
+    assert!(text.starts_with("- paragraph \"…a"), "{text}");
+    assert!(text.ends_with("b…\" [ref=2]\n"), "{text}");
+    assert!(text.len() < 300, "{text}");
+}
+
+#[test]
+fn browser_find_answers_twenty_and_says_how_many_more_hold_its_words() {
+    let mut nodes = vec![
+        json!({"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"},
+        "childIds": (2..27).map(|id| id.to_string()).collect::<Vec<_>>(), "backendDOMNodeId": 1}),
+    ];
+    for id in 2..27 {
+        nodes.push(
+            json!({"nodeId": id.to_string(), "ignored": false, "role": {"value": "link"},
+            "name": {"value": format!("Item {id}")}, "childIds": [], "backendDOMNodeId": id}),
+        );
+    }
+    let replies = served(
+        &[call(
+            "browser_find",
+            json!({"window": "w1", "query": "item"}),
+        )],
+        page(
+            &[
+                ("Domicile.loading", json!({"loading": false})),
+                ("Accessibility.getFullAXTree", json!({"nodes": nodes})),
+            ],
+            &mut Vec::new(),
+        ),
+    );
+    let text = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 21, "{text}");
+    // In the page's order, as they hold its words alike.
+    assert_eq!(lines[0], "- link \"Item 2\" [ref=2]");
+    assert_eq!(lines[19], "- link \"Item 21\" [ref=21]");
+    assert_eq!(
+        lines[20],
+        "… and 5 more: find fewer with more of the words around what you want"
+    );
+}
+
+#[test]
+fn browser_find_says_when_nothing_holds_its_words() {
+    let replies = served(
+        &[call(
+            "browser_find",
+            json!({"window": "w1", "query": "zebra"}),
+        )],
+        page(
+            &[
+                ("Domicile.loading", json!({"loading": false})),
+                ("Accessibility.getFullAXTree", an_article()),
+            ],
+            &mut Vec::new(),
+        ),
+    );
+    assert_eq!(replies[0]["result"]["isError"], false, "{replies:?}");
+    assert_eq!(
+        replies[0]["result"]["content"][0]["text"],
+        "Nothing on the page holds any of the words of \"zebra\".\n"
+    );
+}
+
+#[test]
+fn browser_find_with_no_words_is_refused() {
+    let replies = served(
+        &[call("browser_find", json!({"window": "w1", "query": "  "}))],
+        never_run,
+    );
+    assert_eq!(replies[0]["result"]["isError"], true);
+    assert_eq!(
+        texts(&replies[0]),
+        "browser_find takes the words to find in `query`\n"
+    );
+}
+
+#[test]
+fn browser_find_in_the_shell_finds_nothing_of_a_private_window() {
+    let tree = json!({"nodes": [
+        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "name": {"value": "Domicile"}, "childIds": ["2", "4"], "backendDOMNodeId": 1},
+        {"nodeId": "2", "ignored": false, "role": {"value": "tab"}, "name": {"value": "Search help"}, "childIds": ["3"], "backendDOMNodeId": 2},
+        {"nodeId": "3", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "Search help"}, "childIds": [], "backendDOMNodeId": 3},
+        // A private window's tab, named by its title, which is marked.
+        {"nodeId": "4", "ignored": false, "role": {"value": "tab"}, "name": {"value": "my search - Google Search"}, "childIds": ["5"], "backendDOMNodeId": 4},
+        {"nodeId": "5", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "my search - Google Search"}, "childIds": [], "backendDOMNodeId": 5}
+    ]});
+    let snapshot = json!({
+        "documents": [{"nodes": {
+            "parentIndex": [-1, 0, 1, 0, 3, 4],
+            "backendNodeId": [1, 2, 3, 4, 7, 5],
+            "attributes": [[], [], [], [], [0, 1], []]
+        }}],
+        "strings": ["data-domicile-private", ""]
+    });
+    let replies = served(
+        &[call(
+            "browser_find",
+            json!({"window": "shell", "query": "search"}),
+        )],
+        shell_page(
+            tree,
+            snapshot,
+            "[{\"id\": \"w2\", \"kind\": \"browser\", \"title\": \"my search - Google Search\", \"app\": null, \"pid\": null, \"size\": null, \"focused\": false, \"urgent\": false, \"url\": \"https://www.google.com/search?q=my+search\", \"private\": true, \"engine_id\": \"2\", \"views\": []}]\n",
+            &mut Vec::new(),
+        ),
+    );
+    assert_eq!(replies[0]["result"]["isError"], false, "{replies:?}");
+    assert_eq!(
+        replies[0]["result"]["content"][0]["text"],
+        "- tab \"Search help\" [ref=2]\n"
     );
 }
 
