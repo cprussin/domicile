@@ -24,6 +24,8 @@ Each agent gets its own pointer, keyboard and clipboard, in native and browser w
 
 ### Also new
 
+- The engine reads `--use-mobile-user-agent` on Linux, as Chromium does on Android: sites see "Mobile" in the User-Agent and `Sec-CH-UA-Mobile: ?1`, so a Linux phone gets their mobile pages. The platform they see stays Linux.
+- The engine is built with Widevine, so Spotify, Netflix and other DRM-protected media play: the component updater fetches Google's CDM into the profile, as Chrome's does. The CDM is not part of the engine.
 - The Electron app host runs each file of Domicile's packages, and each dependency, in its own [SES](https://github.com/endojs/endo/tree/master/packages/ses) compartment, with JavaScript's built-ins frozen, Electron apps' code included: an app that adds to or replaces a built-in's members (`Array.prototype.x = …`) fails. Each use a compartment's policy doesn't grant is reported (`domicile-sandbox: report:`), and next refused. A package's policy grants the dependencies its processes load what they may use, in `dependencies`. [Runtime sandbox](architecture/RUNTIME-SANDBOX.md) · [Package policy](PACKAGE-POLICY.md#dependencies)
 - `@domicile-desktop/sdk-vite`'s `shellBuild` writes `policies.json` beside the module: each bundled module's package and what that package may use, for the coming runtime loader. A module no package owns fails the build. `@domicile-desktop/sdk/policy-schema` builds the schema of a package's `policy` from the caller's zod. [Package policy](PACKAGE-POLICY.md#at-run-time)
 - An agent refused a window the user is in asks for it with `ask_for_window` (`domicile ask-for-window`), saying why. A seat's `asking` names the window and why; the shell shows it and answers with `domicile.seats.answer(seatId, appId, handOver)`, moving the user's keyboard off the window before it hands it over. [Writing a shell](WRITING-A-SHELL.md#agents-beside-the-user) · [Agents](AGENTS.md)
@@ -79,6 +81,7 @@ Each agent gets its own pointer, keyboard and clipboard, in native and browser w
 
 ### Fixes
 
+- A touchscreen that reports only multitouch position axes, such as the Fairphone 4's, is read as a touchscreen. The engine took it for some other device, and its touches reached nothing.
 - Every process the compositor starts, apps, agents' commands and a shell's `domicile.processes.spawn` alike, leads its own session with no controlling terminal, and apps read stdin from `/dev/null`. A program that prompted on the tty the desktop ran on stopped the compositor with it. [Shells reaching the system](SHELL-SYSTEM-ACCESS.md#page-api)
 - A window drawn with `wp_single_pixel_buffer_v1`, one color stretched by its viewport, shows that color. The compositor advertised the protocol but skipped its buffers, so the window kept its last frame, or never appeared if it mapped with one. [Window compositing](architecture/WINDOW-COMPOSITING.md#single-pixel-buffers)
 - A press made with Meta held, and its drag and release, go to your shell's page wherever they land, never into a `<webview>`'s page, so a Meta+drag works before your shell has drawn what catches it. An `<app>` still sends the press to its client unless your shell calls `preventDefault()`. [Elements](/platform/sdk/core/docs/ELEMENTS.md)
