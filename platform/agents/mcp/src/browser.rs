@@ -571,14 +571,22 @@ fn marks_of<D: FnMut(&[String]) -> io::Result<Ran>>(
         .map(|texts| PrivateMarks { nodes, texts }))
 }
 
-/// Once it loads, the page or view as an outline of element `start` and what
-/// it holds, or of all of it, leaving out its first `from` elements, or why
-/// it can't be read.
-fn part_of<D: FnMut(&[String]) -> io::Result<Ran>>(
+/// A page or view's accessibility tree, read once it loads.
+struct Read {
+    /// That it still loads, if it does.
+    note: Option<String>,
+    tree: Value,
+    /// What the shell's page shows of private windows; nothing for others.
+    marks: PrivateMarks,
+    /// What its refs start with: its view's id and a colon, if it is one.
+    prefix: String,
+}
+
+/// Once it loads, the page or view's accessibility tree, or why it can't be
+/// read.
+fn read<D: FnMut(&[String]) -> io::Result<Ran>>(
     page: &mut Page<'_, D>,
-    start: Option<u64>,
-    from: usize,
-) -> io::Result<Result<String, String>> {
+) -> io::Result<Result<Read, String>> {
     let note = match loaded(page)? {
         Ok(note) => note,
         Err(why) => return Ok(Err(why)),
@@ -597,6 +605,31 @@ fn part_of<D: FnMut(&[String]) -> io::Result<Ran>>(
         .view
         .as_ref()
         .map_or(String::new(), |view| format!("{view}:"));
+    Ok(Ok(Read {
+        note,
+        tree,
+        marks,
+        prefix,
+    }))
+}
+
+/// Once it loads, the page or view as an outline of element `start` and what
+/// it holds, or of all of it, leaving out its first `from` elements, or why
+/// it can't be read.
+fn part_of<D: FnMut(&[String]) -> io::Result<Ran>>(
+    page: &mut Page<'_, D>,
+    start: Option<u64>,
+    from: usize,
+) -> io::Result<Result<String, String>> {
+    let Read {
+        note,
+        tree,
+        marks,
+        prefix,
+    } = match read(page)? {
+        Ok(read) => read,
+        Err(why) => return Ok(Err(why)),
+    };
     Ok(match outline_from(&tree, start, from, 0, &prefix, &marks) {
         Some(lines) => Ok(noted(note, lines)),
         None => Err(format!(
@@ -612,30 +645,22 @@ fn found_in<D: FnMut(&[String]) -> io::Result<Ran>>(
     page: &mut Page<'_, D>,
     query: &str,
 ) -> io::Result<Result<String, String>> {
-    let note = match loaded(page)? {
-        Ok(note) => note,
+    let Read {
+        note,
+        tree,
+        marks,
+        prefix,
+    } = match read(page)? {
+        Ok(read) => read,
         Err(why) => return Ok(Err(why)),
     };
-    let tree = sent!(page, "Accessibility.getFullAXTree", json!({}));
-    // Read after the tree, as in outline_of.
-    let marks = if page.window == SHELL {
-        match marks_of(page)? {
-            Ok(marks) => marks,
-            Err(why) => return Ok(Err(why)),
-        }
-    } else {
-        // A view's title is no window's.
-        if page.view.is_none() {
-            page.title = tree["nodes"][0]["name"]["value"]
-                .as_str()
-                .map(str::to_string);
-        }
-        PrivateMarks::default()
-    };
-    let prefix = page
-        .view
-        .as_ref()
-        .map_or(String::new(), |view| format!("{view}:"));
+    // The shell's title may be a private window's, and a view's is no
+    // window's.
+    if page.window != SHELL && page.view.is_none() {
+        page.title = tree["nodes"][0]["name"]["value"]
+            .as_str()
+            .map(str::to_string);
+    }
     Ok(Ok(noted(note, found(&tree, query, &prefix, &marks))))
 }
 
