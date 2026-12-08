@@ -251,6 +251,9 @@ def gpu_usage():
             usage = json.load(file)
     except FileNotFoundError:
         raise RuntimeError(f"no {GPU_USAGE}: is crux's gpu-usage service running?") from None
+    # It writes about once a second; older means it stopped or hangs.
+    if time.time() - usage["time"] > 30:
+        raise RuntimeError(f"{GPU_USAGE} is {time.time() - usage['time']:.0f} s old: is crux's gpu-usage service running?")
     return usage, usage["units"].get(own_unit())
 
 
@@ -391,6 +394,8 @@ def gpu_busy_average(start, pid):
             )
         raise RuntimeError(f"QEMU (pid {pid}) never had a context on the card; its GL libraries: {libraries}; usage: {after}")
     samples = after["samples"] - before["samples"]
+    if samples <= 0:
+        raise RuntimeError(f"crux's gpu-usage service took no sample in the window: {after}")
     busy = mine_after["smPercentSum"] - (mine_before["smPercentSum"] if mine_before else 0)
     return round(busy / samples, 1)
 
