@@ -1,5 +1,162 @@
 # @domicile-desktop/component-library
 
+## 3.0.0
+
+### Major Changes
+
+- 0034f1d: `@domicile-desktop/component-library/app-host-frames` is gone. The framing of `domicile-app-host` lives with its client in the new private `@domicile-desktop/app-host-client` package, which History and Settings share.
+- 9045d2a: `shellBuild` moved from `@domicile-desktop/component-library/vite-shell` to the
+  new `@domicile-desktop/sdk-vite` package, so the component library holds only
+  UI. The shells, apps and builder import it from there, and `shell-simple` uses
+  it instead of its own copy of the CSS plugin.
+- 0966517: A cleared notification or removed download slides out, then the rows below rise over its place on a spring, all by transform instead of animating the list's height.
+  
+  - `useLeavingRows` gives each row its `motion` for `LeavingRow`, and `onLeft` drops a row at once. `RowMotion` takes `rise`, `onSlid` and `onClosed` in place of `onLeft`, and `Row.leaving` is a `Leaving` in place of the row's order.
+- 71aa7cc: `@domicile-desktop/react` is `@domicile-desktop/sdk-react` and
+  `@domicile-desktop/component-library` is
+  `@domicile-desktop/sdk-component-library`: import and depend on them by those
+  names. The SDK's directory is `platform/sdk/core`, and `electron-host`'s package is
+  `@domicile-desktop/app-host-electron`.
+- c7b527c: `PortalDialogs` moved from `@domicile-desktop/component-library/PortalDialogs`
+  to the new `@domicile-desktop/manganese-portal-dialogs` package. Each portal's dialog is
+  its own `@domicile-desktop/manganese-portal-dialog-<name>` package, on the shared pieces
+  in `@domicile-desktop/manganese-portal-dialog`, which has `shown-windows` and
+  `source-name`. The component library exports `useSpringFrom` for the modal file
+  picker.
+
+### Minor Changes
+
+- 99a0851: The tray's menu groups icons into In the tray, Hidden and a folded list of those turned off, shows each row's pin and `⋯` under the pointer, turns extensions on and off from `⋯`, and names its profile with `ProfileChip`. `ListRow` takes `muted` and hides `actions` too with `endOnHover`; `PanelSection` takes `quiet`; `PanelFooter` centers over an `overPhoto` popover's padding.
+- 1fce39d: Manganese shows what agents are using: a violet ring and the agent's name around each window it uses, its own named pointer, a "You're using this window" banner with Give back on a window the user took, and the windows it uses in the agent pill with Take over. The component library adds the `agent` and `onAgent` colors.
+- 50b429c: `ListFilter`: a box that filters the list below it and walks its highlight with the list keys while focus stays in the box. The launcher, the clipboard history and the file picker share it.
+- e33f628: The bar's buttons share one `barButton` Panda pattern, from `@domicile-desktop/manganese-bar/panda-preset`. A package whose CSS a shell emits can take its Panda config from `packagePandaConfig` in `@domicile-desktop/sdk-component-library/panda-package-config`.
+- bf4e447: Pausing notifications moves nothing in the drawer: its header keeps the "Paused until …" line's room while not paused.
+  
+  - `PanelHeader` takes `reserveStatus`, which keeps the status's line while there is none.
+- 02e8509: Build with Panda CSS 2.
+- cc64389: Add `springs.snappy`, `springs.smooth` and `springs.bouncy` easing and duration tokens, each a `linear()` curve sampled from a spring with its settle time as the duration.
+- a64fb76: `TextToaster` draws toasts that say only a title and an optional description, in the top trailing corner of the window. History and Settings use it.
+- fb2d9c3: Move the shell's surfaces onto the `springs.*` tokens:
+  
+  - `Popover` grows from its trigger, and `ModalDialog` takes an `origin` (or a `DialogOrigin` around it) to spring from and back into. Portal dialogs and the file picker spring from the window that asked, and the launcher from the bar button that opened it.
+  - `SlideOver`, `Toaster` and `LevelToast` move on springs; a swiped toast leaves at the speed it was let go.
+  - What is in a `ListRow` drawer fades and slides into place on springs.
+  - Menus, `Select` lists and tooltips fade in rising 2px off their anchor.
+  - The region picker's corners snap out on a spring when let go, and the recording toolbar springs in.
+  - The lock's clock and field, page dialogs and the workspace switcher's highlight move on springs.
+- 6f8fea2: Taking a window from an agent says so plainly. The window's ring turns amber and its tag reads "Paused", a banner slides down under its title bar with Give back and Hide, the agent's pointer turns gray there, and the agent pill turns amber. Rings fade in and out. Adds the `agentPaused` color token.
+- 9c59e57: A workspace switch turned back, and every scratchpad stow, slide forwards on their spring from where the window is instead of playing the opposite slide backwards, which started in the spring's still tail. `turnedBack` in `springs` gives the offset.
+- 3cc9d3d: A `surface="glass"` `ModalDialog` frosts its backdrop while `<html>`'s `data-shader-effects` lists `frost`, and keeps its plain blur otherwise. A shell that lists `frost` sets `--device-pixel-ratio` on `<html>` to `devicePixelRatio`. Add `ModalDialog/frost`, the `FROST` effect a shell registers as `frost`, and the `_frost` condition.
+
+### Patch Changes
+
+- 56c09d7: The repository's packages are grouped by purpose (`platform/`, `shells/`,
+  `apps/`, `tools/`, `examples/`) instead of all sitting in `packages/`.
+  Package names are unchanged; each manifest's `repository.directory` follows.
+- 8ab0523: A `PanelHeader` that reserves its status line centers its title in it while
+  there is no status, and slides the title up as a status fades in under it.
+- 8635664: The compositor names and draws the desk's applications for a shell: `domicile.apps.names(ids)` names app IDs by their desktop entries, as notifications do, `domicile.apps.icons(names, { contexts, size, theme })` finds icons by name as `data:` URLs with the lookup the tray and notifications use, and `domicile.apps.terminal()` names the terminal the desk's config sets.
+  
+  `@domicile-desktop/system-apps` no longer reads icon themes or the desk's environment: `data-dirs` and `terminal` are gone, `appIcons` and `themedIcons` take no data directories and ask for the names wanted together in one call, and `describeApps` names apps by `domicile.apps.names`, so an app with no entry is drawn by the icon its id names. A shell's `DialogDesktop` now needs `apps.names`, `apps.icons` and `apps.terminal`. A tray item whose icon has no plain version falls back to its `-symbolic` one.
+- db55f37: A `Popover`, `ModalDialog` or `Autocomplete` list easing its height follows its content as soon as that changes, rather than finishing first and moving again late.
+- 88a71a0: A disabled `Switch` fades, flattens its knob and grays its label, so it can't pass for a live one. Settings marks a page locked by a read-only config with a lock and plainer copy.
+- ec55770: The compositor reads the desk's applications for a shell: `domicile.apps.installed()` lists every desktop entry with the argv that starts it, `domicile.apps.openers(path)` names what opens a file with the argv each opens it with, the application `domicile open` runs first, and `domicile.apps.defaults(type)` names `mimeapps.list`'s defaults. They are the readers `domicile open` uses, so the launcher's "Open with" and what Enter opens agree by construction rather than by two parsers kept alike.
+  
+  `@domicile-desktop/system-apps` no longer parses desktop entries, `Exec` lines, `mimeapps.list` or shared MIME info: `desktop-entry`, `mime-apps` and `openers` are gone, `installedApps` takes only the desktop, and `findApps` searches the SDK's `InstalledApp`. A shell's `DialogDesktop` now needs `apps`. "Open with" now offers a text file of no known type the apps for text, as opening it does, and a `Terminal` application started from a notification on a desk with no terminal starts nothing rather than running with no terminal.
+- 525150c: A `Popover`, `ModalDialog` or `Autocomplete` list easing to a height its content fits no longer shows a scrollbar on the way.
+- 27db304: The helpers only the package's tests and stories use are no longer published
+  with it.
+- dd18fa8: An animated icon draws its parts still until the control it is in is first pointed at, so the overview has fewer elements to lay out when it opens.
+- b9abd20: Popovers grow no taller than the room on their screen and scroll the rest, so bar panels with many rows stay on a small screen.
+- c8a08d4: - `Popover`, `ModalDialog` and `Autocomplete` lists ease to their content's height instead of jumping.
+  - A `LeavingRow` grows from no height as it arrives, moving the rows below smoothly, and sliding in or out no longer scrolls its list sideways.
+  - `FakeDomicileHost` clears downloads not in progress on `clearDownloads()`, as the engine does.
+- 87eba5d: An animated icon's part draws a group only for the motions it has, so the overview has fewer elements to lay out when it opens.
+- c8a08d4: A `Popover` on a `<Screen>` region grows no taller than 60% of the screen; its body scrolls the rest.
+- 96b06ae: The desktop's error log no longer fills with a shell's ResizeObserver loops and `[object Object]`, and Electron apps follow logind on the system bus. `easeHeight` starts easing as a popup's content changes, before layout, rather than resizing it while a ResizeObserver answers; the SDK's `logger` writes objects as JSON and errors as their stacks; electron-host waits on the bus with `GetId`, which the system bus's policy allows, not `Peer.Ping`.
+- 4d479d1: A `PanelFooter`'s action in a `ListRow` stays inside the row's padding, drawer or not, so it keeps a gap from a tile's edge.
+- 4521f7e: The file picker stops a folder's watch through a function of its own, with no change in behavior.
+- 0bf1cdc: Right-clicking an extension's row in the tray's menu opens its action menu, and an action menu holding one submenu shows that submenu's items. `Popover`'s body leaves room for a `PanelFooter` action, so it no longer scrolls sideways.
+- 4521f7e: The security gate counts a store onto an object another file can reach as the network when what it stores could be a method taken off an element, since that file can call it there. The code it flagged now keeps that state in private fields, closures or fresh copies instead, with no change in behavior, and the SDK's `WatchState` holds a watch's listening and whether it stopped.
+- dc1279f: `ListRow` drawers grow and shrink as they open and shut again, moving the rows under them and the panel's edge with them.
+- 68fe399: `domicile open --agent <session> <url>` opens a new browser window held by the agent's seat, listed with `agent` so the shell opens it without the user's focus; the engine's `open_url` answers with the window's id. Manganese opens a window an agent holds in a group of its own beside the user's. `domicile list-windows` gives browser windows `focused` and `size` from the engine's new `browser_windows` command.
+- 6980188: An animated icon's part with no motion to play draws as its path alone, so the overview has fewer elements to lay out when it opens.
+- Updated dependencies [40a7dab]
+- Updated dependencies [e011b27]
+- Updated dependencies [8de878a]
+- Updated dependencies [ee26dd2]
+- Updated dependencies [0317ce5]
+- Updated dependencies [55d3d53]
+- Updated dependencies [56c09d7]
+- Updated dependencies [343876f]
+- Updated dependencies [e8f1f41]
+- Updated dependencies [abaae39]
+- Updated dependencies [8635664]
+- Updated dependencies [7c1bae7]
+- Updated dependencies [c0ef8aa]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [2759ed8]
+- Updated dependencies [90e1c93]
+- Updated dependencies [3838b39]
+- Updated dependencies [d984e8c]
+- Updated dependencies [e1b32d7]
+- Updated dependencies [bd6ceb4]
+- Updated dependencies [fc566f5]
+- Updated dependencies [59fc4d9]
+- Updated dependencies [082ddd7]
+- Updated dependencies [ec55770]
+- Updated dependencies [79d8d48]
+- Updated dependencies [aaea8da]
+- Updated dependencies [2c43780]
+- Updated dependencies [75e8028]
+- Updated dependencies [c76af17]
+- Updated dependencies [962d6ae]
+- Updated dependencies [28da570]
+- Updated dependencies [44f5935]
+- Updated dependencies [be671b8]
+- Updated dependencies [78733ca]
+- Updated dependencies [7e55522]
+- Updated dependencies [28da570]
+- Updated dependencies [71aa7cc]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [089b085]
+- Updated dependencies [bf2bb87]
+- Updated dependencies [330a48e]
+- Updated dependencies [432551b]
+- Updated dependencies [c0d8052]
+- Updated dependencies [2a2328a]
+- Updated dependencies [e8f1f41]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [3cc9d3d]
+- Updated dependencies [34f4903]
+- Updated dependencies [3e5a295]
+- Updated dependencies [96b06ae]
+- Updated dependencies [a1ac5d9]
+- Updated dependencies [0e17f91]
+- Updated dependencies [a600e5f]
+- Updated dependencies [2243710]
+- Updated dependencies [d2812c8]
+- Updated dependencies [aecbd9d]
+- Updated dependencies [12b97e0]
+- Updated dependencies [f9a241c]
+- Updated dependencies [1726356]
+- Updated dependencies [83d6c24]
+- Updated dependencies [24f66a6]
+- Updated dependencies [4809bee]
+- Updated dependencies [4521f7e]
+- Updated dependencies [a584760]
+- Updated dependencies [786360e]
+- Updated dependencies [c7b527c]
+- Updated dependencies [7839ab1]
+- Updated dependencies [00a880a]
+- Updated dependencies [68fe399]
+- Updated dependencies [ebfa98f]
+- Updated dependencies [90e1c93]
+- Updated dependencies [395b9ed]
+- Updated dependencies [cb357cb]
+  - @domicile-desktop/sdk@4.0.0
+  - @domicile-desktop/system-apps@2.0.0
+
 ## 2.2.0
 
 ### Minor Changes
