@@ -2513,6 +2513,10 @@ fn a_browser_snapshot_of_a_ref_reads_only_that_element_and_what_it_holds() {
         &[
             call("browser_snapshot", json!({"window": "w1", "ref": "10"})),
             call("browser_snapshot", json!({"window": "w1", "ref": "99"})),
+            call(
+                "browser_snapshot",
+                json!({"window": "w1", "ref": "10", "from": 5}),
+            ),
         ],
         page(&[("Accessibility.getFullAXTree", tree)], &mut Vec::new()),
     );
@@ -2524,6 +2528,11 @@ fn a_browser_snapshot_of_a_ref_reads_only_that_element_and_what_it_holds() {
     assert_eq!(
         replies[1]["result"]["content"][0]["text"],
         "there is no element 99 now: read it again with browser_snapshot"
+    );
+    // Read on past its end, it says how many it holds.
+    assert_eq!(
+        replies[2]["result"]["content"][0]["text"],
+        "… it holds 2 elements, so none from 5\n"
     );
 }
 
@@ -3328,6 +3337,42 @@ fn browser_text_leaves_the_mark_of_a_heading_with_no_text_off_the_next_line() {
     assert_eq!(
         replies[0]["result"]["content"][0]["text"],
         "It began in 2006.\n"
+    );
+}
+
+#[test]
+fn browser_text_marks_a_list_items_text_after_a_heading_in_it_with_no_text() {
+    // A card list, each card's heading a logo.
+    let tree = json!({"nodes": [
+        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "childIds": ["2"], "backendDOMNodeId": 1},
+        {"nodeId": "2", "ignored": false, "role": {"value": "list"}, "childIds": ["3"], "backendDOMNodeId": 2},
+        {"nodeId": "3", "ignored": false, "role": {"value": "listitem"}, "childIds": ["4", "6"], "backendDOMNodeId": 3},
+        {"nodeId": "4", "ignored": false, "role": {"value": "heading"}, "name": {"value": "Acme"},
+         "properties": [{"name": "level", "value": {"type": "integer", "value": 3}}], "childIds": ["5"], "backendDOMNodeId": 4},
+        {"nodeId": "5", "ignored": false, "role": {"value": "image"}, "name": {"value": "Acme"}, "childIds": [], "backendDOMNodeId": 5},
+        {"nodeId": "6", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "Acme makes rockets."}, "childIds": [], "backendDOMNodeId": 6}
+    ]});
+    let snapshot = laid_out(&[
+        (1, "block"),
+        (2, "block"),
+        (3, "list-item"),
+        (4, "block"),
+        (5, "inline"),
+    ]);
+    let replies = served(
+        &[call("browser_text", json!({"window": "w1"}))],
+        page(
+            &[
+                ("Accessibility.getFullAXTree", tree),
+                ("DOMSnapshot.captureSnapshot", snapshot),
+            ],
+            &mut Vec::new(),
+        ),
+    );
+    assert_eq!(replies[0]["result"]["isError"], false, "{replies:?}");
+    assert_eq!(
+        replies[0]["result"]["content"][0]["text"],
+        "- Acme makes rockets.\n"
     );
 }
 
