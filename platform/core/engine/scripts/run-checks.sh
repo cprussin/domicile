@@ -154,6 +154,7 @@ TOGETHER=(
   guard-webview-video-picture-in-picture
   guard-shortcut-chords
   guard-electron-window-state
+  guard-electron-focus
   guard-webview-app-window
   guard-windows-state
   guard-asks-promise
@@ -221,6 +222,7 @@ ONCE=(
   guard-electron-menu-bar
   guard-electron-spellcheck
   guard-electron-window-state
+  guard-electron-focus
   guard-electron-message-box
   guard-electron-node
   guard-electron-preload
