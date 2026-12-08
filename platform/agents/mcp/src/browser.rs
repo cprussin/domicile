@@ -1145,6 +1145,12 @@ fn outline_from(
     if let Some(root) = root {
         write_node(root, &by_id, depth, "", prefix, marks, &mut outline);
     }
+    if let Some(start) = start.filter(|_| outline.listed == 0) {
+        outline.lines.push_str(&format!(
+            "… element {prefix}{start} lists nothing: it is hidden, or holds only hidden elements\n"
+        ));
+        return Some(outline.lines);
+    }
     if outline.cut {
         let view = match prefix.strip_suffix(':') {
             Some(view) => format!(" and view {view}"),
@@ -1599,8 +1605,11 @@ fn write_text(
         write_children(node, by_id, displays, text);
         return;
     }
-    // A line break is laid out inline, but ends its line.
+    // A line break is laid out inline, but ends its line. A heading starts
+    // one of its own, marked, however it is laid out: Wikipedia lays out its
+    // section headings inline beside their "edit" links.
     let inline = role != "LineBreak"
+        && role != "heading"
         && match display {
             Some(display) => runs_inline(display),
             None => INLINE.contains(&role),

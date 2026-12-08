@@ -2527,6 +2527,29 @@ fn a_browser_snapshot_of_a_ref_reads_only_that_element_and_what_it_holds() {
     );
 }
 
+#[test]
+fn a_browser_snapshot_of_a_ref_that_lists_nothing_says_so() {
+    // An element the engine leaves out of its tree, holding only text it
+    // leaves out too, as Wikipedia's wrappers do.
+    let tree = json!({"nodes": [
+        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "name": {"value": "Inbox"}, "childIds": ["2"], "backendDOMNodeId": 1},
+        {"nodeId": "2", "ignored": true, "role": {"value": "none"}, "childIds": ["3"], "backendDOMNodeId": 88},
+        {"nodeId": "3", "ignored": true, "role": {"value": "StaticText"}, "name": {"value": "hidden"}, "childIds": [], "backendDOMNodeId": 89}
+    ]});
+    let replies = served(
+        &[call(
+            "browser_snapshot",
+            json!({"window": "w1", "ref": "88"}),
+        )],
+        page(&[("Accessibility.getFullAXTree", tree)], &mut Vec::new()),
+    );
+    assert_eq!(replies[0]["result"]["isError"], false);
+    assert_eq!(
+        replies[0]["result"]["content"][0]["text"],
+        "… element 88 lists nothing: it is hidden, or holds only hidden elements\n"
+    );
+}
+
 /// A part read is no outline to answer an act's changes against: the act
 /// after it answers what changed since the whole window was read.
 #[test]
@@ -3205,6 +3228,47 @@ fn browser_text_runs_inline_elements_on_within_their_line_whatever_their_role() 
          one\n\
          two\n\
          three four\n"
+    );
+}
+
+#[test]
+fn browser_text_marks_a_heading_laid_out_inline_on_a_line_of_its_own() {
+    // As Wikipedia lays out a section's heading: inline, beside its "edit"
+    // link, in a block of its own.
+    let tree = json!({"nodes": [
+        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "childIds": ["2", "8"], "backendDOMNodeId": 1},
+        {"nodeId": "2", "ignored": false, "role": {"value": "generic"}, "childIds": ["3", "5"], "backendDOMNodeId": 2},
+        {"nodeId": "3", "ignored": false, "role": {"value": "heading"}, "name": {"value": "History"},
+         "properties": [{"name": "level", "value": {"type": "integer", "value": 2}}], "childIds": ["4"], "backendDOMNodeId": 3},
+        {"nodeId": "4", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "History"}, "childIds": [], "backendDOMNodeId": 4},
+        {"nodeId": "5", "ignored": false, "role": {"value": "link"}, "childIds": ["6"], "backendDOMNodeId": 5},
+        {"nodeId": "6", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "edit"}, "childIds": [], "backendDOMNodeId": 6},
+        {"nodeId": "8", "ignored": false, "role": {"value": "paragraph"}, "childIds": ["9"], "backendDOMNodeId": 8},
+        {"nodeId": "9", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "It began in 2006."}, "childIds": [], "backendDOMNodeId": 9}
+    ]});
+    let snapshot = laid_out(&[
+        (1, "block"),
+        (2, "block"),
+        (3, "inline"),
+        (5, "inline"),
+        (8, "block"),
+    ]);
+    let replies = served(
+        &[call("browser_text", json!({"window": "w1"}))],
+        page(
+            &[
+                ("Accessibility.getFullAXTree", tree),
+                ("DOMSnapshot.captureSnapshot", snapshot),
+            ],
+            &mut Vec::new(),
+        ),
+    );
+    assert_eq!(replies[0]["result"]["isError"], false, "{replies:?}");
+    assert_eq!(
+        replies[0]["result"]["content"][0]["text"],
+        "## History\n\
+         edit\n\
+         It began in 2006.\n"
     );
 }
 
