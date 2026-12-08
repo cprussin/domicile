@@ -2546,7 +2546,7 @@ fn a_browser_snapshot_of_a_ref_that_lists_nothing_says_so() {
     assert_eq!(replies[0]["result"]["isError"], false);
     assert_eq!(
         replies[0]["result"]["content"][0]["text"],
-        "… element 88 lists nothing: it is hidden, or holds only hidden elements\n"
+        "… element 88 lists nothing: it holds no text or element a snapshot shows\n"
     );
 }
 
@@ -2837,6 +2837,36 @@ fn a_snapshot_of_the_shell_hides_what_it_shows_of_a_private_window() {
          - tab \"(hidden: private window)\" [ref=4]\n    \
          - (hidden: private window)\n  \
          - (hidden: private window)\n"
+    );
+}
+
+#[test]
+fn a_snapshot_of_a_ref_of_the_shell_marked_private_says_only_that_it_is_hidden() {
+    let tree = json!({"nodes": [
+        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "name": {"value": "Domicile"}, "childIds": ["6"], "backendDOMNodeId": 1},
+        // The address bar of a private window, marked whole.
+        {"nodeId": "6", "ignored": false, "role": {"value": "form"}, "name": {"value": ""}, "childIds": ["7"], "backendDOMNodeId": 6},
+        {"nodeId": "7", "ignored": false, "role": {"value": "textbox"}, "name": {"value": "Address"}, "value": {"value": "google.com/search?q=my+search"}, "childIds": [], "backendDOMNodeId": 8}
+    ]});
+    let snapshot = json!({
+        "documents": [{"nodes": {
+            "parentIndex": [-1, 0, 1],
+            "backendNodeId": [1, 6, 8],
+            "attributes": [[], [0, 1], []]
+        }}],
+        "strings": ["data-domicile-private", ""]
+    });
+    let replies = served(
+        &[call(
+            "browser_snapshot",
+            json!({"window": "shell", "ref": "6"}),
+        )],
+        shell_page(tree, snapshot, NO_PRIVATE_WINDOWS, &mut Vec::new()),
+    );
+    assert_eq!(replies[0]["result"]["isError"], false, "{replies:?}");
+    assert_eq!(
+        replies[0]["result"]["content"][0]["text"],
+        "- (hidden: private window)\n"
     );
 }
 
@@ -3269,6 +3299,35 @@ fn browser_text_marks_a_heading_laid_out_inline_on_a_line_of_its_own() {
         "## History\n\
          edit\n\
          It began in 2006.\n"
+    );
+}
+
+#[test]
+fn browser_text_leaves_the_mark_of_a_heading_with_no_text_off_the_next_line() {
+    // A logo as the page's heading: an image, which gives no text.
+    let tree = json!({"nodes": [
+        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "childIds": ["2", "4"], "backendDOMNodeId": 1},
+        {"nodeId": "2", "ignored": false, "role": {"value": "heading"}, "name": {"value": "Logo"},
+         "properties": [{"name": "level", "value": {"type": "integer", "value": 1}}], "childIds": ["3"], "backendDOMNodeId": 2},
+        {"nodeId": "3", "ignored": false, "role": {"value": "image"}, "name": {"value": "Logo"}, "childIds": [], "backendDOMNodeId": 3},
+        {"nodeId": "4", "ignored": false, "role": {"value": "paragraph"}, "childIds": ["5"], "backendDOMNodeId": 4},
+        {"nodeId": "5", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "It began in 2006."}, "childIds": [], "backendDOMNodeId": 5}
+    ]});
+    let snapshot = laid_out(&[(1, "block"), (2, "inline"), (3, "inline"), (4, "block")]);
+    let replies = served(
+        &[call("browser_text", json!({"window": "w1"}))],
+        page(
+            &[
+                ("Accessibility.getFullAXTree", tree),
+                ("DOMSnapshot.captureSnapshot", snapshot),
+            ],
+            &mut Vec::new(),
+        ),
+    );
+    assert_eq!(replies[0]["result"]["isError"], false, "{replies:?}");
+    assert_eq!(
+        replies[0]["result"]["content"][0]["text"],
+        "It began in 2006.\n"
     );
 }
 

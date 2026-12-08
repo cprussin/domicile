@@ -1145,9 +1145,10 @@ fn outline_from(
     if let Some(root) = root {
         write_node(root, &by_id, depth, "", prefix, marks, &mut outline);
     }
-    if let Some(start) = start.filter(|_| outline.listed == 0) {
+    // An element of a private window's lists none, but says it is hidden.
+    if let Some(start) = start.filter(|_| outline.lines.is_empty()) {
         outline.lines.push_str(&format!(
-            "… element {prefix}{start} lists nothing: it is hidden, or holds only hidden elements\n"
+            "… element {prefix}{start} lists nothing: it holds no text or element a snapshot shows\n"
         ));
         return Some(outline.lines);
     }
@@ -1517,7 +1518,7 @@ fn paged(lines: &[String], from: usize) -> String {
 /// spaces run together. A heading starts with a # for each level, a list item
 /// with "- ", and a table's cells share their row's line, split by " | ".
 /// An element whose display in `displays` is inline, such as a span, runs on
-/// within its line whatever its role.
+/// within its line whatever its role, except a heading, which starts its own.
 fn lines_of(tree: &Value, displays: &HashMap<u64, String>) -> Vec<String> {
     let nodes: Vec<&Value> = tree["nodes"]
         .as_array()
@@ -1635,6 +1636,10 @@ fn write_text(
     }
     write_children(node, by_id, displays, text);
     text.end_line();
+    // A heading or list item that held no text leaves no mark for the next.
+    if matches!(role, "heading" | "listitem") {
+        text.mark.clear();
+    }
 }
 
 fn write_children(
