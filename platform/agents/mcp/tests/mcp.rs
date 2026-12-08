@@ -3377,6 +3377,45 @@ fn browser_text_marks_a_list_items_text_after_a_heading_in_it_with_no_text() {
 }
 
 #[test]
+fn browser_text_keeps_a_heading_laid_out_inline_in_a_cell_on_its_rows_line() {
+    let tree = json!({"nodes": [
+        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "childIds": ["2"], "backendDOMNodeId": 1},
+        {"nodeId": "2", "ignored": false, "role": {"value": "row"}, "childIds": ["3", "5", "8"], "backendDOMNodeId": 2},
+        {"nodeId": "3", "ignored": false, "role": {"value": "cell"}, "childIds": ["4"], "backendDOMNodeId": 3},
+        {"nodeId": "4", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "Name"}, "childIds": [], "backendDOMNodeId": 4},
+        {"nodeId": "5", "ignored": false, "role": {"value": "cell"}, "childIds": ["6"], "backendDOMNodeId": 5},
+        {"nodeId": "6", "ignored": false, "role": {"value": "heading"}, "name": {"value": "Acme"},
+         "properties": [{"name": "level", "value": {"type": "integer", "value": 3}}], "childIds": ["7"], "backendDOMNodeId": 6},
+        {"nodeId": "7", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "Acme"}, "childIds": [], "backendDOMNodeId": 7},
+        {"nodeId": "8", "ignored": false, "role": {"value": "cell"}, "childIds": ["9"], "backendDOMNodeId": 8},
+        {"nodeId": "9", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "3"}, "childIds": [], "backendDOMNodeId": 9}
+    ]});
+    let snapshot = laid_out(&[
+        (1, "block"),
+        (2, "table-row"),
+        (3, "table-cell"),
+        (5, "table-cell"),
+        (6, "inline"),
+        (8, "table-cell"),
+    ]);
+    let replies = served(
+        &[call("browser_text", json!({"window": "w1"}))],
+        page(
+            &[
+                ("Accessibility.getFullAXTree", tree),
+                ("DOMSnapshot.captureSnapshot", snapshot),
+            ],
+            &mut Vec::new(),
+        ),
+    );
+    assert_eq!(replies[0]["result"]["isError"], false, "{replies:?}");
+    assert_eq!(
+        replies[0]["result"]["content"][0]["text"],
+        "Name | Acme | 3\n"
+    );
+}
+
+#[test]
 fn browser_text_reads_a_page_laying_out_nodes_the_engine_computed_no_display_for() {
     // The engine sends no styles for a laid out node whose element has no
     // computed style, as on Wikipedia, and -1 for a display it can't compute.

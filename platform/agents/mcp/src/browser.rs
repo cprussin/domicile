@@ -1544,6 +1544,8 @@ struct Text {
     line: String,
     /// What the line starts with once it holds text, such as a heading's #.
     mark: String,
+    /// How many of a table's cells the text being written is in.
+    cells: usize,
 }
 
 impl Text {
@@ -1604,14 +1606,17 @@ fn write_text(
         if !text.line.trim().is_empty() {
             text.line.push_str(" | ");
         }
+        text.cells += 1;
         write_children(node, by_id, displays, text);
+        text.cells -= 1;
         return;
     }
     // A line break is laid out inline, but ends its line. A heading starts
-    // one of its own, marked, however it is laid out: Wikipedia lays out its
+    // one of its own, marked, however it is laid out, unless it is in a
+    // table's cell, which shares its row's line: Wikipedia lays out its
     // section headings inline beside their "edit" links.
     let inline = role != "LineBreak"
-        && role != "heading"
+        && (role != "heading" || text.cells > 0)
         && match display {
             Some(display) => runs_inline(display),
             None => INLINE.contains(&role),
@@ -1628,7 +1633,8 @@ fn write_text(
         .find(|property| property["name"] == "level")
         .and_then(|property| property["value"]["value"].as_u64())
         .unwrap_or(1);
-    // The mark of the list item it is in, if that one's is still unused.
+    // The mark it replaces, unused so far: a list item's or a heading's it is
+    // in, or none.
     let outer = match role {
         "heading" => Some(std::mem::replace(
             &mut text.mark,
