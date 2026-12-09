@@ -71,6 +71,9 @@ runners that run as `domicile-sandbox`, a user that can write nothing under
   `/build/locks`, shared by both users. Each user keeps its notes (who holds a
   lock, who waits) in `/build/locks/<user>`, and reads the other's as
   untrusted text. See `.github/scripts/crux-lock-lib.sh`.
+- Pull requests wait for main: main never steps aside for a pull request's
+  waiting note, and a sandboxed compile is always planned as cold, so it
+  queues with the cold builds and steps aside for main's.
 
 ## Toolchain shell
 

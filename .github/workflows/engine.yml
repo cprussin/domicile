@@ -142,9 +142,12 @@ jobs:
       - name: Would this sandboxed run compile?
         id: sandbox
         if: ${{ env.CRUX_SANDBOX == 'true' }}
+        # The sandbox can't read the trees to tell, so it plans as cold: in
+        # the cold queue, ranked, and stepping aside for main, which never
+        # yields to it. Pull requests wait for main.
         run: |
           echo "compile=true" >>"$GITHUB_OUTPUT"
-          echo "cold=false" >>"$GITHUB_OUTPUT"
+          echo "cold=true" >>"$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         if: ${{ env.CRUX_SANDBOX != 'true' }}
         with:
