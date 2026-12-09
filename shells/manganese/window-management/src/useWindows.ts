@@ -20,6 +20,9 @@ import type { HandedDrag } from "./handed-drag";
 import { followPresses } from "./handed-drag";
 import { heldByAnAgent } from "./held-by-an-agent";
 import { pathArgument } from "./open-command";
+import type { ClosedWindow } from "./recently-closed";
+import { ClosedKind, REOPEN_WAIT_MS } from "./recently-closed";
+import { reopened } from "./reopen";
 import type { PlacedScreen } from "./screens/screen-toward";
 import { appIdOf, appWindowId, browserIdOf } from "./window";
 import { windowChanges } from "./window-changes";
@@ -106,6 +109,8 @@ export const useWindows = (
   // The state as last drawn, for `act` to read without depending on it. A new
   // `act` would re-add every listener that runs commands.
   const drawn = useRef(state);
+  // The closed windows `reopen` took, which `drawn` may still list.
+  const taken = useRef(new WeakSet<ClosedWindow>());
   useLayoutEffect(() => {
     const changed = describedChange(drawn.current, state);
     if (changed !== undefined) {
@@ -183,6 +188,12 @@ export const useWindows = (
         !isShutInOverview(drawn.current, action.action)
       ) {
         closeWindows(domicile, closedIdsOf(drawn.current, [action.id]));
+      }
+      if (
+        action.kind === WindowActionKind.WindowReopened &&
+        !isShutInOverview(drawn.current, action)
+      ) {
+        reopenFrom(domicile, dispatch, () => drawn.current, taken.current);
       }
       if (action.kind === WindowActionKind.GroupClosed) {
         closeWindows(
@@ -393,6 +404,52 @@ const clipboardUrl = (
 ): string | undefined => {
   const current = domicile.clipboard.entries?.find((entry) => entry.current);
   return current === undefined ? undefined : typedAddress(current.preview)?.url;
+};
+
+/**
+ * Brings back the newest closed window that can come back, as `reopen` does:
+ * takes each off the list, and says where to put the one that comes. One the
+ * engine kept nothing of, or whose app no desktop entry starts, is passed
+ * over for the next. `state` gives the desk as last drawn; `taken` holds the
+ * windows taken since, which it may not show yet, so two quick presses, or a
+ * press while another passes one over, never take the same one.
+ */
+const reopenFrom = (
+  domicile: Domicile,
+  dispatch: (action: WindowAction) => void,
+  state: () => WindowState,
+  taken: WeakSet<ClosedWindow>,
+) => {
+  const first = state().closed.find((closed) => !taken.has(closed));
+  if (first !== undefined) {
+    taken.add(first);
+    dispatch(Action.ReopenTaken(first));
+    reopened(domicile, first, () => state().windows)
+      .then((reopening) => {
+        if (reopening === undefined) {
+          log.info(`nothing to reopen of ${describedClosed(first)}; next`);
+          reopenFrom(domicile, dispatch, state, taken);
+        } else {
+          dispatch(Action.ReopenStarted(reopening));
+          setTimeout(() => {
+            dispatch(Action.ReopenExpired(reopening));
+          }, REOPEN_WAIT_MS);
+        }
+      })
+      .catch((error: unknown) => {
+        log.error(`reopening ${describedClosed(first)} failed`, error);
+      });
+  }
+};
+
+/** A closed window, for the log. */
+const describedClosed = (closed: ClosedWindow): string => {
+  switch (closed.kind) {
+    case ClosedKind.App:
+      return `the closed window of ${closed.desktopId}`;
+    case ClosedKind.Browser:
+      return `closed browser window ${closed.windowId}`;
+  }
 };
 
 /** Asks the compositor or the engine to close each window in `ids`. */

@@ -448,6 +448,96 @@ describe("the desk's browser windows", () => {
     expect(host.opened).toEqual([]);
   });
 
+  it("come back where they closed from on `reopen`", async () => {
+    const { host, result } = desktop([LEFT, RIGHT]);
+    act(() => {
+      host.fake.openBrowser(EXAMPLE.url);
+      host.fake.openBrowser(EXAMPLE.url);
+      host.fake.openBrowser(EXAMPLE.url);
+    });
+    act(() => {
+      host.fake.closeBrowser("2");
+    });
+    act(() => {
+      result.current.act(WindowAction.WorkspaceSelected("4"));
+    });
+
+    await act(async () => {
+      result.current.act(WindowAction.WindowReopened());
+      await Promise.resolve();
+    });
+
+    expect(host.fake.calls).toContainEqual(["restoreClosedBrowserWindow", "2"]);
+    expect(currentHere(result.current)).toBe("1");
+    expect(windowsOn(workspaceOn(result.current, "left"))).toEqual([
+      browserWindowId("1"),
+      browserWindowId("4"),
+      browserWindowId("3"),
+    ]);
+    expect(result.current.closed).toEqual([]);
+  });
+
+  it("pass over one the engine kept nothing of on `reopen`", async () => {
+    const { host, result } = desktop([LEFT, RIGHT]);
+    act(() => {
+      host.fake.openBrowser(EXAMPLE.url);
+      host.fake.openBrowser(EXAMPLE.url);
+    });
+    act(() => {
+      host.fake.closeBrowser("2");
+    });
+    act(() => {
+      host.fake.closeBrowser("1");
+    });
+    // Restored by another shell, so the engine keeps nothing of it now.
+    act(() => {
+      host.fake.restoreBrowser("1");
+    });
+
+    await act(async () => {
+      result.current.act(WindowAction.WindowReopened());
+      for (let tick = 0; tick < 4; tick += 1) {
+        await Promise.resolve();
+      }
+    });
+
+    expect(
+      host.fake.calls.filter(([name]) => name === "restoreClosedBrowserWindow"),
+    ).toEqual([
+      ["restoreClosedBrowserWindow", "1"],
+      ["restoreClosedBrowserWindow", "2"],
+    ]);
+    expect(result.current.closed).toEqual([]);
+  });
+
+  it("take one each on two presses before the desk redraws", async () => {
+    const { host, result } = desktop([LEFT, RIGHT]);
+    act(() => {
+      host.fake.openBrowser(EXAMPLE.url);
+      host.fake.openBrowser(EXAMPLE.url);
+    });
+    act(() => {
+      host.fake.closeBrowser("2");
+    });
+    act(() => {
+      host.fake.closeBrowser("1");
+    });
+
+    await act(async () => {
+      result.current.act(WindowAction.WindowReopened());
+      result.current.act(WindowAction.WindowReopened());
+      await Promise.resolve();
+    });
+
+    expect(
+      host.fake.calls.filter(([name]) => name === "restoreClosedBrowserWindow"),
+    ).toEqual([
+      ["restoreClosedBrowserWindow", "1"],
+      ["restoreClosedBrowserWindow", "2"],
+    ]);
+    expect(result.current.closed).toEqual([]);
+  });
+
   it("are asked to close, because the engine closes them", () => {
     const { host, result } = desktop([LEFT, RIGHT]);
     host.lists([EXAMPLE]);
