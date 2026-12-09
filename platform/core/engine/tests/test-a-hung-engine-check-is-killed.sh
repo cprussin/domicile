@@ -62,10 +62,10 @@ child="$(cat "$WORK/child.pid" 2>/dev/null)"
   fail "what it started is killed with it" "pid '$child' is alive"
 sleep 1
 # The render node lock's notes for this user, beside the lock.
-[ -z "$(ls -A "$WORK/$(id -un)/card.noise" 2>/dev/null)" ] &&
+[ -z "$(ls -A "$WORK/$(id -un)" 2>/dev/null | grep '^card\.noise\.')" ] &&
   ok "and it is no longer noise another run's latency guard waits on" ||
   fail "and it is no longer noise another run's latency guard waits on" \
-    "$(cat "$WORK/$(id -un)"/card.noise/*/owner 2>/dev/null)"
+    "$(cat "$WORK/$(id -un)"/card.noise.* 2>/dev/null)"
 
 # Serial, outside the batch, with no job name: how a person runs it.
 rm -f "$WORK/child.pid"

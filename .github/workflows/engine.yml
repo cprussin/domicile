@@ -96,7 +96,7 @@ env:
   # cprussin/dotfiles: config/machines/crux/domicile-ci.nix and
   # domicile-sandbox.nix. tools/testing/ci-workflows/tests/expressions-stay-out-of-code.ts
   # holds `runs-on:` to exactly that test.
-  CRUX_SANDBOX: ${{ !(github.ref == 'refs/heads/main' && github.event_name != 'pull_request') }}
+  CRUX_SANDBOX: ${{ !(github.ref == 'refs/heads/main' && contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name)) }}
 
 jobs:
   # Skips a tree that already passed, such as the write-back push, and a
@@ -132,7 +132,7 @@ jobs:
   plan:
     needs: gate
     if: ${{ !cancelled() && needs.gate.outputs.proved != 'true' }}
-    runs-on: ${{ (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') && fromJSON('["self-hosted", "crux"]') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.ref == 'refs/heads/main' && contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name)) && fromJSON('["self-hosted", "crux"]') || 'ubuntu-latest' }}
     # A checkout and a few stamp reads.
     timeout-minutes: 10
     outputs:
@@ -191,7 +191,7 @@ jobs:
     #
     # It runs on `pull_request` so an engine change is checked before it merges,
     # on `crux-pr`: see `CRUX_SANDBOX` above.
-    runs-on: ${{ (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') && fromJSON('["self-hosted", "crux"]') || fromJSON('["self-hosted", "crux-pr"]') }}
+    runs-on: ${{ (github.ref == 'refs/heads/main' && contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name)) && fromJSON('["self-hosted", "crux"]') || fromJSON('["self-hosted", "crux-pr"]') }}
     permissions:
       contents: read
       # Cancels its own run when its commit was replaced.
@@ -268,7 +268,9 @@ jobs:
           set -euo pipefail
           pin="$(grep -v '^#' platform/core/engine/CHROMIUM_PIN | tr -d '[:space:]')"
           if [ "$CRUX_SANDBOX" = true ]; then
-            tree="$(domicile-sandbox clone "$pin")"
+            # The helper answers with the tree's slot; the checkout is its src,
+            # as the pool's trees are.
+            tree="$(domicile-sandbox clone "$pin")/src"
             stage=/tmp/engine-release
           else
             tree="$(.github/scripts/engine-tree-pool.sh pick "$pin" "$LOCK_OWNER")"
@@ -427,7 +429,8 @@ jobs:
       # Trusted runs only; the helper refuses a sandbox runner anyway.
       - name: Let pull requests start from this build
         if: ${{ env.CRUX_SANDBOX != 'true' }}
-        run: domicile-sandbox snapshot "$(basename "$CHROMIUM")"
+        # The helper names a tree by its slot, tree-N; $CHROMIUM is its src.
+        run: domicile-sandbox snapshot "$(basename "$(dirname "$CHROMIUM")")"
 
       - name: Drop this job's temp directory
         # `env.DOMICILE_JOB_TMP != ''` because a job that failed before
@@ -456,7 +459,7 @@ jobs:
     needs: [gate, build]
     # Runs when the build failed, so the check is red rather than skipped.
     if: ${{ !cancelled() && needs.build.result != 'skipped' }}
-    runs-on: ${{ (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') && fromJSON('["self-hosted", "crux"]') || fromJSON('["self-hosted", "crux-pr"]') }}
+    runs-on: ${{ (github.ref == 'refs/heads/main' && contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name)) && fromJSON('["self-hosted", "crux"]') || fromJSON('["self-hosted", "crux-pr"]') }}
     # Read only: crux runs pull requests' code, so its jobs hold no token
     # that writes. The release job below does the writing.
     permissions:
@@ -524,7 +527,7 @@ jobs:
         run: |
           set -euo pipefail
           pin="$(grep -v '^#' platform/core/engine/CHROMIUM_PIN | tr -d '[:space:]')"
-          tree="$(domicile-sandbox clone "$pin")"
+          tree="$(domicile-sandbox clone "$pin")/src"
           if [ "$tree" != "$CHROMIUM" ]; then
             echo "::error::the build job built in $CHROMIUM, but this job's clone is over $tree" >&2
             exit 1
@@ -713,8 +716,8 @@ jobs:
   # Trusted runs only: a sandboxed run holds no tree lock.
   drop-tree:
     needs: [build, engine]
-    if: ${{ always() && needs.build.outputs.chromium != '' && needs.engine.result != 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
-    runs-on: [self-hosted, crux]
+    if: ${{ always() && needs.build.outputs.chromium != '' && needs.engine.result != 'success' && github.ref == 'refs/heads/main' && contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name) }}
+    runs-on: ${{ (github.ref == 'refs/heads/main' && contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name)) && fromJSON('["self-hosted", "crux"]') || fromJSON('["self-hosted", "crux-pr"]') }}
     # A checkout and an `rm`.
     timeout-minutes: 10
     env:

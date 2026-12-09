@@ -63,12 +63,17 @@ note_read() { # file [lines]
     LC_ALL=C tr -cd '[:print:]\n' | head -n "${2:-1}"
 }
 
-# The plain files directly in <dir>/<sub> touched in the last <seconds> and
-# not in the future, which only a hostile or broken writer leaves. Nothing if
-# <dir>/<sub> is a link.
-fresh_notes() { # dir sub seconds
-  [ -d "$1/$2" ] && [ ! -L "$1/$2" ] || return 0
-  find "$1/$2" -maxdepth 1 -type f ! -name '*.tmp' \
+# The plain files <dir>/<kind>.* touched in the last <seconds> and not in the
+# future, which only a hostile or broken writer leaves.
+#
+# EVERY NOTE IS A FILE DIRECTLY IN ITS WRITER'S DIRECTORY, never in a
+# directory of its own below it. The writer's directory sits in one the
+# writer cannot change, so its path can't be swapped; a directory inside it
+# could be, between the listing and the read, for a link to a file only the
+# reader can open -- and the read's O_NOFOLLOW covers only the last part of a
+# path.
+fresh_notes() { # dir kind seconds
+  find "$1" -maxdepth 1 -type f -name "$2.*" ! -name '*.tmp' \
     -newermt "-$3 seconds" ! -newermt "+5 seconds"
 }
 

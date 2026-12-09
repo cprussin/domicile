@@ -215,9 +215,9 @@ expect "a waiter that gave up no longer wants it" refused \
   "$(status "$(slot wanted victor)")"
 
 # A dead waiter leaves its note behind. Only a recently refreshed note counts.
-mkdir -p "$ME_DIR/slot.waiting"
-echo "a run that was killed" >"$ME_DIR/slot.waiting/ghost"
-touch -d '10 minutes ago' "$ME_DIR/slot.waiting/ghost"
+mkdir -p "$ME_DIR"
+echo "a run that was killed" >"$ME_DIR/slot.waiting.ghost"
+touch -d '10 minutes ago' "$ME_DIR/slot.waiting.ghost"
 expect "a waiter that stopped refreshing is not wanted" refused \
   "$(status "$(slot wanted victor)")"
 
@@ -226,7 +226,7 @@ expect "a waiter that stopped refreshing is not wanted" refused \
 # rewritten as fast as possible, then free the slot to end the wait.
 ( DOMICILE_COMPILE_SLOT_RANK=1 DOMICILE_COMPILE_SLOT_WAIT=5 DOMICILE_COMPILE_SLOT_POLL=0 \
     slot take tom >/dev/null ) &
-tom="$ME_DIR/slot.waiting/$(printf tom | sha256sum | cut -d' ' -f1)"
+tom="$ME_DIR/slot.waiting.$(printf tom | sha256sum | cut -d' ' -f1)"
 tries=0
 until [ -s "$tom" ] || [ "$tries" -ge 50 ]; do sleep 0.1; tries=$((tries + 1)); done
 torn=0
@@ -296,30 +296,30 @@ slot drop yvonne >/dev/null
 # trusted job's log is public.
 reset
 other="$WORK/domicile-sandbox"
-mkdir -p "$other/slot.waiting"
+mkdir -p "$other"
 echo "a secret the trusted user can read" >"$WORK/secret"
 slot take victor >/dev/null
-printf 'pr 12 build\n' >"$other/slot.waiting/one"
+printf 'pr 12 build\n' >"$other/slot.waiting.one"
 wanted="$(slot wanted victor)"
 expect "another user's waiter makes the slot wanted" ok "$(status "$wanted")"
 contains "and is named" "'pr 12 build'" "$wanted"
-rm -f "$other/slot.waiting/one"
-ln -s "$WORK/secret" "$other/slot.waiting/link"
+rm -f "$other/slot.waiting.one"
+ln -s "$WORK/secret" "$other/slot.waiting.link"
 wanted="$(slot wanted victor)"
 case "$wanted" in (*secret*) r=printed ;; (*) r=not ;; esac
 expect "a note that is a link is never read" not "$r"
-rm -f "$other/slot.waiting/link"
-printf 'pr \033]8;;evil\033\\ 13\n' >"$other/slot.waiting/esc"
+rm -f "$other/slot.waiting.link"
+printf 'pr \033]8;;evil\033\\ 13\n' >"$other/slot.waiting.esc"
 wanted="$(slot wanted victor)"
 case "$wanted" in (*$'\033'*) r=escape ;; (*) r=clean ;; esac
 expect "control characters in another user's note are dropped" clean "$r"
-rm -f "$other/slot.waiting/esc"
-mkfifo "$other/slot.waiting/fifo"
+rm -f "$other/slot.waiting.esc"
+mkfifo "$other/slot.waiting.fifo"
 if timeout 10 "$SLOT_SH" wanted victor >/dev/null 2>&1 || [ $? -ne 124 ]; then r=returned; else r=hung; fi
 expect "a note that is a FIFO never blocks the reader" returned "$r"
-rm -f "$other/slot.waiting/fifo"
-printf 'pr 18 build\n' >"$other/slot.waiting/future"
-touch -d '+10 years' "$other/slot.waiting/future"
+rm -f "$other/slot.waiting.fifo"
+printf 'pr 18 build\n' >"$other/slot.waiting.future"
+touch -d '+10 years' "$other/slot.waiting.future"
 expect "a waiter's note from the future is not a waiter" refused "$(status "$(slot wanted victor)")"
 rm -rf "$other"
 slot drop victor >/dev/null

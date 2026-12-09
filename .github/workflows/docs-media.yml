@@ -44,7 +44,7 @@ jobs:
     # above all, on the sandbox runners, `crux-pr`, which run as a user of
     # their own. The trusted runners run as the person and take only main's
     # runs (engine.yml's `CRUX_SANDBOX`).
-    runs-on: ${{ (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') && fromJSON('["self-hosted", "crux-light"]') || fromJSON('["self-hosted", "crux-pr"]') }}
+    runs-on: ${{ (github.ref == 'refs/heads/main' && contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name)) && fromJSON('["self-hosted", "crux-light"]') || fromJSON('["self-hosted", "crux-pr"]') }}
 
     # A fork's branch is not writable, and its scenes would run on crux.
     if: >-

@@ -44,8 +44,8 @@ LOCK="${DOMICILE_RENDER_NODE_LOCK:-/build/locks/render-node}"
 # How long to wait for the lock. The longest guarded step takes about 65s.
 MAX_WAIT="${DOMICILE_RENDER_NODE_MAX_WAIT:-1200}"
 
-# `noisy` registers a directory under its user's notes and `quiet` waits until
-# no user has a live one. Each registration refreshes a timestamp every
+# `noisy` registers a file in its writer's notes and `quiet` waits until no
+# writer has a live one. Each registration refreshes its mtime every
 # NOISE_BEAT seconds and is dead after NOISE_STALE without one. Not a pid,
 # because the runner units do not see each other's processes. A user clears
 # only its own dead registrations; another user's are just not counted.
@@ -59,13 +59,12 @@ POLL="${DOMICILE_RENDER_NODE_POLL:-5}"
 # Each waiting measurement refreshes a note every poll, so a pausable build
 # (engine-yielding-build.sh) can check `wanted`. Notes older than FRESH seconds
 # are ignored, since a killed waiter cannot remove its note.
-WAITING="$MINE/$LOCK_NAME.waiting"
 FRESH="${DOMICILE_RENDER_NODE_FRESH:-60}"
 
 now() { date +%s; }
 
 # A waiter's note, named by a hash because an owner name is free text.
-note() { echo "$WAITING/$(key "$1")"; }
+note() { echo "$MINE/$LOCK_NAME.waiting.$(key "$1")"; }
 
 # Print the owner of each fresh note other than <owner>'s, every user's.
 waiters() {
@@ -78,37 +77,23 @@ waiters() {
   done < <(note_dirs)
 }
 
-# Print who is registered as noisy, one per line, every user's. Dead ones of
-# this user's are cleared; another user's are only left out.
+# Print who is registered as noisy, one per line, every user's. A
+# registration is a file, <lock>.noise.<id>, holding its owner, and is alive
+# while its heartbeat keeps its mtime within NOISE_STALE. Dead ones of this
+# writer's are cleared; another's, dead or dated in the future, are only left
+# out.
 live_noise() {
-  local dir reg since who
+  local dir reg who
+  while IFS= read -r reg; do
+    who="$(note_read "$reg" 1)"
+    echo "::warning::'${who:-someone}' registered noise and has not said it is alive for ${NOISE_STALE}s or more; clearing $reg" >&2
+    rm -f "$reg"
+  done < <(find "$MINE" -maxdepth 1 -type f -name "$LOCK_NAME.noise.*" ! -newermt "-$NOISE_STALE seconds" 2>/dev/null)
   while IFS= read -r dir; do
-    [ -d "$dir/$LOCK_NAME.noise" ] && [ ! -L "$dir/$LOCK_NAME.noise" ] || continue
-    for reg in "$dir/$LOCK_NAME.noise"/*; do
-      [ -d "$reg" ] && [ ! -L "$reg" ] || continue
-      who="$(note_read "$reg/owner" 1)"
-      [ -n "$who" ] || who="someone who did not write their name down"
-      since="$(note_read "$reg/since" 1)"
-      # Another's registration without a usable time is dead, as is one from
-      # the future: neither may hold every measurement off forever.
-      if [ "$dir" != "$MINE" ]; then
-        case "$since" in ('' | *[!0-9]*) continue ;; esac
-        [ "$since" -le $(($(now) + 5)) ] || continue
-      fi
-      case "$since" in
-        ('' | *[!0-9]*) ;;
-        (*)
-          if [ $(($(now) - since)) -ge "$NOISE_STALE" ]; then
-            if [ "$dir" = "$MINE" ]; then
-              echo "::warning::'$who' registered noise and has not said it is alive for $(($(now) - since))s; clearing $reg" >&2
-              rm -rf "$reg"
-            fi
-            continue
-          fi
-          ;;
-      esac
-      printf '%s\n' "$who"
-    done
+    while IFS= read -r reg; do
+      who="$(note_read "$reg" 1)"
+      printf '%s\n' "${who:-someone who did not write their name down}"
+    done < <(fresh_notes "$dir" "$LOCK_NAME.noise" "$NOISE_STALE")
   done < <(note_dirs)
 }
 
@@ -149,7 +134,6 @@ case "$action" in
     lock_ready || exit 1
     waited=0
     said=""
-    mkdir -p "$WAITING"
     waiting="$(note "$owner")"
     trap 'rm -f "$waiting"' EXIT
     while :; do
@@ -187,20 +171,18 @@ case "$action" in
     [ -n "$owner" ] && [ "${3:-}" = "--" ] && [ "$#" -ge 4 ] || usage
     shift 3
     lock_ready || exit 1
-    mkdir -p "$MINE/$LOCK_NAME.noise" || exit 1
     waited=0
     said=""
     while :; do
       if ! lock_held; then
-        staged="$(mktemp -d "$MINE/$LOCK_NAME.noise/.new.XXXXXX")" || exit 1
-        printf '%s\n' "$owner" >"$staged/owner"
-        now >"$staged/since"
-        reg="$MINE/$LOCK_NAME.noise/${staged##*/.new.}"
+        staged="$(mktemp "$MINE/.new.$LOCK_NAME.noise.XXXXXX")" || exit 1
+        printf '%s\n' "$owner" >"$staged"
+        reg="$MINE/$LOCK_NAME.noise.${staged##*/.new."$LOCK_NAME".noise.}"
         mv "$staged" "$reg" || exit 1
         # Registered first and looked again, so a measurement that took the
         # card in between is seen.
         lock_held || break
-        rm -rf "$reg"
+        rm -f "$reg"
       fi
       [ "$(lock_holder)" = "$said" ] || {
         said="$(lock_holder)"
@@ -214,14 +196,14 @@ case "$action" in
       waited=$((waited + POLL))
     done
     me=$$
-    ( while kill -0 "$me" 2>/dev/null && [ -d "$reg" ]; do
-        now >"$reg/since"
+    ( while kill -0 "$me" 2>/dev/null && [ -f "$reg" ]; do
+        touch "$reg"
         sleep "$NOISE_BEAT"
       done
-      rm -rf "$reg"
+      rm -f "$reg"
     ) </dev/null >/dev/null 2>&1 &
     beat=$!
-    trap 'kill "$beat" 2>/dev/null; rm -rf "$reg"' EXIT
+    trap 'kill "$beat" 2>/dev/null; rm -f "$reg"' EXIT
     trap 'exit 143' TERM
     trap 'exit 130' INT
     "$@"

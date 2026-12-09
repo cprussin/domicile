@@ -274,11 +274,11 @@ exit 0" "$(check "$WORK/wf")"
 on: pull_request
 jobs:
   trusted-or-sandbox:
-    runs-on: ${{ (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') && fromJSON('["self-hosted", "crux"]') || fromJSON('["self-hosted", "crux-pr"]') }}
+    runs-on: ${{ (github.ref == 'refs/heads/main' && contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name)) && fromJSON('["self-hosted", "crux"]') || fromJSON('["self-hosted", "crux-pr"]') }}
     steps:
       - run: echo hi
   swapped:
-    runs-on: ${{ (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') && fromJSON('["self-hosted", "crux-pr"]') || fromJSON('["self-hosted", "crux"]') }}
+    runs-on: ${{ (github.ref == 'refs/heads/main' && contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name)) && fromJSON('["self-hosted", "crux-pr"]') || fromJSON('["self-hosted", "crux"]') }}
     steps:
       - run: echo hi
   by-branch:
@@ -289,6 +289,59 @@ YML
   expect "runs-on takes only the routes it lists" \
     "w.yml by-branch.runs-on
 w.yml swapped.runs-on
+exit 0" "$(check "$WORK/wf")"
+
+  # A plain trusted label is fine only where every event is main's own.
+  fixture <<'YML'
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  plain:
+    runs-on: [self-hosted, crux]
+    steps:
+      - run: echo hi
+  light:
+    runs-on: [self-hosted, crux-light]
+    steps:
+      - run: echo hi
+  sandbox:
+    runs-on: [self-hosted, crux-pr]
+    steps:
+      - run: echo hi
+YML
+  expect "a pull request's workflow names no trusted runner" \
+    "w.yml light.runs-on names a trusted runner
+w.yml plain.runs-on names a trusted runner
+exit 0" "$(check "$WORK/wf")"
+
+  fixture <<'YML'
+on:
+  push:
+    branches: [main]
+    paths: [x]
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+jobs:
+  plain:
+    runs-on: [self-hosted, crux]
+    steps:
+      - run: echo hi
+YML
+  expect "main's pushes, schedules and dispatches may" "exit 0" "$(check "$WORK/wf")"
+
+  fixture <<'YML'
+on: push
+jobs:
+  plain:
+    runs-on: [self-hosted, crux]
+    steps:
+      - run: echo hi
+YML
+  expect "a push to any branch may not" \
+    "w.yml plain.runs-on names a trusted runner
 exit 0" "$(check "$WORK/wf")"
 }
 

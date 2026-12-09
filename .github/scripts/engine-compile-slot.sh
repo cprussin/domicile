@@ -53,7 +53,6 @@ LOCK="${DOMICILE_COMPILE_SLOT:-/build/locks/compile-slot}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=crux-lock-lib.sh
 . "$HERE/crux-lock-lib.sh"
-WAITING="$MINE/$LOCK_NAME.waiting"
 
 built_stamp() { echo "${DOMICILE_BUILT_STAMP:-$(dirname "$owner")/.domicile-built}"; }
 # The series stamp names the commit the apply made, so a re-apply whose build
@@ -81,7 +80,7 @@ age() {
 }
 
 # A waiter's note, named by a hash because an owner name is free text.
-note() { echo "$WAITING/$(key "$1")"; }
+note() { echo "$MINE/$LOCK_NAME.waiting.$(key "$1")"; }
 
 # Print the owner of each fresh note, other than <owner>'s, that outranks this
 # holder -- every user's notes, read as untrusted text. A note's second line is
@@ -111,7 +110,6 @@ case "$action" in
     started="$(date +%s)"
     took=""
     asked=0
-    mkdir -p "$WAITING"
     waiting="$(note "$owner")"
     trap 'rm -f "$waiting" "$waiting.tmp"' EXIT
     while :; do

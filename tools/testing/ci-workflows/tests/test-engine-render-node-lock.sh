@@ -23,7 +23,8 @@ WORK="$(mktemp -d)"
 export DOMICILE_RENDER_NODE_LOCK="$WORK/lock"
 # This user's notes (crux-lock-lib.sh): the holder note and the noise.
 ME_DIR="$WORK/$(id -un)"
-export NOISE_DIR="$ME_DIR/lock.noise"
+# Each registration is a file, $ME_DIR/lock.noise.<id>, holding its owner.
+export NOISE_GLOB="$ME_DIR/lock.noise."
 owner_now() { sed -n 1p "$ME_DIR/lock.holder" 2>/dev/null; }
 held() { flock -n "$WORK/lock" true 2>/dev/null && echo free || echo held; }
 # Ends every hold this test left, as a job's end would.
@@ -121,7 +122,7 @@ expect "and the new owner has it" "engine-run-3" "$(owner_now)"
 # roughly doubled measured latency. Compiles and guards register as noise with
 # `noisy`, and `quiet` takes the card only when there is no noise.
 noise_count() {
-  find "$NOISE_DIR" -mindepth 1 -maxdepth 1 ! -name '.new.*' 2>/dev/null | wc -l | tr -d ' '
+  find "$ME_DIR" -mindepth 1 -maxdepth 1 -name 'lock.noise.*' 2>/dev/null | wc -l | tr -d ' '
 }
 until_noise() { # up to 5s for a registration to appear
   local n=0
@@ -130,7 +131,7 @@ until_noise() { # up to 5s for a registration to appear
   done
 }
 
-r="$(run noisy build-1 -- sh -c 'cat "$NOISE_DIR"/*/owner; exit 3')"
+r="$(run noisy build-1 -- sh -c 'cat "$NOISE_GLOB"*; exit 3')"
 expect "noise runs its command and hands back its status" 3 "$(status_of "$r")"
 contains "and the command runs registered under its owner" "build-1" "$(output_of "$r")"
 expect "and the registration goes when the command does" 0 "$(noise_count)"
@@ -230,9 +231,9 @@ wait "$noisy_pid"
 
 # A registration whose heartbeat stopped belongs to a killed run. Waiting on
 # it would turn every later measurement into a skip.
-mkdir -p "$NOISE_DIR/abandoned"
-echo "engine-run-that-was-killed" >"$NOISE_DIR/abandoned/owner"
-echo $(($(date +%s) - 3600)) >"$NOISE_DIR/abandoned/since"
+mkdir -p "$ME_DIR"
+echo "engine-run-that-was-killed" >"${NOISE_GLOB}abandoned"
+touch -d '1 hour ago' "${NOISE_GLOB}abandoned"
 r="$(DOMICILE_RENDER_NODE_QUIET_WAIT=0 run quiet latency-5)"
 expect "noise with no heartbeat does not hold off a measurement" 0 "$(status_of "$r")"
 contains "and clearing it is said out loud" "::warning::" "$(output_of "$r")"
@@ -260,54 +261,56 @@ kill "$(cat "$WORK/build-5-pid")" 2>/dev/null
 # their dead noise is left to them, and nothing of theirs is followed or
 # printed raw: the trusted job's log is public.
 other="$WORK/domicile-sandbox"
-mkdir -p "$other/lock.noise/live" "$other/lock.noise/dead" "$other/lock.noise/link"
-echo "pr-12 build" >"$other/lock.noise/live/owner"
-date +%s >"$other/lock.noise/live/since"
+mkdir -p "$other"
+echo "pr-12 build" >"$other/lock.noise.live"
 r="$(DOMICILE_RENDER_NODE_QUIET_WAIT=0 run quiet latency-7)"
 expect "another user's live noise holds off a measurement" 77 "$(status_of "$r")"
 contains "and is named" "pr-12 build" "$(output_of "$r")"
-rm -rf "$other/lock.noise/live"
-echo "pr-13 build" >"$other/lock.noise/dead/owner"
-echo $(($(date +%s) - 3600)) >"$other/lock.noise/dead/since"
+rm -f "$other/lock.noise.live"
+echo "pr-13 build" >"$other/lock.noise.dead"
+touch -d '1 hour ago' "$other/lock.noise.dead"
 echo "a secret" >"$WORK/secret"
-ln -s "$WORK/secret" "$other/lock.noise/link/owner"
-date +%s >"$other/lock.noise/link/since"
+ln -s "$WORK/secret" "$other/lock.noise.link"
 r="$(DOMICILE_RENDER_NODE_QUIET_WAIT=0 run quiet latency-8)"
-contains "another user's noise with a linked name still counts" "did not write their name" "$(output_of "$r")"
 case "$(output_of "$r")" in (*secret*) v=printed ;; (*) v=not ;; esac
-expect "and the link is never read" not "$v"
-rm -rf "$other/lock.noise/link"
+expect "another user's noise that is a link is never read" not "$v"
+rm -f "$other/lock.noise.link"
+"$LOCK_SH" drop latency-8 >/dev/null 2>&1
 r="$(DOMICILE_RENDER_NODE_QUIET_WAIT=0 run quiet latency-9)"
 expect "another user's dead noise does not hold off a measurement" 0 "$(status_of "$r")"
-expect "and is left for that user to clear" yes "$([ -d "$other/lock.noise/dead" ] && echo yes || echo no)"
+expect "and is left for that user to clear" yes "$([ -f "$other/lock.noise.dead" ] && echo yes || echo no)"
 "$LOCK_SH" drop latency-9 >/dev/null 2>&1
-rm -rf "$other/lock.noise"
+rm -f "$other/lock.noise.dead"
 
-# A note another user dates in the future, or does not date, is dead: it must
-# not hold every measurement off for good.
-mkdir -p "$other/lock.noise/future" "$other/lock.noise/undated"
-echo "pr-14 build" >"$other/lock.noise/future/owner"
-echo $(($(date +%s) + 315360000)) >"$other/lock.noise/future/since"
-echo "pr-15 build" >"$other/lock.noise/undated/owner"
+# A note another user dates in the future is dead: it must not hold every
+# measurement off for good.
+echo "pr-14 build" >"$other/lock.noise.future"
+touch -d '+10 years' "$other/lock.noise.future"
 r="$(DOMICILE_RENDER_NODE_QUIET_WAIT=0 run quiet latency-10)"
-expect "another user's noise from the future or undated does not count" 0 "$(status_of "$r")"
+expect "another user's noise from the future does not count" 0 "$(status_of "$r")"
 "$LOCK_SH" drop latency-10 >/dev/null 2>&1
-rm -rf "$other/lock.noise"
-mkdir -p "$WORK/elsewhere/x"
-echo "pr-16 build" >"$WORK/elsewhere/x/owner"
-date +%s >"$WORK/elsewhere/x/since"
-ln -s "$WORK/elsewhere" "$other/lock.noise"
-r="$(DOMICILE_RENDER_NODE_QUIET_WAIT=0 run quiet latency-11)"
-expect "a noise directory that is a link is never read" 0 "$(status_of "$r")"
-"$LOCK_SH" drop latency-11 >/dev/null 2>&1
-rm -f "$other/lock.noise"
-mkdir -p "$other/lock.waiting"
-echo "pr-17 latency" >"$other/lock.waiting/x"
-touch -d '+10 years' "$other/lock.waiting/x"
+rm -f "$other/lock.noise.future"
+echo "pr-17 latency" >"$other/lock.waiting.x"
+touch -d '+10 years' "$other/lock.waiting.x"
 "$LOCK_SH" take holder-12 >/dev/null 2>&1
 r="$("$LOCK_SH" wanted holder-12 2>&1)" && v=wanted || v=not
 expect "a waiter's note from the future is not a waiter" not "$v"
 "$LOCK_SH" drop holder-12 >/dev/null 2>&1
+rm -f "$other/lock.waiting.x"
+
+# Notes are files directly in a writer's directory. A directory inside it
+# could be swapped for a link between the listing and the read, so nothing
+# in one is read at all.
+mkdir -p "$other/lock.waiting" "$other/lock.noise"
+echo "pr-19 latency" >"$other/lock.waiting/x"
+echo "pr-20 build" >"$other/lock.noise/x"
+"$LOCK_SH" take holder-15 >/dev/null 2>&1
+r="$("$LOCK_SH" wanted holder-15 2>&1)" && v=wanted || v=not
+expect "a note inside a directory is not a waiter" not "$v"
+"$LOCK_SH" drop holder-15 >/dev/null 2>&1
+r="$(DOMICILE_RENDER_NODE_QUIET_WAIT=0 run quiet latency-16)"
+expect "nor noise" 0 "$(status_of "$r")"
+"$LOCK_SH" drop latency-16 >/dev/null 2>&1
 rm -rf "$other"
 
 # A sandbox runner keeps its notes where crux says, beside the lock.
