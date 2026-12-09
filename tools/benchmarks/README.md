@@ -290,8 +290,10 @@ still differs, and which way it leans:
   nixpkgs builds Chromium without PGO (`chrome_pgo_phase = 0`). That is what
   each desktop's users run, but a Chromium page's CPU on the other desktops
   pays for it. Slack and VSCodium bundle Electron's own release builds
-  (whether those use PGO isn't checked here). Each run records every
-  program's package and the engine build; Domicile's copies of Slack and
+  (whether those use PGO isn't checked here). Each run records the
+  package of every Chromium-based program, the compositor and the
+  desktop's parts (from each process's executable and command line), and
+  the engine build; Domicile's copies of Slack and
   VSCodium without Electron keep their packages' names, so that column
   names them as it does the stock ones.
 - **Browser identity**: Domicile's engine tells sites it is Google Chrome
@@ -313,7 +315,10 @@ still differs, and which way it leans:
   children once they run (Hyprland's `XDG_CURRENT_DESKTOP`,
   `HYPRLAND_INSTANCE_SIGNATURE` and the like),
   with nothing of the test driver's (`in-session`), plus the session's
-  Wayland socket and bus and `NIXOS_OZONE_WL`. On Domicile, the editor is
+  Wayland socket and bus, `XDG_SESSION_TYPE=wayland` and
+  `NIXOS_OZONE_WL`. Each run fails if any of the apps' Chromium processes
+  was started on a platform other than Wayland (Xwayland, say, which sway
+  and Hyprland run). On Domicile, the editor is
   started through the compositor (`domicile exec`), as its launcher starts
   an app, so it gets the environment Domicile gives its clients (without
   the engine's libraries, with its desktop name); Slack's host is started
@@ -519,7 +524,9 @@ still differs, and which way it leans:
   says in bold that results below 5 runs aren't to publish; results to
   publish come from 5 or more, every one asked for finished, from one
   attempt of the workflow. Every crux night that finishes is published,
-  whatever it shows: a night is never re-run to get other numbers.
+  whatever it shows: a night is never re-run to get other numbers. Every
+  dispatch shows in the workflow's public run list, and its results are
+  kept as artifacts for 90 days.
 - **Hidden tabs**: elsewhere Hacker News's two neighbors are hidden tabs of
   one Chromium window, which Chromium may throttle, freeze or deprioritize;
   on Domicile they are hidden pages of its own windows, under the engine's
@@ -619,4 +626,5 @@ code, so the cookie stands in for it. The cookie expires: when the run says
 it "isn't a signed-in session", sign in to the workspace in a browser and
 set the secret to its new `d` cookie. On failure it prints the page's text
 and saves a screenshot to `BENCH_SLACK_DEBUG`, never its HTML, which holds the
-session's tokens.
+session's tokens. In the workflow that is the runner's temporary directory,
+which isn't uploaded: the screenshot shows a signed-in page.

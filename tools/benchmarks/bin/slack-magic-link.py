@@ -27,7 +27,8 @@ def fail(page, message) -> NoReturn:
     os.makedirs(DEBUG, exist_ok=True)
     page.screenshot(path=os.path.join(DEBUG, "page.png"), full_page=True)
     print(page.inner_text("body")[:2000], file=sys.stderr)
-    sys.exit(f"{message} (at {page.url})")
+    # Its query left off, which can hold tokens.
+    sys.exit(f"{message} (at {page.url.split('?')[0]})")
 
 
 with sync_playwright() as playwright:

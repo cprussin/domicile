@@ -88,7 +88,7 @@ def cdp_urls():
     """Every DevTools page's address, its query left off, which can hold tokens."""
     return machine.execute(
         "curl -s http://127.0.0.1:9222/json/list http://127.0.0.1:9223/json/list"
-        " | grep -o '\"url\": \"[^\"?]*' | cut -c9-120"
+        " | grep -o '\"url\": \"[^\"?]*' | sed 's,magic-login/[^ ]*,magic-login/…,' | cut -c9-120"
     )[1].split()
 
 
@@ -164,6 +164,8 @@ STEP_TICKS: dict[str, list[dict[str, int]]] = {}
 # an unread count doesn't count) and, in the editor, its open tabs. A banner
 # or tab one desktop shows and another doesn't is other work.
 CONTENT: dict[str, list] = {}
+# The Slack workspace's name, never recorded: "\0" matches nothing.
+WORKSPACE = os.environ.get("BENCH_SLACK_WORKSPACE") or "\0"
 CONTENT_SHOWN = """[document.title.replace(/[0-9]+/g, "#"),
   [...document.querySelectorAll(".tabs-container .tab")].map((tab) => tab.getAttribute("aria-label") ?? tab.textContent)]"""
 # Each browser page's state as the window ended, hidden tabs included:
@@ -744,11 +746,17 @@ EDITOR_PROCESSES = (
     " done | sort"
 )
 
-# Each Chromium-based program's package, from the processes' paths: which
-# engine, Chromium, Slack and VSCodium each run had.
+# Each program's package, from the processes' executables and the paths
+# in their command lines: which engine, Chromium, Slack and VSCodium, and
+# which compositor and desktop parts (sway's, Hyprland's, GNOME's, Plasma's,
+# Domicile's), each run had. A program started by name (`exec sway`) shows
+# by its executable.
 BINARIES = (
-    "ps -u alice -o args= | grep -oE '/nix/store/[a-z0-9]{32}-[^/ ]+' | sed 's,^/nix/store/[a-z0-9]*-,,'"
-    " | grep -E '^(domicile-engine|chromium|slack|vscodium|electron)' | sort -u || true"
+    "{ for dir in /proc/[0-9]*; do [ \"$(stat -c %u $dir 2>/dev/null)\" = 1000 ] && readlink $dir/exe; done;"
+    " ps -u alice -o args=; } 2>/dev/null"
+    " | grep -oE '/nix/store/[a-z0-9]{32}-[^/ ]+' | sed 's,^/nix/store/[a-z0-9]*-,,'"
+    " | grep -E '^(domicile|manganese|chromium|slack|vscodium|electron|sway|hyprland|gnome-shell|mutter"
+    "|kwin|plasma-workspace|xwayland|bun-)' | sort -u || true"
 )
 
 
@@ -802,6 +810,14 @@ def command_line(pid):
     return [re.sub(r"magic-login/\S*", "magic-login/…", arg) for arg in args]
 
 
+def last_copy(line, flag):
+    """The last argument in `line` that sets `flag`'s switch (all of it, up
+    to an `=`), or None."""
+    switch = flag.split("=")[0]
+    found = [arg for arg in line if arg == switch or arg.startswith(switch + "=")]
+    return found[-1] if found else None
+
+
 def command_lines():
     """What each app ran with, as it ran: each DevTools port's holder's whole
     command line (Chromium's, Slack's and VSCodium's main process; Domicile's
@@ -812,8 +828,12 @@ def command_lines():
     found: dict[str, list[list[str]]] = {}
     for port in sorted(devtools_ports()):
         lines = [command_line(pid) for pid in port_holders(port)]
+        # On every holder, and as the last copy of its switch: Chromium
+        # takes a switch's last value, so a wrapper's later copy would win.
         missing = [
-            flag for flag in DESKTOP["flags"].get(str(port), []) if not any(flag in line for line in lines)
+            flag
+            for flag in DESKTOP["flags"].get(str(port), [])
+            if not lines or not all(last_copy(line, flag) == flag for line in lines)
         ]
         if missing:
             raise RuntimeError(f"what holds DevTools port {port} runs without {missing}: {lines}")
@@ -822,12 +842,23 @@ def command_lines():
     lines = [command_line(pid) for pid in sorted(hosts)]
     if lines:
         found["Electron hosts"] = lines
+    if DESKTOP["engineBuild"] is None and WORKLOADS[WORKLOAD]:
+        # Each app on Wayland, never Xwayland (sway and Hyprland run it):
+        # the platform each Chromium-based process was started on.
+        platforms = set(
+            machine.succeed(
+                "pgrep -u alice -a -f -- '--ozone-platform=' | grep -oE -- '--ozone-platform=[a-z0-9_]+' || true"
+            ).split()
+        )
+        if platforms != {"--ozone-platform=wayland"}:
+            raise RuntimeError(f"the apps don't all run on Wayland: {sorted(platforms)}")
+        found["ozone platforms"] = [sorted(platforms)]
     # On Domicile, each app's host must run with the flags the run gives it.
     for app, want in DESKTOP["hostFlags"].items():
         if app not in WORKLOADS[WORKLOAD]:
             continue
         mine = [line for line in lines if any(want["resources"] in arg for arg in line)]
-        if not any(all(flag in line for flag in want["flags"]) for line in mine):
+        if not any(all(last_copy(line, flag) == flag for flag in want["flags"]) for line in mine):
             raise RuntimeError(f"no Electron host for {app} runs with {want['flags']}: {mine}")
     return found
 
@@ -971,7 +1002,9 @@ def what_shows():
         VIEWPORTS[app] = [width, height, ratio]
         ANIMATIONS[app] = evaluate(target, SHOWING)[1]
         DARK[app] = evaluate(target, "matchMedia('(prefers-color-scheme: dark)').matches")
-        CONTENT[app] = evaluate(target, CONTENT_SHOWN)
+        # The workspace's name masked, as the log masks it.
+        shown = json.dumps(evaluate(target, CONTENT_SHOWN), ensure_ascii=False)
+        CONTENT[app] = json.loads(re.sub(re.escape(WORKSPACE), "…", shown, flags=re.I))
         port = DESKTOP[f"{app}DevtoolsPort"]
         version = json.loads(machine.succeed(f"curl -sf http://127.0.0.1:{port}/json/version"))
         BROWSERS[app] = version.get("Browser", "unknown")
@@ -1390,7 +1423,7 @@ except Exception:
     print(f"DevTools pages: {cdp_urls()}")
     # Why a Slack page stalled: what it logged, errors and warnings only, with
     # the workspace's name masked (GitHub masks secrets in the log too).
-    workspace = os.environ.get("BENCH_SLACK_WORKSPACE") or "\0"
+    workspace = WORKSPACE
     for port in (9222, 9223, 9224):
         for target in json.loads(cdp_targets(port)):
             url = target.get("url", "")

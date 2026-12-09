@@ -96,12 +96,13 @@ jobs:
         env:
           BENCH_SLACK_WORKSPACE: ${{ secrets.BENCH_SLACK_WORKSPACE }}
           BENCH_SLACK_COOKIE: ${{ secrets.BENCH_SLACK_COOKIE }}
-          BENCH_SLACK_DEBUG: results/slack-debug
+          BENCH_SLACK_DEBUG: ${{ runner.temp }}/slack-debug
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: benchmark-${{ matrix.desktop }}
+          retention-days: 90
           path: results
 
   # Every desktop in one job, on one crux runner, while `hold` keeps the other
@@ -204,12 +205,13 @@ jobs:
           RUNS: ${{ inputs.runs }}
           BENCH_SLACK_WORKSPACE: ${{ secrets.BENCH_SLACK_WORKSPACE }}
           BENCH_SLACK_COOKIE: ${{ secrets.BENCH_SLACK_COOKIE }}
-          BENCH_SLACK_DEBUG: results/slack-debug
+          BENCH_SLACK_DEBUG: ${{ runner.temp }}/slack-debug
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: benchmark-crux
+          retention-days: 90
           path: results
 
   # Occupies crux's other runner until `crux` ends, however it ends.
@@ -261,4 +263,5 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: benchmark-summary
+          retention-days: 90
           path: results/summary.json
