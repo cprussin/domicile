@@ -33,7 +33,7 @@ const runSchema = z.object({
   attempt: z.number().int().positive().optional(),
   /** Each Chromium-based program's package, as its processes ran it. */
   binaries: z.array(z.string()).optional(),
-  /** Each browser page's [visibility, frozen in the window] at its end. */
+  /** Each browser page's [visibility, frozen in the window, title] at its end. */
   browserPages: z.record(z.string(), z.unknown()).optional(),
   /** Each app's browser, as its DevTools names it. */
   browsers: z.record(z.string(), z.string()).optional(),
@@ -77,6 +77,10 @@ const runSchema = z.object({
   measures: z.record(z.string(), z.number()),
   /** Each output's mode and refresh rate, as `wayland-info` lists it. */
   outputs: z.array(z.string()).optional(),
+  /** What each app's shown page did over the window: DevTools' Performance
+   * metrics' growth (seconds of task, script, layout and style work; layout
+   * and style counts). */
+  pageWork: z.record(z.string(), z.record(z.string(), z.number())).optional(),
   /** What each app's pages draw WebGL with. */
   renderers: z.record(z.string(), z.string()).optional(),
   /** What the run had to try twice, such as Slack's sign-in link. */
@@ -203,7 +207,7 @@ const MEASURES: Readonly<
     unit: "",
   },
   networkMib: {
-    note: "Bytes eth0 received and sent over the window: the apps' background traffic.",
+    note: "Bytes eth0 received and sent over the window, per 300 seconds: the apps' background traffic and the desktop's own (manganese's wallpaper photos, GNOME Software's and Discover's refreshes and the like).",
     title: "Network traffic over the window",
     unit: " MiB",
   },
@@ -276,6 +280,8 @@ export type Row = {
   /** Each app whose shown page was drawn dark, or whose scheme wasn't
    * recorded, in any run. */
   darkPages: string[];
+  /** Each app's page's work over the window, each metric's median. */
+  pageWork: Record<string, Record<string, number>>;
   /** What each app's page showed, and each browser page's state, in its
    * first run, as JSON: compared with Domicile's. */
   shown: Record<string, string>;
@@ -551,7 +557,7 @@ const measureSpreads = (
 ): Record<string, Spread> => {
   const names = [...new Set(group.flatMap((run) => Object.keys(run.measures)))];
   return Object.fromEntries(
-    names.map((measure) => {
+    names.flatMap((measure) => {
       const values = group.flatMap((run) => {
         const value = run.measures[measure];
         if (value !== undefined) {
@@ -562,10 +568,9 @@ const measureSpreads = (
         }
         throw new Error(`${name} took ${measure} on some runs only`);
       });
-      if (values.length === 0) {
-        throw new Error(`${name} retried ${measure} on every run`);
-      }
-      return [measure, spread(values)];
+      // Retried on every run: no spread, and the cell says so (`runs`
+      // below what was asked for makes the results not ones to publish).
+      return values.length === 0 ? [] : [[measure, spread(values)]];
     }),
   );
 };
@@ -664,6 +669,27 @@ export const summarize = (runs: readonly Run[]): Row[] =>
         measures: measureSpreads(group, `${first.desktop}/${first.workload}`),
         offTheCard: group.flatMap(offTheCard),
         outputs: first.outputs ?? [],
+        pageWork: Object.fromEntries(
+          [
+            ...new Set(group.flatMap((run) => Object.keys(run.pageWork ?? {}))),
+          ].map((app) => [
+            app,
+            Object.fromEntries(
+              [
+                ...new Set(
+                  group.flatMap((run) =>
+                    Object.keys(run.pageWork?.[app] ?? {}),
+                  ),
+                ),
+              ].map((metric) => [
+                metric,
+                median(
+                  group.flatMap((run) => run.pageWork?.[app]?.[metric] ?? []),
+                ),
+              ]),
+            ),
+          ]),
+        ),
         peakMib: spread(measured.map((m) => m.peakMib)),
         programs: programMedians(group),
         renderers: first.renderers ?? {},
@@ -1005,6 +1031,33 @@ const editorProcesses = (rows: readonly Row[]): string[] => {
       ];
 };
 
+/**
+ * What each app's shown page did over the window on each desktop: the same
+ * page doing less on one desktop would show here. Live pages differ from
+ * run to run, so this is tabled, not gated.
+ */
+const pageWork = (rows: readonly Row[]): string[] => {
+  const lines = rows.flatMap((row) =>
+    Object.entries(row.pageWork).map(
+      ([app, work]) =>
+        `| ${row.desktop} | ${row.workload} | ${app} | ${(work.TaskDuration ?? 0).toFixed(1)} | ${(work.ScriptDuration ?? 0).toFixed(1)} | ${(work.LayoutDuration ?? 0).toFixed(2)} | ${(work.RecalcStyleDuration ?? 0).toFixed(2)} | ${String(Math.round(work.LayoutCount ?? 0))} | ${String(Math.round(work.RecalcStyleCount ?? 0))} |`,
+    ),
+  );
+  return lines.length === 0
+    ? []
+    : [
+        [
+          "### What each page did over the window",
+          "",
+          "Medians over each group's runs, from DevTools' Performance metrics, read by one DevTools session per page held across the window on every desktop. Seconds of the page's own work; live pages vary between runs.",
+          "",
+          "| Desktop | Workload | App | Task (s) | Script (s) | Layout (s) | Style (s) | Layouts | Style recalcs |",
+          "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+          ...lines,
+        ].join("\n"),
+      ];
+};
+
 /** Every stall, restart or crash line, by desktop and workload. */
 const stalls = (rows: readonly Row[]): string[] => {
   const said = rows.flatMap((row) =>
@@ -1254,6 +1307,16 @@ export const unpublishable = (
       .map((row) => String(nodeServices(row.editorProcesses))),
   );
   return [
+    ...(rows.length > 0 && !rows.some((row) => row.desktop === DOMICILE)
+      ? ["No Domicile runs: every comparison with Domicile's went unchecked."]
+      : []),
+    ...(rows.some(
+      (row) => row.workflowRuns.length === 0 || row.attempts.length === 0,
+    )
+      ? [
+          "Some runs didn't come from a workflow run (no run or attempt recorded): they can't be told apart from runs made elsewhere.",
+        ]
+      : []),
     ...(workflowRuns.size > 1
       ? [
           `The runs came from ${String(workflowRuns.size)} workflow runs, not one night's comparison.`,
@@ -1456,6 +1519,7 @@ export const markdown = (
     ...editorExtensions(rows),
     ...editorProcesses(rows),
     ...stalls(rows),
+    ...pageWork(rows),
     ...pageAreas(rows),
     tabled("Memory in use (whole VM)", (row) => row.usedMib, " MiB", INDEXERS),
     tabled("Peak memory in use (whole VM)", (row) => row.peakMib, " MiB", PEAK),

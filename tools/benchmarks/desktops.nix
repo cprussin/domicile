@@ -401,11 +401,15 @@ let
   # in place of the expression it instead brings the page's tab to the front
   # and gives it the browser's own focus. With `--profile <seconds>` it prints
   # a JS CPU profile of the page over that many seconds (a .cpuprofile).
+  # With `--work <file>` it prints how much the page did until that file
+  # exists: DevTools' Performance metrics' growth (task, script, layout and
+  # style time; layout and style counts).
   evaluate = pkgs.writers.writePython3Bin "bench-eval" {
     libraries = [ pkgs.python3Packages.websockets ];
   } ''
     import asyncio
     import json
+    import os
     import sys
 
     from websockets.asyncio.client import connect
@@ -434,9 +438,46 @@ let
         print(json.dumps(answer["result"]["profile"]))
 
 
+    WORK = (
+        "TaskDuration",
+        "ScriptDuration",
+        "LayoutDuration",
+        "RecalcStyleDuration",
+        "LayoutCount",
+        "RecalcStyleCount",
+    )
+
+
+    async def work(address, stop):
+        async with connect(address, max_size=None) as page:
+            async def call(number, method):
+                await page.send(json.dumps({"id": number, "method": method}))
+                while True:
+                    answer = json.loads(await page.recv())
+                    if answer.get("id") == number:
+                        break
+                if "error" in answer:
+                    raise RuntimeError(answer["error"])
+                return answer["result"]
+
+            def read(result):
+                return {m["name"]: m["value"] for m in result["metrics"]}
+
+            await call(1, "Performance.enable")
+            before = read(await call(2, "Performance.getMetrics"))
+            while not os.path.exists(stop):
+                await asyncio.sleep(0.5)
+            after = read(await call(3, "Performance.getMetrics"))
+        grown = {name: round(after[name] - before[name], 3) for name in WORK}
+        print(json.dumps(grown))
+
+
     async def main(address, expression):
         if expression == "--profile":
             await profile(address, float(sys.argv[3]))
+            return
+        if expression == "--work":
+            await work(address, sys.argv[3])
             return
         if expression == "--front":
             request = {"id": 1, "method": "Page.bringToFront"}
@@ -591,7 +632,11 @@ let
         browserDevtoolsPort = 9222;
         slack = [ "domicile" "open" "@LINK@" ];
         slackDevtoolsPort = 9222;
-        editor = [ "domicile" "open" "--electron" "codium.desktop" "--"
+        # Through the compositor, as its launcher starts an app: with the
+        # environment it gives its clients (without the engine's libraries,
+        # with its desktop name), not its own. The launch clock starts
+        # before the hand-off, so that hop counts against Domicile.
+        editor = [ "domicile" "exec" "domicile" "open" "--electron" "codium.desktop" "--"
                    "codium" "--disable-workspace-trust" "${project}" ];
         # Manganese opens each window as a tab of the focused group, so only
         # one would show while the other desktops show them all. Slack, the
@@ -742,7 +787,8 @@ let
     };
 
     plasma = {
-      compositor = "kwin_wayland";
+      # KWin itself, not its wrapper (`kwin_wayland_wrapper`), which starts first.
+      compositor = "kwin_wayland( |$)";
       # The compositor itself, not a helper whose name starts the same.
       drawers = [ "kwin_wayland( |$)" ];
       parts = [ "plasmashell( |$)" ];

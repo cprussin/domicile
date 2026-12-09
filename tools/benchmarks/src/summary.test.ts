@@ -12,6 +12,7 @@ const sample = (busyTicks: number, totalTicks: number, usedKib: number) => ({
 });
 
 const run = (desktop: string, workload: string, usedKib: number) => ({
+  attempt: 1,
   clocksource: "kvm-clock",
   cores: 4,
   desktop,
@@ -20,6 +21,7 @@ const run = (desktop: string, workload: string, usedKib: number) => ({
   samples: [sample(0, 1000, usedKib), sample(250, 2000, usedKib)],
   settings: { intervalSeconds: 10, settleSeconds: 120, windowSeconds: 300 },
   top: [{ name: "sway", pssKib: 10_240 }],
+  workflowRun: 1,
   workload,
 });
 
@@ -452,8 +454,8 @@ describe("Electron host warnings", () => {
   test("calls 5 clean GPU runs publishable", () => {
     const rows = summarize(
       Array.from({ length: 5 }, (_, index) => ({
-        ...run("sway", "rest", 4096),
-        drawnOnCard: { sway: true },
+        ...run("domicile", "rest", 4096),
+        drawnOnCard: { "--type=gpu-process": true },
         hostTicksPerSecond: 100,
         run: index + 1,
         samples: [
@@ -469,9 +471,30 @@ describe("Electron host warnings", () => {
       })),
     );
     expect(unpublishable(rows)).toEqual([]);
-    expect(unpublishable(rows, 5, ["sway"])).toEqual([
-      "No run finished for sway chat-and-web, sway chat-web-and-editor: a comparison without them is not the one asked for.",
+    expect(unpublishable(rows, 5, ["domicile"])).toEqual([
+      "No run finished for domicile chat-and-web, domicile chat-web-and-editor: a comparison without them is not the one asked for.",
     ]);
+  });
+
+  test("calls runs with no Domicile row unpublishable", () => {
+    expect(unpublishable(summarize([run("sway", "rest", 4096)]))).toContain(
+      "No Domicile runs: every comparison with Domicile's went unchecked.",
+    );
+  });
+
+  test("tables what each page did over the window", () => {
+    const table = markdown(
+      summarize([
+        {
+          ...run("domicile", "chat-and-web", 4096),
+          pageWork: {
+            slack: { LayoutCount: 12, ScriptDuration: 1.25, TaskDuration: 3.5 },
+          },
+        },
+      ]),
+    );
+    expect(table).toContain("### What each page did over the window");
+    expect(table).toContain("| domicile | chat-and-web | slack | 3.5 | 1.3 |");
   });
 
   test("calls a desktop asked for with no run unpublishable", () => {

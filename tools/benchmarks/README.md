@@ -27,8 +27,12 @@ says the run changes a browser setting so that two browsers do the same
 work. Manganese's defaults stay on, though they cost it something the
 others mostly don't pay: its clock shows seconds, as sway's default bar
 does, and its wallpaper changes every minute, a photo it downloads each
-time (in `networkMib`, and in its CPU). Two of Domicile's defaults are
-changed. Its theme is light, as every other desktop's is by default:
+time (in `networkMib`, and in its CPU). Domicile's config changes four
+of its defaults. Slack and VSCodium run on its engine
+(`electron.apps`), which a Domicile user turns on with that one config
+line: by default they would run on their own Electron, as elsewhere. Its
+browser's protections and lists are off (see "Browser protections" below),
+so its pages load what stock Chromium's load. Its theme is light, as every other desktop's is by default:
 Domicile's default is dark, and pages follow it (`prefers-color-scheme`),
 so they would load other CSS and images than on the other desktops. The
 run records each app page's scheme, and a dark one, on any desktop, makes
@@ -75,7 +79,9 @@ editor side by side. The log prints the resulting `get-tree`.
 - A fresh boot per run: 4 cores, 8 GiB, a card at 1920x1080. A software run
   gets a 2D `virtio-gpu`, so every desktop renders on the CPU; a GPU run
   gets `virtio-vga-gl` (virgl), drawing on the host's GPU.
-- The desktop settles for 2 minutes, the apps start, then settle 2 more.
+- The desktop settles for 2 minutes, the apps start, then settle 2 more;
+  in chat-and-web the smoothness and key tests (about 10 seconds) follow,
+  then on every workload a screenshot and 30 seconds for its work to end.
 - Every 10 seconds for 5 minutes the VM records memory in use
   (`MemTotal - MemAvailable`), the PSS of every process and of the user's,
   CPU ticks and the load average. Over the same window it records each
@@ -190,9 +196,10 @@ still differs, and which way it leans:
   search engine and the AI Mode check, stock Chromium gets turned off with
   `--disable-features`. Safe Browsing is off in both by policy: nixpkgs'
   Chromium has Google API keys and would fetch its lists, which the
-  engine's build has no keys for. What stays different: Chromium downloads
-  its spellcheck dictionary once, which the engine builds in: a download
-  the other desktops' browser pays and Domicile's doesn't.
+  engine's build has no keys for. What stays different: Chromium, and
+  Slack's own Electron, download a spellcheck dictionary once, which the
+  engine builds in: a download the other desktops' apps pay and
+  Domicile's don't.
 - **The on-device model service** never starts on any desktop's browser:
   Domicile's engine and the other desktops' Chromium both get
   `--optimization-guide-performance-class=8`. Without it, Chromium starts
@@ -272,16 +279,22 @@ still differs, and which way it leans:
 - **What isn't recorded**: each browser's Skia backend (Ganesh or
   Graphite) beyond the features above (ANGLE's backend shows in the WebGL
   renderer string, which is recorded), and its Energy Saver state
-  (Domicile's engine ties it to the power profile, and no VM here runs a
-  power profile daemon).
+  (Domicile's engine ties it to the power profile; GNOME's and Plasma's
+  VMs run power-profiles-daemon, the others none; no VM has a battery, so
+  it should be off on all).
 - **Fonts**: each desktop's NixOS module brings its own fonts on top of
   NixOS's defaults (GNOME's and Plasma's bring more), so a page may fall
   back to another font for a character its own fonts lack. The pages are
   the same; what a fallback costs isn't measured.
-- **App environment**: every app, on every desktop, starts with the
-  compositor's own environment, whole, with nothing of the test driver's
-  (`in-session`), plus the session's Wayland socket and bus and
-  `NIXOS_OZONE_WL`, as a launcher in that session would give it.
+- **App environment**: on the other desktops every app starts with the
+  compositor's own environment (KWin's itself, not its wrapper's), whole,
+  with nothing of the test driver's (`in-session`), plus the session's
+  Wayland socket and bus and `NIXOS_OZONE_WL`. On Domicile, the editor is
+  started through the compositor (`domicile exec`), as its launcher starts
+  an app, so it gets the environment Domicile gives its clients (without
+  the engine's libraries, with its desktop name); Slack's host is started
+  by the compositor too, and the browser's pages open in the running
+  engine.
 - **Versions**, which way unmeasured: Domicile's engine is its own Chromium
   fork, on a newer Chromium than nixpkgs' (on 2026-12-09, 161.0.8206.0, a
   trunk build, against 158; see `platform/core/engine/CHROMIUM_VERSION`), and
@@ -312,7 +325,9 @@ still differs, and which way it leans:
   floats each window into its column). On those three the run reads every
   window's place back and fails on one that overlaps another or leaves the
   screen, or on columns whose widths or heights differ by more than 8
-  pixels. sway and Domicile tile them themselves, and their places aren't
+  pixels. Places are read once, as laid out: an app that moved or resized
+  itself later would show in the page sizes, read before the window, and
+  the screenshots, not in this check. sway and Domicile tile them themselves, and their places aren't
   read back (Domicile's `list-windows` gives no positions); the page sizes
   below, the visibility check and the screenshots cover them. On every desktop it fails if any app's page is hidden. Pages still
   differ a little in size, by each desktop's title bars, tab bars and gaps:
@@ -421,9 +436,14 @@ still differs, and which way it leans:
   for the same app makes them not ones to publish. So is what each shows,
   coarsely: its title (digits aside, so an unread count doesn't count)
   and the editor's open tabs; and each browser page's state as the window
-  ends, hidden tabs included: its visibility and whether it was frozen in
-  the window. Either differing from Domicile's makes the results not ones
-  to publish.
+  ends, hidden tabs included: its visibility, whether it was frozen in
+  the window, and its title (so an error page at the same address shows).
+  Either differing from Domicile's makes the results not ones
+  to publish. How much each app's shown page did over the window (its
+  task, script, layout and style time and counts, from DevTools'
+  Performance metrics, read by one DevTools session per page held across
+  the window on every desktop) is tabled, not gated, since live pages vary
+  from run to run: a page doing less on one desktop shows there.
 - **After the window** the run checks, on every desktop alike, that every
   app's page, and every browser page, hidden ones included, is still the
   same document (same DevTools target, same time origin, not discarded:
@@ -431,19 +451,26 @@ still differs, and which way it leans:
   screen, and on Domicile the shell's too; that the processes holding each
   DevTools port (on Domicile, the engine, at rest too), every GPU process,
   the apps' Node side (Electron's Node services elsewhere, Domicile's
-  Electron hosts and their utility processes), the desktop's drawers, its
+  Electron hosts and their utility processes), each browser's network and
+  storage services, the desktop's drawers, its
   other parts (sway's bar, Plasma's shell; GNOME's is its compositor,
   Domicile's the shell page above) and its compositor all have the same
   PIDs as before it; and on a GPU run that
   each app's browser draws with what it did before. Anything else fails the
-  run, so a crash or restart in the window can't leave less work measured.
+  run. What that leaves: a renderer that holds none of those pages (a
+  service worker's, a spare one) and other utility processes (the audio
+  service, which may end when idle) come and go on their own, so they
+  aren't required to last; a crash of one shows only if it dumps a core
+  (Stalls), and Chromium's and Electron's own crash handlers catch theirs
+  without one.
 - **DevTools**: the run reads pages over DevTools, one server in Domicile's
   engine and one in each of Chromium, Slack and VSCodium elsewhere. On a GPU
   run it starts and drops a WebGL context in each app's page once before
   the window, in three GPU processes elsewhere and one on Domicile.
-- **Fresh boots**: every run boots a fresh VM, so GNOME's Tracker and
-  Plasma's Baloo index the home directory from scratch each time, as on a
-  first login.
+- **Fresh boots**: every run boots a fresh VM, so each run is a first
+  login: GNOME's Tracker and Plasma's Baloo index the home directory from
+  scratch, and GNOME Software, fwupd (both on GNOME and Plasma) and
+  Plasma's Discover notifier do their first refresh, each time.
 - **How sure**: a cell whose range overlaps Domicile's is marked ≈: those
   runs don't tell the two apart, whatever their medians say. A gap between
   ranges can still be chance: with n runs each, two alike desktops' ranges

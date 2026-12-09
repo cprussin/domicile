@@ -98,7 +98,9 @@ def cdp_targets(port):
 def evaluate(target, expression):
     """`expression`'s value in a DevTools page, a promise's awaited."""
     address = shlex.quote(target["webSocketDebuggerUrl"])
-    return json.loads(machine.succeed(f"bench-eval {address} {shlex.quote(expression)}"))
+    # A frozen page may never answer: fail the run rather than hang it
+    # (long enough for the slowest launch a page waits out).
+    return json.loads(machine.succeed(f"timeout 600 bench-eval {address} {shlex.quote(expression)}"))
 
 
 def loaded(target, expression="document.readyState === 'complete'"):
@@ -168,7 +170,12 @@ CONTENT_SHOWN = """[document.title.replace(/[0-9]+/g, "#"),
 # some hidden pages: one frozen on one desktop and not another is less work).
 HIDDEN: dict[str, object] = {}
 WATCH_FREEZE = """(document.addEventListener("freeze", () => { window.benchFrozen = true; }, { once: true }), true)"""
-PAGE_STATE = """[document.visibilityState, window.benchFrozen === true]"""
+PAGE_STATE = """[document.visibilityState, window.benchFrozen === true,
+  document.title.replace(/[0-9]+/g, "#")]"""
+# What each app's shown page did over the window, from DevTools' Performance
+# metrics (task, script, layout and style time and counts): a page that
+# skipped background work on one desktop shows it.
+PAGE_WORK: dict[str, dict[str, float]] = {}
 # How long the window took on the guest's clock.
 WINDOW: dict[str, float] = {}
 # Each app's browser, as its DevTools says it: the Chromium it runs on.
@@ -792,6 +799,9 @@ def survivors():
             "--utility-sub-type=node.mojom.NodeService|app-runtimes/electron/src/main\\.ts|utility-process-child"
             "|domicile open --electron",
         ),
+        # The browsers' network and storage services: a crash restarts them.
+        ("network services", "--utility-sub-type=network.mojom.NetworkService"),
+        ("storage services", "--utility-sub-type=storage.mojom.StorageService"),
         *((drawer, drawer) for drawer in DESKTOP["drawers"]),
         *((part, part) for part in DESKTOP["parts"]),
         *([("compositor", DESKTOP["compositor"])] if DESKTOP["compositor"] is not None else []),
@@ -1022,6 +1032,16 @@ def measure():
     if "browser" in WORKLOADS[WORKLOAD]:
         for target in browser_pages():
             evaluate(target, WATCH_FREEZE)
+    # Each app's page's work over the window, read by a DevTools session
+    # held across it, the same on every desktop.
+    machine.succeed("rm -f /tmp/work-stop")
+    for app in WORKLOADS[WORKLOAD]:
+        target = app_page(app)
+        assert target is not None
+        machine.succeed(
+            f"bench-eval {shlex.quote(target['webSocketDebuggerUrl'])} --work /tmp/work-stop"
+            f" >/tmp/work-{app}.json 2>/tmp/work-{app}.err &"
+        )
     # The thread walk takes seconds, longer with more threads, so it goes
     # outside the window, and the network and GPU readings sit right beside
     # the window's first and last samples: every desktop's window is as long.
@@ -1033,6 +1053,7 @@ def measure():
     for _ in range(WINDOW_SECONDS // INTERVAL_SECONDS):
         machine.sleep(INTERVAL_SECONDS)
         samples.append(sample())
+    machine.succeed("touch /tmp/work-stop")
     received = int(machine.succeed(NETWORK_BYTES)) - network
     elapsed = float(machine.succeed("cut -d' ' -f1 /proc/uptime")) - uptime
     WINDOW["guestSeconds"] = round(elapsed, 1)
@@ -1042,6 +1063,12 @@ def measure():
     if gpu_start is not None:
         MEASURED["gpuBusyPercent"] = gpu_busy_average(gpu_start, qemu_pid())
     threads = busiest(before, thread_ticks(), time.monotonic() - start)
+    for app in WORKLOADS[WORKLOAD]:
+        machine.wait_until_succeeds(f"test -s /tmp/work-{app}.json || test -s /tmp/work-{app}.err", timeout=60)
+        work = machine.succeed(f"cat /tmp/work-{app}.json")
+        if not work.strip():
+            raise RuntimeError(f"{app}'s page's work wasn't read: {machine.succeed(f'cat /tmp/work-{app}.err')}")
+        PAGE_WORK[app] = json.loads(work)
     FOCUS["after"] = focused()
     print(f"focus: {FOCUS}")
     if "browser" in WORKLOADS[WORKLOAD]:
@@ -1227,6 +1254,7 @@ try:
             "animations": ANIMATIONS,
             "dark": DARK,
             "content": CONTENT,
+            "pageWork": PAGE_WORK,
             "browserPages": HIDDEN,
             # Domicile's word that a page stalled or a part restarted.
             "stalls": machine.succeed(STALLS).splitlines(),
