@@ -129,9 +129,11 @@ export const wordDiff = (
   is: string,
 ): { was: MarkedWord[]; is: MarkedWord[] } => {
   // Compared raw and shown after, so two words that only look alike once
-  // shown (an escape and a typed ^[) still differ.
-  const before = was.split(/\s+/u).filter((word) => word !== "");
-  const after = is.split(/\s+/u).filter((word) => word !== "");
+  // shown (an escape and a typed ^[) still differ. Split only on the spaces
+  // `shown` leaves as they are: a CR or U+FEFF stays in its word, so the
+  // word is marked and shows as ^M or <U+FEFF>.
+  const before = was.split(/[ \t\n]+/u).filter((word) => word !== "");
+  const after = is.split(/[ \t\n]+/u).filter((word) => word !== "");
   if (before.length * after.length > 250_000) {
     return {
       is: after.map((word) => ({ changed: true, text: shown(word) })),

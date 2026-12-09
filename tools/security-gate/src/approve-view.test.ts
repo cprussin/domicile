@@ -105,4 +105,23 @@ describe("describeChange", () => {
       ),
     ).toContain("(only the spacing changed)");
   });
+
+  it("marks a CR or U+FEFF put between words, shown as it is", () => {
+    for (const [between, looks] of [
+      ["\r", "^M"],
+      ["\ufeff", "<U+FEFF>"],
+    ] as const) {
+      const view = plain(
+        describeChange({
+          key: "env",
+          op: "changed",
+          title: "t",
+          was: "a b",
+          why: `a${between}b`,
+        }),
+      );
+      expect(view).toContain(`a${looks}b`);
+      expect(view).not.toContain("(only the spacing changed)");
+    }
+  });
 });
