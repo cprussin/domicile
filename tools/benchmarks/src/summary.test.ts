@@ -391,7 +391,7 @@ describe("against Domicile", () => {
       ]),
     );
     expect(table).toContain("| gnome | 12 MiB (12–13) ≠† |");
-    expect(table).toContain("†: one of Domicile's pages");
+    expect(table).toContain("†: one of the two desktops' pages");
   });
 
   test("calls no memory difference within the harness's own", () => {

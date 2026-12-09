@@ -628,7 +628,10 @@ let
          "--remote-debugging-port=9222" ] ++ pages)
     ];
     browserDevtoolsPort = 9222;
-    slack = [ "slack" "--password-store=basic" "--user-data-dir=/home/alice/.local/share/bench/slack"
+    # `-s` as nixpkgs' slack.desktop gives it, which is what Domicile runs
+    # (its `domicile open` of the link runs that entry's command), so Slack
+    # gets the same flags of its own on every desktop.
+    slack = [ "slack" "-s" "--password-store=basic" "--user-data-dir=/home/alice/.local/share/bench/slack"
               "--remote-debugging-port=9223" "@LINK@" ];
     slackDevtoolsPort = 9223;
     editor = [ "codium" "--disable-workspace-trust" "--password-store=basic"

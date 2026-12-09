@@ -737,6 +737,10 @@ export const summarize = (runs: readonly Run[]): Row[] =>
             ["page sizes", (run: Run) => run.viewports],
             ["renderers", (run: Run) => run.renderers],
             ["what pages show", (run: Run) => run.content],
+            [
+              "editor Node services",
+              (run: Run) => nodeServices(run.editorProcesses ?? []),
+            ],
             ["browser page states", (run: Run) => run.browserPages],
             [
               "editor helpers",
@@ -796,7 +800,13 @@ export const significant = (a: Spread, b: Spread): boolean =>
   a.runs >= ENOUGH_RUNS &&
   b.runs >= ENOUGH_RUNS &&
   !overlaps(a, b) &&
-  Math.abs(a.median - b.median) > Math.max(a.max - a.min, b.max - b.min);
+  Math.abs(a.median - b.median) > Math.max(a.max - a.min, b.max - b.min) &&
+  // A floor for ranges of no width: a gap of one rounding step isn't one.
+  Math.abs(a.median - b.median) >
+    MIN_GAP * Math.max(Math.abs(a.median), Math.abs(b.median));
+
+/** The smallest gap called, as a fraction of the larger median. */
+const MIN_GAP = 0.01;
 
 /** How many cells were compared with Domicile's, and how many differed. */
 type Tally = {
@@ -864,7 +874,8 @@ const table = (
         significant(spread, against) &&
         Math.abs(spread.median - against.median) - offset >
           Math.max(spread.max - spread.min, against.max - against.min);
-      const smaller = differs && smallerPages(domicile, row);
+      const smaller =
+        differs && (smallerPages(domicile, row) || smallerPages(row, domicile));
       smallerMarked ||= smaller;
       same = " ≈";
       if (differs) {
@@ -893,7 +904,7 @@ const table = (
     ...(smallerMarked
       ? [
           "",
-          `†: one of Domicile's pages was more than ${String(SMALLER_PAGE * 100)}% smaller than this desktop's in that workload: less for it to draw.`,
+          `†: one of the two desktops' pages was more than ${String(SMALLER_PAGE * 100)}% smaller than the other's in that workload: less for that one to draw.`,
         ]
       : []),
   ].join("\n");
@@ -927,10 +938,10 @@ const harnessCost = (rows: readonly Row[]): string[] => {
 /** How much smaller a Domicile page may be before a difference is marked. */
 const SMALLER_PAGE = 0.02;
 
-/** Whether any of Domicile's pages is smaller than `other`'s, beyond
+/** Whether any of `one`'s pages is smaller than `other`'s, beyond
  * SMALLER_PAGE. */
-const smallerPages = (domicile: Row, other: Row): boolean =>
-  Object.entries(domicile.viewports).some(([app, [width, height]]) => {
+const smallerPages = (one: Row, other: Row): boolean =>
+  Object.entries(one.viewports).some(([app, [width, height]]) => {
     const theirs = other.viewports[app];
     return (
       theirs !== undefined &&
@@ -1667,13 +1678,7 @@ export const markdown = (
       PEAK,
       harnessMib,
     ),
-    tabled(
-      "Memory growth over the window",
-      (row) => row.driftMib,
-      " MiB",
-      undefined,
-      harnessMib,
-    ),
+    tabled("Memory growth over the window", (row) => row.driftMib, " MiB"),
     tabled(
       "Session processes (PSS)",
       (row) => row.sessionPssMib,
@@ -1687,7 +1692,14 @@ export const markdown = (
       `${INDEXERS} The guest's CPU only: on a GPU run, virgl's translation of each desktop's GL on the host is in QEMU's CPU on the host, below.`,
       (row) => row.harness?.cpuPercent,
     ),
-    tabled("Load average (1 min)", (row) => row.load1, ""),
+    tabled(
+      "Load average (1 min)",
+      (row) => row.load1,
+      "",
+      "Not compared: a count of waiting tasks, which the harness's own work adds to.",
+      undefined,
+      false,
+    ),
     ...(rows.some((row) => row.stealPercent !== undefined)
       ? [
           tabled(

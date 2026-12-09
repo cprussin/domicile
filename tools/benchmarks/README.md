@@ -124,7 +124,9 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
 - **Launch times**, from the VM's clock as the app's command starts
   (`bench-stamp`, after any step of the desktop's own before it, such as
   GNOME's activation token) to a time the page reads off its own clock, so
-  how often the run looks doesn't count: Slack to its signed-in client page's
+  how often the run looks doesn't count on the clock (its looks, a
+  DevTools client about once a second, still take a little of the VM's
+  CPU while the app starts, the same way on every desktop): Slack to its signed-in client page's
   load event, the browser to Hacker News's first paint and to every page's
   load event, the editor to VSCodium's own `code/didStartWorkbench` mark (its
   workbench laid out and restored).
@@ -425,13 +427,12 @@ still differs, and which way it leans:
   being measured.
 - **Logging**: Domicile's engine logs errors only
   (`--enable-logging=stderr --log-level=2`), its compositor errors only, and
-  its Electron host warnings and errors to a file, but every line, debug
-  ones too, when its output is the journal (the editor's host, through
-  `domicile open --electron`), which costs it journald's CPU and disk
-  writes; stock Chromium, Slack and VSCodium
-  log at their own defaults. Each writes to a file under /tmp (on
-  Domicile, the Electron host for Slack writes into the desktop's log, as
-  the desktop starts it). That
+  its Electron hosts warnings and errors (debug lines left out off the
+  journal); stock Chromium, Slack and VSCodium log at their own defaults.
+  Elsewhere each app writes to its own file under /tmp; on Domicile both
+  Electron hosts, and the apps' own output, go through the launcher into
+  the desktop's log, as the compositor starts them, and nothing goes to
+  the journal. That
   leans slightly toward Domicile in CPU and disk writes.
 - **Drawing**: before and after the window, every app's shown page must
   run at least 10 animation frame callbacks in a second, on every desktop:
@@ -516,16 +517,17 @@ still differs, and which way it leans:
 - **The sampler** reads every process's memory every 10 seconds, inside the
   window: a desktop with more processes pays a little more CPU for it.
   The page-work readers, one small Python process per app holding a
-  DevTools session, stay up through the window on every desktop (not on
-  `console`, which has no apps), and count in its memory and CPU. So do
+  DevTools session, stay up through the window in the app workloads, on
+  every desktop, and count in its memory and CPU. So do
   the root `runuser` parents of the apps' commands (up to three on the
   other desktops, none on Domicile). The run measures all of it: the test
   driver's own cgroup's CPU over the window and its processes' memory,
   tabled as the harness's own cost. A whole-VM CPU or memory difference
-  is only called past the two desktops' difference in it. And a
-  difference is marked † where one of Domicile's pages was more than 2%
-  smaller than the other desktop's in that workload: less for it to
-  draw.
+  (and QEMU's host CPU) is only called past the two desktops' difference
+  in it; the load average isn't compared at all. A difference is marked †
+  where either desktop's page was more than 2% smaller than the other's
+  in that workload: less for that one to draw. And no gap under 1% of the
+  larger median is called, however steady the runs.
 - **Order and network**: on crux every desktop's first run comes before
   any desktop's second, and each round's order is a row of a Williams
   design (a balanced Latin square), so no desktop always runs first or
@@ -577,7 +579,8 @@ count, in QEMU's CPU and the card's time, how often a desktop flushes (a
 clock ticking each second) rather than what it draws. Nothing reads that
 surface (screenshots are taken in the guest), so the GPU runs' QEMU is
 patched to skip the copy (`qemu-no-headless-readback.patch`). crux's CPU
-governor and clock speed over each window aren't recorded: run-to-run
+governor and clock speed, and the NVIDIA card's clocks and power state
+(which scale its busy share), over each window aren't recorded: run-to-run
 noise the ranges hold, which the Williams order spreads over the
 desktops.
 
