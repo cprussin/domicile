@@ -372,7 +372,10 @@ const main = async ([resources, ...args]: string[]) => {
           statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false,
         printError: (text) => {
           // Electron's error box on a desktop with no dialog for it.
-          say(Priority.Error, text);
+          say(
+            Priority.Error,
+            `electron-host: ${app.getName()}'s error box: ${text}`,
+          );
         },
       }),
       globalShortcut: createGlobalShortcut(warn),

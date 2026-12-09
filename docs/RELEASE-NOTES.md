@@ -82,6 +82,7 @@ Each agent gets its own pointer, keyboard and clipboard, in native and browser w
 
 ### Fixes
 
+- Off the journal, such as in a terminal or a log file, the Electron app host leaves out its debug lines, which named every Electron member an app read that Electron itself lacks on Linux, and says the engine's refusals and an app's error boxes as its own errors, prefixed `electron-host:`.
 - The engine never starts Chromium's on-device model service, which it started a few minutes in to measure the GPU for models the engine never runs, and which then kept about 100 MB.
 - A desktop on a second tty gives the session back to another compositor still running on the first, such as niri, when it exits. It stopped that compositor's `graphical-session.target` instead. [Portals](PORTALS.md)
 - A `zwlr_screencopy_frame_v1` offers each buffer type once, as the protocol says, so `wf-recorder` records. It copied on every `buffer` event, and the compositor sent one per shm format, so its second copy was a protocol error.

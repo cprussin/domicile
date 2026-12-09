@@ -71,8 +71,13 @@ editor side by side. The log prints the resulting `get-tree`.
   Chromium's process type, thread) as a percentage of one core. Each
   process's exited children (`(exited children)`) and the kernel's interrupts
   (`(kernel)/irq`, `(kernel)/softirq`) count too, so a program run every few
-  seconds still shows. The summary tables each run's 15 busiest.
-- The apps load live pages, so the network adds variance.
+  seconds still shows. The summary tables the 15 threads with the highest
+  median over each group's runs.
+- The apps load live pages, so the network adds variance. The bytes eth0
+  received and sent over the window are a measure of their own
+  (`networkMib`), so a desktop whose apps talk more shows it.
+- Which apps' pages have the keyboard, before and after the window
+  (`focus`): a focused page blinks a caret and draws focus rings.
 - Memory's peak and its growth from the window's first sample to its last,
   beside its median.
 - A screenshot before and after the window, taken in the session with the
@@ -97,31 +102,35 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   the rate of its animation frame callbacks and its late ones (1.5 or more
   of the output's refresh periods after the last, per 10 s: a page held to
   every other refresh is late on every frame) come from its
-  `requestAnimationFrame` times. Then QEMU presses the letters a to t, one each (a letter: Shift
+  `requestAnimationFrame` times. QEMU's virtio card has no real vblank, so
+  these measure each compositor's own frame pacing, not a display's. Then QEMU presses the letters a to t, one each (a letter: Shift
   pressed five times turns on sticky keys on some desktops), and each
   is timed from the kernel's stamp, read with `evtest` on QEMU's virtio
   keyboard, to its own answer, to the end of the
   page's next frame callback after it answered: the median and 95th
-  percentile. Compositing and scanout after that callback aren't in it. The
-  run fails unless the kernel saw all 20 presses and the page at least 15,
-  and records how many it saw (`keysAnswered`). Not
+  percentile (of 20 presses, about the second slowest). Compositing and
+  scanout after that callback aren't in it. The run fails unless the kernel
+  saw all 20 presses and the page at least 15, and records how many it saw
+  (`keysAnswered`); a page that missed any makes the results not ones to
+  publish, since its lag leaves its worst presses out. Not
   from the event's own stamp: Chromium on Wayland stamps a key when its
   compositor hands it over, Domicile's engine with the kernel's stamp. It is
   the input half of the path: Domicile's engine reads the keyboard itself,
   while elsewhere the compositor hands each key to the app.
 - **Installed size** (rest): `du` of the VM's Nix store: the desktop, the
-  benchmark's own tools (the same on every VM), and the apps. Elsewhere those
+  benchmark's own tools (see Tools below), and the apps. Elsewhere those
   are stock Chromium, Slack and VSCodium. Domicile's store holds Slack and
   VSCodium without the Electron they bundle (`lib.withoutElectron`) and no
   Chromium, since its engine is the browser and runs both apps: a Domicile
   user who installs `pkgs.slack` as it is gets Slack's Electron too.
-- **Biggest programs**: the 12 holding the most memory (PSS) in each
-  desktop and workload's median run, Chromium's processes by type (and a
+- **Biggest programs**: the 12 holding the most memory (PSS), each by its
+  median over the group's runs, Chromium's processes by type (and a
   utility process by its service), bun's by the script they run.
 - **GPU busy** (on a GPU): QEMU's share of the card each second over the
   window, averaged, from crux's `gpu-usage` service (see below).
 
-`src/main.ts` reports the median run of each and its range. Given the runs
+`src/main.ts` reports each measure's median over a group's runs and its
+range. Given the runs
 and the desktops asked for, it calls the results not ones to publish when
 any desktop or workload is missing, among the other reasons it lists
 (`summary.json`'s `publishable` and `reasons`). A group with
@@ -166,13 +175,18 @@ still differs, and which way it leans:
   manager, autofill and translate offers in every profile; stock Chromium
   gets the same by policy (`/etc/chromium/policies/managed`), so neither
   parses forms or detects a page's language where the other doesn't. The
+  engine's patch 0048 also turns off passkeys' autofill offers (WebAuthn
+  conditional UI), and its profile turns off HTTPS-First, neither of which
+  the policy matches; no page here offers a passkey, and every page loads
+  over HTTPS. The
   engine builds in Chromium's field-trial testing config, which nixpkgs'
   Chromium leaves out; the run starts it with `--disable-field-trial-config`,
   so it runs none of those experiments either.
 - **Flags**: each app runs with what its own package gives it. Domicile's
   engine also turns on `DrawQuadSplitLimit` (it cuts the shell's background
   out from under windows) and turns off `V8Flag_scavenger_direct_old_allocation`
-  (`platform/core/launch/src/spawn.rs`), which stock Chromium doesn't. Elsewhere
+  (`platform/core/launch/src/spawn.rs`), which only the field-trial testing
+  config turns on, so it is off in stock Chromium too. Elsewhere
   the run adds `--password-store=basic`, a profile directory of its own and
   a DevTools port to Chromium, Slack and VSCodium, and nixpkgs' wrappers add
   their Wayland flags. On Domicile, the engine has its own flags
@@ -182,19 +196,29 @@ still differs, and which way it leans:
   extension host and other Node processes run on Bun (JavaScriptCore), not
   on Electron's Node (V8). The run checks the editor did the same work on
   every desktop: the summary flags, in bold, any desktop whose VSCodium
-  activated different extensions. Every line Domicile's Electron host logs
-  about an app reaching for something it lacks, or failing, is recorded,
-  and any one makes the summary say the results aren't to publish.
-- **Engine builds**: Domicile's engine is its official build, optimized
-  with PGO as Chrome ships (a GPU run refuses the checked build, as the pin
-  files name it: `engineBuild` in desktops.nix); nixpkgs
-  builds Chromium without PGO. Slack and VSCodium bundle Electron's own
-  builds. Each run records every program's package and the engine build.
+  activated different extensions, or whose extension failed to activate.
+  Every warning or error Domicile's Electron host logs (an app reaching for
+  something it lacks, or the engine refusing a call), and the engine's word
+  that an Electron preload didn't compile, is recorded, and any one makes
+  the summary say the results aren't to publish. What that can't see: the
+  host's `crashReporter.start()` starts no crash handler, where stock
+  Electron starts `chrome_crashpad_handler` (counted on the others, under
+  Biggest programs), and an app's own native modules run under Bun, where
+  a failure the app catches and moves past leaves no line.
+- **Engine builds**, leaning toward Domicile: its engine is its official
+  build, optimized with PGO as Chrome ships (a GPU run refuses the checked
+  build, as the pin files name it: `engineBuild` in desktops.nix), while
+  nixpkgs builds Chromium without PGO (`chrome_pgo_phase = 0`). That is what
+  each desktop's users run, but a Chromium page's CPU on the other desktops
+  pays for it. Slack and VSCodium bundle Electron's own builds, which are
+  built with PGO. Each run records every program's package and the engine
+  build.
 - **Browser identity**: Domicile's engine tells sites it is Google Chrome
   (patch 0157, for bot checks that turn away Chromium), so a site could in
   principle answer it differently than stock Chromium.
-- **Versions**: Domicile's engine is its own Chromium fork, on a newer
-  Chromium than nixpkgs' (see `platform/core/engine/CHROMIUM_VERSION`), and
+- **Versions**, which way unmeasured: Domicile's engine is its own Chromium
+  fork, on a newer Chromium than nixpkgs' (on 2026-12-09, 161.0.8206.0, a
+  trunk build, against 158; see `platform/core/engine/CHROMIUM_VERSION`), and
   Slack and VSCodium run on it, while elsewhere they run on the Electron
   they bundle. The summary's Programs column names every package each run
   ran, so a reader can see how far apart the Chromium versions were.
@@ -203,8 +227,9 @@ still differs, and which way it leans:
   service in the VM it has nothing to connect to, so it records nothing.
 - **Screenshots**: the tool that takes the run's screenshots could leave a
   process up into the window (Spectacle can), which would count as the
-  desktop's. The run stops any process by the tool's name that the shot
-  started, and logs it.
+  desktop's. Each shot runs in a systemd scope of its own, which the run
+  stops once the shot is taken, logging what was left. A helper the tool
+  starts through D-Bus runs outside that scope and isn't stopped.
 - **Scheduling**: the benchmark's user gets the same limits on every VM,
   nice -10 and realtime priority 8, which Domicile's NixOS module grants its
   `domicile` group: Domicile's engine and compositor raise the threads that
@@ -213,18 +238,32 @@ still differs, and which way it leans:
   which the limits now grant them too. The desktops' own grants stay: KWin
   holds `cap_sys_nice`, Hyprland asks rtkit for SCHED_RR, GNOME turns rtkit
   on.
-- **Layout**: sway, manganese, GNOME and Plasma (laid out by the run) give
-  the three apps equal columns; Hyprland's default dwindle layout gives the
-  first half the screen and stacks the other two. On GNOME and Plasma the run
-  reads every window's place back and fails on one that overlaps another or
-  leaves the screen. On every desktop it fails if any app's page is hidden,
-  and the summary tables each page's size.
+- **Layout**: sway and manganese tile the apps into equal columns; GNOME,
+  Plasma and Hyprland have the run lay them out in equal columns (Hyprland's
+  default dwindle layout would give the first half the screen, so the run
+  floats each window into its column). On those three the run reads every
+  window's place back and fails on one that overlaps another or leaves the
+  screen. On every desktop it fails if any app's page is hidden. Pages still
+  differ a little in size, by each desktop's title bars, tab bars and gaps:
+  the summary tables each page's size and pixel ratio, and calls the
+  results not ones to publish if any page's area is more than 15% from
+  Domicile's, if the pixel ratios differ, or if different apps had the
+  keyboard on different desktops. GNOME's and Plasma's apps open at their
+  own sizes, overlapping, and are laid out after they open, so their launch
+  times are taken at other sizes than on the tiling desktops.
 - **GNOME's overview** opens at login; the run closes it, as a user's first
   click would, and waits until it's gone. GNOME's top bar shows an icon for
   the unsafe mode the run needs.
 - **Drawing on the card**: on a GPU run, every app's page must draw WebGL on
-  the GPU, not in software (SwiftShader, llvmpipe), or the run fails; the
-  summary tables what each drew with.
+  the GPU, not in software (SwiftShader, llvmpipe), or the run fails; each
+  app's browser's GPU compositing, rasterization, WebGL and canvas must be
+  on the card, and so must the desktop itself, at rest too: virtio-gpu
+  makes a 3D context on the host for each client that draws through virgl
+  and none for one in software (pixman, llvmpipe), so the VM traces that
+  from boot and the run records whether the compositor (on Domicile, the
+  engine's GPU process, which composites the desktop) made one. Anything
+  off the card makes the results not ones to publish; the summary tables
+  what each drew with.
 - **The VM's own settings**: NixOS's test VM forwards the journal to a slow
   serial console, which would charge the desktops that log their session to
   the journal (GNOME, Plasma) more than those that log to a file; it's off.
@@ -240,7 +279,12 @@ still differs, and which way it leans:
   apps get a share apart from them, which a real launch from their session
   wouldn't. The guest
   clock is the test VM's `acpi_pm`, the same on every desktop: each clock
-  read costs a trip to QEMU, more than on real hardware.
+  read costs a trip to QEMU, more than on real hardware, so a program that
+  reads the clock more often pays more for it here than it would there.
+  timesyncd is off, so no clock change falls between the two ends of a
+  launch or key timing. Each stock app is started through `runuser`, whose
+  root process stays up while the app runs: three on the other desktops,
+  one (the editor's) on Domicile, a few MiB each in the whole-VM memory.
 - **Domicile's NixOS module** starts avahi (for Miracast), rtkit, UPower and
   the accessibility bus, as a Domicile install does; GNOME and Plasma bring
   their own (NetworkManager, GNOME Software and others), each as its NixOS
@@ -256,17 +300,23 @@ still differs, and which way it leans:
   runs don't tell the two apart, whatever their medians say. A gap between
   ranges can still be chance: with n runs each, two alike desktops' ranges
   miss each other 2 / C(2n, n) of the time, 1 in 10 at 3 runs, 1 in 126 at
-  5, and with dozens of cells some gaps will be chance. The summary says so
-  in bold below 5 runs; results to publish come from 5 or more.
+  5, and with dozens of cells some gaps will be chance; no correction for
+  the many comparisons is made, only that warning. The summary says so in
+  bold below 5 runs; results to publish come from 5 or more, every one
+  asked for finished, from one attempt of the workflow.
 - **Hidden tabs**: elsewhere Hacker News's two neighbors are hidden tabs of
   one Chromium window, which Chromium may throttle, freeze or deprioritize;
   on Domicile they are hidden pages of its own windows, under the engine's
-  own rules. Which way that leans is unmeasured.
+  own rules. Domicile shows Wikipedia and GitHub briefly before they become
+  tabs, and its patch 0252 keeps a hidden page's tiles, so it holds their
+  raster where Chromium's never-shown tabs hold none: that leans against
+  Domicile's memory.
 - **The sampler** reads every process's memory every 10 seconds, inside the
   window: a desktop with more processes pays a little more CPU for it.
 - **Order and network**: on crux every desktop's first run comes before
   any desktop's second, and each round starts one desktop later than the
-  last, so no desktop always runs first or last in a round.
+  last, so no desktop always runs first or last in a round (a rotation:
+  each desktop always follows the same one).
   A failed boot never leaves an earlier result behind. The sites are live, so
   network conditions still vary between runs. On
   GitHub each desktop runs on its own runner: the summary tables each

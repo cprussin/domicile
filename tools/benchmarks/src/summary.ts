@@ -27,17 +27,29 @@ const sampleSchema = z.object({
 
 /** What one boot of one desktop under one workload measured. */
 const runSchema = z.object({
+  /** The workflow run's attempt that made it. */
+  attempt: z.number().int().positive().optional(),
   /** Each Chromium-based program's package, as its processes ran it. */
   binaries: z.array(z.string()).optional(),
   cores: z.number().int().positive(),
   /** The CPU the VM saw, and when the run ended. */
   cpu: z.string().optional(),
   desktop: z.string(),
+  /** On a GPU run, whether each process that draws the desktop made a 3D
+   * context on the card, and every process that made one. */
+  drawnOnCard: z.record(z.string(), z.boolean()).optional(),
   /** Domicile's engine build, `official` or `checked`; null elsewhere. */
   engineBuild: z.string().nullable().optional(),
+  /** The editor's extensions whose activation failed. */
+  extensionFailures: z.array(z.string()).optional(),
   /** The VSCodium extensions its extension host activated. */
   extensions: z.array(z.string()).optional(),
   finishedAt: z.string().optional(),
+  /** Which apps' pages had the keyboard before and after the window. */
+  focus: z
+    .object({ after: z.array(z.string()), before: z.array(z.string()) })
+    .optional(),
+  gpuContexts: z.array(z.string()).optional(),
   /** On a GPU run, each app's browser's chrome://gpu feature status. */
   gpuFeatures: z
     .record(z.string(), z.record(z.string(), z.string()))
@@ -61,7 +73,16 @@ const runSchema = z.object({
     .optional(),
   top: z.array(z.object({ name: z.string(), pssKib: z.number() })),
   /** Each app's page size, width then height, in CSS pixels. */
-  viewports: z.record(z.string(), z.tuple([z.number(), z.number()])).optional(),
+  /** Each app's page: CSS width and height, and its device pixel ratio. */
+  viewports: z
+    .record(
+      z.string(),
+      z.union([
+        z.tuple([z.number(), z.number()]),
+        z.tuple([z.number(), z.number(), z.number()]),
+      ]),
+    )
+    .optional(),
   /** Where the run laid each window out: x, y, width, height. */
   windows: z.array(z.array(z.number())).optional(),
   workload: z.string(),
@@ -83,7 +104,7 @@ const INDEXERS =
 
 /** Said under the peak memory table. */
 const PEAK =
-  "Read every 10 seconds: a briefer peak between readings isn't seen.";
+  "Read every 10 seconds over the 5-minute window, after the apps started and settled: a briefer peak between readings, or one at launch, isn't seen.";
 
 /** Said under the session memory table. */
 const SESSION =
@@ -128,7 +149,8 @@ const MEASURES: Readonly<
   },
   inputLagP95Ms: {
     note: KEY_LAG,
-    title: "Key press to the page's next frame, input half (95th percentile)",
+    title:
+      "Key press to the page's next frame, input half (95th percentile of 20 presses: about the second slowest)",
     unit: " ms",
   },
   keysAnswered: { title: "Key presses the page saw, of 20", unit: "" },
@@ -137,6 +159,11 @@ const MEASURES: Readonly<
     title:
       "Frame cadence: late animation frame callbacks of an animated page (per 10 s)",
     unit: "",
+  },
+  networkMib: {
+    note: "Bytes eth0 received and sent over the window: the apps' background traffic.",
+    title: "Network traffic over the window",
+    unit: " MiB",
   },
   slackLaunchSeconds: {
     note: WARM_ENGINE,
@@ -189,7 +216,13 @@ export type Row = {
   offTheCard: string[];
   /** The outputs' modes and each app's page size, in its first run. */
   outputs: string[];
-  viewports: Record<string, [number, number]>;
+  viewports: Record<string, [number, number] | [number, number, number]>;
+  /** The editor's extensions that failed to activate, by run. */
+  extensionFailures: string[];
+  /** Each distinct focus its runs had, before and after the window. */
+  focus: string[];
+  /** The workflow attempts its runs came from. */
+  attempts: number[];
   /** CPU the host took for its other work, for runs that read it. */
   stealPercent?: Spread;
   /** The programs holding the most memory, by their median run. */
@@ -463,6 +496,9 @@ export const summarize = (runs: readonly Run[]): Row[] =>
         desktop: first.desktop,
         driftMib: spread(measured.map((m) => m.driftMib)),
         ...(host === undefined ? {} : { host }),
+        attempts: [
+          ...new Set(group.flatMap((run) => run.attempt ?? [])),
+        ].toSorted(),
         binaries: [
           ...new Set(group.flatMap((run) => run.binaries ?? [])),
         ].toSorted(),
@@ -473,6 +509,11 @@ export const summarize = (runs: readonly Run[]): Row[] =>
             ),
           ),
         ],
+        extensionFailures: group.flatMap((run) =>
+          (run.extensionFailures ?? []).map(
+            (name) => `run ${String(run.run)}: ${name}`,
+          ),
+        ),
         extensionSets: [
           ...new Map(
             group
@@ -483,21 +524,21 @@ export const summarize = (runs: readonly Run[]): Row[] =>
               }),
           ).values(),
         ],
+        focus: [
+          ...new Set(
+            group.map((run) =>
+              run.focus === undefined
+                ? "unrecorded"
+                : `before: ${run.focus.before.join(", ") || "none"}; after: ${run.focus.after.join(", ") || "none"}`,
+            ),
+          ),
+        ].toSorted(),
         hostWarnings: [
           ...new Set(group.flatMap((run) => run.hostWarnings ?? [])),
         ],
         load1: spread(measured.map((m) => m.load1)),
         measures: measureSpreads(group, `${first.desktop}/${first.workload}`),
-        offTheCard: group.flatMap((run) =>
-          Object.entries(run.gpuFeatures ?? {}).flatMap(([app, features]) =>
-            Object.entries(features)
-              .filter(([, state]) => !state.startsWith("enabled"))
-              .map(
-                ([feature, state]) =>
-                  `run ${String(run.run)}: ${app} ${feature} ${state}`,
-              ),
-          ),
-        ),
+        offTheCard: group.flatMap(offTheCard),
         outputs: first.outputs ?? [],
         peakMib: spread(measured.map((m) => m.peakMib)),
         programs: programMedians(group),
@@ -650,8 +691,8 @@ const hardware = (rows: readonly Row[]): string => {
         ]
       : []),
     "",
-    "| Desktop | Workload | CPU | Programs | WebGL | Off the card | Outputs | Page sizes |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| Desktop | Workload | CPU | Programs | WebGL | Off the card | Outputs | Page sizes | Keyboard |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ...rows.map(
       (row) =>
         `| ${row.desktop} | ${row.workload} | ${row.cpus.join("; ") || "–"} | ${
@@ -666,11 +707,11 @@ const hardware = (rows: readonly Row[]): string => {
         } | ${row.offTheCard.join("; ") || "–"} | ${row.outputs.join("; ") || "–"} | ${
           Object.entries(row.viewports)
             .map(
-              ([app, [width, height]]) =>
-                `${app} ${String(width)}x${String(height)}`,
+              ([app, [width, height, ratio]]) =>
+                `${app} ${String(width)}x${String(height)}${ratio === undefined ? "" : ` @${String(ratio)}x`}`,
             )
             .join(", ") || "–"
-        } |`,
+        } | ${row.focus.join("; ") || "–"} |`,
     ),
   ].join("\n");
 };
@@ -716,20 +757,107 @@ export const workloadsOf = (desktop: string): readonly string[] => {
   }
 };
 
+/**
+ * What a GPU run did off the card, by run: a process that draws the desktop
+ * with no 3D context on it, an app's browser feature not `enabled`, or no
+ * record of either where there should be one.
+ */
+const offTheCard = (run: Run): string[] => {
+  if (run.hostTicksPerSecond === undefined) {
+    return [];
+  }
+  const which = `run ${String(run.run)}`;
+  const apps = workloadApps(run.workload);
+  return [
+    ...(run.drawnOnCard === undefined && run.desktop !== "console"
+      ? [`${which}: no record of what drew the desktop`]
+      : Object.entries(run.drawnOnCard ?? {})
+          .filter(([, on]) => !on)
+          .map(([drawer]) => `${which}: ${drawer} made no 3D context`)),
+    ...apps
+      .filter((app) => run.gpuFeatures?.[app] === undefined)
+      .map((app) => `${which}: no record of what ${app} drew with`),
+    ...Object.entries(run.gpuFeatures ?? {}).flatMap(([app, features]) =>
+      Object.entries(features)
+        .filter(([, state]) => !state.startsWith("enabled"))
+        .map(([feature, state]) => `${which}: ${app} ${feature} ${state}`),
+    ),
+  ];
+};
+
+/** The apps vm/benchmark.py's WORKLOADS runs in `workload`: keep alike. */
+const workloadApps = (workload: string): readonly string[] =>
+  ({
+    "chat-and-web": ["slack", "browser"],
+    "chat-web-and-editor": ["slack", "browser", "editor"],
+  })[workload] ?? [];
+
+/** The key presses the run makes: vm/benchmark.py's KEYS. */
+const KEYS = 20;
+
 /** Fewer runs than this, and a gap between two ranges can be chance. */
 const ENOUGH_RUNS = 5;
 
+/** How far an app's page area may be from Domicile's, as a fraction. */
+const PAGE_AREA_SPREAD = 0.15;
+
 /**
- * A warning when the groups have too few runs for a gap between ranges to
- * mean much: with n runs each, two alike desktops' ranges miss each other
- * by chance 2 / C(2n, n) of the time, 1 in 10 at 3 runs, 1 in 126 at 5.
+ * Where the groups differ in what they were set up to do, by workload:
+ * focus, pixel ratio, or an app's page area beyond `PAGE_AREA_SPREAD` of
+ * Domicile's.
  */
+const setupDifferences = (rows: readonly Row[]): string[] =>
+  [...new Set(rows.map((row) => row.workload))].flatMap((workload) => {
+    const group = rows.filter((row) => row.workload === workload);
+    const focus = new Set(group.map((row) => row.focus.join("; ")));
+    const ratios = new Set(
+      group.flatMap((row) =>
+        Object.values(row.viewports).map((size) => String(size[2] ?? 1)),
+      ),
+    );
+    const domicile = group.find((row) => row.desktop === DOMICILE);
+    const areas = group.flatMap((row) =>
+      Object.entries(row.viewports).flatMap(([app, [width, height]]) => {
+        const theirs = domicile?.viewports[app];
+        if (theirs === undefined || row === domicile) {
+          return [];
+        }
+        const off = (width * height) / (theirs[0] * theirs[1]) - 1;
+        return Math.abs(off) > PAGE_AREA_SPREAD
+          ? [
+              `${row.desktop}'s ${app} ${off > 0 ? "+" : ""}${String(Math.round(off * 100))}%`,
+            ]
+          : [];
+      }),
+    );
+    return [
+      ...(focus.size > 1
+        ? [
+            `in ${workload}, different apps had the keyboard on different desktops`,
+          ]
+        : []),
+      ...(ratios.size > 1
+        ? [
+            `in ${workload}, pages had different pixel ratios (${[...ratios].join(", ")})`,
+          ]
+        : []),
+      ...(areas.length > 0
+        ? [
+            `in ${workload}, pages' areas differ from Domicile's by more than ${String(PAGE_AREA_SPREAD * 100)}% (${areas.join(", ")})`,
+          ]
+        : []),
+    ];
+  });
+
 /**
  * Why these results aren't fit to publish, if they aren't: a desktop or
  * workload asked for with no finished run, drawn in software, on a checked
  * engine, too few runs to call a difference, editors that activated
  * different extensions, a retried Slack launch, or an app on Domicile that
- * reached for something its Electron host lacks.
+ * reached for something its Electron host lacks; also a group with runs
+ * that failed, runs from more than one attempt, a key press a page missed,
+ * an extension that failed, and groups set up differently (keyboard focus,
+ * pixel ratio, page area).
  * None: they are.
  */
 export const unpublishable = (
@@ -760,7 +888,40 @@ export const unpublishable = (
     rows.flatMap((row) => row.extensionSets.map((set) => set.join(" "))),
   );
   const retried = rows.filter((row) => row.retried.length > 0);
+  const short =
+    expected === undefined ? [] : rows.filter((row) => row.runs < expected);
+  const attempts = new Set(rows.flatMap((row) => row.attempts));
+  const missedKeys = rows.filter(
+    (row) => (row.measures.keysAnswered?.min ?? KEYS) < KEYS,
+  );
+  const extensionFailures = rows.flatMap((row) =>
+    row.extensionFailures.map(
+      (failure) => `${row.desktop} ${row.workload} ${failure}`,
+    ),
+  );
+  const differences = setupDifferences(rows);
   return [
+    ...(short.length > 0
+      ? [
+          `Runs failed: ${short.map((row) => `${row.desktop} ${row.workload} has ${String(row.runs)} of ${String(expected)}`).join(", ")}. A failure can track the result, so the runs that finished aren't the whole comparison.`,
+        ]
+      : []),
+    ...(attempts.size > 1
+      ? [
+          `The runs came from ${String(attempts.size)} attempts of the workflow (${[...attempts].join(", ")}), not one night's comparison.`,
+        ]
+      : []),
+    ...(missedKeys.length > 0
+      ? [
+          `A page missed key presses (${missedKeys.map((row) => `${row.desktop} ${row.workload}`).join(", ")}): its lag stands on the presses it saw, which leaves its worst out.`,
+        ]
+      : []),
+    ...(extensionFailures.length > 0
+      ? [
+          `VSCodium extensions failed to activate (${extensionFailures.join(", ")}): that editor did less work.`,
+        ]
+      : []),
+    ...differences.map((difference) => `Set up differently: ${difference}.`),
     ...(missing.length > 0
       ? [
           `No run finished for ${missing.join(", ")}: a comparison without them is not the one asked for.`,

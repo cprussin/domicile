@@ -55,24 +55,29 @@ let
       # Kernel threads have no memory to read, and a process can exit
       # between the glob and the read: getline skips both, where reading
       # them as awk's input files would end awk at the first.
+      # Whose a process is comes from its real uid in `status`, not from
+      # who owns its /proc directory: a process that made itself
+      # non-dumpable, as Chromium's sandboxed processes do, has a
+      # directory root owns.
       read -r all mine < <(
-        {
-          stat -c '%n %u' /proc/[0-9]* 2>/dev/null || true
-          echo ---
-          awk 'BEGIN {
-            for (i = 1; i < ARGC; i++) {
-              while ((getline line < ARGV[i]) > 0) {
-                if (line ~ /^Pss:/) { split(line, field); print ARGV[i], field[2] }
-              }
-              close(ARGV[i])
+        awk 'BEGIN {
+          for (i = 1; i < ARGC; i++) {
+            dir = ARGV[i]; uid = ""; pss = ""
+            while ((getline line < (dir "/status")) > 0) {
+              if (line ~ /^Uid:/) { split(line, field); uid = field[2] }
             }
-            exit
-          }' /proc/[0-9]*/smaps_rollup
-        } | awk '
-          $1 == "---" { pss = 1; next }
-          !pss { uid[$1] = $2; next }
-          { dir = $1; sub("/smaps_rollup", "", dir); all += $2; if (uid[dir] == 1000) mine += $2 }
-          END { printf "%d %d\n", all, mine }'
+            close(dir "/status")
+            while ((getline line < (dir "/smaps_rollup")) > 0) {
+              if (line ~ /^Pss:/) { split(line, field); pss = field[2] }
+            }
+            close(dir "/smaps_rollup")
+            if (pss == "") continue
+            all += pss
+            if (uid == 1000) mine += pss
+          }
+          printf "%d %d\n", all, mine
+          exit
+        }' /proc/[0-9]*
       )
       if [ "$all" -le 0 ]; then
         echo "bench-sample: read no process's memory" >&2
@@ -335,6 +340,22 @@ let
     '';
   };
 
+  # Hyprland's default dwindle layout gives the first window half the screen
+  # and stacks the rest, where the other desktops give each app an equal
+  # column: this floats each window into an equal column of the 1920x1080
+  # output, through Hyprland's Lua API (`hl.dsp.window.*`, 0.55 and on),
+  # then answers each window's place, as the GNOME and Plasma helpers do.
+  hyprlandArrange = pkgs.writeShellApplication {
+    name = "bench-hyprland-arrange";
+    runtimeInputs = [ pkgs.hyprland pkgs.jq pkgs.coreutils ];
+    text = ''
+      hyprctl --instance 0 eval 'local windows = {}; for _, w in ipairs(hl.get_windows()) do if w.mapped and not w.hidden then table.insert(windows, w) end end; local width = math.floor(1920 / #windows); for i, w in ipairs(windows) do hl.dispatch(hl.dsp.window.float({ action = "enable", window = w })); hl.dispatch(hl.dsp.window.resize({ x = width, y = 1080, window = w })); hl.dispatch(hl.dsp.window.move({ x = (i - 1) * width, y = 0, window = w })) end' >&2
+      sleep 2
+      hyprctl --instance 0 clients -j |
+        jq -c '[.[] | select(.mapped and (.hidden | not)) | [.at[0], .at[1], .size[0], .size[1]]]'
+    '';
+  };
+
   # Starts an app the way GNOME Shell's own launcher does, with an activation
   # token from Shell: mutter gives the keyboard only to a window that brings
   # one, and the other desktops here focus a new window anyway.
@@ -535,6 +556,10 @@ let
 
     domicile = {
       compositor = "bin/domicile-compositor";
+      # What draws the desktop on a GPU run: the engine's GPU process
+      # composites the shell, the pages and the apps' windows. Elsewhere,
+      # the compositor.
+      drawers = [ "--type=gpu-process" ];
       apps = {
         browser = map (page: [ "domicile" "open" page ]) (lib.reverseList pages);
         browserDevtoolsPort = 9222;
@@ -615,6 +640,8 @@ let
 
     sway = {
       compositor = "bin/sway";
+      # The compositor itself, not a helper whose name starts the same.
+      drawers = [ "bin/sway( |$)" ];
       apps = ownApps;
       screenshot = [ "grim" ];
       tools = [ pkgs.grim ];
@@ -629,7 +656,8 @@ let
       compositor = "Hyprland";
       apps = ownApps;
       screenshot = [ "grim" ];
-      tools = [ pkgs.grim ];
+      tools = [ pkgs.grim hyprlandArrange ];
+      arrange = [ "bench-hyprland-arrange" ];
       module.imports = [
         { programs.hyprland.enable = true; }
         # Hyprland's own example config, which is what it writes for a user
@@ -646,6 +674,8 @@ let
 
     gnome = {
       compositor = "bin/gnome-shell";
+      # The compositor itself, not a helper whose name starts the same.
+      drawers = [ "bin/gnome-shell( |$)" ];
       apps = ownApps;
       screenshot = [ "bench-gnome-screenshot" ];
       launch = [ "bench-gnome-launch" ];
@@ -675,6 +705,8 @@ let
 
     plasma = {
       compositor = "kwin_wayland";
+      # The compositor itself, not a helper whose name starts the same.
+      drawers = [ "kwin_wayland( |$)" ];
       apps = ownApps;
       # KWin lets only Spectacle read the screen. Background, no notification.
       screenshot = [ "spectacle" "-b" "-n" "-f" "-o" ];
@@ -753,6 +785,32 @@ let
       TranslateEnabled = false;
       SafeBrowsingProtectionLevel = 0;
     };
+    # Which processes draw on the card: virtio-gpu makes a 3D context on the
+    # host (VIRTIO_GPU_CMD_CTX_CREATE, 0x200) for each client that draws
+    # through virgl, and none for one drawing in software (pixman,
+    # llvmpipe), which uses plain buffers. Traced from before the desktop
+    # starts, only that command, so it costs nothing in the window; the run
+    # reads which processes made one (see `drawn_on_card`).
+    systemd.services.bench-gpu-contexts = lib.mkIf gpu {
+      wantedBy = [ "multi-user.target" ];
+      before = [ "getty@tty1.service" "display-manager.service" ];
+      after = [ "sys-kernel-tracing.mount" ];
+      serviceConfig = { Type = "oneshot"; RemainAfterExit = true; };
+      # The driver's events exist once its module is in.
+      path = [ pkgs.kmod ];
+      script = ''
+        modprobe virtio_gpu
+        cd /sys/kernel/tracing
+        echo 1 >options/record-tgid
+        echo 'type == 512' >events/virtio_gpu/virtio_gpu_cmd_queue/filter
+        echo 1 >events/virtio_gpu/virtio_gpu_cmd_queue/enable
+      '';
+    };
+    # No clock changes in the middle of a run: launch times and key lag
+    # take their two ends from different clocks (the kernel's realtime
+    # stamp, `date`, a page's time origin), which a sync's slew or step
+    # would pull apart. Off on every desktop alike.
+    services.timesyncd.enable = lib.mkForce false;
     # The test VM forwards the journal to its serial console, a slow port
     # every write to which stops the VM: GNOME and Plasma log their
     # sessions there, the others to a file. Off, so no desktop pays for it.
@@ -802,7 +860,7 @@ let
     qemu.package = lib.mkIf gpu pkgs.qemu_kvm;
     nodes.machine = machine gpu name desktop;
     testScript = builtins.replaceStrings [ "@DESKTOP@" ] [
-      (builtins.toJSON ({ inherit gpu name pages; inherit (desktop) compositor screenshot; focusBrowser = desktop.focusBrowser or null; arrange = desktop.arrange or null; ready = desktop.ready or null; engineBuild = if name == "domicile" || lib.hasPrefix "domicile-" name then engineBuild else null; launch = desktop.launch or [ ]; keyLag = desktop.keyLag or true; } // desktop.apps))
+      (builtins.toJSON ({ inherit gpu name pages; inherit (desktop) compositor screenshot; focusBrowser = desktop.focusBrowser or null; arrange = desktop.arrange or null; ready = desktop.ready or null; engineBuild = if name == "domicile" || lib.hasPrefix "domicile-" name then engineBuild else null; launch = desktop.launch or [ ]; keyLag = desktop.keyLag or true; drawers = desktop.drawers or (lib.optional (desktop.compositor != null) desktop.compositor); } // desktop.apps))
     ] (builtins.readFile ./vm/benchmark.py);
   }).driver;
 

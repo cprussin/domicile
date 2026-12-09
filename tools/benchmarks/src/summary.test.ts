@@ -451,6 +451,7 @@ describe("Electron host warnings", () => {
     const rows = summarize(
       Array.from({ length: 5 }, (_, index) => ({
         ...run("sway", "rest", 4096),
+        drawnOnCard: { sway: true },
         hostTicksPerSecond: 100,
         run: index + 1,
         samples: [
@@ -494,20 +495,72 @@ describe("Electron host warnings", () => {
     const rows = summarize([
       {
         ...run("sway", "chat-and-web", 4096),
+        drawnOnCard: { sway: true },
         gpuFeatures: {
           browser: {
             gpu_compositing: "enabled",
             rasterization: "disabled_software",
           },
         },
+        hostTicksPerSecond: 100,
       },
     ]);
     expect(unpublishable(rows).join("\n")).toContain(
       "off the card on a GPU run (sway chat-and-web)",
     );
-    expect(markdown(rows)).toContain(
-      "run 1: browser rasterization disabled_software",
-    );
+    const table = markdown(rows);
+    expect(table).toContain("run 1: browser rasterization disabled_software");
+    expect(table).toContain("run 1: no record of what slack drew with");
+  });
+
+  test("calls a desktop drawn off the card unpublishable", () => {
+    const rows = summarize([
+      {
+        ...run("sway", "rest", 4096),
+        drawnOnCard: { "bin/sway": false },
+        hostTicksPerSecond: 100,
+      },
+      { ...run("gnome", "rest", 4096), hostTicksPerSecond: 100 },
+    ]);
+    const table = markdown(rows);
+    expect(table).toContain("run 1: bin/sway made no 3D context");
+    expect(table).toContain("run 1: no record of what drew the desktop");
+  });
+
+  test("calls failed runs, mixed attempts and missed keys unpublishable", () => {
+    const rows = summarize([
+      {
+        ...run("sway", "chat-and-web", 4096),
+        attempt: 1,
+        measures: { keysAnswered: 19 },
+      },
+      { ...run("gnome", "chat-and-web", 4096), attempt: 2, run: 1 },
+      { ...run("gnome", "chat-and-web", 4096), attempt: 2, run: 2 },
+    ]);
+    const reasons = unpublishable(rows, 2).join("\n");
+    expect(reasons).toContain("Runs failed: sway chat-and-web has 1 of 2");
+    expect(reasons).toContain("2 attempts of the workflow");
+    expect(reasons).toContain("A page missed key presses (sway chat-and-web)");
+  });
+
+  test("calls desktops set up differently unpublishable", () => {
+    const rows = summarize([
+      {
+        ...run("domicile", "chat-and-web", 4096),
+        focus: { after: ["browser"], before: ["browser"] },
+        viewports: { browser: [600, 1000, 1] },
+      },
+      {
+        ...run("sway", "chat-and-web", 4096),
+        focus: { after: [], before: ["browser"] },
+        viewports: { browser: [900, 1000, 1.25] },
+      },
+    ]);
+    const reasons = unpublishable(rows).join("\n");
+    expect(reasons).toContain("different apps had the keyboard");
+    expect(reasons).toContain("different pixel ratios (1, 1.25)");
+    expect(reasons).toContain("sway's browser +50%");
+    expect(markdown(rows)).toContain("browser 900x1000 @1.25x");
   });
 
   test("calls a retried Slack launch unpublishable", () => {

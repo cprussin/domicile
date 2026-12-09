@@ -21,6 +21,7 @@ SETTLE_SECONDS = int(os.environ.get("BENCH_SETTLE_SECONDS", "120"))
 WINDOW_SECONDS = int(os.environ.get("BENCH_WINDOW_SECONDS", "300"))
 INTERVAL_SECONDS = 10
 SCREENSHOT_SETTLE_SECONDS = 30
+# src/summary.ts's workloadApps names the same apps: keep the two alike.
 WORKLOADS = {
     "rest": [],
     "chat-and-web": ["slack", "browser"],
@@ -150,7 +151,12 @@ WORKBENCH_STARTED = """new Promise((resolve) => {
 # Once-per-run measures, by name: see `MEASURES` in src/summary.ts.
 MEASURED: dict[str, float] = {}
 # Each app's page size, the outputs' modes, and what had to be tried twice.
-VIEWPORTS: dict[str, list[int]] = {}
+VIEWPORTS: dict[str, list[float]] = {}
+# Which apps' pages had the keyboard before and after the window: a focused
+# page blinks a caret and draws focus rings an unfocused one doesn't.
+FOCUS: dict[str, list[str]] = {}
+# The editor's extensions that failed to activate.
+EXTENSION_FAILURES: list[str] = []
 OUTPUTS: list[str] = []
 RETRIED: list[str] = []
 # The VSCodium extensions its extension host activated: the same on every
@@ -160,9 +166,14 @@ EXTENSIONS: list[str] = []
 WINDOWS: list[list[int]] = []
 # What each app's pages draw WebGL with, on the card or in software.
 RENDERERS: dict[str, str] = {}
+# On a GPU run, whether each process that draws the desktop (DESKTOP's
+# `drawers`, a `pgrep -f` pattern each) made a 3D context on the card, and
+# every process that made one.
+ON_CARD: dict[str, bool] = {}
+CONTEXTS: list[str] = []
 # What each app's browser composites and rasters with on a GPU run, by
 # chrome://gpu's names: each should be `enabled...`, on the card.
-GPU_FEATURES = ("gpu_compositing", "rasterization", "webgl")
+GPU_FEATURES = ("gpu_compositing", "rasterization", "webgl", "2d_canvas")
 FEATURES: dict[str, dict[str, str]] = {}
 # The VM's screen: the card's xres and yres in desktops.nix.
 SCREEN = (1920, 1080)
@@ -391,19 +402,27 @@ def screenshot(name):
         machine.screenshot(name)
         return
     path = f"/tmp/{name}.png"
-    # The tool's own processes it leaves running (Spectacle can stay up
-    # after a shot) would be counted in the window as the desktop's: any
-    # by the tool's name that weren't running before go once it's done.
-    program = shlex.quote(os.path.basename(DESKTOP["screenshot"][0]))
-    before = set(machine.execute(f"pgrep -u alice -x {program}")[1].split())
+    # The tool runs in a scope of its own, so whatever it leaves running
+    # (Spectacle can stay up after a shot), which the window would count as
+    # the desktop's, is stopped once the shot is taken, and logged.
+    unit = f"bench-shot-{name}.scope"
+    scope = ["systemd-run", "--user", "--scope", "--quiet", f"--unit={unit}", "--"]
     # A tool that hangs fails the boot now, not at the driver's timeout.
-    machine.succeed(f"timeout 60 {session_command(DESKTOP['screenshot'] + [path])} 2>&1")
+    machine.succeed(f"timeout 60 {session_command(scope + DESKTOP['screenshot'] + [path])} 2>&1")
     machine.copy_from_machine(path)
     machine.sleep(2)
-    left = set(machine.execute(f"pgrep -u alice -x {program}")[1].split()) - before
-    if left:
-        print(f"screenshot {name}: stopping {program}'s leftover processes {sorted(left)}")
-        machine.execute(f"kill {' '.join(sorted(left))}")
+    left = machine.succeed(
+        session_command(
+            [
+                "sh",
+                "-c",
+                f"if systemctl --user is-active -q {unit}; then"
+                f" systemd-cgls --no-pager --user-unit {unit}; systemctl --user stop {unit}; fi",
+            ]
+        )
+    )
+    if left.strip():
+        print(f"screenshot {name}: stopped what the tool left running: {left.strip()}")
 
 
 # Animates a box on the page for 10 s and answers every frame's time.
@@ -486,6 +505,26 @@ def current_modes():
     return modes
 
 
+def drawn_on_card():
+    """Which processes made a 3D context on the card since boot, from the
+    VM's trace of virtio-gpu's context creation (`bench-gpu-contexts` in
+    desktops.nix): a client drawing in software (pixman, llvmpipe) makes
+    none. Recorded for the desktop's own drawers, whatever the workload."""
+    trace = machine.succeed("cat /sys/kernel/tracing/trace")
+    if "virtio_gpu_cmd_queue" not in machine.succeed("cat /sys/kernel/tracing/set_event"):
+        raise RuntimeError("virtio-gpu's context creation isn't traced: bench-gpu-contexts didn't run")
+    tgids = set(re.findall(r"\(\s*(\d+)\)\s+\[\d+\]", trace))
+    for tgid in sorted(tgids, key=int):
+        status, name = machine.execute(f"cat /proc/{tgid}/comm")
+        CONTEXTS.append(name.strip() if status == 0 else "(exited)")
+    for pattern in DESKTOP["drawers"]:
+        pids = set(machine.execute(f"pgrep -u alice -f -- {shlex.quote(pattern)}")[1].split())
+        if not pids:
+            raise RuntimeError(f"no process matches {pattern}, which draws the desktop")
+        ON_CARD[pattern] = bool(pids & tgids)
+    print(f"3D contexts on the card: {CONTEXTS}; drawers on it: {ON_CARD}")
+
+
 def smoothness():
     """The frame rate and long frames of an animated page, and the time from
     a key press to its paint, on the browser page that shows and has the
@@ -566,14 +605,14 @@ WEBGL_RENDERER = """(() => {
 })()"""
 
 # Domicile's Electron host's warnings and errors, from every log an app or the
-# desktop wrote and the journal at warning and above: once each, Slack's
-# sign-in link masked. Off the journal a line keeps no priority, so the one
-# debug-level kind, what not even Electron has on Linux (main.ts's `absent`,
-# electron/complete.ts), is left out by its words.
+# desktop wrote and the journal at warning and above (off the journal the
+# host leaves its debug lines out), and the engine's word that an Electron
+# preload didn't compile, so its page ran without it: once each, Slack's
+# sign-in link masked.
 HOST_WARNINGS = (
     "{ cat /tmp/desktop.log /tmp/editor.log /tmp/slack*.log /tmp/browser-*.log;"
-    " journalctl -b -p warning -o cat; } 2>/dev/null | grep -a 'electron-host:'"
-    " | grep -av 'have on Linux'"
+    " journalctl -b -p warning -o cat; } 2>/dev/null"
+    " | grep -aE 'electron-host:|preload.* did not compile'"
     " | sed 's,magic-login/[^ ]*,magic-login/…,' | cut -c1-300 | sort -u | head -50 || true"
 )
 
@@ -620,10 +659,12 @@ def what_shows():
         [target, *_] = apps[app]() or [None]
         if target is None:
             raise RuntimeError(f"{app} has no page to show")
-        visibility, width, height = evaluate(target, "[document.visibilityState, innerWidth, innerHeight]")
+        visibility, width, height, ratio = evaluate(
+            target, "[document.visibilityState, innerWidth, innerHeight, devicePixelRatio]"
+        )
         if visibility != "visible":
             raise RuntimeError(f"{app}'s page is {visibility}, not on screen")
-        VIEWPORTS[app] = [width, height]
+        VIEWPORTS[app] = [width, height, ratio]
         # Proof each app draws on the card on a GPU run: Chromium blocklists
         # some GPUs and falls back to software, which a run would otherwise
         # measure unawares.
@@ -653,7 +694,13 @@ def what_shows():
             " /home/alice/.config/VSCodium/logs 2>/dev/null | cut -d' ' -f2 | sort -u || true"
         )
         EXTENSIONS.extend(activated.split())
-        print(f"editor extensions activated: {EXTENSIONS}")
+        # Started isn't activated: one whose activation threw did less work.
+        failed = machine.succeed(
+            "grep -rhoE 'Activating extension [^ ]+ failed' /home/alice/.local/share/bench/codium/logs"
+            " /home/alice/.config/VSCodium/logs 2>/dev/null | cut -d' ' -f3 | sort -u || true"
+        )
+        EXTENSION_FAILURES.extend(failed.split())
+        print(f"editor extensions activated: {EXTENSIONS}; failed: {EXTENSION_FAILURES}")
         if not EXTENSIONS:
             raise RuntimeError("the editor's extension host activated no extension")
     if DESKTOP["compositor"] is not None:
@@ -729,14 +776,33 @@ def busiest(before, after, seconds):
     ]
 
 
+# The bytes eth0 has received and sent, summed: the apps' network traffic.
+NETWORK_BYTES = "awk '$1 == \"eth0:\" { print $2 + $10 }' /proc/net/dev"
+
+
+def focused():
+    """The apps whose page has the keyboard, by name."""
+    apps = {
+        "slack": slack_clients,
+        "browser": lambda: [t for t in browser_pages() if evaluate(t, "document.visibilityState") == "visible"],
+        "editor": lambda: pages(DESKTOP["editorDevtoolsPort"], lambda url: "workbench" in url),
+    }
+    return [app for app in WORKLOADS[WORKLOAD] if any(evaluate(t, "document.hasFocus()") for t in apps[app]()[:1])]
+
+
 def measure():
     gpu_start = gpu_busy() if DESKTOP["gpu"] else None
+    FOCUS["before"] = focused()
+    network = int(machine.succeed(NETWORK_BYTES))
     start, before = time.monotonic(), thread_ticks()
     samples = [sample()]
     for _ in range(WINDOW_SECONDS // INTERVAL_SECONDS):
         machine.sleep(INTERVAL_SECONDS)
         samples.append(sample())
     threads = busiest(before, thread_ticks(), time.monotonic() - start)
+    MEASURED["networkMib"] = round((int(machine.succeed(NETWORK_BYTES)) - network) / 2**20, 1)
+    FOCUS["after"] = focused()
+    print(f"focus: {FOCUS}")
     if gpu_start is not None:
         MEASURED["gpuBusyPercent"] = gpu_busy_average(gpu_start, qemu_pid())
     return samples, threads
@@ -847,6 +913,7 @@ try:
             # Before the window, so its work isn't measured.
             smoothness()
         if DESKTOP["gpu"]:
+            drawn_on_card()
             # Proof the desktop draws on the card and not in software: the
             # guest's GL renderer, and the engines' GPU processes' flags.
             print(machine.execute("eglinfo -B -p surfaceless 2>&1 | grep -i renderer")[1])
@@ -873,10 +940,16 @@ try:
             "cpu": machine.succeed("grep -m1 '^model name' /proc/cpuinfo | cut -d: -f2-").strip(),
             "engineBuild": DESKTOP["engineBuild"],
             "extensions": EXTENSIONS,
+            "extensionFailures": EXTENSION_FAILURES,
+            "focus": FOCUS,
+            # Which attempt of the workflow's run: results from two attempts
+            # aren't one night's comparison.
+            **({"attempt": int(os.environ["GITHUB_RUN_ATTEMPT"])} if "GITHUB_RUN_ATTEMPT" in os.environ else {}),
             "finishedAt": machine.succeed("date -u +%Y-%m-%dT%H:%M:%SZ").strip(),
             "outputs": OUTPUTS,
             "renderers": RENDERERS,
             "gpuFeatures": FEATURES,
+            **({"drawnOnCard": ON_CARD, "gpuContexts": CONTEXTS} if DESKTOP["gpu"] else {}),
             "retried": RETRIED,
             "viewports": VIEWPORTS,
             "windows": WINDOWS,
