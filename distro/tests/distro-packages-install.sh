@@ -27,6 +27,10 @@ if ! docker info >/dev/null 2>&1; then
   echo "  SKIP: no docker daemon to run the distributions' containers"
   exit 77
 fi
+# The host's CA bundle, so apt in an Ubuntu container, which has none, can
+# reach the snapshot service over https.
+CA=/etc/ssl/certs/ca-certificates.crt
+[ -f "$CA" ] || { echo "no $CA" >&2; exit 1; }
 [ -n "$PACKAGES" ] || PACKAGES="$(mktemp -d)"
 PACKAGES="$(cd "$PACKAGES" && pwd)"
 [ -n "$REPO" ] || REPO="$(mktemp -d)"
@@ -38,8 +42,8 @@ image_of() {
   case "$1" in
     (debian) echo debian:trixie ;;
     (debian-12) echo debian:bookworm ;;
-    (ubuntu) echo ubuntu:24.04 ;;
-    (ubuntu-22.04) echo ubuntu:22.04 ;;
+    (ubuntu) echo ubuntu:noble-20261120.1 ;;
+    (ubuntu-22.04) echo ubuntu:jammy-20261114.1 ;;
     (fedora) echo fedora:44 ;;
     (opensuse) echo opensuse/tumbleweed:latest ;;
     (arch) echo archlinux:latest ;;
@@ -55,6 +59,14 @@ package_of() {
     (arch) echo '*.pkg.tar.zst' ;;
   esac
 }
+# Points an Ubuntu container's apt at a fixed snapshot of the archive.
+# security.ubuntu.com's backends disagree for a while after an update, so the
+# live archive can list a package another backend then 404s. A snapshot never
+# changes. The stamp must not predate the images above, or the snapshot holds
+# older packages than they ship; move the images and the stamp together.
+UBUNTU_SNAPSHOT='echo "Acquire::https::CAInfo \"/host-ca.crt\";" >/etc/apt/apt.conf.d/99host-ca &&
+    sed -Ei "s#http://(archive|security)\.ubuntu\.com/ubuntu/?#https://snapshot.ubuntu.com/ubuntu/20261208T000000Z/#" \
+      $(grep -rlE "(archive|security)\.ubuntu\.com" /etc/apt/sources.list /etc/apt/sources.list.d)'
 # Refreshes openSUSE's repositories, retrying for up to 20 minutes.
 # download.opensuse.org redirects to mirrors that lag a Tumbleweed snapshot, so
 # a refresh can fail on metadata a mirror lacks. A refresh that never succeeds
@@ -69,8 +81,10 @@ ZYPPER_REFRESH='for try in $(seq 20); do
 # are the steps a user takes, with `/repo` as the address.
 install_from_repo_of() {
   case "$1" in
-    (debian | ubuntu) apt_from_repo current ;;
-    (debian-12 | ubuntu-22.04) apt_from_repo legacy ;;
+    (debian) apt_from_repo current ;;
+    (debian-12) apt_from_repo legacy ;;
+    (ubuntu) echo "$UBUNTU_SNAPSHOT && $(apt_from_repo current)" ;;
+    (ubuntu-22.04) echo "$UBUNTU_SNAPSHOT && $(apt_from_repo legacy)" ;;
     (fedora)
       echo 'rpm --import /repo/domicile.asc &&
         printf "[domicile]\nname=Domicile\nbaseurl=file:///repo/rpm/fedora\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file:///repo/domicile.asc\n" >/etc/yum.repos.d/domicile.repo &&
@@ -91,10 +105,11 @@ apt_from_repo() { # suite
   echo 'echo "deb [signed-by=/repo/domicile.asc] file:/repo/apt '"$1"' main" >/etc/apt/sources.list.d/domicile.list &&
     apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends domicile'
 }
+APT_INSTALL='apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$1"'
 install_of() {
   case "$1" in
-    (debian | debian-12 | ubuntu | ubuntu-22.04)
-      echo 'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$1"' ;;
+    (debian | debian-12) echo "$APT_INSTALL" ;;
+    (ubuntu | ubuntu-22.04) echo "$UBUNTU_SNAPSHOT && $APT_INSTALL" ;;
     (fedora) echo 'dnf install -y --nogpgcheck --setopt=install_weak_deps=False "$1"' ;;
     (opensuse) echo "$ZYPPER_REFRESH"' && zypper --non-interactive --no-refresh install --no-recommends --allow-unsigned-rpm "$1"' ;;
     (arch) echo 'pacman -Syu --noconfirm && pacman -U --noconfirm "$1"' ;;
@@ -126,6 +141,7 @@ for distro in ${DOMICILE_DISTROS:-debian debian-12 ubuntu ubuntu-22.04 fedora op
       -v "$PACKAGES:/packages:ro" \
       -v "$REPO:/repo:ro" \
       -v "$INSTALLED:/distro-installed.sh:ro" \
+      -v "$CA:/host-ca.crt:ro" \
       "$image" sh -c "$install && sh /distro-installed.sh" \
       sh "$package" 2>&1 | sed "s/^PASS: /PASS: $distro: /"; then
     echo "$distro: ok"
