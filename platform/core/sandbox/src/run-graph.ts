@@ -31,6 +31,7 @@ import type { Allows } from "./grants";
 import { allowsOf } from "./grants";
 import type { CompiledModule, Graph, GraphModule } from "./graph";
 import { graphSchema } from "./graph";
+import { captureHostGlobals, clockGlobals } from "./host-globals";
 import type { Reporter } from "./report";
 import { makeReporter } from "./report";
 
@@ -85,7 +86,7 @@ export const runSandboxed = (
         agents,
         // biome-ignore lint/style/noProcessEnv: the real environment, which the endowments check each compartment's uses of
         env: process.env,
-        globals: hostGlobals,
+        globals: { ...hostGlobals, ...clockGlobals() },
         path: hostPath,
       },
       entryFile,
@@ -171,21 +172,6 @@ const writesAll = (fd: number) => {
   };
 };
 
-/** The globals Bun adds to the language's, which a compartment starts without. */
-const captureHostGlobals = (): Record<string, unknown> => {
-  const own = new Set([
-    // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
-    ...Object.getOwnPropertyNames(new Compartment().globalThis),
-    ...SES_GLOBALS,
-    ...SANDBOX_GLOBALS,
-  ]);
-  return Object.fromEntries(
-    Object.getOwnPropertyNames(globalThis)
-      .filter((name) => !own.has(name))
-      .map((name) => [name, Reflect.get(globalThis, name)]),
-  );
-};
-
 /**
  * Makes a function's source text read as Bun gives it, with `import.meta` and
  * `import(` where a compiled module has SES's stand-ins for them: code such as
@@ -229,15 +215,6 @@ const keepPoolSizeAssignable = () => {
 
 /** What `@endo/module-source` starts the names it adds to a module with. */
 const HIDDEN = "$h\u034f_";
-
-/** What `ses` adds to the global object for the code that starts compartments. */
-const SES_GLOBALS = ["assert", "harden", "lockdown", "repairIntrinsics"];
-
-/**
- * What the sandbox's own modules add to the global object: zod's config,
- * which the graph's schema made. A compartment's zod makes its own.
- */
-const SANDBOX_GLOBALS = ["__zod_globalConfig"];
 
 /** Leaves Bun's own load of the entry empty, since the sandbox runs it. */
 const leaveToTheSandbox = (entryFile: string) => {
@@ -296,9 +273,6 @@ const sealBuiltinClasses = () => {
   }
 };
 
-/** `Bun.resolveSync`, as it was before any package ran and could replace it. */
-const resolveSync = Bun.resolveSync;
-
 /** A module's place in the sandbox: its file, or a built-in's name. */
 type Specifier = string;
 
@@ -325,7 +299,6 @@ class Sandbox {
   readonly #requiredModules = new Map<Specifier, object>();
   readonly #graph: Graph;
   readonly #host: Omit<Host, "builtin">;
-  readonly #nativeRequire = nativeRequire;
   readonly #root: string;
 
   constructor(
@@ -396,13 +369,7 @@ class Sandbox {
     // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
     const compartment: Compartment = new Compartment({
       __options__: true,
-      globals: {
-        ...endowments.globals(),
-        // The start compartment's, which tell the time and draw random
-        // numbers; a new compartment's throw.
-        Date: globalThis.Date,
-        Math: globalThis.Math,
-      },
+      globals: endowments.globals(),
       importHook: async (specifier: Specifier) => {
         if (this.#moduleOf(specifier) === undefined && isAbsolute(specifier)) {
           // Bun's own `import`, for a module the graph doesn't hold, such as
@@ -451,11 +418,11 @@ class Sandbox {
       // A file outside the graph, or code a specifier holds (`data:`,
       // `blob:`): Bun runs it outside every compartment.
       check({ kind: "eval", name: specifier });
-      return this.#nativeRequire(specifier);
+      return nativeRequire(specifier);
     } else {
       return endowments.builtin(
         specifier,
-        this.#nativeRequire(specifier),
+        nativeRequire(specifier),
         // A directory, by its trailing slash, resolves from inside it.
         (from) =>
           this.#requireFor(
@@ -478,7 +445,10 @@ class Sandbox {
     } else if (graphModule?.missing.includes(specifier) === true) {
       throw notFound(specifier, referrer);
     } else {
-      return resolveSync(specifier, dirname(referrer));
+      // This module's own `import.meta`, which no package reaches, rather
+      // than `Bun.resolveSync`, a shared member a package could replace. It
+      // resolves as `Bun.resolveSync(specifier, dirname(referrer))`.
+      return import.meta.resolveSync(specifier, referrer);
     }
   }
 
@@ -519,7 +489,7 @@ class Sandbox {
       case "addon":
         // Native code, which no compartment holds.
         this.#placeOf(compartment).check({ kind: "eval", name: file });
-        return { source: namespaceSource(this.#nativeRequire(file)) };
+        return { source: namespaceSource(nativeRequire(file)) };
     }
   }
 
@@ -599,7 +569,7 @@ class Sandbox {
         return this.#native(compartment, resolved);
       } else if (graphModule.compiled.kind === "addon") {
         this.#placeOf(compartment).check({ kind: "eval", name: resolved });
-        return this.#nativeRequire(resolved);
+        return nativeRequire(resolved);
       } else {
         const namespace = compartment.importNow(resolved) as {
           readonly default?: unknown;

@@ -2014,7 +2014,7 @@ describe("Shell", () => {
         clientX: GAP + 100,
         clientY: TOP_BAR + TOP_GAP + TITLE_BAR / 2,
       });
-      fireEvent.pointerMove(window, {
+      fireEvent.pointerMove(document, {
         clientX: Number.parseFloat(window2.x) + 200,
         clientY: Number.parseFloat(window2.y) + 300,
       });
@@ -2061,8 +2061,8 @@ describe("Shell", () => {
         clientX: GAP + 100,
         clientY: y,
       });
-      fireEvent.pointerMove(window, { clientX: GAP + 600, clientY: y });
-      fireEvent.pointerUp(window, { clientX: GAP + 600, clientY: y });
+      fireEvent.pointerMove(document, { clientX: GAP + 600, clientY: y });
+      fireEvent.pointerUp(document, { clientX: GAP + 600, clientY: y });
 
       expect(tabOrder(container)).toEqual(["app:two", "app:three", "app:one"]);
       // Still one group: only its open tab's window shows.
@@ -2085,8 +2085,8 @@ describe("Shell", () => {
         const from = middleOf(container, id);
         const to = middleOf(container, onto);
         fireEvent.pointerDown(barFor(container, id), from);
-        fireEvent.pointerMove(window, to);
-        fireEvent.pointerUp(window, to);
+        fireEvent.pointerMove(document, to);
+        fireEvent.pointerUp(document, to);
       };
 
       /** Tiled "one"; floating "two" and `rest` as its tabs, clear of it. */
@@ -2105,8 +2105,8 @@ describe("Shell", () => {
           clientX: 1000,
           clientY: 60,
         });
-        fireEvent.pointerMove(window, { clientX: 1400, clientY: 460 });
-        fireEvent.pointerUp(window, { clientX: 1400, clientY: 460 });
+        fireEvent.pointerMove(document, { clientX: 1400, clientY: 460 });
+        fireEvent.pointerUp(document, { clientX: 1400, clientY: 460 });
         return container;
       };
 
@@ -2153,8 +2153,8 @@ describe("Shell", () => {
         clientX: GAP + 300,
         clientY: TOP_BAR + TOP_GAP + TITLE_BAR / 2,
       });
-      fireEvent.pointerMove(window, { clientX: 1800, clientY: 500 });
-      fireEvent.pointerUp(window, { clientX: 1800, clientY: 500 });
+      fireEvent.pointerMove(document, { clientX: 1800, clientY: 500 });
+      fireEvent.pointerUp(document, { clientX: 1800, clientY: 500 });
 
       expect(windowsOnScreen(container)).toEqual(["one", "two"]);
       expect(boxOf(appBox(container, "two"))).toMatchObject({
@@ -2175,19 +2175,19 @@ describe("Shell", () => {
         clientY: TOP_BAR + TOP_GAP + TITLE_BAR / 2,
       });
       // A click's jitter moves nothing, so it shows no grabbing pointer.
-      fireEvent.pointerMove(window, {
+      fireEvent.pointerMove(document, {
         clientX: 103,
         clientY: TOP_BAR + TOP_GAP + TITLE_BAR / 2 + 3,
       });
       expect(() => grabbingSheet(container)).toThrow();
 
-      fireEvent.pointerMove(window, { clientX: 1800, clientY: 10 });
+      fireEvent.pointerMove(document, { clientX: 1800, clientY: 10 });
 
       expect(grabbingSheet(container).className).toContain(
         grabCursorStyles[GrabCursor.Grabbing],
       );
 
-      fireEvent.pointerUp(window, { clientX: 1800, clientY: 10 });
+      fireEvent.pointerUp(document, { clientX: 1800, clientY: 10 });
       expect(() => grabbingSheet(container)).toThrow();
     });
 
@@ -2200,11 +2200,14 @@ describe("Shell", () => {
         clientX: GAP + 600,
         clientY: TOP_BAR,
       });
-      fireEvent.pointerMove(window, {
+      fireEvent.pointerMove(document, {
         clientX: LEFT.width + 600,
         clientY: 500,
       });
-      fireEvent.pointerUp(window, { clientX: LEFT.width + 600, clientY: 500 });
+      fireEvent.pointerUp(document, {
+        clientX: LEFT.width + 600,
+        clientY: 500,
+      });
 
       expect(tabOrder(container)).toEqual(["app:one", "app:two"]);
       expect(
@@ -3096,7 +3099,7 @@ describe("Shell", () => {
         clientX: GAP + 100,
         clientY: y,
       });
-      fireEvent.pointerMove(window, { clientX: GAP + 400, clientY: y });
+      fireEvent.pointerMove(document, { clientX: GAP + 400, clientY: y });
 
       expect(tabOrder(container)).toEqual(["app:two", "app:one"]);
       expect(barFor(container, "app:one").getAnimations()).toHaveLength(1);
@@ -3589,8 +3592,8 @@ describe("Shell", () => {
       const was = Number.parseFloat(bar.style.insetInlineStart);
 
       fireEvent.pointerDown(bar, { clientX: 100, clientY: 100 });
-      fireEvent.pointerMove(window, { clientX: 140, clientY: 100 });
-      fireEvent.pointerUp(window, { clientX: 140, clientY: 100 });
+      fireEvent.pointerMove(document, { clientX: 140, clientY: 100 });
+      fireEvent.pointerUp(document, { clientX: 140, clientY: 100 });
 
       expect(
         Number.parseFloat(barFor(container, "app:term").style.insetInlineStart),
@@ -3608,7 +3611,7 @@ describe("Shell", () => {
         clientX: 100,
         clientY: 100,
       });
-      fireEvent.pointerMove(window, { clientX: 140, clientY: 130 });
+      fireEvent.pointerMove(document, { clientX: 140, clientY: 130 });
 
       expect(() => grabbingSheet(container)).toThrow();
     });
@@ -3624,12 +3627,12 @@ describe("Shell", () => {
         clientX: 100,
         clientY: 100,
       });
-      fireEvent.pointerMove(window, {
+      fireEvent.pointerMove(document, {
         buttons: 1,
         clientX: 140,
         clientY: 130,
       });
-      fireEvent.pointerUp(window, { clientX: 140, clientY: 130 });
+      fireEvent.pointerUp(document, { clientX: 140, clientY: 130 });
 
       expect(Number.parseFloat(floatShadow(container).style.inlineSize)).toBe(
         was + 40,
@@ -3647,14 +3650,14 @@ describe("Shell", () => {
         clientX: 100,
         clientY: 100,
       });
-      fireEvent.pointerMove(window, {
+      fireEvent.pointerMove(document, {
         buttons: 1,
         clientX: 140,
         clientY: 130,
       });
       expect(appElement(container, "term").hasAttribute("resizing")).toBe(true);
 
-      fireEvent.pointerUp(window, { clientX: 140, clientY: 130 });
+      fireEvent.pointerUp(document, { clientX: 140, clientY: 130 });
       expect(appElement(container, "term").hasAttribute("resizing")).toBe(
         false,
       );
@@ -3681,7 +3684,7 @@ describe("Shell", () => {
           clientX: 100,
           clientY: 100,
         });
-        fireEvent.pointerMove(window, {
+        fireEvent.pointerMove(document, {
           buttons: 1,
           clientX: 140,
           clientY: 130,
@@ -3691,7 +3694,7 @@ describe("Shell", () => {
           false,
         );
 
-        fireEvent.pointerUp(window, { clientX: 140, clientY: 130 });
+        fireEvent.pointerUp(document, { clientX: 140, clientY: 130 });
       });
     });
 
@@ -3704,7 +3707,7 @@ describe("Shell", () => {
         clientX: 100,
         clientY: 100,
       });
-      fireEvent.pointerMove(window, { clientX: 140, clientY: 100 });
+      fireEvent.pointerMove(document, { clientX: 140, clientY: 100 });
 
       expect(appElement(container, "term").hasAttribute("resizing")).toBe(
         false,
@@ -3724,7 +3727,7 @@ describe("Shell", () => {
         clientX: 100,
         clientY: 100,
       });
-      fireEvent.pointerMove(window, { clientX: 140, clientY: 130 });
+      fireEvent.pointerMove(document, { clientX: 140, clientY: 130 });
 
       for (const part of [
         appBox(container, "term"),
@@ -3745,7 +3748,7 @@ describe("Shell", () => {
       const bar = barFor(container, "app:term");
 
       fireEvent.pointerDown(bar, { clientX: 100, clientY: 100 });
-      fireEvent.pointerMove(window, { clientX: 140, clientY: 100 });
+      fireEvent.pointerMove(document, { clientX: 140, clientY: 100 });
 
       expect(glowing(container).getAnimations()).toHaveLength(0);
     });
@@ -3769,7 +3772,7 @@ describe("Shell", () => {
         clientX: 600,
         clientY: 60,
       });
-      fireEvent.pointerMove(window, { clientX: 700, clientY: 100 });
+      fireEvent.pointerMove(document, { clientX: 700, clientY: 100 });
 
       expect(parts().map((part) => part.style.insetInlineStart)).not.toEqual(
         before,
@@ -3796,15 +3799,18 @@ describe("Shell", () => {
         clientX: 100,
         clientY: 100,
       });
-      fireEvent.pointerMove(window, {
+      fireEvent.pointerMove(document, {
         clientX: 100 + LEFT.width,
         clientY: 100,
       });
-      fireEvent.pointerMove(window, {
+      fireEvent.pointerMove(document, {
         clientX: 110 + LEFT.width,
         clientY: 100,
       });
-      fireEvent.pointerUp(window, { clientX: 110 + LEFT.width, clientY: 100 });
+      fireEvent.pointerUp(document, {
+        clientX: 110 + LEFT.width,
+        clientY: 100,
+      });
 
       expect(
         Number.parseFloat(barFor(container, "app:term").style.insetInlineStart),
@@ -3827,7 +3833,10 @@ describe("Shell", () => {
         clientY: 100,
       });
       // The first move pulls the float, which puts the sheet up.
-      fireEvent.pointerMove(window, { clientX: LEFT.width - 40, clientY: 100 });
+      fireEvent.pointerMove(document, {
+        clientX: LEFT.width - 40,
+        clientY: 100,
+      });
       const sheet = grabbingSheet(container);
       domicile.calls.length = 0;
       fireEvent.pointerMove(sheet, { clientX: LEFT.width + 10, clientY: 100 });
@@ -3853,11 +3862,14 @@ describe("Shell", () => {
         clientX: 100,
         clientY: 100,
       });
-      fireEvent.pointerMove(window, {
+      fireEvent.pointerMove(document, {
         clientX: 100 + LEFT.width,
         clientY: 100,
       });
-      fireEvent.pointerUp(window, { clientX: 100 + LEFT.width, clientY: 100 });
+      fireEvent.pointerUp(document, {
+        clientX: 100 + LEFT.width,
+        clientY: 100,
+      });
 
       expect(container.querySelectorAll("webview")).toHaveLength(1);
       expect(container.querySelector("webview")).toBe(view);
@@ -3876,8 +3888,8 @@ describe("Shell", () => {
         clientX: 100,
         clientY: 100,
       });
-      fireEvent.pointerMove(window, { clientX: 1500, clientY: 100 });
-      fireEvent.pointerUp(window, { clientX: 1500, clientY: 100 });
+      fireEvent.pointerMove(document, { clientX: 1500, clientY: 100 });
+      fireEvent.pointerUp(document, { clientX: 1500, clientY: 100 });
 
       expect(
         container.querySelectorAll(`:not([hidden]) > ${APP_TAG_NAME}`),
@@ -4056,7 +4068,7 @@ describe("Shell", () => {
           clientX: 100,
           clientY: 100,
         });
-        fireEvent.pointerUp(window, { clientX: 100, clientY: 100 });
+        fireEvent.pointerUp(document, { clientX: 100, clientY: 100 });
       }
 
       expect(appBox(container, "one").dataset.motion).toBe("restacking-again");

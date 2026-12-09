@@ -9,7 +9,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import Module, { isBuiltin } from "node:module";
+import { isBuiltin } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
@@ -125,8 +125,10 @@ export const filesImportingHooks = async (
 };
 
 /**
- * Gives `files` a `node:module` with `registerHooks`. Bun won't let a plugin
- * replace a builtin, so they import a copy of it that has one. Only these
+ * Gives `files` `withHooks`, a copy of `node:module` with `registerHooks`,
+ * which the caller (main.ts, utility-process-child.ts) makes: the host's
+ * loader is handed on only there. Bun won't let a plugin replace a builtin,
+ * so they import the copy instead. Only these
  * files are loaded through the plugin: Bun takes a script a plugin loads as
  * an ES module, which would empty a CommonJS one's exports. The plugin is
  * written out in the `Bun.plugin` call, so the gate's entry for it pins
@@ -134,12 +136,13 @@ export const filesImportingHooks = async (
  */
 export const registerModuleHooks = (
   files: readonly string[],
-  registerHooks: ReturnType<typeof createRegisterHooks>,
+  withHooks: {
+    readonly registerHooks: ReturnType<typeof createRegisterHooks>;
+  },
 ): void => {
   Bun.plugin({
     name: "node-module-hooks",
     setup: (build) => {
-      const withHooks = { ...Module, registerHooks };
       build.module(WITH_HOOKS, () => ({
         exports: { ...withHooks, default: withHooks },
         loader: "object",

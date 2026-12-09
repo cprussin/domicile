@@ -32,7 +32,10 @@ import {
   installedApp,
 } from "@domicile-desktop/system-apps/fake-desktop";
 import { loadEmittedStylesheet } from "@domicile-desktop/test-support/emitted-stylesheet";
-import { patchElements } from "@domicile-desktop/test-support/patch-elements";
+import {
+  onElement,
+  patchElements,
+} from "@domicile-desktop/test-support/patch-elements";
 import {
   act,
   fireEvent,
@@ -2600,12 +2603,12 @@ describe("BrowserWindow", () => {
       const unpatch = patchElements("focus", (original) => {
         const focus = original?.value as HTMLElement["focus"];
         return {
-          value(this: HTMLElement, options?: FocusOptions) {
-            if (this.closest("[role=alertdialog]") !== null) {
+          value: onElement((element, options?: FocusOptions) => {
+            if (element.closest("[role=alertdialog]") !== null) {
               scrolling.push(options?.preventScroll !== true);
             }
-            focus.call(this, options);
-          },
+            focus.call(element, options);
+          }),
         };
       });
       try {
