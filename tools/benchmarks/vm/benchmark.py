@@ -1032,20 +1032,21 @@ def measure():
     if "browser" in WORKLOADS[WORKLOAD]:
         for target in browser_pages():
             evaluate(target, WATCH_FREEZE)
-    # Each app's page's work over the window, read by a DevTools session
-    # held across it, the same on every desktop.
     machine.succeed("rm -f /tmp/work-stop")
-    for app in WORKLOADS[WORKLOAD]:
-        target = app_page(app)
+    targets = {app: app_page(app) for app in WORKLOADS[WORKLOAD]}
+    # The thread walk takes seconds, longer with more threads, so it goes
+    # outside the window, and the network and GPU readings sit right beside
+    # the window's first and last samples: every desktop's window is as long.
+    start, before = time.monotonic(), thread_ticks()
+    # Each app's page's work over the window, read by a DevTools session
+    # held across it, the same on every desktop, scaled to the window's
+    # length by the seconds each read over.
+    for app, target in targets.items():
         assert target is not None
         machine.succeed(
             f"bench-eval {shlex.quote(target['webSocketDebuggerUrl'])} --work /tmp/work-stop"
             f" >/tmp/work-{app}.json 2>/tmp/work-{app}.err &"
         )
-    # The thread walk takes seconds, longer with more threads, so it goes
-    # outside the window, and the network and GPU readings sit right beside
-    # the window's first and last samples: every desktop's window is as long.
-    start, before = time.monotonic(), thread_ticks()
     gpu_start = gpu_busy() if DESKTOP["gpu"] else None
     network = int(machine.succeed(NETWORK_BYTES))
     uptime = float(machine.succeed("cut -d' ' -f1 /proc/uptime"))
@@ -1068,7 +1069,9 @@ def measure():
         work = machine.succeed(f"cat /tmp/work-{app}.json")
         if not work.strip():
             raise RuntimeError(f"{app}'s page's work wasn't read: {machine.succeed(f'cat /tmp/work-{app}.err')}")
-        PAGE_WORK[app] = json.loads(work)
+        read = json.loads(work)
+        seconds = read.pop("seconds")
+        PAGE_WORK[app] = {name: round(value * WINDOW_SECONDS / seconds, 3) for name, value in read.items()}
     FOCUS["after"] = focused()
     print(f"focus: {FOCUS}")
     if "browser" in WORKLOADS[WORKLOAD]:

@@ -280,6 +280,8 @@ export type Row = {
   /** Each app whose shown page was drawn dark, or whose scheme wasn't
    * recorded, in any run. */
   darkPages: string[];
+  /** Runs with no workflow run, attempt or clock source recorded. */
+  unattributed: number;
   /** Each app's page's work over the window, each metric's median. */
   pageWork: Record<string, Record<string, number>>;
   /** What each app's page showed, and each browser page's state, in its
@@ -738,6 +740,12 @@ export const summarize = (runs: readonly Run[]): Row[] =>
           (run.stalls ?? []).map((line) => `run ${String(run.run)}: ${line}`),
         ),
         stealWorst: Math.max(0, ...group.map(stealWorst)),
+        unattributed: group.filter(
+          (run) =>
+            run.workflowRun === undefined ||
+            run.attempt === undefined ||
+            run.clocksource === undefined,
+        ).length,
         viewports: first.viewports ?? {},
         workflowRuns: [
           ...new Set(group.flatMap((run) => run.workflowRun ?? [])),
@@ -754,6 +762,26 @@ export const summarize = (runs: readonly Run[]): Row[] =>
 const overlaps = (a: Spread, b: Spread): boolean =>
   a.min <= b.max && b.min <= a.max;
 
+/**
+ * Whether a cell differs from Domicile's by more than chance and noise: at
+ * least ENOUGH_RUNS runs each (two alike desktops' ranges then miss each
+ * other 2 / C(2n, n) of the time, under 1%), ranges that don't meet, and
+ * medians further apart than the wider of the two ranges, so the gap is
+ * bigger than the measure's own run-to-run spread. Anything less is no
+ * difference, whichever median is lower.
+ */
+export const significant = (a: Spread, b: Spread): boolean =>
+  a.runs >= ENOUGH_RUNS &&
+  b.runs >= ENOUGH_RUNS &&
+  !overlaps(a, b) &&
+  Math.abs(a.median - b.median) > Math.max(a.max - a.min, b.max - b.min);
+
+/** How many cells were compared with Domicile's, and how many differed. */
+type Tally = {
+  made: number;
+  differed: number;
+};
+
 /** The desktop every other is compared against. */
 const DOMICILE = "domicile";
 
@@ -763,10 +791,10 @@ const ranged = (value: Spread, unit: string): string =>
 
 /**
  * One measure as a table: a row per desktop, a column per workload, each
- * cell the median run and its range. A cell whose range overlaps Domicile's
- * in the same workload is marked ≈: its runs don't tell the two apart. A
- * group with fewer runs than were asked for (or than the most any group has)
- * says how many it stands on.
+ * cell the median run and its range. A cell that differs significantly from
+ * Domicile's in the same workload (`significant`) is marked ≠; every other
+ * one is marked ≈: no difference called. A group with fewer runs than were
+ * asked for (or than the most any group has) says how many it stands on.
  */
 const table = (
   rows: readonly Row[],
@@ -775,6 +803,7 @@ const table = (
   unit: string,
   note?: string,
   expected?: number,
+  tally?: Tally,
 ): string => {
   const desktops = [...new Set(rows.map((row) => row.desktop))];
   const workloads = [...new Set(rows.map((row) => row.workload))];
@@ -790,10 +819,15 @@ const table = (
     }
     const domicile = find(DOMICILE, workload);
     const against = domicile === undefined ? undefined : value(domicile);
-    const same =
-      desktop !== DOMICILE && against !== undefined && overlaps(spread, against)
-        ? " ≈"
-        : "";
+    let same = "";
+    if (desktop !== DOMICILE && against !== undefined) {
+      const differs = significant(spread, against);
+      same = differs ? " ≠" : " ≈";
+      if (tally !== undefined) {
+        tally.made += 1;
+        tally.differed += differs ? 1 : 0;
+      }
+    }
     const short =
       spread.runs < most
         ? ` [${String(spread.runs)} of ${String(most)} runs]`
@@ -855,7 +889,11 @@ const threadTables = (rows: readonly Row[]): string[] => {
 };
 
 /** A table per once-per-run measure any row took, in `MEASURES` order. */
-const measureTables = (rows: readonly Row[], expected?: number): string[] => {
+const measureTables = (
+  rows: readonly Row[],
+  expected?: number,
+  tally?: Tally,
+): string[] => {
   const taken = new Set(rows.flatMap((row) => Object.keys(row.measures)));
   const unknown = [...taken].filter((name) => MEASURES[name] === undefined);
   if (unknown.length > 0) {
@@ -864,7 +902,15 @@ const measureTables = (rows: readonly Row[], expected?: number): string[] => {
   return Object.entries(MEASURES)
     .filter(([name]) => taken.has(name))
     .map(([name, { note, title, unit }]) =>
-      table(rows, title, (row) => row.measures[name], unit, note, expected),
+      table(
+        rows,
+        title,
+        (row) => row.measures[name],
+        unit,
+        note,
+        expected,
+        tally,
+      ),
     );
 };
 
@@ -1049,7 +1095,7 @@ const pageWork = (rows: readonly Row[]): string[] => {
         [
           "### What each page did over the window",
           "",
-          "Medians over each group's runs, from DevTools' Performance metrics, read by one DevTools session per page held across the window on every desktop. Seconds of the page's own work; live pages vary between runs.",
+          "Medians over each group's runs that read it, from DevTools' Performance metrics, read by one DevTools session per page held across the window on every desktop, scaled to 300 seconds. Seconds of the page's own work; live pages vary between runs.",
           "",
           "| Desktop | Workload | App | Task (s) | Script (s) | Layout (s) | Style (s) | Layouts | Style recalcs |",
           "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
@@ -1310,11 +1356,9 @@ export const unpublishable = (
     ...(rows.length > 0 && !rows.some((row) => row.desktop === DOMICILE)
       ? ["No Domicile runs: every comparison with Domicile's went unchecked."]
       : []),
-    ...(rows.some(
-      (row) => row.workflowRuns.length === 0 || row.attempts.length === 0,
-    )
+    ...(rows.some((row) => row.unattributed > 0)
       ? [
-          "Some runs didn't come from a workflow run (no run or attempt recorded): they can't be told apart from runs made elsewhere.",
+          "Some runs didn't come from a workflow run (no run, attempt or clock source recorded): they can't be told apart from runs made elsewhere.",
         ]
       : []),
     ...(workflowRuns.size > 1
@@ -1458,7 +1502,6 @@ const chance = (
   ...unpublishable(rows, expected, desktops).map(
     (why) => `**Not results to publish: ${why}**`,
   ),
-  "With dozens of cells, a few gaps between ranges will be chance: read a single gap with care, a pattern across workloads with less.",
 ];
 
 /** Every line Domicile's Electron host warned, by workload. */
@@ -1510,17 +1553,9 @@ export const markdown = (
     value: (row: Row) => Spread | undefined,
     unit: string,
     note?: string,
-  ) => table(rows, title, value, unit, note, expected);
-  return [
-    "Each cell is the median run, then the lowest and highest run. ≈: the cell's range overlaps Domicile's in the same workload, so its runs don't tell the two apart.",
-    ...chance(rows, expected, desktops),
-    ...hostWarnings(rows),
-    ...retries(rows),
-    ...editorExtensions(rows),
-    ...editorProcesses(rows),
-    ...stalls(rows),
-    ...pageWork(rows),
-    ...pageAreas(rows),
+  ) => table(rows, title, value, unit, note, expected, tally);
+  const tally: Tally = { differed: 0, made: 0 };
+  const tables = [
     tabled("Memory in use (whole VM)", (row) => row.usedMib, " MiB", INDEXERS),
     tabled("Peak memory in use (whole VM)", (row) => row.peakMib, " MiB", PEAK),
     tabled("Memory growth over the window", (row) => row.driftMib, " MiB"),
@@ -1560,9 +1595,32 @@ export const markdown = (
           ),
         ]
       : []),
-    ...measureTables(rows, expected),
+    ...measureTables(rows, expected, tally),
+  ];
+  return [
+    "Each cell is the median run, then the lowest and highest run. ≠: the cell differs from Domicile's in the same workload by more than chance and noise: 5 runs or more each, ranges that don't meet, and medians further apart than the wider range. ≈: no difference called, whichever median is lower.",
+    ...chance(rows, expected, desktops),
+    `${String(tally.differed)} of ${String(tally.made)} cells compared with Domicile's differ (≠). Alike desktops would show about ${(tally.made * chanceOfGap(Math.min(...rows.map((row) => row.runs)))).toFixed(1)} such gaps by chance alone at these run counts: a single ≠ is weak evidence, a pattern across workloads strong.`,
+    ...hostWarnings(rows),
+    ...retries(rows),
+    ...editorExtensions(rows),
+    ...editorProcesses(rows),
+    ...stalls(rows),
+    ...pageWork(rows),
+    ...pageAreas(rows),
+    ...tables,
     programTables(rows),
     ...threadTables(rows),
     hardware(rows),
   ].join("\n\n");
+};
+
+/** How often two alike desktops' ranges miss each other with n runs each:
+ * 2 / C(2n, n). */
+const chanceOfGap = (runs: number): number => {
+  let ways = 1;
+  for (let k = 1; k <= runs; k++) {
+    ways = (ways * (runs + k)) / k;
+  }
+  return 2 / ways;
 };

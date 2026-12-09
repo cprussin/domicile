@@ -345,7 +345,13 @@ describe("what each ran on", () => {
 });
 
 describe("against Domicile", () => {
-  test("marks a cell whose range overlaps Domicile's", () => {
+  const runs = (desktop: string, kibs: readonly number[]) =>
+    kibs.map((kib, index) => ({
+      ...run(desktop, "rest", kib),
+      run: index + 1,
+    }));
+
+  test("calls no difference below 5 runs, however far apart", () => {
     const table = markdown(
       summarize([
         run("domicile", "rest", 4096),
@@ -354,8 +360,22 @@ describe("against Domicile", () => {
       ]),
     );
     expect(table).toContain("| sway | 4 MiB (4–4) ≈ |");
-    expect(table).toContain("| gnome | 8 MiB (8–8) |");
+    expect(table).toContain("| gnome | 8 MiB (8–8) ≈ |");
     expect(table).toContain("| domicile | 4 MiB (4–4) |");
+  });
+
+  test("calls a difference only past chance and noise", () => {
+    const table = markdown(
+      summarize([
+        ...runs("domicile", [4096, 5120, 6144, 5120, 5120]),
+        // Ranges apart, medians 7 MiB apart, wider range 2 MiB: differs.
+        ...runs("gnome", [12_288, 13_312, 12_288, 12_288, 12_288]),
+        // Ranges apart, but medians 2 MiB apart against a 4 MiB range.
+        ...runs("sway", [7168, 7168, 11_264, 7168, 7168]),
+      ]),
+    );
+    expect(table).toContain("| gnome | 12 MiB (12–13) ≠ |");
+    expect(table).toContain("| sway | 7 MiB (7–11) ≈ |");
   });
 });
 

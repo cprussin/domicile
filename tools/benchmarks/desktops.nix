@@ -411,6 +411,7 @@ let
     import json
     import os
     import sys
+    import time
 
     from websockets.asyncio.client import connect
 
@@ -465,11 +466,17 @@ let
 
             await call(1, "Performance.enable")
             before = read(await call(2, "Performance.getMetrics"))
+            start = time.monotonic()
             while not os.path.exists(stop):
-                await asyncio.sleep(0.5)
+                # Drains the page's events, so none back up the socket.
+                try:
+                    await asyncio.wait_for(page.recv(), 0.5)
+                except TimeoutError:
+                    pass
             after = read(await call(3, "Performance.getMetrics"))
+            seconds = time.monotonic() - start
         grown = {name: round(after[name] - before[name], 3) for name in WORK}
-        print(json.dumps(grown))
+        print(json.dumps({"seconds": round(seconds, 2), **grown}))
 
 
     async def main(address, expression):
@@ -530,8 +537,9 @@ let
     '';
   };
 
-  # Runs a command in the environment the desktop gives its apps: the
-  # compositor's own, whole, which root copies to /tmp/session-environ
+  # Runs a command in the session's environment: the compositor's own as
+  # it started (not what some compositors add for their children later),
+  # whole, which root copies to /tmp/session-environ
   # first (Hyprland's isn't readable by its own user), and nothing of the
   # test driver's root shell (its DISPLAY, PAGER and the like), then its
   # Wayland socket and the user bus.

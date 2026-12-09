@@ -80,7 +80,7 @@ editor side by side. The log prints the resulting `get-tree`.
   gets a 2D `virtio-gpu`, so every desktop renders on the CPU; a GPU run
   gets `virtio-vga-gl` (virgl), drawing on the host's GPU.
 - The desktop settles for 2 minutes, the apps start, then settle 2 more;
-  in chat-and-web the smoothness and key tests (about 10 seconds) follow,
+  in chat-and-web the smoothness and key tests (about 20 seconds) follow,
   then on every workload a screenshot and 30 seconds for its work to end.
 - Every 10 seconds for 5 minutes the VM records memory in use
   (`MemTotal - MemAvailable`), the PSS of every process and of the user's,
@@ -287,7 +287,10 @@ still differs, and which way it leans:
   back to another font for a character its own fonts lack. The pages are
   the same; what a fallback costs isn't measured.
 - **App environment**: on the other desktops every app starts with the
-  compositor's own environment (KWin's itself, not its wrapper's), whole,
+  compositor's own starting environment (KWin's itself, not its
+  wrapper's), whole, which lacks what some compositors add for their
+  children once they run (Hyprland's `XDG_CURRENT_DESKTOP`,
+  `HYPRLAND_INSTANCE_SIGNATURE` and the like),
   with nothing of the test driver's (`in-session`), plus the session's
   Wayland socket and bus and `NIXOS_OZONE_WL`. On Domicile, the editor is
   started through the compositor (`domicile exec`), as its launcher starts
@@ -369,11 +372,12 @@ still differs, and which way it leans:
   Every app's command starts in a scope of the user's own systemd, not in
   the test driver's root service. Elsewhere that scope holds the app. On
   Domicile the pages and the apps' windows run in the engine, in the
-  session's scope; the scope holds `domicile open` and, for the editor, its
-  Electron host (Bun), which `domicile open --electron` runs. Slack's
-  Electron host is started by the desktop when `domicile open` hands it
-  the sign-in link, so it runs in a scope of its own (`app-domicile-*.scope`),
-  as every app the desktop starts does. Leaning toward Domicile: its engine,
+  session's scope, and the run's scope holds only a short-lived
+  `domicile open` or `domicile exec`. Both Electron hosts (Bun) are started
+  by the desktop, each in a scope of its own (`app-domicile-*.scope`, under
+  `app.slice`), as every app the desktop starts is: Slack's when
+  `domicile open` hands the engine the sign-in link, the editor's when
+  `domicile exec` hands the compositor `domicile open --electron`. Leaning toward Domicile: its engine,
   which renders every app's pages, runs in the tty login's session scope,
   outside user@1000.service, so under full CPU load (launches) its
   renderers get that scope's share apart from the apps' scopes, where
@@ -391,9 +395,8 @@ still differs, and which way it leans:
   launch or key timing. Each app's command is started through `runuser`,
   whose root process stays up while the command runs: up to three on the
   other desktops (one an app's command that hands off and exits doesn't
-  keep), one (the editor's) on Domicile, where `domicile open` hands pages
-  and Slack to the running engine. A few MiB each in the whole-VM memory,
-  counted against the other desktops.
+  keep), none on Domicile, where every command hands off and exits. A few
+  MiB each in the whole-VM memory, counted against the other desktops.
 - **Domicile's NixOS module** starts avahi (for Miracast), rtkit, UPower and
   the accessibility bus, as a Domicile install does; GNOME and Plasma bring
   their own (NetworkManager, GNOME Software and others), each as its NixOS
@@ -442,7 +445,8 @@ still differs, and which way it leans:
   to publish. How much each app's shown page did over the window (its
   task, script, layout and style time and counts, from DevTools'
   Performance metrics, read by one DevTools session per page held across
-  the window on every desktop) is tabled, not gated, since live pages vary
+  the window on every desktop, from after the thread walk to the last
+  sample, scaled to 300 seconds by the span each read) is tabled, not gated, since live pages vary
   from run to run: a page doing less on one desktop shows there.
 - **After the window** the run checks, on every desktop alike, that every
   app's page, and every browser page, hidden ones included, is still the
@@ -471,14 +475,19 @@ still differs, and which way it leans:
   login: GNOME's Tracker and Plasma's Baloo index the home directory from
   scratch, and GNOME Software, fwupd (both on GNOME and Plasma) and
   Plasma's Discover notifier do their first refresh, each time.
-- **How sure**: a cell whose range overlaps Domicile's is marked ≈: those
-  runs don't tell the two apart, whatever their medians say. A gap between
-  ranges can still be chance: with n runs each, two alike desktops' ranges
-  miss each other 2 / C(2n, n) of the time, 1 in 10 at 3 runs, 1 in 126 at
-  5, and with dozens of cells some gaps will be chance; no correction for
-  the many comparisons is made, only that warning. The summary says so in
-  bold below 5 runs; results to publish come from 5 or more, every one
-  asked for finished, from one attempt of the workflow.
+- **How sure**: only a significant difference is called. A cell is marked
+  ≠ against Domicile's in the same workload only when both stand on 5 runs
+  or more, their ranges don't meet, and their medians are further apart
+  than the wider of the two ranges (more than the measure's own
+  run-to-run spread). Every other cell is marked ≈, no difference called,
+  whichever median is lower. With n runs each, two alike desktops' ranges
+  miss each other 2 / C(2n, n) of the time: 1 in 10 at 3 runs (so 3 runs
+  can never show a difference), 1 in 126 at 5. With dozens of cells a gap
+  can still be chance, so the summary says how many cells differ and how
+  many alike desktops would show by chance alone at those run counts. It
+  says in bold that results below 5 runs aren't to publish; results to
+  publish come from 5 or more, every one asked for finished, from one
+  attempt of the workflow.
 - **Hidden tabs**: elsewhere Hacker News's two neighbors are hidden tabs of
   one Chromium window, which Chromium may throttle, freeze or deprioritize;
   on Domicile they are hidden pages of its own windows, under the engine's
@@ -488,6 +497,9 @@ still differs, and which way it leans:
   Domicile's memory.
 - **The sampler** reads every process's memory every 10 seconds, inside the
   window: a desktop with more processes pays a little more CPU for it.
+  The page-work readers, one small Python process per app holding a
+  DevTools session, stay up through the window on every desktop (not on
+  `console`, which has no apps), and count in its memory and CPU.
 - **Order and network**: on crux every desktop's first run comes before
   any desktop's second, and each round's order is a row of a Williams
   design (a balanced Latin square), so no desktop always runs first or
