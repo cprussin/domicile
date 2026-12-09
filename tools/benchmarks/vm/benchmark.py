@@ -164,7 +164,9 @@ STEP_TICKS: dict[str, list[dict[str, int]]] = {}
 # an unread count doesn't count) and, in the editor, its open tabs. A banner
 # or tab one desktop shows and another doesn't is other work.
 CONTENT: dict[str, list] = {}
-# The Slack workspace's name, never recorded: "\0" matches nothing.
+# The Slack workspace's name (its subdomain), masked in the log and in the
+# results' text, with the name Slack's title shows: "\0" matches nothing.
+# The screenshots show the test workspace, as the README says.
 WORKSPACE = os.environ.get("BENCH_SLACK_WORKSPACE") or "\0"
 CONTENT_SHOWN = """[document.title.replace(/[0-9]+/g, "#"),
   [...document.querySelectorAll(".tabs-container .tab")].map((tab) => tab.getAttribute("aria-label") ?? tab.textContent)]"""
@@ -180,9 +182,9 @@ PAGE_STATE = """[document.visibilityState, window.benchFrozen === true,
 # skipped background work on one desktop shows it.
 PAGE_WORK: dict[str, dict[str, float]] = {}
 # The test harness's own cost over the window, which every whole-VM figure
-# holds: the test driver's root shell's cgroup (the sampler, the thread
-# walks, the page-work readers, the root `runuser` parents of the apps'
-# commands), its CPU as % of one core and its processes' PSS at the end.
+# holds: the test driver's root shell's cgroup (the sampler, the page-work
+# readers, the root `runuser` parents of the apps' commands; the thread
+# walks are outside the window), its CPU as % of one core and its processes' PSS at the end.
 HARNESS: dict[str, float] = {}
 # How long the window took on the guest's clock.
 WINDOW: dict[str, float] = {}
@@ -667,8 +669,6 @@ def smoothness():
         raise RuntimeError("the output says no refresh rate, so no frame can be called late")
     period = 1000 / hz
     MEASURED["longFrames"] = round(sum(gap >= period * 1.5 for gap in gaps) * 10 / seconds, 1)
-    if not DESKTOP["keyLag"]:
-        return
     evaluate(target, LISTEN)
     # The keyboard QEMU's `sendkey` types on: its virtio keyboard, which the
     # NixOS test VM adds and QEMU puts first, not the PS/2 one. Read beside
@@ -722,7 +722,8 @@ WEBGL_RENDERER = """(() => {
 HOST_WARNINGS = (
     "{ cat /tmp/desktop.log /tmp/editor.log /tmp/slack*.log /tmp/browser-*.log;"
     " journalctl -b -p warning -o cat; } 2>/dev/null"
-    " | grep -aE 'electron-host:|preload.* did not compile|preload stopped before'"
+    " | grep -aE 'electron-host:|preload.* did not compile|preload stopped before"
+    "|runs on the engine without what its wrappers set'"
     " | sed 's,magic-login/[^ ]*,magic-login/…,' | cut -c1-300 | sort -u | head -50 || true"
 )
 
@@ -987,7 +988,8 @@ def what_shows():
     for port in sorted(ports):
         for target in pages(port, lambda url: url.startswith(("http", "vscode-file:"))):
             status, state = machine.execute(f"bench-eval {shlex.quote(target['webSocketDebuggerUrl'])} {shlex.quote(SHOWING)}")
-            print(f"page {target['url'].split('?')[0][:100]}: {state.strip() if status == 0 else 'unreadable'}")
+            page = re.sub(r"magic-login/\S*", "magic-login/…", target["url"].split("?")[0])
+            print(f"page {page[:100]}: {state.strip() if status == 0 else 'unreadable'}")
     # Every app on screen, none hidden behind another and throttled for it,
     # and how big each one's page is.
     for app in WORKLOADS[WORKLOAD]:
@@ -1003,7 +1005,13 @@ def what_shows():
         ANIMATIONS[app] = evaluate(target, SHOWING)[1]
         DARK[app] = evaluate(target, "matchMedia('(prefers-color-scheme: dark)').matches")
         # The workspace's name masked, as the log masks it.
-        shown = json.dumps(evaluate(target, CONTENT_SHOWN), ensure_ascii=False)
+        title, tabs = evaluate(target, CONTENT_SHOWN)
+        if app == "slack":
+            # "<channel> - <workspace's display name> - Slack": the name
+            # masked, however it's spelled.
+            parts = title.split(" - ")
+            title = " - ".join([*parts[:-2], "…", parts[-1]]) if len(parts) >= 3 else title
+        shown = json.dumps([title, tabs], ensure_ascii=False)
         CONTENT[app] = json.loads(re.sub(re.escape(WORKSPACE), "…", shown, flags=re.I))
         port = DESKTOP[f"{app}DevtoolsPort"]
         version = json.loads(machine.succeed(f"curl -sf http://127.0.0.1:{port}/json/version"))

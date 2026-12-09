@@ -926,7 +926,7 @@ const harnessCost = (rows: readonly Row[]): string[] => {
         [
           "### The test harness's own cost",
           "",
-          "In every whole-VM figure: the sampler, the thread walks, the page-work readers and the root parents of the apps' commands, over the window (medians). A whole-VM difference is only called past the two desktops' difference here.",
+          "In every whole-VM figure: the sampler, the page-work readers and the root parents of the apps' commands, over the window (medians). A whole-VM difference is only called past the two desktops' difference here.",
           "",
           "| Desktop | Workload | CPU (% of one core) | Memory (PSS) |",
           "| --- | --- | --- | --- |",

@@ -114,7 +114,11 @@ editor side by side. The log prints the resulting `get-tree`.
   beside its median.
 - A screenshot before and after the window, taken in the session with the
   desktop's own tool (`domicile screenshot`, `grim`, Spectacle, GNOME Shell's
-  D-Bus call), lands in the run's output directory. Under virgl QEMU's
+  D-Bus call), lands in the run's output directory, which the workflow
+  uploads with the results. In the chat workloads they show Slack signed
+  in to the benchmark's own test workspace, which holds nothing but the
+  benchmark's account: that is the proof each desktop showed the same
+  client. The run's text (the log, `content`) masks the workspace's name. Under virgl QEMU's
   `screendump` would read a surface the run's QEMU no longer fills (see
   "On a GPU"). GNOME runs an extension that turns on
   the Shell's unsafe mode, which lets the run take screenshots, start apps
@@ -412,7 +416,8 @@ still differs, and which way it leans:
   apps get a share apart from them, which a real launch from their session
   wouldn't. Every guest reads time from KVM's paravirtual clock
   (`clocksource=kvm-clock`, which replaces the `acpi_pm` NixOS's test VMs
-  are given), through the vDSO as on real hardware: on a clock QEMU
+  are given), which the vDSO can read without a system call when the
+  host's TSC is stable (not recorded per run): on a clock QEMU
   emulates, each read is a system call and a trip to QEMU, and CPU would
   count how often each program reads the clock. Each run records its
   clock source (`clocksource`), and results with any other than
@@ -457,7 +462,8 @@ still differs, and which way it leans:
   at rest shows only in the screenshots. Domicile's Electron host ignores
   an app's `backgroundThrottling: false` (its windows are throttled when
   hidden, as the engine's pages are) without logging it; VSCodium doesn't
-  ask for it, and every app's window is shown in the window. Domicile's
+  ask for it, whether Slack does isn't checked, and it matters only for a
+  hidden window: every app's window is shown in the window. Domicile's
   engine also says when a page's frames stall and its launcher when it
   restarts a part (the engine's patches 0237, 0248, 0255, logged at the
   error level the engine runs at; patch 0314's lines are warnings, which
@@ -627,4 +633,5 @@ it "isn't a signed-in session", sign in to the workspace in a browser and
 set the secret to its new `d` cookie. On failure it prints the page's text
 and saves a screenshot to `BENCH_SLACK_DEBUG`, never its HTML, which holds the
 session's tokens. In the workflow that is the runner's temporary directory,
-which isn't uploaded: the screenshot shows a signed-in page.
+which isn't uploaded: it is the sign-in page, which proves nothing about a
+desktop, and it shows the web session, not the desktop app's.

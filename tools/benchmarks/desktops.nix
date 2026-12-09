@@ -673,7 +673,7 @@ let
     };
 
     domicile = {
-      compositor = "bin/domicile-compositor";
+      compositor = "bin/domicile-compositor( |$)";
       # What draws the desktop on a GPU run: the engine's GPU process
       # composites the shell, the pages and the apps' windows. Elsewhere,
       # the compositor.
@@ -779,9 +779,9 @@ let
     };
 
     sway = {
-      compositor = "bin/sway";
+      compositor = "(^|/)sway( |$)";
       # The compositor itself, not a helper whose name starts the same.
-      drawers = [ "bin/sway( |$)" ];
+      drawers = [ "(^|/)sway( |$)" ];
       # The desktop's own parts besides the compositor, which must live
       # through the window as the compositor must.
       parts = [ "swaybar( |$)" ];
@@ -796,7 +796,7 @@ let
     };
 
     hyprland = {
-      compositor = "Hyprland";
+      compositor = "(^|/)Hyprland( |$)";
       apps = ownApps;
       screenshot = [ "grim" ];
       tools = [ pkgs.grim hyprlandArrange ];
@@ -820,9 +820,9 @@ let
     };
 
     gnome = {
-      compositor = "bin/gnome-shell";
+      compositor = "(^|/)gnome-shell( |$)";
       # The compositor itself, not a helper whose name starts the same.
-      drawers = [ "bin/gnome-shell( |$)" ];
+      drawers = [ "(^|/)gnome-shell( |$)" ];
       apps = ownApps;
       screenshot = [ "bench-gnome-screenshot" ];
       launch = [ "bench-gnome-launch" ];
@@ -1024,7 +1024,7 @@ let
     }));
     nodes.machine = machine gpu name desktop;
     testScript = builtins.replaceStrings [ "@DESKTOP@" ] [
-      (builtins.toJSON ({ inherit gpu name pages; inherit (desktop) compositor screenshot; focusBrowser = desktop.focusBrowser or null; arrange = desktop.arrange or null; ready = desktop.ready or null; engineBuild = if name == "domicile" || lib.hasPrefix "domicile-" name then engineBuild else null; launch = desktop.launch or [ ]; parts = desktop.parts or [ ]; keyLag = desktop.keyLag or true; drawers = desktop.drawers or (lib.optional (desktop.compositor != null) desktop.compositor); } // desktop.apps))
+      (builtins.toJSON ({ inherit gpu name pages; inherit (desktop) compositor screenshot; focusBrowser = desktop.focusBrowser or null; arrange = desktop.arrange or null; ready = desktop.ready or null; engineBuild = if name == "domicile" || lib.hasPrefix "domicile-" name then engineBuild else null; launch = desktop.launch or [ ]; parts = desktop.parts or [ ]; drawers = desktop.drawers or (lib.optional (desktop.compositor != null) desktop.compositor); } // desktop.apps))
     ] (builtins.readFile ./vm/benchmark.py);
   }).driver;
 
