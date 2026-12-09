@@ -70,4 +70,18 @@ describe("describeChange", () => {
       ),
     );
   });
+
+  it("keeps a file name with a newline on its own line", () => {
+    const view = plain(
+      describeChange({
+        files: [{ file: "x.ts\n      − a.ts (was 1)", is: 9 }],
+        key: "network",
+        op: "changed",
+        title: "t",
+      }),
+    );
+    expect(view).toBe(
+      ["  ~ t", "      + x.ts^J      − a.ts (was 1) (9)", ""].join("\n"),
+    );
+  });
 });

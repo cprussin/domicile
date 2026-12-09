@@ -59,6 +59,14 @@ export const shown = (text: string): string =>
     })
     .join("");
 
+/**
+ * Text that must stay on one line, shown like `shown` with its newlines and
+ * tabs as `^J` and `^I` too: a newline in a file name or an entry would print
+ * a line of its own, which could pass for one of the view's.
+ */
+export const shownLine = (text: string): string =>
+  shown(text).replace(/\n/gu, "^J").replace(/\t/gu, "^I");
+
 /** A section's heading: a colored rule across the screen with its name in it. */
 const section = (name: string): string =>
   `\n${paint("1;36", `── ${name} ${"─".repeat(Math.max(3, 72 - [...name].length))}`)}\n\n`;
@@ -202,7 +210,7 @@ const LABELS: Readonly<Record<string, string>> = {
 
 /** One file whose count changed: added, dropped, or from one count to another. */
 const fileCountLine = (file: FileCountChange): string => {
-  const name = shown(file.file);
+  const name = shownLine(file.file);
   if (file.was === undefined) {
     return `${OPS.added} ${name} (${file.is ?? 0})`;
   } else if (file.is === undefined) {
@@ -213,9 +221,9 @@ const fileCountLine = (file: FileCountChange): string => {
 };
 
 export const describeChange = (change: PolicyChange): string => {
-  const lines = [`  ${OPS[change.op]} ${bold(shown(change.title))}`];
+  const lines = [`  ${OPS[change.op]} ${bold(shownLine(change.title))}`];
   if (change.entry !== undefined) {
-    lines.push(`      ${shown(change.entry)}`);
+    lines.push(`      ${shownLine(change.entry)}`);
   }
   if (change.op === "changed" && change.files !== undefined) {
     // Only what changed: a long list before and after hides it.
@@ -253,7 +261,7 @@ export const describeChange = (change: PolicyChange): string => {
   }
   // Every place, so what is approved is all on the page.
   for (const place of change.where ?? []) {
-    lines.push(`      ${dim(`Where: ${shown(place)}`)}`);
+    lines.push(`      ${dim(`Where: ${shownLine(place)}`)}`);
   }
   return `${lines.join("\n")}\n`;
 };
@@ -408,7 +416,7 @@ export const approveView = async ({
     view += refused
       .map(
         (finding) =>
-          `  ${refusal(shown(finding.rule).padEnd(refusedWidth))}  ${shown(finding.path)}\n`,
+          `  ${refusal(shownLine(finding.rule).padEnd(refusedWidth))}  ${shownLine(finding.path)}\n`,
       )
       .join("");
     view += `\n${paint(
@@ -420,7 +428,7 @@ export const approveView = async ({
   view += index
     .map(
       ([label, text]) =>
-        `  ${rule(shown(label).padEnd(width))}  ${shown(text)}\n`,
+        `  ${rule(shownLine(label).padEnd(width))}  ${shownLine(text)}\n`,
     )
     .join("");
   view += `\n${paint(
@@ -429,7 +437,7 @@ export const approveView = async ({
   )}\n`;
 
   for (const { changes: entries, root } of changes) {
-    view += section(`Policy · ${shown(root)}`);
+    view += section(`Policy · ${shownLine(root)}`);
     view += entries.map(describeChange).join("\n");
   }
 
@@ -440,13 +448,13 @@ export const approveView = async ({
       await run(["git", "show", `${head}:${path}`]),
     );
     const found = dependencies.filter((finding) => finding.path === path);
-    view += section(`Dependencies · ${shown(path)}`);
+    view += section(`Dependencies · ${shownLine(path)}`);
     for (const finding of found) {
       for (const name of namesIn(finding)) {
         const version = versions.get(name)?.join("; ");
-        view += `  ${OPS.added} ${bold(shown(name))}${version === undefined ? "" : ` ${shown(version)}`}\n`;
+        view += `  ${OPS.added} ${bold(shownLine(name))}${version === undefined ? "" : ` ${shownLine(version)}`}\n`;
       }
-      view += `      ${dim(shown(finding.why))}\n`;
+      view += `      ${dim(shownLine(finding.why))}\n`;
     }
     view += `      ${cyan("Check:")} ${wrapped(found[0]?.verify ?? "", 13)}\n`;
   }
@@ -457,7 +465,7 @@ export const approveView = async ({
     ({ path }) => path,
   );
   for (const [path, found] of byPath) {
-    view += section(shown(path));
+    view += section(shownLine(path));
     for (const finding of found) {
       const label = "fix" in finding ? refusal : rule;
       view += `  ${label(shown(finding.rule))}  ${wrapped(shown(finding.why), finding.rule.length + 4)}\n`;
@@ -482,7 +490,7 @@ export const approveView = async ({
     view += rest
       .map(
         ({ path }) =>
-          `  ${shown(path)}${described.has(path) ? `  ${dim("(its raw diff, policy included)")}` : ""}\n`,
+          `  ${shownLine(path)}${described.has(path) ? `  ${dim("(its raw diff, policy included)")}` : ""}\n`,
       )
       .join("");
     for (const { path } of rest) {

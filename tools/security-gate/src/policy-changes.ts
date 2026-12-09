@@ -377,8 +377,11 @@ const filesDiff = (
     ...new Set([...Object.keys(was ?? {}), ...Object.keys(is ?? {})]),
   ].sort();
   const files = names.flatMap((file): FileCountChange[] => {
-    const before = was?.[file];
-    const after = is?.[file];
+    // Own keys only: a file named `toString` isn't Object's.
+    const before =
+      was !== undefined && Object.hasOwn(was, file) ? was[file] : undefined;
+    const after =
+      is !== undefined && Object.hasOwn(is, file) ? is[file] : undefined;
     return before === after
       ? []
       : [
