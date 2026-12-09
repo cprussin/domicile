@@ -7,7 +7,6 @@
 import "./zod-without-eval";
 
 import { EventEmitter } from "node:events";
-import Module from "node:module";
 import { z } from "zod";
 
 import type { MessagePortMain } from "./electron/message-port-main";
@@ -15,9 +14,11 @@ import { createLinkedPorts } from "./electron/message-port-main";
 import type { UtilityMessage } from "./electron/utility-process";
 import { MODULE_HOOKS_VARIABLE } from "./electron/utility-process";
 import { readEnvironment } from "./environment";
+import {
+  addUtilityProcessMembers,
+  giveNodeModuleHooks,
+} from "./host-hand-offs";
 import { Priority, say } from "./journal";
-import type { Resolver } from "./module-hooks";
-import { createRegisterHooks, registerModuleHooks } from "./module-hooks";
 
 const send = (message: UtilityMessage) => {
   process.send?.(message);
@@ -85,13 +86,13 @@ if (modulePath === undefined) {
       `${MODULE_HOOKS_VARIABLE} is unset: only electron-host's utilityProcess.fork runs utility-process-child`,
     );
   }
-  registerModuleHooks(
+  giveNodeModuleHooks(
     z.array(z.string()).parse(JSON.parse(moduleHooks)),
-    createRegisterHooks(Module as unknown as Resolver, (why) => {
+    (why) => {
       say(Priority.Warning, `electron-host: ${why}`);
-    }),
+    },
   );
-  Object.assign(process, { parentPort, type: "utility" });
+  addUtilityProcessMembers(parentPort);
   process.argv = [process.execPath, modulePath, ...args];
   // Not awaited at the top level: a message that comes while this module
   // still evaluates can be lost.

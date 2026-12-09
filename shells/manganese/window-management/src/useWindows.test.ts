@@ -320,7 +320,7 @@ describe("a client's window requests", () => {
     const { host, result } = desktop([LEFT]);
     host.announces("gedit");
     const id = listening(host);
-    fireEvent.pointerDown(window, PRESS);
+    fireEvent.pointerDown(document, PRESS);
 
     await asks(host, id, "gedit", { kind: "move" });
     expect(result.current.handed).toEqual({
@@ -330,7 +330,7 @@ describe("a client's window requests", () => {
     });
 
     act(() => {
-      fireEvent.pointerUp(window, { pointerId: 3 });
+      fireEvent.pointerUp(document, { pointerId: 3 });
     });
     expect(result.current.handed).toBeUndefined();
   });
@@ -339,7 +339,7 @@ describe("a client's window requests", () => {
     const { host, result } = desktop([LEFT]);
     host.announces("gedit");
     const id = listening(host);
-    fireEvent.pointerDown(window, PRESS);
+    fireEvent.pointerDown(document, PRESS);
 
     await asks(host, id, "gedit", { edges: "bottom_right", kind: "resize" });
 
@@ -350,8 +350,8 @@ describe("a client's window requests", () => {
     const { host, result } = desktop([LEFT]);
     host.announces("gedit");
     const id = listening(host);
-    fireEvent.pointerDown(window, PRESS);
-    fireEvent.pointerUp(window, { pointerId: 3 });
+    fireEvent.pointerDown(document, PRESS);
+    fireEvent.pointerUp(document, { pointerId: 3 });
 
     await asks(host, id, "gedit", { kind: "move" });
 

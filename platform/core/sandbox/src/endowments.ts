@@ -4,6 +4,8 @@
 // loaded natively), so the report says which package used it. See
 // docs/architecture/RUNTIME-SANDBOX.md.
 
+import { accessSync, constants, statSync } from "node:fs";
+import { delimiter, isAbsolute, join } from "node:path";
 import { fileURLToPath, urlToHttpOptions } from "node:url";
 
 import { HARMLESS_BUILTINS, NETWORK_BUILTINS } from "./builtin-modules";
@@ -203,10 +205,36 @@ const withProgramPath = (command: string, program: string, path: string) =>
 const LOADER_VARIABLE = /^(?:LD_|DYLD_)|^GCONV_PATH$/u;
 
 /**
- * `Bun.which`, as it was before any package ran: Bun's members are shared,
- * and a package could replace it.
+ * `fs.constants` as they are when this module loads: the object is shared, so
+ * a package could change them before a check reads them.
  */
-const which = Bun.which;
+const { S_IFMT, S_IFREG, X_OK } = constants;
+
+/**
+ * The file `program` names on `path`, as `Bun.which` finds it: the first
+ * executable file. Not `Bun.which` itself, since Bun's members are shared and
+ * a package could replace it; a built-in module's imports are bound when this
+ * module loads, before any package runs. The file's type is read off its
+ * `mode`, an own value of the stats, not `isFile`, which a package could
+ * replace on the shared `Stats.prototype`. A relative folder names another
+ * folder in each working directory, so it pins nothing and is skipped.
+ */
+export const which = (program: string, path: string): string | null => {
+  for (const folder of path.split(delimiter)) {
+    if (isAbsolute(folder)) {
+      const file = join(folder, program);
+      try {
+        if ((statSync(file).mode & S_IFMT) === S_IFREG) {
+          accessSync(file, X_OK);
+          return file;
+        }
+      } catch {
+        // Missing, or not executable: Bun.which looks on.
+      }
+    }
+  }
+  return null;
+};
 
 /** The URL getter of a real `Request`, which a subclass can't change. */
 const REQUEST_URL = Object.getOwnPropertyDescriptor(Request.prototype, "url")
@@ -292,6 +320,8 @@ const HARMLESS_GLOBALS = new Set([
   "CryptoKey",
   "CustomEvent",
   "DOMException",
+  // The start compartment's, hardened by lockdown (run-graph.ts).
+  "Date",
   "DecompressionStream",
   "DisposableStack",
   "ErrorEvent",
@@ -306,6 +336,8 @@ const HARMLESS_GLOBALS = new Set([
   "HTMLRewriter",
   "Headers",
   "Intl",
+  // The start compartment's, hardened by lockdown (run-graph.ts).
+  "Math",
   "MessageChannel",
   "MessageEvent",
   "MessagePort",
@@ -959,7 +991,7 @@ export class Endowments {
     if (program.includes("/")) {
       return program;
     }
-    const found = which(program, { PATH: this.#host.path ?? "" });
+    const found = which(program, this.#host.path ?? "");
     if (found === null) {
       this.#check({ kind: "programs", name: COMPUTED });
       return program;

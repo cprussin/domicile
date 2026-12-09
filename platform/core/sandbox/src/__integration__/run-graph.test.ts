@@ -86,6 +86,7 @@ const run = async () => {
     module: typeof Module,
     named,
     now: typeof Date.now(),
+    random: typeof Math.random(),
     outside: outside === undefined ? undefined : (await import(outside)).outside,
   }));
 };
@@ -212,6 +213,7 @@ describe("runSandboxed", () => {
       module: "function",
       named: "depfunction",
       now: "number",
+      random: "number",
     });
   });
 
