@@ -20,7 +20,8 @@ crux's runners so no other CI shares the machine.
 screens (GNOME's tour, Plasma's welcome, Hyprland's welcome app and its
 warning bar, by giving it its own example config) are left out. GNOME and Plasma never
 dim, blank or lock the idle screen, as the others don't. Otherwise each
-desktop runs on its defaults: manganese's clock shows seconds, as sway's
+desktop runs on its defaults, but where "What differs, and why" below says
+the run makes two browsers do the same work: manganese's clock shows seconds, as sway's
 default bar does, and its wallpaper changes every minute. Its night light is
 off, as GNOME's and Plasma's are by default: on its default schedule it
 would tint the screen on some runs and not others, by the hour each falls
@@ -92,7 +93,8 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   workbench laid out and restored).
 - **Smoothness and input lag** (chat-and-web, before the window): on the
   browser page that shows with the keyboard, a box animates for 10 seconds;
-  the frame rate and frames over 25 ms (per 10 s) come from its
+  the rate of its animation frame callbacks and its long frames (over 1.5
+  of its usual frame time, per 10 s) come from its
   `requestAnimationFrame` times. Then QEMU presses the letters a to t, one each (a letter: Shift
   pressed five times turns on sticky keys on some desktops), and each
   is timed from the kernel's stamp, read with `evtest` on QEMU's virtio
@@ -141,9 +143,10 @@ still differs, and which way it leans:
   Privacy Control and no link cleaning, so its pages load what stock
   Chromium's load. Popup blocking and WebRTC's hidden local IPs stay, as
   Chromium has both: ad blocking stays `standard`, with no lists to block
-  by, since popup blocking is off wherever ad blocking is `off`. What stays different: the engine never makes Google's
-  background requests at start (component updates, network time, search
-  preconnect), which Chromium makes.
+  by, since popup blocking is off wherever ad blocking is `off`. The engine never updates components at start, and
+  stock Chromium gets `--disable-component-update` to match. What stays
+  different: the engine also never asks Google for network time or
+  preconnects to search at start (its patch 0291), which Chromium does.
 - **The on-device model service** never starts on any desktop's browser:
   Domicile's engine and the other desktops' Chromium both get
   `--optimization-guide-performance-class=8`. Without it, Chromium starts
@@ -169,7 +172,9 @@ still differs, and which way it leans:
   extension host and other Node processes run on Bun (JavaScriptCore), not
   on Electron's Node (V8). The run checks the editor did the same work on
   every desktop: the summary flags, in bold, any desktop whose VSCodium
-  activated different extensions.
+  activated different extensions. Every line Domicile's Electron host logs
+  about an app reaching for something it lacks, or failing, is recorded,
+  and any one makes the summary say the results aren't to publish.
 - **Engine builds**: Domicile's engine is its official build, optimized
   with PGO as Chrome ships (a GPU run refuses the checked build, as the pin
   files name it: `engineBuild` in desktops.nix); nixpkgs
@@ -205,8 +210,13 @@ still differs, and which way it leans:
 - **The VM's own settings**: NixOS's test VM forwards the journal to a slow
   serial console, which would charge the desktops that log their session to
   the journal (GNOME, Plasma) more than those that log to a file; it's off.
-  Every app starts in a scope of the user's own systemd, as a desktop's
-  launcher would start it, not in the test driver's root service. The guest
+  Every app's command starts in a scope of the user's own systemd, not in
+  the test driver's root service. Elsewhere that scope holds the app; on
+  Domicile it holds only `domicile open`, and the app runs in the engine,
+  in the session's scope. sway's and Hyprland's own processes stay in the
+  session's scope, beside the user's manager, so under full CPU load their
+  apps get a share apart from them, which a real launch from their session
+  wouldn't. The guest
   clock is the test VM's `acpi_pm`, the same on every desktop: each clock
   read costs a trip to QEMU, more than on real hardware.
 - **Domicile's NixOS module** starts avahi (for Miracast), rtkit, UPower and
@@ -214,7 +224,9 @@ still differs, and which way it leans:
   their own (NetworkManager, GNOME Software and others), each as its NixOS
   module does. Those count as each desktop's cost.
 - **DevTools**: the run reads pages over DevTools, one server in Domicile's
-  engine and one in each of Chromium, Slack and VSCodium elsewhere.
+  engine and one in each of Chromium, Slack and VSCodium elsewhere. On a GPU
+  run it starts and drops a WebGL context in each app's page once before
+  the window, in three GPU processes elsewhere and one on Domicile.
 - **Fresh boots**: every run boots a fresh VM, so GNOME's Tracker and
   Plasma's Baloo index the home directory from scratch each time, as on a
   first login.

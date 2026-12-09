@@ -28,7 +28,8 @@ mkdir -p "$out"
 machines=$(mktemp -d -p "$(dirname "$out")" .m.XXXX)
 
 # Slack's sign-in fails here, minutes in, rather than after the rest runs.
-if [[ " ${workloads[*]} " == *" chat-"* ]]; then
+# Once per night: each round's call would fetch a link it never uses.
+if [ "$first" = 1 ] && [[ " ${workloads[*]} " == *" chat-"* ]]; then
   slack-magic-link >/dev/null
 fi
 

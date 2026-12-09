@@ -20,6 +20,7 @@ WAIT = dt.timedelta(seconds=300)
 SETTLE_SECONDS = int(os.environ.get("BENCH_SETTLE_SECONDS", "120"))
 WINDOW_SECONDS = int(os.environ.get("BENCH_WINDOW_SECONDS", "300"))
 INTERVAL_SECONDS = 10
+SCREENSHOT_SETTLE_SECONDS = 30
 WORKLOADS = {
     "rest": [],
     "chat-and-web": ["slack", "browser"],
@@ -481,7 +482,11 @@ def smoothness():
     seconds = (times[-1] - times[0]) / 1000
     gaps = [later - earlier for earlier, later in zip(times, times[1:])]
     MEASURED["frameRate"] = round(len(gaps) / seconds, 1)
-    MEASURED["longFrames"] = round(sum(gap > 25 for gap in gaps) * 10 / seconds, 1)
+    # Long: over one and a half of the page's usual frame time, so a missed
+    # frame counts whatever the output's refresh rate, rather than a fixed
+    # cutoff that every frame of a slower output would cross.
+    usual = statistics.median(gaps)
+    MEASURED["longFrames"] = round(sum(gap > usual * 1.5 for gap in gaps) * 10 / seconds, 1)
     if not DESKTOP["keyLag"]:
         return
     evaluate(target, LISTEN)
@@ -505,9 +510,10 @@ def smoothness():
         raise RuntimeError(f"the kernel saw {''.join(sorted(presses))}, not {KEYS}")
     answered = [(key, answer / 1000) for key, answer in evaluate(target, "window.benchAnswered")]
     seen = {key for key, _ in answered}
+    seen &= set(KEYS)
     if len(seen) < len(KEYS) * 3 // 4:
         raise RuntimeError(f"the page saw {len(seen)} of {len(KEYS)} key presses")
-    MEASURED["keysAnswered"] = len(seen & set(KEYS))
+    MEASURED["keysAnswered"] = len(seen)
     taken = [lag * 1000 for lag in lags(presses, answered)]
     MEASURED["inputLagMs"] = round(statistics.median(taken), 1)
     # Over the presses the page saw, within their range: a press it missed
@@ -525,6 +531,13 @@ WEBGL_RENDERER = """(() => {
   gl.getExtension("WEBGL_lose_context")?.loseContext();
   return renderer;
 })()"""
+
+# Domicile's Electron host's own lines, from the desktop's log and the
+# journal: once each, Slack's sign-in link masked.
+HOST_WARNINGS = (
+    "{ cat /tmp/desktop.log; journalctl -b -o cat; } 2>/dev/null | grep -a 'electron-host:'"
+    " | sed 's,magic-login/[^ ]*,magic-login/…,' | cut -c1-300 | sort -u | head -50 || true"
+)
 
 # Each Chromium-based program's package, from the processes' paths: which
 # engine, Chromium, Slack and VSCodium each run had.
@@ -794,8 +807,9 @@ try:
             # Proof of the layout: each group and the windows in it.
             print(machine.succeed(session_command(["domicile", "send-shell", "get-tree"])))
         screenshot(f"{DESKTOP['name']}-{WORKLOAD}-{RUN}")
-        # Let the screenshot's own work finish before measuring.
-        machine.sleep(INTERVAL_SECONDS)
+        # Let the screenshot's own work finish before measuring: on Plasma
+        # it's Spectacle, a whole app.
+        machine.sleep(SCREENSHOT_SETTLE_SECONDS)
         samples, threads = measure()
         screenshot(f"{DESKTOP['name']}-{WORKLOAD}-{RUN}-end")
         result = {
@@ -804,6 +818,9 @@ try:
             # only on the same CPU, and a run's time shows where in a long
             # night it fell.
             "binaries": machine.succeed(BINARIES).split(),
+            # What Domicile's Electron host said an app reached for and it
+            # doesn't have, or failed at: work the app may have skipped.
+            "hostWarnings": machine.succeed(HOST_WARNINGS).splitlines(),
             "cpu": machine.succeed("grep -m1 '^model name' /proc/cpuinfo | cut -d: -f2-").strip(),
             "engineBuild": DESKTOP["engineBuild"],
             "extensions": EXTENSIONS,

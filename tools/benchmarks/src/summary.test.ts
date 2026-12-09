@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { markdown, parseRun, summarize } from "./summary";
+import { markdown, parseRun, summarize, unpublishable } from "./summary";
 
 const sample = (busyTicks: number, totalTicks: number, usedKib: number) => ({
   busyTicks,
@@ -304,7 +304,7 @@ describe("measures", () => {
 
   test("tables each one under its title", () => {
     expect(markdown(summarize([measured({ frameRate: 58 })]))).toContain(
-      "| sway | 58 fps (58–58) |",
+      "| sway | 58 /s (58–58) |",
     );
   });
 });
@@ -417,7 +417,7 @@ describe("too few runs", () => {
 describe("not for publishing", () => {
   test("says a run drawn in software isn't results", () => {
     expect(markdown(summarize([run("sway", "rest", 4096)]))).toContain(
-      "**Drawn in software",
+      "**Not results to publish: Drawn in software",
     );
   });
 
@@ -429,5 +429,42 @@ describe("not for publishing", () => {
         ]),
       ),
     ).toContain("checked engine build");
+  });
+});
+
+describe("Electron host warnings", () => {
+  test("lists them and says the results aren't to publish", () => {
+    const table = markdown(
+      summarize([
+        {
+          ...run("domicile", "chat-and-web", 4096),
+          hostWarnings: ["electron-host: Slack reached for app.dock"],
+        },
+      ]),
+    );
+    expect(table).toContain("### Electron host warnings");
+    expect(table).toContain("- `electron-host: Slack reached for app.dock`");
+    expect(table).toContain("may have skipped work");
+  });
+
+  test("calls 5 clean GPU runs publishable", () => {
+    const rows = summarize(
+      Array.from({ length: 5 }, (_, index) => ({
+        ...run("sway", "rest", 4096),
+        hostTicksPerSecond: 100,
+        run: index + 1,
+        samples: [
+          {
+            ...sample(0, 1000, 4096),
+            host: { gpuMib: 100, gpuPercent: 10, qemuTicks: 0, seconds: 0 },
+          },
+          {
+            ...sample(250, 2000, 4096),
+            host: { gpuMib: 300, gpuPercent: 30, qemuTicks: 1500, seconds: 10 },
+          },
+        ],
+      })),
+    );
+    expect(unpublishable(rows)).toEqual([]);
   });
 });

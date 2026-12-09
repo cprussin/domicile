@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { markdown, parseRun, summarize } from "./summary";
+import { markdown, parseRun, summarize, unpublishable } from "./summary";
 
 /**
  * Summarizes every run's JSON under the directory given, recursively: prints
@@ -26,6 +26,12 @@ if (runs.length === 0) {
 }
 
 const rows = summarize(runs);
-writeFileSync(join(directory, "summary.json"), JSON.stringify(rows, null, 2));
+// Whether these are results to publish rides with them, not only in the
+// markdown: a reader of the JSON alone sees it too.
+const reasons = unpublishable(rows, expected);
+writeFileSync(
+  join(directory, "summary.json"),
+  JSON.stringify({ publishable: reasons.length === 0, reasons, rows }, null, 2),
+);
 // biome-ignore lint/suspicious/noConsole: the summary is the output
 console.log(markdown(rows, expected));

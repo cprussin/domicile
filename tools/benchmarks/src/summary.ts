@@ -39,6 +39,8 @@ const runSchema = z.object({
   extensions: z.array(z.string()).optional(),
   finishedAt: z.string().optional(),
   hostTicksPerSecond: z.number().positive().optional(),
+  /** What Domicile's Electron host warned an app reached for, or failed at. */
+  hostWarnings: z.array(z.string()).optional(),
   /** Measures taken once per run, by name: see `MEASURES`. */
   measures: z.record(z.string(), z.number()),
   /** Each output's mode and refresh rate, as `wayland-info` lists it. */
@@ -70,6 +72,10 @@ const WARM_ENGINE =
 /** Said under the key lag tables. */
 const KEY_LAG =
   "The input half only: from the kernel's stamp on the key press to the page's next frame callback. Compositing and scanout after it aren't included, on any desktop. Domicile's engine reads the keyboard itself; elsewhere the compositor hands the key to the app. How many of the 20 presses each page saw is tabled too.";
+
+/** Said under the whole-VM CPU and memory tables. */
+const INDEXERS =
+  "Every run is a fresh boot, so GNOME's Tracker and Plasma's Baloo index the home directory from scratch, as on a first login, and may still be at it in the window.";
 
 /** Said under the peak memory table. */
 const PEAK =
@@ -105,7 +111,7 @@ const MEASURES: Readonly<
     note: "How often the page's requestAnimationFrame callback ran, not frames shown on screen. Read it against each desktop's refresh rate, under What each ran on.",
     title:
       "Animation frame callbacks per second (requestAnimationFrame) of an animated page",
-    unit: " fps",
+    unit: " /s",
   },
   gpuBusyPercent: {
     title: "GPU busy, averaged over the window (read on the host)",
@@ -123,7 +129,8 @@ const MEASURES: Readonly<
   },
   keysAnswered: { title: "Key presses the page saw, of 20", unit: "" },
   longFrames: {
-    title: "Long frames of an animated page (over 25 ms, per 10 s)",
+    title:
+      "Long frames of an animated page (over 1.5 of its usual frame time, per 10 s)",
     unit: "",
   },
   slackLaunchSeconds: {
@@ -169,6 +176,8 @@ export type Row = {
   binaries: string[];
   engineBuilds: string[];
   extensionSets: string[][];
+  /** What Domicile's Electron host warned, across its runs. */
+  hostWarnings: string[];
   /** What each app's pages draw WebGL with, in its first run. */
   renderers: Record<string, string>;
   /** The outputs' modes and each app's page size, in its first run. */
@@ -467,6 +476,9 @@ export const summarize = (runs: readonly Run[]): Row[] =>
               }),
           ).values(),
         ],
+        hostWarnings: [
+          ...new Set(group.flatMap((run) => run.hostWarnings ?? [])),
+        ],
         load1: spread(measured.map((m) => m.load1)),
         measures: measureSpreads(group, `${first.desktop}/${first.workload}`),
         outputs: first.outputs ?? [],
@@ -681,40 +693,74 @@ const ENOUGH_RUNS = 5;
  * mean much: with n runs each, two alike desktops' ranges miss each other
  * by chance 2 / C(2n, n) of the time, 1 in 10 at 3 runs, 1 in 126 at 5.
  */
-const chance = (rows: readonly Row[], expected?: number): string[] => {
-  // Drawn in software, as on GitHub's runners: no user runs this path.
-  const software = rows.some(
-    (row) => row.host === undefined && row.desktop !== "console",
-  )
-    ? [
-        "**Drawn in software (no host GPU readings): a check of the benchmark, not results to publish.**",
-      ]
-    : [];
-  const checked = rows.some((row) => row.engineBuilds.includes("checked"))
-    ? [
-        "**Domicile ran the checked engine build (DCHECKs, no PGO), which is slower than the one it ships: not results to publish.**",
-      ]
-    : [];
+/**
+ * Why these results aren't fit to publish, if they aren't: drawn in
+ * software, on a checked engine, too few runs to call a difference, or an
+ * app on Domicile that reached for something its Electron host lacks.
+ * None: they are.
+ */
+export const unpublishable = (
+  rows: readonly Row[],
+  expected?: number,
+): string[] => {
   const runs = Math.min(
     ...rows.map((row) => row.runs),
     expected ?? Number.POSITIVE_INFINITY,
   );
-  if (runs >= ENOUGH_RUNS) {
-    return [
-      ...software,
-      ...checked,
-      "With dozens of cells, a few gaps between ranges will still be chance: read a single gap with care, a pattern across workloads with less.",
-    ];
-  }
   let ways = 1;
   for (let k = 1; k <= runs; k++) {
     ways = (ways * (runs + k)) / k;
   }
+  const warned = rows.filter((row) => row.hostWarnings.length > 0);
   return [
-    ...software,
-    ...checked,
-    `**Too few runs to call a difference: with ${String(runs)} run${runs === 1 ? "" : "s"} each, two desktops that are alike still show ranges that don't meet ${runs <= 1 ? "every time" : `1 time in ${String(Math.round(ways / 2))}`}. Publish from ${String(ENOUGH_RUNS)} runs or more.**`,
+    // Drawn in software, as on GitHub's runners: no user runs this path.
+    ...(rows.some((row) => row.host === undefined && row.desktop !== "console")
+      ? ["Drawn in software (no host GPU readings): a check of the benchmark."]
+      : []),
+    ...(rows.some((row) => row.engineBuilds.includes("checked"))
+      ? [
+          "Domicile ran the checked engine build (DCHECKs, no PGO), which is slower than the one it ships.",
+        ]
+      : []),
+    ...(runs < ENOUGH_RUNS
+      ? [
+          `Too few runs to call a difference: with ${String(runs)} run${runs === 1 ? "" : "s"} each, two desktops that are alike still show ranges that don't meet ${runs <= 1 ? "every time" : `1 time in ${String(Math.round(ways / 2))}`}. Publish from ${String(ENOUGH_RUNS)} runs or more.`,
+        ]
+      : []),
+    ...(warned.length > 0
+      ? [
+          `Domicile's Electron host warned that an app reached for something it lacks or failed (${warned.map((row) => row.workload).join(", ")}): the app may have skipped work the others did. See Electron host warnings.`,
+        ]
+      : []),
   ];
+};
+
+/** The reasons not to publish, in bold, and the multiple-comparisons caveat. */
+const chance = (rows: readonly Row[], expected?: number): string[] => [
+  ...unpublishable(rows, expected).map(
+    (why) => `**Not results to publish: ${why}**`,
+  ),
+  "With dozens of cells, a few gaps between ranges will be chance: read a single gap with care, a pattern across workloads with less.",
+];
+
+/** Every line Domicile's Electron host warned, by workload. */
+const hostWarnings = (rows: readonly Row[]): string[] => {
+  const warned = rows.filter((row) => row.hostWarnings.length > 0);
+  return warned.length === 0
+    ? []
+    : [
+        [
+          "### Electron host warnings",
+          ...warned.flatMap((row) => [
+            "",
+            `#### ${row.desktop}, ${row.workload}`,
+            "",
+            ...row.hostWarnings.map(
+              (line) => `- \`${line.replaceAll("`", "'")}\``,
+            ),
+          ]),
+        ].join("\n"),
+      ];
 };
 
 /** Every retry any run made, so none is hidden in a median. */
@@ -746,9 +792,10 @@ export const markdown = (rows: readonly Row[], expected?: number): string => {
   return [
     "Each cell is the median run, then the lowest and highest run. ≈: the cell's range overlaps Domicile's in the same workload, so its runs don't tell the two apart.",
     ...chance(rows, expected),
+    ...hostWarnings(rows),
     ...retries(rows),
     ...editorExtensions(rows),
-    tabled("Memory in use (whole VM)", (row) => row.usedMib, " MiB"),
+    tabled("Memory in use (whole VM)", (row) => row.usedMib, " MiB", INDEXERS),
     tabled("Peak memory in use (whole VM)", (row) => row.peakMib, " MiB", PEAK),
     tabled("Memory growth over the window", (row) => row.driftMib, " MiB"),
     tabled(
@@ -757,7 +804,7 @@ export const markdown = (rows: readonly Row[], expected?: number): string => {
       " MiB",
       SESSION,
     ),
-    tabled("CPU (% of one core)", (row) => row.cpuPercent, "%"),
+    tabled("CPU (% of one core)", (row) => row.cpuPercent, "%", INDEXERS),
     tabled("Load average (1 min)", (row) => row.load1, ""),
     ...(rows.some((row) => row.stealPercent !== undefined)
       ? [

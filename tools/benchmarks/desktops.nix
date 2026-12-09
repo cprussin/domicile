@@ -484,6 +484,9 @@ let
          # on-device model service about 3 minutes in, inside the measured
          # window, to rate the GPU for models no page here uses.
          "--optimization-guide-performance-class=8"
+         # As Domicile's engine, which never updates components or asks
+         # Google for anything at start (its patch 0291).
+         "--disable-component-update"
          "--remote-debugging-port=9222" ] ++ pages)
     ];
     browserDevtoolsPort = 9222;
@@ -725,9 +728,8 @@ let
     };
     # What Domicile's engine turns off in every profile (its patch 0048:
     # no password manager, autofill or translate offers), turned off in
-    # stock Chromium too, by policy, so neither parses forms or detects a
-    # page's language where the other doesn't. Domicile's engine reads the
-    # same policy, which changes nothing there.
+    # stock Chromium too, by policy, so the two browsers offer the same.
+    # Domicile's engine reads the same policy, which changes nothing there.
     environment.etc."chromium/policies/managed/benchmark.json".text = builtins.toJSON {
       PasswordManagerEnabled = false;
       AutofillAddressEnabled = false;
@@ -737,6 +739,8 @@ let
     # The test VM forwards the journal to its serial console, a slow port
     # every write to which stops the VM: GNOME and Plasma log their
     # sessions there, the others to a file. Off, so no desktop pays for it.
+    # The kernel's own messages too: only warnings and worse.
+    boot.consoleLogLevel = lib.mkForce 4;
     environment.etc."systemd/journald.conf.d/90-benchmark.conf".text = ''
       [Journal]
       ForwardToConsole=no
