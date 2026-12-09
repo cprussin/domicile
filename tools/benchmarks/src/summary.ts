@@ -27,16 +27,24 @@ const sampleSchema = z.object({
 
 /** What one boot of one desktop under one workload measured. */
 const runSchema = z.object({
+  /** Each Chromium-based program's package, as its processes ran it. */
+  binaries: z.array(z.string()).optional(),
   cores: z.number().int().positive(),
   /** The CPU the VM saw, and when the run ended. */
   cpu: z.string().optional(),
   desktop: z.string(),
+  /** Domicile's engine build, `official` or `checked`; null elsewhere. */
+  engineBuild: z.string().nullable().optional(),
+  /** The VSCodium extensions its extension host activated. */
+  extensions: z.array(z.string()).optional(),
   finishedAt: z.string().optional(),
   hostTicksPerSecond: z.number().positive().optional(),
   /** Measures taken once per run, by name: see `MEASURES`. */
   measures: z.record(z.string(), z.number()),
   /** Each output's mode and refresh rate, as `wayland-info` lists it. */
   outputs: z.array(z.string()).optional(),
+  /** What each app's pages draw WebGL with. */
+  renderers: z.record(z.string(), z.string()).optional(),
   /** What the run had to try twice, such as Slack's sign-in link. */
   retried: z.array(z.string()).optional(),
   run: z.number().int(),
@@ -48,6 +56,8 @@ const runSchema = z.object({
   top: z.array(z.object({ name: z.string(), pssKib: z.number() })),
   /** Each app's page size, width then height, in CSS pixels. */
   viewports: z.record(z.string(), z.tuple([z.number(), z.number()])).optional(),
+  /** Where the run laid each window out: x, y, width, height. */
+  windows: z.array(z.array(z.number())).optional(),
   workload: z.string(),
 });
 
@@ -59,7 +69,15 @@ const WARM_ENGINE =
 
 /** Said under the key lag tables. */
 const KEY_LAG =
-  "From the kernel's stamp on the key press to the page's next frame callback: compositing and scanout after it aren't included. GNOME: – because QEMU's keys never reach the page there.";
+  "The input half only: from the kernel's stamp on the key press to the page's next frame callback. Compositing and scanout after it aren't included, on any desktop. Domicile's engine reads the keyboard itself; elsewhere the compositor hands the key to the app. How many of the 20 presses each page saw is tabled too.";
+
+/** Said under the peak memory table. */
+const PEAK =
+  "Read every 10 seconds: a briefer peak between readings isn't seen.";
+
+/** Said under the session memory table. */
+const SESSION =
+  "The user's processes only: system services a desktop runs as other users (GNOME's gdm and accounts-daemon, Plasma's sddm) aren't in it. The whole-VM tables count them.";
 
 /**
  * Each once-per-run measure's table title, unit and a note under it, in
@@ -94,12 +112,12 @@ const MEASURES: Readonly<
   },
   inputLagMs: {
     note: KEY_LAG,
-    title: "Key press to the page's next frame (median)",
+    title: "Key press to the page's next frame, input half (median)",
     unit: " ms",
   },
   inputLagP95Ms: {
     note: KEY_LAG,
-    title: "Key press to the page's next frame (95th percentile)",
+    title: "Key press to the page's next frame, input half (95th percentile)",
     unit: " ms",
   },
   keysAnswered: { title: "Key presses the page saw, of 20", unit: "" },
@@ -144,6 +162,13 @@ export type Row = {
   sessionPssMib: Spread;
   /** The CPU models its runs ran on. */
   cpus: string[];
+  /** Each Chromium-based program's package, Domicile's engine build, and
+   * each distinct set of editor extensions its runs activated. */
+  binaries: string[];
+  engineBuilds: string[];
+  extensionSets: string[][];
+  /** What each app's pages draw WebGL with, in its first run. */
+  renderers: Record<string, string>;
   /** The outputs' modes and each app's page size, in its first run. */
   outputs: string[];
   viewports: Record<string, [number, number]>;
@@ -420,11 +445,32 @@ export const summarize = (runs: readonly Run[]): Row[] =>
         desktop: first.desktop,
         driftMib: spread(measured.map((m) => m.driftMib)),
         ...(host === undefined ? {} : { host }),
+        binaries: [
+          ...new Set(group.flatMap((run) => run.binaries ?? [])),
+        ].toSorted(),
+        engineBuilds: [
+          ...new Set(
+            group.flatMap((run) =>
+              run.engineBuild == null ? [] : [run.engineBuild],
+            ),
+          ),
+        ],
+        extensionSets: [
+          ...new Map(
+            group
+              .filter((run) => (run.extensions ?? []).length > 0)
+              .map((run) => {
+                const set = (run.extensions ?? []).toSorted();
+                return [set.join(" "), set] as const;
+              }),
+          ).values(),
+        ],
         load1: spread(measured.map((m) => m.load1)),
         measures: measureSpreads(group, `${first.desktop}/${first.workload}`),
         outputs: first.outputs ?? [],
         peakMib: spread(measured.map((m) => m.peakMib)),
         programs: programMedians(group),
+        renderers: first.renderers ?? {},
         retried: group.flatMap((run) =>
           (run.retried ?? []).map((what) => `run ${String(run.run)}: ${what}`),
         ),
@@ -439,55 +485,67 @@ export const summarize = (runs: readonly Run[]): Row[] =>
     })
     .toArray();
 
-/** One measure as a table: a row per desktop, a column per workload. */
+/** Whether two runs' ranges share any value: then they don't tell apart. */
+const overlaps = (a: Spread, b: Spread): boolean =>
+  a.min <= b.max && b.min <= a.max;
+
+/** The desktop every other is compared against. */
+const DOMICILE = "domicile";
+
+/** The median run, then its range. */
+const ranged = (value: Spread, unit: string): string =>
+  `${String(value.median)}${unit} (${String(value.min)}–${String(value.max)})`;
+
+/**
+ * One measure as a table: a row per desktop, a column per workload, each
+ * cell the median run and its range. A cell whose range overlaps Domicile's
+ * in the same workload is marked ≈: its runs don't tell the two apart. A
+ * group with fewer runs than were asked for (or than the most any group has)
+ * says how many it stands on.
+ */
 const table = (
   rows: readonly Row[],
   title: string,
-  cell: (row: Row) => string,
+  value: (row: Row) => Spread | undefined,
+  unit: string,
   note?: string,
   expected?: number,
 ): string => {
   const desktops = [...new Set(rows.map((row) => row.desktop))];
   const workloads = [...new Set(rows.map((row) => row.workload))];
-  // A group with fewer runs than the most any group has says how many it
-  // has: its median stands on less.
   const most = expected ?? Math.max(...rows.map((row) => row.runs));
+  const find = (desktop: string, workload: string) =>
+    rows.find((r) => r.desktop === desktop && r.workload === workload);
   const line = (cells: readonly string[]) => `| ${cells.join(" | ")} |`;
+  const cell = (desktop: string, workload: string): string => {
+    const row = find(desktop, workload);
+    const spread = row === undefined ? undefined : value(row);
+    if (row === undefined || spread === undefined) {
+      return "–";
+    }
+    const domicile = find(DOMICILE, workload);
+    const against = domicile === undefined ? undefined : value(domicile);
+    const same =
+      desktop !== DOMICILE && against !== undefined && overlaps(spread, against)
+        ? " ≈"
+        : "";
+    const short =
+      spread.runs < most
+        ? ` [${String(spread.runs)} of ${String(most)} runs]`
+        : "";
+    return `${ranged(spread, unit)}${same}${short}`;
+  };
   return [
     `### ${title}`,
     "",
     line(["Desktop", ...workloads]),
     line(["---", ...workloads.map(() => "---")]),
     ...desktops.map((desktop) =>
-      line([
-        desktop,
-        ...workloads.map((workload) => {
-          const row = rows.find(
-            (r) => r.desktop === desktop && r.workload === workload,
-          );
-          if (row === undefined) {
-            return "–";
-          }
-          const value = cell(row);
-          return row.runs < most && value !== "–"
-            ? `${value} [${String(row.runs)} of ${String(most)} runs]`
-            : value;
-        }),
-      ]),
+      line([desktop, ...workloads.map((workload) => cell(desktop, workload))]),
     ),
     ...(note === undefined ? [] : ["", note]),
   ].join("\n");
 };
-
-/** The median run, then its range. */
-const ranged = (value: Spread, unit: string): string =>
-  `${String(value.median)}${unit} (${String(value.min)}–${String(value.max)})`;
-
-/** A row's host measure, for a table of them. */
-const hostCell =
-  (measure: keyof NonNullable<Row["host"]>, unit: string) =>
-  (row: Row): string =>
-    row.host === undefined ? "–" : ranged(row.host[measure], unit);
 
 /** Each group's biggest programs, a table per desktop and workload. */
 const programTables = (rows: readonly Row[]): string =>
@@ -541,21 +599,7 @@ const measureTables = (rows: readonly Row[], expected?: number): string[] => {
   return Object.entries(MEASURES)
     .filter(([name]) => taken.has(name))
     .map(([name, { note, title, unit }]) =>
-      table(
-        rows,
-        title,
-        (row) => {
-          const value = row.measures[name];
-          if (value === undefined) {
-            return "–";
-          }
-          return value.runs < row.runs
-            ? `${ranged(value, unit)} [${String(value.runs)} of ${String(row.runs)} runs]`
-            : ranged(value, unit);
-        },
-        note,
-        expected,
-      ),
+      table(rows, title, (row) => row.measures[name], unit, note, expected),
     );
 };
 
@@ -575,11 +619,20 @@ const hardware = (rows: readonly Row[]): string => {
         ]
       : []),
     "",
-    "| Desktop | Workload | CPU | Outputs | Page sizes |",
-    "| --- | --- | --- | --- | --- |",
+    "| Desktop | Workload | CPU | Programs | WebGL | Outputs | Page sizes |",
+    "| --- | --- | --- | --- | --- | --- | --- |",
     ...rows.map(
       (row) =>
-        `| ${row.desktop} | ${row.workload} | ${row.cpus.join("; ") || "–"} | ${row.outputs.join("; ") || "–"} | ${
+        `| ${row.desktop} | ${row.workload} | ${row.cpus.join("; ") || "–"} | ${
+          [
+            ...row.binaries,
+            ...row.engineBuilds.map((build) => `engine build: ${build}`),
+          ].join(", ") || "–"
+        } | ${
+          Object.entries(row.renderers)
+            .map(([app, renderer]) => `${app}: ${renderer}`)
+            .join("; ") || "–"
+        } | ${row.outputs.join("; ") || "–"} | ${
           Object.entries(row.viewports)
             .map(
               ([app, [width, height]]) =>
@@ -589,6 +642,33 @@ const hardware = (rows: readonly Row[]): string => {
         } |`,
     ),
   ].join("\n");
+};
+
+/**
+ * The editor's activated extensions: the same on every desktop, or one
+ * desktop's editor did less work than another's. Flagged in bold if not.
+ */
+const editorExtensions = (rows: readonly Row[]): string[] => {
+  const sets = new Map(
+    rows.flatMap((row) =>
+      row.extensionSets.map((set) => [set.join(" "), { row, set }] as const),
+    ),
+  );
+  if (sets.size <= 1) {
+    return [];
+  }
+  return [
+    [
+      "### Editor extensions differ",
+      "",
+      "**VSCodium activated different extensions on different runs, so the editor did different work.**",
+      "",
+      ...[...sets.values()].map(
+        ({ row, set }) =>
+          `- ${row.desktop}, ${row.workload}: ${set.join(", ")}`,
+      ),
+    ].join("\n"),
+  ];
 };
 
 /** Every retry any run made, so none is hidden in a median. */
@@ -602,7 +682,7 @@ const retries = (rows: readonly Row[]): string[] => {
         [
           "### Retried",
           "",
-          "Slack's sign-in link, lost to its first-run screen, was given again to the running app, and its launch timed from then.",
+          "Slack opened no client page within 90 seconds of its sign-in link, so the run gave it a new one. That launch isn't timed: its cell says how many runs its median stands on.",
           "",
           ...made,
         ].join("\n"),
@@ -611,41 +691,47 @@ const retries = (rows: readonly Row[]): string[] => {
 
 /** The summary as markdown tables: the median run, then its range. */
 export const markdown = (rows: readonly Row[], expected?: number): string => {
-  // Every table, each saying how many runs a short group stands on.
-  const tabled = (title: string, cell: (row: Row) => string, note?: string) =>
-    table(rows, title, cell, note, expected);
+  const tabled = (
+    title: string,
+    value: (row: Row) => Spread | undefined,
+    unit: string,
+    note?: string,
+  ) => table(rows, title, value, unit, note, expected);
   return [
-    "Each cell is the median run, then the lowest and highest run.",
+    "Each cell is the median run, then the lowest and highest run. ≈: the cell's range overlaps Domicile's in the same workload, so its runs don't tell the two apart.",
     ...retries(rows),
-    tabled("Memory in use (whole VM)", (row) => ranged(row.usedMib, " MiB")),
-    tabled("Peak memory in use (whole VM)", (row) =>
-      ranged(row.peakMib, " MiB"),
+    ...editorExtensions(rows),
+    tabled("Memory in use (whole VM)", (row) => row.usedMib, " MiB"),
+    tabled("Peak memory in use (whole VM)", (row) => row.peakMib, " MiB", PEAK),
+    tabled("Memory growth over the window", (row) => row.driftMib, " MiB"),
+    tabled(
+      "Session processes (PSS)",
+      (row) => row.sessionPssMib,
+      " MiB",
+      SESSION,
     ),
-    tabled("Memory growth over the window", (row) =>
-      ranged(row.driftMib, " MiB"),
-    ),
-    tabled("Session processes (PSS)", (row) =>
-      ranged(row.sessionPssMib, " MiB"),
-    ),
-    tabled("CPU (% of one core)", (row) => ranged(row.cpuPercent, "%")),
-    tabled("Load average (1 min)", (row) => ranged(row.load1, "")),
+    tabled("CPU (% of one core)", (row) => row.cpuPercent, "%"),
+    tabled("Load average (1 min)", (row) => row.load1, ""),
     ...(rows.some((row) => row.stealPercent !== undefined)
       ? [
           tabled(
             "CPU the host took for its other work (steal, % of one core)",
-            (row) =>
-              row.stealPercent === undefined
-                ? "–"
-                : ranged(row.stealPercent, "%"),
+            (row) => row.stealPercent,
+            "%",
           ),
         ]
       : []),
     ...(rows.some((row) => row.host !== undefined)
       ? [
-          tabled("GPU memory (read on the host)", hostCell("gpuMib", " MiB")),
+          tabled(
+            "GPU memory (read on the host)",
+            (row) => row.host?.gpuMib,
+            " MiB",
+          ),
           tabled(
             "QEMU's CPU on the host (% of one core)",
-            hostCell("qemuCpuPercent", "%"),
+            (row) => row.host?.qemuCpuPercent,
+            "%",
           ),
         ]
       : []),

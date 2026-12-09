@@ -24,6 +24,17 @@ let
     "https://en.wikipedia.org/wiki/Wayland_(protocol)"
     "https://github.com/cprussin/domicile"
   ];
+  # Which engine build Domicile's VM gets (see engine-pin.nix): `official`,
+  # optimized with PGO as Chrome ships, or `checked`, with DCHECKs on and no
+  # PGO, which would slow Domicile down. Each run records it, and a run on
+  # crux refuses the checked one.
+  engineBuild =
+    let
+      checked = import ../../platform/core/engine/engine-release.nix;
+      official = import ../../platform/core/engine/engine-official.nix;
+    in
+    if official.identity == checked.identity then "official" else "checked";
+
   # A small TypeScript project for the editor to open.
   project = ../../shells/manganese/window-management;
 
@@ -251,13 +262,46 @@ let
             }
             w.move_resize_frame(true, area.x + i * width, area.y, width, area.height);
           });
-          windows.length'
+          windows.length' >/dev/null
+      # Where the windows ended up, once their clients took the new sizes:
+      # the run checks none overlaps another or leaves the screen.
+      sleep 2
+      reply=$(gdbus call --session --dest org.gnome.Shell \
+        --object-path /org/gnome/Shell --method org.gnome.Shell.Eval '
+          JSON.stringify(global.display.list_all_windows()
+            .filter((w) => w.get_window_type() === 0)
+            .map((w) => { const r = w.get_frame_rect(); return [r.x, r.y, r.width, r.height]; }))')
+      case "$reply" in
+        "(true, '"*) printf '%s\n' "$reply" | sed -E "s/^\(true, '(.*)'\)$/\1/" ;;
+        *) echo "Shell gave no window places: $reply" >&2; exit 1 ;;
+      esac
+    '';
+  };
+
+  # Hides GNOME Shell's overview, which it opens at login and which holds
+  # the keyboard and shows the windows as thumbnails: a user leaves it on
+  # their first click. Waits until it's gone.
+  gnomeReady = pkgs.writeShellApplication {
+    name = "bench-gnome-ready";
+    runtimeInputs = [ pkgs.glib pkgs.coreutils ];
+    text = ''
+      for _ in $(seq 60); do
+        reply=$(gdbus call --session --dest org.gnome.Shell \
+          --object-path /org/gnome/Shell --method org.gnome.Shell.Eval \
+          'Main.overview.hide(); Main.overview.visible || Main.overview.animationInProgress')
+        if [ "$reply" = "(true, 'false')" ]; then
+          exit 0
+        fi
+        sleep 1
+      done
+      echo "GNOME Shell's overview won't close: $reply" >&2
+      exit 1
     '';
   };
 
   plasmaArrange = pkgs.writeShellApplication {
     name = "bench-plasma-arrange";
-    runtimeInputs = [ pkgs.glib pkgs.gnused ];
+    runtimeInputs = [ pkgs.glib pkgs.gnused pkgs.coreutils pkgs.systemd pkgs.jq ];
     text = ''
       script=$(mktemp --suffix .js)
       cat >"$script" <<'JS'
@@ -268,7 +312,6 @@ let
         w.setMaximize(false, false);
         w.frameGeometry = { x: area.x + i * width, y: area.y, width, height: area.height };
       });
-      print("bench-arrange laid " + windows.length);
       JS
       reply=$(gdbus call --session --dest org.kde.KWin --object-path /Scripting \
         --method org.kde.kwin.Scripting.loadScript "$script" "bench-arrange-$$")
@@ -277,10 +320,17 @@ let
         ""|-*|*[!0-9]*) echo "KWin didn't load the script: $reply" >&2; exit 1 ;;
       esac
       gdbus call --session --dest org.kde.KWin --object-path "/Scripting/Script$id" \
-        --method org.kde.kwin.Script.run
-      sleep 1
-      gdbus call --session --dest org.kde.KWin --object-path /Scripting \
-        --method org.kde.kwin.Scripting.unloadScript "bench-arrange-$$"
+        --method org.kde.kwin.Script.run >/dev/null
+      # Where the windows ended up, once their clients took the new sizes:
+      # the run checks none overlaps another or leaves the screen. KWin's
+      # window runner lists the normal windows, by `<action>_<uuid>`.
+      sleep 2
+      busctl --user --json=short call org.kde.KWin /WindowsRunner org.kde.krunner1 Match s window |
+        jq -r '.data[0][][0] | sub("^[0-9]+_"; "")' |
+        while read -r uuid; do
+          busctl --user --json=short call org.kde.KWin /KWin org.kde.KWin getWindowInfo s "$uuid"
+        done |
+        jq -c -s 'map(.data[0] | [.x.data, .y.data, .width.data, .height.data])'
     '';
   };
 
@@ -580,11 +630,9 @@ let
       screenshot = [ "bench-gnome-screenshot" ];
       launch = [ "bench-gnome-launch" ];
       arrange = [ "bench-gnome-arrange" ];
-      tools = [ gnomeScreenshot gnomeFocus gnomeLaunch gnomeUnsafeMode gnomeArrange ];
+      ready = [ "bench-gnome-ready" ];
+      tools = [ gnomeScreenshot gnomeFocus gnomeLaunch gnomeUnsafeMode gnomeArrange gnomeReady ];
       focusBrowser = [ "bench-gnome-focus" "chromium" ];
-      # QEMU's key presses never reach the page under GNOME, though Shell and
-      # the page both say it has the keyboard (2026-11-26): no key lag here.
-      keyLag = false;
       module = {
         services.displayManager.gdm.enable = true;
         services.displayManager.autoLogin = { enable = true; user = "alice"; };
@@ -702,7 +750,7 @@ let
     qemu.package = lib.mkIf gpu pkgs.qemu_kvm;
     nodes.machine = machine gpu name desktop;
     testScript = builtins.replaceStrings [ "@DESKTOP@" ] [
-      (builtins.toJSON ({ inherit gpu name pages; inherit (desktop) compositor screenshot; focusBrowser = desktop.focusBrowser or null; arrange = desktop.arrange or null; launch = desktop.launch or [ ]; keyLag = desktop.keyLag or true; } // desktop.apps))
+      (builtins.toJSON ({ inherit gpu name pages; inherit (desktop) compositor screenshot; focusBrowser = desktop.focusBrowser or null; arrange = desktop.arrange or null; ready = desktop.ready or null; engineBuild = if name == "domicile" || lib.hasPrefix "domicile-" name then engineBuild else null; launch = desktop.launch or [ ]; keyLag = desktop.keyLag or true; } // desktop.apps))
     ] (builtins.readFile ./vm/benchmark.py);
   }).driver;
 

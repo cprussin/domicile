@@ -149,6 +149,15 @@ MEASURED: dict[str, float] = {}
 VIEWPORTS: dict[str, list[int]] = {}
 OUTPUTS: list[str] = []
 RETRIED: list[str] = []
+# The VSCodium extensions its extension host activated: the same on every
+# desktop, or one desktop's editor did less.
+EXTENSIONS: list[str] = []
+# Where the run laid each window out, on a desktop it arranges.
+WINDOWS: list[list[int]] = []
+# What each app's pages draw WebGL with, on the card or in software.
+RENDERERS: dict[str, str] = {}
+# The VM's screen: the card's xres and yres in desktops.nix.
+SCREEN = (1920, 1080)
 
 
 def the_desktop_is_up():
@@ -157,6 +166,28 @@ def the_desktop_is_up():
         return
     machine.wait_until_succeeds(f"pgrep -u alice -f '{DESKTOP['compositor']}'", timeout=WAIT)
     machine.wait_until_succeeds("ls /run/user/1000/wayland-[0-9]", timeout=WAIT)
+    if DESKTOP["ready"] is not None:
+        # What a user does first: GNOME opens its overview at login.
+        machine.wait_until_succeeds(session_command(DESKTOP["ready"]), timeout=WAIT)
+
+
+def arrange():
+    """Lays the apps out side by side, on a desktop that would overlap them,
+    and checks where they ended up: one window per app, each on the screen,
+    none over another."""
+    places = json.loads(machine.succeed(session_command(DESKTOP["arrange"])))
+    print(f"windows: {places}")
+    WINDOWS.extend(places)
+    apps = len(WORKLOADS[WORKLOAD])
+    if len(places) != apps:
+        raise RuntimeError(f"{len(places)} windows, not one for each of {apps} apps: {places}")
+    for x, y, width, height in places:
+        if x < 0 or y < 0 or x + width > SCREEN[0] or y + height > SCREEN[1]:
+            raise RuntimeError(f"a window leaves the screen: {places}")
+    for index, (x, y, width, height) in enumerate(places):
+        for other_x, other_y, other_width, other_height in places[index + 1 :]:
+            if x < other_x + other_width and other_x < x + width and y < other_y + other_height and other_y < y + height:
+                raise RuntimeError(f"windows overlap: {places}")
 
 
 def fresh_slack_link():
@@ -182,11 +213,16 @@ def start_slack():
     fresh_slack_link()
     started = in_the_session(DESKTOP["slack"], "/tmp/slack.log")
     try:
-        retry(lambda _: slack_clients(), timeout=dt.timedelta(seconds=90))
+        # Any client page, loaded or not: one that is still loading is a slow
+        # launch, timed as it is, never retried.
+        retry(
+            lambda _: pages(DESKTOP["slackDevtoolsPort"], lambda url: "app.slack.com/client" in url),
+            timeout=dt.timedelta(seconds=90),
+        )
     except Exception:
         # A link given to Slack as it starts can be lost to its first-run
-        # screen; given to the running app, it signs in. The launch counts
-        # from then: the first try's wait is the link's, not the desktop's.
+        # screen, which then never opens a client page; given to the running
+        # app, it signs in. That isn't a launch, so it isn't timed.
         print(f"Slack isn't signed in yet: {cdp_urls()}; giving it a new link")
         RETRIED.append("slack")
         fresh_slack_link()
@@ -460,6 +496,22 @@ def smoothness():
     MEASURED["inputLagP95Ms"] = round(statistics.quantiles(taken, n=20)[-1], 1)
 
 
+# What a page draws WebGL with: the GPU's name, or SwiftShader in software.
+WEBGL_RENDERER = """(() => {
+  const gl = document.createElement("canvas").getContext("webgl");
+  if (!gl) return "no WebGL";
+  const info = gl.getExtension("WEBGL_debug_renderer_info");
+  return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+})()"""
+
+# Each Chromium-based program's package, from the processes' paths: which
+# engine, Chromium, Slack and VSCodium each run had.
+BINARIES = (
+    "ps -u alice -o args= | grep -oE '/nix/store/[a-z0-9]{32}-[^/ ]+' | sed 's,^/nix/store/[a-z0-9]*-,,'"
+    " | grep -E '^(domicile-engine|chromium|slack|vscodium|electron)' | sort -u || true"
+)
+
+
 # What a page shows and keeps animating: its visibility, and its running
 # CSS and Web Animations, which redraw it every frame.
 SHOWING = """[document.visibilityState,
@@ -499,7 +551,22 @@ def what_shows():
         if visibility != "visible":
             raise RuntimeError(f"{app}'s page is {visibility}, not on screen")
         VIEWPORTS[app] = [width, height]
-    print(f"viewports: {VIEWPORTS}")
+        # Proof each app draws on the card on a GPU run: Chromium blocklists
+        # some GPUs and falls back to software, which a run would otherwise
+        # measure unawares.
+        RENDERERS[app] = evaluate(target, WEBGL_RENDERER)
+        if DESKTOP["gpu"] and re.search("swiftshader|llvmpipe|softpipe|software|no webgl", RENDERERS[app], re.I):
+            raise RuntimeError(f"{app} draws in software on a GPU run: {RENDERERS[app]}")
+    print(f"viewports: {VIEWPORTS}; renderers: {RENDERERS}")
+    if "editor" in WORKLOADS[WORKLOAD]:
+        activated = machine.succeed(
+            "grep -rhoE '_doActivateExtension [^ ,]+' /home/alice/.local/share/bench/codium/logs"
+            " /home/alice/.config/VSCodium/logs 2>/dev/null | cut -d' ' -f2 | sort -u || true"
+        )
+        EXTENSIONS.extend(activated.split())
+        print(f"editor extensions activated: {EXTENSIONS}")
+        if not EXTENSIONS:
+            raise RuntimeError("the editor's extension host activated no extension")
     if DESKTOP["compositor"] is not None:
         # Each output's mode and refresh: a frame rate is read against it.
         modes = machine.succeed(session_command(["sh", "-c", "wayland-info -i wl_output | grep -i refresh || true"]))
@@ -667,6 +734,10 @@ def overview_trace():
         json.dump({"actions": actions}, file, indent=2)
 
 
+if DESKTOP["gpu"] and DESKTOP["engineBuild"] == "checked":
+    # DCHECKs and no PGO: what a GPU run publishes would understate Domicile.
+    raise RuntimeError("the engine is the checked build, not the official one: wait for engine-release")
+
 machine.start()
 try:
     the_desktop_is_up()
@@ -678,7 +749,7 @@ try:
             STARTS[app]()
         if WORKLOADS[WORKLOAD] and DESKTOP["arrange"] is not None:
             # Side by side, as the tiling desktops lay them out.
-            print(machine.succeed(session_command(DESKTOP["arrange"])))
+            arrange()
         if WORKLOADS[WORKLOAD]:
             machine.sleep(SETTLE_SECONDS)
         if WORKLOAD == "rest":
@@ -706,11 +777,16 @@ try:
             # What ran it and when: runs of different desktops are compared
             # only on the same CPU, and a run's time shows where in a long
             # night it fell.
+            "binaries": machine.succeed(BINARIES).split(),
             "cpu": machine.succeed("grep -m1 '^model name' /proc/cpuinfo | cut -d: -f2-").strip(),
+            "engineBuild": DESKTOP["engineBuild"],
+            "extensions": EXTENSIONS,
             "finishedAt": machine.succeed("date -u +%Y-%m-%dT%H:%M:%SZ").strip(),
             "outputs": OUTPUTS,
+            "renderers": RENDERERS,
             "retried": RETRIED,
             "viewports": VIEWPORTS,
+            "windows": WINDOWS,
             "desktop": DESKTOP["name"],
             "measures": MEASURED,
             **({"hostTicksPerSecond": os.sysconf("SC_CLK_TCK")} if DESKTOP["gpu"] else {}),

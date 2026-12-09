@@ -100,9 +100,9 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   run fails unless the kernel saw all 20 presses and the page at least 15,
   and records how many it saw (`keysAnswered`). Not
   from the event's own stamp: Chromium on Wayland stamps a key when its
-  compositor hands it over, Domicile's engine with the kernel's stamp. GNOME has no key lag: QEMU's key
-  presses never reach the page there, though Shell and the page both say it
-  has the keyboard.
+  compositor hands it over, Domicile's engine with the kernel's stamp. It is
+  the input half of the path: Domicile's engine reads the keyboard itself,
+  while elsewhere the compositor hands each key to the app.
 - **Installed size** (rest): `du` of the VM's Nix store: the desktop, the
   benchmark's own tools (the same on every VM), and the apps. Elsewhere those
   are stock Chromium, Slack and VSCodium. Domicile's store holds Slack and
@@ -153,30 +153,60 @@ still differs, and which way it leans:
   their Wayland flags. On Domicile, the engine has its own flags
   (`platform/core/launch/src/spawn.rs`), with a DevTools port added, and
   Slack and VSCodium run in it with none of their own.
+- **The apps' runtime**: on Domicile, Slack's and VSCodium's main process,
+  extension host and other Node processes run on Bun (JavaScriptCore), not
+  on Electron's Node (V8). The run checks the editor did the same work on
+  every desktop: the summary flags, in bold, any desktop whose VSCodium
+  activated different extensions.
+- **Engine builds**: Domicile's engine is its official build, optimized
+  with PGO as Chrome ships (a GPU run refuses the checked build); nixpkgs
+  builds Chromium without PGO. Slack and VSCodium bundle Electron's own
+  builds. Each run records every program's package and the engine build.
+- **Browser identity**: Domicile's engine tells sites it is Google Chrome
+  (patch 0157, for bot checks that turn away Chromium), so a site could in
+  principle answer it differently than stock Chromium.
 - **Versions**: Domicile's engine is its own Chromium fork, on a newer
   Chromium than nixpkgs' (see `platform/core/engine/CHROMIUM_VERSION`), and
   Slack and VSCodium run on it, while elsewhere they run on the Electron
   they bundle.
-- **Realtime scheduling**: Domicile's frame threads run at realtime
-  priority through its `domicile` group, which its NixOS module sets up and
-  the benchmark's user is in. The other desktops have no such setting.
+- **Scheduling**: Domicile's engine and compositor ask for nice -8 on the
+  threads that draw and present frames (SCHED_RR only for audio), which its
+  `domicile` group allows (`distro/nix/nixos.nix`). The others have their
+  own: KWin holds `cap_sys_nice`, Hyprland asks rtkit for SCHED_RR, and
+  GNOME's NixOS module turns rtkit on.
 - **Layout**: sway, manganese, GNOME and Plasma (laid out by the run) give
   the three apps equal columns; Hyprland's default dwindle layout gives the
-  first half the screen and stacks the other two. The run fails if any
-  app's page is hidden, and the summary tables each page's size, so an
-  uneven or overlapping layout shows; a page covered by another window still
-  reports itself visible.
+  first half the screen and stacks the other two. On GNOME and Plasma the run
+  reads every window's place back and fails on one that overlaps another or
+  leaves the screen. On every desktop it fails if any app's page is hidden,
+  and the summary tables each page's size.
+- **GNOME's overview** opens at login; the run closes it, as a user's first
+  click would, and waits until it's gone. GNOME's top bar shows an icon for
+  the unsafe mode the run needs.
+- **Drawing on the card**: on a GPU run, every app's page must draw WebGL on
+  the GPU, not in software (SwiftShader, llvmpipe), or the run fails; the
+  summary tables what each drew with.
+- **Fresh boots**: every run boots a fresh VM, so GNOME's Tracker and
+  Plasma's Baloo index the home directory from scratch each time, as on a
+  first login.
+- **How sure**: a cell whose range overlaps Domicile's is marked ≈: those
+  runs don't tell the two apart, whatever their medians say. Three runs make
+  a range, not a confidence interval: a difference only counts where the
+  ranges don't overlap.
 - **The sampler** reads every process's memory every 10 seconds, inside the
   window: a desktop with more processes pays a little more CPU for it.
 - **Order and network**: on crux every desktop's first run comes before
   any desktop's second, and so on, so the night's hours fall on each alike.
-  The sites are live, so network conditions still vary between runs. On
+  A failed boot never leaves an earlier result behind. The sites are live, so
+  network conditions still vary between runs. On
   GitHub each desktop runs on its own runner: the summary tables each
   group's CPU and says so in bold when they differ.
-- **Retries**: when Slack loses its sign-in link to its first-run screen,
-  the run gives it a new link, but that launch isn't timed: the summary
-  lists the retry, and the cell says how many runs its median stands on.
-  So does any cell with fewer runs than were asked for.
+- **Retries**: when Slack opens no client page within 90 seconds of its
+  sign-in link (it can lose the link to its first-run screen), the run gives
+  it a new link, but that launch isn't timed: the summary lists the retry,
+  and the cell says how many runs its median stands on. So does any cell
+  with fewer runs than were asked for. A client page that is still loading
+  is a slow launch, timed as it is, never retried.
 - **Tools**: each VM holds only its own desktop's screenshot tool and
   helpers, so no desktop's installed size holds another's. The rest of the
   benchmark's tools are the same on every VM.

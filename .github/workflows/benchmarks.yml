@@ -29,8 +29,10 @@ permissions:
 # One run at a time per host and ref: two on crux would share its CPU and GPU
 # and measure each other. Runs from different refs still take turns on crux,
 # as each needs both of its runners.
+# One crux run at a time from any ref: two would each hold one of crux's
+# runners and wait forever for the other. GitHub runs queue per ref.
 concurrency:
-  group: benchmarks-${{ inputs.host }}-${{ github.ref }}
+  group: benchmarks-${{ inputs.host == 'crux' && 'crux' || format('{0}-{1}', inputs.host, github.ref) }}
   cancel-in-progress: false
 
 jobs:

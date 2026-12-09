@@ -324,7 +324,7 @@ describe("what each ran on", () => {
   test("tables each group's CPU, outputs and page sizes", () => {
     const table = markdown(summarize([on("sway", "EPYC")]));
     expect(table).toContain(
-      "| sway | rest | EPYC | 1920x1080 @ 60 Hz | browser 640x1000 |",
+      "| sway | rest | EPYC | – | – | 1920x1080 @ 60 Hz | browser 640x1000 |",
     );
     expect(table).not.toContain("different CPUs");
   });
@@ -333,5 +333,61 @@ describe("what each ran on", () => {
     expect(
       markdown(summarize([on("sway", "EPYC"), on("gnome", "Xeon")])),
     ).toContain("**The runs ran on 2 different CPUs.**");
+  });
+});
+
+describe("against Domicile", () => {
+  test("marks a cell whose range overlaps Domicile's", () => {
+    const table = markdown(
+      summarize([
+        run("domicile", "rest", 4096),
+        run("sway", "rest", 4096),
+        run("gnome", "rest", 8192),
+      ]),
+    );
+    expect(table).toContain("| sway | 4 MiB (4–4) ≈ |");
+    expect(table).toContain("| gnome | 8 MiB (8–8) |");
+    expect(table).toContain("| domicile | 4 MiB (4–4) |");
+  });
+});
+
+describe("editor extensions", () => {
+  const editing = (desktop: string, extensions: string[]) => ({
+    ...run(desktop, "chat-web-and-editor", 4096),
+    extensions,
+  });
+
+  test("says nothing when every editor activated the same", () => {
+    expect(
+      markdown(
+        summarize([
+          editing("sway", ["a", "b"]),
+          editing("domicile", ["b", "a"]),
+        ]),
+      ),
+    ).not.toContain("Editor extensions differ");
+  });
+
+  test("flags editors that activated different ones", () => {
+    const table = markdown(
+      summarize([editing("sway", ["a", "b"]), editing("domicile", ["a"])]),
+    );
+    expect(table).toContain("**VSCodium activated different extensions");
+    expect(table).toContain("- domicile, chat-web-and-editor: a");
+  });
+});
+
+describe("programs", () => {
+  test("lists each group's packages and Domicile's engine build", () => {
+    const table = markdown(
+      summarize([
+        {
+          ...run("domicile", "rest", 4096),
+          binaries: ["domicile-engine-d8e9843"],
+          engineBuild: "official",
+        },
+      ]),
+    );
+    expect(table).toContain("domicile-engine-d8e9843, engine build: official");
   });
 });

@@ -1,8 +1,8 @@
 # Runs one desktop's benchmark: every workload, a fresh boot per run.
-# Usage: benchmark <desktop> <driver> <output directory> [runs] [first run]
-# With a first run, runs only from that run to `runs`: crux runs each desktop
-# one run at a time, in turn, so no desktop gets all its runs in one stretch
-# of the night.
+# Usage: benchmark <desktop> <driver> <output directory> [runs] [only run]
+# With an only run, runs that one boot of each workload and no other: crux
+# runs each desktop one run at a time, in turn, so no desktop gets all its
+# runs in one stretch of the night.
 # Writes <output directory>/<desktop>-<workload>-<run>.run.json and each
 # run's screenshots. Slack's workloads need BENCH_SLACK_WORKSPACE and
 # BENCH_SLACK_COOKIE. `domicile-overview` is Domicile under the `overview`
@@ -12,6 +12,7 @@ driver=$2
 out=$(realpath -m "$3")
 runs=${4:-3}
 first=${5:-1}
+last=${5:-$runs}
 
 workloads=(rest chat-and-web chat-web-and-editor)
 case $desktop in
@@ -45,13 +46,15 @@ fi
 # A failed run is reported at the end, so the other runs still measure.
 failed=()
 for workload in "${workloads[@]}"; do
-  for run in $(seq "$first" "$runs"); do
+  for run in $(seq "$first" "$last"); do
     name="$desktop-$workload-$run"
     # Where the VM script writes the one-time link it fetches, so the link
     # stays out of the log.
     link="$machines.link"
     echo "=== $name"
     mkdir -p "$out/$name"
+    # A result left from an earlier try must never stand in for this one.
+    rm -f "$out/$name.run.json"
     rm -rf "$machines" && mkdir -p "$machines"
     if ! env "${gpu_env[@]}" XDG_RUNTIME_DIR="$machines" BENCH_SLACK_LINK_FILE="$link" BENCH_WORKLOAD="$workload" BENCH_RUN="$run" \
       BENCH_RESULT="$out/$name.run.json" \
