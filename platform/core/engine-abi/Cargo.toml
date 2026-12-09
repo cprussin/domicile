@@ -17,7 +17,7 @@ bindgen = { version = "0.73", default-features = false, features = ["runtime"] }
 # Reads what bindgen writes, to compare two headers' items.
 proc-macro2 = "1"
 quote = "1"
-syn = { version = "2", features = ["full"] }
+syn = { version = "3", features = ["full"] }
 
 [lints]
 workspace = true
