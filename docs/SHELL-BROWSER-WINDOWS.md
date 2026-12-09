@@ -76,6 +76,14 @@ plus.addEventListener("click", () => {
   UI. The result arrives in the next list. Other windows open without you
   ([New windows](#new-windows)). A page may ask to stay before it closes
   ([Close requests](#close-requests)).
+- **`browser.restoreClosed(id)`** opens closed window `id` again, as a
+  browser's reopen closed tab does: a new window, with a new id, in the
+  profile, partition and app it was in, with its back and forward history.
+  It resolves the new id, listed next, or `undefined` for a window the engine
+  kept nothing of: one never closed or restored already, past the 25 newest,
+  private, an extension's popup window, DevTools, an Electron app's or app
+  module's window, or one that never showed a page. Manganese's `reopen`
+  uses it.
 - **`browser.openApp(url, { id, reuse })`** opens an app window, as `domicile
   open --app` does, for your own launcher. It is listed with `isApp: true` and
   `appId: id` ([New windows](#new-windows)). With an `id`, `AppReuse.Focus`
