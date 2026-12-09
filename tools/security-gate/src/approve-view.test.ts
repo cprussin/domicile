@@ -84,4 +84,25 @@ describe("describeChange", () => {
       ["  ~ t", "      + x.ts^J      − a.ts (was 1) (9)", ""].join("\n"),
     );
   });
+
+  it("marks a word that only looks the same once shown", () => {
+    const diff = wordDiff("Reads ^[ here", "Reads \u001b here");
+    expect(
+      diff.is.filter(({ changed }) => changed).map(({ text }) => text),
+    ).toEqual(["^["]);
+  });
+
+  it("says when only the spacing of a why changed", () => {
+    expect(
+      plain(
+        describeChange({
+          key: "env",
+          op: "changed",
+          title: "t",
+          was: "a b",
+          why: "a  b",
+        }),
+      ),
+    ).toContain("(only the spacing changed)");
+  });
 });

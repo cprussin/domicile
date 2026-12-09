@@ -222,7 +222,9 @@ describe("describePolicyChange", () => {
       "pkg",
       {
         after: manifest({ network: { files: { toString: 9 }, why: "w" } }),
-        before: manifest({ network: { files: { hasOwnProperty: 2 }, why: "w" } }),
+        before: manifest({
+          network: { files: { hasOwnProperty: 2 }, why: "w" },
+        }),
         path: "pkg/package.json",
       },
       [],

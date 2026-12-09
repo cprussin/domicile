@@ -128,16 +128,14 @@ export const wordDiff = (
   was: string,
   is: string,
 ): { was: MarkedWord[]; is: MarkedWord[] } => {
-  const before = shown(was)
-    .split(/\s+/u)
-    .filter((word) => word !== "");
-  const after = shown(is)
-    .split(/\s+/u)
-    .filter((word) => word !== "");
+  // Compared raw and shown after, so two words that only look alike once
+  // shown (an escape and a typed ^[) still differ.
+  const before = was.split(/\s+/u).filter((word) => word !== "");
+  const after = is.split(/\s+/u).filter((word) => word !== "");
   if (before.length * after.length > 250_000) {
     return {
-      is: after.map((text) => ({ changed: true, text })),
-      was: before.map((text) => ({ changed: true, text })),
+      is: after.map((word) => ({ changed: true, text: shown(word) })),
+      was: before.map((word) => ({ changed: true, text: shown(word) })),
     };
   }
   // at(i, j): the longest common run of before[i..] and after[j..].
@@ -158,18 +156,18 @@ export const wordDiff = (
   let j = 0;
   while (i < before.length || j < after.length) {
     if (i < before.length && j < after.length && before[i] === after[j]) {
-      wasMarked.push({ changed: false, text: before[i] ?? "" });
-      isMarked.push({ changed: false, text: after[j] ?? "" });
+      wasMarked.push({ changed: false, text: shown(before[i] ?? "") });
+      isMarked.push({ changed: false, text: shown(after[j] ?? "") });
       i += 1;
       j += 1;
     } else if (
       j >= after.length ||
       (i < before.length && at(i + 1, j) >= at(i, j + 1))
     ) {
-      wasMarked.push({ changed: true, text: before[i] ?? "" });
+      wasMarked.push({ changed: true, text: shown(before[i] ?? "") });
       i += 1;
     } else {
-      isMarked.push({ changed: true, text: after[j] ?? "" });
+      isMarked.push({ changed: true, text: shown(after[j] ?? "") });
       j += 1;
     }
   }
@@ -242,6 +240,12 @@ export const describeChange = (change: PolicyChange): string => {
       `      ${paint("31", "Was:")} ${wrappedMarked(quoted(diff.was), 11, "1;4;31")}`,
       `      ${paint("32", "Now:")} ${wrappedMarked(quoted(diff.is), 11, "1;4;32")}`,
     );
+    if (
+      change.was !== change.why &&
+      ![...diff.was, ...diff.is].some(({ changed }) => changed)
+    ) {
+      lines.push(`      ${dim("(only the spacing changed)")}`);
+    }
   } else if (change.op === "removed") {
     lines.push(
       `      ${dim("Was:")} ${wrapped(`"${shown(change.was ?? "")}"`, 11)}`,
