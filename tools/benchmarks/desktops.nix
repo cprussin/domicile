@@ -106,6 +106,9 @@ let
         type="$type''${service:+:$service}"
         if [ "$name" = bun ]; then
           type=$(grep -oE '[^ /]+\.(ts|js|mjs|cjs)( |$)' <<<"$args" | tail -1 | tr -d ' ') || true
+          # Whose: Domicile's Slack host and editor host both run main.ts.
+          app=$(grep -oE -m1 'slack|codium|vscode' <<<"$args" | head -1) || true
+          type="$type''${app:+:$app}"
         fi
         [ -n "$pss" ] && printf '%s\t%s\n' "$pss" "$name''${type:+[$type]}"
       done |
@@ -342,14 +345,17 @@ let
 
   # Hyprland's default dwindle layout gives the first window half the screen
   # and stacks the rest, where the other desktops give each app an equal
-  # column: this floats each window into an equal column of the 1920x1080
-  # output, through Hyprland's Lua API (`hl.dsp.window.*`, 0.55 and on),
-  # then answers each window's place, as the GNOME and Plasma helpers do.
+  # column: this floats each window into the equal column its default
+  # gaps and borders would give it tiled (the example config's gaps_out 20,
+  # gaps_in 5, border_size 2: 20 px from the screen's edges, 10 between
+  # columns, a 2 px border drawn around each window), through Hyprland's
+  # Lua API (`hl.dsp.window.*`, 0.55 and on), then answers each window's
+  # place, as the GNOME and Plasma helpers do.
   hyprlandArrange = pkgs.writeShellApplication {
     name = "bench-hyprland-arrange";
     runtimeInputs = [ pkgs.hyprland pkgs.jq pkgs.coreutils ];
     text = ''
-      hyprctl --instance 0 eval 'local windows = {}; for _, w in ipairs(hl.get_windows()) do if w.mapped and not w.hidden then table.insert(windows, w) end end; local width = math.floor(1920 / #windows); for i, w in ipairs(windows) do hl.dispatch(hl.dsp.window.float({ action = "enable", window = w })); hl.dispatch(hl.dsp.window.resize({ x = width, y = 1080, window = w })); hl.dispatch(hl.dsp.window.move({ x = (i - 1) * width, y = 0, window = w })) end' >&2
+      hyprctl --instance 0 eval 'local windows = {}; for _, w in ipairs(hl.get_windows()) do if w.mapped and not w.hidden then table.insert(windows, w) end end; local outer, inner, border = 20, 5, 2; local column = (1920 - 2 * outer - (#windows - 1) * 2 * inner) / #windows; for i, w in ipairs(windows) do hl.dispatch(hl.dsp.window.float({ action = "enable", window = w })); hl.dispatch(hl.dsp.window.resize({ x = math.floor(column - 2 * border), y = 1080 - 2 * outer - 2 * border, window = w })); hl.dispatch(hl.dsp.window.move({ x = math.floor(outer + (i - 1) * (column + 2 * inner) + border), y = outer + border, window = w })) end' >&2
       sleep 2
       clients=$(hyprctl --instance 0 clients -j)
       # The Lua said nothing back if it failed: every window must be floated.
@@ -597,6 +603,11 @@ let
           let
             config = pkgs.writeText "domicile.json" (builtins.toJSON {
               electron.apps = [ "slack.desktop" "codium.desktop" ];
+              # Light, as every other desktop here is by default: Domicile's
+              # default is dark, which pages follow (prefers-color-scheme),
+              # and a dark page is other CSS and images than a light one.
+              # The run records each page's scheme and compares them.
+              theme.mode = "light";
               # The browser does what stock Chromium does with its pages: no
               # ad, tracker or cookie-banner lists fetched or applied, and
               # none of the protections Chromium lacks. Those it has by
@@ -647,6 +658,9 @@ let
       compositor = "bin/sway";
       # The compositor itself, not a helper whose name starts the same.
       drawers = [ "bin/sway( |$)" ];
+      # The desktop's own parts besides the compositor, which must live
+      # through the window as the compositor must.
+      parts = [ "swaybar( |$)" ];
       apps = ownApps;
       screenshot = [ "grim" ];
       tools = [ pkgs.grim ];
@@ -716,6 +730,7 @@ let
       compositor = "kwin_wayland";
       # The compositor itself, not a helper whose name starts the same.
       drawers = [ "kwin_wayland( |$)" ];
+      parts = [ "plasmashell( |$)" ];
       apps = ownApps;
       # KWin lets only Spectacle read the screen. Background, no notification.
       screenshot = [ "spectacle" "-b" "-n" "-f" "-o" ];
@@ -873,7 +888,7 @@ let
     qemu.package = lib.mkIf gpu pkgs.qemu_kvm;
     nodes.machine = machine gpu name desktop;
     testScript = builtins.replaceStrings [ "@DESKTOP@" ] [
-      (builtins.toJSON ({ inherit gpu name pages; inherit (desktop) compositor screenshot; focusBrowser = desktop.focusBrowser or null; arrange = desktop.arrange or null; ready = desktop.ready or null; engineBuild = if name == "domicile" || lib.hasPrefix "domicile-" name then engineBuild else null; launch = desktop.launch or [ ]; keyLag = desktop.keyLag or true; drawers = desktop.drawers or (lib.optional (desktop.compositor != null) desktop.compositor); } // desktop.apps))
+      (builtins.toJSON ({ inherit gpu name pages; inherit (desktop) compositor screenshot; focusBrowser = desktop.focusBrowser or null; arrange = desktop.arrange or null; ready = desktop.ready or null; engineBuild = if name == "domicile" || lib.hasPrefix "domicile-" name then engineBuild else null; launch = desktop.launch or [ ]; parts = desktop.parts or [ ]; keyLag = desktop.keyLag or true; drawers = desktop.drawers or (lib.optional (desktop.compositor != null) desktop.compositor); } // desktop.apps))
     ] (builtins.readFile ./vm/benchmark.py);
   }).driver;
 

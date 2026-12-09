@@ -658,7 +658,7 @@ describe("Electron host warnings", () => {
       },
     ]);
     const reasons = unpublishable(rows).join("\n");
-    expect(reasons).toContain("Domicile said a page stalled");
+    expect(reasons).toContain("A desktop said a page stalled");
     expect(reasons).toContain("weren't the standard");
     expect(reasons).toContain(
       "sway chat-web-and-editor slack: 1 against Domicile's 0",
@@ -667,6 +667,42 @@ describe("Electron host warnings", () => {
       "different number of Node services on different desktops (1 / 2)",
     );
     expect(markdown(rows)).toContain("### Stalls and restarts");
+  });
+
+  test("calls a dark page, or one whose scheme wasn't recorded, unpublishable", () => {
+    const light = { browser: false, slack: false };
+    const reasons = (dark: Record<string, boolean> | undefined) =>
+      unpublishable(
+        summarize([
+          { ...run("domicile", "chat-and-web", 4096), dark: light },
+          {
+            ...run("sway", "chat-and-web", 4096),
+            ...(dark === undefined ? {} : { dark }),
+          },
+        ]),
+      ).join("\n");
+    expect(reasons(light)).not.toContain("drawn dark");
+    expect(reasons({ ...light, browser: true })).toContain(
+      "sway chat-and-web: browser)",
+    );
+    expect(reasons(undefined)).toContain("browser (unrecorded)");
+  });
+
+  test("counts each editor helper, not each kind once", () => {
+    const helpers = (tsservers: number) => ({
+      ...run("sway", "chat-web-and-editor", 4096),
+      editorProcesses: [
+        ...Array.from({ length: tsservers }, () => "codium tsserver.js"),
+        "codium typingsInstaller.js",
+      ],
+    });
+    const rows = summarize([
+      { ...helpers(2), desktop: "domicile" },
+      helpers(1),
+    ]);
+    expect(unpublishable(rows).join("\n")).toContain(
+      "tsserver.js, tsserver.js, typingsInstaller.js",
+    );
   });
 
   test("calls steal before the window unpublishable", () => {

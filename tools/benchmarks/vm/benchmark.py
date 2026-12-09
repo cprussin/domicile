@@ -157,12 +157,20 @@ UP_TICKS: dict[str, int] = {}
 BROWSERS: dict[str, str] = {}
 # Each app's shown page's running CSS and Web Animations, which redraw it.
 ANIMATIONS: dict[str, int] = {}
+# Whether each app's shown page is drawn dark (prefers-color-scheme): a dark
+# page is other CSS and images than a light one.
+DARK: dict[str, bool] = {}
 # A desktop's own word that a page stalled or a part restarted, from its
-# log: Domicile's (engine patches 0237, 0248, 0255, 0314; the launcher's
-# restart line) and start-hyprland's, which restarts a Hyprland that crashed.
+# log: Domicile's (the engine's patches 0237, 0248, 0255, logged at ERROR,
+# the level the engine starts at; the launcher's restart line) and
+# start-hyprland's, which restarts a Hyprland that crashed. Then any
+# program's crash on any desktop, from the journal: systemd-coredump's line
+# for each core dumped (KWin's wrapper and Plasma's units restart theirs),
+# and KCrash's, which KDE programs log as they crash.
 STALLS = (
-    "grep -aE \"domicile: (dropped |an observer dropped |frame sink |compositor |viz's begin frame timer)"
-    "|starting the .* again|Hyprland exit not-cleanly\" /tmp/desktop.log 2>/dev/null"
+    "{ grep -aE \"domicile: (dropped |an observer dropped |frame sink |compositor )"
+    "|starting the .* again|Hyprland exit not-cleanly\" /tmp/desktop.log 2>/dev/null;"
+    " journalctl -b -o cat | grep -aE 'dumped core|KCrash: Application'; }"
     " | sed 's,magic-login/[^ ]*,magic-login/…,' | cut -c1-300 | sort -u | head -50 || true"
 )
 # How many animation frame callbacks a shown page runs in a second: a page
@@ -266,7 +274,8 @@ def slack_clients():
     clients = pages(DESKTOP["slackDevtoolsPort"], lambda url: "app.slack.com/client" in url)
     # The one on screen first: Slack may keep another page at the address.
     shown = [target for target in clients if loaded(target)]
-    return sorted(shown, key=lambda target: evaluate(target, "document.visibilityState") != "visible")
+    # One that navigates away as it's asked counts as not on screen.
+    return sorted(shown, key=lambda target: not loaded(target, "document.visibilityState === 'visible'"))
 
 
 def start_slack():
@@ -732,7 +741,8 @@ def survivors():
     """The processes that must live through the window, by role: each
     DevTools port's browser (Chromium's, Slack's, VSCodium's main process;
     Domicile's engine), every GPU process, the apps' Node side, the
-    desktop's drawers and its compositor. A crash in the window would
+    desktop's drawers, its other parts (sway's bar, Plasma's shell) and
+    its compositor. A crash in the window would
     otherwise leave less work measured."""
     roles: dict[str, list[str]] = {}
     ports = {DESKTOP[f"{app}DevtoolsPort"] for app in WORKLOADS[WORKLOAD]}
@@ -753,6 +763,7 @@ def survivors():
             "|domicile open --electron",
         ),
         *((drawer, drawer) for drawer in DESKTOP["drawers"]),
+        *((part, part) for part in DESKTOP["parts"]),
         *([("compositor", DESKTOP["compositor"])] if DESKTOP["compositor"] is not None else []),
     ]
     for role, pattern in patterns:
@@ -848,6 +859,7 @@ def what_shows():
             raise RuntimeError(f"{app}'s page is {visibility}, not on screen")
         VIEWPORTS[app] = [width, height, ratio]
         ANIMATIONS[app] = evaluate(target, SHOWING)[1]
+        DARK[app] = evaluate(target, "matchMedia('(prefers-color-scheme: dark)').matches")
         port = DESKTOP[f"{app}DevtoolsPort"]
         version = json.loads(machine.succeed(f"curl -sf http://127.0.0.1:{port}/json/version"))
         BROWSERS[app] = version.get("Browser", "unknown")
@@ -1093,9 +1105,6 @@ try:
             arrange()
         if WORKLOADS[WORKLOAD]:
             machine.sleep(SETTLE_SECONDS)
-        if WORKLOAD == "rest":
-            # Everything the VM has: the desktop and the same apps on each.
-            MEASURED["storeMib"] = int(machine.succeed("du -sm /nix/store").split()[0])
         if WORKLOAD == "chat-and-web":
             # Before the window, so its work isn't measured.
             smoothness()
@@ -1120,7 +1129,14 @@ try:
         # it's Spectacle, a whole app.
         machine.sleep(SCREENSHOT_SETTLE_SECONDS)
         samples, threads = measure()
+        # The biggest programs as the window ended, before the end
+        # screenshot's own work.
+        top = json.loads(machine.succeed("bench-top"))
         screenshot(f"{DESKTOP['name']}-{WORKLOAD}-{RUN}-end")
+        if WORKLOAD == "rest":
+            # Everything the VM has: the desktop and the same apps on each.
+            # After the window: the scan fills the kernel's caches.
+            MEASURED["storeMib"] = int(machine.succeed("du -sm /nix/store").split()[0])
         result = {
             "cores": int(machine.succeed("nproc").strip()),
             # What ran it and when: runs of different desktops are compared
@@ -1157,6 +1173,7 @@ try:
             "upTicks": UP_TICKS,
             "browsers": BROWSERS,
             "animations": ANIMATIONS,
+            "dark": DARK,
             # Domicile's word that a page stalled or a part restarted.
             "stalls": machine.succeed(STALLS).splitlines(),
             # The run's own timings, which the environment can change.
@@ -1174,7 +1191,7 @@ try:
             "run": RUN,
             "samples": samples,
             "threads": threads,
-            "top": json.loads(machine.succeed("bench-top")),
+            "top": top,
             "workload": WORKLOAD,
         }
         with open(RESULT, "w") as file:

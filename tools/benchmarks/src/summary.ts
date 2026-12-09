@@ -40,6 +40,8 @@ const runSchema = z.object({
   cores: z.number().int().positive(),
   /** The CPU the VM saw, and when the run ended. */
   cpu: z.string().optional(),
+  /** Whether each app's shown page was drawn dark (prefers-color-scheme). */
+  dark: z.record(z.string(), z.boolean()).optional(),
   desktop: z.string(),
   /** On a GPU run, whether each process that draws the desktop made a 3D
    * context on the card, and every process that made one. */
@@ -253,7 +255,10 @@ export type Row = {
   browsers: Record<string, string>;
   /** Each app's most running animations in any run. */
   animations: Record<string, number>;
-  /** Domicile's stall and restart lines, by run. */
+  /** Each app whose shown page was drawn dark, or whose scheme wasn't
+   * recorded, in any run. */
+  darkPages: string[];
+  /** The stall, restart and crash lines, by run. */
   stalls: string[];
   /** Each distinct run timing its runs had. */
   settings: string[];
@@ -573,13 +578,24 @@ export const summarize = (runs: readonly Run[]): Row[] =>
         ),
         attempts: [
           ...new Set(group.flatMap((run) => run.attempt ?? [])),
-        ].toSorted(),
+        ].toSorted((a, b) => a - b),
         binaries: [
           ...new Set(group.flatMap((run) => run.binaries ?? [])),
         ].toSorted(),
         browsers: first.browsers ?? {},
         clocksources: [
           ...new Set(group.flatMap((run) => run.clocksource ?? [])),
+        ].toSorted(),
+        darkPages: [
+          ...new Set(
+            group.flatMap((run) =>
+              workloadApps(run.workload).flatMap((app) =>
+                run.dark?.[app] === false
+                  ? []
+                  : [run.dark?.[app] === true ? app : `${app} (unrecorded)`],
+              ),
+            ),
+          ),
         ].toSorted(),
         editorProcesses: first.editorProcesses ?? [],
         engineBuilds: [
@@ -659,7 +675,7 @@ export const summarize = (runs: readonly Run[]): Row[] =>
         viewports: first.viewports ?? {},
         workflowRuns: [
           ...new Set(group.flatMap((run) => run.workflowRun ?? [])),
-        ].toSorted(),
+        ].toSorted((a, b) => a - b),
         ...stealSpread(measured.map((m) => m.stealPercent)),
         ...threadMedians(group),
         usedMib: spread(measured.map((m) => m.usedMib)),
@@ -917,16 +933,16 @@ const KEYS = 20;
  * differ by design and aren't compared.
  */
 export const editorHelpers = (processes: readonly string[]): string[] =>
-  [
-    ...new Set(
-      processes.flatMap((line) => {
-        const script = line.split(" ")[1];
-        return script !== undefined && /server|installer/i.test(script)
-          ? [script]
-          : [];
-      }),
-    ),
-  ].toSorted();
+  // Every one, not each kind once: VSCodium runs two tsservers (syntax and
+  // semantic), and one missing is less work.
+  processes
+    .flatMap((line) => {
+      const script = line.split(" ")[1];
+      return script !== undefined && /server|installer/i.test(script)
+        ? [script]
+        : [];
+    })
+    .toSorted();
 
 /**
  * The editor's processes on each desktop, in its first run: its extension
@@ -949,7 +965,7 @@ const editorProcesses = (rows: readonly Row[]): string[] => {
       ];
 };
 
-/** Every stall or restart line Domicile said, by desktop and workload. */
+/** Every stall, restart or crash line, by desktop and workload. */
 const stalls = (rows: readonly Row[]): string[] => {
   const said = rows.flatMap((row) =>
     row.stalls.map((line) => `- ${row.desktop}, ${row.workload}, ${line}`),
@@ -1156,6 +1172,7 @@ export const unpublishable = (
   const varied = rows.filter((row) => row.setupVaries.length > 0);
   const stolen = rows.filter((row) => row.stealWorst > STEAL_LIMIT);
   const stalled = rows.filter((row) => row.stalls.length > 0);
+  const dark = rows.filter((row) => row.darkPages.length > 0);
   const settings = new Set(rows.flatMap((row) => row.settings));
   const animated = rows.flatMap((row) => {
     const domicile = rows.find(
@@ -1198,7 +1215,12 @@ export const unpublishable = (
       : []),
     ...(stalled.length > 0
       ? [
-          `Domicile said a page stalled or a part of it restarted (${stalled.map((row) => `${row.desktop} ${row.workload}`).join(", ")}). See Stalls and restarts.`,
+          `A desktop said a page stalled, or a part of it restarted, or a program crashed (${stalled.map((row) => `${row.desktop} ${row.workload}`).join(", ")}). See Stalls and restarts.`,
+        ]
+      : []),
+    ...(dark.length > 0
+      ? [
+          `A page was drawn dark, or its scheme wasn't recorded (${dark.map((row) => `${row.desktop} ${row.workload}: ${row.darkPages.join(", ")}`).join("; ")}): a dark page is other CSS and images than the others' light ones.`,
         ]
       : []),
     ...(settings.size !== 1 || !settings.has(STANDARD_SETTINGS)

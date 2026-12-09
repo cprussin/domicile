@@ -19,17 +19,22 @@ crux's runners so no other CI shares the machine.
 `hyprland`, `gnome` and `plasma`, each as its NixOS module sets it up. First-run
 screens (GNOME's tour, Plasma's welcome, Hyprland's welcome app and its
 warning bar, by giving it its own example config) are left out. Hyprland's
-example config draws 2-pixel window borders, which stay: its pages are that
+example config's gaps and 2-pixel window borders stay: its pages are that
 much smaller, as other desktops' are by their title bars. GNOME and Plasma never
 dim, blank or lock the idle screen, as the others don't. Otherwise each
 desktop runs on its defaults, except where "What differs, and why" below
 says the run changes a browser setting so that two browsers do the same
 work. Manganese's defaults stay on, though they cost it something the
 others mostly don't pay: its clock shows seconds, as sway's default bar
-does, and its wallpaper changes every minute. Its night light is the one
-shell default turned off, as GNOME's and Plasma's are by default: on its
-default schedule it would tint the screen on some runs and not others, by
-the hour each falls in.
+does, and its wallpaper changes every minute, a photo it downloads each
+time (in `networkMib`, and in its CPU). Two of Domicile's defaults are
+changed. Its theme is light, as every other desktop's is by default:
+Domicile's default is dark, and pages follow it (`prefers-color-scheme`),
+so they would load other CSS and images than on the other desktops. The
+run records each app page's scheme, and a dark one, on any desktop, makes
+the results not ones to publish. Its night light is off, as GNOME's and
+Plasma's are by default: on its default schedule it would tint the screen
+on some runs and not others, by the hour each falls in.
 
 ## Workloads
 
@@ -53,7 +58,8 @@ window with the pages as its tabs, beside Slack and the editor. sway tiles
 them in equal columns as they open; GNOME and Plasma would open them at the
 apps' own sizes, overlapping (a covered window isn't drawn), and Hyprland's
 dwindle layout gives the first half the screen, so the run lays them out in
-equal columns over the work area (`bench-gnome-arrange`,
+equal columns over the work area (Hyprland's inset by its default gaps and
+borders, as it would tile them; `bench-gnome-arrange`,
 `bench-plasma-arrange`, `bench-hyprland-arrange`) once all have started, and
 fails unless they are. The browser shows the same page
 on every desktop, a still one (Hacker News), and the run fails if it doesn't:
@@ -78,12 +84,18 @@ editor side by side. The log prints the resulting `get-tree`.
   process's exited children (`(exited children)`) and the kernel's interrupts
   (`(kernel)/irq`, `(kernel)/softirq`) count too, so a program run every few
   seconds still shows. The summary tables the 15 threads with the highest
-  median over each group's runs.
+  median over each group's runs. That table is a breakdown, not a measure:
+  a thread that ends in the window loses its CPU from it (Chromium's
+  thread pool lets idle workers go), and a process that ends in the window
+  adds its whole life to its parent's `(exited children)`. The CPU measure
+  itself comes from the system's own ticks, which miss nothing.
 - The apps load live pages, so the network adds variance, and Slack's
   workspace is live too: each run signs in a new session, so later runs
   may load a little more history or notices than earlier ones. The bytes eth0
   received and sent over the window are a measure of their own
-  (`networkMib`), so a desktop whose apps talk more shows it.
+  (`networkMib`), so a desktop whose apps talk more shows it. It holds the
+  desktop's own traffic too: manganese's wallpaper downloads a photo
+  every minute.
 - Which apps' pages have the keyboard, before and after the window
   (`focus`): a focused page blinks a caret and draws focus rings.
 - Memory's peak and its growth from the window's first sample to its last,
@@ -125,15 +137,17 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   compositor hands it over, Domicile's engine with the kernel's stamp. It is
   the input half of the path: Domicile's engine reads the keyboard itself,
   while elsewhere the compositor hands each key to the app.
-- **Installed size** (rest): `du` of the VM's Nix store: the desktop, the
+- **Installed size** (rest): `du` of the VM's Nix store, read after the
+  window (the scan fills the kernel's caches): the desktop, the
   benchmark's own tools (see Tools below), and the apps. Elsewhere those
   are stock Chromium, Slack and VSCodium. Domicile's store holds Slack and
   VSCodium without the Electron they bundle (`lib.withoutElectron`) and no
   Chromium, since its engine is the browser and runs both apps: a Domicile
   user who installs `pkgs.slack` as it is gets Slack's Electron too.
 - **Biggest programs**: the 12 holding the most memory (PSS), read once
-  after the window, each by its median over the group's runs, Chromium's processes by type (and a
-  utility process by its service), bun's by the script they run.
+  as the window ends, before the end screenshot, each by its median over
+  the group's runs, Chromium's processes by type (and a utility process by
+  its service), bun's by the script they run and the app it runs it for.
 - **GPU busy** (on a GPU): QEMU's share of the card each second over the
   window, averaged, from crux's `gpu-usage` service (see below).
 
@@ -193,7 +207,9 @@ still differs, and which way it leans:
   so it runs none of those experiments either.
 - **Flags**: each app runs with what its own package gives it. Domicile's
   engine also turns on `DrawQuadSplitLimit` (it cuts the shell's background
-  out from under windows) and turns off `V8Flag_scavenger_direct_old_allocation`
+  out from under windows) and `LibinputHandleTouchpad` and
+  `LibinputHandleMouse` (it reads input devices itself; they change only
+  how input arrives), and turns off `V8Flag_scavenger_direct_old_allocation`
   (`platform/core/launch/src/spawn.rs`), which only the field-trial testing
   config turns on, so it is off in stock Chromium too. Elsewhere
   the run adds `--password-store=basic`, a profile directory of its own and
@@ -220,7 +236,10 @@ still differs, and which way it leans:
   past leaves no line. The summary lists the editor's processes on each
   desktop (its extension host and any helper an extension started), and
   calls the results not ones to publish if the extensions' helpers
-  (language servers and the like, by script) differ between desktops.
+  (language servers and the like, by script, each one counted: VSCodium
+  runs two tsservers) differ between desktops. Slack's processes aren't
+  compared this way: its host's warnings and the after-window checks
+  cover it.
   Two failures the host logs only at debug, so the run doesn't see them:
   a `BaseWindow`'s or an `ImageView`'s blank page not loading, which
   happens when the app closes the window before it loads. The editor's
@@ -365,13 +384,16 @@ still differs, and which way it leans:
   run at least 10 animation frame callbacks in a second, on every desktop:
   a page whose compositor stopped sending it frames runs none. Domicile's
   engine also says when a page's frames stall and its launcher when it
-  restarts a part (the engine's patches 0237, 0248, 0255, 0314; "starting
-  the ... again"), as start-hyprland does when it restarts a Hyprland
-  that crashed; the run records those lines from the desktop's log, and
-  any one makes the results not ones to publish. Hyprland is started by
+  restarts a part (the engine's patches 0237, 0248, 0255, logged at the
+  error level the engine runs at; patch 0314's lines are warnings, which
+  it doesn't log; "starting the ... again"), as start-hyprland does when
+  it restarts a Hyprland that crashed. Hyprland is started by
   start-hyprland, as Hyprland asks: started bare it draws a red warning
-  for its first 15 seconds. The other desktops have no such watchdog, and
-  a crash of theirs fails the run. Each shown page's running
+  for its first 15 seconds. Other desktops restart their parts too (KWin's
+  wrapper restarts KWin, systemd restarts plasmashell), so the run also
+  records every core the journal says a program dumped, on every desktop,
+  and every crash KDE's KCrash logs. Any of those lines makes the results
+  not ones to publish. Each shown page's running
   animations are recorded too, and a count that differs from Domicile's
   for the same app makes them not ones to publish.
 - **After the window** the run checks, on every desktop alike, that every
@@ -381,8 +403,10 @@ still differs, and which way it leans:
   screen, and on Domicile the shell's too; that the processes holding each
   DevTools port (on Domicile, the engine, at rest too), every GPU process,
   the apps' Node side (Electron's Node services elsewhere, Domicile's
-  Electron hosts and their utility processes), the desktop's drawers and
-  its compositor all have the same PIDs as before it; and on a GPU run that
+  Electron hosts and their utility processes), the desktop's drawers, its
+  other parts (sway's bar, Plasma's shell; GNOME's is its compositor,
+  Domicile's the shell page above) and its compositor all have the same
+  PIDs as before it; and on a GPU run that
   each app's browser draws with what it did before. Anything else fails the
   run, so a crash or restart in the window can't leave less work measured.
 - **DevTools**: the run reads pages over DevTools, one server in Domicile's
@@ -413,7 +437,9 @@ still differs, and which way it leans:
   any desktop's second, and each round's order is a row of a Williams
   design (a balanced Latin square), so no desktop always runs first or
   last, and none always follows the same one: with 6 desktops, over 6
-  rounds each follows every other once (5 rounds come one short of that).
+  rounds each follows every other once within a round (5 rounds come one
+  short of that; the last of one round and the first of the next aren't
+  balanced).
   A failed boot never leaves an earlier result behind. The sites are live, so
   network conditions still vary between runs. On
   GitHub each desktop runs on its own runner: the summary tables each
