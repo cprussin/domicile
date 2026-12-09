@@ -9,7 +9,9 @@ on:
     inputs:
       runs:
         description: Boots per desktop and workload
-        default: "3"
+        # 5: below it, a gap between two desktops' ranges can be chance
+        # (see tools/benchmarks/README.md, "How sure").
+        default: "5"
       host:
         description: >-
           github: GitHub's runners, every desktop drawn in software. crux: one
@@ -42,7 +44,7 @@ jobs:
     # The Slack bench account's cookie lives in the main-only environment,
     # out of reach of any branch's workflow.
     environment: publish
-    # 3 workloads x 3 boots x ~10 minutes, plus building the VM.
+    # 3 workloads x 5 boots x ~10 minutes, plus building the VM.
     timeout-minutes: 300
     strategy:
       fail-fast: false
@@ -113,8 +115,8 @@ jobs:
     # requests need approval, and this workflow is started by hand anyway.
     runs-on: [self-hosted, crux]
     environment: publish
-    # 6 desktops x ~90 minutes.
-    timeout-minutes: 720
+    # 6 desktops x 5 rounds x ~33 minutes (3 workloads), plus builds.
+    timeout-minutes: 1200
     permissions:
       contents: read
       actions: read
@@ -165,8 +167,13 @@ jobs:
           # Every desktop's first run, then every desktop's second, and so
           # on: the night's hours and the network's moods fall on each
           # desktop alike, not on one desktop's block of runs.
+          # Each round starts one desktop later than the last, so no desktop
+          # always runs first or last.
+          count=${#desktops[@]}
           for run in $(seq "$RUNS"); do
-            for desktop in "${desktops[@]}"; do
+            for offset in $(seq 0 $((count - 1))); do
+              desktop=${desktops[$(((run - 1 + offset) % count))]}
+              echo "=== round $run, place $((offset + 1)) of $count: $desktop"
               if ! nix run .#benchmarks.run -- "$desktop" "./driver-$desktop" "results/$desktop" "$RUNS" "$run"; then
                 failed+=("$desktop run $run")
               fi
@@ -193,7 +200,7 @@ jobs:
   hold:
     if: inputs.host == 'crux'
     runs-on: [self-hosted, crux]
-    timeout-minutes: 780
+    timeout-minutes: 1260
     permissions:
       contents: read
       actions: read

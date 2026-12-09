@@ -264,13 +264,14 @@ let
           });
           windows.length' >/dev/null
       # Where the windows ended up, once their clients took the new sizes:
-      # the run checks none overlaps another or leaves the screen.
+      # the run checks none overlaps another or leaves the screen. Eval
+      # answers its value as JSON already.
       sleep 2
       reply=$(gdbus call --session --dest org.gnome.Shell \
         --object-path /org/gnome/Shell --method org.gnome.Shell.Eval '
-          JSON.stringify(global.display.list_all_windows()
+          global.display.list_all_windows()
             .filter((w) => w.get_window_type() === 0)
-            .map((w) => { const r = w.get_frame_rect(); return [r.x, r.y, r.width, r.height]; }))')
+            .map((w) => { const r = w.get_frame_rect(); return [r.x, r.y, r.width, r.height]; })')
       case "$reply" in
         "(true, '"*) printf '%s\n' "$reply" | sed -E "s/^\(true, '(.*)'\)$/\1/" ;;
         *) echo "Shell gave no window places: $reply" >&2; exit 1 ;;
@@ -719,6 +720,15 @@ let
       uid = 1000;
       extraGroups = [ "video" "input" ];
     };
+    # The same scheduling limits on every VM: Domicile's NixOS module grants
+    # its `domicile` group nice -10 and realtime priority 8, so the threads
+    # that draw frames can raise themselves without rtkit, and Chromium and
+    # Electron ask for the same raises on every desktop. Granted to the user
+    # here, they're granted to every desktop's apps alike.
+    security.pam.loginLimits = [
+      { domain = "alice"; type = "-"; item = "nice"; value = -10; }
+      { domain = "alice"; type = "-"; item = "rtprio"; value = 8; }
+    ];
     environment.systemPackages = [
       sample
       top

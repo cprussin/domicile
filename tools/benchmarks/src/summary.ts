@@ -127,12 +127,13 @@ const MEASURES: Readonly<
   },
   slackLaunchSeconds: {
     note: WARM_ENGINE,
-    title: "Slack: start to signed in",
+    title: "Slack: start to its signed-in client page loaded",
     unit: " s",
   },
   storeMib: {
     note: "Every store also holds the benchmark's own tools. Domicile's holds Slack and VSCodium without the Electron they bundle (`lib.withoutElectron`), and no Chromium: its engine is the browser and runs both apps. The others hold stock Chromium, Slack and VSCodium.",
-    title: "Installed size (the VM's whole Nix store)",
+    title:
+      "Installed size (the VM's whole Nix store; Domicile's Slack and VSCodium without their Electron)",
     unit: " MiB",
   },
 };
@@ -671,6 +672,31 @@ const editorExtensions = (rows: readonly Row[]): string[] => {
   ];
 };
 
+/** Fewer runs than this, and a gap between two ranges can be chance. */
+const ENOUGH_RUNS = 5;
+
+/**
+ * A warning when the groups have too few runs for a gap between ranges to
+ * mean much: with n runs each, two alike desktops' ranges miss each other
+ * by chance 2 / C(2n, n) of the time, 1 in 10 at 3 runs, 1 in 126 at 5.
+ */
+const chance = (rows: readonly Row[], expected?: number): string[] => {
+  const runs = Math.min(
+    ...rows.map((row) => row.runs),
+    expected ?? Number.POSITIVE_INFINITY,
+  );
+  if (runs >= ENOUGH_RUNS) {
+    return [];
+  }
+  let ways = 1;
+  for (let k = 1; k <= runs; k++) {
+    ways = (ways * (runs + k)) / k;
+  }
+  return [
+    `**Too few runs to call a difference: with ${String(runs)} run${runs === 1 ? "" : "s"} each, two desktops that are alike still show ranges that don't meet ${runs <= 1 ? "every time" : `1 time in ${String(Math.round(ways / 2))}`}. Publish from ${String(ENOUGH_RUNS)} runs or more.**`,
+  ];
+};
+
 /** Every retry any run made, so none is hidden in a median. */
 const retries = (rows: readonly Row[]): string[] => {
   const made = rows.flatMap((row) =>
@@ -699,6 +725,7 @@ export const markdown = (rows: readonly Row[], expected?: number): string => {
   ) => table(rows, title, value, unit, note, expected);
   return [
     "Each cell is the median run, then the lowest and highest run. ≈: the cell's range overlaps Domicile's in the same workload, so its runs don't tell the two apart.",
+    ...chance(rows, expected),
     ...retries(rows),
     ...editorExtensions(rows),
     tabled("Memory in use (whole VM)", (row) => row.usedMib, " MiB"),

@@ -5,7 +5,7 @@ identical NixOS VM.
 
 ```sh
 nix build .#benchmarks.drivers.sway -o driver
-nix run .#benchmarks.run -- sway ./driver results 3
+nix run .#benchmarks.run -- sway ./driver results 5
 bun tools/benchmarks/src/main.ts results
 ```
 
@@ -93,7 +93,8 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
 - **Smoothness and input lag** (chat-and-web, before the window): on the
   browser page that shows with the keyboard, a box animates for 10 seconds;
   the frame rate and frames over 25 ms (per 10 s) come from its
-  `requestAnimationFrame` times. Then QEMU presses Shift 20 times, and each
+  `requestAnimationFrame` times. Then QEMU presses A 20 times (a letter: Shift pressed five times turns on
+  sticky keys on some desktops), and each
   is timed from the kernel's stamp, read with `evtest`, to the end of the
   page's next frame callback after it answered: the median and 95th
   percentile. Compositing and scanout after that callback aren't in it. The
@@ -147,7 +148,10 @@ still differs, and which way it leans:
   `--optimization-guide-performance-class=8`. Without it, Chromium starts
   the service about 3 minutes in, inside the measured window. Slack and
   VSCodium's Electron have no such service.
-- **Flags**: each app runs with what its own package gives it. Elsewhere
+- **Flags**: each app runs with what its own package gives it. Domicile's
+  engine also turns on `DrawQuadSplitLimit` (it cuts the shell's background
+  out from under windows) and turns off `V8Flag_scavenger_direct_old_allocation`
+  (`platform/core/launch/src/spawn.rs`), which stock Chromium doesn't. Elsewhere
   the run adds `--password-store=basic`, a profile directory of its own and
   a DevTools port to Chromium, Slack and VSCodium, and nixpkgs' wrappers add
   their Wayland flags. On Domicile, the engine has its own flags
@@ -159,7 +163,8 @@ still differs, and which way it leans:
   every desktop: the summary flags, in bold, any desktop whose VSCodium
   activated different extensions.
 - **Engine builds**: Domicile's engine is its official build, optimized
-  with PGO as Chrome ships (a GPU run refuses the checked build); nixpkgs
+  with PGO as Chrome ships (a GPU run refuses the checked build, as the pin
+  files name it: `engineBuild` in desktops.nix); nixpkgs
   builds Chromium without PGO. Slack and VSCodium bundle Electron's own
   builds. Each run records every program's package and the engine build.
 - **Browser identity**: Domicile's engine tells sites it is Google Chrome
@@ -169,11 +174,14 @@ still differs, and which way it leans:
   Chromium than nixpkgs' (see `platform/core/engine/CHROMIUM_VERSION`), and
   Slack and VSCodium run on it, while elsewhere they run on the Electron
   they bundle.
-- **Scheduling**: Domicile's engine and compositor ask for nice -8 on the
-  threads that draw and present frames (SCHED_RR only for audio), which its
-  `domicile` group allows (`distro/nix/nixos.nix`). The others have their
-  own: KWin holds `cap_sys_nice`, Hyprland asks rtkit for SCHED_RR, and
-  GNOME's NixOS module turns rtkit on.
+- **Scheduling**: the benchmark's user gets the same limits on every VM,
+  nice -10 and realtime priority 8, which Domicile's NixOS module grants its
+  `domicile` group: Domicile's engine and compositor raise the threads that
+  draw and present frames to nice -8 (its DRM thread and audio threads to
+  SCHED_RR), and stock Chromium and Electron ask for the same nice raises,
+  which the limits now grant them too. The desktops' own grants stay: KWin
+  holds `cap_sys_nice`, Hyprland asks rtkit for SCHED_RR, GNOME turns rtkit
+  on.
 - **Layout**: sway, manganese, GNOME and Plasma (laid out by the run) give
   the three apps equal columns; Hyprland's default dwindle layout gives the
   first half the screen and stacks the other two. On GNOME and Plasma the run
@@ -190,13 +198,20 @@ still differs, and which way it leans:
   Plasma's Baloo index the home directory from scratch each time, as on a
   first login.
 - **How sure**: a cell whose range overlaps Domicile's is marked ≈: those
-  runs don't tell the two apart, whatever their medians say. Three runs make
-  a range, not a confidence interval: a difference only counts where the
-  ranges don't overlap.
+  runs don't tell the two apart, whatever their medians say. A gap between
+  ranges can still be chance: with n runs each, two alike desktops' ranges
+  miss each other 2 / C(2n, n) of the time, 1 in 10 at 3 runs, 1 in 126 at
+  5, and with dozens of cells some gaps will be chance. The summary says so
+  in bold below 5 runs; results to publish come from 5 or more.
+- **Hidden tabs**: elsewhere Hacker News's two neighbors are hidden tabs of
+  one Chromium window, which Chromium may throttle, freeze or deprioritize;
+  on Domicile they are hidden pages of its own windows, under the engine's
+  own rules. Which way that leans is unmeasured.
 - **The sampler** reads every process's memory every 10 seconds, inside the
   window: a desktop with more processes pays a little more CPU for it.
 - **Order and network**: on crux every desktop's first run comes before
-  any desktop's second, and so on, so the night's hours fall on each alike.
+  any desktop's second, and each round starts one desktop later than the
+  last, so no desktop always runs first or last in a round.
   A failed boot never leaves an earlier result behind. The sites are live, so
   network conditions still vary between runs. On
   GitHub each desktop runs on its own runner: the summary tables each

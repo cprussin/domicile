@@ -391,3 +391,21 @@ describe("programs", () => {
     expect(table).toContain("domicile-engine-d8e9843, engine build: official");
   });
 });
+
+describe("too few runs", () => {
+  const runs = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      ...run("sway", "rest", 4096),
+      run: index + 1,
+    }));
+
+  test("warns that 3 runs can't call a difference", () => {
+    expect(markdown(summarize(runs(3)))).toContain(
+      "ranges that don't meet 1 time in 10",
+    );
+  });
+
+  test("says nothing at 5 runs", () => {
+    expect(markdown(summarize(runs(5)))).not.toContain("Too few runs");
+  });
+});

@@ -480,7 +480,11 @@ def smoothness():
     machine.succeed("stdbuf -oL evtest /dev/input/by-path/platform-i8042-serio-0-event-kbd >/tmp/keys.log 2>&1 &")
     machine.sleep(1)
     for _ in range(KEY_PRESSES):
-        machine.send_key("shift")
+        # A letter, not a modifier: five presses of Shift turn on sticky
+        # keys on some desktops, and a function key past F12 is a media key
+        # (F13 is XF86Tools) a desktop may bind. Nothing on the page takes
+        # a letter typed outside a field.
+        machine.send_key("a")
         time.sleep(0.3)
     machine.sleep(1)
     machine.succeed("pkill -x evtest")
@@ -501,7 +505,10 @@ WEBGL_RENDERER = """(() => {
   const gl = document.createElement("canvas").getContext("webgl");
   if (!gl) return "no WebGL";
   const info = gl.getExtension("WEBGL_debug_renderer_info");
-  return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+  const renderer = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+  // Let it go now, so the context holds no GPU memory into the window.
+  gl.getExtension("WEBGL_lose_context")?.loseContext();
+  return renderer;
 })()"""
 
 # Each Chromium-based program's package, from the processes' paths: which

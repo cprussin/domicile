@@ -10,7 +10,7 @@
 desktop=$1
 driver=$2
 out=$(realpath -m "$3")
-runs=${4:-3}
+runs=${4:-5}
 first=${5:-1}
 last=${5:-$runs}
 
