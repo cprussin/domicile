@@ -84,9 +84,11 @@ run_vm_test() {
   nix_test_build "$1" || return
   echo "  PASS: built its VM in ${built}s, and ran the test in $((SECONDS - started - built))s"
   # The driver ends each step with `(finished: <step>, in <n> seconds)`.
+  # `awk`, not `head`, for the reason above: `sort` writing past a `head`
+  # that quit failed a passing test with many steps.
   nix_test log "" "$1" 2>/dev/null |
     sed -n 's/.*(finished: \(.*\), in \([0-9]*\)\.[0-9]* seconds).*/\2 \1/p' |
-    sort -rn | head -5 |
+    sort -rn | awk 'NR <= 5' |
     while read -r seconds step; do
       echo "  PASS: took ${seconds}s: $step"
     done
