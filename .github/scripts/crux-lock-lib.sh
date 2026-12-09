@@ -125,6 +125,10 @@ lock_held() {
 # holds it until `lock_release owner` or until it is killed: the runner ends
 # a job's processes when the job ends, and an ephemeral runner's unit ends
 # with them.
+#
+# The flock is held a moment before the holder note is written, so a taker
+# counts as having it only once both are there (see `yield` in
+# engine-compile-slot.sh).
 lock_try() { # owner
   local held pid
   held="$(held_file "$1")"
