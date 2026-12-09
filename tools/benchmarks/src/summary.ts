@@ -33,10 +33,16 @@ const runSchema = z.object({
   attempt: z.number().int().positive().optional(),
   /** Each Chromium-based program's package, as its processes ran it. */
   binaries: z.array(z.string()).optional(),
+  /** Each browser page's [visibility, frozen in the window] at its end. */
+  browserPages: z.record(z.string(), z.unknown()).optional(),
   /** Each app's browser, as its DevTools names it. */
   browsers: z.record(z.string(), z.string()).optional(),
   /** The guest kernel's clock source. */
   clocksource: z.string().optional(),
+  /** Each app's shown page's title (digits as #) and, in the editor, tabs. */
+  content: z
+    .record(z.string(), z.tuple([z.string(), z.array(z.string())]))
+    .optional(),
   cores: z.number().int().positive(),
   /** The CPU the VM saw, and when the run ended. */
   cpu: z.string().optional(),
@@ -87,6 +93,16 @@ const runSchema = z.object({
     .optional(),
   /** Domicile's word that a page stalled or a part restarted. */
   stalls: z.array(z.string()).optional(),
+  /** CPU ticks, steal among them, at each end of each timed step. */
+  stepTicks: z
+    .record(
+      z.string(),
+      z.tuple([
+        z.object({ stealTicks: z.number(), totalTicks: z.number() }),
+        z.object({ stealTicks: z.number(), totalTicks: z.number() }),
+      ]),
+    )
+    .optional(),
   /** The busiest threads over the window, as % of one core. */
   threads: z
     .array(z.object({ cpuPercent: z.number(), name: z.string() }))
@@ -106,6 +122,8 @@ const runSchema = z.object({
       ]),
     )
     .optional(),
+  /** How long the window took on the guest's clock. */
+  window: z.object({ guestSeconds: z.number() }).optional(),
   /** Where the run laid each window out: x, y, width, height. */
   windows: z.array(z.array(z.number())).optional(),
   workflowRun: z.number().int().positive().optional(),
@@ -258,6 +276,9 @@ export type Row = {
   /** Each app whose shown page was drawn dark, or whose scheme wasn't
    * recorded, in any run. */
   darkPages: string[];
+  /** What each app's page showed, and each browser page's state, in its
+   * first run, as JSON: compared with Domicile's. */
+  shown: Record<string, string>;
   /** The stall, restart and crash lines, by run. */
   stalls: string[];
   /** Each distinct run timing its runs had. */
@@ -322,7 +343,8 @@ const cpuPercent = (run: Run): number => {
   }
   const busy =
     (last.busyTicks - first.busyTicks) / (last.totalTicks - first.totalTicks);
-  return Math.round(busy * run.cores * 100);
+  // To a tenth: at rest the whole VM keeps a few percent of a core busy.
+  return Math.round(busy * run.cores * 1000) / 10;
 };
 
 /** CPU the host took for its other work, as a percentage of one core. */
@@ -339,8 +361,9 @@ const stealPercent = (run: Run): number | undefined => {
 
 /**
  * The most CPU the host took for its other work in a run, as % of one
- * core, unrounded: from the desktop coming up to the window, over the
- * launches and tests, and over the window.
+ * core, unrounded: from the desktop coming up to the window, in each timed
+ * step (each launch, the smoothness and key tests), over the window, and
+ * in each of its 10-second intervals, so a short burst counts too.
  */
 const stealWorst = (run: Run): number => {
   const first = run.samples[0];
@@ -357,7 +380,12 @@ const stealWorst = (run: Run): number => {
           (to.totalTicks - from.totalTicks)) *
         run.cores *
         100;
-  return Math.max(share(run.upTicks, first), share(first, last));
+  return Math.max(
+    share(run.upTicks, first),
+    share(first, last),
+    ...Object.values(run.stepTicks ?? {}).map(([from, to]) => share(from, to)),
+    ...run.samples.slice(1).map((to, at) => share(run.samples[at], to)),
+  );
 };
 
 /** The host's readings, which a run has on every sample or on none. */
@@ -658,6 +686,8 @@ export const summarize = (runs: readonly Run[]): Row[] =>
             ["outputs", (run: Run) => run.outputs],
             ["page sizes", (run: Run) => run.viewports],
             ["renderers", (run: Run) => run.renderers],
+            ["what pages show", (run: Run) => run.content],
+            ["browser page states", (run: Run) => run.browserPages],
             [
               "editor helpers",
               (run: Run) => editorHelpers(run.editorProcesses ?? []),
@@ -668,6 +698,16 @@ export const summarize = (runs: readonly Run[]): Row[] =>
             ? [what]
             : [],
         ),
+        shown: Object.fromEntries([
+          ...Object.entries(first.content ?? {}).map(([app, content]) => [
+            app,
+            JSON.stringify(content),
+          ]),
+          ...Object.entries(first.browserPages ?? {}).map(([page, state]) => [
+            `browser page ${page}`,
+            JSON.stringify(state),
+          ]),
+        ]),
         stalls: group.flatMap((run) =>
           (run.stalls ?? []).map((line) => `run ${String(run.run)}: ${line}`),
         ),
@@ -1110,6 +1150,9 @@ const nodeServices = (processes: readonly string[]): number =>
  * own. */
 const STEAL_LIMIT = 5;
 
+/** Clock sources a guest reads without leaving the VM (the vDSO's). */
+const FAST_CLOCKSOURCES = new Set(["kvm-clock", "tsc"]);
+
 /**
  * Why these results aren't fit to publish, if they aren't: a desktop or
  * workload asked for with no finished run, drawn in software, on a checked
@@ -1173,6 +1216,24 @@ export const unpublishable = (
   const stolen = rows.filter((row) => row.stealWorst > STEAL_LIMIT);
   const stalled = rows.filter((row) => row.stalls.length > 0);
   const dark = rows.filter((row) => row.darkPages.length > 0);
+  const shownDifferently = rows.flatMap((row) => {
+    const domicile = rows.find(
+      (other) => other.desktop === DOMICILE && other.workload === row.workload,
+    );
+    if (domicile === undefined || row === domicile) {
+      return [];
+    }
+    const keys = new Set([
+      ...Object.keys(row.shown),
+      ...Object.keys(domicile.shown),
+    ]);
+    return [...keys]
+      .filter((key) => row.shown[key] !== domicile.shown[key])
+      .map(
+        (key) =>
+          `${row.desktop} ${row.workload} ${key}: ${row.shown[key] ?? "none"} against Domicile's ${domicile.shown[key] ?? "none"}`,
+      );
+  });
   const settings = new Set(rows.flatMap((row) => row.settings));
   const animated = rows.flatMap((row) => {
     const domicile = rows.find(
@@ -1208,6 +1269,12 @@ export const unpublishable = (
           `The guests read time from different clock sources (${[...clocksources].join(", ")}), whose reads cost differently.`,
         ]
       : []),
+    ...([...clocksources].some((source) => !FAST_CLOCKSOURCES.has(source)) ||
+    rows.some((row) => row.clocksources.length === 0)
+      ? [
+          `A guest read time from a clock QEMU emulates, or didn't record its clock (${[...clocksources].join(", ") || "none"}): each read is a trip to QEMU, so CPU counts how often a program reads the clock.`,
+        ]
+      : []),
     ...(varied.length > 0
       ? [
           `A group's own runs were set up differently (${varied.map((row) => `${row.desktop} ${row.workload}: ${row.setupVaries.join(", ")}`).join("; ")}).`,
@@ -1216,6 +1283,11 @@ export const unpublishable = (
     ...(stalled.length > 0
       ? [
           `A desktop said a page stalled, or a part of it restarted, or a program crashed (${stalled.map((row) => `${row.desktop} ${row.workload}`).join(", ")}). See Stalls and restarts.`,
+        ]
+      : []),
+    ...(shownDifferently.length > 0
+      ? [
+          `A page showed something else than on Domicile, or a browser page ended the window in another state (${shownDifferently.join("; ")}): different work.`,
         ]
       : []),
     ...(dark.length > 0
@@ -1394,7 +1466,12 @@ export const markdown = (
       " MiB",
       SESSION,
     ),
-    tabled("CPU (% of one core)", (row) => row.cpuPercent, "%", INDEXERS),
+    tabled(
+      "CPU (% of one core)",
+      (row) => row.cpuPercent,
+      "%",
+      `${INDEXERS} The guest's CPU only: on a GPU run, virgl's translation of each desktop's GL on the host is in QEMU's CPU on the host, below.`,
+    ),
     tabled("Load average (1 min)", (row) => row.load1, ""),
     ...(rows.some((row) => row.stealPercent !== undefined)
       ? [

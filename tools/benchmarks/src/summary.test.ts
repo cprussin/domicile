@@ -12,6 +12,7 @@ const sample = (busyTicks: number, totalTicks: number, usedKib: number) => ({
 });
 
 const run = (desktop: string, workload: string, usedKib: number) => ({
+  clocksource: "kvm-clock",
   cores: 4,
   desktop,
   measures: {},
@@ -686,6 +687,42 @@ describe("Electron host warnings", () => {
       "sway chat-and-web: browser)",
     );
     expect(reasons(undefined)).toContain("browser (unrecorded)");
+  });
+
+  test("calls an emulated clock source unpublishable", () => {
+    const rows = summarize([
+      { ...run("domicile", "rest", 4096), clocksource: "acpi_pm" },
+      { ...run("sway", "rest", 4096), clocksource: "acpi_pm" },
+    ]);
+    expect(unpublishable(rows).join("\n")).toContain("a clock QEMU emulates");
+  });
+
+  test("counts a short burst of steal in one interval", () => {
+    const burst = {
+      ...run("sway", "rest", 4096),
+      samples: [
+        { ...sample(0, 1000, 4096), stealTicks: 0 },
+        { ...sample(100, 2000, 4096), stealTicks: 100 },
+        { ...sample(200, 12_000, 4096), stealTicks: 100 },
+      ],
+    };
+    // 100 of 1000 ticks on 4 cores is 40% of a core, though the window
+    // averages to 3.6%.
+    expect(unpublishable(summarize([burst])).join("\n")).toContain("(steal)");
+  });
+
+  test("calls a page that shows something else than on Domicile unpublishable", () => {
+    const rows = summarize([
+      {
+        ...run("domicile", "chat-and-web", 4096),
+        content: { slack: ["general - Slack", []] },
+      },
+      {
+        ...run("sway", "chat-and-web", 4096),
+        content: { slack: ["Slack needs your permission - Slack", []] },
+      },
+    ]);
+    expect(unpublishable(rows).join("\n")).toContain("sway chat-and-web slack");
   });
 
   test("counts each editor helper, not each kind once", () => {

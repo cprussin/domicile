@@ -133,6 +133,12 @@ let
         # the type is found among spaces as well as NULs.
         type=$(tr '\0' ' ' <"$dir/cmdline" 2>/dev/null | grep -o -- '--type=[^ ]*' | head -1) || true
         label="$program''${type:+[''${type#--type=}]}"
+        if [ "$program" = bun ]; then
+          # Whose, as bench-top tells them: Domicile's Slack host and editor
+          # host are both bun.
+          app=$(tr '\0' ' ' <"$dir/cmdline" 2>/dev/null | grep -oE -m1 'slack|codium|vscode' | head -1) || true
+          label="$program''${app:+[$app]}"
+        fi
         for task in "$dir"/task/[0-9]*; do
           stat=$(cat "$task/stat" 2>/dev/null) || continue
           thread=$(cat "$task/comm" 2>/dev/null) || continue
@@ -484,30 +490,39 @@ let
   };
 
   # Runs a command in the environment the desktop gives its apps: the
-  # compositor's own, which root copies to /tmp/session-environ first
-  # (Hyprland's isn't readable by its own user), its Wayland socket and the
-  # user bus.
+  # compositor's own, whole, which root copies to /tmp/session-environ
+  # first (Hyprland's isn't readable by its own user), and nothing of the
+  # test driver's root shell (its DISPLAY, PAGER and the like), then its
+  # Wayland socket and the user bus.
   inSession = pkgs.writeShellApplication {
     name = "in-session";
     runtimeInputs = [ pkgs.coreutils ];
     text = ''
+      vars=()
+      bus=unix:path=/run/user/1000/bus
+      path=/run/current-system/sw/bin
       while IFS= read -r -d "" var; do
         case "$var" in
-          DOMICILE_* | XDG_* | DBUS_* | WAYLAND_*) export "''${var?}" ;;
+          # The compositor's own: a socket or fd handed to it alone.
+          WAYLAND_SOCKET=* | NOTIFY_SOCKET=* | LISTEN_*) ;;
+          DBUS_SESSION_BUS_ADDRESS=*) bus=''${var#*=} ;;
+          PATH=*) path=''${var#*=} ;;
+          *) vars+=("$var") ;;
         esac
       done </tmp/session-environ
-      export XDG_RUNTIME_DIR=/run/user/1000
-      # A tty login says `tty`, and Chromium's ozone hint then picks X11:
-      # the apps would run in Xwayland rather than on the desktop.
-      export XDG_SESSION_TYPE=wayland
-      export DBUS_SESSION_BUS_ADDRESS="''${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/1000/bus}"
       sockets=(/run/user/1000/wayland-[0-9])
-      WAYLAND_DISPLAY=$(basename "''${sockets[0]}")
-      export WAYLAND_DISPLAY
-      # nixpkgs' Chromium, Slack and VSCodium wrappers run on Wayland with it.
-      export NIXOS_OZONE_WL=1
-      export PATH="/etc/profiles/per-user/alice/bin:/run/current-system/sw/bin:$PATH"
-      exec "$@"
+      # XDG_SESSION_TYPE: a tty login says `tty`, and Chromium's ozone hint
+      # then picks X11: the apps would run in Xwayland rather than on the
+      # desktop. NIXOS_OZONE_WL: nixpkgs' Chromium, Slack and VSCodium
+      # wrappers run on Wayland with it.
+      exec env -i "''${vars[@]}" \
+        XDG_RUNTIME_DIR=/run/user/1000 \
+        XDG_SESSION_TYPE=wayland \
+        DBUS_SESSION_BUS_ADDRESS="$bus" \
+        WAYLAND_DISPLAY="$(basename "''${sockets[0]}")" \
+        NIXOS_OZONE_WL=1 \
+        PATH="/etc/profiles/per-user/alice/bin:/run/current-system/sw/bin:$path" \
+        "$@"
     '';
   };
 
@@ -836,6 +851,13 @@ let
     # stamp, `date`, a page's time origin), which a sync's slew or step
     # would pull apart. Off on every desktop alike.
     services.timesyncd.enable = lib.mkForce false;
+    # The guest reads time from KVM's paravirtual clock, through the vDSO,
+    # as a VM on real hardware does, not from the ACPI PM timer NixOS's
+    # test instrumentation picks (`clocksource=acpi_pm`), each read of which
+    # is a system call and a trip to QEMU: CPU would then count how often
+    # each program reads the clock. The kernel takes the last value given.
+    # The summary refuses runs on any clock but kvm-clock or tsc.
+    boot.kernelParams = lib.mkAfter [ "clocksource=kvm-clock" ];
     # The test VM forwards the journal to its serial console, a slow port
     # every write to which stops the VM: GNOME and Plasma log their
     # sessions there, the others to a file. Off, so no desktop pays for it.

@@ -88,12 +88,15 @@ editor side by side. The log prints the resulting `get-tree`.
   a thread that ends in the window loses its CPU from it (Chromium's
   thread pool lets idle workers go), and a process that ends in the window
   adds its whole life to its parent's `(exited children)`. The CPU measure
-  itself comes from the system's own ticks, which miss nothing.
+  itself comes from the system's own tick counts (`/proc/stat`), sampled
+  at the timer tick like every Linux CPU figure, over the whole window.
 - The apps load live pages, so the network adds variance, and Slack's
   workspace is live too: each run signs in a new session, so later runs
   may load a little more history or notices than earlier ones. The bytes eth0
-  received and sent over the window are a measure of their own
-  (`networkMib`), so a desktop whose apps talk more shows it. It holds the
+  received and sent over the window, per 300 seconds of the guest's
+  clock (the samples' own reads stretch each desktop's window a little,
+  by its processes; the window's length is recorded), are a measure of
+  their own (`networkMib`), so a desktop whose apps talk more shows it. It holds the
   desktop's own traffic too: manganese's wallpaper downloads a photo
   every minute.
 - Which apps' pages have the keyboard, before and after the window
@@ -178,7 +181,8 @@ still differs, and which way it leans:
   no device-detail farbling, no third-party cookie blocking, no Global
   Privacy Control and no link cleaning, so its pages load what stock
   Chromium's load. Popup blocking and WebRTC's hidden local IPs stay, as
-  Chromium has both: ad blocking stays `standard`, with no lists to block
+  Chromium has both (Domicile's popup blocking also blocks tab-unders,
+  which Chromium's doesn't; no page here opens one): ad blocking stays `standard`, with no lists to block
   by, since popup blocking is off wherever ad blocking is `off`. Neither
   browser updates components (both get `--disable-component-update`; the
   engine would otherwise update 7 about a minute in). What the engine's
@@ -242,7 +246,9 @@ still differs, and which way it leans:
   cover it.
   Two failures the host logs only at debug, so the run doesn't see them:
   a `BaseWindow`'s or an `ImageView`'s blank page not loading, which
-  happens when the app closes the window before it loads. The editor's
+  happens when the app closes the window before it loads. Reads of APIs
+  Electron itself lacks on Linux are logged at debug too: stock Electron
+  answers those `undefined` as well. The editor's
   Node services (its extension host, file watcher, pty host and the like:
   Electron's utility processes elsewhere, the host's forked ones on
   Domicile) are counted, and a count that differs between desktops makes
@@ -263,9 +269,19 @@ still differs, and which way it leans:
 - **Browser identity**: Domicile's engine tells sites it is Google Chrome
   (patch 0157, for bot checks that turn away Chromium), so a site could in
   principle answer it differently than stock Chromium.
-- **What isn't recorded**: each browser's GPU backend (ANGLE's GL or
-  Vulkan, Skia's Ganesh or Graphite) beyond the features above, and its
-  Energy Saver state (Domicile's engine ties it to the power profile).
+- **What isn't recorded**: each browser's Skia backend (Ganesh or
+  Graphite) beyond the features above (ANGLE's backend shows in the WebGL
+  renderer string, which is recorded), and its Energy Saver state
+  (Domicile's engine ties it to the power profile, and no VM here runs a
+  power profile daemon).
+- **Fonts**: each desktop's NixOS module brings its own fonts on top of
+  NixOS's defaults (GNOME's and Plasma's bring more), so a page may fall
+  back to another font for a character its own fonts lack. The pages are
+  the same; what a fallback costs isn't measured.
+- **App environment**: every app, on every desktop, starts with the
+  compositor's own environment, whole, with nothing of the test driver's
+  (`in-session`), plus the session's Wayland socket and bus and
+  `NIXOS_OZONE_WL`, as a launcher in that session would give it.
 - **Versions**, which way unmeasured: Domicile's engine is its own Chromium
   fork, on a newer Chromium than nixpkgs' (on 2026-12-09, 161.0.8206.0, a
   trunk build, against 158; see `platform/core/engine/CHROMIUM_VERSION`), and
@@ -295,7 +311,10 @@ still differs, and which way it leans:
   default dwindle layout would give the first half the screen, so the run
   floats each window into its column). On those three the run reads every
   window's place back and fails on one that overlaps another or leaves the
-  screen. On every desktop it fails if any app's page is hidden. Pages still
+  screen, or on columns whose widths or heights differ by more than 8
+  pixels. sway and Domicile tile them themselves, and their places aren't
+  read back (Domicile's `list-windows` gives no positions); the page sizes
+  below, the visibility check and the screenshots cover them. On every desktop it fails if any app's page is hidden. Pages still
   differ a little in size, by each desktop's title bars, tab bars and gaps:
   the summary tables each page's size and pixel ratio, and calls the
   results not ones to publish if any page's area is more than 15% from
@@ -346,11 +365,13 @@ still differs, and which way it leans:
   elsewhere each app's renderers share their app's scope. sway's and Hyprland's own processes stay in the
   session's scope, beside the user's manager, so under full CPU load their
   apps get a share apart from them, which a real launch from their session
-  wouldn't. Each run records the guest's clock source (`clocksource`), and
-  results whose runs differ in it aren't ones to publish; where it is one
-  QEMU emulates (`acpi_pm`, `hpet`), each clock read costs a trip to QEMU,
-  more than on real hardware, so a program that reads the clock more often
-  pays more for it here than it would there.
+  wouldn't. Every guest reads time from KVM's paravirtual clock
+  (`clocksource=kvm-clock`, which replaces the `acpi_pm` NixOS's test VMs
+  are given), through the vDSO as on real hardware: on a clock QEMU
+  emulates, each read is a system call and a trip to QEMU, and CPU would
+  count how often each program reads the clock. Each run records its
+  clock source (`clocksource`), and results with any other than
+  `kvm-clock` or `tsc`, or with two that differ, aren't ones to publish.
   timesyncd is off, so no clock change falls between the two ends of a
   launch or key timing. Each app's command is started through `runuser`,
   whose root process stays up while the command runs: up to three on the
@@ -378,7 +399,9 @@ still differs, and which way it leans:
 - **Logging**: Domicile's engine logs errors only
   (`--enable-logging=stderr --log-level=2`), its compositor errors only, and
   its Electron host warnings and errors; stock Chromium, Slack and VSCodium
-  log at their own defaults. Each writes to its own file under /tmp. That
+  log at their own defaults. Each writes to a file under /tmp (on
+  Domicile, the Electron host for Slack writes into the desktop's log, as
+  the desktop starts it). That
   leans slightly toward Domicile in CPU and disk writes.
 - **Drawing**: before and after the window, every app's shown page must
   run at least 10 animation frame callbacks in a second, on every desktop:
@@ -395,7 +418,12 @@ still differs, and which way it leans:
   and every crash KDE's KCrash logs. Any of those lines makes the results
   not ones to publish. Each shown page's running
   animations are recorded too, and a count that differs from Domicile's
-  for the same app makes them not ones to publish.
+  for the same app makes them not ones to publish. So is what each shows,
+  coarsely: its title (digits aside, so an unread count doesn't count)
+  and the editor's open tabs; and each browser page's state as the window
+  ends, hidden tabs included: its visibility and whether it was frozen in
+  the window. Either differing from Domicile's makes the results not ones
+  to publish.
 - **After the window** the run checks, on every desktop alike, that every
   app's page, and every browser page, hidden ones included, is still the
   same document (same DevTools target, same time origin, not discarded:
@@ -445,9 +473,10 @@ still differs, and which way it leans:
   GitHub each desktop runs on its own runner: the summary tables each
   group's CPU and calls results from different CPUs not ones to publish.
   Steal, the CPU the host took for its other work, is tabled for the
-  window, and any run with over 5% of a core of it, from the desktop coming
-  up to the window's end (launches and tests included), unrounded, makes
-  the results not ones to publish. Other work on crux's card outside the
+  window, and any run with over 5% of a core of it, unrounded, from the
+  desktop coming up to the window, in any timed step (each app's launch,
+  the smoothness and key tests), over the window, or in any one of the
+  window's 10-second intervals, makes the results not ones to publish. Other work on crux's card outside the
   runner isn't measured.
 - **Retries**: when Slack opens no client page within 90 seconds of its
   sign-in link (it can lose the link to its first-run screen), the run gives

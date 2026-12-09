@@ -153,6 +153,24 @@ MEASURED: dict[str, float] = {}
 # Each app's page size, the outputs' modes, and what had to be tried twice.
 VIEWPORTS: dict[str, list[float]] = {}
 UP_TICKS: dict[str, int] = {}
+# The CPU ticks, steal among them, at each end of each timed step (each
+# app's launch, the smoothness and key tests): a burst of the host's other
+# work in one of them would skew its timing, however short.
+STEP_TICKS: dict[str, list[dict[str, int]]] = {}
+# What each app's shown page shows, coarsely: its title (digits as #, so
+# an unread count doesn't count) and, in the editor, its open tabs. A banner
+# or tab one desktop shows and another doesn't is other work.
+CONTENT: dict[str, list] = {}
+CONTENT_SHOWN = """[document.title.replace(/[0-9]+/g, "#"),
+  [...document.querySelectorAll(".tabs-container .tab")].map((tab) => tab.getAttribute("aria-label") ?? tab.textContent)]"""
+# Each browser page's state as the window ended, hidden tabs included:
+# its visibility and whether it was frozen in the window (Chromium freezes
+# some hidden pages: one frozen on one desktop and not another is less work).
+HIDDEN: dict[str, object] = {}
+WATCH_FREEZE = """(document.addEventListener("freeze", () => { window.benchFrozen = true; }, { once: true }), true)"""
+PAGE_STATE = """[document.visibilityState, window.benchFrozen === true]"""
+# How long the window took on the guest's clock.
+WINDOW: dict[str, float] = {}
 # Each app's browser, as its DevTools says it: the Chromium it runs on.
 BROWSERS: dict[str, str] = {}
 # Each app's shown page's running CSS and Web Animations, which redraw it.
@@ -229,8 +247,20 @@ def up_ticks():
     """The CPU ticks so far, steal among them: from here to the window, the
     host's other work is read too, over the launches and the smoothness and
     key tests, not only the window's."""
+    UP_TICKS.update(ticks())
+
+
+def ticks() -> dict[str, int]:
+    """The CPU ticks so far, steal among them."""
     reading = json.loads(machine.succeed("bench-sample"))
-    UP_TICKS.update({"stealTicks": reading.get("stealTicks", 0), "totalTicks": reading["totalTicks"]})
+    return {"stealTicks": reading.get("stealTicks", 0), "totalTicks": reading["totalTicks"]}
+
+
+def timed_step(name, step):
+    """Runs `step`, recording the ticks at each end in STEP_TICKS."""
+    start = ticks()
+    step()
+    STEP_TICKS[name] = [start, ticks()]
 
 
 def arrange():
@@ -860,6 +890,7 @@ def what_shows():
         VIEWPORTS[app] = [width, height, ratio]
         ANIMATIONS[app] = evaluate(target, SHOWING)[1]
         DARK[app] = evaluate(target, "matchMedia('(prefers-color-scheme: dark)').matches")
+        CONTENT[app] = evaluate(target, CONTENT_SHOWN)
         port = DESKTOP[f"{app}DevtoolsPort"]
         version = json.loads(machine.succeed(f"curl -sf http://127.0.0.1:{port}/json/version"))
         BROWSERS[app] = version.get("Browser", "unknown")
@@ -988,19 +1019,38 @@ def measure():
     alive = survivors()
     documents = pages_now()
     print(f"before the window, running: {alive}; documents: {documents}")
+    if "browser" in WORKLOADS[WORKLOAD]:
+        for target in browser_pages():
+            evaluate(target, WATCH_FREEZE)
+    # The thread walk takes seconds, longer with more threads, so it goes
+    # outside the window, and the network and GPU readings sit right beside
+    # the window's first and last samples: every desktop's window is as long.
+    start, before = time.monotonic(), thread_ticks()
     gpu_start = gpu_busy() if DESKTOP["gpu"] else None
     network = int(machine.succeed(NETWORK_BYTES))
-    start, before = time.monotonic(), thread_ticks()
+    uptime = float(machine.succeed("cut -d' ' -f1 /proc/uptime"))
     samples = [sample()]
     for _ in range(WINDOW_SECONDS // INTERVAL_SECONDS):
         machine.sleep(INTERVAL_SECONDS)
         samples.append(sample())
-    threads = busiest(before, thread_ticks(), time.monotonic() - start)
-    MEASURED["networkMib"] = round((int(machine.succeed(NETWORK_BYTES)) - network) / 2**20, 1)
+    received = int(machine.succeed(NETWORK_BYTES)) - network
+    elapsed = float(machine.succeed("cut -d' ' -f1 /proc/uptime")) - uptime
+    WINDOW["guestSeconds"] = round(elapsed, 1)
+    # Per WINDOW_SECONDS of the guest's time: the samples' own reads make
+    # each desktop's window a little longer than that, by its processes.
+    MEASURED["networkMib"] = round(received / 2**20 * WINDOW_SECONDS / elapsed, 1)
     if gpu_start is not None:
         MEASURED["gpuBusyPercent"] = gpu_busy_average(gpu_start, qemu_pid())
+    threads = busiest(before, thread_ticks(), time.monotonic() - start)
     FOCUS["after"] = focused()
     print(f"focus: {FOCUS}")
+    if "browser" in WORKLOADS[WORKLOAD]:
+        for target in browser_pages():
+            # A frozen page may not answer: that is its state too.
+            status, state = machine.execute(
+                f"timeout 10 bench-eval {shlex.quote(target['webSocketDebuggerUrl'])} {shlex.quote(PAGE_STATE)}"
+            )
+            HIDDEN[target["url"].split("?")[0][:60]] = json.loads(state) if status == 0 else "unreadable"
     still_running(alive, documents)
     drawing()
     return samples, threads
@@ -1099,7 +1149,7 @@ try:
         overview_trace()
     else:
         for app in WORKLOADS[WORKLOAD]:
-            STARTS[app]()
+            timed_step(f"launch {app}", STARTS[app])
         if WORKLOADS[WORKLOAD] and DESKTOP["arrange"] is not None:
             # Side by side, as the tiling desktops lay them out.
             arrange()
@@ -1107,7 +1157,7 @@ try:
             machine.sleep(SETTLE_SECONDS)
         if WORKLOAD == "chat-and-web":
             # Before the window, so its work isn't measured.
-            smoothness()
+            timed_step("smoothness and keys", smoothness)
         if DESKTOP["gpu"]:
             drawn_on_card()
             # Proof the desktop draws on the card and not in software: the
@@ -1171,9 +1221,13 @@ try:
             **({"drawnOnCard": ON_CARD, "gpuContexts": CONTEXTS} if DESKTOP["gpu"] else {}),
             "retried": RETRIED,
             "upTicks": UP_TICKS,
+            "stepTicks": STEP_TICKS,
+            "window": WINDOW,
             "browsers": BROWSERS,
             "animations": ANIMATIONS,
             "dark": DARK,
+            "content": CONTENT,
+            "browserPages": HIDDEN,
             # Domicile's word that a page stalled or a part restarted.
             "stalls": machine.succeed(STALLS).splitlines(),
             # The run's own timings, which the environment can change.
