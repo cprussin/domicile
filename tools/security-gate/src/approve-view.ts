@@ -9,7 +9,11 @@ import { z } from "zod";
 
 import type { ChangedFile } from "./changed-file";
 import type { Finding } from "./finding";
-import type { PackagePolicyChanges, PolicyChange } from "./policy-changes";
+import type {
+  FileCountChange,
+  PackagePolicyChanges,
+  PolicyChange,
+} from "./policy-changes";
 import type { runCommand } from "./run-command";
 
 /** A finding as `approve` shows it, with what to check. */
@@ -98,12 +102,34 @@ const LABELS: Readonly<Record<string, string>> = {
   reflection: "prototype, constructor or stack read",
 };
 
-const describeChange = (change: PolicyChange): string => {
+/** One file whose count changed: added, dropped, or from one count to another. */
+const fileCountLine = (file: FileCountChange): string => {
+  const name = shown(file.file);
+  if (file.was === undefined) {
+    return `${OPS.added} ${name} (${file.is ?? 0})`;
+  } else if (file.is === undefined) {
+    return `${OPS.removed} ${name} (was ${file.was})`;
+  } else {
+    return `${OPS.changed} ${name}: ${file.was} → ${file.is}`;
+  }
+};
+
+export const describeChange = (change: PolicyChange): string => {
   const lines = [`  ${OPS[change.op]} ${bold(shown(change.title))}`];
   if (change.entry !== undefined) {
     lines.push(`      ${shown(change.entry)}`);
   }
-  if (change.op === "changed") {
+  if (change.op === "changed" && change.files !== undefined) {
+    // Only what changed: a long list before and after hides it.
+    for (const file of change.files) {
+      lines.push(`      ${fileCountLine(file)}`);
+    }
+    if ((change.unchangedFiles ?? 0) > 0) {
+      lines.push(
+        `      ${dim(`${change.unchangedFiles} other file${change.unchangedFiles === 1 ? "" : "s"} unchanged`)}`,
+      );
+    }
+  } else if (change.op === "changed") {
     lines.push(
       `      ${paint("31", "Was:")} ${wrapped(`"${shown(change.was ?? "")}"`, 11)}`,
       `      ${paint("32", "Now:")} ${wrapped(`"${shown(change.why ?? "")}"`, 11)}`,
