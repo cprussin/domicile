@@ -258,6 +258,43 @@ expect "a yield with nobody waiting just drops" ok \
 contains "and leaves it free" "nobody is compiling" "$(slot who)"
 expect "only the holder can yield" refused "$(status "$(slot yield xavier)")"
 
+# A taker holds the flock a moment before it writes its holder note. Here the
+# waiter stops in that moment (as it clears the flag its flock holder raised)
+# until the yield has looked at the slot since and kept waiting: its second
+# poll from then on. A yield that returns on the flock alone never sleeps
+# again, and returns with nobody named.
+reset
+slot take victor >/dev/null
+gate="$WORK/gate"
+mkdir -p "$gate/waiter" "$gate/yielder"
+cat >"$gate/waiter/rm" <<EOF
+#!/bin/sh
+for f; do
+  case "\$f" in (*.held.*.ok) [ ! -e "\$f" ] || {
+    : >'$gate/flocked'
+    until [ -e '$gate/open' ]; do '$(command -v sleep)' 0.05; done
+  } ;; esac
+done
+exec '$(command -v rm)' "\$@"
+EOF
+# Only the yield's own polls count, not the drop's wait for its holder to go.
+cat >"$gate/yielder/sleep" <<EOF
+#!/bin/sh
+[ "\$1" = '$DOMICILE_COMPILE_SLOT_POLL' ] || exec '$(command -v sleep)' "\$@"
+[ ! -e '$gate/looked' ] || : >'$gate/open'
+[ ! -e '$gate/flocked' ] || : >'$gate/looked'
+exec '$(command -v sleep)' "\$@"
+EOF
+chmod +x "$gate/waiter/rm" "$gate/yielder/sleep"
+( PATH="$gate/waiter:$PATH" DOMICILE_COMPILE_SLOT_WAIT=5 slot take wendy >/dev/null ) &
+until_wanted victor >/dev/null
+expect "a holder yields to a waiter that has the flock but no note yet" ok \
+  "$(status "$(PATH="$gate/yielder:$PATH" slot yield victor)")"
+contains "and the waiter is named when the yield returns" "'wendy'" "$(slot who)"
+: >"$gate/open"
+wait
+slot drop wendy >/dev/null
+
 # A ranked holder yields only to a higher rank, or two holders would hand the
 # slot back and forth. engine.yml's cold build yields to a warm compile, and
 # engine-release.yml yields to both. Unranked is highest.
