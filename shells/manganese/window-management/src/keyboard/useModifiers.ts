@@ -76,6 +76,22 @@ export const useModifiers = (
     setHeld((last) => ({ ...last, spent: last.down.shift }));
   }, []);
 
+  // EXPERIMENT: where each key and press goes.
+  useEffect(() => {
+    const said = (event: Event) => {
+      const key = event as KeyboardEvent & PointerEvent;
+      const active = document.activeElement;
+      console.log(
+        `EXP ${event.timeStamp.toFixed(1)} ${event.eventPhase} ${event.type} key=${key.key ?? ""} meta=${key.metaKey} pointer=${key.pointerType ?? ""}:${key.pointerId ?? ""} prevented=${event.defaultPrevented} target=${(event.target as Element | null)?.localName ?? ""} active=${active?.localName ?? ""}`,
+      );
+    };
+    const types = ["keydown", "keyup", "pointerdown", "pointerup", "pointercancel", "focusin", "focusout"];
+    for (const type of types) {
+      document.addEventListener(type, said, { capture: true });
+      document.addEventListener(type, said);
+    }
+  }, []);
+
   useEffect(() => {
     const follow = (event: KeyboardEvent) => {
       settle({ meta: metaHeld(event), shift: event.shiftKey });

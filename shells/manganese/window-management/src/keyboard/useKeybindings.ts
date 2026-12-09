@@ -90,6 +90,8 @@ export const useKeybindings = ({
         return Ok({ output: answer(query) });
       }
       return parseCommand(args).map((action) => {
+        // EXPERIMENT
+        console.log(`EXP ${performance.now().toFixed(1)} command ${args.join(" ")} kind=${action.kind} launcherOpen=${launcherOpen} overviewOpen=${overviewOpen}`);
         if (
           (!launcherOpen || heardOverLauncher(action)) &&
           (!overviewOpen || HEARD_OVER_OVERVIEW.has(action.kind))

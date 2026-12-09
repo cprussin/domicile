@@ -319,6 +319,11 @@ export const AppWindow = ({
     }
   }, [appId, element]);
 
+  // EXPERIMENT
+  useEffect(() => {
+    console.log(`EXP ${performance.now().toFixed(1)} motion ${appId} ${motion} rect=${rect === undefined ? "none" : "set"}`);
+  }, [appId, motion, rect]);
+
   // The box's motion and shuffle, which its popups play too.
   const moved =
     rect === undefined || frame === undefined
@@ -357,6 +362,8 @@ export const AppWindow = ({
         // Ignores animations bubbling up from descendants, and the end of a
         // motion this one replaced.
         onAnimationEnd={(event) => {
+          // EXPERIMENT
+          console.log(`EXP ${event.timeStamp.toFixed(1)} animationend ${appId} ${event.animationName} own=${endsOwnAnimation(event)} target=${event.target === event.currentTarget} motion=${motion} playing=${getComputedStyle(event.currentTarget).animationName}`);
           if (endsOwnAnimation(event)) {
             onMotionEnded();
           }

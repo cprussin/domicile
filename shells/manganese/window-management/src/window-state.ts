@@ -1348,12 +1348,19 @@ export const windowActedOn = (
 export const reduceWindows = (
   state: WindowState,
   action: WindowAction,
-): WindowState =>
-  isShutInOverview(state, action)
+): WindowState => {
+  const next = isShutInOverview(state, action)
     ? state
     : aimForgotten(
         rehomed(limited(state, regrouped(reduceAction(state, action)))),
       );
+  // EXPERIMENT
+  const shows = (of: WindowState) => of.screens.map(({ current, name }) => `${name}=${current}`).join(",");
+  if (shows(state) !== shows(next) || action.kind === WindowActionKind.WorkspaceSelected || action.kind === WindowActionKind.FocusChanged || action.kind === WindowActionKind.FocusRequested) {
+    console.log(`EXP ${performance.now().toFixed(1)} reduce ${WindowActionKind[action.kind]} ${JSON.stringify(action).slice(0, 120)} ${shows(state)} -> ${shows(next)} replayed=${state.replayed}->${next.replayed} focusedId=${String(next.focusedId)}`);
+  }
+  return next;
+};
 
 /**
  * Whether `action` does nothing in `state`, the overview being open: the
