@@ -118,6 +118,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - Merging two tab groups side by side, such as with Meta+W, keeps their tab strip solid as the tabs slide together. Before, part of the strip went see-through until the tabs settled.
 - The lock screen's passphrase field always has focus, unless a panel such as quick settings is open. Before, it could lose focus, such as after a panel closed or when a browser window took the keyboard.
 - Switching workspaces right after you log in sticks. Before, the desktop could jump back to the first window's workspace a moment later.
+- Dragging an image from a browser window into another window, such as an image search, Google Messages or Claude, drops the image itself. Before, it dropped only the image's link, or nothing.
 
 ## 1.3.0
 
