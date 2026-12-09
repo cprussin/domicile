@@ -5,6 +5,7 @@
 import datetime as dt
 import json
 import os
+import re
 import shlex
 import statistics
 import subprocess
@@ -45,8 +46,13 @@ def session_command(argv):
 
 
 def in_the_session(argv, log):
-    """Starts `argv` in the session, in the background, as its launcher would."""
-    machine.succeed(f"{session_command(DESKTOP['launch'] + argv)} >{log} 2>&1 &")
+    """Starts `argv` in the session, in the background, as its launcher
+    would. Answers when, on the VM's wall clock in seconds: launch times
+    count from there to a time a page reads off its own clock (`on_page`),
+    so they don't depend on how often the run looks."""
+    command = session_command(DESKTOP["launch"] + argv)
+    machine.succeed(f"date +%s.%N >{log}.start; {command} >{log} 2>&1 &")
+    return float(machine.succeed(f"cat {log}.start"))
 
 
 def focused_window():
@@ -107,6 +113,24 @@ def pages(port, matches):
     ]
 
 
+def on_page(target, expression):
+    """A time on a page's own clock, `expression` milliseconds after its
+    time origin, as the VM's wall clock in seconds."""
+    return evaluate(target, f"(async () => performance.timeOrigin + (await ({expression})))()") / 1000
+
+
+# When the page's load event ended: `readyState` turns complete before the
+# load event runs, so this waits for its end.
+LOAD_ENDED = """new Promise((resolve) => {
+  const read = () => {
+    const end = performance.getEntriesByType("navigation")[0].loadEventEnd;
+    if (end > 0) resolve(end);
+    else setTimeout(read, 50);
+  };
+  read();
+})"""
+
+
 # Once-per-run measures, by name: see `MEASURES` in src/summary.ts.
 MEASURED: dict[str, float] = {}
 
@@ -129,29 +153,28 @@ def fresh_slack_link():
     machine.succeed("chmod 644 /tmp/slack-link")
 
 
-def slack_signed_in(_):
-    """The workspace's client page loaded, not the sign-in screen: the
-    address alone shows as soon as Slack starts to load it."""
+def slack_clients():
+    """The workspace's client pages that have loaded, not the sign-in
+    screen: the address alone shows as soon as Slack starts to load it."""
     clients = pages(DESKTOP["slackDevtoolsPort"], lambda url: "app.slack.com/client" in url)
-    return any(loaded(target) for target in clients)
+    return [target for target in clients if loaded(target)]
 
 
 def start_slack():
     fresh_slack_link()
-    started = time.monotonic()
-    in_the_session(DESKTOP["slack"], "/tmp/slack.log")
+    started = in_the_session(DESKTOP["slack"], "/tmp/slack.log")
     try:
-        retry(slack_signed_in, timeout=dt.timedelta(seconds=90))
+        retry(lambda _: slack_clients(), timeout=dt.timedelta(seconds=90))
     except Exception:
         # A link given to Slack as it starts can be lost to its first-run
         # screen; given to the running app, it signs in. The launch counts
         # from then: the first try's wait is the link's, not the desktop's.
         print(f"Slack isn't signed in yet: {cdp_urls()}; giving it a new link")
         fresh_slack_link()
-        started = time.monotonic()
-        in_the_session(DESKTOP["slack"], "/tmp/slack-again.log")
-        retry(slack_signed_in, timeout=WAIT)
-    MEASURED["slackLaunchSeconds"] = round(time.monotonic() - started, 1)
+        started = in_the_session(DESKTOP["slack"], "/tmp/slack-again.log")
+        retry(lambda _: slack_clients(), timeout=WAIT)
+    [client, *_] = slack_clients()
+    MEASURED["slackLaunchSeconds"] = round(on_page(client, LOAD_ENDED) - started, 2)
 
 
 def browser_pages():
@@ -161,14 +184,15 @@ def browser_pages():
 
 
 def start_browser():
-    started = time.monotonic()
-    for index, argv in enumerate(DESKTOP["browser"]):
+    starts = [in_the_session(argv, f"/tmp/browser-{index}.log") for index, argv in enumerate(DESKTOP["browser"][:1])]
+    if "slack" in WORKLOADS[WORKLOAD]:
+        # The first page opened beside Slack; the rest open as its tabs, as
+        # the other desktops' browser opens them.
+        page = DESKTOP["browser"][0][-1]
+        split_out(lambda window: (window.get("url") or "").startswith(page), "the browser")
+    for index, argv in enumerate(DESKTOP["browser"][1:], 1):
         in_the_session(argv, f"/tmp/browser-{index}.log")
-        if index == 0 and "slack" in WORKLOADS[WORKLOAD]:
-            # The first page beside Slack; the rest open as its tabs, as
-            # the other desktops' browser opens them.
-            page = DESKTOP["pages"][0]
-            split_out(lambda window: (window.get("url") or "").startswith(page), "the browser")
+    [started] = starts
     def every_page_loaded(_):
         targets = browser_pages()
         return all(any(t["url"].startswith(page) for t in targets) for page in DESKTOP["pages"]) and all(
@@ -176,12 +200,21 @@ def start_browser():
         )
 
     retry(every_page_loaded, timeout=WAIT)
-    MEASURED["browserLaunchSeconds"] = round(time.monotonic() - started, 1)
+    targets = browser_pages()
+    MEASURED["browserLaunchSeconds"] = round(max(on_page(t, LOAD_ENDED) for t in targets) - started, 2)
+    # A page in a tab that never showed has no first paint.
+    painted = [
+        evaluate(t, "performance.timeOrigin + (performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? NaN)")
+        for t in targets
+    ]
+    drawn = [paint / 1000 for paint in painted if paint is not None]
+    if not drawn:
+        raise RuntimeError(f"no page of {[t['url'] for t in targets]} has drawn")
+    MEASURED["browserFirstPaintSeconds"] = round(min(drawn) - started, 2)
 
 
 def start_editor():
-    started = time.monotonic()
-    in_the_session(DESKTOP["editor"], "/tmp/editor.log")
+    started = in_the_session(DESKTOP["editor"], "/tmp/editor.log")
 
     # Drawn: the workbench's activity bar is on its page.
     def drawn(_):
@@ -192,7 +225,10 @@ def start_editor():
         )
 
     retry(drawn, timeout=WAIT)
-    MEASURED["editorLaunchSeconds"] = round(time.monotonic() - started, 1)
+    [workbench] = pages(DESKTOP["editorDevtoolsPort"], lambda url: "workbench" in url)
+    # VSCodium's own mark, once its workbench is laid out and restored.
+    ready = on_page(workbench, "performance.getEntriesByName('code/didStartWorkbench')[0].startTime")
+    MEASURED["editorLaunchSeconds"] = round(ready - started, 2)
     split_out(
         lambda window: "codium" in f"{window.get('app')} {window.get('title')}".lower(), "the editor"
     )
@@ -309,25 +345,48 @@ ANIMATE = """new Promise((resolve) => {
   requestAnimationFrame(step);
 })"""
 
-# Times each key press from the event's own stamp to the frame after the
-# page painted its answer: a box that changes color.
+# Notes, on the wall clock in milliseconds, when the frame after each key
+# press had run: its answer, a box that changes color, is then in a frame.
+# Not from the event's own stamp: a Wayland client like Chromium stamps a
+# key when its compositor hands it over, which leaves the compositor's share
+# out, while Domicile's engine reads the kernel's stamp. The run times both
+# from the kernel's stamp instead (`key_presses`).
 LISTEN = """(() => {
   const box = document.createElement("div");
   box.style.cssText = "position:fixed;left:0;top:0;width:50px;height:50px;"
     + "background:#33c;z-index:2147483647";
   document.documentElement.append(box);
-  window.benchLags = [];
-  addEventListener("keydown", (event) => {
+  window.benchAnswered = [];
+  addEventListener("keydown", () => {
     box.style.background = box.style.background === "rgb(51, 51, 204)" ? "#3c3" : "#33c";
     requestAnimationFrame(() => {
       const channel = new MessageChannel();
-      channel.port1.onmessage = () => window.benchLags.push(performance.now() - event.timeStamp);
+      channel.port1.onmessage = () => window.benchAnswered.push(performance.timeOrigin + performance.now());
       channel.port2.postMessage(null);
     });
   }, true);
 })()"""
 
 KEY_PRESSES = 20
+
+# A key's press as `evtest` prints it: the kernel's stamp, on the wall clock
+# (evdev's default for a reader that doesn't ask for another).
+PRESS = re.compile(r"^Event: time (\d+\.\d+), type 1 \(EV_KEY\), code \d+ \(\w+\), value 1$")
+
+
+def key_presses(log):
+    """Each key press's kernel stamp in an `evtest` log, in seconds."""
+    return [float(match[1]) for line in log.splitlines() if (match := PRESS.match(line.strip()))]
+
+
+def lags(presses, answered):
+    """Each answer's time since the key press before it, in milliseconds:
+    presses are 300 ms apart, far more than an answer takes."""
+    return [
+        answer - max(press for press in presses if press <= answer)
+        for answer in answered
+        if any(press <= answer for press in presses)
+    ]
 
 
 def smoothness():
@@ -358,15 +417,47 @@ def smoothness():
     if not DESKTOP["keyLag"]:
         return
     evaluate(target, LISTEN)
+    # QEMU's keyboard, read beside the desktop: no reader grabs it.
+    machine.succeed("stdbuf -oL evtest /dev/input/by-path/platform-i8042-serio-0-event-kbd >/tmp/keys.log 2>&1 &")
+    machine.sleep(1)
     for _ in range(KEY_PRESSES):
         machine.send_key("shift")
         time.sleep(0.3)
     machine.sleep(1)
-    lags = evaluate(target, "window.benchLags")
-    if len(lags) < KEY_PRESSES * 3 // 4:
-        raise RuntimeError(f"the page saw {len(lags)} of {KEY_PRESSES} key presses")
-    MEASURED["inputLagMs"] = round(statistics.median(lags), 1)
-    MEASURED["inputLagP95Ms"] = round(statistics.quantiles(lags, n=20)[-1], 1)
+    machine.succeed("pkill -x evtest")
+    presses = key_presses(machine.succeed("cat /tmp/keys.log"))
+    if len(presses) != KEY_PRESSES:
+        raise RuntimeError(f"the kernel saw {len(presses)} of {KEY_PRESSES} key presses")
+    answered = [answer / 1000 for answer in evaluate(target, "window.benchAnswered")]
+    if len(answered) < KEY_PRESSES * 3 // 4:
+        raise RuntimeError(f"the page saw {len(answered)} of {KEY_PRESSES} key presses")
+    taken = [lag * 1000 for lag in lags(presses, answered)]
+    MEASURED["inputLagMs"] = round(statistics.median(taken), 1)
+    MEASURED["inputLagP95Ms"] = round(statistics.quantiles(taken, n=20)[-1], 1)
+
+
+# What a page shows and keeps animating: its visibility, and its running
+# CSS and Web Animations, which redraw it every frame.
+SHOWING = """[document.visibilityState,
+  document.getAnimations().filter((a) => a.playState === "running").length]"""
+
+
+def what_shows():
+    """Each page's visibility and running animations, in the log, and that
+    the browser shows the same page on every desktop: the first of
+    `pages`. A page that animates where another desktop shows a still one
+    is work the other desktop never does (Wikipedia's pulsing dot, shown
+    on the other desktops but not on Domicile's, 2026-12-09)."""
+    ports = {DESKTOP[port] for port in ("browserDevtoolsPort", "slackDevtoolsPort", "editorDevtoolsPort")}
+    for port in sorted(ports):
+        for target in pages(port, lambda url: url.startswith(("http", "vscode-file:"))):
+            status, state = machine.execute(f"bench-eval {shlex.quote(target['webSocketDebuggerUrl'])} {shlex.quote(SHOWING)}")
+            print(f"page {target['url'].split('?')[0][:100]}: {state.strip() if status == 0 else 'unreadable'}")
+    if "browser" not in WORKLOADS[WORKLOAD]:
+        return
+    shown = [t["url"] for t in browser_pages() if evaluate(t, "document.visibilityState") == "visible"]
+    if len(shown) != 1 or not shown[0].startswith(DESKTOP["pages"][0]):
+        raise RuntimeError(f"the browser shows {shown}, not {DESKTOP['pages'][0]}")
 
 
 def gpu_busy():
@@ -546,6 +637,7 @@ try:
             # guest's GL renderer, and the engines' GPU processes' flags.
             print(machine.execute("eglinfo -B -p surfaceless 2>&1 | grep -i renderer")[1])
             print(machine.execute("ps -u alice -o args= | grep -- --type=gpu-process | grep -o -- '--use-[^ ]*\\|--disable-gpu[^ ]*\\|--ozone-platform=[^ ]*' | sort | uniq -c")[1])
+        what_shows()
         if DESKTOP["split"] is not None:
             # Proof of the layout: each group and the windows in it.
             print(machine.succeed(session_command(["domicile", "send-shell", "get-tree"])))

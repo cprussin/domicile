@@ -17,7 +17,8 @@ crux's runners so no other CI shares the machine.
 
 `console` (no desktop, the VM's own cost), `domicile` (manganese), `sway`,
 `hyprland`, `gnome` and `plasma`, each as its NixOS module sets it up. First-run
-screens (GNOME's tour, Plasma's welcome) are left out. GNOME and Plasma never
+screens (GNOME's tour, Plasma's welcome, Hyprland's welcome app and its
+warning bar, by giving it its own example config) are left out. GNOME and Plasma never
 dim, blank or lock the idle screen, as the others don't. manganese's clock
 shows minutes only and its wallpaper stays put (`shell_options`), so it
 doesn't redraw every second or minute at rest.
@@ -40,7 +41,11 @@ VSCodium run on the engine through `electron-host`. Elsewhere, Chromium,
 Slack's Electron and VSCodium's Electron run on their own.
 
 Every app is on screen at once. Elsewhere the browser is one window with the
-pages as its tabs, beside Slack and the editor. Manganese opens each window as
+pages as its tabs, beside Slack and the editor. The browser shows the same page
+on every desktop, a still one (Hacker News), and the run fails if it doesn't:
+a page that animates, such as Wikipedia's pulsing dot, redraws every frame.
+The log lists each page's visibility and running animations before the
+window. Manganese opens each window as
 a tab of the focused group, so the run moves the first page and the editor out
 of their groups (`split h`): Slack, the browser's pages (as tabs) and the
 editor side by side. The log prints the resulting `get-tree`.
@@ -71,19 +76,27 @@ editor side by side. The log prints the resulting `get-tree`.
 
 Each run also takes measures once (`measures`, titled in `src/summary.ts`):
 
-- **Launch times**: Slack from its start to its signed-in client page, the
-  browser to every page's `document.readyState` complete, the editor to its
-  workbench drawn, read over DevTools every second.
+- **Launch times**, from the VM's clock when the run starts the app to a
+  time the page reads off its own clock, so how often the run looks doesn't
+  count: Slack to its signed-in client page's load event, the browser to its
+  first page's first paint and to every page's load event, the editor to
+  VSCodium's own `code/didStartWorkbench` mark (its workbench laid out and
+  restored).
 - **Smoothness and input lag** (chat-and-web, before the window): on the
   browser page that shows with the keyboard, a box animates for 10 seconds;
   the frame rate and frames over 25 ms (per 10 s) come from its
-  `requestAnimationFrame` times. Then QEMU presses Shift 20 times, and the
-  page times each from the event's stamp to the frame after it painted its
-  answer: the median and 95th percentile. GNOME has no key lag: QEMU's key
+  `requestAnimationFrame` times. Then QEMU presses Shift 20 times, and each
+  is timed from the kernel's stamp, read with `evtest`, to the end of the
+  page's next frame after it answered: the median and 95th percentile. Not
+  from the event's own stamp: Chromium on Wayland stamps a key when its
+  compositor hands it over, Domicile's engine with the kernel's stamp. GNOME has no key lag: QEMU's key
   presses never reach the page there, though Shell and the page both say it
   has the keyboard.
 - **Installed size** (rest): `du` of the VM's Nix store, which holds the
   desktop and the same apps on every desktop.
+- **Biggest programs**: the 12 holding the most memory (PSS) in each
+  desktop and workload's median run, Chromium's processes by type (and a
+  utility process by its service), bun's by the script they run.
 - **GPU busy** (on a GPU): QEMU's share of the card each second over the
   window, averaged, from crux's `gpu-usage` service (see below).
 

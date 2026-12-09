@@ -166,6 +166,38 @@ describe("busiest threads", () => {
   });
 });
 
+describe("biggest programs", () => {
+  const holding = (top: { name: string; pssKib: number }[]) => ({
+    ...run("domicile", "rest", 4096),
+    top,
+  });
+
+  test("tables each group's programs by their median run, in MiB", () => {
+    const table = markdown(
+      summarize([
+        holding([{ name: "bun", pssKib: 3072 }]),
+        holding([{ name: "bun", pssKib: 1024 }]),
+        // A run where the program held nothing counts as nothing.
+        holding([]),
+      ]),
+    );
+    expect(table).toContain("### Biggest programs (PSS, median run)");
+    expect(table).toContain("| bun | 1 MiB |");
+  });
+
+  test("puts the biggest first", () => {
+    const table = markdown(
+      summarize([
+        holding([
+          { name: "small", pssKib: 1024 },
+          { name: "big", pssKib: 4096 },
+        ]),
+      ]),
+    );
+    expect(table.indexOf("| big |")).toBeLessThan(table.indexOf("| small |"));
+  });
+});
+
 describe("memory over the window", () => {
   test("takes the peak and the drift from first to last sample", () => {
     const growing = {

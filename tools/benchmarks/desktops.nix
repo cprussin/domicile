@@ -9,10 +9,14 @@ let
     config.allowUnfreePredicate = pkg: builtins.elem (lib.getName pkg) [ "slack" ];
   };
 
+  # The first is the page the browser shows, the same on every desktop (the
+  # run checks): a still one, so no desktop redraws a page every frame where
+  # another doesn't. Chromium shows the first page it's given, Domicile the
+  # last it opens, so Domicile opens them in reverse.
   pages = [
+    "https://news.ycombinator.com/"
     "https://en.wikipedia.org/wiki/Wayland_(protocol)"
     "https://github.com/cprussin/domicile"
-    "https://news.ycombinator.com/"
   ];
   # A small TypeScript project for the editor to open.
   project = ../../shells/manganese/window-management;
@@ -62,15 +66,26 @@ let
     '';
   };
 
-  # The 25 programs holding the most proportional memory, by name, as JSON.
+  # The 25 programs holding the most proportional memory, as JSON: by name,
+  # Chromium's processes by their type, and bun's by the script they run
+  # (Domicile runs each Electron app's main process, and its children, in
+  # bun), so a sum says which part holds it.
   top = pkgs.writeShellApplication {
     name = "bench-top";
-    runtimeInputs = [ pkgs.coreutils pkgs.gawk pkgs.jq ];
+    runtimeInputs = [ pkgs.coreutils pkgs.gawk pkgs.gnugrep pkgs.jq ];
     text = ''
       for dir in /proc/[0-9]*; do
         pss=$(awk '/^Pss:/ { print $2 }' "$dir/smaps_rollup" 2>/dev/null) || continue
         name=$(cat "$dir/comm" 2>/dev/null) || continue
-        [ -n "$pss" ] && printf '%s\t%s\n' "$pss" "$name"
+        args=$(tr '\0' ' ' <"$dir/cmdline" 2>/dev/null) || continue
+        type=$(grep -o -- '--type=[^ ]*' <<<"$args" | head -1 | cut -d= -f2) || true
+        # A utility process by its service: the network, storage, audio.
+        service=$(grep -o -- '--utility-sub-type=[^ ]*' <<<"$args" | head -1 | cut -d= -f2) || true
+        type="$type''${service:+:$service}"
+        if [ "$name" = bun ]; then
+          type=$(grep -oE '[^ /]+\.(ts|js|mjs|cjs)( |$)' <<<"$args" | tail -1 | tr -d ' ') || true
+        fi
+        [ -n "$pss" ] && printf '%s\t%s\n' "$pss" "$name''${type:+[$type]}"
       done |
         awk -F'\t' '{ sum[$2] += $1 } END { for (name in sum) printf "%d\t%s\n", sum[name], name }' |
         sort -rn | head -25 |
@@ -373,7 +388,7 @@ let
     domicile = {
       compositor = "bin/domicile-compositor";
       apps = {
-        browser = map (page: [ "domicile" "open" page ]) pages;
+        browser = map (page: [ "domicile" "open" page ]) (lib.reverseList pages);
         browserDevtoolsPort = 9222;
         slack = [ "domicile" "open" "@LINK@" ];
         slackDevtoolsPort = 9222;
@@ -432,7 +447,15 @@ let
       screenshot = [ "grim" ];
       module.imports = [
         { programs.hyprland.enable = true; }
-        (ttyLogin "exec Hyprland >/tmp/desktop.log 2>&1")
+        # Hyprland's own example config, which is what it writes for a user
+        # who has none, less the line that marks it written: with that line
+        # it shows a warning bar and starts its welcome app, a first-run
+        # screen with a spinner that animated through the window.
+        (ttyLogin ''
+          mkdir -p ~/.config/hypr
+          cp ${pkgs.hyprland}/share/hypr/hyprland.lua ~/.config/hypr/hyprland.lua
+          exec Hyprland >/tmp/desktop.log 2>&1
+        '')
       ];
     };
 
@@ -535,6 +558,8 @@ let
       console
       evaluate
       pkgs.curl
+      # Reads the kernel's stamp of each key press, for the key lag.
+      pkgs.evtest
       pkgs.chromium
       unfree.slack
       pkgs.vscodium

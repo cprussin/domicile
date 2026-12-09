@@ -46,12 +46,16 @@ export type Run = z.infer<typeof runSchema>;
 
 /** Each once-per-run measure's table title and unit, in table order. */
 const MEASURES: Readonly<Record<string, { title: string; unit: string }>> = {
+  browserFirstPaintSeconds: {
+    title: "Browser: start to its first page drawn",
+    unit: " s",
+  },
   browserLaunchSeconds: {
     title: "Browser: start to every page loaded",
     unit: " s",
   },
   editorLaunchSeconds: {
-    title: "Editor: start to workbench drawn",
+    title: "Editor: start to workbench ready",
     unit: " s",
   },
   frameRate: { title: "Frame rate of an animated page", unit: " fps" },
@@ -59,9 +63,9 @@ const MEASURES: Readonly<Record<string, { title: string; unit: string }>> = {
     title: "GPU busy, averaged over the window (read on the host)",
     unit: "%",
   },
-  inputLagMs: { title: "Key press to next paint (median)", unit: " ms" },
+  inputLagMs: { title: "Key press to next frame (median)", unit: " ms" },
   inputLagP95Ms: {
-    title: "Key press to next paint (95th percentile)",
+    title: "Key press to next frame (95th percentile)",
     unit: " ms",
   },
   longFrames: {
@@ -95,6 +99,8 @@ export type Row = {
   sessionPssMib: Spread;
   /** CPU the host took for its other work, for runs that read it. */
   stealPercent?: Spread;
+  /** The programs holding the most memory, by their median run. */
+  programs: { mib: number; name: string }[];
   /** The busiest threads by their median run, for groups that read them. */
   threads?: { cpuPercent: number; name: string }[];
   usedMib: Spread;
@@ -291,6 +297,26 @@ const threadMedians = (group: readonly Run[]): Pick<Row, "threads"> => {
   return { threads };
 };
 
+/** How many of a group's biggest programs its summary names. */
+const BIGGEST = 12;
+
+/**
+ * Each program's median memory across the runs, a run it held nothing in
+ * counting as nothing, biggest first.
+ */
+const programMedians = (group: readonly Run[]): Row["programs"] =>
+  [...new Set(group.flatMap((run) => run.top.map((program) => program.name)))]
+    .map((name) => ({
+      mib: mib(
+        median(
+          group.map((run) => run.top.find((p) => p.name === name)?.pssKib ?? 0),
+        ),
+      ),
+      name,
+    }))
+    .toSorted((a, b) => b.mib - a.mib)
+    .slice(0, BIGGEST);
+
 /** Each once-per-run measure across a group's runs, which all took it. */
 const measureSpreads = (
   measured: readonly Record<string, number>[],
@@ -336,6 +362,7 @@ export const summarize = (runs: readonly Run[]): Row[] =>
           `${first.desktop}/${first.workload}`,
         ),
         peakMib: spread(measured.map((m) => m.peakMib)),
+        programs: programMedians(group),
         runs: measured.length,
         sessionPssMib: spread(measured.map((m) => m.sessionPssMib)),
         ...stealSpread(measured.map((m) => m.stealPercent)),
@@ -383,6 +410,22 @@ const hostCell =
   (measure: keyof NonNullable<Row["host"]>, unit: string) =>
   (row: Row): string =>
     row.host === undefined ? "–" : ranged(row.host[measure], unit);
+
+/** Each group's biggest programs, a table per desktop and workload. */
+const programTables = (rows: readonly Row[]): string =>
+  [
+    "### Biggest programs (PSS, median run)",
+    ...rows.map((row) =>
+      [
+        "",
+        `#### ${row.desktop}, ${row.workload}`,
+        "",
+        "| Program | Memory |",
+        "| --- | --- |",
+        ...row.programs.map((p) => `| ${p.name} | ${String(p.mib)} MiB |`),
+      ].join("\n"),
+    ),
+  ].join("\n");
 
 /** Each group's busiest threads, a table per desktop and workload. */
 const threadTables = (rows: readonly Row[]): string[] => {
@@ -476,5 +519,6 @@ export const markdown = (rows: readonly Row[]): string =>
         ]
       : []),
     ...measureTables(rows),
+    programTables(rows),
     ...threadTables(rows),
   ].join("\n\n");
