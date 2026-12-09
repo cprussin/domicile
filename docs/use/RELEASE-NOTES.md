@@ -116,6 +116,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - Dragging an area on the preview when sharing your screen or taking a screenshot ends when you let go, even past the preview's edge. Before, the drag kept going after you let go.
 - Google Chrome's address bar suggestions, and other app popups that change size on their own, show at their new size as you type. Before, they could stay stretched or squeezed until they next redrew.
 - Merging two tab groups side by side, such as with Meta+W, keeps their tab strip solid as the tabs slide together. Before, part of the strip went see-through until the tabs settled.
+- Dragging an image from a browser window into another window, such as an image search, Google Messages or Claude, drops the image itself. Before, it dropped only the image's link, or nothing.
 
 ## 1.3.0
 
