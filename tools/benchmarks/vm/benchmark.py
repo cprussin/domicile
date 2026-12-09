@@ -203,6 +203,12 @@ def arrange():
     for x, y, width, height in places:
         if x < 0 or y < 0 or x + width > SCREEN[0] or y + height > SCREEN[1]:
             raise RuntimeError(f"a window leaves the screen: {places}")
+    # Equal columns, as laid out: an app that kept a minimum size of its own
+    # would get a bigger page than on the tiling desktops.
+    widths = [width for _, _, width, _ in places]
+    heights = [height for _, _, _, height in places]
+    if max(widths) - min(widths) > 8 or max(heights) - min(heights) > 8:
+        raise RuntimeError(f"the windows aren't equal columns: {places}")
     for index, (x, y, width, height) in enumerate(places):
         for other_x, other_y, other_width, other_height in places[index + 1 :]:
             if x < other_x + other_width and other_x < x + width and y < other_y + other_height and other_y < y + height:
@@ -455,7 +461,7 @@ LISTEN = """(() => {
     + "background:#33c;z-index:2147483647";
   document.documentElement.append(box);
   window.benchAnswered = [];
-  addEventListener("keydown", (event) => {
+  const listener = (event) => {
     box.style.background = box.style.background === "rgb(51, 51, 204)" ? "#3c3" : "#33c";
     requestAnimationFrame(() => {
       const channel = new MessageChannel();
@@ -463,7 +469,14 @@ LISTEN = """(() => {
         window.benchAnswered.push([event.key, performance.timeOrigin + performance.now()]);
       channel.port2.postMessage(null);
     });
-  }, true);
+  };
+  addEventListener("keydown", listener, true);
+  // Taken away once the keys are in, so the page holds nothing of the test
+  // into the window.
+  window.benchStop = () => {
+    removeEventListener("keydown", listener, true);
+    box.remove();
+  };
 })()"""
 
 
@@ -524,6 +537,10 @@ def drawn_on_card():
         if not pids:
             raise RuntimeError(f"no process matches {pattern}, which draws the desktop")
         ON_CARD[pattern] = bool(pids & tgids)
+    if DESKTOP["engineBuild"] is not None:
+        # Domicile's engine composites the whole desktop, at rest too: what
+        # it does on the card, as each app's browser says it under load.
+        FEATURES["desktop"] = gpu_features(DESKTOP["browserDevtoolsPort"])
     print(f"3D contexts on the card: {CONTEXTS}; drawers on it: {ON_CARD}")
 
 
@@ -559,6 +576,8 @@ def smoothness():
     if len(refreshes) != 1:
         raise RuntimeError(f"the outputs refresh at {sorted(refreshes)}, not one rate")
     [hz] = refreshes
+    if hz <= 0:
+        raise RuntimeError("the output says no refresh rate, so no frame can be called late")
     period = 1000 / hz
     MEASURED["longFrames"] = round(sum(gap >= period * 1.5 for gap in gaps) * 10 / seconds, 1)
     if not DESKTOP["keyLag"]:
@@ -583,6 +602,7 @@ def smoothness():
     if sorted(presses) != sorted(KEYS):
         raise RuntimeError(f"the kernel saw {''.join(sorted(presses))}, not {KEYS}")
     answered = [(key, answer / 1000) for key, answer in evaluate(target, "window.benchAnswered")]
+    evaluate(target, "window.benchStop()")
     seen = {key for key, _ in answered}
     seen &= set(KEYS)
     if len(seen) < len(KEYS) * 3 // 4:
@@ -627,8 +647,8 @@ EDITOR_PROCESSES = (
     " args=$(tr '\\0' ' ' <$dir/cmdline 2>/dev/null) || continue;"
     " case $args in *vscodium*|*/lib/vscode/*) ;; *) continue;; esac;"
     " name=$(cat $dir/comm 2>/dev/null) || continue;"
-    " type=$(grep -oE -- '--(type|utility-sub-type)=[^ ]*' <<<\"$args\" | tail -1 | cut -d= -f2);"
-    " script=$(grep -oE '[^ /]+\\.(ts|js|mjs|cjs)( |$)' <<<\"$args\" | head -1 | tr -d ' ');"
+    " type=$(grep -oE -- '--(type|utility-sub-type)=[^ ]*' <<<\"$args\" | tail -1 | cut -d= -f2 || true);"
+    " script=$(grep -oE '[^ /]+\\.(ts|js|mjs|cjs)( |$)' <<<\"$args\" | head -1 | tr -d ' ' || true);"
     " echo \"$name${type:+[$type]}${script:+ $script}\";"
     " done | sort"
 )
@@ -658,10 +678,9 @@ def app_page(app):
     return found[0] if found else None
 
 
-def gpu_features(app):
-    """What `app`'s browser composites, rasters and draws with, by
-    chrome://gpu's feature status."""
-    port = DESKTOP[f"{app}DevtoolsPort"]
+def gpu_features(port):
+    """What the browser with DevTools on `port` composites, rasters and
+    draws with, by chrome://gpu's feature status."""
     browser = json.loads(machine.succeed(f"curl -sf http://127.0.0.1:{port}/json/version"))
     status: dict[str, str] = json.loads(
         machine.succeed(f"bench-eval {shlex.quote(browser['webSocketDebuggerUrl'])} --gpu")
@@ -676,29 +695,59 @@ def survivors():
     (Domicile's Electron hosts and shell). A crash in the window would
     otherwise leave less work measured."""
     roles: dict[str, list[str]] = {}
-    for port in sorted({DESKTOP[f"{app}DevtoolsPort"] for app in WORKLOADS[WORKLOAD]}):
+    ports = {DESKTOP[f"{app}DevtoolsPort"] for app in WORKLOADS[WORKLOAD]}
+    if DESKTOP["engineBuild"] is not None:
+        # Domicile's engine: it holds the shell and every page, at rest too.
+        ports.add(DESKTOP["browserDevtoolsPort"])
+    for port in sorted(ports):
         listening = machine.succeed(f"ss -Hltnp 'sport = :{port}' || true")
         roles[f"DevTools {port}"] = sorted(set(re.findall(r"pid=(\d+)", listening)))
-    for role, pattern in [("GPU processes", "--type=gpu-process"), *((d, d) for d in DESKTOP["drawers"])]:
+    patterns = [
+        ("GPU processes", "--type=gpu-process"),
+        # The apps' Node side: Electron's Node services elsewhere (VSCodium's
+        # extension host, shared process, pty host), Domicile's Electron
+        # hosts and the utility processes they fork on bun.
+        ("apps' Node processes", "--utility-sub-type=node.mojom.NodeService|electron-host|utility-process-child"),
+        *((drawer, drawer) for drawer in DESKTOP["drawers"]),
+        *([("compositor", DESKTOP["compositor"])] if DESKTOP["compositor"] is not None else []),
+    ]
+    for role, pattern in patterns:
         roles[role] = sorted(machine.execute(f"pgrep -u alice -f -- {shlex.quote(pattern)}")[1].split())
-    roles["bun"] = sorted(machine.execute("pgrep -u alice -x bun")[1].split())
     return roles
 
 
-def still_running(before):
+def pages_now():
+    """Each app's page, and on Domicile the shell's, by its DevTools target
+    and the time its document began: a page that reloaded, or whose
+    renderer crashed and came back, has a new one."""
+    found = {app: app_page(app) for app in WORKLOADS[WORKLOAD]}
+    if DESKTOP["engineBuild"] is not None:
+        shells = pages(DESKTOP["browserDevtoolsPort"], lambda url: url.startswith("domicile://shell"))
+        found["shell"] = shells[0] if shells else None
+    return {
+        name: None if target is None else [target["id"], evaluate(target, "performance.timeOrigin")]
+        for name, target in found.items()
+    }
+
+
+def still_running(before, documents):
     """That the window ended with what it started with: the same processes
-    in each role, every app's page still loaded and on screen, and on a GPU
-    run, each app's browser still on the card as it was."""
+    in each role, the same documents (none reloaded), every app's page still
+    loaded and on screen, and on a GPU run, each app's browser still on the
+    card as it was."""
     after = survivors()
     if after != before:
         raise RuntimeError(f"processes changed over the window: before {before}, after {after}")
+    now = pages_now()
+    if now != documents:
+        raise RuntimeError(f"a page reloaded or lost its renderer over the window: before {documents}, after {now}")
     for app in WORKLOADS[WORKLOAD]:
         target = app_page(app)
         if target is None:
             raise RuntimeError(f"{app} lost its page over the window")
         if evaluate(target, "[document.visibilityState, document.readyState]") != ["visible", "complete"]:
             raise RuntimeError(f"{app}'s page isn't loaded and on screen after the window")
-        if DESKTOP["gpu"] and gpu_features(app) != FEATURES[app]:
+        if DESKTOP["gpu"] and gpu_features(DESKTOP[f"{app}DevtoolsPort"]) != FEATURES[app]:
             raise RuntimeError(f"{app}'s browser changed what it draws with over the window: {FEATURES[app]}")
     print(f"after the window, still running: {after}")
 
@@ -749,7 +798,7 @@ def what_shows():
         # Recorded, not raised on: the summary calls a run with any of them
         # off the card unpublishable, and the other desktops' runs that night
         # still say whether it's the card or one app.
-        FEATURES[app] = gpu_features(app)
+        FEATURES[app] = gpu_features(DESKTOP[f"{app}DevtoolsPort"])
     print(f"viewports: {VIEWPORTS}; renderers: {RENDERERS}; features: {FEATURES}")
     if "editor" in WORKLOADS[WORKLOAD]:
         activated = machine.succeed(
@@ -853,10 +902,11 @@ def focused():
 
 
 def measure():
-    gpu_start = gpu_busy() if DESKTOP["gpu"] else None
     FOCUS["before"] = focused()
     alive = survivors()
-    print(f"before the window, running: {alive}")
+    documents = pages_now()
+    print(f"before the window, running: {alive}; documents: {documents}")
+    gpu_start = gpu_busy() if DESKTOP["gpu"] else None
     network = int(machine.succeed(NETWORK_BYTES))
     start, before = time.monotonic(), thread_ticks()
     samples = [sample()]
@@ -865,11 +915,11 @@ def measure():
         samples.append(sample())
     threads = busiest(before, thread_ticks(), time.monotonic() - start)
     MEASURED["networkMib"] = round((int(machine.succeed(NETWORK_BYTES)) - network) / 2**20, 1)
-    FOCUS["after"] = focused()
-    print(f"focus: {FOCUS}")
-    still_running(alive)
     if gpu_start is not None:
         MEASURED["gpuBusyPercent"] = gpu_busy_average(gpu_start, qemu_pid())
+    FOCUS["after"] = focused()
+    print(f"focus: {FOCUS}")
+    still_running(alive, documents)
     return samples, threads
 
 

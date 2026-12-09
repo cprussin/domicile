@@ -45,11 +45,13 @@ VSCodium run on the engine through `electron-host`. Elsewhere, Chromium,
 Slack's Electron and VSCodium's Electron run on their own.
 
 Every app is on screen at once, side by side. Elsewhere the browser is one
-window with the pages as its tabs, beside Slack and the editor. sway and
-Hyprland tile them as they open; GNOME and Plasma would open them at the
-apps' own sizes, overlapping, and a covered window isn't drawn, so the run
-lays them out in equal columns over the work area (`bench-gnome-arrange`,
-`bench-plasma-arrange`) once all have started. The browser shows the same page
+window with the pages as its tabs, beside Slack and the editor. sway tiles
+them in equal columns as they open; GNOME and Plasma would open them at the
+apps' own sizes, overlapping (a covered window isn't drawn), and Hyprland's
+dwindle layout gives the first half the screen, so the run lays them out in
+equal columns over the work area (`bench-gnome-arrange`,
+`bench-plasma-arrange`, `bench-hyprland-arrange`) once all have started, and
+fails unless they are. The browser shows the same page
 on every desktop, a still one (Hacker News), and the run fails if it doesn't:
 a page that animates, such as Wikipedia's pulsing dot, redraws every frame.
 The log lists each page's visibility and running animations before the
@@ -73,7 +75,9 @@ editor side by side. The log prints the resulting `get-tree`.
   (`(kernel)/irq`, `(kernel)/softirq`) count too, so a program run every few
   seconds still shows. The summary tables the 15 threads with the highest
   median over each group's runs.
-- The apps load live pages, so the network adds variance. The bytes eth0
+- The apps load live pages, so the network adds variance, and Slack's
+  workspace is live too: each run signs in a new session, so later runs
+  may load a little more history or notices than earlier ones. The bytes eth0
   received and sent over the window are a measure of their own
   (`networkMib`), so a desktop whose apps talk more shows it.
 - Which apps' pages have the keyboard, before and after the window
@@ -206,16 +210,22 @@ still differs, and which way it leans:
   Biggest programs), and an error any of the host's stand-ins throws, or an
   app's own native module raises under Bun, that the app catches and moves
   past leaves no line. The summary lists the editor's processes on each
-  desktop (its extension host and any helper an extension started), so a
-  helper missing on one shows.
+  desktop (its extension host and any helper an extension started), and
+  calls the results not ones to publish if the extensions' helpers
+  (language servers and the like, by script) differ between desktops.
+  Some Electron calls the host answers by running a command (`domicile
+  idle-time`, `domicile list-displays`) where Electron answers in its own
+  process, which costs Domicile a little CPU.
 - **Engine builds**, leaning toward Domicile: its engine is its official
   build, optimized with PGO as Chrome ships (a GPU run refuses the checked
   build, as the pin files name it: `engineBuild` in desktops.nix), while
   nixpkgs builds Chromium without PGO (`chrome_pgo_phase = 0`). That is what
   each desktop's users run, but a Chromium page's CPU on the other desktops
-  pays for it. Slack and VSCodium bundle Electron's own builds, which are
-  built with PGO. Each run records every program's package and the engine
-  build.
+  pays for it. Slack and VSCodium bundle Electron's own release builds
+  (whether those use PGO isn't checked here). Each run records every
+  program's package and the engine build; Domicile's copies of Slack and
+  VSCodium without Electron keep their packages' names, so that column
+  names them as it does the stock ones.
 - **Browser identity**: Domicile's engine tells sites it is Google Chrome
   (patch 0157, for bot checks that turn away Chromium), so a site could in
   principle answer it differently than stock Chromium.
@@ -274,9 +284,11 @@ still differs, and which way it leans:
   compositor drawing with plain buffers in software (wlroots' pixman,
   Mesa's kms_swrast) makes none, so that fallback is caught. It is evidence,
   not proof: a process that loads Mesa's virgl driver for its buffers but
-  draws in software would still make one. For Domicile the GPU-feature
-  check above covers that; for the other compositors it isn't checked
-  further, which would make them slower, not faster. Anything found off
+  draws in software would still make one. For Domicile the engine's own
+  GPU features (compositing, rasterization, WebGL, canvas) are read too, in
+  every workload, rest included, and must be on the card; for the other
+  compositors it isn't checked further, which would make them slower, not
+  faster. Anything found off
   the card makes the results not ones to publish; the summary tables what
   each drew with.
 - **The VM's own settings**: NixOS's test VM forwards the journal to a slow
@@ -302,13 +314,24 @@ still differs, and which way it leans:
   more than on real hardware, so a program that reads the clock more often
   pays more for it here than it would there.
   timesyncd is off, so no clock change falls between the two ends of a
-  launch or key timing. Each stock app is started through `runuser`, whose
-  root process stays up while the app runs: three on the other desktops,
-  one (the editor's) on Domicile, a few MiB each in the whole-VM memory.
+  launch or key timing. Each app's command is started through `runuser`,
+  whose root process stays up while the command runs: up to three on the
+  other desktops (one an app's command that hands off and exits doesn't
+  keep), one (the editor's) on Domicile, where `domicile open` hands pages
+  and Slack to the running engine. A few MiB each in the whole-VM memory,
+  counted against the other desktops.
 - **Domicile's NixOS module** starts avahi (for Miracast), rtkit, UPower and
   the accessibility bus, as a Domicile install does; GNOME and Plasma bring
   their own (NetworkManager, GNOME Software and others), each as its NixOS
   module does. Those count as each desktop's cost.
+- **Page sizes**: a page's area may be up to 15% from Domicile's either
+  way before the results stop being ones to publish; the summary lists
+  each one's signed difference, and says in bold when Domicile's pages are
+  smaller than every other desktop's.
+- **Key lag** times the input half only: Domicile's engine reads the
+  keyboard itself, where elsewhere the compositor hands each key to the
+  app, and the compositor's work after the frame callback, a hop the
+  others pay, isn't in it. Both lean toward Domicile.
 - **One network stack on Domicile**: Slack, the browser and the editor share
   the engine's network service there, its DNS cache, connection pools and
   HTTP/2 connection reuse; elsewhere each app has its own. That can lower
@@ -319,12 +342,16 @@ still differs, and which way it leans:
   its Electron host warnings and errors; stock Chromium, Slack and VSCodium
   log at their own defaults. Each writes to its own file under /tmp. That
   leans slightly toward Domicile in CPU and disk writes.
-- **After the window** the run checks that every app's page is still loaded
-  and on screen, that the processes holding each DevTools port, every GPU
-  process, the desktop's drawers and bun all have the same PIDs as before
-  it, and on a GPU run that each app's browser draws with what it did
-  before. Anything else fails the run, so a crash in the window can't leave
-  less work measured.
+- **After the window** the run checks, on every desktop alike, that every
+  app's page is still loaded and on screen and is the same document (same
+  DevTools target, same time origin: none reloaded, no renderer came
+  back), and on Domicile the shell's too; that the processes holding each
+  DevTools port (on Domicile, the engine, at rest too), every GPU process,
+  the apps' Node side (Electron's Node services elsewhere, Domicile's
+  Electron hosts and their utility processes), the desktop's drawers and
+  its compositor all have the same PIDs as before it; and on a GPU run that
+  each app's browser draws with what it did before. Anything else fails the
+  run, so a crash or restart in the window can't leave less work measured.
 - **DevTools**: the run reads pages over DevTools, one server in Domicile's
   engine and one in each of Chromium, Slack and VSCodium elsewhere. On a GPU
   run it starts and drops a WebGL context in each app's page once before
@@ -357,9 +384,8 @@ still differs, and which way it leans:
   network conditions still vary between runs. On
   GitHub each desktop runs on its own runner: the summary tables each
   group's CPU and calls results from different CPUs not ones to publish.
-  Steal, the CPU the host took for its other work, is tabled, and a group
-  whose median steal is over 5% of a core makes the results not ones to
-  publish.
+  Steal, the CPU the host took for its other work, is tabled, and any run
+  with over 5% of a core of it makes the results not ones to publish.
 - **Retries**: when Slack opens no client page within 90 seconds of its
   sign-in link (it can lose the link to its first-run screen), the run gives
   it a new link, but that launch isn't timed: the summary lists the retry,

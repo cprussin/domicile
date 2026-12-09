@@ -570,6 +570,10 @@ export const summarize = (runs: readonly Run[]): Row[] =>
             ["outputs", (run: Run) => run.outputs],
             ["page sizes", (run: Run) => run.viewports],
             ["renderers", (run: Run) => run.renderers],
+            [
+              "editor helpers",
+              (run: Run) => editorHelpers(run.editorProcesses ?? []),
+            ],
           ] as const
         ).flatMap(([what, of]) =>
           new Set(group.map((run) => JSON.stringify(of(run) ?? null))).size > 1
@@ -827,6 +831,24 @@ const workloadApps = (workload: string): readonly string[] =>
 const KEYS = 20;
 
 /**
+ * The language servers and other helpers an editor's extensions started,
+ * by script, from `editorProcesses`: the same on every desktop, or one
+ * editor did less work. The runtimes' own processes (Electron's, bun's)
+ * differ by design and aren't compared.
+ */
+export const editorHelpers = (processes: readonly string[]): string[] =>
+  [
+    ...new Set(
+      processes.flatMap((line) => {
+        const script = line.split(" ")[1];
+        return script !== undefined && /server|installer/i.test(script)
+          ? [script]
+          : [];
+      }),
+    ),
+  ].toSorted();
+
+/**
  * The editor's processes on each desktop, in its first run: its extension
  * host and every helper an extension started, which a reader can compare
  * (Domicile's run on bun, the others' on Electron's Node).
@@ -957,9 +979,9 @@ const pageAreas = (rows: readonly Row[]): string[] => {
   ];
 };
 
-/** The most CPU the host may take for its other work, as a median % of one
- * core in any group, before a run's CPU and timings stop being the
- * desktop's own. */
+/** The most CPU the host may take for its other work in any run, as % of
+ * one core, before that run's CPU and timings stop being the desktop's
+ * own. */
 const STEAL_LIMIT = 5;
 
 /**
@@ -1013,12 +1035,17 @@ export const unpublishable = (
     ),
   );
   const differences = setupDifferences(rows);
+  const helperSets = new Set(
+    rows
+      .filter((row) => row.workload === "chat-web-and-editor")
+      .map((row) => editorHelpers(row.editorProcesses).join(", ")),
+  );
   const workflowRuns = new Set(rows.flatMap((row) => row.workflowRuns));
   const cpus = new Set(rows.flatMap((row) => row.cpus));
   const clocksources = new Set(rows.flatMap((row) => row.clocksources));
   const varied = rows.filter((row) => row.setupVaries.length > 0);
   const stolen = rows.filter(
-    (row) => (row.stealPercent?.median ?? 0) > STEAL_LIMIT,
+    (row) => (row.stealPercent?.max ?? 0) > STEAL_LIMIT,
   );
   return [
     ...(workflowRuns.size > 1
@@ -1043,7 +1070,7 @@ export const unpublishable = (
       : []),
     ...(stolen.length > 0
       ? [
-          `The host took more than ${String(STEAL_LIMIT)}% of a core for its other work (steal) in ${stolen.map((row) => `${row.desktop} ${row.workload}`).join(", ")}: those runs' CPU and timings aren't the desktop's alone.`,
+          `The host took more than ${String(STEAL_LIMIT)}% of a core for its other work (steal) in a run of ${stolen.map((row) => `${row.desktop} ${row.workload}`).join(", ")}: those runs' CPU and timings aren't the desktop's alone.`,
         ]
       : []),
     ...(short.length > 0
@@ -1067,6 +1094,11 @@ export const unpublishable = (
         ]
       : []),
     ...differences.map((difference) => `Set up differently: ${difference}.`),
+    ...(helperSets.size > 1
+      ? [
+          `The editor's extensions started different helpers on different desktops (${[...helperSets].map((set) => set || "none").join(" / ")}): one editor did less work. See The editor's processes.`,
+        ]
+      : []),
     ...(missing.length > 0
       ? [
           `No run finished for ${missing.join(", ")}: a comparison without them is not the one asked for.`,

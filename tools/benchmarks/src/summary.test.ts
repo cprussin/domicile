@@ -615,6 +615,25 @@ describe("Electron host warnings", () => {
     );
   });
 
+  test("calls editors with different helpers unpublishable", () => {
+    const rows = summarize([
+      {
+        ...run("domicile", "chat-web-and-editor", 4096),
+        editorProcesses: ["bun extensionHostProcess.js"],
+      },
+      {
+        ...run("sway", "chat-web-and-editor", 4096),
+        editorProcesses: [
+          "codium[node.mojom.NodeService]",
+          "codium tsserver.js",
+        ],
+      },
+    ]);
+    expect(unpublishable(rows).join("\n")).toContain(
+      "started different helpers on different desktops (none / tsserver.js)",
+    );
+  });
+
   test("calls a retried Slack launch unpublishable", () => {
     const rows = summarize([
       { ...run("sway", "chat-and-web", 4096), retried: ["slack"] },
