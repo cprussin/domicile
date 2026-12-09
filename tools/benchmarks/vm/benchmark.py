@@ -132,6 +132,17 @@ LOAD_ENDED = """new Promise((resolve) => {
 })"""
 
 
+# When VSCodium marked its workbench started, once it has.
+WORKBENCH_STARTED = """new Promise((resolve) => {
+  const read = () => {
+    const [mark] = performance.getEntriesByName("code/didStartWorkbench");
+    if (mark !== undefined) resolve(mark.startTime);
+    else setTimeout(read, 50);
+  };
+  read();
+})"""
+
+
 # Once-per-run measures, by name: see `MEASURES` in src/summary.ts.
 MEASURED: dict[str, float] = {}
 # Each app's page size, the outputs' modes, and what had to be tried twice.
@@ -162,7 +173,9 @@ def slack_clients():
     """The workspace's client pages that have loaded, not the sign-in
     screen: the address alone shows as soon as Slack starts to load it."""
     clients = pages(DESKTOP["slackDevtoolsPort"], lambda url: "app.slack.com/client" in url)
-    return [target for target in clients if loaded(target)]
+    # The one on screen first: Slack may keep another page at the address.
+    shown = [target for target in clients if loaded(target)]
+    return sorted(shown, key=lambda target: evaluate(target, "document.visibilityState") != "visible")
 
 
 def start_slack():
@@ -180,7 +193,10 @@ def start_slack():
         started = in_the_session(DESKTOP["slack"], "/tmp/slack-again.log")
         retry(lambda _: slack_clients(), timeout=WAIT)
     [client, *_] = slack_clients()
-    MEASURED["slackLaunchSeconds"] = round(on_page(client, LOAD_ENDED) - started, 2)
+    # A second link goes to a Slack already running: not a launch, so not
+    # timed. The summary lists the retry and medians the other runs.
+    if "slack" not in RETRIED:
+        MEASURED["slackLaunchSeconds"] = round(on_page(client, LOAD_ENDED) - started, 2)
 
 
 def browser_pages():
@@ -232,8 +248,9 @@ def start_editor():
 
     retry(drawn, timeout=WAIT)
     [workbench] = pages(DESKTOP["editorDevtoolsPort"], lambda url: "workbench" in url)
-    # VSCodium's own mark, once its workbench is laid out and restored.
-    ready = on_page(workbench, "performance.getEntriesByName('code/didStartWorkbench')[0].startTime")
+    # VSCodium's own mark, once its workbench is laid out and restored: later
+    # than the activity bar, so waited for.
+    ready = on_page(workbench, WORKBENCH_STARTED)
     MEASURED["editorLaunchSeconds"] = round(ready - started, 2)
     split_out(
         lambda window: "codium" in f"{window.get('app')} {window.get('title')}".lower(), "the editor"
@@ -659,6 +676,9 @@ try:
     else:
         for app in WORKLOADS[WORKLOAD]:
             STARTS[app]()
+        if WORKLOADS[WORKLOAD] and DESKTOP["arrange"] is not None:
+            # Side by side, as the tiling desktops lay them out.
+            print(machine.succeed(session_command(DESKTOP["arrange"])))
         if WORKLOADS[WORKLOAD]:
             machine.sleep(SETTLE_SECONDS)
         if WORKLOAD == "rest":

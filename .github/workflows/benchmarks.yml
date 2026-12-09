@@ -151,12 +151,24 @@ jobs:
           set -uo pipefail
           [[ "$RUNS" =~ ^[1-9][0-9]?$ ]] || { echo "runs is not a count: $RUNS" >&2; exit 1; }
           failed=()
+          desktops=()
           for desktop in $(nix shell --inputs-from . nixpkgs#jq -c jq -r '.[]' <<<"$DESKTOPS"); do
             [[ "$desktop" =~ ^[a-z0-9-]+$ ]] || { echo "not a desktop: $desktop" >&2; exit 1; }
-            if ! nix build --print-build-logs ".#benchmarks.gpuDrivers.$desktop" -o "driver-$desktop" ||
-              ! nix run .#benchmarks.run -- "$desktop" "./driver-$desktop" "results/$desktop" "$RUNS"; then
+            if nix build --print-build-logs ".#benchmarks.gpuDrivers.$desktop" -o "driver-$desktop"; then
+              desktops+=("$desktop")
+            else
               failed+=("$desktop")
             fi
+          done
+          # Every desktop's first run, then every desktop's second, and so
+          # on: the night's hours and the network's moods fall on each
+          # desktop alike, not on one desktop's block of runs.
+          for run in $(seq "$RUNS"); do
+            for desktop in "${desktops[@]}"; do
+              if ! nix run .#benchmarks.run -- "$desktop" "./driver-$desktop" "results/$desktop" "$RUNS" "$run"; then
+                failed+=("$desktop run $run")
+              fi
+            done
           done
           if [ "${#failed[@]}" -gt 0 ]; then
             echo "failed: ${failed[*]}" >&2
@@ -212,7 +224,14 @@ jobs:
         with:
           pattern: benchmark-*
           path: results
-      - run: bun tools/benchmarks/src/main.ts results | tee -a "$GITHUB_STEP_SUMMARY"
+      # The runs each desktop was asked for, so a run that failed shows as
+      # missing even when every desktop lost one.
+      - run: |
+          set -o pipefail
+          [[ "$RUNS" =~ ^[1-9][0-9]?$ ]] || { echo "runs is not a count: $RUNS" >&2; exit 1; }
+          bun tools/benchmarks/src/main.ts results "$RUNS" | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          RUNS: ${{ inputs.runs }}
       - uses: actions/upload-artifact@v7
         with:
           name: benchmark-summary

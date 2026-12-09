@@ -21,7 +21,10 @@ screens (GNOME's tour, Plasma's welcome, Hyprland's welcome app and its
 warning bar, by giving it its own example config) are left out. GNOME and Plasma never
 dim, blank or lock the idle screen, as the others don't. Otherwise each
 desktop runs on its defaults: manganese's clock shows seconds, as sway's
-default bar does.
+default bar does, and its wallpaper changes every minute. Its night light is
+off, as GNOME's and Plasma's are by default: on its default schedule it
+would tint the screen on some runs and not others, by the hour each falls
+in.
 
 ## Workloads
 
@@ -40,8 +43,12 @@ On Domicile, the pages are browser windows of its engine, and Slack and
 VSCodium run on the engine through `electron-host`. Elsewhere, Chromium,
 Slack's Electron and VSCodium's Electron run on their own.
 
-Every app is on screen at once. Elsewhere the browser is one window with the
-pages as its tabs, beside Slack and the editor. The browser shows the same page
+Every app is on screen at once, side by side. Elsewhere the browser is one
+window with the pages as its tabs, beside Slack and the editor. sway and
+Hyprland tile them as they open; GNOME and Plasma would open them at the
+apps' own sizes, overlapping, and a covered window isn't drawn, so the run
+lays them out in equal columns over the work area (`bench-gnome-arrange`,
+`bench-plasma-arrange`) once all have started. The browser shows the same page
 on every desktop, a still one (Hacker News), and the run fails if it doesn't:
 a page that animates, such as Wikipedia's pulsing dot, redraws every frame.
 The log lists each page's visibility and running animations before the
@@ -117,8 +124,8 @@ needs real hardware, not a VM.
 
 ## What differs, and why
 
-Every desktop does the same work with the same apps, flags, pages and VM.
-What still differs, and which way it leans:
+Every desktop runs the same apps on the same pages in the same VM. What
+still differs, and which way it leans:
 
 - **Domicile's engine is already running** when an app starts, so its launch
   times are a window opening in a running engine, against a cold Chromium or
@@ -131,7 +138,8 @@ What still differs, and which way it leans:
   no device-detail farbling, no third-party cookie blocking, no Global
   Privacy Control and no link cleaning, so its pages load what stock
   Chromium's load. Popup blocking and WebRTC's hidden local IPs stay, as
-  Chromium has both. What stays different: the engine never makes Google's
+  Chromium has both: ad blocking stays `standard`, with no lists to block
+  by, since popup blocking is off wherever ad blocking is `off`. What stays different: the engine never makes Google's
   background requests at start (component updates, network time, search
   preconnect), which Chromium makes.
 - **The on-device model service** never starts on any desktop's browser:
@@ -139,6 +147,12 @@ What still differs, and which way it leans:
   `--optimization-guide-performance-class=8`. Without it, Chromium starts
   the service about 3 minutes in, inside the measured window. Slack and
   VSCodium's Electron have no such service.
+- **Flags**: each app runs with what its own package gives it. Elsewhere
+  the run adds `--password-store=basic`, a profile directory of its own and
+  a DevTools port to Chromium, Slack and VSCodium, and nixpkgs' wrappers add
+  their Wayland flags. On Domicile, the engine has its own flags
+  (`platform/core/launch/src/spawn.rs`), with a DevTools port added, and
+  Slack and VSCodium run in it with none of their own.
 - **Versions**: Domicile's engine is its own Chromium fork, on a newer
   Chromium than nixpkgs' (see `platform/core/engine/CHROMIUM_VERSION`), and
   Slack and VSCodium run on it, while elsewhere they run on the Electron
@@ -146,17 +160,26 @@ What still differs, and which way it leans:
 - **Realtime scheduling**: Domicile's frame threads run at realtime
   priority through its `domicile` group, which its NixOS module sets up and
   the benchmark's user is in. The other desktops have no such setting.
-- **Layout**: sway and manganese tile the three apps side by side;
-  Hyprland's default dwindle layout splits unevenly; GNOME and Plasma open
-  windows at the apps' own sizes, which may overlap. The run fails if any
-  app's page is hidden, and records each page's size, but a page covered by
-  another window still reports itself visible.
+- **Layout**: sway, manganese, GNOME and Plasma (laid out by the run) give
+  the three apps equal columns; Hyprland's default dwindle layout gives the
+  first half the screen and stacks the other two. The run fails if any
+  app's page is hidden, and the summary tables each page's size, so an
+  uneven or overlapping layout shows; a page covered by another window still
+  reports itself visible.
 - **The sampler** reads every process's memory every 10 seconds, inside the
   window: a desktop with more processes pays a little more CPU for it.
-- **Order and network**: on crux the desktops run one after another through
-  the night, loading live sites, so network conditions can differ between
-  desktops. On GitHub each desktop runs on its own runner: compare only runs
-  whose `cpu` matches.
+- **Order and network**: on crux every desktop's first run comes before
+  any desktop's second, and so on, so the night's hours fall on each alike.
+  The sites are live, so network conditions still vary between runs. On
+  GitHub each desktop runs on its own runner: the summary tables each
+  group's CPU and says so in bold when they differ.
+- **Retries**: when Slack loses its sign-in link to its first-run screen,
+  the run gives it a new link, but that launch isn't timed: the summary
+  lists the retry, and the cell says how many runs its median stands on.
+  So does any cell with fewer runs than were asked for.
+- **Tools**: each VM holds only its own desktop's screenshot tool and
+  helpers, so no desktop's installed size holds another's. The rest of the
+  benchmark's tools are the same on every VM.
 - **Software rendering** (GitHub): sway draws with pixman, Domicile's engine
   with `--disable-gpu`, the others with whatever Mesa falls back to. No
   real user runs this path; crux's GPU runs are the ones to read.

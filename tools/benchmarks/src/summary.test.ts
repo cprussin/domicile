@@ -54,7 +54,7 @@ describe("summarize", () => {
       run("sway", "rest", 5120),
       run("sway", "rest", 4096),
     ]);
-    expect(row?.usedMib).toEqual({ max: 5, median: 4, min: 3 });
+    expect(row?.usedMib).toEqual({ max: 5, median: 4, min: 3, runs: 3 });
   });
 
   test("takes steal apart from busy, when the runs read it", () => {
@@ -264,12 +264,33 @@ describe("measures", () => {
       max: 60,
       median: 50,
       min: 40,
+      runs: 3,
     });
   });
 
   test("throws on a group where some runs lack one", () => {
     expect(() =>
       summarize([measured({ frameRate: 50 }), measured({})]),
+    ).toThrow();
+  });
+
+  test("leaves a retried launch out of its median, and says so", () => {
+    const table = markdown(
+      summarize([
+        measured({ slackLaunchSeconds: 4 }),
+        measured({ slackLaunchSeconds: 6 }),
+        { ...measured({}), retried: ["slack"] },
+      ]),
+    );
+    expect(table).toContain("| sway | 5 s (4–6) [2 of 3 runs] |");
+  });
+
+  test("throws on a run that lacks one it never retried", () => {
+    expect(() =>
+      summarize([
+        measured({ slackLaunchSeconds: 4 }),
+        { ...measured({}), retried: ["editor"] },
+      ]),
     ).toThrow();
   });
 
@@ -281,5 +302,36 @@ describe("measures", () => {
     expect(markdown(summarize([measured({ frameRate: 58 })]))).toContain(
       "| sway | 58 fps (58–58) |",
     );
+  });
+});
+
+describe("runs asked for", () => {
+  test("says a group stands on fewer runs than were asked for", () => {
+    expect(markdown(summarize([run("sway", "rest", 4096)]), 3)).toContain(
+      "| sway | 4 MiB (4–4) [1 of 3 runs] |",
+    );
+  });
+});
+
+describe("what each ran on", () => {
+  const on = (desktop: string, cpu: string) => ({
+    ...run(desktop, "rest", 4096),
+    cpu,
+    outputs: ["1920x1080 @ 60 Hz"],
+    viewports: { browser: [640, 1000] as [number, number] },
+  });
+
+  test("tables each group's CPU, outputs and page sizes", () => {
+    const table = markdown(summarize([on("sway", "EPYC")]));
+    expect(table).toContain(
+      "| sway | rest | EPYC | 1920x1080 @ 60 Hz | browser 640x1000 |",
+    );
+    expect(table).not.toContain("different CPUs");
+  });
+
+  test("flags runs on different CPUs", () => {
+    expect(
+      markdown(summarize([on("sway", "EPYC"), on("gnome", "Xeon")])),
+    ).toContain("**The runs ran on 2 different CPUs.**");
   });
 });

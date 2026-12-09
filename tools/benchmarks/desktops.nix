@@ -228,6 +228,62 @@ let
     '';
   };
 
+  # Lays the apps' windows side by side in equal columns over the work area,
+  # in the order they opened, on the desktops that would otherwise open them
+  # at their own sizes and overlap: a covered window isn't drawn, which would
+  # spare that desktop work the tiling desktops do. Prints how many it laid.
+  gnomeArrange = pkgs.writeShellApplication {
+    name = "bench-gnome-arrange";
+    runtimeInputs = [ pkgs.glib ];
+    text = ''
+      gdbus call --session --dest org.gnome.Shell \
+        --object-path /org/gnome/Shell --method org.gnome.Shell.Eval '
+          const windows = global.display.list_all_windows()
+            .filter((w) => w.get_window_type() === 0 /* Meta.WindowType.NORMAL */)
+            .sort((a, b) => a.get_stable_sequence() - b.get_stable_sequence());
+          const area = global.workspace_manager.get_active_workspace()
+            .get_work_area_for_monitor(global.display.get_primary_monitor());
+          const width = Math.floor(area.width / windows.length);
+          windows.forEach((w, i) => {
+            // Mutter 49 dropped the flags; before it, 3 is both directions.
+            if (w.is_maximized ? w.is_maximized() : w.get_maximized()) {
+              try { w.unmaximize(); } catch { w.unmaximize(3); }
+            }
+            w.move_resize_frame(true, area.x + i * width, area.y, width, area.height);
+          });
+          windows.length'
+    '';
+  };
+
+  plasmaArrange = pkgs.writeShellApplication {
+    name = "bench-plasma-arrange";
+    runtimeInputs = [ pkgs.glib pkgs.gnused ];
+    text = ''
+      script=$(mktemp --suffix .js)
+      cat >"$script" <<'JS'
+      const windows = workspace.windowList().filter((w) => w.normalWindow);
+      const area = workspace.clientArea(KWin.MaximizeArea, workspace.activeScreen, workspace.currentDesktop);
+      const width = Math.floor(area.width / windows.length);
+      windows.forEach((w, i) => {
+        w.setMaximize(false, false);
+        w.frameGeometry = { x: area.x + i * width, y: area.y, width, height: area.height };
+      });
+      print("bench-arrange laid " + windows.length);
+      JS
+      reply=$(gdbus call --session --dest org.kde.KWin --object-path /Scripting \
+        --method org.kde.kwin.Scripting.loadScript "$script" "bench-arrange-$$")
+      id=$(printf '%s' "$reply" | sed -E 's/^\(int32 (-?[0-9]+),\)$/\1/')
+      case "$id" in
+        ""|-*|*[!0-9]*) echo "KWin didn't load the script: $reply" >&2; exit 1 ;;
+      esac
+      gdbus call --session --dest org.kde.KWin --object-path "/Scripting/Script$id" \
+        --method org.kde.kwin.Script.run
+      sleep 1
+      gdbus call --session --dest org.kde.KWin --object-path /Scripting \
+        --method org.kde.kwin.Scripting.unloadScript "bench-arrange-$$"
+    '';
+  };
+
   # Starts an app the way GNOME Shell's own launcher does, with an activation
   # token from Shell: mutter gives the keyboard only to a window that brings
   # one, and the other desktops here focus a new window anyway.
@@ -448,8 +504,14 @@ let
               # The browser does what stock Chromium does with its pages: no
               # ad, tracker or cookie-banner lists fetched or applied, and
               # none of the protections Chromium lacks. Those it has by
-              # default (popup blocking, local IPs hidden in WebRTC) stay.
-              # The shell keeps its own defaults, as every desktop here does.
+              # default (popup blocking, local IPs hidden in WebRTC) stay:
+              # ad blocking stays `standard` with no lists, as popup
+              # blocking is off wherever ad blocking is `off`.
+              # The shell keeps its own defaults, as every desktop here does,
+              # but for night light, which GNOME and Plasma ship off, and
+              # which would tint the screen on some runs and not others by
+              # the hour the run falls in.
+              shell_options.nightLight.schedule = "off";
               browser = {
                 block_lists = [ ];
                 cookie_banner_lists = [ ];
@@ -459,7 +521,7 @@ let
                     name = "Default";
                     color = "#0d9488";
                     protections = {
-                      block_ads_and_trackers = "off";
+                      block_ads_and_trackers = "standard";
                       block_third_party_cookies = false;
                       global_privacy_control = false;
                       remove_tracking_from_links = false;
@@ -485,6 +547,7 @@ let
       compositor = "bin/sway";
       apps = ownApps;
       screenshot = [ "grim" ];
+      tools = [ pkgs.grim ];
       module.imports = [
         { programs.sway.enable = true; }
         # pixman: the CPU renderer, for a card with no 3D.
@@ -496,6 +559,7 @@ let
       compositor = "Hyprland";
       apps = ownApps;
       screenshot = [ "grim" ];
+      tools = [ pkgs.grim ];
       module.imports = [
         { programs.hyprland.enable = true; }
         # Hyprland's own example config, which is what it writes for a user
@@ -515,6 +579,8 @@ let
       apps = ownApps;
       screenshot = [ "bench-gnome-screenshot" ];
       launch = [ "bench-gnome-launch" ];
+      arrange = [ "bench-gnome-arrange" ];
+      tools = [ gnomeScreenshot gnomeFocus gnomeLaunch gnomeUnsafeMode gnomeArrange ];
       focusBrowser = [ "bench-gnome-focus" "chromium" ];
       # QEMU's key presses never reach the page under GNOME, though Shell and
       # the page both say it has the keyboard (2026-11-26): no key lag here.
@@ -544,6 +610,8 @@ let
       apps = ownApps;
       # KWin lets only Spectacle read the screen. Background, no notification.
       screenshot = [ "spectacle" "-b" "-n" "-f" "-o" ];
+      arrange = [ "bench-plasma-arrange" ];
+      tools = [ pkgs.kdePackages.spectacle plasmaArrange ];
       module = {
         services.displayManager.sddm = { enable = true; wayland.enable = true; };
         services.displayManager.autoLogin = { enable = true; user = "alice"; };
@@ -615,14 +683,11 @@ let
       # The outputs' modes and refresh rates, in the log.
       pkgs.wayland-utils
       stamp
-      # Screenshots, taken in the session (see `screenshot` in vm/benchmark.py).
-      pkgs.grim
-      gnomeScreenshot
-      gnomeFocus
-      gnomeLaunch
-      gnomeUnsafeMode
-      pkgs.kdePackages.spectacle
     ]
+    # The desktop's own helpers: its screenshot tool (see `screenshot` in
+    # vm/benchmark.py) and the like, only on the desktop that uses them, so
+    # no desktop's installed size holds another's.
+    ++ desktop.tools or [ ]
     ++ desktop.installs or installs
     # For proof of what draws: `eglinfo` names the GL renderer.
     ++ lib.optional gpu pkgs.mesa-demos
@@ -637,7 +702,7 @@ let
     qemu.package = lib.mkIf gpu pkgs.qemu_kvm;
     nodes.machine = machine gpu name desktop;
     testScript = builtins.replaceStrings [ "@DESKTOP@" ] [
-      (builtins.toJSON ({ inherit gpu name pages; inherit (desktop) compositor screenshot; focusBrowser = desktop.focusBrowser or null; launch = desktop.launch or [ ]; keyLag = desktop.keyLag or true; } // desktop.apps))
+      (builtins.toJSON ({ inherit gpu name pages; inherit (desktop) compositor screenshot; focusBrowser = desktop.focusBrowser or null; arrange = desktop.arrange or null; launch = desktop.launch or [ ]; keyLag = desktop.keyLag or true; } // desktop.apps))
     ] (builtins.readFile ./vm/benchmark.py);
   }).driver;
 

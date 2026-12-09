@@ -35,6 +35,8 @@ const runSchema = z.object({
   hostTicksPerSecond: z.number().positive().optional(),
   /** Measures taken once per run, by name: see `MEASURES`. */
   measures: z.record(z.string(), z.number()),
+  /** Each output's mode and refresh rate, as `wayland-info` lists it. */
+  outputs: z.array(z.string()).optional(),
   /** What the run had to try twice, such as Slack's sign-in link. */
   retried: z.array(z.string()).optional(),
   run: z.number().int(),
@@ -44,6 +46,8 @@ const runSchema = z.object({
     .array(z.object({ cpuPercent: z.number(), name: z.string() }))
     .optional(),
   top: z.array(z.object({ name: z.string(), pssKib: z.number() })),
+  /** Each app's page size, width then height, in CSS pixels. */
+  viewports: z.record(z.string(), z.tuple([z.number(), z.number()])).optional(),
   workload: z.string(),
 });
 
@@ -115,8 +119,11 @@ const MEASURES: Readonly<
   },
 };
 
-/** The median of a measure across runs, and its lowest and highest run. */
-type Spread = { max: number; median: number; min: number };
+/**
+ * The median of a measure across runs, its lowest and highest run, and how
+ * many runs took it.
+ */
+type Spread = { max: number; median: number; min: number; runs: number };
 
 /** A desktop under a workload, across its runs. */
 export type Row = {
@@ -135,6 +142,11 @@ export type Row = {
   retried: string[];
   runs: number;
   sessionPssMib: Spread;
+  /** The CPU models its runs ran on. */
+  cpus: string[];
+  /** The outputs' modes and each app's page size, in its first run. */
+  outputs: string[];
+  viewports: Record<string, [number, number]>;
   /** CPU the host took for its other work, for runs that read it. */
   stealPercent?: Spread;
   /** The programs holding the most memory, by their median run. */
@@ -172,6 +184,7 @@ const spread = (values: readonly number[]): Spread => ({
   max: Math.max(...values),
   median: median(values),
   min: Math.min(...values),
+  runs: values.length,
 });
 
 /** KiB as whole MiB. */
@@ -353,20 +366,30 @@ const programMedians = (group: readonly Run[]): Row["programs"] =>
     .toSorted((a, b) => b.mib - a.mib)
     .slice(0, BIGGEST);
 
-/** Each once-per-run measure across a group's runs, which all took it. */
+/**
+ * Each once-per-run measure across a group's runs, which all took it but a
+ * run that retried what it times (`slack` for `slackLaunchSeconds`): a
+ * retried launch isn't a launch, so it isn't timed.
+ */
 const measureSpreads = (
-  measured: readonly Record<string, number>[],
+  group: readonly Run[],
   name: string,
 ): Record<string, Spread> => {
-  const names = [...new Set(measured.flatMap((m) => Object.keys(m)))];
+  const names = [...new Set(group.flatMap((run) => Object.keys(run.measures)))];
   return Object.fromEntries(
     names.map((measure) => {
-      const values = measured.flatMap((m) => {
-        const value = m[measure];
-        return value === undefined ? [] : [value];
-      });
-      if (values.length !== measured.length) {
+      const values = group.flatMap((run) => {
+        const value = run.measures[measure];
+        if (value !== undefined) {
+          return [value];
+        }
+        if ((run.retried ?? []).some((what) => measure.startsWith(what))) {
+          return [];
+        }
         throw new Error(`${name} took ${measure} on some runs only`);
+      });
+      if (values.length === 0) {
+        throw new Error(`${name} retried ${measure} on every run`);
       }
       return [measure, spread(values)];
     }),
@@ -389,14 +412,17 @@ export const summarize = (runs: readonly Run[]): Row[] =>
       );
       return {
         cpuPercent: spread(measured.map((m) => m.cpuPercent)),
+        cpus: [
+          ...new Set(
+            group.flatMap((run) => (run.cpu === undefined ? [] : [run.cpu])),
+          ),
+        ],
         desktop: first.desktop,
         driftMib: spread(measured.map((m) => m.driftMib)),
         ...(host === undefined ? {} : { host }),
         load1: spread(measured.map((m) => m.load1)),
-        measures: measureSpreads(
-          measured.map((m) => m.measures),
-          `${first.desktop}/${first.workload}`,
-        ),
+        measures: measureSpreads(group, `${first.desktop}/${first.workload}`),
+        outputs: first.outputs ?? [],
         peakMib: spread(measured.map((m) => m.peakMib)),
         programs: programMedians(group),
         retried: group.flatMap((run) =>
@@ -404,6 +430,7 @@ export const summarize = (runs: readonly Run[]): Row[] =>
         ),
         runs: measured.length,
         sessionPssMib: spread(measured.map((m) => m.sessionPssMib)),
+        viewports: first.viewports ?? {},
         ...stealSpread(measured.map((m) => m.stealPercent)),
         ...threadMedians(group),
         usedMib: spread(measured.map((m) => m.usedMib)),
@@ -418,12 +445,13 @@ const table = (
   title: string,
   cell: (row: Row) => string,
   note?: string,
+  expected?: number,
 ): string => {
   const desktops = [...new Set(rows.map((row) => row.desktop))];
   const workloads = [...new Set(rows.map((row) => row.workload))];
   // A group with fewer runs than the most any group has says how many it
   // has: its median stands on less.
-  const most = Math.max(...rows.map((row) => row.runs));
+  const most = expected ?? Math.max(...rows.map((row) => row.runs));
   const line = (cells: readonly string[]) => `| ${cells.join(" | ")} |`;
   return [
     `### ${title}`,
@@ -504,7 +532,7 @@ const threadTables = (rows: readonly Row[]): string[] => {
 };
 
 /** A table per once-per-run measure any row took, in `MEASURES` order. */
-const measureTables = (rows: readonly Row[]): string[] => {
+const measureTables = (rows: readonly Row[], expected?: number): string[] => {
   const taken = new Set(rows.flatMap((row) => Object.keys(row.measures)));
   const unknown = [...taken].filter((name) => MEASURES[name] === undefined);
   if (unknown.length > 0) {
@@ -518,11 +546,49 @@ const measureTables = (rows: readonly Row[]): string[] => {
         title,
         (row) => {
           const value = row.measures[name];
-          return value === undefined ? "–" : ranged(value, unit);
+          if (value === undefined) {
+            return "–";
+          }
+          return value.runs < row.runs
+            ? `${ranged(value, unit)} [${String(value.runs)} of ${String(row.runs)} runs]`
+            : ranged(value, unit);
         },
         note,
+        expected,
       ),
     );
+};
+
+/**
+ * What each group ran on and how it was laid out: the CPU, the outputs'
+ * modes and each app's page size. Runs on different CPUs are flagged: CPU,
+ * launch and frame times compare only on the same CPU.
+ */
+const hardware = (rows: readonly Row[]): string => {
+  const cpus = new Set(rows.flatMap((row) => row.cpus));
+  return [
+    "### What each ran on",
+    ...(cpus.size > 1
+      ? [
+          "",
+          `**The runs ran on ${String(cpus.size)} different CPUs.** Compare CPU, launch and frame times only between desktops on the same CPU.`,
+        ]
+      : []),
+    "",
+    "| Desktop | Workload | CPU | Outputs | Page sizes |",
+    "| --- | --- | --- | --- | --- |",
+    ...rows.map(
+      (row) =>
+        `| ${row.desktop} | ${row.workload} | ${row.cpus.join("; ") || "–"} | ${row.outputs.join("; ") || "–"} | ${
+          Object.entries(row.viewports)
+            .map(
+              ([app, [width, height]]) =>
+                `${app} ${String(width)}x${String(height)}`,
+            )
+            .join(", ") || "–"
+        } |`,
+    ),
+  ].join("\n");
 };
 
 /** Every retry any run made, so none is hidden in a median. */
@@ -544,28 +610,28 @@ const retries = (rows: readonly Row[]): string[] => {
 };
 
 /** The summary as markdown tables: the median run, then its range. */
-export const markdown = (rows: readonly Row[]): string =>
-  [
+export const markdown = (rows: readonly Row[], expected?: number): string => {
+  // Every table, each saying how many runs a short group stands on.
+  const tabled = (title: string, cell: (row: Row) => string, note?: string) =>
+    table(rows, title, cell, note, expected);
+  return [
     "Each cell is the median run, then the lowest and highest run.",
     ...retries(rows),
-    table(rows, "Memory in use (whole VM)", (row) =>
-      ranged(row.usedMib, " MiB"),
-    ),
-    table(rows, "Peak memory in use (whole VM)", (row) =>
+    tabled("Memory in use (whole VM)", (row) => ranged(row.usedMib, " MiB")),
+    tabled("Peak memory in use (whole VM)", (row) =>
       ranged(row.peakMib, " MiB"),
     ),
-    table(rows, "Memory growth over the window", (row) =>
+    tabled("Memory growth over the window", (row) =>
       ranged(row.driftMib, " MiB"),
     ),
-    table(rows, "Session processes (PSS)", (row) =>
+    tabled("Session processes (PSS)", (row) =>
       ranged(row.sessionPssMib, " MiB"),
     ),
-    table(rows, "CPU (% of one core)", (row) => ranged(row.cpuPercent, "%")),
-    table(rows, "Load average (1 min)", (row) => ranged(row.load1, "")),
+    tabled("CPU (% of one core)", (row) => ranged(row.cpuPercent, "%")),
+    tabled("Load average (1 min)", (row) => ranged(row.load1, "")),
     ...(rows.some((row) => row.stealPercent !== undefined)
       ? [
-          table(
-            rows,
+          tabled(
             "CPU the host took for its other work (steal, % of one core)",
             (row) =>
               row.stealPercent === undefined
@@ -576,19 +642,16 @@ export const markdown = (rows: readonly Row[]): string =>
       : []),
     ...(rows.some((row) => row.host !== undefined)
       ? [
-          table(
-            rows,
-            "GPU memory (read on the host)",
-            hostCell("gpuMib", " MiB"),
-          ),
-          table(
-            rows,
+          tabled("GPU memory (read on the host)", hostCell("gpuMib", " MiB")),
+          tabled(
             "QEMU's CPU on the host (% of one core)",
             hostCell("qemuCpuPercent", "%"),
           ),
         ]
       : []),
-    ...measureTables(rows),
+    ...measureTables(rows, expected),
     programTables(rows),
     ...threadTables(rows),
+    hardware(rows),
   ].join("\n\n");
+};
