@@ -217,6 +217,7 @@ Headless.
 | `guard-webview-crash.sh` | a page whose renderer crashes sets `renderProcessGone` to `crashed`, its view draws nothing over the shell, and `reload()` brings it back (patch 0124) |
 | `guard-webview-permissions.sh` | a page's `getUserMedia` asks the shell over `domicile-permission-request`; the shell's allow reaches the page and is stored for the site (patch 0103) |
 | `guard-webview-media-devices.sh` | a `<webview>` lists the fake cameras, and `setMediaDevice` puts the chosen one first, the camera a page that names none gets (patch 0117) |
+| `guard-reopen-closed.sh` | a closed browser window restored by `restoreClosedBrowserWindow` comes back once, as a new listed window, at the entry it was at with its back entry (`history.length` 2), not its first page (DeskWindows::KeepClosed, WebViewGuest::RestoreHistory); a second restore and a closed private window's answer none. The control asks while the window is still open: none, and its page loads once |
 | `guard-webview-count-matches.sh` | a `<webview>`'s `countMatches` counts a selector in its page's document, not the shell's, and throws a `SyntaxError` for a bad selector |
 | `guard-webview-click-match.sh` | a `<webview>`'s `clickMatch` clicks a selector's first match in its page's document, so the page hears the press, answers `false` and clicks nothing for a selector the page has none of, and throws a `SyntaxError` for a bad selector |
 | `guard-webview-upload.sh` | `<input type="file">` asks the shell over `domicile-file-chooser`, and the page reads the chosen file (patch 0053) |

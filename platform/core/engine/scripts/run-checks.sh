@@ -113,6 +113,7 @@ TOGETHER=(
   guard-webview-external-app
   guard-webview-active-tab
   guard-profile-routing
+  guard-reopen-closed
   guard-app-module
   guard-extension-installer
   guard-extension-in-private
