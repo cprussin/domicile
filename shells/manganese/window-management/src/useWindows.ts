@@ -215,6 +215,11 @@ export const useWindows = (
     const focusChanged = () => {
       dispatch(Action.FocusChanged(windows.focused));
     };
+    // Before the compositor's first word, `focused` says the chrome has the
+    // keyboard, so a read is not that word.
+    const focusRead = () => {
+      dispatch(Action.FocusChanged(windows.focused, false));
+    };
     // The compositor forwards the request without granting it;
     // `reduceWindows` decides.
     const focusRequested = (appId: string) => {
@@ -229,7 +234,7 @@ export const useWindows = (
       }
     };
     windowsChanged();
-    focusChanged();
+    focusRead();
     browserWindowsChanged();
     // `AppWindow` and `AppPopup` render each window's `frame`.
     windows.syncFrames();
