@@ -45,6 +45,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 
 ### Also new
 
+- Meta+Shift+T brings back the window you closed last, where it was: a browser window with its history and profile, an app's window by starting the app again. Meta+T opens the launcher. [Browsing](BROWSER.md#open-a-site) · [Keys](KEYS.md)
 - `domicile trace --category <c>` records another trace category beside the usual ones, such as `disabled-by-default-devtools.timeline.invalidationTracking` for what made styles recalculate. [The CLI](../CLI.md)
 - Type a profile's tag in the launcher, `!` and its id such as `!work`, to open a site or search in that profile, with a preview signed in as it is. `!private` is the same as `!p`, and private rows show the Private profile's chip. [The launcher](LAUNCHER.md)
 - A site or search in the launcher has a row for each of your profiles, not just Private, each with its chip. [The launcher](LAUNCHER.md)
