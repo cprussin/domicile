@@ -15,9 +15,10 @@
  *   an action runs or downloads code from;
  * - a job's `runs-on`, only as one of the exact expressions in `RUNS_ON`.
  *
- * And a plain `runs-on` naming a trusted crux runner only in a workflow that
- * runs on nothing but main's pushes, tags, schedules and dispatches: on any
- * other event it would run that event's code as the person.
+ * And a plain `runs-on` that may take a self-hosted runner other than the
+ * sandbox (`crux-pr`) only in a workflow that runs on nothing but main's
+ * pushes, tags, schedules and dispatches: on any other event it could run that
+ * event's code as the person.
  *
  * Never in a key. Pass values to scripts through `env:`. Prints one
  * `workflow path` line each; none is a pass.
@@ -174,9 +175,12 @@ const RUNS_ON = new Set(
   ].map((choice) => `\${{ ${TRUSTED_RUN} && ${choice} }}`),
 );
 
-// Labels of the crux runners that run as the person (cprussin/dotfiles:
-// config/machines/crux/domicile-ci.nix). `crux-pr` is the sandbox.
-const TRUSTED_LABELS = new Set(["crux", "crux-two", "crux-light", "chromium"]);
+// The sandbox runners' label. Every other self-hosted runner -- crux, crux-two
+// and crux-light, by any label they carry (`gpu` too), or by `self-hosted`
+// alone -- runs as the person (cprussin/dotfiles:
+// config/machines/crux/domicile-ci.nix).
+const SANDBOX_LABEL = "crux-pr";
+const HOSTED = /^(?:ubuntu|windows|macos)-[0-9a-z.-]+$/u;
 
 // Whether a workflow's `on:` holds only events whose runs are main's own, or a
 // tag's: pushes to main or of tags, schedules and dispatches. A dispatch from
@@ -210,10 +214,29 @@ const onlyMainEvents = (on: unknown): boolean => {
   });
 };
 
-const namesTrustedRunner = (runsOn: unknown): boolean =>
-  (Array.isArray(runsOn) ? runsOn : [runsOn]).some(
-    (label) => typeof label === "string" && TRUSTED_LABELS.has(label),
+// Whether a plain `runs-on` could land on a runner that runs as the person:
+// anything but GitHub's own machines or the sandbox, in any of its forms (a
+// label, a list, or `{group, labels}`).
+const namesTrustedRunner = (runsOn: unknown): boolean => {
+  if (runsOn === undefined) {
+    return false; // a call of another workflow, which is checked itself
+  }
+  if (typeof runsOn === "string" && hasExpression(runsOn)) {
+    return false; // an expression, held to RUNS_ON above
+  }
+  if (isObject(runsOn) && "group" in runsOn) {
+    return true;
+  }
+  const labels = isObject(runsOn) ? runsOn.labels : runsOn;
+  const list = Array.isArray(labels) ? labels : [labels];
+  if (!list.every((label) => typeof label === "string")) {
+    return true;
+  }
+  return !(
+    list.includes(SANDBOX_LABEL) ||
+    (list.length === 1 && HOSTED.test(String(list[0])))
   );
+};
 
 // Keys of a workflow, job or step whose value may be any expression.
 const ANYWHERE = new Set([
@@ -339,7 +362,7 @@ for (const file of readdirSync(dir).filter(
   if (!onlyMainEvents(workflow.on)) {
     for (const [name, entry] of Object.entries(workflow.jobs)) {
       if (isObject(entry) && namesTrustedRunner(entry["runs-on"])) {
-        findings.push(`${file} ${name}.runs-on names a trusted runner`);
+        findings.push(`${file} ${name}.runs-on may take a trusted runner`);
       }
     }
   }

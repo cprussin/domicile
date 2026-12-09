@@ -321,6 +321,22 @@ rm -f "$other/slot.waiting.fifo"
 printf 'pr 18 build\n' >"$other/slot.waiting.future"
 touch -d '+10 years' "$other/slot.waiting.future"
 expect "a waiter's note from the future is not a waiter" refused "$(status "$(slot wanted victor)")"
+rm -f "$other/slot.waiting.future"
+printf '%s\n' '##[set-output name=superseded;]true ::error::x' >"$other/slot.waiting.cmd"
+wanted="$(slot wanted victor)"
+case "$wanted" in (*'#'* | *'['* | *']'* | *::*) r=command ;; (*) r=plain ;; esac
+expect "a note can't carry a workflow command into the log" plain "$r"
+rm -f "$other/slot.waiting.cmd"
+echo "SECRET-IN-CWD" >"$WORK/secretfile"
+printf 'pr 21 build\n' >"$other/slot.waiting.a
+secretfile"
+wanted="$(cd "$WORK" && slot wanted victor)"
+case "$wanted" in (*SECRET*) r=read ;; (*) r=not ;; esac
+expect "a note's name with a newline never names a file outside" not "$r"
+rm -f "$other"/slot.waiting.a*
+printf 'impostor\n9999999999\n' >"$other/slot.holder"
+contains "a holder note from the future never names itself the holder" "victor" "$(slot who)"
+rm -f "$other/slot.holder"
 rm -rf "$other"
 slot drop victor >/dev/null
 

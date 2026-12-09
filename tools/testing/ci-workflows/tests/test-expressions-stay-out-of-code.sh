@@ -291,7 +291,8 @@ YML
 w.yml swapped.runs-on
 exit 0" "$(check "$WORK/wf")"
 
-  # A plain trusted label is fine only where every event is main's own.
+  # A plain self-hosted runner is fine only where every event is main's own:
+  # anything but the sandbox's label may be a runner that runs as the person.
   fixture <<'YML'
 on:
   pull_request:
@@ -306,14 +307,47 @@ jobs:
     runs-on: [self-hosted, crux-light]
     steps:
       - run: echo hi
+  gpu:
+    runs-on: [self-hosted, gpu]
+    steps:
+      - run: echo hi
+  bare:
+    runs-on: self-hosted
+    steps:
+      - run: echo hi
+  labels:
+    runs-on:
+      labels: [self-hosted, crux]
+    steps:
+      - run: echo hi
+  group:
+    runs-on:
+      group: anything
+    steps:
+      - run: echo hi
   sandbox:
     runs-on: [self-hosted, crux-pr]
     steps:
       - run: echo hi
+  sandbox-labels:
+    runs-on:
+      labels: [self-hosted, crux-pr]
+    steps:
+      - run: echo hi
+  hosted:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi
+  called:
+    uses: ./.github/workflows/other.yml
 YML
-  expect "a pull request's workflow names no trusted runner" \
-    "w.yml light.runs-on names a trusted runner
-w.yml plain.runs-on names a trusted runner
+  expect "a pull request's workflow takes no runner that may run as the person" \
+    "w.yml bare.runs-on may take a trusted runner
+w.yml gpu.runs-on may take a trusted runner
+w.yml group.runs-on may take a trusted runner
+w.yml labels.runs-on may take a trusted runner
+w.yml light.runs-on may take a trusted runner
+w.yml plain.runs-on may take a trusted runner
 exit 0" "$(check "$WORK/wf")"
 
   fixture <<'YML'
@@ -341,7 +375,7 @@ jobs:
       - run: echo hi
 YML
   expect "a push to any branch may not" \
-    "w.yml plain.runs-on names a trusted runner
+    "w.yml plain.runs-on may take a trusted runner
 exit 0" "$(check "$WORK/wf")"
 }
 

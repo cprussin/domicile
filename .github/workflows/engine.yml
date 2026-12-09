@@ -272,6 +272,9 @@ jobs:
             # as the pool's trees are.
             tree="$(domicile-sandbox clone "$pin")/src"
             stage=/tmp/engine-release
+            # Which run built in this clone last, for the engine job: a clone
+            # the helper made afresh in between has none of this run's.
+            echo "$GITHUB_RUN_ID" >"$(dirname "$tree")/.domicile-sandbox-run"
           else
             tree="$(.github/scripts/engine-tree-pool.sh pick "$pin" "$LOCK_OWNER")"
             stage="$(dirname "$tree")/engine-release"
@@ -530,6 +533,12 @@ jobs:
           tree="$(domicile-sandbox clone "$pin")/src"
           if [ "$tree" != "$CHROMIUM" ]; then
             echo "::error::the build job built in $CHROMIUM, but this job's clone is over $tree" >&2
+            exit 1
+          fi
+          # The same path is not the same clone: one made afresh from main's
+          # newest build lands there too, and would pass the check below.
+          if [ "$(cat "$(dirname "$CHROMIUM")/.domicile-sandbox-run" 2>/dev/null)" != "$GITHUB_RUN_ID" ]; then
+            echo "::error::this run's clone is gone; the one over $CHROMIUM was not built by run $GITHUB_RUN_ID. Re-run the whole run." >&2
             exit 1
           fi
           GITHUB_OUTPUT=/dev/stdout .github/scripts/engine-compile-slot.sh warm "$CHROMIUM" | grep -qx 'warm=true' || {

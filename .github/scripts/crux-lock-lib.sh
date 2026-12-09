@@ -57,10 +57,15 @@ lock_ready() {
 # A file of another user's, as one line of plain text or nothing. Never
 # through a link, and never blocking: the other user can swap a FIFO in
 # between the test and the open, and a blocked open would hang this job.
+#
+# Only letters, digits, spaces and a few marks survive: what is read here is
+# printed in a public log, and the runner reads `##[...]` anywhere in a line
+# as a workflow command (setting an output, masking text, loading a problem
+# matcher). No `#`, `[`, `]` or `:` gets through.
 note_read() { # file [lines]
   [ -f "$1" ] && [ ! -L "$1" ] || return 0
   dd if="$1" iflag=nofollow,nonblock bs=512 count=1 status=none 2>/dev/null |
-    LC_ALL=C tr -cd '[:print:]\n' | head -n "${2:-1}"
+    LC_ALL=C tr -cd '\nA-Za-z0-9 ._,@+=/()-' | head -n "${2:-1}"
 }
 
 # The plain files <dir>/<kind>.* touched in the last <seconds> and not in the
@@ -72,8 +77,12 @@ note_read() { # file [lines]
 # could be, between the listing and the read, for a link to a file only the
 # reader can open -- and the read's O_NOFOLLOW covers only the last part of a
 # path.
+#
+# Only names of plain characters: one line per name is what callers read, and
+# a newline in a name would make them read a file named by its second line.
 fresh_notes() { # dir kind seconds
   find "$1" -maxdepth 1 -type f -name "$2.*" ! -name '*.tmp' \
+    ! -name '*[!A-Za-z0-9._-]*' \
     -newermt "-$3 seconds" ! -newermt "+5 seconds"
 }
 
@@ -155,6 +164,9 @@ lock_holder_note() {
     file="$dir/$LOCK_NAME.holder"
     since="$(note_read "$file" 2 | sed -n 2p)"
     case "$since" in ('' | *[!0-9]*) continue ;; esac
+    # Dated in the future is dead, as in fresh_notes: it must not name itself
+    # the holder of a lock someone else holds.
+    [ "$since" -le $(($(date +%s) + 5)) ] || continue
     [ "$since" -gt "$best_since" ] || continue
     best_since="$since"
     best="$file"
