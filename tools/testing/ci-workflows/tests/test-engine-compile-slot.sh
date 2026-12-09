@@ -202,7 +202,7 @@ expect "a holder whose job died frees the slot" ok \
 slot drop 'engine.yml run 222 attempt 1' >/dev/null
 
 # A waiter announces itself, and a holder willing to be interrupted can yield.
-# A pull request's short compile then need not wait behind a production build.
+# A warm compile then need not wait behind a cold one.
 reset
 slot take victor >/dev/null
 expect "nobody waiting is not wanted" refused "$(status "$(slot wanted victor)")"
@@ -278,6 +278,23 @@ until_wanted victor >/dev/null
 expect "a rank-1 holder yields to an unranked waiter" ok \
   "$(status "$(DOMICILE_COMPILE_SLOT_RANK=1 slot wanted victor)")"
 wait
+slot drop victor >/dev/null
+
+# A trusted build yields only to its own user's waiters: a pull request could
+# keep a note fresh forever and never take the slot. A sandbox job yields to
+# everyone's. DOMICILE_LOCK_UID makes the other dir another user's here.
+reset
+slot take victor >/dev/null
+mkdir -p "$WORK/crux-pr"
+printf 'a pull request\n' >"$WORK/crux-pr/slot.waiting.pr"
+expect "a trusted holder does not yield to another user's waiter" refused \
+  "$(status "$(DOMICILE_LOCK_UID=999999 slot wanted victor)")"
+expect "and its yield does not wait for it" ok \
+  "$(status "$(DOMICILE_LOCK_UID=999999 timeout 5 "$SLOT_SH" yield victor >/dev/null 2>&1 && echo ok)")"
+slot take victor >/dev/null
+expect "a sandbox holder yields to it" ok \
+  "$(status "$(CRUX_SANDBOX=true DOMICILE_LOCK_UID=999999 slot wanted victor)")"
+rm -rf "$WORK/crux-pr"
 slot drop victor >/dev/null
 
 # Whoever holds the slot, on whichever runner, keeps it until it drops it or

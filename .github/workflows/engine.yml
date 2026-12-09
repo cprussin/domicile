@@ -432,6 +432,9 @@ jobs:
       # Trusted runs only; the helper refuses a sandbox runner anyway.
       - name: Let pull requests start from this build
         if: ${{ env.CRUX_SANDBOX != 'true' }}
+        # Only pull requests need it, so a failure shows on the step without
+        # holding back main's engine; their clones start from an older build.
+        continue-on-error: true
         # The helper names a tree by its slot, tree-N; $CHROMIUM is its src.
         run: domicile-sandbox snapshot "$(basename "$(dirname "$CHROMIUM")")"
 

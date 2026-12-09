@@ -66,7 +66,7 @@ now() { date +%s; }
 # A waiter's note, named by a hash because an owner name is free text.
 note() { echo "$MINE/$LOCK_NAME.waiting.$(key "$1")"; }
 
-# Print the owner of each fresh note other than <owner>'s, every user's.
+# Print the owner of each fresh note other than <owner>'s, in yield_dirs.
 waiters() {
   local dir waiter
   while IFS= read -r dir; do
@@ -74,7 +74,7 @@ waiters() {
       while IFS= read -r waiter; do
         [ "$waiter" = "$(note "$1")" ] || note_read "$waiter" 1
       done
-  done < <(note_dirs)
+  done < <(yield_dirs)
 }
 
 # Print who is registered as noisy, one per line, every user's. A

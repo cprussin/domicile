@@ -208,8 +208,11 @@ const onlyMainEvents = (on: unknown): boolean => {
       Array.isArray(branches) &&
       branches.length === 1 &&
       branches[0] === "main";
-    return keys.every((key) =>
-      key === "branches" ? mainOnly : key === "tags",
+    // A push with no `branches` or `tags` (only `paths`, or nothing) fires
+    // on every branch and tag.
+    return (
+      keys.length > 0 &&
+      keys.every((key) => (key === "branches" ? mainOnly : key === "tags"))
     );
   });
 };

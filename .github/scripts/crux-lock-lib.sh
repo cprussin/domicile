@@ -95,6 +95,22 @@ note_dirs() {
   done
 }
 
+# The notes directories whose waiters this writer steps aside for: its own
+# user's, and on a sandbox runner (CRUX_SANDBOX=true) everyone's. A trusted
+# job never yields to a pull request's notes: a pull request could keep a
+# waiting note fresh forever and never take what it asked for, and the
+# trusted build would sit idle until its timeout. Pull requests wait for
+# main instead. DOMICILE_LOCK_UID stands in for this user's uid in tests.
+yield_dirs() {
+  local dir uid
+  uid="${DOMICILE_LOCK_UID:-$(id -u)}"
+  while IFS= read -r dir; do
+    if [ "${CRUX_SANDBOX:-}" = true ] || [ "$(stat -c %u "$dir")" = "$uid" ]; then
+      printf '%s\n' "$dir"
+    fi
+  done < <(note_dirs)
+}
+
 key() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
 
 held_file() { echo "$MINE/$LOCK_NAME.held.$(key "$1")"; }

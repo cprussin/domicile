@@ -99,7 +99,7 @@ waiters() {
           [ "$rank" -gt "$DOMICILE_COMPILE_SLOT_RANK" ] || continue
         printf '%s\n' "$who" | sed -n 1p
       done
-  done < <(note_dirs)
+  done < <(yield_dirs)
 }
 
 case "$action" in

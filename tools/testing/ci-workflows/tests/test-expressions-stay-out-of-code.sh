@@ -377,6 +377,33 @@ YML
   expect "a push to any branch may not" \
     "w.yml plain.runs-on may take a trusted runner
 exit 0" "$(check "$WORK/wf")"
+
+  fixture <<'YML'
+on:
+  push:
+    paths: [docs/**]
+jobs:
+  plain:
+    runs-on: [self-hosted, crux]
+    steps:
+      - run: echo hi
+YML
+  expect "a push filtered only by paths may not" \
+    "w.yml plain.runs-on may take a trusted runner
+exit 0" "$(check "$WORK/wf")"
+
+  fixture <<'YML'
+on:
+  push: {}
+jobs:
+  plain:
+    runs-on: [self-hosted, crux]
+    steps:
+      - run: echo hi
+YML
+  expect "an unfiltered push may not" \
+    "w.yml plain.runs-on may take a trusted runner
+exit 0" "$(check "$WORK/wf")"
 }
 
 exit "$FAILED"
