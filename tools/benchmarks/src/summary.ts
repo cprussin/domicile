@@ -38,6 +38,10 @@ const runSchema = z.object({
   /** The VSCodium extensions its extension host activated. */
   extensions: z.array(z.string()).optional(),
   finishedAt: z.string().optional(),
+  /** On a GPU run, each app's browser's chrome://gpu feature status. */
+  gpuFeatures: z
+    .record(z.string(), z.record(z.string(), z.string()))
+    .optional(),
   hostTicksPerSecond: z.number().positive().optional(),
   /** What Domicile's Electron host warned an app reached for, or failed at. */
   hostWarnings: z.array(z.string()).optional(),
@@ -129,8 +133,9 @@ const MEASURES: Readonly<
   },
   keysAnswered: { title: "Key presses the page saw, of 20", unit: "" },
   longFrames: {
+    note: "A callback 1.5 or more of the output's refresh periods after the last, so at least one refresh went by without one: a page held to every other refresh is late on every frame.",
     title:
-      "Long frames of an animated page (over 1.5 of its usual frame time, per 10 s)",
+      "Frame cadence: late animation frame callbacks of an animated page (per 10 s)",
     unit: "",
   },
   slackLaunchSeconds: {
@@ -180,6 +185,8 @@ export type Row = {
   hostWarnings: string[];
   /** What each app's pages draw WebGL with, in its first run. */
   renderers: Record<string, string>;
+  /** Each GPU feature any run's app did off the card, by run. */
+  offTheCard: string[];
   /** The outputs' modes and each app's page size, in its first run. */
   outputs: string[];
   viewports: Record<string, [number, number]>;
@@ -481,6 +488,16 @@ export const summarize = (runs: readonly Run[]): Row[] =>
         ],
         load1: spread(measured.map((m) => m.load1)),
         measures: measureSpreads(group, `${first.desktop}/${first.workload}`),
+        offTheCard: group.flatMap((run) =>
+          Object.entries(run.gpuFeatures ?? {}).flatMap(([app, features]) =>
+            Object.entries(features)
+              .filter(([, state]) => !state.startsWith("enabled"))
+              .map(
+                ([feature, state]) =>
+                  `run ${String(run.run)}: ${app} ${feature} ${state}`,
+              ),
+          ),
+        ),
         outputs: first.outputs ?? [],
         peakMib: spread(measured.map((m) => m.peakMib)),
         programs: programMedians(group),
@@ -633,8 +650,8 @@ const hardware = (rows: readonly Row[]): string => {
         ]
       : []),
     "",
-    "| Desktop | Workload | CPU | Programs | WebGL | Outputs | Page sizes |",
-    "| --- | --- | --- | --- | --- | --- | --- |",
+    "| Desktop | Workload | CPU | Programs | WebGL | Off the card | Outputs | Page sizes |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ...rows.map(
       (row) =>
         `| ${row.desktop} | ${row.workload} | ${row.cpus.join("; ") || "–"} | ${
@@ -646,7 +663,7 @@ const hardware = (rows: readonly Row[]): string => {
           Object.entries(row.renderers)
             .map(([app, renderer]) => `${app}: ${renderer}`)
             .join("; ") || "–"
-        } | ${row.outputs.join("; ") || "–"} | ${
+        } | ${row.offTheCard.join("; ") || "–"} | ${row.outputs.join("; ") || "–"} | ${
           Object.entries(row.viewports)
             .map(
               ([app, [width, height]]) =>
@@ -685,6 +702,20 @@ const editorExtensions = (rows: readonly Row[]): string[] => {
   ];
 };
 
+/**
+ * The workloads `bin/run.sh` runs on `desktop`: keep the two alike.
+ */
+export const workloadsOf = (desktop: string): readonly string[] => {
+  switch (desktop) {
+    case "console":
+      return ["rest"];
+    case "domicile-overview":
+      return ["overview"];
+    default:
+      return ["rest", "chat-and-web", "chat-web-and-editor"];
+  }
+};
+
 /** Fewer runs than this, and a gap between two ranges can be chance. */
 const ENOUGH_RUNS = 5;
 
@@ -694,14 +725,17 @@ const ENOUGH_RUNS = 5;
  * by chance 2 / C(2n, n) of the time, 1 in 10 at 3 runs, 1 in 126 at 5.
  */
 /**
- * Why these results aren't fit to publish, if they aren't: drawn in
- * software, on a checked engine, too few runs to call a difference, or an
- * app on Domicile that reached for something its Electron host lacks.
+ * Why these results aren't fit to publish, if they aren't: a desktop or
+ * workload asked for with no finished run, drawn in software, on a checked
+ * engine, too few runs to call a difference, editors that activated
+ * different extensions, a retried Slack launch, or an app on Domicile that
+ * reached for something its Electron host lacks.
  * None: they are.
  */
 export const unpublishable = (
   rows: readonly Row[],
   expected?: number,
+  desktops?: readonly string[],
 ): string[] => {
   const runs = Math.min(
     ...rows.map((row) => row.runs),
@@ -712,10 +746,37 @@ export const unpublishable = (
     ways = (ways * (runs + k)) / k;
   }
   const warned = rows.filter((row) => row.hostWarnings.length > 0);
+  const missing = (desktops ?? []).flatMap((desktop) =>
+    workloadsOf(desktop)
+      .filter(
+        (workload) =>
+          !rows.some(
+            (row) => row.desktop === desktop && row.workload === workload,
+          ),
+      )
+      .map((workload) => `${desktop} ${workload}`),
+  );
+  const extensionSets = new Set(
+    rows.flatMap((row) => row.extensionSets.map((set) => set.join(" "))),
+  );
+  const retried = rows.filter((row) => row.retried.length > 0);
   return [
+    ...(missing.length > 0
+      ? [
+          `No run finished for ${missing.join(", ")}: a comparison without them is not the one asked for.`,
+        ]
+      : []),
     // Drawn in software, as on GitHub's runners: no user runs this path.
     ...(rows.some((row) => row.host === undefined && row.desktop !== "console")
       ? ["Drawn in software (no host GPU readings): a check of the benchmark."]
+      : []),
+    ...(rows.some((row) => row.offTheCard.length > 0)
+      ? [
+          `An app's browser composited, rastered or drew WebGL off the card on a GPU run (${rows
+            .filter((row) => row.offTheCard.length > 0)
+            .map((row) => `${row.desktop} ${row.workload}`)
+            .join(", ")}). See What each ran on.`,
+        ]
       : []),
     ...(rows.some((row) => row.engineBuilds.includes("checked"))
       ? [
@@ -727,6 +788,16 @@ export const unpublishable = (
           `Too few runs to call a difference: with ${String(runs)} run${runs === 1 ? "" : "s"} each, two desktops that are alike still show ranges that don't meet ${runs <= 1 ? "every time" : `1 time in ${String(Math.round(ways / 2))}`}. Publish from ${String(ENOUGH_RUNS)} runs or more.`,
         ]
       : []),
+    ...(extensionSets.size > 1
+      ? [
+          "VSCodium activated different extensions on different runs, so the editor did different work. See Editor extensions differ.",
+        ]
+      : []),
+    ...(retried.length > 0
+      ? [
+          `Slack's launch was retried (${retried.map((row) => `${row.desktop} ${row.workload}`).join(", ")}): those runs' memory and CPU include a second launch the others didn't make. See Retried.`,
+        ]
+      : []),
     ...(warned.length > 0
       ? [
           `Domicile's Electron host warned that an app reached for something it lacks or failed (${warned.map((row) => row.workload).join(", ")}): the app may have skipped work the others did. See Electron host warnings.`,
@@ -736,8 +807,12 @@ export const unpublishable = (
 };
 
 /** The reasons not to publish, in bold, and the multiple-comparisons caveat. */
-const chance = (rows: readonly Row[], expected?: number): string[] => [
-  ...unpublishable(rows, expected).map(
+const chance = (
+  rows: readonly Row[],
+  expected?: number,
+  desktops?: readonly string[],
+): string[] => [
+  ...unpublishable(rows, expected, desktops).map(
     (why) => `**Not results to publish: ${why}**`,
   ),
   "With dozens of cells, a few gaps between ranges will be chance: read a single gap with care, a pattern across workloads with less.",
@@ -782,7 +857,11 @@ const retries = (rows: readonly Row[]): string[] => {
 };
 
 /** The summary as markdown tables: the median run, then its range. */
-export const markdown = (rows: readonly Row[], expected?: number): string => {
+export const markdown = (
+  rows: readonly Row[],
+  expected?: number,
+  desktops?: readonly string[],
+): string => {
   const tabled = (
     title: string,
     value: (row: Row) => Spread | undefined,
@@ -791,7 +870,7 @@ export const markdown = (rows: readonly Row[], expected?: number): string => {
   ) => table(rows, title, value, unit, note, expected);
   return [
     "Each cell is the median run, then the lowest and highest run. ≈: the cell's range overlaps Domicile's in the same workload, so its runs don't tell the two apart.",
-    ...chance(rows, expected),
+    ...chance(rows, expected, desktops),
     ...hostWarnings(rows),
     ...retries(rows),
     ...editorExtensions(rows),

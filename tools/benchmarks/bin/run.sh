@@ -14,6 +14,7 @@ runs=${4:-5}
 first=${5:-1}
 last=${5:-$runs}
 
+# src/summary.ts workloadsOf names the same: keep the two alike.
 workloads=(rest chat-and-web chat-web-and-editor)
 case $desktop in
   console) workloads=(rest) ;;

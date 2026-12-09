@@ -6,7 +6,7 @@ identical NixOS VM.
 ```sh
 nix build .#benchmarks.drivers.sway -o driver
 nix run .#benchmarks.run -- sway ./driver results 5
-bun tools/benchmarks/src/main.ts results
+bun tools/benchmarks/src/main.ts results 5 '["console","domicile","sway"]'
 ```
 
 `benchmarks.yml` runs every desktop on GitHub's runners when started by hand,
@@ -60,8 +60,9 @@ editor side by side. The log prints the resulting `get-tree`.
 
 ## A run
 
-- A fresh boot per run: 4 cores, 8 GiB, a 2D `virtio-gpu` card at 1920x1080,
-  so every desktop renders on the CPU.
+- A fresh boot per run: 4 cores, 8 GiB, a card at 1920x1080. A software run
+  gets a 2D `virtio-gpu`, so every desktop renders on the CPU; a GPU run
+  gets `virtio-vga-gl` (virgl), drawing on the host's GPU.
 - The desktop settles for 2 minutes, the apps start, then settle 2 more.
 - Every 10 seconds for 5 minutes the VM records memory in use
   (`MemTotal - MemAvailable`), the PSS of every process and of the user's,
@@ -93,8 +94,9 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   workbench laid out and restored).
 - **Smoothness and input lag** (chat-and-web, before the window): on the
   browser page that shows with the keyboard, a box animates for 10 seconds;
-  the rate of its animation frame callbacks and its long frames (over 1.5
-  of its usual frame time, per 10 s) come from its
+  the rate of its animation frame callbacks and its late ones (1.5 or more
+  of the output's refresh periods after the last, per 10 s: a page held to
+  every other refresh is late on every frame) come from its
   `requestAnimationFrame` times. Then QEMU presses the letters a to t, one each (a letter: Shift
   pressed five times turns on sticky keys on some desktops), and each
   is timed from the kernel's stamp, read with `evtest` on QEMU's virtio
@@ -119,7 +121,10 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
 - **GPU busy** (on a GPU): QEMU's share of the card each second over the
   window, averaged, from crux's `gpu-usage` service (see below).
 
-`src/main.ts` reports the median run of each and its range. A group with
+`src/main.ts` reports the median run of each and its range. Given the runs
+and the desktops asked for, it calls the results not ones to publish when
+any desktop or workload is missing, among the other reasons it lists
+(`summary.json`'s `publishable` and `reasons`). A group with
 fewer runs than the others says so in each cell, and every retry a run made
 (Slack's sign-in link given a second time) is listed. Each run's JSON also
 records the VM's CPU model, when it finished, each app's page size
@@ -143,10 +148,15 @@ still differs, and which way it leans:
   Privacy Control and no link cleaning, so its pages load what stock
   Chromium's load. Popup blocking and WebRTC's hidden local IPs stay, as
   Chromium has both: ad blocking stays `standard`, with no lists to block
-  by, since popup blocking is off wherever ad blocking is `off`. The engine never updates components at start, and
-  stock Chromium gets `--disable-component-update` to match. What stays
-  different: the engine also never asks Google for network time or
-  preconnects to search at start (its patch 0291), which Chromium does.
+  by, since popup blocking is off wherever ad blocking is `off`. Neither
+  browser updates components (both get `--disable-component-update`; the
+  engine would otherwise update 7 about a minute in). What the engine's
+  patch 0291 turns off, network time from Google, preconnecting to the
+  search engine and the AI Mode check, stock Chromium gets turned off with
+  `--disable-features`. Safe Browsing is off in both by policy: nixpkgs'
+  Chromium has Google API keys and would fetch its lists, which the
+  engine's build has no keys for. What stays different: Chromium downloads
+  its spellcheck dictionary once, which the engine builds in.
 - **The on-device model service** never starts on any desktop's browser:
   Domicile's engine and the other desktops' Chromium both get
   `--optimization-guide-performance-class=8`. Without it, Chromium starts
@@ -186,7 +196,15 @@ still differs, and which way it leans:
 - **Versions**: Domicile's engine is its own Chromium fork, on a newer
   Chromium than nixpkgs' (see `platform/core/engine/CHROMIUM_VERSION`), and
   Slack and VSCodium run on it, while elsewhere they run on the Electron
-  they bundle.
+  they bundle. The summary's Programs column names every package each run
+  ran, so a reader can see how far apart the Chromium versions were.
+- **Engine features the launcher turns on**: Domicile's engine starts with
+  `EnablePerfettoSystemTracing`, for `domicile trace`. With no tracing
+  service in the VM it has nothing to connect to, so it records nothing.
+- **Screenshots**: the tool that takes the run's screenshots could leave a
+  process up into the window (Spectacle can), which would count as the
+  desktop's. The run stops any process by the tool's name that the shot
+  started, and logs it.
 - **Scheduling**: the benchmark's user gets the same limits on every VM,
   nice -10 and realtime priority 8, which Domicile's NixOS module grants its
   `domicile` group: Domicile's engine and compositor raise the threads that
@@ -211,9 +229,13 @@ still differs, and which way it leans:
   serial console, which would charge the desktops that log their session to
   the journal (GNOME, Plasma) more than those that log to a file; it's off.
   Every app's command starts in a scope of the user's own systemd, not in
-  the test driver's root service. Elsewhere that scope holds the app; on
-  Domicile it holds only `domicile open`, and the app runs in the engine,
-  in the session's scope. sway's and Hyprland's own processes stay in the
+  the test driver's root service. Elsewhere that scope holds the app. On
+  Domicile the pages and the apps' windows run in the engine, in the
+  session's scope; the scope holds `domicile open` and, for the editor, its
+  Electron host (Bun), which `domicile open --electron` runs. Slack's
+  Electron host is started by the desktop when `domicile open` hands it
+  the sign-in link, so it runs in a scope of its own (`app-domicile-*.scope`),
+  as every app the desktop starts does. sway's and Hyprland's own processes stay in the
   session's scope, beside the user's manager, so under full CPU load their
   apps get a share apart from them, which a real launch from their session
   wouldn't. The guest
@@ -253,8 +275,10 @@ still differs, and which way it leans:
   sign-in link (it can lose the link to its first-run screen), the run gives
   it a new link, but that launch isn't timed: the summary lists the retry,
   and the cell says how many runs its median stands on. So does any cell
-  with fewer runs than were asked for. A client page that is still loading
-  is a slow launch, timed as it is, never retried.
+  with fewer runs than were asked for. A retried run started Slack twice,
+  so the summary calls results with any retry not ones to publish. A client
+  page that is still loading is a slow launch, timed as it is, never
+  retried.
 - **Tools**: each VM holds only its own desktop's screenshot tool and
   helpers, so no desktop's installed size holds another's. The rest of the
   benchmark's tools are the same on every VM.

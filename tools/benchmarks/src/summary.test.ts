@@ -328,7 +328,7 @@ describe("what each ran on", () => {
   test("tables each group's CPU, outputs and page sizes", () => {
     const table = markdown(summarize([on("sway", "EPYC")]));
     expect(table).toContain(
-      "| sway | rest | EPYC | – | – | 1920x1080 @ 60 Hz | browser 640x1000 |",
+      "| sway | rest | EPYC | – | – | – | 1920x1080 @ 60 Hz | browser 640x1000 |",
     );
     expect(table).not.toContain("different CPUs");
   });
@@ -466,5 +466,56 @@ describe("Electron host warnings", () => {
       })),
     );
     expect(unpublishable(rows)).toEqual([]);
+    expect(unpublishable(rows, 5, ["sway"])).toEqual([
+      "No run finished for sway chat-and-web, sway chat-web-and-editor: a comparison without them is not the one asked for.",
+    ]);
+  });
+
+  test("calls a desktop asked for with no run unpublishable", () => {
+    const rows = summarize([run("sway", "rest", 4096)]);
+    expect(
+      unpublishable(rows, 1, ["console", "gnome"]).filter((why) =>
+        why.startsWith("No run finished"),
+      ),
+    ).toEqual([
+      "No run finished for console rest, gnome rest, gnome chat-and-web, gnome chat-web-and-editor: a comparison without them is not the one asked for.",
+    ]);
+  });
+
+  test("calls different editor extensions unpublishable", () => {
+    const rows = summarize([
+      { ...run("sway", "rest", 4096), extensions: ["a"] },
+      { ...run("gnome", "rest", 4096), extensions: ["a", "b"] },
+    ]);
+    expect(unpublishable(rows).join("\n")).toContain("different extensions");
+  });
+
+  test("calls an app off the card unpublishable", () => {
+    const rows = summarize([
+      {
+        ...run("sway", "chat-and-web", 4096),
+        gpuFeatures: {
+          browser: {
+            gpu_compositing: "enabled",
+            rasterization: "disabled_software",
+          },
+        },
+      },
+    ]);
+    expect(unpublishable(rows).join("\n")).toContain(
+      "off the card on a GPU run (sway chat-and-web)",
+    );
+    expect(markdown(rows)).toContain(
+      "run 1: browser rasterization disabled_software",
+    );
+  });
+
+  test("calls a retried Slack launch unpublishable", () => {
+    const rows = summarize([
+      { ...run("sway", "chat-and-web", 4096), retried: ["slack"] },
+    ]);
+    expect(unpublishable(rows).join("\n")).toContain(
+      "Slack's launch was retried (sway chat-and-web)",
+    );
   });
 });

@@ -132,6 +132,8 @@ export const completeElectron = (
                 !isProbed(key) &&
                 !(key in target)
               ) {
+                // tools/benchmarks/vm/benchmark.py's HOST_WARNINGS knows
+                // these debug lines by "have on Linux": keep the words.
                 once(
                   `${name}.${key}`,
                   hooks.absent,

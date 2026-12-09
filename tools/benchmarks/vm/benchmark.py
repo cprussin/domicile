@@ -160,6 +160,10 @@ EXTENSIONS: list[str] = []
 WINDOWS: list[list[int]] = []
 # What each app's pages draw WebGL with, on the card or in software.
 RENDERERS: dict[str, str] = {}
+# What each app's browser composites and rasters with on a GPU run, by
+# chrome://gpu's names: each should be `enabled...`, on the card.
+GPU_FEATURES = ("gpu_compositing", "rasterization", "webgl")
+FEATURES: dict[str, dict[str, str]] = {}
 # The VM's screen: the card's xres and yres in desktops.nix.
 SCREEN = (1920, 1080)
 
@@ -387,9 +391,19 @@ def screenshot(name):
         machine.screenshot(name)
         return
     path = f"/tmp/{name}.png"
+    # The tool's own processes it leaves running (Spectacle can stay up
+    # after a shot) would be counted in the window as the desktop's: any
+    # by the tool's name that weren't running before go once it's done.
+    program = shlex.quote(os.path.basename(DESKTOP["screenshot"][0]))
+    before = set(machine.execute(f"pgrep -u alice -x {program}")[1].split())
     # A tool that hangs fails the boot now, not at the driver's timeout.
     machine.succeed(f"timeout 60 {session_command(DESKTOP['screenshot'] + [path])} 2>&1")
     machine.copy_from_machine(path)
+    machine.sleep(2)
+    left = set(machine.execute(f"pgrep -u alice -x {program}")[1].split()) - before
+    if left:
+        print(f"screenshot {name}: stopping {program}'s leftover processes {sorted(left)}")
+        machine.execute(f"kill {' '.join(sorted(left))}")
 
 
 # Animates a box on the page for 10 s and answers every frame's time.
@@ -458,6 +472,20 @@ def lags(presses, answered):
     return [answer - presses[key] for key, answer in answered if key in presses]
 
 
+def current_modes():
+    """Each output's current mode, as `wayland-info` lists it, and its
+    refresh rate in Hz: the line before a mode's `flags: current`."""
+    listed = machine.succeed(session_command(["sh", "-c", "wayland-info -i wl_output"])).splitlines()
+    modes = [
+        (line.strip().rstrip(","), float(found.group(1)))
+        for line, flags in zip(listed, listed[1:])
+        if (found := re.search(r"refresh: ([0-9.]+) Hz", line)) and re.search(r"flags:.*\bcurrent\b", flags)
+    ]
+    if not modes:
+        raise RuntimeError(f"wayland-info lists no current mode: {listed}")
+    return modes
+
+
 def smoothness():
     """The frame rate and long frames of an animated page, and the time from
     a key press to its paint, on the browser page that shows and has the
@@ -482,11 +510,16 @@ def smoothness():
     seconds = (times[-1] - times[0]) / 1000
     gaps = [later - earlier for earlier, later in zip(times, times[1:])]
     MEASURED["frameRate"] = round(len(gaps) / seconds, 1)
-    # Long: over one and a half of the page's usual frame time, so a missed
-    # frame counts whatever the output's refresh rate, rather than a fixed
-    # cutoff that every frame of a slower output would cross.
-    usual = statistics.median(gaps)
-    MEASURED["longFrames"] = round(sum(gap > usual * 1.5 for gap in gaps) * 10 / seconds, 1)
+    # Late: a callback at least one and a half of the output's refresh
+    # periods after the last, so at least one refresh went by without one.
+    # From the output's rate, not the page's own usual gap: a page held to
+    # every other refresh is late on every frame, not on none.
+    refreshes = {hz for _, hz in current_modes()}
+    if len(refreshes) != 1:
+        raise RuntimeError(f"the outputs refresh at {sorted(refreshes)}, not one rate")
+    [hz] = refreshes
+    period = 1000 / hz
+    MEASURED["longFrames"] = round(sum(gap >= period * 1.5 for gap in gaps) * 10 / seconds, 1)
     if not DESKTOP["keyLag"]:
         return
     evaluate(target, LISTEN)
@@ -532,10 +565,15 @@ WEBGL_RENDERER = """(() => {
   return renderer;
 })()"""
 
-# Domicile's Electron host's own lines, from the desktop's log and the
-# journal: once each, Slack's sign-in link masked.
+# Domicile's Electron host's warnings and errors, from every log an app or the
+# desktop wrote and the journal at warning and above: once each, Slack's
+# sign-in link masked. Off the journal a line keeps no priority, so the one
+# debug-level kind, what not even Electron has on Linux (main.ts's `absent`,
+# electron/complete.ts), is left out by its words.
 HOST_WARNINGS = (
-    "{ cat /tmp/desktop.log; journalctl -b -o cat; } 2>/dev/null | grep -a 'electron-host:'"
+    "{ cat /tmp/desktop.log /tmp/editor.log /tmp/slack*.log /tmp/browser-*.log;"
+    " journalctl -b -p warning -o cat; } 2>/dev/null | grep -a 'electron-host:'"
+    " | grep -av 'have on Linux'"
     " | sed 's,magic-login/[^ ]*,magic-login/…,' | cut -c1-300 | sort -u | head -50 || true"
 )
 
@@ -596,7 +634,19 @@ def what_shows():
         RENDERERS[app] = evaluate(target, WEBGL_RENDERER)
         if re.search("swiftshader|llvmpipe|softpipe|software|no webgl", RENDERERS[app], re.I):
             raise RuntimeError(f"{app} draws in software on a GPU run: {RENDERERS[app]}")
-    print(f"viewports: {VIEWPORTS}; renderers: {RENDERERS}")
+        # WebGL on the card isn't the whole of it: a GPU process can still
+        # composite or raster pages in software. Each app's browser says
+        # what it does in hardware, as chrome://gpu does.
+        port = DESKTOP[f"{app}DevtoolsPort"]
+        browser = json.loads(machine.succeed(f"curl -sf http://127.0.0.1:{port}/json/version"))
+        status: dict[str, str] = json.loads(
+            machine.succeed(f"bench-eval {shlex.quote(browser['webSocketDebuggerUrl'])} --gpu")
+        )
+        # Recorded, not raised on: the summary calls a run with any of them
+        # off the card unpublishable, and the other desktops' runs that night
+        # still say whether it's the card or one app.
+        FEATURES[app] = {feature: status.get(feature, "absent") for feature in GPU_FEATURES}
+    print(f"viewports: {VIEWPORTS}; renderers: {RENDERERS}; features: {FEATURES}")
     if "editor" in WORKLOADS[WORKLOAD]:
         activated = machine.succeed(
             "grep -rhoE '_doActivateExtension [^ ,]+' /home/alice/.local/share/bench/codium/logs"
@@ -608,8 +658,7 @@ def what_shows():
             raise RuntimeError("the editor's extension host activated no extension")
     if DESKTOP["compositor"] is not None:
         # Each output's mode and refresh: a frame rate is read against it.
-        modes = machine.succeed(session_command(["sh", "-c", "wayland-info -i wl_output | grep -i refresh || true"]))
-        OUTPUTS.extend(line.strip() for line in modes.splitlines() if line.strip())
+        OUTPUTS.extend(line for line, _ in current_modes())
         print(f"outputs: {OUTPUTS}")
     if "browser" not in WORKLOADS[WORKLOAD]:
         return
@@ -827,6 +876,7 @@ try:
             "finishedAt": machine.succeed("date -u +%Y-%m-%dT%H:%M:%SZ").strip(),
             "outputs": OUTPUTS,
             "renderers": RENDERERS,
+            "gpuFeatures": FEATURES,
             "retried": RETRIED,
             "viewports": VIEWPORTS,
             "windows": WINDOWS,

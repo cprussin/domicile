@@ -234,14 +234,15 @@ jobs:
         with:
           pattern: benchmark-*
           path: results
-      # The runs each desktop was asked for, so a run that failed shows as
-      # missing even when every desktop lost one.
+      # The runs and desktops asked for, so a run, workload or desktop that
+      # failed shows as missing even when nothing of it finished.
       - run: |
           set -o pipefail
           [[ "$RUNS" =~ ^[1-9][0-9]?$ ]] || { echo "runs is not a count: $RUNS" >&2; exit 1; }
-          bun tools/benchmarks/src/main.ts results "$RUNS" | tee -a "$GITHUB_STEP_SUMMARY"
+          bun tools/benchmarks/src/main.ts results "$RUNS" "$DESKTOPS" | tee -a "$GITHUB_STEP_SUMMARY"
         env:
           RUNS: ${{ inputs.runs }}
+          DESKTOPS: ${{ inputs.desktops }}
       - uses: actions/upload-artifact@v7
         with:
           name: benchmark-summary

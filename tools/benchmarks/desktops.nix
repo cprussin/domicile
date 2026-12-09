@@ -402,6 +402,10 @@ let
             return
         if expression == "--front":
             request = {"id": 1, "method": "Page.bringToFront"}
+        elif expression == "--gpu":
+            # On a browser's own endpoint: what its GPU process does in
+            # hardware, from chrome://gpu's feature status.
+            request = {"id": 1, "method": "SystemInfo.getInfo"}
         else:
             request = {
                 "id": 1,
@@ -422,6 +426,9 @@ let
             raise RuntimeError(answer["error"])
         result = answer["result"]
         if expression == "--front":
+            return
+        if expression == "--gpu":
+            print(json.dumps(result["gpu"]["featureStatus"]))
             return
         if "exceptionDetails" in result:
             raise RuntimeError(result["exceptionDetails"])
@@ -484,9 +491,14 @@ let
          # on-device model service about 3 minutes in, inside the measured
          # window, to rate the GPU for models no page here uses.
          "--optimization-guide-performance-class=8"
-         # As Domicile's engine, which never updates components or asks
-         # Google for anything at start (its patch 0291).
+         # No component updates, as the engine gets too: the engine's
+         # patch 0291 still updates 7 components a page may need about a
+         # minute in, and Chromium would update more.
          "--disable-component-update"
+         # What the engine's patch 0291 turns off: no network time from
+         # Google, no preconnect to the search engine, no AI Mode check.
+         # A name this Chromium doesn't know is ignored.
+         "--disable-features=NetworkTimeServiceQuerying,PreconnectToSearch,AimEnabled"
          "--remote-debugging-port=9222" ] ++ pages)
     ];
     browserDevtoolsPort = 9222;
@@ -594,7 +606,8 @@ let
             # No field-trial testing config: Domicile's engine builds it in
             # (its experiments), and nixpkgs' Chromium leaves it out, so
             # the engine runs here with none of its studies, as Chromium does.
-            export DOMICILE_ENGINE_ARGS="--remote-debugging-port=9222 --disable-field-trial-config"
+            # No component updates, as stock Chromium gets too.
+            export DOMICILE_ENGINE_ARGS="--remote-debugging-port=9222 --disable-field-trial-config --disable-component-update"
             exec ${self.packages.${system}.manganese}/bin/manganese >/tmp/desktop.log 2>&1
           ''))
       ];
@@ -729,12 +742,16 @@ let
     # What Domicile's engine turns off in every profile (its patch 0048:
     # no password manager, autofill or translate offers), turned off in
     # stock Chromium too, by policy, so the two browsers offer the same.
-    # Domicile's engine reads the same policy, which changes nothing there.
+    # Safe Browsing is off in both: nixpkgs' Chromium has Google API keys
+    # and would fetch its lists and check pages with Google, which the
+    # engine's build has no keys for. Domicile's engine reads the same
+    # policy, so both run under it.
     environment.etc."chromium/policies/managed/benchmark.json".text = builtins.toJSON {
       PasswordManagerEnabled = false;
       AutofillAddressEnabled = false;
       AutofillCreditCardEnabled = false;
       TranslateEnabled = false;
+      SafeBrowsingProtectionLevel = 0;
     };
     # The test VM forwards the journal to its serial console, a slow port
     # every write to which stops the VM: GNOME and Plasma log their
