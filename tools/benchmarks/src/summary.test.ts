@@ -377,6 +377,39 @@ describe("against Domicile", () => {
     expect(table).toContain("| gnome | 12 MiB (12–13) ≠ |");
     expect(table).toContain("| sway | 7 MiB (7–11) ≈ |");
   });
+
+  test("marks a difference where Domicile's page was smaller", () => {
+    const sized = (desktop: string, kibs: readonly number[], width: number) =>
+      runs(desktop, kibs).map((r) => ({
+        ...r,
+        viewports: { browser: [width, 1000] as [number, number] },
+      }));
+    const table = markdown(
+      summarize([
+        ...sized("domicile", [4096, 5120, 6144, 5120, 5120], 900),
+        ...sized("gnome", [12_288, 13_312, 12_288, 12_288, 12_288], 1000),
+      ]),
+    );
+    expect(table).toContain("| gnome | 12 MiB (12–13) ≠† |");
+    expect(table).toContain("†: one of Domicile's pages");
+  });
+
+  test("calls no memory difference within the harness's own", () => {
+    const table = markdown(
+      summarize([
+        ...runs("domicile", [4096, 5120, 6144, 5120, 5120]).map((r) => ({
+          ...r,
+          harness: { cpuPercent: 1, pssMib: 0 },
+        })),
+        ...runs("gnome", [12_288, 13_312, 12_288, 12_288, 12_288]).map((r) => ({
+          ...r,
+          harness: { cpuPercent: 1, pssMib: 6 },
+        })),
+      ]),
+    );
+    expect(table).toContain("| gnome | 12 MiB (12–13) ≈ |");
+    expect(table).toContain("### The test harness's own cost");
+  });
 });
 
 describe("editor extensions", () => {

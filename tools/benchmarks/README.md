@@ -50,8 +50,9 @@ on some runs and not others, by the hour each falls in.
   `domicile trace` while the overview opens and closes four times, its first
   opening included. Writes `overview.pftrace`, `shell.cpuprofile` (the
   shell's JS over the first two opens), a screenshot of the overview
-  and `<run>.overview.json` with each action's time. Measures nothing, so
-  the workflow's summary job fails on such a run.
+  and `<run>.overview.json` with each action's time. Measures nothing: the
+  workflow's summary job fails on a run of it alone, and beside other
+  desktops it only adds a reason not to publish.
 
 On Domicile, the pages are browser windows of its engine, and Slack and
 VSCodium run on the engine through `electron-host`. Elsewhere, Chromium,
@@ -94,8 +95,8 @@ editor side by side. The log prints the resulting `get-tree`.
   a thread that ends in the window loses its CPU from it (Chromium's
   thread pool lets idle workers go), and a process that ends in the window
   adds its whole life to its parent's `(exited children)`. The CPU measure
-  itself comes from the system's own tick counts (`/proc/stat`), sampled
-  at the timer tick like every Linux CPU figure, over the whole window.
+  itself comes from the system's own tick counts (`/proc/stat`), which
+  the kernel charges at each timer tick, over the whole window.
 - The apps load live pages, so the network adds variance, and Slack's
   workspace is live too: each run signs in a new session, so later runs
   may load a little more history or notices than earlier ones. The bytes eth0
@@ -179,9 +180,13 @@ still differs, and which way it leans:
 - **Domicile's engine is already running** when an app starts, so its launch
   times are a window opening in a running engine, against a cold Chromium or
   Electron start elsewhere. That is the design being measured, but the
-  launch tables say so. Against Domicile: it opens each page with its own
-  `domicile open` and splits the first beside Slack before opening the rest,
-  and it opens Hacker News last.
+  launch tables say so. Against Domicile: one command in the VM
+  (`bench-domicile-open-pages`) opens each page with its own
+  `domicile open`, waits (polling every 50 ms) for the first one's window
+  to have the keyboard and splits it beside Slack before opening the
+  rest, and it opens Hacker News last; Chromium is given all three pages
+  in one command. On Domicile the editor's launch clock starts before
+  `domicile exec` hands it to the compositor.
 - **Browser protections are off on Domicile** (its `browser` config in
   `desktops.nix`): no ad, tracker or cookie-banner lists fetched or applied,
   no device-detail farbling, no third-party cookie blocking, no Global
@@ -196,7 +201,10 @@ still differs, and which way it leans:
   search engine and the AI Mode check, stock Chromium gets turned off with
   `--disable-features`. Safe Browsing is off in both by policy: nixpkgs'
   Chromium has Google API keys and would fetch its lists, which the
-  engine's build has no keys for. What stays different: Chromium, and
+  engine's build has no keys for. Any other background request stock
+  Chromium makes only with those keys still happens on the other
+  desktops and not on Domicile; it lands in their `networkMib` and CPU,
+  and which hosts each app contacted isn't recorded. What stays different: Chromium, and
   Slack's own Electron, download a spellcheck dictionary once, which the
   engine builds in: a download the other desktops' apps pay and
   Domicile's don't.
@@ -499,7 +507,15 @@ still differs, and which way it leans:
   window: a desktop with more processes pays a little more CPU for it.
   The page-work readers, one small Python process per app holding a
   DevTools session, stay up through the window on every desktop (not on
-  `console`, which has no apps), and count in its memory and CPU.
+  `console`, which has no apps), and count in its memory and CPU. So do
+  the root `runuser` parents of the apps' commands (up to three on the
+  other desktops, none on Domicile). The run measures all of it: the test
+  driver's own cgroup's CPU over the window and its processes' memory,
+  tabled as the harness's own cost. A whole-VM CPU or memory difference
+  is only called past the two desktops' difference in it. And a
+  difference is marked † where one of Domicile's pages was more than 2%
+  smaller than the other desktop's in that workload: less for it to
+  draw.
 - **Order and network**: on crux every desktop's first run comes before
   any desktop's second, and each round's order is a row of a Williams
   design (a balanced Latin square), so no desktop always runs first or
@@ -543,7 +559,13 @@ hardware, give or take virgl's translation of their GL calls. `bin/run.sh`
 takes the host card's render node in `BENCH_RENDER_NODE`. Beside each sample
 the host also reads QEMU's CPU ticks and its share of an NVIDIA card's time and
 memory, and each run logs the guest's GL renderer
-and the engines' GPU flags as proof of what drew.
+and the engines' GPU flags as proof of what drew. QEMU shows the card
+through `egl-headless` alone, with no VNC or other display attached: with
+one, it reads every flushed frame back whole, which would count against a
+desktop that flushes more often (a clock ticking each second). crux's CPU
+governor and clock speed over each window aren't recorded: run-to-run
+noise the ranges hold, which the Williams order spreads over the
+desktops.
 
 The card's share comes from `/run/gpu-usage/units.json`, which a service on
 crux writes (cprussin/dotfiles: `config/machines/crux/gpu-usage.nix`): crux's

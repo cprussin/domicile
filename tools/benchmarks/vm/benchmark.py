@@ -176,6 +176,11 @@ PAGE_STATE = """[document.visibilityState, window.benchFrozen === true,
 # metrics (task, script, layout and style time and counts): a page that
 # skipped background work on one desktop shows it.
 PAGE_WORK: dict[str, dict[str, float]] = {}
+# The test harness's own cost over the window, which every whole-VM figure
+# holds: the test driver's root shell's cgroup (the sampler, the thread
+# walks, the page-work readers, the root `runuser` parents of the apps'
+# commands), its CPU as % of one core and its processes' PSS at the end.
+HARNESS: dict[str, float] = {}
 # How long the window took on the guest's clock.
 WINDOW: dict[str, float] = {}
 # Each app's browser, as its DevTools says it: the Chromium it runs on.
@@ -350,12 +355,10 @@ def browser_pages():
 
 
 def start_browser():
+    # On Domicile one command opens every page and splits the first out
+    # beside Slack, in the VM (`bench-domicile-open-pages`); elsewhere one
+    # command opens Chromium with every page.
     starts = [in_the_session(argv, f"/tmp/browser-{index}.log") for index, argv in enumerate(DESKTOP["browser"][:1])]
-    if "slack" in WORKLOADS[WORKLOAD]:
-        # The first page opened beside Slack; the rest open as its tabs, as
-        # the other desktops' browser opens them.
-        page = DESKTOP["browser"][0][-1]
-        split_out(lambda window: (window.get("url") or "").startswith(page), "the browser")
     for index, argv in enumerate(DESKTOP["browser"][1:], 1):
         in_the_session(argv, f"/tmp/browser-{index}.log")
     [started] = starts
@@ -369,7 +372,7 @@ def start_browser():
     targets = browser_pages()
     MEASURED["browserLaunchSeconds"] = round(max(on_page(t, LOAD_ENDED) for t in targets) - started, 2)
     # The page every desktop shows, the same one on each. Domicile opens it
-    # last (see `pages` in desktops.nix), after the others and the split.
+    # last (see `browser` in desktops.nix), after the others and the split.
     [shown] = [t for t in targets if t["url"].startswith(DESKTOP["pages"][0])]
     painted = evaluate(
         shown, "performance.timeOrigin + (performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? NaN)"
@@ -702,7 +705,8 @@ WEBGL_RENDERER = """(() => {
   if (!gl) return "no WebGL";
   const info = gl.getExtension("WEBGL_debug_renderer_info");
   const renderer = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
-  // Let it go now, so the context holds no GPU memory into the window.
+  // Let it go now, so the context holds no GPU memory of its own into the
+  // window (initializing WebGL leaves some state in the GPU process).
   gl.getExtension("WEBGL_lose_context")?.loseContext();
   return renderer;
 })()"""
@@ -808,6 +812,11 @@ def survivors():
     ]
     for role, pattern in patterns:
         roles[role] = sorted(machine.execute(f"pgrep -u alice -f -- {shlex.quote(pattern)}")[1].split())
+    # The desktop's own: none of them missing, or before and after would
+    # match with nothing running.
+    for role in [*DESKTOP["drawers"], *DESKTOP["parts"], *(["compositor"] if DESKTOP["compositor"] is not None else [])]:
+        if not roles[role]:
+            raise RuntimeError(f"no process matches {role}: the desktop isn't all running")
     return roles
 
 
@@ -828,12 +837,15 @@ def pages_now():
         if not shells:
             raise RuntimeError("Domicile's shell has no DevTools target")
         found["shell"] = shells[0]
-    return {
-        name: None
-        if target is None
-        else [target["id"], *evaluate(target, "[performance.timeOrigin, document.wasDiscarded === true]")]
-        for name, target in found.items()
-    }
+    def document(target):
+        # A frozen page may not answer: that is its state, not a hang.
+        status, output = machine.execute(
+            f"timeout 10 bench-eval {shlex.quote(target['webSocketDebuggerUrl'])}"
+            f" {shlex.quote('[performance.timeOrigin, document.wasDiscarded === true]')}"
+        )
+        return [target["id"], *(json.loads(output) if status == 0 else ["unreadable"])]
+
+    return {name: None if target is None else document(target) for name, target in found.items()}
 
 
 def drawing():
@@ -1037,35 +1049,56 @@ def measure():
     # The thread walk takes seconds, longer with more threads, so it goes
     # outside the window, and the network and GPU readings sit right beside
     # the window's first and last samples: every desktop's window is as long.
-    start, before = time.monotonic(), thread_ticks()
+    harness = "/sys/fs/cgroup" + machine.succeed("cut -d: -f3 /proc/self/cgroup").strip()
+    # Timed from the end of the first walk to the start of the second, as
+    # each walk's reads fall about midway.
+    before = thread_ticks()
+    start = time.monotonic()
     # Each app's page's work over the window, read by a DevTools session
     # held across it, the same on every desktop, scaled to the window's
     # length by the seconds each read over.
+    readers = {}
     for app, target in targets.items():
         assert target is not None
-        machine.succeed(
+        readers[app] = machine.succeed(
             f"bench-eval {shlex.quote(target['webSocketDebuggerUrl'])} --work /tmp/work-stop"
-            f" >/tmp/work-{app}.json 2>/tmp/work-{app}.err &"
-        )
+            f" >/tmp/work-{app}.json 2>/tmp/work-{app}.err & echo $!"
+        ).strip()
     gpu_start = gpu_busy() if DESKTOP["gpu"] else None
     network = int(machine.succeed(NETWORK_BYTES))
     uptime = float(machine.succeed("cut -d' ' -f1 /proc/uptime"))
+    harness_usec = int(machine.succeed(f"awk '$1 == \"usage_usec\" {{ print $2 }}' {harness}/cpu.stat"))
     samples = [sample()]
     for _ in range(WINDOW_SECONDS // INTERVAL_SECONDS):
         machine.sleep(INTERVAL_SECONDS)
         samples.append(sample())
-    machine.succeed("touch /tmp/work-stop")
     received = int(machine.succeed(NETWORK_BYTES)) - network
     elapsed = float(machine.succeed("cut -d' ' -f1 /proc/uptime")) - uptime
+    harness_used = int(machine.succeed(f"awk '$1 == \"usage_usec\" {{ print $2 }}' {harness}/cpu.stat")) - harness_usec
+    HARNESS["cpuPercent"] = round(harness_used / 1e6 / elapsed * 100, 2)
+    # While the page-work readers still run, as they did in the window.
+    HARNESS["pssMib"] = round(
+        int(
+            machine.succeed(
+                f"for pid in $(cat {harness}/cgroup.procs); do"
+                " awk '/^Pss:/ { print $2 }' /proc/$pid/smaps_rollup 2>/dev/null || true; done"
+                " | awk '{ sum += $1 } END { print sum + 0 }'"
+            )
+        )
+        / 1024,
+        1,
+    )
+    machine.succeed("touch /tmp/work-stop")
     WINDOW["guestSeconds"] = round(elapsed, 1)
     # Per WINDOW_SECONDS of the guest's time: the samples' own reads make
     # each desktop's window a little longer than that, by its processes.
     MEASURED["networkMib"] = round(received / 2**20 * WINDOW_SECONDS / elapsed, 1)
     if gpu_start is not None:
         MEASURED["gpuBusyPercent"] = gpu_busy_average(gpu_start, qemu_pid())
-    threads = busiest(before, thread_ticks(), time.monotonic() - start)
-    for app in WORKLOADS[WORKLOAD]:
-        machine.wait_until_succeeds(f"test -s /tmp/work-{app}.json || test -s /tmp/work-{app}.err", timeout=60)
+    seconds = time.monotonic() - start
+    threads = busiest(before, thread_ticks(), seconds)
+    for app, reader in readers.items():
+        machine.wait_until_succeeds(f"! kill -0 {reader} 2>/dev/null", timeout=60)
         work = machine.succeed(f"cat /tmp/work-{app}.json")
         if not work.strip():
             raise RuntimeError(f"{app}'s page's work wasn't read: {machine.succeed(f'cat /tmp/work-{app}.err')}")
@@ -1253,6 +1286,7 @@ try:
             "upTicks": UP_TICKS,
             "stepTicks": STEP_TICKS,
             "window": WINDOW,
+            "harness": HARNESS,
             "browsers": BROWSERS,
             "animations": ANIMATIONS,
             "dark": DARK,

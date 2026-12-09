@@ -357,6 +357,34 @@ let
   # columns, a 2 px border drawn around each window), through Hyprland's
   # Lua API (`hl.dsp.window.*`, 0.55 and on), then answers each window's
   # place, as the GNOME and Plasma helpers do.
+  # Opens Domicile's browser pages, all from one command in the session, as
+  # Chromium elsewhere gets all of its pages in one: the first, then, once
+  # its window has the keyboard, splits it out beside Slack (manganese
+  # would tab it with Slack's window), then the rest, as tabs of its group.
+  # Waits in the VM, polling tightly, so the browser's launch time holds
+  # none of the test driver's round trips.
+  domicileOpenPages = pkgs.writeShellApplication {
+    name = "bench-domicile-open-pages";
+    runtimeInputs = [ pkgs.jq pkgs.coreutils ];
+    text = ''
+      first=$1
+      shift
+      domicile open "$first"
+      until domicile list-windows --json |
+        jq -e --arg page "$first" 'any(.[]; .focused and ((.url // "") | startswith($page)))' >/dev/null; do
+        if ((SECONDS > 120)); then
+          echo "$first's window never had the keyboard" >&2
+          exit 1
+        fi
+        sleep 0.05
+      done
+      domicile send-shell split h
+      for page in "$@"; do
+        domicile open "$page"
+      done
+    '';
+  };
+
   hyprlandArrange = pkgs.writeShellApplication {
     name = "bench-hyprland-arrange";
     runtimeInputs = [ pkgs.hyprland pkgs.jq pkgs.coreutils ];
@@ -636,7 +664,9 @@ let
       # the compositor.
       drawers = [ "--type=gpu-process" ];
       apps = {
-        browser = map (page: [ "domicile" "open" page ]) (lib.reverseList pages);
+        # Every page from one command: see `domicileOpenPages`. Hacker
+        # News, the page every desktop shows, last.
+        browser = [ ([ "bench-domicile-open-pages" ] ++ lib.reverseList pages) ];
         browserDevtoolsPort = 9222;
         slack = [ "domicile" "open" "@LINK@" ];
         slackDevtoolsPort = 9222;
@@ -654,6 +684,7 @@ let
         windows = [ "domicile" "list-windows" "--json" ];
       };
       screenshot = [ "domicile" "screenshot" ];
+      tools = [ domicileOpenPages ];
       # Its browser is the engine, and it runs Slack and VSCodium on the
       # engine too, so it installs neither Chromium nor their Electron.
       installs = [

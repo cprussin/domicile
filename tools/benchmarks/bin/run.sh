@@ -40,10 +40,12 @@ fi
 # -nographic, which would override that -display; nothing opens it.
 gpu_env=()
 if [ -n "${BENCH_RENDER_NODE:-}" ]; then
-  # The VNC display: egl-headless alone keeps no picture of the screen, so
-  # screendump has "no surface"; a VNC display, nobody connected, makes one.
-  # `-vnc none` doesn't. Its socket is under $machines, made fresh per run.
-  gpu_env=(DISPLAY=none "QEMU_OPTS=-display egl-headless,rendernode=$BENCH_RENDER_NODE -vnc unix:$machines/vnc")
+  # egl-headless alone: no VNC display. With one, egl-headless reads every
+  # flushed frame back into its surface (QEMU's ui/egl-headless.c,
+  # egl_scanout_flush), whole, which QEMU's host CPU would count, more for a
+  # desktop that flushes more often. Nothing needs it: a GPU run takes its
+  # screenshots in the session, never with QEMU's screendump.
+  gpu_env=(DISPLAY=none "QEMU_OPTS=-display egl-headless,rendernode=$BENCH_RENDER_NODE")
 fi
 
 # A failed run is reported at the end, so the other runs still measure.

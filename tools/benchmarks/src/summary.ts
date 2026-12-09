@@ -70,6 +70,8 @@ const runSchema = z.object({
   gpuFeatures: z
     .record(z.string(), z.record(z.string(), z.string()))
     .optional(),
+  /** The test harness's own CPU (% of one core) and PSS over the window. */
+  harness: z.object({ cpuPercent: z.number(), pssMib: z.number() }).optional(),
   hostTicksPerSecond: z.number().positive().optional(),
   /** What Domicile's Electron host warned an app reached for, or failed at. */
   hostWarnings: z.array(z.string()).optional(),
@@ -169,7 +171,7 @@ const MEASURES: Readonly<
     unit: " s",
   },
   browserLaunchSeconds: {
-    note: `${WARM_ENGINE} Domicile opens each page with its own \`domicile open\`, and splits the first beside Slack before opening the rest; Chromium is given all three at once. Real sites, so the network counts.`,
+    note: `${WARM_ENGINE} Domicile opens each page with its own \`domicile open\`, from one command in the VM, and splits the first beside Slack before opening the rest; Chromium is given all three at once. Real sites, so the network counts.`,
     title: "Browser: start to every page loaded",
     unit: " s",
   },
@@ -280,6 +282,8 @@ export type Row = {
   /** Each app whose shown page was drawn dark, or whose scheme wasn't
    * recorded, in any run. */
   darkPages: string[];
+  /** The test harness's own CPU (% of one core) and PSS, medians. */
+  harness?: { cpuPercent: number; pssMib: number };
   /** Runs with no workflow run, attempt or clock source recorded. */
   unattributed: number;
   /** Each app's page's work over the window, each metric's median. */
@@ -621,6 +625,16 @@ export const summarize = (runs: readonly Run[]): Row[] =>
         clocksources: [
           ...new Set(group.flatMap((run) => run.clocksource ?? [])),
         ].toSorted(),
+        ...(group.every((run) => run.harness !== undefined)
+          ? {
+              harness: {
+                cpuPercent: median(
+                  group.map((run) => run.harness?.cpuPercent ?? 0),
+                ),
+                pssMib: median(group.map((run) => run.harness?.pssMib ?? 0)),
+              },
+            }
+          : {}),
         darkPages: [
           ...new Set(
             group.flatMap((run) =>
@@ -804,8 +818,10 @@ const table = (
   note?: string,
   expected?: number,
   tally?: Tally,
+  harness?: (row: Row) => number | undefined,
 ): string => {
   const desktops = [...new Set(rows.map((row) => row.desktop))];
+  let smallerMarked = false;
   const workloads = [...new Set(rows.map((row) => row.workload))];
   const most = expected ?? Math.max(...rows.map((row) => row.runs));
   const find = (desktop: string, workload: string) =>
@@ -820,9 +836,30 @@ const table = (
     const domicile = find(DOMICILE, workload);
     const against = domicile === undefined ? undefined : value(domicile);
     let same = "";
-    if (desktop !== DOMICILE && against !== undefined) {
-      const differs = significant(spread, against);
-      same = differs ? " ≠" : " ≈";
+    // The console is the VM's own cost, a baseline, not a desktop to beat.
+    if (
+      desktop !== DOMICILE &&
+      desktop !== "console" &&
+      against !== undefined &&
+      domicile !== undefined
+    ) {
+      // The harness's own cost differs a little between desktops (the
+      // sampler's walk, the root parents of the apps' commands): a gap is
+      // only called past that difference too.
+      const offset =
+        harness === undefined
+          ? 0
+          : Math.abs((harness(row) ?? 0) - (harness(domicile) ?? 0));
+      const differs =
+        significant(spread, against) &&
+        Math.abs(spread.median - against.median) - offset >
+          Math.max(spread.max - spread.min, against.max - against.min);
+      const smaller = differs && smallerPages(domicile, row);
+      smallerMarked ||= smaller;
+      same = " ≈";
+      if (differs) {
+        same = smaller ? " ≠†" : " ≠";
+      }
       if (tally !== undefined) {
         tally.made += 1;
         tally.differed += differs ? 1 : 0;
@@ -843,8 +880,53 @@ const table = (
       line([desktop, ...workloads.map((workload) => cell(desktop, workload))]),
     ),
     ...(note === undefined ? [] : ["", note]),
+    ...(smallerMarked
+      ? [
+          "",
+          `†: one of Domicile's pages was more than ${String(SMALLER_PAGE * 100)}% smaller than this desktop's in that workload: less for it to draw.`,
+        ]
+      : []),
   ].join("\n");
 };
+
+/** The test harness's own cost on each desktop, which every whole-VM figure
+ * holds and a difference is only called past. */
+const harnessCost = (rows: readonly Row[]): string[] => {
+  const lines = rows.flatMap((row) =>
+    row.harness === undefined
+      ? []
+      : [
+          `| ${row.desktop} | ${row.workload} | ${String(row.harness.cpuPercent)}% | ${String(row.harness.pssMib)} MiB |`,
+        ],
+  );
+  return lines.length === 0
+    ? []
+    : [
+        [
+          "### The test harness's own cost",
+          "",
+          "In every whole-VM figure: the sampler, the thread walks, the page-work readers and the root parents of the apps' commands, over the window (medians). A whole-VM difference is only called past the two desktops' difference here.",
+          "",
+          "| Desktop | Workload | CPU (% of one core) | Memory (PSS) |",
+          "| --- | --- | --- | --- |",
+          ...lines,
+        ].join("\n"),
+      ];
+};
+
+/** How much smaller a Domicile page may be before a difference is marked. */
+const SMALLER_PAGE = 0.02;
+
+/** Whether any of Domicile's pages is smaller than `other`'s, beyond
+ * SMALLER_PAGE. */
+const smallerPages = (domicile: Row, other: Row): boolean =>
+  Object.entries(domicile.viewports).some(([app, [width, height]]) => {
+    const theirs = other.viewports[app];
+    return (
+      theirs !== undefined &&
+      width * height < theirs[0] * theirs[1] * (1 - SMALLER_PAGE)
+    );
+  });
 
 /** Each group's biggest programs, a table per desktop and workload. */
 const programTables = (rows: readonly Row[]): string =>
@@ -1553,11 +1635,25 @@ export const markdown = (
     value: (row: Row) => Spread | undefined,
     unit: string,
     note?: string,
-  ) => table(rows, title, value, unit, note, expected, tally);
+    harness?: (row: Row) => number | undefined,
+  ) => table(rows, title, value, unit, note, expected, tally, harness);
   const tally: Tally = { differed: 0, made: 0 };
+  const harnessMib = (row: Row) => row.harness?.pssMib;
   const tables = [
-    tabled("Memory in use (whole VM)", (row) => row.usedMib, " MiB", INDEXERS),
-    tabled("Peak memory in use (whole VM)", (row) => row.peakMib, " MiB", PEAK),
+    tabled(
+      "Memory in use (whole VM)",
+      (row) => row.usedMib,
+      " MiB",
+      INDEXERS,
+      harnessMib,
+    ),
+    tabled(
+      "Peak memory in use (whole VM)",
+      (row) => row.peakMib,
+      " MiB",
+      PEAK,
+      harnessMib,
+    ),
     tabled("Memory growth over the window", (row) => row.driftMib, " MiB"),
     tabled(
       "Session processes (PSS)",
@@ -1570,6 +1666,7 @@ export const markdown = (
       (row) => row.cpuPercent,
       "%",
       `${INDEXERS} The guest's CPU only: on a GPU run, virgl's translation of each desktop's GL on the host is in QEMU's CPU on the host, below.`,
+      (row) => row.harness?.cpuPercent,
     ),
     tabled("Load average (1 min)", (row) => row.load1, ""),
     ...(rows.some((row) => row.stealPercent !== undefined)
@@ -1600,7 +1697,8 @@ export const markdown = (
   return [
     "Each cell is the median run, then the lowest and highest run. ≠: the cell differs from Domicile's in the same workload by more than chance and noise: 5 runs or more each, ranges that don't meet, and medians further apart than the wider range. ≈: no difference called, whichever median is lower.",
     ...chance(rows, expected, desktops),
-    `${String(tally.differed)} of ${String(tally.made)} cells compared with Domicile's differ (≠). Alike desktops would show about ${(tally.made * chanceOfGap(Math.min(...rows.map((row) => row.runs)))).toFixed(1)} such gaps by chance alone at these run counts: a single ≠ is weak evidence, a pattern across workloads strong.`,
+    `${String(tally.differed)} of ${String(tally.made)} cells compared with Domicile's differ (≠). ${Math.min(...rows.map((row) => row.runs)) < ENOUGH_RUNS ? `With fewer than ${String(ENOUGH_RUNS)} runs, none can be called.` : `Alike desktops' ranges would miss each other in about ${(tally.made * chanceOfGap(Math.min(...rows.map((row) => row.runs)))).toFixed(1)} cells by chance alone at these run counts, before the noise rule: a single ≠ is weak evidence, a pattern across workloads strong.`}`,
+    ...harnessCost(rows),
     ...hostWarnings(rows),
     ...retries(rows),
     ...editorExtensions(rows),
