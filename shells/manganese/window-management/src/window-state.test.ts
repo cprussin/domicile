@@ -1879,6 +1879,54 @@ describe("what the compositor says about the keyboard", () => {
     expect(activeIdOf(state)).toBe(APP("editor"));
   });
 
+  it("follows the window the first report names onto its workspace", () => {
+    const state = reduce(
+      desktop("kitty"),
+      WindowAction.WorkspaceSelected("2"),
+      WindowAction.FocusChanged("kitty"),
+    );
+
+    expect(currentHere(state)).toBe("1");
+  });
+
+  it("stays on a workspace switched to when the first report named the chrome", () => {
+    // A fresh session's first word gives the chrome the keyboard. Meta+2 can
+    // land before the grant of the shell's own ask for kitty.
+    const state = reduce(
+      desktop("kitty"),
+      WindowAction.FocusChanged(undefined),
+      WindowAction.WorkspaceSelected("2"),
+      WindowAction.FocusChanged("kitty"),
+    );
+
+    expect(state.focusedId).toBe(APP("kitty"));
+    expect(currentHere(state)).toBe("2");
+  });
+
+  it("waits for the compositor's word when a read at mount finds the chrome", () => {
+    // Before its first word, the compositor seems to give the chrome the
+    // keyboard.
+    const state = reduce(
+      desktop("kitty"),
+      WindowAction.FocusChanged(undefined, false),
+      WindowAction.WorkspaceSelected("2"),
+      WindowAction.FocusChanged("kitty"),
+    );
+
+    expect(currentHere(state)).toBe("1");
+  });
+
+  it("ends the replay when a read at mount names a window", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.FocusChanged("kitty", false),
+      WindowAction.WorkspaceSelected("2"),
+      WindowAction.FocusChanged("editor"),
+    );
+
+    expect(currentHere(state)).toBe("2");
+  });
+
   it("says nothing twice", () => {
     // The host reports focus to a newly connected chrome, which usually matches
     // the existing state.

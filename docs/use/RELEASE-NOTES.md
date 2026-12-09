@@ -117,6 +117,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - Google Chrome's address bar suggestions, and other app popups that change size on their own, show at their new size as you type. Before, they could stay stretched or squeezed until they next redrew.
 - Merging two tab groups side by side, such as with Meta+W, keeps their tab strip solid as the tabs slide together. Before, part of the strip went see-through until the tabs settled.
 - The lock screen's passphrase field always has focus, unless a panel such as quick settings is open. Before, it could lose focus, such as after a panel closed or when a browser window took the keyboard.
+- Switching workspaces right after you log in sticks. Before, the desktop could jump back to the first window's workspace a moment later.
 
 ## 1.3.0
 

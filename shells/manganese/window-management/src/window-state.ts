@@ -160,12 +160,13 @@ export type WindowState = {
    */
   focusedId: string | undefined;
   /**
-   * Whether the compositor has named a window with the keyboard yet.
+   * Whether the replay to a newly bound page has ended.
    *
-   * The first window it names ends the replay to a newly bound page, and says
-   * where the user was typing, so the shell follows it. Later reports answer
-   * the shell's own asks. Following one that lands late would undo a newer
-   * choice, such as a window opened from the launcher.
+   * The compositor's first word about the keyboard ends it and says where the
+   * user was typing, so the shell follows it. That holds when it names the
+   * chrome too, as on a fresh session. Later reports answer the shell's own
+   * asks. Following one that lands late would undo a newer choice, such as a
+   * window opened from the launcher or a workspace switched to.
    */
   replayed: boolean;
   /**
@@ -790,9 +791,12 @@ export const WindowAction = {
    * The compositor moved keyboard focus. `undefined` means the chrome has it.
    *
    * Also reports focus changes the shell did not request, such as clicks.
+   * `heard` is false for focus read at mount, which may predate the
+   * compositor's first word, so it ends the replay only by naming a window.
    */
-  FocusChanged: (appId: string | undefined) => ({
+  FocusChanged: (appId: string | undefined, heard = true) => ({
     appId,
+    heard,
     kind: WindowActionKind.FocusChanged as const,
   }),
 
@@ -1620,11 +1624,13 @@ const reduceAction = (
         action.appId === undefined ? undefined : appWindowId(action.appId);
       // Return the same object when unchanged so React skips re-rendering.
       // A newly connected chrome is told the current holder, usually a no-op.
-      if (focusedId === state.focusedId) {
+      if (focusedId === state.focusedId && (state.replayed || !action.heard)) {
         return state;
+      } else if (state.replayed) {
+        return { ...state, focusedId };
       } else {
-        const told = { ...state, focusedId };
-        return state.replayed ? told : followFocus(told, focusedId);
+        const followed = followFocus({ ...state, focusedId }, focusedId);
+        return action.heard ? { ...followed, replayed: true } : followed;
       }
     }
     case WindowActionKind.FocusRequested: {
@@ -2467,7 +2473,8 @@ const grantFocus = (state: WindowState, id: string): WindowState => {
 // Follows compositor focus to its window and that window's workspace, so the
 // user can see where they are typing, and ends the replay (see
 // `WindowState.replayed`). Focus on the chrome or an unknown window keeps the
-// current focus, since a stale value beats `undefined`.
+// current focus, since a stale value beats `undefined`, and leaves ending the
+// replay to the caller.
 const followFocus = (
   state: WindowState,
   focusedId: string | undefined,

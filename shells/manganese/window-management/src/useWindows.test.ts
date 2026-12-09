@@ -156,6 +156,20 @@ describe("the desktop", () => {
     expect(result.current.focusedId).toBeUndefined();
   });
 
+  it("stays on a workspace switched to after the compositor's first word gave the chrome the keyboard", () => {
+    const { host, result } = desktop([LEFT, RIGHT]);
+    host.announces("kitty");
+    host.focuses(null);
+    act(() => {
+      result.current.act(WindowAction.WorkspaceSelected("2"));
+    });
+
+    // The grant of the shell's own ask for kitty, landing late.
+    host.focuses("kitty");
+
+    expect(currentHere(result.current)).toBe("2");
+  });
+
   it("leaves the user's keyboard where it is when a window an agent holds asks for it", () => {
     const { host, result } = desktop([LEFT]);
     host.announces("kitty");
