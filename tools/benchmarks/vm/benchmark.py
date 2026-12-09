@@ -50,8 +50,9 @@ def in_the_session(argv, log):
     would. Answers when, on the VM's wall clock in seconds: launch times
     count from there to a time a page reads off its own clock (`on_page`),
     so they don't depend on how often the run looks."""
-    command = session_command(DESKTOP["launch"] + argv)
-    machine.succeed(f"date +%s.%N >{log}.start; {command} >{log} 2>&1 &")
+    command = session_command(DESKTOP["launch"] + ["bench-stamp", f"{log}.start"] + argv)
+    machine.succeed(f"rm -f {log}.start; {command} >{log} 2>&1 &")
+    machine.wait_until_succeeds(f"test -s {log}.start", timeout=WAIT)
     return float(machine.succeed(f"cat {log}.start"))
 
 
@@ -133,6 +134,10 @@ LOAD_ENDED = """new Promise((resolve) => {
 
 # Once-per-run measures, by name: see `MEASURES` in src/summary.ts.
 MEASURED: dict[str, float] = {}
+# Each app's page size, the outputs' modes, and what had to be tried twice.
+VIEWPORTS: dict[str, list[int]] = {}
+OUTPUTS: list[str] = []
+RETRIED: list[str] = []
 
 
 def the_desktop_is_up():
@@ -170,6 +175,7 @@ def start_slack():
         # screen; given to the running app, it signs in. The launch counts
         # from then: the first try's wait is the link's, not the desktop's.
         print(f"Slack isn't signed in yet: {cdp_urls()}; giving it a new link")
+        RETRIED.append("slack")
         fresh_slack_link()
         started = in_the_session(DESKTOP["slack"], "/tmp/slack-again.log")
         retry(lambda _: slack_clients(), timeout=WAIT)
@@ -202,15 +208,15 @@ def start_browser():
     retry(every_page_loaded, timeout=WAIT)
     targets = browser_pages()
     MEASURED["browserLaunchSeconds"] = round(max(on_page(t, LOAD_ENDED) for t in targets) - started, 2)
-    # A page in a tab that never showed has no first paint.
-    painted = [
-        evaluate(t, "performance.timeOrigin + (performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? NaN)")
-        for t in targets
-    ]
-    drawn = [paint / 1000 for paint in painted if paint is not None]
-    if not drawn:
-        raise RuntimeError(f"no page of {[t['url'] for t in targets]} has drawn")
-    MEASURED["browserFirstPaintSeconds"] = round(min(drawn) - started, 2)
+    # The page every desktop shows, the same one on each. Domicile opens it
+    # last (see `pages` in desktops.nix), after the others and the split.
+    [shown] = [t for t in targets if t["url"].startswith(DESKTOP["pages"][0])]
+    painted = evaluate(
+        shown, "performance.timeOrigin + (performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? NaN)"
+    )
+    if painted is None:
+        raise RuntimeError(f"{shown['url']} has not drawn")
+    MEASURED["browserFirstPaintSeconds"] = round(painted / 1000 - started, 2)
 
 
 def start_editor():
@@ -431,6 +437,7 @@ def smoothness():
     answered = [answer / 1000 for answer in evaluate(target, "window.benchAnswered")]
     if len(answered) < KEY_PRESSES * 3 // 4:
         raise RuntimeError(f"the page saw {len(answered)} of {KEY_PRESSES} key presses")
+    MEASURED["keysAnswered"] = len(answered)
     taken = [lag * 1000 for lag in lags(presses, answered)]
     MEASURED["inputLagMs"] = round(statistics.median(taken), 1)
     MEASURED["inputLagP95Ms"] = round(statistics.quantiles(taken, n=20)[-1], 1)
@@ -460,6 +467,27 @@ def what_shows():
         for target in pages(port, lambda url: url.startswith(("http", "vscode-file:"))):
             status, state = machine.execute(f"bench-eval {shlex.quote(target['webSocketDebuggerUrl'])} {shlex.quote(SHOWING)}")
             print(f"page {target['url'].split('?')[0][:100]}: {state.strip() if status == 0 else 'unreadable'}")
+    # Every app on screen, none hidden behind another and throttled for it,
+    # and how big each one's page is.
+    apps = {
+        "slack": lambda: slack_clients(),
+        "browser": lambda: [t for t in browser_pages() if evaluate(t, "document.visibilityState") == "visible"],
+        "editor": lambda: pages(DESKTOP["editorDevtoolsPort"], lambda url: "workbench" in url),
+    }
+    for app in WORKLOADS[WORKLOAD]:
+        [target, *_] = apps[app]() or [None]
+        if target is None:
+            raise RuntimeError(f"{app} has no page to show")
+        visibility, width, height = evaluate(target, "[document.visibilityState, innerWidth, innerHeight]")
+        if visibility != "visible":
+            raise RuntimeError(f"{app}'s page is {visibility}, not on screen")
+        VIEWPORTS[app] = [width, height]
+    print(f"viewports: {VIEWPORTS}")
+    if DESKTOP["compositor"] is not None:
+        # Each output's mode and refresh: a frame rate is read against it.
+        modes = machine.succeed(session_command(["sh", "-c", "wayland-info -i wl_output | grep -i refresh || true"]))
+        OUTPUTS.extend(line.strip() for line in modes.splitlines() if line.strip())
+        print(f"outputs: {OUTPUTS}")
     if "browser" not in WORKLOADS[WORKLOAD]:
         return
     shown = [t["url"] for t in browser_pages() if evaluate(t, "document.visibilityState") == "visible"]
@@ -655,6 +683,14 @@ try:
         screenshot(f"{DESKTOP['name']}-{WORKLOAD}-{RUN}-end")
         result = {
             "cores": int(machine.succeed("nproc").strip()),
+            # What ran it and when: runs of different desktops are compared
+            # only on the same CPU, and a run's time shows where in a long
+            # night it fell.
+            "cpu": machine.succeed("grep -m1 '^model name' /proc/cpuinfo | cut -d: -f2-").strip(),
+            "finishedAt": machine.succeed("date -u +%Y-%m-%dT%H:%M:%SZ").strip(),
+            "outputs": OUTPUTS,
+            "retried": RETRIED,
+            "viewports": VIEWPORTS,
             "desktop": DESKTOP["name"],
             "measures": MEASURED,
             **({"hostTicksPerSecond": os.sysconf("SC_CLK_TCK")} if DESKTOP["gpu"] else {}),

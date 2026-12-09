@@ -28,10 +28,15 @@ const sampleSchema = z.object({
 /** What one boot of one desktop under one workload measured. */
 const runSchema = z.object({
   cores: z.number().int().positive(),
+  /** The CPU the VM saw, and when the run ended. */
+  cpu: z.string().optional(),
   desktop: z.string(),
+  finishedAt: z.string().optional(),
   hostTicksPerSecond: z.number().positive().optional(),
   /** Measures taken once per run, by name: see `MEASURES`. */
   measures: z.record(z.string(), z.number()),
+  /** What the run had to try twice, such as Slack's sign-in link. */
+  retried: z.array(z.string()).optional(),
   run: z.number().int(),
   samples: z.array(sampleSchema).min(2),
   /** The busiest threads over the window, as % of one core. */
@@ -44,37 +49,68 @@ const runSchema = z.object({
 
 export type Run = z.infer<typeof runSchema>;
 
-/** Each once-per-run measure's table title and unit, in table order. */
-const MEASURES: Readonly<Record<string, { title: string; unit: string }>> = {
+/** Said under every launch table: the two sides start from different places. */
+const WARM_ENGINE =
+  "Domicile's engine is already running when an app starts, so it opens a window in it; on the other desktops each app starts its own Chromium or Electron.";
+
+/** Said under the key lag tables. */
+const KEY_LAG =
+  "From the kernel's stamp on the key press to the page's next frame callback: compositing and scanout after it aren't included. GNOME: – because QEMU's keys never reach the page there.";
+
+/**
+ * Each once-per-run measure's table title, unit and a note under it, in
+ * table order.
+ */
+const MEASURES: Readonly<
+  Record<string, { note?: string; title: string; unit: string }>
+> = {
   browserFirstPaintSeconds: {
-    title: "Browser: start to its first page drawn",
+    note: `${WARM_ENGINE} Domicile opens the page last, after the other two and the split beside Slack.`,
+    title: "Browser: start to Hacker News first drawn",
     unit: " s",
   },
   browserLaunchSeconds: {
+    note: `${WARM_ENGINE} Domicile opens each page with its own \`domicile open\`, and splits the first beside Slack before opening the rest; Chromium is given all three at once. Real sites, so the network counts.`,
     title: "Browser: start to every page loaded",
     unit: " s",
   },
   editorLaunchSeconds: {
+    note: WARM_ENGINE,
     title: "Editor: start to workbench ready",
     unit: " s",
   },
-  frameRate: { title: "Frame rate of an animated page", unit: " fps" },
+  frameRate: {
+    note: "A page animating every frame. Read it against each desktop's refresh rate, in the run's `outputs`.",
+    title: "Frame rate of an animated page",
+    unit: " fps",
+  },
   gpuBusyPercent: {
     title: "GPU busy, averaged over the window (read on the host)",
     unit: "%",
   },
-  inputLagMs: { title: "Key press to next frame (median)", unit: " ms" },
-  inputLagP95Ms: {
-    title: "Key press to next frame (95th percentile)",
+  inputLagMs: {
+    note: KEY_LAG,
+    title: "Key press to the page's next frame (median)",
     unit: " ms",
   },
+  inputLagP95Ms: {
+    note: KEY_LAG,
+    title: "Key press to the page's next frame (95th percentile)",
+    unit: " ms",
+  },
+  keysAnswered: { title: "Key presses the page saw, of 20", unit: "" },
   longFrames: {
     title: "Long frames of an animated page (over 25 ms, per 10 s)",
     unit: "",
   },
-  slackLaunchSeconds: { title: "Slack: start to signed in", unit: " s" },
+  slackLaunchSeconds: {
+    note: WARM_ENGINE,
+    title: "Slack: start to signed in",
+    unit: " s",
+  },
   storeMib: {
-    title: "Installed size (the VM's whole Nix store, the same apps on each)",
+    note: "Every store also holds the benchmark's own tools. Domicile's holds Slack and VSCodium without the Electron they bundle (`lib.withoutElectron`), and no Chromium: its engine is the browser and runs both apps. The others hold stock Chromium, Slack and VSCodium.",
+    title: "Installed size (the VM's whole Nix store)",
     unit: " MiB",
   },
 };
@@ -89,12 +125,14 @@ export type Row = {
   /** Memory in use at the window's end less at its start. */
   driftMib: Spread;
   /** Read on the host, for runs on its GPU. */
-  host?: { gpuMib: Spread; gpuPercent: Spread; qemuCpuPercent: Spread };
+  host?: { gpuMib: Spread; qemuCpuPercent: Spread };
   load1: Spread;
   /** Once-per-run measures, by name. */
   measures: Record<string, Spread>;
   /** The most memory in use at any sample. */
   peakMib: Spread;
+  /** What any run had to try twice, by run. */
+  retried: string[];
   runs: number;
   sessionPssMib: Spread;
   /** CPU the host took for its other work, for runs that read it. */
@@ -209,7 +247,6 @@ const hostMeasures = (run: Run) => {
     );
   return {
     gpuMib: median(host.map((h) => h.gpuMib)),
-    gpuPercent: median(host.map((h) => h.gpuPercent)),
     qemuCpuPercent: Math.round(
       ((last - first) / run.hostTicksPerSecond / seconds) * 100,
     ),
@@ -230,7 +267,6 @@ const hostSpread = (
   }
   return {
     gpuMib: spread(present.map((m) => m.gpuMib)),
-    gpuPercent: spread(present.map((m) => m.gpuPercent)),
     qemuCpuPercent: spread(present.map((m) => m.qemuCpuPercent)),
   };
 };
@@ -363,6 +399,9 @@ export const summarize = (runs: readonly Run[]): Row[] =>
         ),
         peakMib: spread(measured.map((m) => m.peakMib)),
         programs: programMedians(group),
+        retried: group.flatMap((run) =>
+          (run.retried ?? []).map((what) => `run ${String(run.run)}: ${what}`),
+        ),
         runs: measured.length,
         sessionPssMib: spread(measured.map((m) => m.sessionPssMib)),
         ...stealSpread(measured.map((m) => m.stealPercent)),
@@ -378,9 +417,13 @@ const table = (
   rows: readonly Row[],
   title: string,
   cell: (row: Row) => string,
+  note?: string,
 ): string => {
   const desktops = [...new Set(rows.map((row) => row.desktop))];
   const workloads = [...new Set(rows.map((row) => row.workload))];
+  // A group with fewer runs than the most any group has says how many it
+  // has: its median stands on less.
+  const most = Math.max(...rows.map((row) => row.runs));
   const line = (cells: readonly string[]) => `| ${cells.join(" | ")} |`;
   return [
     `### ${title}`,
@@ -394,10 +437,17 @@ const table = (
           const row = rows.find(
             (r) => r.desktop === desktop && r.workload === workload,
           );
-          return row === undefined ? "–" : cell(row);
+          if (row === undefined) {
+            return "–";
+          }
+          const value = cell(row);
+          return row.runs < most && value !== "–"
+            ? `${value} [${String(row.runs)} of ${String(most)} runs]`
+            : value;
         }),
       ]),
     ),
+    ...(note === undefined ? [] : ["", note]),
   ].join("\n");
 };
 
@@ -462,17 +512,42 @@ const measureTables = (rows: readonly Row[]): string[] => {
   }
   return Object.entries(MEASURES)
     .filter(([name]) => taken.has(name))
-    .map(([name, { title, unit }]) =>
-      table(rows, title, (row) => {
-        const value = row.measures[name];
-        return value === undefined ? "–" : ranged(value, unit);
-      }),
+    .map(([name, { note, title, unit }]) =>
+      table(
+        rows,
+        title,
+        (row) => {
+          const value = row.measures[name];
+          return value === undefined ? "–" : ranged(value, unit);
+        },
+        note,
+      ),
     );
+};
+
+/** Every retry any run made, so none is hidden in a median. */
+const retries = (rows: readonly Row[]): string[] => {
+  const made = rows.flatMap((row) =>
+    row.retried.map((what) => `- ${row.desktop}, ${row.workload}, ${what}`),
+  );
+  return made.length === 0
+    ? []
+    : [
+        [
+          "### Retried",
+          "",
+          "Slack's sign-in link, lost to its first-run screen, was given again to the running app, and its launch timed from then.",
+          "",
+          ...made,
+        ].join("\n"),
+      ];
 };
 
 /** The summary as markdown tables: the median run, then its range. */
 export const markdown = (rows: readonly Row[]): string =>
   [
+    "Each cell is the median run, then the lowest and highest run.",
+    ...retries(rows),
     table(rows, "Memory in use (whole VM)", (row) =>
       ranged(row.usedMib, " MiB"),
     ),
@@ -501,11 +576,6 @@ export const markdown = (rows: readonly Row[]): string =>
       : []),
     ...(rows.some((row) => row.host !== undefined)
       ? [
-          table(
-            rows,
-            "GPU (% busy, read on the host)",
-            hostCell("gpuPercent", "%"),
-          ),
           table(
             rows,
             "GPU memory (read on the host)",

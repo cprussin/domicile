@@ -105,9 +105,8 @@ describe("host measures", () => {
     expect(row?.host?.qemuCpuPercent.median).toBe(150);
   });
 
-  test("takes the GPU's medians", () => {
+  test("takes the GPU memory's median", () => {
     const [row] = summarize([withHost("sway")]);
-    expect(row?.host?.gpuPercent.median).toBe(20);
     expect(row?.host?.gpuMib.median).toBe(200);
   });
 
@@ -125,7 +124,42 @@ describe("host measures", () => {
 
   test("tables them", () => {
     expect(markdown(summarize([withHost("sway")]))).toContain(
-      "| sway | 20% (20–20) |",
+      "| sway | 200 MiB (200–200) |",
+    );
+  });
+
+  test("leaves out the GPU's instant readings: only the window's average is busy", () => {
+    expect(markdown(summarize([withHost("sway")]))).not.toContain(
+      "% busy, read on the host",
+    );
+  });
+});
+
+describe("fewer runs", () => {
+  test("says how many runs a group with fewer than the others stands on", () => {
+    const table = markdown(
+      summarize([
+        run("sway", "rest", 4096),
+        { ...run("sway", "rest", 4096), run: 2 },
+        run("gnome", "rest", 4096),
+      ]),
+    );
+    expect(table).toContain("| gnome | 4 MiB (4–4) [1 of 2 runs] |");
+    expect(table).toContain("| sway | 4 MiB (4–4) |");
+  });
+});
+
+describe("retries", () => {
+  test("lists every run that tried something twice", () => {
+    const table = markdown(
+      summarize([{ ...run("sway", "chat-and-web", 4096), retried: ["slack"] }]),
+    );
+    expect(table).toContain("- sway, chat-and-web, run 1: slack");
+  });
+
+  test("says nothing when no run retried", () => {
+    expect(markdown(summarize([run("sway", "rest", 4096)]))).not.toContain(
+      "### Retried",
     );
   });
 });

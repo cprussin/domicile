@@ -19,9 +19,9 @@ crux's runners so no other CI shares the machine.
 `hyprland`, `gnome` and `plasma`, each as its NixOS module sets it up. First-run
 screens (GNOME's tour, Plasma's welcome, Hyprland's welcome app and its
 warning bar, by giving it its own example config) are left out. GNOME and Plasma never
-dim, blank or lock the idle screen, as the others don't. manganese's clock
-shows minutes only and its wallpaper stays put (`shell_options`), so it
-doesn't redraw every second or minute at rest.
+dim, blank or lock the idle screen, as the others don't. Otherwise each
+desktop runs on its defaults: manganese's clock shows seconds, as sway's
+default bar does.
 
 ## Workloads
 
@@ -76,32 +76,93 @@ editor side by side. The log prints the resulting `get-tree`.
 
 Each run also takes measures once (`measures`, titled in `src/summary.ts`):
 
-- **Launch times**, from the VM's clock when the run starts the app to a
-  time the page reads off its own clock, so how often the run looks doesn't
-  count: Slack to its signed-in client page's load event, the browser to its
-  first page's first paint and to every page's load event, the editor to
-  VSCodium's own `code/didStartWorkbench` mark (its workbench laid out and
-  restored).
+- **Launch times**, from the VM's clock as the app's command starts
+  (`bench-stamp`, after any step of the desktop's own before it, such as
+  GNOME's activation token) to a time the page reads off its own clock, so
+  how often the run looks doesn't count: Slack to its signed-in client page's
+  load event, the browser to Hacker News's first paint and to every page's
+  load event, the editor to VSCodium's own `code/didStartWorkbench` mark (its
+  workbench laid out and restored).
 - **Smoothness and input lag** (chat-and-web, before the window): on the
   browser page that shows with the keyboard, a box animates for 10 seconds;
   the frame rate and frames over 25 ms (per 10 s) come from its
   `requestAnimationFrame` times. Then QEMU presses Shift 20 times, and each
   is timed from the kernel's stamp, read with `evtest`, to the end of the
-  page's next frame after it answered: the median and 95th percentile. Not
+  page's next frame callback after it answered: the median and 95th
+  percentile. Compositing and scanout after that callback aren't in it. The
+  run fails unless the kernel saw all 20 presses and the page at least 15,
+  and records how many it saw (`keysAnswered`). Not
   from the event's own stamp: Chromium on Wayland stamps a key when its
   compositor hands it over, Domicile's engine with the kernel's stamp. GNOME has no key lag: QEMU's key
   presses never reach the page there, though Shell and the page both say it
   has the keyboard.
-- **Installed size** (rest): `du` of the VM's Nix store, which holds the
-  desktop and the same apps on every desktop.
+- **Installed size** (rest): `du` of the VM's Nix store: the desktop, the
+  benchmark's own tools (the same on every VM), and the apps. Elsewhere those
+  are stock Chromium, Slack and VSCodium. Domicile's store holds Slack and
+  VSCodium without the Electron they bundle (`lib.withoutElectron`) and no
+  Chromium, since its engine is the browser and runs both apps: a Domicile
+  user who installs `pkgs.slack` as it is gets Slack's Electron too.
 - **Biggest programs**: the 12 holding the most memory (PSS) in each
   desktop and workload's median run, Chromium's processes by type (and a
   utility process by its service), bun's by the script they run.
 - **GPU busy** (on a GPU): QEMU's share of the card each second over the
   window, averaged, from crux's `gpu-usage` service (see below).
 
-`src/main.ts` reports the median run of each and its range. Power needs real
-hardware, not a VM.
+`src/main.ts` reports the median run of each and its range. A group with
+fewer runs than the others says so in each cell, and every retry a run made
+(Slack's sign-in link given a second time) is listed. Each run's JSON also
+records the VM's CPU model, when it finished, each app's page size
+(`viewports`) and the outputs' modes and refresh rates (`outputs`). Power
+needs real hardware, not a VM.
+
+## What differs, and why
+
+Every desktop does the same work with the same apps, flags, pages and VM.
+What still differs, and which way it leans:
+
+- **Domicile's engine is already running** when an app starts, so its launch
+  times are a window opening in a running engine, against a cold Chromium or
+  Electron start elsewhere. That is the design being measured, but the
+  launch tables say so. Against Domicile: it opens each page with its own
+  `domicile open` and splits the first beside Slack before opening the rest,
+  and it opens Hacker News last.
+- **Browser protections are off on Domicile** (its `browser` config in
+  `desktops.nix`): no ad, tracker or cookie-banner lists fetched or applied,
+  no device-detail farbling, no third-party cookie blocking, no Global
+  Privacy Control and no link cleaning, so its pages load what stock
+  Chromium's load. Popup blocking and WebRTC's hidden local IPs stay, as
+  Chromium has both. What stays different: the engine never makes Google's
+  background requests at start (component updates, network time, search
+  preconnect), which Chromium makes.
+- **The on-device model service** never starts on any desktop's browser:
+  Domicile's engine and the other desktops' Chromium both get
+  `--optimization-guide-performance-class=8`. Without it, Chromium starts
+  the service about 3 minutes in, inside the measured window. Slack and
+  VSCodium's Electron have no such service.
+- **Versions**: Domicile's engine is its own Chromium fork, on a newer
+  Chromium than nixpkgs' (see `platform/core/engine/CHROMIUM_VERSION`), and
+  Slack and VSCodium run on it, while elsewhere they run on the Electron
+  they bundle.
+- **Realtime scheduling**: Domicile's frame threads run at realtime
+  priority through its `domicile` group, which its NixOS module sets up and
+  the benchmark's user is in. The other desktops have no such setting.
+- **Layout**: sway and manganese tile the three apps side by side;
+  Hyprland's default dwindle layout splits unevenly; GNOME and Plasma open
+  windows at the apps' own sizes, which may overlap. The run fails if any
+  app's page is hidden, and records each page's size, but a page covered by
+  another window still reports itself visible.
+- **The sampler** reads every process's memory every 10 seconds, inside the
+  window: a desktop with more processes pays a little more CPU for it.
+- **Order and network**: on crux the desktops run one after another through
+  the night, loading live sites, so network conditions can differ between
+  desktops. On GitHub each desktop runs on its own runner: compare only runs
+  whose `cpu` matches.
+- **Software rendering** (GitHub): sway draws with pixman, Domicile's engine
+  with `--disable-gpu`, the others with whatever Mesa falls back to. No
+  real user runs this path; crux's GPU runs are the ones to read.
+- **Plasma's KWallet** is off, so it never asks for a password the run
+  can't type. GNOME's Tracker and Evolution Data Server and Plasma's Baloo
+  run as their defaults have them.
 
 ## On a GPU
 

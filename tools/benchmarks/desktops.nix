@@ -235,12 +235,15 @@ let
     name = "bench-gnome-launch";
     runtimeInputs = [ pkgs.glib pkgs.gnused ];
     text = ''
+      # The app, past `bench-stamp <file>` when the benchmark times it.
+      app=$1
+      if [ "$1" = bench-stamp ]; then app=$3; fi
       reply=$(gdbus call --session --dest org.gnome.Shell \
         --object-path /org/gnome/Shell --method org.gnome.Shell.Eval \
-        "global.create_app_launch_context(0, -1).get_startup_notify_id(Gio.AppInfo.get_all().find((a) => (a.get_executable() ?? \"\").split(\"/\").pop() === \"$1\"), [])")
+        "global.create_app_launch_context(0, -1).get_startup_notify_id(Gio.AppInfo.get_all().find((a) => (a.get_executable() ?? \"\").split(\"/\").pop() === \"$app\"), [])")
       case "$reply" in
         "(true, '\""*) ;;
-        *) echo "Shell gave no activation token for $1: $reply" >&2; exit 1 ;;
+        *) echo "Shell gave no activation token for $app: $reply" >&2; exit 1 ;;
       esac
       token=$(printf '%s' "$reply" | sed -E "s/^\(true, '\"(.*)\"'\)$/\1/")
       export XDG_ACTIVATION_TOKEN="$token" DESKTOP_STARTUP_ID="$token"
@@ -321,6 +324,19 @@ let
     asyncio.run(main(sys.argv[1], sys.argv[2]))
   '';
 
+  # Writes the time to a file, then runs the command: the launch clock
+  # starts here, after any of the desktop's own steps before an app starts
+  # (GNOME's activation token), so those steps don't count.
+  stamp = pkgs.writeShellApplication {
+    name = "bench-stamp";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      date +%s.%N >"$1"
+      shift
+      exec "$@"
+    '';
+  };
+
   # Runs a command in the environment the desktop gives its apps: the
   # compositor's own, which root copies to /tmp/session-environ first
   # (Hyprland's isn't readable by its own user), its Wayland socket and the
@@ -357,6 +373,10 @@ let
     browser = [
       ([ "chromium" "--no-first-run" "--no-default-browser-check" "--password-store=basic"
          "--user-data-dir=/home/alice/.local/share/bench/chromium"
+         # As Domicile's engine starts: without it, Chromium starts its
+         # on-device model service about 3 minutes in, inside the measured
+         # window, to rate the GPU for models no page here uses.
+         "--optimization-guide-performance-class=8"
          "--remote-debugging-port=9222" ] ++ pages)
     ];
     browserDevtoolsPort = 9222;
@@ -425,11 +445,30 @@ let
           let
             config = pkgs.writeText "domicile.json" (builtins.toJSON {
               electron.apps = [ "slack.desktop" "codium.desktop" ];
-              # Like the other desktops at rest: a clock to the minute and
-              # one wallpaper, so nothing redraws every second or minute.
-              shell_options = {
-                clock.seconds = false;
-                wallpaper.rotate = false;
+              # The browser does what stock Chromium does with its pages: no
+              # ad, tracker or cookie-banner lists fetched or applied, and
+              # none of the protections Chromium lacks. Those it has by
+              # default (popup blocking, local IPs hidden in WebRTC) stay.
+              # The shell keeps its own defaults, as every desktop here does.
+              browser = {
+                block_lists = [ ];
+                cookie_banner_lists = [ ];
+                scriptlet_resources = null;
+                profiles = {
+                  default = {
+                    name = "Default";
+                    color = "#0d9488";
+                    protections = {
+                      block_ads_and_trackers = "off";
+                      block_third_party_cookies = false;
+                      global_privacy_control = false;
+                      remove_tracking_from_links = false;
+                      hide_device_details = false;
+                      hide_cookie_banners = false;
+                    };
+                  };
+                  private = { name = "Private"; color = "#a78bfa"; private = true; };
+                };
               };
             });
           in
@@ -573,6 +612,9 @@ let
       pkgs.curl
       # Reads the kernel's stamp of each key press, for the key lag.
       pkgs.evtest
+      # The outputs' modes and refresh rates, in the log.
+      pkgs.wayland-utils
+      stamp
       # Screenshots, taken in the session (see `screenshot` in vm/benchmark.py).
       pkgs.grim
       gnomeScreenshot
