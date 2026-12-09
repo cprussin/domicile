@@ -304,7 +304,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: The release the release job built
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: engine-release
           path: ${{ runner.temp }}/stage
@@ -321,7 +321,7 @@ jobs:
 
       # `update-engine-release.sh` hashes the published tarball with nix.
       - if: ${{ github.ref == 'refs/heads/main' }}
-        uses: cachix/install-nix-action@v31
+        uses: cachix/install-nix-action@v32
 
       # Only from main: a tag's release is pinned by hand, and a dispatch on a
       # branch is not what main runs.
