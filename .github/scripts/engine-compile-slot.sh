@@ -85,17 +85,21 @@ note() { echo "$MINE/$LOCK_NAME.waiting.$(key "$1")"; }
 # Print the owner of each fresh note, other than <owner>'s, that outranks this
 # holder -- every user's notes, read as untrusted text. A note's second line is
 # its rank. A note with no rank outranks every holder, and a holder with no
-# rank counts every note.
+# rank counts every note. On the sandbox, any note of main's (another user's)
+# outranks every holder whatever its rank: pull requests wait for main.
 waiters() {
-  local dir waiter rank who
+  local dir waiter rank who main
   while IFS= read -r dir; do
+    # On the sandbox, main's waiters outrank every pull request's.
+    main=""
+    [ "$(stat -c %u "$dir")" = "${DOMICILE_LOCK_UID:-$(id -u)}" ] || main=1
     fresh_notes "$dir" "$LOCK_NAME.waiting" "${DOMICILE_COMPILE_SLOT_FRESH:-60}" |
       while IFS= read -r waiter; do
         [ "$waiter" != "$(note "$1")" ] || continue
         who="$(note_read "$waiter" 2)"
         rank="$(printf '%s\n' "$who" | sed -n 2p)"
         case "$rank" in (*[!0-9]*) rank="" ;; esac
-        [ -z "${DOMICILE_COMPILE_SLOT_RANK:-}" ] || [ -z "$rank" ] ||
+        [ -n "$main" ] || [ -z "${DOMICILE_COMPILE_SLOT_RANK:-}" ] || [ -z "$rank" ] ||
           [ "$rank" -gt "$DOMICILE_COMPILE_SLOT_RANK" ] || continue
         printf '%s\n' "$who" | sed -n 1p
       done

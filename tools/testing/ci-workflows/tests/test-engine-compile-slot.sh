@@ -294,6 +294,11 @@ expect "and its yield does not wait for it" ok \
 slot take victor >/dev/null
 expect "a sandbox holder yields to it" ok \
   "$(status "$(CRUX_SANDBOX=true DOMICILE_LOCK_UID=999999 slot wanted victor)")"
+printf 'a cold main build\n1\n' >"$WORK/crux-pr/slot.waiting.pr"
+expect "even to a main waiter of its own rank" ok \
+  "$(status "$(CRUX_SANDBOX=true DOMICILE_COMPILE_SLOT_RANK=1 DOMICILE_LOCK_UID=999999 slot wanted victor)")"
+expect "but not to a pull request's waiter of its own rank" refused \
+  "$(status "$(CRUX_SANDBOX=true DOMICILE_COMPILE_SLOT_RANK=1 slot wanted victor)")"
 rm -rf "$WORK/crux-pr"
 slot drop victor >/dev/null
 

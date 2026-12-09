@@ -72,8 +72,12 @@ runners that run as `domicile-sandbox`, a user that can write nothing under
   lock, who waits) in `/build/locks/<user>`, and reads the other's as
   untrusted text. See `.github/scripts/crux-lock-lib.sh`.
 - Pull requests wait for main: main never steps aside for a pull request's
-  waiting note, and a sandboxed compile is always planned as cold, so it
-  queues with the cold builds and steps aside for main's.
+  waiting note, and a sandboxed compile steps aside for any of main's. Pull
+  requests queue in their own concurrency group, so main never waits in line
+  behind them.
+- Clones start from a snapshot main's engine build takes after compiling. A
+  fresh crux has none until main's first build; root can take one by hand:
+  `zfs snapshot -o domicile:pin=<pin> tank-fast/chromium/tree-N@ci-<UTC time>`.
 
 ## Toolchain shell
 

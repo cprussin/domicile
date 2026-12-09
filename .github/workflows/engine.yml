@@ -138,6 +138,7 @@ jobs:
     outputs:
       compile: ${{ steps.pool.outputs.compile || steps.sandbox.outputs.compile }}
       cold: ${{ steps.pool.outputs.cold || steps.sandbox.outputs.cold }}
+      sandbox: ${{ steps.sandbox.outputs.sandbox }}
     steps:
       - name: Would this sandboxed run compile?
         id: sandbox
@@ -148,6 +149,7 @@ jobs:
         run: |
           echo "compile=true" >>"$GITHUB_OUTPUT"
           echo "cold=true" >>"$GITHUB_OUTPUT"
+          echo "sandbox=true" >>"$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         if: ${{ env.CRUX_SANDBOX != 'true' }}
         with:
@@ -176,11 +178,12 @@ jobs:
       write: ${{ steps.release.outputs.write }}
       tag: ${{ steps.release.outputs.tag }}
     # A per-run group (no queue) only when the plan said this run compiles
-    # nothing; the warm queue only when it said warm. A failed plan queues as
+    # nothing; pull requests' own queue on the sandbox, so main's builds never
+    # wait in line behind them; the warm queue only when it said warm. A failed plan queues as
     # cold. Released when this job ends. `queue: max` keeps every pending run
     # (up to 100) in order; the default keeps one and cancels the rest.
     concurrency:
-      group: ${{ needs.plan.outputs.compile == 'false' && format('crux-warm-{0}-{1}', github.run_id, github.run_attempt) || needs.plan.outputs.cold == 'false' && 'crux-compile' || 'crux-compile-cold' }}
+      group: ${{ needs.plan.outputs.compile == 'false' && format('crux-warm-{0}-{1}', github.run_id, github.run_attempt) || needs.plan.outputs.sandbox == 'true' && 'crux-compile-pr' || needs.plan.outputs.cold == 'false' && 'crux-compile' || 'crux-compile-cold' }}
       queue: max
       cancel-in-progress: false
     # `crux` is a label, set in cprussin/dotfiles:
