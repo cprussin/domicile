@@ -806,7 +806,8 @@ def command_lines():
     """What each app ran with, as it ran: each DevTools port's holder's whole
     command line (Chromium's, Slack's and VSCodium's main process; Domicile's
     engine), and Domicile's Electron hosts'. Raises if a holder lacks a flag
-    the desktop gives it (`flags`), as a flag lost in a wrapper would leave
+    the desktop gives it (`flags`), or an app's host one the run gives that
+    app (`hostFlags`), as a flag lost in a wrapper would leave
     that app doing other work than the README says."""
     found: dict[str, list[list[str]]] = {}
     for port in sorted(devtools_ports()):
@@ -818,8 +819,16 @@ def command_lines():
             raise RuntimeError(f"what holds DevTools port {port} runs without {missing}: {lines}")
         found[f"DevTools {port}"] = lines
     hosts = machine.execute("pgrep -u alice -f 'app-runtimes/electron/src/main\\.ts'")[1].split()
-    if hosts:
-        found["Electron hosts"] = [command_line(pid) for pid in sorted(hosts)]
+    lines = [command_line(pid) for pid in sorted(hosts)]
+    if lines:
+        found["Electron hosts"] = lines
+    # On Domicile, each app's host must run with the flags the run gives it.
+    for app, want in DESKTOP["hostFlags"].items():
+        if app not in WORKLOADS[WORKLOAD]:
+            continue
+        mine = [line for line in lines if any(want["resources"] in arg for arg in line)]
+        if not any(all(flag in line for flag in want["flags"]) for line in mine):
+            raise RuntimeError(f"no Electron host for {app} runs with {want['flags']}: {mine}")
     return found
 
 

@@ -644,6 +644,8 @@ let
   }; in apps // {
     # Every flag each app is given, by its DevTools port: the run fails if
     # the process holding the port wasn't started with all of them.
+    # The apps run on their own Electron: no Electron hosts.
+    hostFlags = { };
     flags = let given = lib.filter (lib.hasPrefix "-"); in {
       "9222" = given (lib.head apps.browser);
       "9223" = given apps.slack;
@@ -697,6 +699,13 @@ let
         # The engine holds every app's DevTools port; its flags, from
         # DOMICILE_ENGINE_ARGS below. The run fails without them.
         flags."9222" = [ "--remote-debugging-port=9222" "--disable-field-trial-config" "--disable-component-update" ];
+        # Each app's Electron host, known by its package's resources, and
+        # the flags the run gives that app (Slack's `-s` from its desktop
+        # entry): the run fails if no host runs with all of them.
+        hostFlags = {
+          slack = { resources = "/lib/slack/resources"; flags = [ "-s" ]; };
+          editor = { resources = "/lib/vscode/resources"; flags = [ "--disable-workspace-trust" ]; };
+        };
         windows = [ "domicile" "list-windows" "--json" ];
       };
       screenshot = [ "domicile" "screenshot" ];

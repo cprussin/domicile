@@ -1731,7 +1731,7 @@ export const markdown = (
     ...measureTables(rows, expected, tally),
   ];
   return [
-    "Each cell is the median run, then the lowest and highest run. ≠: the cell differs from Domicile's in the same workload by more than chance and noise: 5 runs or more each, ranges that don't meet, medians further apart than the wider range and by more than 1% of the larger, and, in tables of the whole VM, by more than the two desktops' difference in the harness's own cost. ≈: no difference called, whichever median is lower.",
+    "Each cell is the median run, then the lowest and highest run. ≠: the cell differs from Domicile's in the same workload by more than chance and noise: 5 runs or more each, ranges that don't meet, medians further apart than the wider range (in tables of the whole VM, the wider range plus the two desktops' difference in the harness's own cost) and by more than 1% of the larger. ≈: no difference called, whichever median is lower.",
     ...chance(rows, expected, desktops),
     `${String(tally.differed)} of ${String(tally.made)} cells compared with Domicile's differ (≠). ${Math.min(...rows.map((row) => row.runs)) < ENOUGH_RUNS ? `With fewer than ${String(ENOUGH_RUNS)} runs, none can be called.` : `Alike desktops' ranges would miss each other in about ${(tally.made * chanceOfGap(Math.min(...rows.map((row) => row.runs)))).toFixed(1)} cells by chance alone at these run counts, before the noise rule: a single ≠ is weak evidence, a pattern across workloads strong.`}`,
     ...harnessCost(rows),

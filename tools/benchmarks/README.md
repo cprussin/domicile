@@ -509,7 +509,7 @@ still differs, and which way it leans:
   or more, their ranges don't meet, and their medians are further apart
   than the wider of the two ranges (more than the measure's own
   run-to-run spread) and by more than 1% of the larger median; in tables
-  of the whole VM, the gap must also be bigger than the harness's own
+  of the whole VM, by more than the wider range plus the two desktops'
   difference in the harness's own cost (below). Every other cell is marked ≈, no difference called,
   whichever median is lower. With n runs each, two alike desktops' ranges
   miss each other 2 / C(2n, n) of the time: 1 in 10 at 3 runs (so 3 runs
@@ -518,7 +518,8 @@ still differs, and which way it leans:
   many alike desktops would show by chance alone at those run counts. It
   says in bold that results below 5 runs aren't to publish; results to
   publish come from 5 or more, every one asked for finished, from one
-  attempt of the workflow.
+  attempt of the workflow. Every crux night that finishes is published,
+  whatever it shows: a night is never re-run to get other numbers.
 - **Hidden tabs**: elsewhere Hacker News's two neighbors are hidden tabs of
   one Chromium window, which Chromium may throttle, freeze or deprioritize;
   on Domicile they are hidden pages of its own windows, under the engine's
@@ -535,8 +536,10 @@ still differs, and which way it leans:
   other desktops, none on Domicile). The run measures all of it: the test
   driver's own cgroup's CPU over the window and its processes' memory,
   tabled as the harness's own cost. A whole-VM CPU or memory difference
-  (and QEMU's host CPU) is only called past the two desktops' difference
-  in it; the load average isn't compared at all. A difference is marked †
+  (and QEMU's host CPU) is only called past the wider range plus the two
+  desktops' difference in it. Memory growth over the window gets no such
+  allowance: the harness's memory is there from start to end, so it
+  cancels out of a growth. The load average isn't compared at all. A difference is marked †
   where either desktop's page was more than 2% smaller than the other's
   in that workload: less for that one to draw. And no gap under 1% of the
   larger median is called, however steady the runs.

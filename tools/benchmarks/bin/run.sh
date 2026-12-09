@@ -27,6 +27,10 @@ mkdir -p "$out"
 # (virtiofsd's, the VNC one) must fit a socket path's ~108 bytes, so the
 # directory's name doesn't grow with the desktop's.
 machines=$(mktemp -d -p "$(dirname "$out")" .m.XXXX)
+# The one-time Slack link's directory: outside the results, which are
+# uploaded even from a cancelled job, and removed however the script ends.
+links=$(mktemp -d)
+trap 'rm -rf "$links"' EXIT
 
 # Slack's sign-in fails here, minutes in, rather than after the rest runs.
 # Once per desktop, in its first round: later rounds' calls would fetch
@@ -57,7 +61,7 @@ for workload in "${workloads[@]}"; do
     name="$desktop-$workload-$run"
     # Where the VM script writes the one-time link it fetches, so the link
     # stays out of the log.
-    link="$machines.link"
+    link="$links/slack-link"
     echo "=== $name"
     mkdir -p "$out/$name"
     # A result left from an earlier try must never stand in for this one.
