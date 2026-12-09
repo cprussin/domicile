@@ -8,6 +8,12 @@ let
     inherit system;
     config.allowUnfreePredicate = pkg: builtins.elem (lib.getName pkg) [ "slack" ];
   };
+  # From `unfree`, which allows Slack: the copy keeps its license.
+  withoutElectron = self.lib.withoutElectron unfree;
+
+  # The apps every desktop but Domicile installs: a browser, and Slack and
+  # VSCodium on their own Electron.
+  installs = [ pkgs.chromium unfree.slack pkgs.vscodium ];
 
   # The first is the page the browser shows, the same on every desktop (the
   # run checks): a still one, so no desktop redraws a page every frame where
@@ -402,6 +408,12 @@ let
         windows = [ "domicile" "list-windows" "--json" ];
       };
       screenshot = [ "domicile" "screenshot" ];
+      # Its browser is the engine, and it runs Slack and VSCodium on the
+      # engine too, so it installs neither Chromium nor their Electron.
+      installs = [
+        (withoutElectron { package = unfree.slack; program = "lib/slack/slack"; })
+        (withoutElectron { package = pkgs.vscodium; program = "lib/vscode/codium"; keep = [ "bin" ]; })
+      ];
       module.imports = [
         {
           imports = [ self.nixosModules.domicile ];
@@ -525,7 +537,8 @@ let
     };
   };
 
-  # Identical for every desktop: the machine, the network, the apps.
+  # Identical for every desktop: the machine, the network, the apps (each
+  # installed as that desktop runs it).
   machine = gpu: name: desktop: { lib, ... }: {
     imports = [ desktop.module ];
     hardware.graphics.enable = lib.mkIf gpu true;
@@ -560,9 +573,6 @@ let
       pkgs.curl
       # Reads the kernel's stamp of each key press, for the key lag.
       pkgs.evtest
-      pkgs.chromium
-      unfree.slack
-      pkgs.vscodium
       # Screenshots, taken in the session (see `screenshot` in vm/benchmark.py).
       pkgs.grim
       gnomeScreenshot
@@ -571,6 +581,7 @@ let
       gnomeUnsafeMode
       pkgs.kdePackages.spectacle
     ]
+    ++ desktop.installs or installs
     # For proof of what draws: `eglinfo` names the GL renderer.
     ++ lib.optional gpu pkgs.mesa-demos
     ++ lib.optional (desktop.compositor != null) inSession;
