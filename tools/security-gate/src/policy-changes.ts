@@ -457,6 +457,7 @@ const endpoints: Describer = (before, after, context) =>
                 }
               : { title: "Which files build this address changed" }),
             was: filesText(was.files),
+            ...filesDiff(was.files, is.files),
             why: filesText(is.files),
           });
         }

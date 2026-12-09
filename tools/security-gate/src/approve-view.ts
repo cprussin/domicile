@@ -79,6 +79,104 @@ const wrapped = (text: string, hang: number, width = 76): string => {
   return lines.join(`\n${" ".repeat(hang)}`);
 };
 
+/** A word of shown text, and whether a diff marks it as changed. */
+type MarkedWord = { readonly text: string; readonly changed: boolean };
+
+/**
+ * Words wrapped like `wrapped`, by their shown width, each changed word
+ * painted with `codes` so what the change did stands out.
+ */
+const wrappedMarked = (
+  words: readonly MarkedWord[],
+  hang: number,
+  codes: string,
+  width = 76,
+): string => {
+  const lines: string[] = [];
+  let line = "";
+  let length = 0;
+  for (const { changed, text } of words) {
+    const word = changed ? paint(codes, text) : text;
+    const size = [...text].length;
+    if (line !== "" && hang + length + 1 + size > width) {
+      lines.push(line);
+      line = word;
+      length = size;
+    } else {
+      line = line === "" ? word : `${line} ${word}`;
+      length = length === 0 ? size : length + 1 + size;
+    }
+  }
+  lines.push(line);
+  return lines.join(`\n${" ".repeat(hang)}`);
+};
+
+/**
+ * The words of `was` and `is`, each marked when it isn't in their longest
+ * common run of words: what the change took out, and what it put in. Text too
+ * long to diff cheaply is marked whole.
+ */
+export const wordDiff = (
+  was: string,
+  is: string,
+): { was: MarkedWord[]; is: MarkedWord[] } => {
+  const before = shown(was)
+    .split(/\s+/u)
+    .filter((word) => word !== "");
+  const after = shown(is)
+    .split(/\s+/u)
+    .filter((word) => word !== "");
+  if (before.length * after.length > 250_000) {
+    return {
+      is: after.map((text) => ({ changed: true, text })),
+      was: before.map((text) => ({ changed: true, text })),
+    };
+  }
+  // at(i, j): the longest common run of before[i..] and after[j..].
+  const columns = after.length + 1;
+  const common = new Array<number>((before.length + 1) * columns).fill(0);
+  const at = (i: number, j: number): number => common[i * columns + j] ?? 0;
+  for (let i = before.length - 1; i >= 0; i -= 1) {
+    for (let j = after.length - 1; j >= 0; j -= 1) {
+      common[i * columns + j] =
+        before[i] === after[j]
+          ? at(i + 1, j + 1) + 1
+          : Math.max(at(i + 1, j), at(i, j + 1));
+    }
+  }
+  const wasMarked: MarkedWord[] = [];
+  const isMarked: MarkedWord[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < before.length || j < after.length) {
+    if (i < before.length && j < after.length && before[i] === after[j]) {
+      wasMarked.push({ changed: false, text: before[i] ?? "" });
+      isMarked.push({ changed: false, text: after[j] ?? "" });
+      i += 1;
+      j += 1;
+    } else if (
+      j >= after.length ||
+      (i < before.length && at(i + 1, j) >= at(i, j + 1))
+    ) {
+      wasMarked.push({ changed: true, text: before[i] ?? "" });
+      i += 1;
+    } else {
+      isMarked.push({ changed: true, text: after[j] ?? "" });
+      j += 1;
+    }
+  }
+  return { is: isMarked, was: wasMarked };
+};
+
+/** Marked words between quotes. */
+const quoted = (words: readonly MarkedWord[]): MarkedWord[] =>
+  words.length === 0
+    ? [{ changed: false, text: '""' }]
+    : words.map((word, index) => ({
+        changed: word.changed,
+        text: `${index === 0 ? '"' : ""}${word.text}${index === words.length - 1 ? '"' : ""}`,
+      }));
+
 const OPS: Readonly<Record<PolicyChange["op"], string>> = {
   added: paint("1;32", "+"),
   changed: paint("1;33", "~"),
@@ -130,9 +228,11 @@ export const describeChange = (change: PolicyChange): string => {
       );
     }
   } else if (change.op === "changed") {
+    // Changed words marked, so a small edit to a long why stands out.
+    const diff = wordDiff(change.was ?? "", change.why ?? "");
     lines.push(
-      `      ${paint("31", "Was:")} ${wrapped(`"${shown(change.was ?? "")}"`, 11)}`,
-      `      ${paint("32", "Now:")} ${wrapped(`"${shown(change.why ?? "")}"`, 11)}`,
+      `      ${paint("31", "Was:")} ${wrappedMarked(quoted(diff.was), 11, "1;4;31")}`,
+      `      ${paint("32", "Now:")} ${wrappedMarked(quoted(diff.is), 11, "1;4;32")}`,
     );
   } else if (change.op === "removed") {
     lines.push(

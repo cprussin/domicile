@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { describeChange } from "./approve-view";
+import { describeChange, wordDiff } from "./approve-view";
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: strips the view's colors
 const plain = (text: string): string => text.replace(/\u001b\[[0-9;]*m/gu, "");
@@ -34,6 +34,40 @@ describe("describeChange", () => {
         "      Check: Read each use.",
         "",
       ].join("\n"),
+    );
+  });
+
+  it("marks only the words a new why changed", () => {
+    const diff = wordDiff(
+      "Fetches the feed daily.",
+      "Fetches the news feed hourly.",
+    );
+    const marked = (words: readonly { text: string; changed: boolean }[]) =>
+      words.filter(({ changed }) => changed).map(({ text }) => text);
+    expect(marked(diff.was)).toEqual(["daily."]);
+    expect(marked(diff.is)).toEqual(["news", "hourly."]);
+  });
+
+  it("shows a new why's words through `shown`", () => {
+    const diff = wordDiff("a", "a \u001b[31mb");
+    expect(diff.is.map(({ text }) => text)).toEqual(["a", "^[[31mb"]);
+  });
+
+  it("shows an unchanged why plainly, in quotes", () => {
+    expect(
+      plain(
+        describeChange({
+          key: "env",
+          op: "changed",
+          title: "t",
+          was: "one two",
+          why: "one three",
+        }),
+      ),
+    ).toBe(
+      ["  ~ t", '      Was: "one two"', '      Now: "one three"', ""].join(
+        "\n",
+      ),
     );
   });
 });
