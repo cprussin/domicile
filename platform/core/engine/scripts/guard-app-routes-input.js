@@ -70,17 +70,18 @@ export const HostShell = (_root, desktop) => {
   // What reached the page, for the failure message only: the verdict never
   // reads these. Capture-phase on the window, so they hear an event before
   // anything can stop it, and change nothing the <app> does with it.
-  for (const type of ["pointerdown", "pointerup", "mousedown", "wheel"]) {
-    window.addEventListener(
-      type,
-      (event) => {
-        console.log(
-          `GUARD saw ${type} ${event.target.localName}#${event.target.getAttribute?.("app-id") ?? ""} at ${event.clientX},${event.clientY} trusted=${event.isTrusted}`,
-        );
-      },
-      { capture: true, passive: true },
+  // Each type is named where it is heard, so the gate reads `target` as an
+  // element's rather than the window's.
+  const saw = (event) => {
+    console.log(
+      `GUARD saw ${event.type} ${event.target.localName}#${event.target.getAttribute?.("app-id") ?? ""} at ${event.clientX},${event.clientY} trusted=${event.isTrusted}`,
     );
-  }
+  };
+  const early = { capture: true, passive: true };
+  window.addEventListener("pointerdown", saw, early);
+  window.addEventListener("pointerup", saw, early);
+  window.addEventListener("mousedown", saw, early);
+  window.addEventListener("wheel", saw, early);
   if (KIND === "div") {
     document.addEventListener("pointerdown", (event) => {
       console.log(`GUARD pressed ${event.target.localName}`);

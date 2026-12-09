@@ -61,11 +61,11 @@
       },
       "new Compartment()": {
         "files": {
-          "src/run-graph.ts": 1
+          "src/host-globals.ts": 1
         },
         "why": "An empty compartment, only to list the globals a compartment starts with, so the host's others can be given to each package's. Runs nothing."
       },
-      "new Compartment({ __options__: true, globals: { ...endowments.globals(), // The start compartment's, which tell the time and draw random // numbers; a new compartment's throw. Date: globalThis.Date, Math: globalThis.Math, }, importHook: async (specifier: Specifier) => { if (this.#moduleOf(specifier) === undefined && isAbsolute(specifier)) { // Bun's own `import`, for a module the graph doesn't hold, such as // one with top-level await: it runs outside every compartment. check({ kind: \"eval\", name: specifier }); return { source: esModuleSource(await import(specifier)) }; } else { return this.#descriptorFor(compartment, specifier); } }, importNowHook: (specifier: Specifier) => this.#descriptorFor(compartment, specifier), name: key, resolveHook: (specifier: string, referrer: Specifier) => this.#resolve(specifier, referrer), })": {
+      "new Compartment({ __options__: true, globals: endowments.globals(), importHook: async (specifier: Specifier) => { if (this.#moduleOf(specifier) === undefined && isAbsolute(specifier)) { // Bun's own `import`, for a module the graph doesn't hold, such as // one with top-level await: it runs outside every compartment. check({ kind: \"eval\", name: specifier }); return { source: esModuleSource(await import(specifier)) }; } else { return this.#descriptorFor(compartment, specifier); } }, importNowHook: (specifier: Specifier) => this.#descriptorFor(compartment, specifier), name: key, resolveHook: (specifier: string, referrer: Specifier) => this.#resolve(specifier, referrer), })": {
         "files": {
           "src/run-graph.ts": 1
         },
@@ -90,32 +90,6 @@
         "why": "Seals each checked host class (Worker, ShadowRealm, WebSocket, Bun.SQL and the like) before any package runs: its prototype's constructor becomes a function that throws, so an instance can't lead back to the class unchecked. Reads each class's prototype and sets that one member."
       }
     },
-    "exposesHost": {
-      "Date: globalThis.Date": {
-        "files": {
-          "src/run-graph.ts": 1
-        },
-        "why": "Gives each compartment the real Date, since a new compartment's throws. A clock only."
-      },
-      "Math: globalThis.Math": {
-        "files": {
-          "src/run-graph.ts": 1
-        },
-        "why": "Gives each compartment the real Math, since a new compartment's Math.random throws."
-      },
-      "resolveSync = Bun.resolveSync": {
-        "files": {
-          "src/run-graph.ts": 1
-        },
-        "why": "Takes Bun.resolveSync before any package runs, so one can't replace what resolves an import named at run time."
-      },
-      "which = Bun.which": {
-        "files": {
-          "src/endowments.ts": 1
-        },
-        "why": "Takes Bun.which before any package runs, so one can't replace what finds the program a check pins."
-      }
-    },
     "files": {
       "src/defuse.ts": {
         "sha256": "3acf4bf0da863952522df4643a5414820f898ca8bfdab60f09f6a639eec972be",
@@ -125,15 +99,15 @@
     "globals": {
       "Object.getOwnPropertyNames(globalThis)": {
         "files": {
-          "src/run-graph.ts": 1
+          "src/host-globals.ts": 1
         },
         "why": "Lists the host's globals (Bun's and Node's, such as process, Buffer and fetch), so each package's compartment gets the same ones it had before: report and refuse mode narrow these."
       },
       "Reflect.get(globalThis, name)": {
         "files": {
-          "src/run-graph.ts": 1
+          "src/host-globals.ts": 2
         },
-        "why": "Reads each of those globals, by the names just listed, to hand to the compartments."
+        "why": "host-globals.ts reads by name each global run-graph.ts lists, to hand to the compartments' endowments: those Bun adds to the language's, and after lockdown the start compartment's Date and Math, which tell the time and draw random numbers where a new compartment's throw."
       }
     },
     "layer": "platform",
@@ -191,7 +165,8 @@
       "files": {
         "src/endowments.ts": 54,
         "src/grants.ts": 1,
-        "src/run-graph.ts": 13
+        "src/host-globals.ts": 2,
+        "src/run-graph.ts": 12
       },
       "why": "Writes the reader can't pin, none to an element: run-graph.ts copies a module's exports by name into its compartment namespace (exports[name]), and a required ES module's members onto a fresh object, calls a CommonJS module's wrapper with its exports as this, reads the host's globals by name (Reflect.get), and puts each compartment's checked eval, Function and Compartment on its global object (Object.defineProperty). endowments.ts seals each checked class's constructor (above), copies the options of each spawn, request and shell command and sets their members it checked (env, argv0, cmd, proxy, unix, socketPath), and its views and environment write through to the real object by name (Reflect.set, Reflect.defineProperty, env[name]). grants.ts reads a URL's parts by URL's own getters, taken before any package runs."
     },
@@ -249,6 +224,30 @@
           "src/endowments.ts": 1
         },
         "why": "A view's prototype is its object's, so instanceof (process instanceof EventEmitter) answers as for the object itself. Reads it; changes nothing."
+      },
+      "Reflect.set(constants, \"X_OK\", F_OK)": {
+        "files": {
+          "src/endowments.test.ts": 1
+        },
+        "why": "Test: sets the shared fs.constants.X_OK to F_OK, as a package could, to check that which pins the same file with it changed; put back after."
+      },
+      "Reflect.set(constants, \"X_OK\", X_OK)": {
+        "files": {
+          "src/endowments.test.ts": 1
+        },
+        "why": "Test: puts the shared fs.constants.X_OK back after the which test changes it."
+      },
+      "Stats.prototype": {
+        "files": {
+          "src/endowments.test.ts": 1
+        },
+        "why": "Test: takes fs.Stats.prototype's isFile, to put it back after the which test replaces it."
+      },
+      "Stats.prototype.isFile": {
+        "files": {
+          "src/endowments.test.ts": 2
+        },
+        "why": "Test: replaces the shared fs.Stats.prototype.isFile with one that always answers true, as a package could, to check that which pins the same file with it changed; then puts the original back."
       }
     },
     "reflection": {

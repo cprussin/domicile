@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { Endowments, guarded, view } from "./endowments";
+import { constants, Stats } from "node:fs";
+import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Endowments, guarded, view, which } from "./endowments";
 import type { Use } from "./grants";
 
 /** A check that records each use, and the allows it answers with. */
@@ -232,9 +236,7 @@ describe("Endowments", () => {
     const { allows, check } = recorder();
     const real = {
       env,
-      on(this: unknown) {
-        return this;
-      },
+      on: (): unknown => real,
     };
     const seen = new Endowments(
       check,
@@ -384,5 +386,51 @@ describe("Endowments#builtin", () => {
         () => undefined,
       ),
     ).toBe(real);
+  });
+});
+
+describe("which", () => {
+  it("finds a program as Bun.which does, skipping a relative folder", async () => {
+    const root = await mkdtemp(join(tmpdir(), "which-"));
+    for (const folder of ["a", "b"]) {
+      await mkdir(join(root, folder));
+    }
+    await writeFile(join(root, "a", "run"), "#!/bin/sh\n");
+    await chmod(join(root, "a", "run"), 0o755);
+    await writeFile(join(root, "b", "run"), "not executable");
+    await mkdir(join(root, "b", "folder"));
+    const path = [join(root, "b"), join(root, "a")].join(":");
+    for (const program of ["run", "folder", "missing"]) {
+      expect(which(program, path)).toBe(Bun.which(program, { PATH: path }));
+    }
+    expect(which("run", path)).toBe(join(root, "a", "run"));
+    // A relative folder is another folder in each working directory.
+    expect(Bun.which("run", { cwd: root, PATH: "a" })).not.toBeNull();
+    expect(which("run", "a")).toBeNull();
+  });
+
+  // Both are shared: a package could change them to pin a planted file.
+  it("pins the same file with Stats#isFile and fs.constants.X_OK changed", async () => {
+    const root = await mkdtemp(join(tmpdir(), "which-"));
+    for (const folder of ["a", "b"]) {
+      await mkdir(join(root, folder));
+    }
+    await writeFile(join(root, "a", "run"), "#!/bin/sh\n");
+    await chmod(join(root, "a", "run"), 0o755);
+    await writeFile(join(root, "b", "run"), "not executable");
+    await mkdir(join(root, "b", "folder"));
+    const path = [join(root, "b"), join(root, "a")].join(":");
+    const { isFile } = Stats.prototype;
+    const { F_OK, X_OK } = constants;
+    Stats.prototype.isFile = () => true;
+    // Writable at run time, though typed read-only.
+    Reflect.set(constants, "X_OK", F_OK);
+    try {
+      expect(which("run", path)).toBe(join(root, "a", "run"));
+      expect(which("folder", path)).toBeNull();
+    } finally {
+      Stats.prototype.isFile = isFile;
+      Reflect.set(constants, "X_OK", X_OK);
+    }
   });
 });

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { WORKSPACE_CHIP } from "@domicile-desktop/manganese-window-management/travel";
-import { patchElements } from "@domicile-desktop/test-support/patch-elements";
+import {
+  onElement,
+  patchElements,
+} from "@domicile-desktop/test-support/patch-elements";
 import { render, screen } from "@testing-library/react";
 
 import { css } from "../styled-system/css";
@@ -153,10 +156,10 @@ describe("Workspaces", () => {
           throw new Error("test: HTMLElement has no offsetLeft getter");
         }
         return {
-          get(this: HTMLElement) {
-            reads.push(this.tagName);
-            return get.call(this);
-          },
+          get: onElement((element) => {
+            reads.push(element.tagName);
+            return get.call(element);
+          }),
         };
       });
       try {
