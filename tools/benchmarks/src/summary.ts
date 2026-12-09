@@ -27,10 +27,12 @@ const sampleSchema = z.object({
 
 /** What one boot of one desktop under one workload measured. */
 const runSchema = z.object({
-  /** The workflow run's attempt that made it. */
+  /** The workflow run's attempt that made it, and the run's id. */
   attempt: z.number().int().positive().optional(),
   /** Each Chromium-based program's package, as its processes ran it. */
   binaries: z.array(z.string()).optional(),
+  /** The guest kernel's clock source. */
+  clocksource: z.string().optional(),
   cores: z.number().int().positive(),
   /** The CPU the VM saw, and when the run ended. */
   cpu: z.string().optional(),
@@ -38,6 +40,8 @@ const runSchema = z.object({
   /** On a GPU run, whether each process that draws the desktop made a 3D
    * context on the card, and every process that made one. */
   drawnOnCard: z.record(z.string(), z.boolean()).optional(),
+  /** The editor's processes, by program and type or script. */
+  editorProcesses: z.array(z.string()).optional(),
   /** Domicile's engine build, `official` or `checked`; null elsewhere. */
   engineBuild: z.string().nullable().optional(),
   /** The editor's extensions whose activation failed. */
@@ -72,7 +76,6 @@ const runSchema = z.object({
     .array(z.object({ cpuPercent: z.number(), name: z.string() }))
     .optional(),
   top: z.array(z.object({ name: z.string(), pssKib: z.number() })),
-  /** Each app's page size, width then height, in CSS pixels. */
   /** Each app's page: CSS width and height, and its device pixel ratio. */
   viewports: z
     .record(
@@ -85,6 +88,7 @@ const runSchema = z.object({
     .optional(),
   /** Where the run laid each window out: x, y, width, height. */
   windows: z.array(z.array(z.number())).optional(),
+  workflowRun: z.number().int().positive().optional(),
   workload: z.string(),
 });
 
@@ -223,6 +227,15 @@ export type Row = {
   focus: string[];
   /** The workflow attempts its runs came from. */
   attempts: number[];
+  /** The workflow runs its runs came from. */
+  workflowRuns: number[];
+  /** The clock sources its runs had. */
+  clocksources: string[];
+  /** The editor's processes, in its first run. */
+  editorProcesses: string[];
+  /** What differed between its own runs' setups: outputs, page sizes, the
+   * apps' renderers. */
+  setupVaries: string[];
   /** CPU the host took for its other work, for runs that read it. */
   stealPercent?: Spread;
   /** The programs holding the most memory, by their median run. */
@@ -502,6 +515,10 @@ export const summarize = (runs: readonly Run[]): Row[] =>
         binaries: [
           ...new Set(group.flatMap((run) => run.binaries ?? [])),
         ].toSorted(),
+        clocksources: [
+          ...new Set(group.flatMap((run) => run.clocksource ?? [])),
+        ].toSorted(),
+        editorProcesses: first.editorProcesses ?? [],
         engineBuilds: [
           ...new Set(
             group.flatMap((run) =>
@@ -548,7 +565,21 @@ export const summarize = (runs: readonly Run[]): Row[] =>
         ),
         runs: measured.length,
         sessionPssMib: spread(measured.map((m) => m.sessionPssMib)),
+        setupVaries: (
+          [
+            ["outputs", (run: Run) => run.outputs],
+            ["page sizes", (run: Run) => run.viewports],
+            ["renderers", (run: Run) => run.renderers],
+          ] as const
+        ).flatMap(([what, of]) =>
+          new Set(group.map((run) => JSON.stringify(of(run) ?? null))).size > 1
+            ? [what]
+            : [],
+        ),
         viewports: first.viewports ?? {},
+        workflowRuns: [
+          ...new Set(group.flatMap((run) => run.workflowRun ?? [])),
+        ].toSorted(),
         ...stealSpread(measured.map((m) => m.stealPercent)),
         ...threadMedians(group),
         usedMib: spread(measured.map((m) => m.usedMib)),
@@ -795,6 +826,27 @@ const workloadApps = (workload: string): readonly string[] =>
 /** The key presses the run makes: vm/benchmark.py's KEYS. */
 const KEYS = 20;
 
+/**
+ * The editor's processes on each desktop, in its first run: its extension
+ * host and every helper an extension started, which a reader can compare
+ * (Domicile's run on bun, the others' on Electron's Node).
+ */
+const editorProcesses = (rows: readonly Row[]): string[] => {
+  const listed = rows.filter((row) => row.editorProcesses.length > 0);
+  return listed.length === 0
+    ? []
+    : [
+        [
+          "### The editor's processes",
+          "",
+          ...listed.map(
+            (row) =>
+              `- ${row.desktop}, ${row.workload}: ${row.editorProcesses.join(", ")}`,
+          ),
+        ].join("\n"),
+      ];
+};
+
 /** Fewer runs than this, and a gap between two ranges can be chance. */
 const ENOUGH_RUNS = 5;
 
@@ -814,6 +866,11 @@ const setupDifferences = (rows: readonly Row[]): string[] =>
       group.flatMap((row) =>
         Object.values(row.viewports).map((size) => String(size[2] ?? 1)),
       ),
+    );
+    const outputs = new Set(
+      group
+        .filter((row) => row.outputs.length > 0)
+        .map((row) => row.outputs.join("; ")),
     );
     const domicile = group.find((row) => row.desktop === DOMICILE);
     const areas = group.flatMap((row) =>
@@ -836,6 +893,11 @@ const setupDifferences = (rows: readonly Row[]): string[] =>
             `in ${workload}, different apps had the keyboard on different desktops`,
           ]
         : []),
+      ...(outputs.size > 1
+        ? [
+            `in ${workload}, the desktops drove different output modes (${[...outputs].join(" / ")})`,
+          ]
+        : []),
       ...(ratios.size > 1
         ? [
             `in ${workload}, pages had different pixel ratios (${[...ratios].join(", ")})`,
@@ -848,6 +910,57 @@ const setupDifferences = (rows: readonly Row[]): string[] =>
         : []),
     ];
   });
+
+/**
+ * Each app's page area against Domicile's in the same workload, signed, and
+ * which way they lean when every other desktop's is bigger or every one
+ * smaller: a smaller page is less to raster and composite.
+ */
+const pageAreas = (rows: readonly Row[]): string[] => {
+  const lines = rows.flatMap((row) => {
+    const domicile = rows.find(
+      (other) => other.desktop === DOMICILE && other.workload === row.workload,
+    );
+    return row === domicile || domicile === undefined
+      ? []
+      : Object.entries(row.viewports).flatMap(([app, [width, height]]) => {
+          const theirs = domicile.viewports[app];
+          return theirs === undefined
+            ? []
+            : [
+                {
+                  line: `- ${row.desktop}, ${row.workload}, ${app}: ${String(Math.round(((width * height) / (theirs[0] * theirs[1]) - 1) * 1000) / 10)}%`,
+                  off: (width * height) / (theirs[0] * theirs[1]) - 1,
+                },
+              ];
+        });
+  });
+  if (lines.length === 0) {
+    return [];
+  }
+  let lean = "Domicile's pages are bigger than some and smaller than others.";
+  if (lines.every(({ off }) => off > 0)) {
+    lean =
+      "**Domicile's pages are smaller than every other desktop's: less for it to draw.**";
+  } else if (lines.every(({ off }) => off < 0)) {
+    lean =
+      "Domicile's pages are bigger than every other desktop's: more for it to draw.";
+  }
+  return [
+    [
+      "### Page area against Domicile's",
+      "",
+      lean,
+      "",
+      ...lines.map(({ line }) => line),
+    ].join("\n"),
+  ];
+};
+
+/** The most CPU the host may take for its other work, as a median % of one
+ * core in any group, before a run's CPU and timings stop being the
+ * desktop's own. */
+const STEAL_LIMIT = 5;
 
 /**
  * Why these results aren't fit to publish, if they aren't: a desktop or
@@ -900,7 +1013,39 @@ export const unpublishable = (
     ),
   );
   const differences = setupDifferences(rows);
+  const workflowRuns = new Set(rows.flatMap((row) => row.workflowRuns));
+  const cpus = new Set(rows.flatMap((row) => row.cpus));
+  const clocksources = new Set(rows.flatMap((row) => row.clocksources));
+  const varied = rows.filter((row) => row.setupVaries.length > 0);
+  const stolen = rows.filter(
+    (row) => (row.stealPercent?.median ?? 0) > STEAL_LIMIT,
+  );
   return [
+    ...(workflowRuns.size > 1
+      ? [
+          `The runs came from ${String(workflowRuns.size)} workflow runs, not one night's comparison.`,
+        ]
+      : []),
+    ...(cpus.size > 1
+      ? [
+          `The runs ran on ${String(cpus.size)} different CPUs (${[...cpus].join(", ")}).`,
+        ]
+      : []),
+    ...(clocksources.size > 1
+      ? [
+          `The guests read time from different clock sources (${[...clocksources].join(", ")}), whose reads cost differently.`,
+        ]
+      : []),
+    ...(varied.length > 0
+      ? [
+          `A group's own runs were set up differently (${varied.map((row) => `${row.desktop} ${row.workload}: ${row.setupVaries.join(", ")}`).join("; ")}).`,
+        ]
+      : []),
+    ...(stolen.length > 0
+      ? [
+          `The host took more than ${String(STEAL_LIMIT)}% of a core for its other work (steal) in ${stolen.map((row) => `${row.desktop} ${row.workload}`).join(", ")}: those runs' CPU and timings aren't the desktop's alone.`,
+        ]
+      : []),
     ...(short.length > 0
       ? [
           `Runs failed: ${short.map((row) => `${row.desktop} ${row.workload} has ${String(row.runs)} of ${String(expected)}`).join(", ")}. A failure can track the result, so the runs that finished aren't the whole comparison.`,
@@ -961,7 +1106,7 @@ export const unpublishable = (
       : []),
     ...(warned.length > 0
       ? [
-          `Domicile's Electron host warned that an app reached for something it lacks or failed (${warned.map((row) => row.workload).join(", ")}): the app may have skipped work the others did. See Electron host warnings.`,
+          `Domicile's Electron host warned that an app reached for something it lacks or failed (${warned.map((row) => `${row.desktop} ${row.workload}`).join(", ")}): the app may have skipped work the others did. See Electron host warnings.`,
         ]
       : []),
   ];
@@ -1035,6 +1180,8 @@ export const markdown = (
     ...hostWarnings(rows),
     ...retries(rows),
     ...editorExtensions(rows),
+    ...editorProcesses(rows),
+    ...pageAreas(rows),
     tabled("Memory in use (whole VM)", (row) => row.usedMib, " MiB", INDEXERS),
     tabled("Peak memory in use (whole VM)", (row) => row.peakMib, " MiB", PEAK),
     tabled("Memory growth over the window", (row) => row.driftMib, " MiB"),

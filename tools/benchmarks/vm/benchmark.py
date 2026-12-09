@@ -246,7 +246,9 @@ def start_slack():
         RETRIED.append("slack")
         fresh_slack_link()
         started = in_the_session(DESKTOP["slack"], "/tmp/slack-again.log")
-        retry(lambda _: slack_clients(), timeout=WAIT)
+    # Then until it has loaded, however long that takes: a slow launch is
+    # timed as it is.
+    retry(lambda _: slack_clients(), timeout=WAIT)
     [client, *_] = slack_clients()
     # A second link goes to a Slack already running: not a launch, so not
     # timed. The summary lists the retry and medians the other runs.
@@ -616,6 +618,21 @@ HOST_WARNINGS = (
     " | sed 's,magic-login/[^ ]*,magic-login/…,' | cut -c1-300 | sort -u | head -50 || true"
 )
 
+# The editor's processes, one line each, sorted: every one of alice's
+# processes whose command line runs from VSCodium's package (lib/vscode), labeled by its program and
+# Chromium type, or for bun, the script it runs.
+EDITOR_PROCESSES = (
+    "for dir in /proc/[0-9]*; do"
+    " grep -qE '^Uid:[[:space:]]+1000[[:space:]]' $dir/status 2>/dev/null || continue;"
+    " args=$(tr '\\0' ' ' <$dir/cmdline 2>/dev/null) || continue;"
+    " case $args in *vscodium*|*/lib/vscode/*) ;; *) continue;; esac;"
+    " name=$(cat $dir/comm 2>/dev/null) || continue;"
+    " type=$(grep -oE -- '--(type|utility-sub-type)=[^ ]*' <<<\"$args\" | tail -1 | cut -d= -f2);"
+    " script=$(grep -oE '[^ /]+\\.(ts|js|mjs|cjs)( |$)' <<<\"$args\" | head -1 | tr -d ' ');"
+    " echo \"$name${type:+[$type]}${script:+ $script}\";"
+    " done | sort"
+)
+
 # Each Chromium-based program's package, from the processes' paths: which
 # engine, Chromium, Slack and VSCodium each run had.
 BINARIES = (
@@ -628,6 +645,62 @@ BINARIES = (
 # CSS and Web Animations, which redraw it every frame.
 SHOWING = """[document.visibilityState,
   document.getAnimations().filter((a) => a.playState === "running").length]"""
+
+
+def app_page(app):
+    """The page `app` shows: Slack's signed-in client, the browser's visible
+    page, the editor's workbench. None if it has none."""
+    found = {
+        "slack": slack_clients,
+        "browser": lambda: [t for t in browser_pages() if evaluate(t, "document.visibilityState") == "visible"],
+        "editor": lambda: pages(DESKTOP["editorDevtoolsPort"], lambda url: "workbench" in url),
+    }[app]()
+    return found[0] if found else None
+
+
+def gpu_features(app):
+    """What `app`'s browser composites, rasters and draws with, by
+    chrome://gpu's feature status."""
+    port = DESKTOP[f"{app}DevtoolsPort"]
+    browser = json.loads(machine.succeed(f"curl -sf http://127.0.0.1:{port}/json/version"))
+    status: dict[str, str] = json.loads(
+        machine.succeed(f"bench-eval {shlex.quote(browser['webSocketDebuggerUrl'])} --gpu")
+    )
+    return {feature: status.get(feature, "absent") for feature in GPU_FEATURES}
+
+
+def survivors():
+    """The processes that must live through the window, by role: each
+    DevTools port's browser (Chromium's, Slack's, VSCodium's main process;
+    Domicile's engine), every GPU process, the desktop's drawers, and bun
+    (Domicile's Electron hosts and shell). A crash in the window would
+    otherwise leave less work measured."""
+    roles: dict[str, list[str]] = {}
+    for port in sorted({DESKTOP[f"{app}DevtoolsPort"] for app in WORKLOADS[WORKLOAD]}):
+        listening = machine.succeed(f"ss -Hltnp 'sport = :{port}' || true")
+        roles[f"DevTools {port}"] = sorted(set(re.findall(r"pid=(\d+)", listening)))
+    for role, pattern in [("GPU processes", "--type=gpu-process"), *((d, d) for d in DESKTOP["drawers"])]:
+        roles[role] = sorted(machine.execute(f"pgrep -u alice -f -- {shlex.quote(pattern)}")[1].split())
+    roles["bun"] = sorted(machine.execute("pgrep -u alice -x bun")[1].split())
+    return roles
+
+
+def still_running(before):
+    """That the window ended with what it started with: the same processes
+    in each role, every app's page still loaded and on screen, and on a GPU
+    run, each app's browser still on the card as it was."""
+    after = survivors()
+    if after != before:
+        raise RuntimeError(f"processes changed over the window: before {before}, after {after}")
+    for app in WORKLOADS[WORKLOAD]:
+        target = app_page(app)
+        if target is None:
+            raise RuntimeError(f"{app} lost its page over the window")
+        if evaluate(target, "[document.visibilityState, document.readyState]") != ["visible", "complete"]:
+            raise RuntimeError(f"{app}'s page isn't loaded and on screen after the window")
+        if DESKTOP["gpu"] and gpu_features(app) != FEATURES[app]:
+            raise RuntimeError(f"{app}'s browser changed what it draws with over the window: {FEATURES[app]}")
+    print(f"after the window, still running: {after}")
 
 
 def what_shows():
@@ -650,13 +723,8 @@ def what_shows():
             print(f"page {target['url'].split('?')[0][:100]}: {state.strip() if status == 0 else 'unreadable'}")
     # Every app on screen, none hidden behind another and throttled for it,
     # and how big each one's page is.
-    apps = {
-        "slack": lambda: slack_clients(),
-        "browser": lambda: [t for t in browser_pages() if evaluate(t, "document.visibilityState") == "visible"],
-        "editor": lambda: pages(DESKTOP["editorDevtoolsPort"], lambda url: "workbench" in url),
-    }
     for app in WORKLOADS[WORKLOAD]:
-        [target, *_] = apps[app]() or [None]
+        target = app_page(app)
         if target is None:
             raise RuntimeError(f"{app} has no page to show")
         visibility, width, height, ratio = evaluate(
@@ -678,15 +746,10 @@ def what_shows():
         # WebGL on the card isn't the whole of it: a GPU process can still
         # composite or raster pages in software. Each app's browser says
         # what it does in hardware, as chrome://gpu does.
-        port = DESKTOP[f"{app}DevtoolsPort"]
-        browser = json.loads(machine.succeed(f"curl -sf http://127.0.0.1:{port}/json/version"))
-        status: dict[str, str] = json.loads(
-            machine.succeed(f"bench-eval {shlex.quote(browser['webSocketDebuggerUrl'])} --gpu")
-        )
         # Recorded, not raised on: the summary calls a run with any of them
         # off the card unpublishable, and the other desktops' runs that night
         # still say whether it's the card or one app.
-        FEATURES[app] = {feature: status.get(feature, "absent") for feature in GPU_FEATURES}
+        FEATURES[app] = gpu_features(app)
     print(f"viewports: {VIEWPORTS}; renderers: {RENDERERS}; features: {FEATURES}")
     if "editor" in WORKLOADS[WORKLOAD]:
         activated = machine.succeed(
@@ -782,17 +845,18 @@ NETWORK_BYTES = "awk '$1 == \"eth0:\" { print $2 + $10 }' /proc/net/dev"
 
 def focused():
     """The apps whose page has the keyboard, by name."""
-    apps = {
-        "slack": slack_clients,
-        "browser": lambda: [t for t in browser_pages() if evaluate(t, "document.visibilityState") == "visible"],
-        "editor": lambda: pages(DESKTOP["editorDevtoolsPort"], lambda url: "workbench" in url),
-    }
-    return [app for app in WORKLOADS[WORKLOAD] if any(evaluate(t, "document.hasFocus()") for t in apps[app]()[:1])]
+    return [
+        app
+        for app in WORKLOADS[WORKLOAD]
+        if (target := app_page(app)) is not None and evaluate(target, "document.hasFocus()")
+    ]
 
 
 def measure():
     gpu_start = gpu_busy() if DESKTOP["gpu"] else None
     FOCUS["before"] = focused()
+    alive = survivors()
+    print(f"before the window, running: {alive}")
     network = int(machine.succeed(NETWORK_BYTES))
     start, before = time.monotonic(), thread_ticks()
     samples = [sample()]
@@ -803,6 +867,7 @@ def measure():
     MEASURED["networkMib"] = round((int(machine.succeed(NETWORK_BYTES)) - network) / 2**20, 1)
     FOCUS["after"] = focused()
     print(f"focus: {FOCUS}")
+    still_running(alive)
     if gpu_start is not None:
         MEASURED["gpuBusyPercent"] = gpu_busy_average(gpu_start, qemu_pid())
     return samples, threads
@@ -941,10 +1006,20 @@ try:
             "engineBuild": DESKTOP["engineBuild"],
             "extensions": EXTENSIONS,
             "extensionFailures": EXTENSION_FAILURES,
+            # The guest's clock source: each clock read's cost depends on it.
+            "clocksource": machine.succeed(
+                "cat /sys/devices/system/clocksource/clocksource0/current_clocksource"
+            ).strip(),
+            # The editor's processes, by program and Chromium type or bun
+            # script: its extension host and any helper an extension started.
+            "editorProcesses": machine.succeed(EDITOR_PROCESSES).splitlines()
+            if "editor" in WORKLOADS[WORKLOAD]
+            else [],
             "focus": FOCUS,
             # Which attempt of the workflow's run: results from two attempts
             # aren't one night's comparison.
             **({"attempt": int(os.environ["GITHUB_RUN_ATTEMPT"])} if "GITHUB_RUN_ATTEMPT" in os.environ else {}),
+            **({"workflowRun": int(os.environ["GITHUB_RUN_ID"])} if "GITHUB_RUN_ID" in os.environ else {}),
             "finishedAt": machine.succeed("date -u +%Y-%m-%dT%H:%M:%SZ").strip(),
             "outputs": OUTPUTS,
             "renderers": RENDERERS,

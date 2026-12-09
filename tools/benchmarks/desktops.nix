@@ -351,8 +351,13 @@ let
     text = ''
       hyprctl --instance 0 eval 'local windows = {}; for _, w in ipairs(hl.get_windows()) do if w.mapped and not w.hidden then table.insert(windows, w) end end; local width = math.floor(1920 / #windows); for i, w in ipairs(windows) do hl.dispatch(hl.dsp.window.float({ action = "enable", window = w })); hl.dispatch(hl.dsp.window.resize({ x = width, y = 1080, window = w })); hl.dispatch(hl.dsp.window.move({ x = (i - 1) * width, y = 0, window = w })) end' >&2
       sleep 2
-      hyprctl --instance 0 clients -j |
-        jq -c '[.[] | select(.mapped and (.hidden | not)) | [.at[0], .at[1], .size[0], .size[1]]]'
+      clients=$(hyprctl --instance 0 clients -j)
+      # The Lua said nothing back if it failed: every window must be floated.
+      if ! jq -e '[.[] | select(.mapped and (.hidden | not)) | .floating] | all' <<<"$clients" >/dev/null; then
+        echo "Hyprland didn't float every window: $clients" >&2
+        exit 1
+      fi
+      jq -c '[.[] | select(.mapped and (.hidden | not)) | [.at[0], .at[1], .size[0], .size[1]]]' <<<"$clients"
     '';
   };
 
@@ -789,8 +794,9 @@ let
     # host (VIRTIO_GPU_CMD_CTX_CREATE, 0x200) for each client that draws
     # through virgl, and none for one drawing in software (pixman,
     # llvmpipe), which uses plain buffers. Traced from before the desktop
-    # starts, only that command, so it costs nothing in the window; the run
-    # reads which processes made one (see `drawn_on_card`).
+    # starts, only that command kept, so it costs little in the window; the run
+    # reads which processes made one (see `drawn_on_card`). The tracepoint's
+    # filter runs on every virtio-gpu command, the same on every GPU VM.
     systemd.services.bench-gpu-contexts = lib.mkIf gpu {
       wantedBy = [ "multi-user.target" ];
       before = [ "getty@tty1.service" "display-manager.service" ];
@@ -836,6 +842,9 @@ let
       console
       evaluate
       pkgs.curl
+      # `ss`: which process holds each DevTools port, before and after the
+      # window.
+      pkgs.iproute2
       # Reads the kernel's stamp of each key press, for the key lag.
       pkgs.evtest
       # The outputs' modes and refresh rates, in the log.

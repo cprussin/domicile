@@ -203,8 +203,11 @@ still differs, and which way it leans:
   the summary say the results aren't to publish. What that can't see: the
   host's `crashReporter.start()` starts no crash handler, where stock
   Electron starts `chrome_crashpad_handler` (counted on the others, under
-  Biggest programs), and an app's own native modules run under Bun, where
-  a failure the app catches and moves past leaves no line.
+  Biggest programs), and an error any of the host's stand-ins throws, or an
+  app's own native module raises under Bun, that the app catches and moves
+  past leaves no line. The summary lists the editor's processes on each
+  desktop (its extension host and any helper an extension started), so a
+  helper missing on one shows.
 - **Engine builds**, leaning toward Domicile: its engine is its official
   build, optimized with PGO as Chrome ships (a GPU run refuses the checked
   build, as the pin files name it: `engineBuild` in desktops.nix), while
@@ -237,7 +240,8 @@ still differs, and which way it leans:
   SCHED_RR), and stock Chromium and Electron ask for the same nice raises,
   which the limits now grant them too. The desktops' own grants stay: KWin
   holds `cap_sys_nice`, Hyprland asks rtkit for SCHED_RR, GNOME turns rtkit
-  on.
+  on. rtkit runs only where a desktop's NixOS module turns it on (Domicile,
+  Hyprland, GNOME), not on sway's or Plasma's VMs.
 - **Layout**: sway and manganese tile the apps into equal columns; GNOME,
   Plasma and Hyprland have the run lay them out in equal columns (Hyprland's
   default dwindle layout would give the first half the screen, so the run
@@ -248,22 +252,33 @@ still differs, and which way it leans:
   the summary tables each page's size and pixel ratio, and calls the
   results not ones to publish if any page's area is more than 15% from
   Domicile's, if the pixel ratios differ, or if different apps had the
-  keyboard on different desktops. GNOME's and Plasma's apps open at their
-  own sizes, overlapping, and are laid out after they open, so their launch
-  times are taken at other sizes than on the tiling desktops.
+  keyboard on different desktops, or if the desktops drove different output
+  modes. The summary also lists every page's area against Domicile's,
+  signed, and says in bold when Domicile's are smaller than all the
+  others'. Only sway opens each app at its final size: GNOME's and Plasma's
+  open at their own sizes, overlapping, Hyprland's in its dwindle layout,
+  and all three are laid out after they open; on Domicile each window opens
+  as a tab of the focused group (GitHub over Slack, the editor over the
+  browser) before the run splits it out. So launch times are taken at
+  other sizes than the window's.
 - **GNOME's overview** opens at login; the run closes it, as a user's first
   click would, and waits until it's gone. GNOME's top bar shows an icon for
   the unsafe mode the run needs.
 - **Drawing on the card**: on a GPU run, every app's page must draw WebGL on
   the GPU, not in software (SwiftShader, llvmpipe), or the run fails; each
   app's browser's GPU compositing, rasterization, WebGL and canvas must be
-  on the card, and so must the desktop itself, at rest too: virtio-gpu
-  makes a 3D context on the host for each client that draws through virgl
-  and none for one in software (pixman, llvmpipe), so the VM traces that
-  from boot and the run records whether the compositor (on Domicile, the
-  engine's GPU process, which composites the desktop) made one. Anything
-  off the card makes the results not ones to publish; the summary tables
-  what each drew with.
+  on the card. For the desktop itself, at rest too, the VM traces from boot
+  which processes make a 3D context on the host card (virtio-gpu's
+  `CTX_CREATE`), and the run records whether the compositor (on Domicile,
+  the engine's GPU process, which composites the desktop) made one. A
+  compositor drawing with plain buffers in software (wlroots' pixman,
+  Mesa's kms_swrast) makes none, so that fallback is caught. It is evidence,
+  not proof: a process that loads Mesa's virgl driver for its buffers but
+  draws in software would still make one. For Domicile the GPU-feature
+  check above covers that; for the other compositors it isn't checked
+  further, which would make them slower, not faster. Anything found off
+  the card makes the results not ones to publish; the summary tables what
+  each drew with.
 - **The VM's own settings**: NixOS's test VM forwards the journal to a slow
   serial console, which would charge the desktops that log their session to
   the journal (GNOME, Plasma) more than those that log to a file; it's off.
@@ -274,13 +289,18 @@ still differs, and which way it leans:
   Electron host (Bun), which `domicile open --electron` runs. Slack's
   Electron host is started by the desktop when `domicile open` hands it
   the sign-in link, so it runs in a scope of its own (`app-domicile-*.scope`),
-  as every app the desktop starts does. sway's and Hyprland's own processes stay in the
+  as every app the desktop starts does. Leaning toward Domicile: its engine,
+  which renders every app's pages, runs in the tty login's session scope,
+  outside user@1000.service, so under full CPU load (launches) its
+  renderers get that scope's share apart from the apps' scopes, where
+  elsewhere each app's renderers share their app's scope. sway's and Hyprland's own processes stay in the
   session's scope, beside the user's manager, so under full CPU load their
   apps get a share apart from them, which a real launch from their session
-  wouldn't. The guest
-  clock is the test VM's `acpi_pm`, the same on every desktop: each clock
-  read costs a trip to QEMU, more than on real hardware, so a program that
-  reads the clock more often pays more for it here than it would there.
+  wouldn't. Each run records the guest's clock source (`clocksource`), and
+  results whose runs differ in it aren't ones to publish; where it is one
+  QEMU emulates (`acpi_pm`, `hpet`), each clock read costs a trip to QEMU,
+  more than on real hardware, so a program that reads the clock more often
+  pays more for it here than it would there.
   timesyncd is off, so no clock change falls between the two ends of a
   launch or key timing. Each stock app is started through `runuser`, whose
   root process stays up while the app runs: three on the other desktops,
@@ -289,6 +309,22 @@ still differs, and which way it leans:
   the accessibility bus, as a Domicile install does; GNOME and Plasma bring
   their own (NetworkManager, GNOME Software and others), each as its NixOS
   module does. Those count as each desktop's cost.
+- **One network stack on Domicile**: Slack, the browser and the editor share
+  the engine's network service there, its DNS cache, connection pools and
+  HTTP/2 connection reuse; elsewhere each app has its own. That can lower
+  Domicile's network traffic and launch times a little, and is the design
+  being measured.
+- **Logging**: Domicile's engine logs errors only
+  (`--enable-logging=stderr --log-level=2`), its compositor errors only, and
+  its Electron host warnings and errors; stock Chromium, Slack and VSCodium
+  log at their own defaults. Each writes to its own file under /tmp. That
+  leans slightly toward Domicile in CPU and disk writes.
+- **After the window** the run checks that every app's page is still loaded
+  and on screen, that the processes holding each DevTools port, every GPU
+  process, the desktop's drawers and bun all have the same PIDs as before
+  it, and on a GPU run that each app's browser draws with what it did
+  before. Anything else fails the run, so a crash in the window can't leave
+  less work measured.
 - **DevTools**: the run reads pages over DevTools, one server in Domicile's
   engine and one in each of Chromium, Slack and VSCodium elsewhere. On a GPU
   run it starts and drops a WebGL context in each app's page once before
@@ -320,7 +356,10 @@ still differs, and which way it leans:
   A failed boot never leaves an earlier result behind. The sites are live, so
   network conditions still vary between runs. On
   GitHub each desktop runs on its own runner: the summary tables each
-  group's CPU and says so in bold when they differ.
+  group's CPU and calls results from different CPUs not ones to publish.
+  Steal, the CPU the host took for its other work, is tabled, and a group
+  whose median steal is over 5% of a core makes the results not ones to
+  publish.
 - **Retries**: when Slack opens no client page within 90 seconds of its
   sign-in link (it can lose the link to its first-run screen), the run gives
   it a new link, but that launch isn't timed: the summary lists the retry,

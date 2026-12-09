@@ -563,6 +563,58 @@ describe("Electron host warnings", () => {
     expect(markdown(rows)).toContain("browser 900x1000 @1.25x");
   });
 
+  test("calls differing hosts, clocks and own-run setups unpublishable", () => {
+    const rows = summarize([
+      {
+        ...run("sway", "rest", 4096),
+        clocksource: "kvm-clock",
+        cpu: "EPYC",
+        outputs: ["1920x1080 @ 60 Hz"],
+        workflowRun: 7,
+      },
+      {
+        ...run("sway", "rest", 4096),
+        clocksource: "kvm-clock",
+        cpu: "EPYC",
+        outputs: ["1920x1080 @ 75 Hz"],
+        run: 2,
+        workflowRun: 7,
+      },
+      {
+        ...run("gnome", "rest", 4096),
+        clocksource: "acpi_pm",
+        cpu: "Xeon",
+        outputs: ["1920x1080 @ 75 Hz"],
+        workflowRun: 8,
+      },
+    ]);
+    const reasons = unpublishable(rows).join("\n");
+    expect(reasons).toContain("2 workflow runs");
+    expect(reasons).toContain("2 different CPUs");
+    expect(reasons).toContain("different clock sources");
+    expect(reasons).toContain("sway rest: outputs");
+    expect(reasons).toContain("different output modes");
+  });
+
+  test("tables page areas against Domicile's, signed", () => {
+    const table = markdown(
+      summarize([
+        {
+          ...run("domicile", "chat-and-web", 4096),
+          viewports: { browser: [600, 1000, 1] },
+        },
+        {
+          ...run("sway", "chat-and-web", 4096),
+          viewports: { browser: [630, 1000, 1] },
+        },
+      ]),
+    );
+    expect(table).toContain("- sway, chat-and-web, browser: 5%");
+    expect(table).toContain(
+      "**Domicile's pages are smaller than every other desktop's",
+    );
+  });
+
   test("calls a retried Slack launch unpublishable", () => {
     const rows = summarize([
       { ...run("sway", "chat-and-web", 4096), retried: ["slack"] },
