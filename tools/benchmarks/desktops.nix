@@ -606,7 +606,7 @@ let
   };
 
   # What every desktop's apps are run with when Domicile isn't the desktop.
-  ownApps = {
+  ownApps = let apps = {
     # Each app gets its own profile: Slack refuses to launch with
     # --remote-debugging-port on its default profile, and Chromium-based apps
     # are moving the same way, so none of them rely on the default.
@@ -641,6 +641,14 @@ let
     # The other desktops show every window they open, so there's nothing to
     # arrange.
     split = null;
+  }; in apps // {
+    # Every flag each app is given, by its DevTools port: the run fails if
+    # the process holding the port wasn't started with all of them.
+    flags = let given = lib.filter (lib.hasPrefix "-"); in {
+      "9222" = given (lib.head apps.browser);
+      "9223" = given apps.slack;
+      "9224" = given apps.editor;
+    };
   };
 
   ttyLogin = command: {
@@ -686,6 +694,9 @@ let
         # browser's pages and the editor each get a group, side by side.
         editorDevtoolsPort = 9222;
         split = [ "domicile" "send-shell" "split" "h" ];
+        # The engine holds every app's DevTools port; its flags, from
+        # DOMICILE_ENGINE_ARGS below. The run fails without them.
+        flags."9222" = [ "--remote-debugging-port=9222" "--disable-field-trial-config" "--disable-component-update" ];
         windows = [ "domicile" "list-windows" "--json" ];
       };
       screenshot = [ "domicile" "screenshot" ];

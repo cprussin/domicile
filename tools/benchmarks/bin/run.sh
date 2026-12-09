@@ -44,7 +44,10 @@ if [ -n "${BENCH_RENDER_NODE:-}" ]; then
   # the session, never with QEMU's screendump, and its QEMU skips the
   # whole-frame readback egl-headless would do on every flush (see
   # qemu-no-headless-readback.patch).
-  gpu_env=(DISPLAY=none "QEMU_OPTS=-display egl-headless,rendernode=$BENCH_RENDER_NODE")
+  # No NVIDIA shader disk cache: virgl compiles each desktop's shaders
+  # through the host's driver, and a cache kept in the runner's home across
+  # runs and nights would spare later runs that work but not the first.
+  gpu_env=(DISPLAY=none __GL_SHADER_DISK_CACHE=0 "QEMU_OPTS=-display egl-headless,rendernode=$BENCH_RENDER_NODE")
 fi
 
 # A failed run is reported at the end, so the other runs still measure.

@@ -2,6 +2,7 @@
 # workload's apps, let them settle, then sample memory and CPU over a window.
 # desktops.nix fills in `DESKTOP`; the rest comes from the environment
 # run.sh sets. See tools/benchmarks/README.md.
+import base64
 import datetime as dt
 import json
 import os
@@ -502,7 +503,7 @@ def screenshot(name):
     # A tool that hangs fails the boot now, not at the driver's timeout.
     machine.succeed(f"timeout 60 {session_command(scope + DESKTOP['screenshot'] + [path])} 2>&1")
     machine.copy_from_machine(path)
-    machine.sleep(2)
+    machine.sleep(dt.timedelta(seconds=2))
     left = machine.succeed(
         session_command(
             [
@@ -638,7 +639,7 @@ def smoothness():
         [front] = [target for target in browser_pages() if evaluate(target, "document.visibilityState") == "visible"]
         machine.succeed(f"bench-eval {shlex.quote(front['webSocketDebuggerUrl'])} --front")
         machine.succeed(session_command(DESKTOP["focusBrowser"]))
-        machine.sleep(1)
+        machine.sleep(dt.timedelta(seconds=1))
     states = [
         (target, evaluate(target, "[document.visibilityState, document.hasFocus()]"))
         for target in browser_pages()
@@ -676,11 +677,11 @@ def smoothness():
         " /proc/bus/input/devices) && test -n \"$device\""
         " && (stdbuf -oL evtest /dev/input/$device >/tmp/keys.log 2>&1 &)"
     )
-    machine.sleep(1)
+    machine.sleep(dt.timedelta(seconds=1))
     for key in KEYS:
         machine.send_key(key)
         time.sleep(0.3)
-    machine.sleep(1)
+    machine.sleep(dt.timedelta(seconds=1))
     machine.succeed("pkill -x evtest")
     presses = key_presses(machine.succeed("cat /tmp/keys.log"))
     if sorted(presses) != sorted(KEYS):
@@ -719,7 +720,7 @@ WEBGL_RENDERER = """(() => {
 HOST_WARNINGS = (
     "{ cat /tmp/desktop.log /tmp/editor.log /tmp/slack*.log /tmp/browser-*.log;"
     " journalctl -b -p warning -o cat; } 2>/dev/null"
-    " | grep -aE 'electron-host:|preload.* did not compile'"
+    " | grep -aE 'electron-host:|preload.* did not compile|preload stopped before'"
     " | sed 's,magic-login/[^ ]*,magic-login/…,' | cut -c1-300 | sort -u | head -50 || true"
 )
 
@@ -778,6 +779,50 @@ def gpu_features(port):
     return {feature: status.get(feature, "absent") for feature in GPU_FEATURES}
 
 
+def devtools_ports():
+    """The DevTools ports this workload's apps answer on, and on Domicile
+    its engine's, which holds the shell and every page, at rest too."""
+    ports = {DESKTOP[f"{app}DevtoolsPort"] for app in WORKLOADS[WORKLOAD]}
+    if DESKTOP["engineBuild"] is not None:
+        ports.add(DESKTOP["browserDevtoolsPort"])
+    return ports
+
+
+def port_holders(port):
+    """The processes listening on `port`."""
+    listening = machine.succeed(f"ss -Hltnp 'sport = :{port}' || true")
+    return sorted(set(re.findall(r"pid=(\d+)", listening)))
+
+
+def command_line(pid):
+    """Process `pid`'s whole command line, an argument each, uncut, Slack's
+    sign-in link masked."""
+    raw = base64.b64decode(machine.succeed(f"base64 -w0 /proc/{pid}/cmdline"))
+    args = raw.decode(errors="replace").rstrip("\0").split("\0")
+    return [re.sub(r"magic-login/\S*", "magic-login/…", arg) for arg in args]
+
+
+def command_lines():
+    """What each app ran with, as it ran: each DevTools port's holder's whole
+    command line (Chromium's, Slack's and VSCodium's main process; Domicile's
+    engine), and Domicile's Electron hosts'. Raises if a holder lacks a flag
+    the desktop gives it (`flags`), as a flag lost in a wrapper would leave
+    that app doing other work than the README says."""
+    found: dict[str, list[list[str]]] = {}
+    for port in sorted(devtools_ports()):
+        lines = [command_line(pid) for pid in port_holders(port)]
+        missing = [
+            flag for flag in DESKTOP["flags"].get(str(port), []) if not any(flag in line for line in lines)
+        ]
+        if missing:
+            raise RuntimeError(f"what holds DevTools port {port} runs without {missing}: {lines}")
+        found[f"DevTools {port}"] = lines
+    hosts = machine.execute("pgrep -u alice -f 'app-runtimes/electron/src/main\\.ts'")[1].split()
+    if hosts:
+        found["Electron hosts"] = [command_line(pid) for pid in sorted(hosts)]
+    return found
+
+
 def survivors():
     """The processes that must live through the window, by role: each
     DevTools port's browser (Chromium's, Slack's, VSCodium's main process;
@@ -786,13 +831,8 @@ def survivors():
     its compositor. A crash in the window would
     otherwise leave less work measured."""
     roles: dict[str, list[str]] = {}
-    ports = {DESKTOP[f"{app}DevtoolsPort"] for app in WORKLOADS[WORKLOAD]}
-    if DESKTOP["engineBuild"] is not None:
-        # Domicile's engine: it holds the shell and every page, at rest too.
-        ports.add(DESKTOP["browserDevtoolsPort"])
-    for port in sorted(ports):
-        listening = machine.succeed(f"ss -Hltnp 'sport = :{port}' || true")
-        roles[f"DevTools {port}"] = sorted(set(re.findall(r"pid=(\d+)", listening)))
+    for port in sorted(devtools_ports()):
+        roles[f"DevTools {port}"] = port_holders(port)
     patterns = [
         ("GPU processes", "--type=gpu-process"),
         # The apps' Node side: Electron's Node services elsewhere (VSCodium's
@@ -1077,14 +1117,14 @@ def measure():
     # Each reader connected and enabled before the window, so their start
     # isn't in it.
     for reader in readers.values():
-        machine.wait_until_succeeds(f"test -e /tmp/work-stop-ready-{reader}", timeout=60)
+        machine.wait_until_succeeds(f"test -e /tmp/work-stop-ready-{reader}", timeout=dt.timedelta(seconds=60))
     gpu_start = gpu_busy() if DESKTOP["gpu"] else None
     network = int(machine.succeed(NETWORK_BYTES))
     uptime = float(machine.succeed("cut -d' ' -f1 /proc/uptime"))
     harness_usec = int(machine.succeed(f"awk '$1 == \"usage_usec\" {{ print $2 }}' {harness}/cpu.stat"))
     samples = [sample()]
     for _ in range(WINDOW_SECONDS // INTERVAL_SECONDS):
-        machine.sleep(INTERVAL_SECONDS)
+        machine.sleep(dt.timedelta(seconds=INTERVAL_SECONDS))
         samples.append(sample())
     received = int(machine.succeed(NETWORK_BYTES)) - network
     elapsed = float(machine.succeed("cut -d' ' -f1 /proc/uptime")) - uptime
@@ -1112,7 +1152,7 @@ def measure():
     seconds = time.monotonic() - start
     threads = busiest(before, thread_ticks(), seconds)
     for app, reader in readers.items():
-        machine.wait_until_succeeds(f"! kill -0 {reader} 2>/dev/null", timeout=60)
+        machine.wait_until_succeeds(f"! kill -0 {reader} 2>/dev/null", timeout=dt.timedelta(seconds=60))
         work = machine.succeed(f"cat /tmp/work-{app}.json")
         if not work.strip():
             raise RuntimeError(f"{app}'s page's work wasn't read: {machine.succeed(f'cat /tmp/work-{app}.err')}")
@@ -1163,9 +1203,9 @@ def overview_trace():
         shell("workspace", str(workspace))
         for page in (2 * workspace - 2, 2 * workspace - 1):
             machine.succeed(session_command(["domicile", "open", f"file:///tmp/pages/{page}.html"]))
-            machine.sleep(3)
+            machine.sleep(dt.timedelta(seconds=3))
     shell("workspace", "1")
-    machine.sleep(30)
+    machine.sleep(dt.timedelta(seconds=30))
     print(machine.succeed(session_command(["domicile", "list-windows"])))
     print(shell("get-workspaces"))
     # It waits 31 s for the engine's processes to attach, then records.
@@ -1189,14 +1229,14 @@ def overview_trace():
             f"bench-eval {address} --profile 14 >/tmp/shell.cpuprofile 2>/tmp/profile.log"
             " & echo $! >/tmp/profile.pid"
         )
-    machine.sleep(3)
+    machine.sleep(dt.timedelta(seconds=3))
     actions = []
     started = time.monotonic()
     for _ in range(OVERVIEW_CYCLES):
         for action in ("show", "hide"):
             actions.append({"action": action, "seconds": round(time.monotonic() - started, 3)})
             shell("overview", action)
-            machine.sleep(3)
+            machine.sleep(dt.timedelta(seconds=3))
     machine.wait_until_succeeds("! kill -0 $(cat /tmp/trace.pid)", timeout=dt.timedelta(seconds=recording + 60))
     print(machine.succeed("cat /tmp/trace.log; ls -la /tmp/overview.pftrace"))
     machine.copy_from_machine("/tmp/overview.pftrace")
@@ -1206,7 +1246,7 @@ def overview_trace():
         machine.copy_from_machine("/tmp/shell.cpuprofile")
     # Proof of what it drew: the overview open, after the trace.
     shell("overview", "show")
-    machine.sleep(3)
+    machine.sleep(dt.timedelta(seconds=3))
     screenshot(f"{DESKTOP['name']}-{WORKLOAD}-{RUN}-open")
     shell("overview", "hide")
     with open(RESULT.replace(".run.json", ".overview.json"), "w") as file:
@@ -1221,7 +1261,7 @@ machine.start()
 try:
     the_desktop_is_up()
     up_ticks()
-    machine.sleep(SETTLE_SECONDS)
+    machine.sleep(dt.timedelta(seconds=SETTLE_SECONDS))
     if WORKLOAD == "overview":
         overview_trace()
     else:
@@ -1231,7 +1271,7 @@ try:
             # Side by side, as the tiling desktops lay them out.
             arrange()
         if WORKLOADS[WORKLOAD]:
-            machine.sleep(SETTLE_SECONDS)
+            machine.sleep(dt.timedelta(seconds=SETTLE_SECONDS))
         if WORKLOAD == "chat-and-web":
             # Before the window, so its work isn't measured.
             timed_step("smoothness and keys", smoothness)
@@ -1251,10 +1291,12 @@ try:
         if DESKTOP["split"] is not None:
             # Proof of the layout: each group and the windows in it.
             print(machine.succeed(session_command(["domicile", "send-shell", "get-tree"])))
+        # Before the window: a run whose apps lost a flag stops here.
+        command_lines_now = command_lines()
         screenshot(f"{DESKTOP['name']}-{WORKLOAD}-{RUN}")
         # Let the screenshot's own work finish before measuring: on Plasma
         # it's Spectacle, a whole app.
-        machine.sleep(SCREENSHOT_SETTLE_SECONDS)
+        machine.sleep(dt.timedelta(seconds=SCREENSHOT_SETTLE_SECONDS))
         samples, threads = measure()
         # The biggest programs as the window ended, before the end
         # screenshot's own work.
@@ -1321,6 +1363,8 @@ try:
             "measures": MEASURED,
             **({"hostTicksPerSecond": os.sysconf("SC_CLK_TCK")} if DESKTOP["gpu"] else {}),
             "processes": machine.succeed(PROCESSES),
+            # Every app's flags as it ran, which `processes` cuts short.
+            "commandLines": command_lines_now,
             "run": RUN,
             "samples": samples,
             "threads": threads,

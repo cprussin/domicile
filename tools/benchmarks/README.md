@@ -85,7 +85,9 @@ editor side by side. The log prints the resulting `get-tree`.
   then on every workload a screenshot and 30 seconds for its work to end.
 - Every 10 seconds for 5 minutes the VM records memory in use
   (`MemTotal - MemAvailable`), the PSS of every process and of the user's,
-  CPU ticks and the load average. Over the same window it records each
+  CPU ticks and the load average. Over about the same window (it starts a
+  moment before the first sample, as the page-work readers start, and ends
+  a moment after the last, after the GPU and network reads) it records each
   thread's CPU, so a run's `threads` names the 25 busiest (program,
   Chromium's process type, thread) as a percentage of one core. Each
   process's exited children (`(exited children)`) and the kernel's interrupts
@@ -235,13 +237,21 @@ still differs, and which way it leans:
   (`platform/core/launch/src/spawn.rs`), which only the field-trial testing
   config turns on, so it is off in stock Chromium too. Elsewhere
   the run adds `--password-store=basic`, a profile directory of its own and
-  a DevTools port to Chromium, Slack and VSCodium, and nixpkgs' wrappers add
+  a DevTools port to Chromium, Slack and VSCodium, `--no-first-run` and
+  `--no-default-browser-check` to Chromium, and `-s` to Slack (as nixpkgs'
+  `slack.desktop` gives it, which is what Domicile's `domicile open` of
+  the link runs, so Slack gets it everywhere), and nixpkgs' wrappers add
   their Wayland flags, among them the Wayland input method
   (`--enable-wayland-ime`, and text-input v3 for VSCodium), and GNOME's
   module turns IBus on; no text field has the keyboard in the window, so
   that should cost little, and it is the other desktops' to pay. On Domicile, the engine has its own flags
   (`platform/core/launch/src/spawn.rs`), with a DevTools port added, and
-  Slack and VSCodium run in it with none of their own.
+  Slack and VSCodium run in it with none of their own. Each run records,
+  before its window, the whole command line of what holds each DevTools
+  port (Chromium's, Slack's and VSCodium's main process; Domicile's engine)
+  and of Domicile's Electron hosts (`commandLines` in its JSON), and fails
+  if one lacks a flag the run gives it, so a flag a wrapper dropped can't
+  pass unseen.
 - **The apps' runtime**: on Domicile, Slack's and VSCodium's main process,
   extension host and other Node processes run on Bun (JavaScriptCore), not
   on Electron's Node (V8). The run checks the editor did the same work on
@@ -498,7 +508,9 @@ still differs, and which way it leans:
   ≠ against Domicile's in the same workload only when both stand on 5 runs
   or more, their ranges don't meet, and their medians are further apart
   than the wider of the two ranges (more than the measure's own
-  run-to-run spread). Every other cell is marked ≈, no difference called,
+  run-to-run spread) and by more than 1% of the larger median; in tables
+  of the whole VM, the gap must also be bigger than the harness's own
+  difference in the harness's own cost (below). Every other cell is marked ≈, no difference called,
   whichever median is lower. With n runs each, two alike desktops' ranges
   miss each other 2 / C(2n, n) of the time: 1 in 10 at 3 runs (so 3 runs
   can never show a difference), 1 in 126 at 5. With dozens of cells a gap
@@ -578,7 +590,10 @@ whole frame and reads it back into a 2D surface (QEMU's
 count, in QEMU's CPU and the card's time, how often a desktop flushes (a
 clock ticking each second) rather than what it draws. Nothing reads that
 surface (screenshots are taken in the guest), so the GPU runs' QEMU is
-patched to skip the copy (`qemu-no-headless-readback.patch`). crux's CPU
+patched to skip the copy (`qemu-no-headless-readback.patch`). virgl
+compiles each desktop's shaders through the host's NVIDIA driver, whose
+shader disk cache is off for the VM (`__GL_SHADER_DISK_CACHE=0`), so no
+run starts with shaders an earlier run or night compiled. crux's CPU
 governor and clock speed, and the NVIDIA card's clocks and power state
 (which scale its busy share), over each window aren't recorded: run-to-run
 noise the ranges hold, which the Williams order spreads over the
