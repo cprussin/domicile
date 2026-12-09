@@ -90,6 +90,14 @@
         "why": "Seals each checked host class (Worker, ShadowRealm, WebSocket, Bun.SQL and the like) before any package runs: its prototype's constructor becomes a function that throws, so an instance can't lead back to the class unchecked. Reads each class's prototype and sets that one member."
       }
     },
+    "exposesHost": {
+      "Reflect.get(globalThis, name)": {
+        "files": {
+          "src/host-globals.ts": 2
+        },
+        "why": "host-globals.ts reads each global run-graph.ts lists by name, whatever it is (process and Bun among them), and hands them to the compartments' endowments (endowments.ts), which check each one a policy names and hand on only those that reach nothing as they are. A compartment never gets one of these objects itself."
+      }
+    },
     "files": {
       "src/defuse.ts": {
         "sha256": "3acf4bf0da863952522df4643a5414820f898ca8bfdab60f09f6a639eec972be",

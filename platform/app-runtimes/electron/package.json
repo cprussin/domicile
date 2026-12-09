@@ -184,6 +184,12 @@
       }
     },
     "exposesHost": {
+      "...Module": {
+        "files": {
+          "src/host-hand-offs.ts": 1
+        },
+        "why": "host-hand-offs.ts hands a copy of Node's module loader, with registerHooks added, to registerModuleHooks (module-hooks.ts), which serves it as domicile:node-module to the app files that import node:module, as Electron's main and utility processes give an app node:module."
+      },
       "default: fs": {
         "files": {
           "src/host-hand-offs.ts": 1

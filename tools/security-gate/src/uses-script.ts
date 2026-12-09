@@ -18,9 +18,10 @@ import {
   NETWORK_BUILTINS,
 } from "../../../platform/core/sandbox/src/builtin-modules.ts";
 
+import { HOST_EXPOSER_CALLERS } from "./host-exposers";
 import { isUncounted } from "./package-of";
 import type { CodeList, Use } from "./use";
-import { COMPUTED, collapsed, isCodeList, namesEnviron } from "./use";
+import { COMPUTED, collapsed, namesEnviron } from "./use";
 
 /** A syntax tree node, as oxc gives it. */
 type Node = {
@@ -391,6 +392,15 @@ const LOADERS = new Set([
 const ALIASED = new Set(["Bun", "module", "process", "require"]);
 /** Members of `module` and `require` that load nothing. */
 const LOADS_NOTHING = new Set(["exports", "resolve"]);
+/** A module record's members that are data, not its `require`. */
+const MODULE_RECORD_DATA = new Set([
+  "filename",
+  "id",
+  "isPreloading",
+  "loaded",
+  "path",
+  "paths",
+]);
 /** What `bun` exports that starts programs or reaches the network. */
 const BUN_PROGRAMS = new Set(["$", "spawn", "spawnSync"]);
 /**
@@ -454,6 +464,44 @@ const LEAVES = /(?:^|\/)node_modules(?:\/|$)|^[^.].*?\/\.\.?(?:\/|$)/u;
  */
 const SCRIPT_PATH =
   /^(?:\.\/)?(?:[\w@+-][\w@+-]*(?:\.[\w@+-]+)*\/)*[\w@+-]+(?:\.[\w@+-]+)*\.[cm]?[jt]sx?$/u;
+/**
+ * A specifier or path as the file it may name, compared without case: no
+ * query or hash, trailing `/`, folder's `index` or script extension, each
+ * taken off until none is left (`host-globals.TS/`).
+ */
+const bareModule = (file: string): string => {
+  const next = file
+    .toLowerCase()
+    .replace(/[?#].*$/su, "")
+    .replace(/\/+$/u, "")
+    .replace(/\/index$/u, "")
+    .replace(/\.[cm]?[jt]sx?$/u, "");
+  return next === file.toLowerCase() ? next : bareModule(next);
+};
+
+/**
+ * The hand-off file (see `HOST_EXPOSER_CALLERS`) `module`, imported from the
+ * file at `path`, may be: one whose last segment names the file, by any
+ * specifier, in any case, with or without an extension, a query or a
+ * folder's index. The gate reads a change as data, with no checkout of it to
+ * resolve against, and a relative path through a workspace's `node_modules`
+ * link, an export, an entry point or a path alias can each reach the file by
+ * another path, so the name decides. An alias that renames it (a tsconfig's
+ * `paths`, any package's `imports`, `exports` or entry points) is held as a
+ * sensitive path.
+ */
+const handOffFile = (path: string, module: string): string | undefined => {
+  const relative = /^\.\.?(?:\/|$)/u.test(module);
+  const target = bareModule(
+    posix.normalize(
+      relative ? posix.join(posix.dirname(path), module) : module,
+    ),
+  );
+  return [...HOST_EXPOSER_CALLERS.keys()].find(
+    (file) => posix.basename(target) === posix.basename(bareModule(file)),
+  );
+};
+
 /**
  * Whether a file at `path`, whose uses count, loads by `module` a file whose
  * uses don't: a test, fixture or example, or the website's. By a relative
@@ -1322,6 +1370,91 @@ export const scriptUses = (
   };
 
   /**
+   * Whether the global object, `node` at `place`, is only listed by its
+   * names (`Object.getOwnPropertyNames(globalThis)`), none of its values.
+   */
+  const listsNamesOnly = (node: Node, place: Place): boolean =>
+    place.parent?.type === "CallExpression" &&
+    place.key === "arguments" &&
+    children(place.parent, "arguments").length === 1 &&
+    unwrap(children(place.parent, "arguments")[0]) === node &&
+    NAME_LISTERS.has(
+      globalNamed(pathOf(unwrap(child(place.parent, "callee"))) ?? []),
+    ) &&
+    global((pathOf(unwrap(child(place.parent, "callee"))) ?? [""])[0] ?? "");
+
+  /**
+   * Whether `node` is the object a writer (`Object.assign`) writes onto, or
+   * bun:test's `spyOn` swaps a member of: Bun's own, which takes no power.
+   */
+  const writtenOnto = (node: Node, place: Place): boolean => {
+    if (
+      place.parent?.type !== "CallExpression" ||
+      place.key !== "arguments" ||
+      unwrap(children(place.parent, "arguments")[0]) !== node
+    ) {
+      return false;
+    }
+    const callee = pathOf(unwrap(child(place.parent, "callee"))) ?? [];
+    const from =
+      callee[0] === undefined || global(callee[0])
+        ? undefined
+        : file.imports.get(callee[0]);
+    const writer = globalNamed(callee);
+    return (
+      // `Object.assign` and `Object.defineProperty` return what they wrote
+      // onto: only a write whose result is dropped hands nothing on.
+      (WRITERS.has(writer) &&
+        (writer.startsWith("Reflect.") ||
+          place.grand?.type === "ExpressionStatement")) ||
+      (from?.source === "bun:test" &&
+        ((callee.length === 1 && from.name === "spyOn") ||
+          (callee.length === 2 &&
+            from.name === "jest" &&
+            callee[1] === "spyOn")))
+    );
+  };
+
+  /**
+   * Whether the global object at `place` is destructured into plain
+   * globals alone, each by its own name: none the host's power, a shared
+   * global another file calls, or the global object again.
+   */
+  const takesPlainGlobals = (place: Place): boolean =>
+    takenNames(place)?.every(isPlainGlobal) === true;
+
+  /**
+   * The globals a pattern takes off the global object at `place`, each by
+   * its own name (`const { fetch } = globalThis`); `undefined` for anything
+   * else, a computed key among them.
+   */
+  const takenNames = (place: Place): string[] | undefined => {
+    const declared =
+      place.parent?.type === "VariableDeclarator" && place.key === "init";
+    const assigned =
+      place.parent?.type === "AssignmentExpression" && place.key === "right";
+    const pattern =
+      declared || assigned
+        ? unwrap(child(place.parent, declared ? "id" : "left"))
+        : undefined;
+    if (pattern?.type !== "ObjectPattern") {
+      return undefined;
+    }
+    const names: string[] = [];
+    for (const property of children(pattern, "properties")) {
+      const name =
+        property?.type === "Property" && property.computed !== true
+          ? keyName(property)
+          : undefined;
+      if (name === undefined) {
+        return undefined;
+      }
+      names.push(name);
+    }
+    return names;
+  };
+
+  /**
    * Uses of handing `name`, one of `ALIASED`, on whole, where a reader can't
    * follow what is done with it: all it could reach.
    */
@@ -1340,12 +1473,176 @@ export const scriptUses = (
         { at, entry: COMPUTED, key: "env" },
         { at, entry, key: "exposesHost" },
       );
+    } else if (name === "module" || name === "require") {
+      // The loader itself, handed to code that can load anything with it.
+      uses.push(
+        { at, entry, key: "loadsCode" },
+        { at, entry, key: "exposesHost" },
+      );
     } else {
+      uses.push({ at, entry, key: "exposesHost" });
+    }
+  };
+
+  /**
+   * Whether what sits at `place` is handed on: anything but called, built
+   * with `new`, a member read off it or asked its type.
+   */
+  const passedOn = (place: Place): boolean =>
+    !(
+      (place.parent?.type === "CallExpression" ||
+        place.parent?.type === "NewExpression") &&
+      place.key === "callee"
+    ) &&
+    !(place.parent?.type === "MemberExpression" && place.key === "object") &&
+    !(
+      place.parent?.type === "TaggedTemplateExpression" && place.key === "tag"
+    ) &&
+    !onlyTypeOf(place) &&
+    !onlyCompared(place) &&
+    place.parent?.type !== "ExpressionStatement";
+
+  /** A loader handed on: what it loads, and the host power it is. */
+  const loaderHandedOn = (node: Node, place: Place, entry: string) => {
+    uses.push({ at: node.start, entry, key: "loadsCode" });
+    if (passedOn(place)) {
+      uses.push({ at: node.start, entry, key: "exposesHost" });
+    }
+  };
+
+  /**
+   * Whether `node` is a loader the member rule counts where it is read: a
+   * member of the global `module` or `require` other than one that loads
+   * nothing (`module.constructor`, `require.main`), or `import.meta.require`.
+   */
+  const isHostLoaderMember = (node: Node | undefined): boolean => {
+    const bare = unwrap(node);
+    if (bare?.type !== "MemberExpression") {
+      return false;
+    }
+    const object = unwrap(child(bare, "object"));
+    const name = memberName(bare);
+    if (object?.type === "MetaProperty") {
+      return name === "require";
+    }
+    const path = pathOf(object) ?? [];
+    const named = globalNamed(path);
+    return (
+      (named === "module" || named === "require") &&
+      isGlobal(object, path, named) &&
+      !LOADS_NOTHING.has(name ?? "")
+    );
+  };
+
+  /**
+   * Whether `node` is `node:module` or one of its loaders, by any way the
+   * reader follows: an import of it or of a loader it exports (not
+   * `builtinModules` and the like), a `require` or awaited `import()` of it,
+   * a member of those (`M.createRequire`, `M["_load"]`,
+   * `Module.prototype.require`), what `createRequire` or `new Module` makes,
+   * or a local name bound to any of these, also by destructuring.
+   */
+  const isLoader = (
+    node: Node | undefined,
+    following: ReadonlySet<string> = new Set(),
+  ): boolean => {
+    const bare = unwrap(node);
+    switch (bare?.type) {
+      case "Identifier": {
+        const name = nameOf(bare);
+        const from = file.imports.get(name);
+        if (from !== undefined) {
+          return NODE_MODULE.has(from.source) && !MODULE_DATA.has(from.name);
+        } else if (
+          !isLocal(bare) ||
+          following.has(name) ||
+          following.size > 7
+        ) {
+          return false;
+        }
+        const key = file.takenAs(name);
+        return (
+          !MODULE_DATA.has(key ?? "") &&
+          file
+            .sourcesOf(name)
+            .some((value) => isLoader(value, new Set([...following, name])))
+        );
+      }
+      case "MemberExpression": {
+        // `require.main.require`, `module.constructor._load`: a loader
+        // reached through members, from the global one's own.
+        const name = memberName(bare);
+        const object = child(bare, "object");
+        return (
+          !MODULE_DATA.has(name ?? "") &&
+          !LOADS_NOTHING.has(name ?? "") &&
+          !MODULE_RECORD_DATA.has(name ?? "") &&
+          (isLoader(object, following) || isHostLoaderMember(object))
+        );
+      }
+      case "CallExpression": {
+        if (loadsBuiltIn(bare)) {
+          return NODE_MODULE.has(
+            stringOf(children(bare, "arguments")[0]) ?? "",
+          );
+        }
+        // `createRequire(u)`, `M.createRequire(u)`: a `require`;
+        // `require.bind(null)`: the loader, bound.
+        const callee = unwrap(child(bare, "callee"));
+        const object = unwrap(child(callee, "object"));
+        if (memberName(callee ?? bare) === "bind") {
+          return (
+            isLoader(object, following) ||
+            isHostLoaderMember(object) ||
+            (object?.type === "Identifier" &&
+              nameOf(object) === "require" &&
+              isGlobal(object, ["require"], "require"))
+          );
+        }
+        return (
+          (memberName(callee ?? bare) === "createRequire" ||
+            (callee?.type === "Identifier" &&
+              file.imports.get(nameOf(callee))?.name === "createRequire")) &&
+          isLoader(callee, following)
+        );
+      }
+      case "NewExpression":
+        // `new Module(id)`: a module with its own `require`.
+        return isLoader(child(bare, "callee"), following);
+      case "AwaitExpression":
+        return isLoader(child(bare, "argument"), following);
+      case "ImportExpression":
+        return NODE_MODULE.has(stringOf(child(bare, "source")) ?? "");
+      default:
+        return false;
+    }
+  };
+
+  /**
+   * `node:module` or a loader of it, handed on (`f(M.createRequire)`,
+   * `f(createRequire(u))`): the host's loader, to code the reader can't
+   * follow. A name bound to one is counted where it is handed on, unless the
+   * binding is exported.
+   */
+  const loaderValueHandedOn = (node: Node, place: Place) => {
+    if (
+      node.type === "Identifier" &&
+      (file.imports.has(nameOf(node)) || !isLocal(node) || !isReference(place))
+    ) {
+      // An import is counted where it is read; a global isn't one.
+      return;
+    }
+    const bound =
+      place.parent?.type === "VariableDeclarator" &&
+      place.key === "init" &&
+      !patternNames(unwrap(child(place.parent, "id"))).some((name) =>
+        file.exported.has(name),
+      );
+    if (!bound && passedOn(place) && isLoader(node)) {
       uses.push({
-        at,
-        entry,
-        key:
-          name === "module" || name === "require" ? "loadsCode" : "exposesHost",
+        at: node.start,
+        entry: source(place.parent ?? node),
+        key: "exposesHost",
       });
     }
   };
@@ -1953,6 +2250,21 @@ export const scriptUses = (
         builtString(children(node, "arguments")[1]))
     ) {
       uses.push({ at: node.start, entry: source(node), key: "globals" });
+      const key = stringOf(children(node, "arguments")[1]);
+      if (
+        GLOBAL_OBJECTS.has(pathOf(first)?.join(".") ?? "") &&
+        (key === undefined || !isPlainGlobal(key))
+      ) {
+        // `Reflect.get(globalThis, "process")`, or by any name.
+        uses.push({ at: node.start, entry: source(node), key: "exposesHost" });
+      }
+      if (
+        GLOBAL_OBJECTS.has(pathOf(first)?.join(".") ?? "") &&
+        EVALUATORS.has(key ?? "")
+      ) {
+        // `Reflect.get(globalThis, "eval")`: `eval` itself.
+        uses.push({ at: node.start, entry: source(node), key: "eval" });
+      }
     } else if (/^import\.meta\.glob/u.test(named)) {
       // Vite's glob import: each file it matches is bundled and run.
       uses.push({ at: node.start, entry: source(node), key: "loadsCode" });
@@ -1999,6 +2311,15 @@ export const scriptUses = (
    * a `require` or a re-export hands the module on whole, so it counts here.
    */
   const imported = (node: Node, module: string, bound: boolean) => {
+    const exposer = handOffFile(own, module);
+    if (
+      exposer !== undefined &&
+      !(HOST_EXPOSER_CALLERS.get(exposer)?.has(own) ?? false)
+    ) {
+      // A hand-off of the host's power, imported by a file not listed as
+      // its caller: that power, handed on.
+      uses.push({ at: node.start, entry: source(node), key: "exposesHost" });
+    }
     if (reachesUncounted(own, module, uncountedPackages)) {
       // Shipped code running a test, fixture or the website's file, whose
       // uses but eval no policy counts.
@@ -2144,11 +2465,18 @@ export const scriptUses = (
     }
     if (file.wrapperArguments.has(node) && !file.locals.has(node)) {
       // `arguments[1]` is CommonJS's `require`.
-      uses.push({
-        at: node.start,
-        entry: source(place.parent ?? node),
-        key: "loadsCode",
-      });
+      uses.push(
+        {
+          at: node.start,
+          entry: source(place.parent ?? node),
+          key: "loadsCode",
+        },
+        {
+          at: node.start,
+          entry: source(place.parent ?? node),
+          key: "exposesHost",
+        },
+      );
     } else if (NETWORK_GLOBALS.has(name) && global(name)) {
       uses.push({ at: node.start, key: "network" });
     } else if (
@@ -2199,12 +2527,35 @@ export const scriptUses = (
       ) &&
       !(place.parent?.type === "MemberExpression" && place.key === "object")
     ) {
-      // The global object handed on whole: every global, by any name.
+      // The global object handed on whole: every global, by any name,
+      // `process` and `require` among them.
       uses.push({
         at: node.start,
         entry: source(place.parent ?? node),
         key: "globals",
       });
+      if (takenNames(place)?.some((taken) => EVALUATORS.has(taken))) {
+        // `const { eval: e } = globalThis`: `eval` itself.
+        uses.push({
+          at: node.start,
+          entry: source(place.parent ?? node),
+          key: "eval",
+        });
+      }
+      if (
+        !listsNamesOnly(node, place) &&
+        !takesPlainGlobals(place) &&
+        !writtenOnto(node, place) &&
+        // `globalThis != 0`: a getter it runs was put there by a write,
+        // read as its own patchesShared.
+        place.parent?.type !== "BinaryExpression"
+      ) {
+        uses.push({
+          at: node.start,
+          entry: source(place.parent ?? node),
+          key: "exposesHost",
+        });
+      }
     } else if (isEnvironment(node)) {
       for (const entry of variableOf(node, place)) {
         uses.push({ at: node.start, entry, key: "env" });
@@ -2232,6 +2583,18 @@ export const scriptUses = (
           entry: listedAs(node, place),
           key: nativeKey(from.source),
         });
+        if (
+          nativeKey(from.source) === "loadsCode" &&
+          !MODULE_DATA.has(from.name) &&
+          passedOn(place)
+        ) {
+          // `node:module`'s loaders handed on (`f(createRequire)`, `{ ...M }`).
+          uses.push({
+            at: node.start,
+            entry: listedAs(node, place),
+            key: "exposesHost",
+          });
+        }
       } else if (
         from?.source === "bun" &&
         (from.name === "plugin" || from.name === "build")
@@ -3831,7 +4194,7 @@ export const scriptUses = (
     ) {
       // `globalThis.process.getBuiltinModule`, `P.getBuiltinModule` off a
       // `node:process` import: a loader reached by a name no rule follows.
-      uses.push({ at: node.start, entry: source(node), key: "loadsCode" });
+      loaderHandedOn(node, place, source(node));
     }
     if (
       isChanged(place) &&
@@ -3865,8 +4228,12 @@ export const scriptUses = (
         property === "valueOf")
     ) {
       // `globalThis.self`, `globalThis.valueOf()`: the global object itself,
-      // under a name the reader doesn't follow.
+      // under a name the reader doesn't follow. (`open` and
+      // `documentPictureInPicture` make a new window, not this one.)
       uses.push({ at: node.start, entry: source(node), key: "globals" });
+      if (property !== "open" && property !== "documentPictureInPicture") {
+        uses.push({ at: node.start, entry: source(node), key: "exposesHost" });
+      }
     } else if (isGlobalObject(object) && isChanged(place) && !inert(place)) {
       // `globalThis.zz = function () { return this; }`: a function on the
       // global object, called as its method, gets it as `this`.
@@ -3878,6 +4245,10 @@ export const scriptUses = (
     } else if (property === "defaultView" || property === "contentWindow") {
       // A document's or a frame's window: a global object.
       uses.push({ at: node.start, entry: source(node), key: "globals" });
+      if (passedOn(place)) {
+        // `f(document.defaultView)`: as `f(window)`.
+        uses.push({ at: node.start, entry: source(node), key: "exposesHost" });
+      }
     } else if (property !== undefined && spellsPrototype(property)) {
       if (property === "prototype" || property === "getPrototypeOf") {
         if (
@@ -3923,13 +4294,13 @@ export const scriptUses = (
       !LOADS_NOTHING.has(property ?? "")
     ) {
       // `module.constructor`, `require.call`: a loader reached another way.
-      uses.push({ at: node.start, entry: source(node), key: "loadsCode" });
+      loaderHandedOn(node, place, source(node));
     } else if (
       root === "import.meta" &&
       (property === "require" || property === undefined)
     ) {
       // `import.meta.require` other than called: a loader handed on.
-      uses.push({ at: node.start, entry: source(node), key: "loadsCode" });
+      loaderHandedOn(node, place, source(node));
     } else if (property === "caller") {
       // `f.caller`: in CommonJS, the module wrapper, whose `arguments[1]` is
       // `require`.
@@ -3973,7 +4344,11 @@ export const scriptUses = (
       global(root) &&
       property === undefined
     ) {
-      uses.push({ at: node.start, entry: source(node), key: "globals" });
+      // `globalThis[k]`: any global, `process` and `require` among them.
+      uses.push(
+        { at: node.start, entry: source(node), key: "globals" },
+        { at: node.start, entry: source(node), key: "exposesHost" },
+      );
     } else if (
       node.computed === true &&
       property === undefined &&
@@ -4007,14 +4382,17 @@ export const scriptUses = (
       isGlobal(object, objectPath, "process") &&
       PROCESS_NATIVE.has(property ?? "")
     ) {
-      uses.push({
-        at: node.start,
-        entry: source(node),
-        key:
-          property === "getBuiltinModule" || property === "mainModule"
-            ? "loadsCode"
-            : "native",
-      });
+      if (property === "getBuiltinModule") {
+        loaderHandedOn(node, place, source(node));
+      } else if (property === "mainModule") {
+        // The main module, with its loader and `exports` every file reads.
+        uses.push(
+          { at: node.start, entry: source(node), key: "loadsCode" },
+          { at: node.start, entry: source(node), key: "exposesHost" },
+        );
+      } else {
+        uses.push({ at: node.start, entry: source(node), key: "native" });
+      }
     } else if (property === "sendBeacon") {
       uses.push({ at: node.start, key: "network" });
     } else if (named === "Bun" && isGlobal(object, objectPath, "Bun")) {
@@ -4321,7 +4699,10 @@ export const scriptUses = (
    * `process`), or a built-in module, imported, `require`d or `import()`ed.
    * A write to it changes what other files' code calls.
    */
-  const isBuiltIn = (node: Node | undefined): boolean => {
+  const isBuiltIn = (
+    node: Node | undefined,
+    following: ReadonlySet<string> = new Set(),
+  ): boolean => {
     let base = unwrap(node);
     let under: string | undefined;
     while (base?.type === "MemberExpression") {
@@ -4338,9 +4719,21 @@ export const scriptUses = (
     if (base?.type === "Identifier") {
       const name = nameOf(base);
       const from = file.imports.get(name);
-      return from === undefined
-        ? !isLocal(base) && SHARED.has(name)
-        : isBuiltinModule(from.source);
+      if (from !== undefined) {
+        return isBuiltinModule(from.source);
+      } else if (!isLocal(base)) {
+        return SHARED.has(name);
+      }
+      // A name the file bound to a built-in or one of its members, in any
+      // scope (`const c = fs.constants`, `const { constants } = fs`): what
+      // every file shares, by a name of the file's own.
+      return (
+        !following.has(name) &&
+        following.size < 8 &&
+        file
+          .sourcesOf(name)
+          .some((value) => isBuiltIn(value, new Set([...following, name])))
+      );
     } else if (base?.type === "ImportExpression") {
       return isBuiltinModule(stringOf(child(base, "source")) ?? "");
     } else if (base?.type === "CallExpression") {
@@ -4396,8 +4789,11 @@ export const scriptUses = (
       case "ImportExpression":
         return isBuiltinModule(stringOf(child(bare, "source")) ?? "");
       case "MemberExpression":
+        // One of its objects by name, or any member by a key the reader
+        // can't pin (`fs[k]`), which may be one.
         return (
-          MODULE_OBJECTS.has(memberName(bare) ?? "") &&
+          (MODULE_OBJECTS.has(memberName(bare) ?? "") ||
+            (bare.computed === true && memberName(bare) === undefined)) &&
           isModuleObject(child(bare, "object"))
         );
       default:
@@ -4535,7 +4931,10 @@ export const scriptUses = (
       (parent?.type === "CallExpression" && key === "callee") ||
       (parent?.type === "NewExpression" && key === "callee") ||
       (parent?.type === "SpreadElement" &&
-        place.grand?.type === "ObjectExpression") ||
+        (place.grand?.type === "ObjectExpression" ||
+          place.grand?.type === "ArrayExpression")) ||
+      // `for (const name of builtinModules)`: its items, not it.
+      (parent?.type === "ForOfStatement" && key === "right") ||
       (parent?.type === "VariableDeclarator" &&
         key === "init" &&
         readsOnlyFunctions(child(parent, "id")) &&
@@ -4746,6 +5145,15 @@ export const scriptUses = (
     ) {
       builtInHandedOn(node, place);
     }
+    if (
+      node.type === "Identifier" ||
+      node.type === "CallExpression" ||
+      node.type === "NewExpression" ||
+      node.type === "AwaitExpression" ||
+      node.type === "MemberExpression"
+    ) {
+      loaderValueHandedOn(node, place);
+    }
     switch (node.type) {
       case "ImportDeclaration":
       case "ExportAllDeclaration":
@@ -4760,9 +5168,13 @@ export const scriptUses = (
           if (
             node.type !== "ImportDeclaration" &&
             isBuiltinModule(module) &&
-            // Counted already: `bun` handed on whole, `node:vm` as `eval`.
-            !uses.some((use) => use.at === node.start && isCodeList(use.key)) &&
+            // Counted already: `bun` handed on whole.
+            !uses.some(
+              (use) => use.at === node.start && use.key === "exposesHost",
+            ) &&
             (node.type === "ExportAllDeclaration" ||
+              // Any of `node:module`'s, each a loader or the loader's state.
+              module.replace(/^node:/u, "") === "module" ||
               children(node, "specifiers").some((specifier) =>
                 MODULE_HANDLES.has(
                   stringField(child(specifier, "local"), "name") ??
@@ -5029,6 +5441,15 @@ export const scriptUses = (
             entry: source(place.parent ?? node),
             key: "globals",
           });
+          if (place.parent?.type !== "BinaryExpression") {
+            // Strict too: `setTimeout` and a window's listeners call a
+            // plain function with the window as `this` in a page.
+            uses.push({
+              at: node.start,
+              entry: source(place.parent ?? node),
+              key: "exposesHost",
+            });
+          }
         }
         break;
       case "Identifier":
@@ -5167,6 +5588,19 @@ export const scriptUses = (
     // Until no new name is bound to a prototype.
   }
   visit(program, { key: "", parent: undefined });
+  // A hand-on two rules read (`node:module`'s default import, a built-in
+  // module and a loader) is one use of host power.
+  const exposed = new Set<string>();
+  for (let index = uses.length - 1; index >= 0; index -= 1) {
+    const use = uses[index];
+    if (use?.key === "exposesHost") {
+      const at = `${use.at}\0${use.entry}`;
+      if (exposed.has(at)) {
+        uses.splice(index, 1);
+      }
+      exposed.add(at);
+    }
+  }
   // TypeScript that is JavaScript too is read as both: a page may load it as
   // written, where it means what JavaScript says. `Object<import(u)>(0)` is
   // a type argument to TypeScript, and an import of `u` to a browser.
@@ -5268,6 +5702,55 @@ const PLAIN_FUNCTIONS = new Set([
   "structuredClone",
   "unescape",
 ]);
+/**
+ * Whether the global `name`, taken off the global object, hands on no host
+ * power: not `process`, `Bun`, a loader, the global object or a window again,
+ * nor a shared global another file calls (but a plain function).
+ */
+const isPlainGlobal = (name: string): boolean =>
+  PLAIN_FUNCTIONS.has(name) ||
+  !(
+    ALIASED.has(name) ||
+    EVALUATORS.has(name) ||
+    GLOBAL_OBJECTS.has(name) ||
+    WINDOW_NAMES.has(name) ||
+    SHARED.has(name) ||
+    name === "valueOf"
+  );
+/**
+ * `node:module`'s exports that load nothing and change no loading: names and
+ * tests of built-in modules, source maps, the compile cache, `package.json`
+ * lookup and type stripping. Handed on, they are no loader.
+ */
+const MODULE_DATA = new Set([
+  "builtinModules",
+  "enableCompileCache",
+  "findPackageJSON",
+  "findSourceMap",
+  "flushCompileCache",
+  "getCompileCacheDir",
+  "isBuiltin",
+  "SourceMap",
+  "stripTypeScriptTypes",
+]);
+/** `node:module`, by both its names. */
+const NODE_MODULE = new Set(["module", "node:module"]);
+/** The global object's members that are a window: itself or another. */
+const WINDOW_NAMES = new Set([
+  "content",
+  "documentPictureInPicture",
+  "frames",
+  "opener",
+  "parent",
+  "top",
+]);
+/** Functions that list an object's own keys, none of its values. */
+const NAME_LISTERS = new Set([
+  "Object.getOwnPropertyNames",
+  "Object.getOwnPropertySymbols",
+  "Object.keys",
+  "Reflect.ownKeys",
+]);
 /** Shared globals whose members are shared objects of their own. */
 const NAMESPACES = new Set(["Intl", "WebAssembly"]);
 /**
@@ -5332,7 +5815,46 @@ const PROCESS_MEMBERS = new Set([
 /** Well-known symbols that hand back the object they are read off. */
 const SELF_SYMBOLS = new Set(["species"]);
 const CONVERTERS = new Set(["Boolean", "Number", "String"]);
-const MODULE_OBJECTS = new Set(["default", "posix", "promises", "win32"]);
+/**
+ * A built-in module's members that are objects rather than functions, every
+ * file sharing them as it shares the module (`fs.promises`, `fs.constants`,
+ * `util.types`), and `default`, the module itself. A test checks this names
+ * every one Bun's built-in modules have.
+ */
+export const MODULE_OBJECTS = new Set([
+  "METHODS",
+  "STATUS_CODES",
+  "asyncWrapProviders",
+  "builtinModules",
+  "caches",
+  "codes",
+  "console",
+  "constants",
+  "default",
+  "errors",
+  "extension",
+  "globalAgent",
+  "globalPaths",
+  "interceptors",
+  "performance",
+  "posix",
+  "promiseHooks",
+  "promises",
+  "resourceLimits",
+  "rootCertificates",
+  "scheduler",
+  "settings",
+  "startupSnapshot",
+  "subprotocol",
+  "subtle",
+  "types",
+  "ucs2",
+  "util",
+  "webcrypto",
+  "win32",
+  "workers",
+  "wrapper",
+]);
 /** What a re-export hands on of a built-in module: itself, or one of its objects. */
 const MODULE_HANDLES = new Set([...MODULE_OBJECTS, "*"]);
 
@@ -5614,6 +6136,17 @@ type FileFacts = {
   readonly imports: ReadonlyMap<string, { source: string; name: string }>;
   /** What the `const` bound once in the file under `name` holds. */
   readonly constant: (name: string) => Node | undefined;
+  /**
+   * Each value the file binds or assigns to `name`, in any scope: a
+   * destructuring's whole source for each name it binds, since each is one
+   * of that value's members.
+   */
+  readonly sourcesOf: (name: string) => readonly Node[];
+  /**
+   * The key a local was destructured by (`createRequire` in `const {
+   * createRequire: c } = M`), if it was.
+   */
+  readonly takenAs: (name: string) => string | undefined;
   /** Whether the file binds `name` exactly once, in any scope. */
   readonly boundOnce: (name: string) => boolean;
   /** Names the file exports, which other files read. */
@@ -5661,6 +6194,31 @@ const readFile = (program: Node, path: string): FileFacts => {
   const imports = new Map<string, { source: string; name: string }>();
   const bindings = new Map<string, number>();
   const constants = new Map<string, Node | undefined>();
+  const sources = new Map<string, Node[]>();
+  const taken = new Map<string, string>();
+  const assigns = (pattern: Node | undefined, value: Node | undefined) => {
+    if (value !== undefined) {
+      for (const name of patternNames(unwrap(pattern))) {
+        sources.set(name, [...(sources.get(name) ?? []), value]);
+      }
+      const bare = unwrap(pattern);
+      if (bare?.type === "ObjectPattern") {
+        for (const property of children(bare, "properties")) {
+          let local = unwrap(child(property, "value"));
+          if (local?.type === "AssignmentPattern") {
+            local = unwrap(child(local, "left"));
+          }
+          const key =
+            property?.type === "Property" && property.computed !== true
+              ? keyName(property)
+              : undefined;
+          if (local?.type === "Identifier" && key !== undefined) {
+            taken.set(nameOf(local), key);
+          }
+        }
+      }
+    }
+  };
   const references = new Map<string, Reference[]>();
   const exported = new Set<string>();
   const functions = new Set<string>();
@@ -5739,6 +6297,7 @@ const readFile = (program: Node, path: string): FileFacts => {
       for (const name of patternNames(unwrap(child(node, "left")))) {
         reassigned.add(name);
       }
+      assigns(child(node, "left"), child(node, "right"));
     } else if (
       (node.type === "ForInStatement" || node.type === "ForOfStatement") &&
       child(node, "left")?.type !== "VariableDeclaration"
@@ -5757,6 +6316,7 @@ const readFile = (program: Node, path: string): FileFacts => {
       for (const name of patternNames(id)) {
         bind(name);
       }
+      assigns(id, child(node, "init"));
       if (id?.type === "Identifier" && kind === "const") {
         constants.set(nameOf(id), child(node, "init"));
       }
@@ -5840,6 +6400,8 @@ const readFile = (program: Node, path: string): FileFacts => {
     imports,
     instanceThis: instanceThis(program, imports, bindings, reassigned),
     plainClasses: plainClasses(program, imports, bindings, reassigned),
+    sourcesOf: (name) => sources.get(name) ?? [],
+    takenAs: (name) => taken.get(name),
     ...localReferences(program, path),
     classes: new Set(
       [...classNames].filter((name) => bindings.get(name) === 1),
@@ -6143,10 +6705,8 @@ const globalThisReferences = (program: Node, path: string): Set<Node> => {
   const found = new Set<Node>();
   const statements = children(program, "body");
   // Bun runs any file without module syntax as CommonJS, but `.mjs` and `.mts`.
-  const sloppy =
-    !/\.m[jt]s$/u.test(path) &&
-    !statements.some(isModuleSyntax) &&
-    !strictBody(program);
+  const script = !/\.m[jt]s$/u.test(path) && !statements.some(isModuleSyntax);
+  const sloppy = script && !strictBody(program);
   // `global`: whether `this` here is the global object; `strict`: whether
   // the code here is strict, as in a class or under `"use strict"`.
   const walk = (node: Node, place: Place, global: boolean, strict: boolean) => {
@@ -6177,12 +6737,13 @@ const globalThisReferences = (program: Node, path: string): Set<Node> => {
       walk(next, nextPlace, innerGlobal, innerStrict),
     );
   };
-  // At the top, `this` is a classic script's global object, but CommonJS
-  // module's `exports`.
+  // At the top, `this` is a classic script's global object, strict or not,
+  // but a CommonJS module's `exports`: a `.js` or `.ts` file with no module
+  // syntax may be either.
   walk(
     program,
     { key: "", parent: undefined },
-    sloppy && path.endsWith(".js"),
+    script && /\.[jt]s$/u.test(path),
     !sloppy,
   );
   return found;

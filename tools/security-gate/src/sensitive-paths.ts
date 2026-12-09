@@ -34,6 +34,18 @@ const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
       why: "It lists which built-in modules the security gate reads as reaching nothing, or the network.",
     },
     {
+      glob: new Bun.Glob(
+        "platform/{app-runtimes/electron/src/{host-hand-offs,main,utility-process-child,uncaught-errors,module-hooks,electron/process},core/sandbox/src/{host-globals,run-graph,endowments}}.ts",
+      ),
+      why: "The only files the gate lets hand host power on (the Electron host's host-hand-offs.ts, the sandbox's host-globals.ts), the only ones it lets import them (main.ts, utility-process-child.ts, run-graph.ts), or one they hand that power to: uncaught-errors.ts gets process, module-hooks.ts node:module, electron/process.ts the members written onto process (its methods run with process as this), run-graph.ts and endowments.ts the host's globals for the compartments. A change here can pass that power on with no policy entry the gate reads.",
+    },
+    {
+      glob: new Bun.Glob(
+        "{tsconfig*.json,**/tsconfig*.json,jsconfig*.json,**/jsconfig*.json}",
+      ),
+      why: "Bun resolves imports by its `paths` and `baseUrl`, and by those of the file it `extends`: an alias there can name a hand-off of host power (HOST_EXPOSERS) by a name the gate's import rule doesn't know.",
+    },
+    {
       glob: new Bun.Glob("tools/auth/**"),
       why: "approve runs it beside your GPG key, and the npm tools with your npm login.",
     },
@@ -113,6 +125,38 @@ const heldOf = (text: string | undefined, keys: readonly string[]): string => {
 };
 
 /**
+ * Keys of any package.json that alias an import: `imports` (`#h`, which may
+ * name any package's file), and the entry points and `exports`, which may
+ * name a hand-off of host power (HOST_EXPOSERS) under another path, also
+ * from a package.json in a folder no workspace lists (`import "./h"`). The
+ * gate's import rule knows a hand-off only by its own file name.
+ */
+const ALIAS_KEYS = ["browser", "exports", "imports", "main", "module"] as const;
+
+/**
+ * Flags a change to how a package.json aliases an import: its `ALIAS_KEYS`.
+ * One that doesn't read is held already, for what it runs.
+ */
+const aliasFindings = (contents: readonly ChangedContent[]): Finding[] =>
+  contents
+    .filter(({ path }) => isPolicyFile(path))
+    .flatMap(({ after, before, path }) => {
+      const reads = (text: string | undefined) => heldOf(text, []) === "[]";
+      return !reads(before) ||
+        !reads(after) ||
+        heldOf(before, ALIAS_KEYS) === heldOf(after, ALIAS_KEYS)
+        ? []
+        : [
+            {
+              path,
+              rule: "sensitive-path",
+              subject: JSON.stringify(ALIAS_KEYS),
+              why: "It changes what an import resolves to, which can name a hand-off of host power by a path the gate's import rule doesn't know.",
+            },
+          ];
+    });
+
+/**
  * Flags a change to what a package.json runs: its `HELD_KEYS`, and for the
  * engine's, its scripts and dependencies. A package.json that doesn't read as
  * strict JSON with each key once is held on any change.
@@ -135,15 +179,20 @@ const scriptsFindings = (contents: readonly ChangedContent[]): Finding[] =>
     });
 
 /**
- * Flags each changed package.json whose policy grants something new: an entry
- * added, or one whose terms or why changed. An entry only removed narrows
- * what the package may do, so it goes through. Its other keys are left to the
- * other rules, and its layout keys are no security matter. One whose policy
- * doesn't read is held whole.
+ * Flags each changed package.json that changes what it runs or how an import
+ * resolves, or whose policy grants something new: an entry added, or one
+ * whose terms or why changed. An entry only removed narrows what the package
+ * may do, so it goes through. Its other keys are left to the other rules, and
+ * its layout keys are no security matter. One whose policy doesn't read is
+ * held whole.
  */
 export const policyFindings = (
   contents: readonly ChangedContent[],
-): Finding[] => [...scriptsFindings(contents), ...grantFindings(contents)];
+): Finding[] => [
+  ...scriptsFindings(contents),
+  ...aliasFindings(contents),
+  ...grantFindings(contents),
+];
 
 /** Flags each changed package.json whose policy grants something new. */
 const grantFindings = (contents: readonly ChangedContent[]): Finding[] =>

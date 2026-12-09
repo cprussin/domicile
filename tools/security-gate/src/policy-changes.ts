@@ -166,7 +166,7 @@ const LIST_TITLES: Readonly<
   },
   exposesHost: {
     check:
-      "Whatever code it runs gets the whole process through this. Is that code the package's job to run, as an app is the Electron host's? Until refuse mode, the sandbox gives this file all the authority `eval` gives: the whole process.",
+      "Whatever code it runs gets the whole process through this. Is that code the package's job to run, as an app is the Electron host's, or are they checked views, as the sandbox's compartments get? Only the Electron host's host-hand-offs.ts and the sandbox's host-globals.ts may: the gate refuses it in any other file. Until refuse mode, the sandbox gives this file all the authority `eval` gives: the whole process.",
     may: () => "May give process, fs or Module to code it runs",
     not: () => "No longer gives this to code it runs",
   },
