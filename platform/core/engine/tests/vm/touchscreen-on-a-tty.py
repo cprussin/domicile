@@ -54,6 +54,13 @@ def touched(event):
             for line in lines.splitlines()]
 
 
+def in_place(down):
+    """Whether `down`, a finger put at 600, 400 on the display, landed
+    there on the window tiled at 20, 71, 1240 by 709: in the client's
+    320 by 240, at 149.7, 111.4."""
+    return abs(float(down[3]) - 149.7) < 1 and abs(float(down[4]) - 111.4) < 1
+
+
 def downs_at_the_left():
     """Downs within the client's first 20 pixels. It draws 320 wide,
     stretched over the 1240-pixel window: a finger 10 pixels into the
@@ -71,11 +78,13 @@ def a_window_is_up():
 
 
 def a_finger_reaches_the_window_as_touch():
-    # Tried until one lands: the engine binds the screen to its
-    # display once the compositor has sent the displays.
+    # Tried until one lands where it was put: the engine binds the
+    # screen to its display once the compositor has sent the displays,
+    # and until the window has eased into its tile, a finger lands
+    # off its spot, and one at its edge misses it.
     def landed(_):
         touch("drag 600 400 60 40")
-        return traced(r"wl_touch@[0-9]+\.up\(")
+        return traced(r"wl_touch@[0-9]+\.up\(") and in_place(touched("down")[-1])
 
     retry(landed, timeout=dt.timedelta(seconds=60))
     assert traced(r"wl_touch@[0-9]+\.down\("), "no touch down"
@@ -133,15 +142,17 @@ except Exception:
     # The runner keeps only the tail of this output, so the
     # compositor and engine lines come last.
     for command in [
-        "grep -E 'wl_(pointer|touch)@' /tmp/client.log | tail -10 | cut -c1-160 || true",
-        "grep -E 'FATAL|Check failed|ERROR:.*domicile' /tmp/domicile.log | tail -4 | cut -c1-200 || true",
-        "grep -E 'chrome -> host' /tmp/domicile.log | grep -v activity | tail -6 | cut -c1-200 || true",
-        "grep -iE 'pointers|touchscreens bound' /tmp/domicile.log | tail -6 | cut -c1-200 || true",
-        "grep -E 'suspended' /tmp/client.log | tail -4 | cut -c1-160 || true",
-        "grep -iE 'gesture|workspace' /tmp/domicile.log | tail -6 | cut -c1-200 || true",
-        "grep -E '^\\[' /tmp/domicile.log | grep -iE 'touch|finger|evdev' | tail -12 | cut -c1-200 || true",
+        "grep -iE 'FATAL|Check failed|ERROR:.*domicile|CONSOLE|Uncaught' /tmp/domicile.log | tail -6 | cut -c1-200 || true",
+        "grep -iE 'touchscreens bound' /tmp/domicile.log | tail -1 | cut -c1-200 || true",
+        "grep -E '^\\[' /tmp/domicile.log | grep -E 'finger' | tail -4 | cut -c1-200 || true",
         # When the test sent each drag: a stall shows as a long gap.
         "cat /tmp/input.log || true",
+        # What the window heard: its fingers, keys, focus and whether
+        # it was hidden.
+        "grep -E 'wl_touch@[0-9]+\\.(down|up|cancel)|wl_keyboard@[0-9]+\\.(enter|keys_left|key)\\(|suspended' /tmp/client.log | tail -16 | cut -c1-100 || true",
+        # What the compositor heard: keys, focus, and the page placing
+        # and hiding the window.
+        "grep -E 'a key (down|up)|keyboard focus|focus_app|set_app_bounds|frames (held|released)' /tmp/domicile.log | tail -24 | cut -c1-200 || true",
         # Whole, last: a page whose resize is never acked, and
         # what holds it. The cut lines above lose the reason.
         "grep -E 'domicile: (widget|compositor) ' /tmp/domicile.log | tail -8 || true",
