@@ -449,6 +449,13 @@ def what_shows():
     is work the other desktop never does (Wikipedia's pulsing dot, shown
     on the other desktops but not on Domicile's, 2026-12-09)."""
     ports = {DESKTOP[port] for port in ("browserDevtoolsPort", "slackDevtoolsPort", "editorDevtoolsPort")}
+    # Every target, by type and origin only (a Slack path holds its
+    # sign-in link): what each renderer in the process table runs.
+    for port in sorted(ports):
+        for target in json.loads(cdp_targets(port)):
+            url = target.get("url", "")
+            origin = url.split("/")[:3] if "://" in url else [url]
+            print(f"target {port} {target.get('type')}: {'/'.join(origin)[:80]}")
     for port in sorted(ports):
         for target in pages(port, lambda url: url.startswith(("http", "vscode-file:"))):
             status, state = machine.execute(f"bench-eval {shlex.quote(target['webSocketDebuggerUrl'])} {shlex.quote(SHOWING)}")
