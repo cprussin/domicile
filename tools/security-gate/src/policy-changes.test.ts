@@ -222,14 +222,14 @@ describe("describePolicyChange", () => {
       "pkg",
       {
         after: manifest({ network: { files: { toString: 9 }, why: "w" } }),
-        before: manifest({ network: { files: { constructor: 2 }, why: "w" } }),
+        before: manifest({ network: { files: { hasOwnProperty: 2 }, why: "w" } }),
         path: "pkg/package.json",
       },
       [],
       [],
     );
     expect(change?.files).toEqual([
-      { file: "constructor", was: 2 },
+      { file: "hasOwnProperty", was: 2 },
       { file: "toString", is: 9 },
     ]);
   });
