@@ -576,7 +576,7 @@ jobs:
 
       - name: The release the engine job built
         if: ${{ needs.build.outputs.build == 'true' }}
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: engine-release
           path: ${{ runner.temp }}/stage
@@ -596,7 +596,7 @@ jobs:
           ${{ needs.build.outputs.write == 'true'
               && github.event_name == 'pull_request'
               && github.event.pull_request.head.repo.full_name == github.repository }}
-        uses: cachix/install-nix-action@v31
+        uses: cachix/install-nix-action@v32
 
       # Only for a pull request from this repository: this job never commits to
       # main, and a fork's branch is not writable. On main,
