@@ -17,6 +17,7 @@ const run = (desktop: string, workload: string, usedKib: number) => ({
   measures: {},
   run: 1,
   samples: [sample(0, 1000, usedKib), sample(250, 2000, usedKib)],
+  settings: { intervalSeconds: 10, settleSeconds: 120, windowSeconds: 300 },
   top: [{ name: "sway", pssKib: 10_240 }],
   workload,
 });
@@ -328,7 +329,7 @@ describe("what each ran on", () => {
   test("tables each group's CPU, outputs and page sizes", () => {
     const table = markdown(summarize([on("sway", "EPYC")]));
     expect(table).toContain(
-      "| sway | rest | EPYC | – | – | – | 1920x1080 @ 60 Hz | browser 640x1000 |",
+      "| sway | rest | EPYC | – | – | – | – | 1920x1080 @ 60 Hz | browser 640x1000 |",
     );
     expect(table).not.toContain("different CPUs");
   });
@@ -611,7 +612,7 @@ describe("Electron host warnings", () => {
     );
     expect(table).toContain("- sway, chat-and-web, browser: 5%");
     expect(table).toContain(
-      "**Domicile's pages are smaller than every other desktop's",
+      "**Domicile's page is smaller than every other desktop's, so less for it to draw, in: chat-and-web browser.**",
     );
   });
 
@@ -632,6 +633,54 @@ describe("Electron host warnings", () => {
     expect(unpublishable(rows).join("\n")).toContain(
       "started different helpers on different desktops (none / tsserver.js)",
     );
+  });
+
+  test("calls stalls, odd timings, animations and Node services unpublishable", () => {
+    const rows = summarize([
+      {
+        ...run("domicile", "chat-web-and-editor", 4096),
+        animations: { slack: 0 },
+        editorProcesses: ["bun node-service:extensionHostProcess.js"],
+        stalls: ["domicile: frame sink 3 got no begin frames"],
+      },
+      {
+        ...run("sway", "chat-web-and-editor", 4096),
+        animations: { slack: 1 },
+        editorProcesses: [
+          "codium[node.mojom.NodeService]",
+          "codium[node.mojom.NodeService]",
+        ],
+        settings: {
+          intervalSeconds: 10,
+          settleSeconds: 30,
+          windowSeconds: 300,
+        },
+      },
+    ]);
+    const reasons = unpublishable(rows).join("\n");
+    expect(reasons).toContain("Domicile said a page stalled");
+    expect(reasons).toContain("weren't the standard");
+    expect(reasons).toContain(
+      "sway chat-web-and-editor slack: 1 against Domicile's 0",
+    );
+    expect(reasons).toContain(
+      "different number of Node services on different desktops (1 / 2)",
+    );
+    expect(markdown(rows)).toContain("### Stalls and restarts");
+  });
+
+  test("calls steal before the window unpublishable", () => {
+    const rows = summarize([
+      {
+        ...run("sway", "rest", 4096),
+        samples: [
+          { ...sample(0, 1000, 4096), stealTicks: 100 },
+          { ...sample(250, 2000, 4096), stealTicks: 100 },
+        ],
+        upTicks: { stealTicks: 0, totalTicks: 0 },
+      },
+    ]);
+    expect(unpublishable(rows).join("\n")).toContain("in a run of sway rest");
   });
 
   test("calls a retried Slack launch unpublishable", () => {

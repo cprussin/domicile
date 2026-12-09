@@ -18,14 +18,18 @@ crux's runners so no other CI shares the machine.
 `console` (no desktop, the VM's own cost), `domicile` (manganese), `sway`,
 `hyprland`, `gnome` and `plasma`, each as its NixOS module sets it up. First-run
 screens (GNOME's tour, Plasma's welcome, Hyprland's welcome app and its
-warning bar, by giving it its own example config) are left out. GNOME and Plasma never
+warning bar, by giving it its own example config) are left out. Hyprland's
+example config draws 2-pixel window borders, which stay: its pages are that
+much smaller, as other desktops' are by their title bars. GNOME and Plasma never
 dim, blank or lock the idle screen, as the others don't. Otherwise each
-desktop runs on its defaults, but where "What differs, and why" below says
-the run makes two browsers do the same work: manganese's clock shows seconds, as sway's
-default bar does, and its wallpaper changes every minute. Its night light is
-off, as GNOME's and Plasma's are by default: on its default schedule it
-would tint the screen on some runs and not others, by the hour each falls
-in.
+desktop runs on its defaults, except where "What differs, and why" below
+says the run changes a browser setting so that two browsers do the same
+work. Manganese's defaults stay on, though they cost it something the
+others mostly don't pay: its clock shows seconds, as sway's default bar
+does, and its wallpaper changes every minute. Its night light is the one
+shell default turned off, as GNOME's and Plasma's are by default: on its
+default schedule it would tint the screen on some runs and not others, by
+the hour each falls in.
 
 ## Workloads
 
@@ -127,8 +131,8 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   VSCodium without the Electron they bundle (`lib.withoutElectron`) and no
   Chromium, since its engine is the browser and runs both apps: a Domicile
   user who installs `pkgs.slack` as it is gets Slack's Electron too.
-- **Biggest programs**: the 12 holding the most memory (PSS), each by its
-  median over the group's runs, Chromium's processes by type (and a
+- **Biggest programs**: the 12 holding the most memory (PSS), read once
+  after the window, each by its median over the group's runs, Chromium's processes by type (and a
   utility process by its service), bun's by the script they run.
 - **GPU busy** (on a GPU): QEMU's share of the card each second over the
   window, averaged, from crux's `gpu-usage` service (see below).
@@ -169,7 +173,8 @@ still differs, and which way it leans:
   `--disable-features`. Safe Browsing is off in both by policy: nixpkgs'
   Chromium has Google API keys and would fetch its lists, which the
   engine's build has no keys for. What stays different: Chromium downloads
-  its spellcheck dictionary once, which the engine builds in.
+  its spellcheck dictionary once, which the engine builds in: a download
+  the other desktops' browser pays and Domicile's doesn't.
 - **The on-device model service** never starts on any desktop's browser:
   Domicile's engine and the other desktops' Chromium both get
   `--optimization-guide-performance-class=8`. Without it, Chromium starts
@@ -193,7 +198,10 @@ still differs, and which way it leans:
   config turns on, so it is off in stock Chromium too. Elsewhere
   the run adds `--password-store=basic`, a profile directory of its own and
   a DevTools port to Chromium, Slack and VSCodium, and nixpkgs' wrappers add
-  their Wayland flags. On Domicile, the engine has its own flags
+  their Wayland flags, among them the Wayland input method
+  (`--enable-wayland-ime`, and text-input v3 for VSCodium), and GNOME's
+  module turns IBus on; no text field has the keyboard in the window, so
+  that should cost little, and it is the other desktops' to pay. On Domicile, the engine has its own flags
   (`platform/core/launch/src/spawn.rs`), with a DevTools port added, and
   Slack and VSCodium run in it with none of their own.
 - **The apps' runtime**: on Domicile, Slack's and VSCodium's main process,
@@ -213,7 +221,14 @@ still differs, and which way it leans:
   desktop (its extension host and any helper an extension started), and
   calls the results not ones to publish if the extensions' helpers
   (language servers and the like, by script) differ between desktops.
-  Some Electron calls the host answers by running a command (`domicile
+  Two failures the host logs only at debug, so the run doesn't see them:
+  a `BaseWindow`'s or an `ImageView`'s blank page not loading, which
+  happens when the app closes the window before it loads. The editor's
+  Node services (its extension host, file watcher, pty host and the like:
+  Electron's utility processes elsewhere, the host's forked ones on
+  Domicile) are counted, and a count that differs between desktops makes
+  the results not ones to publish. Some Electron calls the host answers by
+  running a command (`domicile
   idle-time`, `domicile list-displays`) where Electron answers in its own
   process, which costs Domicile a little CPU.
 - **Engine builds**, leaning toward Domicile: its engine is its official
@@ -229,12 +244,16 @@ still differs, and which way it leans:
 - **Browser identity**: Domicile's engine tells sites it is Google Chrome
   (patch 0157, for bot checks that turn away Chromium), so a site could in
   principle answer it differently than stock Chromium.
+- **What isn't recorded**: each browser's GPU backend (ANGLE's GL or
+  Vulkan, Skia's Ganesh or Graphite) beyond the features above, and its
+  Energy Saver state (Domicile's engine ties it to the power profile).
 - **Versions**, which way unmeasured: Domicile's engine is its own Chromium
   fork, on a newer Chromium than nixpkgs' (on 2026-12-09, 161.0.8206.0, a
   trunk build, against 158; see `platform/core/engine/CHROMIUM_VERSION`), and
   Slack and VSCodium run on it, while elsewhere they run on the Electron
-  they bundle. The summary's Programs column names every package each run
-  ran, so a reader can see how far apart the Chromium versions were.
+  they bundle. The summary's Browsers column gives each app's Chromium, as
+  its DevTools names it (Slack's and VSCodium's Electron as well), and its
+  Programs column every package each run ran.
 - **Engine features the launcher turns on**: Domicile's engine starts with
   `EnablePerfettoSystemTracing`, for `domicile trace`. With no tracing
   service in the VM it has nothing to connect to, so it records nothing.
@@ -342,10 +361,24 @@ still differs, and which way it leans:
   its Electron host warnings and errors; stock Chromium, Slack and VSCodium
   log at their own defaults. Each writes to its own file under /tmp. That
   leans slightly toward Domicile in CPU and disk writes.
+- **Drawing**: before and after the window, every app's shown page must
+  run at least 10 animation frame callbacks in a second, on every desktop:
+  a page whose compositor stopped sending it frames runs none. Domicile's
+  engine also says when a page's frames stall and its launcher when it
+  restarts a part (the engine's patches 0237, 0248, 0255, 0314; "starting
+  the ... again"), as start-hyprland does when it restarts a Hyprland
+  that crashed; the run records those lines from the desktop's log, and
+  any one makes the results not ones to publish. Hyprland is started by
+  start-hyprland, as Hyprland asks: started bare it draws a red warning
+  for its first 15 seconds. The other desktops have no such watchdog, and
+  a crash of theirs fails the run. Each shown page's running
+  animations are recorded too, and a count that differs from Domicile's
+  for the same app makes them not ones to publish.
 - **After the window** the run checks, on every desktop alike, that every
-  app's page is still loaded and on screen and is the same document (same
-  DevTools target, same time origin: none reloaded, no renderer came
-  back), and on Domicile the shell's too; that the processes holding each
+  app's page, and every browser page, hidden ones included, is still the
+  same document (same DevTools target, same time origin, not discarded:
+  none reloaded, no renderer came back), the shown ones still loaded and on
+  screen, and on Domicile the shell's too; that the processes holding each
   DevTools port (on Domicile, the engine, at rest too), every GPU process,
   the apps' Node side (Electron's Node services elsewhere, Domicile's
   Electron hosts and their utility processes), the desktop's drawers and
@@ -377,15 +410,19 @@ still differs, and which way it leans:
 - **The sampler** reads every process's memory every 10 seconds, inside the
   window: a desktop with more processes pays a little more CPU for it.
 - **Order and network**: on crux every desktop's first run comes before
-  any desktop's second, and each round starts one desktop later than the
-  last, so no desktop always runs first or last in a round (a rotation:
-  each desktop always follows the same one).
+  any desktop's second, and each round's order is a row of a Williams
+  design (a balanced Latin square), so no desktop always runs first or
+  last, and none always follows the same one: with 6 desktops, over 6
+  rounds each follows every other once (5 rounds come one short of that).
   A failed boot never leaves an earlier result behind. The sites are live, so
   network conditions still vary between runs. On
   GitHub each desktop runs on its own runner: the summary tables each
   group's CPU and calls results from different CPUs not ones to publish.
-  Steal, the CPU the host took for its other work, is tabled, and any run
-  with over 5% of a core of it makes the results not ones to publish.
+  Steal, the CPU the host took for its other work, is tabled for the
+  window, and any run with over 5% of a core of it, from the desktop coming
+  up to the window's end (launches and tests included), unrounded, makes
+  the results not ones to publish. Other work on crux's card outside the
+  runner isn't measured.
 - **Retries**: when Slack opens no client page within 90 seconds of its
   sign-in link (it can lose the link to its first-run screen), the run gives
   it a new link, but that launch isn't timed: the summary lists the retry,

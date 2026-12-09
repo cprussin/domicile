@@ -27,10 +27,14 @@ const sampleSchema = z.object({
 
 /** What one boot of one desktop under one workload measured. */
 const runSchema = z.object({
+  /** Each app's shown page's running animations. */
+  animations: z.record(z.string(), z.number()).optional(),
   /** The workflow run's attempt that made it, and the run's id. */
   attempt: z.number().int().positive().optional(),
   /** Each Chromium-based program's package, as its processes ran it. */
   binaries: z.array(z.string()).optional(),
+  /** Each app's browser, as its DevTools names it. */
+  browsers: z.record(z.string(), z.string()).optional(),
   /** The guest kernel's clock source. */
   clocksource: z.string().optional(),
   cores: z.number().int().positive(),
@@ -71,11 +75,25 @@ const runSchema = z.object({
   retried: z.array(z.string()).optional(),
   run: z.number().int(),
   samples: z.array(sampleSchema).min(2),
+  /** The run's own timings. */
+  settings: z
+    .object({
+      intervalSeconds: z.number(),
+      settleSeconds: z.number(),
+      windowSeconds: z.number(),
+    })
+    .optional(),
+  /** Domicile's word that a page stalled or a part restarted. */
+  stalls: z.array(z.string()).optional(),
   /** The busiest threads over the window, as % of one core. */
   threads: z
     .array(z.object({ cpuPercent: z.number(), name: z.string() }))
     .optional(),
   top: z.array(z.object({ name: z.string(), pssKib: z.number() })),
+  /** CPU ticks, steal among them, when the desktop came up. */
+  upTicks: z
+    .object({ stealTicks: z.number(), totalTicks: z.number() })
+    .optional(),
   /** Each app's page: CSS width and height, and its device pixel ratio. */
   viewports: z
     .record(
@@ -231,6 +249,17 @@ export type Row = {
   workflowRuns: number[];
   /** The clock sources its runs had. */
   clocksources: string[];
+  /** Each app's browser, in its first run. */
+  browsers: Record<string, string>;
+  /** Each app's most running animations in any run. */
+  animations: Record<string, number>;
+  /** Domicile's stall and restart lines, by run. */
+  stalls: string[];
+  /** Each distinct run timing its runs had. */
+  settings: string[];
+  /** The most CPU the host took for its other work, in any run, from the
+   * desktop coming up to the window's end, unrounded. */
+  stealWorst: number;
   /** The editor's processes, in its first run. */
   editorProcesses: string[];
   /** What differed between its own runs' setups: outputs, page sizes, the
@@ -301,6 +330,29 @@ const stealPercent = (run: Run): number | undefined => {
   const stolen =
     (last.stealTicks - first.stealTicks) / (last.totalTicks - first.totalTicks);
   return Math.round(stolen * run.cores * 100);
+};
+
+/**
+ * The most CPU the host took for its other work in a run, as % of one
+ * core, unrounded: from the desktop coming up to the window, over the
+ * launches and tests, and over the window.
+ */
+const stealWorst = (run: Run): number => {
+  const first = run.samples[0];
+  const last = run.samples.at(-1);
+  const share = (
+    from: { stealTicks?: number | undefined; totalTicks: number } | undefined,
+    to: { stealTicks?: number | undefined; totalTicks: number } | undefined,
+  ) =>
+    from?.stealTicks === undefined ||
+    to?.stealTicks === undefined ||
+    to.totalTicks <= from.totalTicks
+      ? 0
+      : ((to.stealTicks - from.stealTicks) /
+          (to.totalTicks - from.totalTicks)) *
+        run.cores *
+        100;
+  return Math.max(share(run.upTicks, first), share(first, last));
 };
 
 /** The host's readings, which a run has on every sample or on none. */
@@ -509,12 +561,23 @@ export const summarize = (runs: readonly Run[]): Row[] =>
         desktop: first.desktop,
         driftMib: spread(measured.map((m) => m.driftMib)),
         ...(host === undefined ? {} : { host }),
+        animations: Object.fromEntries(
+          [
+            ...new Set(
+              group.flatMap((run) => Object.keys(run.animations ?? {})),
+            ),
+          ].map((app) => [
+            app,
+            Math.max(...group.map((run) => run.animations?.[app] ?? 0)),
+          ]),
+        ),
         attempts: [
           ...new Set(group.flatMap((run) => run.attempt ?? [])),
         ].toSorted(),
         binaries: [
           ...new Set(group.flatMap((run) => run.binaries ?? [])),
         ].toSorted(),
+        browsers: first.browsers ?? {},
         clocksources: [
           ...new Set(group.flatMap((run) => run.clocksource ?? [])),
         ].toSorted(),
@@ -565,6 +628,15 @@ export const summarize = (runs: readonly Run[]): Row[] =>
         ),
         runs: measured.length,
         sessionPssMib: spread(measured.map((m) => m.sessionPssMib)),
+        settings: [
+          ...new Set(
+            group.map((run) =>
+              run.settings === undefined
+                ? "unrecorded"
+                : `${String(run.settings.settleSeconds)} s settle, ${String(run.settings.windowSeconds)} s window, ${String(run.settings.intervalSeconds)} s samples`,
+            ),
+          ),
+        ],
         setupVaries: (
           [
             ["outputs", (run: Run) => run.outputs],
@@ -580,6 +652,10 @@ export const summarize = (runs: readonly Run[]): Row[] =>
             ? [what]
             : [],
         ),
+        stalls: group.flatMap((run) =>
+          (run.stalls ?? []).map((line) => `run ${String(run.run)}: ${line}`),
+        ),
+        stealWorst: Math.max(0, ...group.map(stealWorst)),
         viewports: first.viewports ?? {},
         workflowRuns: [
           ...new Set(group.flatMap((run) => run.workflowRun ?? [])),
@@ -726,8 +802,8 @@ const hardware = (rows: readonly Row[]): string => {
         ]
       : []),
     "",
-    "| Desktop | Workload | CPU | Programs | WebGL | Off the card | Outputs | Page sizes | Keyboard |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| Desktop | Workload | CPU | Programs | Browsers | WebGL | Off the card | Outputs | Page sizes | Keyboard |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ...rows.map(
       (row) =>
         `| ${row.desktop} | ${row.workload} | ${row.cpus.join("; ") || "–"} | ${
@@ -735,6 +811,10 @@ const hardware = (rows: readonly Row[]): string => {
             ...row.binaries,
             ...row.engineBuilds.map((build) => `engine build: ${build}`),
           ].join(", ") || "–"
+        } | ${
+          Object.entries(row.browsers)
+            .map(([app, browser]) => `${app}: ${browser}`)
+            .join("; ") || "–"
         } | ${
           Object.entries(row.renderers)
             .map(([app, renderer]) => `${app}: ${renderer}`)
@@ -869,6 +949,16 @@ const editorProcesses = (rows: readonly Row[]): string[] => {
       ];
 };
 
+/** Every stall or restart line Domicile said, by desktop and workload. */
+const stalls = (rows: readonly Row[]): string[] => {
+  const said = rows.flatMap((row) =>
+    row.stalls.map((line) => `- ${row.desktop}, ${row.workload}, ${line}`),
+  );
+  return said.length === 0
+    ? []
+    : [["### Stalls and restarts", "", ...said].join("\n")];
+};
+
 /** Fewer runs than this, and a gap between two ranges can be chance. */
 const ENOUGH_RUNS = 5;
 
@@ -951,8 +1041,10 @@ const pageAreas = (rows: readonly Row[]): string[] => {
             ? []
             : [
                 {
+                  app,
                   line: `- ${row.desktop}, ${row.workload}, ${app}: ${String(Math.round(((width * height) / (theirs[0] * theirs[1]) - 1) * 1000) / 10)}%`,
                   off: (width * height) / (theirs[0] * theirs[1]) - 1,
+                  workload: row.workload,
                 },
               ];
         });
@@ -960,24 +1052,42 @@ const pageAreas = (rows: readonly Row[]): string[] => {
   if (lines.length === 0) {
     return [];
   }
-  let lean = "Domicile's pages are bigger than some and smaller than others.";
-  if (lines.every(({ off }) => off > 0)) {
-    lean =
-      "**Domicile's pages are smaller than every other desktop's: less for it to draw.**";
-  } else if (lines.every(({ off }) => off < 0)) {
-    lean =
-      "Domicile's pages are bigger than every other desktop's: more for it to draw.";
-  }
+  // By app and workload: a page smaller on Domicile than on every other
+  // desktop is less for it to draw, whatever the other apps do.
+  const smaller = [
+    ...new Set(lines.map(({ app, workload }) => `${workload} ${app}`)),
+  ].filter((key) => {
+    const same = lines.filter(
+      ({ app, workload }) => `${workload} ${app}` === key,
+    );
+    return same.every(({ off }) => off > 0);
+  });
   return [
     [
       "### Page area against Domicile's",
       "",
-      lean,
-      "",
+      ...(smaller.length > 0
+        ? [
+            `**Domicile's page is smaller than every other desktop's, so less for it to draw, in: ${smaller.join(", ")}.**`,
+            "",
+          ]
+        : []),
       ...lines.map(({ line }) => line),
     ].join("\n"),
   ];
 };
+
+/** The timings every run must have: settle, window and sample interval. */
+const STANDARD_SETTINGS = "120 s settle, 300 s window, 10 s samples";
+
+/** How many Node services an editor's processes hold: Electron's
+ * utility processes elsewhere, Domicile's forked utility processes. */
+const nodeServices = (processes: readonly string[]): number =>
+  processes.filter(
+    (line) =>
+      line.includes("[node.mojom.NodeService]") ||
+      line.includes(" node-service:"),
+  ).length;
 
 /** The most CPU the host may take for its other work in any run, as % of
  * one core, before that run's CPU and timings stop being the desktop's
@@ -1044,8 +1154,26 @@ export const unpublishable = (
   const cpus = new Set(rows.flatMap((row) => row.cpus));
   const clocksources = new Set(rows.flatMap((row) => row.clocksources));
   const varied = rows.filter((row) => row.setupVaries.length > 0);
-  const stolen = rows.filter(
-    (row) => (row.stealPercent?.max ?? 0) > STEAL_LIMIT,
+  const stolen = rows.filter((row) => row.stealWorst > STEAL_LIMIT);
+  const stalled = rows.filter((row) => row.stalls.length > 0);
+  const settings = new Set(rows.flatMap((row) => row.settings));
+  const animated = rows.flatMap((row) => {
+    const domicile = rows.find(
+      (other) => other.desktop === DOMICILE && other.workload === row.workload,
+    );
+    return domicile === undefined || row === domicile
+      ? []
+      : Object.entries(row.animations)
+          .filter(([app, count]) => count !== (domicile.animations[app] ?? 0))
+          .map(
+            ([app, count]) =>
+              `${row.desktop} ${row.workload} ${app}: ${String(count)} against Domicile's ${String(domicile.animations[app] ?? 0)}`,
+          );
+  });
+  const services = new Set(
+    rows
+      .filter((row) => row.workload === "chat-web-and-editor")
+      .map((row) => String(nodeServices(row.editorProcesses))),
   );
   return [
     ...(workflowRuns.size > 1
@@ -1066,6 +1194,26 @@ export const unpublishable = (
     ...(varied.length > 0
       ? [
           `A group's own runs were set up differently (${varied.map((row) => `${row.desktop} ${row.workload}: ${row.setupVaries.join(", ")}`).join("; ")}).`,
+        ]
+      : []),
+    ...(stalled.length > 0
+      ? [
+          `Domicile said a page stalled or a part of it restarted (${stalled.map((row) => `${row.desktop} ${row.workload}`).join(", ")}). See Stalls and restarts.`,
+        ]
+      : []),
+    ...(settings.size !== 1 || !settings.has(STANDARD_SETTINGS)
+      ? [
+          `The runs' timings weren't the standard ${STANDARD_SETTINGS} (${[...settings].join(" / ")}).`,
+        ]
+      : []),
+    ...(animated.length > 0
+      ? [
+          `A shown page ran a different number of animations than Domicile's (${animated.join("; ")}): different work every frame.`,
+        ]
+      : []),
+    ...(services.size > 1
+      ? [
+          `The editor ran a different number of Node services on different desktops (${[...services].join(" / ")}): its extension host, file watcher or another didn't run on one. See The editor's processes.`,
         ]
       : []),
     ...(stolen.length > 0
@@ -1213,6 +1361,7 @@ export const markdown = (
     ...retries(rows),
     ...editorExtensions(rows),
     ...editorProcesses(rows),
+    ...stalls(rows),
     ...pageAreas(rows),
     tabled("Memory in use (whole VM)", (row) => row.usedMib, " MiB", INDEXERS),
     tabled("Peak memory in use (whole VM)", (row) => row.peakMib, " MiB", PEAK),

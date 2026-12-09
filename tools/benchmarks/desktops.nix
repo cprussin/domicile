@@ -669,10 +669,14 @@ let
         # who has none, less the line that marks it written: with that line
         # it shows a warning bar and starts its welcome app, a first-run
         # screen with a spinner that animated through the window.
+        # Started as Hyprland asks to be, by start-hyprland: started bare it
+        # draws a red warning for its first 15 seconds and runs without the
+        # watchdog that restarts it after a crash (in safe mode, a restart
+        # the run fails on: see STALLS in vm/benchmark.py).
         (ttyLogin ''
           mkdir -p ~/.config/hypr
           cp ${pkgs.hyprland}/share/hypr/hyprland.lua ~/.config/hypr/hyprland.lua
-          exec Hyprland >/tmp/desktop.log 2>&1
+          exec start-hyprland >/tmp/desktop.log 2>&1
         '')
       ];
     };

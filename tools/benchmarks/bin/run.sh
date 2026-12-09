@@ -62,6 +62,9 @@ for workload in "${workloads[@]}"; do
       BENCH_RESULT="$out/$name.run.json" \
       "$driver/bin/nixos-test-driver" --output_directory "$out/$name"; then
       failed+=("$name")
+      # A driver that failed after writing its result (shutting the VM
+      # down, say) leaves no result: a failed run never counts.
+      rm -f "$out/$name.run.json"
     fi
     rm -rf "$machines" "$link"
   done

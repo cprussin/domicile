@@ -168,12 +168,27 @@ jobs:
           # Every desktop's first run, then every desktop's second, and so
           # on: the night's hours and the network's moods fall on each
           # desktop alike, not on one desktop's block of runs.
-          # Each round starts one desktop later than the last, so no desktop
-          # always runs first or last.
+          # Each round's order is a row of a Williams design (a balanced
+          # Latin square: 0, n-1, 1, n-2, 2, ... shifted by the round), so
+          # no desktop always runs first or last, and none always follows
+          # the same one (the idle console, say, which would leave the host
+          # cool for whatever comes next).
           count=${#desktops[@]}
+          base=()
+          low=0
+          high=$((count - 1))
+          for place in $(seq 0 $((count - 1))); do
+            if [ $((place % 2)) -eq 0 ]; then
+              base+=("$low")
+              low=$((low + 1))
+            else
+              base+=("$high")
+              high=$((high - 1))
+            fi
+          done
           for run in $(seq "$RUNS"); do
             for offset in $(seq 0 $((count - 1))); do
-              desktop=${desktops[$(((run - 1 + offset) % count))]}
+              desktop=${desktops[$(((base[offset] + run - 1) % count))]}
               echo "=== round $run, place $((offset + 1)) of $count: $desktop"
               if ! nix run .#benchmarks.run -- "$desktop" "./driver-$desktop" "results/$desktop" "$RUNS" "$run"; then
                 failed+=("$desktop run $run")

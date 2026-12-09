@@ -152,6 +152,33 @@ WORKBENCH_STARTED = """new Promise((resolve) => {
 MEASURED: dict[str, float] = {}
 # Each app's page size, the outputs' modes, and what had to be tried twice.
 VIEWPORTS: dict[str, list[float]] = {}
+UP_TICKS: dict[str, int] = {}
+# Each app's browser, as its DevTools says it: the Chromium it runs on.
+BROWSERS: dict[str, str] = {}
+# Each app's shown page's running CSS and Web Animations, which redraw it.
+ANIMATIONS: dict[str, int] = {}
+# A desktop's own word that a page stalled or a part restarted, from its
+# log: Domicile's (engine patches 0237, 0248, 0255, 0314; the launcher's
+# restart line) and start-hyprland's, which restarts a Hyprland that crashed.
+STALLS = (
+    "grep -aE \"domicile: (dropped |an observer dropped |frame sink |compositor |viz's begin frame timer)"
+    "|starting the .* again|Hyprland exit not-cleanly\" /tmp/desktop.log 2>/dev/null"
+    " | sed 's,magic-login/[^ ]*,magic-login/…,' | cut -c1-300 | sort -u | head -50 || true"
+)
+# How many animation frame callbacks a shown page runs in a second: a page
+# whose compositor stopped sending begin frames runs none.
+FRAMES_IN_A_SECOND = """new Promise((resolve) => {
+  let count = 0;
+  const start = performance.now();
+  const step = (now) => {
+    count += 1;
+    if (now - start < 1000) requestAnimationFrame(step);
+    else resolve(count);
+  };
+  requestAnimationFrame(step);
+})"""
+# Fewer callbacks in a second than this, and a page isn't drawing.
+DRAWING_FRAMES = 10
 # Which apps' pages had the keyboard before and after the window: a focused
 # page blinks a caret and draws focus rings an unfocused one doesn't.
 FOCUS: dict[str, list[str]] = {}
@@ -188,6 +215,14 @@ def the_desktop_is_up():
     if DESKTOP["ready"] is not None:
         # What a user does first: GNOME opens its overview at login.
         machine.wait_until_succeeds(session_command(DESKTOP["ready"]), timeout=WAIT)
+
+
+def up_ticks():
+    """The CPU ticks so far, steal among them: from here to the window, the
+    host's other work is read too, over the launches and the smoothness and
+    key tests, not only the window's."""
+    reading = json.loads(machine.succeed("bench-sample"))
+    UP_TICKS.update({"stealTicks": reading.get("stealTicks", 0), "totalTicks": reading["totalTicks"]})
 
 
 def arrange():
@@ -638,7 +673,8 @@ HOST_WARNINGS = (
     " | sed 's,magic-login/[^ ]*,magic-login/…,' | cut -c1-300 | sort -u | head -50 || true"
 )
 
-# The editor's processes, one line each, sorted: every one of alice's
+# The editor's processes, one line each, sorted (a Node service elsewhere
+# shows its Chromium type, node.mojom.NodeService): every one of alice's
 # processes whose command line runs from VSCodium's package (lib/vscode), labeled by its program and
 # Chromium type, or for bun, the script it runs.
 EDITOR_PROCESSES = (
@@ -649,6 +685,10 @@ EDITOR_PROCESSES = (
     " name=$(cat $dir/comm 2>/dev/null) || continue;"
     " type=$(grep -oE -- '--(type|utility-sub-type)=[^ ]*' <<<\"$args\" | tail -1 | cut -d= -f2 || true);"
     " script=$(grep -oE '[^ /]+\\.(ts|js|mjs|cjs)( |$)' <<<\"$args\" | head -1 | tr -d ' ' || true);"
+    # Domicile's utility processes all run one script: each by the module
+    # it was forked with, as a Node service (Electron's utilityProcess).
+    " case $args in *utility-process-child.ts\\ *) rest=${args#*utility-process-child.ts };"
+    " module=${rest%% *}; script=\"node-service:${module##*/}\";; esac;"
     " echo \"$name${type:+[$type]}${script:+ $script}\";"
     " done | sort"
 )
@@ -691,8 +731,8 @@ def gpu_features(port):
 def survivors():
     """The processes that must live through the window, by role: each
     DevTools port's browser (Chromium's, Slack's, VSCodium's main process;
-    Domicile's engine), every GPU process, the desktop's drawers, and bun
-    (Domicile's Electron hosts and shell). A crash in the window would
+    Domicile's engine), every GPU process, the apps' Node side, the
+    desktop's drawers and its compositor. A crash in the window would
     otherwise leave less work measured."""
     roles: dict[str, list[str]] = {}
     ports = {DESKTOP[f"{app}DevtoolsPort"] for app in WORKLOADS[WORKLOAD]}
@@ -707,7 +747,11 @@ def survivors():
         # The apps' Node side: Electron's Node services elsewhere (VSCodium's
         # extension host, shared process, pty host), Domicile's Electron
         # hosts and the utility processes they fork on bun.
-        ("apps' Node processes", "--utility-sub-type=node.mojom.NodeService|electron-host|utility-process-child"),
+        (
+            "apps' Node processes",
+            "--utility-sub-type=node.mojom.NodeService|app-runtimes/electron/src/main\\.ts|utility-process-child"
+            "|domicile open --electron",
+        ),
         *((drawer, drawer) for drawer in DESKTOP["drawers"]),
         *([("compositor", DESKTOP["compositor"])] if DESKTOP["compositor"] is not None else []),
     ]
@@ -721,13 +765,34 @@ def pages_now():
     and the time its document began: a page that reloaded, or whose
     renderer crashed and came back, has a new one."""
     found = {app: app_page(app) for app in WORKLOADS[WORKLOAD]}
+    if "browser" in WORKLOADS[WORKLOAD]:
+        # The hidden pages too: one discarded or crashed is less work.
+        for target in browser_pages():
+            found[f"browser {target['url'].split('?')[0][:60]}"] = target
     if DESKTOP["engineBuild"] is not None:
-        shells = pages(DESKTOP["browserDevtoolsPort"], lambda url: url.startswith("domicile://shell"))
-        found["shell"] = shells[0] if shells else None
+        shells = sorted(
+            pages(DESKTOP["browserDevtoolsPort"], lambda url: url.startswith("domicile://shell/")),
+            key=lambda target: target["id"],
+        )
+        if not shells:
+            raise RuntimeError("Domicile's shell has no DevTools target")
+        found["shell"] = shells[0]
     return {
-        name: None if target is None else [target["id"], evaluate(target, "performance.timeOrigin")]
+        name: None
+        if target is None
+        else [target["id"], *evaluate(target, "[performance.timeOrigin, document.wasDiscarded === true]")]
         for name, target in found.items()
     }
+
+
+def drawing():
+    """That every app's shown page draws: enough animation frame callbacks
+    in a second, on every desktop alike."""
+    for app in WORKLOADS[WORKLOAD]:
+        target = app_page(app)
+        frames = 0 if target is None else evaluate(target, FRAMES_IN_A_SECOND)
+        if frames < DRAWING_FRAMES:
+            raise RuntimeError(f"{app}'s page ran {frames} animation frames in a second: it isn't drawing")
 
 
 def still_running(before, documents):
@@ -782,6 +847,10 @@ def what_shows():
         if visibility != "visible":
             raise RuntimeError(f"{app}'s page is {visibility}, not on screen")
         VIEWPORTS[app] = [width, height, ratio]
+        ANIMATIONS[app] = evaluate(target, SHOWING)[1]
+        port = DESKTOP[f"{app}DevtoolsPort"]
+        version = json.loads(machine.succeed(f"curl -sf http://127.0.0.1:{port}/json/version"))
+        BROWSERS[app] = version.get("Browser", "unknown")
         # Proof each app draws on the card on a GPU run: Chromium blocklists
         # some GPUs and falls back to software, which a run would otherwise
         # measure unawares.
@@ -902,6 +971,7 @@ def focused():
 
 
 def measure():
+    drawing()
     FOCUS["before"] = focused()
     alive = survivors()
     documents = pages_now()
@@ -920,6 +990,7 @@ def measure():
     FOCUS["after"] = focused()
     print(f"focus: {FOCUS}")
     still_running(alive, documents)
+    drawing()
     return samples, threads
 
 
@@ -1010,6 +1081,7 @@ if DESKTOP["gpu"] and DESKTOP["engineBuild"] == "checked":
 machine.start()
 try:
     the_desktop_is_up()
+    up_ticks()
     machine.sleep(SETTLE_SECONDS)
     if WORKLOAD == "overview":
         overview_trace()
@@ -1034,6 +1106,12 @@ try:
             print(machine.execute("eglinfo -B -p surfaceless 2>&1 | grep -i renderer")[1])
             print(machine.execute("ps -u alice -o args= | grep -- --type=gpu-process | grep -o -- '--use-[^ ]*\\|--disable-gpu[^ ]*\\|--ozone-platform=[^ ]*' | sort | uniq -c")[1])
         what_shows()
+        if DESKTOP["engineBuild"] is not None:
+            # Domicile's engine, at rest too: the Chromium it runs on.
+            version = json.loads(
+                machine.succeed(f"curl -sf http://127.0.0.1:{DESKTOP['browserDevtoolsPort']}/json/version")
+            )
+            BROWSERS["engine"] = version.get("Browser", "unknown")
         if DESKTOP["split"] is not None:
             # Proof of the layout: each group and the windows in it.
             print(machine.succeed(session_command(["domicile", "send-shell", "get-tree"])))
@@ -1076,6 +1154,17 @@ try:
             "gpuFeatures": FEATURES,
             **({"drawnOnCard": ON_CARD, "gpuContexts": CONTEXTS} if DESKTOP["gpu"] else {}),
             "retried": RETRIED,
+            "upTicks": UP_TICKS,
+            "browsers": BROWSERS,
+            "animations": ANIMATIONS,
+            # Domicile's word that a page stalled or a part restarted.
+            "stalls": machine.succeed(STALLS).splitlines(),
+            # The run's own timings, which the environment can change.
+            "settings": {
+                "settleSeconds": SETTLE_SECONDS,
+                "windowSeconds": WINDOW_SECONDS,
+                "intervalSeconds": INTERVAL_SECONDS,
+            },
             "viewports": VIEWPORTS,
             "windows": WINDOWS,
             "desktop": DESKTOP["name"],
