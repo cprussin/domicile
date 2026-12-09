@@ -82,6 +82,7 @@ Each agent gets its own pointer, keyboard and clipboard, in native and browser w
 
 ### Fixes
 
+- The engine never starts Chromium's on-device model service, which it started a few minutes in to measure the GPU for models the engine never runs, and which then kept about 100 MB.
 - A desktop on a second tty gives the session back to another compositor still running on the first, such as niri, when it exits. It stopped that compositor's `graphical-session.target` instead. [Portals](PORTALS.md)
 - A `zwlr_screencopy_frame_v1` offers each buffer type once, as the protocol says, so `wf-recorder` records. It copied on every `buffer` event, and the compositor sent one per shm format, so its second copy was a protocol error.
 - Every process the compositor starts, apps, agents' commands and a shell's `domicile.processes.spawn` alike, leads its own session with no controlling terminal, and apps read stdin from `/dev/null`. A program that prompted on the tty the desktop ran on stopped the compositor with it. [Shells reaching the system](SHELL-SYSTEM-ACCESS.md#page-api)
