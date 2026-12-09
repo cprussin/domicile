@@ -299,6 +299,13 @@ expect "even to a main waiter of its own rank" ok \
   "$(status "$(CRUX_SANDBOX=true DOMICILE_COMPILE_SLOT_RANK=1 DOMICILE_LOCK_UID=999999 slot wanted victor)")"
 expect "but not to a pull request's waiter of its own rank" refused \
   "$(status "$(CRUX_SANDBOX=true DOMICILE_COMPILE_SLOT_RANK=1 slot wanted victor)")"
+slot drop victor >/dev/null
+expect "a sandbox job leaves a free slot to a waiting main" refused \
+  "$(status "$(CRUX_SANDBOX=true DOMICILE_LOCK_UID=999999 slot take pat)")"
+expect "but takes it when only pull requests wait" ok \
+  "$(status "$(CRUX_SANDBOX=true slot take pat)")"
+slot drop pat >/dev/null
+slot take victor >/dev/null
 rm -rf "$WORK/crux-pr"
 slot drop victor >/dev/null
 

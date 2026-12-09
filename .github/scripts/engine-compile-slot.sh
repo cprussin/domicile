@@ -106,6 +106,17 @@ waiters() {
   done < <(yield_dirs)
 }
 
+# Whether main (another user's notes, so only ever seen on the sandbox) is
+# waiting: a pull request then leaves a free slot to it.
+main_waiting() {
+  local dir
+  while IFS= read -r dir; do
+    [ "$(stat -c %u "$dir")" != "${DOMICILE_LOCK_UID:-$(id -u)}" ] || continue
+    [ -z "$(fresh_notes "$dir" "$LOCK_NAME.waiting" "${DOMICILE_COMPILE_SLOT_FRESH:-60}")" ] || return 0
+  done < <(yield_dirs)
+  return 1
+}
+
 case "$action" in
   take)
     [ -n "$owner" ] || usage
@@ -133,7 +144,7 @@ case "$action" in
           *) echo "could not ask whether this run is still wanted, so it carries on: $why" ;;
         esac
       fi
-      lock_try "$owner" && { took=1; break; }
+      if ! main_waiting && lock_try "$owner"; then took=1; break; fi
       [ $(($(date +%s) - started)) -lt "$wait_for" ] || break
       printf '%s\n' "$owner" ${DOMICILE_COMPILE_SLOT_RANK:+"$DOMICILE_COMPILE_SLOT_RANK"} >"$waiting.tmp"
       mv "$waiting.tmp" "$waiting"

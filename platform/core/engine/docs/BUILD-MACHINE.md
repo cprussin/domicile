@@ -76,8 +76,13 @@ runners that run as `domicile-sandbox`, a user that can write nothing under
   requests queue in their own concurrency group, so main never waits in line
   behind them.
 - Clones start from a snapshot main's engine build takes after compiling. A
-  fresh crux has none until main's first build; root can take one by hand:
-  `zfs snapshot -o domicile:pin=<pin> tank-fast/chromium/tree-N@ci-<UTC time>`.
+  fresh crux has none until main's first build. Root can take one by hand of
+  a built tree no job holds (the helper only counts names of exactly this
+  form):
+
+  ```sh
+  zfs snapshot -o domicile:pin="$(cat /build/trees/tree-0/.domicile-synced-pin)" "tank-fast/chromium/tree-0@ci-$(date -u +%Y%m%dT%H%M%SZ)"
+  ```
 
 ## Toolchain shell
 
