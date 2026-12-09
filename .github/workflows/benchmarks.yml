@@ -115,8 +115,9 @@ jobs:
     # requests need approval, and this workflow is started by hand anyway.
     runs-on: [self-hosted, crux]
     environment: publish
-    # 6 desktops x 5 rounds x ~33 minutes (3 workloads), plus builds.
-    timeout-minutes: 1200
+    # 6 desktops x 5 rounds x ~37 minutes (3 workloads), plus builds and
+    # the wait for crux's other runner.
+    timeout-minutes: 1800
     permissions:
       contents: read
       actions: read
@@ -200,7 +201,7 @@ jobs:
   hold:
     if: inputs.host == 'crux'
     runs-on: [self-hosted, crux]
-    timeout-minutes: 1260
+    timeout-minutes: 1860
     permissions:
       contents: read
       actions: read

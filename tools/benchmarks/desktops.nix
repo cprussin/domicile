@@ -588,7 +588,10 @@ let
           ''
             mkdir -p ~/.config/domicile
             cp ${config} ~/.config/domicile/domicile.json
-            export DOMICILE_ENGINE_ARGS="--remote-debugging-port=9222"
+            # No field-trial testing config: Domicile's engine builds it in
+            # (its experiments), and nixpkgs' Chromium leaves it out, so
+            # the engine runs here with none of its studies, as Chromium does.
+            export DOMICILE_ENGINE_ARGS="--remote-debugging-port=9222 --disable-field-trial-config"
             exec ${self.packages.${system}.manganese}/bin/manganese >/tmp/desktop.log 2>&1
           ''))
       ];
@@ -720,6 +723,24 @@ let
       uid = 1000;
       extraGroups = [ "video" "input" ];
     };
+    # What Domicile's engine turns off in every profile (its patch 0048:
+    # no password manager, autofill or translate offers), turned off in
+    # stock Chromium too, by policy, so neither parses forms or detects a
+    # page's language where the other doesn't. Domicile's engine reads the
+    # same policy, which changes nothing there.
+    environment.etc."chromium/policies/managed/benchmark.json".text = builtins.toJSON {
+      PasswordManagerEnabled = false;
+      AutofillAddressEnabled = false;
+      AutofillCreditCardEnabled = false;
+      TranslateEnabled = false;
+    };
+    # The test VM forwards the journal to its serial console, a slow port
+    # every write to which stops the VM: GNOME and Plasma log their
+    # sessions there, the others to a file. Off, so no desktop pays for it.
+    environment.etc."systemd/journald.conf.d/90-benchmark.conf".text = ''
+      [Journal]
+      ForwardToConsole=no
+    '';
     # The same scheduling limits on every VM: Domicile's NixOS module grants
     # its `domicile` group nice -10 and realtime priority 8, so the threads
     # that draw frames can raise themselves without rtkit, and Chromium and

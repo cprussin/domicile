@@ -93,9 +93,10 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
 - **Smoothness and input lag** (chat-and-web, before the window): on the
   browser page that shows with the keyboard, a box animates for 10 seconds;
   the frame rate and frames over 25 ms (per 10 s) come from its
-  `requestAnimationFrame` times. Then QEMU presses A 20 times (a letter: Shift pressed five times turns on
-  sticky keys on some desktops), and each
-  is timed from the kernel's stamp, read with `evtest`, to the end of the
+  `requestAnimationFrame` times. Then QEMU presses the letters a to t, one each (a letter: Shift
+  pressed five times turns on sticky keys on some desktops), and each
+  is timed from the kernel's stamp, read with `evtest` on QEMU's virtio
+  keyboard, to its own answer, to the end of the
   page's next frame callback after it answered: the median and 95th
   percentile. Compositing and scanout after that callback aren't in it. The
   run fails unless the kernel saw all 20 presses and the page at least 15,
@@ -148,6 +149,13 @@ still differs, and which way it leans:
   `--optimization-guide-performance-class=8`. Without it, Chromium starts
   the service about 3 minutes in, inside the measured window. Slack and
   VSCodium's Electron have no such service.
+- **Chromium's own settings**: Domicile's engine turns off the password
+  manager, autofill and translate offers in every profile; stock Chromium
+  gets the same by policy (`/etc/chromium/policies/managed`), so neither
+  parses forms or detects a page's language where the other doesn't. The
+  engine builds in Chromium's field-trial testing config, which nixpkgs'
+  Chromium leaves out; the run starts it with `--disable-field-trial-config`,
+  so it runs none of those experiments either.
 - **Flags**: each app runs with what its own package gives it. Domicile's
   engine also turns on `DrawQuadSplitLimit` (it cuts the shell's background
   out from under windows) and turns off `V8Flag_scavenger_direct_old_allocation`
@@ -194,6 +202,19 @@ still differs, and which way it leans:
 - **Drawing on the card**: on a GPU run, every app's page must draw WebGL on
   the GPU, not in software (SwiftShader, llvmpipe), or the run fails; the
   summary tables what each drew with.
+- **The VM's own settings**: NixOS's test VM forwards the journal to a slow
+  serial console, which would charge the desktops that log their session to
+  the journal (GNOME, Plasma) more than those that log to a file; it's off.
+  Every app starts in a scope of the user's own systemd, as a desktop's
+  launcher would start it, not in the test driver's root service. The guest
+  clock is the test VM's `acpi_pm`, the same on every desktop: each clock
+  read costs a trip to QEMU, more than on real hardware.
+- **Domicile's NixOS module** starts avahi (for Miracast), rtkit, UPower and
+  the accessibility bus, as a Domicile install does; GNOME and Plasma bring
+  their own (NetworkManager, GNOME Software and others), each as its NixOS
+  module does. Those count as each desktop's cost.
+- **DevTools**: the run reads pages over DevTools, one server in Domicile's
+  engine and one in each of Chromium, Slack and VSCodium elsewhere.
 - **Fresh boots**: every run boots a fresh VM, so GNOME's Tracker and
   Plasma's Baloo index the home directory from scratch each time, as on a
   first login.

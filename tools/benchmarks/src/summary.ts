@@ -102,8 +102,9 @@ const MEASURES: Readonly<
     unit: " s",
   },
   frameRate: {
-    note: "A page animating every frame. Read it against each desktop's refresh rate, in the run's `outputs`.",
-    title: "Frame rate of an animated page",
+    note: "How often the page's requestAnimationFrame callback ran, not frames shown on screen. Read it against each desktop's refresh rate, under What each ran on.",
+    title:
+      "Animation frame callbacks per second (requestAnimationFrame) of an animated page",
     unit: " fps",
   },
   gpuBusyPercent: {
@@ -551,7 +552,7 @@ const table = (
 /** Each group's biggest programs, a table per desktop and workload. */
 const programTables = (rows: readonly Row[]): string =>
   [
-    "### Biggest programs (PSS, median run)",
+    "### Biggest programs (PSS, each program's median over the runs; a run where it wasn't among the biggest counts as none)",
     ...rows.map((row) =>
       [
         "",
@@ -573,7 +574,7 @@ const threadTables = (rows: readonly Row[]): string[] => {
     ? []
     : [
         [
-          "### Busiest threads (% of one core, median run)",
+          "### Busiest threads (% of one core, each thread's median over the runs; a run where it wasn't among the busiest counts as none)",
           ...read.map((row) =>
             [
               "",
@@ -681,18 +682,37 @@ const ENOUGH_RUNS = 5;
  * by chance 2 / C(2n, n) of the time, 1 in 10 at 3 runs, 1 in 126 at 5.
  */
 const chance = (rows: readonly Row[], expected?: number): string[] => {
+  // Drawn in software, as on GitHub's runners: no user runs this path.
+  const software = rows.some(
+    (row) => row.host === undefined && row.desktop !== "console",
+  )
+    ? [
+        "**Drawn in software (no host GPU readings): a check of the benchmark, not results to publish.**",
+      ]
+    : [];
+  const checked = rows.some((row) => row.engineBuilds.includes("checked"))
+    ? [
+        "**Domicile ran the checked engine build (DCHECKs, no PGO), which is slower than the one it ships: not results to publish.**",
+      ]
+    : [];
   const runs = Math.min(
     ...rows.map((row) => row.runs),
     expected ?? Number.POSITIVE_INFINITY,
   );
   if (runs >= ENOUGH_RUNS) {
-    return [];
+    return [
+      ...software,
+      ...checked,
+      "With dozens of cells, a few gaps between ranges will still be chance: read a single gap with care, a pattern across workloads with less.",
+    ];
   }
   let ways = 1;
   for (let k = 1; k <= runs; k++) {
     ways = (ways * (runs + k)) / k;
   }
   return [
+    ...software,
+    ...checked,
     `**Too few runs to call a difference: with ${String(runs)} run${runs === 1 ? "" : "s"} each, two desktops that are alike still show ranges that don't meet ${runs <= 1 ? "every time" : `1 time in ${String(Math.round(ways / 2))}`}. Publish from ${String(ENOUGH_RUNS)} runs or more.**`,
   ];
 };

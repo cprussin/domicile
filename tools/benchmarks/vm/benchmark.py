@@ -50,7 +50,10 @@ def in_the_session(argv, log):
     would. Answers when, on the VM's wall clock in seconds: launch times
     count from there to a time a page reads off its own clock (`on_page`),
     so they don't depend on how often the run looks."""
-    command = session_command(DESKTOP["launch"] + ["bench-stamp", f"{log}.start"] + argv)
+    # In a scope of the user's own systemd, as a desktop's launcher starts
+    # an app, not in the test driver's root service it runs from.
+    scope = ["systemd-run", "--user", "--scope", "--quiet", "--"]
+    command = session_command(scope + DESKTOP["launch"] + ["bench-stamp", f"{log}.start"] + argv)
     machine.succeed(f"rm -f {log}.start; {command} >{log} 2>&1 &")
     machine.wait_until_succeeds(f"test -s {log}.start", timeout=WAIT)
     return float(machine.succeed(f"cat {log}.start"))
@@ -416,36 +419,42 @@ LISTEN = """(() => {
     + "background:#33c;z-index:2147483647";
   document.documentElement.append(box);
   window.benchAnswered = [];
-  addEventListener("keydown", () => {
+  addEventListener("keydown", (event) => {
     box.style.background = box.style.background === "rgb(51, 51, 204)" ? "#3c3" : "#33c";
     requestAnimationFrame(() => {
       const channel = new MessageChannel();
-      channel.port1.onmessage = () => window.benchAnswered.push(performance.timeOrigin + performance.now());
+      channel.port1.onmessage = () =>
+        window.benchAnswered.push([event.key, performance.timeOrigin + performance.now()]);
       channel.port2.postMessage(null);
     });
   }, true);
 })()"""
 
-KEY_PRESSES = 20
 
 # A key's press as `evtest` prints it: the kernel's stamp, on the wall clock
 # (evdev's default for a reader that doesn't ask for another).
-PRESS = re.compile(r"^Event: time (\d+\.\d+), type 1 \(EV_KEY\), code \d+ \(\w+\), value 1$")
+PRESS = re.compile(r"^Event: time (\d+\.\d+), type 1 \(EV_KEY\), code \d+ \(KEY_(\w)\), value 1$")
+
+# The letters pressed, one each: a letter, not a modifier (five presses of
+# Shift turn on sticky keys on some desktops, and a function key past F12 is
+# a media key a desktop may bind; nothing on the page takes a letter typed
+# outside a field), and a different one each time, so each answer is matched
+# to its own press and a press the page never saw is counted as missed.
+KEYS = "abcdefghijklmnopqrst"
 
 
 def key_presses(log):
-    """Each key press's kernel stamp in an `evtest` log, in seconds."""
-    return [float(match[1]) for line in log.splitlines() if (match := PRESS.match(line.strip()))]
+    """Each letter's press and its kernel stamp in an `evtest` log, in
+    seconds, by letter."""
+    return {
+        match[2].lower(): float(match[1]) for line in log.splitlines() if (match := PRESS.match(line.strip()))
+    }
 
 
 def lags(presses, answered):
-    """Each answer's time since the key press before it, in milliseconds:
-    presses are 300 ms apart, far more than an answer takes."""
-    return [
-        answer - max(press for press in presses if press <= answer)
-        for answer in answered
-        if any(press <= answer for press in presses)
-    ]
+    """Each answered letter's time from its own press to its answer, in
+    seconds."""
+    return [answer - presses[key] for key, answer in answered if key in presses]
 
 
 def smoothness():
@@ -476,28 +485,34 @@ def smoothness():
     if not DESKTOP["keyLag"]:
         return
     evaluate(target, LISTEN)
-    # QEMU's keyboard, read beside the desktop: no reader grabs it.
-    machine.succeed("stdbuf -oL evtest /dev/input/by-path/platform-i8042-serio-0-event-kbd >/tmp/keys.log 2>&1 &")
+    # The keyboard QEMU's `sendkey` types on: its virtio keyboard, which the
+    # NixOS test VM adds and QEMU puts first, not the PS/2 one. Read beside
+    # the desktop: no reader grabs it.
+    machine.succeed(
+        "device=$(awk '/^N: Name=\"QEMU Virtio Keyboard\"/ { found = 1 }"
+        " found && /^H: Handlers=/ { match($0, /event[0-9]+/); print substr($0, RSTART, RLENGTH); exit }'"
+        " /proc/bus/input/devices) && test -n \"$device\""
+        " && (stdbuf -oL evtest /dev/input/$device >/tmp/keys.log 2>&1 &)"
+    )
     machine.sleep(1)
-    for _ in range(KEY_PRESSES):
-        # A letter, not a modifier: five presses of Shift turn on sticky
-        # keys on some desktops, and a function key past F12 is a media key
-        # (F13 is XF86Tools) a desktop may bind. Nothing on the page takes
-        # a letter typed outside a field.
-        machine.send_key("a")
+    for key in KEYS:
+        machine.send_key(key)
         time.sleep(0.3)
     machine.sleep(1)
     machine.succeed("pkill -x evtest")
     presses = key_presses(machine.succeed("cat /tmp/keys.log"))
-    if len(presses) != KEY_PRESSES:
-        raise RuntimeError(f"the kernel saw {len(presses)} of {KEY_PRESSES} key presses")
-    answered = [answer / 1000 for answer in evaluate(target, "window.benchAnswered")]
-    if len(answered) < KEY_PRESSES * 3 // 4:
-        raise RuntimeError(f"the page saw {len(answered)} of {KEY_PRESSES} key presses")
-    MEASURED["keysAnswered"] = len(answered)
+    if sorted(presses) != sorted(KEYS):
+        raise RuntimeError(f"the kernel saw {''.join(sorted(presses))}, not {KEYS}")
+    answered = [(key, answer / 1000) for key, answer in evaluate(target, "window.benchAnswered")]
+    seen = {key for key, _ in answered}
+    if len(seen) < len(KEYS) * 3 // 4:
+        raise RuntimeError(f"the page saw {len(seen)} of {len(KEYS)} key presses")
+    MEASURED["keysAnswered"] = len(seen & set(KEYS))
     taken = [lag * 1000 for lag in lags(presses, answered)]
     MEASURED["inputLagMs"] = round(statistics.median(taken), 1)
-    MEASURED["inputLagP95Ms"] = round(statistics.quantiles(taken, n=20)[-1], 1)
+    # Over the presses the page saw, within their range: a press it missed
+    # is in `keysAnswered`, beside this.
+    MEASURED["inputLagP95Ms"] = round(statistics.quantiles(taken, n=20, method="inclusive")[-1], 1)
 
 
 # What a page draws WebGL with: the GPU's name, or SwiftShader in software.
@@ -561,8 +576,12 @@ def what_shows():
         # Proof each app draws on the card on a GPU run: Chromium blocklists
         # some GPUs and falls back to software, which a run would otherwise
         # measure unawares.
+        # Only on the card: in software it would make each Chromium's GPU
+        # process start a context the window then holds.
+        if not DESKTOP["gpu"]:
+            continue
         RENDERERS[app] = evaluate(target, WEBGL_RENDERER)
-        if DESKTOP["gpu"] and re.search("swiftshader|llvmpipe|softpipe|software|no webgl", RENDERERS[app], re.I):
+        if re.search("swiftshader|llvmpipe|softpipe|software|no webgl", RENDERERS[app], re.I):
             raise RuntimeError(f"{app} draws in software on a GPU run: {RENDERERS[app]}")
     print(f"viewports: {VIEWPORTS}; renderers: {RENDERERS}")
     if "editor" in WORKLOADS[WORKLOAD]:

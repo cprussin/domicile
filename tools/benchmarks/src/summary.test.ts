@@ -113,7 +113,9 @@ describe("host measures", () => {
   test("leaves them out of runs measured without a GPU", () => {
     const [row] = summarize([run("sway", "rest", 4096)]);
     expect(row?.host).toBeUndefined();
-    expect(markdown([row].filter((r) => r !== undefined))).not.toContain("GPU");
+    expect(markdown([row].filter((r) => r !== undefined))).not.toContain(
+      "GPU memory",
+    );
   });
 
   test("throws on a group that mixes the two", () => {
@@ -215,7 +217,9 @@ describe("biggest programs", () => {
         holding([]),
       ]),
     );
-    expect(table).toContain("### Biggest programs (PSS, median run)");
+    expect(table).toContain(
+      "### Biggest programs (PSS, each program's median over the runs",
+    );
     expect(table).toContain("| bun | 1 MiB |");
   });
 
@@ -407,5 +411,23 @@ describe("too few runs", () => {
 
   test("says nothing at 5 runs", () => {
     expect(markdown(summarize(runs(5)))).not.toContain("Too few runs");
+  });
+});
+
+describe("not for publishing", () => {
+  test("says a run drawn in software isn't results", () => {
+    expect(markdown(summarize([run("sway", "rest", 4096)]))).toContain(
+      "**Drawn in software",
+    );
+  });
+
+  test("says a run on the checked engine isn't results", () => {
+    expect(
+      markdown(
+        summarize([
+          { ...run("domicile", "rest", 4096), engineBuild: "checked" },
+        ]),
+      ),
+    ).toContain("checked engine build");
   });
 });
