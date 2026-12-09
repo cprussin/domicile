@@ -12,7 +12,8 @@
  *   `NODE_OPTIONS`, `CARGO_TARGET_*_RUNNER` or another a tool reads;
  * - one `with` value, for one of this repository's workflows or an action
  *   input in `DATA_INPUTS`: never github-script's `script` or another input
- *   an action runs or downloads code from.
+ *   an action runs or downloads code from;
+ * - a job's `runs-on`, only as one of the exact expressions in `RUNS_ON`.
  *
  * Never in a key. Pass values to scripts through `env:`. Prints one
  * `workflow path` line each; none is a pass.
@@ -36,7 +37,7 @@ const hasExpression = (value: string): boolean => value.includes("${{");
 // Add a name here only after checking that nothing but our scripts reads it.
 const DATA_ENV = new Set(
   `API APP_TOKEN AUR_SSH_KEY BASE BENCH_SLACK_COOKIE BENCH_SLACK_WORKSPACE BRANCH
-  CARD_OWNER CHECK CHROMIUM COMMIT COMMITS DEFAULT_BRANCH DESCRIPTION DESKTOP
+  CARD_OWNER CHECK CHROMIUM CRUX_SANDBOX COMMIT COMMITS DEFAULT_BRANCH DESCRIPTION DESKTOP
   DESKTOPS
   DOCS_MEDIA_R2_BUCKET DOMICILE_BUILDS_TOKEN DOMICILE_BUILD_SHA
   DOMICILE_CARGO_TARGET DOMICILE_CHROMIUM DOMICILE_COMPILE_SLOT_RANK
@@ -155,6 +156,20 @@ const flatMapping = (
 const env = (file: string, path: string[], value: unknown) =>
   flatMapping(file, path, value, (name) => DATA_ENV.has(name));
 
+// The only expressions a job's `runs-on` may be: main's own runs on a trusted
+// crux runner, which runs as the person, and every other run, every pull
+// request above all, on the sandbox (`crux-pr`) or off crux. Anything else
+// could steer a pull request onto a runner that runs as the person.
+const TRUSTED_RUN =
+  "(github.ref == 'refs/heads/main' && github.event_name != 'pull_request')";
+const RUNS_ON = new Set(
+  [
+    `fromJSON('["self-hosted", "crux"]') || fromJSON('["self-hosted", "crux-pr"]')`,
+    `fromJSON('["self-hosted", "crux-light"]') || fromJSON('["self-hosted", "crux-pr"]')`,
+    `fromJSON('["self-hosted", "crux"]') || 'ubuntu-latest'`,
+  ].map((choice) => `\${{ ${TRUSTED_RUN} && ${choice} }}`),
+);
+
 // Keys of a workflow, job or step whose value may be any expression.
 const ANYWHERE = new Set([
   "if",
@@ -220,6 +235,12 @@ const job = (file: string, path: string[], value: unknown): void => {
       env(file, at, item);
     } else if (key === "with" && local) {
       flatMapping(file, at, item, () => true);
+    } else if (
+      key === "runs-on" &&
+      typeof item === "string" &&
+      RUNS_ON.has(item)
+    ) {
+      // One of the routes above.
     } else if (key === "strategy" && isObject(item)) {
       for (const [inner, setting] of Object.entries(item)) {
         if (hasExpression(inner)) {

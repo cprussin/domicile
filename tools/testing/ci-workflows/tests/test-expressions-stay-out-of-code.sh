@@ -267,6 +267,29 @@ w.yml test.steps.7.uses
 w.yml test.steps.8.uses
 w.yml test.steps.9.uses
 exit 0" "$(check "$WORK/wf")"
+
+  # A runner chosen by expression could put a pull request on a runner that
+  # runs as the person, so only the exact routes in RUNS_ON pass.
+  fixture <<'YML'
+on: pull_request
+jobs:
+  trusted-or-sandbox:
+    runs-on: ${{ (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') && fromJSON('["self-hosted", "crux"]') || fromJSON('["self-hosted", "crux-pr"]') }}
+    steps:
+      - run: echo hi
+  swapped:
+    runs-on: ${{ (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') && fromJSON('["self-hosted", "crux-pr"]') || fromJSON('["self-hosted", "crux"]') }}
+    steps:
+      - run: echo hi
+  by-branch:
+    runs-on: ${{ (github.head_ref == 'main') && fromJSON('["self-hosted", "crux"]') || fromJSON('["self-hosted", "crux-pr"]') }}
+    steps:
+      - run: echo hi
+YML
+  expect "runs-on takes only the routes it lists" \
+    "w.yml by-branch.runs-on
+w.yml swapped.runs-on
+exit 0" "$(check "$WORK/wf")"
 }
 
 exit "$FAILED"

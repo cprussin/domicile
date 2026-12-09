@@ -71,7 +71,7 @@ COMPILES='engine-build-in-shell\.sh|engine-build\.sh|engine-release-build\.sh|au
 echo "the build job"
 build="$(job build)"
 has "engine.yml has a build job" '^  build:' "$build"
-has "on crux, where the trees are" 'runs-on: \[self-hosted, crux\]' "$build"
+has "on crux, trusted or sandboxed" 'runs-on: \$\{\{ \(github\.ref == '"'"'refs/heads/main'"'"' && github\.event_name != '"'"'pull_request'"'"'\) && fromJSON\('"'"'\["self-hosted", "crux"\]'"'"'\) \|\| fromJSON\('"'"'\["self-hosted", "crux-pr"\]'"'"'\) \}\}' "$build"
 has "that queues on the compile queue" "group: .*'crux-compile'" "$build"
 has "and builds" '^      - name: Build$' "$build"
 has "in a tree it takes" 'engine-tree-pool\.sh pick' "$build"
@@ -84,7 +84,7 @@ lacks "and publishes nothing" \
 # before the checks.
 drop="$(step_running "$build" 'engine-tree-lock\.sh drop')"
 has_line "drops the tree only if it failed or was canceled" \
-  "        if: \${{ (failure() || cancelled()) && env.CHROMIUM != '' }}" "$drop"
+  "        if: \${{ (failure() || cancelled()) && env.CHROMIUM != '' && env.CRUX_SANDBOX != 'true' }}" "$drop"
 last="$(printf '%s\n' "$build" | awk '/^      - / { step = "" } { step = step $0 "\n" } END { printf "%s", step }')"
 has "and drops the compile slot last" 'engine-compile-slot\.sh drop "\$LOCK_OWNER"' "$last"
 has "from a step that runs whatever happened" 'if: \$\{\{ always\(\) \}\}' "$last"
@@ -93,7 +93,7 @@ echo "the engine job"
 engine="$(job engine)"
 has "is still called engine, the check name everything else knows" '^  engine:' "$engine"
 has "needs the build" 'needs: \[gate, build\]' "$engine"
-has "on crux, which reaches every tree" 'runs-on: \[self-hosted, crux\]' "$engine"
+has "on crux, trusted or sandboxed" 'runs-on: \$\{\{ \(github\.ref == '"'"'refs/heads/main'"'"' && github\.event_name != '"'"'pull_request'"'"'\) && fromJSON\('"'"'\["self-hosted", "crux"\]'"'"'\) \|\| fromJSON\('"'"'\["self-hosted", "crux-pr"\]'"'"'\) \}\}' "$engine"
 lacks "outside the compile queue" '^    concurrency:|crux-compile' "$engine"
 lacks "without taking a tree of its own" \
   'engine-tree-pool\.sh pick|engine-tree-lock\.sh take' "$engine"
@@ -140,7 +140,7 @@ drop_tree="$(job drop-tree)"
 has "engine.yml has a drop-tree job" '^  drop-tree:' "$drop_tree"
 has "after both" 'needs: \[build, engine\]' "$drop_tree"
 has "whenever the build took a tree and the checks did not finish" \
-  "if: \\$\\{\\{ always\\(\\) && needs\\.build\\.outputs\\.chromium != '' && needs\\.engine\\.result != 'success' \\}\\}" \
+  "if: \\$\\{\\{ always\\(\\) && needs\\.build\\.outputs\\.chromium != '' && needs\\.engine\\.result != 'success' && github\\.ref == 'refs/heads/main' && github\\.event_name != 'pull_request' \\}\\}" \
   "$drop_tree"
 has "on crux, where the lock is" 'runs-on: \[self-hosted, crux\]' "$drop_tree"
 has "the build's tree" 'CHROMIUM: \$\{\{ needs\.build\.outputs\.chromium \}\}' "$drop_tree"

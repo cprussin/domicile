@@ -1,0 +1,169 @@
+# Shared by engine-compile-slot.sh and engine-render-node-lock.sh: a machine
+# lock two CI users take, and the notes beside it that each of them leaves.
+#
+# Two users run jobs on crux: the person, on the trusted runners that build
+# main, and `domicile-sandbox`, on the ephemeral `crux-pr` runners that run
+# pull requests' code (cprussin/dotfiles: config/machines/crux/domicile-ci.nix).
+# Both must share the compile slot and the render node, and neither may be able
+# to plant anything the other then writes through or prints. So:
+#
+# - EXCLUSION IS A flock(1) on a file root made (DOMICILE_LOCKS, /build/locks).
+#   Taking a flock needs only read access, so neither user can create, remove
+#   or replace it, and the kernel drops it when its holder dies -- so nothing
+#   ever has to clear a lock a dead job left, and no user can leave one the
+#   other cannot clear. The holder is a background process that keeps the file
+#   open; `lock_release` ends it.
+# - NOTES -- who holds it, who waits, who is compiling -- go in a directory of
+#   the writer's own beside the lock, which the others can read and not write:
+#   <locks>/<user>, or DOMICILE_LOCK_NOTES, which crux sets for each sandbox
+#   runner to a directory of its own that is emptied every start, so nothing a
+#   pull request leaves there outlives its job. A writer never writes, removes
+#   or follows anything in another's.
+# - ANOTHER'S NOTES COUNT ONLY WHILE PLAUSIBLY ALIVE: a timestamp in the future
+#   or one that is not a number is a dead note, never an eternal one.
+# - ANOTHER USER'S NOTE IS READ AS DATA from a file that may be hostile: never
+#   through a link (the trusted job's log is public, and a link to a secret
+#   would print it), capped, and with only printable characters kept.
+#
+# Sourced, not run. Callers set LOCK to the flock file before sourcing.
+
+: "${LOCK:?set LOCK before sourcing crux-lock-lib.sh}"
+NOTES="$(dirname "$LOCK")"
+LOCK_NAME="$(basename "$LOCK")"
+ME="$(id -un)"
+MINE="${DOMICILE_LOCK_NOTES:-$NOTES/$ME}"
+MINE="${MINE%/}"
+# Only a directory beside the lock is one the others look in.
+case "$MINE" in
+  "$NOTES"/*/* | "$NOTES"/) echo "::error::DOMICILE_LOCK_NOTES must be a directory directly in $NOTES, not $MINE" >&2; exit 1 ;;
+  "$NOTES"/*) ;;
+  *) echo "::error::DOMICILE_LOCK_NOTES must be a directory directly in $NOTES, not $MINE" >&2; exit 1 ;;
+esac
+
+lock_ready() {
+  # A missing lock file on crux means the dotfiles side is not deployed. Made
+  # here only where this user may (tests, a person's own machine); on crux
+  # /build/locks is root's and this fails loudly instead.
+  [ -e "$LOCK" ] || : >>"$LOCK" || {
+    echo "::error::$LOCK does not exist and could not be made; on crux it is made by cprussin/dotfiles' domicile-ci.nix" >&2
+    return 1
+  }
+  mkdir -p "$MINE" || {
+    echo "::error::$MINE does not exist and could not be made; on crux it is made by cprussin/dotfiles' domicile-ci.nix" >&2
+    return 1
+  }
+}
+
+# A file of another user's, as one line of plain text or nothing. Never
+# through a link, and never blocking: the other user can swap a FIFO in
+# between the test and the open, and a blocked open would hang this job.
+note_read() { # file [lines]
+  [ -f "$1" ] && [ ! -L "$1" ] || return 0
+  dd if="$1" iflag=nofollow,nonblock bs=512 count=1 status=none 2>/dev/null |
+    LC_ALL=C tr -cd '[:print:]\n' | head -n "${2:-1}"
+}
+
+# The plain files directly in <dir>/<sub> touched in the last <seconds> and
+# not in the future, which only a hostile or broken writer leaves. Nothing if
+# <dir>/<sub> is a link.
+fresh_notes() { # dir sub seconds
+  [ -d "$1/$2" ] && [ ! -L "$1/$2" ] || return 0
+  find "$1/$2" -maxdepth 1 -type f ! -name '*.tmp' \
+    -newermt "-$3 seconds" ! -newermt "+5 seconds"
+}
+
+# Every user's notes directory: this one's and the others'. Links are skipped.
+note_dirs() {
+  local dir
+  for dir in "$NOTES"/*/; do
+    dir="${dir%/}"
+    [ -d "$dir" ] && [ ! -L "$dir" ] && printf '%s\n' "$dir"
+  done
+}
+
+key() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
+
+held_file() { echo "$MINE/$LOCK_NAME.held.$(key "$1")"; }
+
+# Whether anybody holds the lock. Asked by taking it for an instant, which a
+# claimer polling beside it does not notice.
+lock_held() {
+  ! flock -n "$LOCK" true 2>/dev/null
+}
+
+# Takes the lock for `owner` without waiting. On success a background process
+# holds it until `lock_release owner` or until it is killed: the runner ends
+# a job's processes when the job ends, and an ephemeral runner's unit ends
+# with them.
+lock_try() { # owner
+  local held pid
+  held="$(held_file "$1")"
+  rm -f "$held.ok"
+  (
+    exec 9<"$LOCK" || exit 1
+    flock -n 9 || exit 1
+    : >"$held.ok"
+    exec sleep 2147483647
+  ) </dev/null >/dev/null 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null && [ ! -e "$held.ok" ]; do sleep 0.05; done
+  if [ -e "$held.ok" ]; then
+    rm -f "$held.ok"
+    echo "$pid" >"$held"
+    {
+      printf '%s\n' "$1"
+      date +%s
+      echo "${RUNNER_NAME:-}"
+      date -Is
+    } >"$MINE/$LOCK_NAME.holder"
+    return 0
+  fi
+  wait "$pid" 2>/dev/null
+  return 1
+}
+
+# Whether `owner` holds the lock from here.
+lock_mine() { # owner
+  local pid
+  pid="$(cat "$(held_file "$1")" 2>/dev/null)" || return 1
+  case "$pid" in ('' | *[!0-9]*) return 1 ;; esac
+  kill -0 "$pid" 2>/dev/null && lock_held
+}
+
+lock_release() { # owner
+  local held pid
+  held="$(held_file "$1")"
+  pid="$(cat "$held" 2>/dev/null)" || return 1
+  rm -f "$held" "$MINE/$LOCK_NAME.holder"
+  case "$pid" in ('' | *[!0-9]*) return 1 ;; esac
+  kill "$pid" 2>/dev/null || return 1
+  # Gone before returning, so a `take` right after sees the lock free.
+  while kill -0 "$pid" 2>/dev/null; do sleep 0.05; done
+  return 0
+}
+
+# The newest holder note of any user: who, then since (epoch), then the human
+# time. Only meaningful while lock_held.
+lock_holder_note() {
+  local dir file best="" best_since=-1 since
+  while IFS= read -r dir; do
+    file="$dir/$LOCK_NAME.holder"
+    since="$(note_read "$file" 2 | sed -n 2p)"
+    case "$since" in ('' | *[!0-9]*) continue ;; esac
+    [ "$since" -gt "$best_since" ] || continue
+    best_since="$since"
+    best="$file"
+  done < <(note_dirs)
+  [ -n "$best" ] || return 1
+  note_read "$best" 1
+  echo "$best_since"
+  note_read "$best" 4 | sed -n 4p
+}
+
+lock_holder() {
+  lock_holder_note | sed -n 1p | grep . || echo "someone who did not write their name down"
+}
+
+lock_since() {
+  lock_holder_note | sed -n 2p
+}
