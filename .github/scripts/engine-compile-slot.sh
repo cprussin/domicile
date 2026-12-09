@@ -117,6 +117,18 @@ main_waiting() {
   return 1
 }
 
+# Whether somebody has taken the slot since <epoch>: holds the flock and has
+# written its holder note. A taker holds the flock a moment before its note is
+# written, and a yield that returned in that moment would leave the slot held
+# by nobody anyone can name.
+taken_since() { # epoch
+  local since
+  lock_held || return 1
+  since="$(lock_since)"
+  case "$since" in (*[!0-9]*|'') return 1 ;; esac
+  [ "$since" -ge "$1" ]
+}
+
 case "$action" in
   take)
     [ -n "$owner" ] || usage
@@ -194,9 +206,10 @@ case "$action" in
       echo "::error::'$owner' cannot yield a compile slot it does not hold" >&2
       exit 1
     fi
+    released="$(date +%s)"
     lock_release "$owner"
     # Wait until a waiter takes it, or nobody wants it any more.
-    while ! lock_held && [ -n "$(waiters "$owner")" ]; do
+    while ! taken_since "$released" && [ -n "$(waiters "$owner")" ]; do
       sleep "${DOMICILE_COMPILE_SLOT_POLL:-10}"
     done
     echo "yielded the compile slot"
