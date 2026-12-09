@@ -1,5 +1,148 @@
 # @domicile-desktop/sdk
 
+## 4.0.0
+
+### Major Changes
+
+- e8f1f41: Extensions are switched on per profile. The Settings app's Extensions page has no switch: it shows the profiles each extension is on in, with **Choose profiles**, shows its settings while it is off, and asks which profiles a folder just loaded goes on in. The tray's menu switches an extension the config lists by a temporary change of the profile's list, until the desktop restarts. The Profiles page does the same on a read-only config, and on one it writes changes the file's list in one click; either way it shows "Changed from your config" with Reset. The SDK drops `extensions.setEnabled`; `browser.setExtensionEnabled` switches through the config where the config sets it, and `browser.changedExtensions` and `browser.resetExtension` show and end those changes.
+- cb357cb: `domicile.pointer.warp(x, y, onlyOver, unlessOver)` moves the pointer only while it is over one of the `onlyOver` boxes and not over `unlessOver`; the engine checks. `onlyOver` is required. Manganese passes every other shown window's frame, so switching tabs or moving focus with the pointer over the top bar no longer warps it.
+
+### Minor Changes
+
+- 0317ce5: Pointer lock and confinement come with the SDK. `followPointerLock`,
+  `lockFor` (`@domicile-desktop/sdk/pointer-lock`) and `confinementAsk`,
+  `confinementBoxes` (`@domicile-desktop/sdk/pointer-confinement`) grant them to
+  the window with the keyboard, whose client asked. `usePointerLock` and
+  `usePointerConfinement` are in `@domicile-desktop/sdk-react/pointer-lock` and
+  `@domicile-desktop/sdk-react/pointer-confinement`;
+  `@domicile-desktop/manganese-window-management/usePointerLock` is gone. The
+  simple shell locks and confines the pointer for games and VM viewers.
+- 55d3d53: Each protection beside a page's ad blocking, hiding device details and removing tracking from links, turns on or off for the page's site or its window with a `<webview>`'s `setPrivacyProtection(name, on, "site" | "window")`, and reads back with `privacyProtections()` and `privacyProtectionsSetFor()`; every protection is off where ad blocking is. The engine's `site_privacy` lists a site's protections beside its mode and `set_site_privacy` takes `protections`, and Settings' Sites you changed lists and clears them.
+- 343876f: The engine blocks ads and trackers in every website's page, with adblock-rust and the config's `browser.block_lists` (EasyList, EasyPrivacy and uBlock Origin's filters unless set) plus the user's `browser.block_rules`. Each profile's `protections.block_ads_and_trackers` is `standard`, which blocks other sites' ads and trackers, `strict`, which blocks a site's own too and is a private profile's default, or `off`. Settings › Privacy chooses it per profile.
+- 8635664: The compositor names and draws the desk's applications for a shell: `domicile.apps.names(ids)` names app IDs by their desktop entries, as notifications do, `domicile.apps.icons(names, { contexts, size, theme })` finds icons by name as `data:` URLs with the lookup the tray and notifications use, and `domicile.apps.terminal()` names the terminal the desk's config sets.
+  
+  `@domicile-desktop/system-apps` no longer reads icon themes or the desk's environment: `data-dirs` and `terminal` are gone, `appIcons` and `themedIcons` take no data directories and ask for the names wanted together in one call, and `describeApps` names apps by `domicile.apps.names`, so an app with no entry is drawn by the icon its id names. A shell's `DialogDesktop` now needs `apps.names`, `apps.icons` and `apps.terminal`. A tray item whose icon has no plain version falls back to its `-symbolic` one.
+- 6dd0c95: The SDK has `@domicile-desktop/sdk/sysfs` (`SysfsDesktop`, `sysfsEntries`, `sysfsLine`, `anyOf`) for reading `/sys`, and `@domicile-desktop/sdk/streams` (`eachOf`) for following a stream to its end. `system-audio`, `system-battery` and `system-bluetooth` no longer export their own `SysfsDesktop` from `./hardware`; take it from `@domicile-desktop/sdk/sysfs`.
+- 2759ed8: `@domicile-desktop/sdk/pointer-constraint` names what a client can ask of the
+  pointer (`PointerConstraint`, from the generated wire schema). The simple shell asks for the passphrase on
+  a locked desktop, and a conformance test checks what it answers of each ask
+  the SDK lists.
+- 90e1c93: A window says where it came from: `launchedFrom` names where the launch it answered started, as `launch(argv, from)` named it, and a browser window's `opener` is the window whose page opened it. A closed window's last frame stays while its `<app>` is in the page, up to 10 seconds.
+- d984e8c: The engine blocks a website page's popups in each profile whose new `protections.block_popups` is on, which it is unless set: a window opened without a click, one the lists' `$popup` rules name, an opener leaving for an ad the lists' `$popunder` rules name, and a hidden page leaving for another site right after it opened a window. A `<webview>` lists them with `blockedPopups()` and opens one after all with `openBlockedPopup(id)`, and a shield turns it on or off for a site or a window as `blockPopups`. Manganese shows "Popup blocked" beside the shield, with each one to open and "Always allow on this site", and Settings › Privacy has a switch for it.
+- e1b32d7: `browser.block_lists` is, unless set, every list uBlock Origin turns on by default: EasyList, EasyPrivacy and uBlock Origin's filters as before, plus uBlock Origin's Privacy, Badware risks, Quick fixes and Unbreak, and Peter Lowe's list. More ad networks' popups and ads are blocked, and scam and malware sites with them.
+  
+  A block list's address can end in `#hosts-only`, for a list trusted only to name hosts to block: the engine reads its `||host^` rules and nothing else, not its exceptions, element rules, scriptlets, `$redirect` or `$csp`. Peter Lowe's list, a hosts list, is read that way.
+  
+  The engine no longer crashes on a list rule that names a uBlock Origin entity, such as `$to=amazon.*`, which uBlock Origin's Privacy and Badware risks lists hold: it asked Chromium's registry about `amazon.*` as though it were a host. Nor does it crash on one that names an IP address, as `$to=1.2.3.4` does.
+- bd6ceb4: The engine hides the device's details from pages, as Brave farbles them: a
+  canvas's exported pixels, what an `OfflineAudioContext` renders and
+  `navigator.hardwareConcurrency` come out a little off, the same way for one
+  site all session and differently for each site and each start. Off reads the
+  truth. Each profile's new `protections.hide_device_details`, on unless set
+  `false`, turns it off, and Settings › Privacy has its switch, "Hide your
+  device's details".
+- fc566f5: The engine hides cookie banners and blocks the scripts that show them, with the config's new `browser.cookie_banner_lists` (the EasyList Cookie List and uBlock Origin's cookie notices unless set), in each profile whose new `protections.hide_cookie_banners` is on, which it is unless set. A shield turns it on or off for a site or a window as `hideCookieBanners`, and Settings › Privacy has a switch for it.
+- 59fc4d9: `perDesktop` and the followed icon theme (`sharedIconTheme`, `followIconTheme`) are not React, so they move from `@domicile-desktop/sdk-react` to `@domicile-desktop/sdk`: import them from `@domicile-desktop/sdk/per-desktop` and `@domicile-desktop/sdk/followed-icon-theme`.
+- 082ddd7: The engine runs the scriptlets filter lists name with `##+js(...)`, in the page's own world before any of its scripts, from the config's new `browser.scriptlet_resources`: uBlock Origin's scriptlets unless set, built and published by CI and pinned by their sha256, and `null` runs none.
+- ec55770: The compositor reads the desk's applications for a shell: `domicile.apps.installed()` lists every desktop entry with the argv that starts it, `domicile.apps.openers(path)` names what opens a file with the argv each opens it with, the application `domicile open` runs first, and `domicile.apps.defaults(type)` names `mimeapps.list`'s defaults. They are the readers `domicile open` uses, so the launcher's "Open with" and what Enter opens agree by construction rather than by two parsers kept alike.
+  
+  `@domicile-desktop/system-apps` no longer parses desktop entries, `Exec` lines, `mimeapps.list` or shared MIME info: `desktop-entry`, `mime-apps` and `openers` are gone, `installedApps` takes only the desktop, and `findApps` searches the SDK's `InstalledApp`. A shell's `DialogDesktop` now needs `apps`. "Open with" now offers a text file of no known type the apps for text, as opening it does, and a `Terminal` application started from a notification on a desk with no terminal starts nothing rather than running with no terminal.
+- 79d8d48: `idle.ignore_pointer_motion` blanks and locks whether or not the pointer moves: its motion holds off neither timeout and lights no dark screen. Keys, touches, clicks and scrolling still do. For a mouse that reports motion by itself. The engine says whether each input was a key, a touch, pointer motion or another use of the pointer, and reports the rest however much the pointer moves.
+- a5ed5c5: A package policy can hold the code lists `exposesHost`, `loadsCode`, `native`, `patchesShared` and `reflection`, beside `eval`. The security gate reads them, and the runtime sandbox grants each what it grants `eval`, until a later change files uses under them.
+- c76af17: The engine takes the tracking out of a link from one site to another: in
+  Standard, click ids such as `fbclid`, `gclid` and `msclkid` (Brave's list);
+  in Strict, the `utm_` campaign parameters too. Off keeps everything. Each
+  profile's new `protections.remove_tracking_from_links`, on unless set
+  `false`, turns it off, and Settings › Privacy has its switch.
+- 962d6ae: The engine acts on the lists' `$redirect`, `$removeparam` and `$csp` rules, blocks a server's redirect to a blocked address, finds a tracker behind a CNAME by its canonical name, as Brave does, and keeps each list as long as its `! Expires:` says. The config's new `browser.block_in_electron_apps` blocks in Electron apps' pages too, in Standard. Carried from #2662 by lillecarl.
+- 78733ca: The default `browser.scriptlet_resources` is now uBlock Origin's scriptlets and the stand-ins its `$redirect` rules answer a blocked script, image or frame with, built and published by CI as `ublock-origin-resources-1.77.2` and pinned by their sha256.
+- c0d8052: A `<webview>` reports how its page blocks ads and trackers and how many of its requests were blocked (`privacySite`, `blockAdsAndTrackers`, `blockAdsAndTrackersSetFor`, `blockedCount`, `domicile-site-privacy-change`), and `setBlockAdsAndTrackers(mode, "site" | "window")` changes it for the page's site, kept in its profile, or for its window until it closes.
+- 2a2328a: A shell command that acts on a window takes `--window <id>` after its first word (`domicile send-shell move --window <id> right`) and runs on that window, not the user's focus, and an agent's `send_shell` takes one for a window its seat holds, so an agent can move its own window to another workspace. A shell marks such commands `window: true` in `bindKeys`' `commands`, and `onCommand` gets the window as its second argument.
+- e8f1f41: A shell makes temporary changes to the config with `domicile.config` (`setOverride`, `resetOverrides`, `overrides`), over the engine's new `changeConfig` and `configoverrides`. Each change says what the file has under it (`written`). An extension's site and file access are set in every browser profile, and one the user installs starts off in every profile, for the shell to ask where it goes on.
+- 6dd0c95: `@domicile-desktop/sdk/system-message` exports the schemas of the compositor's answers to system calls (`systemReplySchema`, `systemEventSchema`, `systemEndSchema`). The e2e harness takes them from there instead of keeping its own copy, which had fallen behind: it now reads `real_path`, a cast's `preview` frame, `sent` output and the `agents` reply.
+- 34f4903: A shell lists and runs extensions' commands and menu items: `extensions.commands`, `on("commandPressed")` and `runCommand()` for `chrome.commands`, `extensions.menu()` and `runMenuItem()` for the items an extension adds to its action's menu, and `extensionItems` and `runExtensionItem()` on a page's context menu event.
+- a1ac5d9: `shellBuild` writes `policies.json` beside the module: each bundled module's
+  package and what that package may use. A module no package owns fails the
+  build. `@domicile-desktop/sdk/policy-schema` builds the schema of a package's `policy` from the caller's zod.
+- 0e17f91: An agent asks the user for a window they are using with `ask_for_window`, and the shell hands it over or says not now.
+- a600e5f: The SDK exports `gesture-binding` and `desktop/gestures`, so a shell that
+  handles its own keys can parse, grab and match gesture bindings as `bindKeys`
+  does.
+- aecbd9d: `domicile completions` asks the shell for placeholders only it knows: `bindKeys` takes `onComplete(args)`, which returns the words that can follow. Manganese completes its workspace names after `workspace` and `move container to workspace`.
+- f9a241c: `watchProperties` in `@domicile-desktop/sdk/desktop/dbus-properties` watches a D-Bus object's properties: what it read, then each change to them, read again after a compositor restart. The battery and the ambient light sensor watch theirs with it, and the sensor reports a level only when it changes.
+- 1726356: `domicile.effects.register(name, { sksl, outset })` registers a shader effect for `domicile-shader()`, resolving with the effect, which says how many numbers it takes, or with the compiler's error. `effects.on("lost")` names an effect a GPU hang dropped.
+- 83d6c24: `@domicile-desktop/sdk/desktop/dbus-properties`: `allProperties` reads a D-Bus object's properties with `Properties.GetAll` and parses them, and `variant` reads a `v` as its value. The network and Bluetooth packages use them in place of their own copies.
+- 24f66a6: Domicile's D-Bus names are under `com.domicile_desktop`: Miracast is `com.domicile_desktop.Miracast1` (was `net.domicile.Miracast1`) and the screen-cast picker is `com.domicile_desktop.ScreenCast` (was `org.domicile.ScreenCast`).
+- 4809bee: Shells see agents' seats: `domicile.seats` lists each agent seat (name, pointer, focused window, held and taken windows) and takes a window from an agent or gives it back, and each window's `heldBy` names the agent seat holding it. `useSeats()` follows the list in React. A window the user takes from an agent stays theirs until given back.
+- a584760: The config reads its theme and display rotations as the wire's own `Theme` and `DisplayTransform`, so the two cannot drift. In `@domicile-desktop/sdk/config`, `ThemeMode` is now `Theme` and `Transform` is now `DisplayTransform`, and `@domicile-desktop/sdk/config-schema`'s `themeModeSchema` and `transformSchema` are now `themeSchema` and `displayTransformSchema`.
+- 786360e: Browser windows no `<webview>` shows, or whose `<webview>` is not rendered, have their pages unloaded while the computer is short of memory, much as Chrome unloads tabs, and load again when they are shown. Shells get `isDiscarded` on a window, `browser.discard(id)` to unload one by hand, and `browser.on("memoryShort", …)` to decide themselves which go.
+- b61deb5: The runtime sandbox gives each file of Domicile's packages, and each dependency, its own compartment, and reports each use (environment variable, program, network, code from a string or native code) its policy doesn't grant. A policy's `dependencies` grants a dependency what it may use; the security gate reads it as a policy change.
+- 7839ab1: Shells can ask where the pointer is: `domicile.pointer.position()` resolves to the pointer's place in the shell page's CSS pixels, or `undefined` when it is off the desk. The answer is right over a browser window's page too.
+- 68fe399: `domicile open --agent <session> <url>` opens a new browser window held by the agent's seat, listed with `agent` so the shell opens it without the user's focus; the engine's `open_url` answers with the window's id. Manganese opens a window an agent holds in a group of its own beside the user's. `domicile list-windows` gives browser windows `focused` and `size` from the engine's new `browser_windows` command.
+- ebfa98f: A shell command an agent sends names the agent's seat (`onCommand(args, window, agent)`), and `ShellCommandHelp.agent` marks a command an agent runs on its own desk. In manganese, an agent's `workspace <name>` makes that workspace the agent's own: every window it opens opens there, and no screen changes.
+- 90e1c93: `domicile.effects.register` takes `mesh` and `vertex`, `images` by URL, and `outset: "screen"`. The registered effect's `update(element, arrays)` sets its array uniforms for an element.
+
+### Patch Changes
+
+- 40a7dab: A `<webview>`'s `favicon` off the web, such as an extension page's, is a PNG `data:` URL, so the shell can draw it.
+- e011b27: An Electron app's page calls, and the results and DevTools events that answer them, go both ways as lines the wire's schema names: the engine reads and writes them with the generated reader and writer, and electron-host's types and parsers for them are generated too. The C++ wire generator carries a JSON object open to any key as a `base::DictValue`.
+- 8de878a: Code reaches the page's globals by name instead of handing them around: a
+  logger calls the console, the shell reads its pixel ratio and the history
+  app listens for focus on the window directly, and an Electron app's
+  `app.commandLine` reads the command line it was given. Nothing changes in
+  what is shown or read. A read of a member Electron's typings don't list,
+  on an object an Electron app gets, no longer logs a warning.
+- ee26dd2: The engine's and the SDK's lists of cursor shapes, display rotations and themes are generated from the compositor's protocol, so none can drift from the others.
+- 56c09d7: The repository's packages are grouped by purpose (`platform/`, `shells/`,
+  `apps/`, `tools/`, `examples/`) instead of all sitting in `packages/`.
+  Package names are unchanged; each manifest's `repository.directory` follows.
+- b166eff: An agent seat holds every window its agent used, by its seat or by ref, until the agent leaves or the window closes, so the shell marks each. `domicile hold-window --agent <session> <id>` holds one; the MCP server's `browser_` and `app_` acts run it before they act.
+- abaae39: The engine reads the compositor's lines with a reader generated from the compositor's protocol, so the two cannot disagree on a line's shape. A malformed line is now dropped whole and logged, where one bad entry in a list used to be skipped quietly.
+- c0ef8aa: An Electron app's menu bar, popup menus and message boxes go to the engine as lines its schema names, so the engine reads them with the generated reader rather than a parser of its own. The wire's C++ generator now declares ahead a struct that a list in it holds, as a menu entry holds its submenu.
+- 3838b39: `pressesAccelerator` and `acceleratedBy` match a letter, digit or punctuation
+  key by what the keyboard layout types, as Chromium does, so Dvorak's Ctrl+F is
+  the key marked F. A non-Latin layout's key still matches by its place on a US
+  keyboard.
+- aaea8da: Meta+drag moves a window and Meta+right-drag resizes it even when the button is pressed together with Meta or just after it. A press made with Meta held, and its drag and release, now reach the shell's page over a `<webview>` instead of the page in it.
+- 2c43780: `shell-wire-enums.ts` exports `pointerConstraintSchema`, the pointer constraints a client can ask for, generated from the protocol. It is a file of its own so the engine's layer, which bundles `wire-enums.ts`, does not change.
+- 75e8028: The engine's names for what a `<webview>` reports and takes (security levels,
+  crash reasons, page failures, file chooser modes, context menu actions,
+  permissions, prompts, pickers, sign-in steps, dialogs and more) are generated
+  from the SDK's lists, so the two can no longer disagree.
+- 28da570: The engine writes its own lines to the compositor with a writer generated from the compositor's protocol, and a check fails a line read or written by hand where the generated code has it.
+- 44f5935: The SDK reads portal requests and writes portal answers through schemas generated from the compositor's protocol, so the two cannot disagree.
+- be671b8: The engine reads `domicile`'s commands and writes its replies with code generated from the command socket's schema, which domicile-launch derives from its own types. A refusal for a malformed command names the field that is wrong.
+- 7e55522: An Electron app's page input, sound, menu-shortcut and user-agent requests, and what the engine says of its page (console messages, preload errors, cursors, held keys and mouse events, input events and the rest), go both ways as lines the wire's schema names. The engine reads and writes them with the generated reader and writer, and electron-host's types and parsers for them are generated too. The C++ wire generator gives each struct a member-by-member `==`.
+- 28da570: The engine reads the compositor's agent input, input method, extensions and browser profiles lines with the reader generated from the protocol too, rather than with readers of their own.
+- 71aa7cc: `@domicile-desktop/react` is `@domicile-desktop/sdk-react` and
+  `@domicile-desktop/component-library` is
+  `@domicile-desktop/sdk-component-library`: import and depend on them by those
+  names. The SDK's directory is `platform/sdk/core`, and `electron-host`'s package is
+  `@domicile-desktop/app-host-electron`.
+- c8a08d4: - `Popover`, `ModalDialog` and `Autocomplete` lists ease to their content's height instead of jumping.
+  - A `LeavingRow` grows from no height as it arrives, moving the rows below smoothly, and sliding in or out no longer scrolls its list sideways.
+  - `FakeDomicileHost` clears downloads not in progress on `clearDownloads()`, as the engine does.
+- 089b085: Each browser profile has `protections`, all on unless the config turns one off: it blocks third-party cookies, sends Global Privacy Control, and hides the local IP address from WebRTC. Settings › Privacy switches them per profile.
+- bf2bb87: What the engine says of an Electron app's sessions (session call results, cookie changes, preconnects, service worker changes, loaded dictionaries and GPU updates) are lines the wire's schema names, so every line the engine sends an Electron app now is. A service worker's changes come as `service_worker_running_status`, `service_worker_registration_completed` and `service_worker_console_message` rather than one `service_worker` line. electron-host checks the cookies `cookies.get` gives against the schema. The zod generator reads an `int64` integer.
+- 330a48e: A browser window gives the keyboard back to the page or Electron view that had
+  it, and a view's `webContents.focus()` asks for the keyboard in that view.
+- 432551b: Settings and History talk to `domicile-app-host` through types and parsers generated from its schema, which domicile-launch derives from its own types, rather than each app's own copy of what the host answers.
+- 3cc9d3d: Export `@domicile-desktop/sdk/desktop/effects`, for the `Effects` and `ShaderEffect` types.
+- 3e5a295: An Electron app's session calls (cookies, storage, caches, the user agent, DNS and shared dictionaries) go to the engine as lines the wire's schema names, read with the generated reader, and electron-host's type for them is generated. The C++ wire generator reads and writes a tagged union flattened into a line, as a session call's `method` is.
+- 96b06ae: The desktop's error log no longer fills with a shell's ResizeObserver loops and `[object Object]`, and Electron apps follow logind on the system bus. `easeHeight` starts easing as a popup's content changes, before layout, rather than resizing it while a ResizeObserver answers; the SDK's `logger` writes objects as JSON and errors as their stacks; electron-host waits on the bus with `GetId`, which the system bus's policy allows, not `Peer.Ping`.
+- 2243710: An Electron app's IPC with its pages, its message ports and `executeJavaScript` go both ways as lines the wire's schema names: the engine reads and writes them with the generated reader and writer, and electron-host's types and parsers for them are generated too. The schema generators now write the schema `true`, any JSON value, as `unknown`.
+- 12b97e0: The SDK reads the compositor's system call answers, its `portal_requests` push and its `config_overrides` answer with schemas generated from the wire's schema, rather than ones written by hand. The zod generator writes single lines of a union for that, so a page still bundles only what it reads. A system answer's missing value is now `undefined` rather than `null`, as the rest of the wire reads it.
+- 4521f7e: The security gate counts a store onto an object another file can reach as the network when what it stores could be a method taken off an element, since that file can call it there. The code it flagged now keeps that state in private fields, closures or fresh copies instead, with no change in behavior, and the SDK's `WatchState` holds a watch's listening and whether it stopped.
+- c7b527c: `PortalDialogs` moved from `@domicile-desktop/component-library/PortalDialogs`
+  to the new `@domicile-desktop/manganese-portal-dialogs` package. Each portal's dialog is
+  its own `@domicile-desktop/manganese-portal-dialog-<name>` package, on the shared pieces
+  in `@domicile-desktop/manganese-portal-dialog`, which has `shown-windows` and
+  `source-name`. The component library exports `useSpringFrom` for the modal file
+  picker.
+- 00a880a: An Electron view's `webContents.focus()` no longer raises its window, so Claude
+  Desktop stops taking the window back from a tab the user just picked.
+- 395b9ed: `@domicile-desktop/sdk/desktop/effects` exports the shader effect types: `ShaderEffect`, `ShaderEffectMesh`, `RegisteredEffect` and `Effects`.
+
 ## 3.0.0
 
 ### Major Changes
