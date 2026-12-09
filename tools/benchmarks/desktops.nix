@@ -349,14 +349,6 @@ let
     '';
   };
 
-  # Hyprland's default dwindle layout gives the first window half the screen
-  # and stacks the rest, where the other desktops give each app an equal
-  # column: this floats each window into the equal column its default
-  # gaps and borders would give it tiled (the example config's gaps_out 20,
-  # gaps_in 5, border_size 2: 20 px from the screen's edges, 10 between
-  # columns, a 2 px border drawn around each window), through Hyprland's
-  # Lua API (`hl.dsp.window.*`, 0.55 and on), then answers each window's
-  # place, as the GNOME and Plasma helpers do.
   # Opens Domicile's browser pages, all from one command in the session, as
   # Chromium elsewhere gets all of its pages in one: the first, then, once
   # its window has the keyboard, splits it out beside Slack (manganese
@@ -385,6 +377,14 @@ let
     '';
   };
 
+  # Hyprland's default dwindle layout gives the first window half the screen
+  # and stacks the rest, where the other desktops give each app an equal
+  # column: this floats each window into the equal column its default
+  # gaps and borders would give it tiled (the example config's gaps_out 20,
+  # gaps_in 5, border_size 2: 20 px from the screen's edges, 10 between
+  # columns, a 2 px border drawn around each window), through Hyprland's
+  # Lua API (`hl.dsp.window.*`, 0.55 and on), then answers each window's
+  # place, as the GNOME and Plasma helpers do.
   hyprlandArrange = pkgs.writeShellApplication {
     name = "bench-hyprland-arrange";
     runtimeInputs = [ pkgs.hyprland pkgs.jq pkgs.coreutils ];
@@ -495,6 +495,8 @@ let
             await call(1, "Performance.enable")
             before = read(await call(2, "Performance.getMetrics"))
             start = time.monotonic()
+            # Ready: the run starts its window once every reader is.
+            open(stop + "-ready-" + str(os.getpid()), "w").close()
             while not os.path.exists(stop):
                 # Drains the page's events, so none back up the socket.
                 try:
@@ -991,8 +993,12 @@ let
 
   driver = gpu: name: desktop: (pkgs.testers.runNixOSTest {
     name = "benchmark-${name}${lib.optionalString gpu "-gpu"}";
-    # The VM tests' QEMU has no OpenGL, so no virgl.
-    qemu.package = lib.mkIf gpu pkgs.qemu_kvm;
+    # The VM tests' QEMU has no OpenGL, so no virgl. egl-headless, without
+    # the whole-frame readback it does on every flush for a 2D surface
+    # nothing reads (see the patch).
+    qemu.package = lib.mkIf gpu (pkgs.qemu_kvm.overrideAttrs (old: {
+      patches = (old.patches or [ ]) ++ [ ./qemu-no-headless-readback.patch ];
+    }));
     nodes.machine = machine gpu name desktop;
     testScript = builtins.replaceStrings [ "@DESKTOP@" ] [
       (builtins.toJSON ({ inherit gpu name pages; inherit (desktop) compositor screenshot; focusBrowser = desktop.focusBrowser or null; arrange = desktop.arrange or null; ready = desktop.ready or null; engineBuild = if name == "domicile" || lib.hasPrefix "domicile-" name then engineBuild else null; launch = desktop.launch or [ ]; parts = desktop.parts or [ ]; keyLag = desktop.keyLag or true; drawers = desktop.drawers or (lib.optional (desktop.compositor != null) desktop.compositor); } // desktop.apps))

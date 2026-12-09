@@ -163,7 +163,10 @@ const SESSION =
  * table order.
  */
 const MEASURES: Readonly<
-  Record<string, { note?: string; title: string; unit: string }>
+  Record<
+    string,
+    { compare?: false; note?: string; title: string; unit: string }
+  >
 > = {
   browserFirstPaintSeconds: {
     note: `${WARM_ENGINE} Domicile opens the page last, after the other two and the split beside Slack.`,
@@ -201,7 +204,12 @@ const MEASURES: Readonly<
       "Key press to the page's next frame, input half (95th percentile of 20 presses: about the second slowest)",
     unit: " ms",
   },
-  keysAnswered: { title: "Key presses the page saw, of 20", unit: "" },
+  keysAnswered: {
+    // A check, not a measure: fewer than 20 isn't publishable at all.
+    compare: false,
+    title: "Key presses the page saw, of 20",
+    unit: "",
+  },
   longFrames: {
     note: "A callback 1.5 or more of the output's refresh periods after the last, so at least one refresh went by without one: a page held to every other refresh is late on every frame.",
     title:
@@ -819,6 +827,7 @@ const table = (
   expected?: number,
   tally?: Tally,
   harness?: (row: Row) => number | undefined,
+  compare = true,
 ): string => {
   const desktops = [...new Set(rows.map((row) => row.desktop))];
   let smallerMarked = false;
@@ -838,6 +847,7 @@ const table = (
     let same = "";
     // The console is the VM's own cost, a baseline, not a desktop to beat.
     if (
+      compare &&
       desktop !== DOMICILE &&
       desktop !== "console" &&
       against !== undefined &&
@@ -983,7 +993,7 @@ const measureTables = (
   }
   return Object.entries(MEASURES)
     .filter(([name]) => taken.has(name))
-    .map(([name, { note, title, unit }]) =>
+    .map(([name, { compare, note, title, unit }]) =>
       table(
         rows,
         title,
@@ -992,6 +1002,8 @@ const measureTables = (
         note,
         expected,
         tally,
+        undefined,
+        compare ?? true,
       ),
     );
 };
@@ -1636,7 +1648,8 @@ export const markdown = (
     unit: string,
     note?: string,
     harness?: (row: Row) => number | undefined,
-  ) => table(rows, title, value, unit, note, expected, tally, harness);
+    compare = true,
+  ) => table(rows, title, value, unit, note, expected, tally, harness, compare);
   const tally: Tally = { differed: 0, made: 0 };
   const harnessMib = (row: Row) => row.harness?.pssMib;
   const tables = [
@@ -1654,7 +1667,13 @@ export const markdown = (
       PEAK,
       harnessMib,
     ),
-    tabled("Memory growth over the window", (row) => row.driftMib, " MiB"),
+    tabled(
+      "Memory growth over the window",
+      (row) => row.driftMib,
+      " MiB",
+      undefined,
+      harnessMib,
+    ),
     tabled(
       "Session processes (PSS)",
       (row) => row.sessionPssMib,
@@ -1675,6 +1694,9 @@ export const markdown = (
             "CPU the host took for its other work (steal, % of one core)",
             (row) => row.stealPercent,
             "%",
+            "The host's, not the desktop's: not compared.",
+            undefined,
+            false,
           ),
         ]
       : []),
@@ -1689,6 +1711,8 @@ export const markdown = (
             "QEMU's CPU on the host (% of one core)",
             (row) => row.host?.qemuCpuPercent,
             "%",
+            undefined,
+            (row) => row.harness?.cpuPercent,
           ),
         ]
       : []),

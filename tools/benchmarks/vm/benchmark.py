@@ -856,6 +856,16 @@ def drawing():
         frames = 0 if target is None else evaluate(target, FRAMES_IN_A_SECOND)
         if frames < DRAWING_FRAMES:
             raise RuntimeError(f"{app}'s page ran {frames} animation frames in a second: it isn't drawing")
+    if DESKTOP["engineBuild"] is not None and not WORKLOADS[WORKLOAD]:
+        # At rest, Domicile's shell page: the other desktops' compositors
+        # have no page to ask.
+        [shell, *_] = sorted(
+            pages(DESKTOP["browserDevtoolsPort"], lambda url: url.startswith("domicile://shell/")),
+            key=lambda target: target["id"],
+        )
+        frames = evaluate(shell, FRAMES_IN_A_SECOND)
+        if frames < DRAWING_FRAMES:
+            raise RuntimeError(f"the shell's page ran {frames} animation frames in a second: it isn't drawing")
 
 
 def still_running(before, documents):
@@ -1044,7 +1054,7 @@ def measure():
     if "browser" in WORKLOADS[WORKLOAD]:
         for target in browser_pages():
             evaluate(target, WATCH_FREEZE)
-    machine.succeed("rm -f /tmp/work-stop")
+    machine.succeed("rm -f /tmp/work-stop /tmp/work-stop-ready-*")
     targets = {app: app_page(app) for app in WORKLOADS[WORKLOAD]}
     # The thread walk takes seconds, longer with more threads, so it goes
     # outside the window, and the network and GPU readings sit right beside
@@ -1064,6 +1074,10 @@ def measure():
             f"bench-eval {shlex.quote(target['webSocketDebuggerUrl'])} --work /tmp/work-stop"
             f" >/tmp/work-{app}.json 2>/tmp/work-{app}.err & echo $!"
         ).strip()
+    # Each reader connected and enabled before the window, so their start
+    # isn't in it.
+    for reader in readers.values():
+        machine.wait_until_succeeds(f"test -e /tmp/work-stop-ready-{reader}", timeout=60)
     gpu_start = gpu_busy() if DESKTOP["gpu"] else None
     network = int(machine.succeed(NETWORK_BYTES))
     uptime = float(machine.succeed("cut -d' ' -f1 /proc/uptime"))

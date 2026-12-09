@@ -113,7 +113,8 @@ editor side by side. The log prints the resulting `get-tree`.
 - A screenshot before and after the window, taken in the session with the
   desktop's own tool (`domicile screenshot`, `grim`, Spectacle, GNOME Shell's
   D-Bus call), lands in the run's output directory. Under virgl QEMU's
-  `screendump` has no surface to read. GNOME runs an extension that turns on
+  `screendump` would read a surface the run's QEMU no longer fills (see
+  "On a GPU"). GNOME runs an extension that turns on
   the Shell's unsafe mode, which lets the run take screenshots, start apps
   with an activation token as Shell's own launcher does (mutter doesn't focus
   a window without one), and give the browser the keyboard.
@@ -424,14 +425,23 @@ still differs, and which way it leans:
   being measured.
 - **Logging**: Domicile's engine logs errors only
   (`--enable-logging=stderr --log-level=2`), its compositor errors only, and
-  its Electron host warnings and errors; stock Chromium, Slack and VSCodium
+  its Electron host warnings and errors to a file, but every line, debug
+  ones too, when its output is the journal (the editor's host, through
+  `domicile open --electron`), which costs it journald's CPU and disk
+  writes; stock Chromium, Slack and VSCodium
   log at their own defaults. Each writes to a file under /tmp (on
   Domicile, the Electron host for Slack writes into the desktop's log, as
   the desktop starts it). That
   leans slightly toward Domicile in CPU and disk writes.
 - **Drawing**: before and after the window, every app's shown page must
   run at least 10 animation frame callbacks in a second, on every desktop:
-  a page whose compositor stopped sending it frames runs none. Domicile's
+  a page whose compositor stopped sending it frames runs none. At rest,
+  with no apps, only Domicile's shell page can be asked; the other
+  desktops' compositors have no page, so a desktop that stopped drawing
+  at rest shows only in the screenshots. Domicile's Electron host ignores
+  an app's `backgroundThrottling: false` (its windows are throttled when
+  hidden, as the engine's pages are) without logging it; VSCodium doesn't
+  ask for it, and every app's window is shown in the window. Domicile's
   engine also says when a page's frames stall and its launcher when it
   restarts a part (the engine's patches 0237, 0248, 0255, logged at the
   error level the engine runs at; patch 0314's lines are warnings, which
@@ -560,9 +570,13 @@ takes the host card's render node in `BENCH_RENDER_NODE`. Beside each sample
 the host also reads QEMU's CPU ticks and its share of an NVIDIA card's time and
 memory, and each run logs the guest's GL renderer
 and the engines' GPU flags as proof of what drew. QEMU shows the card
-through `egl-headless` alone, with no VNC or other display attached: with
-one, it reads every flushed frame back whole, which would count against a
-desktop that flushes more often (a clock ticking each second). crux's CPU
+through `egl-headless`, which on every frame the guest flushes copies the
+whole frame and reads it back into a 2D surface (QEMU's
+`ui/egl-headless.c`, `egl_scanout_flush`), whatever changed: that would
+count, in QEMU's CPU and the card's time, how often a desktop flushes (a
+clock ticking each second) rather than what it draws. Nothing reads that
+surface (screenshots are taken in the guest), so the GPU runs' QEMU is
+patched to skip the copy (`qemu-no-headless-readback.patch`). crux's CPU
 governor and clock speed over each window aren't recorded: run-to-run
 noise the ranges hold, which the Williams order spreads over the
 desktops.
