@@ -46,8 +46,8 @@ checked class's prototype (a host global's, `Bun`'s, or a built-in module's
 that a policy names) has no `constructor` to reach it by, a `process`
 listener's `this` is the compartment's `process`, and a member the sandbox
 checks can't be replaced. A checked object's symbol-keyed members (but the
-language's own, `Symbol.iterator` say) are checked as the object is. What the checks themselves call (`Bun.which`,
-`URL`'s getters, stderr) is taken before any package runs. Each use
+language's own, `Symbol.iterator` say) are checked as the object is. What the checks themselves call (the `PATH`
+lookup's file checks, `URL`'s getters, stderr) is taken before any package runs. Each use
 of what a policy names is checked against its grants:
 
 - `env`: a variable read, tested for, described, set or deleted. Listing them
@@ -59,7 +59,8 @@ of what a policy names is checked against its grants:
   - A name is pinned to its file on `PATH` as the sandbox started, so neither
     a `PATH` nor a working directory set later can swap it; the program sees
     the name it was started by. A path, or a name not on that `PATH`, is
-    `{}`.
+    `{}`. A relative folder on that `PATH` is skipped, since it names another
+    folder in each working directory.
   - A shell command (`exec`, `shell: true`, `Bun.$`) starts its first word
     only when it is words alone on one line, and `Bun.$`'s values strings, numbers or
     lists of them; anything else (`&&`, quotes, `$`, a raw value, a shell of

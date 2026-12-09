@@ -45,14 +45,6 @@
   },
   "policy": {
     "clusterReason": "Helpers every package's tests share, from fakes for the platform to the one place a test patches elements or spies on the console: one package, so each test suite depends on one.",
-    "exposesHost": {
-      "spyOn(console, \"error\")": {
-        "files": {
-          "src/console-error.ts": 1
-        },
-        "why": "Test support: the one spy on console.error that every package's tests use, through spyOnConsoleError, to check or silence what they log. Tests restore it."
-      }
-    },
     "layer": "tool",
     "loadsCode": {
       "build.onLoad({ filter: /\\.svg$/ }, async ({ path }) => ({ exports: { default: `data:image/svg+xml,${encodeURIComponent(await Bun.file(path).text())}`, }, loader: \"object\", }))": {
@@ -75,6 +67,12 @@
       }
     },
     "patchesShared": {
+      "console.error = error": {
+        "files": {
+          "src/console-error.ts": 1
+        },
+        "why": "Test support: swaps console.error once, for a function that calls logs.error: the original, or the spy spyOnConsoleError puts there, which every package's tests use to check or silence what they log."
+      },
       "Object.defineProperty(HTMLElement.prototype, name, { configurable: true, ...replace(original), })": {
         "files": {
           "src/patch-elements.ts": 1

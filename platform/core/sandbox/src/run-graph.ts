@@ -31,6 +31,7 @@ import type { Allows } from "./grants";
 import { allowsOf } from "./grants";
 import type { CompiledModule, Graph, GraphModule } from "./graph";
 import { graphSchema } from "./graph";
+import { globalsNamed } from "./host-globals";
 import type { Reporter } from "./report";
 import { makeReporter } from "./report";
 
@@ -85,7 +86,7 @@ export const runSandboxed = (
         agents,
         // biome-ignore lint/style/noProcessEnv: the real environment, which the endowments check each compartment's uses of
         env: process.env,
-        globals: hostGlobals,
+        globals: { ...hostGlobals, ...globalsNamed(CLOCK_GLOBALS) },
         path: hostPath,
       },
       entryFile,
@@ -179,12 +180,17 @@ const captureHostGlobals = (): Record<string, unknown> => {
     ...SES_GLOBALS,
     ...SANDBOX_GLOBALS,
   ]);
-  return Object.fromEntries(
-    Object.getOwnPropertyNames(globalThis)
-      .filter((name) => !own.has(name))
-      .map((name) => [name, Reflect.get(globalThis, name)]),
+  return globalsNamed(
+    Object.getOwnPropertyNames(globalThis).filter((name) => !own.has(name)),
   );
 };
+
+/**
+ * The start compartment's globals that tell the time and draw random numbers,
+ * which a new compartment's throw. Taken after lockdown, which hardens them
+ * (it replaces `Date`).
+ */
+const CLOCK_GLOBALS = ["Date", "Math"];
 
 /**
  * Makes a function's source text read as Bun gives it, with `import.meta` and
@@ -296,9 +302,6 @@ const sealBuiltinClasses = () => {
   }
 };
 
-/** `Bun.resolveSync`, as it was before any package ran and could replace it. */
-const resolveSync = Bun.resolveSync;
-
 /** A module's place in the sandbox: its file, or a built-in's name. */
 type Specifier = string;
 
@@ -396,13 +399,7 @@ class Sandbox {
     // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
     const compartment: Compartment = new Compartment({
       __options__: true,
-      globals: {
-        ...endowments.globals(),
-        // The start compartment's, which tell the time and draw random
-        // numbers; a new compartment's throw.
-        Date: globalThis.Date,
-        Math: globalThis.Math,
-      },
+      globals: endowments.globals(),
       importHook: async (specifier: Specifier) => {
         if (this.#moduleOf(specifier) === undefined && isAbsolute(specifier)) {
           // Bun's own `import`, for a module the graph doesn't hold, such as
@@ -478,7 +475,10 @@ class Sandbox {
     } else if (graphModule?.missing.includes(specifier) === true) {
       throw notFound(specifier, referrer);
     } else {
-      return resolveSync(specifier, dirname(referrer));
+      // This module's own `import.meta`, which no package reaches, rather
+      // than `Bun.resolveSync`, a shared member a package could replace. It
+      // resolves as `Bun.resolveSync(specifier, dirname(referrer))`.
+      return import.meta.resolveSync(specifier, referrer);
     }
   }
 
