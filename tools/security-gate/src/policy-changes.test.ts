@@ -188,6 +188,54 @@ describe("describePolicyChange", () => {
     ]);
   });
 
+  it("lists only the network's files whose count changed", () => {
+    const [change] = describePolicyChange(
+      "pkg",
+      {
+        after: manifest({
+          network: {
+            files: { "a.ts": 1, "b.ts": 3, "d.ts": 2, "e.ts": 1 },
+            why: "w",
+          },
+        }),
+        before: manifest({
+          network: {
+            files: { "a.ts": 1, "b.ts": 2, "c.ts": 1, "e.ts": 1 },
+            why: "w",
+          },
+        }),
+        path: "pkg/package.json",
+      },
+      [],
+      [],
+    );
+    expect(change?.files).toEqual([
+      { file: "b.ts", is: 3, was: 2 },
+      { file: "c.ts", was: 1 },
+      { file: "d.ts", is: 2 },
+    ]);
+    expect(change?.unchangedFiles).toBe(2);
+  });
+
+  it("reads a file named like an Object property as any other", () => {
+    const [change] = describePolicyChange(
+      "pkg",
+      {
+        after: manifest({ network: { files: { toString: 9 }, why: "w" } }),
+        before: manifest({
+          network: { files: { hasOwnProperty: 2 }, why: "w" },
+        }),
+        path: "pkg/package.json",
+      },
+      [],
+      [],
+    );
+    expect(change?.files).toEqual([
+      { file: "hasOwnProperty", was: 2 },
+      { file: "toString", is: 9 },
+    ]);
+  });
+
   it("reads an endpoint by what the desktop does with it", () => {
     const endpoint = "https://a.org/x";
     const changes = describePolicyChange(

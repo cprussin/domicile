@@ -46,6 +46,20 @@ export type PolicyChange = {
    * nothing new, so it needs no approval.
    */
   readonly narrows?: true;
+  /**
+   * When an entry's files changed: only the files whose count changed, each
+   * with its count before and after (none when it wasn't, or isn't, listed).
+   */
+  readonly files?: readonly FileCountChange[];
+  /** How many of its files kept their count, which `files` leaves out. */
+  readonly unchangedFiles?: number;
+};
+
+/** One file of an entry's files whose count changed. */
+export type FileCountChange = {
+  readonly file: string;
+  readonly was?: number;
+  readonly is?: number;
 };
 
 /** Each changed package's policy changes. */
@@ -289,6 +303,7 @@ const entryChanges = (
                     title: `${titles.may}: which files, and how often, changed`,
                   }),
               was: filesText(was.files),
+              ...filesDiff(was.files, is.files),
               where: using(
                 context,
                 (use) =>
@@ -352,6 +367,33 @@ const narrows = (
   Object.entries(is ?? {}).every(
     ([file, count]) => count <= (was?.[file] ?? 0),
   );
+
+/** The files whose count differs between `was` and `is`, by name. */
+const filesDiff = (
+  was: Readonly<Record<string, number>> | undefined,
+  is: Readonly<Record<string, number>> | undefined,
+): { files: FileCountChange[]; unchangedFiles: number } => {
+  const names = [
+    ...new Set([...Object.keys(was ?? {}), ...Object.keys(is ?? {})]),
+  ].sort();
+  const files = names.flatMap((file): FileCountChange[] => {
+    // Own keys only: a file named `toString` isn't Object's.
+    const before =
+      was !== undefined && Object.hasOwn(was, file) ? was[file] : undefined;
+    const after =
+      is !== undefined && Object.hasOwn(is, file) ? is[file] : undefined;
+    return before === after
+      ? []
+      : [
+          {
+            file,
+            ...(before === undefined ? {} : { was: before }),
+            ...(after === undefined ? {} : { is: after }),
+          },
+        ];
+  });
+  return { files, unchangedFiles: names.length - files.length };
+};
 
 const filesText = (files: Readonly<Record<string, number>> | undefined) =>
   Object.entries(files ?? {})
@@ -418,6 +460,7 @@ const endpoints: Describer = (before, after, context) =>
                 }
               : { title: "Which files build this address changed" }),
             was: filesText(was.files),
+            ...filesDiff(was.files, is.files),
             why: filesText(is.files),
           });
         }
