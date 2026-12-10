@@ -367,6 +367,10 @@ describe(gnUses, () => {
       'sources = [ "x:/../../../../services/network/x.cc" ]',
       'deps = [ get_path_info("//base(/../net", "abspath") ]',
       'sources = [ "//base:x/$y" ]',
+      'sources = [ "a:/$up_toolchain/$up_toolchain/net/base/x.cc" ]',
+      'sources = [ "a:/$target_name/$target_name/net/base/x.cc" ]',
+      'sources = [ "x.cc($evil_toolchain)" ]',
+      'host_toolchain = "/../../net"\nsources = [ "x.cc($host_toolchain)" ]',
       'deps = [ "//chrome\\\\..\\\\net" ]',
 
       'sources = [ "//base/${s.up}/net/base/x.cc" ]',
@@ -416,6 +420,17 @@ describe(gnUses, () => {
         gnUses(
           file,
           'deps = [ get_label_info(":x", "label_no_toolchain") ]\nd = get_path_info("x/y", "dir")',
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it("lets a target's own name and GN's toolchains through in a label's tail", () => {
+    expect(
+      shown(
+        gnUses(
+          "platform/core/engine/src/components/domicile/BUILD.gn",
+          'deps = [ ":${target_name}_x", "//base:x($host_toolchain)", ":y(${default_toolchain})", "//ui:z(//build/toolchain/linux:clang_x64)" ]',
         ),
       ),
     ).toEqual([]);

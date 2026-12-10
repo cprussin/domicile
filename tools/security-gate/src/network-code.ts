@@ -97,6 +97,33 @@ export const includesNetwork = (
   return readings.some((at) => at === undefined || NETWORK_HEADER.test(at));
 };
 
+/** The toolchains GN and Chromium's build config name, which no build file sets. */
+const TOOLCHAINS: ReadonlySet<string> = new Set([
+  "current_toolchain",
+  "default_toolchain",
+  "host_toolchain",
+]);
+
+/**
+ * Whether `after`, a label's text from its first `:` or `(`, holds variables
+ * only where a label's name and toolchain go: a target's own name after the
+ * `:` (`":${target_name}_x"`), and one of `TOOLCHAINS` the file doesn't set
+ * as the whole toolchain (`"($host_toolchain)"`). Anywhere else, or any other
+ * variable, can hold a path that climbs.
+ */
+const labelTail = (after: string, assigned: ReadonlySet<string>): boolean => {
+  const tail =
+    /^(?::[^/$()\\]*(?:\$(?:target_name|\{target_name\})[^/$()\\]*)?)?(?:\((?:[^$()]*|\$\{?([A-Za-z_]\w*)\}?)\))?$/u.exec(
+      after,
+    );
+  const toolchain = tail?.[1];
+  return (
+    tail !== null &&
+    (toolchain === undefined ||
+      (TOOLCHAINS.has(toolchain) && !assigned.has(toolchain)))
+  );
+};
+
 /** GN's built-in output directories, where only generated files land. */
 const OUTPUT_DIRECTORIES: ReadonlySet<string> = new Set([
   "root_build_dir",
@@ -121,6 +148,7 @@ export const labelsNetwork = (
   file: string,
   label: string,
   outputs: ReadonlySet<string> = new Set(),
+  assigned: ReadonlySet<string> = new Set(),
 ): boolean => {
   const decoded = label.replace(
     /\$0x([\da-fA-F]{2})/gu,
@@ -134,9 +162,7 @@ export const labelsNetwork = (
   const after = cut === null ? "" : decoded.slice(cut.index);
   if (
     after.split("/").includes("..") ||
-    [...after.matchAll(/\$\{?([A-Za-z_]\w*)/gu)].some(
-      ([, name]) => name !== "target_name" && !/toolchain$/u.test(name ?? ""),
-    )
+    (after.includes("$") && !labelTail(after, assigned))
   ) {
     // In a file list `:` and `(` are no separators but part of a name, so a
     // climb after one (`"//chrome(/../net/x.cc"`) or a variable there, which

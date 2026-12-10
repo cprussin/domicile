@@ -989,13 +989,22 @@ const GN_INFO_KEPT =
 const gnNetworkUses = (path: string, text: string): Use[] => {
   const code = gnCode(text);
   const outputs = gnOutputVariables(code);
+  // Every name the file sets, which no builtin's reading can then trust.
+  const assigned = new Set(
+    [
+      ...code
+        .replace(/"(?:[^"\\\n]|\\.)*"/gu, '""')
+        .matchAll(/(?<![\w$])([A-Za-z_]\w*)\s*(?:[-+]?=(?!=)|,)/gu),
+    ].map((match) => match[1] ?? ""),
+  );
   return [
     ...[
       ...code.matchAll(/(\+\s*)?"((?:[^"\\\n]|\\.)*)"(?=(\s*\+(?!=))?)/gu),
     ].flatMap((match): Use[] => {
       const label = match[2] ?? "";
       const joined = match[1] !== undefined || match[3] !== undefined;
-      return joined || (label !== "" && labelsNetwork(path, label, outputs))
+      return joined ||
+        (label !== "" && labelsNetwork(path, label, outputs, assigned))
         ? [{ at: match.index, key: "network" }]
         : [];
     }),
