@@ -23,6 +23,31 @@ next to, with its back and forward history. Press it again for the one before.
 It brings back apps' windows too, by starting the app again. Private windows
 aren't kept.
 
+## The new-tab button
+
+The "+" after a group's tabs opens the launcher. It can open a page instead,
+as a new tab in the group: a blank page, or an address of your own, such as a
+start page on your computer. Over a private window the page opens privately.
+
+<!-- tab: Settings app -->
+
+Open **Settings**, then **Shell**. Choose what **The new-tab button opens**,
+and for an address, type it in **New tab address**.
+
+<!-- tab: Config file -->
+
+```json
+{
+  "shell_options": {
+    "newTab": { "opens": "address", "address": "file:///home/me/start.html" }
+  }
+}
+```
+
+`opens` is `launcher` (the default), `blank page` or `address`.
+
+<!-- /tabs -->
+
 ## The address bar
 
 Each browser window has one, with:

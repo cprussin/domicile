@@ -58,6 +58,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - Extensions' items show in a page's right-click menu, above Inspect, and right-clicking an extension's icon in the bar, or its row in the tray's menu, shows its own, without a submenu named after it. [Extensions](BROWSER.md#extensions)
 - Bar panels no longer scroll sideways, as the tray's menu did.
 - The tray's menu lists icons by where they are: in the tray, hidden, and turned off, folded away. A row's pin and ⋯ show under the pointer, ⋯ turns an extension on or off, and the profile it switches in shows at the top, in its color.
+- Choose what a group's "+" opens: the launcher, a blank page, or a page of your own, such as a start page. Settings › Shell. [The new-tab button](BROWSER.md#the-new-tab-button)
 - The browser no longer downloads parts of Chrome it doesn't use, such as its on-device AI models, asks Google for the time or about AI Mode, or connects to your search engine before you search. Left alone, it only fetches certificate, video and hyphenation updates.
 - Codex on your desktop can add it as a local server, which answers in about a tenth of a second where a ChatGPT connector takes about 4. [Agents](AGENTS.md#codex)
 - When memory runs low, pages you can't see, like background tabs and windows on other workspaces, unload as in Chrome, and load again where you left off when you switch to them.

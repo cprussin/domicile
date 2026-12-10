@@ -342,7 +342,9 @@ such as a Slack huddle.
 - Resting the pointer on a tab shows its whole name in a tooltip, with a
   browser window's page description (`<meta name="description">`) under it.
 - A "+" past a tabbed strip's last tab focuses the strip's open tab and opens
-  the launcher, so the launched window opens as a tab beside it.
+  the launcher, so the launched window opens as a tab beside it. With a page
+  from the shell (`NewTabPressed`'s `page`), it opens that page there instead,
+  privately over a private tab, and the launcher stays shut.
 - Two buttons at the far end of a tabbed strip float/tile and fullscreen the
   whole group (`StripButtons.tsx`). Float selects the group as Meta+A does.
   Fullscreen focuses the strip's open tab and leaves the selection on it.

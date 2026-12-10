@@ -30,6 +30,18 @@ export const options = defineOptions({
   keymap: {
     hideDefault: option.toggle("Hide the keymap on the first one", false),
   },
+  newTab: {
+    // The page "address" opens, such as https://example.com/ or
+    // file:///home/me/start.html.
+    address: option.text("New tab address", ""),
+    // What a tab strip's "+" opens. A page opens as a tab beside the strip's
+    // open one, privately over a private window.
+    opens: option.choice(
+      "The new-tab button opens",
+      ["launcher", "blank page", "address"],
+      "launcher",
+    ),
+  },
   nightLight: {
     // A custom schedule's hours, and sunset to sunrise's where the sun
     // neither rises nor sets.

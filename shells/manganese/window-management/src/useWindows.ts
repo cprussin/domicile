@@ -37,6 +37,7 @@ import {
   isShutInOverview,
   killedIdsOf,
   NO_WINDOWS,
+  newTabIsPrivate,
   reduceWindows,
   WindowActionKind,
   windowsInGroup,
@@ -157,6 +158,18 @@ export const useWindows = (
       }
       if (action.kind === WindowActionKind.TabDropped) {
         domicile.browser.open(action.url);
+      }
+      if (
+        action.kind === WindowActionKind.NewTabPressed &&
+        action.page !== undefined
+      ) {
+        // Private over a private window, as the launcher starts with `!p `
+        // there.
+        if (newTabIsPrivate(drawn.current, action.id)) {
+          domicile.browser.openPrivate(action.page);
+        } else {
+          domicile.browser.open(action.page);
+        }
       }
       if (action.kind === WindowActionKind.BrowserOpened) {
         if (action.profile !== undefined) {

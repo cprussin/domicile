@@ -1,7 +1,7 @@
 # The launcher
 
-**Meta+Space** (or Meta+D, the bar's launcher button, or a tab strip's "+")
-opens a search box.
+**Meta+Space** (or Meta+D, the bar's launcher button, or a tab strip's "+"
+unless `shell_options.newTab` names a page) opens a search box.
 Every row is something Enter can do. Source: `src/`.
 
 ## Rows, in order

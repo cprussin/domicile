@@ -161,6 +161,7 @@ import type { LevelPress } from "./LevelNotice";
 import { LevelNotice } from "./LevelNotice";
 import { launcherGlancesOf } from "./launcher-glances";
 import { pressMediaKey } from "./media-keys";
+import { newTabPage } from "./new-tab-page";
 import { options } from "./options";
 import { usePageDuplicates } from "./page-duplicates";
 import { useReadOnLook } from "./read-on-look";
@@ -644,10 +645,12 @@ export const Desktop = ({
     ],
   );
 
+  // What a tab strip's "+" opens: a page, or the launcher.
+  const newTab = newTabPage(shellOptions.newTab);
   // Memoized so the stage redraws only when what it shows changes.
   const stageActions = useMemo(
-    () => stageActionsOf(act, pointing),
-    [act, pointing],
+    () => stageActionsOf(act, pointing, newTab),
+    [act, newTab, pointing],
   );
 
   // The panels' callbacks and the lock screen's bar, memoized so a panel
@@ -1270,10 +1273,13 @@ const launch = (
  *
  * @param pointing - whether a pointer event is the user's; see
  *   `usePointerWarp`.
+ * @param newTab - the page a strip's "+" opens, or `undefined` for the
+ *   launcher; see `newTabPage`.
  */
 const stageActionsOf = (
   act: (action: WindowAction) => void,
   pointing: (at: Spot) => boolean,
+  newTab: string | undefined,
 ) => ({
   onBarPress: (id: string) => {
     act(WindowAction.WindowBarPressed(id));
@@ -1361,7 +1367,7 @@ const stageActionsOf = (
     act(WindowAction.WindowMoved(id, x, y));
   },
   onNewTab: (id: string) => {
-    act(WindowAction.NewTabPressed(id));
+    act(WindowAction.NewTabPressed(id, newTab));
   },
   onPageFullscreen: (id: string, fullscreen: boolean) => {
     act(WindowAction.PageFullscreened(id, fullscreen));

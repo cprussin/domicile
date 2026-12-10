@@ -457,10 +457,23 @@ export const windowOf = (
 ): ShellWindow | undefined => state.windows.find((window) => window.id === id);
 
 /** Whether the active window is a private browser window. */
-export const activeIsPrivate = (state: WindowState): boolean => {
-  const id = activeIdOf(state);
-  const active = id === undefined ? undefined : windowOf(state, id);
-  return active?.kind === WindowKind.Browser && active.isPrivate;
+export const activeIsPrivate = (state: WindowState): boolean =>
+  isPrivateBrowser(state, activeIdOf(state));
+
+/**
+ * Whether a page a strip's "+" opens is private: whether the open tab of the
+ * strip holding tab `id` is a private browser window.
+ */
+export const newTabIsPrivate = (state: WindowState, id: string): boolean =>
+  isPrivateBrowser(state, openTabBeside(state, id));
+
+/** Whether window `id` is a private browser window. */
+const isPrivateBrowser = (
+  state: WindowState,
+  id: string | undefined,
+): boolean => {
+  const window = id === undefined ? undefined : windowOf(state, id);
+  return window?.kind === WindowKind.Browser && window.isPrivate;
 };
 
 export enum WindowActionKind {
@@ -974,12 +987,14 @@ export const WindowAction = {
 
   /**
    * The new-tab button at the end of the strip that holds tab `id`. Focuses
-   * the strip's open tab, so the window launched opens beside it, and opens
-   * the launcher.
+   * the strip's open tab, so a window opened next opens beside it. With no
+   * `page` it opens the launcher; with one, `useWindows` opens `page` there
+   * and the launcher stays shut.
    */
-  NewTabPressed: (id: string) => ({
+  NewTabPressed: (id: string, page?: string) => ({
     id,
     kind: WindowActionKind.NewTabPressed as const,
+    page,
   }),
 
   /** `night-light`. The shell turns the night light on or off. */
@@ -1780,9 +1795,11 @@ const reduceAction = (
       };
     }
     case WindowActionKind.NewTabPressed: {
+      // A page opens beside the strip's open tab as a launch would, without
+      // the launcher.
       return {
         ...reachWindow(state, openTabBeside(state, action.id)),
-        launcherOpen: true,
+        launcherOpen: action.page === undefined,
       };
     }
     // The scratchpad hangs above the desk and the overview sits under it, so
