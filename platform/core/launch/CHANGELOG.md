@@ -1,0 +1,24 @@
+# @domicile-desktop/launch
+
+## 0.1.0
+
+### Minor Changes
+
+- 0e17f91: An agent asks the user for a window they are using with `ask_for_window`, and the shell hands it over or says not now.
+
+### Patch Changes
+
+- 0bbad2a: Nushell completion takes its input as `place`, so nushell 0.116 and later load it without a deprecation warning. It needs nushell 0.116 or later.
+- ca8540d: Every environment variable the desktop reads is now read by its name, so the security gate can see each one.
+- de7ae7b: `domicile logs` and `domicile export-logs` read the journal's `domicile-miracast` and `domicile-cli` lines too.
+- 7c1bae7: Tighter process and network access:
+  
+  - Opening a file from the shell runs `xdg-open` directly, and finding an app's opener runs `domicile open --which` directly, with no `sh -c` in between. Programs the compositor starts now start in the home, so a relative path is from there.
+  - Fetching a web app's page and icons, and `domicile install`, follow only http and https, redirects included: a page can no longer point its icon at a local `file:`.
+  - `domicile power-off`, `reboot` and `log-out` start `systemctl` and `loginctl` by name.
+  - Screen recording runs only the `domicile-recorder` beside the compositor, never one from the `PATH`.
+  - The splash screen ignores a supervisor pid that is not a single process, so a bad `progress.json` can never stop every process the user owns.
+- 9ef2415: `domicile trace --category <c>` records another trace category too; the overview benchmark records style invalidations.
+- 89f0f95: The engine cuts the shell's background out from under windows instead of
+  drawing it whole beneath them, so a window's update costs less GPU time.
+- 188ac8e: The flake builds `.#domicile` with the scripts the distribution packages use (`distro/binaries.sh`, `distro/build-workspace.sh`, `distro/stage.sh`), and each package's Nix recipe lives beside it. `tools/security-gate/scripts/approve.sh` runs from a checkout without Nix.
