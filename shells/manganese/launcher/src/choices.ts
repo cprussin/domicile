@@ -417,7 +417,7 @@ const pagesFor = (
   windowsFor(
     typed
       .split(" ")
-      .filter((word) => !(word in TAGS))
+      .filter((word) => !Object.hasOwn(TAGS, word))
       .join(" "),
     windows.filter(
       (window) => window.isPage && (window.isPrivate || !isPrivate),

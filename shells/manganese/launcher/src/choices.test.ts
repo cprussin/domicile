@@ -509,6 +509,12 @@ describe("choicesFor", () => {
         choicesFor("!t !yt inbox", [], [], [], [], [NEWS, INBOX]),
       ).toStrictEqual([Choice.Window(INBOX)]);
     });
+
+    it("keeps a word that only an object's prototype holds", () => {
+      expect(
+        choicesFor("!t constructor", [], [], [], [], [NEWS, INBOX]),
+      ).toStrictEqual([]);
+    });
   });
 
   it("offers the bookmarks among the applications, by name, above the files", () => {
