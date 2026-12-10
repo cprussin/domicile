@@ -14,8 +14,9 @@ Every row is something Enter can do. Source: `src/`.
    name.
 4. Open windows whose title, or a browser window's site, holds every word
    typed, in any case; title matches first. Enter shows the window's
-   workspace and tab and gives it the keyboard (`FocusRequested`), so no
-   second window opens. The shell lists them in the `windows` prop.
+   workspace and tab and gives it the keyboard (`LauncherWindowPicked`), so
+   no second window opens, even when an agent's seat holds the window. The
+   shell lists them in the `windows` prop.
 5. A path, if the line is spelled like one.
 6. Files from the compositor's index of the home directory.
 7. A Google search for the line as typed. Always present.

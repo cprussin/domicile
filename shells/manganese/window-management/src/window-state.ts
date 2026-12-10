@@ -503,6 +503,7 @@ export enum WindowActionKind {
   KeyPressed,
   LauncherDismissed,
   LauncherToggled,
+  LauncherWindowPicked,
   LayerLowered,
   LayerRaised,
   LayoutSet,
@@ -825,10 +826,10 @@ export const WindowAction = {
   }),
 
   /**
-   * Window `id` asked for the keyboard: a client over `xdg-activation`, a
-   * browser window's page or an extension, or the launcher's switch row for
-   * it. The compositor leaves the decision to the shell; Manganese grants it,
-   * shows the window's workspace and tab, and warps the pointer to it. `held` says an agent's seat holds it: the
+   * Window `id` asked for the keyboard: a client over `xdg-activation`, or a
+   * browser window's page or an extension. The compositor leaves the decision
+   * to the shell; Manganese grants it, shows the window's workspace and tab,
+   * and warps the pointer to it. `held` says an agent's seat holds it: the
    * agent's input made it ask, so the user's keyboard stays where it is.
    */
   FocusRequested: (id: string, held = false) => ({
@@ -942,6 +943,16 @@ export const WindowAction = {
    * `mod+space`, which opens and closes the launcher.
    */
   LauncherToggled: () => ({ kind: WindowActionKind.LauncherToggled as const }),
+
+  /**
+   * A window picked in the launcher, which goes to it as a press in the
+   * overview does. The user chose it, so unlike `FocusRequested` it also goes
+   * to a window an agent's seat holds.
+   */
+  LauncherWindowPicked: (id: string) => ({
+    id,
+    kind: WindowActionKind.LauncherWindowPicked as const,
+  }),
 
   /** `layer down`: close the overview, or else bring the scratchpad. */
   LayerLowered: () => ({ kind: WindowActionKind.LayerLowered as const }),
@@ -1828,6 +1839,7 @@ const reduceAction = (
         overviewOpen: !state.overviewOpen,
       };
     }
+    case WindowActionKind.LauncherWindowPicked:
     case WindowActionKind.OverviewWindowPicked: {
       // Counted as a press, so the pointer moves to the window.
       return {

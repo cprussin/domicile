@@ -4779,6 +4779,40 @@ describe("the launcher", () => {
     );
   });
 
+  it("switches to a window an agent's seat holds, since the user picked it", async () => {
+    // A request from the window itself would be held; the pick is the user's.
+    await renderShell();
+    clientAppears("one", "Quarterly report");
+    clientAppears("two");
+    press("parenright");
+    domicile.set({
+      seats: [
+        {
+          askingFor: null,
+          askingWhy: null,
+          focused: null,
+          holds: ["one"],
+          id: "agent-3",
+          name: "Claude Code",
+          pointerX: null,
+          pointerY: null,
+          taken: [],
+        },
+      ],
+    });
+    press("space");
+
+    await typeIntoLauncher("quarterly{Enter}");
+    await launched();
+
+    expect(
+      domicile.calls.filter(([call]) => call === "focusApp").at(-1),
+    ).toStrictEqual(["focusApp", "one"]);
+    expect(
+      screen.getByRole("button", { name: "1, an agent is working here" }),
+    ).toHaveAttribute("aria-current", "true");
+  });
+
   it("takes the keyboard off the window it is opened over", async () => {
     // The page draws the panel but the compositor routes keys. Without this,
     // the focused client would keep receiving the typed text.

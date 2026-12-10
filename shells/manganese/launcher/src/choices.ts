@@ -174,7 +174,7 @@ export const choicesFor = (
   apps: readonly DesktopEntry[],
   bookmarks: readonly Bookmark[],
   profiles: readonly BrowserProfile[],
-  windows: readonly OpenWindow[] = [],
+  windows: readonly OpenWindow[],
 ): Choice[] => {
   const tags = profileTagsOf(profiles);
   const privateProfile = profiles.find((each) => each.isDefaultPrivate);

@@ -727,11 +727,6 @@ export const Desktop = ({
       workspaceHolding({ workspaces }, id)?.name,
     [workspaces],
   );
-  // The windows the launcher offers to switch to.
-  const launcherWindows = useMemo(
-    () => launcherWindowsOf(windows.windows, workspaceOf, clientIcons),
-    [clientIcons, windows.windows, workspaceOf],
-  );
   const pictureInPictureWorkspace = useCallback(
     (window: string): Rect => {
       const name =
@@ -741,6 +736,11 @@ export const Desktop = ({
       return screen?.geometry.workspace ?? NOWHERE;
     },
     [screens, windows],
+  );
+  // The windows the launcher offers to switch to.
+  const launcherWindows = useMemo(
+    () => launcherWindowsOf(windows.windows, workspaceOf, clientIcons),
+    [clientIcons, windows.windows, workspaceOf],
   );
   // Frames with their bars; the page's own boxes leave those out and still
   // count a hidden tab.
@@ -1269,7 +1269,7 @@ const launch = (
       break;
     }
     case LaunchKind.Switched: {
-      act(WindowAction.FocusRequested(picked.id));
+      act(WindowAction.LauncherWindowPicked(picked.id));
       break;
     }
   }

@@ -39,8 +39,8 @@
     "./Launcher": "./src/Launcher.tsx",
     "./launch": "./src/launch.ts",
     "./launcher-context": "./src/launcher-context.ts",
-    "./open-window": "./src/open-window.ts",
     "./OpenWith": "./src/OpenWith.tsx",
+    "./open-window": "./src/open-window.ts",
     "./panda-preset": "./src/panda-preset.ts",
     "./useOpeningApps": "./src/useOpeningApps.ts"
   },
