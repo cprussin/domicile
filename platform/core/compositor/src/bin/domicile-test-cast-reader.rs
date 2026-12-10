@@ -10,6 +10,9 @@
 //!     frame 320x240 80 48 32 255 #C04020 at 200,8 80x40 #339966 nowhere
 //!
 //! Exits zero after `FRAMES` frames.
+//!
+//! It asks for its buffers as OBS does: every data type it reads as one plain
+//! int, which a cast's `Buffers` pod must meet by its bits (#3129).
 
 #![allow(
     clippy::print_stderr,
@@ -78,9 +81,13 @@ fn read(frames: u32, colors: Vec<u32>) -> Result<(), pw::Error> {
         })
         .param_changed({
             let format = format.clone();
-            move |_, _, id, pod| {
+            move |stream, _, id, pod| {
                 if let (Some(pod), true) = (pod, id == spa::param::ParamType::Format.as_raw()) {
                     format.borrow_mut().parse(pod).expect("a raw video format");
+                    let buffers = buffers();
+                    stream
+                        .update_params(&mut [Pod::from_bytes(&buffers).expect("a whole pod")])
+                        .expect("PipeWire takes the buffers asked for");
                 }
             }
         })
@@ -192,6 +199,23 @@ fn shm_formats() -> Vec<u8> {
                 ))),
             ),
         ],
+    };
+    PodSerializer::serialize(std::io::Cursor::new(Vec::new()), &Value::Object(object))
+        .expect("serializes")
+        .0
+        .into_inner()
+}
+
+/// A `Buffers` pod as OBS's: the data types it reads, mapped memory of
+/// either kind, as one plain int rather than a flags choice.
+fn buffers() -> Vec<u8> {
+    let object = Object {
+        type_: SpaTypes::ObjectParamBuffers.as_raw(),
+        id: spa::param::ParamType::Buffers.as_raw(),
+        properties: vec![Property::new(
+            spa::sys::SPA_PARAM_BUFFERS_dataType,
+            Value::Int((1 << spa::sys::SPA_DATA_MemPtr) | (1 << spa::sys::SPA_DATA_MemFd)),
+        )],
     };
     PodSerializer::serialize(std::io::Cursor::new(Vec::new()), &Value::Object(object))
         .expect("serializes")
