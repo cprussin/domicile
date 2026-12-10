@@ -1203,6 +1203,7 @@ const WindowContents = memo(
           />
         ) : (
           <BrowserWindow
+            barHiddenAt={window.barHiddenAt}
             behindPanel={behindPanel}
             clickThrough={clickThrough}
             covered={placement?.behind !== undefined}
@@ -1213,7 +1214,6 @@ const WindowContents = memo(
             focused={focused}
             frame={placement?.frame}
             fullscreen={fullscreen}
-            isApp={window.isApp}
             isPrivate={window.isPrivate}
             motion={motion}
             onDescription={onDescription}

@@ -722,6 +722,7 @@ describe("BrowserWindow", () => {
     const renderApp = (url: string, fullscreen = false) =>
       render(
         <BrowserWindow
+          barHiddenAt={url}
           behindPanel={false}
           clickThrough={false}
           covered={false}
@@ -731,7 +732,6 @@ describe("BrowserWindow", () => {
           focused
           frame={FRAME}
           fullscreen={fullscreen}
-          isApp
           motion="resting"
           onDescription={noDescription}
           onFocusRequest={() => undefined}
@@ -804,13 +804,14 @@ describe("BrowserWindow", () => {
     });
 
     // The engine lists the page's current address, so the origin is the one
-    // the window opened at.
-    it("keeps the origin it opened at as the engine lists the page elsewhere", () => {
+    // the window record says its bar was hidden at, not the listed one.
+    it("keeps the origin its bar was hidden at as the engine lists the page elsewhere", () => {
       const { container, rerender } = renderApp("https://music.example/");
       shows(view(container), "https://login.example/sign-in", "secure");
 
       rerender(
         <BrowserWindow
+          barHiddenAt="https://music.example/"
           behindPanel={false}
           clickThrough={false}
           covered={false}
@@ -820,7 +821,6 @@ describe("BrowserWindow", () => {
           focused
           frame={FRAME}
           fullscreen={false}
-          isApp
           motion="resting"
           onDescription={noDescription}
           onFocusRequest={() => undefined}
@@ -838,6 +838,81 @@ describe("BrowserWindow", () => {
       expect(
         screen.getByRole("status", { name: "Address" }),
       ).toBeInTheDocument();
+    });
+
+    // `address-bar show`. See docs/architecture/WEB-APPS.md.
+    it("draws the full address bar once its bar is shown", () => {
+      const { container } = render(
+        <BrowserWindow
+          behindPanel={false}
+          clickThrough={false}
+          covered={false}
+          depth={0}
+          domicile={silentDomicile}
+          dragging={false}
+          focused
+          frame={FRAME}
+          fullscreen={false}
+          motion="resting"
+          onDescription={noDescription}
+          onFocusRequest={() => undefined}
+          onIcon={noIcon}
+          onMotionEnded={nothingEnded}
+          onPageFullscreen={noFullscreen}
+          onReach={() => undefined}
+          rect={ON_SCREEN}
+          resizing={false}
+          url="https://music.example/"
+          window="1"
+        />,
+      );
+
+      shows(view(container), "https://music.example/album/7", "secure");
+
+      expect(
+        screen.getByRole("combobox", { name: "Address" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("status", { name: "Address" }),
+      ).not.toBeInTheDocument();
+    });
+
+    // `address-bar hide` on a browser window, which then reads as an app's.
+    it("shows the site, read-only, once a hidden bar's page leaves the origin it was hidden at", () => {
+      const { container } = render(
+        <BrowserWindow
+          barHiddenAt="https://docs.rs/"
+          behindPanel={false}
+          clickThrough={false}
+          covered={false}
+          depth={0}
+          domicile={silentDomicile}
+          dragging={false}
+          focused
+          frame={FRAME}
+          fullscreen={false}
+          motion="resting"
+          onDescription={noDescription}
+          onFocusRequest={() => undefined}
+          onIcon={noIcon}
+          onMotionEnded={nothingEnded}
+          onPageFullscreen={noFullscreen}
+          onReach={() => undefined}
+          rect={ON_SCREEN}
+          resizing={false}
+          url="https://docs.rs/std"
+          window="1"
+        />,
+      );
+
+      shows(view(container), "https://github.com/", "secure");
+
+      expect(screen.getByRole("status", { name: "Address" })).toHaveTextContent(
+        "github.com",
+      );
+      expect(
+        screen.queryByRole("combobox", { name: "Address" }),
+      ).not.toBeInTheDocument();
     });
   });
 
@@ -2108,6 +2183,7 @@ describe("BrowserWindow", () => {
       const answers: string[] = [];
       const { container } = render(
         <BrowserWindow
+          barHiddenAt="https://example.com"
           behindPanel={false}
           clickThrough={false}
           covered={false}
@@ -2117,7 +2193,6 @@ describe("BrowserWindow", () => {
           focused
           frame={FRAME}
           fullscreen={false}
-          isApp
           motion="resting"
           onDescription={noDescription}
           onFocusRequest={() => undefined}
@@ -2169,6 +2244,7 @@ describe("BrowserWindow", () => {
       );
       const { container } = render(
         <BrowserWindow
+          barHiddenAt="https://zoom.us"
           behindPanel={false}
           clickThrough={false}
           covered={false}
@@ -2184,7 +2260,6 @@ describe("BrowserWindow", () => {
           focused
           frame={FRAME}
           fullscreen={false}
-          isApp
           motion="resting"
           onDescription={noDescription}
           onFocusRequest={() => undefined}
@@ -2234,6 +2309,7 @@ describe("BrowserWindow", () => {
       const answers: string[] = [];
       const { container } = render(
         <BrowserWindow
+          barHiddenAt="http://router.home"
           behindPanel={false}
           clickThrough={false}
           covered={false}
@@ -2243,7 +2319,6 @@ describe("BrowserWindow", () => {
           focused
           frame={FRAME}
           fullscreen={false}
-          isApp
           motion="resting"
           onDescription={noDescription}
           onFocusRequest={() => undefined}
@@ -2419,6 +2494,7 @@ describe("BrowserWindow", () => {
       const reloads: string[] = [];
       const { container } = render(
         <BrowserWindow
+          barHiddenAt="https://example.invalid"
           behindPanel={false}
           clickThrough={false}
           covered={false}
@@ -2428,7 +2504,6 @@ describe("BrowserWindow", () => {
           focused
           frame={FRAME}
           fullscreen={false}
-          isApp
           motion="resting"
           onDescription={noDescription}
           onFocusRequest={() => undefined}
@@ -2484,6 +2559,7 @@ describe("BrowserWindow", () => {
       const answers: string[] = [];
       const { container } = render(
         <BrowserWindow
+          barHiddenAt="https://vscode.dev"
           behindPanel={false}
           clickThrough={false}
           covered={false}
@@ -2493,7 +2569,6 @@ describe("BrowserWindow", () => {
           focused
           frame={FRAME}
           fullscreen={false}
-          isApp
           motion="resting"
           onDescription={noDescription}
           onFocusRequest={() => undefined}
@@ -2544,6 +2619,7 @@ describe("BrowserWindow", () => {
       const answers: string[] = [];
       const { container } = render(
         <BrowserWindow
+          barHiddenAt="https://example.com"
           behindPanel={false}
           clickThrough={false}
           covered={false}
@@ -2553,7 +2629,6 @@ describe("BrowserWindow", () => {
           focused
           frame={FRAME}
           fullscreen={false}
-          isApp
           motion="resting"
           onDescription={noDescription}
           onFocusRequest={() => undefined}
@@ -2614,6 +2689,7 @@ describe("BrowserWindow", () => {
       try {
         const { container } = render(
           <BrowserWindow
+            barHiddenAt="https://example.com"
             behindPanel={false}
             clickThrough={false}
             covered={false}
@@ -2623,7 +2699,6 @@ describe("BrowserWindow", () => {
             focused
             frame={FRAME}
             fullscreen={false}
-            isApp
             motion="arriving-from-end"
             onDescription={noDescription}
             onFocusRequest={() => undefined}
@@ -3407,6 +3482,7 @@ describe("an Electron app's menu bar", () => {
     };
     const rendered = render(
       <BrowserWindow
+        barHiddenAt="https://claude.test/"
         behindPanel={false}
         clickThrough={false}
         covered={false}
@@ -3416,7 +3492,6 @@ describe("an Electron app's menu bar", () => {
         focused
         frame={FRAME}
         fullscreen={false}
-        isApp
         motion="resting"
         onDescription={noDescription}
         onFocusRequest={() => undefined}
@@ -3598,6 +3673,7 @@ describe("an Electron app's views and the keyboard", () => {
     host.openBrowser("https://claude.test/chat", { parent: "1" });
     const requests: string[] = [];
     const props = {
+      barHiddenAt: "https://claude.test/",
       behindPanel: false,
       clickThrough: false,
       covered: false,
@@ -3613,7 +3689,6 @@ describe("an Electron app's views and the keyboard", () => {
       dragging: false,
       frame: FRAME,
       fullscreen: false,
-      isApp: true,
       motion: "resting",
       onDescription: noDescription,
       onFocusRequest: () => {
@@ -3763,6 +3838,7 @@ describe("an Electron app's message box", () => {
     };
     render(
       <BrowserWindow
+        barHiddenAt="https://claude.test/"
         behindPanel={false}
         clickThrough={false}
         covered={false}
@@ -3772,7 +3848,6 @@ describe("an Electron app's message box", () => {
         focused
         frame={FRAME}
         fullscreen={false}
-        isApp
         motion="resting"
         onDescription={noDescription}
         onFocusRequest={() => undefined}
@@ -3877,6 +3952,7 @@ describe("an Electron app's popup menu", () => {
     };
     render(
       <BrowserWindow
+        barHiddenAt="https://claude.test/"
         behindPanel={false}
         clickThrough={false}
         covered={false}
@@ -3886,7 +3962,6 @@ describe("an Electron app's popup menu", () => {
         focused
         frame={FRAME}
         fullscreen={false}
-        isApp
         motion="resting"
         onDescription={noDescription}
         onFocusRequest={() => undefined}
@@ -3952,6 +4027,7 @@ describe("an Electron app's window looks and input", () => {
     host.openBrowser("https://claude.test/");
     const { container } = render(
       <BrowserWindow
+        barHiddenAt="https://claude.test/"
         behindPanel={false}
         clickThrough={false}
         covered={false}
@@ -3961,7 +4037,6 @@ describe("an Electron app's window looks and input", () => {
         focused={false}
         frame={FRAME}
         fullscreen={false}
-        isApp
         motion="resting"
         onDescription={noDescription}
         onFocusRequest={() => undefined}

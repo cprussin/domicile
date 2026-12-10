@@ -45,6 +45,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 
 ### Also new
 
+- `address-bar toggle` shows a web app's address bar, or hides a browser window's, on the same page with no reload; `show` and `hide` go one way. Bind it to a key, or run it on any window with `domicile send-shell address-bar --window <id> toggle`. [Keys](KEYS.md) · [Web apps](BROWSER.md#web-apps)
 - Meta+Shift+T brings back the window you closed last, where it was: a browser window with its history and profile, an app's window by starting the app again. Meta+T opens the launcher. [Browsing](BROWSER.md#open-a-site) · [Keys](KEYS.md)
 - `domicile trace --category <c>` records another trace category beside the usual ones, such as `disabled-by-default-devtools.timeline.invalidationTracking` for what made styles recalculate. [The CLI](../CLI.md)
 - Screen recordings of a monitor up to 5K are recorded at its own size when your graphics card encodes video, so small text stays sharp. Recordings encoded on the processor stay at most 4K.

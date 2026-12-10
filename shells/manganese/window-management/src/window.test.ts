@@ -91,6 +91,7 @@ describe("ShellWindow", () => {
         ),
       ).toEqual({
         appId: "",
+        barHiddenAt: undefined,
         // The view reports these later.
         description: undefined,
         icon: undefined,
@@ -113,6 +114,19 @@ describe("ShellWindow", () => {
       ).toMatchObject({
         title: "about:blank",
       });
+    });
+
+    it("hides an app window's address bar at the address it opened at", () => {
+      expect(
+        ShellWindow.Browser(
+          "3",
+          "https://music.example/",
+          "",
+          undefined,
+          false,
+          true,
+        ),
+      ).toMatchObject({ barHiddenAt: "https://music.example/" });
     });
   });
 });

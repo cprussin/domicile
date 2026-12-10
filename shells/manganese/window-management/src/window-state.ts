@@ -11,6 +11,7 @@ import type { CursorShape } from "@domicile-desktop/sdk/cursor-shape";
 import type { BrowserWindow as ListedBrowserWindow } from "@domicile-desktop/sdk/desktop/browser";
 import type { InhibitorAction } from "@domicile-desktop/sdk/inhibitor-action";
 import type { KeymapChoice } from "@domicile-desktop/sdk/keymap-choice";
+import { AddressBarChange } from "./address-bar-change";
 import type { Direction } from "./direction";
 import { Axis } from "./direction";
 import type { Float } from "./floating/float";
@@ -464,6 +465,7 @@ export const activeIsPrivate = (state: WindowState): boolean => {
 };
 
 export enum WindowActionKind {
+  AddressBarSwitched,
   AgentStaysWithUser,
   AgentWorkspaceChosen,
   AppAppeared,
@@ -566,6 +568,15 @@ export enum WindowActionKind {
 }
 
 export const WindowAction = {
+  /**
+   * `address-bar toggle|show|hide`: show or hide the focused browser
+   * window's address bar on the same page.
+   */
+  AddressBarSwitched: (change: AddressBarChange) => ({
+    change,
+    kind: WindowActionKind.AddressBarSwitched as const,
+  }),
+
   /**
    * Agent `agent` (a seat id) asked for the windows it opens to open beside
    * the user's, wherever they are (`withUser`), or back on a workspace of its
@@ -1466,6 +1477,7 @@ const SHUT_IN_OVERVIEW: ReadonlySet<WindowActionKind> = new Set([
  * instead: {@link WindowActedOn}.
  */
 export const ON_A_WINDOW: ReadonlySet<WindowActionKind> = new Set([
+  WindowActionKind.AddressBarSwitched,
   WindowActionKind.ContainerSplit,
   WindowActionKind.FloatToggled,
   WindowActionKind.FullscreenToggled,
@@ -1545,6 +1557,10 @@ const reduceAction = (
   action: WindowAction,
 ): WindowState => {
   switch (action.kind) {
+    case WindowActionKind.AddressBarSwitched: {
+      const id = activeIdOf(state);
+      return id === undefined ? state : barSwitched(state, id, action.change);
+    }
     case WindowActionKind.AgentStaysWithUser: {
       const others = state.agentsWithUser.filter(
         (agent) => agent !== action.agent,
@@ -2442,7 +2458,8 @@ const browserOf = ({
   );
 
 // Updates each browser window the shell has to its listed address and title,
-// keeping the icon and description its view reported.
+// keeping the icon and description its view reported, and where its address
+// bar was hidden.
 const pagesShown = (
   state: WindowState,
   listed: ReadonlyMap<string, BrowserRecord>,
@@ -2451,7 +2468,12 @@ const pagesShown = (
     const now = listed.get(drawn.id);
     return now === undefined || drawn.kind !== WindowKind.Browser
       ? drawn
-      : { ...now, description: drawn.description, icon: drawn.icon };
+      : {
+          ...now,
+          barHiddenAt: drawn.barHiddenAt,
+          description: drawn.description,
+          icon: drawn.icon,
+        };
   });
 
 // Extension popup windows and pages' windows opened at a size (`window.open()`
@@ -2821,6 +2843,45 @@ const describeBrowser = (
       ? { ...window, description }
       : window,
   );
+
+/**
+ * Shows or hides browser window `id`'s address bar. Hiding keeps the address
+ * its page is at, whose origin the window keeps without a bar. A client's
+ * window has no bar, so it stays as it is.
+ */
+const barSwitched = (
+  state: WindowState,
+  id: string,
+  change: AddressBarChange,
+): WindowState =>
+  windowsChanged(state, (window) =>
+    window.id === id && window.kind === WindowKind.Browser
+      ? {
+          ...window,
+          barHiddenAt: barHiddenAfter(window.barHiddenAt, window.url, change),
+        }
+      : window,
+  );
+
+/**
+ * Where a bar hidden at `hiddenAt`, or shown when `undefined`, is hidden
+ * after `change`, the page being at `url`.
+ */
+const barHiddenAfter = (
+  hiddenAt: string | undefined,
+  url: string,
+  change: AddressBarChange,
+): string | undefined => {
+  switch (change) {
+    case AddressBarChange.Hide:
+      // Hiding a hidden bar keeps its origin, so an app window keeps its app's.
+      return hiddenAt ?? url;
+    case AddressBarChange.Show:
+      return undefined;
+    case AddressBarChange.Toggle:
+      return hiddenAt === undefined ? url : undefined;
+  }
+};
 
 /**
  * Applies `into` to every window record. Keeps each record whose fields

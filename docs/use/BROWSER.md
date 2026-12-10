@@ -109,6 +109,9 @@ listed in the launcher by name.
 - **Remove it** with `domicile uninstall-app <address>`.
 - **Open a site as an app once**, without adding it:
   `domicile open --app <address>`.
+- **Show its address bar**, to copy the address or go elsewhere, with a key
+  bound to `address-bar toggle`. The same key hides a browser window's bar.
+  [Keys](KEYS.md)
 - Links that leave the app's site open in a browser window.
 
 On NixOS, list them in your home configuration:

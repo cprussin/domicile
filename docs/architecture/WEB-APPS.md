@@ -12,7 +12,7 @@ Exec=domicile open --app <url>
   ─▶ supervisor   {"type":"open_app","url":…}                     control socket
   ─▶ engine       {"type":"open_url","version":1,"url":…,"app":true}  command socket
   ─▶ shell        DomicileBrowserWindow.isApp                     browserwindowschanged
-  ─▶ manganese    <BrowserWindow isApp>: no address bar on the app's origin
+  ─▶ manganese    <BrowserWindow barHiddenAt>: no address bar on the app's origin
 ```
 
 A shell's own launcher calls `domicile.browser.openApp(url)` instead, which
@@ -121,8 +121,13 @@ runs `domicile open --app <entry.js>`.
   user runs opens an app window, so its own pages need no address. A page
   elsewhere, such as a sign-in, shows its site and connection, as Chrome does
   for an installed app.
-- **The origin is the one the window opened at.** The engine lists the page's
-  current address, so manganese keeps the first one it sees.
+- **The bar is per-window state in manganese, apart from the engine's flag.**
+  `address-bar toggle|show|hide` shows an app window's bar, or hides a browser
+  window's, on the same page; `isApp` still decides History, profiles and
+  discard. A window with a hidden bar keeps the address it was hidden at, an
+  app window the first one manganese sees, and shows a read-only address off
+  that origin. The engine lists the page's current address, so the record
+  keeps it. The state does not survive `load-shell`.
 
 ## Plan
 
@@ -138,6 +143,8 @@ runs `domicile open --app <entry.js>`.
 - [x] `DomicileHost.openAppWindow(url)`, for a shell's own launcher
 - [x] app ids and `reuse` (`open --app --id --reuse`, `openApp(url, { id,
   reuse })`), `countBrowserWindowMatches` and `clickBrowserWindowMatch`
+- [x] `address-bar toggle|show|hide`: show or hide a window's address bar on
+  the same page (#2678)
 
 ## Open questions
 

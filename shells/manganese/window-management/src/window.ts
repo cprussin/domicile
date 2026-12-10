@@ -102,7 +102,7 @@ export const ShellWindow = {
    *   whose one tab this is. Drawn without an address bar, as in Chrome.
    * - `isPrivate`: whether the page is private. Its address bar says so.
    * - `isApp`: whether this is an app window (`domicile open --app`). Drawn
-   *   without an address bar.
+   *   without an address bar until the `address-bar` command shows one.
    * - `appId`: the app window's id, its app's desktop id; `""` for none. An
    *   app window draws its app's icon over its page's.
    * - `isHidden`: whether its Electron app hid it. It stays open, its page
@@ -119,6 +119,13 @@ export const ShellWindow = {
     isHidden = false,
   ) => ({
     appId,
+    /**
+     * The address the page was at when the window's address bar was hidden,
+     * or `undefined` while it has one. The window shows a read-only address
+     * once its page leaves that origin. An app window starts hidden at the
+     * address it opened at.
+     */
+    barHiddenAt: isApp ? url : undefined,
     /**
      * The page's description, or `undefined` for none. The view reports it,
      * as it does the icon.
