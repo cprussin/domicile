@@ -22,7 +22,7 @@ loadEmittedStylesheet(
   new URL("../styled-system/styles.css", import.meta.url),
 );
 
-/** The address bar's surface, which the bar or open tab above matches. */
+/** The address bar's surface, which a window's own bar matches when raised. */
 const RAISED = "chrome";
 
 /** The open tab's surface: `chrome` unless a preset sets it apart. */
@@ -672,7 +672,7 @@ describe("TitleBar", () => {
       ).not.toContain(strong);
     });
 
-    it("draws the open tab on the address bar's surface", () => {
+    it("draws the open tab on the preset's open-tab fill", () => {
       const open = fill(
         tab({ strip: { ...MIDDLE_TAB, open: true } }).container,
         "raised",
@@ -736,6 +736,10 @@ describe("TitleBar", () => {
       expect(bar(container).className).not.toContain(
         css({ paddingInlineStart: "tabGap" }),
       );
+      expect(bar(container).className).toContain(
+        css({ paddingInlineStart: 1 }),
+      );
+      expect(bar(container).className).toContain(css({ paddingInlineEnd: 1 }));
     });
 
     it("titles a hidden tab in the tab face's hidden title color", () => {

@@ -599,9 +599,9 @@ type FillProps = {
   inner?: boolean;
   /** The keyboard's own bar inside a selected group, washed in the accent. */
   leaf: boolean;
-  /** Raised to the address bar's surface: an open tab, or a bar not resting. */
+  /** Raised: an open tab, or a bar not resting. See `tab` for its color. */
   lit: boolean;
-  /** A tab, not a window's own bar: raised to `tabOpen`, not `chrome`. */
+  /** A tab, whose raised layer is the preset's `tabOpen`. */
   tab: boolean;
 };
 
