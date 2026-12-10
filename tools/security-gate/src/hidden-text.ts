@@ -4,12 +4,14 @@ import type { Finding } from "./finding";
 
 /**
  * Bidi controls (Trojan Source), zero-width characters and a byte-order mark:
- * text that shows differently than it reads. And a carriage return anywhere
- * but before a line's newline: C and C++ compilers end a line there, so
- * `// x\rsystem("…");` runs code a reader sees as part of a comment, while a
- * diff and most editors show one line.
+ * text that shows differently than it reads. And a line end that only some
+ * readers take for one: a carriage return (C and C++ compilers end a line at
+ * a lone one, so `// x\rsystem("…");` runs a call that reads as part of a
+ * comment, and bash reads `\` before CRLF as escaping the CR, not as a line
+ * continuation), the line and paragraph separators JavaScript ends a line
+ * at, and a next-line character.
  */
-const HIDDEN = /[؜​-‏‪-‮⁠-⁤⁦-⁩﻿]|\r(?!$)/u;
+const HIDDEN = /[؜​-‏‪-‮⁠-⁤⁦-⁩﻿\r\u2028\u2029\u0085]/u;
 
 /** A URL host with a character outside ASCII, which can pass for another host. */
 const LOOKALIKE_URL =
@@ -31,7 +33,7 @@ export const hiddenTextFindings = ({
     added,
     HIDDEN,
     "hidden-text",
-    "It holds a bidi control, an invisible character or a carriage return inside a line.",
+    "It holds a bidi control, an invisible character, or a carriage return or other line end besides a newline.",
   ),
   ...perFile(
     added,

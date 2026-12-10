@@ -43,7 +43,7 @@ export const FIX: Readonly<Record<string, string>> = {
   "encoded-text":
     "Write the text plainly. If it has to be escaped, pin the file in its package's policy `files` with its sha256 and why.",
   "hidden-text":
-    "Remove the bidi control, invisible character or carriage return (one is allowed only right before a newline). Nothing may allow one.",
+    "Remove the bidi control, invisible character, carriage return or other line end (end lines with a plain newline). Nothing may allow one.",
   "lookalike-url":
     "Write the host in ASCII (its punycode form if it really is an international domain). Nothing may allow one.",
   minified:
