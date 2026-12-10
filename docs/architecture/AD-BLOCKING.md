@@ -299,9 +299,11 @@ any of its scripts.
   GPL-3.0, so they are not in the engine. `.github/scripts/scriptlet-resources.sh` clones
   uBlock Origin at a pinned version and commit, and
   `scriptlet-resources.ts` writes each function of `builtinScriptlets` as an
-  adblock-rust resource, leaving out those that need a trusted list
-  (`requiresTrust`): the published file holds none yet. Those uBlock Origin runs in
-  its isolated world, such as `remove-class` and `set-cookie`, run in the
+  adblock-rust resource. Those that need a trusted list (`requiresTrust`)
+  carry `permission` `1`, and a scriptlet whose helper needs a trusted list
+  when it does not fails the build. The release the default pins,
+  `ublock-origin-resources-1.77.2`, holds none of them. Those uBlock
+  Origin runs in its isolated world, such as `remove-class` and `set-cookie`, run in the
   page's world, as Brave runs them. CI (`.github/workflows/scriptlets.yml`) publishes it once per
   version as a release in `cprussin/domicile-builds`, apart from Domicile's
   code, and checks a pull request's pin against what it builds, or against
