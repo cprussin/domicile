@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use crate::pipeline::Sources;
+use crate::pipeline::{Microphone, Sources};
 
 /// What to record, and where.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,6 +25,7 @@ pub enum Asked {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error(
     "{0}\n\nusage: domicile-recorder --video <PipeWire node id> [--sound <PipeWire node name>] \
+     [--microphone <PipeWire node name> | --default-microphone [--own-microphone-track]] \
      <file.webm>\n       domicile-recorder --encoder"
 )]
 pub struct Usage(String);
@@ -41,6 +42,9 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Asked, Usage> {
     let mut video = None;
     let mut sound = None;
     let mut file = None;
+    // `Some(None)` for the default microphone.
+    let mut microphone: Option<Option<String>> = None;
+    let mut own_track = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--video" => {
@@ -58,13 +62,28 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Asked, Usage> {
                         .ok_or_else(|| Usage("--sound takes a node name".into()))?,
                 );
             }
+            "--microphone" | "--default-microphone" if microphone.is_some() => {
+                return Err(Usage("one microphone at most".into()));
+            }
+            "--microphone" => {
+                microphone =
+                    Some(Some(args.next().ok_or_else(|| {
+                        Usage("--microphone takes a node name".into())
+                    })?));
+            }
+            "--default-microphone" => microphone = Some(None),
+            "--own-microphone-track" => own_track = true,
             _ if file.is_none() => file = Some(PathBuf::from(arg)),
             _ => return Err(Usage(format!("{arg:?} is one file too many"))),
         }
     }
+    if own_track && microphone.is_none() {
+        return Err(Usage("--own-microphone-track needs a microphone".into()));
+    }
+    let microphone = microphone.map(|node| Microphone::pipewire(node.as_deref(), own_track));
     match (video, file) {
         (Some(video), Some(file)) => Ok(Asked::Record(Args {
-            sources: Sources::pipewire(video, sound.as_deref()),
+            sources: Sources::pipewire(video, sound.as_deref(), microphone),
             file,
         })),
         (None, _) => Err(Usage("there is no --video node".into())),
@@ -75,9 +94,17 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Asked, Usage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pipeline::Microphone;
 
     fn words(line: &str) -> Vec<String> {
         line.split_whitespace().map(String::from).collect()
+    }
+
+    fn microphone_of(asked: Asked) -> Option<Microphone> {
+        match asked {
+            Asked::Record(args) => args.sources.microphone,
+            Asked::Encoder => None,
+        }
     }
 
     #[test]
@@ -85,7 +112,7 @@ mod tests {
         assert_eq!(
             parse(words("--video 7 /tmp/a.webm")),
             Ok(Asked::Record(Args {
-                sources: Sources::pipewire(7, None),
+                sources: Sources::pipewire(7, None, None),
                 file: "/tmp/a.webm".into(),
             }))
         );
@@ -100,7 +127,11 @@ mod tests {
                     Asked::Encoder => None,
                 }
             }),
-            Ok(Some(Sources::pipewire(7, Some("domicile-sound-desk"))))
+            Ok(Some(Sources::pipewire(
+                7,
+                Some("domicile-sound-desk"),
+                None
+            )))
         );
     }
 
@@ -108,6 +139,37 @@ mod tests {
     fn encoder_asks_which_encoder_records() {
         assert_eq!(parse(words("--encoder")), Ok(Asked::Encoder));
         assert!(parse(words("--encoder --video 7")).is_err());
+    }
+
+    #[test]
+    fn a_microphone_is_recorded_by_name_or_the_default_one() {
+        assert_eq!(
+            parse(words(
+                "--video 7 --microphone alsa_input.usb-mic /tmp/a.webm"
+            ))
+            .map(microphone_of),
+            Ok(Some(Microphone::pipewire(
+                Some("alsa_input.usb-mic"),
+                false
+            )))
+        );
+        assert_eq!(
+            parse(words(
+                "--video 7 --default-microphone --own-microphone-track /tmp/a.webm"
+            ))
+            .map(microphone_of),
+            Ok(Some(Microphone::pipewire(None, true)))
+        );
+    }
+
+    #[test]
+    fn a_microphone_track_needs_a_microphone() {
+        assert!(parse(words("--video 7 --own-microphone-track /tmp/a.webm")).is_err());
+        assert!(parse(words("--video 7 --microphone")).is_err());
+        assert!(parse(words(
+            "--video 7 --microphone a --default-microphone /tmp/a.webm"
+        ))
+        .is_err());
     }
 
     #[test]

@@ -11,7 +11,7 @@ use std::cell::Cell;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use domicile_recorder::pipeline::{description, Encoder, Sources};
+use domicile_recorder::pipeline::{description, Encoder, Microphone, Sources};
 use domicile_recorder::recording::Recording;
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -21,23 +21,31 @@ use gstreamer_check as gst_check;
 const FPS: u64 = 30;
 
 /// A test recording's sources, `frames` frames long, and how many of them
-/// wait on its clock.
-fn test_sources(sound: bool, frames: u64) -> (Sources, usize) {
+/// wait on its clock. `microphone` is whether there is one on its own track.
+fn test_sources(sound: bool, microphone: Option<bool>, frames: u64) -> (Sources, usize) {
+    let sound_source = |wave: &str| {
+        format!(
+            "audiotestsrc wave={wave} num-buffers={frames} samplesperbuffer={} ! \
+             audio/x-raw,rate=44100 ! clocksync",
+            44100 / FPS
+        )
+    };
     let sources = Sources {
         video: format!(
             "videotestsrc num-buffers={frames} ! \
              video/x-raw,width=64,height=48,framerate={FPS}/1 ! clocksync"
         ),
         // A frame's sound each.
-        sound: sound.then(|| {
-            format!(
-                "audiotestsrc num-buffers={frames} samplesperbuffer={} ! \
-                 audio/x-raw,rate=44100 ! clocksync",
-                44100 / FPS
-            )
+        sound: sound.then(|| sound_source("sine")),
+        microphone: microphone.map(|own_track| Microphone {
+            source: sound_source("pink-noise"),
+            own_track,
         }),
     };
-    (sources, if sound { 2 } else { 1 })
+    (
+        sources,
+        1 + usize::from(sound) + usize::from(microphone.is_some()),
+    )
 }
 
 /// A recording of the test sources into `file`, on a test clock.
@@ -53,9 +61,14 @@ struct Test {
 
 impl Test {
     fn started(file: &Path, sound: bool, frames: u64) -> Test {
+        Test::with_microphone(file, sound, None, frames)
+    }
+
+    /// [`Test::started`], with a microphone on its own track or not.
+    fn with_microphone(file: &Path, sound: bool, microphone: Option<bool>, frames: u64) -> Test {
         gst::init().expect("GStreamer starts");
         let clock = gst_check::TestClock::new();
-        let (sources, count) = test_sources(sound, frames);
+        let (sources, count) = test_sources(sound, microphone, frames);
         let recording = Recording::start_on(
             &description(&sources, Encoder::Cpu, file),
             clock.upcast_ref(),
@@ -211,6 +224,74 @@ fn frames_in(file: &Path) -> Vec<gst::ClockTime> {
     frames
 }
 
+/// How long each of the `count` sound tracks of the finished WebM at `file`
+/// is, read back the way a player reads it. A track more than `count` is
+/// left unlinked, which fails the read. Each track has a queue: the demuxer
+/// pushes them all from one thread, which a prerolling sink would block.
+fn sound_tracks_in(file: &Path, count: usize) -> Vec<gst::ClockTime> {
+    let tracks: String = (0..count)
+        .map(|track| {
+            format!(" demux.audio_{track} ! queue ! fakesink name=sound{track} sync=false")
+        })
+        .collect();
+    let pipeline = gst::parse::launch(&format!(
+        "filesrc location={} ! matroskademux name=demux \
+         demux.video_0 ! queue ! fakesink sync=false{tracks}",
+        file.display()
+    ))
+    .expect("the read-back pipeline parses")
+    .downcast::<gst::Pipeline>()
+    .expect("a launched description is a pipeline");
+    let ends = Arc::new(Mutex::new(vec![gst::ClockTime::ZERO; count]));
+    for track in 0..count {
+        let ends = Arc::clone(&ends);
+        pipeline
+            .by_name(&format!("sound{track}"))
+            .and_then(|sink| sink.static_pad("sink"))
+            .expect("each sound sink has a sink pad")
+            .add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+                let Some(gst::PadProbeData::Buffer(buffer)) = &info.data else {
+                    unreachable!("a buffer probe sees buffers");
+                };
+                let end = buffer.pts().expect("recorded sound is stamped")
+                    + buffer.duration().unwrap_or(gst::ClockTime::ZERO);
+                let mut ends = ends.lock().unwrap();
+                ends[track] = ends[track].max(end);
+                gst::PadProbeReturn::Ok
+            });
+    }
+    pipeline
+        .set_state(gst::State::Playing)
+        .expect("the file plays");
+    let bus = pipeline.bus().expect("a pipeline has a bus");
+    let ended = bus
+        .timed_pop_filtered(
+            gst::ClockTime::from_seconds(10),
+            &[gst::MessageType::Eos, gst::MessageType::Error],
+        )
+        .expect("the file plays to its end");
+    pipeline
+        .set_state(gst::State::Null)
+        .expect("the file closes");
+    assert!(
+        matches!(ended.view(), gst::MessageView::Eos(_)),
+        "the file plays without an error: {ended:?}"
+    );
+    let ends = ends.lock().unwrap().clone();
+    ends
+}
+
+/// Each of `tracks` is `length` long, give or take a frame's sound, which
+/// an Opus packet's length rounds to.
+fn assert_sound(tracks: &[gst::ClockTime], length: gst::ClockTime) {
+    for track in tracks {
+        assert!(
+            track.nseconds().abs_diff(length.nseconds()) <= frame().nseconds(),
+            "a sound track is {track} long, not {length}"
+        );
+    }
+}
+
 /// The finished WebM at `file` has `length` of frames, from its start and
 /// without a gap.
 fn assert_recorded(file: &Path, length: gst::ClockTime) {
@@ -275,11 +356,72 @@ fn a_recording_without_sound_is_video_alone() {
 }
 
 #[test]
+fn a_microphone_is_mixed_into_the_sound_and_leaves_the_pause_out() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let file = dir.path().join("recording.webm");
+    let test = Test::with_microphone(&file, true, Some(false), 10 + FPS + 10);
+
+    let paused_at = test.pass(10);
+    test.recording.pause();
+    test.pass(FPS);
+    test.recording.resume();
+    test.stop();
+
+    assert_recorded(&file, paused_at + frame() * 10);
+    assert_sound(&sound_tracks_in(&file, 1), paused_at + frame() * 10);
+}
+
+#[test]
+fn a_microphone_on_its_own_track_is_a_second_sound_track() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let file = dir.path().join("recording.webm");
+    let test = Test::with_microphone(&file, true, Some(true), 10 + FPS + 10);
+
+    let paused_at = test.pass(10);
+    test.recording.pause();
+    test.pass(FPS);
+    test.recording.resume();
+    test.stop();
+
+    assert_recorded(&file, paused_at + frame() * 10);
+    assert_sound(&sound_tracks_in(&file, 2), paused_at + frame() * 10);
+}
+
+/// A source that never finishes starting, as a PipeWire stream no session
+/// manager links (a microphone gone since it was picked), fails the start in
+/// time rather than holding it forever.
+#[test]
+fn a_source_that_never_starts_fails_the_start_in_time() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let fifo = dir.path().join("never");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("mkfifo runs");
+    assert!(made.success(), "the fifo is made");
+
+    // `filesrc` opens its file as it starts, which a fifo no one writes
+    // holds up.
+    let started = Recording::start(&format!(
+        "filesrc location={} ! identity name=frames ! fakesink",
+        fifo.display()
+    ));
+
+    assert!(matches!(
+        started,
+        Err(domicile_recorder::recording::Failed::TimedOut { doing: "start" })
+    ));
+    // Lets the held start go, so the test's thread ends.
+    drop(std::fs::OpenOptions::new().write(true).open(&fifo));
+}
+
+#[test]
 fn a_pipeline_that_cannot_run_fails_to_start() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let sources = Sources {
         video: "pipewiresrc path=4294967294".to_string(),
         sound: None,
+        microphone: None,
     };
     let started = Recording::start(&description(
         &sources,

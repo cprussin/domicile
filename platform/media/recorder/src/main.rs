@@ -1,4 +1,5 @@
-//! `domicile-recorder --video <node> [--sound <node>] <file.webm>`: records a
+//! `domicile-recorder --video <node> [--sound <node>] [--microphone <node> |
+//! --default-microphone [--own-microphone-track]] <file.webm>`: records a
 //! screen cast until stdin says `stop` or closes. `domicile-recorder
 //! --encoder` prints the encoder a recording would use. See the crate's docs.
 

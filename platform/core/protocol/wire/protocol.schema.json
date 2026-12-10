@@ -6765,12 +6765,22 @@
           ]
         },
         {
-          "description": "The user picked these sources in a [`PortalKind::ScreenCast`].",
+          "description": "The user picked these sources in a [`PortalKind::ScreenCast`], and,\nfor the shell's own recording, a microphone to record beside them.\nAn application's cast takes no microphone.",
           "type": "object",
           "properties": {
             "kind": {
               "type": "string",
               "const": "screen_cast"
+            },
+            "microphone": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RecordMicrophone"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "sources": {
               "type": "array",
@@ -7692,6 +7702,26 @@
       "required": [
         "id",
         "description"
+      ]
+    },
+    "RecordMicrophone": {
+      "description": "The microphone the shell's own screen recording records.",
+      "type": "object",
+      "properties": {
+        "node": {
+          "description": "Its PipeWire node name, or `None` for the default microphone.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "own_track": {
+          "description": "Whether it is recorded as a track of its own, rather than mixed into\nthe recording's sound.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "own_track"
       ]
     },
     "RememberedAgent": {
