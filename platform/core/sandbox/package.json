@@ -32,6 +32,12 @@
         },
         "why": "Hands the real process.env to the compartments' endowments, read before any package runs: they check every variable a compartment reads, sets or lists against its grants."
       },
+      "DOMICILE_SANDBOX_REFUSE": {
+        "files": {
+          "src/run-graph.ts": 1
+        },
+        "why": "Whether a use a policy doesn't grant is refused (it throws, and a variable not granted reads as unset) rather than only reported. Read once, before any package runs, so none can turn refusing off."
+      },
       "DOMICILE_SANDBOX_REPORT": {
         "files": {
           "src/run-graph.ts": 1

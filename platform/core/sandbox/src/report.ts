@@ -42,6 +42,7 @@ const succeeds = (run: () => void) => {
 export const makeReporter = (
   file: string | undefined,
   write: (text: string) => void,
+  refuses = false,
 ) => {
   const said = new Set<string>();
   return (report: Report) => {
@@ -59,7 +60,7 @@ export const makeReporter = (
         ? file === undefined
         : succeeds(() =>
             write(
-              `domicile-sandbox: report: ${oneLine(report.who)} uses ${report.kind} ${oneLine(report.name)}, which its policy doesn't grant\n`,
+              `domicile-sandbox: ${refuses ? "refused" : "report"}: ${oneLine(report.who)} uses ${report.kind} ${oneLine(report.name)}, which its policy doesn't grant\n`,
             ),
           );
     if (kept || shown) {

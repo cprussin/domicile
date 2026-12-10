@@ -42,7 +42,7 @@ import type { CompiledModule, Graph, GraphModule } from "./graph";
 import { graphSchema } from "./graph";
 import { captureHostGlobals, clockGlobals } from "./host-globals";
 import { addFrozen, isNative, Membrane, sourceOf } from "./membrane";
-import type { Reporter } from "./report";
+import type { Report, Reporter } from "./report";
 import { makeReporter } from "./report";
 
 /**
@@ -99,11 +99,15 @@ export const runSandboxed = (
     ]);
     // biome-ignore lint/style/noProcessEnv: read once, before any package runs, so a PATH one sets can't swap the programs another starts
     const hostPath = process.env.PATH;
+    // biome-ignore lint/style/noProcessEnv: read once, before any package runs, so none can turn refusing off
+    // biome-ignore lint/suspicious/noUndeclaredEnvVars: no task's input: the wrappers and tests set it to refuse
+    const refuses = process.env.DOMICILE_SANDBOX_REFUSE === "1";
     const report = makeReporter(
       // biome-ignore lint/style/noProcessEnv: read once, before lockdown, for tests and CI
       // biome-ignore lint/suspicious/noUndeclaredEnvVars: no task's input: tests and CI set it to collect reports
       process.env.DOMICILE_SANDBOX_REPORT,
       writesAll(ownStderr()),
+      refuses,
     );
     showSourceAsWritten();
     keepPoolSizeAssignable();
@@ -125,6 +129,7 @@ export const runSandboxed = (
         globals,
         path: hostPath,
         processRemovers: listenerRemovers(hostGlobals.process),
+        refuses,
       },
       entryFile,
       report,
@@ -141,6 +146,12 @@ export const runSandboxed = (
     });
   }
 };
+
+/** The error a use refused throws, where the code making it is. */
+const refusal = (report: Report) =>
+  new Error(
+    `domicile-sandbox: refused: ${report.who} uses ${report.kind} ${report.name}, which its policy doesn't grant`,
+  );
 
 /**
  * Keeps intrinsics as close to Bun's as SES allows: stacks and the console
@@ -517,7 +528,11 @@ class Sandbox {
   checkOnStack(use: Use) {
     const place = this.placeOnStack();
     if (place === undefined) {
-      this.#report({ ...use, who: "a file outside the graph" });
+      const who = "a file outside the graph";
+      this.#report({ ...use, who });
+      if (this.#host.refuses) {
+        throw refusal({ ...use, who });
+      }
     } else {
       place.check(use);
     }
@@ -618,9 +633,14 @@ class Sandbox {
     allows: Allows,
   ): Place {
     const report = this.#report;
-    const check: Check = (use) => {
+    const refuses = this.#host.refuses;
+    const check: Check = (use, quietly = false) => {
       if (!allows(use)) {
         report({ ...use, who });
+        // A variable not granted reads as unset (see `checkedEnv`).
+        if (refuses && !quietly) {
+          throw refusal({ ...use, who });
+        }
       }
     };
     const membrane = this.#membrane;
