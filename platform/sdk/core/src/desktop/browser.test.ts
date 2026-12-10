@@ -457,6 +457,32 @@ describe("browser", () => {
     ]);
   });
 
+  it("reads the element at a point in a window's page", async () => {
+    const fake = new FakeDomicileHost();
+    const link = {
+      box: { height: 16, width: 40.5, x: 10, y: 30 },
+      selectors: ["#home", ":root > body > a"],
+      tag: "a",
+    };
+    const body = {
+      box: { height: 600, width: 800, x: 0, y: 0 },
+      selectors: [":root > body"],
+      tag: "body",
+    };
+    fake.elementsAt.set("1", JSON.stringify({ ...link, ancestors: [body] }));
+
+    const element = await desktop(fake.host).browser.elementAt("1", 12, 34);
+
+    expect(element).toStrictEqual({ ...link, ancestors: [body] });
+    expect(fake.calls).toStrictEqual([["browserWindowElementAt", "1", 12, 34]]);
+  });
+
+  it("finds no element where the page has none", async () => {
+    expect(
+      await new FakeDomicileHost().domicile.browser.elementAt("1", 12, 34),
+    ).toBeUndefined();
+  });
+
   it("fetches with the browser's cookies", () => {
     const fake = new FakeDomicileHost();
     const { browser } = desktop(fake.host);

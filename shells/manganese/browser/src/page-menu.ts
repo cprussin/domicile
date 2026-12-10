@@ -53,6 +53,7 @@ export enum PageMenuCommand {
   SelectAll = "SelectAll",
   Search = "Search",
   Inspect = "Inspect",
+  PickElements = "PickElements",
 }
 
 /** A right click in a page, as this shell reads the engine's event. */
@@ -181,11 +182,17 @@ export const pageContextOf = (
 /**
  * The menu for `context`, in groups a line goes between: what is under the
  * click — a link, an image, a field, a selection — or the page's history and
- * zoom when there is nothing, and DevTools last, always.
+ * zoom when there is nothing, and last, always, DevTools, after the pick mode
+ * when the window offers it (`canPick`; not in a private window).
  */
 export const pageMenuFor = (
   context: PageContext,
-  page: { canGoBack: boolean; canGoForward: boolean; zoom: number },
+  page: {
+    canGoBack: boolean;
+    canGoForward: boolean;
+    canPick: boolean;
+    zoom: number;
+  },
 ): PageMenuItem[][] => {
   const groups = [
     ...(context.link === undefined ? [] : [linkGroup()]),
@@ -197,6 +204,16 @@ export const pageMenuFor = (
       ? [historyGroup(page), zoomGroup(page.zoom)]
       : groups),
     [
+      ...(page.canPick
+        ? [
+            item(
+              PageMenuCommand.PickElements,
+              "Pick elements",
+              false,
+              "Ctrl+Shift+C",
+            ),
+          ]
+        : []),
       {
         command: PageMenuCommand.Inspect,
         disabled: false,
@@ -213,6 +230,8 @@ export type PageMenuWindow = {
   browse: (command: BrowserCommand) => void;
   /** Ask the desktop for a second browser window at `url`. */
   openWindow: (url: string) => void;
+  /** Start the window's pick mode over its page. */
+  pick: () => void;
 };
 
 /**
@@ -266,6 +285,10 @@ export const choosePageCommand = (
     }
     case PageMenuCommand.Search: {
       window.openWindow(searchUrl(context.selection));
+      break;
+    }
+    case PageMenuCommand.PickElements: {
+      window.pick();
       break;
     }
     case PageMenuCommand.SaveLinkAs:

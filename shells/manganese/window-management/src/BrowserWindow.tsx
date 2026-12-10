@@ -17,6 +17,7 @@ import { PagePopup } from "@domicile-desktop/manganese-browser/PagePopup";
 import { PageProblem } from "@domicile-desktop/manganese-browser/PageProblem";
 import { PageTooltip } from "@domicile-desktop/manganese-browser/PageTooltip";
 import { PageViews } from "@domicile-desktop/manganese-browser/PageViews";
+import { PickMode } from "@domicile-desktop/manganese-browser/PickMode";
 import { pageHistoryFor } from "@domicile-desktop/manganese-browser/page-history";
 import {
   choosePageCommand,
@@ -437,6 +438,10 @@ export const BrowserWindow = ({
   // draws over the blank page; and its first answer, to focus.
   const problem = usePageProblem(view);
   const [problemBox, setProblemBox] = useState<HTMLElement | null>(null);
+  // The page address the pick mode started on, while it is on, and its note,
+  // which takes the keyboard while picking, so Escape always reaches the mode.
+  const [pickingAt, setPickingAt] = useState<string | undefined>(undefined);
+  const [noteBox, setNoteBox] = useState<HTMLTextAreaElement | null>(null);
   // What the page waits on, which takes the keyboard while it is open.
   const waiting =
     pickerBox ??
@@ -447,7 +452,8 @@ export const BrowserWindow = ({
     identityBox ??
     appAskBox ??
     pagePickerBox ??
-    problemBox;
+    problemBox ??
+    noteBox;
 
   // Focuses an element in this window without reporting it as a user reach.
   // All programmatic focus here must go through this.
@@ -586,6 +592,15 @@ export const BrowserWindow = ({
             view.inspect();
             break;
           }
+          // The page menu's Pick elements, which a private window does not
+          // offer. An open mode keeps its picks; its note already has the
+          // keyboard, as what the page waits on.
+          case BrowserCommand.Pick: {
+            if (!isPrivate) {
+              setPickingAt((at) => at ?? shown.url);
+            }
+            break;
+          }
           case BrowserCommand.Print: {
             view.print();
             break;
@@ -612,7 +627,7 @@ export const BrowserWindow = ({
         }
       }
     },
-    [findBox, focusOwn, showPopup, view],
+    [findBox, focusOwn, isPrivate, showPopup, shown.url, view],
   );
 
   // An Electron app's menu bar, the menu open on it, and whether Alt showed a
@@ -651,6 +666,16 @@ export const BrowserWindow = ({
       focusOwn(findBox);
     }
   }, [findBox, focusOwn]);
+
+  // A navigation leaves the pick mode and drops its picks and note: their
+  // boxes and selectors were read from the page that was there. The keyboard
+  // effect hands focus back when the note unmounts, and only if this window
+  // holds the keyboard, so a background window's navigation takes nothing.
+  useEffect(() => {
+    if (pickingAt !== undefined && pickingAt !== shown.url) {
+      setPickingAt(undefined);
+    }
+  }, [pickingAt, shown.url]);
 
   // Keys pressed in the guest never reach this document. The engine forwards
   // chords the page did not handle, and Ctrl+wheel as zoom requests, so sites
@@ -805,6 +830,14 @@ export const BrowserWindow = ({
     if (!(focusing.current || (unclickable && event.target === view))) {
       onReach();
     }
+  };
+
+  // Leaves the pick mode and gives the keyboard back to the page.
+  const stopPicking = () => {
+    withView((loaded) => {
+      focusOwn(loaded);
+    });
+    setPickingAt(undefined);
   };
 
   // Closes the find bar and refocuses the page, keeping the current match
@@ -1108,6 +1141,18 @@ export const BrowserWindow = ({
           )}
           <LinkTarget view={view} />
           <PageTooltip view={view} />
+          {/* Gone the moment the page's address changes; see the effect that
+              then ends the mode. */}
+          {pickingAt === shown.url && (
+            <PickMode
+              address={shown.url}
+              copy={(text) => navigator.clipboard.writeText(text)}
+              elementAt={(x, y) => domicile.browser.elementAt(window, x, y)}
+              onClose={stopPicking}
+              ref={setNoteBox}
+              window={window}
+            />
+          )}
           <PagePopup
             closesAfter={ZOOM_POPUP_MS}
             cue={popupCue}
@@ -1147,12 +1192,16 @@ export const BrowserWindow = ({
               items={pageMenuFor(menu.context, {
                 canGoBack,
                 canGoForward,
+                canPick: !isPrivate,
                 zoom,
               })}
               onChoose={(item) => {
                 choosePageCommand(item, menu.context, {
                   browse: run,
                   openWindow,
+                  pick: () => {
+                    setPickingAt(shown.url);
+                  },
                 });
               }}
               onChooseExtensionItem={menu.context.runExtensionItem}

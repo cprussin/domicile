@@ -116,6 +116,15 @@ describe("browserCommandFor", () => {
     ).toBe(BrowserCommand.Print);
     expect(browserCommandFor(press("p", { ctrlKey: true }))).toBeUndefined();
   });
+
+  // Chrome's chord for picking an element in DevTools. Ctrl+C alone is the
+  // page's copy.
+  it("picks on Ctrl+Shift+C, and not on Ctrl+C", () => {
+    expect(
+      browserCommandFor(press("C", { ctrlKey: true, shiftKey: true })),
+    ).toBe(BrowserCommand.Pick);
+    expect(browserCommandFor(press("c", { ctrlKey: true }))).toBeUndefined();
+  });
 });
 
 /** `KeyboardEvent.key` for a key as Chrome's accelerators name it. */

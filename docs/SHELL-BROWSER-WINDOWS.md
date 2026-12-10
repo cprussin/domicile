@@ -96,6 +96,15 @@ plus.addEventListener("click", () => {
 - **`browser.clickMatch(id, selector)`** clicks the first shown element matching
   a CSS selector in window `id`'s page, as a `<webview>`'s `clickMatch` does,
   and resolves whether one matched.
+- **`browser.elementAt(id, x, y)`** resolves the element at a point in window
+  `id`'s page: its `tag`, its `box`, up to 6 `selectors` that each match it
+  alone, its `:nth-child` path from the root last, and up to 10 `ancestors`
+  with the same fields, nearest first; `undefined` when no element is there.
+  `x`, `y` and each `box` are in the view's CSS pixels from its top left, as
+  `domicile-context-menu` gives them, at any page zoom. It reads in Chrome's
+  internal isolated world, as `countMatches` does, and rejects as
+  `countMatches` does. It carries no ref, role or accessible name, no text,
+  HTML or form values, and nothing inside frames.
 - **Set `window` before the view enters the document.** The engine reads it
   once, when the view connects. A window shows in one view at a time: a second
   view naming it stays empty, so never remount the view drawing it.
