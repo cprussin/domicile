@@ -555,6 +555,7 @@ mod tests {
                             file_access: Some(false),
                             user_scripts: Some(true),
                             site_access: Some(SiteAccess::Mode(SiteAccessMode::OnClick)),
+                            ..Default::default()
                         },
                     ),
                 ]

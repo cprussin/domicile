@@ -3,6 +3,7 @@
 //! The key requirement is hot-reload safety: a bad config file keeps the last
 //! good config active and reports the error.
 
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -1293,6 +1294,7 @@ fn a_desk_sets_its_extensions_settings() {
                 "github.com".into(),
                 "*.example.com".into()
             ])),
+            ..ExtensionSettings::default()
         }
     );
     assert_eq!(
@@ -1347,6 +1349,72 @@ fn a_site_may_be_a_dotted_address_or_a_single_name() {
             r#"{{ "extensions": {{ "settings": {{ "ddkjiahejlhfcafbddmgiahcphecmpfh": {{ "site_access": [{site:?}] }} }} }} }}"#
         ))
         .unwrap_or_else(|err| panic!("{site}: {err:?}"));
+    }
+}
+
+#[test]
+fn a_desk_sets_an_extensions_command_keys() {
+    let extensions = Config::parse(
+        r#"
+{
+  "extensions": {
+    "settings": {
+      "ddkjiahejlhfcafbddmgiahcphecmpfh": {
+        "commands": { "lock_vault": "Ctrl+Shift+K", "_execute_action": "" }
+      }
+    }
+  }
+}
+"#,
+    )
+    .unwrap()
+    .extensions;
+    assert_eq!(
+        extensions.settings["ddkjiahejlhfcafbddmgiahcphecmpfh"].commands,
+        BTreeMap::from([
+            ("_execute_action".to_string(), String::new()),
+            ("lock_vault".to_string(), "Ctrl+Shift+K".to_string()),
+        ])
+    );
+}
+
+#[test]
+fn rejects_command_keys_chrome_cannot_bind() {
+    // Chrome needs `Ctrl` or `Alt`, never both, with any key but a media key,
+    // which takes none. Its names are case-sensitive.
+    for keys in [
+        "K",
+        "Shift+K",
+        "Ctrl+Alt+K",
+        "ctrl+K",
+        "Ctrl+k",
+        "Ctrl+",
+        "+K",
+        "Ctrl+Ctrl+K",
+        "Command+K",
+        "Ctrl+Shift+Escape",
+        "Ctrl+MediaStop",
+    ] {
+        let message = refusal(&format!(
+            r#"{{ "extensions": {{ "settings": {{ "ddkjiahejlhfcafbddmgiahcphecmpfh": {{ "commands": {{ "lock_vault": {keys:?} }} }} }} }} }}"#
+        ));
+        assert!(message.contains(&format!("{keys:?}")), "{keys}: {message}");
+    }
+}
+
+#[test]
+fn command_keys_may_be_any_chrome_binds() {
+    for keys in [
+        "Ctrl+K",
+        "Alt+Shift+9",
+        "Ctrl+Shift+PageDown",
+        "Alt+Comma",
+        "MediaPlayPause",
+    ] {
+        Config::parse(&format!(
+            r#"{{ "extensions": {{ "settings": {{ "ddkjiahejlhfcafbddmgiahcphecmpfh": {{ "commands": {{ "lock_vault": {keys:?} }} }} }} }} }}"#
+        ))
+        .unwrap_or_else(|err| panic!("{keys}: {err:?}"));
     }
 }
 

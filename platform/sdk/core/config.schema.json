@@ -427,6 +427,14 @@
       "additionalProperties": false,
       "description": "One extension's settings. See [`ExtensionsConfig::settings`].",
       "properties": {
+        "commands": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Keys for its commands, by command name, as Chrome spells them, such as\n`\"Ctrl+Shift+K\"`; `\"\"` for none. A command left out keeps the keys the\nextension suggests, or those you give it in the Settings app.",
+          "type": "object"
+        },
         "file_access": {
           "default": null,
           "description": "Runs on local files (`file://` pages). Chrome's default is no.",

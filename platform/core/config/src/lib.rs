@@ -1278,6 +1278,10 @@ pub struct ExtensionSettings {
     pub user_scripts: Option<bool>,
     /// Which of the sites it asks for it runs on. Chrome's default is all.
     pub site_access: Option<SiteAccess>,
+    /// Keys for its commands, by command name, as Chrome spells them, such as
+    /// `"Ctrl+Shift+K"`; `""` for none. A command left out keeps the keys the
+    /// extension suggests, or those you give it in the Settings app.
+    pub commands: BTreeMap<String, String>,
 }
 
 /// Which sites an extension runs on: `"on_click"`, `"all_sites"`, or a list
@@ -1338,6 +1342,39 @@ fn is_host_name(host: &str) -> bool {
         })
 }
 
+/// Keys Chrome binds to a command only with no modifier.
+const MEDIA_KEYS: [&str; 4] = [
+    "MediaNextTrack",
+    "MediaPlayPause",
+    "MediaPrevTrack",
+    "MediaStop",
+];
+
+/// Keys Chrome binds to a command, besides `A` to `Z` and `0` to `9`.
+const NAMED_KEYS: [&str; 13] = [
+    "Comma", "Period", "Home", "End", "PageUp", "PageDown", "Space", "Insert", "Delete", "Up",
+    "Down", "Left", "Right",
+];
+
+/// Whether `keys` are a command's keys as Chrome binds them on Linux: `Ctrl`
+/// or `Alt` but not both (AltGr sends `Ctrl+Alt`), an optional `Shift`, then
+/// one key; or a media key alone. The engine reads them with
+/// `ui::Command::StringToAccelerator`, which is case-sensitive.
+fn is_command_keys(keys: &str) -> bool {
+    let (modifiers, key): (Vec<&str>, &str) = match keys.rsplit_once('+') {
+        Some((modifiers, key)) => (modifiers.split('+').collect(), key),
+        None => (Vec::new(), keys),
+    };
+    let held = |modifier: &str| modifiers.iter().filter(|&&m| m == modifier).count();
+    let is_key = matches!(key.as_bytes(), [b'A'..=b'Z' | b'0'..=b'9']) || NAMED_KEYS.contains(&key);
+    match (MEDIA_KEYS.contains(&key), held("Ctrl") + held("Alt"), held("Shift")) {
+        (true, _, _) => modifiers.is_empty(),
+        // Any modifier but these, such as `Command`, makes the count too high.
+        (false, 1, shift @ (0 | 1)) => is_key && modifiers.len() == 1 + shift,
+        (false, _, _) => false,
+    }
+}
+
 impl ExtensionsConfig {
     fn validate(&self) -> Result<(), ConfigError> {
         // Store ids are 32 letters from `a` to `p`. Checking here names the
@@ -1367,6 +1404,20 @@ impl ExtensionsConfig {
             return Err(ConfigError::Validation(format!(
                 "extensions.settings' site {site:?} is not a host such as \
                  `github.com`, or `*.github.com` for its subdomains"
+            )));
+        }
+        // Only the spelling: the config cannot see an extension's commands or
+        // which keys the shell holds.
+        let command = self
+            .settings
+            .values()
+            .flat_map(|settings| &settings.commands)
+            .find(|(_, keys)| !keys.is_empty() && !is_command_keys(keys));
+        if let Some((name, keys)) = command {
+            return Err(ConfigError::Validation(format!(
+                "extensions.settings' command {name:?} has keys {keys:?}, which Chrome \
+                 cannot bind: give `Ctrl` or `Alt`, an optional `Shift` and one key, \
+                 such as \"Ctrl+Shift+K\"; a media key alone; or \"\" for none"
             )));
         }
         // A relative path would depend on the compositor's working directory.
