@@ -32,12 +32,16 @@ const loadSchema = z.object({
   changed: z.array(z.string()),
   gpuSamples: z.number(),
   hostBusySeconds: z.number(),
+  /** Everything else on the card, unnamed; null from an older gpu-usage. */
+  othersSmPercentSum: z.number().nullable(),
   ownCpuSeconds: z.number(),
   seconds: z.number(),
   units: z.record(
     z.string(),
     z.object({ cpuSeconds: z.number(), smPercentSum: z.number() }),
   ),
+  /** Everyone's sessions and user services. */
+  userCpuSeconds: z.number(),
 });
 
 /** What one boot of one desktop under one workload measured. */
@@ -52,6 +56,8 @@ const runSchema = z.object({
   browserPages: z.record(z.string(), z.unknown()).optional(),
   /** Each app's browser, as its DevTools names it. */
   browsers: z.record(z.string(), z.string()).optional(),
+  /** Clock reads that made a system call in one `date`: 0 on the vDSO. */
+  clockSyscalls: z.number().int().optional(),
   /** The guest kernel's clock source. */
   clocksource: z.string().optional(),
   /** The commit the run's code came from. */
@@ -370,6 +376,13 @@ export type Row = {
   /** The rest of crux's CPU over the window (all but this runner's), as %
    * of one core, median; none off crux. */
   restOfHost?: number;
+  /** The same, each run's, lowest to highest. */
+  restOfHostRange?: [number, number];
+  /** The rest of the card over the window, % busy, median; null when a
+   * run's gpu-usage didn't total it. */
+  othersGpu?: number | null;
+  /** Runs whose clock reads made a system call, or weren't checked. */
+  clockSyscalls: number;
   /** The editor's processes, in its first run. */
   editorProcesses: string[];
   /** What differed between its own runs' setups: outputs, page sizes, the
@@ -711,6 +724,7 @@ export const summarize = (runs: readonly Run[]): Row[] =>
               },
             }
           : {}),
+        clockSyscalls: group.filter((run) => run.clockSyscalls !== 0).length,
         darkPages: [
           ...new Set(
             group.flatMap((run) =>
@@ -896,24 +910,7 @@ export const summarize = (runs: readonly Run[]): Row[] =>
           (run.stalls ?? []).map((line) => `run ${String(run.run)}: ${line}`),
         ),
         stealWorst: Math.max(0, ...group.map(stealWorst)),
-        ...(group.some((run) => run.otherLoad)
-          ? {
-              restOfHost: median(
-                group.flatMap((run) => {
-                  const window = run.otherLoad?.window;
-                  return window === undefined || window.seconds <= 0
-                    ? []
-                    : [
-                        Math.round(
-                          ((window.hostBusySeconds - window.ownCpuSeconds) /
-                            window.seconds) *
-                            1000,
-                        ) / 10,
-                      ];
-                }),
-              ),
-            }
-          : {}),
+        ...restOfHostFields(group),
         stepHarness: Object.fromEntries(
           [
             ...new Set(
@@ -1085,7 +1082,9 @@ const restOfHost = (rows: readonly Row[]): string[] => {
   const lines = rows.flatMap((row) =>
     row.restOfHost === undefined
       ? []
-      : [`| ${row.desktop} | ${row.workload} | ${String(row.restOfHost)}% |`],
+      : [
+          `| ${row.desktop} | ${row.workload} | ${String(row.restOfHost)}% | ${row.restOfHostRange === undefined ? "" : `${String(row.restOfHostRange[0])}–${String(row.restOfHostRange[1])}%`} | ${row.othersGpu === null || row.othersGpu === undefined ? "unrecorded" : `${String(row.othersGpu)}%`} |`,
+        ],
   );
   return lines.length === 0
     ? []
@@ -1093,10 +1092,10 @@ const restOfHost = (rows: readonly Row[]): string[] => {
         [
           "### The rest of crux",
           "",
-          `Crux's CPU over the window outside this runner's service (the kernel's own threads, the GPU sampler, crux's other services; each other runner, held for the night, and the Nix daemon are checked on their own: past ${String(OTHER_CPU * 100)}% of a core plus ${String(OTHER_CPU_SECONDS)} s, or any GPU, and the night isn't published), medians.`,
+          `What else crux did over each window, the same for every desktop by design: its CPU outside this runner's service (the kernel's own threads, including those that write the VM's disk; the GPU sampler; crux's own services, such as its camera recorder), and the card's use by anything but the runners (the recorder's video decoders, mostly). Each other runner, held for the night, and the Nix daemon are checked on their own (past ${String(OTHER_CPU * 100)}% of a core plus ${String(OTHER_CPU_SECONDS)} s, or any GPU, and the night isn't published), and so are sessions on crux (past ${String(USER_CPU * 100)}% of a core plus ${String(USER_CPU_SECONDS)} s). Medians, and each desktop's lowest and highest run: a desktop measured beside more of the rest than another shows here.`,
           "",
-          "| Desktop | Workload | CPU (% of one core) |",
-          "| --- | --- | --- |",
+          "| Desktop | Workload | CPU (% of one core) | Lowest–highest run | Rest of the card (% busy) |",
+          "| --- | --- | --- | --- | --- |",
           ...lines,
         ].join("\n"),
       ];
@@ -1563,6 +1562,11 @@ const nodeServices = (processes: readonly string[]): number =>
  * minute, use less. */
 const OTHER_CPU = 0.02;
 const OTHER_CPU_SECONDS = 0.5;
+/** The same for everyone's sessions and user services on crux together:
+ * a person working there (a build, a browser) is far past it, idle user
+ * services aren't. */
+const USER_CPU = 0.1;
+const USER_CPU_SECONDS = 1;
 
 /** Each time in a run that crux did other work: a runner or the Nix daemon
  * on the GPU, or over OTHER_CPU of a core, or one that started or stopped
@@ -1573,6 +1577,11 @@ const otherLoad = (run: Run): string[] =>
         ["the window", run.otherLoad.window] as const,
         ...Object.entries(run.otherLoad.steps),
       ].flatMap(([stretch, load]) => [
+        ...(load.userCpuSeconds > USER_CPU_SECONDS + USER_CPU * load.seconds
+          ? [
+              `run ${String(run.run)}, ${stretch}: sessions on crux used ${load.userCpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s`,
+            ]
+          : []),
         ...load.changed.map(
           (unit) =>
             `run ${String(run.run)}, ${stretch}: ${unit} started or stopped`,
@@ -1589,6 +1598,46 @@ const otherLoad = (run: Run): string[] =>
         ]),
       ])
     : [];
+
+/** Each run's rest-of-crux CPU over the window: all but this runner's, as
+ * % of one core. */
+const restOfHostPercents = (group: readonly Run[]): number[] =>
+  group.flatMap((run) => {
+    const window = run.otherLoad?.window;
+    return window === undefined || window.seconds <= 0
+      ? []
+      : [
+          Math.round(
+            ((window.hostBusySeconds - window.ownCpuSeconds) / window.seconds) *
+              1000,
+          ) / 10,
+        ];
+  });
+
+const restOfHostFields = (group: readonly Run[]) => {
+  const percents = restOfHostPercents(group);
+  if (percents.length === 0) {
+    return {};
+  }
+  const others = group.map((run) => {
+    const window = run.otherLoad?.window;
+    return window === undefined ||
+      window.othersSmPercentSum === null ||
+      window.gpuSamples <= 0
+      ? null
+      : Math.round((window.othersSmPercentSum / window.gpuSamples) * 10) / 10;
+  });
+  return {
+    othersGpu: others.some((value) => value === null)
+      ? null
+      : median(others.flatMap((value) => (value === null ? [] : [value]))),
+    restOfHost: median(percents),
+    restOfHostRange: [Math.min(...percents), Math.max(...percents)] as [
+      number,
+      number,
+    ],
+  };
+};
 
 /** The most CPU the host may take for its other work in any run, as % of
  * one core, before that run's CPU and timings stop being the desktop's
@@ -1783,6 +1832,16 @@ export const unpublishable = (
     rows.some((row) => row.clocksources.length === 0)
       ? [
           `A guest read time from a clock QEMU emulates, or didn't record its clock (${[...clocksources].join(", ") || "none"}): each read is a trip to QEMU, so CPU counts how often a program reads the clock.`,
+        ]
+      : []),
+    ...(rows.some((row) => row.clockSyscalls > 0)
+      ? [
+          `A guest's clock reads left the vDSO for a system call, or that wasn't checked (${rows
+            .filter((row) => row.clockSyscalls > 0)
+            .map((row) => `${row.desktop} ${row.workload}`)
+            .join(
+              ", ",
+            )}): kvm-clock without a stable TSC, so CPU counts how often a program reads the clock.`,
         ]
       : []),
     ...(varied.length > 0

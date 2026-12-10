@@ -15,6 +15,7 @@ const run = (desktop: string, workload: string, usedKib: number) => ({
   animations: {},
   attempt: 1,
   browserPages: {},
+  clockSyscalls: 0,
   clocksource: "kvm-clock",
   content: {},
   cores: 4,
@@ -549,9 +550,11 @@ describe("Electron host warnings", () => {
             changed: [],
             gpuSamples: 300,
             hostBusySeconds: 40,
+            othersSmPercentSum: 600,
             ownCpuSeconds: 10,
             seconds: 300,
             units: {},
+            userCpuSeconds: 0,
           },
         },
         run: index + 1,
@@ -622,11 +625,13 @@ describe("Electron host warnings", () => {
       changed: [],
       gpuSamples: 300,
       hostBusySeconds: 40,
+      othersSmPercentSum: 600,
       ownCpuSeconds: 10,
       seconds: 300,
       units: {
         "github-runner-domicile-light.service": { cpuSeconds, smPercentSum },
       },
+      userCpuSeconds: 0,
     });
     const quiet = {
       ...run("domicile", "rest", 4096),
@@ -639,7 +644,9 @@ describe("Electron host warnings", () => {
     expect(unpublishable(results).join("\n")).not.toContain(
       "Something else ran on crux",
     );
-    expect(markdown(results)).toContain("| domicile | rest | 10% |");
+    expect(markdown(results)).toContain(
+      "| domicile | rest | 10% | 10–10% | 2% |",
+    );
     const busy = unpublishable(
       summarize([
         {
@@ -651,7 +658,7 @@ describe("Electron host warnings", () => {
                 changed: ["nix-daemon.service"],
               },
             },
-            window: load(30, 0),
+            window: { ...load(30, 0), userCpuSeconds: 60 },
           },
         },
       ]),
@@ -918,6 +925,14 @@ describe("Electron host warnings", () => {
       "sway chat-and-web: browser)",
     );
     expect(reasons(undefined)).toContain("browser (unrecorded)");
+  });
+
+  test("calls clock reads that make system calls unpublishable", () => {
+    expect(
+      unpublishable(
+        summarize([{ ...run("domicile", "rest", 4096), clockSyscalls: 1 }]),
+      ).join("\n"),
+    ).toContain("A guest's clock reads left the vDSO for a system call");
   });
 
   test("calls an emulated clock source unpublishable", () => {

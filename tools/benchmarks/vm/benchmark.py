@@ -539,7 +539,8 @@ def cgroup_usec(unit):
 def host_load():
     """Where crux's other work stands: every other runner's and the Nix
     daemon's (which builds for every runner) CPU and GPU totals, this
-    runner's own CPU, and the whole host's busy CPU time."""
+    runner's own CPU, everyone's sessions' CPU, the rest of the card, and
+    the whole host's busy CPU time."""
     own = own_unit()
     own_usec = cgroup_usec(own)
     if own_usec is None:
@@ -555,11 +556,18 @@ def host_load():
     # user nice system idle iowait irq softirq steal: everything but idle
     # and iowait, in USER_HZ.
     busy = sum(fields[:8]) - fields[3] - fields[4]
+    with open("/sys/fs/cgroup/user.slice/cpu.stat") as file:
+        user_usec = next(int(line.split()[1]) for line in file if line.startswith("usage_usec "))
     return {
         "epoch": usage["epoch"],
         "samples": usage["samples"],
         "hostBusySeconds": busy / os.sysconf("SC_CLK_TCK"),
         "ownCpuUsec": own_usec,
+        # Everyone's sessions and user services: a person working on crux.
+        "userCpuUsec": user_usec,
+        # Everything else on the card, unnamed (Frigate's decoders, a
+        # session); None from a gpu-usage service too old to total it.
+        "othersSmPercentSum": usage["others"]["smPercentSum"] if "others" in usage else None,
         "units": {
             unit: {
                 "cpuUsec": cgroup_usec(unit),
@@ -599,6 +607,10 @@ def host_load_since(start):
         "gpuSamples": end["samples"] - start["samples"],
         "hostBusySeconds": end["hostBusySeconds"] - start["hostBusySeconds"],
         "ownCpuSeconds": (end["ownCpuUsec"] - start["ownCpuUsec"]) / 1e6,
+        "userCpuSeconds": (end["userCpuUsec"] - start["userCpuUsec"]) / 1e6,
+        "othersSmPercentSum": None
+        if start["othersSmPercentSum"] is None or end["othersSmPercentSum"] is None
+        else end["othersSmPercentSum"] - start["othersSmPercentSum"],
         "units": units,
         "changed": changed,
     }
@@ -1557,6 +1569,14 @@ try:
             # Whether the guest's clock reads skip the system call: the
             # sources it could use, and the kernel's word on the TSC and
             # kvm-clock (a stable TSC lets the vDSO read kvm-clock).
+            # Clock reads that left the vDSO for a system call, in one
+            # `date`: 0 when the guest's clock source reads without one.
+            "clockSyscalls": int(
+                machine.succeed(
+                    "strace -f -qq -e trace=clock_gettime,clock_gettime64,gettimeofday -o /tmp/clock-calls date >/dev/null"
+                    " && { grep -cE '^([0-9]+ +)?(clock_gettime|gettimeofday)' /tmp/clock-calls || true; }"
+                ).strip()
+            ),
             "clockDetail": {
                 "available": machine.succeed(
                     "cat /sys/devices/system/clocksource/clocksource0/available_clocksource"

@@ -471,6 +471,9 @@ still differs, and which way it leans:
   count how often each program reads the clock. Each run records its
   clock source (`clocksource`), and results with any other than
   `kvm-clock` or `tsc`, or with two that differ, aren't ones to publish.
+  That the vDSO really reads it is checked, not assumed: after the run,
+  `strace` counts the clock system calls one `date` makes
+  (`clockSyscalls`), and a run where any was made isn't one to publish.
   timesyncd is off, so no clock change falls between the two ends of a
   launch or key timing. Each app's command is started through `runuser`,
   whose root process stays up while the command runs: up to three on the
@@ -578,19 +581,24 @@ still differs, and which way it leans:
   many alike desktops would show by chance alone at those run counts. It
   says in bold that results below 5 runs aren't to publish; results to
   publish come from 5 or more, every one asked for finished, from one
-  attempt of the workflow. Every crux night that finishes is published,
-  whatever it shows: a night is never re-run to get other numbers. Every
+  attempt of the workflow. Every crux night dispatched from main is
+  published by the workflow itself, whatever it shows and however it
+  ended (canceled midway too): its `publish` job makes the release, so
+  publishing is never a choice made after seeing the numbers, and a night
+  is never re-run to get other numbers. Only a force-cancel skips it,
+  which the run list shows. Every
   dispatch shows in the workflow's public run list, and each run's JSON
   and `summary.json` carry the workflow's run number, one more each
   dispatch, so a gap between published nights' numbers shows a night
   that isn't among them; and every night that uploaded anything is signed
   (below, unless the run is force-canceled), which leaves an entry in
   Sigstore's append-only public log that deleting a run can't remove. Results are kept as artifacts for 90 days.
-  A night that is published gets its artifacts (every run's JSON,
-  screenshots and text screen dumps, and `summary.json`) attached to a
-  GitHub release named `benchmarks-<date>`, as a zip of `results/` that
-  keeps its layout (verify the extracted files), so they outlive the
-  artifacts. That those files are the ones the workflow made is
+  Each night's artifacts (every run's JSON, screenshots, text screen
+  dumps, traces and page dumps, and `summary.json`) go on a GitHub
+  pre-release named `benchmarks-<run number>-<attempt>`, as a zip of
+  `results/` that keeps its layout (verify the extracted files), so they
+  outlive the artifacts; its notes say how the night ended and whether
+  its summary called it publishable. That those files are the ones the workflow made is
   provable: the workflow's `attest` job signs each of them with GitHub's
   build provenance (in Sigstore's public log), tying each file's digest
   to the workflow run and commit. Check one with
@@ -729,14 +737,28 @@ sandboxed `crux-pr`. A night runs on one `crux` runner and waits, up to 4
 hours, until a `hold` job runs on each of the other four, so any job that
 was on one has ended; the holds poll GitHub once a minute until the night
 ends. The Nix daemon builds for every runner, outside their services. So
-each run also records, over its window and each timed step, every other
-runner's and the Nix daemon's CPU (their services' `cpu.stat`) and GPU
-(`units.json`), and crux's whole busy CPU (`/proc/stat`) beside its own
-runner's (`otherLoad`). The summary won't publish a night where any of
-them used the GPU, used more than 2% of a core plus half a second of CPU
-over a stretch, or started or stopped in one; and it tables crux's CPU
-outside the night's runner (its kernel threads, the GPU sampler, its other
-services) over each window, under The rest of crux.
+each run also records, over its window and each timed step (`otherLoad`):
+every other runner's and the Nix daemon's CPU (their services'
+`cpu.stat`) and GPU (`units.json`); everyone's sessions' CPU
+(`user.slice`); everything else's use of the card, one unnamed total
+(`others` in `units.json`); and crux's whole busy CPU (`/proc/stat`)
+beside its own runner's. The summary won't publish a night where another
+runner or the Nix daemon used the GPU, or more than 2% of a core plus half
+a second of CPU over a stretch, or started or stopped in one, or where
+sessions on crux used more than 10% of a core plus a second.
+
+crux isn't only a CI machine. It also runs its owner's services, the
+busiest a camera recorder (Frigate: eight cameras decoded on the same
+NVIDIA card's video decoders, motion found and recorded on its CPU), and
+those keep running through a night. They aren't gated: their load is
+there for every desktop alike, by design, and the Williams order spreads
+its ups and downs over the desktops; the ranges hold what remains. The
+summary tables, under The rest of crux, each desktop's median and
+lowest-to-highest CPU outside its runner over the window (kernel threads,
+including those that write the VM's disk, the GPU sampler, those
+services) and the rest of the card's busy share, so a desktop that ran
+beside more of it than another shows. The rest of the card's share reads
+"unrecorded" from a gpu-usage service older than its `others` total.
 
 ## Slack
 

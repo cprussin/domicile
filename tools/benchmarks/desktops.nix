@@ -1007,6 +1007,9 @@ let
       pkgs.iproute2
       # Reads the kernel's stamp of each key press, for the key lag.
       pkgs.evtest
+      # Whether a clock read makes a system call (one `date`, after the
+      # run), for the clock-source check.
+      pkgs.strace
       # The outputs' modes and refresh rates, in the log.
       pkgs.wayland-utils
       stamp

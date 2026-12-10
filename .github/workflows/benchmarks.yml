@@ -164,7 +164,12 @@ jobs:
           [[ "$RUNS" =~ ^[1-7]$ ]] || { echo "runs is not a count from 1 to 7: $RUNS" >&2; exit 1; }
           failed=()
           desktops=()
-          for desktop in $(nix shell --inputs-from . nixpkgs#jq -c jq -r '.[]' <<<"$DESKTOPS"); do
+          # Parsed first: a list jq can't read, or an empty one, fails here
+          # rather than running nothing and passing.
+          mapfile -t listed < <(nix shell --inputs-from . nixpkgs#jq -c jq -r '.[]' <<<"$DESKTOPS"; echo "exit $?")
+          [ "${listed[-1]}" = "exit 0" ] && [ "${#listed[@]}" -gt 1 ] || { echo "desktops is not a list of desktops: $DESKTOPS" >&2; exit 1; }
+          unset 'listed[-1]'
+          for desktop in "${listed[@]}"; do
             [[ "$desktop" =~ ^[a-z0-9-]+$ ]] || { echo "not a desktop: $desktop" >&2; exit 1; }
             # Each once: a second boot of one desktop would overwrite the
             # first's results and break the run order.
@@ -380,8 +385,40 @@ jobs:
           path: results
       - uses: actions/attest-build-provenance@v3
         with:
-          subject-path: |
-            results/**/*.run.json
-            results/**/*.png
-            results/**/*.txt
-            results/**/summary.json
+          # Every file, whatever it is: the traces and page dumps too.
+          subject-path: results/**
+
+  # Every crux night from main goes out as a release, whatever it shows and
+  # however it ended (a night canceled midway too; only a force-cancel
+  # skips it): publishing is never a choice made after seeing the numbers.
+  # It runs none of the repository's code: it zips what the jobs uploaded.
+  publish:
+    needs: [crux, summary, attest]
+    if: always() && inputs.host == 'crux' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      # A night that uploaded nothing still gets its release, saying so.
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          pattern: benchmark-*
+          path: results
+      - name: Release the night
+        run: |
+          set -euo pipefail
+          crux=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" --jq '.jobs[] | select(.name == "crux") | .conclusion')
+          verdict=$(jq -r 'if .publishable then "publishable" else "not publishable: " + (.reasons | join(" ")) end' results/benchmark-summary/summary.json 2>/dev/null || echo "no summary: the night didn't finish")
+          printf 'Crux benchmark night, workflow run %s attempt %s (%s), commit %s.\n\nOutcome: crux job %s; %s\n\nVerify each file with `gh attestation verify` (see tools/benchmarks/README.md).\n' \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "${crux:-unknown}" "$verdict" >notes.md
+          files=()
+          if [ -n "$(ls -A results 2>/dev/null)" ]; then
+            (cd results && zip -qr ../results.zip .)
+            files=(results.zip)
+          fi
+          gh release create "benchmarks-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Benchmarks $(date -u +%F), run $GITHUB_RUN_NUMBER" --notes-file notes.md --prerelease --latest=false
+        env:
+          GH_TOKEN: ${{ github.token }}

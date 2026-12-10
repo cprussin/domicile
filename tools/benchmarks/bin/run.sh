@@ -86,12 +86,13 @@ for workload in "${workloads[@]}"; do
     rm -rf "$machines" && mkdir -m 700 "$machines"
     # The run's whole log is kept beside its results too (`log.txt`), so it
     # is signed with them and outlives the job's log: the layout, the GL
-    # renderer and the other proof the run prints. Masked, as GitHub's own
-    # masking of the job log doesn't reach a file.
+    # renderer and the other proof the run prints. Masked before both it
+    # and the job log (public) see it: GitHub masks only the secrets' exact
+    # strings, not a display name or the workspace in other capitals.
     if ! env "${gpu_env[@]}" XDG_RUNTIME_DIR="$machines" BENCH_SLACK_LINK_FILE="$link" BENCH_WORKLOAD="$workload" BENCH_RUN="$run" \
       BENCH_RESULT="$out/$name.run.json" \
       "$driver/bin/nixos-test-driver" --output_directory "$out/$name" 2>&1 \
-      | tee /dev/stderr | mask >"$out/$name/log.txt"; then
+      | mask | tee "$out/$name/log.txt" >&2; then
       failed+=("$name")
       # A driver that failed after writing its result (shutting the VM
       # down, say) leaves no result: a failed run never counts.
