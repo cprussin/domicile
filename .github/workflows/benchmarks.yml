@@ -389,6 +389,10 @@ jobs:
               high=$((high - 1))
             fi
           done
+          # Built once, here: a `nix run` per run would evaluate the flake
+          # each time, and Nix's warnings on each evaluation would stamp
+          # every run's start in the live log.
+          nix build --print-build-logs .#benchmarks.run -o bench-run
           for run in $(seq "$RUNS"); do
             for offset in $(seq 0 $((count - 1))); do
               desktop=${desktops[$(((base[offset] + run - 1) % count))]}
@@ -397,7 +401,7 @@ jobs:
               # lengths would show before the night is out.
               if [ "$offset" = 0 ]; then echo "=== round $run"; fi
               if ! warm "$desktop" ||
-                ! nix run .#benchmarks.run -- "$desktop" "./driver-$desktop" "results/$desktop" "$RUNS" "$run"; then
+                ! ./bench-run/bin/benchmark "$desktop" "./driver-$desktop" "results/$desktop" "$RUNS" "$run"; then
                 failed+=("$desktop run $run")
               fi
             done

@@ -73,8 +73,10 @@ fi
 # needs no Slack and still runs.
 failed=()
 if [ "$first" = 1 ] && [[ " ${workloads[*]} " == *" chat-"* ]]; then
-  # Its failure's words go through mask too: the job log is public.
-  if ! { slack-magic-link >/dev/null; } 2>&1 | mask >&2; then
+  # Its words, masked, only when it fails: the job log is public, and a
+  # line on every success would stamp each desktop's first run's start.
+  if ! err=$(slack-magic-link 2>&1 >/dev/null); then
+    printf '%s\n' "$err" | mask >&2
     without=()
     for workload in "${workloads[@]}"; do
       if [[ "$workload" == chat-* ]]; then

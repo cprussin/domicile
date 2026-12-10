@@ -259,7 +259,7 @@ STALLS = (
     "{ grep -aE \"domicile: (dropped |an observer dropped |frame sink |compositor )"
     "|starting the .* again|Hyprland exit not-cleanly\" /tmp/desktop.log 2>/dev/null;"
     " journalctl -b -o cat | grep -aE 'dumped core|KCrash: Application'; }"
-    " | sed -E 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,; s,(https?://[^ ?]*)\\?[^ ]*,\\1,g' | cut -c1-4000 | sort -u | head -50 || true"
+    " | sed -E 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,; s,(https?://[^ ?]*)\\?[^ ]*,\\1,g' | sort -u | head -50 || true"
 )
 # How many animation frame callbacks a shown page runs in a second: a page
 # whose compositor stopped sending begin frames runs none.
@@ -487,7 +487,7 @@ def start_editor():
 
 # Every list of processes: the one-time Slack link is on Slack's command
 # line, and the log and the artifact are public.
-PROCESSES = "ps -u alice -o pid=,rss=,args= | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,' | cut -c1-4000"
+PROCESSES = "ps -u alice -o pid=,rss=,args= | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,'"
 
 STARTS = {"slack": start_slack, "browser": start_browser, "editor": start_editor}
 
@@ -1029,7 +1029,7 @@ HOST_WARNINGS = (
     " journalctl -b -p warning -o cat; } 2>/dev/null"
     " | grep -aE 'electron-host:|preload.* did not compile|preload stopped before"
     "|runs on the engine without what its wrappers set'"
-    " | sed -E 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,; s,(https?://[^ ?]*)\\?[^ ]*,\\1,g' | cut -c1-4000 | sort -u | head -50 || true"
+    " | sed -E 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,; s,(https?://[^ ?]*)\\?[^ ]*,\\1,g' | sort -u | head -50 || true"
 )
 
 # The editor's processes, one line each, sorted (a Node service elsewhere
@@ -1878,7 +1878,7 @@ except Exception:
         # bracketed tag, an error's name or its stack's "at …"), cut short:
         # an uncaught error's preview of the source line that threw (Node's,
         # Bun's) would put an app's own bundled code in the public log.
-        "for log in /tmp/*.log; do echo \"== $log\"; grep -E '^\\[|^[A-Za-z]*Error:|^ +at ' \"$log\" | tail -20 | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,' | cut -c1-4000; done",
+        "for log in /tmp/*.log; do echo \"== $log\"; grep -E '^\\[|^[A-Za-z]*Error:|^ +at ' \"$log\" | tail -20 | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,'; done",
         PROCESSES,
     ]:
         print(f"$ {command}")

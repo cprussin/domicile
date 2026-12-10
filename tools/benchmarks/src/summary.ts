@@ -344,6 +344,7 @@ const MEASURES: Readonly<
     unit: " s",
   },
   storeMib: {
+    byDesign: true,
     note: "Every store also holds the benchmark's own tools. Domicile's holds Slack and VSCodium without the Electron they bundle (`lib.withoutElectron`), and no Chromium: its engine is the browser and runs both apps. The others hold stock Chromium, Slack and VSCodium.",
     title:
       "Installed size (the VM's whole Nix store; Domicile's Slack and VSCodium without their Electron)",
@@ -2522,12 +2523,17 @@ export const markdown = (
       `${PEAK} ${DOMICILE_LEANS}`,
       harnessMib,
     ),
-    tabled("Memory growth over the window", (row) => row.driftMib, " MiB"),
+    tabled(
+      "Memory growth over the window",
+      (row) => row.driftMib,
+      " MiB",
+      `${INDEXERS} ${DOMICILE_LEANS}`,
+    ),
     tabled(
       "Session processes (PSS)",
       (row) => row.sessionPssMib,
       " MiB",
-      `${SESSION} ${DOMICILE_LEANS}`,
+      `${SESSION} ${INDEXERS} ${DOMICILE_LEANS}`,
     ),
     tabled(
       "CPU (% of one core)",
@@ -2585,7 +2591,7 @@ export const markdown = (
   return [
     "Each cell is the median run, then the lowest and highest run. ≠: the cell differs from Domicile's in the same workload by more than chance and noise: 5 runs or more each, ranges apart by more than a rounding step (the figures are rounded run by run), medians further apart than the wider range plus that step (in tables of the whole VM, plus the two desktops' difference in the harness's own cost too) and by more than 1% of the larger. ≈: no difference called, whichever median is lower.",
     ...chance(rows, expected, desktops),
-    `${String(tally.differed)} of ${String(tally.made)} cells compared with Domicile's differ (≠). ${Math.min(...rows.map((row) => row.runs)) < ENOUGH_RUNS ? `With fewer than ${String(ENOUGH_RUNS)} runs, none can be called.` : `Alike desktops' ranges would miss each other in about ${(tally.made * chanceOfGap(Math.min(...rows.map((row) => row.runs)))).toFixed(1)} cells by chance alone at these run counts, before the noise rule: a single ≠ is weak evidence, a pattern across workloads strong.`}${tally.byDesignMade > 0 ? ` Not counted there: ${String(tally.byDesignDiffered)} of ${String(tally.byDesignMade)} launch, key lag and network cells differ, measures that lean toward Domicile by design (its engine is already running; it reads the keyboard itself; other desktops' browsers fetch what its engine has built in), as their notes say.` : ""}${apartCounts(tally)}`,
+    `${String(tally.differed)} of ${String(tally.made)} cells compared with Domicile's differ (≠). ${Math.min(...rows.map((row) => row.runs)) < ENOUGH_RUNS ? `With fewer than ${String(ENOUGH_RUNS)} runs, none can be called.` : `Alike desktops' ranges would miss each other in about ${(tally.made * chanceOfGap(Math.min(...rows.map((row) => row.runs)))).toFixed(1)} cells by chance alone at these run counts, before the noise rule: a single ≠ is weak evidence, a pattern across workloads strong.`}${tally.byDesignMade > 0 ? ` Not counted there: ${String(tally.byDesignDiffered)} of ${String(tally.byDesignMade)} launch, key lag, network and install size cells differ, measures that lean toward Domicile by design (its engine is already running; it reads the keyboard itself; other desktops' browsers fetch what its engine has built in; its apps share its engine), as their notes say.` : ""}${apartCounts(tally)}`,
     ...harnessCost(rows),
     ...restOfHost(rows),
     ...hostWarnings(rows),

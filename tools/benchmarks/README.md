@@ -602,9 +602,10 @@ still differs, and which way it leans:
   can never show a difference), 1 in 126 at 5. With dozens of cells a gap
   can still be chance, so the summary says how many cells differ and how
   many alike desktops would show by chance alone at those run counts. The
-  launch, key lag and network cells, which lean toward Domicile by design
-  (its engine is already running; it reads the keyboard itself; the other
-  desktops' browsers fetch what its engine has built in), are marked as
+  launch, key lag, network and install size cells, which lean toward Domicile
+  by design (its engine is already running; it reads the keyboard itself; the
+  other desktops' browsers fetch what its engine has built in; its apps share
+  its engine), are marked as
   any other but counted apart, never in that count. So are the cells of
   drawing on the card (frame rate, late frames, GPU busy and memory,
   QEMU's CPU on the host), which virgl leans toward Domicile (under On a GPU), and the
