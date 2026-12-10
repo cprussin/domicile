@@ -57,7 +57,7 @@ SUITES=(
   DrmPointerConfinementTest:6
   DrmPointerTargetsTest:6
   DrmDeskInputTest:6
-  DrmCanvasTest:7
+  DrmCanvasTest:10
   DrmNoGbmModesetTest:1
   GbmPixmapScanoutTest:3
   ScrollAcceleratorTest:13
@@ -80,7 +80,7 @@ SUITES=(
   HeadlessDeskCursorsTest:4
   DrmColorCommitTest:3
   DrmCursorHotspotTest:2
-  DrmPageFlipTimeoutTest:10
+  DrmPageFlipTimeoutTest:11
   DrmDamageClipsTest:3
   DrmInputMethodTest:13
   DeskInputMethodTest:4
