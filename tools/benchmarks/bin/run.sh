@@ -39,7 +39,9 @@ trap 'rm -rf "$links" "$machines"' EXIT
 # A log with the sign-in link (and its team ID), a Slack client address's
 # team and channel IDs, the Slack workspace's name (its subdomain,
 # made of letters, digits and dashes) and the display name in a Slack
-# window's title ("<channel> - <name> - Slack") masked.
+# window's title ("<channel> - <name> - Slack") masked, and anything shaped
+# like a Slack team, user or channel ID (a capital and 8 or more capitals or
+# digits: an all-capitals word too, which costs only readability).
 mask() {
   local workspace=${BENCH_SLACK_WORKSPACE:-}
   [[ "$workspace" =~ ^[A-Za-z0-9-]+$ ]] || workspace='\x00'
@@ -48,6 +50,7 @@ mask() {
     -e 's,app\.slack\.com/client/[^ "'"'"':]*,app.slack.com/client/…,g' \
     -e 's, - [^"\n]* - Slack, - … - Slack,g' \
     -e "s/xox[a-z]-[^[:space:]\"']+/xox…/g" \
+    -e 's/\b[TUCDGWEB][A-Z0-9]{8,}\b/ID…/g' \
     -e "s/$workspace/…/Ig"
 }
 

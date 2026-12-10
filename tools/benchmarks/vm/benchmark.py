@@ -1856,7 +1856,9 @@ except Exception:
         "ls -la /home/alice/.local/share/bench/slack /home/alice/.config/Slack",
         # A link left here is one Slack's first instance never read.
         "ls -la /home/alice/.config/Slack/DomicileSingletonInbox",
-        "for log in /tmp/*.log; do echo \"== $log\"; tail -20 \"$log\" | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,' | cut -c1-1000; done",
+        # Lines cut short: a long one is more likely a dump of an app's own
+        # code (a minified bundle's source line) than a message.
+        "for log in /tmp/*.log; do echo \"== $log\"; tail -20 \"$log\" | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,' | cut -c1-200; done",
         PROCESSES,
     ]:
         print(f"$ {command}")
