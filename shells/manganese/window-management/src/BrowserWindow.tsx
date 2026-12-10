@@ -669,15 +669,13 @@ export const BrowserWindow = ({
 
   // A navigation leaves the pick mode and drops its picks and note: their
   // boxes and selectors were read from the page that was there. The keyboard
-  // goes back to the page, as Done gives it.
+  // effect hands focus back when the note unmounts, and only if this window
+  // holds the keyboard, so a background window's navigation takes nothing.
   useEffect(() => {
     if (pickingAt !== undefined && pickingAt !== shown.url) {
       setPickingAt(undefined);
-      if (view !== null) {
-        focusOwn(view);
-      }
     }
-  }, [focusOwn, pickingAt, shown.url, view]);
+  }, [pickingAt, shown.url]);
 
   // Keys pressed in the guest never reach this document. The engine forwards
   // chords the page did not handle, and Ctrl+wheel as zoom requests, so sites
