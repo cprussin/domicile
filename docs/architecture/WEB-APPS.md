@@ -127,8 +127,10 @@ runs `domicile open --app <entry.js>`.
   window with a hidden bar shows a read-only address off the origin it was
   hidden at. An app window's is the address it opened at, even after its bar
   is shown and hidden again. The engine lists only the page's current
-  address, so manganese keeps the first one it sees. The state does not
-  survive `load-shell`.
+  address, so manganese keeps the first one it sees. `reopen` brings a window
+  back with its bar shown or hidden as it was, and a reopened app window's
+  origin is the address it is restored at. The state does not survive
+  `load-shell`.
 
 ## Plan
 

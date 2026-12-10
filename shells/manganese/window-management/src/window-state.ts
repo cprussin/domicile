@@ -20,6 +20,7 @@ import type { MediaKey } from "./keyboard/media-key";
 import type { Popup } from "./popup";
 import type { ClosedWindow, Reopening, Slot } from "./recently-closed";
 import {
+  ClosedKind,
   closedWindowOf,
   passedOver,
   remembered,
@@ -2585,8 +2586,8 @@ const rememberedClosing = (
 
 // Puts each window `reopen` brought back that has opened where it closed
 // from, one wait at a time: the window one wait takes is no other's, so two
-// windows of one app reopened at once go back one each. The same object while
-// none has.
+// windows of one app reopened at once go back one each. A browser window gets
+// its address bar back as it was. The same object while none has.
 const placedReopened = (state: WindowState): WindowState => {
   const placed = state.reopening.flatMap((reopening) => {
     const id = reopenedIn(reopening, state.windows);
@@ -2597,17 +2598,40 @@ const placedReopened = (state: WindowState): WindowState => {
   return placed === undefined
     ? state
     : placedReopened(
-        putBack(
-          {
-            ...state,
-            reopening: state.reopening.flatMap((kept) =>
-              kept === placed.reopening ? [] : [passedOver(kept, placed.id)],
-            ),
-          },
+        barRestored(
+          putBack(
+            {
+              ...state,
+              reopening: state.reopening.flatMap((kept) =>
+                kept === placed.reopening ? [] : [passedOver(kept, placed.id)],
+              ),
+            },
+            placed.id,
+            placed.reopening.slot,
+          ),
           placed.id,
-          placed.reopening.slot,
+          placed.reopening,
         ),
       );
+};
+
+// Shows or hides reopened window `id`'s address bar as it was when it closed,
+// through the helper the `address-bar` command uses: a restored window is
+// listed as a new one, an app window without its bar and any other with one,
+// whatever the user chose. A client's window has no bar.
+const barRestored = (
+  state: WindowState,
+  id: string,
+  reopening: Reopening,
+): WindowState => {
+  switch (reopening.kind) {
+    case ClosedKind.App: {
+      return state;
+    }
+    case ClosedKind.Browser: {
+      return barSwitched(state, id, reopening.bar);
+    }
+  }
 };
 
 // Moves window `id` to the workspace of `slot`, beside its neighbor there if

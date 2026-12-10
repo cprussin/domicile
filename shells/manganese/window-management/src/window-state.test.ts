@@ -3656,6 +3656,65 @@ describe("the windows closed lately", () => {
     expect(state.reopening).toEqual([]);
   });
 
+  it("gives a reopened browser window its address bar as it was", () => {
+    const closed = reduce(
+      three(),
+      windowActedOn(
+        BROWSER("2"),
+        WindowAction.AddressBarSwitched(AddressBarChange.Hide),
+      ),
+      WindowAction.BrowserWindowsListed([listed("1", PAGE), listed("3", PAGE)]),
+      WindowAction.WorkspaceSelected("4"),
+    );
+    const slot = nextReopenedOf(closed)?.slot;
+    if (slot === undefined) {
+      throw new Error("nothing closed");
+    }
+
+    const state = reduce(
+      closed,
+      WindowAction.ReopenStarted(
+        Reopening.Browser(BROWSER("9"), slot, AddressBarChange.Hide),
+      ),
+      WindowAction.BrowserWindowsListed([
+        listed("1", PAGE),
+        listed("3", PAGE),
+        listed("9", PAGE),
+      ]),
+    );
+
+    expect(nextReopenedOf(closed)).toMatchObject({
+      bar: AddressBarChange.Hide,
+      windowId: "2",
+    });
+    expect(state.windows.find(({ id }) => id === BROWSER("9"))).toMatchObject({
+      barHiddenAt: PAGE,
+    });
+  });
+
+  it("gives a reopened app window the address bar the user showed", () => {
+    const slot = nextReopenedOf(closedTwo())?.slot;
+    if (slot === undefined) {
+      throw new Error("nothing closed");
+    }
+
+    const state = reduce(
+      closedTwo(),
+      WindowAction.ReopenStarted(
+        Reopening.Browser(BROWSER("9"), slot, AddressBarChange.Show),
+      ),
+      WindowAction.BrowserWindowsListed([
+        listed("1", PAGE),
+        listed("3", PAGE),
+        { ...listed("9", PAGE), isApp: true },
+      ]),
+    );
+
+    expect(state.windows.find(({ id }) => id === BROWSER("9"))).toMatchObject({
+      barHiddenAt: undefined,
+    });
+  });
+
   it("puts back a window listed before the engine said which it was", () => {
     const slot = nextReopenedOf(closedTwo())?.slot;
     if (slot === undefined) {
