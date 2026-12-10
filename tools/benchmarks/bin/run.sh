@@ -25,13 +25,12 @@ mkdir -p "$out"
 # The driver keeps each VM's disk and store image under XDG_RUNTIME_DIR, a
 # tmpfs too small for a desktop's store; this puts them on disk. Its sockets
 # (virtiofsd's, the VNC one) must fit a socket path's ~108 bytes, so the
-# directory's name doesn't grow with the desktop's. Beside the results, not
-# in them: the disk holds the signed-in Slack profile, and the results are
-# uploaded even from a cancelled job.
-# A directory a killed run left (its exit trap never ran) goes first: its
-# disk holds a signed-in Slack profile. One run at a time uses this place.
-rm -rf "$(dirname "$(dirname "$out")")"/.m.*
-machines=$(mktemp -d -p "$(dirname "$(dirname "$out")")" .m.XXXX)
+# directory's name doesn't grow with the desktop's. Never in the results:
+# the disk holds the signed-in Slack profile, and the results are uploaded
+# even from a cancelled job. In a workflow, the runner's own temporary
+# directory, which the runner empties between jobs, so a killed run's disk
+# doesn't stay; elsewhere beside the output directory.
+machines=$(mktemp -d -p "${RUNNER_TEMP:-$(dirname "$(dirname "$out")")}" .m.XXXX)
 # The one-time Slack link's directory: outside the results, which are
 # uploaded even from a cancelled job, and removed however the script ends.
 links=$(mktemp -d)
@@ -67,6 +66,7 @@ mask() {
   [[ "$workspace" =~ ^[A-Za-z0-9-]+$ ]] || workspace='\x00'
   sed -E -e 's,magic-login/[^ "]*,magic-login/…,g' \
     -e 's, - [^"\n]* - Slack, - … - Slack,g' \
+    -e "s/xox[a-z]-[^[:space:]\"']+/xox…/g" \
     -e "s/$workspace/…/Ig"
 }
 
@@ -96,6 +96,8 @@ for workload in "${workloads[@]}"; do
       # down, say) leaves no result: a failed run never counts.
       rm -f "$out/$name.run.json"
     fi
+    # The masked log's writer, done before its file is read.
+    wait "$!" || true
     rm -rf "$machines" "$link"
   done
 done

@@ -593,6 +593,19 @@ describe("Electron host warnings", () => {
     ).toContain("domicile chat-and-web: slack before (30)");
   });
 
+  test("calls a page asked for less motion unpublishable", () => {
+    expect(
+      unpublishable(
+        summarize([
+          {
+            ...run("domicile", "chat-and-web", 4096),
+            reducedMotion: { browser: false, slack: true },
+          },
+        ]),
+      ).join("\n"),
+    ).toContain("domicile chat-and-web: slack): a page that honours it");
+  });
+
   test("calls a run counted twice unpublishable", () => {
     expect(
       unpublishable(

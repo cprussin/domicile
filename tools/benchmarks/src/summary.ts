@@ -91,6 +91,8 @@ const runSchema = z.object({
         .optional(),
     })
     .optional(),
+  /** Whether each app's shown page was asked for less motion. */
+  reducedMotion: z.record(z.string(), z.boolean()).optional(),
   /** What each app's pages draw WebGL with. */
   renderers: z.record(z.string(), z.string()).optional(),
   /** What the run had to try twice, such as Slack's sign-in link. */
@@ -307,6 +309,9 @@ export type Row = {
   /** Each app whose shown page was drawn dark, or whose scheme wasn't
    * recorded, in any run. */
   darkPages: string[];
+  /** Each app whose shown page was asked for less motion, or whose
+   * preference wasn't recorded, in any run. */
+  reducedMotionPages: string[];
   /** The test harness's own CPU (% of one core) and PSS, medians. */
   harness?: { cpuPercent: number; pssMib: number };
   /** The test harness's own CPU (% of one core) over each timed step,
@@ -776,6 +781,21 @@ export const summarize = (runs: readonly Run[]): Row[] =>
         ),
         peakMib: spread(measured.map((m) => m.peakMib)),
         programs: programMedians(group),
+        reducedMotionPages: [
+          ...new Set(
+            group.flatMap((run) =>
+              workloadApps(run.workload).flatMap((app) =>
+                run.reducedMotion?.[app] === false
+                  ? []
+                  : [
+                      run.reducedMotion?.[app] === true
+                        ? app
+                        : `${app} (unrecorded)`,
+                    ],
+              ),
+            ),
+          ),
+        ].toSorted(),
         renderers: first.renderers ?? {},
         repeatedRuns: new Set(group.map((run) => run.run)).size < group.length,
         retried: group.flatMap((run) =>
@@ -1485,8 +1505,9 @@ const FAST_CLOCKSOURCES = new Set(["kvm-clock", "tsc"]);
  * pixel ratio, page area).
  * None: they are.
  */
-/** Fewer animation frames in a second than this, at a 60 Hz output, is a
- * page held to a lower rate (Chromium's Energy Saver holds pages to 30). */
+/** Fewer animation frames in a second than this is a page held to a lower
+ * rate (Chromium's Energy Saver holds pages to 30; QEMU's display
+ * refreshes at 75 Hz unless told otherwise). */
 const THROTTLED_FRAMES = 45;
 
 /** Every desktop the benchmark has: a night that leaves one out isn't the
@@ -1667,6 +1688,17 @@ export const unpublishable = (
     ...(dark.length > 0
       ? [
           `A page was drawn dark, or its scheme wasn't recorded (${dark.map((row) => `${row.desktop} ${row.workload}: ${row.darkPages.join(", ")}`).join("; ")}): a dark page is other CSS and images than the others' light ones.`,
+        ]
+      : []),
+    ...(rows.some((row) => row.reducedMotionPages.length > 0)
+      ? [
+          `A page was asked for less motion, or that wasn't recorded (${rows
+            .filter((row) => row.reducedMotionPages.length > 0)
+            .map(
+              (row) =>
+                `${row.desktop} ${row.workload}: ${row.reducedMotionPages.join(", ")}`,
+            )
+            .join("; ")}): a page that honours it animates less.`,
         ]
       : []),
     ...(settings.size !== 1 || !settings.has(STANDARD_SETTINGS)

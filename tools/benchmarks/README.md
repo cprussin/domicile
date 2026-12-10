@@ -36,7 +36,10 @@ so its pages load what stock Chromium's load. Its theme is light, as every other
 Domicile's default is dark, and pages follow it (`prefers-color-scheme`),
 so they would load other CSS and images than on the other desktops. The
 run records each app page's scheme, and a dark one, on any desktop, makes
-the results not ones to publish. Its night light is off, as GNOME's and
+the results not ones to publish; so does a page asked for less motion
+(`prefers-reduced-motion`, which Domicile's engine takes from its
+compositor and Chromium elsewhere from GTK), or one whose preference
+wasn't recorded. Its night light is off, as GNOME's and
 Plasma's are by default: on its default schedule it would tint the screen
 on some runs and not others, by the hour each falls in.
 
@@ -261,7 +264,8 @@ still differs, and which way it leans:
   config turns on, so it is off in stock Chromium too. Elsewhere
   the run adds `--password-store=basic`, a profile directory of its own and
   a DevTools port to Chromium, Slack and VSCodium, `--no-first-run` and
-  `--no-default-browser-check` to Chromium, and `-s` to Slack (as nixpkgs'
+  `--no-default-browser-check` to Chromium, `--disable-workspace-trust`
+  to VSCodium on every desktop (Domicile's too), and `-s` to Slack (as nixpkgs'
   `slack.desktop` gives it, which is what Domicile's `domicile open` of
   the link runs, so Slack gets it everywhere), and nixpkgs' wrappers add
   their Wayland flags, among them the Wayland input method
@@ -592,7 +596,16 @@ still differs, and which way it leans:
   cprussin/domicile/.github/workflows/benchmarks.yml --source-ref
   refs/heads/main --deny-self-hosted-runners`, and that the certificate's
   run URL matches the JSON's `workflowRun` and `attempt`: only a dispatch
-  on main passes, not one from a branch with an edited workflow. The
+  on main passes, not one from a branch with an edited workflow. That
+  proves each file genuine; that a released night is whole shows two
+  more ways: the attestation's statement lists every file it signed
+  (`gh attestation verify <file> ... --format json`), so a file left out
+  of the release shows; and `bun tools/benchmarks/src/main.ts <extracted
+  results> <runs> '<desktops>'`, with the runs and desktops from the
+  signed `summary.json`'s `asked`, makes the same `summary.json` again
+  from the released files (it is deterministic), so a run left out
+  changes it. A night is at most 15 runs per desktop, so its files stay
+  within what one attestation can sign. The
   signature proves what the workflow uploaded, not what crux (the
   author's own machine) measured. The raw readings behind the timed
   figures are in each run's JSON (`raw`) to derive them again: each
@@ -648,7 +661,9 @@ still differs, and which way it leans:
   desktop coming up to the window, in any timed step (each app's launch,
   the smoothness and key tests), over the window, or in any one of the
   window's 10-second intervals, makes the results not ones to publish. Other work on crux's card outside the
-  runner isn't measured.
+  runner isn't measured. Each desktop's first run of a night
+  reads its store image from the host's disk, later ones mostly from the
+  host's page cache: the same for every desktop.
 - **Retries**: when Slack opens no client page within 90 seconds of its
   sign-in link (it can lose the link to its first-run screen), the run gives
   it a new link, but that launch isn't timed: the summary lists the retry,

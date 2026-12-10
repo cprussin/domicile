@@ -181,9 +181,13 @@ WORKSPACE = os.environ.get("BENCH_SLACK_WORKSPACE") or "\0"
 
 def masked(text):
     """`text` with the Slack workspace's name masked: its subdomain, and the
-    display name in a Slack window's title ("<channel> - <name> - Slack")."""
+    display name in a Slack window's title ("<channel> - <name> - Slack");
+    and any Slack token (`xoxc-…`, `xoxd-…`) a page logged."""
     text = re.sub(r" - [^\"\n]*? - Slack", " - … - Slack", text)
+    text = re.sub(r"xox[a-z]-[^\s\"']+", "xox…", text)
     return re.sub(re.escape(WORKSPACE), "…", text, flags=re.I)
+
+
 CONTENT_SHOWN = """[document.title.replace(/[0-9]+/g, "#"),
   [...document.querySelectorAll(".tabs-container .tab")].map((tab) => tab.getAttribute("aria-label") ?? tab.textContent)]"""
 # Each browser page's state as the window ended, hidden tabs included:
@@ -211,6 +215,10 @@ ANIMATIONS: dict[str, int] = {}
 # Whether each app's shown page is drawn dark (prefers-color-scheme): a dark
 # page is other CSS and images than a light one.
 DARK: dict[str, bool] = {}
+# Whether each app's shown page was asked for less motion: Domicile's engine
+# takes it from its compositor, Chromium elsewhere from GTK, and a page that
+# honours it animates less.
+REDUCED_MOTION: dict[str, bool] = {}
 # A desktop's own word that a page stalled or a part restarted, from its
 # log: Domicile's (the engine's patches 0237, 0248, 0255, logged at ERROR,
 # the level the engine starts at; the launcher's restart line) and
@@ -843,11 +851,15 @@ def port_holders(port):
 
 
 def command_line(pid):
-    """Process `pid`'s whole command line, an argument each, uncut, Slack's
-    sign-in link masked."""
+    """Process `pid`'s whole command line, an argument each, uncut."""
     raw = base64.b64decode(machine.succeed(f"base64 -w0 /proc/{pid}/cmdline"))
-    args = raw.decode(errors="replace").rstrip("\0").split("\0")
-    return [masked(re.sub(r"magic-login/\S*", "magic-login/…", arg)) for arg in args]
+    return raw.decode(errors="replace").rstrip("\0").split("\0")
+
+
+def kept(line):
+    """A command line as it is kept: Slack's sign-in link and workspace
+    masked. The checks read the line unmasked."""
+    return [masked(re.sub(r"magic-login/\S*", "magic-login/…", arg)) for arg in line]
 
 
 def last_copy(line, flag):
@@ -876,12 +888,12 @@ def command_lines():
             if not lines or not all(last_copy(line, flag) == flag for line in lines)
         ]
         if missing:
-            raise RuntimeError(f"what holds DevTools port {port} runs without {missing}: {lines}")
-        found[f"DevTools {port}"] = lines
+            raise RuntimeError(f"what holds DevTools port {port} runs without {missing}: {[kept(line) for line in lines]}")
+        found[f"DevTools {port}"] = [kept(line) for line in lines]
     hosts = machine.execute("pgrep -u alice -f 'app-runtimes/electron/src/main\\.ts'")[1].split()
     lines = [command_line(pid) for pid in sorted(hosts)]
     if lines:
-        found["Electron hosts"] = lines
+        found["Electron hosts"] = [kept(line) for line in lines]
     if DESKTOP["engineBuild"] is None:
         # Each app on Wayland, never Xwayland (sway and Hyprland run it):
         # the platform each of its processes was started on, at least one
@@ -914,7 +926,7 @@ def command_lines():
             continue
         mine = [line for line in lines if any(want["resources"] in arg for arg in line)]
         if not any(all(last_copy(line, flag) == flag for flag in want["flags"]) for line in mine):
-            raise RuntimeError(f"no Electron host for {app} runs with {want['flags']}: {mine}")
+            raise RuntimeError(f"no Electron host for {app} runs with {want['flags']}: {[kept(line) for line in mine]}")
     return found
 
 
@@ -1064,6 +1076,7 @@ def what_shows():
         VIEWPORTS[app] = [width, height, ratio]
         ANIMATIONS[app] = evaluate(target, SHOWING)[1]
         DARK[app] = evaluate(target, "matchMedia('(prefers-color-scheme: dark)').matches")
+        REDUCED_MOTION[app] = evaluate(target, "matchMedia('(prefers-reduced-motion: reduce)').matches")
         # The workspace's name masked, as the log masks it.
         title, tabs = evaluate(target, CONTENT_SHOWN)
         if app == "slack":
@@ -1475,6 +1488,7 @@ try:
             "browsers": BROWSERS,
             "animations": ANIMATIONS,
             "dark": DARK,
+            "reducedMotion": REDUCED_MOTION,
             "content": CONTENT,
             "pageWork": PAGE_WORK,
             "browserPages": HIDDEN,
