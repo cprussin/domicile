@@ -25,6 +25,21 @@ const sampleSchema = z.object({
   usedKib: z.number(),
 });
 
+/** The rest of crux over one stretch of a run: every other runner's and
+ * the Nix daemon's CPU and GPU, and the whole host's busy CPU. */
+const loadSchema = z.object({
+  /** Units that started, stopped or restarted in the stretch. */
+  changed: z.array(z.string()),
+  gpuSamples: z.number(),
+  hostBusySeconds: z.number(),
+  ownCpuSeconds: z.number(),
+  seconds: z.number(),
+  units: z.record(
+    z.string(),
+    z.object({ cpuSeconds: z.number(), smPercentSum: z.number() }),
+  ),
+});
+
 /** What one boot of one desktop under one workload measured. */
 const runSchema = z.object({
   /** Each app's shown page's running animations. */
@@ -79,6 +94,11 @@ const runSchema = z.object({
   hostWarnings: z.array(z.string()).optional(),
   /** Measures taken once per run, by name: see `MEASURES`. */
   measures: z.record(z.string(), z.number()),
+  /** The rest of crux over the window and each timed step; null off crux. */
+  otherLoad: z
+    .object({ steps: z.record(z.string(), loadSchema), window: loadSchema })
+    .nullable()
+    .optional(),
   /** Each output's mode and refresh rate, as `wayland-info` lists it. */
   outputs: z.array(z.string()).optional(),
   /** What each app's shown page did over the window: DevTools' Performance
@@ -344,6 +364,12 @@ export type Row = {
   /** The most CPU the host took for its other work, in any run, from the
    * desktop coming up to the window's end, unrounded. */
   stealWorst: number;
+  /** Each time in any run that something else on crux used its GPU, more
+   * than OTHER_CPU of a core, or started or stopped. */
+  otherLoad: string[];
+  /** The rest of crux's CPU over the window (all but this runner's), as %
+   * of one core, median; none off crux. */
+  restOfHost?: number;
   /** The editor's processes, in its first run. */
   editorProcesses: string[];
   /** What differed between its own runs' setups: outputs, page sizes, the
@@ -752,6 +778,8 @@ export const summarize = (runs: readonly Run[]): Row[] =>
             run.retried === undefined ||
             run.extensionFailures === undefined ||
             run.cpu === undefined ||
+            (run.samples.some((sample) => sample.host !== undefined) &&
+              !run.otherLoad) ||
             (workloadApps(run.workload).includes("editor") &&
               (run.editorProcesses === undefined ||
                 run.extensions === undefined)),
@@ -759,6 +787,7 @@ export const summarize = (runs: readonly Run[]): Row[] =>
         load1: spread(measured.map((m) => m.load1)),
         measures: measureSpreads(group, `${first.desktop}/${first.workload}`),
         offTheCard: group.flatMap(offTheCard),
+        otherLoad: group.flatMap(otherLoad),
         outputs: first.outputs ?? [],
         pageWork: Object.fromEntries(
           [
@@ -867,6 +896,24 @@ export const summarize = (runs: readonly Run[]): Row[] =>
           (run.stalls ?? []).map((line) => `run ${String(run.run)}: ${line}`),
         ),
         stealWorst: Math.max(0, ...group.map(stealWorst)),
+        ...(group.some((run) => run.otherLoad)
+          ? {
+              restOfHost: median(
+                group.flatMap((run) => {
+                  const window = run.otherLoad?.window;
+                  return window === undefined || window.seconds <= 0
+                    ? []
+                    : [
+                        Math.round(
+                          ((window.hostBusySeconds - window.ownCpuSeconds) /
+                            window.seconds) *
+                            1000,
+                        ) / 10,
+                      ];
+                }),
+              ),
+            }
+          : {}),
         stepHarness: Object.fromEntries(
           [
             ...new Set(
@@ -1031,6 +1078,28 @@ const table = (
         ]
       : []),
   ].join("\n");
+};
+
+/** What the rest of crux did over each window. */
+const restOfHost = (rows: readonly Row[]): string[] => {
+  const lines = rows.flatMap((row) =>
+    row.restOfHost === undefined
+      ? []
+      : [`| ${row.desktop} | ${row.workload} | ${String(row.restOfHost)}% |`],
+  );
+  return lines.length === 0
+    ? []
+    : [
+        [
+          "### The rest of crux",
+          "",
+          `Crux's CPU over the window outside this runner's service (the kernel's own threads, the GPU sampler, crux's other services; each other runner, held for the night, and the Nix daemon are checked on their own: past ${String(OTHER_CPU * 100)}% of a core plus ${String(OTHER_CPU_SECONDS)} s, or any GPU, and the night isn't published), medians.`,
+          "",
+          "| Desktop | Workload | CPU (% of one core) |",
+          "| --- | --- | --- |",
+          ...lines,
+        ].join("\n"),
+      ];
 };
 
 /** The test harness's own cost on each desktop, which every whole-VM figure
@@ -1488,6 +1557,39 @@ const nodeServices = (processes: readonly string[]): number =>
       line.includes(" node-service:"),
   ).length;
 
+/** The most CPU another runner or the Nix daemon may use over a stretch of
+ * a run, as a share of one core, on top of OTHER_CPU_SECONDS: an idle
+ * runner's listener, and a held runner's job polling GitHub once a
+ * minute, use less. */
+const OTHER_CPU = 0.02;
+const OTHER_CPU_SECONDS = 0.5;
+
+/** Each time in a run that crux did other work: a runner or the Nix daemon
+ * on the GPU, or over OTHER_CPU of a core, or one that started or stopped
+ * (its use unknown). */
+const otherLoad = (run: Run): string[] =>
+  run.otherLoad
+    ? [
+        ["the window", run.otherLoad.window] as const,
+        ...Object.entries(run.otherLoad.steps),
+      ].flatMap(([stretch, load]) => [
+        ...load.changed.map(
+          (unit) =>
+            `run ${String(run.run)}, ${stretch}: ${unit} started or stopped`,
+        ),
+        ...Object.entries(load.units).flatMap(([unit, used]) => [
+          ...(used.smPercentSum > 0
+            ? [`run ${String(run.run)}, ${stretch}: ${unit} used the GPU`]
+            : []),
+          ...(used.cpuSeconds > OTHER_CPU_SECONDS + OTHER_CPU * load.seconds
+            ? [
+                `run ${String(run.run)}, ${stretch}: ${unit} used ${used.cpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s`,
+              ]
+            : []),
+        ]),
+      ])
+    : [];
+
 /** The most CPU the host may take for its other work in any run, as % of
  * one core, before that run's CPU and timings stop being the desktop's
  * own. */
@@ -1631,6 +1733,17 @@ export const unpublishable = (
             .join(
               "; ",
             )}): held to a lower rate, as a throttle would, it does less work than the others' pages.`,
+        ]
+      : []),
+    ...(rows.some((row) => row.otherLoad.length > 0)
+      ? [
+          `Something else ran on crux during a measurement (${rows
+            .filter((row) => row.otherLoad.length > 0)
+            .map(
+              (row) =>
+                `${row.desktop} ${row.workload}: ${row.otherLoad.join(", ")}`,
+            )
+            .join("; ")}): it shared the CPU or GPU with the desktop.`,
         ]
       : []),
     ...(rows.some((row) => row.repeatedRuns)
@@ -1970,6 +2083,7 @@ export const markdown = (
     ...chance(rows, expected, desktops),
     `${String(tally.differed)} of ${String(tally.made)} cells compared with Domicile's differ (≠). ${Math.min(...rows.map((row) => row.runs)) < ENOUGH_RUNS ? `With fewer than ${String(ENOUGH_RUNS)} runs, none can be called.` : `Alike desktops' ranges would miss each other in about ${(tally.made * chanceOfGap(Math.min(...rows.map((row) => row.runs)))).toFixed(1)} cells by chance alone at these run counts, before the noise rule: a single ≠ is weak evidence, a pattern across workloads strong.`}`,
     ...harnessCost(rows),
+    ...restOfHost(rows),
     ...hostWarnings(rows),
     ...gpuContexts(rows),
     ...retries(rows),

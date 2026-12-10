@@ -543,6 +543,17 @@ describe("Electron host warnings", () => {
         ...run("domicile", "rest", 4096),
         drawnOnCard: { "--type=gpu-process": true },
         hostTicksPerSecond: 100,
+        otherLoad: {
+          steps: {},
+          window: {
+            changed: [],
+            gpuSamples: 300,
+            hostBusySeconds: 40,
+            ownCpuSeconds: 10,
+            seconds: 300,
+            units: {},
+          },
+        },
         run: index + 1,
         samples: [
           {
@@ -604,6 +615,56 @@ describe("Electron host warnings", () => {
         ]),
       ).join("\n"),
     ).toContain("domicile chat-and-web: slack): a page that honors it");
+  });
+
+  test("calls other work on crux unpublishable, and tables the rest", () => {
+    const load = (cpuSeconds: number, smPercentSum: number) => ({
+      changed: [],
+      gpuSamples: 300,
+      hostBusySeconds: 40,
+      ownCpuSeconds: 10,
+      seconds: 300,
+      units: {
+        "github-runner-domicile-light.service": { cpuSeconds, smPercentSum },
+      },
+    });
+    const quiet = {
+      ...run("domicile", "rest", 4096),
+      otherLoad: {
+        steps: { "launch slack": load(0.1, 0) },
+        window: load(1, 0),
+      },
+    };
+    const results = summarize([quiet]);
+    expect(unpublishable(results).join("\n")).not.toContain(
+      "Something else ran on crux",
+    );
+    expect(markdown(results)).toContain("| domicile | rest | 10% |");
+    const busy = unpublishable(
+      summarize([
+        {
+          ...quiet,
+          otherLoad: {
+            steps: {
+              "launch slack": {
+                ...load(0, 5),
+                changed: ["nix-daemon.service"],
+              },
+            },
+            window: load(30, 0),
+          },
+        },
+      ]),
+    ).join("\n");
+    expect(busy).toContain(
+      "run 1, the window: github-runner-domicile-light.service used 30.00 s of CPU in 300.0 s",
+    );
+    expect(busy).toContain(
+      "run 1, launch slack: github-runner-domicile-light.service used the GPU",
+    );
+    expect(busy).toContain(
+      "run 1, launch slack: nix-daemon.service started or stopped",
+    );
   });
 
   test("calls a run counted twice unpublishable", () => {

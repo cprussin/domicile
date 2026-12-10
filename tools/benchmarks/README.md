@@ -10,8 +10,8 @@ bun tools/benchmarks/src/main.ts results 5 '["console","domicile","sway"]'
 ```
 
 `benchmarks.yml` runs every desktop on GitHub's runners when started by hand,
-or with `host: crux` one at a time on crux's GPU (see below), holding both of
-crux's runners so no other CI shares the machine.
+or with `host: crux` one at a time on crux's GPU (see below), holding all five
+of crux's runners so no other CI shares the machine.
 
 ## Desktops
 
@@ -610,8 +610,9 @@ still differs, and which way it leans:
   directory> <runs> '<desktops>'` with the runs and desktops from the
   signed `summary.json`'s `asked`; the `summary.json` it writes there
   (the code is deterministic) matches the signed one, so a run left out
-  shows. A night is at most 9 runs per desktop: what crux's 30-hour job
-  limit fits, and within what one attestation can sign. The
+  shows. A night is at most 7 runs per desktop: what crux's 30-hour job
+  limit fits (about 200 minutes a round for six desktops, plus builds and
+  up to 4 hours' wait for the other runners to free). The
   signature proves what the workflow uploaded, not what crux (the
   author's own machine) measured. The raw readings behind the timed
   figures are in each run's JSON (`raw`) to derive them again: each
@@ -721,6 +722,21 @@ runners have a PID namespace of their own, so `nvidia-smi pmon` inside a job
 lists no process. The service samples pmon in the host's namespace and keeps
 running totals per runner unit, and the job reads its own unit's at each end
 of the window.
+
+crux has five runners (cprussin/dotfiles:
+`config/machines/crux/domicile-ci.nix`): two `crux`, `crux-light` and two
+sandboxed `crux-pr`. A night runs on one `crux` runner and waits, up to 4
+hours, until a `hold` job runs on each of the other four, so any job that
+was on one has ended; the holds poll GitHub once a minute until the night
+ends. The Nix daemon builds for every runner, outside their services. So
+each run also records, over its window and each timed step, every other
+runner's and the Nix daemon's CPU (their services' `cpu.stat`) and GPU
+(`units.json`), and crux's whole busy CPU (`/proc/stat`) beside its own
+runner's (`otherLoad`). The summary won't publish a night where any of
+them used the GPU, used more than 2% of a core plus half a second of CPU
+over a stretch, or started or stopped in one; and it tables crux's CPU
+outside the night's runner (its kernel threads, the GPU sampler, its other
+services) over each window, under The rest of crux.
 
 ## Slack
 

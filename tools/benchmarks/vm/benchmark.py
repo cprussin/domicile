@@ -4,6 +4,7 @@
 # run.sh sets. See tools/benchmarks/README.md.
 import base64
 import datetime as dt
+import glob
 import json
 import os
 import re
@@ -169,6 +170,11 @@ UP_TICKS: dict[str, int] = {}
 STEP_TICKS: dict[str, list[dict[str, int]]] = {}
 # The harness's own CPU over each timed step, and the step's length.
 STEP_HARNESS: dict[str, dict[str, float]] = {}
+# The rest of crux over the window and each timed step: each other runner's
+# and the Nix daemon's CPU and GPU, and the whole host's CPU, so a night that
+# shared the machine with anything shows it.
+OTHER_LOAD: dict[str, object] = {}
+OTHER_LOAD_STEPS: dict[str, dict[str, object]] = {}
 # What each app's shown page shows, coarsely: its title (digits as #, so
 # an unread count doesn't count) and, in the editor, its open tabs. A banner
 # or tab one desktop shows and another doesn't is other work.
@@ -306,13 +312,17 @@ def harness_usec() -> int:
 
 
 def timed_step(name, step):
-    """Runs `step`, recording the ticks at each end in STEP_TICKS, and the
+    """Runs `step`, recording the ticks at each end in STEP_TICKS, the
     harness's own CPU over it (its polling while an app starts) in
-    STEP_HARNESS."""
+    STEP_HARNESS, and on crux the rest of the host's load in
+    OTHER_LOAD_STEPS."""
+    load = host_load() if DESKTOP["gpu"] else None
     start, used, clock = ticks(), harness_usec(), time.monotonic()
     step()
     STEP_HARNESS[name] = {"cpuSeconds": (harness_usec() - used) / 1e6, "seconds": time.monotonic() - clock}
     STEP_TICKS[name] = [start, ticks()]
+    if load is not None:
+        OTHER_LOAD_STEPS[name] = host_load_since(load)
 
 
 def arrange():
@@ -509,6 +519,89 @@ def gpu_usage():
     if time.time() - usage["time"] > 30:
         raise RuntimeError(f"{GPU_USAGE} is {time.time() - usage['time']:.0f} s old: is crux's gpu-usage service running?")
     return usage, usage["units"].get(own_unit())
+
+
+CGROUPS = "/sys/fs/cgroup/system.slice"
+
+
+def cgroup_usec(unit):
+    """A system service's CPU so far, in microseconds; None once it's gone."""
+    try:
+        with open(f"{CGROUPS}/{unit}/cpu.stat") as file:
+            for line in file:
+                if line.startswith("usage_usec "):
+                    return int(line.split()[1])
+    except FileNotFoundError:
+        return None
+    raise RuntimeError(f"no usage_usec in {CGROUPS}/{unit}/cpu.stat")
+
+
+def host_load():
+    """Where crux's other work stands: every other runner's and the Nix
+    daemon's (which builds for every runner) CPU and GPU totals, this
+    runner's own CPU, and the whole host's busy CPU time."""
+    own = own_unit()
+    own_usec = cgroup_usec(own)
+    if own_usec is None:
+        raise RuntimeError(f"no {CGROUPS}/{own}/cpu.stat")
+    usage, _ = gpu_usage()
+    others = sorted(
+        {os.path.basename(path) for path in glob.glob(f"{CGROUPS}/github-runner-domicile*.service")}
+        | {unit for unit in usage["units"] if unit.startswith("github-runner-domicile")}
+        | {"nix-daemon.service"}
+    )
+    with open("/proc/stat") as file:
+        fields = [int(field) for field in file.readline().split()[1:]]
+    # user nice system idle iowait irq softirq steal: everything but idle
+    # and iowait, in USER_HZ.
+    busy = sum(fields[:8]) - fields[3] - fields[4]
+    return {
+        "epoch": usage["epoch"],
+        "samples": usage["samples"],
+        "hostBusySeconds": busy / os.sysconf("SC_CLK_TCK"),
+        "ownCpuUsec": own_usec,
+        "units": {
+            unit: {
+                "cpuUsec": cgroup_usec(unit),
+                "smPercentSum": usage["units"].get(unit, {}).get("smPercentSum", 0),
+            }
+            for unit in others
+            if unit != own
+        },
+        "seconds": time.monotonic(),
+    }
+
+
+def host_load_since(start):
+    """The rest of crux's load since `start`. A unit that started, stopped
+    or restarted in between (its counter reset) is listed in `changed`: its
+    use in between is unknown."""
+    end = host_load()
+    if start["epoch"] != end["epoch"]:
+        raise RuntimeError("crux's gpu-usage service restarted during a measurement")
+    units = {}
+    changed = []
+    for unit in sorted(set(start["units"]) | set(end["units"])):
+        before, after = start["units"].get(unit), end["units"].get(unit)
+        cpu_before = before["cpuUsec"] if before else None
+        cpu_after = after["cpuUsec"] if after else None
+        if cpu_before is None and cpu_after is None:
+            continue
+        if cpu_before is None or cpu_after is None or cpu_after < cpu_before:
+            changed.append(unit)
+            continue
+        units[unit] = {
+            "cpuSeconds": (cpu_after - cpu_before) / 1e6,
+            "smPercentSum": (after["smPercentSum"] if after else 0) - (before["smPercentSum"] if before else 0),
+        }
+    return {
+        "seconds": end["seconds"] - start["seconds"],
+        "gpuSamples": end["samples"] - start["samples"],
+        "hostBusySeconds": end["hostBusySeconds"] - start["hostBusySeconds"],
+        "ownCpuSeconds": (end["ownCpuUsec"] - start["ownCpuUsec"]) / 1e6,
+        "units": units,
+        "changed": changed,
+    }
 
 
 def host_sample(pid):
@@ -1245,6 +1338,7 @@ def measure():
     for reader in readers.values():
         machine.wait_until_succeeds(f"test -e /tmp/work-stop-ready-{reader}", timeout=dt.timedelta(seconds=60))
     gpu_start = gpu_busy() if DESKTOP["gpu"] else None
+    load_start = host_load() if DESKTOP["gpu"] else None
     network = int(machine.succeed(NETWORK_BYTES))
     uptime = float(machine.succeed("cut -d' ' -f1 /proc/uptime"))
     harness_usec = int(machine.succeed(f"awk '$1 == \"usage_usec\" {{ print $2 }}' {harness}/cpu.stat"))
@@ -1274,6 +1368,8 @@ def measure():
     # each desktop's window a little longer than that, by its processes.
     MEASURED["networkMib"] = round(received / 2**20 * WINDOW_SECONDS / elapsed, 1)
     RAW["network"] = {"bytes": received, "seconds": elapsed}
+    if load_start is not None:
+        OTHER_LOAD.update(host_load_since(load_start))
     if gpu_start is not None:
         MEASURED["gpuBusyPercent"] = gpu_busy_average(gpu_start, qemu_pid())
     walking = time.monotonic()
@@ -1493,6 +1589,7 @@ try:
             "upTicks": UP_TICKS,
             "stepTicks": STEP_TICKS,
             "stepHarness": STEP_HARNESS,
+            "otherLoad": {"window": OTHER_LOAD, "steps": OTHER_LOAD_STEPS} if DESKTOP["gpu"] else None,
             "raw": RAW,
             "window": WINDOW,
             "harness": HARNESS,

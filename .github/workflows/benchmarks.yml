@@ -16,8 +16,8 @@ on:
         description: >-
           github: GitHub's runners, every desktop drawn in software. crux: one
           desktop at a time on crux, drawn on its GPU through virgl, with
-          QEMU's CPU and GPU share read on the host. Holds both crux runners
-          for the whole run.
+          QEMU's CPU and GPU share read on the host. Holds all five of crux's
+          runners for the whole run (up to 7 boots per desktop).
         type: choice
         options: [github, crux]
         default: github
@@ -28,11 +28,9 @@ on:
 permissions:
   contents: read
 
-# One run at a time per host and ref: two on crux would share its CPU and GPU
-# and measure each other. Runs from different refs still take turns on crux,
-# as each needs both of its runners.
-# One crux run at a time from any ref: two would each hold one of crux's
-# runners and wait forever for the other. GitHub runs queue per ref.
+# One crux run at a time from any ref: two would share its CPU and GPU, and
+# each would hold some of crux's runners and wait forever for the rest.
+# GitHub runs queue per ref.
 concurrency:
   group: benchmarks-${{ inputs.host == 'crux' && 'crux' || format('{0}-{1}', inputs.host, github.ref) }}
   cancel-in-progress: false
@@ -58,7 +56,7 @@ jobs:
     steps:
       - name: Check the inputs
         run: |
-          [[ "$RUNS" =~ ^[1-9]$ ]] || { echo "runs is not a count from 1 to 9: $RUNS" >&2; exit 1; }
+          [[ "$RUNS" =~ ^[1-7]$ ]] || { echo "runs is not a count from 1 to 7: $RUNS" >&2; exit 1; }
           [[ "$DESKTOP" =~ ^[a-z0-9-]+$ ]] || { echo "not a desktop: $DESKTOP" >&2; exit 1; }
 
       - uses: actions/checkout@v7
@@ -104,10 +102,14 @@ jobs:
           retention-days: 90
           path: results
 
-  # Every desktop in one job, on one crux runner, while `hold` keeps the other
-  # busy: CI on the other runner would share crux's CPU and GPU and land in
-  # the measurements. One job, as a runner freed between jobs could be taken
-  # by CI before the next desktop.
+  # Every desktop in one job, on one crux runner, while `hold` keeps each of
+  # crux's other four busy (cprussin/dotfiles:
+  # config/machines/crux/domicile-ci.nix): CI on any of them would share
+  # crux's CPU and GPU and land in the measurements. One job, as a runner
+  # freed between jobs could be taken by CI before the next desktop. Each
+  # run still records every other runner's and the Nix daemon's CPU and GPU
+  # over its window and timed steps, and the summary refuses a night where
+  # any of them worked.
   crux:
     if: inputs.host == 'crux'
     # `crux` is a label set in cprussin/dotfiles:
@@ -115,27 +117,32 @@ jobs:
     # requests need approval, and this workflow is started by hand anyway.
     runs-on: [self-hosted, crux]
     environment: publish
-    # 6 desktops x 5 rounds x ~37 minutes (3 workloads), plus builds and
-    # the wait for crux's other runner.
+    # 6 desktops x ~33 minutes (3 workloads) = ~200 minutes a round: 7
+    # rounds at most (~23 hours), plus builds and up to 4 hours' wait for
+    # crux's other runners.
     timeout-minutes: 1800
     permissions:
       contents: read
       actions: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs
     steps:
       - uses: actions/checkout@v7
         with:
           # Public repository: nothing on crux needs git's credentials.
           persist-credentials: false
 
-      - name: Wait for the other runner to be held
+      # Every `hold` job running, so no other job is on crux: one that was
+      # running when this started has ended. Bounded, so a runner that never
+      # frees fails the night rather than eating its rounds.
+      - name: Wait for crux's other runners to be held
+        timeout-minutes: 240
         run: |
           nix shell --inputs-from . nixpkgs#gh -c bash -euo pipefail -c '
-            until [ "$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"hold\") | .status")" = in_progress ]; do
+            until [ "$(gh api "$JOBS?per_page=100" --jq "[.jobs[] | select(.name | startswith(\"hold \")) | select(.status == \"in_progress\")] | length")" = 4 ]; do
               sleep 30
             done'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs
 
       # The NVIDIA card's render node, not vkms's, for virgl to draw on.
       - name: Find the GPU
@@ -154,7 +161,7 @@ jobs:
       - name: Run every desktop
         run: |
           set -uo pipefail
-          [[ "$RUNS" =~ ^[1-9]$ ]] || { echo "runs is not a count from 1 to 9: $RUNS" >&2; exit 1; }
+          [[ "$RUNS" =~ ^[1-7]$ ]] || { echo "runs is not a count from 1 to 7: $RUNS" >&2; exit 1; }
           failed=()
           desktops=()
           for desktop in $(nix shell --inputs-from . nixpkgs#jq -c jq -r '.[]' <<<"$DESKTOPS"); do
@@ -217,11 +224,90 @@ jobs:
           retention-days: 90
           path: results
 
-  # Occupies crux's other runner until `crux` ends, however it ends.
+  # Occupy each of crux's other runners until `crux` ends, however it ends:
+  # the second `crux` one, `crux-light` and both sandboxed `crux-pr` ones
+  # (cprussin/dotfiles: config/machines/crux/domicile-ci.nix). A new runner
+  # there needs a job here, and `crux` waits for exactly 4 named "hold ...".
+  # Four jobs, not a matrix: a runner label never comes from an expression.
   hold:
+    name: hold crux
     if: inputs.host == 'crux'
     runs-on: [self-hosted, crux]
-    timeout-minutes: 1860
+    # Longer than `crux` can take, from however much earlier this one
+    # started: a runner held from the moment it frees.
+    timeout-minutes: 2880
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Public repository: nothing on crux needs git's credentials.
+          persist-credentials: false
+      - run: |
+          nix shell --inputs-from . nixpkgs#gh -c bash -euo pipefail -c '
+            until [ "$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status")" = completed ]; do
+              sleep 60
+            done'
+
+  hold-light:
+    name: hold crux-light
+    if: inputs.host == 'crux'
+    runs-on: [self-hosted, crux-light]
+    # Longer than `crux` can take, from however much earlier this one
+    # started: a runner held from the moment it frees.
+    timeout-minutes: 2880
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Public repository: nothing on crux needs git's credentials.
+          persist-credentials: false
+      - run: |
+          nix shell --inputs-from . nixpkgs#gh -c bash -euo pipefail -c '
+            until [ "$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status")" = completed ]; do
+              sleep 60
+            done'
+
+  hold-pr:
+    name: hold crux-pr 1
+    if: inputs.host == 'crux'
+    runs-on: [self-hosted, crux-pr]
+    # Longer than `crux` can take, from however much earlier this one
+    # started: a runner held from the moment it frees.
+    timeout-minutes: 2880
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Public repository: nothing on crux needs git's credentials.
+          persist-credentials: false
+      - run: |
+          nix shell --inputs-from . nixpkgs#gh -c bash -euo pipefail -c '
+            until [ "$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status")" = completed ]; do
+              sleep 60
+            done'
+
+  hold-pr-two:
+    name: hold crux-pr 2
+    if: inputs.host == 'crux'
+    runs-on: [self-hosted, crux-pr]
+    # Longer than `crux` can take, from however much earlier this one
+    # started: a runner held from the moment it frees.
+    timeout-minutes: 2880
     permissions:
       contents: read
       actions: read
@@ -246,9 +332,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
-        # Not from the Actions cache: any job on main can write it.
+        # Not from the Actions cache: any job on main can write it. The Bun
+        # the repository names, recorded in summary.json.
         with:
           no-cache: true
+          bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - uses: actions/download-artifact@v8
         with:
@@ -258,7 +346,7 @@ jobs:
       # failed shows as missing even when nothing of it finished.
       - run: |
           set -o pipefail
-          [[ "$RUNS" =~ ^[1-9]$ ]] || { echo "runs is not a count from 1 to 9: $RUNS" >&2; exit 1; }
+          [[ "$RUNS" =~ ^[1-7]$ ]] || { echo "runs is not a count from 1 to 7: $RUNS" >&2; exit 1; }
           bun tools/benchmarks/src/main.ts results "$RUNS" "$DESKTOPS" | tee -a "$GITHUB_STEP_SUMMARY"
         env:
           RUNS: ${{ inputs.runs }}

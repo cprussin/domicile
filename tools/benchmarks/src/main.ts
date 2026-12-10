@@ -52,6 +52,8 @@ writeFileSync(
       // What the night was asked for, beside what it found: a desktop or
       // run count left out shows here.
       asked: { desktops: desktops ?? null, runs: expected ?? null },
+      // The Bun that made this file: re-derive it with the same one.
+      bun: Bun.version,
       // The commit the runs' code came from: re-derive this file there.
       commit: runs.find((run) => run.commit !== undefined)?.commit ?? null,
       publishable: reasons.length === 0,

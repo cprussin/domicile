@@ -36,11 +36,24 @@ machines=$(mktemp -d -p "${RUNNER_TEMP:-$(dirname "$(dirname "$out")")}" .m.XXXX
 links=$(mktemp -d)
 trap 'rm -rf "$links" "$machines"' EXIT
 
+# A log with the sign-in link, the Slack workspace's name (its subdomain,
+# made of letters, digits and dashes) and the display name in a Slack
+# window's title ("<channel> - <name> - Slack") masked.
+mask() {
+  local workspace=${BENCH_SLACK_WORKSPACE:-}
+  [[ "$workspace" =~ ^[A-Za-z0-9-]+$ ]] || workspace='\x00'
+  sed -E -e 's,magic-login/[^ "]*,magic-login/…,g' \
+    -e 's, - [^"\n]* - Slack, - … - Slack,g' \
+    -e "s/xox[a-z]-[^[:space:]\"']+/xox…/g" \
+    -e "s/$workspace/…/Ig"
+}
+
 # Slack's sign-in fails here, minutes in, rather than after the rest runs.
 # Once per desktop, in its first round: later rounds' calls would fetch
 # links they never use.
 if [ "$first" = 1 ] && [[ " ${workloads[*]} " == *" chat-"* ]]; then
-  slack-magic-link >/dev/null
+  # Its failure's words go through mask too: the job log is public.
+  { slack-magic-link >/dev/null; } 2>&1 | mask >&2
 fi
 
 # On a host with a GPU, BENCH_RENDER_NODE (e.g. /dev/dri/renderD128) is the
@@ -57,18 +70,6 @@ if [ -n "${BENCH_RENDER_NODE:-}" ]; then
   # runs and nights would spare later runs that work but not the first.
   gpu_env=(DISPLAY=none __GL_SHADER_DISK_CACHE=0 "QEMU_OPTS=-display egl-headless,rendernode=$BENCH_RENDER_NODE")
 fi
-
-# A log with the sign-in link, the Slack workspace's name (its subdomain,
-# made of letters, digits and dashes) and the display name in a Slack
-# window's title ("<channel> - <name> - Slack") masked.
-mask() {
-  local workspace=${BENCH_SLACK_WORKSPACE:-}
-  [[ "$workspace" =~ ^[A-Za-z0-9-]+$ ]] || workspace='\x00'
-  sed -E -e 's,magic-login/[^ "]*,magic-login/…,g' \
-    -e 's, - [^"\n]* - Slack, - … - Slack,g' \
-    -e "s/xox[a-z]-[^[:space:]\"']+/xox…/g" \
-    -e "s/$workspace/…/Ig"
-}
 
 # A failed run is reported at the end, so the other runs still measure.
 failed=()
