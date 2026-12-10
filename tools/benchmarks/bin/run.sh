@@ -42,9 +42,9 @@ trap 'rm -rf "$links" "$machines"' EXIT
 # window's title ("<channel> - <name> - Slack") masked, and anything shaped
 # like a Slack team, user or channel ID (a capital and 8 or more capitals or
 # digits: an all-capitals word too, which costs only readability), and the
-# failing expression JavaScriptCore (Bun's engine) quotes in an error's
-# message, to the line's end (a line cut short loses the closing quote):
-# an app's bundled code.
+# rest of any line that quotes source as JavaScriptCore (Bun's engine)
+# does in an error's message ("(evaluating '…')", "(near '…')", "(In
+# '…')"), from the error's name or the line's start: an app's bundled code.
 mask() {
   local workspace=${BENCH_SLACK_WORKSPACE:-}
   [[ "$workspace" =~ ^[A-Za-z0-9-]+$ ]] || workspace='\x00'
@@ -54,11 +54,16 @@ mask() {
     -e 's, - [^"\n]* - Slack, - … - Slack,g' \
     -e "s/xox[a-z]-[^[:space:]\"']+/xox…/g" \
     -e 's/\b[TUCDGWEB][A-Z0-9]{8,}\b/ID…/g' \
-    -e "s/\\(evaluating '.*/(evaluating …)/" \
-    -e "s/[^ ]+ is not an? (function|constructor|object)\\. \\(In '.*/… (In …)/" \
-    -e "s/\\(In '.*/(In …)/" \
+    -e "s/([A-Za-z]*Error: ).*\\((evaluating|near|In) '.*/\\1… (source masked)/" \
+    -e "s/^.*\\((evaluating|near|In) '.*/… (source masked)/" \
     -e "s/$workspace/…/Ig"
 }
+
+# A workspace the mask can't match would go unmasked: refuse it.
+if [ -n "${BENCH_SLACK_WORKSPACE:-}" ] && ! [[ "$BENCH_SLACK_WORKSPACE" =~ ^[A-Za-z0-9-]+$ ]]; then
+  echo "BENCH_SLACK_WORKSPACE must be the workspace's subdomain alone (letters, digits and dashes)" >&2
+  exit 1
+fi
 
 # Slack's sign-in fails here, minutes in, rather than after the rest runs.
 # Once per desktop, in its first round: later rounds' calls would fetch

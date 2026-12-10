@@ -202,11 +202,12 @@ def masked(text):
     text = re.sub(r"\b[TUCDGWEB][A-Z0-9]{8,}\b", "ID…", text)
     # JavaScriptCore (Bun's engine) puts the failing expression in an
     # error's own message: an app's bundled code, which stays private.
-    # To the line's end, as a line cut short may have lost the closing
-    # quote; and the subject JavaScriptCore names before "(In '…')".
-    text = re.sub(r"\(evaluating '[^\n]*", "(evaluating …)", text)
-    text = re.sub(r"\S+ is not an? (?:function|constructor|object)\. \(In '[^\n]*", "… (In …)", text)
-    text = re.sub(r"\(In '[^\n]*", "(In …)", text)
+    # A line that quotes source (JavaScriptCore's "(evaluating '…')",
+    # "(near '…')" and "(In '…')", whose subject before them is source too)
+    # is masked from its error's name, or from its start, to its end: a
+    # line cut short may have lost the closing quote.
+    text = re.sub(r"([A-Za-z]*Error: )[^\n]*\((?:evaluating|near|In) '[^\n]*", r"\1… (source masked)", text)
+    text = re.sub(r"(?m)^[^\n]*\((?:evaluating|near|In) '[^\n]*", "… (source masked)", text)
     return re.sub(re.escape(WORKSPACE), "…", text, flags=re.I)
 
 
@@ -1340,7 +1341,7 @@ def what_shows():
             print(masked(f"target {port} {target.get('type')}: {'/'.join(origin)[:80]}"))
     for port in sorted(ports):
         for target in pages(port, lambda url: url.startswith(("http", "vscode-file:"))):
-            status, state = machine.execute(f"bench-eval {shlex.quote(target['webSocketDebuggerUrl'])} {shlex.quote(SHOWING)}")
+            status, state = machine.execute(f"timeout 10 bench-eval {shlex.quote(target['webSocketDebuggerUrl'])} {shlex.quote(SHOWING)}")
             page = re.sub(r"magic-login/\S*", "magic-login/…", target["url"].split("?")[0])
             print(masked(f"page {page[:100]}: {state.strip() if status == 0 else 'unreadable'}"))
     # Every app on screen, none hidden behind another and throttled for it,
