@@ -176,6 +176,12 @@ export class FakeDomicileHost {
   /** Each extension's action menu, as JSON, by its id. Empty for the rest. */
   readonly extensionMenus = new Map<string, string>();
 
+  /**
+   * The JSON text `browserWindowElementAt` answers, by window id: what is at
+   * any point in its page. `"null"`, no element, for the rest.
+   */
+  readonly elementsAt = new Map<string, string>();
+
   /** The raw host the engine draws the desktop from. */
   readonly host: DomicileHost;
 
@@ -239,6 +245,11 @@ export class FakeDomicileHost {
           return (id: string) => {
             calls.push([name, id]);
             return Promise.resolve(this.extensionMenus.get(id) ?? "[]");
+          };
+        } else if (name === "browserWindowElementAt") {
+          return (id: string, x: number, y: number) => {
+            calls.push([name, id, x, y]);
+            return Promise.resolve(this.elementsAt.get(id) ?? "null");
           };
         } else if (name === "reopenBrowserWindow") {
           return (id: string, profile: string) => {

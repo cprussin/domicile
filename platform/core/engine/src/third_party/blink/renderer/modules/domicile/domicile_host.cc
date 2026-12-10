@@ -2612,6 +2612,19 @@ void SettleBrowserWindowClick(ScriptPromiseResolver<IDLBoolean>* resolver,
   resolver->Resolve(*clicked);
 }
 
+// The browser's answer to browserWindowElementAt(): the element's JSON text,
+// or nothing when the window is gone or its page gave no answer.
+void SettleBrowserWindowElement(ScriptPromiseResolver<IDLString>* resolver,
+                                const String& element) {
+  if (element.IsNull()) {
+    resolver->RejectWithDOMException(
+        DOMExceptionCode::kInvalidStateError,
+        "The browser window is gone, or its page gave no answer.");
+    return;
+  }
+  resolver->Resolve(element);
+}
+
 }  // namespace
 
 void DomicileHost::openAppWindow(ScriptState*,
@@ -2686,6 +2699,24 @@ ScriptPromise<IDLBoolean> DomicileHost::clickBrowserWindowMatch(
   windows_->ClickMatch(
       id, selector,
       BindOnce(&SettleBrowserWindowClick, WrapPersistent(resolver)));
+  return promise;
+}
+
+ScriptPromise<IDLString> DomicileHost::browserWindowElementAt(
+    ScriptState* script_state,
+    const String& id,
+    int32_t x,
+    int32_t y,
+    ExceptionState& exception_state) {
+  if (!Ready(exception_state)) {
+    return EmptyPromise();
+  }
+  auto* resolver = MakeGarbageCollected<ScriptPromiseResolver<IDLString>>(
+      script_state, exception_state.GetContext());
+  auto promise = resolver->Promise();
+  windows_->ElementAt(
+      id, x, y,
+      BindOnce(&SettleBrowserWindowElement, WrapPersistent(resolver)));
   return promise;
 }
 

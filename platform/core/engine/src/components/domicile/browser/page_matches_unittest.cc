@@ -4,6 +4,7 @@
 #include "components/domicile/browser/page_matches.h"
 
 #include <optional>
+#include <string>
 
 #include "testing/gtest/include/gtest/gtest.h"
 
@@ -52,6 +53,23 @@ TEST(PageMatchesTest, ABooleanSaysWhetherItClicked) {
 TEST(PageMatchesTest, AnythingElseIsNoClick) {
   EXPECT_EQ(ClickedFrom(base::Value()), std::nullopt);
   EXPECT_EQ(ClickedFrom(base::Value(1)), std::nullopt);
+}
+
+TEST(PageMatchesTest, TheElementScriptReadsThePoint) {
+  // The point is two numbers, so nothing the caller passes is script.
+  const std::u16string script = ElementAtScript(12, -34);
+  EXPECT_TRUE(script.starts_with(u"((x, y) => {"));
+  EXPECT_TRUE(script.ends_with(u"})(12,-34)"));
+}
+
+TEST(PageMatchesTest, TextIsTheElement) {
+  EXPECT_EQ(ElementFrom(base::Value("null")),
+            std::make_optional<std::string>("null"));
+}
+
+TEST(PageMatchesTest, AnythingElseIsNoElement) {
+  EXPECT_EQ(ElementFrom(base::Value()), std::nullopt);
+  EXPECT_EQ(ElementFrom(base::Value(1)), std::nullopt);
 }
 
 }  // namespace

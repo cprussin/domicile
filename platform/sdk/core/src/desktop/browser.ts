@@ -20,6 +20,29 @@ import { hostEvent, on } from "./subscribe";
 // `browsermemoryshort`'s `data`: window ids, hidden longest first.
 const memoryShortSchema = z.array(z.string());
 
+const pageElementSchema = z.object({
+  tag: z.string(),
+  box: z.object({
+    x: z.number(),
+    y: z.number(),
+    width: z.number(),
+    height: z.number(),
+  }),
+  selectors: z.array(z.string()),
+});
+
+// `browserWindowElementAt`'s JSON text: the element at the point, or `null`
+// when no element is there.
+const elementAtSchema = z
+  .string()
+  .transform((text): unknown => JSON.parse(text))
+  .pipe(
+    pageElementSchema
+      .extend({ ancestors: z.array(pageElementSchema) })
+      .nullable()
+      .transform((element) => (element === null ? undefined : element)),
+  );
+
 export type BrowserWindow = Defined<DomicileBrowserWindow>;
 
 /**
@@ -87,6 +110,33 @@ export type AppWindowOptions = {
    * {@link Browser.profiles}. By default, the profile its site opens in.
    */
   profile?: string;
+};
+
+/** An element's box in its page's viewport, in CSS pixels. */
+export type ElementBox = {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
+
+/** An element in a window's page, as {@link Browser.elementAt} reads it. */
+export type PageElement = {
+  /** Its `localName`, as `button`. */
+  readonly tag: string;
+  readonly box: ElementBox;
+  /**
+   * 1 to 6 CSS selectors that each matched this element alone in the page's
+   * main document when read, best first: its id, test ids, `name` and
+   * classes, then its `:nth-of-type` path from the root, which is always
+   * there.
+   */
+  readonly selectors: readonly string[];
+};
+
+/** The element at a point, with its ancestors, nearest first, at most 10. */
+export type ElementAtPoint = PageElement & {
+  readonly ancestors: readonly PageElement[];
 };
 
 export type BrowserListeners = {
@@ -213,6 +263,19 @@ export type Browser = {
    * answer.
    */
   clickMatch: (id: string, selector: string) => Promise<boolean>;
+  /**
+   * The element at (`x`, `y`) in window `id`'s page, in whole CSS pixels from
+   * its view's top left (a fraction is dropped), as a `<webview>`'s context
+   * menu gives a point. A hidden window answers. `undefined` when no element
+   * is there. Rejects for an unknown window, and when the page gave no
+   * answer. It reads attributes and boxes only: no text, HTML or form values,
+   * and nothing inside frames.
+   */
+  elementAt: (
+    id: string,
+    x: number,
+    y: number,
+  ) => Promise<ElementAtPoint | undefined>;
   /** Close window `id`. Its page may ask to stay. */
   close: (id: string) => void;
   /**
@@ -268,6 +331,7 @@ export type BrowserHost = Pick<
   | "browserProfileFor"
   | "browserProfiles"
   | "browserSiteFor"
+  | "browserWindowElementAt"
   | "browserWindows"
   | "clickBrowserWindowMatch"
   | "clickBrowserWindowMenu"
@@ -325,6 +389,8 @@ export const browser = (
     discard: (id) => {
       host.discardBrowserWindow(id);
     },
+    elementAt: async (id, x, y) =>
+      elementAtSchema.parse(await host.browserWindowElementAt(id, x, y)),
     fetch: (
       url,
       {

@@ -3216,6 +3216,22 @@ void WebViewGuest::ClickMatch(const std::string& selector,
       kChromeInternalWorld);
 }
 
+void WebViewGuest::ElementAt(int32_t x,
+                             int32_t y,
+                             ElementAtCallback callback) {
+  CHECK(guest_contents_);
+  guest_contents_->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
+      ElementAtScript(x, y),
+      // A frame that goes before the read runs drops the callback unrun.
+      base::BindOnce(
+          [](ElementAtCallback callback, base::Value result) {
+            std::move(callback).Run(ElementFrom(result));
+          },
+          mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(callback),
+                                                      std::nullopt)),
+      kChromeInternalWorld);
+}
+
 void WebViewGuest::OnContentSettingChanged(
     const ContentSettingsPattern& primary_pattern,
     const ContentSettingsPattern& secondary_pattern,
