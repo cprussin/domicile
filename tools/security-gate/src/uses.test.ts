@@ -169,9 +169,39 @@ describe(usesInFileOf, () => {
     ).toEqual([]);
   });
 
+  it("reads a C, Objective-C or included source as C++, whatever its name", () => {
+    for (const name of [
+      "x.c",
+      "x.inc",
+      "x.hpp",
+      "x.cxx",
+      "x.m",
+      "x.C",
+      "x.def",
+    ]) {
+      expect(
+        usesInFile(
+          `platform/core/engine/src/components/domicile/${name}`,
+          'int f(void) { return system("id"); }\n',
+        ).map(({ key }) => key),
+      ).toEqual(["programs"]);
+    }
+  });
+
   it("reads Rust, C++ and GN, and not what bun and vite load as data", () => {
     expect(readsUses("a.rs")).toBe(true);
-    expect(readsUses("a.cc")).toBe(true);
+    for (const cpp of [
+      "a.cc",
+      "a.c",
+      "a.cxx",
+      "a.hpp",
+      "a.inc",
+      "a.m",
+      "a.C",
+      "a.H",
+    ]) {
+      expect(readsUses(cpp)).toBe(true);
+    }
     expect(readsUses("BUILD.gn")).toBe(true);
     expect(readsUses("a.tsx")).toBe(true);
     for (const data of [

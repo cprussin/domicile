@@ -26,6 +26,12 @@ const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
       why: "A Python file in the engine's tree, which an action runs (or imports beside the script it runs: Python looks in the script's own directory first) on crux at build time, and whose output is compiled into the engine.",
     },
     {
+      glob: new Bun.Glob(
+        "platform/core/engine/src/**/*.{s,S,sx,asm,nasm,ll,bc,o,a,so}",
+      ),
+      why: "Assembly, LLVM IR or an object file in the engine's tree, which the build can compile or link into the engine and the gate can't read.",
+    },
+    {
       glob: new Bun.Glob("platform/sdk/core/src/policy-schema.ts"),
       why: "It is the policy schema the security gate parses every package's policy with.",
     },

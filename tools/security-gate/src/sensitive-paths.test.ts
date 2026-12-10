@@ -71,6 +71,23 @@ describe("sensitivePathFindings", () => {
     ).toEqual(["platform/core/engine/src/electron/build/subprocess.py"]);
   });
 
+  it("flags assembly and object code in the engine's tree, which the gate can't read", () => {
+    expect(
+      sensitivePathFindings([
+        { path: "platform/core/engine/src/components/domicile/x.S" },
+        { path: "platform/core/engine/src/components/domicile/x.s" },
+        { path: "platform/core/engine/src/components/domicile/x.asm" },
+        { path: "platform/core/engine/src/components/domicile/x.o" },
+        { path: "platform/core/engine/src/components/domicile/x.c" },
+      ]).map((finding) => finding.path),
+    ).toEqual([
+      "platform/core/engine/src/components/domicile/x.S",
+      "platform/core/engine/src/components/domicile/x.s",
+      "platform/core/engine/src/components/domicile/x.asm",
+      "platform/core/engine/src/components/domicile/x.o",
+    ]);
+  });
+
   it("flags a change to the scripts and guards the engine's CI job runs", () => {
     expect(
       sensitivePathFindings([
