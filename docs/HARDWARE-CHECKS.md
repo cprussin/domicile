@@ -379,8 +379,26 @@ domicile trace --seconds 120 --category disabled-by-default-viz.quads backdrop-f
   [whole-output damage](/docs/KNOWN-GAPS.md#windows-and-clients).
 - Keep traced and untraced numbers apart: tracing slows every draw.
 
+Then count the draws whose root damage covered the whole output, with
+Perfetto's [`traceconv`](https://perfetto.dev/docs/quickstart/traceconv) to
+turn the trace into JSON:
+
+```sh
+traceconv json backdrop-filter.pftrace backdrop-filter.json
+"$CHECK/root-damage-report.py" backdrop-filter.json
+```
+
+- Each `viz.quads` snapshot is one draw, and its last render pass the root.
+- It prints on how many draws the root damage covered the whole output, then
+  the median share of the output damaged. Damage outside the output is not
+  counted.
+- Read it beside the log report from the same run. Most draws whole means
+  each key repaints every pixel under both filters, the whole-output damage
+  above.
+
 `platform/core/engine/tests/test-backdrop-filter-input-report.sh` covers the
-summary. Nothing covers the shell or the typing.
+summary, and `test-backdrop-filter-input-root-damage.sh` beside it the root
+damage count. Nothing covers the shell or the typing.
 
 ## Several monitors
 
