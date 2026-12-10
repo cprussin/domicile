@@ -465,7 +465,7 @@ namespace {
 
 constexpr std::string_view kHostsOnly = "#hosts-only";
 constexpr std::string_view kUblockOriginHost = "ublockorigin.github.io";
-constexpr std::string_view kUassetsPath = "/uAssets/";
+constexpr std::string_view kUassetsFiltersPath = "/uAssets/filters/";
 
 bool IsHost(std::string_view host) {
   if (host.empty()) {
@@ -496,7 +496,7 @@ bool AdBlocker::IsTrusted(std::string_view list) {
   const GURL at(list);
   return at.is_valid() && at.SchemeIs(url::kHttpsScheme) &&
          at.host() == kUblockOriginHost &&
-         base::StartsWith(at.path(), kUassetsPath);
+         base::StartsWith(at.path(), kUassetsFiltersPath);
 }
 
 // static

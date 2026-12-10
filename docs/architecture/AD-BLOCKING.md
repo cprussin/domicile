@@ -320,10 +320,12 @@ any of its scripts.
   `trusted-click-element` do, since it sets a cookie or clicks for the user.
   Trust follows who publishes the list, as in uBlock Origin, which trusts
   only its own (`trustedListPrefixes`). `AdBlocker::IsTrusted` grants it to
-  a list at `https://ublockorigin.github.io/uAssets/`, with the lists it
-  includes. Every other address, an absolute path and `block_rules` get
-  none, and their rules that name such a scriptlet run nothing. A resource
-  with a permission is never a `$redirect` stand-in.
+  a list at `https://ublockorigin.github.io/uAssets/filters/`, with the lists
+  it includes, and not to uBlock Origin's copies of others' lists, such as
+  EasyList, in `uAssets/thirdparties/`. Every other address, an absolute
+  path and `block_rules` get none, and their rules that name such a
+  scriptlet run nothing. A resource with a permission is never a
+  `$redirect` stand-in.
 - **How a page runs them.** `CosmeticsFor` asks each engine for the site's
   `injected_script`, adblock-rust's calls of the scriptlets the site's rules
   name, each wrapped in a `try`, with what they depend on. The Hide that

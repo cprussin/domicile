@@ -7,8 +7,8 @@
 // uBlock Origin keeps them as functions in src/js/resources/, registered in
 // scriptlets.js's `builtinScriptlets`; each becomes an adblock-rust resource,
 // its source in base64, so the engine calls it by name with the rule's
-// arguments. Those that need a trusted list (`requiresTrust`), which Domicile
-// does not have, are left out. Those uBlock Origin runs in its isolated world
+// arguments. Those that need a trusted list (`requiresTrust`) are left out
+// for now (see AD-BLOCKING.md). Those uBlock Origin runs in its isolated world
 // (`world: "ISOLATED"`), such as `remove-class` and `set-cookie`, which the
 // cookie lists use to let a page scroll again, run in the page's world here,
 // as Brave runs them: they only touch the page's DOM, cookies and storage,

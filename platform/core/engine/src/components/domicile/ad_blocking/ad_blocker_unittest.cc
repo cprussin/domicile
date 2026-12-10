@@ -214,6 +214,7 @@ TEST_F(AdBlockerTest, OnlyUblockOriginsOwnAddressIsTrusted) {
         "https://ublockorigin.github.io@evil.example/uAssets/filters/"
         "filters.txt",
         "https://ublockorigin.github.io/other/filters.txt",
+        "https://ublockorigin.github.io/uAssets/thirdparties/easylist.txt",
         "https://ublockorigin.github.io/uAssets/../other/filters.txt",
         "https://evil.example/"
         "?https://ublockorigin.github.io/uAssets/filters/filters.txt",

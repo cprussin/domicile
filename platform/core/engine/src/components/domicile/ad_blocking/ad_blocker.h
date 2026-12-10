@@ -226,8 +226,9 @@ class AdBlocker {
   static bool IsHostsOnly(std::string_view list);
 
   // Whether `list` is one of uBlock Origin's own lists, at
-  // `https://ublockorigin.github.io/uAssets/`, whose rules may run the
-  // scriptlets that need a trusted list. uBlock Origin trusts only its own.
+  // `https://ublockorigin.github.io/uAssets/filters/`, whose rules may run the
+  // scriptlets that need a trusted list. uBlock Origin trusts only its own,
+  // not its copies of others' lists in `uAssets/thirdparties/`.
   static bool IsTrusted(std::string_view list);
 
   // The `||host^` rules in a filter list's `text`, one per line, and nothing
