@@ -53,7 +53,8 @@ mask() {
     -e 's,app\.slack\.com/client/[^ "'"'"':]*,app.slack.com/client/…,g' \
     -e 's, - [^"\n]* - Slack, - … - Slack,g' \
     -e "s/xox[a-z]-[^[:space:]\"']+/xox…/g" \
-    -e 's/\b[TUCDGWEB][A-Z0-9]{8,}\b/ID…/g' \
+    -e 's/(^|[^A-Z0-9])[TUCDGWEB][A-Z0-9]{8,}([^A-Z0-9]|$)/\1ID…\2/g' \
+    -e 's/(^|[^A-Z0-9])[TUCDGWEB][A-Z0-9]{8,}([^A-Z0-9]|$)/\1ID…\2/g' \
     -e "s/([A-Za-z]*Error: ).*\\((evaluating|near|In) '.*/\\1… (source masked)/" \
     -e "s/^.*\\((evaluating|near|In) '.*/… (source masked)/" \
     -e "s/$workspace/…/Ig"

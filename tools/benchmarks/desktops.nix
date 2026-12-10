@@ -160,7 +160,8 @@ let
   };
 
   # The errors and warnings a DevTools page has logged so far, given its
-  # WebSocket address: one line each, its message cut short and its first
+  # WebSocket address: one line each, its message bounded (cut shorter only
+  # once masked, by benchmark.py) and its first
   # frame's file (query left off, which can hold tokens) and line. Enabling
   # Runtime and Log replays what the page logged before anyone listened.
   # A logged function is named, never shown: its description is its source.
@@ -172,14 +173,14 @@ let
         timeout 10 websocat -t -B 16777216 "$1" |
         jq -r '
           def where(url; line): " at \((url // "?") | sub("\\?.*"; "")):\(line // "?")";
-          def short: tostring | split("\n")[0] | .[0:200];
+          def short: tostring | split("\n")[0] | .[0:4000];
           if .method == "Runtime.exceptionThrown" then
             .params.exceptionDetails
             | "exception: \((.exception.description // .text) | short)"
               + where(.stackTrace.callFrames[0].url // .url; .stackTrace.callFrames[0].lineNumber // .lineNumber)
           elif .method == "Runtime.consoleAPICalled" and (.params.type == "error" or .params.type == "warning") then
             .params
-            | "console.\(.type): \(.args | map(if .type == "function" then "function" else .value // .description // "" end | short) | join(" ") | .[0:200])"
+            | "console.\(.type): \(.args | map(if .type == "function" then "function" else .value // .description // "" end | short) | join(" ") | .[0:4000])"
               + where(.stackTrace.callFrames[0].url; .stackTrace.callFrames[0].lineNumber)
           elif .method == "Log.entryAdded" and (.params.entry.level == "error" or .params.entry.level == "warning") then
             .params.entry | "log.\(.level): \(.text | short)" + where(.url; .lineNumber)

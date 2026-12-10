@@ -199,7 +199,7 @@ def masked(text):
     # Team, user, channel and other Slack IDs anywhere else (a warning's
     # "(T0…)", a cache path): a capital, then 8 or more capitals and digits,
     # as run.sh's `mask` (an all-capitals word too: only readability lost).
-    text = re.sub(r"\b[TUCDGWEB][A-Z0-9]{8,}\b", "ID…", text)
+    text = re.sub(r"(?<![A-Z0-9])[TUCDGWEB][A-Z0-9]{8,}(?![A-Z0-9])", "ID…", text)
     # JavaScriptCore (Bun's engine) puts the failing expression in an
     # error's own message: an app's bundled code, which stays private.
     # A line that quotes source (JavaScriptCore's "(evaluating '…')",
@@ -209,6 +209,12 @@ def masked(text):
     text = re.sub(r"([A-Za-z]*Error: )[^\n]*\((?:evaluating|near|In) '[^\n]*", r"\1… (source masked)", text)
     text = re.sub(r"(?m)^[^\n]*\((?:evaluating|near|In) '[^\n]*", "… (source masked)", text)
     return re.sub(re.escape(WORKSPACE), "…", text, flags=re.I)
+
+
+def masked_lines(text, width):
+    """`text` masked, then each line cut to `width`: cut first, a line could
+    end inside a name the masks need whole (a subdomain, an ID)."""
+    return [line[:width] for line in masked(text).splitlines()]
 
 
 CONTENT_SHOWN = """[document.title.replace(/[0-9]+/g, "#"),
@@ -253,7 +259,7 @@ STALLS = (
     "{ grep -aE \"domicile: (dropped |an observer dropped |frame sink |compositor )"
     "|starting the .* again|Hyprland exit not-cleanly\" /tmp/desktop.log 2>/dev/null;"
     " journalctl -b -o cat | grep -aE 'dumped core|KCrash: Application'; }"
-    " | sed -E 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,; s,(https?://[^ ?]*)\\?[^ ]*,\\1,g' | cut -c1-300 | sort -u | head -50 || true"
+    " | sed -E 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,; s,(https?://[^ ?]*)\\?[^ ]*,\\1,g' | cut -c1-4000 | sort -u | head -50 || true"
 )
 # How many animation frame callbacks a shown page runs in a second: a page
 # whose compositor stopped sending begin frames runs none.
@@ -481,7 +487,7 @@ def start_editor():
 
 # Every list of processes: the one-time Slack link is on Slack's command
 # line, and the log and the artifact are public.
-PROCESSES = "ps -u alice -o pid=,rss=,args= | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,' | cut -c1-200"
+PROCESSES = "ps -u alice -o pid=,rss=,args= | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,' | cut -c1-4000"
 
 STARTS = {"slack": start_slack, "browser": start_browser, "editor": start_editor}
 
@@ -1023,7 +1029,7 @@ HOST_WARNINGS = (
     " journalctl -b -p warning -o cat; } 2>/dev/null"
     " | grep -aE 'electron-host:|preload.* did not compile|preload stopped before"
     "|runs on the engine without what its wrappers set'"
-    " | sed -E 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,; s,(https?://[^ ?]*)\\?[^ ]*,\\1,g' | cut -c1-300 | sort -u | head -50 || true"
+    " | sed -E 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,; s,(https?://[^ ?]*)\\?[^ ]*,\\1,g' | cut -c1-4000 | sort -u | head -50 || true"
 )
 
 # The editor's processes, one line each, sorted (a Node service elsewhere
@@ -1741,7 +1747,7 @@ try:
             "binaries": machine.succeed(BINARIES).split(),
             # What Domicile's Electron host said an app reached for and it
             # doesn't have, or failed at: work the app may have skipped.
-            "hostWarnings": masked(machine.succeed(HOST_WARNINGS)).splitlines(),
+            "hostWarnings": list(dict.fromkeys(masked_lines(machine.succeed(HOST_WARNINGS), 300))),
             "cpu": machine.succeed("grep -m1 '^model name' /proc/cpuinfo | cut -d: -f2-").strip(),
             "engineBuild": DESKTOP["engineBuild"],
             "extensions": EXTENSIONS,
@@ -1807,7 +1813,7 @@ try:
             "pageWork": PAGE_WORK,
             "browserPages": HIDDEN,
             # Domicile's word that a page stalled or a part restarted.
-            "stalls": masked(machine.succeed(STALLS)).splitlines(),
+            "stalls": list(dict.fromkeys(masked_lines(machine.succeed(STALLS), 300))),
             # The run's own timings, which the environment can change.
             "settings": {
                 "settleSeconds": SETTLE_SECONDS,
@@ -1819,7 +1825,7 @@ try:
             "desktop": DESKTOP["name"],
             "measures": MEASURED,
             **({"hostTicksPerSecond": os.sysconf("SC_CLK_TCK")} if DESKTOP["gpu"] else {}),
-            "processes": masked(machine.succeed(PROCESSES)),
+            "processes": "\n".join(masked_lines(machine.succeed(PROCESSES), 200)),
             # Every app's flags as it ran, which `processes` cuts short.
             "commandLines": command_lines_now,
             "run": RUN,
@@ -1854,12 +1860,12 @@ except Exception:
                     )
                 )
                 print(f"== editor page {url.split('/')[-1]}: {shown if status == 0 else 'unreadable'}")
-                print(machine.execute(f"bench-console '{target['webSocketDebuggerUrl']}'")[1])
+                print("\n".join(masked_lines(machine.execute(f"bench-console '{target['webSocketDebuggerUrl']}'")[1], 300)))
             if "slack.com" in url and "webSocketDebuggerUrl" in target:
                 page = target["url"].split("?")[0]
                 logged = machine.execute(f"bench-console '{target['webSocketDebuggerUrl']}'")[1]
                 print(masked(re.sub(r"magic-login/\S*", "magic-login/…", f"== console of {page}")))
-                print(masked(re.sub(r"magic-login/\S*", "magic-login/…", logged)))
+                print("\n".join(masked_lines(re.sub(r"magic-login/\S*", "magic-login/…", logged), 300)))
     for command in [
         "dmesg | grep -iE 'virgl|drm|gpu' | tail -10",
         "ls -la /tmp/*.log",
@@ -1872,11 +1878,11 @@ except Exception:
         # bracketed tag, an error's name or its stack's "at …"), cut short:
         # an uncaught error's preview of the source line that threw (Node's,
         # Bun's) would put an app's own bundled code in the public log.
-        "for log in /tmp/*.log; do echo \"== $log\"; grep -E '^\\[|^[A-Za-z]*Error:|^ +at ' \"$log\" | tail -20 | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,' | cut -c1-200; done",
+        "for log in /tmp/*.log; do echo \"== $log\"; grep -E '^\\[|^[A-Za-z]*Error:|^ +at ' \"$log\" | tail -20 | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,' | cut -c1-4000; done",
         PROCESSES,
     ]:
         print(f"$ {command}")
-        print(masked(machine.execute(f"{command} 2>&1")[1]))
+        print("\n".join(masked_lines(machine.execute(f"{command} 2>&1")[1], 200)))
     screenshot(f"{DESKTOP['name']}-{WORKLOAD}-{RUN}-failed")
     raise
 finally:

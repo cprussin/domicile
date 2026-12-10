@@ -1177,7 +1177,8 @@ type Tally = {
   made: number;
   differed: number;
   /** The same for measures that lean toward Domicile by design (its warm
-   * engine, its own keyboard reading), kept out of the count above. */
+   * engine, its own keyboard reading, the other browsers' fetches of what
+   * its engine has built in), kept out of the count above. */
   byDesignMade: number;
   byDesignDiffered: number;
   /** The same for drawing measures on the card, which virgl leans toward
@@ -2571,7 +2572,7 @@ export const markdown = (
             "QEMU's CPU on the host (% of one core)",
             (row) => row.host?.qemuCpuPercent,
             "%",
-            `The guest's own CPU (KVM runs it in QEMU's threads) plus what QEMU does for it on the host: virgl's translation of its GL, its devices. ${VIRGL_LEAN}`,
+            `The guest's own CPU (KVM runs it in QEMU's threads) plus what QEMU does for it on the host: virgl's translation of its GL, its devices. ${VIRGL_LEAN} ${DOMICILE_LEANS}`,
             (row) => row.harness?.cpuPercent,
             true,
             "virgl",
