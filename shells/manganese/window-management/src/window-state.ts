@@ -30,6 +30,7 @@ import { readingOrder } from "./screens/reading-order";
 import type { PlacedScreen } from "./screens/screen-toward";
 import { screenToward } from "./screens/screen-toward";
 import { Beside } from "./tree/drop";
+import type { HeldTabs } from "./tree/frames";
 import type { Layout } from "./tree/node";
 import { windowsIn } from "./tree/node";
 import type { NodeRef } from "./tree/path";
@@ -535,6 +536,7 @@ export enum WindowActionKind {
   ShortcutsInhibitorSwitched,
   SplitToggled,
   TabDropped,
+  TabStripLeft,
   TabSubgrouped,
   TerminalOpened,
   VirtualMonitorAdded,
@@ -1151,6 +1153,12 @@ export const WindowAction = {
     url,
   }),
 
+  /**
+   * The pointer left the tab strip a close held the tab widths of (see
+   * `useHeldTabs`), so its tabs share it out again.
+   */
+  TabStripLeft: () => ({ kind: WindowActionKind.TabStripLeft as const }),
+
   /** `group`: turns the focused tab into a group of its own. */
   TabSubgrouped: () => ({ kind: WindowActionKind.TabSubgrouped as const }),
 
@@ -1188,8 +1196,12 @@ export const WindowAction = {
     kind: WindowActionKind.WindowBarPressed as const,
   }),
 
-  /** The user closed a window from its title bar. */
-  WindowClosed: (id: string) => ({
+  /**
+   * The user closed a window from its title bar. `held` is the tab strip the
+   * close holds the tab widths of, if any (see `heldOnClose`).
+   */
+  WindowClosed: (id: string, held: HeldTabs | undefined) => ({
+    held,
     id,
     kind: WindowActionKind.WindowClosed as const,
   }),
@@ -1877,6 +1889,16 @@ const reduceAction = (
     case WindowActionKind.SplitToggled: {
       return onCurrent(state, splitFlipped);
     }
+    case WindowActionKind.TabStripLeft: {
+      return {
+        ...state,
+        workspaces: state.workspaces.map((workspace) =>
+          workspace.heldTabs === undefined
+            ? workspace
+            : { ...workspace, heldTabs: undefined },
+        ),
+      };
+    }
     case WindowActionKind.TabSubgrouped: {
       return onCurrent(state, tabSubgrouped);
     }
@@ -1936,7 +1958,17 @@ const reduceAction = (
     // A request only: `useWindows` asks the window to close, and the host's
     // or engine's report removes it. A background app's window hides now.
     case WindowActionKind.WindowClosed: {
-      return hideBackground(state, [action.id]);
+      const { held } = action;
+      // The strip keeps its tabs' widths until the pointer leaves it; see
+      // `useHeldTabs`.
+      const holding =
+        held === undefined
+          ? state
+          : onWorkspaceWith(state, action.id, (workspace) => ({
+              ...workspace,
+              heldTabs: held,
+            }));
+      return hideBackground(holding, [action.id]);
     }
     case WindowActionKind.WindowDropped: {
       return { ...state, draggingId: undefined };

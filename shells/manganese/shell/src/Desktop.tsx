@@ -88,9 +88,11 @@ import { useShared } from "@domicile-desktop/manganese-window-management/screens
 import { useStageScreens } from "@domicile-desktop/manganese-window-management/screens/useStageScreens";
 import type { Aim } from "@domicile-desktop/manganese-window-management/tiled/aim";
 import { AimKind } from "@domicile-desktop/manganese-window-management/tiled/aim";
+import type { HeldTabs } from "@domicile-desktop/manganese-window-management/tree/frames";
 import type { NodeRef } from "@domicile-desktop/manganese-window-management/tree/path";
 import { unseenOf } from "@domicile-desktop/manganese-window-management/unseen";
 import { useClientIcons } from "@domicile-desktop/manganese-window-management/useClientIcons";
+import { useHeldTabs } from "@domicile-desktop/manganese-window-management/useHeldTabs";
 import {
   useAgentsOpenedWindows,
   useCapturedWindows,
@@ -861,6 +863,7 @@ export const Desktop = ({
   });
 
   useScreenFollowsPointer({ act, displays, focused: windows.focused });
+  useHeldTabs({ act, workspaces: windows.workspaces });
 
   // Popups close when the overview, a fullscreen window or a scratchpad
   // window moves or covers what they point at.
@@ -1278,8 +1281,8 @@ const stageActionsOf = (
   onBarPress: (id: string) => {
     act(WindowAction.WindowBarPressed(id));
   },
-  onClose: (id: string) => {
-    act(WindowAction.WindowClosed(id));
+  onClose: (id: string, held: HeldTabs | undefined) => {
+    act(WindowAction.WindowClosed(id, held));
   },
   onDescription: (window: string, description: string) => {
     act(WindowAction.BrowserDescribed(window, description));

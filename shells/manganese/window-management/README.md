@@ -23,9 +23,11 @@ Manganese's window management: sway's layout tree, tiling, floating, workspaces,
 - `@domicile-desktop/manganese-window-management/screens/useShared`
 - `@domicile-desktop/manganese-window-management/screens/useStageScreens`
 - `@domicile-desktop/manganese-window-management/tiled/aim`
+- `@domicile-desktop/manganese-window-management/tree/frames`
 - `@domicile-desktop/manganese-window-management/tree/path`
 - `@domicile-desktop/manganese-window-management/useClientIcons`
 - `@domicile-desktop/manganese-window-management/useGrabCursor`
+- `@domicile-desktop/manganese-window-management/useHeldTabs`
 - `@domicile-desktop/manganese-window-management/usePointerWarp`
 - `@domicile-desktop/manganese-window-management/useWindows`
 - `@domicile-desktop/manganese-window-management/window`

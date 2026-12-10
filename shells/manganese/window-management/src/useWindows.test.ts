@@ -557,7 +557,9 @@ describe("the desk's browser windows", () => {
     host.lists([EXAMPLE]);
 
     act(() => {
-      result.current.act(WindowAction.WindowClosed(browserWindowId("1")));
+      result.current.act(
+        WindowAction.WindowClosed(browserWindowId("1"), undefined),
+      );
     });
 
     expect(host.closed).toEqual(["1"]);
@@ -823,8 +825,8 @@ describe("a command", () => {
     host.lists([window, { ...window, appId: "", id: "2", isApp: false }]);
 
     act(() => {
-      result.current.act(WindowAction.WindowClosed("browser:1"));
-      result.current.act(WindowAction.WindowClosed("browser:2"));
+      result.current.act(WindowAction.WindowClosed("browser:1", undefined));
+      result.current.act(WindowAction.WindowClosed("browser:2", undefined));
     });
 
     expect(host.closed).toEqual(["2"]);

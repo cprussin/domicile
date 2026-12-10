@@ -2,8 +2,16 @@ import { describe, expect, it } from "bun:test";
 
 import { WELL_MARGIN } from "../gaps";
 import { SURFACE_TUCK, TITLE_BAR } from "../rect";
-import { areaOf, focusBoxOf, framesOf, tabKeyOf } from "./frames";
+import type { HeldTabs } from "./frames";
+import {
+  areaOf,
+  focusBoxOf,
+  framesOf,
+  heldOnClose,
+  tabKeyOf,
+} from "./frames";
 import { Layout, LayoutNode } from "./node";
+import type { Tiling } from "./tiling";
 import { NOTHING_TILED, withFocusOn } from "./tiling";
 
 const AREA = { height: 1000, width: 1000, x: 0, y: 0 };
@@ -23,6 +31,15 @@ const COLUMN_BESIDE_A_WINDOW = {
     1,
   ),
 };
+
+/** A `layout` group of `count` windows, named `0` up, focused on the first. */
+const tilingOf = (layout: Layout, count: number): Tiling => ({
+  depth: 1,
+  root: LayoutNode.Container(
+    layout,
+    Array.from({ length: count }, (_, at) => LayoutNode.Window(at.toString())),
+  ),
+});
 
 const frameFor = (
   tiled: ReturnType<typeof framesOf>,
@@ -268,20 +285,10 @@ describe("framesOf", () => {
       wells: 0,
       windows: Array.from({ length: count }, (_, at) => at.toString()),
     });
-    const strip = (layout: Layout, count: number) =>
-      framesOf(
-        {
-          depth: 1,
-          root: LayoutNode.Container(
-            layout,
-            Array.from({ length: count }, (_, at) =>
-              LayoutNode.Window(at.toString()),
-            ),
-          ),
-        },
-        AREA,
-        0,
-      ).frames.map(({ bar, strip }) => ({ strip, width: bar.width, x: bar.x }));
+    const strip = (layout: Layout, count: number, held?: HeldTabs) =>
+      framesOf(tilingOf(layout, count), AREA, 0, held).frames.map(
+        ({ bar, strip }) => ({ strip, width: bar.width, x: bar.x }),
+      );
 
     it("caps each tab's width, leaving the rest of the strip after the last", () => {
       // The strip always shows past the tabs, so even one tab reads as a tab.
@@ -358,6 +365,36 @@ describe("framesOf", () => {
         open: false,
         tabs: 8,
       });
+    });
+
+    // After a close, until the pointer leaves the strip. See `HeldTabs`.
+    it("keeps a held strip's tabs at their width", () => {
+      const held = strip(Layout.Tabbed, 4, {
+        box: { height: TITLE_BAR, width: 1000, x: 0, y: 0 },
+        width: 116,
+      });
+
+      expect(held.map(({ width, x }) => ({ width, x }))).toEqual([
+        { width: 116, x: 0 },
+        { width: 116, x: 116 },
+        { width: 116, x: 232 },
+        { width: 116, x: 348 },
+      ]);
+      expect(held.at(-1)?.strip?.end).toEqual({
+        height: TITLE_BAR,
+        width: 536,
+        x: 464,
+        y: 0,
+      });
+    });
+
+    it("shares out a strip the hold does not name", () => {
+      const elsewhere = strip(Layout.Tabbed, 4, {
+        box: { height: TITLE_BAR, width: 1000, x: 10, y: 0 },
+        width: 116,
+      });
+
+      expect(elsewhere.map(({ width }) => width)).toEqual([232, 232, 232, 232]);
     });
 
     it("runs a stack's bars full width, each under a line but the first", () => {
@@ -689,6 +726,29 @@ describe("framesOf", () => {
 
     expect(tiled.frames.every(({ selected }) => selected)).toBe(true);
     expect(tiled.tabs.map(({ selected }) => selected)).toEqual([true]);
+  });
+});
+
+describe("heldOnClose", () => {
+  const STRIP = { height: TITLE_BAR, width: 1000, x: 0, y: 0 };
+  /** What closing window `id` of a `layout` group of `count` holds. */
+  const closing = (layout: Layout, count: number, id: string) =>
+    heldOnClose(frameFor(framesOf(tilingOf(layout, count), AREA, 0), id));
+
+  it("holds a tab's own width", () => {
+    expect(closing(Layout.Tabbed, 8, "3")).toEqual({ box: STRIP, width: 116 });
+  });
+
+  // So the new last tab's close button comes under the pointer.
+  it("holds the width that brings the rest to the last tab's right edge", () => {
+    expect(closing(Layout.Tabbed, 5, "4")).toEqual({ box: STRIP, width: 232 });
+    // Never wider than a tab grows.
+    expect(closing(Layout.Tabbed, 2, "1")).toEqual({ box: STRIP, width: 240 });
+  });
+
+  it("holds nothing for a stack's bar or a group's only tab", () => {
+    expect(closing(Layout.Stacking, 2, "1")).toBeUndefined();
+    expect(closing(Layout.Tabbed, 1, "0")).toBeUndefined();
   });
 });
 

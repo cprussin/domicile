@@ -339,6 +339,11 @@ such as a Slack huddle.
 - The group's open tab draws the strip, and its tabs lie on it, each drawn by
   its own window. A tab switch hands the strip to the next open tab.
 - Tabs are at most 240px wide, so the strip always runs on past the last one.
+- Closing a tab with its close button or a middle click keeps the strip's tabs
+  at their width until the pointer goes more than 16px past the strip
+  (`HeldTabs`, `useHeldTabs.ts`), so the next tab's close button comes under
+  the pointer, as in Chrome. Closing the last tab widens the rest to its right
+  edge instead. A close the window refuses leaves the strip as it was.
 - Resting the pointer on a tab shows its whole name in a tooltip, with a
   browser window's page description (`<meta name="description">`) under it.
 - A "+" past a tabbed strip's last tab focuses the strip's open tab and opens

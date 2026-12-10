@@ -61,8 +61,8 @@ import { tabTargetsOf } from "./tiled/tab-targets";
 import { titleFocus } from "./title-focus";
 import type { Travel } from "./travel";
 import { traveled } from "./travel";
-import type { StripPlace } from "./tree/frames";
-import { tabKeyOf } from "./tree/frames";
+import type { HeldTabs, StripPlace } from "./tree/frames";
+import { heldOnClose, tabKeyOf } from "./tree/frames";
 import { windowsIn } from "./tree/node";
 import type { NodeRef } from "./tree/path";
 import { focusedWindowIn } from "./tree/tiling";
@@ -111,7 +111,11 @@ type Props = {
   modifiers: Modifiers;
   /** A press on window `id`'s title bar or tab. */
   onBarPress: (id: string) => void;
-  onClose: (id: string) => void;
+  /**
+   * Closes window `id`; `held` is the tab strip the close holds the tab
+   * widths of (see `heldOnClose`).
+   */
+  onClose: (id: string, held: HeldTabs | undefined) => void;
   /** A press on the backdrop under scratchpad window `id`. */
   onDismiss: (id: string) => void;
   onDrop: () => void;
@@ -1251,7 +1255,7 @@ type WindowBarProps = {
   icon: string | undefined;
   motion: WindowMotion;
   onAim: (aim: Aim | undefined) => void;
-  onClose: (id: string) => void;
+  onClose: (id: string, held: HeldTabs | undefined) => void;
   onDrop: () => void;
   onDropOn: (id: string, aim: Aim) => void;
   onFloat: (id: string) => void;
@@ -1330,8 +1334,8 @@ const WindowBar = memo(
       onPlayedOut(id, motion, screen, "bar");
     }, [id, motion, onPlayedOut, screen]);
     const closed = useCallback(() => {
-      onClose(id);
-    }, [id, onClose]);
+      onClose(id, heldOnClose(placement));
+    }, [id, onClose, placement]);
     const droppedOn = useCallback(
       (aim: Aim) => {
         onDropOn(id, aim);

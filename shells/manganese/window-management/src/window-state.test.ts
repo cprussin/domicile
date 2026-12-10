@@ -588,7 +588,10 @@ describe("the apps that run in the background", () => {
 
   it("hides the window again when it is closed", () => {
     const shown = reduce(running(), WindowAction.FocusRequested(BROWSER("1")));
-    const state = reduce(shown, WindowAction.WindowClosed(BROWSER("1")));
+    const state = reduce(
+      shown,
+      WindowAction.WindowClosed(BROWSER("1"), undefined),
+    );
 
     expect(state.windows.map(({ id }) => id)).toContain(BROWSER("1"));
     expect(windowsOn(workspaceHere(state))).toEqual([APP("kitty")]);
@@ -608,7 +611,10 @@ describe("the apps that run in the background", () => {
   it("counts the window closed only while it is off every workspace and the scratchpad", () => {
     const shown = reduce(running(), WindowAction.FocusRequested(BROWSER("1")));
     const stashed = reduce(shown, WindowAction.WindowSentToScratchpad());
-    const closed = reduce(shown, WindowAction.WindowClosed(BROWSER("1")));
+    const closed = reduce(
+      shown,
+      WindowAction.WindowClosed(BROWSER("1"), undefined),
+    );
 
     expect(closedBrowsersOf(running())).toEqual(["1"]);
     expect(closedBrowsersOf(shown)).toEqual([]);
@@ -2397,6 +2403,40 @@ describe("the buttons on a tab group's strip", () => {
       global: false,
       ...GROUP,
     });
+  });
+});
+
+describe("a tab closed from its strip", () => {
+  /** The strip the close holds the tab widths of. See `heldOnClose`. */
+  const HELD = {
+    box: { height: TITLE_BAR, width: 1000, x: 0, y: 0 },
+    width: 116,
+  };
+
+  it("holds the strip's tab widths, leaving the window to its app", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.WindowClosed(APP("kitty"), HELD),
+    );
+
+    expect(workspaceHere(state).heldTabs).toEqual(HELD);
+    // A request only: the window goes when its app says it closed.
+    expect(windowsOn(workspaceHere(state))).toEqual([
+      APP("kitty"),
+      APP("editor"),
+    ]);
+  });
+
+  it("lets go of the strip once the pointer leaves it", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.WindowClosed(APP("kitty"), HELD),
+      WindowAction.TabStripLeft(),
+    );
+
+    expect(state.workspaces.map(({ heldTabs }) => heldTabs)).toEqual(
+      state.workspaces.map(() => undefined),
+    );
   });
 });
 
