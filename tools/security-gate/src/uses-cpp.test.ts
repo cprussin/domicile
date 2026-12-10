@@ -169,6 +169,33 @@ void F() { base::LaunchProcess(command_line, options); execvp(argv[0], argv); }`
   });
 });
 
+describe("cppUses on assembly a C-family file carries", () => {
+  it("reads assembler directives and guards, and not member names", () => {
+    for (const text of [
+      "#if defined(__ASSEMBLER__)\n.section .init_array\n.quad f\n#endif",
+      "#define _CET_ENDBR .byte 0xf3, 0x0f, 0x1e, 0xfa",
+      "#define S \\\n  .globl f",
+      "%macro x 0\n%endmacro",
+      "  .text",
+    ]) {
+      expect(shown(cppUses("asm_base.h", text)).join()).toContain("native");
+    }
+    expect(
+      shown(
+        cppUses(
+          "a.cc",
+          [
+            "auto n = v.size();",
+            "S s = { .data = x, .type = y };",
+            "f(x\n  .type,\n  y.byte);",
+            "auto z = a.text + b.size * c.data;",
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe(gnUses, () => {
   it("reads a dependency on a network target", () => {
     expect(

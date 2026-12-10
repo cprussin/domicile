@@ -110,6 +110,10 @@ const ATTRIBUTE_START = /\b__attribute__\b|\b__declspec\b|\[\[/gu;
 const ENVIRON = /^(?:\w+_)?_{0,2}environ$/u;
 
 /** Line patterns for what the grammar can't read. */
+/** What only an assembler reads: see `cppUses`. */
+const ASSEMBLY =
+  /\b__(?:ASSEMBLER|ASSEMBLY|ASM)__\b|(?<![\w)\]>.])\.(?:byte|[248]byte|short|hword|word|long|int|quad|octa|ascii|asciz|string|incbin|section|pushsection|popsection|previous|text|data|bss|rodata|globl|global|weak|type|size|align|balign|p2align|org|fill|skip|space|zero|equ|equiv|set|macro|endm|rept|irp|insn|inst|init_array|fini_array|cfi_\w+)\b(?=[ \t]+[^\s=(),;.[\]<>+\-*/&|?:!%^~]|[ \t]*(?:\\?$))|^[ \t]*%[ \t]*(?:macro|imacro|include|define|xdefine|idefine|assign|rep|use|pathsearch)\b/gmu;
+
 const FALLBACK: readonly LinePattern[] = [
   {
     pattern:
@@ -447,6 +451,30 @@ export const cppUses = (_path: string, text: string): Use[] => {
     uses.push({
       at: match.index,
       entry: collapsed(text.slice(match.index, end === -1 ? undefined : end)),
+      key: "native",
+    });
+  }
+  // Assembly in a C-family file, which the assembler reads when a `.S` or
+  // `.asm` includes it (`#include "asm_base.h"`, `%include "x.inc"`): a
+  // test of `__ASSEMBLER__`, an assembler directive (`.byte`, `.section`)
+  // or a NASM directive line, read with line splices joined.
+  const joined: number[] = [];
+  let spliced = "";
+  for (let at = 0; at < code.length; at++) {
+    const splice = /^\\\r?\n/u.exec(code.slice(at, at + 3));
+    if (splice === null) {
+      joined.push(at);
+      spliced += code[at];
+    } else {
+      at += splice[0].length - 1;
+    }
+  }
+  for (const match of spliced.matchAll(ASSEMBLY)) {
+    const at = joined[match.index] ?? 0;
+    const end = text.indexOf("\n", at);
+    uses.push({
+      at,
+      entry: collapsed(text.slice(at, end === -1 ? undefined : end)),
       key: "native",
     });
   }

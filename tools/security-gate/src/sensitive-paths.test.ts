@@ -88,6 +88,9 @@ describe("sensitivePathFindings", () => {
           "components/domicile/evil.RS",
           "components/domicile/x.GNI",
           "chrome/browser/resources/notes.md",
+          "third_party/libjpeg_turbo/simd/nasm/jsimdext.inc",
+          "components/domicile/x.DEF",
+          "components/domicile/x.ii",
           "components/domicile/x.c",
           "components/domicile/x.CC",
           "components/domicile/x.cc",
@@ -112,6 +115,9 @@ describe("sensitivePathFindings", () => {
       "components/domicile/evil.RS",
       "components/domicile/x.GNI",
       "chrome/browser/resources/notes.md",
+      "third_party/libjpeg_turbo/simd/nasm/jsimdext.inc",
+      "components/domicile/x.DEF",
+      "components/domicile/x.ii",
     ]);
   });
 

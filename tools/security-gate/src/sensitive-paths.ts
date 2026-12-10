@@ -19,8 +19,10 @@ import { CPP, GN, RUST, SCRIPT } from "./use";
 const overlayRead = (path: string): boolean =>
   // C and C++ by any case, as the compiler takes them; the rest only by the
   // exact names their readers match, since a Rust or GN file under another
-  // case still builds (`include!("x.RS")`) but goes unread.
-  CPP.test(path) ||
+  // case still builds (`include!("x.RS")`) but goes unread. An include
+  // file or preprocessed output is held too: NASM and other tools read
+  // `.inc`, `.def` and `.i` files as their own languages.
+  (CPP.test(path) && !/\.(?:inc|def|i|ii|mi|mii)$/iu.test(path)) ||
   new RegExp(
     `${RUST.source}|${GN.source}|${SCRIPT.source}|\\.(?:idl|mojom)$|/(?:README\\.chromium|LICENSE)$`,
     "u",
