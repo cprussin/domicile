@@ -1359,6 +1359,60 @@ fn a_browser_double_click_counts_its_clicks() {
 }
 
 #[test]
+fn a_browser_click_holds_its_modifiers_by_ref_and_at_a_point() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[
+            call(
+                "browser_click",
+                json!({"window": "w1", "ref": 12, "modifiers": ["shift"]}),
+            ),
+            call(
+                "browser_click",
+                json!({"window": "w1", "at": [200, 100], "modifiers": ["ctrl", "shift"]}),
+            ),
+        ],
+        page(&[quads(), at_two_x()], &mut ran),
+    );
+    assert_eq!(replies[0]["result"]["isError"], false, "{replies:?}");
+    assert_eq!(replies[1]["result"]["isError"], false, "{replies:?}");
+    let held: Vec<&Value> = ran
+        .iter()
+        .filter(|(method, _)| method == "Input.dispatchMouseEvent")
+        .map(|(_, params)| &params["modifiers"])
+        .collect();
+    // Each click's move, press and release: Shift is 8 in CDP's mask, Ctrl 2.
+    assert_eq!(
+        held,
+        [
+            &json!(8),
+            &json!(8),
+            &json!(8),
+            &json!(10),
+            &json!(10),
+            &json!(10),
+        ]
+    );
+}
+
+#[test]
+fn a_browser_click_refuses_modifiers_it_does_not_know() {
+    for arguments in [
+        json!({"window": "w1", "ref": 12, "modifiers": ["shift", "hyper"]}),
+        json!({"window": "w1", "at": [1, 1], "modifiers": "shift"}),
+    ] {
+        let mut ran = Vec::new();
+        let replies = served(
+            &[call("browser_click", arguments.clone())],
+            page(&[quads(), at_two_x()], &mut ran),
+        );
+        assert_eq!(replies[0]["result"]["isError"], true, "{arguments}");
+        // Refused before the page is sent anything.
+        assert!(ran.is_empty(), "{arguments}: {ran:?}");
+    }
+}
+
+#[test]
 fn a_browser_click_takes_a_ref_or_a_point() {
     let replies = served(
         &[call("browser_click", json!({"window": "w1"}))],
