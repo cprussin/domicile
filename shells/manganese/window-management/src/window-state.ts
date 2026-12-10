@@ -17,6 +17,13 @@ import type { Float } from "./floating/float";
 import { floatHolds, limitedTo, movedTo } from "./floating/float";
 import type { MediaKey } from "./keyboard/media-key";
 import type { Popup } from "./popup";
+import type { ClosedWindow, Reopening, Slot } from "./recently-closed";
+import {
+  closedWindowOf,
+  passedOver,
+  remembered,
+  reopenedIn,
+} from "./recently-closed";
 import type { Rect } from "./rect";
 import { SURFACE_TUCK, TITLE_BAR } from "./rect";
 import { readingOrder } from "./screens/reading-order";
@@ -26,6 +33,7 @@ import { Beside } from "./tree/drop";
 import type { Layout } from "./tree/node";
 import { windowsIn } from "./tree/node";
 import type { NodeRef } from "./tree/path";
+import { pathTo } from "./tree/path";
 import type { ClientWindow, ShellWindow, SizeLimit } from "./window";
 import {
   appWindowId,
@@ -238,6 +246,16 @@ export type WindowState = {
   /** The scratchpad windows, next to show first. */
   scratchpad: readonly string[];
   /**
+   * The windows closed lately, newest first, for `reopen`. See
+   * `recently-closed.ts`.
+   */
+  closed: readonly ClosedWindow[];
+  /**
+   * The windows `reopen` brought back that have yet to open, to put back
+   * where they closed from when they do.
+   */
+  reopening: readonly Reopening[];
+  /**
    * The windows of apps that run in the background, such as an inbox's. Each
    * opens hidden, shows when it asks to be in front, and hides when closed,
    * so its page keeps running.
@@ -253,6 +271,7 @@ export const NO_WINDOWS: WindowState = {
   agentWorkspaces: {},
   background: [],
   clipboardOpen: false,
+  closed: [],
   draggingId: undefined,
   focused: UNDESCRIBED_SCREEN,
   focusedId: undefined,
@@ -266,6 +285,7 @@ export const NO_WINDOWS: WindowState = {
   popups: [],
   pressed: 0,
   previous: undefined,
+  reopening: [],
   replayed: false,
   scratchpad: [],
   screens: [{ box: NOWHERE, current: "1", name: UNDESCRIBED_SCREEN }],
@@ -502,6 +522,9 @@ export enum WindowActionKind {
   PageFullscreened,
   ParentFocused,
   PopupPlaced,
+  ReopenExpired,
+  ReopenStarted,
+  ReopenTaken,
   ScratchpadBrought,
   ScratchpadDismissed,
   ScratchpadHidden,
@@ -530,6 +553,7 @@ export enum WindowActionKind {
   WindowKilled,
   WindowMoved,
   WindowMovedToWorkspace,
+  WindowReopened,
   WindowResized,
   WindowSelected,
   WindowSentToScratchpad,
@@ -1025,6 +1049,34 @@ export const WindowAction = {
     popup,
   }),
 
+  /**
+   * `reopening` waited longer than `REOPEN_WAIT_MS` (`recently-closed.ts`): its app opened no
+   * new window, as one that only raises the one it has, or failed to start.
+   * Stop waiting, so a window of that app opened later stays where it opens.
+   */
+  ReopenExpired: (reopening: Reopening) => ({
+    kind: WindowActionKind.ReopenExpired as const,
+    reopening,
+  }),
+
+  /**
+   * The window `reopen` took is on its way: put it back where it closed from
+   * once it opens.
+   */
+  ReopenStarted: (reopening: Reopening) => ({
+    kind: WindowActionKind.ReopenStarted as const,
+    reopening,
+  }),
+
+  /**
+   * `reopen` is bringing back `closed`, one of `WindowState.closed`, so the
+   * next takes the one after.
+   */
+  ReopenTaken: (closed: ClosedWindow) => ({
+    closed,
+    kind: WindowActionKind.ReopenTaken as const,
+  }),
+
   /** `scratchpad bring`: `scratchpad show` that never hides. */
   ScratchpadBrought: () => ({
     kind: WindowActionKind.ScratchpadBrought as const,
@@ -1252,6 +1304,13 @@ export const WindowAction = {
   }),
 
   /**
+   * `reopen`: bring back the window closed last, the first of `closed`.
+   * `useWindows` takes it (`ReopenTaken`), asks the engine or starts the app,
+   * and says `ReopenStarted`; or takes the next when that one can't come back.
+   */
+  WindowReopened: () => ({ kind: WindowActionKind.WindowReopened as const }),
+
+  /**
    * The user resized a floating window by a corner, which can also move it.
    */
   WindowResized: (id: string, box: Rect) => ({
@@ -1356,7 +1415,12 @@ export const reduceWindows = (
   isShutInOverview(state, action)
     ? state
     : aimForgotten(
-        rehomed(limited(state, regrouped(reduceAction(state, action)))),
+        rehomed(
+          limited(
+            state,
+            regrouped(placedReopened(reduceAction(state, action))),
+          ),
+        ),
       );
 
 /**
@@ -1389,6 +1453,7 @@ const SHUT_IN_OVERVIEW: ReadonlySet<WindowActionKind> = new Set([
   WindowActionKind.TabSubgrouped,
   WindowActionKind.WindowGrown,
   WindowActionKind.WindowKilled,
+  WindowActionKind.WindowReopened,
   WindowActionKind.WindowSentToScratchpad,
   WindowActionKind.WindowSentToWorkspace,
   WindowActionKind.WindowStepped,
@@ -1826,6 +1891,29 @@ const reduceAction = (
     case WindowActionKind.TerminalOpened: {
       // `useWindows` launches it; the host announces its window.
       return state;
+    }
+    case WindowActionKind.WindowReopened: {
+      // `useWindows` brings it back and says what it took.
+      return state;
+    }
+    case WindowActionKind.ReopenTaken: {
+      return {
+        ...state,
+        closed: state.closed.filter((kept) => kept !== action.closed),
+      };
+    }
+    case WindowActionKind.ReopenStarted: {
+      return { ...state, reopening: [...state.reopening, action.reopening] };
+    }
+    case WindowActionKind.ReopenExpired: {
+      return {
+        ...state,
+        // By its slot, which a wait keeps when another's window is added to
+        // its `open` (`passedOver`).
+        reopening: state.reopening.filter(
+          (kept) => kept.slot !== action.reopening.slot,
+        ),
+      };
     }
     case WindowActionKind.MediaKeyPressed:
     case WindowActionKind.NotificationsToggled:
@@ -2449,6 +2537,7 @@ const hideBackground = (
 const closeWindow = (state: WindowState, id: string): WindowState => ({
   ...state,
   background: state.background.filter((kept) => kept !== id),
+  closed: rememberedClosing(state, id),
   draggingId: state.draggingId === id ? undefined : state.draggingId,
   scratchpad: state.scratchpad.filter((hidden) => hidden !== id),
   windows: state.windows.filter((window) => window.id !== id),
@@ -2456,6 +2545,89 @@ const closeWindow = (state: WindowState, id: string): WindowState => ({
     holds(workspace, id) ? closed(workspace, id) : workspace,
   ),
 });
+
+// The closed windows with window `id`, closing now, as the newest. A
+// background app's window only hides, so it is no closed window.
+const rememberedClosing = (
+  state: WindowState,
+  id: string,
+): readonly ClosedWindow[] => {
+  const window = windowOf(state, id);
+  const closed =
+    window === undefined || state.background.includes(id)
+      ? undefined
+      : closedWindowOf(window, workspaceHolding(state, id));
+  return closed === undefined ? state.closed : remembered(state.closed, closed);
+};
+
+// Puts each window `reopen` brought back that has opened where it closed
+// from, one wait at a time: the window one wait takes is no other's, so two
+// windows of one app reopened at once go back one each. The same object while
+// none has.
+const placedReopened = (state: WindowState): WindowState => {
+  const placed = state.reopening.flatMap((reopening) => {
+    const id = reopenedIn(reopening, state.windows);
+    return id === undefined || workspaceHolding(state, id) === undefined
+      ? []
+      : [{ id, reopening }];
+  })[0];
+  return placed === undefined
+    ? state
+    : placedReopened(
+        putBack(
+          {
+            ...state,
+            reopening: state.reopening.flatMap((kept) =>
+              kept === placed.reopening ? [] : [passedOver(kept, placed.id)],
+            ),
+          },
+          placed.id,
+          placed.reopening.slot,
+        ),
+      );
+};
+
+// Moves window `id` to the workspace of `slot`, beside its neighbor there if
+// that is still tiled there, and focuses it.
+const putBack = (
+  state: WindowState,
+  id: string,
+  { neighbor, workspace }: Slot,
+): WindowState => {
+  const shown = reachWindow(
+    workspace === undefined ? state : moveToWorkspace(state, id, workspace),
+    id,
+  );
+  return neighbor === undefined || !tiledBeside(shown, id, neighbor.target)
+    ? shown
+    : reachWindow(
+        dropNode(
+          shown,
+          { id, up: 0 },
+          neighbor.target,
+          neighbor.edge,
+          Beside.InStrip,
+        ),
+        id,
+      );
+};
+
+// Whether window `id` and the node `target` names are both tiled on `id`'s
+// workspace.
+const tiledBeside = (
+  state: WindowState,
+  id: string,
+  target: NodeRef,
+): boolean => {
+  const root = workspaceHolding(state, id)?.tiling.root;
+  const path = root === undefined ? undefined : pathTo(root, target.id);
+  return (
+    root !== undefined &&
+    pathTo(root, id) !== undefined &&
+    path !== undefined &&
+    path.length >= target.up
+  );
+};
 
 // Grants window `id`'s request for the keyboard, showing it if hidden.
 //
