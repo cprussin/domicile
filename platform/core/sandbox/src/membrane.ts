@@ -9,7 +9,6 @@
 // docs/architecture/RUNTIME-SANDBOX.md.
 
 import "ses";
-import { EventEmitter } from "node:events";
 import { types } from "node:util";
 
 import {
@@ -216,15 +215,24 @@ export const isNative = (fn: object): boolean =>
   /\{\s*\[native code\]\s*\}\s*$/u.test(sourceOf(fn));
 
 /**
- * The host's functions that remove a listener: given one handed by another
- * file than added it (each hander's is its own function), they remove each
- * hander's, as one function is added and removed in plain Bun.
+ * The host's native functions that remove a listener: given one handed by
+ * another file than added it (each hander's is its own function), they remove
+ * each hander's, as one function is added and removed in plain Bun. Only
+ * native ones, which call nothing a package can reach with what they're
+ * given: a JavaScript remover hands each form on (`EventEmitter`'s emits
+ * `removeListener` with it, `Readable`'s calls `Stream.prototype`'s), where
+ * another file's form would run as that file.
  */
-const REMOVERS = new Set<unknown>([
-  EventEmitter.prototype.removeListener,
-  EventEmitter.prototype.off,
-  EventTarget.prototype.removeEventListener,
-]);
+const REMOVERS = new Set<unknown>([EventTarget.prototype.removeEventListener]);
+
+/**
+ * Counts `fn`, a function that removes a listener, among `REMOVERS`: one the
+ * sandbox makes or takes before any package runs, never one a package could
+ * name.
+ */
+export const removesListeners = (fn: object): void => {
+  REMOVERS.add(fn);
+};
 
 /** `util.types.isProxy`, as it was before any package ran. */
 const isProxy = types.isProxy;
@@ -828,13 +836,16 @@ export class Membrane {
   }
 
   /**
-   * `args` once for each form the host was given of their first function:
+   * `args` once for each form the host was given of their listener:
    * the one stand-in, and the function each hander got of it (`asCaller`).
    */
   #forms(args: unknown[]): unknown[][] {
-    const index = args.findIndex((arg) => typeof arg === "function");
+    // The listener, after the event's name: never the name itself.
+    const index = 1;
     const own =
-      index === -1 ? undefined : this.#ownOf.get(args[index] as object);
+      typeof args[index] === "function"
+        ? this.#ownOf.get(args[index] as object)
+        : undefined;
     if (own === undefined) {
       return [args];
     }

@@ -89,7 +89,12 @@ all compartments share, so identity and `instanceof` hold across files.
   traps, lockdown's setters) bound (`Reflect.set.bind(…)`) as the file that
   bound it, or handed to the host (a listener, a timer's) as the file that
   handed it (so the host holds one function for each file handing it:
-  removing a listener removes each), and a module's frames by its path
+  a native remover (`EventTarget`'s, `process`'s own) removes each, whichever
+  file removes it, so one call removes each file's copy where plain Bun
+  removes one; a JavaScript one (an emitter's, a stream's, a port's) removes
+  only the remover's own, since it hands what it removes on, where another
+  file's would run as that file; `process.listeners()` lists each as added),
+  and a module's frames by its path
   (never one only awaiting what runs), read from the engine's call sites,
   never a stack's text. Tail calls keep their callers' frames
   (`BUN_JSC_useTailCalls=0`, set by the wrappers): the loader refuses to
