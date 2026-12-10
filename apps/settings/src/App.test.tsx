@@ -22,6 +22,7 @@ import type {
   KnownAgents,
   Monitor,
   SettingsFiles,
+  ShellKeys,
   SitePrivacy,
   WebAgents,
 } from "./host";
@@ -129,6 +130,7 @@ const renderApp = async (
     options,
     profiles,
     refuse,
+    shellKeys,
     sitePrivacy,
     webAgents,
     writable = true,
@@ -150,6 +152,8 @@ const renderApp = async (
     /** What the shell declares; none by default. */
     options?: Options;
     refuse?: string;
+    /** The shell's bindings and the commands it describes; none by default. */
+    shellKeys?: ShellKeys;
     writable?: boolean;
   } = {},
 ) => {
@@ -163,6 +167,7 @@ const renderApp = async (
     monitors,
     profiles: structuredClone(profiles),
     refuse,
+    shellKeys: structuredClone(shellKeys),
     siteData: structuredClone(SITE_DATA),
     sitePrivacy: structuredClone(sitePrivacy),
     sites: structuredClone(SITES),
@@ -967,6 +972,64 @@ describe(App, () => {
           { displays: [{ display: "drm-1" }], name: "laptop" },
         ]);
       });
+    });
+  });
+
+  describe("shortcuts", () => {
+    // Two modes, a described command, and a chord bound twice in one mode.
+    const SHELL_KEYS: ShellKeys = {
+      bindings: [
+        { action: "send-shell focus left", chord: "Meta+h", mode: "default" },
+        { action: "exec foot", chord: "Meta+Return", mode: "default" },
+        { action: "exec fuzzel", chord: "Meta+Return", mode: "default" },
+        { action: "mode default", chord: "Escape", mode: "resize" },
+      ],
+      commands: [
+        { description: "Move focus.", usage: "focus left|right|up|down" },
+      ],
+    };
+
+    it("lists the keys in a card for each mode", async () => {
+      await renderApp("Shortcuts", { shellKeys: SHELL_KEYS });
+      const resize = within(
+        await screen.findByRole("region", { name: "resize" }),
+      );
+      expect(resize.getByText("mode default")).toBeInTheDocument();
+      expect(
+        screen.getByRole("region", { name: "default" }),
+      ).toBeInTheDocument();
+    });
+
+    it("titles a key by what its command does, with the action under it", async () => {
+      await renderApp("Shortcuts", { shellKeys: SHELL_KEYS });
+      expect(await screen.findByText("Move focus.")).toBeInTheDocument();
+      expect(screen.getByText("send-shell focus left")).toBeInTheDocument();
+    });
+
+    it("titles an exec by its action, and flags a chord bound twice on both rows", async () => {
+      await renderApp("Shortcuts", { shellKeys: SHELL_KEYS });
+      expect(await screen.findByText("exec foot")).toBeInTheDocument();
+      expect(
+        screen.getByText("Also runs exec fuzzel in this mode"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("Also runs exec foot in this mode"),
+      ).toBeInTheDocument();
+    });
+
+    it("finds a key by its words", async () => {
+      const { user } = await renderApp("Shortcuts", { shellKeys: SHELL_KEYS });
+      await user.type(
+        await screen.findByRole("searchbox", { name: "Search shortcuts" }),
+        "focus",
+      );
+      expect(screen.getByText("Move focus.")).toBeInTheDocument();
+      expect(screen.queryByText("exec foot")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("region", { name: "resize" }),
+      ).not.toBeInTheDocument();
+      await user.type(screen.getByRole("searchbox"), "zzz");
+      expect(screen.getByText("No key matches")).toBeInTheDocument();
     });
   });
 

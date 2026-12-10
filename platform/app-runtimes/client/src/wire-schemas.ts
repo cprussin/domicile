@@ -319,16 +319,10 @@ export const shellBindingSchema = z.object({
 
 /** One command a shell runs, as `domicile list-shell-commands` prints it. */
 export const shellCommandHelpSchema = z.object({
-  agent: z
-    .boolean()
-    .nullish()
-    .transform((value) => value ?? undefined),
+  agent: z.boolean().optional(),
   description: z.string(),
   usage: z.string(),
-  window: z
-    .boolean()
-    .nullish()
-    .transform((value) => value ?? undefined),
+  window: z.boolean().optional(),
 });
 
 /** The host's answer to one request, beside the request's `id`. */

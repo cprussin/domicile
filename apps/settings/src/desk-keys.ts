@@ -20,11 +20,7 @@ export type DeskKey = {
   clashes: string[];
 };
 
-/**
- * Every binding in `keys`, in the shell's order, described and with its
- * clashes. Extension commands join `keys` as a second source once the desktop
- * reports them.
- */
+/** Every binding the shell reports, in its order, described and with its clashes. */
 export const deskKeys = ({ bindings, commands }: ShellKeys): DeskKey[] =>
   bindings.map(({ action, chord, mode }) => ({
     action,
@@ -97,12 +93,15 @@ const describes = (
 ): boolean => {
   const [slot, ...later] = slots;
   const [said, ...rest] = words;
-  return slot === undefined
-    ? said === undefined
-    : (said !== undefined &&
-        slot.choices.some((choice) => fits(choice, said)) &&
-        describes(later, rest)) ||
-        (slot.optional && describes(later, words));
+  if (slot === undefined) {
+    return said === undefined;
+  } else {
+    const fitsHere =
+      said !== undefined &&
+      slot.choices.some((choice) => fits(choice, said)) &&
+      describes(later, rest);
+    return fitsHere || (slot.optional && describes(later, words));
+  }
 };
 
 /** `said` is `choice`, or a value for a `<placeholder>` in it. */
