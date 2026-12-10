@@ -28,7 +28,11 @@ const sampleSchema = z.object({
 /** The rest of crux over one stretch of a run: every other runner's and
  * the Nix daemon's CPU and GPU, and the whole host's busy CPU. */
 const loadSchema = z.object({
-  /** Units that started, stopped or restarted in the stretch. */
+  /** crux's always-on services' CPU, together. */
+  alwaysOnCpuSeconds: z.number(),
+  /** Services that started, stopped or restarted in the stretch, by kind:
+   * listed, not held against the night (their use is in
+   * comeAndGoneCpuSeconds). */
   changed: z.array(z.string()),
   /** Services that came and went in the stretch, together. */
   comeAndGoneCpuSeconds: z.number(),
@@ -40,6 +44,8 @@ const loadSchema = z.object({
   othersVideoPercentSum: z.number().nullable().optional(),
   ownCpuSeconds: z.number(),
   seconds: z.number(),
+  /** Every other service with any use, by kind (its name kept private). */
+  services: z.array(z.object({ cpuSeconds: z.number(), kind: z.string() })),
   units: z.record(
     z.string(),
     z.object({ cpuSeconds: z.number(), smPercentSum: z.number() }),
@@ -377,8 +383,9 @@ export type Row = {
   /** The most CPU the host took for its other work, in any run, from the
    * desktop coming up to the window's end, unrounded. */
   stealWorst: number;
-  /** Each time in any run that something else on crux used its GPU, more
-   * than OTHER_CPU of a core, or started or stopped. */
+  /** Each time in any run that something else on crux worked: a runner on
+   * its GPU, a service but its always-on ones over OTHER_CPU of a core, a
+   * session, or a pool's scrub or trim. */
   otherLoad: string[];
   /** The rest of crux's CPU over the window (all but this runner's), as %
    * of one core, median; none off crux. */
@@ -1101,7 +1108,7 @@ const restOfHost = (rows: readonly Row[]): string[] => {
         [
           "### The rest of crux",
           "",
-          `What else crux did over each window, the same for every desktop by design: its CPU outside this runner's service (the kernel's own threads, including those that write the VM's disk; the GPU sampler; crux's always-on services, such as its camera recorder), and the card's use by anything but the runners, on its shader cores and on its video engines (the recorder's decoders). Held to ${String(OTHER_CPU * 100)}% of a core plus ${String(OTHER_CPU_SECONDS)} s over any stretch, and no GPU, or the night isn't published: each other runner (held for the night), the Nix daemon, crux's timers' jobs (backups, snapshots, scrubs, garbage collection) and any service that came and went; sessions on crux to ${String(USER_CPU * 100)}% of a core plus ${String(USER_CPU_SECONDS)} s. Medians, and each desktop's lowest and highest run: a desktop measured beside more of the rest than another shows here.`,
+          `What else crux did over each window, the same for every desktop by design: its CPU outside this runner's service (the kernel's own threads, including those that write the VM's disk; the GPU sampler; crux's always-on services, such as its camera recorder), and the card's use by anything but the runners, on its shader cores and on its video engines (the recorder's decoders), which isn't held against a night: only the runners' own use of the card is named. Held to ${String(OTHER_CPU * 100)}% of a core plus ${String(OTHER_CPU_SECONDS)} s over any stretch, or the night isn't published: each other runner (held for the night, and on the card not at all), the Nix daemon, every other service but the always-on ones (crux's timers' jobs among them) and those that came and went; sessions on crux to ${String(USER_CPU * 100)}% of a core plus ${String(USER_CPU_SECONDS)} s; and no pool scrubbed, resilvered or trimmed. Medians, and each desktop's lowest and highest run: a desktop measured beside more of the rest than another shows here.`,
           "",
           "| Desktop | Workload | CPU (% of one core) | Lowest–highest run | Rest of the card: shaders (% busy) | Rest of the card: video engines (% busy) |",
           "| --- | --- | --- | --- | --- | --- |",
@@ -1570,15 +1577,6 @@ const nodeServices = (processes: readonly string[]): number =>
  * runner's listener, and a held runner's job polling GitHub once a
  * minute, use less. */
 const OTHER_CPU = 0.02;
-/** crux's always-on services, which serve its own network around the
- * clock (a camera recorder, home automation, photos, chat, DNS, the GPU
- * sampler): not held to OTHER_CPU, as they run beside every desktop alike,
- * but tabled under The rest of crux. Every other service is held to it:
- * the other runners, the Nix daemon, crux's timers' jobs (backups,
- * snapshots, scrubs, garbage collection, its Chromium tree's sync) and
- * anything added later. */
-const ALWAYS_ON =
-  /^(frigate|go2rtc|podman-|zwave-js|home-assistant|immich|postgresql|redis|matrix-synapse|vaultwarden|nginx|coredns|inadyn|vsftpd|cups|mosquitto|syncthing|gpu-usage|systemd-journald|systemd-udevd|systemd-logind|systemd-networkd|systemd-resolved|systemd-timesyncd|dbus|nscd|sshd|nvidia-persistenced|zfs-zed|wireguard|acpid|cron|tailscaled)/;
 const OTHER_CPU_SECONDS = 0.5;
 /** The same for everyone's sessions and user services on crux together:
  * a person working there (a build, a browser) is far past it, idle user
@@ -1586,9 +1584,10 @@ const OTHER_CPU_SECONDS = 0.5;
 const USER_CPU = 0.1;
 const USER_CPU_SECONDS = 1;
 
-/** Each time in a run that crux did other work: a runner or the Nix daemon
- * on the GPU, or over OTHER_CPU of a core, or one that started or stopped
- * (its use unknown). */
+/** Each time in a run that crux did other work: a runner on the GPU; a
+ * runner, the Nix daemon, any other service but crux's always-on ones
+ * (benchmark.py's ALWAYS_ON), or those that came and went, over OTHER_CPU
+ * of a core; sessions over USER_CPU; a pool's scrub, resilver or trim. */
 const otherLoad = (run: Run): string[] =>
   run.otherLoad
     ? [
@@ -1610,24 +1609,25 @@ const otherLoad = (run: Run): string[] =>
               `run ${String(run.run)}, ${stretch}: services that came and went (a timer's job) used ${load.comeAndGoneCpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s`,
             ]
           : []),
-        ...load.changed
-          .filter((unit) => !ALWAYS_ON.test(unit))
+        ...load.services
+          .filter(
+            (service) =>
+              service.cpuSeconds > OTHER_CPU_SECONDS + OTHER_CPU * load.seconds,
+          )
           .map(
-            (unit) =>
-              `run ${String(run.run)}, ${stretch}: ${unit} started or stopped`,
+            (service) =>
+              `run ${String(run.run)}, ${stretch}: ${service.kind} used ${service.cpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s`,
           ),
-        ...Object.entries(load.units)
-          .filter(([unit]) => !ALWAYS_ON.test(unit))
-          .flatMap(([unit, used]) => [
-            ...(used.smPercentSum > 0
-              ? [`run ${String(run.run)}, ${stretch}: ${unit} used the GPU`]
-              : []),
-            ...(used.cpuSeconds > OTHER_CPU_SECONDS + OTHER_CPU * load.seconds
-              ? [
-                  `run ${String(run.run)}, ${stretch}: ${unit} used ${used.cpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s`,
-                ]
-              : []),
-          ]),
+        ...Object.entries(load.units).flatMap(([unit, used]) => [
+          ...(used.smPercentSum > 0
+            ? [`run ${String(run.run)}, ${stretch}: ${unit} used the GPU`]
+            : []),
+          ...(used.cpuSeconds > OTHER_CPU_SECONDS + OTHER_CPU * load.seconds
+            ? [
+                `run ${String(run.run)}, ${stretch}: ${unit} used ${used.cpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s`,
+              ]
+            : []),
+        ]),
       ])
     : [];
 
@@ -1805,7 +1805,17 @@ export const unpublishable = (
       .filter((row) => row.workload === "chat-web-and-editor")
       .map((row) => String(nodeServices(row.editorProcesses))),
   );
+  const notCompared = rows.filter(
+    (row) =>
+      !(ALL_DESKTOPS as readonly string[]).includes(row.desktop) ||
+      row.workload === "overview",
+  );
   return [
+    ...(notCompared.length > 0
+      ? [
+          `Runs that aren't part of the comparison are among these (${notCompared.map((row) => `${row.desktop} ${row.workload}`).join(", ")}): the overview trace measures nothing to compare.`,
+        ]
+      : []),
     ...(rows.length > 0 && !rows.some((row) => row.desktop === DOMICILE)
       ? ["No Domicile runs: every comparison with Domicile's went unchecked."]
       : []),

@@ -197,6 +197,26 @@ jobs:
       - name: Check crux's pools can be read
         run: /run/current-system/sw/bin/zpool status -t >/dev/null
 
+      # crux's timed jobs skip their runs while the heartbeat is fresh
+      # (cprussin/dotfiles: config/machines/crux/benchmark-quiet.nix), but
+      # one already running, or a pool's scrub or trim, carries on: wait
+      # for them to end, so they don't spoil the whole night.
+      - name: Wait for crux's timed jobs and pool work to end
+        timeout-minutes: 180
+        run: |
+          set -uo pipefail
+          while :; do
+            busy=$(
+              ls -d /sys/fs/cgroup/system.slice/{borgbackup-job-*,zfs-scrub*,zpool-trim*,nix-gc,bootstrap-chromium-tree,domicile-sandbox-gc}.service 2>/dev/null | wc -l
+              /run/current-system/sw/bin/zpool status -t | grep -cE '(scrub|resilver) in progress|% trimmed, started at|\(trimming\)'
+            )
+            total=0
+            for count in $busy; do total=$((total + count)); done
+            [ "$total" != 0 ] || break
+            echo "waiting for crux's timed jobs or a pool's scrub or trim to end"
+            sleep 60
+          done
+
       # The NVIDIA card's render node, not vkms's, for virgl to draw on.
       - name: Find the GPU
         run: |
@@ -322,7 +342,9 @@ jobs:
           nix shell --inputs-from . nixpkgs#gh -c bash -euo pipefail -c '
             seen=
             while :; do
-              if [ -n "$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -mmin -5 2>/dev/null)" ]; then
+              # The person'"'"'s (the owner of /build/locks), dated in the last
+              # 5 minutes and not in the future: never a pull request'"'"'s.
+              if [ -n "$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -user "$(stat -c %u /build/locks)" -mmin -5 ! -newermt "$(date -d "+1 minute" "+%F %T")" 2>/dev/null)" ]; then
                 seen=1
               elif [ -n "$seen" ]; then
                 exit 0
@@ -365,7 +387,9 @@ jobs:
           nix shell --inputs-from . nixpkgs#gh -c bash -euo pipefail -c '
             seen=
             while :; do
-              if [ -n "$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -mmin -5 2>/dev/null)" ]; then
+              # The person'"'"'s (the owner of /build/locks), dated in the last
+              # 5 minutes and not in the future: never a pull request'"'"'s.
+              if [ -n "$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -user "$(stat -c %u /build/locks)" -mmin -5 ! -newermt "$(date -d "+1 minute" "+%F %T")" 2>/dev/null)" ]; then
                 seen=1
               elif [ -n "$seen" ]; then
                 exit 0
@@ -408,7 +432,9 @@ jobs:
           nix shell --inputs-from . nixpkgs#gh -c bash -euo pipefail -c '
             seen=
             while :; do
-              if [ -n "$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -mmin -5 2>/dev/null)" ]; then
+              # The person'"'"'s (the owner of /build/locks), dated in the last
+              # 5 minutes and not in the future: never a pull request'"'"'s.
+              if [ -n "$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -user "$(stat -c %u /build/locks)" -mmin -5 ! -newermt "$(date -d "+1 minute" "+%F %T")" 2>/dev/null)" ]; then
                 seen=1
               elif [ -n "$seen" ]; then
                 exit 0
@@ -451,7 +477,9 @@ jobs:
           nix shell --inputs-from . nixpkgs#gh -c bash -euo pipefail -c '
             seen=
             while :; do
-              if [ -n "$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -mmin -5 2>/dev/null)" ]; then
+              # The person'"'"'s (the owner of /build/locks), dated in the last
+              # 5 minutes and not in the future: never a pull request'"'"'s.
+              if [ -n "$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -user "$(stat -c %u /build/locks)" -mmin -5 ! -newermt "$(date -d "+1 minute" "+%F %T")" 2>/dev/null)" ]; then
                 seen=1
               elif [ -n "$seen" ]; then
                 exit 0

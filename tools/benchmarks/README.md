@@ -54,8 +54,8 @@ on some runs and not others, by the hour each falls in.
   opening included. Writes `overview.pftrace`, `shell.cpuprofile` (the
   shell's JS over the first two opens), a screenshot of the overview
   and `<run>.overview.json` with each action's time. Measures nothing: the
-  workflow's summary job fails on a run of it alone, and beside other
-  desktops it only adds a reason not to publish.
+  workflow's summary job fails on runs of it alone, and beside other
+  desktops it adds a reason not to publish.
 
 On Domicile, the pages are browser windows of its engine, and Slack and
 VSCodium run on the engine through `electron-host`. Elsewhere, Chromium,
@@ -592,8 +592,9 @@ still differs, and which way it leans:
   ended (canceled midway too): its `publish` job makes the release, so
   publishing is never a choice made after seeing the numbers, and a night
   is never re-run to get other numbers. No number is seen before then:
-  on crux a run's results go only to its files, not to the job's live
-  log. And no night can quietly go missing, even force-canceled (which
+  on crux a run's log and results go only to its files, not to the job's
+  live log, which shows only each run's name and, for a run that failed
+  (which never counts), the end of its log. And no night can quietly go missing, even force-canceled (which
   skips the release) or with its workflow run deleted: before any
   measurement, the `announce` job signs a record of the night (its run,
   attempt, run number, commit and what it was asked for,
@@ -753,20 +754,33 @@ every system service's CPU (each service's `cpu.stat`, and
 between) and the runners' GPU (`units.json`); everyone's sessions' CPU
 (`user.slice`); everything else's use of the card, unnamed totals for its
 shader cores and its video engines (`others` in `units.json`); and crux's
-whole busy CPU (`/proc/stat`) beside its own runner's. The summary won't
-publish a night where, over any stretch, any service but crux's always-on
-ones (listed in `src/summary.ts`, `ALWAYS_ON`: those that serve its own
-network around the clock) used the GPU or more than 2% of a core plus
-half a second of CPU, or started or stopped: so another runner, the Nix
-daemon, each of crux's timers' jobs (its backups every 15 minutes, ZFS
+whole busy CPU (`/proc/stat`) beside its own runner's. The runners and the
+Nix daemon are named; crux's other services are its owner's business, so
+they're totaled (its always-on ones, those that serve its own network
+around the clock, listed in `vm/benchmark.py`'s `ALWAYS_ON`) or, any other
+with use to speak of, listed by kind ("a backup", "a ZFS snapshot",
+"another service"). The summary won't publish a night where, over any
+stretch, another runner used the GPU or more than 2% of a core plus half
+a second of CPU; nor where the Nix daemon, any service but the always-on
+ones (crux's timers' jobs among them: its backups every 15 minutes, ZFS
 snapshots, Nix's weekly garbage collection, the sandbox's clean-ups, the
-Chromium tree's daily sync) and anything added later; nor one where
-services that came and went in between did, or sessions on crux used
-more than 10% of a core plus a second. A pool's scrub, resilver or trim
-works in kernel threads, in no service, so each run also asks `zpool
-status` at each end of each stretch, and a night where one was under way
-isn't published either. A GPU night whose gpu-usage service doesn't total
-the rest of the card isn't published.
+Chromium tree's daily sync, and anything added later) or the services
+that came and went in between, together, did; nor where sessions on crux
+used more than 10% of a core plus a second. A service starting or stopping
+isn't held against a night by itself (its use is in those that came and
+went). A pool's scrub, resilver or trim works in kernel threads, in no
+service, so each run also asks `zpool status` at each end of each stretch,
+and a night where one was under way isn't published either. Only the
+runners' use of the card is named: the rest of the card's use is tabled,
+not held against a night (the recorder's video scaling may use the shader
+cores too). A GPU night whose gpu-usage service doesn't total the rest of
+the card isn't published.
+
+crux skips its timed jobs (backups, the scrub and trim, Nix's garbage
+collection, the tree sync, the sandbox's clean-up) while the heartbeat is
+fresh (cprussin/dotfiles: `config/machines/crux/benchmark-quiet.nix`); one
+already under way, or a pool's scrub or trim, carries on, so the night
+waits, up to 3 hours, for them to end before its first boot.
 
 crux isn't only a CI machine. It also runs its owner's services, the
 busiest a camera recorder (Frigate: eight cameras decoded on the same

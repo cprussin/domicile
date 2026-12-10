@@ -607,15 +607,47 @@ def host_load():
     }
 
 
+# crux's always-on services, which serve its own network around the clock (a
+# camera recorder, home automation, photos, chat, DNS, the GPU sampler): they
+# run beside every desktop alike, so they aren't held to the summary's limit
+# on other work, only totaled (`alwaysOnCpuSeconds`) and tabled. Every other
+# service is held to it.
+ALWAYS_ON = re.compile(
+    r"^(frigate|go2rtc|podman-|zwave-js|home-assistant|immich|postgresql|redis|matrix-synapse|vaultwarden|nginx"
+    r"|coredns|inadyn|vsftpd|cups|mosquitto|syncthing|gpu-usage|systemd-journald|systemd-udevd|systemd-logind"
+    r"|systemd-networkd|systemd-resolved|systemd-timesyncd|dbus|nscd|sshd|nvidia-persistenced|zfs-zed|wireguard"
+    r"|acpid|cron|tailscaled)"
+)
+# The services named in the results: the runners and the Nix daemon, held to
+# the limit by name. crux's other services are its owner's business: one
+# over the limit is listed by a public kind, or as "another service".
+NAMED = re.compile(r"^(github-runner-domicile[a-z-]*\.service|nix-daemon\.service)$")
+KINDS = [
+    (re.compile(r"^borgbackup-job-"), "a backup"),
+    (re.compile(r"^zfs-snapshot-"), "a ZFS snapshot"),
+    (re.compile(r"^(zfs-scrub|zpool-trim)"), "a ZFS scrub or trim"),
+    (re.compile(r"^nix-(gc|optim)"), "Nix's garbage collection"),
+    (re.compile(r"^bootstrap-chromium-tree"), "the Chromium tree's sync"),
+    (re.compile(r"^domicile-sandbox"), "the CI sandbox's upkeep"),
+]
+
+
+def service_kind(unit):
+    return next((kind for pattern, kind in KINDS if pattern.search(unit)), "another service")
+
+
 def host_load_since(start):
     """The rest of crux's load since `start`. A unit that started, stopped
-    or restarted in between (its counter reset) is listed in `changed`: its
-    use in between is unknown."""
+    or restarted in between (its counter reset) is listed in `changed`, its
+    use counted with the services that came and went."""
     end = host_load()
     if start["epoch"] != end["epoch"]:
         raise RuntimeError("crux's gpu-usage service restarted during a measurement")
     units = {}
+    services = []
+    always_on = 0.0
     changed = []
+    present = 0.0
     for unit in sorted(set(start["units"]) | set(end["units"])):
         before, after = start["units"].get(unit), end["units"].get(unit)
         cpu_before = before["cpuUsec"] if before else None
@@ -623,12 +655,20 @@ def host_load_since(start):
         if cpu_before is None and cpu_after is None:
             continue
         if cpu_before is None or cpu_after is None or cpu_after < cpu_before:
-            changed.append(unit)
+            # Its use in the stretch is in comeAndGoneCpuSeconds.
+            changed.append(unit if NAMED.match(unit) else service_kind(unit))
             continue
-        units[unit] = {
-            "cpuSeconds": (cpu_after - cpu_before) / 1e6,
-            "smPercentSum": (after["smPercentSum"] if after else 0) - (before["smPercentSum"] if before else 0),
-        }
+        used = (cpu_after - cpu_before) / 1e6
+        present += used
+        if NAMED.match(unit):
+            units[unit] = {
+                "cpuSeconds": used,
+                "smPercentSum": (after["smPercentSum"] if after else 0) - (before["smPercentSum"] if before else 0),
+            }
+        elif ALWAYS_ON.match(unit):
+            always_on += used
+        elif used >= 0.05:
+            services.append({"kind": service_kind(unit), "cpuSeconds": used})
     return {
         # Any pool scrubbed, resilvered or trimmed at either end.
         "zfsBusy": sorted(set(start["zfsBusy"]) | set(end["zfsBusy"])),
@@ -644,9 +684,12 @@ def host_load_since(start):
             end["servicesCpuUsec"]
             - start["servicesCpuUsec"]
             - (end["ownCpuUsec"] - start["ownCpuUsec"])
-            - sum(round(used["cpuSeconds"] * 1e6) for used in units.values())
+            - round(present * 1e6)
         )
         / 1e6,
+        "alwaysOnCpuSeconds": always_on,
+        # Every other service with any use to speak of, by kind.
+        "services": services,
         "othersSmPercentSum": None
         if start["othersSmPercentSum"] is None or end["othersSmPercentSum"] is None
         else end["othersSmPercentSum"] - start["othersSmPercentSum"],
@@ -654,7 +697,9 @@ def host_load_since(start):
         if start["othersVideoPercentSum"] is None or end["othersVideoPercentSum"] is None
         else end["othersVideoPercentSum"] - start["othersVideoPercentSum"],
         "units": units,
-        "changed": changed,
+        # Services that started or stopped (not held against the night:
+        # their use is in comeAndGoneCpuSeconds), by kind.
+        "changed": sorted(changed),
     }
 
 

@@ -45,6 +45,11 @@ const rows = summarize(runs);
 // Whether these are results to publish rides with them, not only in the
 // markdown: a reader of the JSON alone sees it too.
 const reasons = unpublishable(rows, expected, desktops);
+// The overview trace measures nothing: summarizing it is a mistake, which
+// fails the job.
+if (rows.length > 0 && rows.every((row) => row.workload === "overview")) {
+  process.exitCode = 1;
+}
 writeFileSync(
   join(directory, "summary.json"),
   JSON.stringify(

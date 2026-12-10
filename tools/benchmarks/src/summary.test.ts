@@ -547,6 +547,7 @@ describe("Electron host warnings", () => {
         otherLoad: {
           steps: {},
           window: {
+            alwaysOnCpuSeconds: 5,
             changed: [],
             comeAndGoneCpuSeconds: 0,
             gpuSamples: 300,
@@ -555,6 +556,7 @@ describe("Electron host warnings", () => {
             othersVideoPercentSum: 3000,
             ownCpuSeconds: 10,
             seconds: 300,
+            services: [],
             units: {},
             userCpuSeconds: 0,
             zfsBusy: [],
@@ -625,6 +627,7 @@ describe("Electron host warnings", () => {
 
   test("calls other work on crux unpublishable, and tables the rest", () => {
     const load = (cpuSeconds: number, smPercentSum: number) => ({
+      alwaysOnCpuSeconds: 5,
       changed: [],
       comeAndGoneCpuSeconds: 0,
       gpuSamples: 300,
@@ -633,6 +636,7 @@ describe("Electron host warnings", () => {
       othersVideoPercentSum: 3000,
       ownCpuSeconds: 10,
       seconds: 300,
+      services: [] as { cpuSeconds: number; kind: string }[],
       units: {
         "github-runner-domicile-light.service": { cpuSeconds, smPercentSum },
       },
@@ -661,20 +665,14 @@ describe("Electron host warnings", () => {
             steps: {
               "launch slack": {
                 ...load(0, 5),
-                changed: ["nix-daemon.service"],
+                changed: ["a ZFS snapshot"],
               },
             },
             window: {
               ...load(30, 0),
+              alwaysOnCpuSeconds: 900,
               comeAndGoneCpuSeconds: 20,
-              units: {
-                ...load(30, 0).units,
-                "bootstrap-chromium-tree.service": {
-                  cpuSeconds: 100,
-                  smPercentSum: 0,
-                },
-                "frigate.service": { cpuSeconds: 900, smPercentSum: 50 },
-              },
+              services: [{ cpuSeconds: 100, kind: "the Chromium tree's sync" }],
               userCpuSeconds: 60,
               zfsBusy: ["scan: scrub in progress since Sun"],
             },
@@ -689,8 +687,20 @@ describe("Electron host warnings", () => {
       "run 1, launch slack: github-runner-domicile-light.service used the GPU",
     );
     expect(busy).toContain(
-      "run 1, launch slack: nix-daemon.service started or stopped",
+      "run 1, the window: sessions on crux used 60.00 s of CPU in 300.0 s",
     );
+    expect(busy).toContain(
+      "run 1, the window: services that came and went (a timer's job) used 20.00 s",
+    );
+    expect(busy).toContain(
+      "run 1, the window: the Chromium tree's sync used 100.00 s",
+    );
+    expect(busy).toContain(
+      "run 1, the window: a pool was busy (scan: scrub in progress since Sun)",
+    );
+    // A service that started or stopped is listed, not held against the
+    // night: its use is in the services that came and went.
+    expect(busy).not.toContain("started or stopped");
   });
 
   test("calls a run counted twice unpublishable", () => {

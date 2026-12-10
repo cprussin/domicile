@@ -73,6 +73,15 @@ if [ -n "${BENCH_RENDER_NODE:-}" ]; then
   gpu_env=(DISPLAY=none __GL_SHADER_DISK_CACHE=0 "QEMU_OPTS=-display egl-headless,rendernode=$BENCH_RENDER_NODE")
 fi
 
+# Where a run's log shows as it runs: the job's log, except on crux, where a
+# night's numbers stay unseen until it is released whole (its launch steps'
+# timestamps would show them); there only each run's outcome shows live.
+if [ -n "${BENCH_RENDER_NODE:-}" ]; then
+  exec {live}>/dev/null
+else
+  exec {live}>&2
+fi
+
 # A failed run is reported at the end, so the other runs still measure.
 failed=()
 for workload in "${workloads[@]}"; do
@@ -94,8 +103,12 @@ for workload in "${workloads[@]}"; do
     if ! env "${gpu_env[@]}" XDG_RUNTIME_DIR="$machines" BENCH_SLACK_LINK_FILE="$link" BENCH_WORKLOAD="$workload" BENCH_RUN="$run" \
       BENCH_RESULT="$out/$name.run.json" \
       "$driver/bin/nixos-test-driver" --output_directory "$out/$name" 2>&1 \
-      | mask | tee "$out/$name/log.txt" >&2; then
+      | mask | tee "$out/$name/log.txt" >&"$live"; then
       failed+=("$name")
+      # A failed run never counts, so its log may show live, for its cause.
+      if [ -n "${BENCH_RENDER_NODE:-}" ]; then
+        tail -n 200 "$out/$name/log.txt" >&2
+      fi
       # A driver that failed after writing its result (shutting the VM
       # down, say) leaves no result: a failed run never counts.
       rm -f "$out/$name.run.json"
