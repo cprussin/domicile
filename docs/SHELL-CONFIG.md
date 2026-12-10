@@ -137,13 +137,13 @@ An edit applies to the running desktop, and windows stay open:
 | `output.max_scale` | Re-advertised to clients |
 | `output.displays`, `output.profiles` | Displays rearranged |
 | `idle.blank_after_seconds`, `idle.lock_after_seconds`, `idle.ignore_pointer_motion` | Idle timer restarts. Dark screens relight |
-| `theme.mode` | Shell and windows repaint |
+| `theme.mode` | Shell and windows repaint. The browser gets the mode's own base colors and `cursor_theme`, if it has them |
 | `theme.accent_color`, `contrast`, `reduced_motion` | Shell and windows that read the settings portal follow |
 | `theme.cursor_theme`, `cursor_size` | The pointer on a tty is redrawn; windows that read the settings portal follow |
 | `theme.cursor_hide_after_ms`, `cursor_hide_when_typing` | The pointer is shown, and hides by the new settings |
 | `theme.font_name`, `monospace_font_name` | Windows that read the settings portal follow |
 | `theme.force_dark` | Those sites are drawn dark from their next load |
-| `theme.colors` | Sent to the browser; no shell paints from them yet. Tray icons are redrawn, as for an accent change |
+| `theme.colors` | Sent to the browser; no shell paints from them yet. Tray and notification icons are redrawn |
 | `theme.icon_theme` | Shell and windows that read the settings portal follow; tray icons redrawn and later notifications drawn in it; manganese on the next menu or launcher opening, and title bars when a new app id appears |
 | `spellcheck` | Text fields check spelling in the new languages, or stop |
 | `files.omit` | Launcher file index rebuilt |

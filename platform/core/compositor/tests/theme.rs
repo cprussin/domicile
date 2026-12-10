@@ -291,6 +291,42 @@ fn the_browser_draws_each_modes_pointer_when_the_theme_flips() {
         .expect("the light mode's pointer follows the toggle");
 }
 
+#[test]
+fn the_browser_gets_each_modes_base_colors_and_their_reloads() {
+    let compositor = Compositor::started_with(
+        r##"{
+  "output": { "displays": [{ "name": "left", "size": [1920, 1080] }] },
+  "theme": {
+    "colors": { "dark": { "background": "#000000" }, "light": { "background": "#fafaf0" } }
+  }
+}"##,
+    );
+    let background = |color: &str| Appearance {
+        background: Some(color.into()),
+        ..Appearance::default()
+    };
+    let mut chrome = compositor.chrome();
+    chrome
+        .wait_for(appearance(background("#000000")))
+        .expect("the handshake carries the dark mode's background");
+
+    chrome
+        .say(&ChromeMessage::SetTheme {
+            theme: Theme::Light,
+        })
+        .expect("the chrome socket takes a theme");
+
+    chrome
+        .wait_for(appearance(background("#fafaf0")))
+        .expect("the light mode's background follows the toggle");
+
+    compositor.reconfigure(ONE_DISPLAY);
+
+    chrome
+        .wait_for(appearance(Appearance::default()))
+        .expect("an edit that drops the base colors says so");
+}
+
 fn appearance(wanted: Appearance) -> impl Fn(&HostMessage) -> bool {
     move |message| *message == HostMessage::Appearance(wanted.clone())
 }
