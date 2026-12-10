@@ -227,20 +227,28 @@ jobs:
           set -euo pipefail
           beat="$DOMICILE_LOCK_NOTES/benchmark-night"
           # A night just before this one (queued behind it) left its beat:
-          # let it go stale (5 minutes) for two more minutes first, so its
-          # `hold` jobs and crux's camera and timer checks, each looking once
-          # a minute, see that night end.
+          # wait until it has been stale for two minutes, so crux's camera
+          # and timer checks, each looking once a minute, see that night end.
+          # Stale: 5 minutes after its last beat, or at once once marked
+          # ended (by its last step).
           if [ -f "$beat" ]; then
-            age=$(( $(date +%s) - $(stat -c %Y "$beat") ))
-            if [ "$age" -lt 420 ]; then
-              echo "the last night's beat is ${age}s old: waiting for it to go stale"
-              sleep $(( 420 - (age < 0 ? 0 : age) ))
+            read -r word ended <"$beat" || true
+            if [ "${word:-}" = ended ] && [[ "${ended:-}" =~ ^[0-9]+$ ]]; then
+              stale=$ended
+            else
+              stale=$(( $(stat -c %Y "$beat") + 300 ))
+            fi
+            wait=$(( stale + 120 - $(date +%s) ))
+            if [ "$wait" -gt 0 ]; then
+              echo "the last night ended moments ago: waiting ${wait}s for crux to see it end"
+              sleep $(( wait > 420 ? 420 : wait ))
             fi
           fi
           # A new file each night (crux's benchmark-quiet.nix bounds each
           # timer's skips by its own record, not this file's age).
           rm -f "$beat"
-          nohup bash -c 'while :; do touch "$1"; sleep 60; done' beat "$beat" >/dev/null 2>&1 &
+          # Holding this run's id: each `hold` job counts only its own night's.
+          nohup bash -c 'while :; do echo "$2" >"$1.new" && mv -f "$1.new" "$1"; sleep 60; done' beat "$beat" "$GITHUB_RUN_ID" >/dev/null 2>&1 &
           echo "$!" >"$RUNNER_TEMP/beat.pid"
 
       # Every `hold` job running, so no other job is on crux: one that was
@@ -397,7 +405,7 @@ jobs:
           path: results
 
       # The heartbeat stops at once, so the holds free crux's runners within
-      # 5 minutes rather than waiting on the runner's cleanup.
+      # a minute rather than waiting on the runner's cleanup.
       - name: Stop the heartbeat
         if: always()
         run: |
@@ -408,7 +416,11 @@ jobs:
             while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
             sleep 1
           fi
-          rm -f "$DOMICILE_LOCK_NOTES/benchmark-night"
+          # Not removed: marked ended, and dated 10 minutes back, so it is
+          # stale to crux's checks and the holds at once, and a night queued
+          # behind this one can tell how long ago it ended.
+          beat="$DOMICILE_LOCK_NOTES/benchmark-night"
+          echo "ended $(date +%s)" >"$beat.new" && touch -d "-10 minutes" "$beat.new" && mv -f "$beat.new" "$beat"
 
   # Occupy each of crux's other runners until `crux` ends, however it ends:
   # the second `crux` one, `crux-light` and both sandboxed `crux-pr` ones
@@ -452,7 +464,10 @@ jobs:
             while :; do
               # The person'"'"'s (the owner of /build/locks), dated in the last
               # 5 minutes and not in the future: never a pull request'"'"'s.
-              if [ -n "$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -user "$(stat -c %u /build/locks)" -mmin -5 ! -newermt "$(date -d "+1 minute" "+%F %T")" 2>/dev/null)" ]; then
+              # And this run'"'"'s: a night queued behind this one beats at the
+              # same path as soon as this one ends.
+              beat=$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -user "$(stat -c %u /build/locks)" -mmin -5 ! -newermt "$(date -d "+1 minute" "+%F %T")" 2>/dev/null | head -n 1)
+              if [ -n "$beat" ] && [ "$(head -c 40 "$beat" 2>/dev/null)" = "$GITHUB_RUN_ID" ]; then
                 seen=1
               elif [ -n "$seen" ]; then
                 exit 0
@@ -500,7 +515,10 @@ jobs:
             while :; do
               # The person'"'"'s (the owner of /build/locks), dated in the last
               # 5 minutes and not in the future: never a pull request'"'"'s.
-              if [ -n "$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -user "$(stat -c %u /build/locks)" -mmin -5 ! -newermt "$(date -d "+1 minute" "+%F %T")" 2>/dev/null)" ]; then
+              # And this run'"'"'s: a night queued behind this one beats at the
+              # same path as soon as this one ends.
+              beat=$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -user "$(stat -c %u /build/locks)" -mmin -5 ! -newermt "$(date -d "+1 minute" "+%F %T")" 2>/dev/null | head -n 1)
+              if [ -n "$beat" ] && [ "$(head -c 40 "$beat" 2>/dev/null)" = "$GITHUB_RUN_ID" ]; then
                 seen=1
               elif [ -n "$seen" ]; then
                 exit 0
@@ -548,7 +566,10 @@ jobs:
             while :; do
               # The person'"'"'s (the owner of /build/locks), dated in the last
               # 5 minutes and not in the future: never a pull request'"'"'s.
-              if [ -n "$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -user "$(stat -c %u /build/locks)" -mmin -5 ! -newermt "$(date -d "+1 minute" "+%F %T")" 2>/dev/null)" ]; then
+              # And this run'"'"'s: a night queued behind this one beats at the
+              # same path as soon as this one ends.
+              beat=$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -user "$(stat -c %u /build/locks)" -mmin -5 ! -newermt "$(date -d "+1 minute" "+%F %T")" 2>/dev/null | head -n 1)
+              if [ -n "$beat" ] && [ "$(head -c 40 "$beat" 2>/dev/null)" = "$GITHUB_RUN_ID" ]; then
                 seen=1
               elif [ -n "$seen" ]; then
                 exit 0
@@ -596,7 +617,10 @@ jobs:
             while :; do
               # The person'"'"'s (the owner of /build/locks), dated in the last
               # 5 minutes and not in the future: never a pull request'"'"'s.
-              if [ -n "$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -user "$(stat -c %u /build/locks)" -mmin -5 ! -newermt "$(date -d "+1 minute" "+%F %T")" 2>/dev/null)" ]; then
+              # And this run'"'"'s: a night queued behind this one beats at the
+              # same path as soon as this one ends.
+              beat=$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -user "$(stat -c %u /build/locks)" -mmin -5 ! -newermt "$(date -d "+1 minute" "+%F %T")" 2>/dev/null | head -n 1)
+              if [ -n "$beat" ] && [ "$(head -c 40 "$beat" 2>/dev/null)" = "$GITHUB_RUN_ID" ]; then
                 seen=1
               elif [ -n "$seen" ]; then
                 exit 0

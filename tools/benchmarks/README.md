@@ -727,10 +727,10 @@ still differs, and which way it leans:
   its median, scaled by the two pages' area ratio (the app whose page is
   smallest against the other's), would no longer be ahead. The cell is
   marked ≈†. A gap bigger than the page explains is still called, as is
-  one where the desktop with the smaller page came out behind, and only measures that grow with the area drawn (memory, CPU,
-  QEMU's host CPU, GPU memory and busy, frame rate and late frames) are
-  held to it: launch times, key lag, network traffic and installed size
-  aren't. And no gap under 1% of the
+  one where the desktop with the smaller page came out behind, and only measures of drawing, which grow with the area drawn (QEMU's host CPU,
+  GPU memory and busy, frame rate and late frames), are held to it: the
+  whole VM's memory and CPU, which a page's size hardly moves, launch
+  times, key lag, network traffic and installed size aren't. And no gap under 1% of the
   larger median is called, however steady the runs.
 - **Order and network**: on crux every desktop's first run comes before
   any desktop's second, and each round's order is a row of a Williams
@@ -901,8 +901,10 @@ running (a deploy or a hand started it again) isn't published. So a stray
 job can't keep the cameras off, crux stops them for at most 24 hours and
 not within 20 hours of their last start or of a boot: a night dispatched
 in that time waits for them, an hour, and fails (stop Frigate by hand to
-run it). A night queued behind another waits for the first one's
-heartbeat to go stale before it starts its own. The rest
+run it). The heartbeat holds its night's run id, so each `hold` job
+lets go when its own night ends, and the night's last step marks it ended;
+a night queued behind another waits two minutes past that before its own
+first beat, so crux's camera and timer checks see the first one end. The rest
 keep running through a night. Their steady load isn't gated: it is there for every
 desktop alike, by design, and the Williams order spreads its ups and
 downs over the desktops; the ranges hold what remains. Their bursts past
@@ -927,8 +929,9 @@ older than its `others` totals.
 desktop app in. A password sign-in from a fresh machine asks for an emailed
 code, so the cookie stands in for it. The cookie expires: when the run says
 it "isn't a signed-in session", sign in to the workspace in a browser and
-set the secret to its new `d` cookie. On failure it prints the page's title
-and saves a screenshot to `BENCH_SLACK_DEBUG`, never its HTML, which holds the
-session's tokens. In the workflow that is `slack-debug` in the checkout,
+set the secret to its new `d` cookie. On failure it prints the address it reached,
+without its query, and saves a screenshot to `BENCH_SLACK_DEBUG`, never its
+title, which can name the workspace, or its HTML, which holds the session's
+tokens. In the workflow that is `slack-debug` in the checkout,
 outside `results`, so it isn't uploaded: it is the sign-in page, which proves nothing about a
 desktop, and it shows the web session, not the desktop app's.

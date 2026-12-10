@@ -2449,6 +2449,9 @@ export const markdown = (
     harness?: (row: Row) => number | undefined,
     compare = true,
     apart: Apart = undefined,
+    // Only drawing grows with a page's area: whole-VM memory and CPU hardly
+    // do, so a smaller page excuses no gap there.
+    areaScaled = false,
   ) =>
     table(
       rows,
@@ -2462,7 +2465,7 @@ export const markdown = (
       compare,
       false,
       apart,
-      true,
+      areaScaled,
     );
   const tally: Tally = {
     byDesignDiffered: 0,
@@ -2529,6 +2532,11 @@ export const markdown = (
             "GPU memory (read on the host)",
             (row) => row.host?.gpuMib,
             " MiB",
+            undefined,
+            undefined,
+            true,
+            undefined,
+            true,
           ),
           tabled(
             "QEMU's CPU on the host (% of one core)",
@@ -2538,6 +2546,7 @@ export const markdown = (
             (row) => row.harness?.cpuPercent,
             true,
             "virgl",
+            true,
           ),
         ]
       : []),

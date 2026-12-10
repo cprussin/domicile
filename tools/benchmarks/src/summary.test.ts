@@ -398,21 +398,24 @@ describe("against Domicile", () => {
     expect(table).toContain("| sway | 7 MiB (7–11) ≈ |");
   });
 
+  // GPU busy: a drawing measure, which grows with the page's area.
+  const sized = (desktop: string, busy: readonly number[], width: number) =>
+    runs(desktop, [4096, 4096, 4096, 4096, 4096]).map((r, index) => ({
+      ...r,
+      measures: { gpuBusyPercent: busy[index] ?? 0 },
+      viewports: { browser: [width, 1000] as [number, number] },
+    }));
+
   test("marks a difference where Domicile's page was smaller", () => {
-    const sized = (desktop: string, kibs: readonly number[], width: number) =>
-      runs(desktop, kibs).map((r) => ({
-        ...r,
-        viewports: { browser: [width, 1000] as [number, number] },
-      }));
     const table = markdown(
       summarize([
-        // 10% less page; 11 MiB scaled to the other's area is 12.2 MiB,
-        // no longer ahead of 12.
-        ...sized("domicile", [11_264, 11_264, 11_264, 11_264, 11_264], 900),
-        ...sized("gnome", [12_288, 12_288, 12_288, 12_288, 12_288], 1000),
+        // 10% less page; 11% scaled to the other's area is 12.2%, no
+        // longer ahead of 12.
+        ...sized("domicile", [11, 11, 11, 11, 11], 900),
+        ...sized("gnome", [12, 12, 12, 12, 12], 1000),
       ]),
     );
-    expect(table).toContain("| gnome | 12 MiB (12–12) ≈† |");
+    expect(table).toContain("| gnome | 12% (12–12) ≈† |");
     expect(table).toContain(
       "†: the ranges differ, but the desktop that came out ahead had a smaller page",
     );
@@ -420,18 +423,31 @@ describe("against Domicile", () => {
   });
 
   test("calls a gap bigger than the smaller page explains", () => {
-    const sized = (desktop: string, kibs: readonly number[], width: number) =>
-      runs(desktop, kibs).map((r) => ({
-        ...r,
-        viewports: { browser: [width, 1000] as [number, number] },
-      }));
     const table = markdown(
       summarize([
-        ...sized("domicile", [4096, 5120, 6144, 5120, 5120], 900),
-        ...sized("gnome", [12_288, 13_312, 12_288, 12_288, 12_288], 1000),
+        ...sized("domicile", [4, 5, 6, 5, 5], 900),
+        ...sized("gnome", [12, 13, 12, 12, 12], 1000),
       ]),
     );
-    expect(table).toContain("| gnome | 12 MiB (12–13) ≠ |");
+    expect(table).toContain("| gnome | 12% (12–13) ≠ |");
+  });
+
+  test("excuses no whole-VM memory gap by a smaller page", () => {
+    const table = markdown(
+      summarize([
+        ...runs("domicile", [11_264, 11_264, 11_264, 11_264, 11_264]).map(
+          (r) => ({
+            ...r,
+            viewports: { browser: [900, 1000] as [number, number] },
+          }),
+        ),
+        ...runs("gnome", [12_288, 12_288, 12_288, 12_288, 12_288]).map((r) => ({
+          ...r,
+          viewports: { browser: [1000, 1000] as [number, number] },
+        })),
+      ]),
+    );
+    expect(table).toContain("| gnome | 12 MiB (12–12) ≠ |");
   });
 
   test("counts drawing on the card apart, as virgl leans", () => {
@@ -453,18 +469,13 @@ describe("against Domicile", () => {
   });
 
   test("still calls a loss by the desktop with the smaller page", () => {
-    const sized = (desktop: string, kibs: readonly number[], width: number) =>
-      runs(desktop, kibs).map((r) => ({
-        ...r,
-        viewports: { browser: [width, 1000] as [number, number] },
-      }));
     const table = markdown(
       summarize([
-        ...sized("domicile", [12_288, 13_312, 12_288, 12_288, 12_288], 900),
-        ...sized("gnome", [4096, 5120, 6144, 5120, 5120], 1000),
+        ...sized("domicile", [12, 13, 12, 12, 12], 900),
+        ...sized("gnome", [4, 5, 6, 5, 5], 1000),
       ]),
     );
-    expect(table).toContain("| gnome | 5 MiB (4–6) ≠ |");
+    expect(table).toContain("| gnome | 5% (4–6) ≠ |");
   });
 
   test("calls no memory difference within the harness's own", () => {

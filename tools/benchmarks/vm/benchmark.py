@@ -189,13 +189,17 @@ WORKSPACE = os.environ.get("BENCH_SLACK_WORKSPACE") or "\0"
 def masked(text):
     """`text` with the Slack workspace's name masked: its subdomain, and the
     display name in a Slack window's title ("<channel> - <name> - Slack");
-    any Slack token (`xoxc-…`, `xoxd-…`) a page logged; and the team and
-    channel IDs in a Slack client address, which name the workspace too."""
+    any Slack token (`xoxc-…`, `xoxd-…`) a page logged; and Slack's team,
+    user and channel IDs, which name the workspace too."""
     text = re.sub(r"app\.slack\.com/client/[^\s\"':]*", "app.slack.com/client/…", text)
     # The sign-in link whole: `slack://<team ID>/magic-login/<token>`.
     text = re.sub(r"slack://[^\s\"']*", "slack://masked", text)
     text = re.sub(r" - [^\"\n]*? - Slack", " - … - Slack", text)
     text = re.sub(r"xox[a-z]-[^\s\"']+", "xox…", text)
+    # Team, user, channel and other Slack IDs anywhere else (a warning's
+    # "(T0…)", a cache path): a capital, then 8 or more capitals and
+    # digits, a digit among them.
+    text = re.sub(r"\b[TUCDGWEB](?=[A-Z0-9]*[0-9])[A-Z0-9]{8,}\b", "ID…", text)
     return re.sub(re.escape(WORKSPACE), "…", text, flags=re.I)
 
 
@@ -566,9 +570,6 @@ def host_load():
     # Every counter below in one tight pass, nothing slow between them: a
     # gap at one end and not the other would move CPU between them.
     own = own_unit()
-    own_usec = cgroup_usec(own)
-    if own_usec is None:
-        raise RuntimeError(f"no {CGROUPS}/{own}/cpu.stat")
     usage, _ = gpu_usage()
     # The units' own counters next, right beside the slices' totals.
     # Every system service, not only the runners: crux's own timers (its
@@ -595,8 +596,14 @@ def host_load():
         user_usec = next(int(line.split()[1]) for line in file if line.startswith("usage_usec "))
     # Every system service's together, those that came and went included
     # (a parent cgroup keeps a removed child's use).
+    # This runner's (QEMU's) right beside the services' total it is part
+    # of: its use between two reads would count as a service that came
+    # and went.
+    own_usec = cgroup_usec(own)
     with open(f"{CGROUPS}/cpu.stat") as file:
         services_usec = next(int(line.split()[1]) for line in file if line.startswith("usage_usec "))
+    if own_usec is None:
+        raise RuntimeError(f"no {CGROUPS}/{own}/cpu.stat")
     # Containers (crux's home automation), outside system.slice: counted
     # with the always-on services.
     try:
