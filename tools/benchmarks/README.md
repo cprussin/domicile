@@ -893,8 +893,12 @@ scrub or trim under way when the night is dispatched fails it at once.
 crux isn't only a CI machine. It also runs its owner's services, the
 busiest a camera recorder (Frigate: eight cameras decoded on the same
 NVIDIA card's video decoders, which share its memory, clocks and power with
-virgl, motion found and recorded on its CPU), and those keep running
-through a night. Their steady load isn't gated: it is there for every
+virgl, motion found and recorded on its CPU). The recorder stops for a
+night: within a minute of the heartbeat crux stops it, and starts it again
+once the heartbeat goes stale (`benchmark-quiet.nix`). The night waits for
+it to stop with its timed jobs, and a stretch that starts or ends with it
+running (a deploy or a hand started it again) isn't published. The rest
+keep running through a night. Their steady load isn't gated: it is there for every
 desktop alike, by design, and the Williams order spreads its ups and
 downs over the desktops; the ranges hold what remains. Their bursts past
 the night's median are gated, as above. crux's own kernel work outside

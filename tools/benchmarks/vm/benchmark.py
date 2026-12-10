@@ -606,6 +606,9 @@ def host_load():
         machines_usec = 0
     return {
         "zfsBusy": zfs_busy,
+        # crux stops its cameras for a night (dotfiles: benchmark-quiet.nix);
+        # one running means a deploy or a hand started them again.
+        "camerasRunning": os.path.isdir("/sys/fs/cgroup/system.slice/frigate.service"),
         "epoch": usage["epoch"],
         "samples": usage["samples"],
         "hostBusySeconds": busy / os.sysconf("SC_CLK_TCK"),
@@ -694,6 +697,7 @@ def host_load_since(start):
     return {
         # Any pool scrubbed, resilvered or trimmed at either end.
         "zfsBusy": sorted(set(start["zfsBusy"]) | set(end["zfsBusy"])),
+        "camerasRunning": start["camerasRunning"] or end["camerasRunning"],
         "seconds": end["seconds"] - start["seconds"],
         "gpuSamples": end["samples"] - start["samples"],
         "hostBusySeconds": end["hostBusySeconds"] - start["hostBusySeconds"],

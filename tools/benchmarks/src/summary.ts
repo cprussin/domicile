@@ -30,6 +30,9 @@ const sampleSchema = z.object({
 const loadSchema = z.object({
   /** crux's always-on services' CPU, together. */
   alwaysOnCpuSeconds: z.number(),
+  /** Whether crux's cameras ran at the stretch's start or end: a night
+   * stops them. */
+  camerasRunning: z.boolean(),
   /** Services that started, stopped or restarted in the stretch, by kind:
    * listed, not held against the night (their use is in
    * comeAndGoneCpuSeconds). */
@@ -1161,6 +1164,17 @@ type Tally = {
 /** Which count a table's cells go in. */
 type Apart = "byDesign" | "virgl" | undefined;
 
+/** What the headline says of the cells counted apart from the rest. */
+const apartCounts = (tally: Tally): string =>
+  [
+    tally.virglMade > 0
+      ? ` Nor: ${String(tally.virglDiffered)} of ${String(tally.virglMade)} cells of drawing on the card (frame rate, late frames, GPU busy, QEMU's CPU on the host) differ, measures where virgl leans toward Domicile: ${VIRGL_LEAN}`
+      : "",
+    tally.smallerMarked > 0
+      ? ` ${String(tally.smallerMarked)} cells' ranges differ but the smaller page may explain the gap (≈†): neither called nor counted as differing.`
+      : "",
+  ].join("");
+
 /** A measure's count, from its flags. */
 const apartOf = (byDesign?: true, virgl?: true): Apart => {
   if (byDesign === true) {
@@ -1859,6 +1873,11 @@ const otherLoad = (run: Run, night: Baseline): string[] =>
               `run ${String(run.run)}, ${stretch}: a session on crux used the card (${String(load.sessionsSmPercentSum)}% busy summed over ${String(load.gpuSamples)} samples)`,
             ]
           : []),
+        ...(load.camerasRunning
+          ? [
+              `run ${String(run.run)}, ${stretch}: crux's cameras were running (a night stops them)`,
+            ]
+          : []),
         ...load.zfsBusy.map(
           (line) =>
             `run ${String(run.run)}, ${stretch}: a pool was busy (${line})`,
@@ -2527,7 +2546,7 @@ export const markdown = (
   return [
     "Each cell is the median run, then the lowest and highest run. ≠: the cell differs from Domicile's in the same workload by more than chance and noise: 5 runs or more each, ranges that don't meet, medians further apart than the wider range (in tables of the whole VM, the wider range plus the two desktops' difference in the harness's own cost) and by more than 1% of the larger. ≈: no difference called, whichever median is lower.",
     ...chance(rows, expected, desktops),
-    `${String(tally.differed)} of ${String(tally.made)} cells compared with Domicile's differ (≠). ${Math.min(...rows.map((row) => row.runs)) < ENOUGH_RUNS ? `With fewer than ${String(ENOUGH_RUNS)} runs, none can be called.` : `Alike desktops' ranges would miss each other in about ${(tally.made * chanceOfGap(Math.min(...rows.map((row) => row.runs)))).toFixed(1)} cells by chance alone at these run counts, before the noise rule: a single ≠ is weak evidence, a pattern across workloads strong.`}${tally.byDesignMade > 0 ? ` Not counted there: ${String(tally.byDesignDiffered)} of ${String(tally.byDesignMade)} launch and key lag cells differ, measures that lean toward Domicile by design (its engine is already running; it reads the keyboard itself), as their notes say.` : ""}${tally.virglMade > 0 ? ` Nor: ${String(tally.virglDiffered)} of ${String(tally.virglMade)} cells of drawing on the card (frame rate, late frames, GPU busy, QEMU's CPU on the host) differ, measures where virgl leans toward Domicile: ${VIRGL_LEAN}` : ""}${tally.smallerMarked > 0 ? ` ${String(tally.smallerMarked)} cells' ranges differ but the smaller page may explain the gap (≈†): neither called nor counted as differing.` : ""}`,
+    `${String(tally.differed)} of ${String(tally.made)} cells compared with Domicile's differ (≠). ${Math.min(...rows.map((row) => row.runs)) < ENOUGH_RUNS ? `With fewer than ${String(ENOUGH_RUNS)} runs, none can be called.` : `Alike desktops' ranges would miss each other in about ${(tally.made * chanceOfGap(Math.min(...rows.map((row) => row.runs)))).toFixed(1)} cells by chance alone at these run counts, before the noise rule: a single ≠ is weak evidence, a pattern across workloads strong.`}${tally.byDesignMade > 0 ? ` Not counted there: ${String(tally.byDesignDiffered)} of ${String(tally.byDesignMade)} launch and key lag cells differ, measures that lean toward Domicile by design (its engine is already running; it reads the keyboard itself), as their notes say.` : ""}${apartCounts(tally)}`,
     ...harnessCost(rows),
     ...restOfHost(rows),
     ...hostWarnings(rows),

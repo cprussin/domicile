@@ -602,6 +602,7 @@ describe("Electron host warnings", () => {
           steps: {},
           window: {
             alwaysOnCpuSeconds: 5,
+            camerasRunning: false,
             changed: [],
             comeAndGoneCpuSeconds: 0,
             gpuSamples: 300,
@@ -688,6 +689,7 @@ describe("Electron host warnings", () => {
   test("calls other work on crux unpublishable, and tables the rest", () => {
     const load = (cpuSeconds: number, smPercentSum: number) => ({
       alwaysOnCpuSeconds: 5,
+      camerasRunning: false,
       changed: [],
       comeAndGoneCpuSeconds: 0,
       gpuSamples: 300,
@@ -732,6 +734,7 @@ describe("Electron host warnings", () => {
             window: {
               ...load(30, 0),
               alwaysOnCpuSeconds: 900,
+              camerasRunning: true,
               comeAndGoneCpuSeconds: 20,
               otherServicesCpuSeconds: 100,
               services: [{ cpuSeconds: 100, kind: "the Chromium tree's sync" }],
@@ -760,6 +763,9 @@ describe("Electron host warnings", () => {
     expect(busy).toContain(
       "run 1, the window: a pool was busy (scan: scrub in progress since Sun)",
     );
+    expect(busy).toContain(
+      "run 1, the window: crux's cameras were running (a night stops them)",
+    );
     // A service that started or stopped is listed, not held against the
     // night: its use is in the services that came and went.
     expect(busy).not.toContain("started or stopped");
@@ -768,6 +774,7 @@ describe("Electron host warnings", () => {
   test("calls a burst of crux's always-on services, or many small services, unpublishable", () => {
     const window = (alwaysOnCpuSeconds: number, services: number[]) => ({
       alwaysOnCpuSeconds,
+      camerasRunning: false,
       changed: [],
       comeAndGoneCpuSeconds: 0,
       gpuSamples: 300,
@@ -808,6 +815,7 @@ describe("Electron host warnings", () => {
   test("holds the Nix daemon, other services and those that came and went to one limit together", () => {
     const window = {
       alwaysOnCpuSeconds: 5,
+      camerasRunning: false,
       changed: [],
       comeAndGoneCpuSeconds: 3,
       gpuSamples: 300,
@@ -840,6 +848,7 @@ describe("Electron host warnings", () => {
   test("calls a burst on the rest of the card unpublishable", () => {
     const window = (othersSmPercentSum: number) => ({
       alwaysOnCpuSeconds: 5,
+      camerasRunning: false,
       changed: [],
       comeAndGoneCpuSeconds: 0,
       gpuSamples: 300,
@@ -908,6 +917,7 @@ describe("Electron host warnings", () => {
   test("calls a session on crux's card unpublishable", () => {
     const window = {
       alwaysOnCpuSeconds: 5,
+      camerasRunning: false,
       changed: [],
       comeAndGoneCpuSeconds: 0,
       gpuSamples: 300,
