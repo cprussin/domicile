@@ -68,10 +68,10 @@ export const insertTextArgv = (
  * A speech recognizer the user configures; manganese ships none. `stop` gives
  * what was said and `cancel` drops it.
  */
-export type DictationRecognizer<E> = {
-  start: () => Promise<Result<void, E>>;
+export type DictationRecognizer<E extends NonNullable<unknown>> = {
+  start: () => Promise<Result<"started", E>>;
   stop: () => Promise<Result<string, E>>;
-  cancel: () => Promise<Result<void, E>>;
+  cancel: () => Promise<Result<"canceled", E>>;
 };
 
 /** What a dictation is doing, for an indicator to show. */
@@ -79,6 +79,16 @@ export enum DictationPhase {
   Idle,
   Listening,
   Transcribing,
+}
+
+/** How a press of the chord went. */
+export enum DictationStart {
+  /** The recognizer is listening. */
+  Started,
+  /** A dictation was already running, so the press started nothing. */
+  Busy,
+  /** No browser window had the keyboard to take the text. */
+  NoDestination,
 }
 
 /** How a dictation ended. */
@@ -99,7 +109,7 @@ export const DictationEnd = {
    * nowhere and the caller still has it.
    */
   Kept: (text: string) => ({ kind: DictationEndKind.Kept as const, text }),
-  /** No dictation was running, or nothing was said. */
+  /** No dictation was running, it was canceled, or nothing was said. */
   Nothing: () => ({ kind: DictationEndKind.Nothing as const }),
 };
 
@@ -108,7 +118,7 @@ export type DictationEnd = ReturnType<
 >;
 
 /** What a dictation runs on. */
-export type DictationParts<E> = {
+export type DictationParts<E extends NonNullable<unknown>> = {
   recognizer: DictationRecognizer<E>;
   /**
    * The browser window that has the keyboard, `undefined` when none does or
@@ -119,30 +129,47 @@ export type DictationParts<E> = {
   insert: (
     destination: DictationDestination,
     text: string,
-  ) => Promise<Result<void, E>>;
+  ) => Promise<Result<"inserted", E>>;
   onPhase: (phase: DictationPhase) => void;
 };
 
 /** The chord's press and release, and a cancel for a dictation running. */
-export type Dictation<E> = {
-  /** Starts listening. `Ok(false)` when nothing started. */
-  press: () => Promise<Result<boolean, E>>;
+export type Dictation<E extends NonNullable<unknown>> = {
+  press: () => Promise<Result<DictationStart, E>>;
   release: () => Promise<Result<DictationEnd, E>>;
-  cancel: () => Promise<Result<void, E>>;
+  /**
+   * Ends the dictation running without inserting anything. Before the
+   * release it cancels the recognizer; between the release and the text it
+   * drops the text when it comes.
+   */
+  cancel: () => Promise<Result<"canceled", E>>;
 };
 
 /** A dictation between its press and its release or cancel. */
-type Session<E> = {
+type Session<E extends NonNullable<unknown>> = {
   destination: DictationDestination;
-  started: Promise<Result<void, E>>;
+  started: Promise<Result<"started", E>>;
+};
+
+/** A dictation between its release and its text going in. */
+type Ending = {
+  canceled: boolean;
+  destination: DictationDestination;
 };
 
 /**
  * Dictation over `parts`. The destination is frozen at the press and checked
  * again before the text goes in.
  */
-export const createDictation = <E>(parts: DictationParts<E>): Dictation<E> => {
-  const state: { phase: DictationPhase; session: Session<E> | undefined } = {
+export const createDictation = <E extends NonNullable<unknown>>(
+  parts: DictationParts<E>,
+): Dictation<E> => {
+  const state: {
+    ending: Ending | undefined;
+    phase: DictationPhase;
+    session: Session<E> | undefined;
+  } = {
+    ending: undefined,
     phase: DictationPhase.Idle,
     session: undefined,
   };
@@ -151,23 +178,29 @@ export const createDictation = <E>(parts: DictationParts<E>): Dictation<E> => {
     parts.onPhase(phase);
   };
   return {
-    cancel: async (): Promise<Result<void, E>> => {
-      const { session } = state;
-      if (session === undefined) {
-        return Ok<void, E>(undefined);
-      } else {
+    cancel: async (): Promise<Result<"canceled", E>> => {
+      const { ending, session } = state;
+      if (session !== undefined) {
         state.session = undefined;
         const canceled = await (await session.started).andThenAsync(() =>
           parts.recognizer.cancel(),
         );
         enter(DictationPhase.Idle);
         return canceled;
+      } else if (ending !== undefined) {
+        // The release has asked for the text; it is dropped when it comes.
+        ending.canceled = true;
+        return Ok<"canceled", E>("canceled");
+      } else {
+        return Ok<"canceled", E>("canceled");
       }
     },
-    press: async (): Promise<Result<boolean, E>> => {
+    press: async (): Promise<Result<DictationStart, E>> => {
       const destination = parts.focused();
-      if (state.phase !== DictationPhase.Idle || destination === undefined) {
-        return Ok<boolean, E>(false);
+      if (state.phase !== DictationPhase.Idle) {
+        return Ok<DictationStart, E>(DictationStart.Busy);
+      } else if (destination === undefined) {
+        return Ok<DictationStart, E>(DictationStart.NoDestination);
       } else {
         const session = { destination, started: parts.recognizer.start() };
         state.session = session;
@@ -179,7 +212,7 @@ export const createDictation = <E>(parts: DictationParts<E>): Dictation<E> => {
           state.session = undefined;
           enter(DictationPhase.Idle);
         }
-        return started.map(() => true);
+        return started.map((): DictationStart => DictationStart.Started);
       }
     },
     release: async (): Promise<Result<DictationEnd, E>> => {
@@ -187,14 +220,20 @@ export const createDictation = <E>(parts: DictationParts<E>): Dictation<E> => {
       if (session === undefined) {
         return Ok<DictationEnd, E>(DictationEnd.Nothing());
       } else {
+        const ending: Ending = {
+          canceled: false,
+          destination: session.destination,
+        };
         state.session = undefined;
+        state.ending = ending;
         enter(DictationPhase.Transcribing);
         const said = await (await session.started).andThenAsync(() =>
           parts.recognizer.stop(),
         );
         const end = await said.andThenAsync((text) =>
-          settle(parts, session.destination, text),
+          settle(parts, ending, text),
         );
+        state.ending = undefined;
         enter(DictationPhase.Idle);
         return end;
       }
@@ -202,13 +241,17 @@ export const createDictation = <E>(parts: DictationParts<E>): Dictation<E> => {
   };
 };
 
-/** Puts `text` into `destination` if it still has the keyboard. */
-const settle = async <E>(
+/**
+ * Puts what was said, trimmed, into the destination if it still has the
+ * keyboard and no cancel came first.
+ */
+const settle = async <E extends NonNullable<unknown>>(
   { focused, insert }: Pick<DictationParts<E>, "focused" | "insert">,
-  destination: DictationDestination,
-  text: string,
+  { canceled, destination }: Ending,
+  said: string,
 ): Promise<Result<DictationEnd, E>> => {
-  if (text.trim() === "") {
+  const text = said.trim();
+  if (canceled || text === "") {
     return Ok<DictationEnd, E>(DictationEnd.Nothing());
   } else if (sameDestination(destination, focused())) {
     return (await insert(destination, text)).map(
