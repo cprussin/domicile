@@ -553,7 +553,8 @@ screen-record`, the Screen Record launcher entry and the SDK's
   The `screen_record` system call asks for it with `monitor`, and leaves the
   sound out with `silent: true` and stops after `seconds`. Without `monitor`
   the picker chooses, and `silent` and `seconds` are ignored.
-  `domicile screen-record` cannot name one yet.
+  `domicile screen-record --display <name> --no-sound --seconds <n>` sends
+  them.
 - **The toolbar is left out of the recording.** `<PortalDialogs />` draws a
   floating toolbar for it: the time, pause or resume, stop and discard. It
   calls the SDK's `hideFromCaptures`, which makes it an Element Capture

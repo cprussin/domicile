@@ -87,14 +87,21 @@ pub fn screenshot(
 
 /// Tells the compositor at `socket` to record the screen, and waits until the
 /// user stops the recording, however long that takes. `None` when the user
-/// dismissed the picker or discarded the recording.
-pub fn screen_record(socket: &Path) -> Result<Option<PathBuf>, CompositorError> {
+/// dismissed the picker or discarded the recording. With `monitor`, that
+/// monitor is recorded with no picker, without its sound when `silent`, for
+/// at most `seconds`.
+pub fn screen_record(
+    socket: &Path,
+    monitor: Option<String>,
+    silent: bool,
+    seconds: Option<u32>,
+) -> Result<Option<PathBuf>, CompositorError> {
     let answer = called(
         socket,
         SystemRequest::ScreenRecord {
-            monitor: None,
-            silent: false,
-            seconds: None,
+            monitor,
+            silent,
+            seconds,
         },
         None,
     )?;

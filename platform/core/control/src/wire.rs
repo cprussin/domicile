@@ -102,8 +102,17 @@ pub enum Request {
     /// `SystemRequest::Screenshot` for where the interactive one is saved.
     Screenshot { file: Option<PathBuf> },
     /// Record the screen: the shell's picker, then until the user stops the
-    /// recording. See `SystemRequest::ScreenRecord`.
-    ScreenRecord,
+    /// recording. With `monitor`, that monitor with no picker, without its
+    /// sound when `silent`, for at most `seconds`. See
+    /// `SystemRequest::ScreenRecord`.
+    ScreenRecord {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        monitor: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        silent: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seconds: Option<u32>,
+    },
     /// Send this command to the shell, as a `send-shell` keybinding would,
     /// for agent session `agent` if given. See `SystemRequest::SendShell`.
     SendShell {

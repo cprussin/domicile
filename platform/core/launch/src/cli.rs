@@ -249,6 +249,12 @@ pub enum CliError {
     #[error("--seconds takes a whole number of seconds, and was given {said}.")]
     NotSeconds { said: String },
     #[error(
+        "screen-record --no-sound and --seconds record a monitor named with \
+         --display, which takes a name `domicile list-displays` prints:\n\n    \
+         domicile screen-record --display DP-1 --no-sound --seconds 30\n"
+    )]
+    NoDisplayToRecord,
+    #[error(
         "--category takes a trace category, and was given nothing:\n\n    \
          domicile trace --category disabled-by-default-devtools.timeline.invalidationTracking style.pftrace\n"
     )]
@@ -1090,6 +1096,46 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
                     Ok(Invocation::InhibitIdle { command })
                 }
             }
+            Verb::Recording => {
+                let mut monitor = None;
+                let mut silent = false;
+                let mut seconds = None;
+                loop {
+                    match args.peek().map(String::as_str) {
+                        Some("--display") => {
+                            args.next();
+                            match args.next() {
+                                Some(name) if !name.is_empty() => monitor = Some(name),
+                                _ => return Err(CliError::NoDisplayToRecord),
+                            }
+                        }
+                        Some("--no-sound") => {
+                            args.next();
+                            silent = true;
+                        }
+                        Some("--seconds") => {
+                            args.next();
+                            let said = args.next().unwrap_or_else(|| "nothing".to_string());
+                            seconds =
+                                Some(said.parse().map_err(|_| CliError::NotSeconds { said })?);
+                        }
+                        _ => break,
+                    }
+                }
+                match args.next() {
+                    Some(extra) => Err(CliError::Extra { extra, verb: first }),
+                    None if monitor.is_none() && (silent || seconds.is_some()) => {
+                        Err(CliError::NoDisplayToRecord)
+                    }
+                    None => Ok(Invocation::Ask {
+                        request: Request::ScreenRecord {
+                            monitor,
+                            silent,
+                            seconds,
+                        },
+                    }),
+                }
+            }
             Verb::Tracing => {
                 let mut seconds = 20;
                 let mut categories = Vec::new();
@@ -1324,6 +1370,9 @@ enum Verb {
     Uninstalling,
     /// `screenshot`, which takes a file or nothing.
     Capturing,
+    /// `screen-record`, which takes `--display`, `--no-sound` and
+    /// `--seconds`.
+    Recording,
     /// `send-shell`, which takes one or more words.
     Sending,
     /// `check-config`, which takes a config file.
@@ -1548,7 +1597,7 @@ fn verb(word: &str) -> Option<Verb> {
         "install-app" => Some(Verb::Installing),
         "uninstall-app" => Some(Verb::Uninstalling),
         "screenshot" => Some(Verb::Capturing),
-        "screen-record" => Some(Verb::Asking(Request::ScreenRecord)),
+        "screen-record" => Some(Verb::Recording),
         "send-shell" => Some(Verb::Sending),
         "check-config" => Some(Verb::Checking),
         "disable-while-typing" => Some(Verb::Switching),

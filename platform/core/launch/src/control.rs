@@ -98,7 +98,10 @@ pub type Screenshot<'a> = &'a dyn Fn(Option<&Path>) -> Result<Shot, String>;
 ///
 /// [`crate::compositor_socket::screen_record`] in a desktop; a closure in
 /// tests.
-pub type ScreenRecord<'a> = &'a dyn Fn() -> Result<Option<PathBuf>, String>;
+/// It is given the monitor to record with no picker, if any, whether to
+/// leave its sound out, and how many seconds it may record.
+pub type ScreenRecord<'a> =
+    &'a dyn Fn(Option<String>, bool, Option<u32>) -> Result<Option<PathBuf>, String>;
 
 /// Tells the compositor to send the shell a command, for an agent session if
 /// given.
@@ -580,7 +583,11 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
             Ok(Shot::Canceled) => Response::Canceled,
             Err(why) => Response::Refused { why },
         }),
-        Ok(Request::ScreenRecord) => to_line(&match (desktop.record)() {
+        Ok(Request::ScreenRecord {
+            monitor,
+            silent,
+            seconds,
+        }) => to_line(&match (desktop.record)(monitor, silent, seconds) {
             Ok(Some(file)) => Response::Captured { file },
             Ok(None) => Response::Canceled,
             Err(why) => Response::Refused { why },

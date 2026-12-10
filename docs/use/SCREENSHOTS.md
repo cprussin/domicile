@@ -25,6 +25,9 @@ a monitor, a window or an area, and it records, with its sound.
 - A small toolbar pauses, resumes, stops or discards it. The toolbar is left
   out of the recording.
 - The video is saved in `Videos/Screen recordings`.
+- From a terminal, `domicile screen-record --display DP-1 --no-sound
+  --seconds 30` records that monitor without the picker, without its sound,
+  for 30 seconds. `domicile list-displays` names your monitors.
 
 ## Sharing your screen
 

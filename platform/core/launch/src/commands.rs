@@ -798,15 +798,30 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "screen-record",
         group: Group::Capture,
-        takes: "",
+        takes: "[--display <name> [--no-sound] [--seconds <n>]]",
         summary: "Record the screen",
         forms: &[],
         about: &[
             "Opens the shell's screen cast picker and records what is picked, with \
              its sound, until the toolbar's Stop. Prints where the video went.",
+            "With --display, records that monitor without the picker, until Stop \
+             or --seconds.",
         ],
-        sections: &[],
-        examples: &[],
+        sections: &[Section {
+            title: "Options",
+            entries: &[
+                (
+                    "--display <name>",
+                    "Record this monitor, as `domicile list-displays` names it, without the picker",
+                ),
+                ("--no-sound", "Leave the monitor's sound out"),
+                (
+                    "--seconds <n>",
+                    "Stop once it has recorded `<n>` seconds, pauses left out",
+                ),
+            ],
+        }],
+        examples: &["domicile screen-record --display DP-1 --no-sound --seconds 30"],
         see_also: &["screenshot"],
     },
     Command {

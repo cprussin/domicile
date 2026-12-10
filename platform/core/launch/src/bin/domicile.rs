@@ -1151,7 +1151,7 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
         // dies hangs up, which ends the wait.
         Request::Screenshot { file: None } => None,
         // The user stops it, however long that takes.
-        Request::ScreenRecord => None,
+        Request::ScreenRecord { .. } => None,
         // Longer than the supervisor waits for the engine, so why a shell
         // did not run reaches this terminal rather than a timeout.
         Request::LoadShell { .. } => Some(LOAD_WITHIN + ANSWER_WITHIN),
@@ -1251,7 +1251,7 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
         // A failure, so `f=$(domicile screenshot) && …` stops here.
         Response::Canceled => {
             Ok(fail(match request {
-                Request::ScreenRecord => "the screen recording was canceled",
+                Request::ScreenRecord { .. } => "the screen recording was canceled",
                 _ => "the screenshot was canceled",
             }))
         }
@@ -2746,7 +2746,10 @@ fn answer_a_command(
                             .map_err(|why| why.to_string())
                     },
                     // Until the user stops it, however long that takes.
-                    record: &|| screen_record(chrome).map_err(|why| why.to_string()),
+                    record: &|monitor, silent, seconds| {
+                        screen_record(chrome, monitor, silent, seconds)
+                            .map_err(|why| why.to_string())
+                    },
                     permissions: &|| {
                         site_permissions(engine, ANSWER_WITHIN).map_err(|why| why.to_string())
                     },

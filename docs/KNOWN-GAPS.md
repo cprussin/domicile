@@ -98,10 +98,9 @@ the detail, when there is one. Remove a gap when it's fixed.
 - **The session portal setup is only checked at evaluation.** Nothing here
   runs a user manager, an unclean exit leaves stale environment variables,
   and a nested desktop doesn't register.
-- **`domicile screen-record` always asks.** It cannot name a monitor, leave
-  the sound out or stop after a set time. The `screen_record` system call can
-  (`monitor`, `silent`, `seconds`); the command and the SDK's
-  `capture.screenRecord()` don't pass them yet.
+- **The SDK's `capture.screenRecord()` always asks.** It cannot name a
+  monitor, leave the sound out or stop after a set time, as the
+  `screen_record` system call and `domicile screen-record --display` can.
   [PORTALS.md](/docs/PORTALS.md#screen-recording).
 
 ## Shell reload

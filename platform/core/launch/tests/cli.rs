@@ -554,7 +554,11 @@ fn screen_record_is_a_verb_that_takes_nothing() {
     assert_eq!(
         run(&["screen-record"]).unwrap(),
         Invocation::Ask {
-            request: Request::ScreenRecord
+            request: Request::ScreenRecord {
+                monitor: None,
+                silent: false,
+                seconds: None,
+            }
         }
     );
     assert_eq!(
@@ -562,6 +566,60 @@ fn screen_record_is_a_verb_that_takes_nothing() {
         Err(CliError::Extra {
             verb: "screen-record".to_string(),
             extra: "a.webm".to_string()
+        })
+    );
+}
+
+#[test]
+fn screen_record_names_a_display_without_sound_for_a_time() {
+    assert_eq!(
+        run(&[
+            "screen-record",
+            "--display",
+            "DP-1",
+            "--no-sound",
+            "--seconds",
+            "30"
+        ])
+        .unwrap(),
+        Invocation::Ask {
+            request: Request::ScreenRecord {
+                monitor: Some("DP-1".to_string()),
+                silent: true,
+                seconds: Some(30),
+            }
+        }
+    );
+    assert_eq!(
+        run(&["screen-record", "--display", "DP-1"]).unwrap(),
+        Invocation::Ask {
+            request: Request::ScreenRecord {
+                monitor: Some("DP-1".to_string()),
+                silent: false,
+                seconds: None,
+            }
+        }
+    );
+}
+
+#[test]
+fn screen_record_bounds_only_a_named_display() {
+    assert_eq!(
+        run(&["screen-record", "--seconds", "30"]),
+        Err(CliError::NoDisplayToRecord)
+    );
+    assert_eq!(
+        run(&["screen-record", "--no-sound"]),
+        Err(CliError::NoDisplayToRecord)
+    );
+    assert_eq!(
+        run(&["screen-record", "--display"]),
+        Err(CliError::NoDisplayToRecord)
+    );
+    assert_eq!(
+        run(&["screen-record", "--display", "DP-1", "--seconds", "soon"]),
+        Err(CliError::NotSeconds {
+            said: "soon".to_string()
         })
     );
 }
