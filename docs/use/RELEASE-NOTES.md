@@ -121,6 +121,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - Merging two tab groups side by side, such as with Meta+W, keeps their tab strip solid as the tabs slide together. Before, part of the strip went see-through until the tabs settled.
 - The lock screen's passphrase field always has focus, unless a panel such as quick settings is open. Before, it could lose focus, such as after a panel closed or when a browser window took the keyboard.
 - Switching workspaces right after you log in sticks. Before, the desktop could jump back to the first window's workspace a moment later.
+- Screen recordings keep up with the screen on a computer whose graphics card encodes video, without a hitch every second. Before, a 5K monitor recorded at about 3 frames a second.
 
 ## 1.3.0
 
