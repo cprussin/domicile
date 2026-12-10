@@ -796,13 +796,14 @@ fn arguments_that_are_not_an_object_are_a_tool_error() {
 
 /// The DevTools methods the engine sends for `domicile devtools`, as
 /// `kDevToolsMethods` in the engine's `command_protocol.h` lists them.
-const AGENTS_METHODS: [&str; 21] = [
+const AGENTS_METHODS: [&str; 22] = [
     "Accessibility.getFullAXTree",
     "Accessibility.getPartialAXTree",
     "Accessibility.queryAXTree",
     "DOM.focus",
     "DOM.getBoxModel",
     "DOM.getContentQuads",
+    "DOM.getNodeForLocation",
     "DOM.scrollIntoViewIfNeeded",
     "DOMSnapshot.captureSnapshot",
     "Domicile.chooseFiles",

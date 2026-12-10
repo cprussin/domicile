@@ -1866,6 +1866,22 @@ TEST(CommandProtocolTest, SendsADevToolsMethodToABrowserWindow) {
                                        base::JSON_PARSE_RFC));
 }
 
+// The element at a point in a browser window's page, by its backend node id,
+// which DOM.getBoxModel and the other DOM methods take.
+TEST(CommandProtocolTest, SendsDOMGetNodeForLocationToABrowserWindow) {
+  Told told;
+  const std::string reply = Answer(
+      R"({"type":"devtools","version":1,"window":"w1",)"
+      R"("method":"DOM.getNodeForLocation","params":{"x":40,"y":12}})",
+      &told);
+  EXPECT_EQ(TypeOf(reply), "devtools");
+  EXPECT_EQ(told.devtools_window, "w1");
+  EXPECT_EQ(told.devtools_method, "DOM.getNodeForLocation");
+  EXPECT_EQ(told.devtools_params,
+            base::JSONReader::ReadDict(R"({"x":40,"y":12})",
+                                       base::JSON_PARSE_RFC));
+}
+
 // The agent seat a method is sent for: a page it drove copies to that seat's
 // clipboard.
 TEST(CommandProtocolTest, SendsADevToolsMethodForAnAgentSeat) {

@@ -517,6 +517,7 @@ inline constexpr std::string_view kDevToolsMethods[] = {
     "DOM.focus",
     "DOM.getBoxModel",
     "DOM.getContentQuads",
+    "DOM.getNodeForLocation",
     "DOM.scrollIntoViewIfNeeded",
     "DOMSnapshot.captureSnapshot",
     "Input.dispatchKeyEvent",
