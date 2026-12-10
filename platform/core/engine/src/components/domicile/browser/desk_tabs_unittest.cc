@@ -83,42 +83,116 @@ DeskWindowCreate APopup() {
 TEST(DeskTabsTest, APopupWindowAtOneAddressIsOpened) {
   // Bitwarden's sign-in: windows.create({type: "popup", url, width, height,
   // focused}). The shell handles the size.
-  EXPECT_TRUE(DeskOpensWindow(APopup()));
+  EXPECT_EQ(DeskOpensWindow(APopup()), DeskWindowOpening::kPopup);
   // Chrome opens the deprecated `panel` as a popup.
   DeskWindowCreate panel = APopup();
   panel.type = "panel";
-  EXPECT_TRUE(DeskOpensWindow(panel));
+  EXPECT_EQ(DeskOpensWindow(panel), DeskWindowOpening::kPopup);
   DeskWindowCreate normal_state = APopup();
   normal_state.state = "normal";
-  EXPECT_TRUE(DeskOpensWindow(normal_state));
+  EXPECT_EQ(DeskOpensWindow(normal_state), DeskWindowOpening::kPopup);
 }
 
 TEST(DeskTabsTest, AWindowThatIsNotAPopupAtOneAddressIsRefused) {
   // tabs.create covers normal windows. The shell cannot create the rest.
   DeskWindowCreate normal = APopup();
   normal.type = "normal";
-  EXPECT_FALSE(DeskOpensWindow(normal));
+  EXPECT_EQ(DeskOpensWindow(normal), DeskWindowOpening::kRefused);
   DeskWindowCreate untyped = APopup();
   untyped.type = "";
-  EXPECT_FALSE(DeskOpensWindow(untyped));
+  EXPECT_EQ(DeskOpensWindow(untyped), DeskWindowOpening::kRefused);
   DeskWindowCreate nowhere = APopup();
   nowhere.urls = 0;
-  EXPECT_FALSE(DeskOpensWindow(nowhere));
+  EXPECT_EQ(DeskOpensWindow(nowhere), DeskWindowOpening::kRefused);
   DeskWindowCreate two = APopup();
   two.urls = 2;
-  EXPECT_FALSE(DeskOpensWindow(two));
+  EXPECT_EQ(DeskOpensWindow(two), DeskWindowOpening::kRefused);
   DeskWindowCreate moved = APopup();
   moved.tab_id = true;
-  EXPECT_FALSE(DeskOpensWindow(moved));
+  EXPECT_EQ(DeskOpensWindow(moved), DeskWindowOpening::kRefused);
   DeskWindowCreate incognito = APopup();
   incognito.incognito = true;
-  EXPECT_FALSE(DeskOpensWindow(incognito));
+  EXPECT_EQ(DeskOpensWindow(incognito), DeskWindowOpening::kRefused);
   DeskWindowCreate opened = APopup();
   opened.set_self_as_opener = true;
-  EXPECT_FALSE(DeskOpensWindow(opened));
+  EXPECT_EQ(DeskOpensWindow(opened), DeskWindowOpening::kRefused);
   DeskWindowCreate maximized = APopup();
   maximized.state = "maximized";
-  EXPECT_FALSE(DeskOpensWindow(maximized));
+  EXPECT_EQ(DeskOpensWindow(maximized), DeskWindowOpening::kRefused);
+}
+
+DeskWindowCreate ADetachedTab() {
+  return DeskWindowCreate{.tab_id = true};
+}
+
+TEST(DeskTabsTest, AWindowForATabIsATabWindow) {
+  // Detach Tab: windows.create({tabId, state: "maximized"}).
+  DeskWindowCreate detach = ADetachedTab();
+  detach.state = "maximized";
+  EXPECT_EQ(DeskOpensWindow(detach), DeskWindowOpening::kTabWindow);
+  EXPECT_EQ(DeskOpensWindow(ADetachedTab()), DeskWindowOpening::kTabWindow);
+  DeskWindowCreate normal = ADetachedTab();
+  normal.type = "normal";
+  normal.state = "normal";
+  EXPECT_EQ(DeskOpensWindow(normal), DeskWindowOpening::kTabWindow);
+}
+
+TEST(DeskTabsTest, AWindowForATabThatAsksForMoreIsRefused) {
+  // A tab and an address would be two tabs. A popup holds one page, from its
+  // own address.
+  DeskWindowCreate addressed = ADetachedTab();
+  addressed.urls = 1;
+  EXPECT_EQ(DeskOpensWindow(addressed), DeskWindowOpening::kRefused);
+  DeskWindowCreate popup = ADetachedTab();
+  popup.type = "popup";
+  EXPECT_EQ(DeskOpensWindow(popup), DeskWindowOpening::kRefused);
+  DeskWindowCreate incognito = ADetachedTab();
+  incognito.incognito = true;
+  EXPECT_EQ(DeskOpensWindow(incognito), DeskWindowOpening::kRefused);
+  DeskWindowCreate opened = ADetachedTab();
+  opened.set_self_as_opener = true;
+  EXPECT_EQ(DeskOpensWindow(opened), DeskWindowOpening::kRefused);
+  DeskWindowCreate fullscreen = ADetachedTab();
+  fullscreen.state = "fullscreen";
+  EXPECT_EQ(DeskOpensWindow(fullscreen), DeskWindowOpening::kRefused);
+  DeskWindowCreate minimized = ADetachedTab();
+  minimized.state = "minimized";
+  EXPECT_EQ(DeskOpensWindow(minimized), DeskWindowOpening::kRefused);
+}
+
+DeskTabMove AMoveToTheEnd() {
+  return DeskTabMove{.from_type = "normal", .to_type = "normal", .index = -1};
+}
+
+TEST(DeskTabsTest, ATabMovesToTheEndOfAnotherNormalWindow) {
+  // Vimium's `W` and tab managers: tabs.move(id, {windowId, index: -1}).
+  EXPECT_TRUE(DeskMovesTab(AMoveToTheEnd()));
+  // The end, named by its index.
+  DeskTabMove counted = AMoveToTheEnd();
+  counted.index = 2;
+  counted.to_tabs = 2;
+  EXPECT_TRUE(DeskMovesTab(counted));
+}
+
+TEST(DeskTabsTest, AMoveWithinAWindowIntoAPopupOrAcrossProfilesIsRefused) {
+  // A desk orders nothing: the shell places windows.
+  DeskTabMove reorder = AMoveToTheEnd();
+  reorder.same_window = true;
+  EXPECT_FALSE(DeskMovesTab(reorder));
+  DeskTabMove placed = AMoveToTheEnd();
+  placed.index = 0;
+  placed.to_tabs = 2;
+  EXPECT_FALSE(DeskMovesTab(placed));
+  // As in Chrome, tabs move only between normal windows of one profile.
+  DeskTabMove into_popup = AMoveToTheEnd();
+  into_popup.to_type = "popup";
+  EXPECT_FALSE(DeskMovesTab(into_popup));
+  DeskTabMove out_of_popup = AMoveToTheEnd();
+  out_of_popup.from_type = "popup";
+  EXPECT_FALSE(DeskMovesTab(out_of_popup));
+  DeskTabMove across = AMoveToTheEnd();
+  across.same_profile = false;
+  EXPECT_FALSE(DeskMovesTab(across));
 }
 
 TEST(DeskTabsTest, ZeroZoomsToTheDefaultAndOutOfRangeIsRefused) {

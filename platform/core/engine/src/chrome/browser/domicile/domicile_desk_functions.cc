@@ -1033,7 +1033,8 @@ class DeskWindowsCreateFunction : public DeskWindowReadFunction {
                      ? std::string()
                      : std::string(windows::ToString(create.state)),
         .set_self_as_opener = create.set_self_as_opener.value_or(false)};
-    if (!DeskOpensWindow(asked)) {
+    // A window for a tab waits for the engine to move a tab between windows.
+    if (DeskOpensWindow(asked) != DeskWindowOpening::kPopup) {
       return RespondNow(Error(kNotOnADesk));
     }
 

@@ -518,6 +518,47 @@ and closes it with `windows.remove`. A popup window is a second
 The desk window reports `left: 0, top: 0`. Bitwarden positions its popup
 relative to the source window and passes `NaN` without them.
 
+### Moving a tab to another window
+
+The plan. Detach Tab, Vimium's `W` and tab managers move a tab with
+`windows.create({tabId})` and `tabs.move(id, {windowId, index: -1})`. A desk
+refuses both today. `DeskOpensWindow` and `DeskMovesTab` in
+`//components/domicile:desk_tabs` decide which calls a desk will take:
+
+| Call | Taken | Refused |
+|---|---|---|
+| `windows.create({tabId})` | Type `normal` or none, no `url`, state `normal`, `maximized` or none | With a `url`; type `popup`; `incognito`; `setSelfAsOpener`; state `fullscreen` or `minimized` |
+| `tabs.move(id, {windowId, index})` | To the end (`-1` or the window's tab count) of another normal window in the same profile | Within one window; at another index; into or out of a popup window; across profiles |
+
+`maximized` is a hint to the shell, as a popup's size is. Moving the tab is
+left to build:
+
+- [ ] A normal window an extension made: a second `DomicileWindowController`
+  of type `normal`, owned by the desk's as a popup window is, firing
+  `windows.onCreated`.
+- [ ] Moving a guest between controllers without reloading it, firing
+  `tabs.onDetached` and `tabs.onAttached`, and `windows.onRemoved` for an
+  emptied window. `windows.create` answers `kTabWindow` with the populated
+  window; `tabs.move` leaves `RefusedOnDesk()`.
+- [ ] A field on the browser-window list naming the window, next to
+  `popupWindow`, so the shell can place it. Manganese takes the window out of
+  its tab group, as `split h` does. A shell that ignores the field still gets
+  truthful `chrome.windows` answers.
+- [ ] A guard: Detach Tab's sequence keeps text typed into the page, a move
+  into a popup window stays refused, and `tabs.move` goes there and back.
+
+Open decisions:
+
+- **Who keeps which window a tab is in.** The engine, as for popup windows,
+  or the shell, reporting its groups. Recommendation: the engine, so
+  `chrome.windows` answers before the shell draws anything.
+- **Whether a person's drag between groups moves a tab between windows.**
+  Recommendation: not at first. Only an extension's move changes
+  `chrome.windows`.
+- **What `state` means to a tiling shell.** Passed on as a `wants*` hint, as
+  an Electron app's `wantsMaximized` is, or refused. Recommendation: a hint;
+  refusing it refuses Detach Tab.
+
 ## Key decisions
 
 - **Config over a store UI.** Home-manager writes the config, and the Store
