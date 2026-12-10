@@ -74,3 +74,36 @@ export const NETWORK_BUILTINS: readonly string[] = [
   "undici",
   "ws",
 ];
+
+/**
+ * The code list a native module's use is filed under: what runs a string
+ * (`ses`'s `Compartment`, `vm`, `repl`) is `eval`, `module`'s loaders are
+ * `loadsCode`, and the rest (`bun:ffi`, sqlite, the inspector, `v8`, WASI, an
+ * addon, any other `bun:` module) is `native`.
+ */
+export const builtinCodeList = (
+  module: string,
+): "eval" | "loadsCode" | "native" => {
+  const name = module.replace(/^node:/u, "");
+  if (
+    name === "ses" ||
+    name.startsWith("ses/") ||
+    name === "vm" ||
+    name === "repl"
+  ) {
+    return "eval";
+  }
+  return name === "module" ? "loadsCode" : "native";
+};
+
+/**
+ * The code list a member of Bun no rule reads is filed under: what bundles
+ * or transpiles code is `loadsCode`; anything else (`FFI`, `WebView`,
+ * `cron`) is the raw runtime, `native`.
+ */
+export const bunMemberCodeList = (
+  name: string | undefined,
+): "loadsCode" | "native" =>
+  name === "build" || name === "plugin" || name === "Transpiler"
+    ? "loadsCode"
+    : "native";
