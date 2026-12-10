@@ -25,6 +25,9 @@ loadEmittedStylesheet(
 /** The address bar's surface, which the bar or open tab above matches. */
 const RAISED = "chrome";
 
+/** The open tab's surface: `chrome` unless a preset sets it apart. */
+const OPEN_TAB = "tabOpen";
+
 /** The heavier look of the bar or tab being worked in. */
 const FAUX_MEDIUM = css({
   WebkitTextStroke: "{borderWidths.fauxMedium} currentColor",
@@ -675,7 +678,7 @@ describe("TitleBar", () => {
         "raised",
       );
 
-      expect(open.className).toContain(css({ backgroundColor: RAISED }));
+      expect(open.className).toContain(css({ backgroundColor: OPEN_TAB }));
       expect(open.className).toContain(css({ borderColor: "borderStrong" }));
       expect(shows(open)).toBe(true);
       expect(shows(fill(tab({}).container, "raised"))).toBe(false);
@@ -709,6 +712,41 @@ describe("TitleBar", () => {
       expect(
         cursor(tab({ strip: { ...MIDDLE_TAB, open: true } }).container),
       ).not.toBe("pointer");
+    });
+
+    // A shell's own preset shapes the tab face. See `panda-preset.ts`.
+    it("shapes a tab from the tab face's tokens", () => {
+      const { container } = tab({});
+
+      expect(face(container).className).toContain(
+        css({ borderStartStartRadius: "tabTop" }),
+      );
+      expect(face(container).className).toContain(
+        css({ borderEndStartRadius: "tabBottom" }),
+      );
+      expect(bar(container).className).toContain(
+        css({ paddingInlineStart: "tabGap" }),
+      );
+    });
+
+    // A stack's bars span its strip, inset the same on either side.
+    it("keeps a stack's side inset whatever the gap between tabs", () => {
+      const { container } = tab({ tabbed: Layout.Stacking });
+
+      expect(bar(container).className).not.toContain(
+        css({ paddingInlineStart: "tabGap" }),
+      );
+    });
+
+    it("titles a hidden tab in the tab face's hidden title color", () => {
+      const hiddenTitle = css({ "& > *": { color: "tabHiddenTitle" } });
+      const title = (container: HTMLElement) =>
+        plainTitle(container).parentElement?.className;
+
+      expect(title(tab({}).container)).toContain(hiddenTitle);
+      expect(
+        title(tab({ strip: { ...MIDDLE_TAB, open: true } }).container),
+      ).not.toContain(hiddenTitle);
     });
 
     it("marks off a hidden tab from the hidden tab before it", () => {

@@ -325,13 +325,15 @@ const newTabStyles = flex({
     inlineSize: "1px",
     insetBlockEnd: 1,
     insetBlockStart: "calc({spacing.1} + 1px)",
-    insetInlineStart: 0.5,
+    // In the middle of the gap, as a tab's divider.
+    insetInlineStart: "calc({spacing.tabGap} / 2)",
     position: "absolute",
   },
   align: "center",
   insetBlockEnd: "1px",
   insetBlockStart: 1,
-  paddingInlineStart: 1,
+  // The gap before a tab, the preset's `tabGap`.
+  paddingInlineStart: "tabGap",
   pointerEvents: "auto",
   position: "absolute",
 });

@@ -105,7 +105,10 @@ const BACKDROP_FADE_OUT = {
   "100%": { opacity: "0" },
 };
 
-/** Keyframes and tokens for windows: opening, closing, restacking, workspace switches and the scratchpad. */
+/**
+ * Keyframes and tokens for windows: opening, closing, restacking, workspace
+ * switches, the scratchpad and the tab face.
+ */
 export const windowManagementPreset = definePreset({
   // A shader effect the shell lists on `<html>` as one that may draw: its
   // switch is on, motion is not reduced, and the GPU compiled and kept it.
@@ -288,6 +291,9 @@ export const windowManagementPreset = definePreset({
         },
         windowStowing: SCRATCHPAD_STOW,
       },
+      // The tab face's shape and colors (`tab*`) are set here to manganese's.
+      // A shell's own preset, listed after this one, sets them to draw
+      // another face.
       semanticTokens: {
         colors: {
           // The open tab and the browser toolbar under it, one surface. White
@@ -298,6 +304,12 @@ export const windowManagementPreset = definePreset({
               base: "color-mix(in oklab, {colors.foreground} 14%, {colors.background})",
             },
           },
+          // A hidden tab's title. The open tab's is `foreground`.
+          tabHiddenTitle: { value: "{colors.muted}" },
+          // The open tab, and what a hidden tab lifts toward under the
+          // pointer. One surface with the browser toolbar under it unless a
+          // preset sets it apart.
+          tabOpen: { value: "{colors.chrome}" },
           // A tab strip behind its tabs.
           tabRail: {
             value: {
@@ -306,6 +318,17 @@ export const windowManagementPreset = definePreset({
               base: "color-mix(in oklab, {colors.card} 45%, {colors.background})",
             },
           },
+        },
+        radii: {
+          // A tab's bottom corners. Square, so the open tab meets its window.
+          tabBottom: { value: "0" },
+          // A tab's top corners.
+          tabTop: { value: "{radii.md}" },
+        },
+        spacing: {
+          // Before each tab, the first included, and before the new-tab
+          // button. Dividers sit in its middle.
+          tabGap: { value: "{spacing.1}" },
         },
       },
     },

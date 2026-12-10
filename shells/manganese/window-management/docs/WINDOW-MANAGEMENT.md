@@ -357,6 +357,27 @@ such as a Slack huddle.
   `focused`, `focused_inactive` and `unfocused`, plus `leaf` for the focused
   window inside a selected group.
 
+### Tab face tokens
+
+The tab's shape and colors are semantic tokens in this package's Panda preset
+(`panda-preset.ts`). A shell built from manganese's parts sets them in its own
+preset, listed after this one in its Panda config. Each defaults to
+manganese's tab.
+
+| Token | Category | Shapes | Default |
+|---|---|---|---|
+| `tabTop` | radii | A tab's top corners | `{radii.md}` |
+| `tabBottom` | radii | A tab's bottom corners, and a hidden tab's hover lift | `0` |
+| `tabGap` | spacing | The space before each tab and before the "+"; dividers sit in its middle | `{spacing.1}` |
+| `tabOpen` | colors | The open tab's fill, and what a hidden tab lifts toward under the pointer | `{colors.chrome}` |
+| `tabHiddenTitle` | colors | A hidden tab's title | `{colors.muted}` |
+
+- A window's own bar stays on `chrome`, the address bar's surface. Only tabs
+  read `tabOpen`.
+- A stack's bars keep their side inset; `tabGap` spaces a tabbed strip.
+- The open tab always meets its window: a tab clear of the strip line is not
+  yet a token.
+
 ## Overview
 
 `overview` (Meta+O, the switcher's button) toggles, and `overview show`

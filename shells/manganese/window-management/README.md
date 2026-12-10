@@ -33,7 +33,7 @@ Manganese's window management: sway's layout tree, tiling, floating, workspaces,
 - `@domicile-desktop/manganese-window-management/window-styles`
 - `@domicile-desktop/manganese-window-management/workspaces-context`
 
-`@domicile-desktop/manganese-window-management/panda-preset` holds its keyframes. A shell that renders this package adds the preset to its Panda config.
+`@domicile-desktop/manganese-window-management/panda-preset` holds its keyframes and the [tab face's tokens](docs/WINDOW-MANAGEMENT.md#tab-face-tokens). A shell that renders this package adds the preset to its Panda config.
 
 ## More
 
