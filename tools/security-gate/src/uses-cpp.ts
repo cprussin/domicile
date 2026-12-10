@@ -210,18 +210,31 @@ const unsafeAttributes = (text: string): { at: number; text: string }[] =>
  * starting at `offset`: by line patterns, and each attribute list the
  * reader can't pass.
  */
-const unparsedUses = (path: string, text: string, offset: number): Use[] => [
+const unparsedUses = (
+  path: string,
+  text: string,
+  offset: number,
+  following = "",
+): Use[] => [
   ...patternUses(FALLBACK, text, offset),
-  // An include of network code, in any form a preprocessor reads one.
+  // An include, in any form a preprocessor reads one: counted unless a path
+  // right after it is one `includesNetwork` clears (a macro's name, a
+  // comment or a line splice before the path all count).
+  // `following` is the rest of the line after `text`: an ERROR can hold just
+  // `#include`, its path parsed apart (an include inside an initializer).
   ...[
-    ...text.matchAll(
-      /#[ \t]*(?:include|include_next|import)[ \t]*(?:"([^"\n]*)"|<([^>\n]*)>)/gu,
+    ...`${text}${following}`.matchAll(
+      /#[^\S\n]*(?:include_next|include|import)\b(?:[^\S\n]*(?:"([^"\n]*)"|<([^>\n]*)>))?/gu,
     ),
-  ].flatMap((match): Use[] =>
-    includesNetwork(path, match[1] ?? match[2] ?? "", match[1] !== undefined)
-      ? [{ at: offset + match.index, key: "network" }]
-      : [],
-  ),
+  ]
+    .filter((match) => match.index < text.length)
+    .flatMap((match): Use[] => {
+      const header = match[1] ?? match[2];
+      const clear =
+        header !== undefined &&
+        !includesNetwork(path, header, match[1] !== undefined);
+      return clear ? [] : [{ at: offset + match.index, key: "network" }];
+    }),
   ...unsafeAttributes(text).map(
     (attribute): Use => ({
       at: offset + attribute.at,
@@ -372,7 +385,11 @@ const LITERALS = new Set([
   "system_lib_string",
 ]);
 
-export const cppUses = (path: string, text: string): Use[] => {
+export const cppUses = (path: string, source: string): Use[] => {
+  // A form feed or vertical tab is whitespace to the preprocessor
+  // (`#\finclude`), which the grammar doesn't take; a space reads the same
+  // and keeps every offset.
+  const text = source.replace(/[\f\v]/gu, " ");
   const root = syntaxTree("cpp", text);
   const bindings = new Map<string, number>();
   const strings = new Map<string, string | undefined>();
@@ -467,7 +484,15 @@ export const cppUses = (path: string, text: string): Use[] => {
     if (node.type === "comment") {
       return true;
     } else if (node.type === "ERROR") {
-      uses.push(...unparsedUses(path, node.text, node.startIndex));
+      const lineEnd = text.indexOf("\n", node.endIndex);
+      uses.push(
+        ...unparsedUses(
+          path,
+          node.text,
+          node.startIndex,
+          text.slice(node.endIndex, lineEnd === -1 ? text.length : lineEnd),
+        ),
+      );
       return true;
     } else if (node.type === "preproc_arg") {
       // A macro's body: read by line. `##` builds a name no line shows, and

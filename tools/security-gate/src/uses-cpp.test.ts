@@ -112,6 +112,28 @@ void F() { base::LaunchProcess(command_line, options); execvp(argv[0], argv); }`
     );
   });
 
+  it("reads an include spaced by a form feed, or inside an initializer", () => {
+    expect(
+      shown(cppUses("a.cc", '#\finclude "net/x.h"\n#include\v"base/y.h"\n')),
+    ).toEqual(["network"]);
+    expect(
+      shown(
+        cppUses(
+          "a.cc",
+          [
+            "#define NET_ERROR(label, value) #label,",
+            "const char* const kNames[] = {",
+            '#include "net/base/net_error_list.h"',
+            "};",
+            "const char* const kOthers[] = {",
+            '#include "base/list.h"',
+            "};",
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual(["network"]);
+  });
+
   it("counts an include whose path a macro gives", () => {
     expect(
       shown(
@@ -263,6 +285,24 @@ describe(gnUses, () => {
         ),
       ),
     ).toEqual(["network", "network"]);
+  });
+
+  it("reads a template's relative labels as from any invoker", () => {
+    expect(
+      shown(
+        gnUses(
+          "build/config/domicile.gni",
+          [
+            'template("fetcher") {',
+            "  source_set(target_name) {",
+            '    deps = [ "../sync", "sync:x", "browser/net", "sy$x" ]',
+            '    sources = [ "$target_name.cc", "fetch.cc", "util/x.h" ]',
+            "  }",
+            "}",
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual(["network", "network", "network", "network"]);
   });
 
   it("reads a relative, toolchain or climbing label into network code", () => {

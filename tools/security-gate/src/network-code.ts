@@ -130,6 +130,34 @@ export const labelsNetwork = (file: string, label: string): boolean => {
   }
   const built = directory.indexOf("$");
   const known = built === -1 ? directory : directory.slice(0, built);
+  if (/\.gni$/u.test(file) && !known.startsWith("//")) {
+    // A template's relative label resolves against whichever build file
+    // invokes it, so it counts if it climbs, or if it could reach a network
+    // directory from some directory (`"sync"`, `"browser/net:x"`).
+    const segments = known
+      .split("/")
+      .filter((part) => part !== "." && part !== "");
+    if (segments.includes("..")) {
+      return true;
+    }
+    const target = segments.join("/");
+    if (target === "") {
+      // Only a variable (`"$target_name"`), whose value the reader doesn't
+      // follow, as everywhere else.
+      return false;
+    }
+    return NETWORK_DIRECTORY_LIST.some((network) => {
+      const parts = network.split("/");
+      return parts.some((_part, start) => {
+        const tail = parts.slice(start).join("/");
+        return (
+          target === tail ||
+          target.startsWith(`${tail}/`) ||
+          (built !== -1 && tail.startsWith(target))
+        );
+      });
+    });
+  }
   const joined = known.startsWith("//")
     ? known.slice(2)
     : posix.join(posix.dirname(inChromium(file)), known);
