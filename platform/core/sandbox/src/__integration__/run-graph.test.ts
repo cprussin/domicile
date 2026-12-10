@@ -2125,6 +2125,39 @@ export const promised = async () => (await promisify(exec)("true; echo hi")).std
     );
   });
 
+  it("throws an emitter's error no listener hears as Bun's own", async () => {
+    const root = await tree({
+      "app/main.ts": `
+import { EventEmitter } from "node:events";
+try {
+  new EventEmitter().emit("error", new Error("the real one"));
+} catch (error) {
+  console.log(JSON.stringify({ message: (error as Error).message }));
+}
+`,
+      "app/package.json": JSON.stringify({
+        name: "app",
+        policy: {},
+        type: "module",
+      }),
+    });
+    const { code, stderr, stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [],
+      true,
+      { DOMICILE_SANDBOX_REPORT: join(root, "reports.jsonl") },
+    );
+    expect({ code, stderr: code === 0 ? "" : stderr }).toEqual({
+      code: 0,
+      stderr: "",
+    });
+    // Not "Error.isError is not a function", which hid every such error:
+    // lockdown keeps it.
+    const { message } = JSON.parse(stdout) as { message: string };
+    expect(message).toStartWith("Unhandled error.");
+  });
+
   it("reports a Worker that runs code, not a file, as eval, though it was only granted programs", async () => {
     const root = await tree({
       "app/launch.ts": `
