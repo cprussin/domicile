@@ -778,7 +778,7 @@ sandboxed `crux-pr`. A night runs on one `crux` runner and waits, up to 3
 hours, until a `hold` job runs on each of the other four, so any job that
 was on one has ended. The night touches a heartbeat file on crux every
 minute (`benchmark-night` in its lock notes, under `/build/locks`); the
-holds end 5 minutes after it goes quiet, however the night ends. The Nix daemon builds for every runner, outside their services. So
+holds end 5 minutes after it goes quiet, however the night ends. A hold lasts at most 1430 minutes (no job on crux may run a day, or its build pool's clean-up takes its files for a dead job's), so one that started long before the night could end before it: whatever then ran on its runner shows in the night's record of other work below. The Nix daemon builds for every runner, outside their services. So
 each run also records, over its window and each timed step (`otherLoad`):
 every system service's CPU (each service's `cpu.stat`, and
 `system.slice`'s, which keeps the use of a service that came and went in

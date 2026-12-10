@@ -389,9 +389,13 @@ jobs:
     name: hold crux
     if: inputs.host == 'crux'
     runs-on: [self-hosted, crux]
-    # Longer than `crux` can take, from however much earlier this one
-    # started: a runner held from the moment it frees.
-    timeout-minutes: 2880
+    # Past `crux`'s 1380 minutes, but under a day: crux's build-pool clean-up
+    # takes any job's temp files older than a day for a dead job's
+    # (engine-release-room.sh), so no job here may run longer. A hold that
+    # started over 50 minutes before `crux` (its runner busy) could end
+    # before the night: a job that then lands on its runner is in the
+    # night's record of other work, and the night isn't published.
+    timeout-minutes: 1430
     permissions:
       contents: read
       actions: read
@@ -434,9 +438,8 @@ jobs:
     name: hold crux-light
     if: inputs.host == 'crux'
     runs-on: [self-hosted, crux-light]
-    # Longer than `crux` can take, from however much earlier this one
-    # started: a runner held from the moment it frees.
-    timeout-minutes: 2880
+    # Under a day, as `hold`'s says.
+    timeout-minutes: 1430
     permissions:
       contents: read
       actions: read
@@ -479,9 +482,8 @@ jobs:
     name: hold crux-pr 1
     if: inputs.host == 'crux'
     runs-on: [self-hosted, crux-pr]
-    # Longer than `crux` can take, from however much earlier this one
-    # started: a runner held from the moment it frees.
-    timeout-minutes: 2880
+    # Under a day, as `hold`'s says.
+    timeout-minutes: 1430
     permissions:
       contents: read
       actions: read
@@ -524,9 +526,8 @@ jobs:
     name: hold crux-pr 2
     if: inputs.host == 'crux'
     runs-on: [self-hosted, crux-pr]
-    # Longer than `crux` can take, from however much earlier this one
-    # started: a runner held from the moment it frees.
-    timeout-minutes: 2880
+    # Under a day, as `hold`'s says.
+    timeout-minutes: 1430
     permissions:
       contents: read
       actions: read
