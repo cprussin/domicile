@@ -31,7 +31,7 @@ pub use http::{serve_http, Web, IDLE_MS};
 pub use oauth::{sign_out, signed_in, Answer, Asks, Said, SignedIn, ASK_MS, SIGNED_IN_FILE};
 pub use said::{say_through, Say};
 
-use domicile_protocol::{named_window, AgentReach, DeskShot};
+use domicile_protocol::{named_window, AgentReach, AgentTier, DeskShot};
 use serde_json::{json, Map, Value};
 
 /// The protocol versions this server speaks, newest first.
@@ -56,6 +56,9 @@ pub struct Grant {
     pub session: u32,
     /// What the user lets it reach now; they may change it.
     pub reach: Box<dyn Fn() -> AgentReach>,
+    /// What the user lets it do in the windows it reaches now; they may
+    /// change it.
+    pub tier: Box<dyn Fn() -> AgentTier>,
     /// Whether the user has stopped it since.
     pub stopped: Box<dyn Fn() -> bool>,
     /// Lists what it did, in the shell.
@@ -449,6 +452,35 @@ enum Tool {
     Batch,
 }
 
+impl Tool {
+    /// The least tier the user must let the agent have for this call. Each
+    /// tool so far reads and drives alone; a new one says what it needs here.
+    fn tier(self) -> AgentTier {
+        match self {
+            Tool::Listing(_)
+            | Tool::SendShell
+            | Tool::Exec
+            | Tool::Open
+            | Tool::WindowAct(_)
+            | Tool::Theme
+            | Tool::Screenshot
+            | Tool::Click
+            | Tool::MovePointer
+            | Tool::Drag
+            | Tool::Scroll
+            | Tool::Key
+            | Tool::TypeText
+            | Tool::Browser(_)
+            | Tool::AppSnapshot
+            | Tool::AppAct(_)
+            | Tool::AskForWindow
+            | Tool::AskToUse
+            | Tool::StopUsing
+            | Tool::Batch => AgentTier::Drive,
+        }
+    }
+}
+
 /// Where the last screenshot's top-left corner is on the desk, and how many
 /// pixels of the desk each of its pixels is, across and down.
 #[derive(Debug, Clone, Copy)]
@@ -760,6 +792,7 @@ fn guarded(
     }
     // Read once per call: a change the user makes applies from the next.
     let reach = (grant.reach)();
+    let tier = (grant.tier)();
     let focused;
     let arguments = match your_focus(tool, arguments, grant.session, &reach, domicile)? {
         Ok(None) => arguments,
@@ -779,6 +812,9 @@ fn guarded(
                 .entry(window.id.clone())
                 .or_insert_with(|| window.title.clone());
         }
+    }
+    if let Err(why) = tiered(tool.tier(), tier, &name) {
+        return Ok(said(false, why));
     }
     let mut answered = called(
         tool,
@@ -1007,6 +1043,23 @@ fn stopped(name: &str) -> String {
         "The user stopped {name} from the desktop. If they ask you to use it again, call \
          ask_to_use_desktop."
     )
+}
+
+/// Refuses a call that needs tier `needs` when the user let `name` have only
+/// `granted`, saying where they turn it on.
+fn tiered(needs: AgentTier, granted: AgentTier, name: &str) -> Result<(), String> {
+    if needs <= granted {
+        return Ok(());
+    }
+    let what = match needs {
+        AgentTier::Drive => "read and drive pages",
+        AgentTier::Inspect => "read a page's console and requests",
+        AgentTier::Script => "run script in a page",
+    };
+    Err(format!(
+        "The user has not let {name} {what} in this session. They can turn it on with \
+         Change in {name}'s pill on the desktop; ask them to if you need it."
+    ))
 }
 
 /// `ask_to_use_desktop`'s result: asks the user again unless the agent is in
@@ -1752,4 +1805,33 @@ fn screenshot(
 /// A tool result of text.
 fn said(success: bool, text: String) -> Value {
     json!({"content": [{"type": "text", "text": text}], "isError": !success})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_call_within_the_tier_goes_ahead() {
+        assert_eq!(tiered(AgentTier::Drive, AgentTier::Drive, "Claude"), Ok(()));
+        assert_eq!(tiered(AgentTier::Inspect, AgentTier::Script, "Claude"), Ok(()));
+    }
+
+    #[test]
+    fn a_call_above_the_tier_is_refused_with_where_to_turn_it_on() {
+        assert_eq!(
+            tiered(AgentTier::Script, AgentTier::Inspect, "Claude"),
+            Err("The user has not let Claude run script in a page in this session. They can \
+                 turn it on with Change in Claude's pill on the desktop; ask them to if you \
+                 need it."
+                .to_string())
+        );
+    }
+
+    #[test]
+    fn every_tool_so_far_only_drives() {
+        for (name, tool) in TOOLS {
+            assert_eq!(tool.tier(), AgentTier::Drive, "{name}");
+        }
+    }
 }

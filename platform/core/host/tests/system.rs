@@ -2913,7 +2913,8 @@ mod agents {
 
     use domicile_host::system::{AgentChanged, AgentLease, AgentStopped, AgentTold, Agents, LetIn};
     use domicile_protocol::{
-        AgentReach, ConnectedAgent, KnownAgents, RememberedAgent, SystemError, SystemEvent,
+        AgentReach, AgentTier, ConnectedAgent, KnownAgents, RememberedAgent, SystemError,
+        SystemEvent,
     };
 
     use super::*;
@@ -2965,6 +2966,7 @@ mod agents {
             *self.change.lock().unwrap() = Some(told.changed);
             Ok(LetIn {
                 reach: (self.answer)()?,
+                tier: AgentTier::Drive,
                 session: 7,
                 lease: Box::new(Lease {
                     did: self.did.clone(),
@@ -3057,7 +3059,8 @@ mod agents {
             reply(&heard, 1),
             SystemReply::Agent {
                 reach: AgentReach::Desk,
-                session: 7
+                session: 7,
+                tier: AgentTier::Drive,
             }
         );
         assert_eq!(asked.named.recv().unwrap(), "Claude Code");

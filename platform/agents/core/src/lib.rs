@@ -28,9 +28,9 @@ use std::time::Duration;
 
 use domicile_host::system::{AgentChanged, AgentLease, AgentStopped, AgentTold, LetIn};
 use domicile_protocol::{
-    AgentAction, AgentDialog, AgentReach, AgentSession, AgentWindow, CapturingKind, ConnectedAgent,
-    KnownAgents, ListedWindow, PortalAnswer, PortalKind, RememberedAgent, SystemError,
-    SystemErrorKind, AGENT_ACTIONS,
+    AgentAction, AgentDialog, AgentReach, AgentSession, AgentTier, AgentWindow, CapturingKind,
+    ConnectedAgent, KnownAgents, ListedWindow, PortalAnswer, PortalKind, RememberedAgent,
+    SystemError, SystemErrorKind, AGENT_ACTIONS,
 };
 use serde::{Deserialize, Serialize};
 use tracing::{debug, warn};
@@ -184,6 +184,9 @@ impl Door {
         drop(connected);
         Ok(LetIn {
             reach,
+            // The dialog has no tier switches yet, and a tier is never
+            // remembered: every agent comes in driving.
+            tier: AgentTier::Drive,
             session: id,
             lease: Box::new(Lease {
                 id,
@@ -708,6 +711,13 @@ mod tests {
             let_in.err().map(|error| error.kind),
             Some(SystemErrorKind::Canceled)
         );
+    }
+
+    #[test]
+    fn an_agent_let_in_comes_in_driving() {
+        let desk = desk(None, PATIENCE);
+        let (let_in, _) = let_in_answering(&desk, Vec::new(), |_| allow(AgentReach::Desk));
+        assert_eq!(let_in.map(|let_in| let_in.tier).ok(), Some(AgentTier::Drive));
     }
 
     #[test]

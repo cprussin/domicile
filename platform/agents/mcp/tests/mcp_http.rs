@@ -11,7 +11,7 @@ use std::time::Duration;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use domicile_mcp::{serve_http, Agent, Answer, Grant, Ran, Said, Web, IDLE_MS, LET_GO_AFTER};
-use domicile_protocol::AgentReach;
+use domicile_protocol::{AgentReach, AgentTier};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -116,6 +116,7 @@ fn desk_letting_go_after(let_go_after: Duration) -> Desk {
                     admitted.fetch_add(1, Ordering::SeqCst);
                     let held = Counted(Arc::clone(&counted.0));
                     Ok(Grant {
+                        tier: Box::new(|| AgentTier::Drive),
                         session: 7,
                         reach: Box::new(|| AgentReach::Desk),
                         stopped: Box::new(move || {

@@ -44,6 +44,7 @@ impl Lending for HeldAgent {
         Response::Agent {
             reach: self.reach().clone(),
             session: self.session(),
+            tier: self.tier(),
         }
     }
 
@@ -52,6 +53,7 @@ impl Lending for HeldAgent {
             let told = to_line(&Response::Agent {
                 reach,
                 session: self.session(),
+                tier: self.tier(),
             });
             if client.write_all(told.as_bytes()).is_err() {
                 break;

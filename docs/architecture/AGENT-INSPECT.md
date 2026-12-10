@@ -44,7 +44,7 @@ pub enum AgentTier {
   `platform/core/launch/src/agent_lending.rs` writes, carries it too, and so
   does `AgentLetIn` (`platform/core/launch/src/control.rs`). `domicile agent`
   prints each change as an `AgentLetIn` line, so the line gains `tier`:
-  `{"session":12,"type":"desk","tier":"inspect"}`. `domicile mcp` reads every
+  `{"session":12,"tier":"inspect","type":"desk"}`. `domicile mcp` reads every
   line as an `AgentLetIn`, and `Grant` gains `tier` beside `reach`.
 - `Door::let_in` (`platform/agents/core/src/lib.rs`) takes the tier from the
   answer. A tier is never remembered: a remembered agent comes in at `Drive`,
@@ -160,7 +160,7 @@ next to `SendDevToolsToBrowserWindow` in
       `platform/sdk/core/src/desktop/portal-wire.ts`
 - [ ] agents core: `Door::let_in` and a change carry the tier; a remembered
       agent comes in at `Drive`
-- [ ] control, launch and MCP: `Response::Agent` and `AgentLetIn` carry
+- [x] control, launch and MCP: `Response::Agent` and `AgentLetIn` carry
       the tier; `Grant.tier`; `guarded` refuses a call above it with a
       reason
 - [ ] manganese and Settings: the dialog's switches; the pill and

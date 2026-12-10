@@ -821,9 +821,12 @@ See [AGENTS.md](AGENTS.md#agents-on-the-web).
 ## `domicile agent <name>`
 
 Ask, in Domicile's dialog, to let the agent `name` see and use the desktop,
-and print what you allowed as a JSON line: `{"session":12,"type":"desk"}`, or
-`{"session":12,"type":"windows","windows":[...]}` with each window's `id`,
-`kind`, `title` and `app`. `session` is what `--agent` and `stop-agent` take. A remembered agent is let in without asking. Each time you change
+and print what you allowed as a JSON line:
+`{"session":12,"tier":"drive","type":"desk"}`, or
+`{"session":12,"tier":"drive","type":"windows","windows":[...]}` with each
+window's `id`, `kind`, `title` and `app`. `session` is what `--agent` and
+`stop-agent` take. `tier` is what it may do in the windows it reaches, `drive`
+for now (see [AGENT-INSPECT.md](architecture/AGENT-INSPECT.md)). A remembered agent is let in without asking. Each time you change
 what it reaches from the bar, another such line follows. Each line read from
 stdin is listed in the bar as what the agent did last. The agent stays in
 until stdin ends. Exits 1 if you cancel, don't answer within a minute, or stop

@@ -17,10 +17,10 @@ use domicile_control::{
 };
 use domicile_host::system::DisplayPower;
 use domicile_protocol::{
-    focused_window, AgentReach, ChromeMessage, ConfigOverride, DeskRect, DeskShot, DesktopStatus,
-    DisplayChange, EmulatedInput, KnownAgents, ListedDisplay, ListedInput, ListedWindow, LogLevels,
-    MonitorInfo, ShellBinding, ShellCommandHelp, Theme, WatchTopic, WindowAct, WindowKind,
-    SHELL_WINDOW,
+    focused_window, AgentReach, AgentTier, ChromeMessage, ConfigOverride, DeskRect, DeskShot,
+    DesktopStatus, DisplayChange, EmulatedInput, KnownAgents, ListedDisplay, ListedInput,
+    ListedWindow, LogLevels, MonitorInfo, ShellBinding, ShellCommandHelp, Theme, WatchTopic,
+    WindowAct, WindowKind, SHELL_WINDOW,
 };
 use serde::{Deserialize, Serialize};
 
@@ -256,11 +256,15 @@ pub type ActingOnWindows<'a> = &'a dyn Fn(&str, WindowAct) -> Result<(), String>
 /// [`crate::compositor_socket::shoot_desk`] in a desktop; a closure in tests.
 pub type ShootingTheDesk<'a> = &'a dyn Fn(&Path, u32, Option<DeskRect>) -> Result<DeskShot, String>;
 
-/// A line `domicile agent` prints: what the user let it reach, with the
-/// session `--agent` takes, e.g. `{"session":12,"type":"desk"}`.
+/// A line `domicile agent` prints: what the user let it reach and do, with
+/// the session `--agent` takes, e.g.
+/// `{"session":12,"tier":"drive","type":"desk"}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentLetIn {
     pub session: u32,
+    /// [`AgentTier::Drive`] from a `domicile agent` that does not print it.
+    #[serde(default)]
+    pub tier: AgentTier,
     #[serde(flatten)]
     pub reach: AgentReach,
 }

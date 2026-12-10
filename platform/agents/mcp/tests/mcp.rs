@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use domicile_atspi::MOST;
 use domicile_mcp::{serve, serve_following, Desktops, Grant, Ran, LET_GO_AFTER};
-use domicile_protocol::{AgentReach, AgentWindow, WindowKind};
+use domicile_protocol::{AgentReach, AgentTier, AgentWindow, WindowKind};
 use serde_json::{json, Value};
 
 /// Serves `requests`, one JSON-RPC message per line, with `domicile` standing
@@ -1066,6 +1066,7 @@ fn a_batch_reads_nothing_again_once_the_user_stops_it() {
         |_| {
             let stopped = Rc::clone(&stopped);
             Ok(Grant {
+                tier: Box::new(|| AgentTier::Drive),
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(move || stopped.get()),
@@ -1900,6 +1901,7 @@ fn reaching(reach: AgentReach) -> (Grant, Rc<RefCell<Vec<String>>>) {
     let told = Rc::clone(&did);
     (
         Grant {
+            tier: Box::new(|| AgentTier::Drive),
             session: 7,
             reach: Box::new(move || reach.clone()),
             stopped: Box::new(|| false),
@@ -1980,6 +1982,7 @@ fn an_agent_the_user_did_not_let_in_is_refused_every_call_without_asking_again()
 fn an_agent_the_user_stopped_is_refused() {
     let replies = served_letting(&[call("status", json!({}))], never_run, |_| {
         Ok(Grant {
+            tier: Box::new(|| AgentTier::Drive),
             session: 7,
             reach: Box::new(|| AgentReach::Desk),
             stopped: Box::new(|| true),
@@ -2008,6 +2011,7 @@ fn a_stopped_agent_asks_again_only_through_ask_to_use_desktop() {
             // The first grant the user stops at once; the second holds.
             let stopped = asking.get() == 1;
             Ok(Grant {
+                tier: Box::new(|| AgentTier::Drive),
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(move || stopped),
@@ -2097,6 +2101,7 @@ fn stop_using_desktop_lets_go_of_the_grant_and_the_next_call_asks_again() {
             }
             let ends = Ends(Rc::clone(&ending));
             Ok(Grant {
+                tier: Box::new(|| AgentTier::Drive),
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(|| false),
@@ -2146,6 +2151,7 @@ fn an_agent_that_calls_nothing_for_a_while_lets_go_and_its_next_call_asks_again(
             asking.set(asking.get() + 1);
             let ends = EndsShared(Arc::clone(&ending));
             Ok(Grant {
+                tier: Box::new(|| AgentTier::Drive),
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(|| false),
@@ -2190,6 +2196,7 @@ fn an_agent_the_user_stopped_is_still_told_so_after_a_while() {
             asked += 1;
             let stopped = Rc::clone(&stopping);
             Ok(Grant {
+                tier: Box::new(|| AgentTier::Drive),
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(move || stopped.get()),
@@ -2394,6 +2401,7 @@ fn a_change_the_user_makes_applies_from_the_next_call() {
     let reach = Rc::new(RefCell::new(AgentReach::Desk));
     let changing = Rc::clone(&reach);
     let mut grant = Some(Grant {
+        tier: Box::new(|| AgentTier::Drive),
         session: 7,
         reach: Box::new(move || changing.borrow().clone()),
         stopped: Box::new(|| false),

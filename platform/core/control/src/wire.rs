@@ -5,10 +5,10 @@
 use std::path::PathBuf;
 
 use domicile_protocol::{
-    AgentReach, ConfigKey, ConfigOverride, DeskRect, DeskShot, DesktopStatus, DisplayChange,
-    EmulatedInput, HostMessage, KnownAgents, ListedDisplay, ListedInput, ListedWindow, LogLevel,
-    LogLevels, MonitorInfo, Scale, ShellBinding, ShellCommandHelp, Subsystem, Theme, WatchTopic,
-    WindowAct,
+    AgentReach, AgentTier, ConfigKey, ConfigOverride, DeskRect, DeskShot, DesktopStatus,
+    DisplayChange, EmulatedInput, HostMessage, KnownAgents, ListedDisplay, ListedInput,
+    ListedWindow, LogLevel, LogLevels, MonitorInfo, Scale, ShellBinding, ShellCommandHelp,
+    Subsystem, Theme, WatchTopic, WindowAct,
 };
 use serde::{Deserialize, Serialize};
 
@@ -587,8 +587,15 @@ pub enum Response {
     VirtualMonitor { output: String },
 
     /// The user let the agent reach this, as agent session `session`: the
-    /// number `--agent` and `stop-agent` take.
-    Agent { reach: AgentReach, session: u32 },
+    /// number `--agent` and `stop-agent` take. `tier` is what it may do in
+    /// the windows it reaches, [`AgentTier::Drive`] from a desktop that does
+    /// not know tiers.
+    Agent {
+        reach: AgentReach,
+        session: u32,
+        #[serde(default)]
+        tier: AgentTier,
+    },
 
     /// The request was unknown or could not be carried out.
     ///
