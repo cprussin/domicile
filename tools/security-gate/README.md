@@ -95,7 +95,7 @@ bun run turbo test --filter=@domicile-desktop/test-security
 | `minified` | In JS or TS: an added line over 1000 characters, in a file its package's policy does not pin. |
 | `symlink` | A symlink its package's policy does not pin. |
 | `submodule` | A submodule. |
-| `hidden-text` | A bidi control or an invisible character. |
+| `hidden-text` | A bidi control, an invisible character, or a carriage return anywhere but right before a newline (C and C++ end a line there). |
 | `lookalike-url` | A URL whose host holds a character outside ASCII. |
 | `unusual-name` | A file name with a control character in it. |
 

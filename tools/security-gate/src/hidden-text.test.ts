@@ -18,6 +18,16 @@ describe("hiddenTextFindings", () => {
     ).toEqual(["hidden-text a.ts", "hidden-text b.rs"]);
   });
 
+  it("flags a carriage return inside a line, not one before its newline", () => {
+    expect(
+      flagged([
+        { line: '// x\rsystem("id");', path: "a.cc" },
+        { line: "int x = 1;\r", path: "b.cc" },
+        { line: "a\r\r", path: "c.cc" },
+      ]),
+    ).toEqual(["hidden-text a.cc", "hidden-text c.cc"]);
+  });
+
   it("flags a URL with a character outside ASCII in its host", () => {
     expect(
       flagged([
