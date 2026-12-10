@@ -897,6 +897,11 @@ so do its ZFS snapshots, firmware-metadata refresh, temporary-file
 clean-up, log rotation, dynamic-DNS update and certificate renewal; one already under way carries on, so the night
 waits, up to an hour, for them to end before its first boot. A pool's
 scrub or trim under way when the night is dispatched fails it at once.
+A unit that keeps skipping, each skip within 26 hours of its last, runs
+anyway after 23.5 hours (so a job keeping the heartbeat fresh can't hold
+crux's backups off): a daily job skipped in one night and due again in a
+night a day later runs in that one, which then isn't published. Nights
+are run two days apart or more.
 
 crux isn't only a CI machine. It also runs its owner's services, the
 busiest a camera recorder (Frigate: eight cameras decoded on the same
