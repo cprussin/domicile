@@ -8,6 +8,7 @@ import {
   focusBoxOf,
   framesOf,
   heldOnClose,
+  heldOnGroupClose,
   tabKeyOf,
 } from "./frames";
 import { Layout, LayoutNode } from "./node";
@@ -787,6 +788,50 @@ describe("heldOnClose", () => {
   it("holds nothing for a stack's bar or a group's only tab", () => {
     expect(closing(Layout.Stacking, 2, "1")).toBeUndefined();
     expect(closing(Layout.Tabbed, 1, "0")).toBeUndefined();
+  });
+});
+
+describe("heldOnGroupClose", () => {
+  const STRIP = { height: TITLE_BAR, width: 1000, x: 0, y: 0 };
+  /**
+   * What closing the group of windows `a` and `b` from its tab holds, the tab
+   * at `at` of a `layout` strip of `count`.
+   */
+  const closing = (layout: Layout, count: number, at: number) => {
+    const group = LayoutNode.Container(Layout.SplitH, [
+      LayoutNode.Window("a"),
+      LayoutNode.Window("b"),
+    ]);
+    const children = Array.from({ length: count }, (_, index) =>
+      index === at ? group : LayoutNode.Window(index.toString()),
+    );
+    const { tabs } = framesOf(
+      { depth: 1, root: LayoutNode.Container(layout, children) },
+      AREA,
+      0,
+    );
+    const tab = tabs.find(({ id }) => id === "a");
+    if (tab === undefined) {
+      throw new Error("no tab for the group");
+    } else {
+      return heldOnGroupClose(tab);
+    }
+  };
+
+  it("holds the tab's own width, as a window's tab does", () => {
+    expect(closing(Layout.Tabbed, 4, 1)).toEqual({
+      box: STRIP,
+      tabs: 4,
+      widened: 232,
+      width: 232,
+    });
+    // After the last tab, never wider than a tab grows.
+    expect(closing(Layout.Tabbed, 4, 3)?.widened).toBe(240);
+  });
+
+  it("holds nothing for a stack's bar or a group's only tab", () => {
+    expect(closing(Layout.Stacking, 2, 1)).toBeUndefined();
+    expect(closing(Layout.Tabbed, 1, 0)).toBeUndefined();
   });
 });
 

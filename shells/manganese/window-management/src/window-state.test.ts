@@ -2429,6 +2429,22 @@ describe("a tab closed from its strip", () => {
     ]);
   });
 
+  // A nested group's tab, closed with its close button. The reducer finds the
+  // workspace by the window naming the group; `heldOnGroupClose` builds `held`.
+  it("holds the strip's tab widths for a group closed from its tab", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.GroupClosed({ id: APP("kitty"), up: 1 }, HELD),
+    );
+
+    expect(workspaceHere(state).heldTabs).toEqual(HELD);
+    // A request only, as for a window's tab.
+    expect(windowsOn(workspaceHere(state))).toEqual([
+      APP("kitty"),
+      APP("editor"),
+    ]);
+  });
+
   // `useHeldTabs` watches one strip, so a close elsewhere ends the old hold.
   it("holds only the strip closed from last", () => {
     const elsewhere = { ...HELD, box: { ...HELD.box, x: 1000 } };

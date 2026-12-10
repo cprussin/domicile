@@ -1320,8 +1320,8 @@ const stageActionsOf = (
   onGrab: (id: string) => {
     act(WindowAction.WindowGrabbed(id));
   },
-  onGroupClose: (group: NodeRef) => {
-    act(WindowAction.GroupClosed(group));
+  onGroupClose: (group: NodeRef, held: HeldTabs | undefined) => {
+    act(WindowAction.GroupClosed(group, held));
   },
   onGroupDropOn: (group: NodeRef, aim: Aim) => {
     switch (aim.kind) {

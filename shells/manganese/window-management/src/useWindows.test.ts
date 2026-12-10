@@ -645,7 +645,7 @@ describe("a command", () => {
 
     act(() => {
       result.current.act(
-        WindowAction.GroupClosed({ id: appWindowId("foot"), up: 1 }),
+        WindowAction.GroupClosed({ id: appWindowId("foot"), up: 1 }, undefined),
       );
     });
 

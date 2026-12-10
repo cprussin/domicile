@@ -192,6 +192,17 @@ export const heldOnClose = ({
         width: bar.width,
       };
 
+/**
+ * What closing nested group `tab` from its tab holds, as {@link heldOnClose}
+ * does for a window's tab. A strip of one tab is its group's only tab.
+ */
+export const heldOnGroupClose = ({
+  rect,
+  strip,
+  tabbed,
+}: Pick<Tab, "rect" | "strip" | "tabbed">): HeldTabs | undefined =>
+  heldOnClose({ bar: rect, soleTab: strip.tabs === 1, strip, tabbed });
+
 /** The frames and tabs a workspace's tiling puts on screen. */
 export type Tiled = {
   frames: readonly Frame[];

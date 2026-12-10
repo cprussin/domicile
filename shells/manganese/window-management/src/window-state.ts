@@ -853,10 +853,13 @@ export const WindowAction = {
 
   /**
    * The user closed group `group` from its tab, which closes every window in
-   * it. A request only, as {@link WindowAction.WindowClosed} is.
+   * it. A request only, as {@link WindowAction.WindowClosed} is. `held` is the
+   * tab strip the close holds the tab widths of, if any (see
+   * `heldOnGroupClose`).
    */
-  GroupClosed: (group: NodeRef) => ({
+  GroupClosed: (group: NodeRef, held: HeldTabs | undefined) => ({
     group,
+    held,
     kind: WindowActionKind.GroupClosed as const,
   }),
 
@@ -1723,7 +1726,10 @@ const reduceAction = (
     }
     // A request only, but for a background app's windows; see `WindowClosed`.
     case WindowActionKind.GroupClosed: {
-      return hideBackground(state, windowsInGroup(state, action.group));
+      return hideBackground(
+        tabsHeld(state, action.group.id, action.held),
+        windowsInGroup(state, action.group),
+      );
     }
     case WindowActionKind.GroupDroppedOn: {
       return dropNode(
@@ -1951,17 +1957,9 @@ const reduceAction = (
     // A request only: `useWindows` asks the window to close, and the host's
     // or engine's report removes it. A background app's window hides now.
     case WindowActionKind.WindowClosed: {
-      const { held } = action;
-      // The strip keeps its tabs' widths until the pointer leaves it, in place
-      // of any older hold, since `useHeldTabs` watches one strip.
-      const holding =
-        held === undefined
-          ? state
-          : onWorkspaceWith(heldTabsLetGo(state), action.id, (workspace) => ({
-              ...workspace,
-              heldTabs: held,
-            }));
-      return hideBackground(holding, [action.id]);
+      return hideBackground(tabsHeld(state, action.id, action.held), [
+        action.id,
+      ]);
     }
     case WindowActionKind.WindowDropped: {
       return { ...state, draggingId: undefined };
@@ -2537,6 +2535,21 @@ const showBackground = (state: WindowState, id: string): WindowState =>
   state.background.includes(id) && workspaceHolding(state, id) === undefined
     ? onCurrent(state, (workspace) => opened(workspace, id))
     : state;
+
+// Holds the tab widths of strip `held`, on the workspace holding window `id`,
+// until the pointer leaves it, in place of any older hold, since `useHeldTabs`
+// watches one strip. See `HeldTabs`.
+const tabsHeld = (
+  state: WindowState,
+  id: string,
+  held: HeldTabs | undefined,
+): WindowState =>
+  held === undefined
+    ? state
+    : onWorkspaceWith(heldTabsLetGo(state), id, (workspace) => ({
+        ...workspace,
+        heldTabs: held,
+      }));
 
 // Lets go of every held tab strip, so its tabs share it out again. See
 // `HeldTabs`.
