@@ -97,8 +97,8 @@ Domicile's own apps have fixed addresses, as Chrome's pages have
 - The scheme and name are not case-sensitive. A query and fragment are
   dropped.
 - A shell cannot claim `domicile:` links.
-- A page, `target="_blank"` and an extension's `tabs.update` reach none of
-  them: a guest shows `domicile://` only when pinned to that app.
+- The engine serves neither host, so a page, `target="_blank"` and an
+  extension's `tabs.update` cannot reach them ([Windows](#windows)).
 
 ### The host
 

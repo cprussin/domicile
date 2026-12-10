@@ -4,8 +4,8 @@ use std::fs;
 use std::path::Path;
 
 use domicile_launch::open::{
-    app_opening, claimable, opener, opening, own_app, AppOpening, OpenError, Opening, OwnApp,
-    Places,
+    app_opening, check_own_app, claimable, opener, opening, own_app, AppOpening, OpenError, Opening,
+    OwnApp, Places,
 };
 
 /// A directory holding `files`, as relative paths and text.
@@ -604,6 +604,23 @@ mod own_apps {
         assert_eq!(
             app_opening("domicile://settings/privacy", Path::new("/")),
             Ok(AppOpening::OwnApp(privacy))
+        );
+    }
+
+    #[test]
+    fn an_own_app_takes_no_browser_profile_or_agent() {
+        assert_eq!(check_own_app("domicile://settings", None, None), Ok(()));
+        assert_eq!(
+            check_own_app("domicile://settings", Some("work"), None),
+            Err(OpenError::OwnAppTakesNoProfileOrAgent {
+                target: "domicile://settings".into()
+            })
+        );
+        assert_eq!(
+            check_own_app("domicile://history", None, Some(3)),
+            Err(OpenError::OwnAppTakesNoProfileOrAgent {
+                target: "domicile://history".into()
+            })
         );
     }
 }

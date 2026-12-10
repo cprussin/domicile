@@ -70,6 +70,11 @@ pub enum OpenError {
     },
     #[error("cannot find the app module {target}: {why}")]
     NoModule { target: String, why: String },
+    #[error(
+        "{target} is Domicile's own app: its page is in no browser profile, \
+         and it starts held by no agent"
+    )]
+    OwnAppTakesNoProfileOrAgent { target: String },
 }
 
 /// What `domicile open --app` does with a target.
@@ -196,6 +201,21 @@ pub fn own_app(target: &str) -> Option<OwnApp> {
         .then(|| &target["domicile:".len()..])
         .and_then(|rest| rest.strip_prefix("//"))
         .and_then(named_app)
+}
+
+/// Refuses a browser profile or an agent for Domicile's own app `target`.
+/// `run_app` carries neither, so taking one would drop it unheard.
+pub fn check_own_app(
+    target: &str,
+    profile: Option<&str>,
+    agent: Option<u32>,
+) -> Result<(), OpenError> {
+    match (profile, agent) {
+        (None, None) => Ok(()),
+        _ => Err(OpenError::OwnAppTakesNoProfileOrAgent {
+            target: target.to_string(),
+        }),
+    }
 }
 
 /// The own app `rest`, an address after its `domicile://`, names.

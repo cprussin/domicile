@@ -86,7 +86,7 @@ use domicile_launch::milestones::{reach, Milestone, Stalled};
 use domicile_launch::monitor_lending::{forward_sizes, lend};
 use domicile_launch::notification;
 use domicile_launch::open::{
-    app_opening, claimable, opener, opening, AppOpening, Opening, OwnApp, Places,
+    app_opening, check_own_app, claimable, opener, opening, AppOpening, Opening, OwnApp, Places,
 };
 use domicile_launch::paint::{Paint, Style};
 use domicile_launch::platform::platform;
@@ -269,7 +269,7 @@ fn run() -> Result<ExitCode, String> {
                     ))
                 }
                 AppOpening::Module { entry, fragment } => ran_app(&entry, fragment, &here),
-                AppOpening::OwnApp(app) => own_app_ran(app),
+                AppOpening::OwnApp(app) => own_app_ran(app, &here),
                 AppOpening::Address(url) => asked(&Request::OpenApp {
                     url,
                     id,
@@ -545,14 +545,16 @@ fn versioned() -> Result<ExitCode, String> {
 /// compositor, or in a browser window of the running desktop, in browser profile `profile` when
 /// given; see `domicile_launch::open`. Only a web address takes a profile.
 /// What opens it, a browser window or a program's windows, starts held by
-/// agent session `agent`'s seat, if given.
+/// agent session `agent`'s seat, if given. Domicile's own addresses
+/// (`domicile_launch::open::own_app`) run their app, and take neither.
 fn opened(target: &str, profile: Option<String>, agent: Option<u32>) -> Result<ExitCode, String> {
     // A shell page that claims the link's scheme, such as manganese's inbox
     // picker for `mailto:`, opens it instead of an application.
     if claimable(target) && profile.is_none() && link_taken(target)? {
         return Ok(ExitCode::SUCCESS);
     }
-    match opening(target, &typed_in()?, &Places::of_this_process())
+    let here = typed_in()?;
+    match opening(target, &here, &Places::of_this_process())
         .map_err(|why| why.to_string())?
     {
         Opening::Browse(url) => asked(&Request::OpenUrl {
@@ -560,11 +562,11 @@ fn opened(target: &str, profile: Option<String>, agent: Option<u32>) -> Result<E
             profile,
             agent,
         }),
-        Opening::OwnApp(_) if profile.is_some() || agent.is_some() => Err(format!(
-            "{target} is Domicile's own app: its page is in no browser \
-             profile, and it starts held by no agent"
-        )),
-        Opening::OwnApp(app) => own_app_ran(app),
+        Opening::OwnApp(app) => {
+            check_own_app(target, profile.as_deref(), agent)
+                .map_err(|why| why.to_string())?;
+            own_app_ran(app, &here)
+        }
         Opening::Run(_) if profile.is_some() => Err(CliError::ProfileForAFile {
             target: target.to_string(),
         }
@@ -699,13 +701,13 @@ fn ran_app(entry: &str, fragment: Option<String>, here: &Path) -> Result<ExitCod
 }
 
 /// Runs Domicile's own app `app` in an app window, at `#<page>` when its
-/// address names one, as `domicile-settings <page>` does.
-fn own_app_ran(app: OwnApp) -> Result<ExitCode, String> {
+/// address names one, as `domicile-settings <page>` does. A relative
+/// `DOMICILE_APP_MODULES` is relative to `here`, where this was typed, as it
+/// is for `domicile-settings`.
+fn own_app_ran(app: OwnApp, here: &Path) -> Result<ExitCode, String> {
     let module = app_module(&myself()?, app.name, &process_env, &|path| path.exists())
         .map_err(|missing| missing.to_string())?;
-    // A relative `DOMICILE_APP_MODULES` is relative to where this was typed,
-    // as it is for `domicile-settings`.
-    let entry = app_entry(&module, &typed_in()?)?;
+    let entry = app_entry(&module, here)?;
     asked(&Request::RunApp {
         root: entry.root,
         module: entry.module,
