@@ -47,6 +47,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 
 - Meta+Shift+T brings back the window you closed last, where it was: a browser window with its history and profile, an app's window by starting the app again. Meta+T opens the launcher. [Browsing](BROWSER.md#open-a-site) · [Keys](KEYS.md)
 - `domicile trace --category <c>` records another trace category beside the usual ones, such as `disabled-by-default-devtools.timeline.invalidationTracking` for what made styles recalculate. [The CLI](../CLI.md)
+- Screen recordings of a monitor up to 5K are recorded at its own size when your graphics card encodes video, so small text stays sharp. Recordings encoded on the processor stay at most 4K.
 - Type a profile's tag in the launcher, `!` and its id such as `!work`, to open a site or search in that profile, with a preview signed in as it is. `!private` is the same as `!p`, and private rows show the Private profile's chip. [The launcher](LAUNCHER.md)
 - A site or search in the launcher has a row for each of your profiles, not just Private, each with its chip. [The launcher](LAUNCHER.md)
 - Screenshots and screen casts of a browser window on another workspace work, as they already did for a tab behind another, and so do an agent's screenshots of a window you can't see.
@@ -64,6 +65,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 ### Fixes
 
 - A window a page opens, such as a link that opens in a new window, starts in the page's profile. Before, it opened in your default profile unless its site had a profile of its own.
+- Files you download from Claude and other Electron apps keep their own names. Before, Claude saved them under a random name.
 - Notifications from a site, an Electron app such as Slack, or a Gmail inbox clear when you switch to its window, as an app's always did. Before, they stayed until you cleared them yourself.
 - A program the desktop starts, an agent's command among them, can no longer freeze the desktop by asking for a password on the console, as `git` does. Before, the desktop and everything it started stopped until you rebooted; now the program fails, saying it has no terminal.
 - Meta+drag moves a window and Meta+right-drag resizes it even when you press the button together with Meta or just after it, and over a browser window that has the keyboard. Before, such a drag often went to the window instead.
@@ -120,6 +122,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - Merging two tab groups side by side, such as with Meta+W, keeps their tab strip solid as the tabs slide together. Before, part of the strip went see-through until the tabs settled.
 - The lock screen's passphrase field always has focus, unless a panel such as quick settings is open. Before, it could lose focus, such as after a panel closed or when a browser window took the keyboard.
 - Switching workspaces right after you log in sticks. Before, the desktop could jump back to the first window's workspace a moment later.
+- Screen recordings keep up with the screen on a computer whose graphics card encodes video, without a hitch every second. Before, a 5K monitor recorded at about 3 frames a second.
 
 ## 1.3.0
 

@@ -28,10 +28,15 @@ use domicile_portal::reply::reply;
 use domicile_portal_screenshot::{now, user_dirs, Shoot};
 use tracing::debug;
 
-/// The most pixels a recorded monitor or region has: 4K's. The recorder
-/// encodes on the CPU, which keeps up with this many at full frame rate but
-/// not with a whole desk of high-density monitors.
-const MOST_PIXELS: u64 = 3840 * 2160;
+/// The most pixels a recorded monitor or region has, by what encodes it:
+/// as many as each keeps up with at full frame rate. The GPU records a 5K
+/// monitor at its own size. A bigger source is scaled down.
+fn most_pixels(encoder: Encoder) -> u64 {
+    match encoder {
+        Encoder::Gpu => 5120 * 2880,
+        Encoder::Cpu => 3840 * 2160,
+    }
+}
 
 /// What a recording needs from the rest of the compositor.
 #[derive(Clone)]
@@ -42,8 +47,17 @@ pub struct Recordings {
     /// Makes a new, empty file to record into, and returns its path.
     pub file: Arc<dyn Fn() -> Result<PathBuf, String> + Send + Sync>,
     pub start: StartRecorder,
+    /// What the recorder will encode on.
+    pub encoder: Arc<dyn Fn() -> Result<Encoder, String> + Send + Sync>,
     /// The time now, in milliseconds since the Unix epoch.
     pub clock: Arc<dyn Fn() -> u64 + Send + Sync>,
+}
+
+/// What a recorder encodes the video on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Encoder {
+    Gpu,
+    Cpu,
 }
 
 /// What a recorder records: a stream's video node, the sound node that
@@ -116,8 +130,15 @@ pub fn for_the_shell(queue: &Queue, recordings: &Recordings) -> Result<PathBuf, 
         .cloned()
         .collect();
     let source = captured(candidate, &screens);
+    let encoder = (recordings.encoder)()
+        .map_err(|why| other(format!("the recorder did not start: {why}")))?;
     let (heard, hearing) = channel();
-    let (stream, video, sound) = cast(&recordings.casting, candidate, heard.clone())?;
+    let (stream, video, sound) = cast(
+        &recordings.casting,
+        candidate,
+        most_pixels(encoder),
+        heard.clone(),
+    )?;
     let file = match (recordings.file)() {
         Ok(file) => file,
         Err(why) => {
@@ -193,11 +214,13 @@ pub fn for_the_shell(queue: &Queue, recordings: &Recordings) -> Result<PathBuf, 
     }
 }
 
-/// Start a stream of `candidate`, with the pointer drawn in, and wait for
-/// its video node and its sound node's name. `heard` hears it end.
+/// Start a stream of `candidate`, at most `most_pixels` big, with the pointer
+/// drawn in, and wait for its video node and its sound node's name. `heard`
+/// hears it end.
 fn cast(
     casting: &Casting,
     candidate: &Candidate,
+    most_pixels: u64,
     heard: Sender<Heard>,
 ) -> Result<(StreamId, u32, Option<String>), SystemError> {
     let (ready, nodes) = reply();
@@ -205,7 +228,7 @@ fn cast(
     let stream = casting.start_at_most(
         candidate.source.clone(),
         candidate.part,
-        Some(MOST_PIXELS),
+        Some(most_pixels),
         CursorMode::Embedded,
         |_| {
             Box::new(move |event| match event {
@@ -380,8 +403,14 @@ mod tests {
     }
 
     /// The shell's recording, over two windows and two monitors, recorded
-    /// into a temporary folder by a recorder that starts unless `refuse`.
+    /// into a temporary folder by a recorder that encodes on the CPU and
+    /// starts unless `refuse`.
     fn recording(refuse: bool) -> Recording {
+        recording_on(Ok(Encoder::Cpu), refuse)
+    }
+
+    /// [`recording`], by a recorder that says it encodes on `encoder`.
+    fn recording_on(encoder: Result<Encoder, String>, refuse: bool) -> Recording {
         let queue = Arc::<Queue>::default();
         let (publish, published) = channel();
         queue.listen(
@@ -418,6 +447,7 @@ mod tests {
                     Ok(Box::new(FakeRecorder(did_send.clone())) as Box<dyn Recorder>)
                 })
             },
+            encoder: Arc::new(move || encoder.clone()),
             clock: {
                 let clock = Arc::clone(&clock);
                 Arc::new(move || clock.load(Ordering::SeqCst))
@@ -630,6 +660,33 @@ mod tests {
         assert_eq!(recording.did(), "stop");
         let (done, _, _folder) = recording.done();
         assert_eq!(done, Ok(file));
+    }
+
+    #[test]
+    fn a_gpu_records_a_5k_monitor_at_its_own_size() {
+        let recording = recording_on(Ok(Encoder::Gpu), false);
+        recording.pick(monitor());
+
+        assert_eq!(
+            recording.did(),
+            "start Monitor(\"drm-1\") Embedded at most Some(14745600)"
+        );
+    }
+
+    #[test]
+    fn a_recorder_that_cannot_say_its_encoder_casts_nothing() {
+        let recording = recording_on(Err("no recorder".into()), false);
+        recording.pick(monitor());
+
+        let (done, did, _folder) = recording.done();
+        assert_eq!(
+            done.map_err(|why| (why.kind, why.message)),
+            Err((
+                SystemErrorKind::Other,
+                "the recorder did not start: no recorder".into()
+            ))
+        );
+        assert!(did.try_recv().is_err(), "nothing was cast");
     }
 
     #[test]

@@ -522,9 +522,10 @@ screen-record`, the Screen Record launcher entry and the SDK's
   VA-API encoder GStreamer has: AV1, then VP9. Without one, the CPU encodes
   VP8, which falls behind on a stream near 4K (about 15 frames a second on a
   laptop).
-- **A screen or region is recorded at most 4K's pixels.** A whole desk of
-  high-density monitors is past what even the GPU path keeps up with, so a
-  bigger stream is scaled down on the GPU (`Casting::start_at_most`).
+- **A screen or region is recorded at most 5K's pixels on the GPU, 4K's on
+  the CPU.** Each keeps up with that many at full frame rate. A bigger stream
+  is scaled down on the GPU (`Casting::start_at_most`). The compositor asks
+  `domicile-recorder --encoder` which it will use before the cast starts.
 - **It is listed while it runs.** A `recording` capturing session carries its
   sources, its file, and its time: `recorded_ms`, and `running_since_ms` unless
   paused. The shell answers it `pause`, `resume`, `stop` or `discard`. A pause

@@ -7,15 +7,19 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import { fileURLToPath, urlToHttpOptions } from "node:url";
-
+import { fixedTraps, listOf } from "./bound";
 import { HARMLESS_BUILTINS, NETWORK_BUILTINS } from "./builtin-modules";
 import type { Allows, Use } from "./grants";
 import { COMPUTED, parseUrl } from "./grants";
+import { sealedPrototype } from "./membrane";
 
 /** Checks one use against the compartment's grants: reports it, for now. */
 export type Check = (use: Use) => void;
 
 type AnyFunction = (...args: unknown[]) => unknown;
+
+/** What formats a value (`util.inspect`, the console) calls on it, if it has it. */
+const INSPECT = Symbol.for("nodejs.util.inspect.custom");
 
 const isObjectLike = (value: unknown): value is object =>
   (typeof value === "object" && value !== null) || typeof value === "function";
@@ -34,35 +38,40 @@ const INSTANCEOF_KEYS = new Set<string | symbol>([
 
 export const guarded = <T>(value: T, check: Check, use: Use): T =>
   isObjectLike(value)
-    ? (new Proxy(value, {
-        apply: (target, self, args) => {
-          check(use);
-          return Reflect.apply(target as AnyFunction, self, args);
-        },
-        construct: (target, args, newTarget) => {
-          check(use);
-          return Reflect.construct(
-            target as new (
-              ...args: unknown[]
-            ) => object,
-            args,
-            newTarget,
-          );
-        },
-        // What `instanceof` reads of a function goes unchecked.
-        get: (target, key, receiver) => {
-          if (typeof target !== "function" || !INSTANCEOF_KEYS.has(key)) {
+    ? (new Proxy(
+        value,
+        fixedTraps({
+          // `value`, never the trap's target: a formatter showing the proxy
+          // (`showProxy`) hands its traps out, to call on anything.
+          apply: (_target, self, args) => {
             check(use);
-          }
-          return Reflect.get(target, key, receiver);
-        },
-        getOwnPropertyDescriptor: (target, key) => {
-          if (typeof target !== "function" || !INSTANCEOF_KEYS.has(key)) {
+            return Reflect.apply(value as AnyFunction, self, args);
+          },
+          construct: (_target, args, newTarget) => {
             check(use);
-          }
-          return Reflect.getOwnPropertyDescriptor(target, key);
-        },
-      }) as T)
+            return Reflect.construct(
+              value as new (
+                ...args: unknown[]
+              ) => object,
+              args,
+              newTarget,
+            );
+          },
+          // What `instanceof` reads of a function goes unchecked.
+          get: (target, key, receiver) => {
+            if (typeof target !== "function" || !INSTANCEOF_KEYS.has(key)) {
+              check(use);
+            }
+            return Reflect.get(target, key, receiver);
+          },
+          getOwnPropertyDescriptor: (target, key) => {
+            if (typeof target !== "function" || !INSTANCEOF_KEYS.has(key)) {
+              check(use);
+            }
+            return Reflect.getOwnPropertyDescriptor(target, key);
+          },
+        }),
+      ) as T)
     : value;
 
 /**
@@ -109,6 +118,18 @@ const PROMISIFY = Symbol.for("nodejs.util.promisify.custom");
  * nothing else, as when it hands the environment to a program or expands a
  * `.env` file.
  */
+/**
+ * Variables that make a program run code they name or hold: the loader's
+ * (`LD_PRELOAD`), a shell's (`BASH_FUNC_*`, `SHELLOPTS` with `PS4`,
+ * `BASH_ENV`), a runtime's (`BUN_OPTIONS`, `NODE_OPTIONS`, `PERL5OPT`,
+ * `PYTHONSTARTUP`, `JAVA_TOOL_OPTIONS`), git's (`GIT_SSH_COMMAND`) and
+ * other tools' (`LESSOPEN`, `EDITOR`, `SSH_ASKPASS`, `TAR_OPTIONS`). One
+ * that leads a program to a config file that runs code (`HOME`) isn't
+ * among them: see RUNTIME-SANDBOX.md's limits.
+ */
+const LOADER_VARIABLE =
+  /^(?:LD_|DYLD_|BASH_FUNC_|BUN_|NODE_|PERL|PYTHON|RUBY|LUA_|GIT_|ELECTRON_|LESS|_?JAVA_|JDK_JAVA_)|^(?:GCONV_PATH|SHELLOPTS|BASHOPTS|PS4|BASH_ENV|ENV|IFS|CDPATH|GLOBIGNORE|PROMPT_COMMAND|ZDOTDIR|PAGER|MANPAGER|EDITOR|VISUAL|SSH_ASKPASS|SUDO_ASKPASS|TAR_OPTIONS|RSYNC_RSH|MAKEFLAGS|GTK_MODULES|GIO_EXTRA_MODULES)$/u;
+
 /** Variables that send requests through a proxy, or around one. */
 const PROXY_VARIABLE = /^(?:https?|all|no)_proxy$/iu;
 
@@ -123,16 +144,33 @@ const checkedEnv = (
     }
     return typeof key === "string";
   };
-  /** A change: one to a proxy variable sends every request elsewhere. */
+  /**
+   * A change: one to a proxy variable sends every request elsewhere, and one
+   * to a loader's runs any code in each program started after it.
+   */
   const change = (key: string | symbol) => {
     if (typeof key === "string" && PROXY_VARIABLE.test(key)) {
       check({ kind: "endpoint", name: COMPUTED });
     }
+    if (typeof key === "string" && LOADER_VARIABLE.test(key)) {
+      check({ kind: "programs", name: COMPUTED });
+    }
     return use(key);
   };
-  return new Proxy<Record<string, string | undefined>>(
-    {},
-    {
+  /**
+   * A key no variable has that an ordinary object answers itself
+   * (`hasOwnProperty`, `toString`, `then`): as an object gives it, unchecked.
+   */
+  const ordinary = (key: string | symbol) =>
+    typeof key === "string" &&
+    (key in Object.prototype || key === "then" || key === "toJSON") &&
+    !Object.hasOwn(env, key);
+  const target: Record<string, string | undefined> = {};
+  // A formatter showing the proxy (`showProxy`) hands a compartment its
+  // target and traps: nothing reads the target but the language.
+  const checked = new Proxy<Record<string, string | undefined>>(
+    target,
+    fixedTraps({
       defineProperty: (_target, key, descriptor) => {
         if (change(key)) {
           env[key as string] = String(descriptor.value);
@@ -141,7 +179,12 @@ const checkedEnv = (
       },
       deleteProperty: (_target, key) =>
         !change(key) || Reflect.deleteProperty(env, key),
-      get: (_target, key) => (use(key) ? env[key as string] : undefined),
+      get: (_target, key, receiver) => {
+        if (ordinary(key)) {
+          return Reflect.get(ORDINARY, key, receiver);
+        }
+        return use(key) ? env[key as string] : undefined;
+      },
       getOwnPropertyDescriptor: (_target, key) => {
         const value = use(key) ? env[key as string] : undefined;
         return value === undefined
@@ -164,9 +207,19 @@ const checkedEnv = (
         }
         return true;
       },
-    },
+    }),
   );
+  // What formats it past the proxy (the console) shows what listing gives.
+  Reflect.defineProperty(target, INSPECT, {
+    configurable: true,
+    value: (depth: number, options: object, inspect: AnyFunction) =>
+      inspect({ ...checked }, { ...options, depth }),
+  });
+  return checked;
 };
+
+/** What an ordinary object answers itself (`toString`): the language's own, past anything a target holds. */
+const ORDINARY = Object.freeze({});
 
 /** Shells, whose program is whatever their command says. */
 const SHELLS = new Set(["bash", "sh", "zsh", "dash", "fish", "nu", "env"]);
@@ -200,9 +253,6 @@ const commandProgram = (command: unknown): string => {
 /** `command` with its first word, `program`, as `path`. */
 const withProgramPath = (command: string, program: string, path: string) =>
   command.replace(program, path);
-
-/** Variables that make any program load code they name. */
-const LOADER_VARIABLE = /^(?:LD_|DYLD_)|^GCONV_PATH$/u;
 
 /**
  * `fs.constants` as they are when this module loads: the object is shared, so
@@ -439,6 +489,7 @@ export const sealClasses = (values: Iterable<unknown>) => {
       isObjectLike(prototype) &&
       Object.getOwnPropertyDescriptor(prototype, "constructor")?.value === value
     ) {
+      sealedPrototype(prototype, value);
       Object.defineProperty(prototype, "constructor", {
         configurable: false,
         value: sealedAs(value.name),
@@ -554,6 +605,55 @@ export const startOnce = (ChildProcess: { prototype: object }) => {
 };
 
 /**
+ * Makes subscribing to a diagnostics channel check itself, before any
+ * package runs: `onSubscribe` is called with what is subscribed to, first.
+ * A channel's prototype is `Channel`'s until something subscribes, then
+ * another's, so both are guarded; a tracing channel subscribes through its
+ * channels.
+ */
+export const guardSubscriptions = (
+  channels: { channel: (name: string) => object },
+  onSubscribe: (name: string) => void,
+) => {
+  const probe = channels.channel("domicile-sandbox:probe") as {
+    subscribe: (listener: AnyFunction) => void;
+    unsubscribe: (listener: AnyFunction) => void;
+  };
+  const listener = () => undefined;
+  const idle = Reflect.getPrototypeOf(probe);
+  probe.subscribe(listener);
+  const active = Reflect.getPrototypeOf(probe);
+  probe.unsubscribe(listener);
+  for (const prototype of new Set([idle, active])) {
+    if (prototype === null) {
+      continue;
+    }
+    for (const key of ["bindStore", "subscribe"]) {
+      const original = Reflect.get(prototype, key) as AnyFunction;
+      Object.defineProperty(prototype, key, {
+        configurable: false,
+        // Methods, as the originals.
+        value: {
+          bindStore(this: { name?: unknown }, ...args: unknown[]) {
+            onSubscribe(
+              `diagnostics_channel.channel(${String(this.name)}).bindStore`,
+            );
+            return Reflect.apply(original, this, args);
+          },
+          subscribe(this: { name?: unknown }, ...args: unknown[]) {
+            onSubscribe(
+              `diagnostics_channel.channel(${String(this.name)}).subscribe`,
+            );
+            return Reflect.apply(original, this, args);
+          },
+        }[key],
+        writable: false,
+      });
+    }
+  }
+};
+
+/**
  * What a sealed prototype's `constructor` is: named as the class, so an
  * instance shows as one.
  */
@@ -579,6 +679,16 @@ export type Host = {
   readonly path: string | undefined;
   /** The built-in module `name`, as the compartment's `import` gets it. */
   readonly builtin: (name: string) => unknown;
+  /** Makes one of the sandbox's own objects, which checks its own uses, pass the membrane as it is. */
+  readonly asItIs: <T>(value: T) => T;
+  /** A host object every compartment shares, named `name`, as the membrane passes it. */
+  readonly shared: (value: unknown, name: string) => unknown;
+  /** Makes the host function `fn` one that only reads what it's given (it formats it), so it gets a compartment's objects as they are. */
+  readonly reads: <T>(fn: T, options?: number) => T;
+  /** A promise the host reports as rejected and not handled, as a compartment's listener for that gets it. */
+  readonly rejected: (promise: unknown) => unknown;
+  /** A rejection's reason the engine hands a compartment's listener, as the membrane can hand it on (`Membrane#fromEngine`). */
+  readonly fromEngine: (value: unknown) => unknown;
   /**
    * `http`'s and `https`'s `Agent` and `globalAgent` (by protocol, `http:`),
    * as they were before any package ran and could replace them.
@@ -732,7 +842,10 @@ export class Endowments {
         this.#urlArgs(args, "WebSocket"),
       ),
       ...Object.fromEntries(
-        EVENT_METHODS.map((name) => [name, events[name].bind(events)]),
+        EVENT_METHODS.map((name) => [
+          name,
+          Reflect.apply(UNBOUND_BIND, events[name], [events]),
+        ]),
       ),
     };
     for (const [name, value] of Object.entries(host)) {
@@ -781,8 +894,15 @@ export class Endowments {
               ? undefined
               : this.#host.builtin(String(id));
         case "loadEnvFile":
+          // Sets variables from a file, any of them one that runs code in
+          // each program started after (`LOADER_VARIABLE`).
+          return guarded(
+            guarded(value, check, { kind: "programs", name: COMPUTED }),
+            check,
+            { kind: "env", name: COMPUTED },
+          );
         case "report":
-          // Sets variables from a file; reports hold every one.
+          // Reports hold every variable.
           return guarded(value, check, { kind: "env", name: COMPUTED });
         case "addListener":
         case "on":
@@ -795,7 +915,10 @@ export class Endowments {
           return (event: unknown, listener: unknown, ...rest: unknown[]) => {
             Reflect.apply(value as AnyFunction, real, [
               event,
-              this.#ownListener(listener),
+              this.#ownListener(
+                listener,
+                event === "unhandledRejection" || event === "rejectionHandled",
+              ),
               ...rest,
             ]);
             return this.process();
@@ -807,19 +930,32 @@ export class Endowments {
   }
 
   readonly #listeners = new WeakMap<object, AnyFunction>();
+  readonly #rejectionListeners = new WeakMap<object, AnyFunction>();
 
-  /** `listener`, called with the compartment's `process` as `this`: one per listener, so removing it finds it. */
-  #ownListener(listener: unknown): unknown {
+  /**
+   * `listener`, called with the compartment's `process` as `this`: one per
+   * listener, so removing it finds it. One for a rejection not handled gets
+   * the promise as `Host.rejected` gives it, so its own promise of it, not
+   * handled either, isn't reported to it again, and again.
+   */
+  #ownListener(listener: unknown, rejection: boolean): unknown {
     if (typeof listener !== "function") {
       return listener;
     }
-    const known = this.#listeners.get(listener);
+    const listeners = rejection ? this.#rejectionListeners : this.#listeners;
+    const known = listeners.get(listener);
     if (known !== undefined) {
       return known;
     }
-    const own = (...args: unknown[]) =>
-      Reflect.apply(listener, this.process(), args);
-    this.#listeners.set(listener, own);
+    const own = rejection
+      ? (reason: unknown, promise: unknown, ...rest: unknown[]) =>
+          Reflect.apply(listener, this.process(), [
+            this.#host.fromEngine(reason),
+            this.#host.rejected(promise),
+            ...rest,
+          ])
+      : (...args: unknown[]) => Reflect.apply(listener, this.process(), args);
+    listeners.set(listener, own);
     return own;
   }
 
@@ -844,6 +980,9 @@ export class Endowments {
         return this.#shell(value);
       } else if (name === "fetch") {
         return this.#fetch(value, "Bun.fetch");
+      } else if (name === "inspect") {
+        // `Bun.inspect(value, options)`.
+        return this.#host.reads(value, 1);
       } else if (name === "file") {
         return rewritten(value, ([path, options, ...rest]) => [
           this.#fileTarget(path, options),
@@ -879,7 +1018,9 @@ export class Endowments {
 
   /** `process.env` and `Bun.env`, one object as in Bun. */
   env(): object {
-    this.#env ??= checkedEnv(this.#host.env, this.#check, this.#allows);
+    this.#env ??= this.#host.asItIs(
+      checkedEnv(this.#host.env, this.#check, this.#allows),
+    );
     return this.#env;
   }
 
@@ -906,7 +1047,9 @@ export class Endowments {
   ): unknown {
     const check = this.#check;
     const bare = name.replace(/^node:/u, "");
-    if (HARMLESS_MODULES.has(bare)) {
+    if (bare === "async_hooks" || bare === "diagnostics_channel") {
+      return this.#broadcasts(bare, real);
+    } else if (HARMLESS_MODULES.has(bare)) {
       return real;
     } else if (bare === "process") {
       return this.process();
@@ -961,12 +1104,13 @@ export class Endowments {
             return value;
           } else if (bare === "module" && member === "createRequire") {
             // The compartment's own `require`, from the file `from` names.
-            return (from: unknown) =>
-              requireFrom(
-                from instanceof URL || /^file:/u.test(String(from))
-                  ? fileURLToPath(from as string | URL)
-                  : String(from),
+            // A URL by its text: the host's `URL` reaches it wrapped.
+            return this.#host.asItIs((from: unknown) => {
+              const text = String(from);
+              return requireFrom(
+                /^file:/u.test(text) ? fileURLToPath(text) : text,
               );
+            });
           } else {
             return guarded(value, check, { kind, name: `${name}.${member}` });
           }
@@ -974,6 +1118,47 @@ export class Endowments {
         { onCall: () => check({ kind, name }) },
       );
     }
+  }
+
+  /**
+   * `async_hooks` and `diagnostics_channel`, whose broadcasts hand each
+   * listener every compartment's objects: an async hook each one's async
+   * resources (its sockets and requests), and Bun's own channels each `http`
+   * request. So `createHook` and `executionAsyncResource` are `eval`, as is
+   * subscribing (the channels' own `subscribe` and `bindStore` check
+   * themselves: see `guardSubscriptions`); a channel, which every compartment
+   * naming it shares, is a shared host object. `AsyncLocalStorage`,
+   * `AsyncResource` and publishing to a channel are as they are.
+   */
+  #broadcasts(bare: string, real: unknown): unknown {
+    const check = this.#check;
+    return view(real, (key, value) => {
+      if (typeof key === "symbol") {
+        return value;
+      }
+      switch (`${bare}.${key}`) {
+        case "async_hooks.createHook":
+        case "async_hooks.executionAsyncResource":
+        // A new channel takes its name's place, cutting the subscribers off.
+        case "diagnostics_channel.Channel":
+        case "diagnostics_channel.subscribe":
+          return guarded(value, check, {
+            kind: "eval",
+            name: `${bare}.${key}`,
+          });
+        case "diagnostics_channel.channel":
+        case "diagnostics_channel.tracingChannel":
+          return view(value, (_key, inner) => inner, {
+            run: (args) =>
+              this.#host.shared(
+                Reflect.apply(value as AnyFunction, real, args),
+                `${bare}.${key}(${String(args[0])})`,
+              ),
+          });
+        default:
+          return value;
+      }
+    });
   }
 
   /**
@@ -1001,8 +1186,8 @@ export class Endowments {
   }
 
   /**
-   * A child's environment, copied; one that makes the program load code it
-   * names (`LD_PRELOAD`) runs any code, so it is `{}`.
+   * A child's environment, copied; one that makes the program run code it
+   * names or holds (`LOADER_VARIABLE`) runs any code, so it is `{}`.
    */
   #childEnv(env: unknown): unknown {
     if (!isObjectLike(env)) {
@@ -1622,6 +1807,9 @@ const WELL_KNOWN_SYMBOLS = new Set<string | symbol>([
  * as they were before any package ran: through a view they run on the view
  * itself, never `real`, so its checks hold.
  */
+/** `Function.prototype.bind`, as it was before the sandbox's took its place (see `bound.ts`). */
+const UNBOUND_BIND = Function.prototype.bind;
+
 const UNBOUND_METHODS = new Set<unknown>([
   Function.prototype.apply,
   Function.prototype.bind,
@@ -1655,7 +1843,12 @@ export const view = (
   >();
   const read = (key: string | symbol) => {
     const raw = Reflect.get(real, key);
-    if (WELL_KNOWN_SYMBOLS.has(key) || UNBOUND_METHODS.has(raw)) {
+    if (
+      WELL_KNOWN_SYMBOLS.has(key) ||
+      UNBOUND_METHODS.has(raw) ||
+      // As the sandbox binds (see `bound.ts`), set after this was read.
+      raw === Function.prototype.bind
+    ) {
       return raw;
     }
     const known = made.get(key);
@@ -1664,18 +1857,22 @@ export const view = (
     }
     const given =
       typeof raw === "function"
-        ? new Proxy(raw, {
-            // Called on the view, on `real` itself.
-            apply: (fn, self, args) => {
-              const result = Reflect.apply(
-                fn,
-                self === seen ? real : self,
-                args,
-              );
-              // One that returns its object, as `process.on` does.
-              return result === real ? seen : result;
-            },
-          })
+        ? new Proxy(
+            raw,
+            fixedTraps({
+              // Called on the view, on `real` itself.
+              // `raw`, never the trap's target: see `guarded`.
+              apply: (_fn, self, args) => {
+                const result = Reflect.apply(
+                  raw as AnyFunction,
+                  self === seen ? real : self,
+                  args,
+                );
+                // One that returns its object, as `process.on` does.
+                return result === real ? seen : result;
+              },
+            }),
+          )
         : raw;
     const value = member(key, given);
     made.set(key, { checked: value !== given, made: value, raw });
@@ -1698,72 +1895,78 @@ export const view = (
         },
       )
     : {};
-  const seen: object = new Proxy(target, {
-    apply: (_target, self, args) => {
-      calls.onCall?.();
-      if (calls.run !== undefined) {
-        return calls.run(args);
-      }
-      return Reflect.apply(
-        real as AnyFunction,
-        self,
-        calls.rewrite?.(args) ?? args,
-      );
-    },
-    construct: (_target, args, newTarget) => {
-      calls.onCall?.();
-      if (calls.run !== undefined) {
-        return calls.run(args) as object;
-      }
-      return Reflect.construct(
-        real as new (
-          ...args: unknown[]
-        ) => object,
-        calls.rewrite?.(args) ?? args,
-        newTarget,
-      );
-    },
-    // A member the view checks can't be replaced: the check would go with it.
-    // Setting it to what it is already (as `util.promisify` does) does nothing.
-    defineProperty: (_target, key, descriptor) =>
-      checks(key)
-        ? "value" in descriptor && descriptor.value === read(key)
-        : Reflect.defineProperty(real, key, descriptor),
-    deleteProperty: (_target, key) =>
-      !checks(key) && Reflect.deleteProperty(real, key),
-    get: (_target, key) => read(key),
-    getOwnPropertyDescriptor: (shell, key) => {
-      const own = Reflect.getOwnPropertyDescriptor(real, key);
-      const fixed = Reflect.getOwnPropertyDescriptor(shell, key);
-      if (fixed?.configurable === false) {
-        return fixed;
-      } else if (own === undefined) {
-        return undefined;
-      } else {
-        // A getter's value as read through the view, never the getter.
-        return {
-          configurable: true,
-          enumerable: own.enumerable ?? false,
-          value: read(key),
-          writable: own.writable ?? false,
-        };
-      }
-    },
-    getPrototypeOf: () => Reflect.getPrototypeOf(real),
-    has: (_target, key) => Reflect.has(real, key),
-    isExtensible: (shell) => Reflect.isExtensible(shell),
-    ownKeys: (shell) => [
-      ...new Set([
-        ...Reflect.ownKeys(real),
-        ...Reflect.ownKeys(shell).filter(
-          (key) =>
-            Reflect.getOwnPropertyDescriptor(shell, key)?.configurable ===
-            false,
-        ),
-      ]),
-    ],
-    set: (_target, key, value) =>
-      checks(key) ? value === read(key) : Reflect.set(real, key, value),
-  });
+  const seen: object = new Proxy(
+    target,
+    fixedTraps({
+      apply: (_target, self, given) => {
+        // Read once: a caller of the trap itself passes what it likes.
+        const args = listOf(given);
+        calls.onCall?.();
+        if (calls.run !== undefined) {
+          return calls.run(args);
+        }
+        return Reflect.apply(
+          real as AnyFunction,
+          self,
+          calls.rewrite?.(args) ?? args,
+        );
+      },
+      construct: (_target, given, newTarget) => {
+        const args = listOf(given);
+        calls.onCall?.();
+        if (calls.run !== undefined) {
+          return calls.run(args) as object;
+        }
+        return Reflect.construct(
+          real as new (
+            ...args: unknown[]
+          ) => object,
+          calls.rewrite?.(args) ?? args,
+          newTarget,
+        );
+      },
+      // A member the view checks can't be replaced: the check would go with it.
+      // Setting it to what it is already (as `util.promisify` does) does nothing.
+      defineProperty: (_target, key, descriptor) =>
+        checks(key)
+          ? "value" in descriptor && descriptor.value === read(key)
+          : Reflect.defineProperty(real, key, descriptor),
+      deleteProperty: (_target, key) =>
+        !checks(key) && Reflect.deleteProperty(real, key),
+      get: (_target, key) => read(key),
+      getOwnPropertyDescriptor: (shell, key) => {
+        const own = Reflect.getOwnPropertyDescriptor(real, key);
+        const fixed = Reflect.getOwnPropertyDescriptor(shell, key);
+        if (fixed?.configurable === false) {
+          return fixed;
+        } else if (own === undefined) {
+          return undefined;
+        } else {
+          // A getter's value as read through the view, never the getter.
+          return {
+            configurable: true,
+            enumerable: own.enumerable ?? false,
+            value: read(key),
+            writable: own.writable ?? false,
+          };
+        }
+      },
+      getPrototypeOf: () => Reflect.getPrototypeOf(real),
+      has: (_target, key) => Reflect.has(real, key),
+      isExtensible: (shell) => Reflect.isExtensible(shell),
+      ownKeys: (shell) => [
+        ...new Set([
+          ...Reflect.ownKeys(real),
+          ...Reflect.ownKeys(shell).filter(
+            (key) =>
+              Reflect.getOwnPropertyDescriptor(shell, key)?.configurable ===
+              false,
+          ),
+        ]),
+      ],
+      set: (_target, key, value) =>
+        checks(key) ? value === read(key) : Reflect.set(real, key, value),
+    }),
+  );
   return seen;
 };

@@ -16,22 +16,32 @@ import {
 import { builtinModules, createRequire, isBuiltin } from "node:module";
 import { dirname, extname, isAbsolute, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
+import {
+  attributeBinds,
+  bindAsTheBinder,
+  binder,
+  framesOnStack,
+  isBoundFrame,
+  keepsCallers,
+  markFrameless,
+} from "./bound";
 import { HARMLESS_BUILTINS } from "./builtin-modules";
 import { DATA_EXTENSIONS, parseData } from "./data";
 import type { Check, Host, HttpAgents } from "./endowments";
 import {
   Endowments,
   GLOBAL_OBJECT_NAMES,
-  guarded,
+  guardSubscriptions,
   sealClasses,
   sealConstructors,
   startOnce,
 } from "./endowments";
-import type { Allows } from "./grants";
+import type { Allows, Use } from "./grants";
 import { allowsOf } from "./grants";
 import type { CompiledModule, Graph, GraphModule } from "./graph";
 import { graphSchema } from "./graph";
 import { captureHostGlobals, clockGlobals } from "./host-globals";
+import { addFrozen, isNative, Membrane, sourceOf } from "./membrane";
 import type { Reporter } from "./report";
 import { makeReporter } from "./report";
 
@@ -55,6 +65,11 @@ export const runSandboxed = (
     entryFile !== undefined &&
     graph.entries.includes(relative(root, entryFile))
   ) {
+    if (!keepsCallers()) {
+      throw new Error(
+        "the sandbox can't tell who makes a use: tail calls drop their callers' frames; run Bun with BUN_JSC_useTailCalls=0, as the wrappers do",
+      );
+    }
     leaveToTheSandbox(entryFile);
     const hostGlobals = captureHostGlobals();
     sealConstructors(hostGlobals);
@@ -67,6 +82,21 @@ export const runSandboxed = (
       ).ChildProcess,
     );
     sealBuiltinClasses();
+    // Checked, once the sandbox is made, for the compartment subscribing.
+    let onSubscribe: ((name: string) => void) | undefined;
+    guardSubscriptions(
+      nativeRequire("diagnostics_channel") as {
+        channel: (name: string) => object;
+      },
+      (name) => {
+        onSubscribe?.(name);
+      },
+    );
+    // A channel's class, checked where a compartment names it, reached
+    // through a channel too (`new channel.constructor(name)`).
+    sealClasses([
+      (nativeRequire("diagnostics_channel") as { Channel: unknown }).Channel,
+    ]);
     // biome-ignore lint/style/noProcessEnv: read once, before any package runs, so a PATH one sets can't swap the programs another starts
     const hostPath = process.env.PATH;
     const report = makeReporter(
@@ -77,27 +107,37 @@ export const runSandboxed = (
     );
     showSourceAsWritten();
     keepPoolSizeAssignable();
+    bindAsTheBinder();
     // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
     lockdown(LOCKDOWN_OPTIONS);
-    new Sandbox(
+    // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
+    markFrameless(new Compartment().globalThis, isNative, sourceOf);
+    const globals = { ...hostGlobals, ...clockGlobals() };
+    const asItIs = asItIsWithin(globals);
+    hardenFormatting();
+    const sandbox = new Sandbox(
       graph,
       root,
       {
         agents,
         // biome-ignore lint/style/noProcessEnv: the real environment, which the endowments check each compartment's uses of
         env: process.env,
-        globals: { ...hostGlobals, ...clockGlobals() },
+        globals,
         path: hostPath,
       },
       entryFile,
       report,
-    )
-      .importEntry(entryFile)
-      .catch((error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: the process's last words, as Bun's own for an entry that throws
-        console.error(error);
-        process.exit(1);
-      });
+      asItIs,
+    );
+    attributeBinds(() => sandbox.placeOnStack(), isNative);
+    onSubscribe = (name) => {
+      sandbox.checkOnStack({ kind: "eval", name });
+    };
+    sandbox.importEntry(entryFile).catch((error: unknown) => {
+      // biome-ignore lint/suspicious/noConsole: the process's last words, as Bun's own for an entry that throws
+      console.error(error);
+      process.exit(1);
+    });
   }
 };
 
@@ -170,6 +210,120 @@ const writesAll = (fd: number) => {
       }
     }
   };
+};
+
+/**
+ * What the membrane passes as it is, since nothing in it changes: the
+ * language's intrinsics, as lockdown froze them, and `Buffer`, hardened here
+ * (its prototype is every buffer's, which the host and each compartment
+ * share as they are, as bytes).
+ */
+const asItIsWithin = (hostGlobals: Record<string, unknown>) => {
+  // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
+  harden(hostGlobals.Buffer);
+  // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
+  const languageGlobals = new Compartment().globalThis;
+  const found = new WeakSet<object>();
+  addFrozen(found, [
+    ...Reflect.ownKeys(languageGlobals).map(
+      (key) => Reflect.getOwnPropertyDescriptor(languageGlobals, key)?.value,
+    ),
+    hostGlobals.Date,
+    hostGlobals.Math,
+    hostGlobals.Buffer,
+  ]);
+  return found;
+};
+
+/**
+ * The host's `util.inspect`, and the `stylize` functions it gives a custom
+ * inspector, hardened: what formats a compartment's object (see
+ * `formatsAndWrites`) hands the object's own inspector
+ * (`[util.inspect.custom]`) them as they are, which every compartment
+ * shares.
+ */
+const hardenFormatting = () => {
+  const { inspect } = nativeRequire("util") as {
+    inspect: ((...args: unknown[]) => unknown) & {
+      custom: symbol;
+      defaultOptions: object;
+      replDefaults?: object;
+    };
+  };
+  // Each formatter's own, util.inspect's and Bun's (the console's), which
+  // each hands every compartment's custom inspector.
+  const formats = [
+    (value: unknown, options: object) => inspect(value, options),
+    (value: unknown, options: object) => Bun.inspect(value, options),
+  ];
+  const stylizers = formats.flatMap((format) =>
+    [false, true].map((colors) => {
+      let stylize: unknown;
+      format(
+        {
+          [inspect.custom]: (
+            _depth: unknown,
+            options: { stylize: unknown },
+          ) => {
+            stylize = options.stylize;
+            return "";
+          },
+        },
+        { colors },
+      );
+      return stylize;
+    }),
+  );
+  // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
+  harden([inspect, inspect.defaultOptions, inspect.replDefaults, ...stylizers]);
+};
+
+/**
+ * Tells the membrane which host functions only read what they're given
+ * (what formats a value: the console's, `util.inspect`),
+ * which get a compartment's objects as they are, to show them as they are,
+ * which run on what a compartment gives them as it holds it, so their
+ * writes reach the checks (`util.inherits`, `util._extend`), and which
+ * write to one of their arguments.
+ */
+const formatsAndWrites = (
+  membrane: Membrane,
+  globals: Record<string, unknown>,
+) => {
+  const util = nativeRequire("util") as Record<string, unknown>;
+  // `Bun.inspect`, as a compartment's `Bun` gives it, tells it itself.
+  const { console: hostConsole } = globals;
+  // Each with where its options are, if it takes any.
+  for (const [fn, options] of [
+    [util.inspect, 1],
+    [util.format, undefined],
+    [util.formatWithOptions, 0],
+    ...(isObjectLike(hostConsole)
+      ? Object.entries(hostConsole)
+          .filter(([name]) => name !== "Console")
+          .map(([name, value]) => [value, name === "dir" ? 1 : undefined])
+      : []),
+  ] as [unknown, number | undefined][]) {
+    if (typeof fn === "function") {
+      membrane.reads(fn, options);
+    }
+  }
+  membrane.asLanguage(util.inherits);
+  membrane.asLanguage(util._extend);
+  // What every emitter and stream starts with.
+  const events = nativeRequire("events") as Record<string, unknown>;
+  // With no emitter named, it sets the default.
+  membrane.writes(
+    events.setMaxListeners,
+    (args) => (args.length <= 1 ? events : undefined),
+    "[events.setMaxListeners]",
+  );
+  const stream = nativeRequire("stream") as Record<string, unknown>;
+  membrane.writes(
+    stream.setDefaultHighWaterMark,
+    () => stream,
+    "[stream.setDefaultHighWaterMark]",
+  );
 };
 
 /**
@@ -279,6 +433,8 @@ type Specifier = string;
 /** A compartment, with its checks of what its code uses. */
 type Place = {
   readonly allows: Allows;
+  /** Whether a dependency's code runs in it, not one of the tree's own files. */
+  readonly dependency: boolean;
   readonly check: Check;
   readonly compartment: Compartment;
   readonly endowments: Endowments;
@@ -298,21 +454,86 @@ class Sandbox {
   readonly #commonJsModules = new Map<Specifier, { exports: unknown }>();
   readonly #requiredModules = new Map<Specifier, object>();
   readonly #graph: Graph;
-  readonly #host: Omit<Host, "builtin">;
+  readonly #host: Omit<
+    Host,
+    "asItIs" | "builtin" | "fromEngine" | "reads" | "rejected" | "shared"
+  >;
   readonly #root: string;
+  readonly #membrane: Membrane;
+  /** Each module's file, by the name its code's frames give it. */
+  readonly #sourceFiles = new Map<string, Specifier>();
 
   constructor(
     graph: Graph,
     root: string,
-    host: Omit<Host, "builtin">,
+    host: Omit<
+      Host,
+      "asItIs" | "builtin" | "fromEngine" | "reads" | "rejected" | "shared"
+    >,
     entryFile: Specifier,
     report: Reporter,
+    asItIs: WeakSet<object>,
   ) {
+    this.#membrane = new Membrane(asItIs, (name) => {
+      this.checkOnStack({ kind: "eval", name });
+    });
+    formatsAndWrites(this.#membrane, host.globals);
     this.#host = host;
     this.#entryFile = entryFile;
     this.#report = report;
     this.#graph = graph;
     this.#root = root;
+  }
+
+  /**
+   * Checks `use` for the compartment whose code makes it: the innermost of
+   * the graph's modules on the stack. For uses the host's own objects make
+   * for whoever calls them: a write to a shared host object, which runs code
+   * in every compartment that calls it, or a diagnostics channel subscribed
+   * to.
+   */
+  checkOnStack(use: Use) {
+    const place = this.placeOnStack();
+    if (place === undefined) {
+      this.#report({ ...use, who: "a file outside the graph" });
+    } else {
+      place.check(use);
+    }
+  }
+
+  /**
+   * The compartment whose code runs now: the innermost of the graph's
+   * modules on the stack, or who bound the innermost function bound to
+   * native code (see `bound.ts`), whichever is innermost.
+   */
+  placeOnStack(): Place | undefined {
+    // Deep enough to reach past the membrane's and the checks' own frames;
+    // the whole stack when a chain of native frames (a proxy's traps on
+    // `Reflect.set`) pushes the compartment's past that.
+    const frames = framesOnStack(STACK_DEPTH);
+    return (
+      this.#placeIn(frames) ??
+      (frames.length < STACK_DEPTH
+        ? undefined
+        : this.#placeIn(framesOnStack(Number.POSITIVE_INFINITY)))
+    );
+  }
+
+  #placeIn(frames: ReturnType<typeof framesOnStack>): Place | undefined {
+    for (const frame of frames) {
+      // Past it, only callers awaiting what runs: none of them runs it.
+      if (frame.awaits) {
+        return undefined;
+      }
+      if (isBoundFrame(frame)) {
+        return binder() as Place | undefined;
+      }
+      const file = this.#sourceFiles.get(frame.file) ?? frame.file;
+      if (this.#moduleOf(file) !== undefined) {
+        return this.#placeOf(this.#compartmentOf(file));
+      }
+    }
+    return undefined;
   }
 
   importEntry(entryFile: string) {
@@ -323,6 +544,16 @@ class Sandbox {
     return isAbsolute(file)
       ? this.#graph.modules[relative(this.#root, file)]
       : undefined;
+  }
+
+  /**
+   * `code`, marked as `file`'s, so a stack names it for its frames: how
+   * `placeOnStack` finds the compartment making a use.
+   */
+  #withSourceUrl(code: string, file: Specifier): string {
+    const url = sourceUrlOf(file);
+    this.#sourceFiles.set(url, file);
+    return `${code}\n//# sourceURL=${url}\n`;
   }
 
   /** The compartment of the graph's module `file`. */
@@ -343,6 +574,7 @@ class Sandbox {
       const place =
         this.#places.get(key) ??
         this.#makePlace(
+          graphPackage.dependency,
           key,
           graphPackage.dependency ? graphPackage.name : key,
           allowsOf(
@@ -355,27 +587,54 @@ class Sandbox {
   }
 
   /** A compartment, by `key`, for code `who` names in a report. */
-  #makePlace(key: string, who: string, allows: Allows): Place {
+  #makePlace(
+    dependency: boolean,
+    key: string,
+    who: string,
+    allows: Allows,
+  ): Place {
     const report = this.#report;
     const check: Check = (use) => {
       if (!allows(use)) {
         report({ ...use, who });
       }
     };
+    const membrane = this.#membrane;
     const endowments = new Endowments(check, allows, {
+      asItIs: (value) => membrane.asItIs(value),
       builtin: (name) => this.#native(compartment, name),
+      fromEngine: (value) => membrane.fromEngine(value),
+      reads: (fn, options) => {
+        membrane.reads(fn, options);
+        return fn;
+      },
+      rejected: (promise) => membrane.rejected(promise),
+      shared: (value, name) => membrane.shared(value, name),
       ...this.#host,
     });
+    const globals = endowments.globals();
     // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
     const compartment: Compartment = new Compartment({
       __options__: true,
-      globals: endowments.globals(),
+      globals: Object.fromEntries(
+        Object.entries(globals).map(([name, value]) => [
+          name,
+          membrane.shared(value, name),
+        ]),
+      ),
       importHook: async (specifier: Specifier) => {
         if (this.#moduleOf(specifier) === undefined && isAbsolute(specifier)) {
           // Bun's own `import`, for a module the graph doesn't hold, such as
           // one with top-level await: it runs outside every compartment.
           check({ kind: "eval", name: specifier });
-          return { source: esModuleSource(await import(specifier)) };
+          return {
+            source: esModuleSource(
+              membrane.shared(await import(specifier), specifier) as Record<
+                string,
+                unknown
+              >,
+            ),
+          };
         } else {
           return this.#descriptorFor(compartment, specifier);
         }
@@ -384,11 +643,11 @@ class Sandbox {
         this.#descriptorFor(compartment, specifier),
       name: key,
       resolveHook: (specifier: string, referrer: Specifier) =>
-        this.#resolve(specifier, referrer),
+        this.#resolve(specifier, referrer, compartment),
     });
     ownGlobalObject(compartment);
     checkEvaluators(compartment, check);
-    const place = { allows, check, compartment, endowments };
+    const place = { allows, check, compartment, dependency, endowments };
     this.#places.set(key, place);
     this.#placeOfCompartment.set(compartment, place);
     return place;
@@ -418,28 +677,38 @@ class Sandbox {
       // A file outside the graph, or code a specifier holds (`data:`,
       // `blob:`): Bun runs it outside every compartment.
       check({ kind: "eval", name: specifier });
-      return nativeRequire(specifier);
+      return this.#membrane.shared(nativeRequire(specifier), specifier);
     } else {
-      return endowments.builtin(
+      return this.#membrane.shared(
+        endowments.builtin(
+          specifier,
+          nativeRequire(specifier),
+          // A directory, by its trailing slash, resolves from inside it.
+          (from) =>
+            this.#membrane.asItIs(
+              this.#requireFor(
+                compartment,
+                from.endsWith("/") ? join(from, "index.js") : from,
+              ),
+            ),
+        ),
         specifier,
-        nativeRequire(specifier),
-        // A directory, by its trailing slash, resolves from inside it.
-        (from) =>
-          this.#requireFor(
-            compartment,
-            from.endsWith("/") ? join(from, "index.js") : from,
-          ),
       );
     }
   }
 
   /** Where `specifier`, imported by `referrer`, leads: the graph's answer, or Bun's for a specifier built at run time. */
-  #resolve(specifier: string, referrer: Specifier): Specifier {
+  #resolve(
+    specifier: string,
+    referrer: Specifier,
+    compartment: Compartment,
+    loads = true,
+  ): Specifier {
     const graphModule = this.#moduleOf(referrer);
     const resolved = graphModule?.resolved[specifier];
     const builtin = graphModule?.builtins[specifier];
     if (resolved !== undefined) {
-      return join(this.#root, resolved);
+      return this.#reached(join(this.#root, resolved), compartment, loads);
     } else if (builtin !== undefined) {
       return builtin;
     } else if (graphModule?.missing.includes(specifier) === true) {
@@ -448,8 +717,38 @@ class Sandbox {
       // This module's own `import.meta`, which no package reaches, rather
       // than `Bun.resolveSync`, a shared member a package could replace. It
       // resolves as `Bun.resolveSync(specifier, dirname(referrer))`.
-      return import.meta.resolveSync(specifier, referrer);
+      return this.#reached(
+        import.meta.resolveSync(specifier, referrer),
+        compartment,
+        loads,
+      );
     }
+  }
+
+  /**
+   * `file`, which `compartment`'s code loads, from whatever file it names
+   * (`createRequire`). A dependency's code that loads one of the tree's own
+   * files (`../../../app/helper.ts`) runs it with that file's grants, as no
+   * import of the tree's gave it: `eval`. Finding where one is
+   * (`require.resolve`), or loading its data (JSON), runs nothing.
+   */
+  #reached(
+    file: Specifier,
+    compartment: Compartment,
+    loads: boolean,
+  ): Specifier {
+    const to = this.#moduleOf(file);
+    const place = this.#placeOf(compartment);
+    if (
+      loads &&
+      place.dependency &&
+      to?.compiled.kind !== "json" &&
+      to !== undefined &&
+      this.#graph.packages[to.package]?.dependency === false
+    ) {
+      place.check({ kind: "eval", name: relative(this.#root, file) });
+    }
+    return file;
   }
 
   /** How `compartment` gets the module `specifier`. */
@@ -479,7 +778,13 @@ class Sandbox {
       case "esm":
         return {
           importMeta: this.#importMeta(compartment, file),
-          source: compiled.record,
+          source: {
+            ...compiled.record,
+            __syncModuleProgram__: this.#withSourceUrl(
+              compiled.record.__syncModuleProgram__,
+              file,
+            ),
+          },
           specifier: file,
         };
       case "cjs":
@@ -489,7 +794,11 @@ class Sandbox {
       case "addon":
         // Native code, which no compartment holds.
         this.#placeOf(compartment).check({ kind: "eval", name: file });
-        return { source: namespaceSource(nativeRequire(file)) };
+        return {
+          source: namespaceSource(
+            this.#membrane.shared(nativeRequire(file), file),
+          ),
+        };
     }
   }
 
@@ -502,10 +811,9 @@ class Sandbox {
       execute: (exports: Record<string, unknown>, compartment: Compartment) => {
         const module = { exports: {} as unknown, filename: file, id: file };
         this.#commonJsModules.set(file, module);
-        const wrapper = compartment.evaluate(compiled.functor) as (
-          this: unknown,
-          ...args: unknown[]
-        ) => void;
+        const wrapper = compartment.evaluate(
+          this.#withSourceUrl(compiled.functor, file),
+        ) as (this: unknown, ...args: unknown[]) => void;
         wrapper.call(
           module.exports,
           this.#requireFor(compartment, file),
@@ -516,7 +824,7 @@ class Sandbox {
           // `import()`, which the functor takes when the module calls it.
           (specifier: string) =>
             compartment
-              .import(this.#resolve(specifier, file))
+              .import(this.#resolve(specifier, file, compartment))
               .then(({ namespace }) => namespace),
         );
         assignNamespace(exports, compiled.exports, module.exports);
@@ -563,7 +871,7 @@ class Sandbox {
   /** `require` for the module `referrer`, through its compartment. */
   #requireFor(compartment: Compartment, referrer: Specifier) {
     const require = (specifier: string): unknown => {
-      const resolved = this.#resolve(specifier, referrer);
+      const resolved = this.#resolve(specifier, referrer, compartment);
       const graphModule = this.#moduleOf(resolved);
       if (graphModule === undefined) {
         return this.#native(compartment, resolved);
@@ -584,7 +892,8 @@ class Sandbox {
         }
       }
     };
-    require.resolve = (specifier: string) => this.#resolve(specifier, referrer);
+    require.resolve = (specifier: string) =>
+      this.#resolve(specifier, referrer, compartment, false);
     return require;
   }
 
@@ -599,11 +908,12 @@ class Sandbox {
       path: file,
       require: this.#requireFor(compartment, file),
       resolve: (specifier: string) => {
-        const resolved = this.#resolve(specifier, file);
+        const resolved = this.#resolve(specifier, file, compartment, false);
         // A built-in resolves to its own name.
         return isAbsolute(resolved) ? pathToFileURL(resolved).href : resolved;
       },
-      resolveSync: (specifier: string) => this.#resolve(specifier, file),
+      resolveSync: (specifier: string) =>
+        this.#resolve(specifier, file, compartment, false),
       url: pathToFileURL(file).href,
     };
   }
@@ -632,14 +942,65 @@ const ownGlobalObject = (compartment: Compartment) => {
  * `constructor` is the shared `Function`, which lockdown makes throw.
  */
 const checkEvaluators = (compartment: Compartment, check: Check) => {
-  const own = compartment.globalThis as Record<string, unknown>;
+  const own = compartment.globalThis as Record<string, AnyFunction>;
   for (const name of ["Compartment", "Function", "eval"] as const) {
     Object.defineProperty(own, name, {
       configurable: true,
-      value: guarded(own[name], check, { kind: "eval", name }),
+      value: checkedEvaluator(name, own[name] as AnyFunction, () =>
+        check({ kind: "eval", name }),
+      ),
       writable: true,
     });
   }
+};
+
+type AnyFunction = (...args: unknown[]) => unknown;
+
+/**
+ * The evaluator `real`, checked by `check` each time it's called: a
+ * function of its own, never a proxy, whose target a formatter would show
+ * (`showProxy`).
+ */
+const checkedEvaluator = (
+  name: "Compartment" | "Function" | "eval",
+  real: AnyFunction,
+  check: () => void,
+): AnyFunction => {
+  if (name === "eval") {
+    // Which `new` can't call.
+    return {
+      eval: (...args: unknown[]) => {
+        check();
+        return Reflect.apply(real, undefined, args);
+      },
+    }.eval;
+  }
+  const run = (newTarget: unknown, args: unknown[]) => {
+    check();
+    return newTarget === undefined
+      ? Reflect.apply(real, undefined, args)
+      : Reflect.construct(
+          real,
+          args,
+          (newTarget === checked ? real : newTarget) as AnyFunction,
+        );
+  };
+  // Named as the real one.
+  const checked: AnyFunction =
+    name === "Function"
+      ? {
+          Function: function (...args: unknown[]) {
+            return run(new.target, args);
+          },
+        }.Function
+      : {
+          Compartment: function (...args: unknown[]) {
+            return run(new.target, args);
+          },
+        }.Compartment;
+  // `instanceof` answers as the real one's.
+  checked.prototype = real.prototype;
+  return checked;
 };
 
 /** A module SES links: one it compiles, or one already made elsewhere. */
@@ -724,6 +1085,23 @@ const esModuleSource = (
     reexports: [],
   };
 };
+
+/**
+ * The name `file`'s code gives its frames: its path, with what a frame or
+ * SES would read otherwise (`(`, `:`, a newline, `import(`, an HTML
+ * comment) as `%` and its code, so `placeOnStack` reads each module's frames
+ * as its, whatever its path.
+ */
+const sourceUrlOf = (file: Specifier) =>
+  file.replace(/[^\w/.\-~@+,=]/gu, (character) => {
+    const encoded = encodeURIComponent(character);
+    return encoded === character
+      ? `%${character.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`
+      : encoded;
+  });
+
+/** How many frames `checkOnStack` reads, past the sandbox's own. */
+const STACK_DEPTH = 200;
 
 /** Each member of `value` an `import { … }` can name. */
 const exportableNames = (value: unknown): string[] =>

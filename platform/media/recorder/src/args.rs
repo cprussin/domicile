@@ -11,17 +11,33 @@ pub struct Args {
     pub file: PathBuf,
 }
 
+/// What a command line asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Asked {
+    /// A recording.
+    Record(Args),
+    /// The encoder a recording would use, printed as
+    /// [`crate::command::encoder`] gives it.
+    Encoder,
+}
+
 /// A command line that does not say what to record.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error(
     "{0}\n\nusage: domicile-recorder --video <PipeWire node id> [--sound <PipeWire node name>] \
-     <file.webm>"
+     <file.webm>\n       domicile-recorder --encoder"
 )]
 pub struct Usage(String);
 
 /// Reads `args`, without the program's name.
-pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, Usage> {
-    let mut args = args.into_iter();
+pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Asked, Usage> {
+    let mut args = args.into_iter().peekable();
+    if args.next_if(|arg| arg == "--encoder").is_some() {
+        return match args.next() {
+            None => Ok(Asked::Encoder),
+            Some(arg) => Err(Usage(format!("--encoder takes nothing more, not {arg:?}"))),
+        };
+    }
     let mut video = None;
     let mut sound = None;
     let mut file = None;
@@ -47,10 +63,10 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, Usage> {
         }
     }
     match (video, file) {
-        (Some(video), Some(file)) => Ok(Args {
+        (Some(video), Some(file)) => Ok(Asked::Record(Args {
             sources: Sources::pipewire(video, sound.as_deref()),
             file,
-        }),
+        })),
         (None, _) => Err(Usage("there is no --video node".into())),
         (_, None) => Err(Usage("there is no file to record into".into())),
     }
@@ -68,20 +84,30 @@ mod tests {
     fn a_video_node_and_a_file_are_a_recording() {
         assert_eq!(
             parse(words("--video 7 /tmp/a.webm")),
-            Ok(Args {
+            Ok(Asked::Record(Args {
                 sources: Sources::pipewire(7, None),
                 file: "/tmp/a.webm".into(),
-            })
+            }))
         );
     }
 
     #[test]
     fn a_sound_node_is_recorded_too() {
         assert_eq!(
-            parse(words("/tmp/a.webm --sound domicile-sound-desk --video 7"))
-                .map(|args| args.sources),
-            Ok(Sources::pipewire(7, Some("domicile-sound-desk")))
+            parse(words("/tmp/a.webm --sound domicile-sound-desk --video 7")).map(|asked| {
+                match asked {
+                    Asked::Record(args) => Some(args.sources),
+                    Asked::Encoder => None,
+                }
+            }),
+            Ok(Some(Sources::pipewire(7, Some("domicile-sound-desk"))))
         );
+    }
+
+    #[test]
+    fn encoder_asks_which_encoder_records() {
+        assert_eq!(parse(words("--encoder")), Ok(Asked::Encoder));
+        assert!(parse(words("--encoder --video 7")).is_err());
     }
 
     #[test]
