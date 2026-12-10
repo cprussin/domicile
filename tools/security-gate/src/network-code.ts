@@ -126,7 +126,24 @@ export const labelsNetwork = (
     /\$0x([\da-fA-F]{2})/gu,
     (_whole, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)),
   );
-  const directory = decoded.replace(/[(:].*$/su, "");
+  if (/\\(?!["$])/u.test(label)) {
+    // A backslash, which GN may read as a path separator.
+    return true;
+  }
+  const cut = /[(:]/u.exec(decoded);
+  const after = cut === null ? "" : decoded.slice(cut.index);
+  if (
+    after.split("/").includes("..") ||
+    [...after.matchAll(/\$\{?([A-Za-z_]\w*)/gu)].some(
+      ([, name]) => name !== "target_name" && !/toolchain$/u.test(name ?? ""),
+    )
+  ) {
+    // In a file list `:` and `(` are no separators but part of a name, so a
+    // climb after one (`"//chrome(/../net/x.cc"`) or a variable there, which
+    // can hold one, can reach any directory.
+    return true;
+  }
+  const directory = decoded.slice(0, cut?.index ?? decoded.length);
   const variable = /^\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))(?=\/|$)/u.exec(
     directory,
   );

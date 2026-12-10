@@ -363,6 +363,12 @@ describe(gnUses, () => {
       'deps = [ "${target_name}t" ]',
       'deps = [ "//third_party/$target_name/../../net" ]',
       'deps = [ "//base/$up/net" ]',
+      'sources = [ "//chrome(/../net/base/net_errors.cc" ]',
+      'sources = [ "x:/../../../../services/network/x.cc" ]',
+      'deps = [ get_path_info("//base(/../net", "abspath") ]',
+      'sources = [ "//base:x/$y" ]',
+      'deps = [ "//chrome\\\\..\\\\net" ]',
+
       'sources = [ "//base/${s.up}/net/base/x.cc" ]',
     ]) {
       expect(shown(gnUses(file, line))).toContain("network");
@@ -413,6 +419,17 @@ describe(gnUses, () => {
         ),
       ),
     ).toEqual([]);
+  });
+
+  it("holds a line it reads whole on through what an operator carries on", () => {
+    expect(
+      shown(
+        gnUses(
+          "platform/core/engine/src/components/BUILD.gn",
+          'x = read_file("e.txt", "trim string") +\n  "//net"',
+        ),
+      ),
+    ).toEqual(['native x = read_file("e.txt", "trim string") + "//net"']);
   });
 
   it("holds include directories and an import of a file not named as GN", () => {

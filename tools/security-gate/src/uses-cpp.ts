@@ -817,6 +817,16 @@ const gnFlagSpans = (path: string, text: string): [number, number][] => {
       }
     }
   };
+  // The line `at` is on, and on through any value an operator carries onto
+  // the next (`x = read_file(…) +` then `"//net"`).
+  const followLine = (at: number) => {
+    const start = code.lastIndexOf("\n", at) + 1;
+    const end = code.indexOf("\n", at);
+    follow(
+      start,
+      Math.max(end === -1 ? code.length : end, gnValueEnd(code, start)),
+    );
+  };
   for (const match of code.matchAll(GN_FLAGS)) {
     follow(match.index, gnValueEnd(code, match.index + match[0].length));
   }
@@ -833,11 +843,7 @@ const gnFlagSpans = (path: string, text: string): [number, number][] => {
   for (const match of code.matchAll(
     /(?<![\w$])(?:exec_script|read_file|getenv|write_file)\s*\(|(?<![\w$])forward_variables_from\s*\(\s*(?!invoker\b)/gu,
   )) {
-    const end = code.indexOf("\n", match.index);
-    follow(
-      code.lastIndexOf("\n", match.index) + 1,
-      end === -1 ? code.length : end,
-    );
+    followLine(match.index);
   }
   // `import()` reads a file as GN whatever its name, but the gate reads only
   // GN files by their names: an import of any other name, or of a name it
@@ -847,11 +853,7 @@ const gnFlagSpans = (path: string, text: string): [number, number][] => {
       code.slice(match.index + match[0].length),
     )?.[1];
     if (named === undefined || !GN.test(named)) {
-      const end = code.indexOf("\n", match.index);
-      follow(
-        code.lastIndexOf("\n", match.index) + 1,
-        end === -1 ? code.length : end,
-      );
+      followLine(match.index);
     }
   }
   // A toolchain's tools run any `command` they're given at build time.
