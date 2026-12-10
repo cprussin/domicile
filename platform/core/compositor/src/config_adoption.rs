@@ -30,18 +30,6 @@ use crate::{pam, shell_config};
 ///
 /// Config paths came from JSON, so they are UTF-8 and `display` is lossless.
 pub fn hand_over_the_extensions(host: &mut Host, extensions: &ExtensionsConfig) {
-    // The engine does not take command keys yet (docs/KNOWN-GAPS.md), so
-    // `settings_on_the_wire` leaves them out; say so rather than drop them
-    // unseen.
-    for (id, settings) in &extensions.settings {
-        if !settings.commands.is_empty() {
-            warn!(
-                extension = %id,
-                "`extensions.settings.<id>.commands` is not applied yet: the \
-                 extension's commands keep the keys Chrome gave them"
-            );
-        }
-    }
     host.desktop.set_extensions(
         extensions.web_store.clone(),
         extensions
@@ -102,7 +90,7 @@ pub fn hand_over_the_browser_profiles(host: &mut Host, browser: &BrowserConfig) 
 }
 
 /// One extension's config settings, as [`HostMessage::Extensions`] carries
-/// them. `commands` is not carried yet (see `hand_over_the_extensions`).
+/// them.
 fn settings_on_the_wire(
     settings: &domicile_config::ExtensionSettings,
 ) -> domicile_protocol::ExtensionSettings {
@@ -117,6 +105,7 @@ fn settings_on_the_wire(
             SiteAccess::Mode(SiteAccessMode::AllSites) => WireAccess::Mode(WireMode::AllSites),
             SiteAccess::Sites(sites) => WireAccess::Sites(sites.clone()),
         }),
+        commands: settings.commands.clone(),
     }
 }
 
@@ -567,7 +556,11 @@ mod tests {
                             file_access: Some(false),
                             user_scripts: Some(true),
                             site_access: Some(SiteAccess::Mode(SiteAccessMode::OnClick)),
-                            ..Default::default()
+                            commands: [
+                                ("_execute_action".to_string(), "Alt+Shift+T".to_string()),
+                                ("open_dashboard".to_string(), String::new()),
+                            ]
+                            .into(),
                         },
                     ),
                 ]
@@ -598,6 +591,11 @@ mod tests {
                             site_access: Some(domicile_protocol::SiteAccess::Mode(
                                 domicile_protocol::SiteAccessMode::OnClick
                             )),
+                            commands: [
+                                ("_execute_action".to_string(), "Alt+Shift+T".to_string()),
+                                ("open_dashboard".to_string(), String::new()),
+                            ]
+                            .into(),
                         },
                     ),
                 ]

@@ -181,8 +181,9 @@ config and the Settings app:
 - `file_access` reloads the extension, as on chrome://extensions.
 - `commands` spells keys as `extensions.commands` reports them
   (`ui::Command::AcceleratorToString`). The config refuses keys Chrome cannot
-  bind (`is_command_keys` in `domicile-config`). The compositor does not send
-  them to the engine yet, and logs a warning when the config names any.
+  bind (`is_command_keys` in `domicile-config`). The compositor sends them in
+  `HostMessage::Extensions`, and `configure_extension` carries them in the
+  same `ExtensionSettings`, but the engine does not apply them yet.
 
 Code: `components/domicile/browser/extension_settings.{h,cc}` (parse, write,
 reconcile) and `chrome/browser/domicile/domicile_extension_settings.{h,cc}`
