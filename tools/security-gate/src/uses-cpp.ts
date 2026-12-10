@@ -983,8 +983,7 @@ const GN_INFO_KEPT =
  * that names a label or file in it (`"//net"`, or `"../net"` beside
  * `chrome/browser/x`), however it is spelled (see `labelsNetwork`). A string
  * joined to another with `+`, one a builder function makes, and a
- * `rebase_path` onto any base but the file's own directory or the build
- * directory each count, since the label they make is in no one string.
+ * `rebase_path` onto any base but the file's own directory each count, since the label they make is in no one string.
  */
 const gnNetworkUses = (path: string, text: string): Use[] => {
   const code = gnCode(text);
@@ -1032,18 +1031,11 @@ const gnNetworkUses = (path: string, text: string): Use[] => {
     ),
     ...[...code.matchAll(/(?<![\w$])rebase_path\s*\(/gu)]
       .filter((match) => {
-        // One argument rebases onto the file's own directory, and onto the
-        // build directory the result climbs to the root and then names the
-        // whole input. Any other base can be deeper than the file, so the
-        // path it makes climbs past it to a directory the input never named.
-        const [, base, ...rest] = gnArguments(
-          code,
-          match.index + match[0].length - 1,
-        );
-        return (
-          rest.length > 0 ||
-          (base !== undefined && base.trim() !== "root_build_dir")
-        );
+        // One argument rebases onto the file's own directory. Any other base
+        // (the build directory included) can be deeper or shallower than the
+        // file, and GN reads the relative path it makes from the file's own
+        // directory, so it can reach one the input never named.
+        return gnArguments(code, match.index + match[0].length - 1).length > 1;
       })
       .map((match): Use => ({ at: match.index, key: "network" })),
   ].sort((one, other) => one.at - other.at);

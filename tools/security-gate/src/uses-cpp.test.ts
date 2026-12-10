@@ -336,6 +336,9 @@ describe(gnUses, () => {
       'deps = [ rebase_path("sync/service", ".", "//components") ]',
       'deps = [ rebase_path("//chrome/net", "//chrome/browser/domicile/sub") ]',
       'sources = [ rebase_path("//chrome/net/x.cc", "sub") ]',
+      'deps = [ rebase_path("//sync/service", root_build_dir) ]',
+      'deps = [ get_label_info(":x(//net:net)", "toolchain") ]',
+      'deps = [ get_label_info("//base:y(//services/network:n)", "toolchain") ]',
       'sources = [ "/build/src/net/base/x.cc" ]',
     ]) {
       expect(shown(gnUses(file, line))).toContain("network");

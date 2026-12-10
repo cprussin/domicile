@@ -182,6 +182,16 @@ const labelsNetworkFrom = (
     // can hold one, can reach any directory.
     return true;
   }
+  const toolchain = /\(([^()]*)\)$/u.exec(after)?.[1];
+  if (
+    toolchain !== undefined &&
+    !toolchain.startsWith("$") &&
+    labelsNetworkFrom(file, toolchain, outputs, assigned)
+  ) {
+    // A label's toolchain is a label too, which `get_label_info(…,
+    // "toolchain")` hands back as one (`":x(//net:net)"`).
+    return true;
+  }
   const directory = decoded.slice(0, cut?.index ?? decoded.length);
   const variable = /^\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))(?=\/|$)/u.exec(
     directory,
