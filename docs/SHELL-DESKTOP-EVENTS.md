@@ -56,6 +56,11 @@ domicile.displays.on("change", show);
   `highContrast` and `reducedMotion`, with a `change` event. `applyAppearance` in
   `@domicile-desktop/sdk-component-library/appearance` applies them to the preset:
   the `accent` token, the `_contrastHigh` condition and shortened animations.
+- An app module hears no desktop events. It reads the same three from the
+  settings portal with `watchPortalAppearance`
+  (`@domicile-desktop/sdk/portal-appearance`), again on each
+  `SettingChanged`. `followPortalAppearance` in
+  `@domicile-desktop/sdk-component-library/portal-appearance` applies them.
 - `theme.icon_theme` goes to the settings portal, and draws the tray's and
   notifications' icons. `readIconTheme` and
   `watchIconTheme` in `@domicile-desktop/sdk/icon-theme` read it from there,

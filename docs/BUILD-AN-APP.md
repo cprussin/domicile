@@ -94,6 +94,13 @@ export const main = async (root, domicile) => {
   touch windows, input or the lock.
 - Each call answers a `Result`: `Ok` with the answer, `Err` with why.
 - `prefers-color-scheme` and `prefers-reduced-motion` follow the desktop.
+- `followPortalAppearance(domicile)` from
+  `@domicile-desktop/sdk-component-library/portal-appearance` applies the
+  desktop's accent color, contrast and reduced motion to the page, and follows
+  a config reload. It reads them from the Settings portal over `dbus`, as a
+  native program does. Without the component library,
+  `watchPortalAppearance` in `@domicile-desktop/sdk/portal-appearance` reads
+  them.
 
 ### Build it
 

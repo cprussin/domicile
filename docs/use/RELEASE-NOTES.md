@@ -61,6 +61,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - The browser no longer downloads parts of Chrome it doesn't use, such as its on-device AI models, asks Google for the time or about AI Mode, or connects to your search engine before you search. Left alone, it only fetches certificate, video and hyphenation updates.
 - Codex on your desktop can add it as a local server, which answers in about a tenth of a second where a ChatGPT connector takes about 4. [Agents](AGENTS.md#codex)
 - When memory runs low, pages you can't see, like background tabs and windows on other workspaces, unload as in Chrome, and load again where you left off when you switch to them.
+- Settings and History draw your accent color, high contrast and reduced motion, as the desktop does, and change with them when you edit the config. [Appearance](APPEARANCE.md#color-contrast-and-motion)
 
 ### Fixes
 

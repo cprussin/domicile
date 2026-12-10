@@ -80,6 +80,7 @@ See [docs/ELEMENTS.md](docs/ELEMENTS.md) for `<app>` input and focus, and the
 | `./per-desktop` | `perDesktop(make)`: `make` run once per desktop, for watches and stores every bar, panel and the lock screen share without a provider passing them down. |
 | `./followed-icon-theme` | `sharedIconTheme(domicile)`: the config's icon theme, followed once per desktop and shared by everything that draws icons by name. `followIconTheme` follows it for one host. |
 | `./icon-theme` | `readIconTheme(domicile)`: the config's `theme.icon_theme`, read from the compositor's Settings portal, or `None` for `hicolor` only. `watchIconTheme` reads it and follows `SettingChanged`. Pass it to `domicile.apps.icons`, or to `@domicile-desktop/system-apps/app-icons`. |
+| `./portal-appearance` | `readPortalAppearance(domicile)`: the config's accent color, contrast and reduced motion as an `Appearance`, read from the compositor's Settings portal. `watchPortalAppearance` reads it and follows `SettingChanged`. For an app module, which hears no desktop events; a shell has `domicile.appearance`. |
 | `./extension`, `./tray`, `./notification`, `./theme`, `./display-transform` | Data types and Zod schemas for what the desktop holds. |
 
 Internal, not needed by shells: `./cursor-shape`.

@@ -16,8 +16,9 @@ domicile open --app .vite/app/history.js
   navigation, "Clear browsing data" and per-site cookie clearing.
 - Reloads the rows on screen when the window regains focus or is shown, and
   after its own removals. The host sends no events.
-- Follows `prefers-color-scheme` and `prefers-reduced-motion`, which Domicile
-  sets from the desktop.
+- Follows `prefers-color-scheme`, which Domicile sets from the desktop, and
+  the config's accent color, contrast and reduced motion, live, from the
+  Settings portal (`followPortalAppearance`).
 
 ## Removing a row
 
