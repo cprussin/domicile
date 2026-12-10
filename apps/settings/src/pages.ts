@@ -52,7 +52,11 @@ export const PAGES = [
     description:
       "What sites can learn about you in browser windows, and what apps are asked not to do.",
     id: PageId.Privacy,
-    sections: [["browser", "profiles"], ["lockdown"]],
+    sections: [
+      ["browser", "profiles"],
+      ["browser", "block_rules"],
+      ["lockdown"],
+    ],
     title: "Privacy",
   },
   {

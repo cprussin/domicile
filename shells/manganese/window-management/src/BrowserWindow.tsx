@@ -77,6 +77,7 @@ import {
   openedByMnemonic,
 } from "@domicile-desktop/sdk/app-menu";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import { logger } from "@domicile-desktop/sdk/logger";
 import {
   WEBVIEW_DIALOG_EVENT,
   WEBVIEW_FOCUS_REQUEST_EVENT,
@@ -261,6 +262,8 @@ type Props = {
    */
   window: string;
 };
+
+const log = logger("browser");
 
 /**
  * A browser window: an address bar over a `<webview>`. See
@@ -797,7 +800,9 @@ export const BrowserWindow = ({
 
   // Hides the element under a right click on the page's site from its next
   // load, with a rule of the user's own. The host comes from the address the
-  // engine reports for the view; only the selector comes from the page.
+  // engine reports for the view, its visible entry's, which can be a pending
+  // navigation's rather than the shown page's; only the selector comes from
+  // the page. The point is the menu's, which `elementAt` takes as is.
   const hideAt = ({ x, y }: { x: number; y: number }): void => {
     domicile.browser
       .elementAt(window, x, y)
@@ -805,8 +810,10 @@ export const BrowserWindow = ({
         hideOnSite(domicile.config, hideRuleFor(shown.url, element)),
       )
       .catch((error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: the page left before it answered, the click was over the whole page, or the compositor refused the rule; the menu has closed, so nothing else can show it
-        console.error("Couldn't hide the element on this site", error);
+        // The page left before it answered, the element was the whole page
+        // or only its place, or the compositor refused the rule. The menu
+        // has closed, so nothing else can show it.
+        log.error("Couldn't hide the element on this site", error);
       });
   };
 

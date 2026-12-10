@@ -1,7 +1,7 @@
 // "Hide on this site": a rule of the user's own, `host##selector`, added to
 // the config's `browser.block_rules` as a temporary change. The host comes
-// from the address the engine reports for the page; only the selector comes
-// from the page. See docs/architecture/AD-BLOCKING.md#what-is-hidden.
+// from the address the engine reports for the view; only the selector comes
+// from the page. See docs/architecture/AD-BLOCKING.md#the-config.
 
 import type { PageElement } from "@domicile-desktop/sdk/desktop/browser";
 import type {
@@ -17,6 +17,14 @@ const BLOCK_RULES = ["browser", "block_rules"] as const;
 /** The elements that are the whole page, which a rule never hides. */
 const WHOLE_PAGE: readonly string[] = ["html", "body"];
 
+/**
+ * How `domicile.browser.elementAt`'s structural path starts. It is the only
+ * selector of an element with no unique id, test id, name or classes, and it
+ * names a place in the page, which another page of the site fills with
+ * something else.
+ */
+const STRUCTURAL = ":root";
+
 /** A list of rules in the config; `null` is its default, none. */
 const rulesSchema = z
   .array(z.string())
@@ -26,8 +34,9 @@ const rulesSchema = z
 /**
  * The rule that hides `element`, read under a click, on the site at
  * `address`: its host, `##`, and the element's best selector. Throws for no
- * element, for the whole page, and for an address that is not a website's,
- * whose page no rule reaches.
+ * element, for the whole page, for an element whose best selector is only
+ * its place in the page, and for an address that is not a website's, whose
+ * page no rule reaches.
  */
 export const hideRuleFor = (
   address: string,
@@ -90,11 +99,19 @@ const overTheFile = async (
   }
 };
 
-/** The first of `selectors`, the best. The engine reads at least one. */
+/**
+ * The first of `selectors`, the best. The engine reads at least one. Throws
+ * when the best is the structural path: until the user can choose the
+ * selector, a rule hides only what the page names.
+ */
 const bestOf = (selectors: readonly string[]): string => {
   const [best] = selectors;
   if (best === undefined) {
     throw new Error("hide on this site: the element has no selector");
+  } else if (best.startsWith(STRUCTURAL)) {
+    throw new Error(
+      `hide on this site: the element is named only by its place, ${best}`,
+    );
   } else {
     return best;
   }

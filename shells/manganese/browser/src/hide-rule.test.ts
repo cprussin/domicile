@@ -3,7 +3,7 @@ import type { ConfigOverride } from "@domicile-desktop/sdk/desktop/config";
 import { hideOnSite, hideRuleFor } from "./hide-rule";
 
 const banner = {
-  selectors: ["#banner", "body > div:nth-of-type(2)"],
+  selectors: ["#banner", ":root > body > div:nth-of-type(2)"],
   tag: "div",
 };
 
@@ -35,6 +35,15 @@ describe("hideRuleFor", () => {
 
   it("refuses a click over no element", () => {
     expect(() => hideRuleFor("https://example.test/", undefined)).toThrow();
+  });
+
+  it("refuses an element named only by its place in the page", () => {
+    expect(() =>
+      hideRuleFor("https://example.test/", {
+        selectors: [":root > body > div:nth-of-type(2) > a"],
+        tag: "a",
+      }),
+    ).toThrow();
   });
 
   it("refuses to hide the whole page", () => {
@@ -91,6 +100,13 @@ describe("hideOnSite", () => {
 
   it("changes the list once when the file lists no rules", async () => {
     const config = configOver(null);
+    await hideOnSite(config, "example.test###banner");
+    expect(config.sets).toEqual([["example.test###banner"]]);
+    expect(config.rules()).toEqual(["example.test###banner"]);
+  });
+
+  it("changes the list once when the file lists the rule alone", async () => {
+    const config = configOver(["example.test###banner"]);
     await hideOnSite(config, "example.test###banner");
     expect(config.sets).toEqual([["example.test###banner"]]);
     expect(config.rules()).toEqual(["example.test###banner"]);

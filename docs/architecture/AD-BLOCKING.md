@@ -26,7 +26,10 @@ does; the engine has neither limit.
   engine reports for the page and the selector the best of
   `domicile.browser.elementAt`'s for the element under the click. It is a
   [temporary change](../SETTINGS.md#temporary-changes) of the list, so it
-  holds until the desktop restarts, and a page gets it from its next load.
+  holds until the desktop restarts or Settings › Privacy resets it, and a
+  page gets it from its next load. It refuses the whole page and an element
+  whose best selector is its `:nth-of-type` path, which names a place that
+  other pages of the site fill with something else.
 - **`browser.cookie_banner_lists`**: the lists cookie banners are hidden
   with, the same way. Unset: the EasyList Cookie List and uBlock Origin's
   cookie notices (`DEFAULT_COOKIE_BANNER_LISTS`). `[]` hides none.

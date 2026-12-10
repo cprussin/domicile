@@ -283,7 +283,10 @@ file's absolute path, in the syntax uBlock Origin and Adblock Plus read.
 profile that blocks ads: a rule that starts with `@@` lets something load that
 a list blocks, and `example.com##.banner` hides an element on one site. The
 page menu's **Hide on this site** adds such a rule, for the site's host and
-the element you clicked on, until the desktop restarts.
+the element you clicked on, until the desktop restarts. It hides nothing when
+the element has no name of its own (an id, test id, `name` or class) or is
+the whole page. To bring back what it hid, choose **Reset all** in Settings ›
+Privacy, which ends that page's other changes too, or restart the desktop.
 `browser.cookie_banner_lists` replaces the lists cookie banners are hidden
 with, the EasyList Cookie List and uBlock Origin's cookie notices unless set. `browser.scriptlet_resources` names the scripts the lists run in
 a page to undo what hiding can't, such as a page that won't scroll under its

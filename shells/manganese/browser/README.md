@@ -19,7 +19,8 @@ named after its file in `src/`:
   `useBrowserProfile`, `useFileRequest`, `usePageMenu`, `useSitePermissions`,
   `useSitePrivacy`, `useZoomPopup`.
 - **Logic:** `app-origin`, `browser-command` (`BROWSER_KEYS`, a browser
-  window's keys), `media-devices`, `page-history`, `page-menu`, `zoom-steps`.
+  window's keys), `hide-rule` (Hide on this site's rule), `media-devices`,
+  `page-history`, `page-menu`, `zoom-steps`.
 
 ```ts
 import { BROWSER_KEYS } from "@domicile-desktop/manganese-browser/browser-command";

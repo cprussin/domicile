@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import type { ConfigPath } from "@domicile-desktop/sdk/desktop/config";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
 import {
@@ -23,6 +24,7 @@ import {
   WEBVIEW_PROMPT_EVENT,
   WEBVIEW_SIGN_IN_EVENT,
   WEBVIEW_SITE_PERMISSIONS_CHANGE_EVENT,
+  WEBVIEW_SITE_PRIVACY_CHANGE_EVENT,
   WEBVIEW_TARGET_URL_CHANGE_EVENT,
   WEBVIEW_ZOOM_CHANGE_EVENT,
   WEBVIEW_ZOOM_OUT_REQUEST_EVENT,
@@ -2904,6 +2906,131 @@ describe("BrowserWindow", () => {
       await userEvent.click(await menuItem("relieve"));
 
       expect(ran).toStrictEqual(["replace with relieve"]);
+    });
+
+    describe("Hide on this site", () => {
+      /** Where the window asked for an element, and the lists it set. */
+      type Asked = {
+        elementsAt: [string, number, number][];
+        sets: [ConfigPath, unknown][];
+      };
+
+      const renderHiding = (asked: Asked, set: () => void) =>
+        render(
+          <BrowserWindow
+            behindPanel={false}
+            clickThrough={false}
+            covered={false}
+            depth={0}
+            domicile={{
+              ...silentDomicile,
+              browser: {
+                ...silentDomicile.browser,
+                elementAt: (id, x, y) => {
+                  asked.elementsAt.push([id, x, y]);
+                  return Promise.resolve({
+                    ancestors: [],
+                    box: { height: 90, width: 728, x: 0, y: 0 },
+                    selectors: [
+                      ".ad-slot",
+                      ":root > body > div:nth-of-type(2)",
+                    ],
+                    tag: "div",
+                  });
+                },
+              },
+              config: {
+                ...silentDomicile.config,
+                overrides: () => Promise.resolve([]),
+                setOverride: (path, value) => {
+                  asked.sets.push([path, value]);
+                  set();
+                  return Promise.resolve([]);
+                },
+              },
+            }}
+            dragging={false}
+            focused
+            frame={FRAME}
+            fullscreen={false}
+            isPrivate={false}
+            motion="resting"
+            onDescription={noDescription}
+            onFocusRequest={() => undefined}
+            onIcon={noIcon}
+            onMotionEnded={nothingEnded}
+            onPageFullscreen={noFullscreen}
+            onReach={() => undefined}
+            rect={ON_SCREEN}
+            resizing={false}
+            url="https://example.com"
+            window="1"
+          />,
+        );
+
+      /** Makes `element` report its site's ad blocking as `mode`. */
+      const blocks = (element: HTMLWebViewElement, mode: string): void => {
+        Object.defineProperties(element, {
+          blockAdsAndTrackers: { configurable: true, value: mode },
+          blockAdsAndTrackersSetFor: { configurable: true, value: "profile" },
+          blockedCount: { configurable: true, value: 0 },
+          privacySite: { configurable: true, value: "example.com" },
+        });
+        fireEvent(element, new Event(WEBVIEW_SITE_PRIVACY_CHANGE_EVENT));
+      };
+
+      const items = async (): Promise<(string | null)[]> => {
+        const menu = await screen.findByRole("menu", { name: "Page" });
+        return [...menu.querySelectorAll("[role=menuitem]")].map(
+          (item) => item.textContent,
+        );
+      };
+
+      const nothingAsked = (): Asked => ({ elementsAt: [], sets: [] });
+
+      it("is offered where the site blocks ads", async () => {
+        const { container } = renderHiding(nothingAsked(), () => undefined);
+        shows(view(container), "https://example.com/news", "secure");
+        blocks(view(container), "standard");
+        asksForAMenu(view(container), {});
+
+        expect(await items()).toContain("Hide on this site");
+      });
+
+      it("is not offered where blocking is off for the site", async () => {
+        const { container } = renderHiding(nothingAsked(), () => undefined);
+        shows(view(container), "https://example.com/news", "secure");
+        blocks(view(container), "off");
+        asksForAMenu(view(container), {});
+
+        expect(await items()).not.toContain("Hide on this site");
+      });
+
+      it("is not offered on a page with no site", async () => {
+        const { container } = renderHiding(nothingAsked(), () => undefined);
+        asksForAMenu(view(container), {});
+
+        expect(await items()).not.toContain("Hide on this site");
+      });
+
+      it("hides the element under the click on the shown site", async () => {
+        const asked = nothingAsked();
+        const set = Promise.withResolvers<void>();
+        const { container } = renderHiding(asked, set.resolve);
+        shows(view(container), "https://example.com/news", "secure");
+        blocks(view(container), "standard");
+        asksForAMenu(view(container), { x: 300, y: 140 });
+
+        await userEvent.click(
+          await screen.findByRole("menuitem", { name: "Hide on this site" }),
+        );
+        await set.promise;
+
+        expect(asked).toStrictEqual({
+          elementsAt: [["1", 300, 140]],
+          sets: [[["browser", "block_rules"], ["example.com##.ad-slot"]]],
+        });
+      });
     });
   });
 
