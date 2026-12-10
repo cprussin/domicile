@@ -10,6 +10,7 @@ import {
   popupLeft,
   undrawPopups,
 } from "@domicile-desktop/test-support/popup-layout";
+import { restOn } from "@domicile-desktop/test-support/rest-on";
 import {
   fireEvent,
   render,
@@ -142,8 +143,8 @@ const MIDDLE_TAB = {
 };
 
 /**
- * A tab as narrow as its icon, whose card opens soonest (`hoverCardDelay`),
- * well inside `findBy`'s wait.
+ * A tab as narrow as its icon, whose card opens soonest (`hoverCardDelay`):
+ * inside `restOn`'s rest, and well inside `findBy`'s wait.
  */
 const NARROW_TAB = { height: 30, width: 40, x: 0, y: 0 };
 
@@ -803,7 +804,7 @@ describe("TitleBar", () => {
         title: "std - Rust",
       });
 
-      await userEvent.hover(getByText("std - Rust"));
+      await restOn(getByText("std - Rust"));
 
       const tooltip = await screen.findByRole("tooltip");
       expect(
@@ -821,7 +822,7 @@ describe("TitleBar", () => {
         title: "std - Rust",
       });
 
-      await userEvent.hover(getByText("std - Rust"));
+      await restOn(getByText("std - Rust"));
 
       const tooltip = await screen.findByRole("tooltip");
       expect(within(tooltip).queryByRole("img")).toBeNull();

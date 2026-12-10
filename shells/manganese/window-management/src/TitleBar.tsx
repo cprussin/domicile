@@ -993,7 +993,7 @@ const pictureStyles = css({
   backgroundColor: "skeleton",
   borderRadius: "sm",
   display: "grid",
-  inlineSize: "{spacing.88}",
+  inlineSize: 88,
   marginBlockStart: 1,
   maxInlineSize: "full",
   overflow: "hidden",
