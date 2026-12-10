@@ -49,6 +49,8 @@ const loadSchema = z.object({
   seconds: z.number(),
   /** Every other service with any use, by kind (its name kept private). */
   services: z.array(z.object({ cpuSeconds: z.number(), kind: z.string() })),
+  /** The part of othersSmPercentSum from anyone's session on crux. */
+  sessionsSmPercentSum: z.number().nullable().optional(),
   units: z.record(
     z.string(),
     z.object({ cpuSeconds: z.number(), smPercentSum: z.number() }),
@@ -143,6 +145,8 @@ const runSchema = z.object({
     .optional(),
   /** Whether each app's shown page was asked for less motion. */
   reducedMotion: z.record(z.string(), z.boolean()).optional(),
+  /** The branch or tag the workflow ran from. */
+  ref: z.string().optional(),
   /** What each app's pages draw WebGL with. */
   renderers: z.record(z.string(), z.string()).optional(),
   /** What the run had to try twice, such as Slack's sign-in link. */
@@ -236,6 +240,8 @@ const MEASURES: Readonly<
   Record<
     string,
     {
+      /** Grows with the area drawn, so a smaller page explains a gap. */
+      areaScaled?: true;
       /** Leans toward Domicile by design: tallied apart. */
       byDesign?: true;
       compare?: false;
@@ -265,6 +271,7 @@ const MEASURES: Readonly<
     unit: " s",
   },
   frameRate: {
+    areaScaled: true,
     higherIsBetter: true,
     note: "How often the page's requestAnimationFrame callback ran, not frames shown on screen. Read it against each desktop's refresh rate, under What each ran on.",
     title:
@@ -272,6 +279,7 @@ const MEASURES: Readonly<
     unit: " /s",
   },
   gpuBusyPercent: {
+    areaScaled: true,
     title: "GPU busy, averaged over the window (read on the host)",
     unit: "%",
   },
@@ -295,6 +303,7 @@ const MEASURES: Readonly<
     unit: "",
   },
   longFrames: {
+    areaScaled: true,
     note: "A callback 1.5 or more of the output's refresh periods after the last, so at least one refresh went by without one: a page held to every other refresh is late on every frame.",
     title:
       "Frame cadence: late animation frame callbacks of an animated page (per 10 s)",
@@ -424,6 +433,8 @@ export type Row = {
   othersVideo?: number | null;
   /** Runs whose clock reads made a system call, or weren't checked. */
   clockSyscalls: number;
+  /** The branches or tags its runs' workflow ran from, other than main. */
+  otherRefs: string[];
   /** Runs whose animation callbacks ran faster than the output refreshes. */
   fastFrames: string[];
   /** GPU runs, and those of them where the driver gave QEMU's share of the
@@ -892,7 +903,9 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
             run.extensionFailures === undefined ||
             run.cpu === undefined ||
             (run.samples.some((sample) => sample.host !== undefined) &&
-              !run.otherLoad) ||
+              (!run.otherLoad ||
+                run.raw?.gpuBusy === undefined ||
+                run.ref === undefined)) ||
             (workloadApps(run.workload).includes("editor") &&
               (run.editorProcesses === undefined ||
                 run.extensions === undefined)),
@@ -901,6 +914,15 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
         measures: measureSpreads(group, `${first.desktop}/${first.workload}`),
         offTheCard: group.flatMap(offTheCard),
         otherLoad: group.flatMap((run) => otherLoad(run, baseline)),
+        otherRefs: [
+          ...new Set(
+            group.flatMap((run) =>
+              run.ref === undefined || run.ref === "refs/heads/main"
+                ? []
+                : [run.ref],
+            ),
+          ),
+        ].toSorted(),
         outputs: first.outputs ?? [],
         pageWork: Object.fromEntries(
           [
@@ -1115,6 +1137,9 @@ const table = (
   compare = true,
   higherIsBetter = false,
   byDesign = false,
+  // Whether the measure grows with the area drawn: only then does a
+  // smaller page explain a gap (†).
+  areaScaled = true,
 ): string => {
   const desktops = [...new Set(rows.map((row) => row.desktop))];
   let smallerMarked = false;
@@ -1158,6 +1183,7 @@ const table = (
       // with the smaller page came out ahead: it had less to draw. One that
       // came out behind with less to draw is still called.
       const smaller =
+        areaScaled &&
         differs &&
         ((domicileAhead && smallerPages(domicile, row)) ||
           (!domicileAhead && smallerPages(row, domicile)));
@@ -1339,20 +1365,25 @@ const measureTables = (
   }
   return Object.entries(MEASURES)
     .filter(([name]) => taken.has(name))
-    .map(([name, { byDesign, compare, higherIsBetter, note, title, unit }]) =>
-      table(
-        rows,
-        title,
-        (row) => row.measures[name],
-        unit,
-        note,
-        expected,
-        tally,
-        undefined,
-        compare ?? true,
-        higherIsBetter ?? false,
-        byDesign ?? false,
-      ),
+    .map(
+      ([
+        name,
+        { areaScaled, byDesign, compare, higherIsBetter, note, title, unit },
+      ]) =>
+        table(
+          rows,
+          title,
+          (row) => row.measures[name],
+          unit,
+          note,
+          expected,
+          tally,
+          undefined,
+          compare ?? true,
+          higherIsBetter ?? false,
+          byDesign ?? false,
+          areaScaled ?? false,
+        ),
     );
 };
 
@@ -1718,15 +1749,29 @@ const otherCpu = (load: Load): number =>
  * runner, the Nix daemon, any other service but crux's always-on ones
  * (benchmark.py's ALWAYS_ON), or those that came and went, over OTHER_CPU
  * of a core; sessions over USER_CPU; a pool's scrub, resilver or trim. */
+/** The fixed part of a stretch's allowances: smaller for a timed step
+ * (a launch of a few seconds) than for the window, where it is
+ * OTHER_CPU_SECONDS and USER_CPU_SECONDS. */
+const STEP_FIXED = 0.4;
+const otherFixed = (stretch: string): number =>
+  OTHER_CPU_SECONDS * (stretch === "the window" ? 1 : STEP_FIXED);
+const userFixed = (stretch: string): number =>
+  USER_CPU_SECONDS * (stretch === "the window" ? 1 : STEP_FIXED);
+
 const otherLoad = (run: Run, night: Baseline): string[] =>
   run.otherLoad
     ? [
         ["the window", run.otherLoad.window] as const,
         ...Object.entries(run.otherLoad.steps),
       ].flatMap(([stretch, load]) => [
-        ...(load.userCpuSeconds > USER_CPU_SECONDS + USER_CPU * load.seconds
+        ...(load.userCpuSeconds > userFixed(stretch) + USER_CPU * load.seconds
           ? [
               `run ${String(run.run)}, ${stretch}: sessions on crux used ${load.userCpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s`,
+            ]
+          : []),
+        ...((load.sessionsSmPercentSum ?? 0) > 100
+          ? [
+              `run ${String(run.run)}, ${stretch}: a session on crux used the card (${String(load.sessionsSmPercentSum)}% busy summed over ${String(load.gpuSamples)} samples)`,
             ]
           : []),
         ...load.zfsBusy.map(
@@ -1756,7 +1801,7 @@ const otherLoad = (run: Run, night: Baseline): string[] =>
               ]
             : [],
         ),
-        ...(otherCpu(load) > OTHER_CPU_SECONDS + OTHER_CPU * load.seconds
+        ...(otherCpu(load) > otherFixed(stretch) + OTHER_CPU * load.seconds
           ? [
               `run ${String(run.run)}, ${stretch}: the Nix daemon, other services and those that came and went together used ${otherCpu(load).toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s`,
             ]
@@ -1764,7 +1809,8 @@ const otherLoad = (run: Run, night: Baseline): string[] =>
         ...load.services
           .filter(
             (service) =>
-              service.cpuSeconds > OTHER_CPU_SECONDS + OTHER_CPU * load.seconds,
+              service.cpuSeconds >
+              otherFixed(stretch) + OTHER_CPU * load.seconds,
           )
           .map(
             (service) =>
@@ -1775,7 +1821,7 @@ const otherLoad = (run: Run, night: Baseline): string[] =>
             ? [`run ${String(run.run)}, ${stretch}: ${unit} used the GPU`]
             : []),
           ...(unit !== "nix-daemon.service" &&
-          used.cpuSeconds > OTHER_CPU_SECONDS + OTHER_CPU * load.seconds
+          used.cpuSeconds > otherFixed(stretch) + OTHER_CPU * load.seconds
             ? [
                 `run ${String(run.run)}, ${stretch}: ${unit} used ${used.cpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s`,
               ]
@@ -2038,6 +2084,11 @@ export const unpublishable = (
     rows.some((row) => row.clocksources.length === 0)
       ? [
           `A guest read time from a clock QEMU emulates, or didn't record its clock (${[...clocksources].join(", ") || "none"}): each read is a trip to QEMU, so CPU counts how often a program reads the clock.`,
+        ]
+      : []),
+    ...(rows.some((row) => row.otherRefs.length > 0)
+      ? [
+          `Runs from a workflow run on something other than main (${[...new Set(rows.flatMap((row) => row.otherRefs))].join(", ")}): only main's nights count, and only they are released.`,
         ]
       : []),
     ...(rows.some((row) => row.fastFrames.length > 0)

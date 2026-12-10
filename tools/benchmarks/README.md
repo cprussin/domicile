@@ -604,7 +604,8 @@ still differs, and which way it leans:
   any other but counted apart, never in that count. It
   says in bold that results below 5 runs aren't to publish; results to
   publish come from 5 or more, every one asked for finished, from one
-  attempt of the workflow. Every crux night dispatched from main is
+  attempt of the workflow, run from main (each run records the ref; a GPU
+  run that doesn't, or one from anything else, isn't publishable). Every crux night dispatched from main is
   published by the workflow itself, whatever it shows and however it
   ended (canceled midway too): its `publish` job makes the release, so
   publishing is never a choice made after seeing the numbers, and a night
@@ -633,14 +634,18 @@ still differs, and which way it leans:
   failed (it retries), its job log says so; each release's notes say
   whether its files were signed. A night can still be canceled once its
   owner has seen numbers on crux, and a canceled night is never
-  publishable. So what a claim may cite is fixed: a difference is claimed
-  only if it holds (≠, the same way) in every crux night from main since
-  the last one cited, and the claim reports every one of those nights,
-  whatever they showed and however they ended (the releases and the
-  `crux-night-<n>.txt` entries list them all). A night that isn't
-  publishable, for any reason (another job on crux, a session's burst,
-  a cancel), counts as one where the difference didn't hold. So neither
-  waiting for a night that happens to show one, nor spoiling a night that
+  publishable. So what a claim may cite is fixed. A claim is one cell's
+  difference: a measure, a workload and a desktop against Domicile. It
+  starts at the first crux night from main it cites and holds only while
+  every crux night from main since then shows it (≠, the same way); the
+  claim reports every one of those nights, whatever they showed and
+  however they ended (the releases and the `crux-night-<n>.txt` entries
+  list them all). A night that isn't publishable, for any reason (another
+  job on crux, a session's burst, a cancel), counts as one where it didn't
+  hold. Once a night doesn't show it, the claim is withdrawn; it may be
+  made again only as a new claim, from a later night on. Citing a night
+  for one claim moves no other claim's start. So neither waiting for a
+  night that happens to show a difference, nor spoiling a night that
   doesn't, gains anything. Results are kept as artifacts for 90 days.
   Each night's artifacts (every run's JSON, screenshots, text screen
   dumps, traces and page dumps, and `summary.json`) go on a GitHub
@@ -711,7 +716,10 @@ still differs, and which way it leans:
   where the desktop that came out ahead had a page more than 2% smaller
   than the other's in that workload (less for it to draw): the cell is
   marked ≈†. One that came out behind with the smaller page is still
-  called. And no gap under 1% of the
+  called, and only measures that grow with the area drawn (memory, CPU,
+  QEMU's host CPU, GPU memory and busy, frame rate and late frames) are
+  held to it: launch times, key lag, network traffic and installed size
+  aren't. And no gap under 1% of the
   larger median is called, however steady the runs.
 - **Order and network**: on crux every desktop's first run comes before
   any desktop's second, and each round's order is a row of a Williams
@@ -719,7 +727,10 @@ still differs, and which way it leans:
   last, and none always follows the same one: with 6 desktops, over 6
   rounds each follows every other once within a round (5 rounds come one
   short of that, so each desktop misses one place in the order and one
-  predecessor; the last of one round and the first of the next aren't
+  predecessor: with the fixed order, the round left out is the one where
+  Hyprland follows the idle console, so Hyprland never does within a
+  round, while the other desktops each do once; the last of one round and
+  the first of the next aren't
   balanced). The square is built from the desktops in one fixed order
   (console, domicile, sway, hyprland, gnome, plasma), whatever order the
   dispatch listed them in, so which pairs go one short isn't anyone's
@@ -733,10 +744,14 @@ still differs, and which way it leans:
   desktop coming up to the window, in any timed step (each app's launch,
   the smoothness and key tests), over the window, or in any one of the
   window's 10-second intervals, makes the results not ones to publish. Other work on crux's card and CPU
-  is recorded and checked as "On a GPU" says. Before the first boot the
-  night reads every desktop's VM store image through once, so every run,
-  the first included, reads its image mostly from the host's page cache,
-  not its disk.
+  is recorded and checked as "On a GPU" says. Each boot packs a fresh store image
+  from its desktop's closure (NixOS's test VM writes it to the runner's
+  temporary directory on crux's disk), so a desktop with a bigger closure
+  (GNOME's, Plasma's) reads and writes more on the host as it starts, which
+  lands in the rest of crux's CPU, tabled, not in the desktop's own
+  measures. Before the first boot the night reads every desktop's closure
+  through once, so every boot, the first included, reads it mostly from
+  the host's page cache, not its disk.
 - **Retries**: when Slack opens no client page within 90 seconds of its
   sign-in link (it can lose the link to its first-run screen), the run gives
   it a new link, but that launch isn't timed: the summary lists the retry,
@@ -816,7 +831,11 @@ minutes, ZFS snapshots, Nix's weekly garbage collection, the sandbox's
 clean-ups, the Chromium tree's daily sync, and anything added later),
 however little each used, and the services that came and went in
 between, all added together, did; nor where sessions on crux
-used more than 10% of a core plus a second; nor where crux's always-on
+used more than 10% of a core plus a second; nor where a session used the
+card at all (more than one sample's worth: crux's gpu-usage totals
+`user.slice`'s part of the rest of the card apart). Over a timed step (a
+launch, the key test: a few seconds) the fixed parts of those allowances
+shrink to 40%, to 0.2 s and 0.4 s; nor where crux's always-on
 services, together, went more than 5% of a core past their median over
 the night (a burst of theirs, such as an upload's thumbnails or a print
 job, that some desktops would get and others not). A service starting or stopping

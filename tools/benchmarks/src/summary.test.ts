@@ -580,6 +580,11 @@ describe("Electron host warnings", () => {
             zfsBusy: [],
           },
         },
+        raw: {
+          ...run("domicile", "rest", 4096).raw,
+          gpuBusy: { samples: 300, smSamples: 300 },
+        },
+        ref: "refs/heads/main",
         run: index + 1,
         samples: [
           {
@@ -854,6 +859,43 @@ describe("Electron host warnings", () => {
     expect(unpublishable(summarize([blind, seen])).join("\n")).not.toContain(
       "On no GPU run did the driver give QEMU's share",
     );
+  });
+
+  test("calls runs from a branch unpublishable", () => {
+    const branch = { ...run("domicile", "rest", 4096), ref: "refs/heads/try" };
+    expect(unpublishable(summarize([branch])).join("\n")).toContain(
+      "other than main (refs/heads/try)",
+    );
+  });
+
+  test("calls a session on crux's card unpublishable", () => {
+    const window = {
+      alwaysOnCpuSeconds: 5,
+      changed: [],
+      comeAndGoneCpuSeconds: 0,
+      gpuSamples: 300,
+      hostBusySeconds: 40,
+      otherServicesCpuSeconds: 0,
+      othersSmPercentSum: 600,
+      othersVideoPercentSum: 3000,
+      ownCpuSeconds: 10,
+      seconds: 300,
+      services: [],
+      sessionsSmPercentSum: 450,
+      units: {},
+      userCpuSeconds: 0,
+      zfsBusy: [],
+    };
+    expect(
+      unpublishable(
+        summarize([
+          {
+            ...run("domicile", "rest", 4096),
+            otherLoad: { steps: {}, window },
+          },
+        ]),
+      ).join("\n"),
+    ).toContain("run 1, the window: a session on crux used the card");
   });
 
   test("calls a run counted twice unpublishable", () => {

@@ -616,6 +616,7 @@ def host_load():
         # total them.
         "othersSmPercentSum": usage["others"]["smPercentSum"] if "others" in usage else None,
         "othersVideoPercentSum": usage["others"].get("videoPercentSum") if "others" in usage else None,
+        "sessionsSmPercentSum": usage["others"].get("sessionsSmPercentSum") if "others" in usage else None,
         "units": units,
         "seconds": time.monotonic(),
     }
@@ -715,6 +716,10 @@ def host_load_since(start):
         "othersVideoPercentSum": None
         if start["othersVideoPercentSum"] is None or end["othersVideoPercentSum"] is None
         else end["othersVideoPercentSum"] - start["othersVideoPercentSum"],
+        # Anyone's session on the card: a person at crux using it.
+        "sessionsSmPercentSum": None
+        if start["sessionsSmPercentSum"] is None or end["sessionsSmPercentSum"] is None
+        else end["sessionsSmPercentSum"] - start["sessionsSmPercentSum"],
         "units": units,
         # Services that started or stopped (not held against the night:
         # their use is in comeAndGoneCpuSeconds), by kind.
@@ -1260,6 +1265,11 @@ def still_running(before, documents):
             raise RuntimeError(f"{app}'s page isn't loaded and on screen after the window")
         if DESKTOP["gpu"] and gpu_features(DESKTOP[f"{app}DevtoolsPort"]) != FEATURES[app]:
             raise RuntimeError(f"{app}'s browser changed what it draws with over the window: {FEATURES[app]}")
+    # Domicile's engine composites the whole desktop, every workload: the
+    # same on the card after the window as before it.
+    if DESKTOP["gpu"] and "desktop" in FEATURES:
+        if gpu_features(DESKTOP["browserDevtoolsPort"]) != FEATURES["desktop"]:
+            raise RuntimeError(f"Domicile's engine changed what it draws with over the window: {FEATURES['desktop']}")
     print(f"after the window, still running: {after}")
 
 
@@ -1719,6 +1729,8 @@ try:
             **({"workflowRun": int(os.environ["GITHUB_RUN_ID"])} if "GITHUB_RUN_ID" in os.environ else {}),
             # The commit the run's code came from.
             **({"commit": os.environ["GITHUB_SHA"]} if "GITHUB_SHA" in os.environ else {}),
+            # The branch or tag the workflow ran from: only main's nights count.
+            **({"ref": os.environ["GITHUB_REF"]} if "GITHUB_REF" in os.environ else {}),
             # The workflow's run number, one more each dispatch: a gap in the
             # published nights' numbers shows a run that isn't among them.
             **({"runNumber": int(os.environ["GITHUB_RUN_NUMBER"])} if "GITHUB_RUN_NUMBER" in os.environ else {}),
