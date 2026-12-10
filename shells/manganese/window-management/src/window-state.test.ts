@@ -2429,8 +2429,10 @@ describe("a tab closed from its strip", () => {
     ]);
   });
 
-  // A nested group's tab, closed with its close button. The reducer finds the
-  // workspace by the window naming the group; `heldOnGroupClose` builds `held`.
+  // A group's tab, closed with its close button. The group here is the
+  // workspace's root group, not a nested tab in a tabbed strip: the reducer
+  // only finds the workspace by the window naming the group and the group's
+  // windows. `heldOnGroupClose` builds `held`.
   it("holds the strip's tab widths for a group closed from its tab", () => {
     const state = reduce(
       desktop("kitty", "editor"),
