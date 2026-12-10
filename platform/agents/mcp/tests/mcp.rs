@@ -1149,10 +1149,10 @@ fn a_browser_click_scrolls_the_element_into_view_and_clicks_its_middle() {
         ),
     );
     assert_eq!(replies[0]["result"]["isError"], false);
-    let mouse = |kind: &str| {
+    let mouse = |kind: &str, buttons: u32| {
         (
             "Input.dispatchMouseEvent".to_string(),
-            json!({"type": kind, "x": 60.0, "y": 30.0, "button": "left", "clickCount": 1}),
+            json!({"type": kind, "x": 60.0, "y": 30.0, "button": "left", "buttons": buttons, "clickCount": 1}),
         )
     };
     assert_eq!(
@@ -1166,9 +1166,12 @@ fn a_browser_click_scrolls_the_element_into_view_and_clicks_its_middle() {
                 "DOM.getContentQuads".to_string(),
                 json!({"backendNodeId": 12})
             ),
-            mouse("mouseMoved"),
-            mouse("mousePressed"),
-            mouse("mouseReleased"),
+            (
+                "Input.dispatchMouseEvent".to_string(),
+                json!({"type": "mouseMoved", "x": 60.0, "y": 30.0})
+            ),
+            mouse("mousePressed", 1),
+            mouse("mouseReleased", 0),
             // Read again, to answer what it changed.
             ("Domicile.fileChooser".to_string(), json!({})),
             ("Domicile.loading".to_string(), json!({})),
@@ -1414,6 +1417,50 @@ fn a_browser_click_refuses_modifiers_it_does_not_know() {
 }
 
 #[test]
+fn a_browser_click_by_ref_presses_its_button_its_count_of_times() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[call(
+            "browser_click",
+            json!({"window": "w1", "ref": 12, "button": "right", "count": 3}),
+        )],
+        page(&[quads()], &mut ran),
+    );
+    assert_eq!(replies[0]["result"]["isError"], false, "{replies:?}");
+    let presses: Vec<(&Value, &Value, &Value, &Value)> = ran
+        .iter()
+        .filter(|(method, params)| {
+            method == "Input.dispatchMouseEvent" && params["type"] != "mouseMoved"
+        })
+        .map(|(_, params)| {
+            (
+                &params["type"],
+                &params["button"],
+                &params["buttons"],
+                &params["clickCount"],
+            )
+        })
+        .collect();
+    // A triple click, as a click at a point presses it: each press and
+    // release counts the clicks so far.
+    let right = json!("right");
+    let (down, up) = (json!("mousePressed"), json!("mouseReleased"));
+    let (held, free) = (json!(2), json!(0));
+    let counts = [json!(1), json!(2), json!(3)];
+    assert_eq!(
+        presses,
+        [
+            (&down, &right, &held, &counts[0]),
+            (&up, &right, &free, &counts[0]),
+            (&down, &right, &held, &counts[1]),
+            (&up, &right, &free, &counts[1]),
+            (&down, &right, &held, &counts[2]),
+            (&up, &right, &free, &counts[2]),
+        ]
+    );
+}
+
+#[test]
 fn a_browser_click_takes_a_ref_or_a_point() {
     let replies = served(
         &[call("browser_click", json!({"window": "w1"}))],
@@ -1423,7 +1470,7 @@ fn a_browser_click_takes_a_ref_or_a_point() {
     let replies = served(
         &[call(
             "browser_click",
-            json!({"window": "w1", "at": [1, 1], "count": 3}),
+            json!({"window": "w1", "at": [1, 1], "count": 4}),
         )],
         page(&[at_two_x()], &mut Vec::new()),
     );
@@ -1478,6 +1525,38 @@ fn a_browser_scroll_turns_the_wheel_at_a_point() {
             json!({"type": "mouseWheel", "x": 50.0, "y": 50.0, "deltaX": 0.0, "deltaY": 120.0})
         )
     );
+}
+
+#[test]
+fn a_browser_drag_and_scroll_hold_their_modifiers() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[
+            call(
+                "browser_drag",
+                json!({"window": "w1", "from": [0, 0], "to": [160, 80], "modifiers": ["shift"]}),
+            ),
+            call(
+                "browser_scroll",
+                json!({"window": "w1", "at": [100, 100], "by": [0, 240], "modifiers": ["ctrl"]}),
+            ),
+        ],
+        page(&[at_two_x()], &mut ran),
+    );
+    assert_eq!(replies[0]["result"]["isError"], false, "{replies:?}");
+    assert_eq!(replies[1]["result"]["isError"], false, "{replies:?}");
+    let held: Vec<(&Value, &Value)> = ran
+        .iter()
+        .filter(|(method, _)| method == "Input.dispatchMouseEvent")
+        .map(|(_, params)| (&params["type"], &params["modifiers"]))
+        .collect();
+    // The drag's every event holds Shift, 8; the wheel holds Ctrl, 2.
+    assert_eq!(held.len(), 3 + 8 + 1, "{held:?}");
+    assert!(
+        held[..11].iter().all(|(_, modifiers)| **modifiers == json!(8)),
+        "{held:?}"
+    );
+    assert_eq!(held[11], (&json!("mouseWheel"), &json!(2)));
 }
 
 #[test]
@@ -1605,6 +1684,77 @@ fn browser_key_presses_and_releases_a_named_key() {
         never_run,
     );
     assert_eq!(replies[0]["result"]["isError"], true);
+}
+
+#[test]
+fn browser_key_presses_a_chord_holding_its_modifiers() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[call(
+            "browser_key",
+            json!({"window": "w1", "key": "a", "modifiers": ["shift", "ctrl"]}),
+        )],
+        page(&[], &mut ran),
+    );
+    assert_eq!(replies[0]["result"]["isError"], false, "{replies:?}");
+    let keys: Vec<&Value> = ran
+        .iter()
+        .filter(|(method, _)| method == "Input.dispatchKeyEvent")
+        .map(|(_, params)| params)
+        .collect();
+    // Ctrl then Shift go down, each holding those before it; the letter is
+    // upper case with Shift held and types nothing with Ctrl held; they come
+    // up the other way round.
+    assert_eq!(
+        keys,
+        [
+            &json!({"type": "keyDown", "key": "Control", "code": "ControlLeft", "windowsVirtualKeyCode": 17, "modifiers": 2}),
+            &json!({"type": "keyDown", "key": "Shift", "code": "ShiftLeft", "windowsVirtualKeyCode": 16, "modifiers": 10}),
+            &json!({"type": "keyDown", "key": "A", "code": "KeyA", "windowsVirtualKeyCode": 65, "modifiers": 10}),
+            &json!({"type": "keyUp", "key": "A", "code": "KeyA", "windowsVirtualKeyCode": 65, "modifiers": 10}),
+            &json!({"type": "keyUp", "key": "Shift", "code": "ShiftLeft", "windowsVirtualKeyCode": 16, "modifiers": 2}),
+            &json!({"type": "keyUp", "key": "Control", "code": "ControlLeft", "windowsVirtualKeyCode": 17}),
+        ]
+    );
+    assert!(texts(&replies[0]).contains("pressed ctrl+shift+A"), "{replies:?}");
+}
+
+#[test]
+fn browser_key_types_a_letter_or_a_digit_with_no_modifiers() {
+    let mut ran = Vec::new();
+    served(
+        &[
+            call("browser_key", json!({"window": "w1", "key": "Q"})),
+            call("browser_key", json!({"window": "w1", "key": "7"})),
+        ],
+        page(&[], &mut ran),
+    );
+    let downs: Vec<&Value> = ran
+        .iter()
+        .filter(|(method, params)| method == "Input.dispatchKeyEvent" && params["type"] == "keyDown")
+        .map(|(_, params)| params)
+        .collect();
+    // A letter is named in either case and is lower case without Shift.
+    assert_eq!(
+        downs,
+        [
+            &json!({"type": "keyDown", "key": "q", "code": "KeyQ", "windowsVirtualKeyCode": 81, "text": "q"}),
+            &json!({"type": "keyDown", "key": "7", "code": "Digit7", "windowsVirtualKeyCode": 55, "text": "7"}),
+        ]
+    );
+}
+
+#[test]
+fn browser_key_refuses_a_key_or_modifier_it_does_not_know() {
+    for arguments in [
+        json!({"window": "w1", "key": "ab"}),
+        json!({"window": "w1", "key": "%"}),
+        json!({"window": "w1", "key": "a", "modifiers": ["hyper"]}),
+        json!({"window": "w1", "key": "a", "modifiers": "ctrl"}),
+    ] {
+        let replies = served(&[call("browser_key", arguments.clone())], never_run);
+        assert_eq!(replies[0]["result"]["isError"], true, "{arguments}");
+    }
 }
 
 #[test]
