@@ -89,7 +89,7 @@ def cdp_urls():
     """Every DevTools page's address, its query left off, which can hold tokens."""
     return machine.execute(
         "curl -s http://127.0.0.1:9222/json/list http://127.0.0.1:9223/json/list http://127.0.0.1:9224/json/list"
-        " | grep -o '\"url\": \"[^\"?]*' | sed -e 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,' -e 's,app\\.slack\\.com/client/[^ ]*,app.slack.com/client/…,'"
+        " | grep -o '\"url\": \"[^\"?]*' | sed -e 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g' -e 's,app\\.slack\\.com/client/[^ ]*,app.slack.com/client/…,'"
         " | cut -c9-120"
     )[1].split()
 
@@ -196,6 +196,8 @@ def masked(text):
     text = re.sub(r"(https?://[^\s?\"']*)\?[^\s\"']*", r"\1?…", text)
     # The sign-in link whole: `slack://<team ID>/magic-login/<token>`.
     text = re.sub(r"slack://[^\s\"']*", "slack://masked", text)
+    # And any other form of it: an https:// one, or one in escaped JSON.
+    text = re.sub(r"magic-login[/\\]\S*", "magic-login/…", text)
     text = re.sub(r" - [^\"\n]*? - Slack", " - … - Slack", text)
     text = re.sub(r"xox[a-z]-[^\s\"']+", "xox…", text)
     # Any email address a page logged: a person's, not the benchmark's.
@@ -263,7 +265,7 @@ STALLS = (
     "{ grep -aE \"domicile: (dropped |an observer dropped |frame sink |compositor )"
     "|starting the .* again|Hyprland exit not-cleanly\" /tmp/desktop.log 2>/dev/null;"
     " journalctl -b -o cat | grep -aE 'dumped core|KCrash: Application'; }"
-    " | sed -E 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,; s,(https?://[^ ?]*)\\?[^ ]*,\\1,g' | sort -u | head -50 || true"
+    " | sed -E 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g; s,(https?://[^ ?]*)\\?[^ ]*,\\1,g' | sort -u | head -50 || true"
 )
 # How many animation frame callbacks a shown page runs in a second: a page
 # whose compositor stopped sending begin frames runs none.
@@ -491,7 +493,7 @@ def start_editor():
 
 # Every list of processes: the one-time Slack link is on Slack's command
 # line, and the log and the artifact are public.
-PROCESSES = "ps -u alice -o pid=,rss=,args= | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,'"
+PROCESSES = "ps -u alice -o pid=,rss=,args= | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g'"
 
 STARTS = {"slack": start_slack, "browser": start_browser, "editor": start_editor}
 
@@ -1039,7 +1041,7 @@ HOST_WARNINGS = (
     " journalctl -b -p warning -o cat; } 2>/dev/null"
     " | grep -aE 'electron-host:|preload.* did not compile|preload stopped before"
     "|runs on the engine without what its wrappers set'"
-    " | sed -E 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,; s,(https?://[^ ?]*)\\?[^ ]*,\\1,g' | sort -u | head -50 || true"
+    " | sed -E 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g; s,(https?://[^ ?]*)\\?[^ ]*,\\1,g' | sort -u | head -50 || true"
 )
 
 # The editor's processes, one line each, sorted (a Node service elsewhere
@@ -1383,7 +1385,8 @@ def what_shows():
             # "<channel> - <workspace's display name> - Slack": the name
             # masked, however it's spelled.
             parts = title.split(" - ")
-            title = " - ".join([*parts[:-2], "…", parts[-1]]) if len(parts) >= 3 else title
+            # "<name> - Slack" too.
+            title = " - ".join([*parts[:-2], "…", parts[-1]]) if len(parts) >= 2 else title
         shown = json.dumps([title, tabs], ensure_ascii=False)
         CONTENT[app] = json.loads(re.sub(re.escape(WORKSPACE), "…", shown, flags=re.I))
         port = DESKTOP[f"{app}DevtoolsPort"]
@@ -1894,7 +1897,7 @@ except Exception:
         # bracketed tag, an error's name or its stack's "at …"), cut short:
         # an uncaught error's preview of the source line that threw (Node's,
         # Bun's) would put an app's own bundled code in the public log.
-        "for log in /tmp/*.log; do echo \"== $log\"; grep -E '^\\[|^[A-Za-z]*Error:|^ +at ' \"$log\" | tail -20 | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,'; done",
+        "for log in /tmp/*.log; do echo \"== $log\"; grep -E '^\\[|^[A-Za-z]*Error:|^ +at ' \"$log\" | tail -20 | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g'; done",
         PROCESSES,
     ]:
         print(f"$ {command}")

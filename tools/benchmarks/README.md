@@ -129,10 +129,10 @@ editor side by side. The log prints the resulting `get-tree`.
   benchmark's account: that is the proof each desktop showed the same
   client, and they show the workspace's display name and the account's,
   which aren't secret. What is masked in the log and `content` is its
-  subdomain (`BENCH_SLACK_WORKSPACE`), which with a stolen cookie would
-  say where to use it, every sign-in link and token, any email address
-  a page logs, and every address's query; names in titles
-  are masked too, by the same rule, as nothing needs them there. Under virgl QEMU's
+  subdomain (`BENCH_SLACK_WORKSPACE`), every sign-in link and token, any
+  email address a page logs, and every address's query, as nothing needs
+  them there; so is the display name in a Slack window's title
+  ("<channel> - <name> - Slack"; in `content` "<name> - Slack" too). Under virgl QEMU's
   `screendump` would read a surface the run's QEMU no longer fills (see
   "On a GPU"). GNOME runs an extension that turns on
   the Shell's unsafe mode, which lets the run take screenshots, start apps
@@ -897,6 +897,10 @@ had one isn't published (GPU busy would read 0 for every desktop alike).
 gpu-usage's file is readable only by crux's owner, whose runners run the
 benchmarks, not by the sandboxed pull-request runners: outside a night,
 the rest of the card follows what the camera recorder's cameras see.
+A night's results do publish the rest of the card's totals for each
+stretch, so readers can check that gate: with the cameras stopped they
+show little; a night where the cameras ran is marked not to publish,
+though, like every night, it is still released.
 
 crux skips its timed jobs (backups, the scrub and trim, Nix's garbage
 collection, the tree sync, the sandbox's clean-up) while the heartbeat is
