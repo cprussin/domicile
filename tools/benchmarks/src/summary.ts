@@ -235,25 +235,37 @@ const SESSION =
 const MEASURES: Readonly<
   Record<
     string,
-    { compare?: false; note?: string; title: string; unit: string }
+    {
+      /** Leans toward Domicile by design: tallied apart. */
+      byDesign?: true;
+      compare?: false;
+      higherIsBetter?: true;
+      note?: string;
+      title: string;
+      unit: string;
+    }
   >
 > = {
   browserFirstPaintSeconds: {
+    byDesign: true,
     note: `${WARM_ENGINE} Domicile opens the page last, after the other two and the split beside Slack.`,
     title: "Browser: start to Hacker News first drawn",
     unit: " s",
   },
   browserLaunchSeconds: {
+    byDesign: true,
     note: `${WARM_ENGINE} Domicile opens each page with its own \`domicile open\`, from one command in the VM, and splits the first beside Slack before opening the rest; Chromium is given all three at once. Real sites, so the network counts.`,
     title: "Browser: start to every page loaded",
     unit: " s",
   },
   editorLaunchSeconds: {
+    byDesign: true,
     note: `${WARM_ENGINE} Elsewhere the clock also holds VSCodium's own \`codium\` launcher (an Electron run as Node that starts the main process), which Domicile follows past to the app; on Domicile it holds the hand-off through \`domicile exec\`.`,
     title: "Editor: start to workbench ready",
     unit: " s",
   },
   frameRate: {
+    higherIsBetter: true,
     note: "How often the page's requestAnimationFrame callback ran, not frames shown on screen. Read it against each desktop's refresh rate, under What each ran on.",
     title:
       "Animation frame callbacks per second (requestAnimationFrame) of an animated page",
@@ -264,11 +276,13 @@ const MEASURES: Readonly<
     unit: "%",
   },
   inputLagMs: {
+    byDesign: true,
     note: KEY_LAG,
     title: "Key press to the page's next frame, input half (median)",
     unit: " ms",
   },
   inputLagP95Ms: {
+    byDesign: true,
     note: KEY_LAG,
     title:
       "Key press to the page's next frame, input half (95th percentile of 20 presses: about the second slowest)",
@@ -292,6 +306,7 @@ const MEASURES: Readonly<
     unit: " MiB",
   },
   slackLaunchSeconds: {
+    byDesign: true,
     note: WARM_ENGINE,
     title: "Slack: start to its signed-in client page loaded",
     unit: " s",
@@ -1068,6 +1083,10 @@ const MIN_GAP = 0.01;
 type Tally = {
   made: number;
   differed: number;
+  /** The same for measures that lean toward Domicile by design (its warm
+   * engine, its own keyboard reading), kept out of the count above. */
+  byDesignMade: number;
+  byDesignDiffered: number;
 };
 
 /** The desktop every other is compared against. */
@@ -1094,6 +1113,8 @@ const table = (
   tally?: Tally,
   harness?: (row: Row) => number | undefined,
   compare = true,
+  higherIsBetter = false,
+  byDesign = false,
 ): string => {
   const desktops = [...new Set(rows.map((row) => row.desktop))];
   let smallerMarked = false;
@@ -1130,18 +1151,27 @@ const table = (
         significant(spread, against) &&
         Math.abs(spread.median - against.median) - offset >
           Math.max(spread.max - spread.min, against.max - against.min);
+      // Which of the two came out ahead: lower, or higher where that's
+      // better.
+      const domicileAhead = higherIsBetter === against.median > spread.median;
+      // A gap beside pages of different sizes isn't called when the desktop
+      // with the smaller page came out ahead: it had less to draw. One that
+      // came out behind with less to draw is still called.
       const smaller =
-        differs && (smallerPages(domicile, row) || smallerPages(row, domicile));
+        differs &&
+        ((domicileAhead && smallerPages(domicile, row)) ||
+          (!domicileAhead && smallerPages(row, domicile)));
       smallerMarked ||= smaller;
-      // A gap beside pages of different sizes isn't called: the smaller
-      // page had less to draw.
       same = " ≈";
       if (smaller) {
         same = " ≈†";
       } else if (differs) {
         same = " ≠";
       }
-      if (tally !== undefined) {
+      if (tally !== undefined && byDesign) {
+        tally.byDesignMade += 1;
+        tally.byDesignDiffered += differs && !smaller ? 1 : 0;
+      } else if (tally !== undefined) {
         tally.made += 1;
         tally.differed += differs && !smaller ? 1 : 0;
       }
@@ -1309,7 +1339,7 @@ const measureTables = (
   }
   return Object.entries(MEASURES)
     .filter(([name]) => taken.has(name))
-    .map(([name, { compare, note, title, unit }]) =>
+    .map(([name, { byDesign, compare, higherIsBetter, note, title, unit }]) =>
       table(
         rows,
         title,
@@ -1320,6 +1350,8 @@ const measureTables = (
         tally,
         undefined,
         compare ?? true,
+        higherIsBetter ?? false,
+        byDesign ?? false,
       ),
     );
 };
@@ -2261,7 +2293,12 @@ export const markdown = (
     harness?: (row: Row) => number | undefined,
     compare = true,
   ) => table(rows, title, value, unit, note, expected, tally, harness, compare);
-  const tally: Tally = { differed: 0, made: 0 };
+  const tally: Tally = {
+    byDesignDiffered: 0,
+    byDesignMade: 0,
+    differed: 0,
+    made: 0,
+  };
   const harnessMib = (row: Row) => row.harness?.pssMib;
   const tables = [
     tabled(
@@ -2333,7 +2370,7 @@ export const markdown = (
   return [
     "Each cell is the median run, then the lowest and highest run. ≠: the cell differs from Domicile's in the same workload by more than chance and noise: 5 runs or more each, ranges that don't meet, medians further apart than the wider range (in tables of the whole VM, the wider range plus the two desktops' difference in the harness's own cost) and by more than 1% of the larger. ≈: no difference called, whichever median is lower.",
     ...chance(rows, expected, desktops),
-    `${String(tally.differed)} of ${String(tally.made)} cells compared with Domicile's differ (≠). ${Math.min(...rows.map((row) => row.runs)) < ENOUGH_RUNS ? `With fewer than ${String(ENOUGH_RUNS)} runs, none can be called.` : `Alike desktops' ranges would miss each other in about ${(tally.made * chanceOfGap(Math.min(...rows.map((row) => row.runs)))).toFixed(1)} cells by chance alone at these run counts, before the noise rule: a single ≠ is weak evidence, a pattern across workloads strong.`}`,
+    `${String(tally.differed)} of ${String(tally.made)} cells compared with Domicile's differ (≠). ${Math.min(...rows.map((row) => row.runs)) < ENOUGH_RUNS ? `With fewer than ${String(ENOUGH_RUNS)} runs, none can be called.` : `Alike desktops' ranges would miss each other in about ${(tally.made * chanceOfGap(Math.min(...rows.map((row) => row.runs)))).toFixed(1)} cells by chance alone at these run counts, before the noise rule: a single ≠ is weak evidence, a pattern across workloads strong.`}${tally.byDesignMade > 0 ? ` Not counted there: ${String(tally.byDesignDiffered)} of ${String(tally.byDesignMade)} launch and key lag cells differ, measures that lean toward Domicile by design (its engine is already running; it reads the keyboard itself), as their notes say.` : ""}`,
     ...harnessCost(rows),
     ...restOfHost(rows),
     ...hostWarnings(rows),

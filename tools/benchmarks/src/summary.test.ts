@@ -415,6 +415,21 @@ describe("against Domicile", () => {
     );
   });
 
+  test("still calls a loss by the desktop with the smaller page", () => {
+    const sized = (desktop: string, kibs: readonly number[], width: number) =>
+      runs(desktop, kibs).map((r) => ({
+        ...r,
+        viewports: { browser: [width, 1000] as [number, number] },
+      }));
+    const table = markdown(
+      summarize([
+        ...sized("domicile", [12_288, 13_312, 12_288, 12_288, 12_288], 900),
+        ...sized("gnome", [4096, 5120, 6144, 5120, 5120], 1000),
+      ]),
+    );
+    expect(table).toContain("| gnome | 5 MiB (4–6) ≠ |");
+  });
+
   test("calls no memory difference within the harness's own", () => {
     const table = markdown(
       summarize([

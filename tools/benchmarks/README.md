@@ -101,7 +101,13 @@ editor side by side. The log prints the resulting `get-tree`.
   thread pool lets idle workers go), and a process that ends in the window
   adds its whole life to its parent's `(exited children)`. The CPU measure
   itself comes from the system's own tick counts (`/proc/stat`), which
-  the kernel charges at each timer tick, over the whole window.
+  the kernel charges at each timer tick, over the whole window. Ticks
+  sample which task is running when the tick lands, so work that starts
+  and ends between two ticks can go uncounted, by an amount that depends on
+  how a desktop's wakeups fall against the tick: a bias no table here
+  removes, though over a 300-second window at the guest's tick rate it is
+  small against the gaps the noise rule calls. The harness's own cost is
+  read from its cgroup's `cpu.stat`, which counts exactly.
 - The apps load live pages, so the network adds variance, and Slack's
   workspace is live too: each run signs in a new session, so later runs
   may load a little more history or notices than earlier ones. The bytes eth0
@@ -492,6 +498,12 @@ still differs, and which way it leans:
   the accessibility bus, as a Domicile install does; GNOME and Plasma bring
   their own (NetworkManager, GNOME Software and others), each as its NixOS
   module does. Those count as each desktop's cost.
+- **virgl's host memory**: on a GPU run, what virgl and the NVIDIA driver
+  allocate in QEMU's process on the host for a desktop's GL work isn't in
+  the memory tables, which count the guest's memory. The card's own memory
+  is tabled (GPU memory, read on the host); QEMU's host memory isn't,
+  since it also holds every page of guest memory the guest has touched, so
+  a desktop that keeps more in GL than another shows only there.
 - **Page sizes**: a page's area may be up to 15% from Domicile's either
   way before the results stop being ones to publish; the summary lists
   each one's signed difference, and says in bold when Domicile's pages are
@@ -586,7 +598,10 @@ still differs, and which way it leans:
   miss each other 2 / C(2n, n) of the time: 1 in 10 at 3 runs (so 3 runs
   can never show a difference), 1 in 126 at 5. With dozens of cells a gap
   can still be chance, so the summary says how many cells differ and how
-  many alike desktops would show by chance alone at those run counts. It
+  many alike desktops would show by chance alone at those run counts. The
+  launch and key lag cells, which lean toward Domicile by design (its
+  engine is already running; it reads the keyboard itself), are marked as
+  any other but counted apart, never in that count. It
   says in bold that results below 5 runs aren't to publish; results to
   publish come from 5 or more, every one asked for finished, from one
   attempt of the workflow. Every crux night dispatched from main is
@@ -693,8 +708,10 @@ still differs, and which way it leans:
   desktops' difference in it. Memory growth over the window gets no such
   allowance: the harness's memory is there from start to end, so it
   cancels out of a growth. The load average isn't compared at all. No difference is called
-  where either desktop's page was more than 2% smaller than the other's
-  in that workload (less for that one to draw): the cell is marked ≈†. And no gap under 1% of the
+  where the desktop that came out ahead had a page more than 2% smaller
+  than the other's in that workload (less for it to draw): the cell is
+  marked ≈†. One that came out behind with the smaller page is still
+  called. And no gap under 1% of the
   larger median is called, however steady the runs.
 - **Order and network**: on crux every desktop's first run comes before
   any desktop's second, and each round's order is a row of a Williams

@@ -54,9 +54,22 @@ mask() {
 # Slack's sign-in fails here, minutes in, rather than after the rest runs.
 # Once per desktop, in its first round: later rounds' calls would fetch
 # links they never use.
+# A failure skips only Slack's workloads (reported at the end): `rest`
+# needs no Slack and still runs.
+failed=()
 if [ "$first" = 1 ] && [[ " ${workloads[*]} " == *" chat-"* ]]; then
   # Its failure's words go through mask too: the job log is public.
-  { slack-magic-link >/dev/null; } 2>&1 | mask >&2
+  if ! { slack-magic-link >/dev/null; } 2>&1 | mask >&2; then
+    without=()
+    for workload in "${workloads[@]}"; do
+      if [[ "$workload" == chat-* ]]; then
+        failed+=("$desktop-$workload (Slack's sign-in failed)")
+      else
+        without+=("$workload")
+      fi
+    done
+    workloads=("${without[@]}")
+  fi
 fi
 
 # On a host with a GPU, BENCH_RENDER_NODE (e.g. /dev/dri/renderD128) is the
@@ -84,7 +97,6 @@ else
 fi
 
 # A failed run is reported at the end, so the other runs still measure.
-failed=()
 for workload in "${workloads[@]}"; do
   for run in $(seq "$first" "$last"); do
     name="$desktop-$workload-$run"
