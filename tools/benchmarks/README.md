@@ -606,15 +606,24 @@ still differs, and which way it leans:
   (`printf 'cprussin/domicile benchmarks run %d\n' <n> | sha256sum`) and
   look its attestation up (`gh api
   repos/cprussin/domicile/attestations/sha256:<digest>`, or Rekor by
-  digest); the record beside it says whether it was a crux night, and
-  every crux night from main has a release. If the `publish` job itself
+  digest). A crux night also signs `crux-night-<n>.txt`, holding the line
+  `cprussin/domicile benchmarks crux night <n>`, so whether run n was a
+  crux night is found the same way, from the run number alone (hash
+  `printf 'cprussin/domicile benchmarks crux night %d\n' <n>`). Read each
+  attestation's certificate: its source ref must be `refs/heads/main` and
+  its signer workflow `.github/workflows/benchmarks.yml` for it to be a
+  night that counts, and every crux night from main has a release. If the `publish` job itself
   failed (it retries), its job log says so; each release's notes say
   whether its files were signed. A night can still be canceled once its
   owner has seen numbers on crux, and a canceled night is never
-  publishable. So what a claim may cite is fixed: the latest crux night
-  from main whose summary is publishable, naming every crux night from
-  main since the last one cited, whatever they showed and however they
-  ended (the releases and the `run-<n>.txt` entries list them all). Results are kept as artifacts for 90 days.
+  publishable. So what a claim may cite is fixed: a difference is claimed
+  only if it holds (≠, the same way) in every publishable crux night from
+  main since the last one cited, and the claim reports every one of those
+  nights, and names every unpublishable one, whatever they showed and
+  however they ended (the releases and the `crux-night-<n>.txt` entries
+  list them all). A difference one of those nights doesn't show isn't
+  claimed, so waiting for a night that happens to show one gains
+  nothing. Results are kept as artifacts for 90 days.
   Each night's artifacts (every run's JSON, screenshots, text screen
   dumps, traces and page dumps, and `summary.json`) go on a GitHub
   pre-release named `benchmarks-<run number>-<attempt>`, as a zip of
@@ -703,9 +712,10 @@ still differs, and which way it leans:
   desktop coming up to the window, in any timed step (each app's launch,
   the smoothness and key tests), over the window, or in any one of the
   window's 10-second intervals, makes the results not ones to publish. Other work on crux's card and CPU
-  is recorded and checked as "On a GPU" says. Each desktop's first run of a night
-  reads its store image from the host's disk, later ones mostly from the
-  host's page cache: the same for every desktop.
+  is recorded and checked as "On a GPU" says. Before the first boot the
+  night reads every desktop's VM store image through once, so every run,
+  the first included, reads its image mostly from the host's page cache,
+  not its disk.
 - **Retries**: when Slack opens no client page within 90 seconds of its
   sign-in link (it can lose the link to its first-run screen), the run gives
   it a new link, but that launch isn't timed: the summary lists the retry,
@@ -779,16 +789,16 @@ configuration, with its containers' `machine.slice`) or, any other with
 use to speak of, listed by kind ("a backup", "a ZFS snapshot", "another
 service"). The summary won't publish a night where, over any
 stretch, another runner used the GPU or more than 2% of a core plus half
-a second of CPU; nor where the Nix daemon, any service but the always-on
-ones (crux's timers' jobs among them: its backups every 15 minutes, ZFS
-snapshots, Nix's weekly garbage collection, the sandbox's clean-ups, the
-Chromium tree's daily sync, and anything added later) or the services
-that came and went in between, together, did; nor where sessions on crux
+a second of CPU; nor where the Nix daemon, every service but the
+always-on ones (crux's timers' jobs among them: its backups every 15
+minutes, ZFS snapshots, Nix's weekly garbage collection, the sandbox's
+clean-ups, the Chromium tree's daily sync, and anything added later),
+however little each used, and the services that came and went in
+between, all added together, did; nor where sessions on crux
 used more than 10% of a core plus a second; nor where crux's always-on
 services, together, went more than 5% of a core past their median over
 the night (a burst of theirs, such as an upload's thumbnails or a print
-job, that some desktops would get and others not); the other services are
-also held to the limit together, not only each one. A service starting or stopping
+job, that some desktops would get and others not). A service starting or stopping
 isn't held against a night by itself (its use is in those that came and
 went). A pool's scrub, resilver or trim works in kernel threads, in no
 service, so each run also asks `zpool status` at each end of each stretch,
@@ -802,7 +812,7 @@ crux skips its timed jobs (backups, the scrub and trim, Nix's garbage
 collection, the tree sync, the sandbox's clean-up) while the heartbeat is
 fresh (cprussin/dotfiles: `config/machines/crux/benchmark-quiet.nix`), and
 so do its ZFS snapshots, firmware-metadata refresh, temporary-file
-clean-up and log rotation; one already under way carries on, so the night
+clean-up, log rotation, dynamic-DNS update and certificate renewal; one already under way carries on, so the night
 waits, up to an hour, for them to end before its first boot. A pool's
 scrub or trim under way when the night is dispatched fails it at once.
 

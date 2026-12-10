@@ -552,6 +552,7 @@ describe("Electron host warnings", () => {
             comeAndGoneCpuSeconds: 0,
             gpuSamples: 300,
             hostBusySeconds: 40,
+            otherServicesCpuSeconds: 0,
             othersSmPercentSum: 600,
             othersVideoPercentSum: 3000,
             ownCpuSeconds: 10,
@@ -632,6 +633,7 @@ describe("Electron host warnings", () => {
       comeAndGoneCpuSeconds: 0,
       gpuSamples: 300,
       hostBusySeconds: 40,
+      otherServicesCpuSeconds: 0,
       othersSmPercentSum: 600,
       othersVideoPercentSum: 3000,
       ownCpuSeconds: 10,
@@ -672,6 +674,7 @@ describe("Electron host warnings", () => {
               ...load(30, 0),
               alwaysOnCpuSeconds: 900,
               comeAndGoneCpuSeconds: 20,
+              otherServicesCpuSeconds: 100,
               services: [{ cpuSeconds: 100, kind: "the Chromium tree's sync" }],
               userCpuSeconds: 60,
               zfsBusy: ["scan: scrub in progress since Sun"],
@@ -690,7 +693,7 @@ describe("Electron host warnings", () => {
       "run 1, the window: sessions on crux used 60.00 s of CPU in 300.0 s",
     );
     expect(busy).toContain(
-      "run 1, the window: services that came and went (a timer's job) used 20.00 s",
+      "run 1, the window: the Nix daemon, other services and those that came and went together used 120.00 s",
     );
     expect(busy).toContain(
       "run 1, the window: the Chromium tree's sync used 100.00 s",
@@ -710,6 +713,7 @@ describe("Electron host warnings", () => {
       comeAndGoneCpuSeconds: 0,
       gpuSamples: 300,
       hostBusySeconds: 40,
+      otherServicesCpuSeconds: services.reduce((sum, used) => sum + used, 0),
       othersSmPercentSum: 600,
       othersVideoPercentSum: 3000,
       ownCpuSeconds: 10,
@@ -737,9 +741,41 @@ describe("Electron host warnings", () => {
       "run 3, the window: crux's always-on services used 200.00 s of CPU in 300.0 s, against 1.7% of a core over the night",
     );
     expect(reasons).toContain(
-      "run 3, the window: other services together used 9.00 s of CPU in 300.0 s",
+      "run 3, the window: the Nix daemon, other services and those that came and went together used 9.00 s of CPU in 300.0 s",
     );
     expect(reasons).not.toContain("run 1, the window");
+  });
+
+  test("holds the Nix daemon, other services and those that came and went to one limit together", () => {
+    const window = {
+      alwaysOnCpuSeconds: 5,
+      changed: [],
+      comeAndGoneCpuSeconds: 3,
+      gpuSamples: 300,
+      hostBusySeconds: 40,
+      otherServicesCpuSeconds: 3,
+      othersSmPercentSum: 600,
+      othersVideoPercentSum: 3000,
+      ownCpuSeconds: 10,
+      seconds: 300,
+      // Each under the listing's floor, so none is named.
+      services: [],
+      units: { "nix-daemon.service": { cpuSeconds: 3, smPercentSum: 0 } },
+      userCpuSeconds: 0,
+      zfsBusy: [],
+    };
+    const reasons = unpublishable(
+      summarize([
+        {
+          ...run("domicile", "rest", 4096),
+          otherLoad: { steps: {}, window },
+        },
+      ]),
+    ).join("\n");
+    expect(reasons).toContain(
+      "run 1, the window: the Nix daemon, other services and those that came and went together used 9.00 s of CPU in 300.0 s",
+    );
+    expect(reasons).not.toContain("nix-daemon.service used");
   });
 
   test("calls a run counted twice unpublishable", () => {

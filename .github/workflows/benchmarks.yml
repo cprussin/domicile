@@ -117,9 +117,10 @@ jobs:
   #
   # Every dispatch, either host, also signs a subject anyone can recompute
   # from the run number alone (`run-<n>.txt`: "cprussin/domicile benchmarks
-  # run <n>"), so each run number's entry can be looked up by its digest:
-  # a run number with an entry but no crux release, when its record says
-  # crux, is a night that went missing.
+  # run <n>"), so each run number's entry can be looked up by its digest,
+  # and on crux `crux-night-<n>.txt` ("... crux night <n>"): a run number
+  # with a crux-night entry from main but no release is a night that went
+  # missing.
   announce:
     runs-on: ubuntu-latest
     permissions:
@@ -134,6 +135,10 @@ jobs:
             '{workflowRun: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, runNumber: env.GITHUB_RUN_NUMBER, commit: env.GITHUB_SHA, ref: env.GITHUB_REF, host: $host, desktops: $desktops, runs: $runs}' \
             >"night-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT.json"
           printf 'cprussin/domicile benchmarks run %s\n' "$GITHUB_RUN_NUMBER" >"run-$GITHUB_RUN_NUMBER.txt"
+          # Whether run n was a crux night, also from n alone.
+          if [ "$BENCH_HOST" = crux ]; then
+            printf 'cprussin/domicile benchmarks crux night %s\n' "$GITHUB_RUN_NUMBER" >"crux-night-$GITHUB_RUN_NUMBER.txt"
+          fi
         env:
           BENCH_HOST: ${{ inputs.host }}
           DESKTOPS: ${{ inputs.desktops }}
@@ -143,6 +148,7 @@ jobs:
           subject-path: |
             night-*.json
             run-*.txt
+            crux-night-*.txt
       - uses: actions/upload-artifact@v7
         with:
           name: night-started
@@ -150,6 +156,7 @@ jobs:
           path: |
             night-*.json
             run-*.txt
+            crux-night-*.txt
 
   crux:
     needs: [announce]
@@ -291,6 +298,20 @@ jobs:
               desktops+=("$desktop")
             else
               failed+=("$desktop")
+            fi
+          done
+          # Each run's VM packs its store image from its closure's files
+          # as it starts. Read every desktop's closure through once first,
+          # so no desktop's first run alone reads its files from the disk
+          # (Domicile's, built or checked last on this machine, would
+          # otherwise be the warmest).
+          for desktop in "${desktops[@]}"; do
+            if ! nix path-info --recursive "./driver-$desktop" |
+              while IFS= read -r path; do
+                find "$path" -type f -print0 | xargs -0 -r cat >/dev/null || exit 1
+              done; then
+              echo "could not read $desktop's closure" >&2
+              exit 1
             fi
           done
           # Every desktop's first run, then every desktop's second, and so

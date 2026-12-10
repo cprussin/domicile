@@ -38,6 +38,9 @@ const loadSchema = z.object({
   comeAndGoneCpuSeconds: z.number(),
   gpuSamples: z.number(),
   hostBusySeconds: z.number(),
+  /** Every other service but the always-on ones and the named units,
+   * together, however little each used. */
+  otherServicesCpuSeconds: z.number(),
   /** Everything else on the card, unnamed; null from an older gpu-usage. */
   othersSmPercentSum: z.number().nullable(),
   /** The same on its video engines (encode, decode, JPEG). */
@@ -1130,7 +1133,7 @@ const restOfHost = (rows: readonly Row[]): string[] => {
         [
           "### The rest of crux",
           "",
-          `What else crux did over each window, the same for every desktop by design: its CPU outside this runner's service (the kernel's own threads, including those that write the VM's disk; the GPU sampler; crux's always-on services, such as its camera recorder), and the card's use by anything but the runners, on its shader cores and on its video engines (the recorder's decoders), which isn't held against a night: only the runners' own use of the card is named. Held to ${String(OTHER_CPU * 100)}% of a core plus ${String(OTHER_CPU_SECONDS)} s over any stretch, or the night isn't published: each other runner (held for the night, and on the card not at all), the Nix daemon, every other service but the always-on ones (crux's timers' jobs among them) and those that came and went; sessions on crux to ${String(USER_CPU * 100)}% of a core plus ${String(USER_CPU_SECONDS)} s; and no pool scrubbed, resilvered or trimmed. Medians, and each desktop's lowest and highest run: a desktop measured beside more of the rest than another shows here.`,
+          `What else crux did over each window, the same for every desktop by design: its CPU outside this runner's service (the kernel's own threads, including those that write the VM's disk; the GPU sampler; crux's always-on services, such as its camera recorder), and the card's use by anything but the runners, on its shader cores and on its video engines (the recorder's decoders), which isn't held against a night: only the runners' own use of the card is named. Held to ${String(OTHER_CPU * 100)}% of a core plus ${String(OTHER_CPU_SECONDS)} s over any stretch, or the night isn't published: each other runner (held for the night, and on the card not at all); the Nix daemon, every other service but the always-on ones (crux's timers' jobs among them) and those that came and went, together; sessions on crux to ${String(USER_CPU * 100)}% of a core plus ${String(USER_CPU_SECONDS)} s; and no pool scrubbed, resilvered or trimmed. Medians, and each desktop's lowest and highest run: a desktop measured beside more of the rest than another shows here.`,
           "",
           "| Desktop | Workload | CPU (% of one core) | Lowest–highest run | Rest of the card: shaders (% busy) | Rest of the card: video engines (% busy) |",
           "| --- | --- | --- | --- | --- | --- |",
@@ -1609,6 +1612,14 @@ const USER_CPU = 0.1;
 const ALWAYS_ON_EXTRA = 0.05;
 const USER_CPU_SECONDS = 1;
 
+/** The Nix daemon's, every other service's but the always-on ones', and
+ * those that came and went's CPU over a stretch, together: one limit for
+ * all of them, so work split across many small services still counts. */
+const otherCpu = (load: Load): number =>
+  (load.units["nix-daemon.service"]?.cpuSeconds ?? 0) +
+  load.otherServicesCpuSeconds +
+  load.comeAndGoneCpuSeconds;
+
 /** Each time in a run that crux did other work: a runner on the GPU; a
  * runner, the Nix daemon, any other service but crux's always-on ones
  * (benchmark.py's ALWAYS_ON), or those that came and went, over OTHER_CPU
@@ -1635,19 +1646,9 @@ const otherLoad = (run: Run, baseline: number | undefined): string[] =>
               `run ${String(run.run)}, ${stretch}: crux's always-on services used ${load.alwaysOnCpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s, against ${(baseline * 100).toFixed(1)}% of a core over the night`,
             ]
           : []),
-        ...(load.services.reduce(
-          (sum, service) => sum + service.cpuSeconds,
-          0,
-        ) >
-        OTHER_CPU_SECONDS + OTHER_CPU * load.seconds
+        ...(otherCpu(load) > OTHER_CPU_SECONDS + OTHER_CPU * load.seconds
           ? [
-              `run ${String(run.run)}, ${stretch}: other services together used ${load.services.reduce((sum, service) => sum + service.cpuSeconds, 0).toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s`,
-            ]
-          : []),
-        ...(load.comeAndGoneCpuSeconds >
-        OTHER_CPU_SECONDS + OTHER_CPU * load.seconds
-          ? [
-              `run ${String(run.run)}, ${stretch}: services that came and went (a timer's job) used ${load.comeAndGoneCpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s`,
+              `run ${String(run.run)}, ${stretch}: the Nix daemon, other services and those that came and went together used ${otherCpu(load).toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s`,
             ]
           : []),
         ...load.services
@@ -1663,7 +1664,8 @@ const otherLoad = (run: Run, baseline: number | undefined): string[] =>
           ...(used.smPercentSum > 0
             ? [`run ${String(run.run)}, ${stretch}: ${unit} used the GPU`]
             : []),
-          ...(used.cpuSeconds > OTHER_CPU_SECONDS + OTHER_CPU * load.seconds
+          ...(unit !== "nix-daemon.service" &&
+          used.cpuSeconds > OTHER_CPU_SECONDS + OTHER_CPU * load.seconds
             ? [
                 `run ${String(run.run)}, ${stretch}: ${unit} used ${used.cpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s`,
               ]

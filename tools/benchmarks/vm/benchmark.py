@@ -547,11 +547,26 @@ def host_load():
     timers'), the runners' GPU totals, this
     runner's own CPU, everyone's sessions' CPU, the rest of the card, and
     the whole host's busy CPU time."""
+    # A scrub, resilver or trim of crux's pools works in kernel threads, in no
+    # service: `zpool status` says whether one is under way.
+    status = subprocess.run(
+        ["/run/current-system/sw/bin/zpool", "status", "-t"], capture_output=True, text=True, check=True
+    ).stdout
+    zfs_busy = sorted(
+        {
+            line.strip()
+            for line in status.splitlines()
+            if re.search(r"(scrub|resilver) in progress|% trimmed, started at|\(trimming\)", line)
+        }
+    )
+    # Every counter below in one tight pass, nothing slow between them: a
+    # gap at one end and not the other would move CPU between them.
     own = own_unit()
     own_usec = cgroup_usec(own)
     if own_usec is None:
         raise RuntimeError(f"no {CGROUPS}/{own}/cpu.stat")
     usage, _ = gpu_usage()
+    # The units' own counters next, right beside the slices' totals.
     # Every system service, not only the runners: crux's own timers (its
     # backups every 15 minutes, a ZFS scrub, Nix's garbage collection)
     # run beside a night too.
@@ -559,6 +574,14 @@ def host_load():
         {os.path.basename(os.path.dirname(path)) for path in glob.glob(f"{CGROUPS}/*/cpu.stat")}
         | {unit for unit in usage["units"] if unit.startswith("github-runner-domicile")}
     )
+    units = {
+        unit: {
+            "cpuUsec": cgroup_usec(unit),
+            "smPercentSum": usage["units"].get(unit, {}).get("smPercentSum", 0),
+        }
+        for unit in others
+        if unit != own
+    }
     with open("/proc/stat") as file:
         fields = [int(field) for field in file.readline().split()[1:]]
     # user nice system idle iowait irq softirq steal: everything but idle
@@ -577,18 +600,6 @@ def host_load():
             machines_usec = next(int(line.split()[1]) for line in file if line.startswith("usage_usec "))
     except FileNotFoundError:
         machines_usec = 0
-    # A scrub, resilver or trim of crux's pools works in kernel threads, in no
-    # service: `zpool status` says whether one is under way.
-    status = subprocess.run(
-        ["/run/current-system/sw/bin/zpool", "status", "-t"], capture_output=True, text=True, check=True
-    ).stdout
-    zfs_busy = sorted(
-        {
-            line.strip()
-            for line in status.splitlines()
-            if re.search(r"(scrub|resilver) in progress|% trimmed, started at|\(trimming\)", line)
-        }
-    )
     return {
         "zfsBusy": zfs_busy,
         "epoch": usage["epoch"],
@@ -605,14 +616,7 @@ def host_load():
         # total them.
         "othersSmPercentSum": usage["others"]["smPercentSum"] if "others" in usage else None,
         "othersVideoPercentSum": usage["others"].get("videoPercentSum") if "others" in usage else None,
-        "units": {
-            unit: {
-                "cpuUsec": cgroup_usec(unit),
-                "smPercentSum": usage["units"].get(unit, {}).get("smPercentSum", 0),
-            }
-            for unit in others
-            if unit != own
-        },
+        "units": units,
         "seconds": time.monotonic(),
     }
 
@@ -624,7 +628,7 @@ def host_load():
 # service is held to it.
 ALWAYS_ON = re.compile(
     r"^(frigate|go2rtc|podman-|zwave-js|home-assistant|immich|postgresql|redis|matrix-synapse|vaultwarden|nginx"
-    r"|coredns|inadyn|vsftpd|cups|mosquitto|syncthing|gpu-usage|systemd-journald|systemd-udevd|systemd-logind"
+    r"|coredns|vsftpd|cups|mosquitto|syncthing|gpu-usage|systemd-journald|systemd-udevd|systemd-logind"
     r"|systemd-networkd|systemd-resolved|systemd-timesyncd|dbus|nscd|sshd|nvidia-persistenced|zfs-zed|wireguard"
     r"|acpid|cron|tailscaled)"
 )
@@ -656,6 +660,7 @@ def host_load_since(start):
     units = {}
     services = []
     always_on = 0.0
+    other_services = 0.0
     changed = []
     present = 0.0
     for unit in sorted(set(start["units"]) | set(end["units"])):
@@ -677,8 +682,10 @@ def host_load_since(start):
             }
         elif ALWAYS_ON.match(unit):
             always_on += used
-        elif used >= 0.05:
-            services.append({"kind": service_kind(unit), "cpuSeconds": used})
+        else:
+            other_services += used
+            if used >= 0.05:
+                services.append({"kind": service_kind(unit), "cpuSeconds": used})
     return {
         # Any pool scrubbed, resilvered or trimmed at either end.
         "zfsBusy": sorted(set(start["zfsBusy"]) | set(end["zfsBusy"])),
@@ -698,8 +705,10 @@ def host_load_since(start):
         )
         / 1e6,
         "alwaysOnCpuSeconds": always_on + (end["machinesCpuUsec"] - start["machinesCpuUsec"]) / 1e6,
-        # Every other service with any use to speak of, by kind.
+        # Every other service with any use to speak of, by kind, and every
+        # other service's use, however small, together.
         "services": services,
+        "otherServicesCpuSeconds": other_services,
         "othersSmPercentSum": None
         if start["othersSmPercentSum"] is None or end["othersSmPercentSum"] is None
         else end["othersSmPercentSum"] - start["othersSmPercentSum"],
