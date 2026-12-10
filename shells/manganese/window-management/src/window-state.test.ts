@@ -2410,6 +2410,8 @@ describe("a tab closed from its strip", () => {
   /** The strip the close holds the tab widths of. See `heldOnClose`. */
   const HELD = {
     box: { height: TITLE_BAR, width: 1000, x: 0, y: 0 },
+    tabs: 2,
+    widened: 116,
     width: 116,
   };
 
@@ -2425,6 +2427,21 @@ describe("a tab closed from its strip", () => {
       APP("kitty"),
       APP("editor"),
     ]);
+  });
+
+  // `useHeldTabs` watches one strip, so a close elsewhere ends the old hold.
+  it("holds only the strip closed from last", () => {
+    const elsewhere = { ...HELD, box: { ...HELD.box, x: 1000 } };
+    const state = reduce(
+      desktop("kitty", "editor", "foot", "mpv"),
+      WindowAction.WindowMovedToWorkspace(APP("foot"), "2"),
+      WindowAction.WindowMovedToWorkspace(APP("mpv"), "2"),
+      WindowAction.WindowClosed(APP("kitty"), HELD),
+      WindowAction.WindowClosed(APP("foot"), elsewhere),
+    );
+
+    expect(workspaceNamed(state, "1").heldTabs).toBeUndefined();
+    expect(workspaceNamed(state, "2").heldTabs).toEqual(elsewhere);
   });
 
   it("lets go of the strip once the pointer leaves it", () => {

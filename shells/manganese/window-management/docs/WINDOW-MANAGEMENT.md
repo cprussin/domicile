@@ -342,8 +342,9 @@ such as a Slack huddle.
 - Closing a tab with its close button or a middle click keeps the strip's tabs
   at their width until the pointer goes more than 16px past the strip
   (`HeldTabs`, `useHeldTabs.ts`), so the next tab's close button comes under
-  the pointer, as in Chrome. Closing the last tab widens the rest to its right
-  edge instead. A close the window refuses leaves the strip as it was.
+  the pointer, as in Chrome. Once a closed last tab goes, the rest widen out to
+  its right edge instead. A close the window refuses leaves the strip as it
+  was. Only the strip closed from last holds.
 - Resting the pointer on a tab shows its whole name in a tooltip, with a
   browser window's page description (`<meta name="description">`) under it.
 - A "+" past a tabbed strip's last tab focuses the strip's open tab and opens

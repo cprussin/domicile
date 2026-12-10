@@ -367,31 +367,43 @@ describe("framesOf", () => {
       });
     });
 
-    // After a close, until the pointer leaves the strip. See `HeldTabs`.
-    it("keeps a held strip's tabs at their width", () => {
-      const held = strip(Layout.Tabbed, 4, {
-        box: { height: TITLE_BAR, width: 1000, x: 0, y: 0 },
-        width: 116,
-      });
+    // After a close, until the pointer leaves the strip: here the last tab's,
+    // on a strip already held at 116. See `HeldTabs`.
+    const HELD: HeldTabs = {
+      box: { height: TITLE_BAR, width: 1000, x: 0, y: 0 },
+      tabs: 5,
+      widened: 145,
+      width: 116,
+    };
 
-      expect(held.map(({ width, x }) => ({ width, x }))).toEqual([
-        { width: 116, x: 0 },
-        { width: 116, x: 116 },
-        { width: 116, x: 232 },
-        { width: 116, x: 348 },
-      ]);
+    // So a close the window refuses leaves the strip as it was.
+    it("keeps a held strip's tabs at their width until the closing tab goes", () => {
+      const held = strip(Layout.Tabbed, 5, HELD);
+
+      expect(held.map(({ width }) => width)).toEqual([116, 116, 116, 116, 116]);
       expect(held.at(-1)?.strip?.end).toEqual({
         height: TITLE_BAR,
-        width: 536,
-        x: 464,
+        width: 420,
+        x: 580,
         y: 0,
       });
     });
 
+    it("widens a held strip's tabs once the closing tab goes", () => {
+      const widened = strip(Layout.Tabbed, 4, HELD);
+
+      expect(widened.map(({ width, x }) => ({ width, x }))).toEqual([
+        { width: 145, x: 0 },
+        { width: 145, x: 145 },
+        { width: 145, x: 290 },
+        { width: 145, x: 435 },
+      ]);
+    });
+
     it("shares out a strip the hold does not name", () => {
       const elsewhere = strip(Layout.Tabbed, 4, {
-        box: { height: TITLE_BAR, width: 1000, x: 10, y: 0 },
-        width: 116,
+        ...HELD,
+        box: { ...HELD.box, x: 10 },
       });
 
       expect(elsewhere.map(({ width }) => width)).toEqual([232, 232, 232, 232]);
@@ -731,19 +743,45 @@ describe("framesOf", () => {
 
 describe("heldOnClose", () => {
   const STRIP = { height: TITLE_BAR, width: 1000, x: 0, y: 0 };
-  /** What closing window `id` of a `layout` group of `count` holds. */
-  const closing = (layout: Layout, count: number, id: string) =>
-    heldOnClose(frameFor(framesOf(tilingOf(layout, count), AREA, 0), id));
+  /**
+   * What closing window `id` of a `layout` group of `count` holds, on a strip
+   * `held` already holds, if any.
+   */
+  const closing = (
+    layout: Layout,
+    count: number,
+    id: string,
+    held?: HeldTabs,
+  ) =>
+    heldOnClose(frameFor(framesOf(tilingOf(layout, count), AREA, 0, held), id));
 
   it("holds a tab's own width", () => {
-    expect(closing(Layout.Tabbed, 8, "3")).toEqual({ box: STRIP, width: 116 });
+    expect(closing(Layout.Tabbed, 8, "3")).toEqual({
+      box: STRIP,
+      tabs: 8,
+      widened: 116,
+      width: 116,
+    });
   });
 
   // So the new last tab's close button comes under the pointer.
-  it("holds the width that brings the rest to the last tab's right edge", () => {
-    expect(closing(Layout.Tabbed, 5, "4")).toEqual({ box: STRIP, width: 232 });
+  it("widens the rest to the last tab's right edge once it goes", () => {
+    expect(closing(Layout.Tabbed, 5, "4")).toEqual({
+      box: STRIP,
+      tabs: 5,
+      widened: 232,
+      width: 928 / 5,
+    });
     // Never wider than a tab grows.
-    expect(closing(Layout.Tabbed, 2, "1")).toEqual({ box: STRIP, width: 240 });
+    expect(closing(Layout.Tabbed, 2, "1")?.widened).toBe(240);
+    // On a strip already held, from the held width, which it keeps meanwhile.
+    const held = { box: STRIP, tabs: 6, widened: 116, width: 116 };
+    expect(closing(Layout.Tabbed, 5, "4", held)).toEqual({
+      box: STRIP,
+      tabs: 5,
+      widened: 145,
+      width: 116,
+    });
   });
 
   it("holds nothing for a stack's bar or a group's only tab", () => {

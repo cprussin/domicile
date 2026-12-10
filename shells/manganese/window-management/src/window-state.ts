@@ -1890,14 +1890,7 @@ const reduceAction = (
       return onCurrent(state, splitFlipped);
     }
     case WindowActionKind.TabStripLeft: {
-      return {
-        ...state,
-        workspaces: state.workspaces.map((workspace) =>
-          workspace.heldTabs === undefined
-            ? workspace
-            : { ...workspace, heldTabs: undefined },
-        ),
-      };
+      return heldTabsLetGo(state);
     }
     case WindowActionKind.TabSubgrouped: {
       return onCurrent(state, tabSubgrouped);
@@ -1959,12 +1952,12 @@ const reduceAction = (
     // or engine's report removes it. A background app's window hides now.
     case WindowActionKind.WindowClosed: {
       const { held } = action;
-      // The strip keeps its tabs' widths until the pointer leaves it; see
-      // `useHeldTabs`.
+      // The strip keeps its tabs' widths until the pointer leaves it, in place
+      // of any older hold, since `useHeldTabs` watches one strip.
       const holding =
         held === undefined
           ? state
-          : onWorkspaceWith(state, action.id, (workspace) => ({
+          : onWorkspaceWith(heldTabsLetGo(state), action.id, (workspace) => ({
               ...workspace,
               heldTabs: held,
             }));
@@ -2544,6 +2537,17 @@ const showBackground = (state: WindowState, id: string): WindowState =>
   state.background.includes(id) && workspaceHolding(state, id) === undefined
     ? onCurrent(state, (workspace) => opened(workspace, id))
     : state;
+
+// Lets go of every held tab strip, so its tabs share it out again. See
+// `HeldTabs`.
+const heldTabsLetGo = (state: WindowState): WindowState => ({
+  ...state,
+  workspaces: state.workspaces.map((workspace) =>
+    workspace.heldTabs === undefined
+      ? workspace
+      : { ...workspace, heldTabs: undefined },
+  ),
+});
 
 // Takes each background window of `ids` off its workspace, keeping it, so its
 // page keeps running. Other windows close when the host or engine says so.

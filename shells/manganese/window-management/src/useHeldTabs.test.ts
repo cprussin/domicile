@@ -9,6 +9,8 @@ import { emptyWorkspace } from "./workspace";
 /** A strip under the top bar, held at a crowded width. */
 const HELD: HeldTabs = {
   box: { height: 30, width: 1000, x: 0, y: 40 },
+  tabs: 8,
+  widened: 116,
   width: 116,
 };
 

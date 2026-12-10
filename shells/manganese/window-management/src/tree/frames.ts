@@ -150,15 +150,26 @@ export const tabKeyOf = ({ id, strip }: Tab): string =>
 export type HeldTabs = {
   /** The strip's box, which names it. See `StripPlace.box`. */
   box: Rect;
-  /** The width its tabs keep. At most `TAB_WIDTH`. */
+  /** How many tabs it held when the tab closed. */
+  tabs: number;
+  /**
+   * The width its tabs keep while it still holds `tabs` tabs, so a close the
+   * window refuses leaves the strip as it was. At most `TAB_WIDTH`.
+   */
   width: number;
+  /**
+   * The width they keep once the closing tab goes: `width`, or, after closing
+   * the last tab, the width that brings the rest to its right edge. At most
+   * `TAB_WIDTH`.
+   */
+  widened: number;
 };
 
 /**
  * What closing tab `frame` from the pointer holds: its strip at its own width,
  * or, for the strip's last tab, at the width that brings the rest to its right
- * edge. `undefined` for a plain title bar, a stack's bar or a group's only tab,
- * which leave no tab to slide under the pointer.
+ * edge once it goes. `undefined` for a plain title bar, a stack's bar or a
+ * group's only tab, which leave no tab to slide under the pointer.
  */
 export const heldOnClose = ({
   bar,
@@ -170,13 +181,15 @@ export const heldOnClose = ({
     ? undefined
     : {
         box: strip.box,
-        width:
+        tabs: strip.tabs,
+        widened:
           strip.at === strip.tabs - 1
             ? Math.min(
                 TAB_WIDTH,
                 (bar.x + bar.width - strip.box.x) / (strip.tabs - 1),
               )
             : bar.width,
+        width: bar.width,
       };
 
 /** The frames and tabs a workspace's tiling puts on screen. */
@@ -526,19 +539,30 @@ const titleOf = (
   }
 };
 
-// A held strip keeps its tabs' width while it still fits them (see
-// `HeldTabs`). A tabbed strip's box is its area's top bar.
 const tabWidthOf = (
   container: Container,
   area: Rect,
   held: HeldTabs | undefined,
 ): number =>
   Math.min(
-    held !== undefined && sameRect(held.box, barOf(area))
-      ? held.width
-      : TAB_WIDTH,
+    widestTabOf(container, area, held),
     (area.width - STRIP_END) / container.children.length,
   );
+
+// A held strip keeps its tabs' width while it still fits them, and widens them
+// only once the closing tab has gone (see `HeldTabs`). A tabbed strip's box is
+// its area's top bar.
+const widestTabOf = (
+  container: Container,
+  area: Rect,
+  held: HeldTabs | undefined,
+): number => {
+  if (held === undefined || !sameRect(held.box, barOf(area))) {
+    return TAB_WIDTH;
+  } else {
+    return container.children.length < held.tabs ? held.widened : held.width;
+  }
+};
 
 const stripPlaceOf = (
   container: Container,
