@@ -189,13 +189,15 @@ WORKSPACE = os.environ.get("BENCH_SLACK_WORKSPACE") or "\0"
 def masked(text):
     """`text` with the Slack workspace's name masked: its subdomain, and the
     display name in a Slack window's title ("<channel> - <name> - Slack");
-    any Slack token (`xoxc-…`, `xoxd-…`) a page logged; and Slack's team,
+    any Slack token (`xoxc-…`, `xoxd-…`) or email address a page logged; and Slack's team,
     user and channel IDs, which name the workspace too."""
     text = re.sub(r"app\.slack\.com/client/[^\s\"':]*", "app.slack.com/client/…", text)
     # The sign-in link whole: `slack://<team ID>/magic-login/<token>`.
     text = re.sub(r"slack://[^\s\"']*", "slack://masked", text)
     text = re.sub(r" - [^\"\n]*? - Slack", " - … - Slack", text)
     text = re.sub(r"xox[a-z]-[^\s\"']+", "xox…", text)
+    # Any email address a page logged: a person's, not the benchmark's.
+    text = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "email…", text)
     # Team, user, channel and other Slack IDs anywhere else (a warning's
     # "(T0…)", a cache path): a capital, then 8 or more capitals and digits,
     # as run.sh's `mask` (an all-capitals word too: only readability lost).
@@ -1444,10 +1446,14 @@ def gpu_busy_average(start, pid):
                     if any(name in line for name in ("nvidia", "EGL", "GLX", "gbm", "mesa", "swrast", "dri"))
                 }
             )
-        raise RuntimeError(f"QEMU (pid {pid}) never had a context on the card; its GL libraries: {libraries}; usage: {after}")
+        raise RuntimeError(
+            f"QEMU (pid {pid}) never had a context on the card; its GL libraries: {libraries};"
+            # Not the whole file: its `others` follow crux's cameras' work.
+            f" {after['samples']} samples, its own entry {mine_after}"
+        )
     samples = after["samples"] - before["samples"]
     if samples <= 0:
-        raise RuntimeError(f"crux's gpu-usage service took no sample in the window: {after}")
+        raise RuntimeError(f"crux's gpu-usage service took no sample in the window (samples {after['samples']})")
     busy = mine_after["smPercentSum"] - (mine_before["smPercentSum"] if mine_before else 0)
     # pmon prints "-" for a process's sm when the driver has no sample of it,
     # which the service adds as 0: a card that never gives QEMU's would read

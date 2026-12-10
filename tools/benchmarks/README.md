@@ -130,7 +130,8 @@ editor side by side. The log prints the resulting `get-tree`.
   client, and they show the workspace's display name and the account's,
   which aren't secret. What is masked in the log and `content` is its
   subdomain (`BENCH_SLACK_WORKSPACE`), which with a stolen cookie would
-  say where to use it, and every sign-in link and token; names in titles
+  say where to use it, every sign-in link and token, and any email address
+  a page logs; names in titles
   are masked too, by the same rule, as nothing needs them there. Under virgl QEMU's
   `screendump` would read a surface the run's QEMU no longer fills (see
   "On a GPU"). GNOME runs an extension that turns on
@@ -621,7 +622,7 @@ still differs, and which way it leans:
   before every measurement has ended (the `summary` job, which prints the
   tables, runs only after the `crux` job): on crux a run's log and results go only to its files, not
   to the job's live log, which shows only when each round starts and, for a run that failed (which never counts), the end of its
-  log. crux's owner can read those files on the machine as the night runs.
+  log and a `failed:` line naming it, and a failed Slack sign-in's error, masked. crux's owner can read those files on the machine as the night runs.
   And no night can quietly go missing, even force-canceled (which skips
   the release) or with its workflow run deleted: before any measurement,
   every dispatch's `announce` job signs into Sigstore's append-only public
@@ -735,9 +736,9 @@ still differs, and which way it leans:
   its median, scaled by the two pages' area ratio (the app whose page is
   smallest against the other's), would no longer be ahead. The cell is
   marked ≈†. A gap bigger than the page explains is still called, as is
-  one where the desktop with the smaller page came out behind, and only measures of drawing, which grow with the area drawn (QEMU's host CPU,
+  one where the desktop with the smaller page came out behind, and only measures of drawing, which grow with the area drawn (QEMU's host CPU, held to it as virgl's translation of what is drawn runs there, though it holds the guest's own CPU too, which makes the rule stricter there than it need be;
   GPU memory and busy, frame rate and late frames), are held to it: the
-  whole VM's memory and CPU, which a page's size hardly moves, launch
+  whole VM's memory and CPU as the guest reads them, which a page's size hardly moves, launch
   times, key lag, network traffic and installed size aren't. And no gap under 1% of the
   larger median is called, however steady the runs.
 - **Order and network**: on crux every desktop's first run comes before

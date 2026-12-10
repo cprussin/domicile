@@ -39,7 +39,8 @@ trap 'rm -rf "$links" "$machines"' EXIT
 # A log with the sign-in link (and its team ID), a Slack client address's
 # team and channel IDs, the Slack workspace's name (its subdomain,
 # made of letters, digits and dashes) and the display name in a Slack
-# window's title ("<channel> - <name> - Slack") masked, and anything shaped
+# window's title ("<channel> - <name> - Slack") masked, any email address,
+# and anything shaped
 # like a Slack team, user or channel ID (a capital and 8 or more capitals or
 # digits: an all-capitals word too, which costs only readability), and the
 # rest of any line that quotes source as JavaScriptCore (Bun's engine)
@@ -53,6 +54,7 @@ mask() {
     -e 's,app\.slack\.com/client/[^ "'"'"':]*,app.slack.com/client/…,g' \
     -e 's, - [^"\n]* - Slack, - … - Slack,g' \
     -e "s/xox[a-z]-[^[:space:]\"']+/xox…/g" \
+    -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/email…/g' \
     -e 's/(^|[^A-Z0-9])[TUCDGWEB][A-Z0-9]{8,}([^A-Z0-9]|$)/\1ID…\2/g' \
     -e 's/(^|[^A-Z0-9])[TUCDGWEB][A-Z0-9]{8,}([^A-Z0-9]|$)/\1ID…\2/g' \
     -e "s/([A-Za-z]*Error: ).*\\((evaluating|near|In) '.*/\\1… (source masked)/" \
