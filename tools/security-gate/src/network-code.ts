@@ -74,19 +74,27 @@ const resolved = (path: string): string | undefined => {
 };
 
 /**
- * Whether a C++ file at `file` reaches the network by including `header`:
- * a quoted include is looked up beside the file first, and both forms then
- * from Chromium's root, so either reading counts. A path that climbs out of
- * the tree both ways counts too, as the reader can't tell where it lands.
+ * Whether a C++ file at `file` reaches the network by including `header`
+ * (`quoted` for `"…"`, else `<…>`). A quoted include is looked up beside the
+ * file first, and both forms then from Chromium's root, so either reading
+ * counts. A path with a `..` in it counts whatever it names: the compiler
+ * tries it against every include directory (`third_party/abseil-cpp` and
+ * kin), so `../../net/x.h` can land in `net/` from one of those, and no
+ * include in the engine or its patches needs one.
  */
-export const includesNetwork = (file: string, header: string): boolean => {
+export const includesNetwork = (
+  file: string,
+  header: string,
+  quoted: boolean,
+): boolean => {
+  if (header.split("/").includes("..")) {
+    return true;
+  }
   const readings = [
     header,
-    posix.join(posix.dirname(inChromium(file)), header),
+    ...(quoted ? [posix.join(posix.dirname(inChromium(file)), header)] : []),
   ].map(resolved);
-  return readings.every((at) => at === undefined)
-    ? true
-    : readings.some((at) => at !== undefined && NETWORK_HEADER.test(at));
+  return readings.some((at) => at === undefined || NETWORK_HEADER.test(at));
 };
 
 /**
@@ -96,7 +104,8 @@ export const includesNetwork = (file: string, header: string): boolean => {
  * `chrome/browser/x`). GN's `$0xNN` escapes are decoded first. A directory
  * built at build time (`"//n$x"`, `"//net/$x"`) counts when what comes
  * before its first `$` could lead into network code, and one that climbs out
- * of the tree counts too.
+ * of the tree counts too. Best effort for a variable's value, which the
+ * reader doesn't follow (`"//components/sync_$x"` with `x = "/../sync"`).
  */
 export const labelsNetwork = (file: string, label: string): boolean => {
   const decoded = label.replace(
@@ -104,13 +113,20 @@ export const labelsNetwork = (file: string, label: string): boolean => {
     (_whole, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)),
   );
   const directory = decoded.replace(/[(:].*$/su, "");
-  // GN's output directories, never source: generated files land there.
-  if (
-    /^\$\{?(?:root_gen_dir|root_out_dir|root_build_dir|target_gen_dir|target_out_dir)\}?(?:\/|$)/u.test(
+  const output =
+    /^\$\{?(?:root_gen_dir|root_out_dir|root_build_dir|target_gen_dir|target_out_dir)\}?(?=\/|$)/u.exec(
       directory,
-    )
-  ) {
-    return false;
+    );
+  if (output !== null) {
+    const rest = directory.slice(output[0].length);
+    // GN's output directories, never source: generated files land there,
+    // unless a `..` climbs back out (the build directory is inside the
+    // source tree) or another variable follows.
+    return rest.split("/").includes("..") || rest.includes("$");
+  }
+  if (directory.startsWith("$") && directory.split("/").includes("..")) {
+    // A variable's directory, which the reader doesn't know, then a climb.
+    return true;
   }
   const built = directory.indexOf("$");
   const known = built === -1 ? directory : directory.slice(0, built);

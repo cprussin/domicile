@@ -98,12 +98,18 @@ void F() { base::LaunchProcess(command_line, options); execvp(argv[0], argv); }`
             '#include "chrome/browser/../../net/base/x.h"',
             '#include "../../../../../outside.h"',
             '#include "content/public/browser/network_service_instance.h"',
+            '#include "../../net/base/net_errors.h"',
             '#include "../ui/browser.h"',
             '#include "base/files/file_path.h"',
+            '#include "domicile/x.h"',
           ].join("\n"),
         ),
       ),
-    ).toEqual(Array(6).fill("network"));
+    ).toEqual(Array(8).fill("network"));
+    // `<…>` is looked up from the include directories, never beside the file.
+    expect(shown(cppUses("net/base/x.cc", "#include <string_view>\n"))).toEqual(
+      [],
+    );
   });
 
   it("counts an include whose path a macro gives", () => {
@@ -280,11 +286,15 @@ describe(gnUses, () => {
             '  "//ui/$x",',
             '  "${target_gen_dir}/net",',
             '  "$target_out_dir",',
+            '  "$root_build_dir/../../net",',
+            '  "${root_gen_dir}/../../../net",',
+            '  "$root_gen_dir/$x",',
+            '  "$x/../net",',
             "]",
           ].join("\n"),
         ),
       ),
-    ).toEqual(Array(8).fill("network"));
+    ).toEqual(Array(12).fill("network"));
   });
 });
 

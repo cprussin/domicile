@@ -218,7 +218,7 @@ const unparsedUses = (path: string, text: string, offset: number): Use[] => [
       /#[ \t]*(?:include|include_next|import)[ \t]*(?:"([^"\n]*)"|<([^>\n]*)>)/gu,
     ),
   ].flatMap((match): Use[] =>
-    includesNetwork(path, match[1] ?? match[2] ?? "")
+    includesNetwork(path, match[1] ?? match[2] ?? "", match[1] !== undefined)
       ? [{ at: offset + match.index, key: "network" }]
       : [],
   ),
@@ -499,7 +499,11 @@ export const cppUses = (path: string, text: string): Use[] => {
           header.type === "string_literal" ||
           header.type === "system_lib_string"
         ) ||
-        includesNetwork(path, header.text.slice(1, -1))
+        includesNetwork(
+          path,
+          header.text.slice(1, -1),
+          header.type === "string_literal",
+        )
       ) {
         uses.push({ at: node.startIndex, key: "network" });
       }
@@ -515,7 +519,11 @@ export const cppUses = (path: string, text: string): Use[] => {
       );
       if (
         header === null ||
-        includesNetwork(path, header[1] ?? header[2] ?? "")
+        includesNetwork(
+          path,
+          header[1] ?? header[2] ?? "",
+          header[1] !== undefined,
+        )
       ) {
         uses.push({ at: node.startIndex, key: "network" });
       }
