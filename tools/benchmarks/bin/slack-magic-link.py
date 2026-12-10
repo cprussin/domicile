@@ -4,7 +4,8 @@ Uses the web session in BENCH_SLACK_COOKIE (the `d` cookie of a signed-in
 browser: a password sign-in from a new machine asks for an emailed code),
 opens the page that hands the desktop app its sign-in, and takes the
 `slack://` link it navigates to. On failure, prints the address it reached
-(its query left off) and saves a screenshot to BENCH_SLACK_DEBUG (outside
+(its query left off) and saves a screenshot to BENCH_SLACK_DEBUG (by
+default slack-debug in RUNNER_TEMP, else here; outside
 the uploaded results); the page's title, text and HTML are not kept, as
 they can name the workspace or hold the session's tokens, and the log is
 public.
@@ -20,7 +21,9 @@ from playwright.sync_api import sync_playwright
 
 WORKSPACE = os.environ["BENCH_SLACK_WORKSPACE"]
 COOKIE = os.environ["BENCH_SLACK_COOKIE"]
-DEBUG = os.environ.get("BENCH_SLACK_DEBUG", "slack-debug")
+# In a workflow the runner's temporary directory, which it empties after
+# every job: a screenshot of the signed-in page shouldn't linger on crux.
+DEBUG = os.environ.get("BENCH_SLACK_DEBUG") or os.path.join(os.environ.get("RUNNER_TEMP", "."), "slack-debug")
 BASE = f"https://{WORKSPACE}.slack.com"
 LINK = re.compile(r"slack://[^\"'\s<>\\]+")
 

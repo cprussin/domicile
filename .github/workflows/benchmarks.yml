@@ -394,6 +394,11 @@ jobs:
           # each time, and Nix's warnings on each evaluation would stamp
           # every run's start in the live log.
           nix build --print-build-logs .#benchmarks.run -o bench-run
+          # A failed run's tail and its `failed:` line (each masked) wait
+          # here until every run has ended: printed as they came, GitHub's
+          # timestamps would show how long the desktops before it ran.
+          held="$RUNNER_TEMP/held.log"
+          : >"$held"
           for run in $(seq "$RUNS"); do
             for offset in $(seq 0 $((count - 1))); do
               desktop=${desktops[$(((base[offset] + run - 1) % count))]}
@@ -402,11 +407,12 @@ jobs:
               # lengths would show before the night is out.
               if [ "$offset" = 0 ]; then echo "=== round $run"; fi
               if ! warm "$desktop" ||
-                ! ./bench-run/bin/benchmark "$desktop" "./driver-$desktop" "results/$desktop" "$RUNS" "$run"; then
+                ! ./bench-run/bin/benchmark "$desktop" "./driver-$desktop" "results/$desktop" "$RUNS" "$run" 2>>"$held"; then
                 failed+=("$desktop run $run")
               fi
             done
           done
+          cat "$held" >&2
           if [ "${#failed[@]}" -gt 0 ]; then
             echo "failed: ${failed[*]}" >&2
             exit 1

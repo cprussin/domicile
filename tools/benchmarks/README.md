@@ -596,7 +596,7 @@ still differs, and which way it leans:
   are further apart than the wider of the two ranges plus that step (more
   than the measure's own run-to-run spread) and by more than 1% of the
   larger median; in tables
-  of the whole VM, by more than the wider range plus the two desktops'
+  of the whole VM (but memory growth, below), by more than the wider range plus the two desktops'
   difference in the harness's own cost (below). Every other cell is marked ≈, no difference called,
   whichever median is lower. With n runs each, two alike desktops' ranges
   miss each other 2 / C(2n, n) of the time: 1 in 10 at 3 runs (so 3 runs
@@ -621,8 +621,11 @@ still differs, and which way it leans:
   is never re-run to get other numbers. No measured value is in any public log
   before every measurement has ended (the `summary` job, which prints the
   tables, runs only after the `crux` job): on crux a run's log and results go only to its files, not
-  to the job's live log, which shows only when each round starts and, for a run that failed (which never counts), the end of its
-  log and a `failed:` line naming it, and a failed Slack sign-in's error, masked. crux's owner can read those files on the machine as the night runs.
+  to the job's live log, which shows only when each round starts. A run
+  that failed (which never counts) adds the end of its log and a
+  `failed:` line naming it, and a failed Slack sign-in its error, all
+  masked, printed only once every run has ended, so their times give no
+  run's length away. crux's owner can read those files on the machine as the night runs.
   And no night can quietly go missing, even force-canceled (which skips
   the release) or with its workflow run deleted: before any measurement,
   every dispatch's `announce` job signs into Sigstore's append-only public
@@ -958,6 +961,6 @@ it "isn't a signed-in session", sign in to the workspace in a browser and
 set the secret to its new `d` cookie. On failure it prints the address it reached,
 without its query, and saves a screenshot to `BENCH_SLACK_DEBUG`, never its
 title, which can name the workspace, or its HTML, which holds the session's
-tokens. In the workflow that is `slack-debug` in the checkout,
-outside `results`, so it isn't uploaded: it is the sign-in page, which proves nothing about a
+tokens. In the workflow that is `slack-debug` in the runner's temporary
+directory, which the runner empties after every job, outside `results`, so it isn't uploaded: it is the sign-in page, which proves nothing about a
 desktop, and it shows the web session, not the desktop app's.
