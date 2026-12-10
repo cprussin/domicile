@@ -89,7 +89,7 @@ def cdp_urls():
     """Every DevTools page's address, its query left off, which can hold tokens."""
     return machine.execute(
         "curl -s http://127.0.0.1:9222/json/list http://127.0.0.1:9223/json/list http://127.0.0.1:9224/json/list"
-        " | grep -o '\"url\": \"[^\"?]*' | sed -e 's,magic-login/[^ ]*,magic-login/…,' -e 's,app\\.slack\\.com/client/[^ ]*,app.slack.com/client/…,'"
+        " | grep -o '\"url\": \"[^\"?]*' | sed -e 's,slack://[^ ]*,slack://…,g; s,magic-login/[^ ]*,magic-login/…,' -e 's,app\\.slack\\.com/client/[^ ]*,app.slack.com/client/…,'"
         " | cut -c9-120"
     )[1].split()
 
@@ -192,6 +192,8 @@ def masked(text):
     any Slack token (`xoxc-…`, `xoxd-…`) a page logged; and the team and
     channel IDs in a Slack client address, which name the workspace too."""
     text = re.sub(r"app\.slack\.com/client/[^\s\"':]*", "app.slack.com/client/…", text)
+    # The sign-in link whole: `slack://<team ID>/magic-login/<token>`.
+    text = re.sub(r"slack://[^\s\"']*", "slack://…", text)
     text = re.sub(r" - [^\"\n]*? - Slack", " - … - Slack", text)
     text = re.sub(r"xox[a-z]-[^\s\"']+", "xox…", text)
     return re.sub(re.escape(WORKSPACE), "…", text, flags=re.I)
@@ -239,7 +241,7 @@ STALLS = (
     "{ grep -aE \"domicile: (dropped |an observer dropped |frame sink |compositor )"
     "|starting the .* again|Hyprland exit not-cleanly\" /tmp/desktop.log 2>/dev/null;"
     " journalctl -b -o cat | grep -aE 'dumped core|KCrash: Application'; }"
-    " | sed -E 's,magic-login/[^ ]*,magic-login/…,; s,(https?://[^ ?]*)\\?[^ ]*,\\1,g' | cut -c1-300 | sort -u | head -50 || true"
+    " | sed -E 's,slack://[^ ]*,slack://…,g; s,magic-login/[^ ]*,magic-login/…,; s,(https?://[^ ?]*)\\?[^ ]*,\\1,g' | cut -c1-300 | sort -u | head -50 || true"
 )
 # How many animation frame callbacks a shown page runs in a second: a page
 # whose compositor stopped sending begin frames runs none.
@@ -467,7 +469,7 @@ def start_editor():
 
 # Every list of processes: the one-time Slack link is on Slack's command
 # line, and the log and the artifact are public.
-PROCESSES = "ps -u alice -o pid=,rss=,args= | sed 's,magic-login/[^ ]*,magic-login/…,' | cut -c1-200"
+PROCESSES = "ps -u alice -o pid=,rss=,args= | sed 's,slack://[^ ]*,slack://…,g; s,magic-login/[^ ]*,magic-login/…,' | cut -c1-200"
 
 STARTS = {"slack": start_slack, "browser": start_browser, "editor": start_editor}
 
@@ -972,7 +974,7 @@ HOST_WARNINGS = (
     " journalctl -b -p warning -o cat; } 2>/dev/null"
     " | grep -aE 'electron-host:|preload.* did not compile|preload stopped before"
     "|runs on the engine without what its wrappers set'"
-    " | sed -E 's,magic-login/[^ ]*,magic-login/…,; s,(https?://[^ ?]*)\\?[^ ]*,\\1,g' | cut -c1-300 | sort -u | head -50 || true"
+    " | sed -E 's,slack://[^ ]*,slack://…,g; s,magic-login/[^ ]*,magic-login/…,; s,(https?://[^ ?]*)\\?[^ ]*,\\1,g' | cut -c1-300 | sort -u | head -50 || true"
 )
 
 # The editor's processes, one line each, sorted (a Node service elsewhere
@@ -1778,7 +1780,7 @@ except Exception:
         "ls -la /home/alice/.local/share/bench/slack /home/alice/.config/Slack",
         # A link left here is one Slack's first instance never read.
         "ls -la /home/alice/.config/Slack/DomicileSingletonInbox",
-        "for log in /tmp/*.log; do echo \"== $log\"; tail -20 \"$log\" | sed 's,magic-login/[^ ]*,magic-login/…,' | cut -c1-1000; done",
+        "for log in /tmp/*.log; do echo \"== $log\"; tail -20 \"$log\" | sed 's,slack://[^ ]*,slack://…,g; s,magic-login/[^ ]*,magic-login/…,' | cut -c1-1000; done",
         PROCESSES,
     ]:
         print(f"$ {command}")

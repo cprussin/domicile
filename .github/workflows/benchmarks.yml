@@ -148,8 +148,9 @@ jobs:
     runs-on: [self-hosted, crux]
     environment: publish
     # 6 desktops x ~33 minutes (3 workloads) = ~200 minutes a round: 5
-    # rounds at most (~17 hours), plus builds and up to 4 hours' wait for
-    # crux's other runners, inside the 24 hours a job's tokens last (its
+    # rounds at most (~17 hours), plus builds, up to 3 hours' wait for
+    # crux's other runners and up to 1 hour for its timed jobs (a scrub
+    # fails the night at once), inside the 24 hours a job's tokens last (its
     # artifact upload at the end needs them): stopped before then, so a slow
     # night still uploads what it measured.
     timeout-minutes: 1380
@@ -168,6 +169,19 @@ jobs:
         run: |
           [ "$GITHUB_RUN_ATTEMPT" = 1 ] || { echo "a crux night is never re-run; dispatch a new one" >&2; exit 1; }
 
+      # Each run asks `zpool status` whether a pool is being scrubbed or
+      # trimmed: fail now if it can't. A scrub or trim under way (the weekly
+      # scrub of the 3 x 10 TB pool can take most of a night) fails the
+      # night at once, before it holds anything: dispatch after it ends.
+      - name: Check crux's pools are readable and idle
+        run: |
+          set -euo pipefail
+          status=$(/run/current-system/sw/bin/zpool status -t)
+          if grep -E '(scrub|resilver) in progress|% trimmed, started at|\(trimming\)' <<<"$status"; then
+            echo "a pool is being scrubbed, resilvered or trimmed: dispatch the night after it ends" >&2
+            exit 1
+          fi
+
       # The night's heartbeat, which the `hold` jobs read on crux: touched
       # every minute until this job ends (the runner stops what a job leaves
       # running), so it goes quiet however the job ends.
@@ -175,6 +189,8 @@ jobs:
         run: |
           set -euo pipefail
           beat="$DOMICILE_LOCK_NOTES/benchmark-night"
+          # A new file each night: crux stops honoring one over 26 hours old.
+          rm -f "$beat"
           nohup bash -c 'while :; do touch "$1"; sleep 60; done' beat "$beat" >/dev/null 2>&1 &
           echo "$!" >"$RUNNER_TEMP/beat.pid"
 
@@ -182,7 +198,7 @@ jobs:
       # running when this started has ended. Bounded, so a runner that never
       # frees fails the night rather than eating its rounds.
       - name: Wait for crux's other runners to be held
-        timeout-minutes: 240
+        timeout-minutes: 180
         run: |
           nix shell --inputs-from . nixpkgs#gh -c bash -euo pipefail -c '
             until [ "$(gh api "$JOBS?per_page=100" --jq "[.jobs[] | select(.name | startswith(\"hold \")) | select(.status == \"in_progress\")] | length")" = 4 ]; do
@@ -192,22 +208,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs
 
-      # Each run asks `zpool status` whether a pool is being scrubbed or
-      # trimmed: fail now, not after the first boot, if it can't.
-      - name: Check crux's pools can be read
-        run: /run/current-system/sw/bin/zpool status -t >/dev/null
-
       # crux's timed jobs skip their runs while the heartbeat is fresh
       # (cprussin/dotfiles: config/machines/crux/benchmark-quiet.nix), but
-      # one already running, or a pool's scrub or trim, carries on: wait
-      # for them to end, so they don't spoil the whole night.
+      # one already running, or a pool's trim, carries on: wait for them to
+      # end, so they don't spoil the whole night.
       - name: Wait for crux's timed jobs and pool work to end
-        timeout-minutes: 180
+        timeout-minutes: 60
         run: |
           set -uo pipefail
           while :; do
             busy=$(
-              ls -d /sys/fs/cgroup/system.slice/{borgbackup-job-*,zfs-scrub*,zpool-trim*,nix-gc,bootstrap-chromium-tree,domicile-sandbox-gc}.service 2>/dev/null | wc -l
+              ls -d /sys/fs/cgroup/system.slice/{borgbackup-job-*,zfs-scrub*,zpool-trim*,zfs-snapshot-*,nix-gc,bootstrap-chromium-tree,domicile-sandbox-gc,fwupd-refresh,systemd-tmpfiles-clean,logrotate}.service 2>/dev/null | wc -l
               /run/current-system/sw/bin/zpool status -t | grep -cE '(scrub|resilver) in progress|% trimmed, started at|\(trimming\)'
             )
             total=0
@@ -307,7 +318,13 @@ jobs:
       - name: Stop the heartbeat
         if: always()
         run: |
-          kill "$(cat "$RUNNER_TEMP/beat.pid")" 2>/dev/null || true
+          pid=$(cat "$RUNNER_TEMP/beat.pid" 2>/dev/null || true)
+          if [ -n "$pid" ]; then
+            kill "$pid" 2>/dev/null || true
+            # Its last `touch` ends before the file goes, not after.
+            while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
+            sleep 1
+          fi
           rm -f "$DOMICILE_LOCK_NOTES/benchmark-night"
 
   # Occupy each of crux's other runners until `crux` ends, however it ends:

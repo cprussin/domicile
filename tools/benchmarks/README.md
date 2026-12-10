@@ -591,10 +591,12 @@ still differs, and which way it leans:
   published by the workflow itself, whatever it shows and however it
   ended (canceled midway too): its `publish` job makes the release, so
   publishing is never a choice made after seeing the numbers, and a night
-  is never re-run to get other numbers. No number is seen before then:
-  on crux a run's log and results go only to its files, not to the job's
-  live log, which shows only each run's name and, for a run that failed
-  (which never counts), the end of its log. And no night can quietly go missing, even force-canceled (which
+  is never re-run to get other numbers. No number is in any public log
+  before then: on crux a run's log and results go only to its files, not
+  to the job's live log, which shows only each run's name and, for a run
+  that failed (which never counts), the end of its log. crux's owner can
+  read those files on the machine as the night runs; a night canceled
+  after a look would show as an announcement with no release. And no night can quietly go missing, even force-canceled (which
   skips the release) or with its workflow run deleted: before any
   measurement, the `announce` job signs a record of the night (its run,
   attempt, run number, commit and what it was asked for,
@@ -629,8 +631,10 @@ still differs, and which way it leans:
   signed `summary.json`'s `asked`; the `summary.json` it writes there
   (the code is deterministic) matches the signed one, so a run left out
   shows. A night is at most 5 runs per desktop: about 200 minutes a round for
-  six desktops, plus builds and up to 4 hours' wait for the other runners
-  to free, inside the 24 hours a job's GitHub tokens last. The
+  six desktops, plus builds, up to 3 hours' wait for the other runners to
+  free and up to 1 hour for crux's timed jobs to end, inside the 24 hours
+  a job's GitHub tokens last (a pool's scrub or trim under way fails the
+  night at once). The
   signature proves what the workflow uploaded, not what crux (the
   author's own machine) measured. The raw readings behind the timed
   figures are in each run's JSON (`raw`) to derive them again: each
@@ -743,7 +747,7 @@ of the window.
 
 crux has five runners (cprussin/dotfiles:
 `config/machines/crux/domicile-ci.nix`): two `crux`, `crux-light` and two
-sandboxed `crux-pr`. A night runs on one `crux` runner and waits, up to 4
+sandboxed `crux-pr`. A night runs on one `crux` runner and waits, up to 3
 hours, until a `hold` job runs on each of the other four, so any job that
 was on one has ended. The night touches a heartbeat file on crux every
 minute (`benchmark-night` in its lock notes, under `/build/locks`); the
@@ -778,9 +782,11 @@ the card isn't published.
 
 crux skips its timed jobs (backups, the scrub and trim, Nix's garbage
 collection, the tree sync, the sandbox's clean-up) while the heartbeat is
-fresh (cprussin/dotfiles: `config/machines/crux/benchmark-quiet.nix`); one
-already under way, or a pool's scrub or trim, carries on, so the night
-waits, up to 3 hours, for them to end before its first boot.
+fresh (cprussin/dotfiles: `config/machines/crux/benchmark-quiet.nix`), and
+so do its ZFS snapshots, firmware-metadata refresh, temporary-file
+clean-up and log rotation; one already under way carries on, so the night
+waits, up to an hour, for them to end before its first boot. A pool's
+scrub or trim under way when the night is dispatched fails it at once.
 
 crux isn't only a CI machine. It also runs its owner's services, the
 busiest a camera recorder (Frigate: eight cameras decoded on the same
