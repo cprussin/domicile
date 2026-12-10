@@ -264,8 +264,8 @@ export const AddressBar = ({
         // reaches the form, which ignores it.
         autoHighlight={typed.trim() !== ""}
         filled
-        // Puts the address back and hands the page the keyboard, as in
-        // Chrome. Stops base-ui's own Escape, which empties the field.
+        // Puts the address back, as Chrome does, and hands the page the
+        // keyboard. Stops base-ui's own Escape, which empties the field.
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.preventBaseUIHandler();
