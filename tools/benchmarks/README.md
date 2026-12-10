@@ -125,21 +125,26 @@ A capture holds, per interval and as the median and range of the intervals:
 
 - **`renderPercent`**: per program, the share of the interval the i915
   render engine ran that program's DRM clients (`drm-engine-render` in
-  `/proc/<pid>/fdinfo`). A client counts once however many descriptors hold
-  it. Domicile's engine draws in its GPU process; a terminal such as kitty has
-  a row of its own.
+  `/proc/<pid>/fdinfo`). A program is named by its executable's path
+  (`/proc/<pid>/exe`). Domicile's engine draws in its GPU process, whose row
+  is the `chrome` binary in the engine's directory, apart from a native
+  Chrome's; a terminal such as kitty has a row of its own. A client counts
+  once however many descriptors hold it, and is named for every program that
+  holds it, joined by ` + `: logind keeps the card it opens for a tty
+  session, so that client's row starts with logind's path.
 - **`watts`**: RAPL processor-package power, every package summed. It leaves
   out the panel, the memory and the rest of the machine, so it is not wall
   power.
 - **`cpuPercent`**: the share of every core's time (100 is all cores busy).
-- **`collectorCpuMs`**: CPU the sampler itself spent.
+- **`collectorCpuMs`**: CPU the sampler itself spent from its first reading
+  on, leaving out its start-up scan of every process's fdinfo.
 
-It records program names (`/proc/<pid>/comm`), never titles, command lines or
-URLs.
+It records executable paths, never titles, command lines or URLs.
 
 Limits:
 
-- i915 only: amdgpu and xe name their engines differently.
+- i915 only: amdgpu and xe name their engines differently. With two i915
+  GPUs, a program's share adds both render engines.
 - It watches the DRM clients open when it starts. One that closes during the
   capture fails it; one that opens is not counted.
 - It records no versions, layout, power profile, battery state, fan speed or

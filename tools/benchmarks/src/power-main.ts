@@ -1,25 +1,20 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, readlinkSync } from "node:fs";
 
-import {
-  cpuTicks,
-  type Descriptor,
-  drmClients,
-  type Interval,
-  interval,
-  type Reading,
-  summarize,
-} from "./power";
+import type { Descriptor, Interval, Reading } from "./power";
+import { cpuTicks, drmClients, interval, summarize } from "./power";
 
 /**
  * Captures each program's i915 render-engine busy time, processor-package
  * power and CPU on the running desktop, and prints the capture as JSON. Run
  * as root: only root reads RAPL's counters and other users' fdinfo. Starts
- * nothing and moves nothing; records program names, never titles or command
- * lines.
+ * nothing and moves nothing; records executable paths, never titles or
+ * command lines.
  */
 const [label, secondsText = "30", everyText = "5"] = process.argv.slice(2);
 if (label === undefined) {
-  throw new Error("usage: power-main.ts <label> [seconds] [interval seconds]");
+  throw new Error(
+    "usage: power-main.ts <label> [seconds] [interval seconds]",
+  );
 }
 const seconds = Number(secondsText);
 const every = Number(everyText);
@@ -32,7 +27,6 @@ if (!(seconds > 0 && every > 0)) {
 const POWERCAP = "/sys/class/powercap";
 
 const startedAt = new Date().toISOString();
-const cpuAtStart = process.cpuUsage();
 
 /**
  * Whether `error` says a descriptor closed or a process exited between its
@@ -56,11 +50,13 @@ const unlessGone = <T>(read: () => T): T | undefined => {
   }
 };
 
-/** Every open file of process `pid`, as its fdinfo reads. */
+/**
+ * Every open file of process `pid`, as its fdinfo reads, named by the
+ * process's executable path. Not by `comm`: the engine's binary is `chrome`,
+ * as a native Chrome's is.
+ */
 const descriptorsOf = (pid: string): Descriptor[] => {
-  const program = unlessGone(() =>
-    readFileSync(`/proc/${pid}/comm`, "utf8").trim(),
-  );
+  const program = unlessGone(() => readlinkSync(`/proc/${pid}/exe`));
   const fds = unlessGone(() => readdirSync(`/proc/${pid}/fdinfo`));
   if (program === undefined || fds === undefined) {
     return [];
@@ -83,14 +79,14 @@ const counter = (path: string): number => {
   }
 };
 
-// The DRM clients open now. Each reading re-reads only theirs.
+// The i915 DRM clients open now. Each reading re-reads only theirs.
 const watched = drmClients(
   readdirSync("/proc")
     .filter((entry) => /^\d+$/u.test(entry))
     .flatMap(descriptorsOf),
-);
+).filter(({ driver }) => driver === "i915");
 if (!watched.some(({ engineNs }) => engineNs.render !== undefined)) {
-  throw new Error("no DRM client reports drm-engine-render: only i915 is read");
+  throw new Error("no i915 DRM client reports drm-engine-render");
 }
 
 // Each processor package's zone, `intel-rapl:<n>` named `package-<n>`: not
@@ -125,6 +121,8 @@ const read = (): Reading => ({
   })),
 });
 
+// The sampler's own CPU from here on: not the scan of every process above.
+const cpuAtStart = process.cpuUsage();
 // Each interval is timed by its readings, so a late wake-up skews nothing.
 const first = read();
 const intervals: Interval[] = [];

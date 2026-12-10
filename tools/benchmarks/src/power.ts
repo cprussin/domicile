@@ -1,9 +1,13 @@
-import { type Spread, spread } from "./summary";
+import type { Spread } from "./summary";
+import { spread } from "./summary";
 
 /** fdinfo's prefix for an engine's busy time, `drm-engine-<name>:\t<n> ns`. */
 const ENGINE_PREFIX = "drm-engine-";
 
-/** One open file of a process: its fdinfo text and where it was read. */
+/**
+ * One open file of a process: its fdinfo text, where it was read, and the
+ * process's executable path.
+ */
 export type Descriptor = { fdinfo: string; path: string; program: string };
 
 /** A DRM file, with the time each of its engines has run for it. */
@@ -14,6 +18,7 @@ type DrmClient = {
   /** `<drm-pdev>/<drm-client-id>`: one per DRM file. */
   id: string;
   path: string;
+  /** Each program that holds it, joined by ` + `. */
   program: string;
 };
 
@@ -51,7 +56,9 @@ type Summary = {
 /**
  * The DRM clients among `descriptors`, one per `drm-pdev` and
  * `drm-client-id`. Several descriptors, in one process or several, can hold
- * one DRM file; the first one listed stands for it.
+ * one DRM file: logind keeps the card it opens for a session. The client is
+ * named for every program that holds it and read through the first
+ * descriptor listed.
  */
 export const drmClients = (
   descriptors: readonly Descriptor[],
@@ -75,9 +82,12 @@ export const drmClients = (
       ];
     }
   });
-  return clients.filter(
-    (client, index) => clients.findIndex(({ id }) => id === client.id) === index,
-  );
+  return clients
+    .filter(
+      (client, index) =>
+        clients.findIndex(({ id }) => id === client.id) === index,
+    )
+    .map((client) => ({ ...client, program: holders(clients, client.id) }));
 };
 
 /**
@@ -128,7 +138,9 @@ export const interval = (before: Reading, after: Reading): Interval => {
  */
 export const summarize = (intervals: readonly Interval[]): Summary => {
   const programs = [
-    ...new Set(intervals.flatMap(({ renderPercent }) => Object.keys(renderPercent))),
+    ...new Set(
+      intervals.flatMap(({ renderPercent }) => Object.keys(renderPercent)),
+    ),
   ].toSorted();
   return {
     cpuPercent: spread(intervals.map(({ cpuPercent }) => cpuPercent)),
@@ -150,6 +162,16 @@ export const summarize = (intervals: readonly Interval[]): Summary => {
   };
 };
 
+/** The programs among `clients` that hold DRM file `id`, each once. */
+const holders = (clients: readonly DrmClient[], id: string): string =>
+  [
+    ...new Set(
+      clients
+        .filter((client) => client.id === id)
+        .map(({ program }) => program),
+    ),
+  ].join(" + ");
+
 /** An fdinfo's `key:\tvalue` lines, by key. */
 const fdinfoFields = (fdinfo: string): ReadonlyMap<string, string> =>
   new Map(
@@ -161,7 +183,7 @@ const fdinfoFields = (fdinfo: string): ReadonlyMap<string, string> =>
     }),
   );
 
-/** Each engine's busy time; `drm-engine-capacity-*` counts engines, not time. */
+/** Each engine's busy time; `drm-engine-capacity-*` counts engines. */
 const engineNs = (
   fields: ReadonlyMap<string, string>,
 ): Record<string, number> =>

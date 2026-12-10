@@ -64,12 +64,15 @@ describe("drmClients", () => {
     });
   });
 
-  test("counts a DRM file once however many descriptors hold it", () => {
+  test("counts a DRM file once, named for each program that holds it", () => {
     const clients = drmClients([
-      descriptor("domicile", 52, 1000),
-      descriptor("kitty", 52, 1000),
+      descriptor("/usr/lib/systemd/systemd-logind", 52, 1000),
+      descriptor("/opt/domicile/engine/chrome", 52, 1000),
+      descriptor("/opt/domicile/engine/chrome", 52, 1000),
     ]);
-    expect(clients.map(({ program }) => program)).toEqual(["domicile"]);
+    expect(clients.map(({ program }) => program)).toEqual([
+      "/usr/lib/systemd/systemd-logind + /opt/domicile/engine/chrome",
+    ]);
   });
 
   test("leaves out a descriptor that is not a DRM file", () => {
@@ -88,7 +91,9 @@ describe("drmClients", () => {
 describe("cpuTicks", () => {
   test("counts busy as every tick but idle and iowait", () => {
     expect(
-      cpuTicks("cpu  100 0 50 800 50 0 0 0 0 0\ncpu0 100 0 50 800 50 0 0 0 0 0\n"),
+      cpuTicks(
+        "cpu  100 0 50 800 50 0 0 0 0 0\ncpu0 100 0 50 800 50 0 0 0 0 0\n",
+      ),
     ).toEqual({ busyTicks: 150, totalTicks: 1000 });
   });
 
@@ -115,7 +120,10 @@ describe("interval", () => {
     const result = interval(
       reading({
         atMs: 0,
-        descriptors: [descriptor("domicile", 1, 0), descriptor("domicile", 2, 0)],
+        descriptors: [
+          descriptor("domicile", 1, 0),
+          descriptor("domicile", 2, 0),
+        ],
       }),
       reading({
         atMs: 1000,

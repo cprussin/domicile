@@ -18,6 +18,7 @@
   },
   "private": true,
   "scripts": {
+    "power": "bun src/power-main.ts",
     "test:types": "tsc --noEmit",
     "test:unit": "bun test"
   },
