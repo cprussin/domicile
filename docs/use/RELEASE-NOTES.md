@@ -65,6 +65,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 
 ### Fixes
 
+- VSCodium and other Electron apps on the engine find your login shell, and with it your shell's environment, when your session doesn't set `SHELL`. Before, VSCodium ran without it.
 - A window a page opens, such as a link that opens in a new window, starts in the page's profile. Before, it opened in your default profile unless its site had a profile of its own.
 - Files you download from Claude and other Electron apps keep their own names. Before, Claude saved them under a random name.
 - Notifications from a site, an Electron app such as Slack, or a Gmail inbox clear when you switch to its window, as an app's always did. Before, they stayed until you cleared them yourself.
