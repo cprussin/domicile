@@ -5,6 +5,11 @@
  * dependency on a network target is read from its lines.
  */
 import type { Node } from "web-tree-sitter";
+import {
+  NETWORK_DIRECTORIES,
+  NETWORK_HEADER,
+  NETWORK_LABEL,
+} from "./network-code";
 import { descendants, syntaxTree } from "./tree-sitter";
 import type { LinePattern, Use } from "./use";
 import {
@@ -16,9 +21,6 @@ import {
   unescaped,
 } from "./use";
 
-/** Headers that reach the network. */
-const NETWORK_HEADERS =
-  /^(?:net\/|services\/network\/|content\/public\/browser\/(?:storage_partition|url_loader)|google_apis\/)/u;
 /** Functions that read one environment variable, named by their argument. */
 const ENV_READS = new Set(["getenv", "secure_getenv", "GetVar", "HasVar"]);
 /** Functions that start or become a program, by a name nobody pins. */
@@ -147,8 +149,10 @@ const FALLBACK: readonly LinePattern[] = [
     use: (match, at) => ({ at, entry: collapsed(match[0]), key: "native" }),
   },
   {
-    pattern:
-      /#include\s+"(?:net\/|services\/network\/|content\/public\/browser\/(?:storage_partition|url_loader)|google_apis\/)/gu,
+    pattern: new RegExp(
+      `#include\\s+"(?:${NETWORK_DIRECTORIES}/|content/public/browser/(?:storage_partition|url_loader))`,
+      "gu",
+    ),
     use: (_match, at) => ({ at, key: "network" }),
   },
 ];
@@ -490,7 +494,7 @@ export const cppUses = (_path: string, text: string): Use[] => {
       const header = node.childForFieldName("path");
       if (
         header?.type === "string_literal" &&
-        NETWORK_HEADERS.test(header.text.slice(1, -1))
+        NETWORK_HEADER.test(header.text.slice(1, -1))
       ) {
         uses.push({ at: node.startIndex, key: "network" });
       }
@@ -609,9 +613,6 @@ export const cppUses = (_path: string, text: string): Use[] => {
   }
   return uses;
 };
-
-/** A GN dependency on a network target. */
-const GN_NETWORK = /"\/\/(?:net|services\/network|google_apis)[:/"]/gu;
 
 /**
  * GN variables that hand the compiler or the linker flags: a define can
@@ -830,7 +831,7 @@ const gnNetworkUses = (text: string): Use[] =>
         ? uses
         : [
             ...uses,
-            ...[...line.matchAll(GN_NETWORK)].map(
+            ...[...line.matchAll(NETWORK_LABEL)].map(
               (match): Use => ({ at: at + match.index, key: "network" }),
             ),
           ],

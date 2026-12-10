@@ -68,6 +68,24 @@ void F() { base::LaunchProcess(command_line, options); execvp(argv[0], argv); }`
     ).toEqual(["network", "programs {}", "programs {}"]);
   });
 
+  it("reads the headers of Chromium's code built on the network", () => {
+    expect(
+      shown(
+        cppUses(
+          "a.cc",
+          [
+            '#include "chrome/browser/net/system_network_context_manager.h"',
+            '#include "components/sync/service/sync_service.h"',
+            '#include "components/metrics/metrics_service.h"',
+            '#include "content/public/browser/storage_partition.h"',
+            '#include "components/sync_preferences/pref_service_syncable.h"',
+            '#include "chrome/browser/network_time/x.h"',
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual(["network", "network", "network", "network"]);
+  });
+
   it("reads every variable for environ, and a native library as code", () => {
     expect(
       shown(
@@ -179,6 +197,17 @@ describe(gnUses, () => {
         ),
       ),
     ).toEqual(["network"]);
+  });
+
+  it("reads a dependency on Chromium's code built on the network", () => {
+    expect(
+      shown(
+        gnUses(
+          "BUILD.gn",
+          'deps = [\n  "//components/sync/service",\n  "//chrome/browser/net:net",\n  "//components/sync_preferences",\n]',
+        ),
+      ),
+    ).toEqual(["network", "network"]);
   });
 });
 
