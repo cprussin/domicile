@@ -69,27 +69,27 @@
         },
         "why": "The alloc-token allocation functions the engine library's link wraps (__alloc_token_* only), each sent to the process's allocator by process_allocator.c."
       },
-      "args = [ rebase_path(\"$js2c_dir/node_js2c\"), rebase_path(\"//electron\"), ] + rebase_path(outputs, \"//electron\") + rebase_path(sources, \"//electron\")": {
-        "files": {
-          "src/electron/BUILD.gn": 1
-        },
-        "why": "What an action's build-time script is run with: paths in the build tree it reads and writes (rebase_path of its inputs, outputs and Chromium directories), and for js2c Node's own js2c tool built for the host."
-      },
       "args = [ rebase_path(\"//third_party/hunspell_dictionaries\", root_build_dir), rebase_path(\"$root_out_dir/dictionaries\", root_build_dir), rebase_path(outputs[0], root_build_dir), ]": {
         "files": {
           "src/chrome/browser/domicile/BUILD.gn": 1
         },
         "why": "What an action's build-time script is run with: paths in the build tree it reads and writes (rebase_path of its inputs, outputs and Chromium directories), and for js2c Node's own js2c tool built for the host."
       },
-      "args = [ rebase_path(inputs[0], root_build_dir), rebase_path(outputs[0], root_build_dir), \"kProceduralFiltersScript\", ]": {
+      "args = [ rebase_path(\"$js2c_dir/node_js2c\"), rebase_path(\"//electron\"), ] + rebase_path(outputs, \"//electron\") + rebase_path(sources, \"//electron\")": {
         "files": {
-          "src/components/domicile/BUILD.gn": 1
+          "src/electron/BUILD.gn": 1
         },
         "why": "What an action's build-time script is run with: paths in the build tree it reads and writes (rebase_path of its inputs, outputs and Chromium directories), and for js2c Node's own js2c tool built for the host."
       },
       "args = [ rebase_path(inputs[0], root_build_dir), rebase_path(outputs[0], root_build_dir), ]": {
         "files": {
           "src/third_party/blink/renderer/modules/domicile/BUILD.gn": 1
+        },
+        "why": "What an action's build-time script is run with: paths in the build tree it reads and writes (rebase_path of its inputs, outputs and Chromium directories), and for js2c Node's own js2c tool built for the host."
+      },
+      "args = [ rebase_path(inputs[0], root_build_dir), rebase_path(outputs[0], root_build_dir), \"kProceduralFiltersScript\", ]": {
+        "files": {
+          "src/components/domicile/BUILD.gn": 1
         },
         "why": "What an action's build-time script is run with: paths in the build tree it reads and writes (rebase_path of its inputs, outputs and Chromium directories), and for js2c Node's own js2c tool built for the host."
       },
