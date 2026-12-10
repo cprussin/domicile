@@ -92,6 +92,23 @@ describe("sensitivePathFindings", () => {
     ]);
   });
 
+  it("flags a code generator's template or data in the engine's tree", () => {
+    expect(
+      sensitivePathFindings([
+        {
+          path: "platform/core/engine/src/mojo/public/tools/bindings/generators/cpp_templates/module.h.tmpl",
+        },
+        {
+          path: "platform/core/engine/src/third_party/blink/renderer/core/css/css_properties.json5",
+        },
+        { path: "platform/core/engine/src/components/domicile/x.mojom" },
+      ]).map((finding) => finding.path),
+    ).toEqual([
+      "platform/core/engine/src/mojo/public/tools/bindings/generators/cpp_templates/module.h.tmpl",
+      "platform/core/engine/src/third_party/blink/renderer/core/css/css_properties.json5",
+    ]);
+  });
+
   it("flags a change to the scripts and guards the engine's CI job runs", () => {
     expect(
       sensitivePathFindings([

@@ -32,6 +32,12 @@ const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
       why: "Assembly, LLVM IR, an object or library file or a linker script in the engine's tree, which the build can compile or link into the engine and the gate can't read (a linker reads any text file it can't place as a linker script).",
     },
     {
+      glob: new Bun.Glob(
+        "platform/core/engine/src/**/*.{tmpl,template,jinja,jinja2,j2,json5,in,pdl}",
+      ),
+      why: "A template or data file one of Chromium's code generators reads (the overlay replaces Chromium's own copy), whose text can land in the generated C++ unread.",
+    },
+    {
       glob: new Bun.Glob("platform/sdk/core/src/policy-schema.ts"),
       why: "It is the policy schema the security gate parses every package's policy with.",
     },

@@ -385,10 +385,20 @@ describe("cppUses and gnUses on renames the build makes", () => {
             '  sources = [ "notes.txt" ]',
             '  outputs = [ "$target_gen_dir/notes.cc" ]',
             "}",
+            'target("co" + "py", "x") {',
+            "}",
+            'process_version("v") {',
+            "}",
+            'copy_ex("c") {',
+            "}",
           ].join("\n"),
         ),
-      ).filter((use) => /^native (?:generated_file|copy)\(/u.test(use)),
-    ).toHaveLength(2);
+      ).filter((use) =>
+        /^native (?:generated_file|copy|target|process_version|copy_ex)\(/u.test(
+          use,
+        ),
+      ),
+    ).toHaveLength(5);
   });
 
   it("reads the host's environment, toolchains and every args file statement in GN", () => {

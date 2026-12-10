@@ -785,9 +785,12 @@ const gnFlagUses = (path: string, text: string): Use[] => {
   }
   // A `generated_file` writes its `contents`, and a `copy` any file, under
   // any name the build then compiles (`$target_gen_dir/x.cc`), so the code
-  // is read nowhere as code.
+  // is read nowhere as code. So do `target("copy", …)`, whose type can be
+  // built, Chromium's `process_version` (a template file filled in and
+  // compiled) and `copy_ex`, and a `template_file`, `renaming_*` or
+  // `contents` set anywhere for a template that passes it on.
   for (const match of code.matchAll(
-    /(?<![\w$])(?:generated_file|copy)\s*\(/gu,
+    /(?<![\w$])(?:generated_file|copy|target|process_version|copy_ex)\s*\(|(?<![\w$])(?:template_file|renaming_sources|renaming_destinations|contents)\s*[-+]?=(?!=)/gu,
   )) {
     const start = code.lastIndexOf("\n", match.index) + 1;
     follow(start, gnValueEnd(code, start));
