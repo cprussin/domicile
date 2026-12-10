@@ -155,8 +155,9 @@ pub struct ExtensionSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub site_access: Option<SiteAccess>,
     /// Keys for its commands, by command name, as Chrome spells them, such as
-    /// `"Ctrl+Shift+K"`; `""` for none. A command left out is left as the
-    /// user set it.
+    /// `"Ctrl+Shift+K"`; `""` for none. A command left out keeps the keys the
+    /// extension suggests, as `domicile_config::ExtensionSettings::commands`
+    /// promises; the engine's reconcile applies that.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub commands: BTreeMap<String, String>,
 }
