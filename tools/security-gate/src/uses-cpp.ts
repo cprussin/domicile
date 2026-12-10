@@ -491,9 +491,14 @@ export const cppUses = (path: string, text: string): Use[] => {
   })) {
     if (node.type === "preproc_include") {
       const header = node.childForFieldName("path");
+      // A path given by a macro (`#include H`) counts, as the reader can't
+      // see where it points.
       if (
-        (header?.type === "string_literal" ||
-          header?.type === "system_lib_string") &&
+        header === null ||
+        !(
+          header.type === "string_literal" ||
+          header.type === "system_lib_string"
+        ) ||
         includesNetwork(path, header.text.slice(1, -1))
       ) {
         uses.push({ at: node.startIndex, key: "network" });
@@ -841,14 +846,13 @@ export const gnUses = (path: string, text: string): Use[] => [
 /**
  * A GN file's dependencies on network code: each string, outside comments,
  * that names a label or file in it (`"//net"`, or `"../net"` beside
- * `chrome/browser/x`). A string with `$` in it is a path built at build
- * time, read with the flags.
+ * `chrome/browser/x`), however it is spelled (see `labelsNetwork`).
  */
 const gnNetworkUses = (path: string, text: string): Use[] =>
   [...gnCode(text).matchAll(/"((?:[^"\\\n]|\\.)*)"/gu)].flatMap(
     (match): Use[] => {
       const label = match[1] ?? "";
-      return !label.includes("$") && label !== "" && labelsNetwork(path, label)
+      return label !== "" && labelsNetwork(path, label)
         ? [{ at: match.index, key: "network" }]
         : [];
     },

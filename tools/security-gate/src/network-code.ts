@@ -5,11 +5,38 @@ import { posix } from "node:path";
  * its network stack, Google's APIs, and the sync, crash, metrics, update,
  * Safe Browsing, variations and sign-in code built on them, with the
  * browser's own wrappers (`chrome/browser/net`'s `SystemNetworkContextManager`
- * hands out a URL loader factory). A regular expression's source, with no
- * slash after it.
+ * hands out a URL loader factory).
  */
-export const NETWORK_DIRECTORIES =
-  "(?:net|google_apis|services/network|content/browser/(?:loader|network)|components/(?:sync|crash|metrics|metrics_services_manager|ukm|update_client|component_updater|safe_browsing|variations|signin|gcm_driver|invalidation|network_time|image_fetcher)|chrome/browser/(?:net|sync|metrics|updates|safe_browsing|signin))";
+const NETWORK_DIRECTORY_LIST = [
+  "net",
+  "google_apis",
+  "services/network",
+  "content/browser/loader",
+  "content/browser/network",
+  "components/sync",
+  "components/crash",
+  "components/metrics",
+  "components/metrics_services_manager",
+  "components/ukm",
+  "components/update_client",
+  "components/component_updater",
+  "components/safe_browsing",
+  "components/variations",
+  "components/signin",
+  "components/gcm_driver",
+  "components/invalidation",
+  "components/network_time",
+  "components/image_fetcher",
+  "chrome/browser/net",
+  "chrome/browser/sync",
+  "chrome/browser/metrics",
+  "chrome/browser/updates",
+  "chrome/browser/safe_browsing",
+  "chrome/browser/signin",
+] as const;
+
+/** `NETWORK_DIRECTORY_LIST` as a regular expression's source, with no slash after it. */
+const NETWORK_DIRECTORIES = `(?:${NETWORK_DIRECTORY_LIST.join("|")})`;
 
 /** A file in one of `NETWORK_DIRECTORIES`, by its path from the source root. */
 export const NETWORK_FILE = new RegExp(`^${NETWORK_DIRECTORIES}/`, "u");
@@ -64,16 +91,43 @@ export const includesNetwork = (file: string, header: string): boolean => {
 
 /**
  * Whether the GN string `label`, in the build file at `file`, names a target
- * or file in network code: `//net`, `//net/dns:x`, `//net(//toolchain)`, or a
- * label relative to the file's directory (`../net` beside `chrome/browser/x`).
- * One that climbs out of the tree counts too.
+ * or file in network code: `//net`, `//net/dns:x`, `//net:x($toolchain)`, or
+ * a label relative to the file's directory (`../net` beside
+ * `chrome/browser/x`). GN's `$0xNN` escapes are decoded first. A directory
+ * built at build time (`"//n$x"`, `"//net/$x"`) counts when what comes
+ * before its first `$` could lead into network code, and one that climbs out
+ * of the tree counts too.
  */
 export const labelsNetwork = (file: string, label: string): boolean => {
-  const target = label.replace(/[(:].*$/su, "");
-  const at = resolved(
-    target.startsWith("//")
-      ? target.slice(2)
-      : posix.join(posix.dirname(inChromium(file)), target),
+  const decoded = label.replace(
+    /\$0x([\da-fA-F]{2})/gu,
+    (_whole, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)),
   );
-  return at === undefined || NETWORK_DIRECTORY.test(at);
+  const directory = decoded.replace(/[(:].*$/su, "");
+  // GN's output directories, never source: generated files land there.
+  if (
+    /^\$\{?(?:root_gen_dir|root_out_dir|root_build_dir|target_gen_dir|target_out_dir)\}?(?:\/|$)/u.test(
+      directory,
+    )
+  ) {
+    return false;
+  }
+  const built = directory.indexOf("$");
+  const known = built === -1 ? directory : directory.slice(0, built);
+  const joined = known.startsWith("//")
+    ? known.slice(2)
+    : posix.join(posix.dirname(inChromium(file)), known);
+  if (built === -1) {
+    const at = resolved(joined);
+    return at === undefined || NETWORK_DIRECTORY.test(at);
+  }
+  // Only a prefix is known: `posix.join` would drop the trailing part of a
+  // name (`n` of `//n$x`), so resolve the text as written.
+  const at = resolved(joined === "" ? "." : joined);
+  const prefix = at === undefined || at === "." ? "" : at;
+  return (
+    at === undefined ||
+    NETWORK_DIRECTORY.test(prefix) ||
+    NETWORK_DIRECTORY_LIST.some((network) => network.startsWith(prefix))
+  );
 };

@@ -106,6 +106,19 @@ void F() { base::LaunchProcess(command_line, options); execvp(argv[0], argv); }`
     ).toEqual(Array(6).fill("network"));
   });
 
+  it("counts an include whose path a macro gives", () => {
+    expect(
+      shown(
+        cppUses(
+          "a.cc",
+          ['#define H "net/x.h"', "#include H", '#include "base/x.h"'].join(
+            "\n",
+          ),
+        ),
+      ),
+    ).toEqual(["network"]);
+  });
+
   it("reads a network header in C++ the grammar can't read", () => {
     expect(
       shown(
@@ -260,11 +273,18 @@ describe(gnUses, () => {
             '  ":local",',
             '  "../ui",',
             '  "$root_gen_dir/net",',
+            '  "//net:x($host_toolchain)",',
+            '  "//net/$x",',
+            '  "//n$x",',
+            '  "//$0x6Eet",',
+            '  "//ui/$x",',
+            '  "${target_gen_dir}/net",',
+            '  "$target_out_dir",',
             "]",
           ].join("\n"),
         ),
       ),
-    ).toEqual(["network", "network", "network", "network"]);
+    ).toEqual(Array(8).fill("network"));
   });
 });
 
