@@ -820,6 +820,8 @@ source_set("web_view_guest") {
   ]
 
   public_deps = [
+    # Which profile a page's new window opens in (NewWindowFrom).
+    ":browser_profiles",
     # Whether a picked browser window shows views (ShowsViews).
     ":browser_window_listing",
     ":context_menu",
