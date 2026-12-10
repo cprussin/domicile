@@ -71,41 +71,40 @@ describe("sensitivePathFindings", () => {
     ).toEqual(["platform/core/engine/src/electron/build/subprocess.py"]);
   });
 
-  it("flags assembly and object code in the engine's tree, which the gate can't read", () => {
+  it("flags a file in the engine's tree that no reader parses", () => {
+    const engine = "platform/core/engine/src";
     expect(
-      sensitivePathFindings([
-        { path: "platform/core/engine/src/components/domicile/x.S" },
-        { path: "platform/core/engine/src/components/domicile/x.s" },
-        { path: "platform/core/engine/src/components/domicile/x.asm" },
-        { path: "platform/core/engine/src/components/domicile/x.o" },
-        { path: "platform/core/engine/src/components/domicile/x.obj" },
-        { path: "platform/core/engine/src/components/domicile/x.lds" },
-        { path: "platform/core/engine/src/components/domicile/x.c" },
-      ]).map((finding) => finding.path),
+      sensitivePathFindings(
+        [
+          "components/domicile/x.S",
+          "components/domicile/x.obj",
+          "components/domicile/x.lds",
+          "mojo/public/tools/bindings/generators/cpp_templates/module.h.tmpl",
+          "third_party/blink/renderer/core/css/css_properties.json5",
+          "build/config/siso/main.star",
+          "chrome/app/generated_resources.grd",
+          "ui/webui/resources/cr_elements/cr_button/cr_button.html",
+          "components/domicile/renderer/procedural_filters/bundle.sh",
+          "components/domicile/x.c",
+          "components/domicile/x.cc",
+          "components/domicile/BUILD.gn",
+          "components/domicile/x.mojom",
+          "third_party/blink/renderer/modules/domicile/x.idl",
+          "third_party/rust/x/v1/README.chromium",
+          "third_party/rust/x/v1/LICENSE",
+          "electron/js2c/node_init.js",
+        ].map((path) => ({ path: `${engine}/${path}` })),
+      ).map((finding) => finding.path.slice(engine.length + 1)),
     ).toEqual([
-      "platform/core/engine/src/components/domicile/x.S",
-      "platform/core/engine/src/components/domicile/x.s",
-      "platform/core/engine/src/components/domicile/x.asm",
-      "platform/core/engine/src/components/domicile/x.o",
-      "platform/core/engine/src/components/domicile/x.obj",
-      "platform/core/engine/src/components/domicile/x.lds",
-    ]);
-  });
-
-  it("flags a code generator's template or data in the engine's tree", () => {
-    expect(
-      sensitivePathFindings([
-        {
-          path: "platform/core/engine/src/mojo/public/tools/bindings/generators/cpp_templates/module.h.tmpl",
-        },
-        {
-          path: "platform/core/engine/src/third_party/blink/renderer/core/css/css_properties.json5",
-        },
-        { path: "platform/core/engine/src/components/domicile/x.mojom" },
-      ]).map((finding) => finding.path),
-    ).toEqual([
-      "platform/core/engine/src/mojo/public/tools/bindings/generators/cpp_templates/module.h.tmpl",
-      "platform/core/engine/src/third_party/blink/renderer/core/css/css_properties.json5",
+      "components/domicile/x.S",
+      "components/domicile/x.obj",
+      "components/domicile/x.lds",
+      "mojo/public/tools/bindings/generators/cpp_templates/module.h.tmpl",
+      "third_party/blink/renderer/core/css/css_properties.json5",
+      "build/config/siso/main.star",
+      "chrome/app/generated_resources.grd",
+      "ui/webui/resources/cr_elements/cr_button/cr_button.html",
+      "components/domicile/renderer/procedural_filters/bundle.sh",
     ]);
   });
 

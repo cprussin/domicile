@@ -4,84 +4,98 @@ import type { Finding } from "./finding";
 import { hasDuplicateKey } from "./json-keys";
 import { readPolicyChange, rootOfManifest } from "./policy-changes";
 import { GENERATED } from "./unreadable-code";
+import { CPP, GN, RUST, SCRIPT } from "./use";
 
-const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
-  [
-    {
-      glob: new Bun.Glob(".github/**"),
-      why: "CI runs it with this repository's secrets and on crux.",
+/**
+ * What the engine's overlay (`platform/core/engine/src/`, which
+ * `scripts/apply.sh` copies over Chromium's tree) may hold without a hold:
+ * code a reader parses (C-family, Rust, GN, scripts), interface definitions
+ * the bindings generators read by a fixed grammar, and docs. Any other file
+ * there (a siso `.star`, a grit `.grd`, a WebUI `.html`, a generator's
+ * template or data, assembly or an object file) is read by a Chromium tool
+ * the gate doesn't read, and can run code at build time or land in the
+ * engine.
+ */
+const OVERLAY_READ = new RegExp(
+  `${CPP.source}|${RUST.source}|${GN.source}|${SCRIPT.source}|\\.(?:idl|mojom|md)$|/(?:README\\.chromium|LICENSE)$`,
+  "iu",
+);
+
+const SENSITIVE: readonly {
+  readonly glob: { readonly match: (path: string) => boolean };
+  readonly why: string;
+}[] = [
+  {
+    glob: new Bun.Glob(".github/**"),
+    why: "CI runs it with this repository's secrets and on crux.",
+  },
+  {
+    glob: new Bun.Glob(
+      "{platform/core/engine/{scripts,tests}/**,{test,tools/testing}/runner/**/*.sh}",
+    ),
+    why: "The engine's CI job runs it on crux (applying the patch series, the guards and the release checks, and the test runner's shell its checks source), where the tree, its build cache and later jobs' secrets persist.",
+  },
+  {
+    glob: new Bun.Glob("{test/security,tools/security-gate}/**"),
+    why: "It is the security gate.",
+  },
+  {
+    glob: new Bun.Glob("platform/core/engine/src/**/*.py"),
+    why: "A Python file in the engine's tree, which an action runs (or imports beside the script it runs: Python looks in the script's own directory first) on crux at build time, and whose output is compiled into the engine.",
+  },
+  {
+    glob: {
+      match: (path) =>
+        path.startsWith("platform/core/engine/src/") &&
+        !OVERLAY_READ.test(path),
     },
-    {
-      glob: new Bun.Glob(
-        "{platform/core/engine/{scripts,tests}/**,{test,tools/testing}/runner/**/*.sh}",
-      ),
-      why: "The engine's CI job runs it on crux (applying the patch series, the guards and the release checks, and the test runner's shell its checks source), where the tree, its build cache and later jobs' secrets persist.",
-    },
-    {
-      glob: new Bun.Glob("{test/security,tools/security-gate}/**"),
-      why: "It is the security gate.",
-    },
-    {
-      glob: new Bun.Glob("platform/core/engine/src/**/*.py"),
-      why: "A Python file in the engine's tree, which an action runs (or imports beside the script it runs: Python looks in the script's own directory first) on crux at build time, and whose output is compiled into the engine.",
-    },
-    {
-      glob: new Bun.Glob(
-        "platform/core/engine/src/**/*.{s,S,sx,asm,nasm,ll,bc,o,obj,a,lib,so,dll,dylib,lo,ld,lds}",
-      ),
-      why: "Assembly, LLVM IR, an object or library file or a linker script in the engine's tree, which the build can compile or link into the engine and the gate can't read (a linker reads any text file it can't place as a linker script).",
-    },
-    {
-      glob: new Bun.Glob(
-        "platform/core/engine/src/**/*.{tmpl,template,jinja,jinja2,j2,json5,in,pdl}",
-      ),
-      why: "A template or data file one of Chromium's code generators reads (the overlay replaces Chromium's own copy), whose text can land in the generated C++ unread.",
-    },
-    {
-      glob: new Bun.Glob("platform/sdk/core/src/policy-schema.ts"),
-      why: "It is the policy schema the security gate parses every package's policy with.",
-    },
-    {
-      glob: new Bun.Glob("platform/core/sandbox/src/builtin-modules.ts"),
-      why: "It lists which built-in modules the security gate reads as reaching nothing, or the network.",
-    },
-    {
-      glob: new Bun.Glob(
-        "platform/{app-runtimes/electron/src/{host-hand-offs,main,utility-process-child,uncaught-errors,module-hooks,electron/process},core/sandbox/src/{host-globals,run-graph,endowments}}.ts",
-      ),
-      why: "The only files the gate lets hand host power on (the Electron host's host-hand-offs.ts, the sandbox's host-globals.ts), the only ones it lets import them (main.ts, utility-process-child.ts, run-graph.ts), or one they hand that power to: uncaught-errors.ts gets process, module-hooks.ts node:module, electron/process.ts the members written onto process (its methods run with process as this), run-graph.ts and endowments.ts the host's globals for the compartments. A change here can pass that power on with no policy entry the gate reads.",
-    },
-    {
-      glob: new Bun.Glob(
-        "{tsconfig*.json,**/tsconfig*.json,jsconfig*.json,**/jsconfig*.json}",
-      ),
-      why: "Bun resolves imports by its `paths` and `baseUrl`, and by those of the file it `extends`: an alias there can name a hand-off of host power (HOST_EXPOSERS) by a name the gate's import rule doesn't know.",
-    },
-    {
-      glob: new Bun.Glob("tools/auth/**"),
-      why: "approve runs it beside your GPG key, and the npm tools with your npm login.",
-    },
-    {
-      glob: new Bun.Glob(
-        "{turbo.json,**/turbo.json,turbo.jsonc,**/turbo.jsonc,bunfig.toml,**/bunfig.toml,renovate.json,.gitattributes,**/.gitattributes,.gitmodules,**/.npmrc,.env*,**/.env*}",
-      ),
-      why: "It configures what CI runs, installs or updates. An .env file can point bun install at another registry.",
-    },
-    {
-      // The flake also names the binary caches and their keys, and its
-      // nixpkgs overlay builds the bun `approve` runs.
-      glob: new Bun.Glob("{flake.nix,distro/nix/bun.nix,tools/npm-claim/**}"),
-      why: "It builds or is a tool you run with your GPG key or npm login (`approve`, `npm-claim`, `npm-trust-env`), or names whose binaries `nix run` trusts.",
-    },
-    {
-      glob: new Bun.Glob("{.cargo/**,**/.cargo/**}"),
-      why: "Cargo reads it when CI builds on crux: a rustc-wrapper, linker, runner or [env] there runs or steers any program.",
-    },
-    ...GENERATED.map(({ check }) => ({
-      glob: new Bun.Glob(check),
-      why: "It proves a generated file, which the gate does not read, is what its source generates.",
-    })),
-  ];
+    why: "A file in the engine's tree that no reader here parses, which replaces Chromium's own copy and is read by a Chromium tool (a code generator's template or data, a grit or siso file, WebUI markup) or the compiler and linker (assembly, an object file, a linker script), where it can run code at build time or land in the engine.",
+  },
+  {
+    glob: new Bun.Glob("platform/sdk/core/src/policy-schema.ts"),
+    why: "It is the policy schema the security gate parses every package's policy with.",
+  },
+  {
+    glob: new Bun.Glob("platform/core/sandbox/src/builtin-modules.ts"),
+    why: "It lists which built-in modules the security gate reads as reaching nothing, or the network.",
+  },
+  {
+    glob: new Bun.Glob(
+      "platform/{app-runtimes/electron/src/{host-hand-offs,main,utility-process-child,uncaught-errors,module-hooks,electron/process},core/sandbox/src/{host-globals,run-graph,endowments}}.ts",
+    ),
+    why: "The only files the gate lets hand host power on (the Electron host's host-hand-offs.ts, the sandbox's host-globals.ts), the only ones it lets import them (main.ts, utility-process-child.ts, run-graph.ts), or one they hand that power to: uncaught-errors.ts gets process, module-hooks.ts node:module, electron/process.ts the members written onto process (its methods run with process as this), run-graph.ts and endowments.ts the host's globals for the compartments. A change here can pass that power on with no policy entry the gate reads.",
+  },
+  {
+    glob: new Bun.Glob(
+      "{tsconfig*.json,**/tsconfig*.json,jsconfig*.json,**/jsconfig*.json}",
+    ),
+    why: "Bun resolves imports by its `paths` and `baseUrl`, and by those of the file it `extends`: an alias there can name a hand-off of host power (HOST_EXPOSERS) by a name the gate's import rule doesn't know.",
+  },
+  {
+    glob: new Bun.Glob("tools/auth/**"),
+    why: "approve runs it beside your GPG key, and the npm tools with your npm login.",
+  },
+  {
+    glob: new Bun.Glob(
+      "{turbo.json,**/turbo.json,turbo.jsonc,**/turbo.jsonc,bunfig.toml,**/bunfig.toml,renovate.json,.gitattributes,**/.gitattributes,.gitmodules,**/.npmrc,.env*,**/.env*}",
+    ),
+    why: "It configures what CI runs, installs or updates. An .env file can point bun install at another registry.",
+  },
+  {
+    // The flake also names the binary caches and their keys, and its
+    // nixpkgs overlay builds the bun `approve` runs.
+    glob: new Bun.Glob("{flake.nix,distro/nix/bun.nix,tools/npm-claim/**}"),
+    why: "It builds or is a tool you run with your GPG key or npm login (`approve`, `npm-claim`, `npm-trust-env`), or names whose binaries `nix run` trusts.",
+  },
+  {
+    glob: new Bun.Glob("{.cargo/**,**/.cargo/**}"),
+    why: "Cargo reads it when CI builds on crux: a rustc-wrapper, linker, runner or [env] there runs or steers any program.",
+  },
+  ...GENERATED.map(({ check }) => ({
+    glob: new Bun.Glob(check),
+    why: "It proves a generated file, which the gate does not read, is what its source generates.",
+  })),
+];
 
 // A package's policy is the `policy` key of its package.json.
 const POLICY = new Bun.Glob("{package.json,**/package.json}");

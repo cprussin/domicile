@@ -57,6 +57,14 @@ const LINE_RULES: readonly {
     why: "It runs code built at runtime, which no check can read.",
   },
   {
+    // grit evaluates `<if expr="…">` as Python on the build host, in a .grd
+    // and in any WebUI file its preprocessor reads, behind a `//` too.
+    applies: (path) => path.startsWith("platform/core/engine/"),
+    pattern: /<if\b[^>]*\bexpr\s*=/iu,
+    rule: "dynamic-code",
+    why: "It holds a grit `<if expr=…>`, which grit runs as Python on the build host.",
+  },
+  {
     applies: (path) => SCRIPT.match(path),
     pattern: /String\.fromCharCode|\batob\s*\(|\\x[0-9a-fA-F]{2}/u,
     rule: "encoded-text",
