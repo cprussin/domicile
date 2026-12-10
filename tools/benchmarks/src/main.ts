@@ -47,9 +47,8 @@ const rows = summarize(runs);
 const reasons = unpublishable(rows, expected, desktops);
 // The overview trace measures nothing: summarizing it is a mistake, which
 // fails the job.
-if (rows.length > 0 && rows.every((row) => row.workload === "overview")) {
-  process.exitCode = 1;
-}
+const overviewOnly =
+  rows.length > 0 && rows.every((row) => row.workload === "overview");
 writeFileSync(
   join(directory, "summary.json"),
   JSON.stringify(
@@ -58,7 +57,7 @@ writeFileSync(
       // run count left out shows here.
       asked: { desktops: desktops ?? null, runs: expected ?? null },
       // The Bun that made this file: re-derive it with the same one.
-      bun: Bun.version,
+      bun: process.versions.bun ?? null,
       // The commit the runs' code came from: re-derive this file there.
       commit: runs.find((run) => run.commit !== undefined)?.commit ?? null,
       publishable: reasons.length === 0,
@@ -79,3 +78,8 @@ console.log(
 );
 // biome-ignore lint/suspicious/noConsole: the summary is the output
 console.log(markdown(rows, expected, desktops));
+if (overviewOnly) {
+  throw new Error(
+    "only the overview trace, which measures nothing: summarizing it is a mistake",
+  );
+}

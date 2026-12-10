@@ -43,7 +43,7 @@ trap 'rm -rf "$links" "$machines"' EXIT
 mask() {
   local workspace=${BENCH_SLACK_WORKSPACE:-}
   [[ "$workspace" =~ ^[A-Za-z0-9-]+$ ]] || workspace='\x00'
-  sed -E -e 's,slack://[^ "'"'"']*,slack://…,g' \
+  sed -E -e 's,slack://[^ "'"'"']*,slack://masked,g' \
     -e 's,magic-login/[^ "]*,magic-login/…,g' \
     -e 's,app\.slack\.com/client/[^ "'"'"':]*,app.slack.com/client/…,g' \
     -e 's, - [^"\n]* - Slack, - … - Slack,g' \

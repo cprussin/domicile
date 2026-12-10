@@ -435,7 +435,7 @@ export const parseRun = (json: string): Run =>
 
 /** The value at `index`, which the caller knows is in range. */
 const at = (values: readonly number[], index: number): number => {
-  const value = values[index];
+  const value = values.at(index);
   if (value === undefined) {
     throw new Error(`no value at ${String(index)} of ${String(values.length)}`);
   }
@@ -685,7 +685,7 @@ const measureSpreads = (
   return Object.fromEntries(
     names.flatMap((measure) => {
       const values = group.flatMap((run) => {
-        const value = run.measures[measure];
+        const value = new Map(Object.entries(run.measures)).get(measure);
         if (value !== undefined) {
           return [value];
         }
@@ -1185,7 +1185,12 @@ const restOfHost = (rows: readonly Row[]): string[] => {
         [
           "### The rest of crux",
           "",
-          `What else crux did over each window, the same for every desktop by design: its CPU outside this runner's service (the kernel's own threads, including those that write the VM's disk; the GPU sampler; crux's always-on services, such as its camera recorder), and the card's use by anything but the runners, on its shader cores and on its video engines (the recorder's decoders), which isn't held against a night: only the runners' own use of the card is named. Held to ${String(OTHER_CPU * 100)}% of a core plus ${String(OTHER_CPU_SECONDS)} s over any stretch, or the night isn't published: each other runner (held for the night, and on the card not at all); the Nix daemon, every other service but the always-on ones (crux's timers' jobs among them) and those that came and went, together; sessions on crux to ${String(USER_CPU * 100)}% of a core plus ${String(USER_CPU_SECONDS)} s; and no pool scrubbed, resilvered or trimmed. Medians, and each desktop's lowest and highest run: a desktop measured beside more of the rest than another shows here.`,
+          [
+            "What else crux did over each window, the same for every desktop by design: its CPU outside this runner's service (the kernel's own threads, including those that write the VM's disk; the GPU sampler; crux's always-on services, such as its camera recorder), and the card's use by anything but the runners, on its shader cores and on its video engines (the recorder's decoders).",
+            `Held to ${String(OTHER_CPU * 100)}% of a core plus ${String(OTHER_CPU_SECONDS)} s over any stretch, or the night isn't published: each other runner (held for the night, and on the card not at all); the Nix daemon, every other service but the always-on ones (crux's timers' jobs among them) and those that came and went, together.`,
+            `Also held: sessions on crux to ${String(USER_CPU * 100)}% of a core plus ${String(USER_CPU_SECONDS)} s; the always-on services to ${String(ALWAYS_ON_EXTRA * 100)}% of a core past their median over the night, and the rest of the card to ${String(OTHERS_GPU_EXTRA)} points past its; and no pool scrubbed, resilvered or trimmed.`,
+            "Medians, and each desktop's lowest and highest run: a desktop measured beside more of the rest than another shows here.",
+          ].join(" "),
           "",
           "| Desktop | Workload | CPU (% of one core) | Lowest–highest run | Rest of the card: shaders (% busy) | Rest of the card: video engines (% busy) |",
           "| --- | --- | --- | --- | --- | --- |",
@@ -1449,10 +1454,10 @@ const KEYS = 20;
  * editor did less work. The runtimes' own processes (Electron's, bun's)
  * differ by design and aren't compared.
  */
-export const editorHelpers = (processes: readonly string[]): string[] =>
+export const editorHelpers = (listed: readonly string[]): string[] =>
   // Every one, not each kind once: VSCodium runs two tsservers (syntax and
   // semantic), and one missing is less work.
-  processes
+  listed
     .flatMap((line) => {
       const script = line.split(" ")[1];
       return script !== undefined && /server|installer/i.test(script)
@@ -1642,8 +1647,8 @@ const STANDARD_SETTINGS = "120 s settle, 300 s window, 10 s samples";
 
 /** How many Node services an editor's processes hold: Electron's
  * utility processes elsewhere, Domicile's forked utility processes. */
-const nodeServices = (processes: readonly string[]): number =>
-  processes.filter(
+const nodeServices = (listed: readonly string[]): number =>
+  listed.filter(
     (line) =>
       line.includes("[node.mojom.NodeService]") ||
       line.includes(" node-service:"),
