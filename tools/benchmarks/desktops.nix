@@ -340,12 +340,17 @@ let
       # the run checks none overlaps another or leaves the screen. KWin's
       # window runner lists the normal windows, by `<action>_<uuid>`.
       sleep 2
-      busctl --user --json=short call org.kde.KWin /WindowsRunner org.kde.krunner1 Match s window |
+      places=$(busctl --user --json=short call org.kde.KWin /WindowsRunner org.kde.krunner1 Match s window |
         jq -r '.data[0][][0] | sub("^[0-9]+_"; "")' |
         while read -r uuid; do
           busctl --user --json=short call org.kde.KWin /KWin org.kde.KWin getWindowInfo s "$uuid"
         done |
-        jq -c -s 'map(.data[0] | [.x.data, .y.data, .width.data, .height.data])'
+        jq -c -s 'map(.data[0] | [.x.data, .y.data, .width.data, .height.data])')
+      # Unloaded once it has run, so KWin keeps no script engine for it
+      # through the window.
+      gdbus call --session --dest org.kde.KWin --object-path /Scripting \
+        --method org.kde.kwin.Scripting.unloadScript "bench-arrange-$$" >/dev/null
+      printf '%s\n' "$places"
     '';
   };
 
@@ -971,7 +976,8 @@ let
     # The test VM forwards the journal to its serial console, a slow port
     # every write to which stops the VM: GNOME and Plasma log their
     # sessions there, the others to a file. Off, so no desktop pays for it.
-    # The kernel's own messages too: only warnings and worse.
+    # The kernel's own messages too: only errors and worse (level 4 prints
+    # those below it).
     boot.consoleLogLevel = lib.mkForce 4;
     environment.etc."systemd/journald.conf.d/90-benchmark.conf".text = ''
       [Journal]

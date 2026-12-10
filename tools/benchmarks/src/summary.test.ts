@@ -12,15 +12,22 @@ const sample = (busyTicks: number, totalTicks: number, usedKib: number) => ({
 });
 
 const run = (desktop: string, workload: string, usedKib: number) => ({
+  animations: {},
   attempt: 1,
+  browserPages: {},
   clocksource: "kvm-clock",
+  content: {},
   cores: 4,
   desktop,
+  hostWarnings: [],
   measures: {},
   run: 1,
   samples: [sample(0, 1000, usedKib), sample(250, 2000, usedKib)],
   settings: { intervalSeconds: 10, settleSeconds: 120, windowSeconds: 300 },
+  stalls: [],
+  stepTicks: {},
   top: [{ name: "sway", pssKib: 10_240 }],
+  upTicks: { stealTicks: 0, totalTicks: 0 },
   workflowRun: 1,
   workload,
 });
@@ -550,6 +557,13 @@ describe("Electron host warnings", () => {
     expect(
       unpublishable(summarize([run("domicile", "rest", 4096)])).join("\n"),
     ).toContain("(steal) in a run of domicile rest");
+  });
+
+  test("calls a run missing a gate's record unpublishable", () => {
+    const { content: _, ...bare } = run("domicile", "rest", 4096);
+    expect(unpublishable(summarize([bare])).join("\n")).toContain(
+      "Some runs lack a record the checks here read",
+    );
   });
 
   test("calls runs with no Domicile row unpublishable", () => {

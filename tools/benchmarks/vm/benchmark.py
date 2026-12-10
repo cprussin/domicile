@@ -1186,10 +1186,12 @@ def measure():
     # outside the window, and the network and GPU readings sit right beside
     # the window's first and last samples: every desktop's window is as long.
     harness = "/sys/fs/cgroup" + machine.succeed("cut -d: -f3 /proc/self/cgroup").strip()
-    # Timed from the end of the first walk to the start of the second, as
-    # each walk's reads fall about midway.
+    # Timed from the middle of the first walk to the middle of the second,
+    # as each walk's reads fall about midway.
+    walked = time.monotonic()
     before = thread_ticks()
     start = time.monotonic()
+    walked = (walked + start) / 2
     # Each app's page's work over the window, read by a DevTools session
     # held across it, the same on every desktop, scaled to the window's
     # length by the seconds each read over.
@@ -1235,8 +1237,10 @@ def measure():
     MEASURED["networkMib"] = round(received / 2**20 * WINDOW_SECONDS / elapsed, 1)
     if gpu_start is not None:
         MEASURED["gpuBusyPercent"] = gpu_busy_average(gpu_start, qemu_pid())
-    seconds = time.monotonic() - start
-    threads = busiest(before, thread_ticks(), seconds)
+    walking = time.monotonic()
+    after = thread_ticks()
+    seconds = (walking + time.monotonic()) / 2 - walked
+    threads = busiest(before, after, seconds)
     for app, reader in readers.items():
         machine.wait_until_succeeds(f"! kill -0 {reader} 2>/dev/null", timeout=dt.timedelta(seconds=60))
         work = machine.succeed(f"cat /tmp/work-{app}.json")
@@ -1421,6 +1425,8 @@ try:
             # aren't one night's comparison.
             **({"attempt": int(os.environ["GITHUB_RUN_ATTEMPT"])} if "GITHUB_RUN_ATTEMPT" in os.environ else {}),
             **({"workflowRun": int(os.environ["GITHUB_RUN_ID"])} if "GITHUB_RUN_ID" in os.environ else {}),
+            # The commit the run's code came from.
+            **({"commit": os.environ["GITHUB_SHA"]} if "GITHUB_SHA" in os.environ else {}),
             "finishedAt": machine.succeed("date -u +%Y-%m-%dT%H:%M:%SZ").strip(),
             "outputs": OUTPUTS,
             "renderers": RENDERERS,
@@ -1501,7 +1507,7 @@ except Exception:
         PROCESSES,
     ]:
         print(f"$ {command}")
-        print(machine.execute(f"{command} 2>&1")[1])
+        print(masked(machine.execute(f"{command} 2>&1")[1]))
     screenshot(f"{DESKTOP['name']}-{WORKLOAD}-{RUN}-failed")
     raise
 finally:

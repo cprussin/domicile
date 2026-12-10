@@ -359,7 +359,8 @@ still differs, and which way it leans:
   Slack and VSCodium run on it, while elsewhere they run on the Electron
   they bundle. The summary's Browsers column gives each app's Chromium, as
   its DevTools names it (Slack's and VSCodium's Electron as well), and its
-  Programs column every package each run ran.
+  Programs column the packages of the Chromium-based programs, the
+  compositor and the desktop's parts each run ran.
 - **Engine features the launcher turns on**: Domicile's engine starts with
   `EnablePerfettoSystemTracing`, for `domicile trace`. With no tracing
   service in the VM it has nothing to connect to, so it records nothing.
@@ -560,7 +561,11 @@ still differs, and which way it leans:
   attempt of the workflow. Every crux night that finishes is published,
   whatever it shows: a night is never re-run to get other numbers. Every
   dispatch shows in the workflow's public run list, and its results are
-  kept as artifacts for 90 days.
+  kept as artifacts for 90 days. A night that is published gets its
+  artifacts (every run's JSON and screenshots, and `summary.json`)
+  attached to a GitHub release named `benchmarks-<date>` when it is
+  published, so they outlive the artifacts; each run's JSON names its
+  workflow run, attempt and commit.
 - **Hidden tabs**: elsewhere Hacker News's two neighbors are hidden tabs of
   one Chromium window, which Chromium may throttle, freeze or deprioritize;
   on Domicile they are hidden pages of its own windows, under the engine's

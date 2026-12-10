@@ -304,6 +304,12 @@ export type Row = {
   stepHarness: Record<string, number>;
   /** Runs with no workflow run, attempt or clock source recorded. */
   unattributed: number;
+  /** Runs missing a record the gates read (steal over the launches, what
+   * pages showed, their states, animations, stalls, host warnings): an
+   * older or hand-made file, which would pass those gates unchecked. */
+  incomplete: number;
+  /** Every process that made a 3D context on the card, in any run. */
+  gpuContexts: string[];
   /** Each app's page's work over the window, each metric's median. */
   pageWork: Record<string, Record<string, number>>;
   /** What each app's page showed, and each browser page's state, in its
@@ -700,9 +706,22 @@ export const summarize = (runs: readonly Run[]): Row[] =>
             ),
           ),
         ].toSorted(),
+        gpuContexts: [
+          ...new Set(group.flatMap((run) => run.gpuContexts ?? [])),
+        ].toSorted(),
         hostWarnings: [
           ...new Set(group.flatMap((run) => run.hostWarnings ?? [])),
         ],
+        incomplete: group.filter(
+          (run) =>
+            run.upTicks === undefined ||
+            run.stepTicks === undefined ||
+            run.content === undefined ||
+            run.browserPages === undefined ||
+            run.animations === undefined ||
+            run.stalls === undefined ||
+            run.hostWarnings === undefined,
+        ).length,
         load1: spread(measured.map((m) => m.load1)),
         measures: measureSpreads(group, `${first.desktop}/${first.workload}`),
         offTheCard: group.flatMap(offTheCard),
@@ -981,7 +1000,7 @@ const harnessCost = (rows: readonly Row[]): string[] => {
             ? []
             : [
                 "",
-                "Its CPU over each timed step (each app's launch, the smoothness and key tests), medians: mostly its polling DevTools clients, which look more often at a launch that takes longer. It runs in the VM beside the app, so it is in each launch time; on Domicile each launch step also holds the split that lays the new window out, after its clock stops.",
+                "Its CPU over each timed step (each app's launch, the smoothness and key tests), medians: mostly its polling DevTools clients, which look more often at a launch that takes longer. It runs in the VM beside the app, so it is in each launch time; on Domicile the editor's step also holds the split that lays its window out, after its clock stops (the browser's split is inside its clock).",
                 "",
                 "| Desktop | Workload | Step | CPU (% of one core) |",
                 "| --- | --- | --- | --- |",
@@ -1517,6 +1536,11 @@ export const unpublishable = (
     ...(rows.length > 0 && !rows.some((row) => row.desktop === DOMICILE)
       ? ["No Domicile runs: every comparison with Domicile's went unchecked."]
       : []),
+    ...(rows.some((row) => row.incomplete > 0)
+      ? [
+          "Some runs lack a record the checks here read (steal over the launches, what pages showed, their states, animations, stalls or host warnings): those checks couldn't be made.",
+        ]
+      : []),
     ...(rows.some((row) => row.unattributed > 0)
       ? [
           "Some runs didn't come from a workflow run (no run, attempt or clock source recorded): they can't be told apart from runs made elsewhere.",
@@ -1685,6 +1709,28 @@ const hostWarnings = (rows: readonly Row[]): string[] => {
       ];
 };
 
+/** Each GPU run's processes that drew through virgl (made a 3D context on
+ * the card): what drew on the card beyond the drawers the run checks. */
+const gpuContexts = (rows: readonly Row[]): string[] => {
+  const drew = rows.filter((row) => row.gpuContexts.length > 0);
+  return drew.length === 0
+    ? []
+    : [
+        [
+          "### What drew on the card",
+          "",
+          "Every program that made a 3D context on the host's card in any run (virgl): one missing here drew in software.",
+          "",
+          "| Desktop | Workload | Programs |",
+          "| --- | --- | --- |",
+          ...drew.map(
+            (row) =>
+              `| ${row.desktop} | ${row.workload} | ${row.gpuContexts.join(", ")} |`,
+          ),
+        ].join("\n"),
+      ];
+};
+
 /** Every retry any run made, so none is hidden in a median. */
 const retries = (rows: readonly Row[]): string[] => {
   const made = rows.flatMap((row) =>
@@ -1792,6 +1838,7 @@ export const markdown = (
     `${String(tally.differed)} of ${String(tally.made)} cells compared with Domicile's differ (≠). ${Math.min(...rows.map((row) => row.runs)) < ENOUGH_RUNS ? `With fewer than ${String(ENOUGH_RUNS)} runs, none can be called.` : `Alike desktops' ranges would miss each other in about ${(tally.made * chanceOfGap(Math.min(...rows.map((row) => row.runs)))).toFixed(1)} cells by chance alone at these run counts, before the noise rule: a single ≠ is weak evidence, a pattern across workloads strong.`}`,
     ...harnessCost(rows),
     ...hostWarnings(rows),
+    ...gpuContexts(rows),
     ...retries(rows),
     ...editorExtensions(rows),
     ...editorProcesses(rows),

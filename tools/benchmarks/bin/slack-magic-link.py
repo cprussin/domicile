@@ -26,7 +26,9 @@ LINK = re.compile(r"slack://[^\"'\s<>\\]+")
 def fail(page, message) -> NoReturn:
     os.makedirs(DEBUG, exist_ok=True)
     page.screenshot(path=os.path.join(DEBUG, "page.png"), full_page=True)
-    print(page.inner_text("body")[:2000], file=sys.stderr)
+    # The page's title only, not its text, which on a signed-in page can
+    # name the account: the log is public.
+    print(page.title()[:200], file=sys.stderr)
     # Its query left off, which can hold tokens.
     sys.exit(f"{message} (at {page.url.split('?')[0]})")
 
