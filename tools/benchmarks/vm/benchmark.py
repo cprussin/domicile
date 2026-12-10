@@ -200,6 +200,10 @@ def masked(text):
     # "(T0…)", a cache path): a capital, then 8 or more capitals and digits,
     # as run.sh's `mask` (an all-capitals word too: only readability lost).
     text = re.sub(r"\b[TUCDGWEB][A-Z0-9]{8,}\b", "ID…", text)
+    # JavaScriptCore (Bun's engine) puts the failing expression in an
+    # error's own message: an app's bundled code, which stays private.
+    text = re.sub(r"\(evaluating '.*'\)", "(evaluating …)", text)
+    text = re.sub(r"\(In '.*' is [a-z ]+\)", "(In …)", text)
     return re.sub(re.escape(WORKSPACE), "…", text, flags=re.I)
 
 

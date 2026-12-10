@@ -219,6 +219,18 @@ jobs:
             exit 1
           fi
 
+      # Every run reads crux's GPU sampler: fail now, before holding crux,
+      # pausing its timers and stopping its cameras, if this runner can't
+      # (it gets the sampler's group only when it restarts after a deploy)
+      # or the sampler is old or stalled.
+      - name: Check crux's GPU readings are readable
+        run: |
+          set -euo pipefail
+          if ! nix shell --inputs-from . nixpkgs#python3 -c python3 -I -c 'import json, sys, time; u = json.load(open("/run/gpu-usage/units.json")); sys.exit(0 if time.time() - u["time"] < 30 and "others" in u and "sessionsSmPercentSum" in u["others"] else 1)'; then
+            echo "crux's /run/gpu-usage/units.json isn't readable, fresh and current: deploy cprussin/dotfiles to crux, then restart github-runner-domicile.service, github-runner-domicile-two.service and github-runner-domicile-light.service" >&2
+            exit 1
+          fi
+
       # Every `hold` job running, so no other job is on crux: one that was
       # running when this started has ended. Bounded, so a runner that never
       # frees fails the night rather than eating its rounds.

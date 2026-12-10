@@ -41,7 +41,9 @@ trap 'rm -rf "$links" "$machines"' EXIT
 # made of letters, digits and dashes) and the display name in a Slack
 # window's title ("<channel> - <name> - Slack") masked, and anything shaped
 # like a Slack team, user or channel ID (a capital and 8 or more capitals or
-# digits: an all-capitals word too, which costs only readability).
+# digits: an all-capitals word too, which costs only readability), and the
+# failing expression JavaScriptCore (Bun's engine) quotes in an error's
+# message: an app's bundled code.
 mask() {
   local workspace=${BENCH_SLACK_WORKSPACE:-}
   [[ "$workspace" =~ ^[A-Za-z0-9-]+$ ]] || workspace='\x00'
@@ -51,6 +53,8 @@ mask() {
     -e 's, - [^"\n]* - Slack, - … - Slack,g' \
     -e "s/xox[a-z]-[^[:space:]\"']+/xox…/g" \
     -e 's/\b[TUCDGWEB][A-Z0-9]{8,}\b/ID…/g' \
+    -e "s/\\(evaluating '.*'\\)/(evaluating …)/g" \
+    -e "s/\\(In '.*' is [a-z ]+\\)/(In …)/g" \
     -e "s/$workspace/…/Ig"
 }
 

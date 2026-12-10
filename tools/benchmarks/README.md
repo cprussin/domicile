@@ -616,7 +616,8 @@ still differs, and which way it leans:
   ended (canceled midway too): its `publish` job makes the release, so
   publishing is never a choice made after seeing the numbers, and a night
   is never re-run to get other numbers. No measured value is in any public log
-  before then: on crux a run's log and results go only to its files, not
+  before every measurement has ended (the `summary` job, which prints the
+  tables, runs only after the `crux` job): on crux a run's log and results go only to its files, not
   to the job's live log, which shows only when each round starts and, for a run that failed (which never counts), the end of its
   log. crux's owner can read those files on the machine as the night runs.
   And no night can quietly go missing, even force-canceled (which skips
@@ -914,7 +915,8 @@ running (a deploy or a hand started it again) isn't published. So a stray
 job can't keep the cameras off, crux stops them for at most 24 hours and
 not within 20 hours of their last start or of a boot: a night dispatched
 in that time waits for them, an hour, and fails (stop Frigate by hand to
-run it). The heartbeat holds its night's run id, so each `hold` job
+run it, and start it again by hand after: crux starts only what it
+stopped). The heartbeat holds its night's run id, so each `hold` job
 lets go when its own night ends, and the night's last step marks it ended;
 a night queued behind another waits two minutes past that before its own
 first beat, so crux's camera and timer checks see the first one end. The rest
