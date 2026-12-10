@@ -130,10 +130,17 @@ export const labelsNetwork = (file: string, label: string): boolean => {
   }
   const built = directory.indexOf("$");
   const known = built === -1 ? directory : directory.slice(0, built);
-  if (/\.gni$/u.test(file) && !known.startsWith("//")) {
-    // A template's relative label resolves against whichever build file
-    // invokes it, so it counts if it climbs, or if it could reach a network
-    // directory from some directory (`"sync"`, `"browser/net:x"`).
+  if (known.startsWith("/") && !known.startsWith("//")) {
+    // A path on the build host's disk, which can name the checkout's own
+    // network code by where it is.
+    return true;
+  }
+  if (posix.basename(file) !== "BUILD.gn" && !known.startsWith("//")) {
+    // Any GN file but a BUILD.gn is read by `import()`, whatever its name
+    // (a template's `.gni`, a `.gn`, an args file), and its relative labels
+    // resolve against whichever build file imports or invokes it. So one
+    // counts if it climbs, or if it could reach a network directory from
+    // some directory (`"sync"`, `"browser/net:x"`).
     const segments = known
       .split("/")
       .filter((part) => part !== "." && part !== "");

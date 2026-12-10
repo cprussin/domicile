@@ -877,16 +877,62 @@ export const gnUses = (path: string, text: string): Use[] => [
 ];
 
 /**
+ * GN functions that make a string or list from pieces, so a label they make
+ * is spelled whole nowhere in the file.
+ */
+const GN_BUILDERS =
+  /(?<![\w$])(?:string_replace|string_join|string_split|process_file_template)\s*\(/gu;
+
+/** How many top-level commas the call whose `(` is at `open` in GN `code` has. */
+const gnCommas = (code: string, open: number): number => {
+  let depth = 0;
+  let commas = 0;
+  for (let at = open; at < code.length; at++) {
+    const char = code[at];
+    if (char === '"') {
+      // A string: skip it, escapes and all.
+      const string = /"(?:[^"\\\n]|\\.)*"?/uy;
+      string.lastIndex = at;
+      at += (string.exec(code)?.[0].length ?? 1) - 1;
+    } else if (char === "(" || char === "[" || char === "{") {
+      depth++;
+    } else if (char === ")" || char === "]" || char === "}") {
+      depth--;
+      if (depth === 0) {
+        break;
+      }
+    } else if (char === "," && depth === 1) {
+      commas++;
+    }
+  }
+  return commas;
+};
+
+/**
  * A GN file's dependencies on network code: each string, outside comments,
  * that names a label or file in it (`"//net"`, or `"../net"` beside
- * `chrome/browser/x`), however it is spelled (see `labelsNetwork`).
+ * `chrome/browser/x`), however it is spelled (see `labelsNetwork`). A string
+ * joined to another with `+`, one a builder function makes, and a
+ * `rebase_path` that names the directory its input is relative to each
+ * count, since the label they make is in no one string.
  */
-const gnNetworkUses = (path: string, text: string): Use[] =>
-  [...gnCode(text).matchAll(/"((?:[^"\\\n]|\\.)*)"/gu)].flatMap(
-    (match): Use[] => {
-      const label = match[1] ?? "";
-      return label !== "" && labelsNetwork(path, label)
+const gnNetworkUses = (path: string, text: string): Use[] => {
+  const code = gnCode(text);
+  return [
+    ...[
+      ...code.matchAll(/(\+\s*)?"((?:[^"\\\n]|\\.)*)"(?=(\s*\+(?!=))?)/gu),
+    ].flatMap((match): Use[] => {
+      const label = match[2] ?? "";
+      const joined = match[1] !== undefined || match[3] !== undefined;
+      return joined || (label !== "" && labelsNetwork(path, label))
         ? [{ at: match.index, key: "network" }]
         : [];
-    },
-  );
+    }),
+    ...[...code.matchAll(GN_BUILDERS)].map(
+      (match): Use => ({ at: match.index, key: "network" }),
+    ),
+    ...[...code.matchAll(/(?<![\w$])rebase_path\s*\(/gu)]
+      .filter((match) => gnCommas(code, match.index + match[0].length - 1) >= 2)
+      .map((match): Use => ({ at: match.index, key: "network" })),
+  ].sort((one, other) => one.at - other.at);
+};

@@ -305,6 +305,46 @@ describe(gnUses, () => {
     ).toEqual(["network", "network", "network", "network"]);
   });
 
+  it("reads any imported file's relative labels as from any importer", () => {
+    for (const file of [
+      "platform/core/engine/src/chrome/browser/domicile/extra.gn",
+      "platform/core/engine/src/build/args/extra",
+    ]) {
+      expect(
+        shown(
+          gnUses(file, 'extra_deps = [ "../../sync/service", "x.cc" ]'),
+        ).filter((use) => use === "network"),
+      ).toEqual(["network"]);
+    }
+  });
+
+  it("reads a label built from pieces, or a host path", () => {
+    const file = "platform/core/engine/src/chrome/browser/domicile/BUILD.gn";
+    for (const line of [
+      'deps = [ "//n" + "et" ]',
+      'deps = [ x + "et" ]',
+      'deps = [ "//components/sy" +\n  # a comment\n  "nc/service" ]',
+      'deps = [ string_replace("//nXt", "X", "e") ]',
+      'deps = string_split("//net", ",")',
+      'deps = [ rebase_path("sync/service", ".", "//components") ]',
+      'sources = [ "/build/src/net/base/x.cc" ]',
+    ]) {
+      expect(shown(gnUses(file, line))).toContain("network");
+    }
+    expect(
+      shown(
+        gnUses(
+          file,
+          [
+            'sources += [ "x.cc" ]',
+            'args = [ rebase_path("x.py", root_build_dir) ] + [ "--y" ]',
+            'outputs = [ "$target_gen_dir/x.h" ]',
+          ].join("\n"),
+        ),
+      ).filter((use) => use === "network"),
+    ).toEqual([]);
+  });
+
   it("reads a relative, toolchain or climbing label into network code", () => {
     expect(
       shown(
