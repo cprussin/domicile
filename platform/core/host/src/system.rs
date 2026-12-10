@@ -259,9 +259,38 @@ pub type PowerDisplays =
 /// went. Blocks until it is kept, the dialog included.
 pub type Screenshot = Arc<dyn Fn(Option<PathBuf>) -> Result<Kept, SystemError> + Send + Sync>;
 
-/// Records what the user picks until they stop it, and returns the file.
-/// Blocks until then, the picker included.
-pub type ScreenRecord = Arc<dyn Fn() -> Result<PathBuf, SystemError> + Send + Sync>;
+/// Records what the user picks, or the monitor named if one is, until they
+/// stop it or it has recorded its time, and returns the file. Blocks until
+/// then, the picker included.
+pub type ScreenRecord =
+    Arc<dyn Fn(Option<NamedMonitor>) -> Result<PathBuf, SystemError> + Send + Sync>;
+
+/// A monitor [`SystemRequest::ScreenRecord`] records with no picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedMonitor {
+    /// Its `wl_output` name.
+    pub monitor: String,
+    /// Whether its sound is recorded too.
+    pub sound: bool,
+    /// How long it records before it stops itself, pauses left out. `None`
+    /// records until it is stopped.
+    pub at_most: Option<Duration>,
+}
+
+impl NamedMonitor {
+    /// The monitor a [`SystemRequest::ScreenRecord`] names, if it names one.
+    pub fn asked(
+        monitor: Option<String>,
+        silent: bool,
+        seconds: Option<u32>,
+    ) -> Option<NamedMonitor> {
+        Some(NamedMonitor {
+            monitor: monitor?,
+            sound: !silent,
+            at_most: seconds.map(|seconds| Duration::from_secs(seconds.into())),
+        })
+    }
+}
 
 /// Draws a window as it last drew itself, as a `data:` URL of a PNG. Blocks
 /// until it is drawn.
@@ -403,7 +432,7 @@ pub fn reach(request: &SystemRequest) -> Reach {
         | SystemRequest::CreateDir { .. }
         | SystemRequest::Stdin { .. }
         | SystemRequest::Screenshot { .. }
-        | SystemRequest::ScreenRecord
+        | SystemRequest::ScreenRecord { .. }
         | SystemRequest::PreviewWindow { .. }
         | SystemRequest::SendShell { .. }
         | SystemRequest::CompleteShell { .. }
@@ -440,7 +469,7 @@ pub fn locked_out(id: u32, request: &SystemRequest) -> Option<HostMessage> {
         | SystemRequest::DbusCall { .. }
         | SystemRequest::DbusMatch { .. }
         | SystemRequest::Screenshot { .. }
-        | SystemRequest::ScreenRecord
+        | SystemRequest::ScreenRecord { .. }
         | SystemRequest::PreviewWindow { .. }
         | SystemRequest::ShellCommands { .. }
         | SystemRequest::AnswerShellCommand { .. }
@@ -511,7 +540,7 @@ pub fn refused_to_an_app(id: u32, request: &SystemRequest) -> Option<HostMessage
         | SystemRequest::Icons { .. }
         | SystemRequest::DeskTerminal
         | SystemRequest::Screenshot { .. }
-        | SystemRequest::ScreenRecord
+        | SystemRequest::ScreenRecord { .. }
         | SystemRequest::PreviewWindow { .. }
         | SystemRequest::ShellCommands { .. }
         | SystemRequest::AnswerShellCommand { .. }
@@ -618,7 +647,10 @@ impl System {
     /// This system, recording the screen through `screen_record`.
     pub fn recording_with(
         mut self,
-        screen_record: impl Fn() -> Result<PathBuf, SystemError> + Send + Sync + 'static,
+        screen_record: impl Fn(Option<NamedMonitor>) -> Result<PathBuf, SystemError>
+            + Send
+            + Sync
+            + 'static,
     ) -> System {
         self.screen_record = Some(Arc::new(screen_record));
         self
@@ -1111,15 +1143,20 @@ impl System {
                     })
                 })
             }
-            SystemRequest::ScreenRecord => {
+            SystemRequest::ScreenRecord {
+                monitor,
+                silent,
+                seconds,
+            } => {
                 let screen_record = self.screen_record.clone();
+                let named = NamedMonitor::asked(monitor, silent, seconds);
                 self.on_a_thread(id, move |_| -> Result<SystemReply, SystemError> {
                     let screen_record = screen_record.ok_or_else(|| SystemError {
                         kind: SystemErrorKind::Other,
                         message: "this desktop records no screens".into(),
                     })?;
                     Ok(SystemReply::Saved {
-                        path: screen_record()?.display().to_string(),
+                        path: screen_record(named)?.display().to_string(),
                     })
                 })
             }

@@ -1296,7 +1296,30 @@ fn a_screen_recording_is_answered_with_where_it_was_saved() {
         chrome(r#"{"type":"system_request","id":12,"request":{"call":"screen_record"}}"#),
         ChromeMessage::SystemRequest {
             id: 12,
-            request: SystemRequest::ScreenRecord,
+            request: SystemRequest::ScreenRecord {
+                monitor: None,
+                silent: false,
+                seconds: None,
+            },
+        }
+    );
+}
+
+/// `domicile screen-record --display DP-1 --no-sound --seconds 30` names
+/// the monitor, leaves its sound out and bounds the recording.
+#[test]
+fn a_screen_recording_can_name_a_monitor_without_sound_for_a_time() {
+    assert_eq!(
+        chrome(
+            r#"{"type":"system_request","id":12,"request":{"call":"screen_record","monitor":"DP-1","silent":true,"seconds":30}}"#
+        ),
+        ChromeMessage::SystemRequest {
+            id: 12,
+            request: SystemRequest::ScreenRecord {
+                monitor: Some("DP-1".into()),
+                silent: true,
+                seconds: Some(30),
+            },
         }
     );
 }

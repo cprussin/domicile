@@ -9420,12 +9420,32 @@
           ]
         },
         {
-          "description": "Record what the user picks in the shell's [`PortalKind::ScreenCast`]\npicker, asked by [`SHELL_APP_ID`], to a WebM in the videos directory.\nListed as a [`CapturingKind::Recording`] while it runs. Answered with\n[`SystemReply::Saved`] once the user stops it, or\n[`SystemErrorKind::Canceled`] when the picker is dismissed or the\nrecording discarded. `domicile screen-record` sends this.",
+          "description": "Record what the user picks in the shell's [`PortalKind::ScreenCast`]\npicker, asked by [`SHELL_APP_ID`], to a WebM in the videos directory.\nListed as a [`CapturingKind::Recording`] while it runs. Answered with\n[`SystemReply::Saved`] once the user stops it, or\n[`SystemErrorKind::Canceled`] when the picker is dismissed or the\nrecording discarded. `domicile screen-record` sends this.\n\nWith `monitor`, the `wl_output` named so is recorded with no picker,\nand a name no monitor has fails at once. `silent` leaves its sound\nout, and `seconds` stops the recording once it has recorded that\nlong, pauses left out. Without `monitor`, `silent` and `seconds` are\nignored and the picker chooses as before.",
           "type": "object",
           "properties": {
             "call": {
               "type": "string",
               "const": "screen_record"
+            },
+            "monitor": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "seconds": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0,
+              "default": null
+            },
+            "silent": {
+              "type": "boolean",
+              "default": false
             }
           },
           "required": [

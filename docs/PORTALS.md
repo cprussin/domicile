@@ -550,7 +550,10 @@ screen-record`, the Screen Record launcher entry and the SDK's
   out of the file when asked, and stops itself once it has recorded a set
   time, pauses left out. It records no microphone. A name no monitor has fails
   before anything is cast. It is listed and controlled as any recording is.
-  No command or system call asks for it yet.
+  The `screen_record` system call asks for it with `monitor`, and leaves the
+  sound out with `silent: true` and stops after `seconds`. Without `monitor`
+  the picker chooses, and `silent` and `seconds` are ignored.
+  `domicile screen-record` cannot name one yet.
 - **The toolbar is left out of the recording.** `<PortalDialogs />` draws a
   floating toolbar for it: the time, pause or resume, stop and discard. It
   calls the SDK's `hideFromCaptures`, which makes it an Element Capture

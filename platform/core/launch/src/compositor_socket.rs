@@ -89,7 +89,15 @@ pub fn screenshot(
 /// user stops the recording, however long that takes. `None` when the user
 /// dismissed the picker or discarded the recording.
 pub fn screen_record(socket: &Path) -> Result<Option<PathBuf>, CompositorError> {
-    let answer = called(socket, SystemRequest::ScreenRecord, None)?;
+    let answer = called(
+        socket,
+        SystemRequest::ScreenRecord {
+            monitor: None,
+            silent: false,
+            seconds: None,
+        },
+        None,
+    )?;
     match answer.reply {
         SystemReply::Saved { path } => Ok(Some(PathBuf::from(path))),
         SystemReply::Failed {

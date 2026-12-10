@@ -919,6 +919,18 @@ export const systemRequestSchema = z.union([
   }),
   z.object({
     call: z.literal("screen_record"),
+    monitor: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    seconds: z
+      .number()
+      .int()
+      .min(0)
+      .max(4_294_967_295)
+      .nullish()
+      .transform((value) => value ?? undefined),
+    silent: z.boolean().prefault(false),
   }),
   z.object({
     call: z.literal("preview_window"),

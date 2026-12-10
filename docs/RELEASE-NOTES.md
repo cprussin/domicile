@@ -24,6 +24,7 @@ Each agent gets its own pointer, keyboard and clipboard, in native and browser w
 
 ### Also new
 
+- The `screen_record` system call records a monitor named by its `wl_output` name with no picker: `monitor`, with `silent: true` to leave its sound out and `seconds` to stop once it has recorded that long. A name no monitor has fails at once. Without `monitor` the picker chooses, as before. [Portals](PORTALS.md#screen-recording)
 - The shell's own screen recording records a microphone: `PortalAnswer.ScreenCast(sources, microphone)` (`microphone` on the wire, its PipeWire `node` or none for the default, and `own_track`), mixed into the sound or as a second Opus track. An application's cast refuses one. `<PortalDialogs microphones>` and `PortalDialogProps.microphones` list what the dialog offers; manganese passes the sound panel's inputs. [Portals](PORTALS.md#screen-recording)
 - The engine reads `--use-mobile-user-agent` on Linux, as Chromium does on Android: sites see "Mobile" in the User-Agent and `Sec-CH-UA-Mobile: ?1`, so a Linux phone gets their mobile pages. The platform they see stays Linux.
 - The engine is built with Widevine, so Spotify, Netflix and other DRM-protected media play: the component updater fetches Google's CDM into the profile, as Chrome's does. The CDM is not part of the engine.

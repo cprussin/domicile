@@ -305,7 +305,7 @@ fn read_chrome_messages(
     })
     .recording_with({
         let portals = hub.portals.clone();
-        move || portals.screen_record()
+        move |named| portals.screen_record(named)
     })
     .letting_agents_in(HubAgents { hub: hub.clone() })
     .previewing_with({

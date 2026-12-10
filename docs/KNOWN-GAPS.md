@@ -99,8 +99,9 @@ the detail, when there is one. Remove a gap when it's fixed.
   runs a user manager, an unclean exit leaves stale environment variables,
   and a nested desktop doesn't register.
 - **`domicile screen-record` always asks.** It cannot name a monitor, leave
-  the sound out or stop after a set time. The recording itself can
-  (`of_a_monitor`); no system call asks for it yet.
+  the sound out or stop after a set time. The `screen_record` system call can
+  (`monitor`, `silent`, `seconds`); the command and the SDK's
+  `capture.screenRecord()` don't pass them yet.
   [PORTALS.md](/docs/PORTALS.md#screen-recording).
 
 ## Shell reload

@@ -2831,7 +2831,20 @@ pub enum SystemRequest {
     /// [`SystemReply::Saved`] once the user stops it, or
     /// [`SystemErrorKind::Canceled`] when the picker is dismissed or the
     /// recording discarded. `domicile screen-record` sends this.
-    ScreenRecord,
+    ///
+    /// With `monitor`, the `wl_output` named so is recorded with no picker,
+    /// and a name no monitor has fails at once. `silent` leaves its sound
+    /// out, and `seconds` stops the recording once it has recorded that
+    /// long, pauses left out. Without `monitor`, `silent` and `seconds` are
+    /// ignored and the picker chooses as before.
+    ScreenRecord {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        monitor: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        silent: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seconds: Option<u32>,
+    },
     /// Draw `window` as it last drew itself, for a picker to preview one it
     /// cannot see on the frozen desk. Answered with [`SystemReply::Preview`].
     PreviewWindow { window: PreviewedWindow },

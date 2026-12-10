@@ -703,7 +703,9 @@ mod screenshots {
 /// Screen recordings, run by whatever the compositor hands the system.
 mod screen_recordings {
     use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
 
+    use domicile_host::system::NamedMonitor;
     use domicile_protocol::SystemError;
 
     use super::*;
@@ -713,9 +715,9 @@ mod screen_recordings {
         let home = tempfile::tempdir().unwrap();
         let (system, heard) = system_in(home.path());
         let system =
-            system.recording_with(|| Ok(PathBuf::from("/videos/Screen recordings/a.webm")));
+            system.recording_with(|_| Ok(PathBuf::from("/videos/Screen recordings/a.webm")));
 
-        system.handle(1, SystemRequest::ScreenRecord);
+        system.handle(1, picked());
 
         assert_eq!(
             reply(&heard, 1),
@@ -729,14 +731,14 @@ mod screen_recordings {
     fn a_recording_the_user_called_off_says_so() {
         let home = tempfile::tempdir().unwrap();
         let (system, heard) = system_in(home.path());
-        let system = system.recording_with(|| {
+        let system = system.recording_with(|_| {
             Err(SystemError {
                 kind: SystemErrorKind::Canceled,
                 message: "discarded".into(),
             })
         });
 
-        system.handle(1, SystemRequest::ScreenRecord);
+        system.handle(1, picked());
 
         assert_eq!(failure(reply(&heard, 1)), SystemErrorKind::Canceled);
     }
@@ -746,9 +748,51 @@ mod screen_recordings {
         let home = tempfile::tempdir().unwrap();
         let (system, heard) = system_in(home.path());
 
-        system.handle(1, SystemRequest::ScreenRecord);
+        system.handle(1, picked());
 
         assert_eq!(failure(reply(&heard, 1)), SystemErrorKind::Other);
+    }
+
+    #[test]
+    fn a_named_monitor_reaches_the_recorder_with_its_sound_and_time() {
+        let home = tempfile::tempdir().unwrap();
+        let (system, heard) = system_in(home.path());
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let system = system.recording_with({
+            let asked = Arc::clone(&asked);
+            move |named| {
+                asked.lock().unwrap().push(named);
+                Ok(PathBuf::from("/videos/Screen recordings/a.webm"))
+            }
+        });
+
+        system.handle(
+            1,
+            SystemRequest::ScreenRecord {
+                monitor: Some("DP-1".into()),
+                silent: true,
+                seconds: Some(30),
+            },
+        );
+
+        reply(&heard, 1);
+        assert_eq!(
+            *asked.lock().unwrap(),
+            [Some(NamedMonitor {
+                monitor: "DP-1".into(),
+                sound: false,
+                at_most: Some(Duration::from_secs(30)),
+            })]
+        );
+    }
+
+    /// A recording of what the picker chooses.
+    fn picked() -> SystemRequest {
+        SystemRequest::ScreenRecord {
+            monitor: None,
+            silent: false,
+            seconds: None,
+        }
     }
 }
 
@@ -2282,7 +2326,11 @@ mod locked {
         for starts in [
             spawn(&["true"]),
             SystemRequest::Screenshot { file: None },
-            SystemRequest::ScreenRecord,
+            SystemRequest::ScreenRecord {
+                monitor: None,
+                silent: false,
+                seconds: None,
+            },
             SystemRequest::PreviewWindow {
                 window: PreviewedWindow::App { id: "app-1".into() },
             },
@@ -2351,7 +2399,11 @@ mod apps {
     fn an_app_may_not_reach_the_desktop() {
         for refused in [
             SystemRequest::Screenshot { file: None },
-            SystemRequest::ScreenRecord,
+            SystemRequest::ScreenRecord {
+                monitor: None,
+                silent: false,
+                seconds: None,
+            },
             SystemRequest::PreviewWindow {
                 window: PreviewedWindow::App { id: "app-1".into() },
             },
