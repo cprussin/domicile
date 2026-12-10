@@ -47,6 +47,15 @@ describe("newTabPage", () => {
     ).toStrictEqual(Err('"example.com" is not an address'));
   });
 
+  it.each([" https://example.com/ ", "https://example.com/\n"])(
+    "refuses an address with spaces around it",
+    (address) => {
+      expect(newTabPage({ address, opens: "address" })).toStrictEqual(
+        Err(`${JSON.stringify(address)} has spaces around it`),
+      );
+    },
+  );
+
   it("refuses an address with another scheme", () => {
     expect(
       newTabPage({ address: "javascript:alert(1)", opens: "address" }),

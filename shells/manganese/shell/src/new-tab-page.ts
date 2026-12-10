@@ -47,9 +47,14 @@ export const newTabPage = ({
 
 /**
  * `address`, or why "+" cannot open it: it must be a URL with one of
- * `SCHEMES`.
+ * `SCHEMES`, with no spaces around it. `URL` drops those before it parses,
+ * so an address with them would pass the check yet reach the engine as
+ * typed.
  */
 const checkedAddress = (address: string): Result<string, string> => {
+  if (address.trim() !== address) {
+    return Err(`${JSON.stringify(address)} has spaces around it`);
+  }
   const url = URL.parse(address);
   if (url === null) {
     return Err(`${JSON.stringify(address)} is not an address`);
