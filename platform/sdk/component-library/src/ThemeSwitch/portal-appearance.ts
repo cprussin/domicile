@@ -1,7 +1,8 @@
 // An app module's page follows the config's accent, contrast and motion, read
-// from the Settings portal over D-Bus as any application reads them: an app
-// hears no desktop events. A shell calls `applyAppearance` with
-// `domicile.appearance` instead. See docs/BUILD-AN-APP.md.
+// over D-Bus from the compositor's Settings portal backend, which serves the
+// keys GTK, Qt and Electron read through the portal: an app hears no desktop
+// events. A shell calls `applyAppearance` with `domicile.appearance` instead.
+// See docs/BUILD-AN-APP.md.
 
 import type { Logger } from "@domicile-desktop/sdk/logger";
 import { logger } from "@domicile-desktop/sdk/logger";
@@ -20,7 +21,7 @@ export const followPortalAppearance = (
   domicile: PortalAppearanceDesktop,
   root: HTMLElement = document.documentElement,
   watch: typeof watchPortalAppearance = watchPortalAppearance,
-  log: Logger = logger("appearance"),
+  log: Logger = logger("portals"),
 ): (() => void) =>
   watch(domicile, (read) => {
     read.match({

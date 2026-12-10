@@ -42,7 +42,7 @@ const watched = () => {
       listeners.push(listener);
       return () => undefined;
     },
-    logger("appearance", {
+    logger("portals", {
       debug: () => undefined,
       error: (...said: unknown[]) => {
         errors.push(said);

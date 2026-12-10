@@ -97,8 +97,9 @@ export const main = async (root, domicile) => {
 - `followPortalAppearance(domicile)` from
   `@domicile-desktop/sdk-component-library/portal-appearance` applies the
   desktop's accent color, contrast and reduced motion to the page, and follows
-  a config reload. It reads them from the Settings portal over `dbus`, as a
-  native program does. Without the component library,
+  a config reload. It reads them over `dbus` from the compositor's Settings
+  portal backend, which serves the same keys GTK, Qt and Electron read
+  through the portal. Without the component library,
   `watchPortalAppearance` in `@domicile-desktop/sdk/portal-appearance` reads
   them.
 

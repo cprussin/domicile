@@ -1,9 +1,9 @@
 // The config's `theme.accent_color`, `contrast` and `reduced_motion`, read
-// from the compositor's Settings portal backend as any application reads
-// them: `org.freedesktop.appearance`'s `accent-color`, `contrast` and
-// `reduced-motion`. An app module hears no desktop events, so it follows the
-// appearance here. A shell has `domicile.appearance`. See
-// docs/SHELL-DESKTOP-EVENTS.md.
+// from the compositor's Settings portal backend:
+// `org.freedesktop.appearance`'s `accent-color`, `contrast` and
+// `reduced-motion`, the keys GTK, Qt and Electron read through the portal.
+// An app module hears no desktop events, so it follows the appearance here.
+// A shell has `domicile.appearance`. See docs/SHELL-DESKTOP-EVENTS.md.
 
 import type { Result } from "@cprussin/option-result";
 import { None, Some } from "@cprussin/option-result";
