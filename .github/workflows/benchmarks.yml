@@ -37,6 +37,7 @@ concurrency:
 
 jobs:
   github:
+    needs: [announce]
     if: inputs.host == 'github'
     runs-on: ubuntu-latest
     # The Slack bench account's cookie lives in the main-only environment,
@@ -113,8 +114,13 @@ jobs:
   # A signed record that a crux night began, in Sigstore's public log before
   # any number exists: a night that is later canceled, or whose run is
   # deleted, still leaves it, so a night can't quietly go missing.
+  #
+  # Every dispatch, either host, also signs a subject anyone can recompute
+  # from the run number alone (`run-<n>.txt`: "cprussin/domicile benchmarks
+  # run <n>"), so each run number's entry can be looked up by its digest:
+  # a run number with an entry but no crux release, when its record says
+  # crux, is a night that went missing.
   announce:
-    if: inputs.host == 'crux'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -127,17 +133,22 @@ jobs:
           jq -n --arg desktops "$DESKTOPS" --arg runs "$RUNS" \
             '{workflowRun: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, runNumber: env.GITHUB_RUN_NUMBER, commit: env.GITHUB_SHA, ref: env.GITHUB_REF, desktops: $desktops, runs: $runs}' \
             >"night-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT.json"
+          printf 'cprussin/domicile benchmarks run %s\n' "$GITHUB_RUN_NUMBER" >"run-$GITHUB_RUN_NUMBER.txt"
         env:
           DESKTOPS: ${{ inputs.desktops }}
           RUNS: ${{ inputs.runs }}
       - uses: actions/attest-build-provenance@v3
         with:
-          subject-path: night-*.json
+          subject-path: |
+            night-*.json
+            run-*.txt
       - uses: actions/upload-artifact@v7
         with:
           name: night-started
           retention-days: 90
-          path: night-*.json
+          path: |
+            night-*.json
+            run-*.txt
 
   crux:
     needs: [announce]
@@ -215,11 +226,12 @@ jobs:
       - name: Wait for crux's timed jobs and pool work to end
         timeout-minutes: 60
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           while :; do
             busy=$(
               ls -d /sys/fs/cgroup/system.slice/{borgbackup-job-*,zfs-scrub*,zpool-trim*,zfs-snapshot-*,nix-gc,bootstrap-chromium-tree,domicile-sandbox-gc,fwupd-refresh,systemd-tmpfiles-clean,logrotate}.service 2>/dev/null | wc -l
-              /run/current-system/sw/bin/zpool status -t | grep -cE '(scrub|resilver) in progress|% trimmed, started at|\(trimming\)'
+              # grep -c says 0 and fails when nothing matches: the usual case.
+              /run/current-system/sw/bin/zpool status -t | grep -cE '(scrub|resilver) in progress|% trimmed, started at|\(trimming\)' || true
             )
             total=0
             for count in $busy; do total=$((total + count)); done
@@ -253,6 +265,20 @@ jobs:
           mapfile -t listed < <(nix shell --inputs-from . nixpkgs#jq -c jq -r '.[]' <<<"$DESKTOPS"; echo "exit $?")
           [ "${listed[-1]}" = "exit 0" ] && [ "${#listed[@]}" -gt 1 ] || { echo "desktops is not a list of desktops: $DESKTOPS" >&2; exit 1; }
           unset 'listed[-1]'
+          # In one fixed order, whatever order they were asked in: the
+          # Williams rounds below depend on it, so it isn't the
+          # dispatcher's choice. Desktops outside the list keep theirs, last.
+          canonical=(console domicile sway hyprland gnome plasma)
+          ordered=()
+          for desktop in "${canonical[@]}"; do
+            for asked in "${listed[@]}"; do
+              [ "$asked" != "$desktop" ] || ordered+=("$desktop")
+            done
+          done
+          for asked in "${listed[@]}"; do
+            [[ " ${canonical[*]} " == *" $asked "* ]] || ordered+=("$asked")
+          done
+          listed=("${ordered[@]}")
           for desktop in "${listed[@]}"; do
             [[ "$desktop" =~ ^[a-z0-9-]+$ ]] || { echo "not a desktop: $desktop" >&2; exit 1; }
             # Each once: a second boot of one desktop would overwrite the
@@ -290,7 +316,9 @@ jobs:
           for run in $(seq "$RUNS"); do
             for offset in $(seq 0 $((count - 1))); do
               desktop=${desktops[$(((base[offset] + run - 1) % count))]}
-              echo "=== round $run, place $((offset + 1)) of $count: $desktop"
+              # Not the desktop's name: with GitHub's timestamps, each
+              # desktop's run lengths would show before the night is out.
+              echo "=== round $run, place $((offset + 1)) of $count"
               if ! nix run .#benchmarks.run -- "$desktop" "./driver-$desktop" "results/$desktop" "$RUNS" "$run"; then
                 failed+=("$desktop run $run")
               fi
@@ -366,7 +394,7 @@ jobs:
               elif [ -n "$seen" ]; then
                 exit 0
               else
-                # A few tries: one failed call shouldn't free crux.
+                # A few tries: one failed call must not free crux.
                 for try in 1 2 3 4 5; do
                   if status=$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status"); then break; fi
                   [ "$try" != 5 ] || exit 1
@@ -411,7 +439,7 @@ jobs:
               elif [ -n "$seen" ]; then
                 exit 0
               else
-                # A few tries: one failed call shouldn't free crux.
+                # A few tries: one failed call must not free crux.
                 for try in 1 2 3 4 5; do
                   if status=$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status"); then break; fi
                   [ "$try" != 5 ] || exit 1
@@ -456,7 +484,7 @@ jobs:
               elif [ -n "$seen" ]; then
                 exit 0
               else
-                # A few tries: one failed call shouldn't free crux.
+                # A few tries: one failed call must not free crux.
                 for try in 1 2 3 4 5; do
                   if status=$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status"); then break; fi
                   [ "$try" != 5 ] || exit 1
@@ -501,7 +529,7 @@ jobs:
               elif [ -n "$seen" ]; then
                 exit 0
               else
-                # A few tries: one failed call shouldn't free crux.
+                # A few tries: one failed call must not free crux.
                 for try in 1 2 3 4 5; do
                   if status=$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status"); then break; fi
                   [ "$try" != 5 ] || exit 1
@@ -591,7 +619,7 @@ jobs:
       - name: Release the night
         run: |
           set -euo pipefail
-          crux=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" --jq '.jobs[] | select(.name == "crux") | .conclusion')
+          crux=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" --jq '.jobs[] | select(.name == "crux") | .conclusion' || echo unknown)
           verdict=$(jq -r 'if .publishable then "publishable" else "not publishable: " + (.reasons | join(" ")) end' results/benchmark-summary/summary.json 2>/dev/null || echo "no summary: the night didn't finish")
           printf 'Crux benchmark night, workflow run %s attempt %s (%s), commit %s.\n\nOutcome: crux job %s; %s\n\nVerify each file with `gh attestation verify` (see tools/benchmarks/README.md).\n' \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "${crux:-unknown}" "$verdict" >notes.md
@@ -600,7 +628,18 @@ jobs:
             (cd results && zip -qr ../results.zip .)
             files=(results.zip)
           fi
-          gh release create "benchmarks-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Benchmarks $(date -u +%F), run $GITHUB_RUN_NUMBER" --notes-file notes.md --prerelease --latest=false
+          # A few tries, backing off: one failed call shouldn't lose the release.
+          for try in 1 2 3 4 5; do
+            if gh release create "benchmarks-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Benchmarks $(date -u +%F), run $GITHUB_RUN_NUMBER" --notes-file notes.md --prerelease --latest=false; then
+              exit 0
+            fi
+            # A try that made the release before failing counts.
+            if gh release view "benchmarks-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep $((try * 60))
+          done
+          exit 1
         env:
           GH_TOKEN: ${{ github.token }}

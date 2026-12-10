@@ -91,7 +91,10 @@ for workload in "${workloads[@]}"; do
     # Where the VM script writes the one-time link it fetches, so the link
     # stays out of the log.
     link="$links/slack-link"
-    echo "=== $name"
+    # On crux not by name: see `live` below.
+    if [ -z "${BENCH_RENDER_NODE:-}" ]; then
+      echo "=== $name"
+    fi
     mkdir -p "$out/$name"
     # A result left from an earlier try must never stand in for this one.
     rm -f "$out/$name.run.json"

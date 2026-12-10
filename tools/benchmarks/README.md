@@ -591,20 +591,25 @@ still differs, and which way it leans:
   published by the workflow itself, whatever it shows and however it
   ended (canceled midway too): its `publish` job makes the release, so
   publishing is never a choice made after seeing the numbers, and a night
-  is never re-run to get other numbers. No number is in any public log
+  is never re-run to get other numbers. No measured value is in any public log
   before then: on crux a run's log and results go only to its files, not
-  to the job's live log, which shows only each run's name and, for a run
-  that failed (which never counts), the end of its log. crux's owner can
-  read those files on the machine as the night runs; a night canceled
-  after a look would show as an announcement with no release. And no night can quietly go missing, even force-canceled (which
-  skips the release) or with its workflow run deleted: before any
-  measurement, the `announce` job signs a record of the night (its run,
-  attempt, run number, commit and what it was asked for,
-  `night-<run number>-<attempt>.json`) into Sigstore's append-only public
-  log, which nothing in GitHub can remove. Every crux night from main has
-  that entry and a release; an entry with no release is a night that was
-  withheld. (Run numbers alone wouldn't show it: GitHub-host dispatches
-  take numbers too.) Results are kept as artifacts for 90 days.
+  to the job's live log, which shows only each round's place (not which
+  desktop) and, for a run that failed (which never counts), the end of its
+  log. crux's owner can read those files on the machine as the night runs.
+  And no night can quietly go missing, even force-canceled (which skips
+  the release) or with its workflow run deleted: before any measurement,
+  every dispatch's `announce` job signs into Sigstore's append-only public
+  log a record of what it was asked for (`night-<run number>-<attempt>.json`:
+  run, attempt, commit, host's desktops and runs) and a subject anyone can
+  make from the run number alone, `run-<n>.txt`, holding the line
+  `cprussin/domicile benchmarks run <n>`. To check that no night is
+  missing, for each run number up to the latest, hash that line
+  (`printf 'cprussin/domicile benchmarks run %d\n' <n> | sha256sum`) and
+  look its attestation up (`gh api
+  repos/cprussin/domicile/attestations/sha256:<digest>`, or Rekor by
+  digest); the record beside it says whether it was a crux night, and
+  every crux night from main has a release. If the `publish` job itself
+  failed (it retries), its job log says so. Results are kept as artifacts for 90 days.
   Each night's artifacts (every run's JSON, screenshots, text screen
   dumps, traces and page dumps, and `summary.json`) go on a GitHub
   pre-release named `benchmarks-<run number>-<attempt>`, as a zip of
@@ -680,7 +685,10 @@ still differs, and which way it leans:
   last, and none always follows the same one: with 6 desktops, over 6
   rounds each follows every other once within a round (5 rounds come one
   short of that; the last of one round and the first of the next aren't
-  balanced).
+  balanced). The square is built from the desktops in one fixed order
+  (console, domicile, sway, hyprland, gnome, plasma), whatever order the
+  dispatch listed them in, so which pairs go one short isn't anyone's
+  choice.
   A failed boot never leaves an earlier result behind. The sites are live, so
   network conditions still vary between runs. On
   GitHub each desktop runs on its own runner: the summary tables each
