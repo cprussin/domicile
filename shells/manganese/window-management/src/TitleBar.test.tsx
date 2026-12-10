@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, mock } from "bun:test";
-import { Ok } from "@cprussin/option-result";
+import { Err, Ok } from "@cprussin/option-result";
 import type { DrawPreview } from "@domicile-desktop/manganese-portal-dialog/useWindowPreview";
 import { PreviewedWindow } from "@domicile-desktop/sdk/previewed-window";
 import type { SystemError } from "@domicile-desktop/sdk/system";
+import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import { loadEmittedStylesheet } from "@domicile-desktop/test-support/emitted-stylesheet";
 import {
   drawAt,
@@ -47,8 +48,8 @@ const ON_SCREEN = { height: 30, width: 1200, x: 0, y: 32 };
 /** The window's whole box, which the bar scales about. */
 const FRAME = { height: 830, width: 1200, x: 0, y: 32 };
 
-/** Longer than a tab's longest wait before its card opens, 800 ms. */
-const TOOLTIP_WAIT_MS = 1000;
+/** A tab's longest wait before its card opens: a full-width tab's. */
+const TAB_CARD_REST_MS = 800;
 
 const nothingEnded = () => {
   // No case here plays an animation to its end.
@@ -760,7 +761,7 @@ describe("TitleBar", () => {
         title: "std - Rust",
       });
 
-      await userEvent.hover(getByText("std - Rust"));
+      await restOn(getByText("std - Rust"));
 
       const tooltip = await screen.findByRole("tooltip");
       expect(tooltip).toHaveTextContent("std - Rust");
@@ -789,7 +790,7 @@ describe("TitleBar", () => {
     it("shows only its whole title for a page with no description", async () => {
       const { getByText } = tab({ rect: NARROW_TAB, title: "std - Rust" });
 
-      await userEvent.hover(getByText("std - Rust"));
+      await restOn(getByText("std - Rust"));
 
       expect(await screen.findByRole("tooltip")).toHaveTextContent(
         /^std - Rust$/,
@@ -811,6 +812,30 @@ describe("TitleBar", () => {
         await within(tooltip).findByRole("img", { name: "std - Rust" }),
       ).toHaveAttribute("src", PICTURE);
       expect(draw).toHaveBeenCalledWith(PreviewedWindow.Browser("7"));
+    });
+
+    it("says so when a hidden tab's window cannot be drawn", async () => {
+      const draw = mock<DrawPreview>(() =>
+        Promise.resolve(
+          Err<string, SystemError>({
+            kind: SystemErrorKind.NotFound,
+            message: "gone",
+          }),
+        ),
+      );
+      const { getByText } = tab({
+        preview: { draw, window: PreviewedWindow.Browser("7") },
+        rect: NARROW_TAB,
+        title: "std - Rust",
+      });
+
+      await restOn(getByText("std - Rust"));
+
+      const tooltip = await screen.findByRole("tooltip");
+      expect(
+        await within(tooltip).findByText("No picture"),
+      ).toBeInTheDocument();
+      expect(within(tooltip).queryByRole("img")).toBeNull();
     });
 
     it("draws no picture for the open tab, whose window is on screen", async () => {
@@ -912,9 +937,8 @@ describe("TitleBar", () => {
       <TitleBar {...barProps} description="A terminal" />,
     );
 
-    await userEvent.hover(getByText("kitty"));
     // Longer than a tab takes to show its tooltip.
-    await new Promise((resolve) => setTimeout(resolve, TOOLTIP_WAIT_MS));
+    await restOn(getByText("kitty"), TAB_CARD_REST_MS);
 
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });

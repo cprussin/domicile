@@ -48,6 +48,7 @@ import {
 } from "@domicile-desktop/system-backlight/fixture";
 import { loadEmittedStylesheet } from "@domicile-desktop/test-support/emitted-stylesheet";
 import { patchElements } from "@domicile-desktop/test-support/patch-elements";
+import { restOn } from "@domicile-desktop/test-support/rest-on";
 import { EnvelopeSimpleIcon } from "@phosphor-icons/react/dist/ssr/EnvelopeSimple";
 import {
   act,
@@ -563,6 +564,17 @@ const faceOf = (bar: HTMLElement): HTMLElement => {
     return face;
   }
 };
+
+/** A tab's longest wait before its card opens: a full-width tab's. */
+const TAB_CARD_REST_MS = 800;
+
+/** Every request the shell sent the system, parsed. */
+const systemCalls = (): unknown[] =>
+  domicile.calls.flatMap(([method, , request]) =>
+    method === "callSystem" && typeof request === "string"
+      ? [JSON.parse(request)]
+      : [],
+  );
 
 /** Every title bar's window, from the start of the strip. */
 const tabOrder = (container: HTMLElement): (string | undefined)[] =>
@@ -2782,11 +2794,50 @@ describe("Shell", () => {
       act(() => {
         view.dispatchEvent(new Event(WEBVIEW_DESCRIPTION_CHANGE_EVENT));
       });
-      await user.hover(screen.getByText("example.com", { selector: "span" }));
+      await restOn(
+        screen.getByText("example.com", { selector: "span" }),
+        TAB_CARD_REST_MS,
+      );
 
       const tooltip = await screen.findByRole("tooltip");
       expect(tooltip).toHaveTextContent("example.com");
       expect(tooltip).toHaveTextContent("An example page");
+    });
+
+    it("draws a hidden browser tab's window in its card", async () => {
+      const { container } = await renderShell();
+      domicile.engineOpens("https://example.com");
+      clientAppears("two");
+      press("w");
+
+      await restOn(faceOf(barFor(container, "browser:1")), TAB_CARD_REST_MS);
+
+      await screen.findByRole("tooltip");
+      expect(systemCalls()).toContainEqual(
+        expect.objectContaining({
+          call: "preview_window",
+          window: { id: "1", type: "browser" },
+        }),
+      );
+    });
+
+    // Drawing a page the engine unloaded to free memory would load it again.
+    it("draws no picture of a hidden tab whose page the engine unloaded", async () => {
+      const { container } = await renderShell();
+      domicile.engineOpens("https://example.com");
+      clientAppears("two");
+      press("w");
+      act(() => {
+        domicile.fake.discardBrowser("1");
+      });
+
+      await restOn(faceOf(barFor(container, "browser:1")), TAB_CARD_REST_MS);
+
+      const tooltip = await screen.findByRole("tooltip");
+      expect(within(tooltip).queryByRole("img")).toBeNull();
+      expect(systemCalls()).not.toContainEqual(
+        expect.objectContaining({ call: "preview_window" }),
+      );
     });
 
     // A video's fullscreen button: the page fills its window, and the window
@@ -4106,7 +4157,10 @@ describe("Shell", () => {
       clientAppears("notes");
       press("minus", true);
       motionsPlayOut(container);
-      await userEvent.hover(screen.getByText("one", { selector: "span" }));
+      await restOn(
+        screen.getByText("one", { selector: "span" }),
+        TAB_CARD_REST_MS,
+      );
       await screen.findByRole("tooltip");
 
       press("minus");

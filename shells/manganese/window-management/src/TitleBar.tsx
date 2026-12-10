@@ -14,7 +14,7 @@ import type { ReactElement, PointerEvent as ReactPointerEvent } from "react";
 import { useContext, useRef, useState } from "react";
 
 import { css, cva, cx } from "../styled-system/css";
-import { hstack, vstack } from "../styled-system/patterns";
+import { grid, hstack, vstack } from "../styled-system/patterns";
 import { grabCursorStyles } from "./grab-cursor-styles";
 import { hoverCardDelay } from "./hover-card";
 import { endsOwnAnimation } from "./own-animation";
@@ -989,10 +989,9 @@ const summaryDescriptionStyles = css({ color: "muted" });
 
 // As wide as the card grows, so the picture is larger than the title alone
 // would make it. The card's own width limit still caps it.
-const pictureStyles = css({
+const pictureStyles = grid({
   backgroundColor: "skeleton",
   borderRadius: "sm",
-  display: "grid",
   inlineSize: 88,
   marginBlockStart: 1,
   maxInlineSize: "full",
