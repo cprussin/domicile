@@ -1,6 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import { cpuTicks, drmClients, interval, summarize } from "./power";
+import {
+  cpuTicks,
+  drmClients,
+  hwmonInputs,
+  interval,
+  powerSupply,
+  sensors,
+  summarize,
+  summarizeSensors,
+} from "./power";
 
 /** The largest value Intel's package energy counter reaches before it wraps. */
 const MAX_ENERGY_UJ = 262_143_328_850;
@@ -180,5 +189,105 @@ describe("summarize", () => {
       domicile: { max: 30, median: 20, min: 10 },
       kitty: { max: 1, median: 1, min: 1 },
     });
+  });
+});
+
+describe("hwmonInputs", () => {
+  test("keys each fan and temperature input by chip and label", () => {
+    expect(
+      hwmonInputs(
+        "coretemp",
+        ["name", "temp1_crit", "temp1_input", "temp1_label", "temp2_input"],
+        { temp1: "Package id 0" },
+      ),
+    ).toEqual([
+      { file: "temp1_input", key: "coretemp Package id 0", kind: "temp" },
+      { file: "temp2_input", key: "coretemp temp2", kind: "temp" },
+    ]);
+  });
+
+  test("reads fans, and leaves out voltages and power", () => {
+    expect(
+      hwmonInputs("thinkpad", ["fan1_input", "in0_input", "power1_input"], {}),
+    ).toEqual([{ file: "fan1_input", key: "thinkpad fan1", kind: "fan" }]);
+  });
+});
+
+describe("sensors", () => {
+  test("takes fans in RPM and temperatures from millidegrees", () => {
+    expect(
+      sensors([
+        {
+          input: { file: "fan1_input", key: "thinkpad fan1", kind: "fan" },
+          text: "2900\n",
+        },
+        {
+          input: {
+            file: "temp1_input",
+            key: "coretemp Package id 0",
+            kind: "temp",
+          },
+          text: "61500\n",
+        },
+      ]),
+    ).toEqual({
+      fansRpm: { "thinkpad fan1": 2900 },
+      temperaturesC: { "coretemp Package id 0": 61.5 },
+    });
+  });
+
+  test("leaves out an input whose text is no number", () => {
+    expect(
+      sensors([
+        {
+          input: { file: "temp1_input", key: "acpitz temp1", kind: "temp" },
+          text: "",
+        },
+      ]),
+    ).toEqual({ fansRpm: {}, temperaturesC: {} });
+  });
+});
+
+describe("summarizeSensors", () => {
+  test("takes each input's median and range over the readings that name it", () => {
+    const summary = summarizeSensors([
+      { fansRpm: { "thinkpad fan1": 0 }, temperaturesC: { cpu: 50 } },
+      { fansRpm: { "thinkpad fan1": 2900 }, temperaturesC: { cpu: 60 } },
+      { fansRpm: { "thinkpad fan1": 3100 }, temperaturesC: {} },
+    ]);
+    expect(summary.fansRpm).toEqual({
+      "thinkpad fan1": { max: 3100, median: 2900, min: 0 },
+    });
+    expect(summary.temperaturesC.cpu?.max).toBe(60);
+    expect(summary.temperaturesC.cpu?.min).toBe(50);
+  });
+});
+
+describe("powerSupply", () => {
+  test("reads a battery's status and charge", () => {
+    expect(
+      powerSupply("BAT0", {
+        capacity: "87\n",
+        online: undefined,
+        status: "Discharging\n",
+        type: "Battery\n",
+      }),
+    ).toEqual({
+      capacityPercent: 87,
+      name: "BAT0",
+      status: "Discharging",
+      type: "Battery",
+    });
+  });
+
+  test("reads whether a mains adapter is plugged in", () => {
+    expect(
+      powerSupply("AC", {
+        capacity: undefined,
+        online: "1\n",
+        status: undefined,
+        type: "Mains\n",
+      }),
+    ).toEqual({ name: "AC", online: true, type: "Mains" });
   });
 });

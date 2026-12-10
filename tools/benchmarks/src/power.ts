@@ -136,31 +136,147 @@ export const interval = (before: Reading, after: Reading): Interval => {
  * The median and range of each measure across `intervals`, and of each
  * program's render share over the intervals that name it.
  */
-export const summarize = (intervals: readonly Interval[]): Summary => {
-  const programs = [
-    ...new Set(
-      intervals.flatMap(({ renderPercent }) => Object.keys(renderPercent)),
-    ),
-  ].toSorted();
+export const summarize = (intervals: readonly Interval[]): Summary => ({
+  cpuPercent: spread(intervals.map(({ cpuPercent }) => cpuPercent)),
+  renderPercent: spreadsByKey(
+    intervals.map(({ renderPercent }) => renderPercent),
+  ),
+  watts: spread(intervals.map(({ watts }) => watts)),
+});
+
+/** A fan or temperature input of a hwmon chip, and the key it is recorded by. */
+export type HwmonInput = {
+  /** The input's file in the chip's directory, such as `fan1_input`. */
+  file: string;
+  /** `<chip name> <label>`, such as `thinkpad fan1` or `coretemp Package id 0`. */
+  key: string;
+  kind: "fan" | "temp";
+};
+
+/** Each fan's speed and each temperature at one moment, by input key. */
+export type Sensors = {
+  fansRpm: Readonly<Record<string, number>>;
+  temperaturesC: Readonly<Record<string, number>>;
+};
+
+/** A power supply's state, from its `/sys/class/power_supply/<name>` files. */
+type PowerSupply = {
+  /** A battery's charge, `capacity`. */
+  capacityPercent?: number;
+  name: string;
+  /** A mains adapter's `online`: whether it is plugged in. */
+  online?: boolean;
+  /** A battery's `status`, such as `Discharging`. */
+  status?: string;
+  /** `type`, such as `Battery` or `Mains`. */
+  type: string;
+};
+
+/**
+ * The fan and temperature inputs among `files`, the names in one hwmon
+ * chip's directory. `chip` is the chip's `name`, and `labels` the text of each
+ * input's `<stem>_label` file by stem (`temp1`). An input with no label file
+ * is keyed by its stem.
+ */
+export const hwmonInputs = (
+  chip: string,
+  files: readonly string[],
+  labels: Readonly<Record<string, string>>,
+): HwmonInput[] =>
+  files
+    .toSorted()
+    .flatMap((file) => {
+      const match = /^((fan|temp)\d+)_input$/u.exec(file);
+      const stem = match?.[1];
+      const kind = match?.[2];
+      return stem === undefined || (kind !== "fan" && kind !== "temp")
+        ? []
+        : [{ file, key: `${chip} ${labels[stem] ?? stem}`, kind }];
+    });
+
+/**
+ * Each input's value from its file's text: a fan's in RPM, a temperature's
+ * from the kernel's millidegrees to degrees Celsius. An input whose text is
+ * no number, as a sensor that cannot be read writes, is left out.
+ */
+export const sensors = (
+  inputs: readonly { input: HwmonInput; text: string }[],
+): Sensors => {
+  const values = inputs.flatMap(({ input, text }) => {
+    const trimmed = text.trim();
+    return /^-?\d+$/u.test(trimmed)
+      ? [{ ...input, value: Number(trimmed) }]
+      : [];
+  });
   return {
-    cpuPercent: spread(intervals.map(({ cpuPercent }) => cpuPercent)),
-    renderPercent: Object.fromEntries(
-      programs.map(
-        (program) =>
+    fansRpm: Object.fromEntries(
+      values
+        .filter(({ kind }) => kind === "fan")
+        .map(({ key, value }) => [key, value] as const),
+    ),
+    temperaturesC: Object.fromEntries(
+      values
+        .filter(({ kind }) => kind === "temp")
+        .map(({ key, value }) => [key, value / 1000] as const),
+    ),
+  };
+};
+
+/** The median and range of each fan and temperature across `readings`. */
+export const summarizeSensors = (
+  readings: readonly Sensors[],
+): {
+  fansRpm: Readonly<Record<string, Spread>>;
+  temperaturesC: Readonly<Record<string, Spread>>;
+} => ({
+  fansRpm: spreadsByKey(readings.map(({ fansRpm }) => fansRpm)),
+  temperaturesC: spreadsByKey(
+    readings.map(({ temperaturesC }) => temperaturesC),
+  ),
+});
+
+/**
+ * Each power supply's state from its directory's files, by file name. A
+ * battery reports `status` and `capacity`; a mains adapter `online`.
+ */
+export const powerSupply = (
+  name: string,
+  files: Readonly<Record<string, string | undefined>>,
+): PowerSupply => {
+  const capacity = files.capacity?.trim();
+  const online = files.online?.trim();
+  const status = files.status?.trim();
+  return {
+    name,
+    type: files.type?.trim() ?? "Unknown",
+    ...(capacity !== undefined && /^\d+$/u.test(capacity)
+      ? { capacityPercent: Number(capacity) }
+      : {}),
+    ...(online === undefined ? {} : { online: online === "1" }),
+    ...(status === undefined ? {} : { status }),
+  };
+};
+
+/** The median and range of each key's values over the records that name it. */
+const spreadsByKey = (
+  records: readonly Readonly<Record<string, number>>[],
+): Record<string, Spread> =>
+  Object.fromEntries(
+    [...new Set(records.flatMap((record) => Object.keys(record)))]
+      .toSorted()
+      .map(
+        (key) =>
           [
-            program,
+            key,
             spread(
-              intervals.flatMap(({ renderPercent }) => {
-                const percent = renderPercent[program];
-                return percent === undefined ? [] : [percent];
+              records.flatMap((record) => {
+                const value = record[key];
+                return value === undefined ? [] : [value];
               }),
             ),
           ] as const,
       ),
-    ),
-    watts: spread(intervals.map(({ watts }) => watts)),
-  };
-};
+  );
 
 /** The programs among `clients` that hold DRM file `id`, each once. */
 const holders = (clients: readonly DrmClient[], id: string): string =>

@@ -138,6 +138,18 @@ A capture holds, per interval and as the median and range of the intervals:
 - **`cpuPercent`**: the share of every core's time (100 is all cores busy).
 - **`collectorCpuMs`**: CPU the sampler itself spent from its first reading
   on, leaving out its start-up scan of every process's fdinfo.
+- **`sensors`**: at each reading, each fan's speed (`fansRpm`) and each
+  temperature in degrees Celsius (`temperaturesC`) that hwmon reports
+  (`/sys/class/hwmon/*/fan*_input` and `temp*_input`), keyed by the chip's
+  `name` and the input's label, such as `thinkpad fan1` or
+  `coretemp Package id 0`. The summary holds each one's median and range.
+  An input the driver will not read at that moment is left out.
+- **`context`**: what the capture ran under, read once at the start: the
+  kernel release, the ACPI platform profile
+  (`/sys/firmware/acpi/platform_profile`), the first CPU's energy-performance
+  preference, and each power supply's type, status, charge and whether it
+  is plugged in (`/sys/class/power_supply`). A file the machine does not
+  have is left out.
 
 It records executable paths, never titles, command lines or URLs.
 
@@ -147,8 +159,10 @@ Limits:
   GPUs, a program's share adds both render engines.
 - It watches the DRM clients open when it starts. One that closes during the
   capture fails it; one that opens is not counted.
-- It records no versions, layout, power profile, battery state, fan speed or
-  temperature. Note them beside the capture.
+- It records no Domicile or engine version and no layout. Note them beside
+  the capture.
+- It reads hwmon's fans and temperatures as the drivers name them: two chips
+  with one `name` and one label share a key, and the later one wins.
 
 To compare releases on light terminal work:
 
