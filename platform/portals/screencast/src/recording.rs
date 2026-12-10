@@ -18,7 +18,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use domicile_host::fresh_file::fresh_file;
 use domicile_host::recording::{file_name, recordings_dir, Timer};
 use domicile_protocol::{
-    Captured, CapturingKind, PortalAnswer, SystemError, SystemErrorKind, SHELL_APP_ID,
+    Captured, CapturingKind, PortalAnswer, RecordMicrophone, SystemError, SystemErrorKind,
+    SHELL_APP_ID,
 };
 
 use crate::{captured, chosen, dialog, preview, Selected};
@@ -61,11 +62,13 @@ pub enum Encoder {
 }
 
 /// What a recorder records: a stream's video node, the sound node that
-/// carries its sound, if it has one, and the file it records into.
+/// carries its sound, if it has one, the microphone the shell picked, if
+/// any, and the file it records into.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Recorded {
     pub video: u32,
     pub sound: Option<String>,
+    pub microphone: Option<RecordMicrophone>,
     pub file: PathBuf,
 }
 
@@ -109,9 +112,12 @@ pub fn for_the_shell(queue: &Queue, recordings: &Recordings) -> Result<PathBuf, 
     let open = open.ok_or_else(|| other("the windows could not be listed".into()))?;
     let kind = dialog(&selected, &open, desk);
     let answer = zbus::block_on(ask_unbidden(queue, SHELL_APP_ID.into(), "", kind));
-    let picked = match answer {
-        PortalAnswer::ScreenCast { sources } => match chosen(&sources, &open, &selected) {
-            Some(picked) => picked,
+    let (picked, microphone) = match answer {
+        PortalAnswer::ScreenCast {
+            sources,
+            microphone,
+        } => match chosen(&sources, &open, &selected) {
+            Some(picked) => (picked, microphone),
             None => return Err(other(format!("{sources:?} cannot be recorded"))),
         },
         PortalAnswer::Canceled => return Err(canceled("the recording dialog was dismissed")),
@@ -148,7 +154,12 @@ pub fn for_the_shell(queue: &Queue, recordings: &Recordings) -> Result<PathBuf, 
             )));
         }
     };
-    let recorded = Recorded { video, sound, file };
+    let recorded = Recorded {
+        video,
+        sound,
+        microphone,
+        file,
+    };
     let mut recorder = match (recordings.start)(&recorded, {
         let heard = heard.clone();
         Box::new(move |why| {
@@ -315,7 +326,7 @@ mod tests {
     use calloop::EventLoop;
     use domicile_protocol::{
         Captured, CapturedMonitor, Capturing, CastPick, CastSource, PortalKind, PortalRequest,
-        ScreenCastDialog,
+        RecordMicrophone, ScreenCastDialog,
     };
 
     use domicile_casting::{Ended, Region, Request};
@@ -351,11 +362,17 @@ mod tests {
 
         /// Pick `pick` in the picker.
         fn pick(&self, pick: CastPick) {
+            self.pick_with(pick, None);
+        }
+
+        /// Pick `pick` and `microphone` in the picker.
+        fn pick_with(&self, pick: CastPick, microphone: Option<RecordMicrophone>) {
             let asked = self.asked();
             self.queue.answer(
                 asked.id,
                 PortalAnswer::ScreenCast {
                     sources: vec![pick],
+                    microphone,
                 },
             );
         }
@@ -635,6 +652,7 @@ mod tests {
                 Recorded {
                     video: 42,
                     sound: Some("domicile-sound-desk".into()),
+                    microphone: None,
                     file: file.clone(),
                 }
             )
@@ -670,6 +688,30 @@ mod tests {
         assert_eq!(
             recording.did(),
             "start Monitor(\"drm-1\") Embedded at most Some(14745600)"
+        );
+    }
+
+    #[test]
+    fn the_microphone_picked_is_recorded_beside_the_sound() {
+        let recording = recording(false);
+        let microphone = RecordMicrophone {
+            node: Some("alsa_input.usb-mic".into()),
+            own_track: true,
+        };
+        recording.pick_with(monitor(), Some(microphone.clone()));
+
+        recording.did();
+        assert_eq!(
+            recording.did(),
+            format!(
+                "record {:?}",
+                Recorded {
+                    video: 42,
+                    sound: Some("domicile-sound-desk".into()),
+                    microphone: Some(microphone),
+                    file: recording.folder.path().join("Screen recording.webm"),
+                }
+            )
         );
     }
 

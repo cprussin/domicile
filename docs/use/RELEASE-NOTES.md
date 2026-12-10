@@ -60,6 +60,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - The tray's menu lists icons by where they are: in the tray, hidden, and turned off, folded away. A row's pin and ⋯ show under the pointer, ⋯ turns an extension on or off, and the profile it switches in shows at the top, in its color.
 - The browser no longer downloads parts of Chrome it doesn't use, such as its on-device AI models, asks Google for the time or about AI Mode, or connects to your search engine before you search. Left alone, it only fetches certificate, video and hyphenation updates.
 - Codex on your desktop can add it as a local server, which answers in about a tenth of a second where a ChatGPT connector takes about 4. [Agents](AGENTS.md#codex)
+- Screen Record can record your voice: pick a microphone in "Record your screen", or the default one. It's mixed into the recording's sound, or kept on its own track for editing, and the next recording starts with the same choice. A Bluetooth headset such as AirPods switches to its microphone as it would for a call. [Screenshots and recordings](SCREENSHOTS.md#recordings)
 - When memory runs low, pages you can't see, like background tabs and windows on other workspaces, unload as in Chrome, and load again where you left off when you switch to them.
 
 ### Fixes

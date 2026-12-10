@@ -514,7 +514,19 @@ screen-record`, the Screen Record launcher entry and the SDK's
   the compositor, is a GStreamer pipeline: the cast's PipeWire node, and its
   sound node (`domicile-sound-desk`, or the window's), to video and Opus in a
   WebM under `$XDG_VIDEOS_DIR/Screen recordings/`, named for when it started.
-  It takes `pause`, `resume` and `stop` on stdin. A pause keeps the pipeline
+  It takes `pause`, `resume` and `stop` on stdin.
+- **A microphone is recorded beside the sound when the shell picks one.** The
+  shell answers the picker with `microphone`: a PipeWire node name, or none
+  for the default source, and `own_track`. An application's cast takes none.
+  The recorder opens a capture stream on it (`Stream/Input/Audio`), not a
+  link to the node, so WirePlumber treats it as any app's: a Bluetooth
+  headset switches to its headset profile. The stream is mixed over live
+  silence and provides no clock, so a microphone that sends nothing leaves a
+  silent track. A stream no one links holds the pipeline's start, which then
+  fails after 10 seconds. It is mixed into the sound
+  (`audiomixer`, ahead of where pauses are left out), or encoded as a second
+  Opus track. Manganese lists the sound panel's inputs and remembers the
+  last pick in `localStorage`. A pause keeps the pipeline
   playing and leaves what is captured until the resume out of the file:
   PipeWire's frames keep their producer's timestamps, so a paused pipeline
   would hold every frame after the resume for as long as it was paused.

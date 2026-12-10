@@ -389,15 +389,18 @@ impl ScreenCast {
                     )
                     .await
                     {
-                        PortalAnswer::ScreenCast { sources } => {
-                            match chosen(&sources, &open, &selected) {
-                                Some(picked) => picked,
-                                None => {
-                                    warn!(?sources, "the shell picked sources that cannot be cast");
-                                    return (2, HashMap::new());
-                                }
+                        // A microphone is the shell's own recording's: an
+                        // answer with one falls to the refusal below.
+                        PortalAnswer::ScreenCast {
+                            sources,
+                            microphone: None,
+                        } => match chosen(&sources, &open, &selected) {
+                            Some(picked) => picked,
+                            None => {
+                                warn!(?sources, "the shell picked sources that cannot be cast");
+                                return (2, HashMap::new());
                             }
-                        }
+                        },
                         PortalAnswer::Canceled => return (1, HashMap::new()),
                         _ => return (2, HashMap::new()),
                     }
@@ -1233,7 +1236,7 @@ mod tests {
     use calloop::EventLoop;
     use domicile_protocol::{
         Captured, CapturedMonitor, Capturing, CapturingKind, CastPick, CastSource, PortalAnswer,
-        PortalKind, PortalRequest, ScreenCastDialog,
+        PortalKind, PortalRequest, RecordMicrophone, ScreenCastDialog,
     };
     use zbus::{ObjectPath, OwnedVariant, Variant};
 
@@ -1514,9 +1517,13 @@ mod tests {
     fn pick(served: &Served, sources: Vec<CastPick>) -> (u32, HashMap<String, OwnedVariant>) {
         let starting = start(&served.client);
         let (items, _) = next(&served.published);
-        served
-            .queue
-            .answer(items[0].id, PortalAnswer::ScreenCast { sources });
+        served.queue.answer(
+            items[0].id,
+            PortalAnswer::ScreenCast {
+                sources,
+                microphone: None,
+            },
+        );
         starting.join().expect("Start returned")
     }
 
@@ -2094,6 +2101,29 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_apps_cast_takes_no_microphone() {
+        let served = served(Grants::default());
+        select(&served.client, vec![("types", Variant::from(1u32))]);
+        let starting = start(&served.client);
+        let (items, _) = next(&served.published);
+
+        served.queue.answer(
+            items[0].id,
+            PortalAnswer::ScreenCast {
+                sources: vec![CastPick::Monitor {
+                    name: "drm-2".into(),
+                }],
+                microphone: Some(RecordMicrophone {
+                    node: None,
+                    own_track: false,
+                }),
+            },
+        );
+
+        assert_eq!(starting.join().expect("Start returned").0, 2);
+    }
+
     /// Slack asks for its screens and its windows in two sessions at once,
     /// then offers what came back in its own picker. The one pick answers the
     /// first; the second is canceled, as Slack's picker breaks when both share
@@ -2121,6 +2151,7 @@ mod tests {
                 sources: vec![CastPick::Monitor {
                     name: "drm-2".into(),
                 }],
+                microphone: None,
             },
         );
 
@@ -2159,6 +2190,7 @@ mod tests {
                 sources: vec![CastPick::Monitor {
                     name: "drm-2".into(),
                 }],
+                microphone: None,
             },
         );
         assert_eq!(first.join().expect("Start returned").0, 0);
