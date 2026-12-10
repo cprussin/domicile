@@ -30,6 +30,18 @@ use crate::{pam, shell_config};
 ///
 /// Config paths came from JSON, so they are UTF-8 and `display` is lossless.
 pub fn hand_over_the_extensions(host: &mut Host, extensions: &ExtensionsConfig) {
+    // The engine does not take command keys yet (docs/KNOWN-GAPS.md), so
+    // `settings_on_the_wire` leaves them out; say so rather than drop them
+    // unseen.
+    for (id, settings) in &extensions.settings {
+        if !settings.commands.is_empty() {
+            warn!(
+                extension = %id,
+                "`extensions.settings.<id>.commands` is not applied yet: the \
+                 extension's commands keep the keys Chrome gave them"
+            );
+        }
+    }
     host.desktop.set_extensions(
         extensions.web_store.clone(),
         extensions
@@ -90,7 +102,7 @@ pub fn hand_over_the_browser_profiles(host: &mut Host, browser: &BrowserConfig) 
 }
 
 /// One extension's config settings, as [`HostMessage::Extensions`] carries
-/// them.
+/// them. `commands` is not carried yet (see `hand_over_the_extensions`).
 fn settings_on_the_wire(
     settings: &domicile_config::ExtensionSettings,
 ) -> domicile_protocol::ExtensionSettings {

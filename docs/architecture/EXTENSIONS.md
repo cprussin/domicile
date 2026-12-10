@@ -163,7 +163,7 @@ config and the Settings app:
 | `file_access` | `util::SetAllowFileAccess` | off |
 | `user_scripts` | `UserScriptManager::SetUserScriptPrefEnabled` | off |
 | `site_access` | `ScriptingPermissionsModifier`: `"all_sites"` grants every host it asks for, `"on_click"` withholds them, a list grants `*://host/*` for each | `"all_sites"` |
-| `commands` | `CommandService::UpdateKeybindingPrefs` per command name, `RemoveKeybindingPrefs` for `""` | the manifest's `suggested_key`, if no other command holds it |
+| `commands` | not applied yet ([KNOWN-GAPS](/docs/KNOWN-GAPS.md)) | the manifest's `suggested_key`, if no other command holds it |
 
 - Private windows are not a setting: a private browser profile's extension
   switches say what runs in its pages (below). The config refuses `private`,
@@ -181,7 +181,8 @@ config and the Settings app:
 - `file_access` reloads the extension, as on chrome://extensions.
 - `commands` spells keys as `extensions.commands` reports them
   (`ui::Command::AcceleratorToString`). The config refuses keys Chrome cannot
-  bind (`is_command_keys` in `domicile-config`).
+  bind (`is_command_keys` in `domicile-config`). The compositor does not send
+  them to the engine yet, and logs a warning when the config names any.
 
 Code: `components/domicile/browser/extension_settings.{h,cc}` (parse, write,
 reconcile) and `chrome/browser/domicile/domicile_extension_settings.{h,cc}`

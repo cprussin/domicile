@@ -503,8 +503,7 @@ in {
                     description = ''
                       Keys for its commands, by command name, as Chrome spells
                       them, such as `"Ctrl+Shift+K"`; `""` for none. A command
-                      left out keeps the keys the extension suggests, or those
-                      you give it in the Settings app.
+                      left out keeps the keys the extension suggests.
                     '';
                     type = lib.types.attrsOf lib.types.str;
                     default = {};

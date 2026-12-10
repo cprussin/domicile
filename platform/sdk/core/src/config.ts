@@ -343,7 +343,7 @@ export type ExtensionSettings = {
   /**
    * Keys for its commands, by command name, as Chrome spells them, such as
    * `"Ctrl+Shift+K"`; `""` for none. A command left out keeps the keys the
-   * extension suggests, or those you give it in the Settings app.
+   * extension suggests.
    */
   commands?: Record<string, string>;
   /** Runs on local files (`file://` pages). Chrome's default is no. */

@@ -432,7 +432,7 @@
             "type": "string"
           },
           "default": {},
-          "description": "Keys for its commands, by command name, as Chrome spells them, such as\n`\"Ctrl+Shift+K\"`; `\"\"` for none. A command left out keeps the keys the\nextension suggests, or those you give it in the Settings app.",
+          "description": "Keys for its commands, by command name, as Chrome spells them, such as\n`\"Ctrl+Shift+K\"`; `\"\"` for none. A command left out keeps the keys the\nextension suggests.",
           "type": "object"
         },
         "file_access": {

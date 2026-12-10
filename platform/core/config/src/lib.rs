@@ -1280,7 +1280,7 @@ pub struct ExtensionSettings {
     pub site_access: Option<SiteAccess>,
     /// Keys for its commands, by command name, as Chrome spells them, such as
     /// `"Ctrl+Shift+K"`; `""` for none. A command left out keeps the keys the
-    /// extension suggests, or those you give it in the Settings app.
+    /// extension suggests.
     pub commands: BTreeMap<String, String>,
 }
 
@@ -1414,10 +1414,15 @@ impl ExtensionsConfig {
             .flat_map(|settings| &settings.commands)
             .find(|(_, keys)| !keys.is_empty() && !is_command_keys(keys));
         if let Some((name, keys)) = command {
+            // From the lists `is_command_keys` checks, so the two cannot drift.
+            let named = NAMED_KEYS.join(", ");
+            let media = MEDIA_KEYS.join(", ");
             return Err(ConfigError::Validation(format!(
                 "extensions.settings' command {name:?} has keys {keys:?}, which Chrome \
-                 cannot bind: give `Ctrl` or `Alt`, an optional `Shift` and one key, \
-                 such as \"Ctrl+Shift+K\"; a media key alone; or \"\" for none"
+                 cannot bind: give `Ctrl` or `Alt`, not both, an optional `Shift` and one \
+                 key, spelled with this case: `A` to `Z`, `0` to `9` or one of {named}, \
+                 such as \"Ctrl+Shift+K\"; a media key alone, one of {media}; or \"\" for \
+                 none"
             )));
         }
         // A relative path would depend on the compositor's working directory.
