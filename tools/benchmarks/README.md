@@ -589,9 +589,12 @@ still differs, and which way it leans:
   Plasma's Discover notifier do their first refresh, each time.
 - **How sure**: only a significant difference is called. A cell is marked
   ≠ against Domicile's in the same workload only when both stand on 5 runs
-  or more, their ranges don't meet, and their medians are further apart
-  than the wider of the two ranges (more than the measure's own
-  run-to-run spread) and by more than 1% of the larger median; in tables
+  or more, their ranges are apart by more than one rounding step (each
+  run's figure is rounded, to the finest step either cell shows, so a
+  range may be up to a step narrower than the runs'), and their medians
+  are further apart than the wider of the two ranges plus that step (more
+  than the measure's own run-to-run spread) and by more than 1% of the
+  larger median; in tables
   of the whole VM, by more than the wider range plus the two desktops'
   difference in the harness's own cost (below). Every other cell is marked ≈, no difference called,
   whichever median is lower. With n runs each, two alike desktops' ranges
@@ -602,8 +605,8 @@ still differs, and which way it leans:
   launch and key lag cells, which lean toward Domicile by design (its
   engine is already running; it reads the keyboard itself), are marked as
   any other but counted apart, never in that count. So are the cells of
-  drawing on the card (frame rate, late frames, GPU busy, QEMU's CPU on
-  the host), which virgl leans toward Domicile (under On a GPU), and the
+  drawing on the card (frame rate, late frames, GPU busy and memory,
+  QEMU's CPU on the host), which virgl leans toward Domicile (under On a GPU), and the
   ≈† cells below are counted on their own. It
   says in bold that results below 5 runs aren't to publish; results to
   publish come from 5 or more, every one asked for finished, from one
@@ -678,7 +681,9 @@ still differs, and which way it leans:
   --frozen-lockfile`, copy the extracted results to a fresh directory
   without `summary.json`, and run `bun tools/benchmarks/src/main.ts <that
   directory> <runs> '<desktops>'` with the runs and desktops from the
-  signed `summary.json`'s `asked`; the `summary.json` it writes there
+  signed `summary.json`'s `asked`, under the Bun version its `bun` field
+  names (that field is the one that would differ otherwise); the
+  `summary.json` it writes there
   (the code is deterministic) matches the signed one, so a run left out
   shows. A night is at most 5 runs per desktop: about 200 minutes a round for
   six desktops, plus builds, up to 3 hours' wait for the other runners to
@@ -799,7 +804,8 @@ GL context between them. Domicile draws everything from one engine GPU
 process; every other desktop has its compositor plus each app's own GPU
 process (Chromium's, Slack's, VSCodium's), queued behind each other and
 paying switches that bare metal doesn't. So the cells of drawing on the
-card (frame rate, late frames, GPU busy, QEMU's CPU on the host) say so
+card (frame rate, late frames, GPU busy and memory, QEMU's CPU on the
+host) say so
 under each table and are counted apart from the rest. `bin/run.sh`
 takes the host card's render node in `BENCH_RENDER_NODE`. Beside each sample
 the host also reads QEMU's CPU ticks and its share of an NVIDIA card's time and
@@ -844,7 +850,9 @@ whole busy CPU (`/proc/stat`) beside its own runner's. A run's data names
 only the runners and the Nix daemon; crux's other services are totaled
 (its always-on ones, those that serve its own network around the clock,
 listed in `vm/benchmark.py`'s `ALWAYS_ON` from crux's public
-configuration, with its containers' `machine.slice`) or, any other with
+configuration: the camera recorder, home automation, photos, chat, DNS,
+a web service, the kernel's network tuner, the UPS monitor, the NFS
+server and the like, with its containers' `machine.slice`) or, any other with
 use to speak of, listed by kind ("a backup", "a ZFS snapshot", "another
 service"). The summary won't publish a night where, over any
 stretch, another runner used the GPU or more than 2% of a core plus half

@@ -1137,10 +1137,28 @@ export const significant = (a: Spread, b: Spread): boolean =>
   a.runs >= ENOUGH_RUNS &&
   b.runs >= ENOUGH_RUNS &&
   !overlaps(a, b) &&
-  Math.abs(a.median - b.median) > Math.max(a.max - a.min, b.max - b.min) &&
-  // A floor for ranges of no width: a gap of one rounding step isn't one.
+  // Each run's value was rounded, so each range may be up to a rounding
+  // step narrower than the runs' own: the ranges must stay apart, and the
+  // gap past the wider range, by more than one step.
+  Math.max(a.min - b.max, b.min - a.max) > roundingStep(a, b) &&
+  Math.abs(a.median - b.median) >
+    Math.max(a.max - a.min, b.max - b.min) + roundingStep(a, b) &&
+  // A floor for ranges of no width.
   Math.abs(a.median - b.median) >
     MIN_GAP * Math.max(Math.abs(a.median), Math.abs(b.median));
+
+/** The finest rounding step either spread's figures show: 1 for whole
+ * numbers, 0.1 for tenths and so on (a coarser guess when every figure
+ * happens to be whole, which only makes a call harder). */
+const roundingStep = (a: Spread, b: Spread): number =>
+  10 **
+  -Math.max(
+    0,
+    ...[a.min, a.max, a.median, b.min, b.max, b.median].map(
+      // At most 6 places: a figure's float noise isn't a finer step.
+      (value) => Math.min(6, (String(value).split(".")[1] ?? "").length),
+    ),
+  );
 
 /** The smallest gap called, as a fraction of the larger median. */
 const MIN_GAP = 0.01;
@@ -1168,7 +1186,7 @@ type Apart = "byDesign" | "virgl" | undefined;
 const apartCounts = (tally: Tally): string =>
   [
     tally.virglMade > 0
-      ? ` Nor: ${String(tally.virglDiffered)} of ${String(tally.virglMade)} cells of drawing on the card (frame rate, late frames, GPU busy, QEMU's CPU on the host) differ, measures where virgl leans toward Domicile: ${VIRGL_LEAN}`
+      ? ` Nor: ${String(tally.virglDiffered)} of ${String(tally.virglMade)} cells of drawing on the card (frame rate, late frames, GPU busy and memory, QEMU's CPU on the host) differ, measures where virgl leans toward Domicile: ${VIRGL_LEAN}`
       : "",
     tally.smallerMarked > 0
       ? ` ${String(tally.smallerMarked)} cells' ranges differ but the smaller page may explain the gap (≈†): neither called nor counted as differing.`
@@ -1247,7 +1265,8 @@ const table = (
       const differs =
         significant(spread, against) &&
         Math.abs(spread.median - against.median) - offset >
-          Math.max(spread.max - spread.min, against.max - against.min);
+          Math.max(spread.max - spread.min, against.max - against.min) +
+            roundingStep(spread, against);
       // Which of the two came out ahead: lower, or higher where that's
       // better.
       const domicileAhead = higherIsBetter === against.median > spread.median;
@@ -2532,10 +2551,10 @@ export const markdown = (
             "GPU memory (read on the host)",
             (row) => row.host?.gpuMib,
             " MiB",
-            undefined,
+            `The card's memory QEMU holds for the guest: virgl allocates host GL objects for each guest GL context, so a desktop with more GL clients holds more here than its GL use alone would on bare metal. ${VIRGL_LEAN}`,
             undefined,
             true,
-            undefined,
+            "virgl",
             true,
           ),
           tabled(
@@ -2553,7 +2572,7 @@ export const markdown = (
     ...measureTables(rows, expected, tally),
   ];
   return [
-    "Each cell is the median run, then the lowest and highest run. ≠: the cell differs from Domicile's in the same workload by more than chance and noise: 5 runs or more each, ranges that don't meet, medians further apart than the wider range (in tables of the whole VM, the wider range plus the two desktops' difference in the harness's own cost) and by more than 1% of the larger. ≈: no difference called, whichever median is lower.",
+    "Each cell is the median run, then the lowest and highest run. ≠: the cell differs from Domicile's in the same workload by more than chance and noise: 5 runs or more each, ranges apart by more than a rounding step (the figures are rounded run by run), medians further apart than the wider range plus that step (in tables of the whole VM, plus the two desktops' difference in the harness's own cost too) and by more than 1% of the larger. ≈: no difference called, whichever median is lower.",
     ...chance(rows, expected, desktops),
     `${String(tally.differed)} of ${String(tally.made)} cells compared with Domicile's differ (≠). ${Math.min(...rows.map((row) => row.runs)) < ENOUGH_RUNS ? `With fewer than ${String(ENOUGH_RUNS)} runs, none can be called.` : `Alike desktops' ranges would miss each other in about ${(tally.made * chanceOfGap(Math.min(...rows.map((row) => row.runs)))).toFixed(1)} cells by chance alone at these run counts, before the noise rule: a single ≠ is weak evidence, a pattern across workloads strong.`}${tally.byDesignMade > 0 ? ` Not counted there: ${String(tally.byDesignDiffered)} of ${String(tally.byDesignMade)} launch and key lag cells differ, measures that lean toward Domicile by design (its engine is already running; it reads the keyboard itself), as their notes say.` : ""}${apartCounts(tally)}`,
     ...harnessCost(rows),

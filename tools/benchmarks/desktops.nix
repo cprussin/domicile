@@ -163,6 +163,7 @@ let
   # WebSocket address: one line each, its message cut short and its first
   # frame's file (query left off, which can hold tokens) and line. Enabling
   # Runtime and Log replays what the page logged before anyone listened.
+  # A logged function is named, never shown: its description is its source.
   console = pkgs.writeShellApplication {
     name = "bench-console";
     runtimeInputs = [ pkgs.coreutils pkgs.jq pkgs.websocat ];
@@ -178,7 +179,7 @@ let
               + where(.stackTrace.callFrames[0].url // .url; .stackTrace.callFrames[0].lineNumber // .lineNumber)
           elif .method == "Runtime.consoleAPICalled" and (.params.type == "error" or .params.type == "warning") then
             .params
-            | "console.\(.type): \(.args | map(.value // .description // "" | short) | join(" ") | .[0:200])"
+            | "console.\(.type): \(.args | map(if .type == "function" then "function" else .value // .description // "" end | short) | join(" ") | .[0:200])"
               + where(.stackTrace.callFrames[0].url; .stackTrace.callFrames[0].lineNumber)
           elif .method == "Log.entryAdded" and (.params.entry.level == "error" or .params.entry.level == "warning") then
             .params.entry | "log.\(.level): \(.text | short)" + where(.url; .lineNumber)

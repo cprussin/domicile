@@ -384,6 +384,16 @@ describe("against Domicile", () => {
     expect(table).toContain("| domicile | 4 MiB (4–4) |");
   });
 
+  test("calls no gap of one rounding step", () => {
+    const table = markdown(
+      summarize([
+        ...runs("domicile", [11_264, 11_264, 11_264, 11_264, 11_264]),
+        ...runs("gnome", [12_288, 12_288, 12_288, 12_288, 12_288]),
+      ]),
+    );
+    expect(table).toContain("| gnome | 12 MiB (12–12) ≈ |");
+  });
+
   test("calls a difference only past chance and noise", () => {
     const table = markdown(
       summarize([
@@ -409,9 +419,9 @@ describe("against Domicile", () => {
   test("marks a difference where Domicile's page was smaller", () => {
     const table = markdown(
       summarize([
-        // 10% less page; 11% scaled to the other's area is 12.2%, no
+        // 10% less page; 10.8% scaled to the other's area is 12%, no
         // longer ahead of 12.
-        ...sized("domicile", [11, 11, 11, 11, 11], 900),
+        ...sized("domicile", [10.8, 10.8, 10.8, 10.8, 10.8], 900),
         ...sized("gnome", [12, 12, 12, 12, 12], 1000),
       ]),
     );
@@ -435,7 +445,7 @@ describe("against Domicile", () => {
   test("excuses no whole-VM memory gap by a smaller page", () => {
     const table = markdown(
       summarize([
-        ...runs("domicile", [11_264, 11_264, 11_264, 11_264, 11_264]).map(
+        ...runs("domicile", [10_240, 10_240, 10_240, 10_240, 10_240]).map(
           (r) => ({
             ...r,
             viewports: { browser: [900, 1000] as [number, number] },
@@ -464,7 +474,7 @@ describe("against Domicile", () => {
     );
     expect(table).toContain("| gnome | 30 /s (30–31) ≠ |");
     expect(table).toContain(
-      "Nor: 1 of 1 cells of drawing on the card (frame rate, late frames, GPU busy, QEMU's CPU on the host) differ",
+      "Nor: 1 of 1 cells of drawing on the card (frame rate, late frames, GPU busy and memory, QEMU's CPU on the host) differ",
     );
   });
 

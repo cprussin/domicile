@@ -219,7 +219,23 @@ jobs:
             exit 1
           fi
 
-      # The night's heartbeat, which the `hold` jobs read on crux: touched
+      # Every `hold` job running, so no other job is on crux: one that was
+      # running when this started has ended. Bounded, so a runner that never
+      # frees fails the night rather than eating its rounds.
+      - name: Wait for crux's other runners to be held
+        timeout-minutes: 180
+        run: |
+          nix shell --inputs-from . nixpkgs#gh -c bash -euo pipefail -c '
+            until [ "$(gh api "$JOBS?per_page=100" --jq "[.jobs[] | select(.name | startswith(\"hold \")) | select(.status == \"in_progress\")] | length")" = 4 ]; do
+              sleep 30
+            done'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs
+
+      # The night's heartbeat, which the `hold` jobs read on crux, begun
+      # only once they hold crux: it pauses crux's timers and stops its
+      # cameras, which a night that never gets crux shouldn't do. Touched
       # every minute until this job ends (the runner stops what a job leaves
       # running), so it goes quiet however the job ends.
       - name: Beat while the night runs
@@ -250,20 +266,6 @@ jobs:
           # Holding this run's id: each `hold` job counts only its own night's.
           nohup bash -c 'while :; do echo "$2" >"$1.new" && mv -f "$1.new" "$1"; sleep 60; done' beat "$beat" "$GITHUB_RUN_ID" >/dev/null 2>&1 &
           echo "$!" >"$RUNNER_TEMP/beat.pid"
-
-      # Every `hold` job running, so no other job is on crux: one that was
-      # running when this started has ended. Bounded, so a runner that never
-      # frees fails the night rather than eating its rounds.
-      - name: Wait for crux's other runners to be held
-        timeout-minutes: 180
-        run: |
-          nix shell --inputs-from . nixpkgs#gh -c bash -euo pipefail -c '
-            until [ "$(gh api "$JOBS?per_page=100" --jq "[.jobs[] | select(.name | startswith(\"hold \")) | select(.status == \"in_progress\")] | length")" = 4 ]; do
-              sleep 30
-            done'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs
 
       # crux's timed jobs skip their runs while the heartbeat is fresh
       # (cprussin/dotfiles: config/machines/crux/benchmark-quiet.nix), but

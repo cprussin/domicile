@@ -197,9 +197,9 @@ def masked(text):
     text = re.sub(r" - [^\"\n]*? - Slack", " - … - Slack", text)
     text = re.sub(r"xox[a-z]-[^\s\"']+", "xox…", text)
     # Team, user, channel and other Slack IDs anywhere else (a warning's
-    # "(T0…)", a cache path): a capital, then 8 or more capitals and
-    # digits, a digit among them.
-    text = re.sub(r"\b[TUCDGWEB](?=[A-Z0-9]*[0-9])[A-Z0-9]{8,}\b", "ID…", text)
+    # "(T0…)", a cache path): a capital, then 8 or more capitals and digits,
+    # as run.sh's `mask` (an all-capitals word too: only readability lost).
+    text = re.sub(r"\b[TUCDGWEB][A-Z0-9]{8,}\b", "ID…", text)
     return re.sub(re.escape(WORKSPACE), "…", text, flags=re.I)
 
 
@@ -645,7 +645,11 @@ ALWAYS_ON = re.compile(
     r"^(frigate|go2rtc|podman-|zwave-js|home-assistant|immich|postgresql|redis|matrix-synapse|vaultwarden|nginx"
     r"|coredns|vsftpd|cups|mosquitto|syncthing|gpu-usage|systemd-journald|systemd-udevd|systemd-logind"
     r"|systemd-networkd|systemd-resolved|systemd-timesyncd|dbus|nscd|sshd|nvidia-persistenced|zfs-zed|wireguard"
-    r"|acpid|cron|tailscaled)"
+    r"|acpid|cron|tailscaled"
+    # A web service of the person's own, the kernel's network tuner (which
+    # follows every host connection, QEMU's among them), the UPS monitor and
+    # the NFS server's daemons.
+    r"|private|bpftune|pwrstatd|nfs-|nfsdcld|rpc-|rpcbind)"
 )
 # The services named in the results: the runners and the Nix daemon, held to
 # the limit by name. crux's other services are its owner's business: one
@@ -1856,9 +1860,11 @@ except Exception:
         "ls -la /home/alice/.local/share/bench/slack /home/alice/.config/Slack",
         # A link left here is one Slack's first instance never read.
         "ls -la /home/alice/.config/Slack/DomicileSingletonInbox",
-        # Lines cut short: a long one is more likely a dump of an app's own
-        # code (a minified bundle's source line) than a message.
-        "for log in /tmp/*.log; do echo \"== $log\"; tail -20 \"$log\" | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,' | cut -c1-200; done",
+        # Only lines shaped like log lines (Chromium's "[pid:…]", a
+        # bracketed tag, an error's name or its stack's "at …"), cut short:
+        # an uncaught error's preview of the source line that threw (Node's,
+        # Bun's) would put an app's own bundled code in the public log.
+        "for log in /tmp/*.log; do echo \"== $log\"; grep -E '^\\[|^[A-Za-z]*Error:|^ +at ' \"$log\" | tail -20 | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,' | cut -c1-200; done",
         PROCESSES,
     ]:
         print(f"$ {command}")
