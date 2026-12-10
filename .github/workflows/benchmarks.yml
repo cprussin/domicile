@@ -130,11 +130,12 @@ jobs:
       - name: Write what the night was asked for
         run: |
           set -euo pipefail
-          jq -n --arg desktops "$DESKTOPS" --arg runs "$RUNS" \
-            '{workflowRun: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, runNumber: env.GITHUB_RUN_NUMBER, commit: env.GITHUB_SHA, ref: env.GITHUB_REF, desktops: $desktops, runs: $runs}' \
+          jq -n --arg host "$BENCH_HOST" --arg desktops "$DESKTOPS" --arg runs "$RUNS" \
+            '{workflowRun: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, runNumber: env.GITHUB_RUN_NUMBER, commit: env.GITHUB_SHA, ref: env.GITHUB_REF, host: $host, desktops: $desktops, runs: $runs}' \
             >"night-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT.json"
           printf 'cprussin/domicile benchmarks run %s\n' "$GITHUB_RUN_NUMBER" >"run-$GITHUB_RUN_NUMBER.txt"
         env:
+          BENCH_HOST: ${{ inputs.host }}
           DESKTOPS: ${{ inputs.desktops }}
           RUNS: ${{ inputs.runs }}
       - uses: actions/attest-build-provenance@v3
@@ -262,9 +263,9 @@ jobs:
           desktops=()
           # Parsed first: a list jq can't read, or an empty one, fails here
           # rather than running nothing and passing.
-          mapfile -t listed < <(nix shell --inputs-from . nixpkgs#jq -c jq -r '.[]' <<<"$DESKTOPS"; echo "exit $?")
-          [ "${listed[-1]}" = "exit 0" ] && [ "${#listed[@]}" -gt 1 ] || { echo "desktops is not a list of desktops: $DESKTOPS" >&2; exit 1; }
-          unset 'listed[-1]'
+          json=$(nix shell --inputs-from . nixpkgs#jq -c jq -r '.[]' <<<"$DESKTOPS") && [ -n "$json" ] ||
+            { echo "desktops is not a list of desktops: $DESKTOPS" >&2; exit 1; }
+          mapfile -t listed <<<"$json"
           # In one fixed order, whatever order they were asked in: the
           # Williams rounds below depend on it, so it isn't the
           # dispatcher's choice. Desktops outside the list keep theirs, last.
@@ -316,9 +317,10 @@ jobs:
           for run in $(seq "$RUNS"); do
             for offset in $(seq 0 $((count - 1))); do
               desktop=${desktops[$(((base[offset] + run - 1) % count))]}
-              # Not the desktop's name: with GitHub's timestamps, each
-              # desktop's run lengths would show before the night is out.
-              echo "=== round $run, place $((offset + 1)) of $count"
+              # Not the desktop, nor its place (which the fixed order would
+              # map to it): with GitHub's timestamps, each desktop's run
+              # lengths would show before the night is out.
+              if [ "$offset" = 0 ]; then echo "=== round $run"; fi
               if ! nix run .#benchmarks.run -- "$desktop" "./driver-$desktop" "results/$desktop" "$RUNS" "$run"; then
                 failed+=("$desktop run $run")
               fi
@@ -619,10 +621,14 @@ jobs:
       - name: Release the night
         run: |
           set -euo pipefail
-          crux=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" --jq '.jobs[] | select(.name == "crux") | .conclusion' || echo unknown)
-          verdict=$(jq -r 'if .publishable then "publishable" else "not publishable: " + (.reasons | join(" ")) end' results/benchmark-summary/summary.json 2>/dev/null || echo "no summary: the night didn't finish")
-          printf 'Crux benchmark night, workflow run %s attempt %s (%s), commit %s.\n\nOutcome: crux job %s; %s\n\nVerify each file with `gh attestation verify` (see tools/benchmarks/README.md).\n' \
-            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "${crux:-unknown}" "$verdict" >notes.md
+          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" || echo '{"jobs": []}')
+          conclusion() { jq -r --arg name "$1" '[.jobs[] | select(.name == $name) | .conclusion][0] // "unknown"' <<<"$jobs"; }
+          crux=$(conclusion crux)
+          summary=$(conclusion summary)
+          attest=$(conclusion attest)
+          verdict=$(jq -r 'if .publishable then "publishable" else "not publishable: " + (.reasons | join(" ")) end' results/benchmark-summary/summary.json 2>/dev/null || echo "no summary.json")
+          printf 'Crux benchmark night, workflow run %s attempt %s (%s), commit %s.\n\nOutcome: crux job %s; summary job %s; signing (attest) job %s; %s\n\nVerify each file with `gh attestation verify` (see tools/benchmarks/README.md); a night whose signing job did not succeed has unsigned files.\n' \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$crux" "$summary" "$attest" "$verdict" >notes.md
           files=()
           if [ -n "$(ls -A results 2>/dev/null)" ]; then
             (cd results && zip -qr ../results.zip .)

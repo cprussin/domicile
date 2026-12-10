@@ -687,7 +687,29 @@ const measureSpreads = (
 };
 
 /** Groups runs by desktop and workload, in the order each first appears. */
-export const summarize = (runs: readonly Run[]): Row[] =>
+export const summarize = (runs: readonly Run[]): Row[] => {
+  const baseline = alwaysOnBaseline(runs);
+  return summarizeWith(runs, baseline);
+};
+
+/** crux's always-on services' usual CPU over a night, as a share of one
+ * core: the median of every run's window. A stretch past it by
+ * ALWAYS_ON_EXTRA is one of their bursts (an upload's thumbnails, a print
+ * job), which some desktops would get and others not. */
+const alwaysOnBaseline = (runs: readonly Run[]): number | undefined => {
+  const rates = runs.flatMap((run) => {
+    const window = run.otherLoad?.window;
+    return window === undefined || window.seconds <= 0
+      ? []
+      : [window.alwaysOnCpuSeconds / window.seconds];
+  });
+  return rates.length === 0 ? undefined : median(rates);
+};
+
+const summarizeWith = (
+  runs: readonly Run[],
+  baseline: number | undefined,
+): Row[] =>
   Map.groupBy(runs, (run) => `${run.desktop}\0${run.workload}`)
     .values()
     .map((group) => {
@@ -817,7 +839,7 @@ export const summarize = (runs: readonly Run[]): Row[] =>
         load1: spread(measured.map((m) => m.load1)),
         measures: measureSpreads(group, `${first.desktop}/${first.workload}`),
         offTheCard: group.flatMap(offTheCard),
-        otherLoad: group.flatMap(otherLoad),
+        otherLoad: group.flatMap((run) => otherLoad(run, baseline)),
         outputs: first.outputs ?? [],
         pageWork: Object.fromEntries(
           [
@@ -1582,13 +1604,16 @@ const OTHER_CPU_SECONDS = 0.5;
  * a person working there (a build, a browser) is far past it, idle user
  * services aren't. */
 const USER_CPU = 0.1;
+/** How far past their night's median crux's always-on services may go over
+ * a stretch, as a share of one core. */
+const ALWAYS_ON_EXTRA = 0.05;
 const USER_CPU_SECONDS = 1;
 
 /** Each time in a run that crux did other work: a runner on the GPU; a
  * runner, the Nix daemon, any other service but crux's always-on ones
  * (benchmark.py's ALWAYS_ON), or those that came and went, over OTHER_CPU
  * of a core; sessions over USER_CPU; a pool's scrub, resilver or trim. */
-const otherLoad = (run: Run): string[] =>
+const otherLoad = (run: Run, baseline: number | undefined): string[] =>
   run.otherLoad
     ? [
         ["the window", run.otherLoad.window] as const,
@@ -1603,6 +1628,22 @@ const otherLoad = (run: Run): string[] =>
           (line) =>
             `run ${String(run.run)}, ${stretch}: a pool was busy (${line})`,
         ),
+        ...(baseline !== undefined &&
+        load.alwaysOnCpuSeconds >
+          OTHER_CPU_SECONDS + (baseline + ALWAYS_ON_EXTRA) * load.seconds
+          ? [
+              `run ${String(run.run)}, ${stretch}: crux's always-on services used ${load.alwaysOnCpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s, against ${(baseline * 100).toFixed(1)}% of a core over the night`,
+            ]
+          : []),
+        ...(load.services.reduce(
+          (sum, service) => sum + service.cpuSeconds,
+          0,
+        ) >
+        OTHER_CPU_SECONDS + OTHER_CPU * load.seconds
+          ? [
+              `run ${String(run.run)}, ${stretch}: other services together used ${load.services.reduce((sum, service) => sum + service.cpuSeconds, 0).toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s`,
+            ]
+          : []),
         ...(load.comeAndGoneCpuSeconds >
         OTHER_CPU_SECONDS + OTHER_CPU * load.seconds
           ? [

@@ -593,8 +593,7 @@ still differs, and which way it leans:
   publishing is never a choice made after seeing the numbers, and a night
   is never re-run to get other numbers. No measured value is in any public log
   before then: on crux a run's log and results go only to its files, not
-  to the job's live log, which shows only each round's place (not which
-  desktop) and, for a run that failed (which never counts), the end of its
+  to the job's live log, which shows only when each round starts and, for a run that failed (which never counts), the end of its
   log. crux's owner can read those files on the machine as the night runs.
   And no night can quietly go missing, even force-canceled (which skips
   the release) or with its workflow run deleted: before any measurement,
@@ -609,7 +608,13 @@ still differs, and which way it leans:
   repos/cprussin/domicile/attestations/sha256:<digest>`, or Rekor by
   digest); the record beside it says whether it was a crux night, and
   every crux night from main has a release. If the `publish` job itself
-  failed (it retries), its job log says so. Results are kept as artifacts for 90 days.
+  failed (it retries), its job log says so; each release's notes say
+  whether its files were signed. A night can still be canceled once its
+  owner has seen numbers on crux, and a canceled night is never
+  publishable. So what a claim may cite is fixed: the latest crux night
+  from main whose summary is publishable, naming every crux night from
+  main since the last one cited, whatever they showed and however they
+  ended (the releases and the `run-<n>.txt` entries list them all). Results are kept as artifacts for 90 days.
   Each night's artifacts (every run's JSON, screenshots, text screen
   dumps, traces and page dumps, and `summary.json`) go on a GitHub
   pre-release named `benchmarks-<run number>-<attempt>`, as a zip of
@@ -766,19 +771,24 @@ every system service's CPU (each service's `cpu.stat`, and
 between) and the runners' GPU (`units.json`); everyone's sessions' CPU
 (`user.slice`); everything else's use of the card, unnamed totals for its
 shader cores and its video engines (`others` in `units.json`); and crux's
-whole busy CPU (`/proc/stat`) beside its own runner's. The runners and the
-Nix daemon are named; crux's other services are its owner's business, so
-they're totaled (its always-on ones, those that serve its own network
-around the clock, listed in `vm/benchmark.py`'s `ALWAYS_ON`) or, any other
-with use to speak of, listed by kind ("a backup", "a ZFS snapshot",
-"another service"). The summary won't publish a night where, over any
+whole busy CPU (`/proc/stat`) beside its own runner's. A run's data names
+only the runners and the Nix daemon; crux's other services are totaled
+(its always-on ones, those that serve its own network around the clock,
+listed in `vm/benchmark.py`'s `ALWAYS_ON` from crux's public
+configuration, with its containers' `machine.slice`) or, any other with
+use to speak of, listed by kind ("a backup", "a ZFS snapshot", "another
+service"). The summary won't publish a night where, over any
 stretch, another runner used the GPU or more than 2% of a core plus half
 a second of CPU; nor where the Nix daemon, any service but the always-on
 ones (crux's timers' jobs among them: its backups every 15 minutes, ZFS
 snapshots, Nix's weekly garbage collection, the sandbox's clean-ups, the
 Chromium tree's daily sync, and anything added later) or the services
 that came and went in between, together, did; nor where sessions on crux
-used more than 10% of a core plus a second. A service starting or stopping
+used more than 10% of a core plus a second; nor where crux's always-on
+services, together, went more than 5% of a core past their median over
+the night (a burst of theirs, such as an upload's thumbnails or a print
+job, that some desktops would get and others not); the other services are
+also held to the limit together, not only each one. A service starting or stopping
 isn't held against a night by itself (its use is in those that came and
 went). A pool's scrub, resilver or trim works in kernel threads, in no
 service, so each run also asks `zpool status` at each end of each stretch,
@@ -800,9 +810,12 @@ crux isn't only a CI machine. It also runs its owner's services, the
 busiest a camera recorder (Frigate: eight cameras decoded on the same
 NVIDIA card's video decoders, which share its memory, clocks and power with
 virgl, motion found and recorded on its CPU), and those keep running
-through a night. They aren't gated: their load is
-there for every desktop alike, by design, and the Williams order spreads
-its ups and downs over the desktops; the ranges hold what remains. The
+through a night. Their steady load isn't gated: it is there for every
+desktop alike, by design, and the Williams order spreads its ups and
+downs over the desktops; the ranges hold what remains. Their bursts past
+the night's median are gated, as above. crux's own kernel work outside
+any service (its NFS server's threads, say) and the rest of the card
+aren't: they are only tabled. The
 summary tables, under The rest of crux, each desktop's median and
 lowest-to-highest CPU outside its runner over the window (kernel threads,
 including those that write the VM's disk, the GPU sampler, those

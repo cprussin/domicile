@@ -703,6 +703,45 @@ describe("Electron host warnings", () => {
     expect(busy).not.toContain("started or stopped");
   });
 
+  test("calls a burst of crux's always-on services, or many small services, unpublishable", () => {
+    const window = (alwaysOnCpuSeconds: number, services: number[]) => ({
+      alwaysOnCpuSeconds,
+      changed: [],
+      comeAndGoneCpuSeconds: 0,
+      gpuSamples: 300,
+      hostBusySeconds: 40,
+      othersSmPercentSum: 600,
+      othersVideoPercentSum: 3000,
+      ownCpuSeconds: 10,
+      seconds: 300,
+      services: services.map((cpuSeconds) => ({
+        cpuSeconds,
+        kind: "another service",
+      })),
+      units: {},
+      userCpuSeconds: 0,
+      zfsBusy: [],
+    });
+    const reasons = unpublishable(
+      summarize(
+        [window(5, []), window(5, []), window(200, [3, 3, 3])].map(
+          (load, index) => ({
+            ...run("domicile", "rest", 4096),
+            otherLoad: { steps: {}, window: load },
+            run: index + 1,
+          }),
+        ),
+      ),
+    ).join("\n");
+    expect(reasons).toContain(
+      "run 3, the window: crux's always-on services used 200.00 s of CPU in 300.0 s, against 1.7% of a core over the night",
+    );
+    expect(reasons).toContain(
+      "run 3, the window: other services together used 9.00 s of CPU in 300.0 s",
+    );
+    expect(reasons).not.toContain("run 1, the window");
+  });
+
   test("calls a run counted twice unpublishable", () => {
     expect(
       unpublishable(

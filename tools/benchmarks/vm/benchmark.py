@@ -570,6 +570,13 @@ def host_load():
     # (a parent cgroup keeps a removed child's use).
     with open(f"{CGROUPS}/cpu.stat") as file:
         services_usec = next(int(line.split()[1]) for line in file if line.startswith("usage_usec "))
+    # Containers (crux's home automation), outside system.slice: counted
+    # with the always-on services.
+    try:
+        with open("/sys/fs/cgroup/machine.slice/cpu.stat") as file:
+            machines_usec = next(int(line.split()[1]) for line in file if line.startswith("usage_usec "))
+    except FileNotFoundError:
+        machines_usec = 0
     # A scrub, resilver or trim of crux's pools works in kernel threads, in no
     # service: `zpool status` says whether one is under way.
     status = subprocess.run(
@@ -591,6 +598,7 @@ def host_load():
         # Everyone's sessions and user services: a person working on crux.
         "userCpuUsec": user_usec,
         "servicesCpuUsec": services_usec,
+        "machinesCpuUsec": machines_usec,
         # Everything else on the card, unnamed (Frigate's decoders, a
         # session): its shader cores' and its video engines' (encode,
         # decode, JPEG) busy sums; None from a gpu-usage service too old to
@@ -689,7 +697,7 @@ def host_load_since(start):
             - round(present * 1e6)
         )
         / 1e6,
-        "alwaysOnCpuSeconds": always_on,
+        "alwaysOnCpuSeconds": always_on + (end["machinesCpuUsec"] - start["machinesCpuUsec"]) / 1e6,
         # Every other service with any use to speak of, by kind.
         "services": services,
         "othersSmPercentSum": None
