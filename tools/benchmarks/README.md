@@ -171,7 +171,8 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   Chromium, since its engine is the browser and runs both apps: a Domicile
   user who installs `pkgs.slack` as it is gets Slack's Electron too.
 - **Biggest programs**: the 12 holding the most memory (PSS), read once
-  as the window ends, before the end screenshot, each by its median over
+  shortly after the window ends (after its last checks, about 15 to 30
+  seconds on), before the end screenshot, each by its median over
   the group's runs, Chromium's processes by type (and a utility process by
   its service), bun's by the script they run and the app it runs it for.
 - **GPU busy** (on a GPU): QEMU's share of the card each second over the
@@ -439,7 +440,9 @@ still differs, and which way it leans:
   `domicile open` or `domicile exec`, and in the browser's launch
   `bench-domicile-open-pages`, which polls `domicile list-windows` every
   50 ms inside Domicile's clock (not in the harness's tabled CPU; it leans
-  against Domicile). Both Electron hosts (Bun) are started
+  against Domicile). Elsewhere the run's own scope is made before the
+  launch clock starts; on Domicile the Electron hosts' scopes are made
+  after it, inside Slack's and the editor's clocks (against Domicile). Both Electron hosts (Bun) are started
   by the desktop, each in a scope of its own (`app-domicile-*.scope`, under
   `app.slice`), as every app the desktop starts is: Slack's when
   `domicile open` hands the engine the sign-in link, the editor's when
@@ -586,10 +589,18 @@ still differs, and which way it leans:
   run URL matches the JSON's `workflowRun` and `attempt`: only a dispatch
   on main passes, not one from a branch with an edited workflow. The
   signature proves what the workflow uploaded, not what crux (the
-  author's own machine) measured; the raw readings behind the smoothness
-  and key figures (every frame callback's time, each key's kernel stamp
-  and the page's answers) are in each run's JSON (`raw`) to derive them
-  again. `summary.json` also names the desktops and run count asked for,
+  author's own machine) measured. The raw readings behind the timed
+  figures are in each run's JSON (`raw`) to derive them again: each
+  launch's start and end stamps (the browser's load end by page, so which
+  page ended its clock shows), every frame callback's time, each key's
+  kernel stamp and the page's answers, the network's bytes and seconds,
+  the card's busy sum and sample count, and each page's frames in a
+  second before and after the window (a page under 45 makes the results
+  not ones to publish: a throttle, such as Energy Saver's 30, would hold
+  it there). Each run's whole log is kept, masked, beside its results
+  (`log.txt`) and signed with them: the layout Domicile printed, the GL
+  renderer and the GPU flags, each page's visibility and animations, and
+  what the screenshot tool left running. `summary.json` also names the desktops and run count asked for,
   and a night that left a desktop out, or a re-run attempt, isn't one to
   publish.
 - **Hidden tabs**: elsewhere Hacker News's two neighbors are hidden tabs of

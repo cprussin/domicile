@@ -576,6 +576,19 @@ describe("Electron host warnings", () => {
     );
   });
 
+  test("calls a page held to a lower frame rate unpublishable", () => {
+    expect(
+      unpublishable(
+        summarize([
+          {
+            ...run("domicile", "chat-and-web", 4096),
+            raw: { framesInASecond: { before: { browser: 60, slack: 30 } } },
+          },
+        ]),
+      ).join("\n"),
+    ).toContain("domicile chat-and-web: slack before (30)");
+  });
+
   test("calls a run counted twice unpublishable", () => {
     expect(
       unpublishable(

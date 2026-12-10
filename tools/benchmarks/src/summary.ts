@@ -83,6 +83,14 @@ const runSchema = z.object({
    * metrics' growth (seconds of task, script, layout and style work; layout
    * and style counts). */
   pageWork: z.record(z.string(), z.record(z.string(), z.number())).optional(),
+  /** Raw readings; the summary reads each page's frames in a second. */
+  raw: z
+    .object({
+      framesInASecond: z
+        .record(z.string(), z.record(z.string(), z.number()))
+        .optional(),
+    })
+    .optional(),
   /** What each app's pages draw WebGL with. */
   renderers: z.record(z.string(), z.string()).optional(),
   /** What the run had to try twice, such as Slack's sign-in link. */
@@ -310,6 +318,9 @@ export type Row = {
    * pages showed, their states, animations, stalls, host warnings): an
    * older or hand-made file, which would pass those gates unchecked. */
   incomplete: number;
+  /** Each page that ran fewer than THROTTLED_FRAMES animation frames in a
+   * second, before or after the window, in any run. */
+  slowPages: string[];
   /** Whether two runs of the group share a run number: one counted twice. */
   repeatedRuns: boolean;
   /** Every process that made a 3D context on the card, in any run. */
@@ -812,6 +823,20 @@ export const summarize = (runs: readonly Run[]): Row[] =>
             JSON.stringify(state),
           ]),
         ]),
+        slowPages: [
+          ...new Set(
+            group.flatMap((run) =>
+              Object.entries(run.raw?.framesInASecond ?? {}).flatMap(
+                ([when, counts]) =>
+                  Object.entries(counts)
+                    .filter(([, frames]) => frames < THROTTLED_FRAMES)
+                    .map(
+                      ([page, frames]) => `${page} ${when} (${String(frames)})`,
+                    ),
+              ),
+            ),
+          ),
+        ].toSorted(),
         stalls: group.flatMap((run) =>
           (run.stalls ?? []).map((line) => `run ${String(run.run)}: ${line}`),
         ),
@@ -1456,6 +1481,10 @@ const FAST_CLOCKSOURCES = new Set(["kvm-clock", "tsc"]);
  * pixel ratio, page area).
  * None: they are.
  */
+/** Fewer animation frames in a second than this, at a 60 Hz output, is a
+ * page held to a lower rate (Chromium's Energy Saver holds pages to 30). */
+const THROTTLED_FRAMES = 45;
+
 /** Every desktop the benchmark has: a night that leaves one out isn't the
  * whole comparison. */
 export const ALL_DESKTOPS = [
@@ -1563,6 +1592,19 @@ export const unpublishable = (
   return [
     ...(rows.length > 0 && !rows.some((row) => row.desktop === DOMICILE)
       ? ["No Domicile runs: every comparison with Domicile's went unchecked."]
+      : []),
+    ...(rows.some((row) => row.slowPages.length > 0)
+      ? [
+          `A page ran fewer than ${String(THROTTLED_FRAMES)} animation frames in a second (${rows
+            .filter((row) => row.slowPages.length > 0)
+            .map(
+              (row) =>
+                `${row.desktop} ${row.workload}: ${row.slowPages.join(", ")}`,
+            )
+            .join(
+              "; ",
+            )}): held to a lower rate, as a throttle would, it does less work than the others' pages.`,
+        ]
       : []),
     ...(rows.some((row) => row.repeatedRuns)
       ? [

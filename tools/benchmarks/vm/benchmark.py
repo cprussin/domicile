@@ -153,10 +153,12 @@ WORKBENCH_STARTED = """new Promise((resolve) => {
 
 # Once-per-run measures, by name: see `MEASURES` in src/summary.ts.
 MEASURED: dict[str, float] = {}
-# The smoothness and key tests' raw readings, so their figures can be
-# derived again: every animation frame callback's time (ms, the page's
-# clock), the refresh rate, each key's kernel stamp and the page's answers
-# (s, the wall clock).
+# The raw readings behind the timed figures, so they can be derived again:
+# each launch's start and end stamps (s, the VM's wall clock; the
+# browser's by page), every animation frame callback's time (ms, the
+# page's clock), the refresh rate, each key's kernel stamp and the page's
+# answers (s, the wall clock), the network's byte counts and the card's
+# busy readings.
 RAW: dict[str, object] = {}
 # Each app's page size, the outputs' modes, and what had to be tried twice.
 VIEWPORTS: dict[str, list[float]] = {}
@@ -365,7 +367,7 @@ def start_slack():
         # A link given to Slack as it starts can be lost to its first-run
         # screen, which then never opens a client page; given to the running
         # app, it signs in. That isn't a launch, so it isn't timed.
-        print(f"Slack isn't signed in yet: {cdp_urls()}; giving it a new link")
+        print(masked(f"Slack isn't signed in yet: {cdp_urls()}; giving it a new link"))
         RETRIED.append("slack")
         fresh_slack_link()
         started = in_the_session(DESKTOP["slack"], "/tmp/slack-again.log")
@@ -376,7 +378,9 @@ def start_slack():
     # A second link goes to a Slack already running: not a launch, so not
     # timed. The summary lists the retry and medians the other runs.
     if "slack" not in RETRIED:
-        MEASURED["slackLaunchSeconds"] = round(on_page(client, LOAD_ENDED) - started, 2)
+        ended = on_page(client, LOAD_ENDED)
+        RAW["slackLaunch"] = {"started": started, "loadEnded": ended}
+        MEASURED["slackLaunchSeconds"] = round(ended - started, 2)
 
 
 def browser_pages():
@@ -401,7 +405,10 @@ def start_browser():
 
     retry(every_page_loaded, timeout=WAIT)
     targets = browser_pages()
-    MEASURED["browserLaunchSeconds"] = round(max(on_page(t, LOAD_ENDED) for t in targets) - started, 2)
+    # Each page's load end, by its address (query left off), so which page
+    # ended the clock shows.
+    ends = {t["url"].split("?")[0]: on_page(t, LOAD_ENDED) for t in targets}
+    MEASURED["browserLaunchSeconds"] = round(max(ends.values()) - started, 2)
     # The page every desktop shows, the same one on each. Domicile opens it
     # last (see `browser` in desktops.nix), after the others and the split.
     [shown] = [t for t in targets if t["url"].startswith(DESKTOP["pages"][0])]
@@ -411,6 +418,7 @@ def start_browser():
     if painted is None:
         raise RuntimeError(f"{shown['url']} has not drawn")
     MEASURED["browserFirstPaintSeconds"] = round(painted / 1000 - started, 2)
+    RAW["browserLaunch"] = {"started": started, "loadEnded": ends, "firstPaint": painted / 1000}
 
 
 def start_editor():
@@ -430,6 +438,7 @@ def start_editor():
     # than the activity bar, so waited for.
     ready = on_page(workbench, WORKBENCH_STARTED)
     MEASURED["editorLaunchSeconds"] = round(ready - started, 2)
+    RAW["editorLaunch"] = {"started": started, "workbenchStarted": ready}
     split_out(
         lambda window: "codium" in f"{window.get('app')} {window.get('title')}".lower(), "the editor"
     )
@@ -974,12 +983,17 @@ def pages_now():
     return {name: None if target is None else document(target) for name, target in found.items()}
 
 
-def drawing():
+def drawing(when):
     """That every app's shown page draws: enough animation frame callbacks
-    in a second, on every desktop alike."""
+    in a second, on every desktop alike. Each count is kept in `raw`, by
+    `when`: a page held to a lower rate (a throttle) shows there."""
+    counted = RAW.setdefault("framesInASecond", {})
+    assert isinstance(counted, dict)
+    counts = counted.setdefault(when, {})
     for app in WORKLOADS[WORKLOAD]:
         target = app_page(app)
         frames = 0 if target is None else evaluate(target, FRAMES_IN_A_SECOND)
+        counts[app] = frames
         if frames < DRAWING_FRAMES:
             raise RuntimeError(f"{app}'s page ran {frames} animation frames in a second: it isn't drawing")
     if DESKTOP["engineBuild"] is not None and not WORKLOADS[WORKLOAD]:
@@ -990,6 +1004,7 @@ def drawing():
             key=lambda target: target["id"],
         )
         frames = evaluate(shell, FRAMES_IN_A_SECOND)
+        counts["shell"] = frames
         if frames < DRAWING_FRAMES:
             raise RuntimeError(f"the shell's page ran {frames} animation frames in a second: it isn't drawing")
 
@@ -1029,7 +1044,7 @@ def what_shows():
         for target in json.loads(cdp_targets(port)):
             url = target.get("url", "")
             origin = url.split("/")[:3] if "://" in url else [url]
-            print(f"target {port} {target.get('type')}: {'/'.join(origin)[:80]}")
+            print(masked(f"target {port} {target.get('type')}: {'/'.join(origin)[:80]}"))
     for port in sorted(ports):
         for target in pages(port, lambda url: url.startswith(("http", "vscode-file:"))):
             status, state = machine.execute(f"bench-eval {shlex.quote(target['webSocketDebuggerUrl'])} {shlex.quote(SHOWING)}")
@@ -1133,6 +1148,7 @@ def gpu_busy_average(start, pid):
     if samples <= 0:
         raise RuntimeError(f"crux's gpu-usage service took no sample in the window: {after}")
     busy = mine_after["smPercentSum"] - (mine_before["smPercentSum"] if mine_before else 0)
+    RAW["gpuBusy"] = {"smPercentSum": busy, "samples": samples}
     return round(busy / samples, 1)
 
 
@@ -1181,7 +1197,7 @@ def focused():
 
 
 def measure():
-    drawing()
+    drawing("before")
     FOCUS["before"] = focused()
     alive = survivors()
     documents = pages_now()
@@ -1244,6 +1260,7 @@ def measure():
     # Per WINDOW_SECONDS of the guest's time: the samples' own reads make
     # each desktop's window a little longer than that, by its processes.
     MEASURED["networkMib"] = round(received / 2**20 * WINDOW_SECONDS / elapsed, 1)
+    RAW["network"] = {"bytes": received, "seconds": elapsed}
     if gpu_start is not None:
         MEASURED["gpuBusyPercent"] = gpu_busy_average(gpu_start, qemu_pid())
     walking = time.monotonic()
@@ -1268,7 +1285,7 @@ def measure():
             )
             HIDDEN[target["url"].split("?")[0][:60]] = json.loads(state) if status == 0 else "unreadable"
     still_running(alive, documents)
-    drawing()
+    drawing("after")
     return samples, threads
 
 
@@ -1486,7 +1503,7 @@ try:
 except Exception:
     # The failure first: a failing step below would hide it.
     traceback.print_exc()
-    print(f"DevTools pages: {cdp_urls()}")
+    print(masked(f"DevTools pages: {cdp_urls()}"))
     # Why a Slack page stalled: what it logged, errors and warnings only, with
     # the workspace's name masked (GitHub masks secrets in the log too).
     for port in (9222, 9223, 9224):

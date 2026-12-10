@@ -59,6 +59,17 @@ if [ -n "${BENCH_RENDER_NODE:-}" ]; then
   gpu_env=(DISPLAY=none __GL_SHADER_DISK_CACHE=0 "QEMU_OPTS=-display egl-headless,rendernode=$BENCH_RENDER_NODE")
 fi
 
+# A log with the sign-in link, the Slack workspace's name (its subdomain,
+# made of letters, digits and dashes) and the display name in a Slack
+# window's title ("<channel> - <name> - Slack") masked.
+mask() {
+  local workspace=${BENCH_SLACK_WORKSPACE:-}
+  [[ "$workspace" =~ ^[A-Za-z0-9-]+$ ]] || workspace='\x00'
+  sed -E -e 's,magic-login/[^ "]*,magic-login/…,g' \
+    -e 's, - [^"\n]* - Slack, - … - Slack,g' \
+    -e "s/$workspace/…/Ig"
+}
+
 # A failed run is reported at the end, so the other runs still measure.
 failed=()
 for workload in "${workloads[@]}"; do
@@ -72,9 +83,14 @@ for workload in "${workloads[@]}"; do
     # A result left from an earlier try must never stand in for this one.
     rm -f "$out/$name.run.json"
     rm -rf "$machines" && mkdir -p "$machines"
+    # The run's whole log is kept beside its results too (`log.txt`), so it
+    # is signed with them and outlives the job's log: the layout, the GL
+    # renderer and the other proof the run prints. Masked, as GitHub's own
+    # masking of the job log doesn't reach a file.
     if ! env "${gpu_env[@]}" XDG_RUNTIME_DIR="$machines" BENCH_SLACK_LINK_FILE="$link" BENCH_WORKLOAD="$workload" BENCH_RUN="$run" \
       BENCH_RESULT="$out/$name.run.json" \
-      "$driver/bin/nixos-test-driver" --output_directory "$out/$name"; then
+      "$driver/bin/nixos-test-driver" --output_directory "$out/$name" 2>&1 \
+      | tee >(mask >"$out/$name/log.txt"); then
       failed+=("$name")
       # A driver that failed after writing its result (shutting the VM
       # down, say) leaves no result: a failed run never counts.
