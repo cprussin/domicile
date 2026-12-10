@@ -107,6 +107,7 @@ pub(super) fn described(tool: Browser) -> (&'static str, Value, Vec<&'static str
                 "at": at.clone(),
                 "button": {"type": "string", "enum": ["left", "right", "middle"], "description": "Left out, the left one."},
                 "count": {"type": "integer", "enum": [1, 2], "description": "2 double-clicks. Left out, 1."},
+                "modifiers": {"type": "array", "items": {"type": "string", "enum": MODIFIERS.iter().map(|modifier| modifier.0).collect::<Vec<_>>()}, "description": "Keys held during the click, such as [\"shift\"] to select a range. Left out, none."},
             }),
             vec![],
         ),
@@ -1041,6 +1042,10 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
                 Ok(how) => how,
                 Err(why) => return Ok(Err(why)),
             };
+            let modifiers = match modifiers_held(arguments) {
+                Ok(modifiers) => modifiers,
+                Err(why) => return Ok(Err(why)),
+            };
             let scale = match page.scale()? {
                 Ok(scale) => scale,
                 Err(why) => return Ok(Err(why)),
@@ -1049,18 +1054,15 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
                 Ok((x, y)) => (x / scale, y / scale),
                 Err(why) => return Ok(Err(why)),
             };
-            sent!(
-                page,
-                "Input.dispatchMouseEvent",
-                json!({"type": "mouseMoved", "x": x, "y": y})
-            );
+            let moved = with_modifiers(json!({"type": "mouseMoved", "x": x, "y": y}), modifiers);
+            sent!(page, "Input.dispatchMouseEvent", moved);
             for click in 1..=count {
                 for kind in ["mousePressed", "mouseReleased"] {
-                    sent!(
-                        page,
-                        "Input.dispatchMouseEvent",
-                        json!({"type": kind, "x": x, "y": y, "button": button, "buttons": held(button, kind), "clickCount": click})
+                    let event = with_modifiers(
+                        json!({"type": kind, "x": x, "y": y, "button": button, "buttons": held(button, kind), "clickCount": click}),
+                        modifiers,
                     );
+                    sent!(page, "Input.dispatchMouseEvent", event);
                 }
             }
             Ok(Ok(said(true, format!("clicked at {at}"))))
@@ -1123,6 +1125,10 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
             let Some(element) = element else {
                 unreachable!("a click with no ref is a click at a point, above")
             };
+            let modifiers = match modifiers_held(arguments) {
+                Ok(modifiers) => modifiers,
+                Err(why) => return Ok(Err(why)),
+            };
             let node = json!({"backendNodeId": element});
             sent!(page, "DOM.scrollIntoViewIfNeeded", node.clone());
             let quads = sent!(page, "DOM.getContentQuads", node);
@@ -1132,11 +1138,11 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
                 )));
             };
             for kind in ["mouseMoved", "mousePressed", "mouseReleased"] {
-                sent!(
-                    page,
-                    "Input.dispatchMouseEvent",
-                    json!({"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1})
+                let event = with_modifiers(
+                    json!({"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1}),
+                    modifiers,
                 );
+                sent!(page, "Input.dispatchMouseEvent", event);
             }
             Ok(Ok(said(true, format!("clicked element {element}"))))
         }
@@ -1302,6 +1308,35 @@ fn held(button: &str, kind: &str) -> u32 {
         (_, "middle") => 4,
         _ => 1,
     }
+}
+
+/// The keys a click holds: each one's name in argument `modifiers`, and its
+/// bit in Input.dispatchMouseEvent's `modifiers`.
+const MODIFIERS: [(&str, u32); 4] = [("alt", 1), ("ctrl", 2), ("meta", 4), ("shift", 8)];
+
+/// Argument `modifiers`: the keys held during a click, as CDP's bit mask.
+/// Left out, none.
+fn modifiers_held(arguments: &Map<String, Value>) -> Result<u32, String> {
+    match arguments.get("modifiers") {
+        None => Ok(0),
+        Some(Value::Array(named)) => named.iter().try_fold(0, |mask: u32, name| {
+            MODIFIERS
+                .iter()
+                .find(|known| Some(known.0) == name.as_str())
+                .map(|known| mask | known.1)
+                .ok_or_else(|| format!("{name} is not alt, ctrl, meta or shift"))
+        }),
+        Some(other) => Err(format!("modifiers is a list of keys, not {other}")),
+    }
+}
+
+/// Input.dispatchMouseEvent's params `event`, holding `modifiers` if any:
+/// none is the method's default, so a plain click sends no `modifiers`.
+fn with_modifiers(mut event: Value, modifiers: u32) -> Value {
+    if modifiers != 0 {
+        event["modifiers"] = json!(modifiers);
+    }
+    event
 }
 
 /// The keys `browser_key` presses: the key's name, its code, its Windows
