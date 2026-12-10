@@ -19,6 +19,8 @@ const run = (desktop: string, workload: string, usedKib: number) => ({
   content: {},
   cores: 4,
   desktop,
+  focus: { after: [] as string[], before: [] as string[] },
+  harness: { cpuPercent: 0, pssMib: 0 },
   hostWarnings: [],
   measures: {},
   run: 1,
@@ -28,6 +30,7 @@ const run = (desktop: string, workload: string, usedKib: number) => ({
   stepTicks: {},
   top: [{ name: "sway", pssKib: 10_240 }],
   upTicks: { stealTicks: 0, totalTicks: 0 },
+  viewports: {},
   workflowRun: 1,
   workload,
 });
@@ -547,9 +550,12 @@ describe("Electron host warnings", () => {
         ],
       })),
     );
-    expect(unpublishable(rows)).toEqual([]);
-    expect(unpublishable(rows, 5, ["domicile"])).toEqual([
+    expect(unpublishable(rows)).toEqual([
+      "The desktops asked for weren't given, so none can be shown missing.",
+    ]);
+    expect(unpublishable(rows, 5, ["domicile"]).toSorted()).toEqual([
       "No run finished for domicile chat-and-web, domicile chat-web-and-editor: a comparison without them is not the one asked for.",
+      "Not asked for: console, sway, hyprland, gnome, plasma. A comparison without them is not the whole one.",
     ]);
   });
 
@@ -655,7 +661,11 @@ describe("Electron host warnings", () => {
     const reasons = unpublishable(rows, 2).join("\n");
     expect(reasons).toContain("Runs failed: sway chat-and-web has 1 of 2");
     expect(reasons).toContain("2 attempts of the workflow");
-    expect(reasons).toContain("A page missed key presses (sway chat-and-web)");
+    // gnome's runs recorded no key test: that counts as missed too.
+    expect(reasons).toContain(
+      "A page missed key presses (sway chat-and-web, gnome chat-and-web)",
+    );
+    expect(reasons).toContain("a re-run of the workflow");
   });
 
   test("calls desktops set up differently unpublishable", () => {

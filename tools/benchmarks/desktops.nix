@@ -703,7 +703,10 @@ let
         split = [ "domicile" "send-shell" "split" "h" ];
         # The engine holds every app's DevTools port; its flags, from
         # DOMICILE_ENGINE_ARGS below. The run fails without them.
-        flags."9222" = [ "--remote-debugging-port=9222" "--disable-field-trial-config" "--disable-component-update" ];
+        # And the ones its launcher gives it (`spawn.rs`) that stock
+        # Chromium is given here too.
+        flags."9222" = [ "--remote-debugging-port=9222" "--disable-field-trial-config" "--disable-component-update"
+                         "--password-store=basic" "--optimization-guide-performance-class=8" ];
         # Each app's Electron host, known by its package's resources, and
         # the flags the run gives that app (Slack's `-s` from its desktop
         # entry): the run fails if no host runs with all of them.

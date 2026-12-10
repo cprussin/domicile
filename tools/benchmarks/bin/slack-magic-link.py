@@ -3,9 +3,10 @@
 Uses the web session in BENCH_SLACK_COOKIE (the `d` cookie of a signed-in
 browser: a password sign-in from a new machine asks for an emailed code),
 opens the page that hands the desktop app its sign-in, and takes the
-`slack://` link it navigates to. On failure, prints the page's text and saves
-a screenshot to BENCH_SLACK_DEBUG; the page's HTML is not saved, as it holds
-the session's tokens and the artifacts are public.
+`slack://` link it navigates to. On failure, prints the page's title and
+saves a screenshot to BENCH_SLACK_DEBUG (outside the uploaded results); the
+page's text and HTML are not kept, as they can name the account or hold the
+session's tokens, and the log is public.
 """
 
 import os

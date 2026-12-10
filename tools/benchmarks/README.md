@@ -134,7 +134,11 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   how often the run looks doesn't count on the clock (its looks, a
   DevTools client started at intervals that grow from 0.1 s to 1 s, still
   take some of the VM's CPU while the app starts, more on a longer launch;
-  the harness's own CPU over each launch is tabled, see "The sampler"): Slack to its signed-in client page's
+  the harness's own CPU over each launch is tabled, see "The sampler";
+  in the browser's launch, Chromium has all three pages almost at once,
+  so each look attaches to up to three loading pages, where on Domicile
+  it attaches to none until the last one opens, which leans a little
+  against the other desktops): Slack to its signed-in client page's
   load event, the browser to Hacker News's first paint and to every page's
   load event, the editor to VSCodium's own `code/didStartWorkbench` mark (its
   workbench laid out and restored).
@@ -565,7 +569,15 @@ still differs, and which way it leans:
   artifacts (every run's JSON and screenshots, and `summary.json`)
   attached to a GitHub release named `benchmarks-<date>` when it is
   published, so they outlive the artifacts; each run's JSON names its
-  workflow run, attempt and commit.
+  workflow run, attempt and commit. That those files are the ones the
+  workflow made is provable: the workflow's `attest` job signs each run's
+  JSON, every screenshot and `summary.json` with GitHub's build
+  provenance (logged in Sigstore's public log), tying each file's digest
+  to the workflow run and commit, so `gh attestation verify <file> --repo
+  cprussin/domicile` checks a release's file long after the artifacts are
+  gone. `summary.json` also names the desktops and run count asked for,
+  and a night that left a desktop out, or a re-run attempt, isn't one to
+  publish.
 - **Hidden tabs**: elsewhere Hacker News's two neighbors are hidden tabs of
   one Chromium window, which Chromium may throttle, freeze or deprioritize;
   on Domicile they are hidden pages of its own windows, under the engine's
@@ -667,8 +679,8 @@ of the window.
 desktop app in. A password sign-in from a fresh machine asks for an emailed
 code, so the cookie stands in for it. The cookie expires: when the run says
 it "isn't a signed-in session", sign in to the workspace in a browser and
-set the secret to its new `d` cookie. On failure it prints the page's text
+set the secret to its new `d` cookie. On failure it prints the page's title
 and saves a screenshot to `BENCH_SLACK_DEBUG`, never its HTML, which holds the
-session's tokens. In the workflow that is the runner's temporary directory,
-which isn't uploaded: it is the sign-in page, which proves nothing about a
+session's tokens. In the workflow that is `slack-debug` in the checkout,
+outside `results`, so it isn't uploaded: it is the sign-in page, which proves nothing about a
 desktop, and it shows the web session, not the desktop app's.

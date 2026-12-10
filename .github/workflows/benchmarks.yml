@@ -96,7 +96,6 @@ jobs:
         env:
           BENCH_SLACK_WORKSPACE: ${{ secrets.BENCH_SLACK_WORKSPACE }}
           BENCH_SLACK_COOKIE: ${{ secrets.BENCH_SLACK_COOKIE }}
-          BENCH_SLACK_DEBUG: ${{ runner.temp }}/slack-debug
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -205,7 +204,6 @@ jobs:
           RUNS: ${{ inputs.runs }}
           BENCH_SLACK_WORKSPACE: ${{ secrets.BENCH_SLACK_WORKSPACE }}
           BENCH_SLACK_COOKIE: ${{ secrets.BENCH_SLACK_COOKIE }}
-          BENCH_SLACK_DEBUG: ${{ runner.temp }}/slack-debug
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -265,3 +263,29 @@ jobs:
           name: benchmark-summary
           retention-days: 90
           path: results/summary.json
+
+  # Each file a night made (every run's JSON, every screenshot, the
+  # summary), bound to this workflow run and commit by GitHub's signed build
+  # provenance in Sigstore's public log: a published night's files can be
+  # checked with `gh attestation verify` after the artifacts expire. Its own
+  # job, running none of the repository's code, as the only one that can
+  # sign.
+  attest:
+    needs: [summary]
+    if: always() && needs.summary.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: benchmark-*
+          path: results
+      - uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: |
+            results/**/*.run.json
+            results/**/*.png
+            results/**/summary.json

@@ -720,7 +720,10 @@ export const summarize = (runs: readonly Run[]): Row[] =>
             run.browserPages === undefined ||
             run.animations === undefined ||
             run.stalls === undefined ||
-            run.hostWarnings === undefined,
+            run.hostWarnings === undefined ||
+            run.viewports === undefined ||
+            run.focus === undefined ||
+            run.harness === undefined,
         ).length,
         load1: spread(measured.map((m) => m.load1)),
         measures: measureSpreads(group, `${first.desktop}/${first.workload}`),
@@ -1443,6 +1446,17 @@ const FAST_CLOCKSOURCES = new Set(["kvm-clock", "tsc"]);
  * pixel ratio, page area).
  * None: they are.
  */
+/** Every desktop the benchmark has: a night that leaves one out isn't the
+ * whole comparison. */
+export const ALL_DESKTOPS = [
+  "console",
+  "domicile",
+  "sway",
+  "hyprland",
+  "gnome",
+  "plasma",
+] as const;
+
 export const unpublishable = (
   rows: readonly Row[],
   expected?: number,
@@ -1475,7 +1489,11 @@ export const unpublishable = (
     expected === undefined ? [] : rows.filter((row) => row.runs < expected);
   const attempts = new Set(rows.flatMap((row) => row.attempts));
   const missedKeys = rows.filter(
-    (row) => (row.measures.keysAnswered?.min ?? KEYS) < KEYS,
+    // Unrecorded where the key test runs counts as missed: it can't be
+    // shown it wasn't.
+    (row) =>
+      (row.measures.keysAnswered?.min ??
+        (row.workload === "chat-and-web" ? 0 : KEYS)) < KEYS,
   );
   const extensionFailures = rows.flatMap((row) =>
     row.extensionFailures.map(
@@ -1617,6 +1635,18 @@ export const unpublishable = (
           `The runs came from ${String(attempts.size)} attempts of the workflow (${[...attempts].join(", ")}), not one night's comparison.`,
         ]
       : []),
+    ...([...attempts].some((attempt) => attempt !== 1)
+      ? [
+          "The runs came from a re-run of the workflow, not its first attempt: the first attempt's results aren't these.",
+        ]
+      : []),
+    ...(desktops === undefined
+      ? ["The desktops asked for weren't given, so none can be shown missing."]
+      : ALL_DESKTOPS.filter((desktop) => !desktops.includes(desktop)).length > 0
+        ? [
+            `Not asked for: ${ALL_DESKTOPS.filter((desktop) => !desktops.includes(desktop)).join(", ")}. A comparison without them is not the whole one.`,
+          ]
+        : []),
     ...(missedKeys.length > 0
       ? [
           `A page missed key presses (${missedKeys.map((row) => `${row.desktop} ${row.workload}`).join(", ")}): its lag stands on the presses it saw, which leaves its worst out.`,

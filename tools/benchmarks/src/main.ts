@@ -44,7 +44,22 @@ const rows = summarize(runs);
 const reasons = unpublishable(rows, expected, desktops);
 writeFileSync(
   join(directory, "summary.json"),
-  JSON.stringify({ publishable: reasons.length === 0, reasons, rows }, null, 2),
+  JSON.stringify(
+    {
+      // What the night was asked for, beside what it found: a desktop or
+      // run count left out shows here.
+      asked: { desktops: desktops ?? null, runs: expected ?? null },
+      publishable: reasons.length === 0,
+      reasons,
+      rows,
+    },
+    null,
+    2,
+  ),
+);
+// biome-ignore lint/suspicious/noConsole: the summary is the output
+console.log(
+  `Asked for: ${desktops === undefined ? "desktops not given" : (desktops as string[]).join(", ")}; ${expected === undefined ? "runs not given" : `${String(expected)} runs each`}.\n`,
 );
 // biome-ignore lint/suspicious/noConsole: the summary is the output
 console.log(markdown(rows, expected, desktops));
