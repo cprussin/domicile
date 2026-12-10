@@ -86,12 +86,14 @@ def split_out(matches, what):
 
 
 def cdp_urls():
-    """Every DevTools page's address, its query left off, which can hold tokens."""
-    return machine.execute(
+    """Every DevTools page's address, its query and fragment left off, which
+    can hold tokens: masked whole, then cut."""
+    urls = machine.execute(
         "curl -s http://127.0.0.1:9222/json/list http://127.0.0.1:9223/json/list http://127.0.0.1:9224/json/list"
-        " | grep -o '\"url\": \"[^\"?]*' | sed -e 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g' -e 's,app\\.slack\\.com/client/[^ ]*,app.slack.com/client/…,'"
-        " | cut -c9-120"
+        " | grep -o '\"url\": \"[^\"?#]*' | sed -e 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g' -e 's,app\\.slack\\.com/client/[^ ]*,app.slack.com/client/…,'"
+        " | cut -c9-"
     )[1].split()
+    return [masked(url)[:112] for url in urls]
 
 
 def cdp_targets(port):
@@ -192,8 +194,8 @@ def masked(text):
     any Slack token (`xoxc-…`, `xoxd-…`) or email address a page logged; and Slack's team,
     user, channel, file and app IDs, which name the workspace too."""
     text = re.sub(r"app\.slack\.com/client/[^\s\"':]*", "app.slack.com/client/…", text)
-    # Any address's query, which may carry what a page sent.
-    text = re.sub(r"(https?://[^\s?\"']*)\?[^\s\"']*", r"\1?…", text)
+    # Any address's query or fragment, which may carry what a page sent.
+    text = re.sub(r"(https?://[^\s?#\"']*)[?#][^\s\"']*", r"\1?…", text)
     # The sign-in link whole: `slack://<team ID>/magic-login/<token>`.
     text = re.sub(r"slack://[^\s\"']*", "slack://masked", text)
     # And any other form of it: an https:// one, or one in escaped JSON.
@@ -265,7 +267,7 @@ STALLS = (
     "{ grep -aE \"domicile: (dropped |an observer dropped |frame sink |compositor )"
     "|starting the .* again|Hyprland exit not-cleanly\" /tmp/desktop.log 2>/dev/null;"
     " journalctl -b -o cat | grep -aE 'dumped core|KCrash: Application'; }"
-    " | sed -E 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g; s,(https?://[^ ?]*)\\?[^ ]*,\\1,g' | sort -u | head -50 || true"
+    " | sed -E 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g; s,(https?://[^ ?#]*)[?#][^ ]*,\\1,g' | sort -u | head -50 || true"
 )
 # How many animation frame callbacks a shown page runs in a second: a page
 # whose compositor stopped sending begin frames runs none.
@@ -454,7 +456,7 @@ def start_browser():
     targets = browser_pages()
     # Each page's load end, by its address (query left off), so which page
     # ended the clock shows.
-    ends = {t["url"].split("?")[0]: on_page(t, LOAD_ENDED) for t in targets}
+    ends = {re.split(r"[?#]", t["url"])[0]: on_page(t, LOAD_ENDED) for t in targets}
     MEASURED["browserLaunchSeconds"] = round(max(ends.values()) - started, 2)
     # The page every desktop shows, the same one on each. Domicile opens it
     # last (see `browser` in desktops.nix), after the others and the split.
@@ -962,7 +964,7 @@ def smoothness():
     ]
     shown = [target for target, state in states if state == ["visible", True]]
     if len(shown) != 1:
-        found = [(target["url"].split("?")[0], state) for target, state in states]
+        found = [(re.split(r"[?#]", target["url"])[0], state) for target, state in states]
         raise RuntimeError(f"{len(shown)} browser pages show with the keyboard, not one: {found}")
     [target] = shown
     times = evaluate(target, ANIMATE)
@@ -1041,7 +1043,7 @@ HOST_WARNINGS = (
     " journalctl -b -p warning -o cat; } 2>/dev/null"
     " | grep -aE 'electron-host:|preload.* did not compile|preload stopped before"
     "|runs on the engine without what its wrappers set'"
-    " | sed -E 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g; s,(https?://[^ ?]*)\\?[^ ]*,\\1,g' | sort -u | head -50 || true"
+    " | sed -E 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g; s,(https?://[^ ?#]*)[?#][^ ]*,\\1,g' | sort -u | head -50 || true"
 )
 
 # The editor's processes, one line each, sorted (a Node service elsewhere
@@ -1254,7 +1256,7 @@ def pages_now():
     if "browser" in WORKLOADS[WORKLOAD]:
         # The hidden pages too: one discarded or crashed is less work.
         for target in browser_pages():
-            found[f"browser {target['url'].split('?')[0][:60]}"] = target
+            found[f"browser {re.split(r'[?#]', target['url'])[0][:60]}"] = target
     if DESKTOP["engineBuild"] is not None:
         shells = sorted(
             pages(DESKTOP["browserDevtoolsPort"], lambda url: url.startswith("domicile://shell/")),
@@ -1360,7 +1362,7 @@ def what_shows():
     for port in sorted(ports):
         for target in pages(port, lambda url: url.startswith(("http", "vscode-file:"))):
             status, state = machine.execute(f"timeout 10 bench-eval {shlex.quote(target['webSocketDebuggerUrl'])} {shlex.quote(SHOWING)}")
-            page = re.sub(r"magic-login/\S*", "magic-login/…", target["url"].split("?")[0])
+            page = re.sub(r"magic-login/\S*", "magic-login/…", re.split(r"[?#]", target["url"])[0])
             print(masked(f"page {page[:100]}: {state.strip() if status == 0 else 'unreadable'}"))
     # Every app on screen, none hidden behind another and throttled for it,
     # and how big each one's page is.
@@ -1617,7 +1619,7 @@ def measure():
             status, state = machine.execute(
                 f"timeout 10 bench-eval {shlex.quote(target['webSocketDebuggerUrl'])} {shlex.quote(PAGE_STATE)}"
             )
-            HIDDEN[target["url"].split("?")[0][:60]] = json.loads(state) if status == 0 else "unreadable"
+            HIDDEN[re.split(r"[?#]", target["url"])[0][:60]] = json.loads(state) if status == 0 else "unreadable"
     still_running(alive, documents)
     drawing("after")
     return samples, threads
@@ -1881,7 +1883,7 @@ except Exception:
                 print(f"== editor page {url.split('/')[-1]}: {shown if status == 0 else 'unreadable'}")
                 print("\n".join(masked_lines(machine.execute(f"bench-console '{target['webSocketDebuggerUrl']}'")[1], 300)))
             if "slack.com" in url and "webSocketDebuggerUrl" in target:
-                page = target["url"].split("?")[0]
+                page = re.split(r"[?#]", target["url"])[0]
                 logged = machine.execute(f"bench-console '{target['webSocketDebuggerUrl']}'")[1]
                 print(masked(re.sub(r"magic-login/\S*", "magic-login/…", f"== console of {page}")))
                 print("\n".join(masked_lines(re.sub(r"magic-login/\S*", "magic-login/…", logged), 300)))

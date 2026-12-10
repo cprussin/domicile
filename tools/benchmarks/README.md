@@ -130,7 +130,7 @@ editor side by side. The log prints the resulting `get-tree`.
   client, and they show the workspace's display name and the account's,
   which aren't secret. What is masked in the log and `content` is its
   subdomain (`BENCH_SLACK_WORKSPACE`), every sign-in link and token, any
-  email address a page logs, and every address's query, as nothing needs
+  email address a page logs, and every address's query and fragment, as nothing needs
   them there; so is the display name in a Slack window's title
   ("<channel> - <name> - Slack"; in `content` "<name> - Slack" too). Under virgl QEMU's
   `screendump` would read a surface the run's QEMU no longer fills (see
@@ -962,7 +962,8 @@ desktop app in. A password sign-in from a fresh machine asks for an emailed
 code, so the cookie stands in for it. The cookie expires: when the run says
 it "isn't a signed-in session", sign in to the workspace in a browser and
 set the secret to its new `d` cookie. On failure it prints the address it reached,
-without its query, and saves a screenshot to `BENCH_SLACK_DEBUG`, never its
+without its query or fragment, and saves a screenshot to `BENCH_SLACK_DEBUG`
+(run by hand, a fresh temporary directory), never its
 title, which can name the workspace, or its HTML, which holds the session's
 tokens. In the workflow that is `slack-debug` in the runner's temporary
 directory, which the runner empties after every job, outside `results`, so it isn't uploaded: it is the sign-in page, which proves nothing about a
