@@ -9,17 +9,22 @@ import { CPP, GN, RUST, SCRIPT } from "./use";
 /**
  * What the engine's overlay (`platform/core/engine/src/`, which
  * `scripts/apply.sh` copies over Chromium's tree) may hold without a hold:
- * code a reader parses (C-family, Rust, GN, scripts), interface definitions
- * the bindings generators read by a fixed grammar, and docs. Any other file
+ * code a reader parses (C-family, Rust, GN, scripts), and interface
+ * definitions the bindings generators read by a fixed grammar. Any other file
  * there (a siso `.star`, a grit `.grd`, a WebUI `.html`, a generator's
  * template or data, assembly or an object file) is read by a Chromium tool
  * the gate doesn't read, and can run code at build time or land in the
  * engine.
  */
-const OVERLAY_READ = new RegExp(
-  `${CPP.source}|${RUST.source}|${GN.source}|${SCRIPT.source}|\\.(?:idl|mojom|md)$|/(?:README\\.chromium|LICENSE)$`,
-  "iu",
-);
+const overlayRead = (path: string): boolean =>
+  // C and C++ by any case, as the compiler takes them; the rest only by the
+  // exact names their readers match, since a Rust or GN file under another
+  // case still builds (`include!("x.RS")`) but goes unread.
+  CPP.test(path) ||
+  new RegExp(
+    `${RUST.source}|${GN.source}|${SCRIPT.source}|\\.(?:idl|mojom)$|/(?:README\\.chromium|LICENSE)$`,
+    "u",
+  ).test(path);
 
 const SENSITIVE: readonly {
   readonly glob: { readonly match: (path: string) => boolean };
@@ -46,8 +51,7 @@ const SENSITIVE: readonly {
   {
     glob: {
       match: (path) =>
-        path.startsWith("platform/core/engine/src/") &&
-        !OVERLAY_READ.test(path),
+        path.startsWith("platform/core/engine/src/") && !overlayRead(path),
     },
     why: "A file in the engine's tree that no reader here parses, which replaces Chromium's own copy and is read by a Chromium tool (a code generator's template or data, a grit or siso file, WebUI markup) or the compiler and linker (assembly, an object file, a linker script), where it can run code at build time or land in the engine.",
   },

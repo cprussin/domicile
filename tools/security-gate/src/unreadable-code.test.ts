@@ -35,11 +35,16 @@ describe("unreadableCodeFindings", () => {
           line: '+  <if expr="is_linux">',
           path: "platform/core/engine/patches/0400-x.patch",
         },
+        {
+          line: "// <if ",
+          path: "platform/core/engine/src/ui/webui/resources/y.ts",
+        },
         { line: '<if expr="x">', path: "shells/x/src/a.ts" },
       ]),
     ).toEqual([
       "dynamic-code platform/core/engine/src/ui/webui/resources/x.ts",
       "dynamic-code platform/core/engine/patches/0400-x.patch",
+      "dynamic-code platform/core/engine/src/ui/webui/resources/y.ts",
     ]);
   });
 

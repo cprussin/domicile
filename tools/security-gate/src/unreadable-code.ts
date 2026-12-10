@@ -60,7 +60,8 @@ const LINE_RULES: readonly {
     // grit evaluates `<if expr="…">` as Python on the build host, in a .grd
     // and in any WebUI file its preprocessor reads, behind a `//` too.
     applies: (path) => path.startsWith("platform/core/engine/"),
-    pattern: /<if\b[^>]*\bexpr\s*=/iu,
+    // Any `<if` tag, since grit's own pattern lets the tag run over lines.
+    pattern: /<if\b/iu,
     rule: "dynamic-code",
     why: "It holds a grit `<if expr=…>`, which grit runs as Python on the build host.",
   },

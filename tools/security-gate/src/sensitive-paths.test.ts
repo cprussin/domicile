@@ -85,7 +85,11 @@ describe("sensitivePathFindings", () => {
           "chrome/app/generated_resources.grd",
           "ui/webui/resources/cr_elements/cr_button/cr_button.html",
           "components/domicile/renderer/procedural_filters/bundle.sh",
+          "components/domicile/evil.RS",
+          "components/domicile/x.GNI",
+          "chrome/browser/resources/notes.md",
           "components/domicile/x.c",
+          "components/domicile/x.CC",
           "components/domicile/x.cc",
           "components/domicile/BUILD.gn",
           "components/domicile/x.mojom",
@@ -105,6 +109,9 @@ describe("sensitivePathFindings", () => {
       "chrome/app/generated_resources.grd",
       "ui/webui/resources/cr_elements/cr_button/cr_button.html",
       "components/domicile/renderer/procedural_filters/bundle.sh",
+      "components/domicile/evil.RS",
+      "components/domicile/x.GNI",
+      "chrome/browser/resources/notes.md",
     ]);
   });
 
