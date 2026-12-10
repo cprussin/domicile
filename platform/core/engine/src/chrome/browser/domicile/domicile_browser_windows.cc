@@ -1561,12 +1561,13 @@ class DeskWindows final : public base::SupportsUserData::Data,
 // the shell's, for a page in any browser profile (BrowserProfileRegistry).
 class Host final : public BrowserWindowHost {
  public:
-  // A page's new window with no opener, or an extension's new tab, is in the
-  // profile its site opens in, and an extension's own page in the profile
-  // that asked for it (ProfileForNewWindow); a private page's stays in its
-  // profile.
+  // A page's new window with no opener is in its page's profile; an
+  // extension's new tab is in the profile its site opens in, and an
+  // extension's own page in the profile that asked for it
+  // (ProfileForNewWindow). A private page's stays in its profile.
   WebViewGuest* Open(
       content::BrowserContext& context,
+      NewWindowFrom from,
       const GURL& url,
       const std::optional<WebViewPartition>& partition) override {
     BrowserProfileRegistry& registry = BrowserProfileRegistry::Get();
@@ -1576,7 +1577,7 @@ class Host final : public BrowserWindowHost {
         url, private_browsing,
         private_browsing
             ? asker
-            : ProfileForNewWindow(registry.profiles(), asker, url),
+            : ProfileForNewWindow(registry.profiles(), asker, from, url),
         partition);
   }
 
