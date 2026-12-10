@@ -334,6 +334,8 @@ describe(gnUses, () => {
       'deps = [ string_replace("//nXt", "X", "e") ]',
       'deps = string_split("//net", ",")',
       'deps = [ rebase_path("sync/service", ".", "//components") ]',
+      'deps = [ rebase_path("//chrome/net", "//chrome/browser/domicile/sub") ]',
+      'sources = [ rebase_path("//chrome/net/x.cc", "sub") ]',
       'sources = [ "/build/src/net/base/x.cc" ]',
     ]) {
       expect(shown(gnUses(file, line))).toContain("network");
@@ -345,6 +347,7 @@ describe(gnUses, () => {
           [
             'sources += [ "x.cc" ]',
             'args = [ rebase_path("x.py", root_build_dir) ] + [ "--y" ]',
+            'inputs = [ rebase_path("x.py") ]',
             'outputs = [ "$target_gen_dir/x.h" ]',
           ].join("\n"),
         ),
