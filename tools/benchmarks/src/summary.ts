@@ -30,10 +30,14 @@ const sampleSchema = z.object({
 const loadSchema = z.object({
   /** Units that started, stopped or restarted in the stretch. */
   changed: z.array(z.string()),
+  /** Services that came and went in the stretch, together. */
+  comeAndGoneCpuSeconds: z.number(),
   gpuSamples: z.number(),
   hostBusySeconds: z.number(),
   /** Everything else on the card, unnamed; null from an older gpu-usage. */
   othersSmPercentSum: z.number().nullable(),
+  /** The same on its video engines (encode, decode, JPEG). */
+  othersVideoPercentSum: z.number().nullable().optional(),
   ownCpuSeconds: z.number(),
   seconds: z.number(),
   units: z.record(
@@ -184,6 +188,7 @@ const runSchema = z.object({
 });
 
 export type Run = z.infer<typeof runSchema>;
+type Load = z.infer<typeof loadSchema>;
 
 /** Said under every launch table: the two sides start from different places. */
 const WARM_ENGINE =
@@ -381,6 +386,8 @@ export type Row = {
   /** The rest of the card over the window, % busy, median; null when a
    * run's gpu-usage didn't total it. */
   othersGpu?: number | null;
+  /** The same on the card's video engines. */
+  othersVideo?: number | null;
   /** Runs whose clock reads made a system call, or weren't checked. */
   clockSyscalls: number;
   /** The editor's processes, in its first run. */
@@ -1083,7 +1090,7 @@ const restOfHost = (rows: readonly Row[]): string[] => {
     row.restOfHost === undefined
       ? []
       : [
-          `| ${row.desktop} | ${row.workload} | ${String(row.restOfHost)}% | ${row.restOfHostRange === undefined ? "" : `${String(row.restOfHostRange[0])}–${String(row.restOfHostRange[1])}%`} | ${row.othersGpu === null || row.othersGpu === undefined ? "unrecorded" : `${String(row.othersGpu)}%`} |`,
+          `| ${row.desktop} | ${row.workload} | ${String(row.restOfHost)}% | ${row.restOfHostRange === undefined ? "" : `${String(row.restOfHostRange[0])}–${String(row.restOfHostRange[1])}%`} | ${row.othersGpu === null || row.othersGpu === undefined ? "unrecorded" : `${String(row.othersGpu)}%`} | ${row.othersVideo === null || row.othersVideo === undefined ? "unrecorded" : `${String(row.othersVideo)}%`} |`,
         ],
   );
   return lines.length === 0
@@ -1092,10 +1099,10 @@ const restOfHost = (rows: readonly Row[]): string[] => {
         [
           "### The rest of crux",
           "",
-          `What else crux did over each window, the same for every desktop by design: its CPU outside this runner's service (the kernel's own threads, including those that write the VM's disk; the GPU sampler; crux's own services, such as its camera recorder), and the card's use by anything but the runners (the recorder's video decoders, mostly). Each other runner, held for the night, and the Nix daemon are checked on their own (past ${String(OTHER_CPU * 100)}% of a core plus ${String(OTHER_CPU_SECONDS)} s, or any GPU, and the night isn't published), and so are sessions on crux (past ${String(USER_CPU * 100)}% of a core plus ${String(USER_CPU_SECONDS)} s). Medians, and each desktop's lowest and highest run: a desktop measured beside more of the rest than another shows here.`,
+          `What else crux did over each window, the same for every desktop by design: its CPU outside this runner's service (the kernel's own threads, including those that write the VM's disk; the GPU sampler; crux's always-on services, such as its camera recorder), and the card's use by anything but the runners, on its shader cores and on its video engines (the recorder's decoders). Held to ${String(OTHER_CPU * 100)}% of a core plus ${String(OTHER_CPU_SECONDS)} s over any stretch, and no GPU, or the night isn't published: each other runner (held for the night), the Nix daemon, crux's timers' jobs (backups, snapshots, scrubs, garbage collection) and any service that came and went; sessions on crux to ${String(USER_CPU * 100)}% of a core plus ${String(USER_CPU_SECONDS)} s. Medians, and each desktop's lowest and highest run: a desktop measured beside more of the rest than another shows here.`,
           "",
-          "| Desktop | Workload | CPU (% of one core) | Lowest–highest run | Rest of the card (% busy) |",
-          "| --- | --- | --- | --- | --- |",
+          "| Desktop | Workload | CPU (% of one core) | Lowest–highest run | Rest of the card: shaders (% busy) | Rest of the card: video engines (% busy) |",
+          "| --- | --- | --- | --- | --- | --- |",
           ...lines,
         ].join("\n"),
       ];
@@ -1561,6 +1568,12 @@ const nodeServices = (processes: readonly string[]): number =>
  * runner's listener, and a held runner's job polling GitHub once a
  * minute, use less. */
 const OTHER_CPU = 0.02;
+/** The services held to OTHER_CPU: crux's other runners, the Nix daemon,
+ * and crux's timers' jobs (backups, snapshots, scrubs, garbage
+ * collection). Its always-on services (a camera recorder, say) aren't:
+ * they're tabled under The rest of crux. */
+const GATED_UNITS =
+  /^(github-runner-domicile|nix-daemon\.service|nix-gc|nix-optim|zfs-scrub|zfs-snapshot|zfs-trim|borgbackup-job-|domicile-sandbox|fstrim)/;
 const OTHER_CPU_SECONDS = 0.5;
 /** The same for everyone's sessions and user services on crux together:
  * a person working there (a build, a browser) is far past it, idle user
@@ -1582,20 +1595,30 @@ const otherLoad = (run: Run): string[] =>
               `run ${String(run.run)}, ${stretch}: sessions on crux used ${load.userCpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s`,
             ]
           : []),
-        ...load.changed.map(
-          (unit) =>
-            `run ${String(run.run)}, ${stretch}: ${unit} started or stopped`,
-        ),
-        ...Object.entries(load.units).flatMap(([unit, used]) => [
-          ...(used.smPercentSum > 0
-            ? [`run ${String(run.run)}, ${stretch}: ${unit} used the GPU`]
-            : []),
-          ...(used.cpuSeconds > OTHER_CPU_SECONDS + OTHER_CPU * load.seconds
-            ? [
-                `run ${String(run.run)}, ${stretch}: ${unit} used ${used.cpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s`,
-              ]
-            : []),
-        ]),
+        ...(load.comeAndGoneCpuSeconds >
+        OTHER_CPU_SECONDS + OTHER_CPU * load.seconds
+          ? [
+              `run ${String(run.run)}, ${stretch}: services that came and went (a timer's job) used ${load.comeAndGoneCpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s`,
+            ]
+          : []),
+        ...load.changed
+          .filter((unit) => GATED_UNITS.test(unit))
+          .map(
+            (unit) =>
+              `run ${String(run.run)}, ${stretch}: ${unit} started or stopped`,
+          ),
+        ...Object.entries(load.units)
+          .filter(([unit]) => GATED_UNITS.test(unit))
+          .flatMap(([unit, used]) => [
+            ...(used.smPercentSum > 0
+              ? [`run ${String(run.run)}, ${stretch}: ${unit} used the GPU`]
+              : []),
+            ...(used.cpuSeconds > OTHER_CPU_SECONDS + OTHER_CPU * load.seconds
+              ? [
+                  `run ${String(run.run)}, ${stretch}: ${unit} used ${used.cpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s`,
+                ]
+              : []),
+          ]),
       ])
     : [];
 
@@ -1619,18 +1642,24 @@ const restOfHostFields = (group: readonly Run[]) => {
   if (percents.length === 0) {
     return {};
   }
-  const others = group.map((run) => {
-    const window = run.otherLoad?.window;
-    return window === undefined ||
-      window.othersSmPercentSum === null ||
-      window.gpuSamples <= 0
+  const average = (pick: (load: Load) => number | null | undefined) => {
+    const values = group.map((run) => {
+      const window = run.otherLoad?.window;
+      const sum = window === undefined ? null : pick(window);
+      return window === undefined ||
+        sum === null ||
+        sum === undefined ||
+        window.gpuSamples <= 0
+        ? null
+        : Math.round((sum / window.gpuSamples) * 10) / 10;
+    });
+    return values.some((value) => value === null)
       ? null
-      : Math.round((window.othersSmPercentSum / window.gpuSamples) * 10) / 10;
-  });
+      : median(values.flatMap((value) => (value === null ? [] : [value])));
+  };
   return {
-    othersGpu: others.some((value) => value === null)
-      ? null
-      : median(others.flatMap((value) => (value === null ? [] : [value]))),
+    othersGpu: average((load) => load.othersSmPercentSum),
+    othersVideo: average((load) => load.othersVideoPercentSum),
     restOfHost: median(percents),
     restOfHostRange: [Math.min(...percents), Math.max(...percents)] as [
       number,

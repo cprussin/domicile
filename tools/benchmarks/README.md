@@ -121,8 +121,11 @@ editor side by side. The log prints the resulting `get-tree`.
   uploads with the results. In the chat workloads they show Slack signed
   in to the benchmark's own test workspace, which holds nothing but the
   benchmark's account: that is the proof each desktop showed the same
-  client. The run's page titles and content in its log and `content` mask
-  the workspace's name. Under virgl QEMU's
+  client, and they show the workspace's display name and the account's,
+  which aren't secret. What is masked in the log and `content` is its
+  subdomain (`BENCH_SLACK_WORKSPACE`), which with a stolen cookie would
+  say where to use it, and every sign-in link and token; names in titles
+  are masked too, by the same rule, as nothing needs them there. Under virgl QEMU's
   `screendump` would read a surface the run's QEMU no longer fills (see
   "On a GPU"). GNOME runs an extension that turns on
   the Shell's unsafe mode, which lets the run take screenshots, start apps
@@ -161,7 +164,10 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   slowest). Compositing and scanout after that frame aren't in it. The run fails unless the kernel
   saw all 20 presses and the page at least 15, and records how many it saw
   (`keysAnswered`); a page that missed any makes the results not ones to
-  publish, since its lag leaves its worst presses out. Not
+  publish, since its lag leaves its worst presses out. A key held long
+  enough to repeat answers once, for its press: each desktop repeats on
+  its own delay, so repeats are counted (`raw.keyRepeats`), never timed.
+  Not
   from the event's own stamp: Chromium on Wayland stamps a key when its
   compositor hands it over, Domicile's engine with the kernel's stamp. It is
   the input half of the path: Domicile's engine reads the keyboard itself,
@@ -585,14 +591,17 @@ still differs, and which way it leans:
   published by the workflow itself, whatever it shows and however it
   ended (canceled midway too): its `publish` job makes the release, so
   publishing is never a choice made after seeing the numbers, and a night
-  is never re-run to get other numbers. Only a force-cancel skips it,
-  which the run list shows. Every
-  dispatch shows in the workflow's public run list, and each run's JSON
-  and `summary.json` carry the workflow's run number, one more each
-  dispatch, so a gap between published nights' numbers shows a night
-  that isn't among them; and every night that uploaded anything is signed
-  (below, unless the run is force-canceled), which leaves an entry in
-  Sigstore's append-only public log that deleting a run can't remove. Results are kept as artifacts for 90 days.
+  is never re-run to get other numbers. No number is seen before then:
+  on crux a run's results go only to its files, not to the job's live
+  log. And no night can quietly go missing, even force-canceled (which
+  skips the release) or with its workflow run deleted: before any
+  measurement, the `announce` job signs a record of the night (its run,
+  attempt, run number, commit and what it was asked for,
+  `night-<run number>-<attempt>.json`) into Sigstore's append-only public
+  log, which nothing in GitHub can remove. Every crux night from main has
+  that entry and a release; an entry with no release is a night that was
+  withheld. (Run numbers alone wouldn't show it: GitHub-host dispatches
+  take numbers too.) Results are kept as artifacts for 90 days.
   Each night's artifacts (every run's JSON, screenshots, text screen
   dumps, traces and page dumps, and `summary.json`) go on a GitHub
   pre-release named `benchmarks-<run number>-<attempt>`, as a zip of
@@ -618,9 +627,9 @@ still differs, and which way it leans:
   directory> <runs> '<desktops>'` with the runs and desktops from the
   signed `summary.json`'s `asked`; the `summary.json` it writes there
   (the code is deterministic) matches the signed one, so a run left out
-  shows. A night is at most 7 runs per desktop: what crux's 30-hour job
-  limit fits (about 200 minutes a round for six desktops, plus builds and
-  up to 4 hours' wait for the other runners to free). The
+  shows. A night is at most 5 runs per desktop: about 200 minutes a round for
+  six desktops, plus builds and up to 4 hours' wait for the other runners
+  to free, inside the 24 hours a job's GitHub tokens last. The
   signature proves what the workflow uploaded, not what crux (the
   author's own machine) measured. The raw readings behind the timed
   figures are in each run's JSON (`raw`) to derive them again: each
@@ -735,30 +744,38 @@ crux has five runners (cprussin/dotfiles:
 `config/machines/crux/domicile-ci.nix`): two `crux`, `crux-light` and two
 sandboxed `crux-pr`. A night runs on one `crux` runner and waits, up to 4
 hours, until a `hold` job runs on each of the other four, so any job that
-was on one has ended; the holds poll GitHub once a minute until the night
-ends. The Nix daemon builds for every runner, outside their services. So
+was on one has ended. The night touches a heartbeat file on crux every
+minute (`benchmark-night` in its lock notes, under `/build/locks`); the
+holds end 5 minutes after it goes quiet, however the night ends. The Nix daemon builds for every runner, outside their services. So
 each run also records, over its window and each timed step (`otherLoad`):
-every other runner's and the Nix daemon's CPU (their services'
-`cpu.stat`) and GPU (`units.json`); everyone's sessions' CPU
-(`user.slice`); everything else's use of the card, one unnamed total
-(`others` in `units.json`); and crux's whole busy CPU (`/proc/stat`)
-beside its own runner's. The summary won't publish a night where another
-runner or the Nix daemon used the GPU, or more than 2% of a core plus half
-a second of CPU over a stretch, or started or stopped in one, or where
-sessions on crux used more than 10% of a core plus a second.
+every system service's CPU (each service's `cpu.stat`, and
+`system.slice`'s, which keeps the use of a service that came and went in
+between) and the runners' GPU (`units.json`); everyone's sessions' CPU
+(`user.slice`); everything else's use of the card, unnamed totals for its
+shader cores and its video engines (`others` in `units.json`); and crux's
+whole busy CPU (`/proc/stat`) beside its own runner's. The summary won't
+publish a night where, over any stretch, another runner, the Nix daemon,
+one of crux's timers' jobs (its backups every 15 minutes, ZFS snapshots,
+the weekly ZFS scrub, Nix's weekly garbage collection, the sandbox's
+clean-ups) or any service that came and went used the GPU or more than 2%
+of a core plus half a second of CPU, or where one of those services
+started or stopped, or where sessions on crux used more than 10% of a
+core plus a second.
 
 crux isn't only a CI machine. It also runs its owner's services, the
 busiest a camera recorder (Frigate: eight cameras decoded on the same
-NVIDIA card's video decoders, motion found and recorded on its CPU), and
-those keep running through a night. They aren't gated: their load is
+NVIDIA card's video decoders, which share its memory, clocks and power with
+virgl, motion found and recorded on its CPU), and those keep running
+through a night. They aren't gated: their load is
 there for every desktop alike, by design, and the Williams order spreads
 its ups and downs over the desktops; the ranges hold what remains. The
 summary tables, under The rest of crux, each desktop's median and
 lowest-to-highest CPU outside its runner over the window (kernel threads,
 including those that write the VM's disk, the GPU sampler, those
-services) and the rest of the card's busy share, so a desktop that ran
-beside more of it than another shows. The rest of the card's share reads
-"unrecorded" from a gpu-usage service older than its `others` total.
+services) and the rest of the card's busy share on its shader cores and
+on its video engines, so a desktop that ran beside more of it than another
+shows. The rest of the card reads "unrecorded" from a gpu-usage service
+older than its `others` totals.
 
 ## Slack
 

@@ -537,8 +537,9 @@ def cgroup_usec(unit):
 
 
 def host_load():
-    """Where crux's other work stands: every other runner's and the Nix
-    daemon's (which builds for every runner) CPU and GPU totals, this
+    """Where crux's other work stands: every other system service's CPU
+    (the runners', the Nix daemon's, which builds for every runner, the
+    timers'), the runners' GPU totals, this
     runner's own CPU, everyone's sessions' CPU, the rest of the card, and
     the whole host's busy CPU time."""
     own = own_unit()
@@ -546,10 +547,12 @@ def host_load():
     if own_usec is None:
         raise RuntimeError(f"no {CGROUPS}/{own}/cpu.stat")
     usage, _ = gpu_usage()
+    # Every system service, not only the runners: crux's own timers (its
+    # backups every 15 minutes, a ZFS scrub, Nix's garbage collection)
+    # run beside a night too.
     others = sorted(
-        {os.path.basename(path) for path in glob.glob(f"{CGROUPS}/github-runner-domicile*.service")}
+        {os.path.basename(path) for path in glob.glob(f"{CGROUPS}/*.service")}
         | {unit for unit in usage["units"] if unit.startswith("github-runner-domicile")}
-        | {"nix-daemon.service"}
     )
     with open("/proc/stat") as file:
         fields = [int(field) for field in file.readline().split()[1:]]
@@ -558,6 +561,10 @@ def host_load():
     busy = sum(fields[:8]) - fields[3] - fields[4]
     with open("/sys/fs/cgroup/user.slice/cpu.stat") as file:
         user_usec = next(int(line.split()[1]) for line in file if line.startswith("usage_usec "))
+    # Every system service's together, those that came and went included
+    # (a parent cgroup keeps a removed child's use).
+    with open(f"{CGROUPS}/cpu.stat") as file:
+        services_usec = next(int(line.split()[1]) for line in file if line.startswith("usage_usec "))
     return {
         "epoch": usage["epoch"],
         "samples": usage["samples"],
@@ -565,9 +572,13 @@ def host_load():
         "ownCpuUsec": own_usec,
         # Everyone's sessions and user services: a person working on crux.
         "userCpuUsec": user_usec,
+        "servicesCpuUsec": services_usec,
         # Everything else on the card, unnamed (Frigate's decoders, a
-        # session); None from a gpu-usage service too old to total it.
+        # session): its shader cores' and its video engines' (encode,
+        # decode, JPEG) busy sums; None from a gpu-usage service too old to
+        # total them.
         "othersSmPercentSum": usage["others"]["smPercentSum"] if "others" in usage else None,
+        "othersVideoPercentSum": usage["others"].get("videoPercentSum") if "others" in usage else None,
         "units": {
             unit: {
                 "cpuUsec": cgroup_usec(unit),
@@ -608,9 +619,22 @@ def host_load_since(start):
         "hostBusySeconds": end["hostBusySeconds"] - start["hostBusySeconds"],
         "ownCpuSeconds": (end["ownCpuUsec"] - start["ownCpuUsec"]) / 1e6,
         "userCpuSeconds": (end["userCpuUsec"] - start["userCpuUsec"]) / 1e6,
+        # Services that weren't there at both ends (a timer's job that ran
+        # between them, or one that started or stopped): all services' use
+        # but this runner's and those at both ends.
+        "comeAndGoneCpuSeconds": (
+            end["servicesCpuUsec"]
+            - start["servicesCpuUsec"]
+            - (end["ownCpuUsec"] - start["ownCpuUsec"])
+            - sum(round(used["cpuSeconds"] * 1e6) for used in units.values())
+        )
+        / 1e6,
         "othersSmPercentSum": None
         if start["othersSmPercentSum"] is None or end["othersSmPercentSum"] is None
         else end["othersSmPercentSum"] - start["othersSmPercentSum"],
+        "othersVideoPercentSum": None
+        if start["othersVideoPercentSum"] is None or end["othersVideoPercentSum"] is None
+        else end["othersVideoPercentSum"] - start["othersVideoPercentSum"],
         "units": units,
         "changed": changed,
     }
@@ -698,7 +722,15 @@ LISTEN = """(() => {
     + "background:#33c;z-index:2147483647";
   document.documentElement.append(box);
   window.benchAnswered = [];
+  window.benchRepeats = 0;
   const listener = (event) => {
+    // A key held long enough to repeat answers once, for its press: a
+    // repeat's later answer would count as more lag, and each desktop
+    // repeats on its own delay.
+    if (event.repeat) {
+      window.benchRepeats += 1;
+      return;
+    }
     box.style.background = box.style.background === "rgb(51, 51, 204)" ? "#3c3" : "#33c";
     requestAnimationFrame(() => {
       const channel = new MessageChannel();
@@ -839,6 +871,7 @@ def smoothness():
     if sorted(presses) != sorted(KEYS):
         raise RuntimeError(f"the kernel saw {''.join(sorted(presses))}, not {KEYS}")
     answered = [(key, answer / 1000) for key, answer in evaluate(target, "window.benchAnswered")]
+    RAW["keyRepeats"] = evaluate(target, "window.benchRepeats")
     evaluate(target, "window.benchStop()")
     seen = {key for key, _ in answered}
     seen &= set(KEYS)
@@ -1644,8 +1677,11 @@ try:
         }
         with open(RESULT, "w") as file:
             json.dump(result, file, indent=2)
-        # The run in the job's log too, readable without the artifact.
-        print(f"result: {json.dumps({**result, 'processes': None})}")
+        # The run in the job's log too, readable without the artifact; not
+        # on crux, whose numbers nobody sees before the night is signed and
+        # released whole.
+        if not DESKTOP["gpu"]:
+            print(f"result: {json.dumps({**result, 'processes': None})}")
 except Exception:
     # The failure first: a failing step below would hide it.
     traceback.print_exc()

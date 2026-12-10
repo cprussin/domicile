@@ -17,7 +17,7 @@ on:
           github: GitHub's runners, every desktop drawn in software. crux: one
           desktop at a time on crux, drawn on its GPU through virgl, with
           QEMU's CPU and GPU share read on the host. Holds all five of crux's
-          runners for the whole run (up to 7 boots per desktop).
+          runners for the whole run (up to 5 boots per desktop).
         type: choice
         options: [github, crux]
         default: github
@@ -56,7 +56,7 @@ jobs:
     steps:
       - name: Check the inputs
         run: |
-          [[ "$RUNS" =~ ^[1-7]$ ]] || { echo "runs is not a count from 1 to 7: $RUNS" >&2; exit 1; }
+          [[ "$RUNS" =~ ^[1-5]$ ]] || { echo "runs is not a count from 1 to 5: $RUNS" >&2; exit 1; }
           [[ "$DESKTOP" =~ ^[a-z0-9-]+$ ]] || { echo "not a desktop: $DESKTOP" >&2; exit 1; }
 
       - uses: actions/checkout@v7
@@ -110,16 +110,47 @@ jobs:
   # run still records every other runner's and the Nix daemon's CPU and GPU
   # over its window and timed steps, and the summary refuses a night where
   # any of them worked.
+  # A signed record that a crux night began, in Sigstore's public log before
+  # any number exists: a night that is later canceled, or whose run is
+  # deleted, still leaves it, so a night can't quietly go missing.
+  announce:
+    if: inputs.host == 'crux'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - name: Write what the night was asked for
+        run: |
+          set -euo pipefail
+          jq -n --arg desktops "$DESKTOPS" --arg runs "$RUNS" \
+            '{workflowRun: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, runNumber: env.GITHUB_RUN_NUMBER, commit: env.GITHUB_SHA, ref: env.GITHUB_REF, desktops: $desktops, runs: $runs}' \
+            >"night-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT.json"
+        env:
+          DESKTOPS: ${{ inputs.desktops }}
+          RUNS: ${{ inputs.runs }}
+      - uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: night-*.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: night-started
+          retention-days: 90
+          path: night-*.json
+
   crux:
+    needs: [announce]
     if: inputs.host == 'crux'
     # `crux` is a label set in cprussin/dotfiles:
     # config/machines/crux/domicile-ci.nix. Safe only while fork pull
     # requests need approval, and this workflow is started by hand anyway.
     runs-on: [self-hosted, crux]
     environment: publish
-    # 6 desktops x ~33 minutes (3 workloads) = ~200 minutes a round: 7
-    # rounds at most (~23 hours), plus builds and up to 4 hours' wait for
-    # crux's other runners.
+    # 6 desktops x ~33 minutes (3 workloads) = ~200 minutes a round: 5
+    # rounds at most (~17 hours), plus builds and up to 4 hours' wait for
+    # crux's other runners, inside the 24 hours a job's tokens last (its
+    # artifact upload at the end needs them).
     timeout-minutes: 1800
     permissions:
       contents: read
@@ -129,6 +160,16 @@ jobs:
         with:
           # Public repository: nothing on crux needs git's credentials.
           persist-credentials: false
+
+      # The night's heartbeat, which the `hold` jobs read on crux: touched
+      # every minute until this job ends (the runner stops what a job leaves
+      # running), so it goes quiet however the job ends.
+      - name: Beat while the night runs
+        run: |
+          set -euo pipefail
+          beat="$DOMICILE_LOCK_NOTES/benchmark-night"
+          nohup bash -c 'while :; do touch "$1"; sleep 60; done' beat "$beat" >/dev/null 2>&1 &
+          echo "$!" >"$RUNNER_TEMP/beat.pid"
 
       # Every `hold` job running, so no other job is on crux: one that was
       # running when this started has ended. Bounded, so a runner that never
@@ -161,7 +202,7 @@ jobs:
       - name: Run every desktop
         run: |
           set -uo pipefail
-          [[ "$RUNS" =~ ^[1-7]$ ]] || { echo "runs is not a count from 1 to 7: $RUNS" >&2; exit 1; }
+          [[ "$RUNS" =~ ^[1-5]$ ]] || { echo "runs is not a count from 1 to 5: $RUNS" >&2; exit 1; }
           failed=()
           desktops=()
           # Parsed first: a list jq can't read, or an empty one, fails here
@@ -229,6 +270,14 @@ jobs:
           retention-days: 90
           path: results
 
+      # The heartbeat stops at once, so the holds free crux's runners within
+      # 5 minutes rather than waiting on the runner's cleanup.
+      - name: Stop the heartbeat
+        if: always()
+        run: |
+          kill "$(cat "$RUNNER_TEMP/beat.pid")" 2>/dev/null || true
+          rm -f "$DOMICILE_LOCK_NOTES/benchmark-night"
+
   # Occupy each of crux's other runners until `crux` ends, however it ends:
   # the second `crux` one, `crux-light` and both sandboxed `crux-pr` ones
   # (cprussin/dotfiles: config/machines/crux/domicile-ci.nix). A new runner
@@ -252,9 +301,23 @@ jobs:
         with:
           # Public repository: nothing on crux needs git's credentials.
           persist-credentials: false
+      # Until the night's heartbeat (see `crux`) has gone quiet for 5
+      # minutes: read on crux itself, not through GitHub, whose token for
+      # this job lapses after 24 hours, before a long night ends. Before
+      # the night's first beat, until GitHub says `crux` ended (it never
+      # started), failing if GitHub can't be asked.
       - run: |
           nix shell --inputs-from . nixpkgs#gh -c bash -euo pipefail -c '
-            until [ "$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status")" = completed ]; do
+            seen=
+            while :; do
+              if [ -n "$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -mmin -5 2>/dev/null)" ]; then
+                seen=1
+              elif [ -n "$seen" ]; then
+                exit 0
+              else
+                status=$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status")
+                [ "$status" != completed ] || exit 0
+              fi
               sleep 60
             done'
 
@@ -276,9 +339,23 @@ jobs:
         with:
           # Public repository: nothing on crux needs git's credentials.
           persist-credentials: false
+      # Until the night's heartbeat (see `crux`) has gone quiet for 5
+      # minutes: read on crux itself, not through GitHub, whose token for
+      # this job lapses after 24 hours, before a long night ends. Before
+      # the night's first beat, until GitHub says `crux` ended (it never
+      # started), failing if GitHub can't be asked.
       - run: |
           nix shell --inputs-from . nixpkgs#gh -c bash -euo pipefail -c '
-            until [ "$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status")" = completed ]; do
+            seen=
+            while :; do
+              if [ -n "$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -mmin -5 2>/dev/null)" ]; then
+                seen=1
+              elif [ -n "$seen" ]; then
+                exit 0
+              else
+                status=$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status")
+                [ "$status" != completed ] || exit 0
+              fi
               sleep 60
             done'
 
@@ -300,9 +377,23 @@ jobs:
         with:
           # Public repository: nothing on crux needs git's credentials.
           persist-credentials: false
+      # Until the night's heartbeat (see `crux`) has gone quiet for 5
+      # minutes: read on crux itself, not through GitHub, whose token for
+      # this job lapses after 24 hours, before a long night ends. Before
+      # the night's first beat, until GitHub says `crux` ended (it never
+      # started), failing if GitHub can't be asked.
       - run: |
           nix shell --inputs-from . nixpkgs#gh -c bash -euo pipefail -c '
-            until [ "$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status")" = completed ]; do
+            seen=
+            while :; do
+              if [ -n "$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -mmin -5 2>/dev/null)" ]; then
+                seen=1
+              elif [ -n "$seen" ]; then
+                exit 0
+              else
+                status=$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status")
+                [ "$status" != completed ] || exit 0
+              fi
               sleep 60
             done'
 
@@ -324,9 +415,23 @@ jobs:
         with:
           # Public repository: nothing on crux needs git's credentials.
           persist-credentials: false
+      # Until the night's heartbeat (see `crux`) has gone quiet for 5
+      # minutes: read on crux itself, not through GitHub, whose token for
+      # this job lapses after 24 hours, before a long night ends. Before
+      # the night's first beat, until GitHub says `crux` ended (it never
+      # started), failing if GitHub can't be asked.
       - run: |
           nix shell --inputs-from . nixpkgs#gh -c bash -euo pipefail -c '
-            until [ "$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status")" = completed ]; do
+            seen=
+            while :; do
+              if [ -n "$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -mmin -5 2>/dev/null)" ]; then
+                seen=1
+              elif [ -n "$seen" ]; then
+                exit 0
+              else
+                status=$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status")
+                [ "$status" != completed ] || exit 0
+              fi
               sleep 60
             done'
 
@@ -351,7 +456,7 @@ jobs:
       # failed shows as missing even when nothing of it finished.
       - run: |
           set -o pipefail
-          [[ "$RUNS" =~ ^[1-7]$ ]] || { echo "runs is not a count from 1 to 7: $RUNS" >&2; exit 1; }
+          [[ "$RUNS" =~ ^[1-5]$ ]] || { echo "runs is not a count from 1 to 5: $RUNS" >&2; exit 1; }
           bun tools/benchmarks/src/main.ts results "$RUNS" "$DESKTOPS" | tee -a "$GITHUB_STEP_SUMMARY"
         env:
           RUNS: ${{ inputs.runs }}
@@ -404,7 +509,7 @@ jobs:
       - uses: actions/download-artifact@v8
         continue-on-error: true
         with:
-          pattern: benchmark-*
+          pattern: "*"
           path: results
       - name: Release the night
         run: |

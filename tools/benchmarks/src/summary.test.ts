@@ -548,6 +548,7 @@ describe("Electron host warnings", () => {
           steps: {},
           window: {
             changed: [],
+            comeAndGoneCpuSeconds: 0,
             gpuSamples: 300,
             hostBusySeconds: 40,
             othersSmPercentSum: 600,
@@ -623,9 +624,11 @@ describe("Electron host warnings", () => {
   test("calls other work on crux unpublishable, and tables the rest", () => {
     const load = (cpuSeconds: number, smPercentSum: number) => ({
       changed: [],
+      comeAndGoneCpuSeconds: 0,
       gpuSamples: 300,
       hostBusySeconds: 40,
       othersSmPercentSum: 600,
+      othersVideoPercentSum: 3000,
       ownCpuSeconds: 10,
       seconds: 300,
       units: {
@@ -645,7 +648,7 @@ describe("Electron host warnings", () => {
       "Something else ran on crux",
     );
     expect(markdown(results)).toContain(
-      "| domicile | rest | 10% | 10–10% | 2% |",
+      "| domicile | rest | 10% | 10–10% | 2% | 10% |",
     );
     const busy = unpublishable(
       summarize([
@@ -658,7 +661,15 @@ describe("Electron host warnings", () => {
                 changed: ["nix-daemon.service"],
               },
             },
-            window: { ...load(30, 0), userCpuSeconds: 60 },
+            window: {
+              ...load(30, 0),
+              comeAndGoneCpuSeconds: 20,
+              units: {
+                ...load(30, 0).units,
+                "frigate.service": { cpuSeconds: 900, smPercentSum: 50 },
+              },
+              userCpuSeconds: 60,
+            },
           },
         },
       ]),
