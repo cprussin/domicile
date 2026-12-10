@@ -462,6 +462,23 @@ describe("the desk's browser windows", () => {
     expect(host.opened).toEqual([]);
   });
 
+  it("are asked for at a strip's page from its +", () => {
+    const { host, result } = desktop([LEFT, RIGHT]);
+    host.lists([EXAMPLE]);
+
+    act(() => {
+      result.current.act(
+        WindowAction.NewTabPressed(
+          browserWindowId("1"),
+          "file:///home/me/start.html",
+        ),
+      );
+    });
+
+    expect(host.opened).toEqual(["file:///home/me/start.html"]);
+    expect(host.openedPrivately).toEqual([]);
+  });
+
   it("are asked for at a strip's page from its +, privately over a private one", () => {
     const { host, result } = desktop([LEFT, RIGHT]);
     host.lists([{ ...EXAMPLE, isPrivate: true }]);

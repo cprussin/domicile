@@ -28,6 +28,7 @@ aren't kept.
 The "+" after a group's tabs opens the launcher. It can open a page instead,
 as a new tab in the group: a blank page, or an address of your own, such as a
 start page on your computer. Over a private window the page opens privately.
+With **address** chosen and no address typed, "+" still opens the launcher.
 
 <!-- tab: Settings app -->
 
