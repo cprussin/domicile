@@ -11,6 +11,7 @@ import type { LinePattern, Use } from "./use";
 import {
   COMPUTED,
   collapsed,
+  GN,
   namesEnviron,
   patternUses,
   quoted,
@@ -677,7 +678,7 @@ export const cppUses = (path: string, source: string): Use[] => {
  * time.
  */
 const GN_FLAG_NAMES =
-  "defines|cflags\\w*|asmflags|ldflags|libs|lib_dirs|ldscript|rustflags|rustenv|precompiled_header|precompiled_source|swiftflags|arflags|aliased_deps|externs|script|args|command";
+  "defines|cflags\\w*|asmflags|ldflags|libs|lib_dirs|ldscript|rustflags|rustenv|precompiled_header|precompiled_source|swiftflags|arflags|aliased_deps|externs|script|args|command|include_dirs|sysroot";
 /** An assignment to one of `GN_FLAG_NAMES`, a scope's (`x.defines`) too. */
 const GN_FLAGS = new RegExp(
   `(?<![\\w$])(?:${GN_FLAG_NAMES})\\s*[-+]?=(?!=)`,
@@ -838,6 +839,21 @@ const gnFlagUses = (path: string, text: string): Use[] => {
       end === -1 ? code.length : end,
     );
   }
+  // `import()` reads a file as GN whatever its name, but the gate reads only
+  // GN files by their names: an import of any other name, or of a name it
+  // builds, is read whole here.
+  for (const match of code.matchAll(/(?<![\w$])import\s*\(/gu)) {
+    const named = /^\s*"([^"$\\\n]*)"\s*\)/u.exec(
+      code.slice(match.index + match[0].length),
+    )?.[1];
+    if (named === undefined || !GN.test(named)) {
+      const end = code.indexOf("\n", match.index);
+      follow(
+        code.lastIndexOf("\n", match.index) + 1,
+        end === -1 ? code.length : end,
+      );
+    }
+  }
   // A toolchain's tools run any `command` they're given at build time.
   for (const match of code.matchAll(/(?<![\w$])(?:toolchain|tool)\s*\(/gu)) {
     const start = code.lastIndexOf("\n", match.index) + 1;
@@ -875,6 +891,33 @@ export const gnUses = (path: string, text: string): Use[] => [
   ...gnNetworkUses(path, text),
   ...gnFlagUses(path, text),
 ];
+
+/**
+ * The variables GN `code` sets, once and only once, to another toolchain's
+ * output directory (`get_label_info(":x($host_toolchain)", "root_out_dir")`):
+ * output directories as much as GN's own. The label asked about is a string
+ * read like any other.
+ */
+const gnOutputVariables = (code: string): ReadonlySet<string> =>
+  new Set(
+    [
+      ...code.matchAll(
+        /(?<![\w$.])([A-Za-z_]\w*)\s*=\s*get_label_info\s*\(\s*"(?:[^"\\\n]|\\.)*"\s*,\s*"(?:root_out_dir|root_gen_dir|target_gen_dir|target_out_dir)"\s*\)[^\S\n]*(?=\n|$)/gu,
+      ),
+    ]
+      .map((match) => match[1] ?? "")
+      // Named nowhere else outside a string (no second assignment, loop or
+      // scope reading it in), and in a file that forwards no variables in.
+      .filter(
+        (name) =>
+          !/(?<![\w$])forward_variables_from\s*\(/u.test(code) &&
+          [
+            ...code
+              .replace(/"(?:[^"\\\n]|\\.)*"/gu, '""')
+              .matchAll(new RegExp(`(?<![\\w$])${name}(?!\\w)`, "gu")),
+          ].length === 1,
+      ),
+  );
 
 /**
  * GN functions that make a string or list from pieces, so a label they make
@@ -918,13 +961,14 @@ const gnCommas = (code: string, open: number): number => {
  */
 const gnNetworkUses = (path: string, text: string): Use[] => {
   const code = gnCode(text);
+  const outputs = gnOutputVariables(code);
   return [
     ...[
       ...code.matchAll(/(\+\s*)?"((?:[^"\\\n]|\\.)*)"(?=(\s*\+(?!=))?)/gu),
     ].flatMap((match): Use[] => {
       const label = match[2] ?? "";
       const joined = match[1] !== undefined || match[3] !== undefined;
-      return joined || (label !== "" && labelsNetwork(path, label))
+      return joined || (label !== "" && labelsNetwork(path, label, outputs))
         ? [{ at: match.index, key: "network" }]
         : [];
     }),

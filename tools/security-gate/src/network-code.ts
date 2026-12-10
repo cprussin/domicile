@@ -97,6 +97,15 @@ export const includesNetwork = (
   return readings.some((at) => at === undefined || NETWORK_HEADER.test(at));
 };
 
+/** GN's built-in output directories, where only generated files land. */
+const OUTPUT_DIRECTORIES: ReadonlySet<string> = new Set([
+  "root_build_dir",
+  "root_gen_dir",
+  "root_out_dir",
+  "target_gen_dir",
+  "target_out_dir",
+]);
+
 /**
  * Whether the GN string `label`, in the build file at `file`, names a target
  * or file in network code: `//net`, `//net/dns:x`, `//net:x($toolchain)`, or
@@ -106,17 +115,27 @@ export const includesNetwork = (
  * before its first `$` could lead into network code, and one that climbs out
  * of the tree counts too. Best effort for a variable's value, which the
  * reader doesn't follow (`"//components/sync_$x"` with `x = "/../sync"`).
+ * `outputs` names the file's own variables that hold an output directory
+ * (see `gnOutputVariables`), read like GN's own.
  */
-export const labelsNetwork = (file: string, label: string): boolean => {
+export const labelsNetwork = (
+  file: string,
+  label: string,
+  outputs: ReadonlySet<string> = new Set(),
+): boolean => {
   const decoded = label.replace(
     /\$0x([\da-fA-F]{2})/gu,
     (_whole, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)),
   );
   const directory = decoded.replace(/[(:].*$/su, "");
+  const variable = /^\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))(?=\/|$)/u.exec(
+    directory,
+  );
+  const name = variable?.[1] ?? variable?.[2];
   const output =
-    /^\$\{?(?:root_gen_dir|root_out_dir|root_build_dir|target_gen_dir|target_out_dir)\}?(?=\/|$)/u.exec(
-      directory,
-    );
+    name !== undefined && (OUTPUT_DIRECTORIES.has(name) || outputs.has(name))
+      ? variable
+      : null;
   if (output !== null) {
     const rest = directory.slice(output[0].length);
     // GN's output directories, never source: generated files land there,
@@ -126,6 +145,16 @@ export const labelsNetwork = (file: string, label: string): boolean => {
   }
   if (directory.startsWith("$") && directory.split("/").includes("..")) {
     // A variable's directory, which the reader doesn't know, then a climb.
+    return true;
+  }
+  if (
+    directory.startsWith("$") &&
+    !/^\$(?:target_name|\{target_name\})(?:\.\w+)?$/u.test(directory)
+  ) {
+    // A variable first: its value can be `"//"` or a piece of a network
+    // directory's name, which no string read alone names (`"${root}net"`).
+    // Only a target's own name, which its invocation spells whole, and a
+    // file extension after it pass.
     return true;
   }
   const built = directory.indexOf("$");

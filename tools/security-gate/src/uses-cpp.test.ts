@@ -345,6 +345,60 @@ describe(gnUses, () => {
     ).toEqual([]);
   });
 
+  it("reads a label that starts with a variable, which can be the root", () => {
+    const file = "platform/core/engine/src/chrome/browser/domicile/BUILD.gn";
+    for (const line of [
+      'deps = [ "${slash}net" ]',
+      'deps = [ "$a$b" ]',
+      'deps = [ "${d}components/sync/service" ]',
+      'deps = [ "${invoker.root}net" ]',
+      'deps = [ "${p[0]}net" ]',
+      'deps = [ "${target_name}t" ]',
+    ]) {
+      expect(shown(gnUses(file, line))).toContain("network");
+    }
+    expect(
+      shown(
+        gnUses(file, 'sources = [ "$target_name.cc", "${target_name}.h" ]'),
+      ),
+    ).toEqual([]);
+  });
+
+  it("reads a variable set once to another toolchain's output directory as one", () => {
+    const file = "platform/core/engine/src/electron/BUILD.gn";
+    const dir =
+      'js2c_dir = get_label_info(":x($host_toolchain)", "root_out_dir")\n';
+    expect(
+      shown(
+        gnUses(file, `${dir}args = [ rebase_path("$js2c_dir/node_js2c") ]`),
+      ).filter((use) => use === "network"),
+    ).toEqual([]);
+    for (const then of [
+      'js2c_dir = "//"\n',
+      'foreach(js2c_dir, [ "//" ]) {\n}\n',
+      'forward_variables_from(invoker, "*")\n',
+    ]) {
+      expect(
+        shown(gnUses(file, `${dir}${then}deps = [ "$js2c_dir/net" ]`)),
+      ).toContain("network");
+    }
+  });
+
+  it("holds include directories and an import of a file not named as GN", () => {
+    const file = "platform/core/engine/src/chrome/browser/domicile/BUILD.gn";
+    for (const line of [
+      'config("c") {\n  include_dirs = [ "//components" ]\n}',
+      'import("deps.txt")',
+      "import(deps_file)",
+      'import("//chrome/x.json")',
+    ]) {
+      expect(shown(gnUses(file, line)).length).toBeGreaterThan(0);
+    }
+    expect(
+      shown(gnUses(file, 'import("//build/config/features.gni")')),
+    ).toEqual([]);
+  });
+
   it("reads a relative, toolchain or climbing label into network code", () => {
     expect(
       shown(
