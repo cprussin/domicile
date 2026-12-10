@@ -544,6 +544,13 @@ screen-record`, the Screen Record launcher entry and the SDK's
   leaves no gap in the file. Discard deletes the file and the call fails
   `Canceled`. A source that goes, such as a closed window, ends the recording
   and keeps what was recorded.
+- **A named monitor is recorded without the picker.**
+  `portals::recording::of_a_monitor` records one monitor by its `wl_output`
+  name, the first name `domicile list-displays` prints. It leaves the sound
+  out of the file when asked, and stops itself once it has recorded a set
+  time, pauses left out. It records no microphone. A name no monitor has fails
+  before anything is cast. It is listed and controlled as any recording is.
+  No command or system call asks for it yet.
 - **The toolbar is left out of the recording.** `<PortalDialogs />` draws a
   floating toolbar for it: the time, pause or resume, stop and discard. It
   calls the SDK's `hideFromCaptures`, which makes it an Element Capture
