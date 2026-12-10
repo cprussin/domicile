@@ -438,9 +438,9 @@ export const BrowserWindow = ({
   // draws over the blank page; and its first answer, to focus.
   const problem = usePageProblem(view);
   const [problemBox, setProblemBox] = useState<HTMLElement | null>(null);
-  // Whether the pick mode is on, and its note, which takes the keyboard while
-  // picking, so Escape always reaches the mode.
-  const [picking, setPicking] = useState(false);
+  // The page address the pick mode started on, while it is on, and its note,
+  // which takes the keyboard while picking, so Escape always reaches the mode.
+  const [pickingAt, setPickingAt] = useState<string | undefined>(undefined);
   const [noteBox, setNoteBox] = useState<HTMLTextAreaElement | null>(null);
   // What the page waits on, which takes the keyboard while it is open.
   const waiting =
@@ -592,6 +592,15 @@ export const BrowserWindow = ({
             view.inspect();
             break;
           }
+          // The page menu's Pick elements, which a private window does not
+          // offer. An open mode keeps its picks; its note already has the
+          // keyboard, as what the page waits on.
+          case BrowserCommand.Pick: {
+            if (!isPrivate) {
+              setPickingAt((at) => at ?? shown.url);
+            }
+            break;
+          }
           case BrowserCommand.Print: {
             view.print();
             break;
@@ -618,7 +627,7 @@ export const BrowserWindow = ({
         }
       }
     },
-    [findBox, focusOwn, showPopup, view],
+    [findBox, focusOwn, isPrivate, showPopup, shown.url, view],
   );
 
   // An Electron app's menu bar, the menu open on it, and whether Alt showed a
@@ -657,6 +666,18 @@ export const BrowserWindow = ({
       focusOwn(findBox);
     }
   }, [findBox, focusOwn]);
+
+  // A navigation leaves the pick mode and drops its picks and note: their
+  // boxes and selectors were read from the page that was there. The keyboard
+  // goes back to the page, as Done gives it.
+  useEffect(() => {
+    if (pickingAt !== undefined && pickingAt !== shown.url) {
+      setPickingAt(undefined);
+      if (view !== null) {
+        focusOwn(view);
+      }
+    }
+  }, [focusOwn, pickingAt, shown.url, view]);
 
   // Keys pressed in the guest never reach this document. The engine forwards
   // chords the page did not handle, and Ctrl+wheel as zoom requests, so sites
@@ -818,7 +839,7 @@ export const BrowserWindow = ({
     withView((loaded) => {
       focusOwn(loaded);
     });
-    setPicking(false);
+    setPickingAt(undefined);
   };
 
   // Closes the find bar and refocuses the page, keeping the current match
@@ -1122,7 +1143,9 @@ export const BrowserWindow = ({
           )}
           <LinkTarget view={view} />
           <PageTooltip view={view} />
-          {picking && (
+          {/* Gone the moment the page's address changes; see the effect that
+              then ends the mode. */}
+          {pickingAt === shown.url && (
             <PickMode
               address={shown.url}
               copy={(text) => navigator.clipboard.writeText(text)}
@@ -1179,7 +1202,7 @@ export const BrowserWindow = ({
                   browse: run,
                   openWindow,
                   pick: () => {
-                    setPicking(true);
+                    setPickingAt(shown.url);
                   },
                 });
               }}

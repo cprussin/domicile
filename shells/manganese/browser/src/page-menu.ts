@@ -205,7 +205,14 @@ export const pageMenuFor = (
       : groups),
     [
       ...(page.canPick
-        ? [item(PageMenuCommand.PickElements, "Pick elements")]
+        ? [
+            item(
+              PageMenuCommand.PickElements,
+              "Pick elements",
+              false,
+              "Ctrl+Shift+C",
+            ),
+          ]
         : []),
       {
         command: PageMenuCommand.Inspect,

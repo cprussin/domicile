@@ -62,6 +62,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - Codex on your desktop can add it as a local server, which answers in about a tenth of a second where a ChatGPT connector takes about 4. [Agents](AGENTS.md#codex)
 - When memory runs low, pages you can't see, like background tabs and windows on other workspaces, unload as in Chrome, and load again where you left off when you switch to them.
 - Pick elements, in a page's right-click menu beside Inspect, outlines what's under the pointer and lets you click parts of the page into a numbered list with a note, and Copy puts them on the clipboard as text for an agent: the page's address without its query, the window, the note, and each pick's selector and place. Private windows don't offer it. [Browsing](BROWSER.md#the-address-bar)
+- Ctrl+Shift+C starts Pick elements, and the mode ends when the page goes to another address, dropping picks that belonged to the old page. [Keys](KEYS.md#in-a-browser-window)
 
 ### Fixes
 

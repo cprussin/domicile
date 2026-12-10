@@ -442,6 +442,11 @@ describe("pageMenuFor", () => {
     ).toEqual([PageMenuCommand.PickElements, PageMenuCommand.Inspect]);
   });
 
+  it("names the pick mode's chord beside it", () => {
+    const pick = pageMenuFor(plain(), { ...page, canPick: true }).at(-1)?.[0];
+    expect(pick?.shortcut).toBe("Ctrl+Shift+C");
+  });
+
   it("leaves the pick mode out when the window cannot pick", () => {
     expect(
       pageMenuFor(plain(), page)

@@ -64,6 +64,7 @@ or Super key).
 | Two-finger pinch | Magnify the page around your fingers |
 | Ctrl+Shift+P | Print |
 | Ctrl+Shift+I | Developer tools |
+| Ctrl+Shift+C | [Pick elements](BROWSER.md) to copy for an agent |
 
 ## Add your own
 

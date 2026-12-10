@@ -2765,7 +2765,7 @@ describe("BrowserWindow", () => {
         "ReloadCtrl+R",
         "Zoom inCtrl++",
         "Zoom outCtrl+−",
-        "Pick elements",
+        "Pick elementsCtrl+Shift+C",
         "InspectCtrl+Shift+I",
       ]);
     });
@@ -2790,7 +2790,11 @@ describe("BrowserWindow", () => {
         [...menu.querySelectorAll("[role=menuitem]")]
           .map((item) => item.textContent)
           .slice(-3),
-      ).toEqual(["Save to Vault", "Pick elements", "InspectCtrl+Shift+I"]);
+      ).toEqual([
+        "Save to Vault",
+        "Pick elementsCtrl+Shift+C",
+        "InspectCtrl+Shift+I",
+      ]);
       await userEvent.click(await menuItem("Save to Vault"));
 
       expect(ran).toStrictEqual(["extension item 3"]);
@@ -3008,6 +3012,69 @@ describe("BrowserWindow", () => {
         });
       });
       expect(inspected).toBe(true);
+    });
+  });
+
+  describe("pick mode's key and navigation", () => {
+    const renderWindow = (isPrivate = false) =>
+      render(
+        <BrowserWindow
+          behindPanel={false}
+          clickThrough={false}
+          covered={false}
+          depth={0}
+          domicile={silentDomicile}
+          dragging={false}
+          focused
+          frame={FRAME}
+          fullscreen={false}
+          isPrivate={isPrivate}
+          motion="resting"
+          onDescription={noDescription}
+          onFocusRequest={() => undefined}
+          onIcon={noIcon}
+          onMotionEnded={nothingEnded}
+          onPageFullscreen={noFullscreen}
+          onReach={() => undefined}
+          rect={ON_SCREEN}
+          resizing={false}
+          url="https://example.com"
+          window="1"
+        />,
+      );
+
+    const pressesPick = (element: HTMLWebViewElement) => {
+      guestPresses(element, { ctrlKey: true, key: "C", shiftKey: true });
+    };
+
+    it("starts on Ctrl+Shift+C the page left alone", async () => {
+      const { container } = renderWindow();
+      shows(view(container), "https://example.com/a", "secure");
+      pressesPick(view(container));
+      expect(
+        await screen.findByRole("dialog", { name: "Pick elements" }),
+      ).toBeDefined();
+    });
+
+    it("does not start in a private window", () => {
+      const { container } = renderWindow(true);
+      shows(view(container), "https://example.com/a", "secure");
+      pressesPick(view(container));
+      expect(
+        screen.queryByRole("dialog", { name: "Pick elements" }),
+      ).not.toBeInTheDocument();
+    });
+
+    // The picks' boxes and selectors were read from the page that was there.
+    it("ends when the page goes to another address", async () => {
+      const { container } = renderWindow();
+      shows(view(container), "https://example.com/a", "secure");
+      pressesPick(view(container));
+      await screen.findByRole("dialog", { name: "Pick elements" });
+      shows(view(container), "https://example.com/b", "secure");
+      expect(
+        screen.queryByRole("dialog", { name: "Pick elements" }),
+      ).not.toBeInTheDocument();
     });
   });
 

@@ -10,6 +10,7 @@ export enum BrowserCommand {
   Find = "Find",
   Forward = "Forward",
   Inspect = "Inspect",
+  Pick = "Pick",
   Print = "Print",
   Reload = "Reload",
   ZoomIn = "ZoomIn",
@@ -28,6 +29,7 @@ export const BROWSER_KEYS: readonly string[] = [
   "Alt+Right",
   "Ctrl+F",
   "Ctrl+Shift+F",
+  "Ctrl+Shift+C",
   "Ctrl+Shift+I",
   "Ctrl+Shift+P",
   "Ctrl+R",
@@ -82,6 +84,11 @@ const ctrlCommandFor = (key: string): BrowserCommand | undefined => {
     // shifted letter arrives capital.
     case "I": {
       return BrowserCommand.Inspect;
+    }
+    // Shift too: Ctrl+C alone is the page's copy. Chrome's Ctrl+Shift+C
+    // picks an element for DevTools; here it starts the pick mode.
+    case "C": {
+      return BrowserCommand.Pick;
     }
     // Shift too: Ctrl+P alone is Chrome's Print Preview, which the engine
     // does not have, and a page may want it.

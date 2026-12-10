@@ -45,7 +45,10 @@ the list, then **Copy** puts on the clipboard, as text, the page's address
 without its query or fragment, the window's id, the note, and each pick's
 number, tag, selector and place on the page. Nothing the page shows or you
 typed into it is copied. **Done** or Escape leaves. The page doesn't see the
-pointer or scroll while you pick. Private windows don't offer it.
+pointer or scroll while you pick. Private windows don't offer it. Ctrl+Shift+C
+starts it too, as it picks an element in Chrome's DevTools. When the page goes
+to another address, by a link or on its own, the mode ends and its picks and
+note are dropped, since they belong to the page that was there.
 
 ## Profiles
 
