@@ -1275,6 +1275,10 @@ def measure():
         read = json.loads(work)
         seconds = read.pop("seconds")
         PAGE_WORK[app] = {name: round(value * WINDOW_SECONDS / seconds, 3) for name, value in read.items()}
+        # Unscaled, with the seconds the reader read over.
+        unscaled = RAW.setdefault("pageWork", {})
+        assert isinstance(unscaled, dict)
+        unscaled[app] = {"seconds": seconds, **read}
     FOCUS["after"] = focused()
     print(f"focus: {FOCUS}")
     if "browser" in WORKLOADS[WORKLOAD]:

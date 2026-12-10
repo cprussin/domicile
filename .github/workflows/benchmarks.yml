@@ -159,6 +159,11 @@ jobs:
           desktops=()
           for desktop in $(nix shell --inputs-from . nixpkgs#jq -c jq -r '.[]' <<<"$DESKTOPS"); do
             [[ "$desktop" =~ ^[a-z0-9-]+$ ]] || { echo "not a desktop: $desktop" >&2; exit 1; }
+            # Each once: a second boot of one desktop would overwrite the
+            # first's results and break the run order.
+            for seen in "${desktops[@]}" "${failed[@]}"; do
+              [ "$seen" != "$desktop" ] || { echo "$desktop is listed twice" >&2; exit 1; }
+            done
             if nix build --print-build-logs ".#benchmarks.gpuDrivers.$desktop" -o "driver-$desktop"; then
               desktops+=("$desktop")
             else

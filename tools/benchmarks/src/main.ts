@@ -28,6 +28,9 @@ if (
 ) {
   throw new Error(`desktops is not a JSON list of names: ${String(listed)}`);
 }
+if (desktops !== undefined && new Set(desktops).size !== desktops.length) {
+  throw new Error(`a desktop is listed twice: ${String(listed)}`);
+}
 
 const runs = readdirSync(directory, { encoding: "utf8", recursive: true })
   .filter((file) => file.endsWith(".run.json"))

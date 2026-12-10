@@ -197,7 +197,11 @@ still differs, and which way it leans:
 - **Domicile's engine is already running** when an app starts, so its launch
   times are a window opening in a running engine, against a cold Chromium or
   Electron start elsewhere. That is the design being measured, but the
-  launch tables say so. Against Domicile: one command in the VM
+  launch tables say so. It holds in the window too: there Domicile's
+  engine has run since the desktop's settle (5 minutes or more), while
+  the others' Chromium, Slack and VSCodium have run since their launch
+  (about 2.5 minutes), so startup work a browser puts off a few minutes
+  lands in the others' window and in Domicile's settle. Against Domicile: one command in the VM
   (`bench-domicile-open-pages`) opens each page with its own
   `domicile open`, waits (polling every 50 ms) for the first one's window
   to have the keyboard and splits it beside Slack before opening the
@@ -574,11 +578,12 @@ still differs, and which way it leans:
   and `summary.json` carry the workflow's run number, one more each
   dispatch, so a gap between published nights' numbers shows a night
   that isn't among them; and every night that uploaded anything is signed
-  (below), which leaves an entry in Sigstore's append-only public log that
-  deleting a run can't remove. Results are kept as artifacts for 90 days.
+  (below, unless the run is force-cancelled), which leaves an entry in
+  Sigstore's append-only public log that deleting a run can't remove. Results are kept as artifacts for 90 days.
   A night that is published gets its artifacts (every run's JSON,
   screenshots and text screen dumps, and `summary.json`) attached to a
-  GitHub release named `benchmarks-<date>`, so they outlive the
+  GitHub release named `benchmarks-<date>`, as a zip of `results/` that
+  keeps its layout (verify the extracted files), so they outlive the
   artifacts. That those files are the ones the workflow made is
   provable: the workflow's `attest` job signs each of them with GitHub's
   build provenance (in Sigstore's public log), tying each file's digest

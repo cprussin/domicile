@@ -741,6 +741,10 @@ export const summarize = (runs: readonly Run[]): Row[] =>
             run.harness === undefined ||
             run.outputs === undefined ||
             run.gpuFeatures === undefined ||
+            run.raw?.framesInASecond === undefined ||
+            run.retried === undefined ||
+            run.extensionFailures === undefined ||
+            run.cpu === undefined ||
             (workloadApps(run.workload).includes("editor") &&
               (run.editorProcesses === undefined ||
                 run.extensions === undefined)),
@@ -1698,6 +1702,11 @@ export const unpublishable = (
     ...([...attempts].some((attempt) => attempt !== 1)
       ? [
           "The runs came from a re-run of the workflow, not its first attempt: the first attempt's results aren't these.",
+        ]
+      : []),
+    ...(desktops !== undefined && new Set(desktops).size !== desktops.length
+      ? [
+          "A desktop was asked for twice: its runs overwrote each other, and the run order isn't the balanced one.",
         ]
       : []),
     ...(desktops === undefined
