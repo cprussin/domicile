@@ -39,8 +39,10 @@ pub enum AgentTier {
   `PortalAnswer::Agent`, `AgentDialog`, `AgentSession`, `ConnectedAgent`,
   `SystemReply::Agent` and `SystemEvent::AgentReach`. A shell that does not
   know tiers answers `Drive` and draws as it does.
-- In `domicile-launch`, `Response::Agent` and `AgentLetIn`
-  (`platform/core/launch/src/control.rs`) carry it too. `domicile agent`
+- `Response::Agent` in `domicile-control`
+  (`platform/core/control/src/wire.rs`), which
+  `platform/core/launch/src/agent_lending.rs` writes, carries it too, and so
+  does `AgentLetIn` (`platform/core/launch/src/control.rs`). `domicile agent`
   prints each change as an `AgentLetIn` line, so the line gains `tier`:
   `{"session":12,"type":"desk","tier":"inspect"}`. `domicile mcp` reads every
   line as an `AgentLetIn`, and `Grant` gains `tier` beside `reach`.
@@ -63,6 +65,10 @@ pub enum AgentTier {
   call above the tier is refused with where to turn it on: Change in the
   agent's pill.
 - The tools are always listed, so a refused call explains itself.
+- `browser_evaluate` is an act, since script can change, navigate or click
+  in the page. `browser::acts` counts it, so the window is held for the
+  agent's seat first and the answer says what changed, as for
+  `browser_click`. `browser_console` and `browser_requests` are reads.
 
 ### The engine
 
@@ -83,8 +89,12 @@ next to `SendDevToolsToBrowserWindow` in
   `Runtime.consoleAPICalled`, `Runtime.exceptionThrown` and `Log.entryAdded`
   until both answer, then detaches. No client stays attached.
 - **Requests:** `Network.enable` reports only later requests, so a client is
-  kept per page from its first `Domicile.requests` call until the page closes,
-  as `ElectronDevToolsClient` (`domicile_electron_page_control.cc`) is kept.
+  kept per page and agent seat from that seat's first `Domicile.requests`
+  call, as `ElectronDevToolsClient` (`domicile_electron_page_control.cc`) is
+  kept. It goes, with its list, when the page closes or the seat's session
+  ends: the `agent_input` `gone` line the compositor sends, on which
+  `AgentClipboards::Gone` drops the seat's clipboard. `Domicile.requests`
+  without `--agent` is refused, since its list would have no end.
   It keeps the last 500 from `Network.requestWillBeSent`, `responseReceived`
   and `loadingFailed`: method, address without userinfo, status or
   `errorText`, and `type`. It reads no headers and no bodies, so it holds no
@@ -92,6 +102,9 @@ next to `SendDevToolsToBrowserWindow` in
   reloads the page to see a load's requests.
 - **Evaluate:** `Runtime.evaluate` with `returnByValue` and `awaitPromise`,
   under the same 10-second patience as every `devtools` call.
+- **Frames:** each method reads the page's own DevTools host. A cross-site
+  frame that runs in its own process is its own target, reached through the
+  `Target` domain, so its console messages and requests are not read.
 - **Refused:** private windows, which no agent drives; window `shell`; and
   any page whose address is not http or https, which covers `domicile:`
   pages, extension pages and local files.
@@ -112,6 +125,10 @@ next to `SendDevToolsToBrowserWindow` in
 - **One ordered tier over two switches,** because script can read what
   inspect reads by wrapping `console` and `fetch`. Script without inspect
   would promise a limit that does not hold.
+- **Script reaches what the page's own script reaches:** `document.cookie`,
+  `localStorage`, `sessionStorage`, IndexedDB, and credentialed same-origin
+  requests and their bodies. This is the trade-off against "nothing reads
+  cookies or storage or runs script" in [CLI.md](../CLI.md).
 - **A `tier` field beside `AgentReach` over new reach variants,** because the
   reach says which windows and the tier says how deep. Every existing match
   on `AgentReach` stays as it is.
@@ -121,17 +138,20 @@ next to `SendDevToolsToBrowserWindow` in
   the answer in the engine keeps redaction out of the caller's hands.
 - **`domicile mcp` enforces the tier, as it does the reach,** and the engine
   enforces what holds for every caller: private windows, the shell, http and
-  https only, the request list's shape. The desk guards consent, not a
-  hostile process ([AGENTS.md](../AGENTS.md)).
+  https only, the request list's shape. Whether the desk checks the tier too
+  is an open question below.
 - **Console by a one-shot client, requests by a kept one,** because the
   console's history replays and requests' does not. A client kept on every
   page from the moment the tier turns on costs more, and the engine does not
-  know the tier.
+  know the tier. The kept client is per agent seat and ends with the session,
+  so a later session never reads requests made before it was let in.
 - **A tier is never remembered,** because the agent's name is its own
   unchecked word, and a remembered script tier would go to anything using
   that name.
-- **Out:** storage and cookies; the `Target` and `Browser` domains; local
-  files; tiers per site; request and response bodies.
+- **Out:** the DevTools storage and cookie reads, so HttpOnly cookies and
+  other origins' data; the `Target` and `Browser` domains, so cross-site
+  frames; local files; tiers per site; request and response bodies in
+  `Domicile.requests`.
 
 ## Plan
 
@@ -140,8 +160,9 @@ next to `SendDevToolsToBrowserWindow` in
       `platform/sdk/core/src/desktop/portal-wire.ts`
 - [ ] agents core: `Door::let_in` and a change carry the tier; a remembered
       agent comes in at `Drive`
-- [ ] launch and MCP: `Response::Agent` and `AgentLetIn` carry the tier;
-      `Grant.tier`; `guarded` refuses a call above it with a reason
+- [ ] control, launch and MCP: `Response::Agent` and `AgentLetIn` carry
+      the tier; `Grant.tier`; `guarded` refuses a call above it with a
+      reason
 - [ ] manganese and Settings: the dialog's switches; the pill and
       `AgentsPage` show the tier
 - [ ] engine and MCP: `Domicile.consoleMessages` and `browser_console`
@@ -151,8 +172,12 @@ next to `SendDevToolsToBrowserWindow` in
 - [ ] docs: [CLI.md](../CLI.md) lists each tier's methods;
       [AGENTS.md](../AGENTS.md) and [use/AGENTS.md](../use/AGENTS.md)
       describe the dialog
-- [ ] MCP: `open` with an address under "Only these windows"; the window it
-      opens joins the reach
+
+`open` with an address under "Only these windows", which the issue calls
+separable, is left for its own change. `within`
+(`platform/agents/mcp/src/lib.rs`) refuses `open` there as a whole-desk tool,
+and the opened window joining the reach needs the compositor, which holds the
+reach in `Door`, to add it and send `SystemEvent::AgentReach`.
 
 ## Open questions
 
@@ -164,5 +189,14 @@ next to `SendDevToolsToBrowserWindow` in
   though it can carry a token.
 - **Does script ship?** Recommend landing inspect first. Script is one more
   variant and one more tool on the same path.
-- **Does the desk refuse a tier method sent with `devtools --agent <session>`
-  for a session without the tier?** Recommend no, as for the reach.
+- **Does the desk refuse a tier method unless `--agent` names a session whose
+  tier covers it?** Recommend yes. Without the check, anything that can run
+  `domicile devtools`, a local agent with a shell included, runs script in any
+  non-private http or https page with no dialog, grant or pill, and the
+  allowlist's "nothing runs script" stops holding for every `devtools`
+  caller. `driven` (`platform/core/launch/src/control.rs`) already receives
+  `agent`, and `ConnectedAgent` carries the tier.
+- **How does the engine hear a tier turned off mid-session?** Recommend the
+  compositor sends the seat's tier on each change, as it sends `gone`, and the
+  engine drops the seat's kept request clients below inspect. Without it, a
+  list outlives a tier turned off, up to the session's end.
