@@ -90,12 +90,6 @@ DeskWindowOpening DeskOpensWindow(const DeskWindowCreate& create) {
   }
 }
 
-bool DeskMovesTab(const DeskTabMove& move) {
-  return !move.same_window && move.same_profile &&
-         move.from_type == "normal" && move.to_type == "normal" &&
-         (move.index == -1 || move.index == move.to_tabs);
-}
-
 DeskTabs::DeskTabs() = default;
 DeskTabs::~DeskTabs() = default;
 

@@ -31,9 +31,8 @@ inline constexpr int kCurrentWindowId = -2;
 
 // The chrome.tabs calls a desk refuses, by ExtensionFunctionRegistry name.
 //
-// Splits, duplicates and discards have no desktop meaning, and a desk does
-// not translate, so it detects no language. Moves wait for the engine to move
-// a tab between windows; DeskMovesTab decides which it will take.
+// Moves, splits, duplicates and discards have no desktop meaning, and a
+// desk does not translate, so it detects no language.
 // Reporting success without acting would hide the failure from the extension.
 base::span<const char* const> RefusedOnDesk();
 bool IsRefusedOnDesk(std::string_view function_name);
@@ -67,20 +66,20 @@ struct DeskWindowCreate {
   bool set_self_as_opener = false;
 };
 
-// What a desk does with a windows.create.
+// Which kind of window a windows.create asks for.
 enum class DeskWindowOpening {
   // Answered with kNotOnADesk.
   kRefused,
   // A popup window at one address, which the shell draws. Extensions use
   // these for their own pages, such as Bitwarden's sign-in.
   kPopup,
-  // A normal window that tab `tabId` moves into, keeping its page, as Detach
-  // Tab and Vimium's `W` ask. See
+  // A normal or untyped window for an existing tab `tabId`, with no address,
+  // as Detach Tab and Vimium's `W` ask. See
   // docs/architecture/EXTENSIONS.md#moving-a-tab-to-another-window.
   kTabWindow,
 };
 
-// What a desk does with the window `create` asks for:
+// Which kind of window `create` asks for, or kRefused:
 //
 // - kPopup: a `popup` (or the deprecated `panel`) with one address and no
 //   tab, in the normal state.
@@ -92,27 +91,6 @@ enum class DeskWindowOpening {
 //
 // Bounds are ignored; the shell decides size and position.
 DeskWindowOpening DeskOpensWindow(const DeskWindowCreate& create);
-
-// The tabs.move fields that decide whether a desk moves a tab to another
-// window. Each type is `normal` or `popup`.
-struct DeskTabMove {
-  std::string from_type;
-  std::string to_type;
-  // Whether the window asked for is the tab's own.
-  bool same_window = false;
-  // Whether both windows are in one browser profile.
-  bool same_profile = true;
-  // tabs.move's `index`; -1 is the end.
-  int index = -1;
-  // How many tabs the window asked for holds before the move.
-  int to_tabs = 0;
-};
-
-// Whether a desk moves a tab as `move` asks: to the end of another normal
-// window in the same profile. A desk orders nothing, so reordering within a
-// window and any index but the end are refused. Moves into or out of a popup
-// window and across profiles are refused, as in Chrome.
-bool DeskMovesTab(const DeskTabMove& move);
 
 // The desk's tabs by SessionTabHelper id. Creation order gives the index;
 // focus order gives the active tab.

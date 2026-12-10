@@ -994,8 +994,9 @@ class DeskWindowsUpdateFunction : public DeskWindowReadFunction {
   }
 };
 
-// windows.create for a popup at one URL, which the shell draws.
-// DeskOpensWindow in //components/domicile:desk_tabs decides what is refused.
+// windows.create for a popup at one URL, which the shell draws. It opens
+// kPopup only, as DeskOpensWindow in //components/domicile:desk_tabs names it,
+// and answers every other DeskWindowOpening with kNotOnADesk.
 //
 // Creates the window with no tab, then asks the shell for a browser window as
 // its tab. Responds once that tab attaches.
@@ -1033,7 +1034,7 @@ class DeskWindowsCreateFunction : public DeskWindowReadFunction {
                      ? std::string()
                      : std::string(windows::ToString(create.state)),
         .set_self_as_opener = create.set_self_as_opener.value_or(false)};
-    // A window for a tab waits for the engine to move a tab between windows.
+    // No desk window holds a moved tab, so kTabWindow is refused.
     if (DeskOpensWindow(asked) != DeskWindowOpening::kPopup) {
       return RespondNow(Error(kNotOnADesk));
     }

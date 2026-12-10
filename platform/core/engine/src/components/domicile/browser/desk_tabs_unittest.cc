@@ -160,41 +160,6 @@ TEST(DeskTabsTest, AWindowForATabThatAsksForMoreIsRefused) {
   EXPECT_EQ(DeskOpensWindow(minimized), DeskWindowOpening::kRefused);
 }
 
-DeskTabMove AMoveToTheEnd() {
-  return DeskTabMove{.from_type = "normal", .to_type = "normal", .index = -1};
-}
-
-TEST(DeskTabsTest, ATabMovesToTheEndOfAnotherNormalWindow) {
-  // Vimium's `W` and tab managers: tabs.move(id, {windowId, index: -1}).
-  EXPECT_TRUE(DeskMovesTab(AMoveToTheEnd()));
-  // The end, named by its index.
-  DeskTabMove counted = AMoveToTheEnd();
-  counted.index = 2;
-  counted.to_tabs = 2;
-  EXPECT_TRUE(DeskMovesTab(counted));
-}
-
-TEST(DeskTabsTest, AMoveWithinAWindowIntoAPopupOrAcrossProfilesIsRefused) {
-  // A desk orders nothing: the shell places windows.
-  DeskTabMove reorder = AMoveToTheEnd();
-  reorder.same_window = true;
-  EXPECT_FALSE(DeskMovesTab(reorder));
-  DeskTabMove placed = AMoveToTheEnd();
-  placed.index = 0;
-  placed.to_tabs = 2;
-  EXPECT_FALSE(DeskMovesTab(placed));
-  // As in Chrome, tabs move only between normal windows of one profile.
-  DeskTabMove into_popup = AMoveToTheEnd();
-  into_popup.to_type = "popup";
-  EXPECT_FALSE(DeskMovesTab(into_popup));
-  DeskTabMove out_of_popup = AMoveToTheEnd();
-  out_of_popup.from_type = "popup";
-  EXPECT_FALSE(DeskMovesTab(out_of_popup));
-  DeskTabMove across = AMoveToTheEnd();
-  across.same_profile = false;
-  EXPECT_FALSE(DeskMovesTab(across));
-}
-
 TEST(DeskTabsTest, ZeroZoomsToTheDefaultAndOutOfRangeIsRefused) {
   // 0 means the default, as in Chrome. Values outside <webview>'s zoom range
   // are refused.
