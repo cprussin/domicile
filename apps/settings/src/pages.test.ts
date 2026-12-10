@@ -53,4 +53,9 @@ describe(pageAddressed, () => {
       pageAddressed({ hash: "", pathname: "/privacy/more" }),
     ).toBeUndefined();
   });
+
+  it("finds none, not throwing, for a path with a bad escape", () => {
+    expect(pageAddressed({ hash: "", pathname: "/%" })).toBeUndefined();
+    expect(pageAddressed({ hash: "", pathname: "/%E0%A4%A" })).toBeUndefined();
+  });
 });

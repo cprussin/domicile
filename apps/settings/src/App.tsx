@@ -62,7 +62,9 @@ export const App = ({ extensions, host }: Props) => {
   // On the page its address names, by its hash or else its path, and on
   // another when the hash changes to name it.
   const [page, setPage] = useState(
-    () => pageAddressed(location) ?? PageId.Appearance,
+    () =>
+      pageAddressed({ hash: location.hash, pathname: location.pathname }) ??
+      PageId.Appearance,
   );
   useEffect(() => {
     const follow = () => {

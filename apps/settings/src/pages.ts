@@ -122,11 +122,14 @@ export const pageName = (page: PageId): string =>
 
 /** The page `hash`, an address's `#<name>`, names, if it names one. */
 export const pageNamed = (hash: string): PageId | undefined =>
-  pageCalled(hash.replace(/^#/, ""));
+  pageCalled(decodeURIComponent(hash.replace(/^#/, "")));
 
 /**
  * The page an address names: its hash's, as `domicile-settings privacy` opens
- * it, or else its path's, `domicile://settings/privacy`.
+ * it, or else its path's, `domicile://settings/privacy`. The path is matched
+ * as it stands, not percent-decoded: a page's name is only `a-z` and `-`,
+ * which no address escapes, so a malformed escape such as `/%` names no page
+ * rather than throwing.
  */
 export const pageAddressed = ({
   hash,
@@ -134,8 +137,8 @@ export const pageAddressed = ({
 }: Pick<Location, "hash" | "pathname">): PageId | undefined =>
   pageNamed(hash) ?? pageCalled(pathname.replaceAll(/^\/+|\/+$/g, ""));
 
-/** The page `name` names, in any case, percent-encoded or not. */
+/** The page `name` names, in any case. */
 const pageCalled = (name: string): PageId | undefined => {
-  const lower = decodeURIComponent(name).toLowerCase();
+  const lower = name.toLowerCase();
   return PAGES.find((page) => pageName(page.id) === lower)?.id;
 };
