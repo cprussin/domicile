@@ -190,7 +190,7 @@ def masked(text):
     """`text` with the Slack workspace's name masked: its subdomain, and the
     display name in a Slack window's title ("<channel> - <name> - Slack");
     any Slack token (`xoxc-…`, `xoxd-…`) or email address a page logged; and Slack's team,
-    user and channel IDs, which name the workspace too."""
+    user, channel, file and app IDs, which name the workspace too."""
     text = re.sub(r"app\.slack\.com/client/[^\s\"':]*", "app.slack.com/client/…", text)
     # Any address's query, which may carry what a page sent.
     text = re.sub(r"(https?://[^\s?\"']*)\?[^\s\"']*", r"\1?…", text)
@@ -203,7 +203,7 @@ def masked(text):
     # Team, user, channel and other Slack IDs anywhere else (a warning's
     # "(T0…)", a cache path): a capital, then 8 or more capitals and digits,
     # as run.sh's `mask` (an all-capitals word too: only readability lost).
-    text = re.sub(r"(?<![A-Z0-9])[TUCDGWEB][A-Z0-9]{8,}(?![A-Z0-9])", "ID…", text)
+    text = re.sub(r"(?<![A-Z0-9])[TUCDGWEBFASRK][A-Z0-9]{8,}(?![A-Z0-9])", "ID…", text)
     # JavaScriptCore (Bun's engine) puts the failing expression in an
     # error's own message: an app's bundled code, which stays private.
     # A line that quotes source (JavaScriptCore's "(evaluating '…')",
@@ -1375,8 +1375,10 @@ def what_shows():
         ANIMATIONS[app] = evaluate(target, SHOWING)[1]
         DARK[app] = evaluate(target, "matchMedia('(prefers-color-scheme: dark)').matches")
         REDUCED_MOTION[app] = evaluate(target, "matchMedia('(prefers-reduced-motion: reduce)').matches")
-        # The workspace's name masked, as the log masks it.
+        # Masked as the log is: each string by itself, as masked()'s
+        # source rule would eat the rest of a JSON text's line.
         title, tabs = evaluate(target, CONTENT_SHOWN)
+        title, tabs = masked(title), [masked(tab) for tab in tabs]
         if app == "slack":
             # "<channel> - <workspace's display name> - Slack": the name
             # masked, however it's spelled.

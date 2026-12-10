@@ -71,7 +71,8 @@ with sync_playwright() as playwright:
         page.wait_for_timeout(5_000)
     link = found()
     if link is None:
-        seen = sorted({url.split("?")[0][:40] for url in navigations})
+        # Whole, not cut: run.sh's mask needs a workspace's name whole.
+        seen = sorted({url.split("?")[0] for url in navigations})
         print(f"navigations seen: {seen}", file=sys.stderr)
         fail(page, "Slack gave no magic-login link")
     print(link)

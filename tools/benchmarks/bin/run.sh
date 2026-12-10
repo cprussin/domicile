@@ -42,7 +42,7 @@ trap 'rm -rf "$links" "$machines"' EXIT
 # window's title ("<channel> - <name> - Slack") masked, any address's query,
 # any email address,
 # and anything shaped
-# like a Slack team, user or channel ID (a capital and 8 or more capitals or
+# like a Slack team, user, channel, file or app ID (a capital and 8 or more capitals or
 # digits: an all-capitals word too, which costs only readability), and the
 # rest of any line that quotes source as JavaScriptCore (Bun's engine)
 # does in an error's message ("(evaluating '…')", "(near '…')", "(In
@@ -57,8 +57,8 @@ mask() {
     -e 's, - [^"\n]* - Slack, - … - Slack,g' \
     -e "s/xox[a-z]-[^[:space:]\"']+/xox…/g" \
     -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/email…/g' \
-    -e 's/(^|[^A-Z0-9])[TUCDGWEB][A-Z0-9]{8,}([^A-Z0-9]|$)/\1ID…\2/g' \
-    -e 's/(^|[^A-Z0-9])[TUCDGWEB][A-Z0-9]{8,}([^A-Z0-9]|$)/\1ID…\2/g' \
+    -e 's/(^|[^A-Z0-9])[TUCDGWEBFASRK][A-Z0-9]{8,}([^A-Z0-9]|$)/\1ID…\2/g' \
+    -e 's/(^|[^A-Z0-9])[TUCDGWEBFASRK][A-Z0-9]{8,}([^A-Z0-9]|$)/\1ID…\2/g' \
     -e "s/([A-Za-z]*Error: ).*\\((evaluating|near|In) '.*/\\1… (source masked)/" \
     -e "s/^.*\\((evaluating|near|In) '.*/… (source masked)/" \
     -e "s/$workspace/…/Ig"
