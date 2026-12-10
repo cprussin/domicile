@@ -37,7 +37,12 @@ const plain = (overrides: Partial<PageContext> = {}): PageContext => ({
   ...overrides,
 });
 
-const page = { canGoBack: true, canGoForward: false, zoom: 1 };
+const page = {
+  canGoBack: true,
+  canGoForward: false,
+  canPick: false,
+  zoom: 1,
+};
 
 /** The commands a menu offers, group by group, and which are grayed out. */
 const commandsOf = (context: PageContext) =>
@@ -428,6 +433,22 @@ describe("pageMenuFor", () => {
     const inspect = pageMenuFor(plain(), page).at(-1)?.[0];
     expect(inspect?.shortcut).toBe("Ctrl+Shift+I");
   });
+
+  it("offers the pick mode just before Inspect when the window can pick", () => {
+    expect(
+      pageMenuFor(plain(), { ...page, canPick: true })
+        .at(-1)
+        ?.map((item) => item.command),
+    ).toEqual([PageMenuCommand.PickElements, PageMenuCommand.Inspect]);
+  });
+
+  it("leaves the pick mode out when the window cannot pick", () => {
+    expect(
+      pageMenuFor(plain(), page)
+        .flat()
+        .map((item) => item.command),
+    ).not.toContain(PageMenuCommand.PickElements);
+  });
 });
 
 describe("choosePageCommand", () => {
@@ -438,6 +459,7 @@ describe("choosePageCommand", () => {
         browsed.push(command);
       },
       openWindow: () => undefined,
+      pick: () => undefined,
     };
     choosePageCommand({ command: PageMenuCommand.ZoomIn }, plain(), window);
     choosePageCommand({ command: PageMenuCommand.ZoomOut }, plain(), window);
@@ -449,12 +471,26 @@ describe("choosePageCommand", () => {
     ]);
   });
 
+  it("starts the window's pick mode", async () => {
+    await new Promise<void>((resolve) => {
+      choosePageCommand({ command: PageMenuCommand.PickElements }, plain(), {
+        browse: () => undefined,
+        openWindow: () => undefined,
+        pick: resolve,
+      });
+    });
+  });
+
   it("asks the browser for picture-in-picture", async () => {
     const ran = await new Promise<string>((resolve) => {
       choosePageCommand(
         { command: PageMenuCommand.PictureInPicture },
         plain({ run: resolve }),
-        { browse: () => undefined, openWindow: () => undefined },
+        {
+          browse: () => undefined,
+          openWindow: () => undefined,
+          pick: () => undefined,
+        },
       );
     });
     expect(ran).toBe("picture-in-picture");
@@ -465,7 +501,11 @@ describe("choosePageCommand", () => {
       choosePageCommand(
         { command: PageMenuCommand.ReplaceMisspelling, replacement: "receive" },
         plain({ replaceMisspelling: resolve }),
-        { browse: () => undefined, openWindow: () => undefined },
+        {
+          browse: () => undefined,
+          openWindow: () => undefined,
+          pick: () => undefined,
+        },
       );
     });
     expect(replaced).toBe("receive");
@@ -476,7 +516,11 @@ describe("choosePageCommand", () => {
       choosePageCommand(
         { command: PageMenuCommand.AddToDictionary },
         plain({ run: resolve }),
-        { browse: () => undefined, openWindow: () => undefined },
+        {
+          browse: () => undefined,
+          openWindow: () => undefined,
+          pick: () => undefined,
+        },
       );
     });
     expect(ran).toBe("add-to-dictionary");

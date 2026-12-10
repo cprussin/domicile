@@ -17,6 +17,7 @@ import { PagePopup } from "@domicile-desktop/manganese-browser/PagePopup";
 import { PageProblem } from "@domicile-desktop/manganese-browser/PageProblem";
 import { PageTooltip } from "@domicile-desktop/manganese-browser/PageTooltip";
 import { PageViews } from "@domicile-desktop/manganese-browser/PageViews";
+import { PickMode } from "@domicile-desktop/manganese-browser/PickMode";
 import { pageHistoryFor } from "@domicile-desktop/manganese-browser/page-history";
 import {
   choosePageCommand,
@@ -385,6 +386,9 @@ export const BrowserWindow = ({
   // Whether the find bar is open, and its input.
   const [finding, setFinding] = useState(false);
   const [findBox, setFindBox] = useState<HTMLInputElement | null>(null);
+  // Whether the pick mode is on, and its note, which takes the keyboard.
+  const [picking, setPicking] = useState(false);
+  const [noteBox, setNoteBox] = useState<HTMLTextAreaElement | null>(null);
   // The context menu the page asked for. The engine draws none.
   const [menu, dismissMenu] = usePageMenu(view);
   // The page's site's permissions, and the request it is waiting on. The
@@ -652,6 +656,13 @@ export const BrowserWindow = ({
     }
   }, [findBox, focusOwn]);
 
+  // Focuses the pick mode's note when the mode starts, so Escape reaches it.
+  useEffect(() => {
+    if (noteBox !== null) {
+      focusOwn(noteBox);
+    }
+  }, [noteBox, focusOwn]);
+
   // Keys pressed in the guest never reach this document. The engine forwards
   // chords the page did not handle, and Ctrl+wheel as zoom requests, so sites
   // keep their own bindings as in Chrome. See `WEBVIEW_GUEST_KEYDOWN_EVENT`.
@@ -805,6 +816,14 @@ export const BrowserWindow = ({
     if (!(focusing.current || (unclickable && event.target === view))) {
       onReach();
     }
+  };
+
+  // Leaves the pick mode and gives the keyboard back to the page.
+  const stopPicking = () => {
+    withView((loaded) => {
+      focusOwn(loaded);
+    });
+    setPicking(false);
   };
 
   // Closes the find bar and refocuses the page, keeping the current match
@@ -1108,6 +1127,16 @@ export const BrowserWindow = ({
           )}
           <LinkTarget view={view} />
           <PageTooltip view={view} />
+          {picking && (
+            <PickMode
+              address={shown.url}
+              copy={(text) => navigator.clipboard.writeText(text)}
+              elementAt={(x, y) => domicile.browser.elementAt(window, x, y)}
+              onClose={stopPicking}
+              ref={setNoteBox}
+              window={window}
+            />
+          )}
           <PagePopup
             closesAfter={ZOOM_POPUP_MS}
             cue={popupCue}
@@ -1147,12 +1176,16 @@ export const BrowserWindow = ({
               items={pageMenuFor(menu.context, {
                 canGoBack,
                 canGoForward,
+                canPick: !isPrivate,
                 zoom,
               })}
               onChoose={(item) => {
                 choosePageCommand(item, menu.context, {
                   browse: run,
                   openWindow,
+                  pick: () => {
+                    setPicking(true);
+                  },
                 });
               }}
               onChooseExtensionItem={menu.context.runExtensionItem}
