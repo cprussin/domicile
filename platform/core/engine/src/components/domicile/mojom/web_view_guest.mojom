@@ -866,6 +866,15 @@ interface WebViewGuest {
   // it navigated before the click ran, or the selector is not valid there. The
   // element rejects a selector it cannot parse first.
   ClickMatch(string selector) => (bool? clicked);
+
+  // The element at (`x`, `y`) in the page's viewport, in the view's CSS
+  // pixels at any page zoom, as JSON text: its tag, its box, up to 6 CSS
+  // selectors that each match it alone, and the same for up to 10 ancestors.
+  // "null" when no element is there. Read in Chrome's internal isolated
+  // world, as CountMatches is, from attributes and boxes only. Null when the
+  // page gave no answer: it navigated before the read ran. Only BrowserWindowsService calls it for
+  // now: the element has no elementAt yet.
+  ElementAt(int32 x, int32 y) => (string? element);
 };
 
 // A page's channel to its <webview>'s shell for the pickers Chrome draws for

@@ -574,6 +574,11 @@ class MODULES_EXPORT DomicileHost final
                                                     const String& id,
                                                     const String& selector,
                                                     ExceptionState&);
+  ScriptPromise<IDLString> browserWindowElementAt(ScriptState*,
+                                                  const String& id,
+                                                  int32_t x,
+                                                  int32_t y,
+                                                  ExceptionState&);
   void closeBrowserWindow(ScriptState*, const String& id, ExceptionState&);
   void discardBrowserWindow(ScriptState*, const String& id, ExceptionState&);
   void reopenBrowserWindow(ScriptState*,
