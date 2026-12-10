@@ -136,7 +136,7 @@ import { useSeats } from "@domicile-desktop/sdk-react/seats";
 import { useSharedWatch } from "@domicile-desktop/sdk-react/use-shared-watch";
 import { useShellOptions } from "@domicile-desktop/sdk-react/use-shell-options";
 import { opens } from "@domicile-desktop/system-apps/opens";
-import { deskSound } from "@domicile-desktop/system-audio/react";
+import { deskSound, useAudio } from "@domicile-desktop/system-audio/react";
 import {
   deskBacklight,
   useAutoBrightness,
@@ -164,6 +164,7 @@ import { pressMediaKey } from "./media-keys";
 import { options } from "./options";
 import { usePageDuplicates } from "./page-duplicates";
 import { useReadOnLook } from "./read-on-look";
+import { recordingMicrophones } from "./recording-microphones";
 import { Monitor } from "./screens/Monitor";
 import { NoScreens } from "./screens/NoScreens";
 import { SHADER_EFFECTS } from "./shader-effects/shader-effects";
@@ -489,6 +490,8 @@ export const Desktop = ({
   } = useOpenedPopup(domicile, extensions, windows.focused);
 
   const volumeKeys = useVolumeKeys(deskSound(domicile));
+  const audio = useAudio();
+  const microphones = useMemo(() => recordingMicrophones(audio), [audio]);
   const brightnessKeys = useBrightnessKeys(deskBacklight(domicile));
   useAutoBrightness(domicile, shellOptions.brightness.automatic);
   useNightLight(domicile, shellOptions.nightLight);
@@ -1081,6 +1084,7 @@ export const Desktop = ({
           closedBrowsers={closedBrowsers}
           domicile={domicile}
           holdKeyboard={holdKeyboard}
+          microphones={microphones}
           omitAgents={showsSharing(bar)}
           omitScreenCasts={showsSharing(bar)}
           screen={windows.focused}

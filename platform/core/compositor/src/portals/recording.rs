@@ -3,6 +3,7 @@
 //! `domicile_portal_screencast::recording`; the compositor starts the process
 //! so the portal crates start none.
 
+use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -10,7 +11,7 @@ use std::sync::Arc;
 use std::thread;
 
 use domicile_host::sessions;
-use domicile_portal_screencast::recording::{Encoder, Recorder, StartRecorder};
+use domicile_portal_screencast::recording::{Encoder, Recorded, Recorder, StartRecorder};
 use tracing::debug;
 
 /// The recorder's binary, beside the compositor's.
@@ -21,12 +22,8 @@ const RECORDER: &str = "domicile-recorder";
 pub fn beside_the_compositor() -> StartRecorder {
     Arc::new(|recorded, died| {
         let (binary, mut command) = recorder()?;
-        command.arg("--video").arg(recorded.video.to_string());
-        if let Some(sound) = &recorded.sound {
-            command.arg("--sound").arg(sound);
-        }
         let mut child = command
-            .arg(&recorded.file)
+            .args(arguments(recorded))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -54,6 +51,25 @@ pub fn beside_the_compositor() -> StartRecorder {
         });
         Ok(Box::new(Process { child, stdin }) as Box<dyn Recorder>)
     })
+}
+
+/// The recorder's command line for `recorded`.
+fn arguments(recorded: &Recorded) -> Vec<OsString> {
+    let mut arguments: Vec<OsString> = vec!["--video".into(), recorded.video.to_string().into()];
+    if let Some(sound) = &recorded.sound {
+        arguments.extend(["--sound".into(), sound.into()]);
+    }
+    if let Some(microphone) = &recorded.microphone {
+        match &microphone.node {
+            Some(node) => arguments.extend(["--microphone".into(), node.into()]),
+            None => arguments.push("--default-microphone".into()),
+        }
+        if microphone.own_track {
+            arguments.push("--own-microphone-track".into());
+        }
+    }
+    arguments.push(recorded.file.clone().into());
+    arguments
 }
 
 /// The encoder the recorder's first line names, when it is the line saying
@@ -140,6 +156,54 @@ impl Recorder for Process {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use domicile_protocol::RecordMicrophone;
+
+    #[test]
+    fn the_recorder_is_told_its_nodes_microphone_and_file() {
+        let recorded = |microphone| Recorded {
+            video: 42,
+            sound: Some("domicile-sound-desk".into()),
+            microphone,
+            file: "/tmp/a.webm".into(),
+        };
+
+        assert_eq!(
+            arguments(&recorded(None)),
+            [
+                "--video",
+                "42",
+                "--sound",
+                "domicile-sound-desk",
+                "/tmp/a.webm"
+            ]
+        );
+        assert_eq!(
+            arguments(&recorded(Some(RecordMicrophone {
+                node: Some("alsa_input.usb-mic".into()),
+                own_track: false,
+            }))),
+            [
+                "--video",
+                "42",
+                "--sound",
+                "domicile-sound-desk",
+                "--microphone",
+                "alsa_input.usb-mic",
+                "/tmp/a.webm"
+            ]
+        );
+        assert_eq!(
+            arguments(&recorded(Some(RecordMicrophone {
+                node: None,
+                own_track: true,
+            })))[4..],
+            [
+                "--default-microphone",
+                "--own-microphone-track",
+                "/tmp/a.webm"
+            ]
+        );
+    }
 
     #[test]
     fn the_recorder_names_a_gpu_or_the_cpu() {

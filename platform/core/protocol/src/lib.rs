@@ -2298,6 +2298,17 @@ pub enum CastSource {
     },
 }
 
+/// The microphone the shell's own screen recording records.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RecordMicrophone {
+    /// Its PipeWire node name, or `None` for the default microphone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    /// Whether it is recorded as a track of its own, rather than mixed into
+    /// the recording's sound.
+    pub own_track: bool,
+}
+
 /// A source the user picked in a [`ScreenCastDialog`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -2507,8 +2518,14 @@ pub enum PortalAnswer {
     InputCapture,
     /// The user installs a [`PortalKind::DynamicLauncher`] under `name`.
     DynamicLauncher { name: String },
-    /// The user picked these sources in a [`PortalKind::ScreenCast`].
-    ScreenCast { sources: Vec<CastPick> },
+    /// The user picked these sources in a [`PortalKind::ScreenCast`], and,
+    /// for the shell's own recording, a microphone to record beside them.
+    /// An application's cast takes no microphone.
+    ScreenCast {
+        sources: Vec<CastPick>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        microphone: Option<RecordMicrophone>,
+    },
     /// The printer the user picked in a [`PortalKind::Print`], one of its
     /// `printers`, and the options.
     Print {
