@@ -38,6 +38,15 @@ Each browser window has one, with:
 Right-click a page for its menu: open a link in a new window, copy or save an
 image, search for the selection.
 
+**Pick elements**, in that menu, lets you point at parts of the page to hand
+them to an agent. Each part under the pointer is outlined and named, and a
+click adds it to a numbered list, or takes it out again. Write a note beside
+the list, then **Copy** puts on the clipboard, as text, the page's address
+without its query or fragment, the window's id, the note, and each pick's
+number, tag, selector and place on the page. Nothing the page shows or you
+typed into it is copied. **Done** or Escape leaves. The page doesn't see the
+pointer or scroll while you pick. Private windows don't offer it.
+
 ## Profiles
 
 A profile keeps a part of your life apart, such as work and personal. Each has

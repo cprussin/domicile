@@ -1937,6 +1937,18 @@ class BrowserWindowsService final
     guest->ClickMatch(selector, std::move(callback));
   }
 
+  void ElementAt(const std::string& id,
+                 int32_t x,
+                 int32_t y,
+                 ElementAtCallback callback) override {
+    WebViewGuest* guest = windows_->Find(id);
+    if (guest == nullptr) {
+      std::move(callback).Run(std::nullopt);
+      return;
+    }
+    guest->ElementAt(x, y, std::move(callback));
+  }
+
   void Close(const std::string& id) override { windows_->UserAskedToClose(id); }
 
   void Discard(const std::string& id) override { windows_->Discard(id); }

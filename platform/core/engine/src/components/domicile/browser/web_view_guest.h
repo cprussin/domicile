@@ -951,6 +951,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Clicks in the primary main frame, as CountMatches counts.
   void ClickMatch(const std::string& selector,
                   ClickMatchCallback callback) override;
+  // Reads in the primary main frame, as CountMatches counts.
+  void ElementAt(int32_t x, int32_t y, ElementAtCallback callback) override;
 
   // content::BrowserPluginGuestDelegate:
   content::WebContents* GetOwnerWebContents() override;

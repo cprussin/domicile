@@ -14,7 +14,8 @@
 namespace domicile {
 
 // How a shell counts, and clicks, the elements in a <webview>'s page that
-// match a CSS selector. See WebViewGuest.CountMatches and ClickMatch in
+// match a CSS selector, and reads which element is at a point. See
+// WebViewGuest.CountMatches, ClickMatch and ElementAt in
 // components/domicile/mojom/web_view_guest.mojom.
 
 // The script that counts `selector`'s matches in the page's document. The
@@ -37,6 +38,18 @@ std::u16string ClickMatchScript(std::string_view selector);
 // Whether the click script found an element to click, or nothing when it
 // threw or the page went before it ran.
 std::optional<bool> ClickedFrom(const base::Value& result);
+
+// The script that describes the element at (`x`, `y`) in the page's
+// viewport, as JSON text: its tag, its box, up to 6 CSS selectors that each
+// match it alone, and the same for up to 10 ancestors, nearest first. "null"
+// when no element is there. The point and the boxes are in the view's CSS
+// pixels, which are the page's times its `zoom`. It reads attributes and
+// boxes only, never a form field's value, text or HTML.
+std::u16string ElementAtScript(int32_t x, int32_t y, double zoom);
+
+// The text the element script answered with, or nothing when it threw or the
+// page went before it ran.
+std::optional<std::string> ElementFrom(const base::Value& result);
 
 }  // namespace domicile
 

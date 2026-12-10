@@ -17,6 +17,7 @@ import { PagePopup } from "@domicile-desktop/manganese-browser/PagePopup";
 import { PageProblem } from "@domicile-desktop/manganese-browser/PageProblem";
 import { PageTooltip } from "@domicile-desktop/manganese-browser/PageTooltip";
 import { PageViews } from "@domicile-desktop/manganese-browser/PageViews";
+import { PickMode } from "@domicile-desktop/manganese-browser/PickMode";
 import { pageHistoryFor } from "@domicile-desktop/manganese-browser/page-history";
 import {
   choosePageCommand,
@@ -437,6 +438,10 @@ export const BrowserWindow = ({
   // draws over the blank page; and its first answer, to focus.
   const problem = usePageProblem(view);
   const [problemBox, setProblemBox] = useState<HTMLElement | null>(null);
+  // Whether the pick mode is on, and its note, which takes the keyboard while
+  // picking, so Escape always reaches the mode.
+  const [picking, setPicking] = useState(false);
+  const [noteBox, setNoteBox] = useState<HTMLTextAreaElement | null>(null);
   // What the page waits on, which takes the keyboard while it is open.
   const waiting =
     pickerBox ??
@@ -447,7 +452,8 @@ export const BrowserWindow = ({
     identityBox ??
     appAskBox ??
     pagePickerBox ??
-    problemBox;
+    problemBox ??
+    noteBox;
 
   // Focuses an element in this window without reporting it as a user reach.
   // All programmatic focus here must go through this.
@@ -807,6 +813,14 @@ export const BrowserWindow = ({
     }
   };
 
+  // Leaves the pick mode and gives the keyboard back to the page.
+  const stopPicking = () => {
+    withView((loaded) => {
+      focusOwn(loaded);
+    });
+    setPicking(false);
+  };
+
   // Closes the find bar and refocuses the page, keeping the current match
   // selected, as Escape does in Chrome.
   const stopFinding = () => {
@@ -1108,6 +1122,16 @@ export const BrowserWindow = ({
           )}
           <LinkTarget view={view} />
           <PageTooltip view={view} />
+          {picking && (
+            <PickMode
+              address={shown.url}
+              copy={(text) => navigator.clipboard.writeText(text)}
+              elementAt={(x, y) => domicile.browser.elementAt(window, x, y)}
+              onClose={stopPicking}
+              ref={setNoteBox}
+              window={window}
+            />
+          )}
           <PagePopup
             closesAfter={ZOOM_POPUP_MS}
             cue={popupCue}
@@ -1147,12 +1171,16 @@ export const BrowserWindow = ({
               items={pageMenuFor(menu.context, {
                 canGoBack,
                 canGoForward,
+                canPick: !isPrivate,
                 zoom,
               })}
               onChoose={(item) => {
                 choosePageCommand(item, menu.context, {
                   browse: run,
                   openWindow,
+                  pick: () => {
+                    setPicking(true);
+                  },
                 });
               }}
               onChooseExtensionItem={menu.context.runExtensionItem}
