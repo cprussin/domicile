@@ -129,7 +129,8 @@ editor side by side. The log prints the resulting `get-tree`.
   benchmark's account: that is the proof each desktop showed the same
   client, and they show the workspace's display name and the account's,
   which aren't secret. What is masked in the log and `content` is its
-  subdomain (`BENCH_SLACK_WORKSPACE`), every sign-in link and token, any
+  subdomain (`BENCH_SLACK_WORKSPACE`, wherever it appears, even inside
+  another word), every sign-in link and token, any
   email address a page logs, and every address's query and fragment, as nothing needs
   them there; so is the display name in a Slack window's title
   ("<channel> - <name> - Slack"; in `content` "<name> - Slack" too). Under virgl QEMU's
@@ -746,7 +747,9 @@ still differs, and which way it leans:
   marked ≈†. A gap bigger than the page explains is still called, as is
   one where the desktop with the smaller page came out behind, and only measures of drawing, which grow with the area drawn (QEMU's host CPU, held to it as virgl's translation of what is drawn runs there, though it holds the guest's own CPU too, which makes the rule stricter there than it need be;
   GPU memory and busy, frame rate and late frames), are held to it: the
-  whole VM's memory and CPU as the guest reads them, which a page's size hardly moves, launch
+  whole VM's memory and CPU as the guest reads them, which a page's size
+  is taken to hardly move (the pages are still in the window; nothing
+  measures it), launch
   times, key lag, network traffic and installed size aren't. And no gap under 1% of the
   larger median is called, however steady the runs.
 - **Order and network**: on crux every desktop's first run comes before
@@ -908,7 +911,7 @@ stretch, so readers can check that gate: with the cameras stopped they
 show little; a night where the cameras ran is marked not to publish,
 though, like every night, it is still released.
 
-crux skips its timed jobs (backups, the scrub and trim, Nix's garbage
+crux skips its timed jobs (backups, the scrub and trims, Nix's garbage
 collection, the tree sync, the sandbox's clean-up) while the heartbeat is
 fresh (cprussin/dotfiles: `config/machines/crux/benchmark-quiet.nix`), and
 so do its ZFS snapshots, firmware-metadata refresh, temporary-file

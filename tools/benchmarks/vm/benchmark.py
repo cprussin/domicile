@@ -687,6 +687,7 @@ KINDS = [
     (re.compile(r"^borgbackup-job-"), "a backup"),
     (re.compile(r"^zfs-snapshot-"), "a ZFS snapshot"),
     (re.compile(r"^(zfs-scrub|zpool-trim)"), "a ZFS scrub or trim"),
+    (re.compile(r"^fstrim"), "a filesystem trim"),
     (re.compile(r"^nix-(gc|optim)"), "Nix's garbage collection"),
     (re.compile(r"^bootstrap-chromium-tree"), "the Chromium tree's sync"),
     (re.compile(r"^domicile-sandbox"), "the CI sandbox's upkeep"),

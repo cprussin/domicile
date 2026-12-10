@@ -292,7 +292,7 @@ jobs:
           set +e -uo pipefail
           while :; do
             busy=$(
-              ls -d /sys/fs/cgroup/system.slice/{borgbackup-job-*,zfs-scrub*,zpool-trim*,zfs-snapshot-*,nix-gc,bootstrap-chromium-tree,domicile-sandbox-gc,fwupd-refresh,systemd-tmpfiles-clean,logrotate,inadyn,acme-order-renew-*,frigate}.service 2>/dev/null | wc -l
+              ls -d /sys/fs/cgroup/system.slice/{borgbackup-job-*,zfs-scrub*,zpool-trim*,fstrim,zfs-snapshot-*,nix-gc,bootstrap-chromium-tree,domicile-sandbox-gc,fwupd-refresh,systemd-tmpfiles-clean,logrotate,inadyn,acme-order-renew-*,frigate}.service 2>/dev/null | wc -l
               # grep -c says 0 and fails when nothing matches: the usual case.
               /run/current-system/sw/bin/zpool status -t | grep -cE '(scrub|resilver) in progress|% trimmed, started at|\(trimming\)' || true
             )
