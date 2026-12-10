@@ -35,6 +35,11 @@ permissions:
 # queued behind another (it keeps only the newest waiting): a run number
 # with a record but no measurements is a canceled dispatch, its release
 # says so, never a night that went missing.
+# The workflow's own group is each run's alone, so it never queues or
+# evicts a dispatch: crux's workflows each name one (test-engine-concurrency).
+concurrency:
+  group: benchmarks-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
 jobs:
   github:
     needs: [announce]
