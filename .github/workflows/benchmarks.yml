@@ -467,8 +467,9 @@ jobs:
         with:
           # Public repository: nothing on crux needs git's credentials.
           persist-credentials: false
-      # Until the night's heartbeat (see `crux`) has gone quiet for 5
-      # minutes: read on crux itself, not through GitHub, whose token for
+      # Until the night's heartbeat (see `crux`) ends: marked ended by its
+      # last step (seen within a minute), or quiet for 5 minutes if that
+      # step never ran. Read on crux itself, not through GitHub, whose token for
       # this job lapses after 24 hours, before a long night ends. Before
       # the night's first beat, until GitHub says `crux` ended (it never
       # started), failing if GitHub can't be asked.
@@ -518,8 +519,9 @@ jobs:
         with:
           # Public repository: nothing on crux needs git's credentials.
           persist-credentials: false
-      # Until the night's heartbeat (see `crux`) has gone quiet for 5
-      # minutes: read on crux itself, not through GitHub, whose token for
+      # Until the night's heartbeat (see `crux`) ends: marked ended by its
+      # last step (seen within a minute), or quiet for 5 minutes if that
+      # step never ran. Read on crux itself, not through GitHub, whose token for
       # this job lapses after 24 hours, before a long night ends. Before
       # the night's first beat, until GitHub says `crux` ended (it never
       # started), failing if GitHub can't be asked.
@@ -569,8 +571,9 @@ jobs:
         with:
           # Public repository: nothing on crux needs git's credentials.
           persist-credentials: false
-      # Until the night's heartbeat (see `crux`) has gone quiet for 5
-      # minutes: read on crux itself, not through GitHub, whose token for
+      # Until the night's heartbeat (see `crux`) ends: marked ended by its
+      # last step (seen within a minute), or quiet for 5 minutes if that
+      # step never ran. Read on crux itself, not through GitHub, whose token for
       # this job lapses after 24 hours, before a long night ends. Before
       # the night's first beat, until GitHub says `crux` ended (it never
       # started), failing if GitHub can't be asked.
@@ -620,8 +623,9 @@ jobs:
         with:
           # Public repository: nothing on crux needs git's credentials.
           persist-credentials: false
-      # Until the night's heartbeat (see `crux`) has gone quiet for 5
-      # minutes: read on crux itself, not through GitHub, whose token for
+      # Until the night's heartbeat (see `crux`) ends: marked ended by its
+      # last step (seen within a minute), or quiet for 5 minutes if that
+      # step never ran. Read on crux itself, not through GitHub, whose token for
       # this job lapses after 24 hours, before a long night ends. Before
       # the night's first beat, until GitHub says `crux` ended (it never
       # started), failing if GitHub can't be asked.

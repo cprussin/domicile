@@ -202,8 +202,11 @@ def masked(text):
     text = re.sub(r"\b[TUCDGWEB][A-Z0-9]{8,}\b", "ID…", text)
     # JavaScriptCore (Bun's engine) puts the failing expression in an
     # error's own message: an app's bundled code, which stays private.
-    text = re.sub(r"\(evaluating '.*'\)", "(evaluating …)", text)
-    text = re.sub(r"\(In '.*' is [a-z ]+\)", "(In …)", text)
+    # To the line's end, as a line cut short may have lost the closing
+    # quote; and the subject JavaScriptCore names before "(In '…')".
+    text = re.sub(r"\(evaluating '[^\n]*", "(evaluating …)", text)
+    text = re.sub(r"\S+ is not an? (?:function|constructor|object)\. \(In '[^\n]*", "… (In …)", text)
+    text = re.sub(r"\(In '[^\n]*", "(In …)", text)
     return re.sub(re.escape(WORKSPACE), "…", text, flags=re.I)
 
 
