@@ -88,7 +88,7 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   window, averaged, from crux's `gpu-usage` service (see below).
 
 `src/main.ts` reports the median run of each and its range. Power needs real
-hardware, not a VM.
+hardware, not a VM: see [Power on hardware](#power-on-hardware).
 
 ## On a GPU
 
@@ -106,6 +106,62 @@ runners have a PID namespace of their own, so `nvidia-smi pmon` inside a job
 lists no process. The service samples pmon in the host's namespace and keeps
 running totals per runner unit, and the job reads its own unit's at each end
 of the window.
+
+## Power on hardware
+
+`src/power-main.ts` samples the running desktop on an Intel laptop or desktop
+with an i915 GPU, and prints one capture as JSON:
+
+```sh
+sudo "$(command -v bun)" tools/benchmarks/src/power-main.ts two-terminals 30 5 > two-terminals.capture.json
+```
+
+The arguments are a label, the seconds to sample (30) and the seconds per
+interval (5). It runs as root: only root reads RAPL's `energy_uj` and other
+users' fdinfo. It starts nothing, moves no window and reads only `/proc` and
+`/sys`.
+
+A capture holds, per interval and as the median and range of the intervals:
+
+- **`renderPercent`**: per program, the share of the interval the i915
+  render engine ran that program's DRM clients (`drm-engine-render` in
+  `/proc/<pid>/fdinfo`). A client counts once however many descriptors hold
+  it. Domicile's engine draws in its GPU process; a terminal such as kitty has
+  a row of its own.
+- **`watts`**: RAPL processor-package power, every package summed. It leaves
+  out the panel, the memory and the rest of the machine, so it is not wall
+  power.
+- **`cpuPercent`**: the share of every core's time (100 is all cores busy).
+- **`collectorCpuMs`**: CPU the sampler itself spent.
+
+It records program names (`/proc/<pid>/comm`), never titles, command lines or
+URLs.
+
+Limits:
+
+- i915 only: amdgpu and xe name their engines differently.
+- It watches the DRM clients open when it starts. One that closes during the
+  capture fails it; one that opens is not counted.
+- It records no versions, layout, power profile, battery state, fan speed or
+  temperature. Note them beside the capture.
+
+To compare releases on light terminal work:
+
+- Captures: terminals that stay still; one character changing about ten times
+  a second in a terminal on the internal display; the same on the external
+  display; then both. Cursor blink off, terminals opaque. The changing
+  character:
+
+  ```sh
+  while :; do printf '\r|'; sleep 0.1; printf '\r-'; sleep 0.1; done
+  ```
+
+- Keep window geometry, scale, engine build and power profile the same for
+  every capture, and let the desktop settle before each.
+- Take the captures in order, then again in reverse: fan and temperature lag
+  behind the work.
+- Compare each capture's `watts` and `renderPercent` with the still
+  terminals'. The loop stands for light terminal output, not for any app's UI.
 
 ## Slack
 

@@ -76,7 +76,7 @@ const MEASURES: Readonly<Record<string, { title: string; unit: string }>> = {
 };
 
 /** The median of a measure across runs, and its lowest and highest run. */
-type Spread = { max: number; median: number; min: number };
+export type Spread = { max: number; median: number; min: number };
 
 /** A desktop under a workload, across its runs. */
 export type Row = {
@@ -124,7 +124,7 @@ const median = (values: readonly number[]): number => {
 };
 
 /** The median and range of a measure across runs. */
-const spread = (values: readonly number[]): Spread => ({
+export const spread = (values: readonly number[]): Spread => ({
   max: Math.max(...values),
   median: median(values),
   min: Math.min(...values),
