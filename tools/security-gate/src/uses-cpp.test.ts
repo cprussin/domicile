@@ -375,6 +375,8 @@ describe(gnUses, () => {
       'source_set("b/../net/base/x.cc") {\n  sources = [ "../../a:$target_name" ]\n}',
       'source_set("..") {\n}',
       'source_set("$x") {\n}',
+      'n = "y"\nsource_set(n) {\n  sources = [ "//chrome/browser:$target_name.cc" ]\n}',
+      'deps = [ ":${target_name}_x" ]',
       'host_toolchain = "/../../net"\nsources = [ "x.cc($host_toolchain)" ]',
       'deps = [ "//chrome\\\\..\\\\net" ]',
 
@@ -430,15 +432,26 @@ describe(gnUses, () => {
     ).toEqual([]);
   });
 
-  it("lets a target's own name and GN's toolchains through in a label's tail", () => {
+  it("lets GN's toolchains through in a label's tail, and a target's own file", () => {
     expect(
       shown(
         gnUses(
           "platform/core/engine/src/components/domicile/BUILD.gn",
-          'deps = [ ":${target_name}_x", "//base:x($host_toolchain)", ":y(${default_toolchain})", "//ui:z(//build/toolchain/linux:clang_x64)" ]',
+          'deps = [ "//base:x($host_toolchain)", ":y(${default_toolchain})", "//ui:z(//build/toolchain/linux:clang_x64)", "$target_name.cc" ]',
         ),
       ),
     ).toEqual([]);
+  });
+
+  it("reads a secondary source build file from the directory it stands for", () => {
+    expect(
+      shown(
+        gnUses(
+          "platform/core/engine/src/build/secondary/chrome/browser/domicile_x/BUILD.gn",
+          'source_set("domicile_x") {\n  deps = [ "../net" ]\n}',
+        ),
+      ),
+    ).toEqual(["network"]);
   });
 
   it("holds a line it reads whole on through what an operator carries on", () => {

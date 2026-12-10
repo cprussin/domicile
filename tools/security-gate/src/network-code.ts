@@ -105,26 +105,19 @@ const TOOLCHAINS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Whether `after`, a label's text from its first `:` or `(`, holds variables
- * only where a label's name and toolchain go: a target's own name after the
- * `:` (`":${target_name}_x"`) when the file doesn't set `target_name` (a
- * target's name that could hold a path counts where it's spelled, see
- * `gnNetworkUses`), and one of `TOOLCHAINS` the file doesn't set
- * as the whole toolchain (`"($host_toolchain)"`). Anywhere else, or any other
- * variable, can hold a path that climbs.
+ * Whether `after`, a label's text from its first `:` or `(`, holds a
+ * variable only as one of `TOOLCHAINS` the file doesn't set, as the whole
+ * toolchain (`":x($host_toolchain)"`). Anywhere else (a target's name
+ * included, which a variable can set to a path), a variable can hold a path
+ * that climbs.
  */
 const labelTail = (after: string, assigned: ReadonlySet<string>): boolean => {
-  const tail =
-    /^(?::[^/$()\\]*(\$(?:target_name|\{target_name\}))?[^/$()\\]*)?(?:\((?:[^$()]*|\$\{?([A-Za-z_]\w*)\}?)\))?$/u.exec(
+  const toolchain =
+    /^(?::[^/$()\\]*)?\(\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))\)$/u.exec(
       after,
     );
-  const toolchain = tail?.[2];
-  return (
-    tail !== null &&
-    (tail[1] === undefined || !assigned.has("target_name")) &&
-    (toolchain === undefined ||
-      (TOOLCHAINS.has(toolchain) && !assigned.has(toolchain)))
-  );
+  const name = toolchain?.[1] ?? toolchain?.[2];
+  return name !== undefined && TOOLCHAINS.has(name) && !assigned.has(name);
 };
 
 /** GN's built-in output directories, where only generated files land. */
@@ -152,6 +145,23 @@ export const labelsNetwork = (
   label: string,
   outputs: ReadonlySet<string> = new Set(),
   assigned: ReadonlySet<string> = new Set(),
+): boolean => {
+  const secondary = /^build\/secondary\/(.+)$/u.exec(inChromium(file))?.[1];
+  // GN reads a build file under `build/secondary/` (Chromium's secondary
+  // source) for the directory it mirrors, and resolves its relative labels
+  // from there, so it is read from both.
+  return (
+    labelsNetworkFrom(file, label, outputs, assigned) ||
+    (secondary !== undefined &&
+      labelsNetworkFrom(secondary, label, outputs, assigned))
+  );
+};
+
+const labelsNetworkFrom = (
+  file: string,
+  label: string,
+  outputs: ReadonlySet<string>,
+  assigned: ReadonlySet<string>,
 ): boolean => {
   const decoded = label.replace(
     /\$0x([\da-fA-F]{2})/gu,
