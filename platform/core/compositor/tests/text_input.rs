@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 
 use domicile_protocol::{ChromeMessage, HostMessage, Preedit, Surrounding, TextField};
 use wayland_client::protocol::{
-    wl_buffer, wl_compositor, wl_keyboard, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
+    wl_buffer, wl_compositor, wl_keyboard, wl_output, wl_registry, wl_seat, wl_shm, wl_shm_pool,
+    wl_surface,
 };
 use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle, WEnum};
 use wayland_protocols_misc::zwp_input_method_v2::client::{
@@ -33,6 +34,19 @@ use crate::running::{Client, Compositor};
 
 const A_DESK: &str = r#"
 { "output": { "displays": [{ "name": "left", "size": [1920, 1080] }] } }
+"#;
+
+/// Two displays side by side, the right one twice as dense, so a candidate
+/// list put on every display draws for the right one.
+const TWO_DISPLAYS: &str = r#"
+{
+  "output": {
+    "displays": [
+      { "name": "left", "size": [1920, 1080] },
+      { "name": "right", "position": [1920, 0], "size": [1920, 1080], "scale": 2 }
+    ]
+  }
+}
 "#;
 
 /// The same desk, with the shortest lock timeout the config accepts.
@@ -66,10 +80,13 @@ struct Heard {
     input_method: Option<ZwpInputMethodV2>,
     compositor: Option<wl_compositor::WlCompositor>,
     shm: Option<wl_shm::WlShm>,
+    /// The displays, by the name each `wl_output` gave.
+    displays: Vec<(wl_output::WlOutput, String)>,
     /// The memory behind the buffers the peer drew.
     drawn: Vec<OwnedFd>,
     /// What the input method heard, in order: `activate`, `deactivate`,
-    /// `surrounding_text(..)`, `done`, `unavailable`, and its grab's keys.
+    /// `surrounding_text(..)`, `done`, `unavailable`, its grab's keys, and
+    /// `enter(<display>)` as its surfaces enter displays.
     said: Vec<String>,
     /// The seat's keymap, which a virtual keyboard sends back as its own.
     keymap: Option<(OwnedFd, u32)>,
@@ -824,6 +841,35 @@ fn a_page_field_composes_from_the_input_method() {
     );
 }
 
+/// A page field's candidate list goes on the display under the browser's text
+/// cursor and no other, from its first placement, so the input method draws
+/// it at that display's scale.
+///
+/// Before the list first draws it has no size. Placed as a box of no area it
+/// would enter every display and draw for the densest, here the right one.
+#[test]
+fn a_page_fields_candidate_list_enters_the_display_under_its_text_cursor() {
+    let compositor = Compositor::started_with(TWO_DISPLAYS);
+    let mut chrome = compositor.chrome();
+    // The field's text cursor is at (200, 100), on the left display.
+    let mut ime = a_composing_page(&compositor, &mut chrome);
+
+    let (surface, _popup) = ime.a_candidate_list();
+    assert!(
+        ime.waits_for("enter(left)", 1),
+        "the list enters the display under the text cursor before it draws; it heard {}\n{}",
+        ime.said(),
+        compositor.complaint()
+    );
+    ime.draw(&surface, (120, 30));
+    ime.roundtrip();
+    assert!(
+        !ime.heard.said.iter().any(|said| said == "enter(right)"),
+        "the list entered the display the text cursor is not on; it heard {}",
+        ime.said()
+    );
+}
+
 /// A key typed in a page goes to the input method first, and what the input
 /// method passes on comes back to the browser.
 #[test]
@@ -1016,10 +1062,17 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Heard {
         handle: &QueueHandle<Self>,
     ) {
         if let wl_registry::Event::Global {
-            name, interface, ..
+            name,
+            interface,
+            version,
         } = event
         {
             match interface.as_str() {
+                "wl_output" => {
+                    // Version 4 names the display.
+                    let version = version.min(4);
+                    let _: wl_output::WlOutput = registry.bind(name, version, handle, ());
+                }
                 "wl_seat" => heard.seat = Some(registry.bind(name, 5, handle, ())),
                 "wl_compositor" => heard.compositor = Some(registry.bind(name, 4, handle, ())),
                 "wl_shm" => heard.shm = Some(registry.bind(name, 1, handle, ())),
@@ -1097,10 +1150,44 @@ wayland_client::delegate_noop!(Heard: ignore ZwpInputMethodManagerV2);
 wayland_client::delegate_noop!(Heard: ignore ZwpVirtualKeyboardManagerV1);
 wayland_client::delegate_noop!(Heard: ignore ZwpVirtualKeyboardV1);
 wayland_client::delegate_noop!(Heard: ignore wl_compositor::WlCompositor);
-wayland_client::delegate_noop!(Heard: ignore wl_surface::WlSurface);
 wayland_client::delegate_noop!(Heard: ignore wl_shm::WlShm);
 wayland_client::delegate_noop!(Heard: ignore wl_shm_pool::WlShmPool);
 wayland_client::delegate_noop!(Heard: ignore wl_buffer::WlBuffer);
+
+impl Dispatch<wl_output::WlOutput, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        output: &wl_output::WlOutput,
+        event: wl_output::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_output::Event::Name { name } = event {
+            heard.displays.push((output.clone(), name));
+        }
+    }
+}
+
+impl Dispatch<wl_surface::WlSurface, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &wl_surface::WlSurface,
+        event: wl_surface::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_surface::Event::Enter { output } = event {
+            let display = heard
+                .displays
+                .iter()
+                .find(|(known, _)| *known == output)
+                .map_or_else(|| "unnamed".to_string(), |(_, name)| name.clone());
+            heard.said.push(format!("enter({display})"));
+        }
+    }
+}
 
 impl Dispatch<ZwpInputPopupSurfaceV2, ()> for Heard {
     fn event(

@@ -81,7 +81,7 @@ input method ──────────┤ input-method-v2  ◀──relay�
   ([#1989](https://github.com/cprussin/domicile/issues/1989))
 - [x] Put the candidate list for a page or the shell on the display under
   the browser's text cursor, kept from the display's edges, so the input
-  method draws it at that display's scale; unit tests
+  method draws it at that display's scale; unit tests and a socket test
 - [ ] Show the candidate list for a page or the shell. The stand-in's surface
   is no window, so the list has nothing to be a popup of yet: the compositor
   needs a message that places it on the desk rather than in a window, and the

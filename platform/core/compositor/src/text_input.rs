@@ -246,21 +246,26 @@ impl DomicileCompositor {
 
     /// Where the candidate list goes on the desk when it is over the
     /// browser's stand-in editor: under the browser's text cursor, kept on
-    /// the display holding it. `None` while it is over another editor.
+    /// the display holding it. `None` while it is over another editor, or
+    /// while the browser's field has no text cursor.
     fn where_the_browsers_candidates_go(&self) -> Option<domicile_scene::Bounds> {
         let candidates = self.text_input.candidates.as_ref()?;
         let editor = candidates.popup.get_parent()?.surface.clone();
-        let stand_in = self
-            .browser_ime
-            .editor
-            .as_ref()?
-            .surface(&self.display_handle)?;
-        if editor != stand_in {
+        let browser = self.browser_ime.editor.as_ref()?;
+        if editor != browser.surface(&self.display_handle)? {
             return None;
         }
-        let cursor = candidates.popup.text_input_rectangle();
-        let screen = self.screens.screen_of(the_cursors_pixels(cursor));
-        Some(on_the_desk(cursor, candidates.size, screen))
+        // The browser's field, not the list's `text_input_rectangle`: a field
+        // with no cursor sets no rectangle, and Smithay keeps the last
+        // editor's, in that editor's surface coordinates.
+        let [x, y, width, height] = browser.cursor()?;
+        let cursor = Rectangle::new((x, y).into(), (width, height).into());
+        let pixels = the_cursors_pixels(cursor);
+        let list = on_the_desk(cursor, candidates.size, self.screens.screen_of(pixels));
+        // Until it first draws the list has no size, and a box of no area is
+        // on no display, so it would draw for the densest. The cursor's own
+        // pixels are on the display it will show on.
+        Some(if list.is_empty() { pixels } else { list })
     }
 
     /// The editor's app id, where the candidate list goes relative to its
