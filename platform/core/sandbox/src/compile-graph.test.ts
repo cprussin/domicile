@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
   mkdir,
   mkdtemp,
+  readFile,
   realpath,
   rm,
   symlink,
@@ -10,7 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { compileGraph, dependencyName } from "./compile-graph";
+import { compileGraph, dependencyName, writeGraphs } from "./compile-graph";
+import { graphFileOf, graphSchema } from "./graph";
 
 /** A directory holding `files`, by their paths in it. */
 const tree = async (files: Record<string, string>) => {
@@ -173,5 +175,33 @@ describe("compileGraph", () => {
     expect(() => compileGraph(root, ["app/main.ts"])).toThrow(
       `app/main.ts imports ${join(outside, "out.ts")}, which is outside ${root}`,
     );
+  });
+});
+
+describe("writeGraphs", () => {
+  it("writes each entry's graph to its own file, holding only the modules that entry reaches", async () => {
+    const root = await tree({
+      "app/big.ts": `export const big = 1;`,
+      "app/build.ts": `import { big } from "./big.ts"; export { big };`,
+      "app/package.json": `{"name": "app", "type": "module"}`,
+      "app/run.ts": `export const run = 1;`,
+    });
+    const graphs = join(root, "graphs");
+
+    writeGraphs(root, ["app/build.ts", "app/run.ts"], graphs);
+
+    const read = async (entry: string) =>
+      graphSchema.parse(
+        JSON.parse(await readFile(graphFileOf(graphs, entry), "utf8")),
+      );
+    const build = await read("app/build.ts");
+    expect(build.entries).toEqual(["app/build.ts"]);
+    expect(Object.keys(build.modules).toSorted()).toEqual([
+      "app/big.ts",
+      "app/build.ts",
+    ]);
+    const run = await read("app/run.ts");
+    expect(run.entries).toEqual(["app/run.ts"]);
+    expect(Object.keys(run.modules)).toEqual(["app/run.ts"]);
   });
 });

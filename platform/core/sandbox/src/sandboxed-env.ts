@@ -6,7 +6,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { compileGraph } from "./compile-graph";
+import { writeGraphs } from "./compile-graph";
 
 const RUN_GRAPH = join(import.meta.dir, "run-graph.ts");
 
@@ -23,12 +23,12 @@ export const sandboxedEnv = async (
   readonly BUN_OPTIONS: string;
 }> => {
   const directory = await mkdtemp(join(tmpdir(), "sandbox-"));
-  const graph = join(directory, "graph.json");
-  await writeFile(graph, JSON.stringify(compileGraph(root, entries)));
+  const graphs = join(directory, "graphs");
+  writeGraphs(root, entries, graphs);
   const preload = join(directory, "preload.ts");
   await writeFile(
     preload,
-    `import { runSandboxed } from ${JSON.stringify(RUN_GRAPH)};\nrunSandboxed(${JSON.stringify(graph)}, ${JSON.stringify(root)}, process.argv[1]);\n`,
+    `import { runSandboxed } from ${JSON.stringify(RUN_GRAPH)};\nrunSandboxed(${JSON.stringify(graphs)}, ${JSON.stringify(root)}, process.argv[1]);\n`,
   );
   // Each frame kept, so the sandbox sees who makes a use (`keepsCallers`).
   return { BUN_JSC_useTailCalls: "0", BUN_OPTIONS: `--preload=${preload}` };

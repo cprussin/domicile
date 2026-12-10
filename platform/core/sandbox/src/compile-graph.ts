@@ -1,22 +1,50 @@
 // Compiles every module a Bun process's entries reach, as Bun resolves them,
 // into one graph for the loader.
 
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { z } from "zod";
 import type { PackageType } from "./compile-module";
 import { compileModule, WHOLE_NAMESPACE } from "./compile-module";
 
 import type { Graph, GraphModule, GraphPackage } from "./graph";
-import { dependencyGrantsSchema, grantsSchema } from "./graph";
+import { dependencyGrantsSchema, grantsSchema, graphFileOf } from "./graph";
+
+/**
+ * Writes the graph of each of `entries`, paths relative to `tree`, to its own
+ * file in `graphs`.
+ */
+export const writeGraphs = (
+  tree: string,
+  entries: readonly string[],
+  graphs: string,
+) => {
+  // Made even with no entries: the loader refuses to run without it.
+  mkdirSync(graphs, { recursive: true });
+  // Entries share most modules: compile each once.
+  const compiled = new Map<string, GraphModule>();
+  for (const entry of entries) {
+    const file = graphFileOf(graphs, entry);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(compileGraph(tree, [entry], compiled)));
+  }
+};
 
 /**
  * The graph of `entries`, paths relative to `tree`. Throws for a module
- * outside `tree`, which the graph couldn't carry.
+ * outside `tree`, which the graph couldn't carry. `compiled` keeps each
+ * module compiled, for another call on the same tree.
  */
 export const compileGraph = (
   tree: string,
   entries: readonly string[],
+  compiled = new Map<string, GraphModule>(),
 ): Graph => {
   // Bun resolves to real paths, which are under the root's real path.
   const root = realpathSync(tree);
@@ -24,7 +52,8 @@ export const compileGraph = (
   const pending = [...entries];
   for (let path = pending.pop(); path !== undefined; path = pending.pop()) {
     if (!modules.has(path)) {
-      const graphModule = compileGraphModule(root, path);
+      const graphModule = compiled.get(path) ?? compileGraphModule(root, path);
+      compiled.set(path, graphModule);
       modules.set(path, graphModule);
       pending.push(...Object.values(graphModule.resolved));
     }

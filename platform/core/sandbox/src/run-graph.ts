@@ -14,7 +14,7 @@ import {
   writeSync,
 } from "node:fs";
 import { builtinModules, createRequire, isBuiltin } from "node:module";
-import { dirname, extname, isAbsolute, join, relative } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   attributeBinds,
@@ -39,32 +39,30 @@ import {
 import type { Allows, Use } from "./grants";
 import { allowsOf } from "./grants";
 import type { CompiledModule, Graph, GraphModule } from "./graph";
-import { graphSchema } from "./graph";
+import { graphFileOf, graphSchema } from "./graph";
 import { captureHostGlobals, clockGlobals } from "./host-globals";
 import { addFrozen, isNative, Membrane, sourceOf } from "./membrane";
 import type { Reporter } from "./report";
 import { makeReporter } from "./report";
 
 /**
- * Runs `entry` sandboxed if the graph at `graphPath`, compiled under `tree`,
- * holds it, and leaves Bun to load it as it is otherwise: processes the
- * sandbox doesn't cover, such as an Electron app's own Bun children or
- * `bun -e`, inherit the preload.
+ * Runs `entry` sandboxed if `graphs`, compiled under `tree`, has its graph,
+ * and leaves Bun to load it as it is otherwise: processes the sandbox doesn't
+ * cover, such as an Electron app's own Bun children or `bun -e`, inherit the
+ * preload.
  */
 export const runSandboxed = (
-  graphPath: string,
+  graphs: string,
   tree: string,
   entry: string | undefined,
 ) => {
   // Bun resolves to real paths, which are under the root's real path.
   const root = realpathSync(tree);
-  const graph = graphSchema.parse(JSON.parse(readFileSync(graphPath, "utf8")));
   const entryFile =
     entry !== undefined && existsSync(entry) ? realpathSync(entry) : undefined;
-  if (
-    entryFile !== undefined &&
-    graph.entries.includes(relative(root, entryFile))
-  ) {
+  const graph =
+    entryFile === undefined ? undefined : entryGraph(graphs, root, entryFile);
+  if (entryFile !== undefined && graph !== undefined) {
     if (!keepsCallers()) {
       throw new Error(
         "the sandbox can't tell who makes a use: tail calls drop their callers' frames; run Bun with BUN_JSC_useTailCalls=0, as the wrappers do",
@@ -139,6 +137,30 @@ export const runSandboxed = (
       process.exit(1);
     });
   }
+};
+
+/**
+ * The graph of `entryFile` from `graphs`, or `undefined` when it has none: a
+ * file outside `root` has none, whatever is where its graph would be. Throws
+ * when `graphs` is missing, so an install that lost its graphs fails rather
+ * than run every process unsandboxed.
+ */
+const entryGraph = (
+  graphs: string,
+  root: string,
+  entryFile: string,
+): Graph | undefined => {
+  if (!existsSync(graphs)) {
+    throw new Error(
+      `the sandbox has no graphs at ${graphs}: this install is incomplete`,
+    );
+  }
+  const entry = relative(root, entryFile);
+  const file = graphFileOf(graphs, entry);
+  if (entry === ".." || entry.startsWith(`..${sep}`) || !existsSync(file)) {
+    return undefined;
+  }
+  return graphSchema.parse(JSON.parse(readFileSync(file, "utf8")));
 };
 
 /**
