@@ -645,8 +645,18 @@ export const Desktop = ({
     ],
   );
 
-  // What a tab strip's "+" opens: a page, or the launcher.
-  const newTab = newTabPage(shellOptions.newTab);
+  // What a tab strip's "+" opens: a page, or the launcher. An address "+"
+  // cannot open keeps the launcher, as a refused option takes its default,
+  // and the console says why once each time the options change.
+  const { address: newTabAddress, opens: newTabOpens } = shellOptions.newTab;
+  const checkedNewTab = useMemo(
+    () => newTabPage({ address: newTabAddress, opens: newTabOpens }),
+    [newTabAddress, newTabOpens],
+  );
+  useEffect(() => {
+    checkedNewTab.match({ Err: reportNewTabAddress, Ok: () => undefined });
+  }, [checkedNewTab]);
+  const newTab = checkedNewTab.unwrapOr(undefined);
   // Memoized so the stage redraws only when what it shows changes.
   const stageActions = useMemo(
     () => stageActionsOf(act, pointing, newTab),
@@ -1135,6 +1145,11 @@ const logKeymapFailure = (error: unknown): void => {
 const logInhibitorFailure = (error: unknown): void => {
   // biome-ignore lint/suspicious/noConsole: a key has no answer to show, and the window keeps its inhibitor
   console.error("could not switch the shortcuts inhibitor", error);
+};
+
+const reportNewTabAddress = (problem: string): void => {
+  // biome-ignore lint/suspicious/noConsole: "+" opens the launcher instead, and the config's author should learn why
+  console.error(`shell_options.newTab.address: ${problem}`);
 };
 
 const logVirtualMonitorFailure = (error: unknown): void => {

@@ -32,7 +32,8 @@ export const options = defineOptions({
   },
   newTab: {
     // The page "address" opens, such as https://example.com/ or
-    // file:///home/me/start.html.
+    // file:///home/me/start.html: an http:, https:, file: or about: URL, or
+    // "+" opens the launcher; see `newTabPage`.
     address: option.text("New tab address", ""),
     // What a tab strip's "+" opens. A page opens as a tab beside the strip's
     // open one, privately over a private window.

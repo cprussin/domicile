@@ -29,6 +29,9 @@ The "+" after a group's tabs opens the launcher. It can open a page instead,
 as a new tab in the group: a blank page, or an address of your own, such as a
 start page on your computer. Over a private window the page opens privately.
 With **address** chosen and no address typed, "+" still opens the launcher.
+The address must be a full one starting with `https:`, `http:`, `file:` or
+`about:`, such as `https://example.com/`. For any other, "+" opens the
+launcher, and the shell's log says why.
 
 <!-- tab: Settings app -->
 
