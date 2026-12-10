@@ -29,6 +29,16 @@ export const agentsConfigSchema = z.strictObject({
   web: z.boolean().prefault(false),
 });
 
+/** One mode's base colors. */
+export const baseColorsSchema = z.strictObject({
+  background: accentColorSchema
+    .nullish()
+    .transform((value) => value ?? undefined),
+  foreground: accentColorSchema
+    .nullish()
+    .transform((value) => value ?? undefined),
+});
+
 /**
  * What a browser profile keeps sites from learning about you. See
  * [`BrowserProfile::protections`].
@@ -545,16 +555,26 @@ export const startupConfigSchema = z.strictObject({
  */
 export const themeSchema = z.enum(["dark", "light"]);
 
+/** A shell's base colors for each mode. See [`ThemeConfig::colors`]. */
+export const themeColorsSchema = z.strictObject({
+  dark: baseColorsSchema.prefault({ background: null, foreground: null }),
+  light: baseColorsSchema.prefault({ background: null, foreground: null }),
+});
+
 /**
  * How the desktop is themed.
  *
- * Clients read every field but `mode` through the settings portal; see
- * `domicile-portal-settings`.
+ * Clients read every field but `mode` and `colors` through the settings
+ * portal; see `domicile-portal-settings`.
  */
 export const themeConfigSchema = z.strictObject({
   accent_color: accentColorSchema
     .nullish()
     .transform((value) => value ?? undefined),
+  colors: themeColorsSchema.prefault({
+    dark: { background: null, foreground: null },
+    light: { background: null, foreground: null },
+  }),
   contrast: contrastSchema.prefault("normal"),
   cursor_hide_after_ms: z
     .number()
@@ -735,6 +755,10 @@ export const configSchema = z.strictObject({
     .transform((value) => value ?? undefined),
   theme: themeConfigSchema.prefault({
     accent_color: null,
+    colors: {
+      dark: { background: null, foreground: null },
+      light: { background: null, foreground: null },
+    },
     contrast: "normal",
     cursor_hide_after_ms: null,
     cursor_hide_when_typing: false,

@@ -63,6 +63,7 @@ Each agent gets its own pointer, keyboard and clipboard, in native and browser w
 - `@domicile-desktop/sdk-react` has `useShellOptions` for your shell's options, `useRequests` for requests to a system service, `useNamedIcons` and `sharedIconTheme` for icons by name, `watchHost` to follow an attribute outside React, `useProvided` for a context that must be set, and `superseded` for a `searchFiles` call a newer one replaced. [With React](WRITING-A-SHELL.md#with-react)
 - Extensions can group tabs: `tabs.group`, `tabs.ungroup`, `tabGroups.get`, `query` and `update`, and `tabs.query({groupId})`, so Claude in Chrome runs on a desk. Your shell is not told of groups yet. [Extensions](SHELL-EXTENSIONS.md)
 - A shell that grabs its own chords binds gestures with the grammar `bindKeys` uses: `@domicile-desktop/sdk/gesture-binding` parses `swipe:4:left` or `edge:bottom`, says what to grab, follows a gesture's phases and picks the binding it fits, and `@domicile-desktop/sdk/desktop/gestures` has the types. [Gestures](architecture/GESTURES.md#bindings)
+- The config takes `theme.colors.dark` and `theme.colors.light`, each with an optional `background` and `foreground` written `"#rrggbb"`. `@domicile-desktop/sdk/config` types them as `ThemeColors` and `BaseColors`, and `@domicile-desktop/sdk/config-schema` reads them with `themeColorsSchema` and `baseColorsSchema`. The compositor checks them; shells do not receive them yet. [Configuration](SHELL-CONFIG.md#base-colors)
 
 ### Breaking changes
 

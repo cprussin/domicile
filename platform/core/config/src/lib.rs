@@ -708,8 +708,8 @@ impl LockConfig {
 
 /// How the desktop is themed.
 ///
-/// Clients read every field but `mode` through the settings portal; see
-/// `domicile-portal-settings`.
+/// Clients read every field but `mode` and `colors` through the settings
+/// portal; see `domicile-portal-settings`.
 // `PartialEq` lets a reload detect a change; see the compositor's
 // `Restatement`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -718,6 +718,9 @@ pub struct ThemeConfig {
     pub mode: Theme,
     /// The color clients highlight with, or their own when unset.
     pub accent_color: Option<AccentColor>,
+    /// The background and foreground of each mode, which shells mix their
+    /// other colors from. Unset leaves shells their own.
+    pub colors: ThemeColors,
     pub contrast: Contrast,
     /// Asks clients to keep animation to a minimum.
     pub reduced_motion: bool,
@@ -821,6 +824,24 @@ impl CursorThemeName {
             (CursorThemeName::PerMode(names), Theme::Light) => &names.light,
         }
     }
+}
+
+/// A shell's base colors for each mode. See [`ThemeConfig::colors`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct ThemeColors {
+    pub dark: BaseColors,
+    pub light: BaseColors,
+}
+
+/// One mode's base colors.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct BaseColors {
+    /// The color the shell draws its panels and windows on.
+    pub background: Option<AccentColor>,
+    /// The color of the shell's text and icons.
+    pub foreground: Option<AccentColor>,
 }
 
 /// An sRGB color, written `"#rrggbb"`.

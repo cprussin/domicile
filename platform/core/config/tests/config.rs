@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use domicile_config::{
-    AccentColor, AdBlocking, BrowserConfig, Config, ConfigError, ConfigStore, Contrast,
+    AccentColor, AdBlocking, BaseColors, BrowserConfig, Config, ConfigError, ConfigStore, Contrast,
     DisplayConfig, ExtensionSettings, KeyRepeat, LockdownConfig, Protections, SiteAccess,
-    SiteAccessMode, Written,
+    SiteAccessMode, ThemeColors, Written,
 };
 use domicile_protocol::Theme;
 
@@ -662,6 +662,49 @@ fn rejects_an_accent_that_is_not_a_hex_color() {
         assert!(
             matches!(err, ConfigError::Parse(_)),
             "{accent}: got {err:?}"
+        );
+    }
+}
+
+#[test]
+fn each_mode_takes_its_own_background_and_foreground() {
+    let theme = Config::parse(
+        r##"
+{ "theme": { "colors": { "dark": { "background": "#000000", "foreground": "#FFFFFF" },
+                         "light": { "foreground": "#101010" } } } }
+"##,
+    )
+    .unwrap()
+    .theme;
+    assert_eq!(
+        theme.colors,
+        ThemeColors {
+            dark: BaseColors {
+                background: Some(AccentColor([0, 0, 0])),
+                foreground: Some(AccentColor([0xff, 0xff, 0xff])),
+            },
+            light: BaseColors {
+                background: None,
+                foreground: Some(AccentColor([0x10, 0x10, 0x10])),
+            },
+        }
+    );
+}
+
+#[test]
+fn rejects_a_base_color_that_is_not_a_hex_color_or_not_a_base_color() {
+    for colors in [
+        r##"{ "dark": { "background": "black" } }"##,
+        r##"{ "dark": { "accent": "#000000" } }"##,
+        r##"{ "night": { "background": "#000000" } }"##,
+    ] {
+        let err = Config::parse(&format!(
+            r#"{{ "theme": {{ "colors": {colors} }} }}"#
+        ))
+        .unwrap_err();
+        assert!(
+            matches!(err, ConfigError::Parse(_)),
+            "{colors}: got {err:?}"
         );
     }
 }

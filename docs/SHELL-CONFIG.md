@@ -525,6 +525,22 @@ In manganese:
 
 Shell side: [SHELL-DESKTOP-EVENTS.md](SHELL-DESKTOP-EVENTS.md#theme).
 
+### Base colors
+
+```json
+{ "theme": { "colors": { "dark": { "background": "#000000", "foreground": "#ffffff" } } } }
+```
+
+`theme.colors.dark` and `theme.colors.light` each hold one mode's base colors
+for the shell, written `"#rrggbb"`:
+
+- `background`: the color the shell draws its panels and windows on.
+- `foreground`: the color of the shell's text and icons.
+- Either key left out leaves the shell's own.
+- A color not written `"#rrggbb"`, or any other key, is rejected.
+- Applications do not read them: the settings portal has no base colors.
+- The compositor checks them but does not send them to the shell.
+
 ### Sites drawn dark
 
 ```json

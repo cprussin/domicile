@@ -75,6 +75,14 @@ export type AgentsConfig = {
   web?: boolean;
 };
 
+/** One mode's base colors. */
+export type BaseColors = {
+  /** The color the shell draws its panels and windows on. */
+  background?: AccentColor | null;
+  /** The color of the shell's text and icons. */
+  foreground?: AccentColor | null;
+};
+
 /**
  * Browser profiles: sets of sign-ins, site data and extensions, and the
  * sites each opens. See `docs/architecture/BROWSER-PROFILES.md`.
@@ -704,15 +712,26 @@ export type StartupConfig = {
  */
 export type Theme = "dark" | "light";
 
+/** A shell's base colors for each mode. See [`ThemeConfig::colors`]. */
+export type ThemeColors = {
+  dark?: BaseColors;
+  light?: BaseColors;
+};
+
 /**
  * How the desktop is themed.
  *
- * Clients read every field but `mode` through the settings portal; see
- * `domicile-portal-settings`.
+ * Clients read every field but `mode` and `colors` through the settings
+ * portal; see `domicile-portal-settings`.
  */
 export type ThemeConfig = {
   /** The color clients highlight with, or their own when unset. */
   accent_color?: AccentColor | null;
+  /**
+   * The background and foreground of each mode, which shells mix their
+   * other colors from. Unset leaves shells their own.
+   */
+  colors?: ThemeColors;
   contrast?: Contrast;
   /**
    * Hides the engine's pointer after this many milliseconds without

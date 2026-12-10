@@ -42,6 +42,37 @@
       },
       "type": "object"
     },
+    "BaseColors": {
+      "additionalProperties": false,
+      "description": "One mode's base colors.",
+      "properties": {
+        "background": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AccentColor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The color the shell draws its panels and windows on."
+        },
+        "foreground": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AccentColor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The color of the shell's text and icons."
+        }
+      },
+      "type": "object"
+    },
     "BrowserConfig": {
       "additionalProperties": false,
       "description": "Browser profiles: sets of sign-ins, site data and extensions, and the\nsites each opens. See `docs/architecture/BROWSER-PROFILES.md`.",
@@ -994,9 +1025,30 @@
         }
       ]
     },
+    "ThemeColors": {
+      "additionalProperties": false,
+      "description": "A shell's base colors for each mode. See [`ThemeConfig::colors`].",
+      "properties": {
+        "dark": {
+          "$ref": "#/$defs/BaseColors",
+          "default": {
+            "background": null,
+            "foreground": null
+          }
+        },
+        "light": {
+          "$ref": "#/$defs/BaseColors",
+          "default": {
+            "background": null,
+            "foreground": null
+          }
+        }
+      },
+      "type": "object"
+    },
     "ThemeConfig": {
       "additionalProperties": false,
-      "description": "How the desktop is themed.\n\nClients read every field but `mode` through the settings portal; see\n`domicile-portal-settings`.",
+      "description": "How the desktop is themed.\n\nClients read every field but `mode` and `colors` through the settings\nportal; see `domicile-portal-settings`.",
       "properties": {
         "accent_color": {
           "anyOf": [
@@ -1009,6 +1061,20 @@
           ],
           "default": null,
           "description": "The color clients highlight with, or their own when unset."
+        },
+        "colors": {
+          "$ref": "#/$defs/ThemeColors",
+          "default": {
+            "dark": {
+              "background": null,
+              "foreground": null
+            },
+            "light": {
+              "background": null,
+              "foreground": null
+            }
+          },
+          "description": "The background and foreground of each mode, which shells mix their\nother colors from. Unset leaves shells their own."
         },
         "contrast": {
           "$ref": "#/$defs/Contrast",
@@ -1380,6 +1446,16 @@
       "$ref": "#/$defs/ThemeConfig",
       "default": {
         "accent_color": null,
+        "colors": {
+          "dark": {
+            "background": null,
+            "foreground": null
+          },
+          "light": {
+            "background": null,
+            "foreground": null
+          }
+        },
         "contrast": "normal",
         "cursor_hide_after_ms": null,
         "cursor_hide_when_typing": false,
