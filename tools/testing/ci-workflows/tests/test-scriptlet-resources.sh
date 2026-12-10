@@ -88,8 +88,10 @@ BUILT="$(bun -e '
     [r.name, r.aliases.join(","), r.kind.mime, atob(r.content), r.dependencies.join(","), r.permission].join(" | ")
   ).join("\n"));
 ' "$WORK/out/a.json")"
-# bun prints a function's source its own way, so each is read as one line.
-BUILT="$(tr -s ' \n' ' ' <<<"$BUILT" | sed 's/ \(1x1\.gif\|empty\|isolated\.js\|noop\.js\|safe-self\.fn\|set-constant\.js\|trusted-set\.js\) | /\n\1 | /g')"
+# bun prints a function's source its own way, so each is read as one line,
+# split where one's permission ends and the next's name begins (a name alone
+# would also split at a scriptlet's helper in its dependencies).
+BUILT="$(tr -s ' \n' ' ' <<<"$BUILT" | sed 's/ | \([01]\) \(1x1\.gif\|empty\|isolated\.js\|noop\.js\|safe-self\.fn\|set-constant\.js\|trusted-set\.js\) | / | \1\n\2 | /g')"
 check "a stand-in image comes first, by name, with its alias" \
   grep -qE '^1x1\.gif \| 1x1-transparent\.gif \| image/gif \| GIF89a \| \| 0 *$' <<<"$(sed -n 1p <<<"$BUILT")"
 check "a stand-in without an extension is text" \
