@@ -678,13 +678,23 @@ jobs:
       - name: Release the night
         run: |
           set -euo pipefail
-          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" || echo '{"jobs": []}')
+          # One release per night, named for its first attempt: crux refuses
+          # a re-run, so a later attempt measured nothing. Re-running a
+          # failed publish makes the release the first attempt didn't; once
+          # it exists, a later attempt adds none.
+          release="benchmarks-$GITHUB_RUN_NUMBER-1"
+          if gh release view "$release" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$release exists: this night is released"
+            exit 0
+          fi
+          # The jobs as the night ran them, in its first attempt.
+          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/1/jobs?per_page=100" || echo '{"jobs": []}')
           conclusion() { jq -r --arg name "$1" '[.jobs[] | select(.name == $name) | .conclusion][0] // "unknown"' <<<"$jobs"; }
           crux=$(conclusion crux)
           summary=$(conclusion summary)
           attest=$(conclusion attest)
           verdict=$(jq -r 'if .publishable then "publishable" else "not publishable: " + (.reasons | join(" ")) end' results/benchmark-summary/summary.json 2>/dev/null || echo "no summary.json")
-          printf 'Crux benchmark night, workflow run %s attempt %s (%s), commit %s.\n\nOutcome: crux job %s; summary job %s; signing (attest) job %s; %s\n\nVerify each file with `gh attestation verify` (see tools/benchmarks/README.md); a night whose signing job did not succeed has unsigned files.\n' \
+          printf 'Crux benchmark night, workflow run %s (released from attempt %s) (%s), commit %s.\n\nOutcome: crux job %s; summary job %s; signing (attest) job %s; %s\n\nVerify each file with `gh attestation verify` (see tools/benchmarks/README.md); a night whose signing job did not succeed has unsigned files.\n' \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$crux" "$summary" "$attest" "$verdict" >notes.md
           files=()
           if [ -n "$(ls -A results 2>/dev/null)" ]; then
@@ -693,12 +703,12 @@ jobs:
           fi
           # A few tries, backing off: one failed call shouldn't lose the release.
           for try in 1 2 3 4 5; do
-            if gh release create "benchmarks-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            if gh release create "$release" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --title "Benchmarks $(date -u +%F), run $GITHUB_RUN_NUMBER" --notes-file notes.md --prerelease --latest=false; then
               exit 0
             fi
             # A try that made the release before failing counts.
-            if gh release view "benchmarks-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if gh release view "$release" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               exit 0
             fi
             sleep $((try * 60))

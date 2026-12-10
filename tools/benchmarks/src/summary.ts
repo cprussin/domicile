@@ -216,6 +216,10 @@ type Load = z.infer<typeof loadSchema>;
 const WARM_ENGINE =
   "Domicile's engine is already running when an app starts, so it opens a window in it; on the other desktops each app starts its own Chromium or Electron.";
 
+/** Said under the tables of drawing on the card. */
+const VIRGL_LEAN =
+  "On a GPU run QEMU's virgl replays every guest GL context's commands one after another on its main thread, and switches the host's GL context between them. Domicile draws everything from one engine GPU process; the other desktops have their compositor and each app's own GPU process (Chromium's, Slack's, VSCodium's), queued behind each other and paying switches bare metal doesn't, so these lean toward Domicile beyond what its design earns.";
+
 /** Said under the key lag tables. */
 const KEY_LAG =
   "The input half only: from the kernel's stamp on the key press to a task the page posts from its next frame callback, which runs after that frame's main-thread work (style, layout, paint). Compositing and scanout after it aren't included, on any desktop. Domicile's engine reads the keyboard itself; elsewhere the compositor hands the key to the app. How many of the 20 presses each page saw is tabled too.";
@@ -244,6 +248,9 @@ const MEASURES: Readonly<
       areaScaled?: true;
       /** Leans toward Domicile by design: tallied apart. */
       byDesign?: true;
+      /** Drawing on the card, which virgl leans toward Domicile: tallied
+       * apart. */
+      virgl?: true;
       compare?: false;
       higherIsBetter?: true;
       note?: string;
@@ -273,15 +280,18 @@ const MEASURES: Readonly<
   frameRate: {
     areaScaled: true,
     higherIsBetter: true,
-    note: "How often the page's requestAnimationFrame callback ran, not frames shown on screen. Read it against each desktop's refresh rate, under What each ran on.",
+    note: `How often the page's requestAnimationFrame callback ran, not frames shown on screen. Read it against each desktop's refresh rate, under What each ran on. ${VIRGL_LEAN}`,
     title:
       "Animation frame callbacks per second (requestAnimationFrame) of an animated page",
     unit: " /s",
+    virgl: true,
   },
   gpuBusyPercent: {
     areaScaled: true,
+    note: VIRGL_LEAN,
     title: "GPU busy, averaged over the window (read on the host)",
     unit: "%",
+    virgl: true,
   },
   inputLagMs: {
     byDesign: true,
@@ -304,10 +314,11 @@ const MEASURES: Readonly<
   },
   longFrames: {
     areaScaled: true,
-    note: "A callback 1.5 or more of the output's refresh periods after the last, so at least one refresh went by without one: a page held to every other refresh is late on every frame.",
+    note: `A callback 1.5 or more of the output's refresh periods after the last, so at least one refresh went by without one: a page held to every other refresh is late on every frame. ${VIRGL_LEAN}`,
     title:
       "Frame cadence: late animation frame callbacks of an animated page (per 10 s)",
     unit: "",
+    virgl: true,
   },
   networkMib: {
     note: "Bytes eth0 received and sent over the window, per 300 seconds: the apps' background traffic and the desktop's own (manganese's wallpaper photos, GNOME Software's and Discover's refreshes and the like).",
@@ -367,6 +378,8 @@ export type Row = {
   /** The outputs' modes and each app's page size, in its first run. */
   outputs: string[];
   viewports: Record<string, [number, number] | [number, number, number]>;
+  /** Each app's page area (CSS pixels), its median over the runs. */
+  areas: Record<string, number>;
   /** The editor's extensions that failed to activate, by run. */
   extensionFailures: string[];
   /** Each distinct focus its runs had, before and after the window. */
@@ -1050,6 +1063,21 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
         ),
         stealWorst: Math.max(0, ...group.map(stealWorst)),
         ...restOfHostFields(group),
+        areas: Object.fromEntries(
+          [
+            ...new Set(
+              group.flatMap((run) => Object.keys(run.viewports ?? {})),
+            ),
+          ].map((app) => [
+            app,
+            median(
+              group.flatMap((run) => {
+                const size = run.viewports?.[app];
+                return size === undefined ? [] : [size[0] * size[1]];
+              }),
+            ),
+          ]),
+        ),
         stepHarness: Object.fromEntries(
           [
             ...new Set(
@@ -1122,6 +1150,23 @@ type Tally = {
    * engine, its own keyboard reading), kept out of the count above. */
   byDesignMade: number;
   byDesignDiffered: number;
+  /** The same for drawing measures on the card, which virgl leans toward
+   * Domicile (one GL client against several), kept out of both. */
+  virglMade: number;
+  virglDiffered: number;
+  /** Cells whose gap the smaller page explains (≈†). */
+  smallerMarked: number;
+};
+
+/** Which count a table's cells go in. */
+type Apart = "byDesign" | "virgl" | undefined;
+
+/** A measure's count, from its flags. */
+const apartOf = (byDesign?: true, virgl?: true): Apart => {
+  if (byDesign === true) {
+    return "byDesign";
+  }
+  return virgl === true ? "virgl" : undefined;
 };
 
 /** The desktop every other is compared against. */
@@ -1149,7 +1194,7 @@ const table = (
   harness?: (row: Row) => number | undefined,
   compare = true,
   higherIsBetter = false,
-  byDesign = false,
+  apart: Apart = undefined,
   // Whether the measure grows with the area drawn: only then does a
   // smaller page explain a gap (†).
   areaScaled = true,
@@ -1193,13 +1238,20 @@ const table = (
       // better.
       const domicileAhead = higherIsBetter === against.median > spread.median;
       // A gap beside pages of different sizes isn't called when the desktop
-      // with the smaller page came out ahead: it had less to draw. One that
-      // came out behind with less to draw is still called.
+      // with the smaller page came out ahead by no more than its smaller
+      // page explains: its median, scaled as if it had drawn the other's
+      // area, is no longer ahead. One that came out behind with less to
+      // draw is still called.
+      const [ahead, behind] = domicileAhead ? [domicile, row] : [row, domicile];
+      const aheadMedian = domicileAhead ? against.median : spread.median;
+      const behindMedian = domicileAhead ? spread.median : against.median;
+      const ratio = areaRatio(ahead, behind);
+      const scaled = higherIsBetter ? aheadMedian * ratio : aheadMedian / ratio;
       const smaller =
         areaScaled &&
         differs &&
-        ((domicileAhead && smallerPages(domicile, row)) ||
-          (!domicileAhead && smallerPages(row, domicile)));
+        ratio < 1 - SMALLER_PAGE &&
+        (higherIsBetter ? scaled <= behindMedian : scaled >= behindMedian);
       smallerMarked ||= smaller;
       same = " ≈";
       if (smaller) {
@@ -1207,12 +1259,19 @@ const table = (
       } else if (differs) {
         same = " ≠";
       }
-      if (tally !== undefined && byDesign) {
-        tally.byDesignMade += 1;
-        tally.byDesignDiffered += differs && !smaller ? 1 : 0;
-      } else if (tally !== undefined) {
-        tally.made += 1;
-        tally.differed += differs && !smaller ? 1 : 0;
+      if (tally !== undefined) {
+        const called = differs && !smaller ? 1 : 0;
+        tally.smallerMarked += smaller ? 1 : 0;
+        if (apart === "byDesign") {
+          tally.byDesignMade += 1;
+          tally.byDesignDiffered += called;
+        } else if (apart === "virgl") {
+          tally.virglMade += 1;
+          tally.virglDiffered += called;
+        } else {
+          tally.made += 1;
+          tally.differed += called;
+        }
       }
     }
     const short =
@@ -1233,7 +1292,7 @@ const table = (
     ...(smallerMarked
       ? [
           "",
-          `†: the ranges differ, but one of the two desktops' pages was more than ${String(SMALLER_PAGE * 100)}% smaller than the other's in that workload (less for that one to draw), so no difference is called.`,
+          `†: the ranges differ, but the desktop that came out ahead had a smaller page (by more than ${String(SMALLER_PAGE * 100)}%, its median area over the runs) in that workload, and its median scaled to the other's area is no longer ahead: the smaller page may explain the gap, so no difference is called.`,
         ]
       : []),
   ].join("\n");
@@ -1312,16 +1371,16 @@ const harnessCost = (rows: readonly Row[]): string[] => {
 /** How much smaller a Domicile page may be before a difference is marked. */
 const SMALLER_PAGE = 0.02;
 
-/** Whether any of `one`'s pages is smaller than `other`'s, beyond
- * SMALLER_PAGE. */
-const smallerPages = (one: Row, other: Row): boolean =>
-  Object.entries(one.viewports).some(([app, [width, height]]) => {
-    const theirs = other.viewports[app];
-    return (
-      theirs !== undefined &&
-      width * height < theirs[0] * theirs[1] * (1 - SMALLER_PAGE)
-    );
-  });
+/** The smallest of `one`'s pages' median areas as a share of `other`'s,
+ * app by app; 1 when no page is smaller. */
+const areaRatio = (one: Row, other: Row): number =>
+  Math.min(
+    1,
+    ...Object.entries(one.areas).flatMap(([app, area]) => {
+      const theirs = new Map(Object.entries(other.areas)).get(app);
+      return theirs === undefined || theirs <= 0 ? [] : [area / theirs];
+    }),
+  );
 
 /** Each group's biggest programs, a table per desktop and workload. */
 const programTables = (rows: readonly Row[]): string =>
@@ -1381,7 +1440,16 @@ const measureTables = (
     .map(
       ([
         name,
-        { areaScaled, byDesign, compare, higherIsBetter, note, title, unit },
+        {
+          areaScaled,
+          byDesign,
+          compare,
+          higherIsBetter,
+          note,
+          title,
+          unit,
+          virgl,
+        },
       ]) =>
         table(
           rows,
@@ -1394,7 +1462,7 @@ const measureTables = (
           undefined,
           compare ?? true,
           higherIsBetter ?? false,
-          byDesign ?? false,
+          apartOf(byDesign, virgl),
           areaScaled ?? false,
         ),
     );
@@ -2361,12 +2429,30 @@ export const markdown = (
     note?: string,
     harness?: (row: Row) => number | undefined,
     compare = true,
-  ) => table(rows, title, value, unit, note, expected, tally, harness, compare);
+    apart: Apart = undefined,
+  ) =>
+    table(
+      rows,
+      title,
+      value,
+      unit,
+      note,
+      expected,
+      tally,
+      harness,
+      compare,
+      false,
+      apart,
+      true,
+    );
   const tally: Tally = {
     byDesignDiffered: 0,
     byDesignMade: 0,
     differed: 0,
     made: 0,
+    smallerMarked: 0,
+    virglDiffered: 0,
+    virglMade: 0,
   };
   const harnessMib = (row: Row) => row.harness?.pssMib;
   const tables = [
@@ -2429,8 +2515,10 @@ export const markdown = (
             "QEMU's CPU on the host (% of one core)",
             (row) => row.host?.qemuCpuPercent,
             "%",
-            "The guest's own CPU (KVM runs it in QEMU's threads) plus what QEMU does for it on the host: virgl's translation of its GL, its devices.",
+            `The guest's own CPU (KVM runs it in QEMU's threads) plus what QEMU does for it on the host: virgl's translation of its GL, its devices. ${VIRGL_LEAN}`,
             (row) => row.harness?.cpuPercent,
+            true,
+            "virgl",
           ),
         ]
       : []),
@@ -2439,7 +2527,7 @@ export const markdown = (
   return [
     "Each cell is the median run, then the lowest and highest run. ≠: the cell differs from Domicile's in the same workload by more than chance and noise: 5 runs or more each, ranges that don't meet, medians further apart than the wider range (in tables of the whole VM, the wider range plus the two desktops' difference in the harness's own cost) and by more than 1% of the larger. ≈: no difference called, whichever median is lower.",
     ...chance(rows, expected, desktops),
-    `${String(tally.differed)} of ${String(tally.made)} cells compared with Domicile's differ (≠). ${Math.min(...rows.map((row) => row.runs)) < ENOUGH_RUNS ? `With fewer than ${String(ENOUGH_RUNS)} runs, none can be called.` : `Alike desktops' ranges would miss each other in about ${(tally.made * chanceOfGap(Math.min(...rows.map((row) => row.runs)))).toFixed(1)} cells by chance alone at these run counts, before the noise rule: a single ≠ is weak evidence, a pattern across workloads strong.`}${tally.byDesignMade > 0 ? ` Not counted there: ${String(tally.byDesignDiffered)} of ${String(tally.byDesignMade)} launch and key lag cells differ, measures that lean toward Domicile by design (its engine is already running; it reads the keyboard itself), as their notes say.` : ""}`,
+    `${String(tally.differed)} of ${String(tally.made)} cells compared with Domicile's differ (≠). ${Math.min(...rows.map((row) => row.runs)) < ENOUGH_RUNS ? `With fewer than ${String(ENOUGH_RUNS)} runs, none can be called.` : `Alike desktops' ranges would miss each other in about ${(tally.made * chanceOfGap(Math.min(...rows.map((row) => row.runs)))).toFixed(1)} cells by chance alone at these run counts, before the noise rule: a single ≠ is weak evidence, a pattern across workloads strong.`}${tally.byDesignMade > 0 ? ` Not counted there: ${String(tally.byDesignDiffered)} of ${String(tally.byDesignMade)} launch and key lag cells differ, measures that lean toward Domicile by design (its engine is already running; it reads the keyboard itself), as their notes say.` : ""}${tally.virglMade > 0 ? ` Nor: ${String(tally.virglDiffered)} of ${String(tally.virglMade)} cells of drawing on the card (frame rate, late frames, GPU busy, QEMU's CPU on the host) differ, measures where virgl leans toward Domicile: ${VIRGL_LEAN}` : ""}${tally.smallerMarked > 0 ? ` ${String(tally.smallerMarked)} cells' ranges differ but the smaller page may explain the gap (≈†): neither called nor counted as differing.` : ""}`,
     ...harnessCost(rows),
     ...restOfHost(rows),
     ...hostWarnings(rows),

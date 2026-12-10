@@ -1043,12 +1043,21 @@ SHOWING = """[document.visibilityState,
   document.getAnimations().filter((a) => a.playState === "running").length]"""
 
 
+def visible(target):
+    """Whether a page says it is visible: a frozen hidden page may not
+    answer at all, which counts as not visible rather than hanging."""
+    status, output = machine.execute(
+        f"timeout 10 bench-eval {shlex.quote(target['webSocketDebuggerUrl'])} {shlex.quote('document.visibilityState')}"
+    )
+    return status == 0 and json.loads(output) == "visible"
+
+
 def app_page(app):
     """The page `app` shows: Slack's signed-in client, the browser's visible
     page, the editor's workbench. None if it has none."""
     found = {
         "slack": slack_clients,
-        "browser": lambda: [t for t in browser_pages() if evaluate(t, "document.visibilityState") == "visible"],
+        "browser": lambda: [t for t in browser_pages() if visible(t)],
         "editor": lambda: pages(DESKTOP["editorDevtoolsPort"], lambda url: "workbench" in url),
     }[app]()
     return found[0] if found else None
@@ -1259,6 +1268,22 @@ def still_running(before, documents):
     if after != before:
         raise RuntimeError(f"processes changed over the window: before {before}, after {after}")
     now = pages_now()
+    frozen = RAW.setdefault("hiddenUnreadable", [])
+    assert isinstance(frozen, list)
+    for name, document in list(now.items()):
+        earlier = documents.get(name)
+        # A hidden browser page that no longer answers, under the same
+        # DevTools target, was frozen: a state the browser chose, kept in
+        # `HIDDEN` and compared there, not a failed run.
+        if (
+            name.startswith("browser ")
+            and document is not None
+            and earlier is not None
+            and document[1:] == ["unreadable"]
+            and document[0] == earlier[0]
+        ):
+            frozen.append(name)
+            now[name] = earlier
     if now != documents:
         raise RuntimeError(f"a page reloaded or lost its renderer over the window: before {documents}, after {now}")
     for app in WORKLOADS[WORKLOAD]:

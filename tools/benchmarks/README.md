@@ -601,7 +601,10 @@ still differs, and which way it leans:
   many alike desktops would show by chance alone at those run counts. The
   launch and key lag cells, which lean toward Domicile by design (its
   engine is already running; it reads the keyboard itself), are marked as
-  any other but counted apart, never in that count. It
+  any other but counted apart, never in that count. So are the cells of
+  drawing on the card (frame rate, late frames, GPU busy, QEMU's CPU on
+  the host), which virgl leans toward Domicile (under On a GPU), and the
+  ≈† cells below are counted on their own. It
   says in bold that results below 5 runs aren't to publish; results to
   publish come from 5 or more, every one asked for finished, from one
   attempt of the workflow, run from main (each run records the ref; a GPU
@@ -652,7 +655,9 @@ still differs, and which way it leans:
   doesn't, gains anything. Results are kept as artifacts for 90 days.
   Each night's artifacts (every run's JSON, screenshots, text screen
   dumps, traces and page dumps, and `summary.json`) go on a GitHub
-  pre-release named `benchmarks-<run number>-<attempt>`, as a zip of
+  pre-release named `benchmarks-<run number>-1`, one per night (crux
+  refuses a re-run, so a later attempt measured nothing: it only makes
+  the release if the first attempt's publish failed), as a zip of
   `results/` that keeps its layout (verify the extracted files), so they
   outlive the artifacts; its notes say how the night ended and whether
   its summary called it publishable. That those files are the ones the workflow made is
@@ -717,9 +722,12 @@ still differs, and which way it leans:
   allowance: the harness's memory is there from start to end, so it
   cancels out of a growth. The load average isn't compared at all. No difference is called
   where the desktop that came out ahead had a page more than 2% smaller
-  than the other's in that workload (less for it to draw): the cell is
-  marked ≈†. One that came out behind with the smaller page is still
-  called, and only measures that grow with the area drawn (memory, CPU,
+  than the other's in that workload (less for it to draw; each app's
+  median area over the runs) and the gap is no bigger than that explains:
+  its median, scaled by the two pages' area ratio (the app whose page is
+  smallest against the other's), would no longer be ahead. The cell is
+  marked ≈†. A gap bigger than the page explains is still called, as is
+  one where the desktop with the smaller page came out behind, and only measures that grow with the area drawn (memory, CPU,
   QEMU's host CPU, GPU memory and busy, frame rate and late frames) are
   held to it: launch times, key lag, network traffic and installed size
   aren't. And no gap under 1% of the
@@ -784,7 +792,15 @@ still differs, and which way it leans:
 
 `benchmarks.gpuDrivers` give the VM a 3D card (`virtio-vga-gl`) that virgl
 draws on the host's GPU, so the desktops and apps render as they would on real
-hardware, give or take virgl's translation of their GL calls. `bin/run.sh`
+hardware, give or take virgl's translation of their GL calls. That
+translation leans toward Domicile: virgl replays every guest GL context's
+commands one after another on QEMU's main thread and switches the host's
+GL context between them. Domicile draws everything from one engine GPU
+process; every other desktop has its compositor plus each app's own GPU
+process (Chromium's, Slack's, VSCodium's), queued behind each other and
+paying switches that bare metal doesn't. So the cells of drawing on the
+card (frame rate, late frames, GPU busy, QEMU's CPU on the host) say so
+under each table and are counted apart from the rest. `bin/run.sh`
 takes the host card's render node in `BENCH_RENDER_NODE`. Beside each sample
 the host also reads QEMU's CPU ticks and its share of an NVIDIA card's time and
 memory, and each run logs the guest's GL renderer
@@ -882,8 +898,10 @@ through a night. Their steady load isn't gated: it is there for every
 desktop alike, by design, and the Williams order spreads its ups and
 downs over the desktops; the ranges hold what remains. Their bursts past
 the night's median are gated, as above. crux's own kernel work outside
-any service (its NFS server's threads, say) and the rest of the card
-aren't: they are only tabled. The
+any service (its NFS server's threads, say) isn't: it is only tabled,
+because those threads also write each VM's own disk, so they follow the
+desktop's own I/O, and a gate against the night would hold one desktop's
+own work against it. The
 summary tables, under The rest of crux, each desktop's median and
 lowest-to-highest CPU outside its runner over the window (kernel threads,
 including those that write the VM's disk, the GPU sampler, those

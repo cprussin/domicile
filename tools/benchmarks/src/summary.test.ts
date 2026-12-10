@@ -406,13 +406,49 @@ describe("against Domicile", () => {
       }));
     const table = markdown(
       summarize([
+        // 10% less page; 11 MiB scaled to the other's area is 12.2 MiB,
+        // no longer ahead of 12.
+        ...sized("domicile", [11_264, 11_264, 11_264, 11_264, 11_264], 900),
+        ...sized("gnome", [12_288, 12_288, 12_288, 12_288, 12_288], 1000),
+      ]),
+    );
+    expect(table).toContain("| gnome | 12 MiB (12–12) ≈† |");
+    expect(table).toContain(
+      "†: the ranges differ, but the desktop that came out ahead had a smaller page",
+    );
+    expect(table).toContain("the smaller page may explain the gap (≈†)");
+  });
+
+  test("calls a gap bigger than the smaller page explains", () => {
+    const sized = (desktop: string, kibs: readonly number[], width: number) =>
+      runs(desktop, kibs).map((r) => ({
+        ...r,
+        viewports: { browser: [width, 1000] as [number, number] },
+      }));
+    const table = markdown(
+      summarize([
         ...sized("domicile", [4096, 5120, 6144, 5120, 5120], 900),
         ...sized("gnome", [12_288, 13_312, 12_288, 12_288, 12_288], 1000),
       ]),
     );
-    expect(table).toContain("| gnome | 12 MiB (12–13) ≈† |");
+    expect(table).toContain("| gnome | 12 MiB (12–13) ≠ |");
+  });
+
+  test("counts drawing on the card apart, as virgl leans", () => {
+    const rated = (desktop: string, rates: readonly number[]) =>
+      runs(desktop, [4096, 4096, 4096, 4096, 4096]).map((r, index) => ({
+        ...r,
+        measures: { frameRate: rates[index] ?? 0 },
+      }));
+    const table = markdown(
+      summarize([
+        ...rated("domicile", [60, 60, 60, 60, 60]),
+        ...rated("gnome", [30, 30, 31, 30, 30]),
+      ]),
+    );
+    expect(table).toContain("| gnome | 30 /s (30–31) ≠ |");
     expect(table).toContain(
-      "†: the ranges differ, but one of the two desktops' pages",
+      "Nor: 1 of 1 cells of drawing on the card (frame rate, late frames, GPU busy, QEMU's CPU on the host) differ",
     );
   });
 
