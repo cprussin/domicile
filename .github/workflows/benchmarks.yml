@@ -406,7 +406,7 @@ jobs:
               # map to it): with GitHub's timestamps, each desktop's run
               # lengths would show before the night is out.
               if [ "$offset" = 0 ]; then echo "=== round $run"; fi
-              if ! warm "$desktop" ||
+              if ! warm "$desktop" 2>>"$held" ||
                 ! ./bench-run/bin/benchmark "$desktop" "./driver-$desktop" "results/$desktop" "$RUNS" "$run" 2>>"$held"; then
                 failed+=("$desktop run $run")
               fi

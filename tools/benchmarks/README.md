@@ -424,12 +424,14 @@ still differs, and which way it leans:
   keyboard on different desktops, or if the desktops drove different output
   modes. The summary also lists every page's area against Domicile's,
   signed, and says in bold when Domicile's are smaller than all the
-  others'. Only sway opens each app at its final size: GNOME's and Plasma's
-  open at their own sizes, overlapping, Hyprland's in its dwindle layout,
-  and all three are laid out after they open; on Domicile each window opens
-  as a tab of the focused group (GitHub over Slack, the editor over the
-  browser) before the run splits it out. So launch times are taken at
-  other sizes than the window's.
+  others'. No desktop launches every app at its size in the window: each
+  launch is timed to its end before the next app starts, so on sway an app
+  opens into the space free then (Slack the whole width, until the browser
+  halves it); GNOME's and Plasma's open at their own sizes, overlapping,
+  Hyprland's in its dwindle layout, and all three are laid out after they
+  open; on Domicile each window opens as a tab of the focused group (GitHub
+  over Slack, the editor over the browser) before the run splits it out.
+  So launch times are taken at other sizes than the window's.
 - **GNOME's overview** opens at login; the run closes it, as a user's first
   click would, and waits until it's gone. GNOME's top bar shows an icon for
   the unsafe mode the run needs.
@@ -610,7 +612,8 @@ still differs, and which way it leans:
   any other but counted apart, never in that count. So are the cells of
   drawing on the card (frame rate, late frames, GPU busy and memory,
   QEMU's CPU on the host), which virgl leans toward Domicile (under On a GPU), and the
-  ≈† cells below are counted on their own. It
+  ≈† cells below are counted among the cells compared, never as differing,
+  and also tallied on their own. It
   says in bold that results below 5 runs aren't to publish; results to
   publish come from 5 or more, every one asked for finished, from one
   attempt of the workflow, run from main (each run records the ref; a GPU
@@ -878,8 +881,8 @@ launch, the key test: a few seconds) the fixed parts of those allowances,
 and of the always-on services' below, shrink to 40%, to 0.2 s and 0.4 s,
 and the always-on services are held against their median over the
 night's timed steps, not its windows; nor where crux's always-on
-services, together, went more than 5% of a core past their median over
-the night (a burst of theirs, such as an upload's thumbnails or a print
+services, together, went more than 5% of a core, plus half a second, past
+their median over the night (a burst of theirs, such as an upload's thumbnails or a print
 job, that some desktops would get and others not). A service starting or stopping
 isn't held against a night by itself (its use is in those that came and
 went). A pool's scrub, resilver or trim works in kernel threads, in no
