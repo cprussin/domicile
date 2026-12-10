@@ -70,6 +70,8 @@ Each rule matches the window's app id and title, as regular expressions.
 - There are ten, Meta+1 to Meta+0. Meta+Shift+number sends the window there.
 - Each monitor shows one workspace. The bar lists the ones on its monitor
   that have windows.
+- Rest the pointer on a workspace's number in the bar to see the names of its
+  windows. Past four, the last line says how many more there are.
 - Going to a workspace another monitor shows moves you to that monitor.
 - Pressing the number of the workspace you are on goes back to the last one.
 

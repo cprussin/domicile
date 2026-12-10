@@ -64,6 +64,7 @@ Each agent gets its own pointer, keyboard and clipboard, in native and browser w
 - Extensions can group tabs: `tabs.group`, `tabs.ungroup`, `tabGroups.get`, `query` and `update`, and `tabs.query({groupId})`, so Claude in Chrome runs on a desk. Your shell is not told of groups yet. [Extensions](SHELL-EXTENSIONS.md)
 - A shell that grabs its own chords binds gestures with the grammar `bindKeys` uses: `@domicile-desktop/sdk/gesture-binding` parses `swipe:4:left` or `edge:bottom`, says what to grab, follows a gesture's phases and picks the binding it fits, and `@domicile-desktop/sdk/desktop/gestures` has the types. [Gestures](architecture/GESTURES.md#bindings)
 - `@domicile-desktop/manganese-portal-dialog/useWindowPreview` is exported, so a shell can draw a window that is not on screen, as manganese's tab cards and screen pickers do, with `domicile.capture.preview`. [manganese-portal-dialog](/shells/manganese/portal-dialogs/core/README.md)
+- `useWorkspaces()` has `titles`, the titles of each workspace's windows by name, which the workspace switcher's cards list. A shell that provides `WorkspacesContext` itself fills it with `titlesByWorkspace`. [The top bar](/shells/manganese/shell/docs/TOP-BAR.md#workspaces)
 
 ### Breaking changes
 

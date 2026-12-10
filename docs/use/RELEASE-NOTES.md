@@ -62,6 +62,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - Codex on your desktop can add it as a local server, which answers in about a tenth of a second where a ChatGPT connector takes about 4. [Agents](AGENTS.md#codex)
 - When memory runs low, pages you can't see, like background tabs and windows on other workspaces, unload as in Chrome, and load again where you left off when you switch to them.
 - Resting the pointer on a background tab shows a picture of its page or window under its name, and the card opens sooner on a narrow tab, as in Chrome. A page unloaded to save memory shows its name only, and stays unloaded. [Windows and workspaces](WINDOWS.md)
+- Resting the pointer on a workspace's number in the bar lists the names of its windows, with how many more past four. [Windows and workspaces](WINDOWS.md)
 
 ### Fixes
 
