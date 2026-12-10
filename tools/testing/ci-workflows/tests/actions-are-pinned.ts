@@ -60,8 +60,8 @@ const files = paths.flatMap((path) =>
     ? readdirSync(path)
         .filter((name) => name.endsWith(".yml") || name.endsWith(".yaml"))
         .sort()
-        .map((name) => ({ file: name, at: join(path, name) }))
-    : [{ file: path, at: path }],
+        .map((name) => ({ at: join(path, name), file: name }))
+    : [{ at: path, file: path }],
 );
 
 for (const { file, at } of files) {
