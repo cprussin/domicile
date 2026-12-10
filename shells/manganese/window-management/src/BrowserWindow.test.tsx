@@ -2765,6 +2765,7 @@ describe("BrowserWindow", () => {
         "ReloadCtrl+R",
         "Zoom inCtrl++",
         "Zoom outCtrl+−",
+        "Pick elements",
         "InspectCtrl+Shift+I",
       ]);
     });
@@ -2788,11 +2789,74 @@ describe("BrowserWindow", () => {
       expect(
         [...menu.querySelectorAll("[role=menuitem]")]
           .map((item) => item.textContent)
-          .slice(-2),
-      ).toEqual(["Save to Vault", "InspectCtrl+Shift+I"]);
+          .slice(-3),
+      ).toEqual(["Save to Vault", "Pick elements", "InspectCtrl+Shift+I"]);
       await userEvent.click(await menuItem("Save to Vault"));
 
       expect(ran).toStrictEqual(["extension item 3"]);
+    });
+
+    /** Starts the pick mode from the page's menu; answers its dialog. */
+    const startsPicking = async (container: HTMLElement) => {
+      asksForAMenu(view(container), {});
+      await userEvent.click(await menuItem("Pick elements"));
+      return screen.findByRole("dialog", { name: "Pick elements" });
+    };
+
+    const pickMode = () =>
+      screen.queryByRole("dialog", { name: "Pick elements" });
+
+    /** The pick mode's cover, which takes the pointer over the page. */
+    const coverOf = (mode: HTMLElement): Element => {
+      const cover = mode.firstElementChild;
+      if (cover === null) {
+        throw new Error("test: the pick mode drew no cover");
+      } else {
+        return cover;
+      }
+    };
+
+    it("starts the pick mode with the keyboard in its note", async () => {
+      const { container } = renderWindow();
+
+      await startsPicking(container);
+
+      await waitFor(() => {
+        expect(screen.getByRole("textbox", { name: "Note" })).toHaveFocus();
+      });
+    });
+
+    it("offers no pick mode in a private window", async () => {
+      const { container } = renderWindow(undefined, undefined, true);
+      asksForAMenu(view(container), {});
+
+      await screen.findByRole("menu", { name: "Page" });
+
+      expect(
+        screen.queryByRole("menuitem", { name: "Pick elements" }),
+      ).not.toBeInTheDocument();
+    });
+
+    // A press on the page under the mode must not take the keyboard from the
+    // note, or Escape would go to the page.
+    it("leaves the pick mode on Escape after a click on the page", async () => {
+      const { container } = renderWindow();
+      const mode = await startsPicking(container);
+
+      await userEvent.click(coverOf(mode));
+      await userEvent.keyboard("{Escape}");
+
+      expect(pickMode()).not.toBeInTheDocument();
+    });
+
+    it("leaves the pick mode on Done, with the keyboard back in the page", async () => {
+      const { container } = renderWindow();
+      await startsPicking(container);
+
+      await userEvent.click(screen.getByRole("button", { name: "Done" }));
+
+      expect(pickMode()).not.toBeInTheDocument();
+      expect(view(container)).toHaveFocus();
     });
 
     it("drives the view from the page's history", async () => {

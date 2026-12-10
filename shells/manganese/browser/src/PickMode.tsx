@@ -1,7 +1,7 @@
 import type { ElementAtPoint } from "@domicile-desktop/sdk/desktop/browser";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { Textarea } from "@domicile-desktop/sdk-component-library/Textarea";
-import type { PointerEvent, Ref } from "react";
+import type { MouseEvent, Ref } from "react";
 import { useRef, useState } from "react";
 
 import { css } from "../styled-system/css";
@@ -55,6 +55,9 @@ export const PickMode = ({
   // latest of those is read next, so answers never land out of order.
   const reading = useRef(false);
   const waiting = useRef<{ x: number; y: number } | undefined>(undefined);
+  // Whether the pointer is over the cover: a read that lands after it left
+  // outlines nothing.
+  const over = useRef(false);
 
   const hover = (point: { x: number; y: number }) => {
     if (reading.current) {
@@ -67,7 +70,7 @@ export const PickMode = ({
           const next = waiting.current;
           waiting.current = undefined;
           if (next === undefined) {
-            setHovered(element);
+            setHovered(over.current ? element : undefined);
           } else {
             hover(next);
           }
@@ -77,7 +80,10 @@ export const PickMode = ({
           waiting.current = undefined;
           setHovered(undefined);
           // biome-ignore lint/suspicious/noConsole: surfacing a failed read, such as the page navigating away
-          console.error("pick mode: reading the element under the pointer", error);
+          console.error(
+            "pick mode: reading the element under the pointer",
+            error,
+          );
         });
     }
   };
@@ -122,11 +128,17 @@ export const PickMode = ({
         onClick={(event) => {
           pick(pointIn(event));
         }}
+        // Keeps the keyboard on the note, so Escape still leaves.
+        onMouseDown={(event) => {
+          event.preventDefault();
+        }}
         onPointerLeave={() => {
+          over.current = false;
           waiting.current = undefined;
           setHovered(undefined);
         }}
         onPointerMove={(event) => {
+          over.current = true;
           hover(pointIn(event));
         }}
       >
@@ -183,7 +195,7 @@ export const PickMode = ({
 
 /** Where `event` is on the cover, which spans the view, in whole pixels. */
 const pointIn = (
-  event: PointerEvent<HTMLDivElement>,
+  event: MouseEvent<HTMLDivElement>,
 ): { x: number; y: number } => {
   const cover = event.currentTarget.getBoundingClientRect();
   return {
@@ -216,8 +228,7 @@ const coverStyles = css({
 
 // The outline and the picks ignore the pointer, so the cover hears it.
 const outlineStyles = css({
-  backgroundColor:
-    "color-mix(in oklab, {colors.accent} 10%, transparent)",
+  backgroundColor: "color-mix(in oklab, {colors.accent} 10%, transparent)",
   outline: "2px solid {colors.accent}",
   pointerEvents: "none",
   position: "absolute",
@@ -270,9 +281,9 @@ const cardStyles = vstack({
   boxShadow: "lifted",
   color: "foreground",
   gap: 2,
+  inlineSize: 80,
   insetBlockEnd: 2,
   insetInlineEnd: 2,
-  inlineSize: 80,
   maxBlockSize: "calc(100% - {spacing.4})",
   overflowY: "auto",
   paddingBlock: 3,

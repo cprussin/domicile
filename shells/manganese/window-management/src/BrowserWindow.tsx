@@ -386,9 +386,6 @@ export const BrowserWindow = ({
   // Whether the find bar is open, and its input.
   const [finding, setFinding] = useState(false);
   const [findBox, setFindBox] = useState<HTMLInputElement | null>(null);
-  // Whether the pick mode is on, and its note, which takes the keyboard.
-  const [picking, setPicking] = useState(false);
-  const [noteBox, setNoteBox] = useState<HTMLTextAreaElement | null>(null);
   // The context menu the page asked for. The engine draws none.
   const [menu, dismissMenu] = usePageMenu(view);
   // The page's site's permissions, and the request it is waiting on. The
@@ -441,6 +438,10 @@ export const BrowserWindow = ({
   // draws over the blank page; and its first answer, to focus.
   const problem = usePageProblem(view);
   const [problemBox, setProblemBox] = useState<HTMLElement | null>(null);
+  // Whether the pick mode is on, and its note, which takes the keyboard while
+  // picking, so Escape always reaches the mode.
+  const [picking, setPicking] = useState(false);
+  const [noteBox, setNoteBox] = useState<HTMLTextAreaElement | null>(null);
   // What the page waits on, which takes the keyboard while it is open.
   const waiting =
     pickerBox ??
@@ -451,7 +452,8 @@ export const BrowserWindow = ({
     identityBox ??
     appAskBox ??
     pagePickerBox ??
-    problemBox;
+    problemBox ??
+    noteBox;
 
   // Focuses an element in this window without reporting it as a user reach.
   // All programmatic focus here must go through this.
@@ -655,13 +657,6 @@ export const BrowserWindow = ({
       focusOwn(findBox);
     }
   }, [findBox, focusOwn]);
-
-  // Focuses the pick mode's note when the mode starts, so Escape reaches it.
-  useEffect(() => {
-    if (noteBox !== null) {
-      focusOwn(noteBox);
-    }
-  }, [noteBox, focusOwn]);
 
   // Keys pressed in the guest never reach this document. The engine forwards
   // chords the page did not handle, and Ctrl+wheel as zoom requests, so sites

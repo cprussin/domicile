@@ -21,15 +21,20 @@ export type PickBundle = {
 
 /**
  * `address` without its query, fragment, user name or password: a token in a
- * query string never leaves on the clipboard. An address with no origin of
- * its own, such as `data:` or `about:blank`, keeps only its scheme, since
- * what follows can be the page itself.
+ * query string never leaves on the clipboard. A local file keeps its path,
+ * so the agent knows which file it is. Any other address with no origin of
+ * its own, such as `data:` or `about:blank`, and a `blob:` one, keep only
+ * their scheme, since what follows can be the page itself.
  */
-export const pageAddressOf = (address: string): string => {
+const pageAddressOf = (address: string): string => {
   const url = new URL(address);
-  return url.origin === "null"
-    ? url.protocol
-    : `${url.origin}${url.pathname}`;
+  if (url.protocol === "file:") {
+    return `file://${url.pathname}`;
+  } else if (url.origin === "null" || url.protocol === "blob:") {
+    return url.protocol;
+  } else {
+    return `${url.origin}${url.pathname}`;
+  }
 };
 
 /**

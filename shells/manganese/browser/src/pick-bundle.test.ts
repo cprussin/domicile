@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { ElementAtPoint } from "@domicile-desktop/sdk/desktop/browser";
-import { bundleFor, pageAddressOf, togglePick } from "./pick-bundle";
+import { bundleFor, togglePick } from "./pick-bundle";
 
 /** An element as `elementAt` answers, at a fixed box. */
 const element = (tag: string, selector: string): ElementAtPoint => ({
@@ -13,21 +13,37 @@ const element = (tag: string, selector: string): ElementAtPoint => ({
 const save = element("button", "#save");
 const cancel = element("button", "#cancel");
 
-describe("pageAddressOf", () => {
+describe("bundleFor's Page line", () => {
+  /** The first line of the bundle for a page at `address`. */
+  const pageLineFor = (address: string): string | undefined =>
+    bundleFor({ address, note: "", picks: [], window: "7" }).split("\n")[0];
+
   it("drops the query and the fragment", () => {
     expect(
-      pageAddressOf("https://example.com/account/settings?token=abc#billing"),
-    ).toBe("https://example.com/account/settings");
+      pageLineFor("https://example.com/account/settings?token=abc#billing"),
+    ).toBe("Page: https://example.com/account/settings");
   });
 
   it("drops a user name and password", () => {
-    expect(pageAddressOf("https://ann:secret@example.com:8443/")).toBe(
-      "https://example.com:8443/",
+    expect(pageLineFor("https://ann:secret@example.com:8443/")).toBe(
+      "Page: https://example.com:8443/",
     );
   });
 
   it("keeps only the scheme of an address with no origin", () => {
-    expect(pageAddressOf("data:text/html,<p>private</p>")).toBe("data:");
+    expect(pageLineFor("data:text/html,<p>private</p>")).toBe("Page: data:");
+  });
+
+  it("keeps a local file's path", () => {
+    expect(pageLineFor("file:///home/ann/site/index.html?x=1")).toBe(
+      "Page: file:///home/ann/site/index.html",
+    );
+  });
+
+  it("keeps only the scheme of a blob address", () => {
+    expect(pageLineFor("blob:https://example.com/0b6c6c1e")).toBe(
+      "Page: blob:",
+    );
   });
 });
 
