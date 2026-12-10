@@ -384,6 +384,27 @@ describe(gnUses, () => {
     }
   });
 
+  it("reads a name that get_label_info or get_path_info makes", () => {
+    const file = "platform/core/engine/src/components/BUILD.gn";
+    for (const line of [
+      'deps = [ get_label_info(":sync", "name") ]',
+      'deps = [ get_path_info("sync.x", "name") ]',
+      'deps = [ get_path_info("x/sync", "file") ]',
+      'deps = [ get_label_info(":sync", mode) ]',
+      'x = get_label_info(":sync", "name")',
+    ]) {
+      expect(shown(gnUses(file, line))).toContain("network");
+    }
+    expect(
+      shown(
+        gnUses(
+          file,
+          'deps = [ get_label_info(":x", "label_no_toolchain") ]\nd = get_path_info("x/y", "dir")',
+        ),
+      ),
+    ).toEqual([]);
+  });
+
   it("holds include directories and an import of a file not named as GN", () => {
     const file = "platform/core/engine/src/chrome/browser/domicile/BUILD.gn";
     for (const line of [

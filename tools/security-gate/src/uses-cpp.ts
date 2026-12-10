@@ -926,10 +926,11 @@ const gnOutputVariables = (code: string): ReadonlySet<string> =>
 const GN_BUILDERS =
   /(?<![\w$])(?:string_replace|string_join|string_split|process_file_template)\s*\(/gu;
 
-/** How many top-level commas the call whose `(` is at `open` in GN `code` has. */
-const gnCommas = (code: string, open: number): number => {
+/** The arguments, as written, of the call whose `(` is at `open` in GN `code`. */
+const gnArguments = (code: string, open: number): string[] => {
   let depth = 0;
-  let commas = 0;
+  let from = open + 1;
+  const found: string[] = [];
   for (let at = open; at < code.length; at++) {
     const char = code[at];
     if (char === '"') {
@@ -942,14 +943,25 @@ const gnCommas = (code: string, open: number): number => {
     } else if (char === ")" || char === "]" || char === "}") {
       depth--;
       if (depth === 0) {
+        found.push(code.slice(from, at));
         break;
       }
     } else if (char === "," && depth === 1) {
-      commas++;
+      found.push(code.slice(from, at));
+      from = at + 1;
     }
   }
-  return commas;
+  return found;
 };
+
+/**
+ * What `get_label_info` or `get_path_info` returns that can't be a bare
+ * name: a directory or label as absolute as its input, or an output
+ * directory. Any other (`"name"`, `"file"`, `"extension"`) turns a string
+ * naming no network code (`":sync"`) into a relative label that can.
+ */
+const GN_INFO_KEPT =
+  /^\s*"(?:dir|abspath|root_out_dir|root_gen_dir|target_gen_dir|target_out_dir|out_dir|gen_dir|label_no_toolchain|label_with_toolchain|toolchain)"\s*$/u;
 
 /**
  * A GN file's dependencies on network code: each string, outside comments,
@@ -972,11 +984,22 @@ const gnNetworkUses = (path: string, text: string): Use[] => {
         ? [{ at: match.index, key: "network" }]
         : [];
     }),
+    ...[...code.matchAll(/(?<![\w$])get_(?:label|path)_info\s*\(/gu)]
+      .filter(
+        (match) =>
+          !GN_INFO_KEPT.test(
+            gnArguments(code, match.index + match[0].length - 1)[1] ?? "",
+          ),
+      )
+      .map((match): Use => ({ at: match.index, key: "network" })),
     ...[...code.matchAll(GN_BUILDERS)].map(
       (match): Use => ({ at: match.index, key: "network" }),
     ),
     ...[...code.matchAll(/(?<![\w$])rebase_path\s*\(/gu)]
-      .filter((match) => gnCommas(code, match.index + match[0].length - 1) >= 2)
+      .filter(
+        (match) =>
+          gnArguments(code, match.index + match[0].length - 1).length > 2,
+      )
       .map((match): Use => ({ at: match.index, key: "network" })),
   ].sort((one, other) => one.at - other.at);
 };
