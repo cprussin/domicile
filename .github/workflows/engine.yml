@@ -108,7 +108,7 @@ jobs:
       key: ${{ steps.proof.outputs.key }}
       proved: ${{ steps.proof.outputs.proved }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # HEAD's parent, for `engine-proof.sh version-only`.
           fetch-depth: 2
@@ -150,7 +150,7 @@ jobs:
           echo "compile=true" >>"$GITHUB_OUTPUT"
           echo "cold=true" >>"$GITHUB_OUTPUT"
           echo "sandbox=true" >>"$GITHUB_OUTPUT"
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ env.CRUX_SANDBOX != 'true' }}
         with:
           # Public repository: nothing on crux needs git's credentials.
@@ -225,7 +225,7 @@ jobs:
       DOMICILE_COMPILE_SLOT_RANK: ${{ needs.plan.outputs.cold != 'false' && '1' || '' }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Public repository: nothing on crux needs git's credentials.
           persist-credentials: false
@@ -501,7 +501,7 @@ jobs:
           echo "::error::the build job ended '$RESULT', so there is nothing to check" >&2
           exit 1
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Public repository: nothing on crux needs git's credentials.
           persist-credentials: false
@@ -612,7 +612,7 @@ jobs:
       # runs. See platform/core/engine/docs/BUILD-MACHINE.md#secrets-stay-off-crux.
       - name: Hand the release to the release job
         if: ${{ needs.build.outputs.build == 'true' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engine-release
           path: |
@@ -658,13 +658,13 @@ jobs:
       # `engine-proof.sh record` pushes the proof's tag.
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: true
 
       - name: The release the engine job built
         if: ${{ needs.build.outputs.build == 'true' }}
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: engine-release
           path: ${{ runner.temp }}/stage
@@ -684,7 +684,7 @@ jobs:
           ${{ needs.build.outputs.write == 'true'
               && github.event_name == 'pull_request'
               && github.event.pull_request.head.repo.full_name == github.repository }}
-        uses: cachix/install-nix-action@v31
+        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
 
       # Only for a pull request from this repository: this job never commits to
       # main, and a fork's branch is not writable. On main,
@@ -712,7 +712,7 @@ jobs:
           ${{ needs.build.outputs.write == 'true'
               && github.event_name == 'pull_request'
               && github.event.pull_request.head.repo.full_name == github.repository }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: writeback
           path: ${{ runner.temp }}/writeback/
@@ -741,7 +741,7 @@ jobs:
     env:
       CHROMIUM: ${{ needs.build.outputs.chromium }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Public repository: nothing on crux needs git's credentials.
           persist-credentials: false
