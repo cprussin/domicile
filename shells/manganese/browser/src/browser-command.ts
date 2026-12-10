@@ -8,6 +8,7 @@
 export enum BrowserCommand {
   Back = "Back",
   Find = "Find",
+  FocusAddress = "FocusAddress",
   Forward = "Forward",
   Inspect = "Inspect",
   Print = "Print",
@@ -24,11 +25,13 @@ export enum BrowserCommand {
  * none an extension may have.
  */
 export const BROWSER_KEYS: readonly string[] = [
+  "Alt+D",
   "Alt+Left",
   "Alt+Right",
   "Ctrl+F",
   "Ctrl+Shift+F",
   "Ctrl+Shift+I",
+  "Ctrl+L",
   "Ctrl+Shift+P",
   "Ctrl+R",
   "Ctrl+Shift+R",
@@ -60,6 +63,9 @@ export const browserCommandFor = (press: Press): BrowserCommand | undefined => {
 
 const altCommandFor = (key: string): BrowserCommand | undefined => {
   switch (key) {
+    case "d": {
+      return BrowserCommand.FocusAddress;
+    }
     case "ArrowLeft": {
       return BrowserCommand.Back;
     }
@@ -82,6 +88,11 @@ const ctrlCommandFor = (key: string): BrowserCommand | undefined => {
     // shifted letter arrives capital.
     case "I": {
       return BrowserCommand.Inspect;
+    }
+    // Chrome's focus-location. Lowercase only: Ctrl+Shift+L is Bitwarden's
+    // and other extensions' key.
+    case "l": {
+      return BrowserCommand.FocusAddress;
     }
     // Shift too: Ctrl+P alone is Chrome's Print Preview, which the engine
     // does not have, and a page may want it.

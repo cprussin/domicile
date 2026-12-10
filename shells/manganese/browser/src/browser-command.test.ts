@@ -116,6 +116,20 @@ describe("browserCommandFor", () => {
     ).toBe(BrowserCommand.Print);
     expect(browserCommandFor(press("p", { ctrlKey: true }))).toBeUndefined();
   });
+
+  // Chrome's focus-location keys. Ctrl+Shift+L is an extension's, such as
+  // Bitwarden's.
+  it("focuses the address on Ctrl+L and Alt+D, and not on Ctrl+Shift+L", () => {
+    expect(browserCommandFor(press("l", { ctrlKey: true }))).toBe(
+      BrowserCommand.FocusAddress,
+    );
+    expect(browserCommandFor(press("d", { altKey: true }))).toBe(
+      BrowserCommand.FocusAddress,
+    );
+    expect(
+      browserCommandFor(press("L", { ctrlKey: true, shiftKey: true })),
+    ).toBeUndefined();
+  });
 });
 
 /** `KeyboardEvent.key` for a key as Chrome's accelerators name it. */
@@ -147,9 +161,16 @@ describe("BROWSER_KEYS", () => {
     ).toStrictEqual([]);
   });
 
-  it("keep Find, Reload and history from extensions", () => {
+  it("keep Find, Reload, history and the address from extensions", () => {
     expect(BROWSER_KEYS).toEqual(
-      expect.arrayContaining(["Ctrl+F", "Ctrl+R", "Alt+Left", "Alt+Right"]),
+      expect.arrayContaining([
+        "Ctrl+F",
+        "Ctrl+R",
+        "Alt+Left",
+        "Alt+Right",
+        "Ctrl+L",
+        "Alt+D",
+      ]),
     );
   });
 });
