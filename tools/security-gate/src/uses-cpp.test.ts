@@ -86,6 +86,42 @@ void F() { base::LaunchProcess(command_line, options); execvp(argv[0], argv); }`
     ).toEqual(["network", "network", "network", "network"]);
   });
 
+  it("reads a network header however the include spells its path", () => {
+    expect(
+      shown(
+        cppUses(
+          "platform/core/engine/src/chrome/browser/domicile/x.cc",
+          [
+            '#include "../net/system_network_context_manager.h"',
+            "#include <net/base/net_errors.h>",
+            '#include ".//net/base/x.h"',
+            '#include "chrome/browser/../../net/base/x.h"',
+            '#include "../../../../../outside.h"',
+            '#include "content/public/browser/network_service_instance.h"',
+            '#include "../ui/browser.h"',
+            '#include "base/files/file_path.h"',
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual(Array(6).fill("network"));
+  });
+
+  it("reads a network header in C++ the grammar can't read", () => {
+    expect(
+      shown(
+        cppUses(
+          "chrome/browser/domicile/x.cc",
+          [
+            "#define M(x) x }",
+            '#  include "net/base/x.h"',
+            "#include_next <components/sync/y.h>",
+            '#import "../net/z.h"',
+          ].join("\n"),
+        ),
+      ).filter((use) => use === "network"),
+    ).toEqual(["network", "network", "network"]);
+  });
+
   it("reads every variable for environ, and a native library as code", () => {
     expect(
       shown(
@@ -208,6 +244,27 @@ describe(gnUses, () => {
         ),
       ),
     ).toEqual(["network", "network"]);
+  });
+
+  it("reads a relative, toolchain or climbing label into network code", () => {
+    expect(
+      shown(
+        gnUses(
+          "platform/core/engine/src/chrome/browser/domicile/BUILD.gn",
+          [
+            "deps = [",
+            '  "../net",',
+            '  "//net(//build/toolchain/linux:clang_x64)",',
+            '  "//./net:x",',
+            '  "../../../../outside",',
+            '  ":local",',
+            '  "../ui",',
+            '  "$root_gen_dir/net",',
+            "]",
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual(["network", "network", "network", "network"]);
   });
 });
 

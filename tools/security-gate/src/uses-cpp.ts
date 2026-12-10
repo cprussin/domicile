@@ -5,11 +5,7 @@
  * dependency on a network target is read from its lines.
  */
 import type { Node } from "web-tree-sitter";
-import {
-  NETWORK_DIRECTORIES,
-  NETWORK_HEADER,
-  NETWORK_LABEL,
-} from "./network-code";
+import { includesNetwork, labelsNetwork } from "./network-code";
 import { descendants, syntaxTree } from "./tree-sitter";
 import type { LinePattern, Use } from "./use";
 import {
@@ -148,13 +144,6 @@ const FALLBACK: readonly LinePattern[] = [
       /\b(?:__asm__|__asm|asm)\b\s*(?:volatile|__volatile__|goto|inline\s*)*\([^\n]*/gu,
     use: (match, at) => ({ at, entry: collapsed(match[0]), key: "native" }),
   },
-  {
-    pattern: new RegExp(
-      `#include\\s+"(?:${NETWORK_DIRECTORIES}/|content/public/browser/(?:storage_partition|url_loader))`,
-      "gu",
-    ),
-    use: (_match, at) => ({ at, key: "network" }),
-  },
 ];
 
 /**
@@ -221,8 +210,18 @@ const unsafeAttributes = (text: string): { at: number; text: string }[] =>
  * starting at `offset`: by line patterns, and each attribute list the
  * reader can't pass.
  */
-const unparsedUses = (text: string, offset: number): Use[] => [
+const unparsedUses = (path: string, text: string, offset: number): Use[] => [
   ...patternUses(FALLBACK, text, offset),
+  // An include of network code, in any form a preprocessor reads one.
+  ...[
+    ...text.matchAll(
+      /#[ \t]*(?:include|include_next|import)[ \t]*(?:"([^"\n]*)"|<([^>\n]*)>)/gu,
+    ),
+  ].flatMap((match): Use[] =>
+    includesNetwork(path, match[1] ?? match[2] ?? "")
+      ? [{ at: offset + match.index, key: "network" }]
+      : [],
+  ),
   ...unsafeAttributes(text).map(
     (attribute): Use => ({
       at: offset + attribute.at,
@@ -373,7 +372,7 @@ const LITERALS = new Set([
   "system_lib_string",
 ]);
 
-export const cppUses = (_path: string, text: string): Use[] => {
+export const cppUses = (path: string, text: string): Use[] => {
   const root = syntaxTree("cpp", text);
   const bindings = new Map<string, number>();
   const strings = new Map<string, string | undefined>();
@@ -468,13 +467,13 @@ export const cppUses = (_path: string, text: string): Use[] => {
     if (node.type === "comment") {
       return true;
     } else if (node.type === "ERROR") {
-      uses.push(...unparsedUses(node.text, node.startIndex));
+      uses.push(...unparsedUses(path, node.text, node.startIndex));
       return true;
     } else if (node.type === "preproc_arg") {
       // A macro's body: read by line. `##` builds a name no line shows, and
       // `asm` or `main` hides where the reader looks for them (`AS volatile`,
       // `int M(…)`).
-      uses.push(...unparsedUses(node.text, node.startIndex));
+      uses.push(...unparsedUses(path, node.text, node.startIndex));
       if (
         node.text.includes("##") ||
         /\b(?:__asm__|__asm|asm|main)\b/u.test(node.text)
@@ -493,8 +492,25 @@ export const cppUses = (_path: string, text: string): Use[] => {
     if (node.type === "preproc_include") {
       const header = node.childForFieldName("path");
       if (
-        header?.type === "string_literal" &&
-        NETWORK_HEADER.test(header.text.slice(1, -1))
+        (header?.type === "string_literal" ||
+          header?.type === "system_lib_string") &&
+        includesNetwork(path, header.text.slice(1, -1))
+      ) {
+        uses.push({ at: node.startIndex, key: "network" });
+      }
+    } else if (
+      node.type === "preproc_call" &&
+      /^#\s*(?:include|include_next|import)$/u.test(
+        node.childForFieldName("directive")?.text ?? "",
+      )
+    ) {
+      // `#include_next` and `#import`, which the grammar leaves as calls.
+      const header = /^\s*(?:"([^"\n]*)"|<([^>\n]*)>)/u.exec(
+        node.childForFieldName("argument")?.text ?? "",
+      );
+      if (
+        header === null ||
+        includesNetwork(path, header[1] ?? header[2] ?? "")
       ) {
         uses.push({ at: node.startIndex, key: "network" });
       }
@@ -818,23 +834,22 @@ const gnFlagUses = (path: string, text: string): Use[] => {
  * each line of a flags assignment (`GN_FLAGS`).
  */
 export const gnUses = (path: string, text: string): Use[] => [
-  ...gnNetworkUses(text),
+  ...gnNetworkUses(path, text),
   ...gnFlagUses(path, text),
 ];
 
-/** A GN file's dependencies on a network target. */
-const gnNetworkUses = (text: string): Use[] =>
-  text.split("\n").reduce<{ at: number; uses: Use[] }>(
-    ({ at, uses }, line) => ({
-      at: at + line.length + 1,
-      uses: /^\s*#/u.test(line)
-        ? uses
-        : [
-            ...uses,
-            ...[...line.matchAll(NETWORK_LABEL)].map(
-              (match): Use => ({ at: at + match.index, key: "network" }),
-            ),
-          ],
-    }),
-    { at: 0, uses: [] },
-  ).uses;
+/**
+ * A GN file's dependencies on network code: each string, outside comments,
+ * that names a label or file in it (`"//net"`, or `"../net"` beside
+ * `chrome/browser/x`). A string with `$` in it is a path built at build
+ * time, read with the flags.
+ */
+const gnNetworkUses = (path: string, text: string): Use[] =>
+  [...gnCode(text).matchAll(/"((?:[^"\\\n]|\\.)*)"/gu)].flatMap(
+    (match): Use[] => {
+      const label = match[1] ?? "";
+      return !label.includes("$") && label !== "" && labelsNetwork(path, label)
+        ? [{ at: match.index, key: "network" }]
+        : [];
+    },
+  );
