@@ -142,7 +142,8 @@ export const Shell = runManganese({
   (`Tooltip`, `tone="overPhoto"`), as a tab's card opens over its tab:
   - `Workspace 3`, then the title of each of its windows on one line each,
     tiled ones first, then floating ones.
-  - Five lines at most: past five titles, four and `N more`.
+  - Five lines of titles at most, under the name: past five titles, four
+    and `N more`.
   - `No windows` for the shown workspace while it is empty.
   - A private window's title is marked `data-domicile-private`, as in a tab's
     card.
