@@ -3,6 +3,9 @@
 Manganese uses [sway](https://swaywm.org)'s keys on the Meta key (the Windows
 or Super key).
 
+Settings › Shortcuts lists every key and gesture your shell binds, in each
+mode, with what it does.
+
 ## Windows
 
 | Keys | Does |

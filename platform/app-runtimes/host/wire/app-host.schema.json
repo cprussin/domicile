@@ -576,6 +576,33 @@
           ]
         },
         {
+          "description": "The shell's keys and gestures in every mode, and the commands it\ndescribes, as `domicile list-bindings` and `list-shell-commands` print\nthem.",
+          "type": "object",
+          "properties": {
+            "bindings": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ShellBinding"
+              }
+            },
+            "commands": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ShellCommandHelp"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "shell_keys"
+            }
+          },
+          "required": [
+            "type",
+            "bindings",
+            "commands"
+          ]
+        },
+        {
           "description": "The host could not do the request, and why.",
           "type": "object",
           "properties": {
@@ -1180,6 +1207,18 @@
           "required": [
             "type"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "shell_keys"
+            }
+          },
+          "required": [
+            "type"
+          ]
         }
       ]
     },
@@ -1632,6 +1671,55 @@
         "ask",
         "allow",
         "block"
+      ]
+    },
+    "ShellBinding": {
+      "description": "One key or gesture a shell binds, as `domicile list-bindings` prints it.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "description": "What it runs, as words: `send-shell focus left`, `mode resize`, or\n`hold <press> / <release>`.",
+          "type": "string"
+        },
+        "chord": {
+          "description": "The chord (`Meta+Shift+l`), touchpad gesture (`swipe:3:left`) or\ntouchscreen edge swipe (`edge:left`), in the shell's one spelling.",
+          "type": "string"
+        },
+        "mode": {
+          "description": "The binding mode it is in; `default` until a binding changes mode.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "chord",
+        "action"
+      ]
+    },
+    "ShellCommandHelp": {
+      "description": "One command a shell runs, as `domicile list-shell-commands` prints it.",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "An agent runs it on its own desk, changing where the agent works\nrather than what the user sees, such as choosing the workspace its\nwindows open on.",
+          "type": "boolean"
+        },
+        "description": {
+          "description": "What it does, in a sentence.",
+          "type": "string"
+        },
+        "usage": {
+          "description": "Its words, such as `focus left|right|up|down` or `workspace <name>`.",
+          "type": "string"
+        },
+        "window": {
+          "description": "It acts on a window: the focus of whoever sends it, or the one\n`--window <id>` names.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "usage",
+        "description"
       ]
     },
     "ShownExtension": {

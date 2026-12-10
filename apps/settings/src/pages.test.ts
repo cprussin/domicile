@@ -6,6 +6,7 @@ describe(pageNamed, () => {
   it("finds a page by its name in the address", () => {
     expect(pageNamed("#privacy")).toBe(PageId.Privacy);
     expect(pageNamed("#site-data")).toBe(PageId.SiteData);
+    expect(pageNamed("#shortcuts")).toBe(PageId.Shortcuts);
     expect(pageNamed("#Privacy")).toBe(PageId.Privacy);
   });
 

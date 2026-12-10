@@ -158,6 +158,9 @@ export type AppRequest =
     }
   | {
       type: "retry_web_agents";
+    }
+  | {
+      type: "shell_keys";
     };
 
 /** Which browsing data to clear. */

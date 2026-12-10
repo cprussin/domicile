@@ -61,6 +61,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - The browser no longer downloads parts of Chrome it doesn't use, such as its on-device AI models, asks Google for the time or about AI Mode, or connects to your search engine before you search. Left alone, it only fetches certificate, video and hyphenation updates.
 - Codex on your desktop can add it as a local server, which answers in about a tenth of a second where a ChatGPT connector takes about 4. [Agents](AGENTS.md#codex)
 - When memory runs low, pages you can't see, like background tabs and windows on other workspaces, unload as in Chrome, and load again where you left off when you switch to them.
+- Settings has a Shortcuts page: every key and gesture your shell binds, in each mode, with what it does, and a search by key or name. A key that runs two things in one mode says so. [Keys](KEYS.md)
 
 ### Fixes
 
