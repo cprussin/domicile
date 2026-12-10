@@ -34,6 +34,7 @@
     "./app-origin": "./src/app-origin.ts",
     "./browser-command": "./src/browser-command.ts",
     "./FindBar": "./src/FindBar.tsx",
+    "./hint-labels": "./src/hint-labels.ts",
     "./LinkTarget": "./src/LinkTarget.tsx",
     "./media-devices": "./src/media-devices.ts",
     "./PageMenu": "./src/PageMenu.tsx",
