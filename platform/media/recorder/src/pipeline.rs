@@ -19,7 +19,9 @@ impl Sources {
             // `do-timestamp` stamps what the producer left unstamped with the
             // pipeline's running time. `path` takes the node's id, which is
             // what the cast reports; `target-object` takes a serial or a name.
-            video: format!("pipewiresrc path={video_node} do-timestamp=true always-copy=true"),
+            // The frames are the cast's own buffers, a dmabuf among them,
+            // which a copy would bring into system memory.
+            video: format!("pipewiresrc path={video_node} do-timestamp=true"),
             sound: sound_node.map(|node| {
                 format!(
                     "pipewiresrc target-object={} do-timestamp=true",
@@ -29,6 +31,12 @@ impl Sources {
         }
     }
 }
+
+/// What a frame passes on its way to `vapostproc`. A dmabuf passes as it is.
+/// A frame in system memory becomes NV12 on the CPU: `vapostproc` uploads
+/// BGRx at a few frames a second near 4K, and NV12 about ten times faster.
+const TO_THE_GPU: &str =
+    "queue ! videoconvert n-threads=0 ! video/x-raw(memory:DMABuf);video/x-raw,format=NV12";
 
 /// The element each video frame passes on its way to the encoder.
 pub const FRAMES: &str = "frames";
@@ -93,14 +101,15 @@ impl Encoder {
     /// The pipeline from a source's raw frames to encoded ones.
     fn video(self) -> String {
         match self {
-            // The frames come in system memory: `always-copy` copies a
-            // buffer, which a dmabuf cannot be. Constant QP: the default,
-            // CBR, picks 1/16 of the raw rate and AMD pads every frame up
-            // to it, over 300 Mbit/s near 4K, which players stall on.
+            // Constant QP: the default, CBR, picks 1/16 of the raw rate and
+            // AMD pads every frame up to it, over 300 Mbit/s near 4K, which
+            // players stall on. A golden-frame group of one: the default
+            // holds 32 frames, and the capture stalls ~300 ms while they
+            // are coded.
             Encoder::Gpu(gpu) => format!(
-                "video/x-raw ! queue ! vapostproc ! \
+                "{TO_THE_GPU} ! queue ! vapostproc ! \
                  video/x-raw(memory:VAMemory),format=NV12 ! queue ! \
-                 {} rate-control=cqp key-int-max=240 ! {}",
+                 {} rate-control=cqp key-int-max=240 gf-group-size=1 ! {}",
                 gpu.element(),
                 gpu.parser(),
             ),
@@ -153,6 +162,8 @@ fn quoted(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gstreamer as gst;
+    use gstreamer::prelude::*;
 
     #[test]
     fn the_gpus_av1_encoder_comes_first() {
@@ -177,12 +188,86 @@ mod tests {
             Path::new("/tmp/a.webm"),
         );
 
-        assert!(described.contains(
-            "video/x-raw ! queue ! vapostproc ! video/x-raw(memory:VAMemory),format=NV12"
-        ));
+        assert!(described.contains(&format!(
+            "{TO_THE_GPU} ! queue ! vapostproc ! video/x-raw(memory:VAMemory),format=NV12"
+        )));
         assert!(described.contains("! vaav1enc rate-control=cqp "));
         assert!(described.contains("! av1parse ! queue ! mux."));
         assert!(!described.contains("vp8enc"));
+    }
+
+    #[test]
+    fn the_gpu_codes_each_frame_as_it_comes() {
+        let sources = Sources::pipewire(42, None);
+        let described = description(
+            &sources,
+            Encoder::Gpu(GpuEncoder::Vp9LowPower),
+            Path::new("/tmp/a.webm"),
+        );
+
+        assert!(
+            described.contains("! vavp9lpenc rate-control=cqp key-int-max=240 gf-group-size=1 ")
+        );
+    }
+
+    #[test]
+    fn a_cast_lends_its_frames_rather_than_copy_them() {
+        assert_eq!(
+            Sources::pipewire(42, None).video,
+            "pipewiresrc path=42 do-timestamp=true"
+        );
+    }
+
+    #[test]
+    fn a_dmabuf_reaches_the_gpu_as_it_is() {
+        gst::init().expect("GStreamer starts");
+        let chain = gst::parse::bin_from_description(&format!("{TO_THE_GPU} ! fakesink"), true)
+            .expect("the chain parses");
+        let input = chain.static_pad("sink").expect("the chain takes frames");
+        let dmabuf = "video/x-raw(memory:DMABuf),format=DMA_DRM,\
+                      drm-format=XR24:0x0100000000000009,width=64,height=48,framerate=60/1";
+
+        assert!(input.query_accept_caps(&dmabuf.parse().expect("the caps parse")));
+    }
+
+    #[test]
+    fn a_frame_in_system_memory_reaches_the_gpu_as_nv12() {
+        gst::init().expect("GStreamer starts");
+        let pipeline = gst::parse::launch(&format!(
+            "videotestsrc num-buffers=1 ! video/x-raw,format=BGRx,width=64,height=48 ! \
+             {TO_THE_GPU} ! fakesink name=gpu"
+        ))
+        .expect("the chain parses")
+        .downcast::<gst::Pipeline>()
+        .expect("a launched description is a pipeline");
+        pipeline
+            .set_state(gst::State::Playing)
+            .expect("the chain plays");
+        let ended = pipeline
+            .bus()
+            .expect("a pipeline has a bus")
+            .timed_pop_filtered(
+                gst::ClockTime::from_seconds(10),
+                &[gst::MessageType::Eos, gst::MessageType::Error],
+            )
+            .expect("the frame passes within 10 s");
+        let caps = pipeline
+            .by_name("gpu")
+            .and_then(|sink| sink.static_pad("sink"))
+            .and_then(|pad| pad.current_caps());
+        pipeline
+            .set_state(gst::State::Null)
+            .expect("the chain stops");
+
+        assert!(matches!(ended.view(), gst::MessageView::Eos(_)));
+        let caps = caps.expect("the frame reached the GPU's side");
+        assert_eq!(
+            caps.structure(0).and_then(|s| s.get::<&str>("format").ok()),
+            Some("NV12")
+        );
+        assert!(caps
+            .features(0)
+            .is_some_and(|features| features.contains("memory:SystemMemory")));
     }
 
     #[test]
