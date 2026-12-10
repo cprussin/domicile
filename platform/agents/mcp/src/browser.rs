@@ -1186,7 +1186,8 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
                 Err(why) => return Ok(Err(why)),
             };
             let named = string(arguments, "key").ok().flatten();
-            let Some((key, code, vk, text)) = named.as_deref().and_then(|named| keyed(named, modifiers))
+            let Some((key, code, vk, text)) =
+                named.as_deref().and_then(|named| keyed(named, modifiers))
             else {
                 return Ok(Err(format!(
                     "browser_key takes a letter, a digit or one of {}",
@@ -1212,7 +1213,8 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
                 }
             }
             sent!(page, "Input.dispatchKeyEvent", with_modifiers(down, modifiers));
-            let up = json!({"type": "keyUp", "key": key, "code": code, "windowsVirtualKeyCode": vk});
+            let up =
+                json!({"type": "keyUp", "key": key, "code": code, "windowsVirtualKeyCode": vk});
             sent!(page, "Input.dispatchKeyEvent", with_modifiers(up, modifiers));
             for &(bit, modifier, modifier_code, modifier_vk) in MODIFIER_KEYS.iter().rev() {
                 if modifiers & bit != 0 {

@@ -1731,7 +1731,9 @@ fn browser_key_types_a_letter_or_a_digit_with_no_modifiers() {
     );
     let downs: Vec<&Value> = ran
         .iter()
-        .filter(|(method, params)| method == "Input.dispatchKeyEvent" && params["type"] == "keyDown")
+        .filter(|(method, params)| {
+            method == "Input.dispatchKeyEvent" && params["type"] == "keyDown"
+        })
         .map(|(_, params)| params)
         .collect();
     // A letter is named in either case and is lower case without Shift.
