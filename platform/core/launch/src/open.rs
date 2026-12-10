@@ -6,6 +6,8 @@
 //! `domicile_xdg::shared_mime_info`), then an entry that declares one of
 //! them. See `domicile_xdg::mime_apps::default_handler`. A file nothing opens
 //! by its type that reads as text, such as a PEM key, opens as `text/plain`.
+//! `domicile://settings/<page>` and `domicile://history/` run Domicile's own
+//! apps; see `docs/architecture/APP-MODULES.md`.
 
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt as _;
@@ -18,6 +20,10 @@ pub use domicile_xdg::opening::{Places, DESKTOP};
 
 use crate::address::{has_scheme, url_for};
 
+/// Domicile's own apps that have an address, `domicile://<name>/`, by their
+/// directory under `app-modules`.
+const OWN_APPS: [&str; 2] = ["history", "settings"];
+
 /// What opening a target does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Opening {
@@ -25,6 +31,18 @@ pub enum Opening {
     Browse(String),
     /// Run this argv: `domicile open` has the desktop's compositor start it.
     Run(Vec<String>),
+    /// Run Domicile's own app on its page, as `domicile-settings <page>` does.
+    OwnApp(OwnApp),
+}
+
+/// One of Domicile's own apps, named by its address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnApp {
+    /// Its directory under `app-modules`: `settings` or `history`.
+    pub name: &'static str,
+    /// The page the address names, `privacy` in `domicile://settings/privacy`,
+    /// which the app opens on as its `#<page>`.
+    pub page: Option<String>,
 }
 
 /// Why a target cannot be opened.
@@ -66,11 +84,14 @@ pub enum AppOpening {
     },
     /// Open this address in an app window.
     Address(String),
+    /// Run Domicile's own app on its page.
+    OwnApp(OwnApp),
 }
 
 /// What opening `target`, relative to `here`, as an app does.
 ///
-/// - An address opens in an app window.
+/// - An address opens in an app window, except Domicile's own, which runs its
+///   app ([`own_app`]).
 /// - An existing file runs as an app module, unless it is a web page
 ///   (`.html`, `.htm`), which opens in an app window as other addresses do.
 ///   So does a folder.
@@ -80,7 +101,10 @@ pub enum AppOpening {
 ///   `settings.js#privacy` can open on a page of the app.
 pub fn app_opening(target: &str, here: &Path) -> Result<AppOpening, OpenError> {
     if has_scheme(target) {
-        return Ok(AppOpening::Address(target.to_string()));
+        return Ok(own_app(target).map_or_else(
+            || AppOpening::Address(target.to_string()),
+            AppOpening::OwnApp,
+        ));
     }
     let path = here.join(target);
     let found = match std::fs::metadata(&path) {
@@ -126,34 +150,66 @@ fn is_module(path: &Path) -> bool {
 ///
 /// - `http:` and `https:` addresses browse.
 /// - A `file:` address, or a path that is no address, opens as a file.
+/// - Domicile's own addresses run its app ([`own_app`]).
 /// - Any other address opens with its scheme's handler,
 ///   `x-scheme-handler/<scheme>`.
 pub fn opening(target: &str, here: &Path, places: &Places) -> Result<Opening, OpenError> {
     Ok(match resolved(target, here, places)? {
         Resolved::Browse(url) => Opening::Browse(url),
         Resolved::Run { argv, .. } => Opening::Run(argv),
+        Resolved::OwnApp(app) => Opening::OwnApp(app),
     })
 }
 
 /// The desktop file id of the application [`opening`] runs for `target`, or
-/// `None` for a web address, which browses. The launcher's "Open with" lists
-/// it first, so it agrees with what Enter opens.
+/// `None` for a web address, which browses, or Domicile's own, which runs its
+/// app. The launcher's "Open with" lists it first, so it agrees with what
+/// Enter opens.
 pub fn opener(target: &str, here: &Path, places: &Places) -> Result<Option<String>, OpenError> {
     Ok(match resolved(target, here, places)? {
-        Resolved::Browse(_) => None,
+        Resolved::Browse(_) | Resolved::OwnApp(_) => None,
         Resolved::Run { id, .. } => Some(id),
     })
 }
 
 /// Whether a shell page may claim `target`, an address whose scheme is
-/// neither a web address's nor `file`. `domicile open` hands such a link to
-/// the page that claims its scheme, if one does, before picking an
-/// application. See `domicile_protocol::SystemRequest::ClaimLinks`.
+/// neither a web address's, nor `file`, nor `domicile`, which is Domicile's
+/// own. `domicile open` hands such a link to the page that claims its scheme,
+/// if one does, before picking an application. See
+/// `domicile_protocol::SystemRequest::ClaimLinks`.
 pub fn claimable(target: &str) -> bool {
     !matches!(
         scheme_of(target).as_deref(),
-        None | Some("http" | "https" | "file")
+        None | Some("http" | "https" | "file" | "domicile")
     )
+}
+
+/// The own app `target` is the address of, `domicile://<name>/<page>`, or
+/// `None` for any other target.
+///
+/// The scheme and name are not case-sensitive, and a query and fragment are
+/// dropped. Only the names in `OWN_APPS` have an address, so no address runs
+/// a directory Domicile did not install.
+pub fn own_app(target: &str) -> Option<OwnApp> {
+    // `scheme_of` read `domicile`, so the first bytes are `domicile:`.
+    (scheme_of(target).as_deref() == Some("domicile"))
+        .then(|| &target["domicile:".len()..])
+        .and_then(|rest| rest.strip_prefix("//"))
+        .and_then(named_app)
+}
+
+/// The own app `rest`, an address after its `domicile://`, names.
+fn named_app(rest: &str) -> Option<OwnApp> {
+    let rest = rest.find(['?', '#']).map_or(rest, |at| &rest[..at]);
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let page = path.trim_end_matches('/');
+    OWN_APPS
+        .into_iter()
+        .find(|name| host.eq_ignore_ascii_case(name))
+        .map(|name| OwnApp {
+            name,
+            page: (!page.is_empty()).then(|| page.to_string()),
+        })
 }
 
 /// `target`'s scheme, lowercase, or `None` when it is no address.
@@ -168,17 +224,21 @@ fn scheme_of(target: &str) -> Option<String> {
 enum Resolved {
     Browse(String),
     Run { id: String, argv: Vec<String> },
+    OwnApp(OwnApp),
 }
 
 fn resolved(target: &str, here: &Path, places: &Places) -> Result<Resolved, OpenError> {
     match scheme_of(target).as_deref() {
         Some("http" | "https") => Ok(Resolved::Browse(target.to_string())),
         Some("file") => file_opening(target, &here.join(file_path(target)), places),
-        Some(scheme) => {
-            let mime = format!("x-scheme-handler/{scheme}");
-            let handler = handler(&[&mime], places).map_err(|why| named(target, why))?;
-            run(target, &handler, handler.command(target))
-        }
+        Some(scheme) => match own_app(target) {
+            Some(app) => Ok(Resolved::OwnApp(app)),
+            None => {
+                let mime = format!("x-scheme-handler/{scheme}");
+                let handler = handler(&[&mime], places).map_err(|why| named(target, why))?;
+                run(target, &handler, handler.command(target))
+            }
+        },
         None => file_opening(target, &here.join(target), places),
     }
 }

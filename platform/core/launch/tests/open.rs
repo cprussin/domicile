@@ -4,7 +4,8 @@ use std::fs;
 use std::path::Path;
 
 use domicile_launch::open::{
-    app_opening, claimable, opener, opening, AppOpening, OpenError, Opening, Places,
+    app_opening, claimable, opener, opening, own_app, AppOpening, OpenError, Opening, OwnApp,
+    Places,
 };
 
 /// A directory holding `files`, as relative paths and text.
@@ -512,7 +513,7 @@ fn without_a_terminal_a_terminal_application_opens_nothing() {
 }
 
 #[test]
-fn a_shell_may_claim_a_link_but_not_a_web_address_or_a_file() {
+fn a_shell_may_claim_a_link_but_not_a_web_address_a_file_or_domiciles_own() {
     assert!(claimable("mailto:a@example.com"));
     assert!(claimable("MAILTO:a@example.com"));
     assert!(claimable("zoommtg://zoom.us/join"));
@@ -520,4 +521,89 @@ fn a_shell_may_claim_a_link_but_not_a_web_address_or_a_file() {
     assert!(!claimable("HTTP://example.com/"));
     assert!(!claimable("file:///etc/hosts"));
     assert!(!claimable("notes.md"));
+    assert!(!claimable("domicile://settings/privacy"));
+    assert!(!claimable("DOMICILE://shell/"));
+}
+
+mod own_apps {
+    use super::*;
+
+    #[test]
+    fn settings_and_history_have_addresses() {
+        assert_eq!(
+            own_app("domicile://settings/privacy"),
+            Some(OwnApp {
+                name: "settings",
+                page: Some("privacy".into())
+            })
+        );
+        assert_eq!(
+            own_app("domicile://settings"),
+            Some(OwnApp {
+                name: "settings",
+                page: None
+            })
+        );
+        assert_eq!(
+            own_app("domicile://settings/"),
+            Some(OwnApp {
+                name: "settings",
+                page: None
+            })
+        );
+        assert_eq!(
+            own_app("domicile://history/"),
+            Some(OwnApp {
+                name: "history",
+                page: None
+            })
+        );
+        // An address's scheme and host are not case-sensitive.
+        assert_eq!(
+            own_app("DOMICILE://Settings/site-data/"),
+            Some(OwnApp {
+                name: "settings",
+                page: Some("site-data".into())
+            })
+        );
+        // A query or fragment is no part of the page.
+        assert_eq!(
+            own_app("domicile://settings/privacy?x=1#y"),
+            Some(OwnApp {
+                name: "settings",
+                page: Some("privacy".into())
+            })
+        );
+    }
+
+    #[test]
+    fn no_other_address_names_an_own_app() {
+        assert_eq!(own_app("domicile://shell/"), None);
+        assert_eq!(own_app("domicile://home/Notes/a.png"), None);
+        assert_eq!(own_app("domicile://app-3f34b27d8967e876d882c16c62df92be/"), None);
+        assert_eq!(own_app("domicile:settings"), None);
+        assert_eq!(own_app("domicile://settings:80/"), None);
+        assert_eq!(own_app("https://settings/privacy"), None);
+        assert_eq!(own_app("settings"), None);
+    }
+
+    #[test]
+    fn opening_an_own_app_runs_it_and_names_no_opener() {
+        let desk = desk();
+        let places = places(desk.path(), "");
+        let privacy = OwnApp {
+            name: "settings",
+            page: Some("privacy".into()),
+        };
+
+        assert_eq!(
+            opening("domicile://settings/privacy", Path::new("/"), &places),
+            Ok(Opening::OwnApp(privacy.clone()))
+        );
+        assert_eq!(opener("domicile://history", Path::new("/"), &places), Ok(None));
+        assert_eq!(
+            app_opening("domicile://settings/privacy", Path::new("/")),
+            Ok(AppOpening::OwnApp(privacy))
+        );
+    }
 }
