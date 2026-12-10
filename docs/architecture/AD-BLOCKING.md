@@ -26,8 +26,10 @@ does; the engine has neither limit.
   engine reports for the page and the selector the best of
   `domicile.browser.elementAt`'s for the element under the click. It is a
   [temporary change](../SETTINGS.md#temporary-changes) of the list, so it
-  holds until the desktop restarts or Settings › Privacy resets it, and a
-  page gets it from its next load. It refuses the whole page and an element
+  holds until the desktop restarts or Settings › Privacy resets it. A page
+  gets it from its next load, so the window reloads the page once the change
+  is set, and offers **Undo hide** in its address bar while that page shows,
+  which takes the rule back out of the change and reloads again. It refuses the whole page and an element
   whose best selector is its `:nth-of-type` path, which names a place that
   other pages of the site fill with something else.
 - **`browser.cookie_banner_lists`**: the lists cookie banners are hidden
@@ -464,6 +466,7 @@ the screen's size.
 - [ ] farbling in workers, WebGL, fonts and the screen
 - [x] manganese's "Hide on this site", a rule of the user's own for the
       element under a right click, as a temporary change
+- [x] the page reloaded once the rule is set, and Undo right after a hide
 - [ ] that rule written into the config file, and Settings › Privacy listing
       the user's rules to remove one
 - [ ] a choice of how broad the selector is, with how many elements it hides

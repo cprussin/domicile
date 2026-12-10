@@ -20,6 +20,7 @@ import { AnimatedReloadIcon } from "@domicile-desktop/sdk-component-library/Anim
 import type { Suggestion } from "@domicile-desktop/sdk-component-library/Autocomplete";
 import { Autocomplete } from "@domicile-desktop/sdk-component-library/Autocomplete";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
+import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react/dist/ssr/ArrowCounterClockwise";
 import { ClockCounterClockwiseIcon } from "@phosphor-icons/react/dist/ssr/ClockCounterClockwise";
 import { DetectiveIcon } from "@phosphor-icons/react/dist/ssr/Detective";
 import { GlobeSimpleIcon } from "@phosphor-icons/react/dist/ssr/GlobeSimple";
@@ -112,6 +113,11 @@ type Props = {
     setting: WebViewPermissionSetting,
   ) => void;
   onStop: () => void;
+  /**
+   * Takes back the element just hidden on the page's site, for its Undo
+   * button; none when nothing was, which shows none.
+   */
+  onUndoHide?: (() => void) | undefined;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onZoomReset: () => void;
@@ -163,6 +169,7 @@ export const AddressBar = ({
   onSetSitePermission,
   onShowAllHistory,
   onStop,
+  onUndoHide,
   onZoomIn,
   onZoomOut,
   onZoomReset,
@@ -278,6 +285,16 @@ export const AddressBar = ({
         suffixButtons={
           privacy === undefined ? undefined : (
             <>
+              {onUndoHide !== undefined && (
+                <Button
+                  beforeIcon={<ArrowCounterClockwiseIcon size={14} />}
+                  onClick={onUndoHide}
+                  size="sm"
+                  variant="ghost"
+                >
+                  Undo hide
+                </Button>
+              )}
               {privacy.blockedPopups.length > 0 && (
                 <BlockedPopups
                   onAllowSite={() => {

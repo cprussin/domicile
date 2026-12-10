@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { ConfigOverride } from "@domicile-desktop/sdk/desktop/config";
-import { hideOnSite, hideRuleFor } from "./hide-rule";
+import { hideOnSite, hideRuleFor, unhideOnSite } from "./hide-rule";
 
 const banner = {
   selectors: ["#banner", ":root > body > div:nth-of-type(2)"],
@@ -120,5 +120,28 @@ describe("hideOnSite", () => {
       "@@||example.org/ads.js",
       "example.test###banner",
     ]);
+  });
+});
+
+describe("unhideOnSite", () => {
+  it("takes the rule a hide added back out", async () => {
+    const config = configOver(["||ads.example^"]);
+    await hideOnSite(config, "example.test###banner");
+    await unhideOnSite(config, "example.test###banner");
+    expect(config.rules()).toEqual(["||ads.example^"]);
+  });
+
+  it("keeps the rules an earlier change added", async () => {
+    const config = configOver([]);
+    await config.setOverride(["browser", "block_rules"], ["a.test##.promo"]);
+    await hideOnSite(config, "example.test###banner");
+    await unhideOnSite(config, "example.test###banner");
+    expect(config.rules()).toEqual(["a.test##.promo"]);
+  });
+
+  it("leaves the list alone once no change holds the rule", async () => {
+    const config = configOver(["||ads.example^"]);
+    await unhideOnSite(config, "example.test###banner");
+    expect(config.sets).toEqual([]);
   });
 });

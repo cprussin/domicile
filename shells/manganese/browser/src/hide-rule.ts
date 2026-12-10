@@ -83,6 +83,26 @@ export const hideOnSite = async (
 };
 
 /**
+ * Takes `rule` back out of the change to the config's `browser.block_rules`,
+ * for Undo right after {@link hideOnSite}. Leaves the list alone when no
+ * change holds the rule any more: the desktop restarted, the config file
+ * changed the list, or Settings reset the page.
+ */
+export const unhideOnSite = async (
+  config: Pick<ConfigNamespace, "overrides" | "setOverride">,
+  rule: string,
+): Promise<void> => {
+  const change = overrideAt(await config.overrides(), BLOCK_RULES);
+  const rules = change === undefined ? [] : rulesSchema.parse(change.value);
+  if (rules.includes(rule)) {
+    await config.setOverride(
+      BLOCK_RULES,
+      rules.filter((kept) => kept !== rule),
+    );
+  }
+};
+
+/**
  * Lays `rule` over the file's own rules, which `answered`, the answer to a
  * change of the list to `rule` alone, says. No change in it means the file
  * lists `rule` alone, and a file that lists none has the list already.

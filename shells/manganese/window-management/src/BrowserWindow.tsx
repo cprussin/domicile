@@ -13,6 +13,7 @@ import { FindBar } from "@domicile-desktop/manganese-browser/FindBar";
 import {
   hideOnSite,
   hideRuleFor,
+  unhideOnSite,
 } from "@domicile-desktop/manganese-browser/hide-rule";
 import { LinkTarget } from "@domicile-desktop/manganese-browser/LinkTarget";
 import { mediaDeviceChoiceFor } from "@domicile-desktop/manganese-browser/media-devices";
@@ -346,6 +347,11 @@ export const BrowserWindow = ({
   // The address an app window opened at, whose origin is the app's. Kept from
   // mount because `url` follows the page.
   const [start] = useState(url);
+  // The rule "Hide on this site" just added, and the address of the page it
+  // hid on, for the address bar's Undo while that page shows.
+  const [hidden, setHidden] = useState<
+    { rule: string; url: string } | undefined
+  >(undefined);
   // The page's actual URL and connection security, including navigations
   // the shell did not start (links, redirects, form posts).
   const shown = useShownPage(view);
@@ -798,22 +804,45 @@ export const BrowserWindow = ({
     }
   };
 
-  // Hides the element under a right click on the page's site from its next
-  // load, with a rule of the user's own. The host comes from the address the
-  // engine reports for the view, its visible entry's, which can be a pending
-  // navigation's rather than the shown page's; only the selector comes from
-  // the page. The point is the menu's, which `elementAt` takes as is.
+  // Hides the element under a right click on the page's site with a rule of
+  // the user's own, then reloads the page: the engine sends a site's cosmetic
+  // rules before a page commits, so the page shown gets the new rule only
+  // from its next load. The host comes from the address the engine reports
+  // for the view, its visible entry's, which can be a pending navigation's
+  // rather than the shown page's; only the selector comes from the page. The
+  // point is the menu's, which `elementAt` takes as is.
   const hideAt = ({ x, y }: { x: number; y: number }): void => {
+    const address = shown.url;
     domicile.browser
       .elementAt(window, x, y)
-      .then((element) =>
-        hideOnSite(domicile.config, hideRuleFor(shown.url, element)),
-      )
+      .then(async (element) => {
+        const rule = hideRuleFor(address, element);
+        await hideOnSite(domicile.config, rule);
+        setHidden({ rule, url: address });
+        withView((loaded) => {
+          loaded.reload();
+        });
+      })
       .catch((error: unknown) => {
         // The page left before it answered, the element was the whole page
         // or only its place, or the compositor refused the rule. The menu
         // has closed, so nothing else can show it.
         log.error("Couldn't hide the element on this site", error);
+      });
+  };
+
+  // Takes back the rule the last hide added, and reloads the page so it
+  // shows the element again.
+  const undoHide = (rule: string): void => {
+    setHidden(undefined);
+    unhideOnSite(domicile.config, rule)
+      .then(() => {
+        withView((loaded) => {
+          loaded.reload();
+        });
+      })
+      .catch((error: unknown) => {
+        log.error("Couldn't undo the hide on this site", error);
       });
   };
 
@@ -995,6 +1024,13 @@ export const BrowserWindow = ({
             onStop={drive((loaded) => {
               loaded.stop();
             })}
+            onUndoHide={
+              hidden !== undefined && hidden.url === shown.url
+                ? () => {
+                    undoHide(hidden.rule);
+                  }
+                : undefined
+            }
             onZoomIn={() => {
               run(BrowserCommand.ZoomIn);
             }}

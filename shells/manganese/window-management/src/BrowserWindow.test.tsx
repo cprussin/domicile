@@ -2915,8 +2915,10 @@ describe("BrowserWindow", () => {
         sets: [ConfigPath, unknown][];
       };
 
-      const renderHiding = (asked: Asked, set: () => void) =>
-        render(
+      const renderHiding = (asked: Asked, set: () => void) => {
+        // The last list set, which `overrides` then answers as the change.
+        let change: unknown;
+        return render(
           <BrowserWindow
             behindPanel={false}
             clickThrough={false}
@@ -2941,9 +2943,21 @@ describe("BrowserWindow", () => {
               },
               config: {
                 ...silentDomicile.config,
-                overrides: () => Promise.resolve([]),
+                overrides: () =>
+                  Promise.resolve(
+                    change === undefined
+                      ? []
+                      : [
+                          {
+                            path: ["browser", "block_rules"],
+                            value: change,
+                            written: null,
+                          },
+                        ],
+                  ),
                 setOverride: (path, value) => {
                   asked.sets.push([path, value]);
+                  change = value;
                   set();
                   return Promise.resolve([]);
                 },
@@ -2967,6 +2981,7 @@ describe("BrowserWindow", () => {
             window="1"
           />,
         );
+      };
 
       /** Makes `element` report its site's ad blocking as `mode`. */
       const blocks = (element: HTMLWebViewElement, mode: string): void => {
@@ -3030,6 +3045,54 @@ describe("BrowserWindow", () => {
           elementsAt: [["1", 300, 140]],
           sets: [[["browser", "block_rules"], ["example.com##.ad-slot"]]],
         });
+      });
+
+      it("reloads the page once the rule is set, and offers Undo", async () => {
+        const reloaded = Promise.withResolvers<void>();
+        const { container } = renderHiding(nothingAsked(), () => undefined);
+        shows(view(container), "https://example.com/news", "secure");
+        blocks(view(container), "standard");
+        view(container).reload = () => {
+          reloaded.resolve();
+        };
+        asksForAMenu(view(container), { x: 300, y: 140 });
+
+        await userEvent.click(
+          await screen.findByRole("menuitem", { name: "Hide on this site" }),
+        );
+        await reloaded.promise;
+
+        expect(
+          await screen.findByRole("button", { name: "Undo hide" }),
+        ).toBeTruthy();
+      });
+
+      it("takes the rule back out on Undo, and reloads again", async () => {
+        const asked = nothingAsked();
+        const reloads: string[] = [];
+        const { container } = renderHiding(asked, () => undefined);
+        shows(view(container), "https://example.com/news", "secure");
+        blocks(view(container), "standard");
+        view(container).reload = () => {
+          reloads.push("reload");
+        };
+        asksForAMenu(view(container), { x: 300, y: 140 });
+        await userEvent.click(
+          await screen.findByRole("menuitem", { name: "Hide on this site" }),
+        );
+
+        await userEvent.click(
+          await screen.findByRole("button", { name: "Undo hide" }),
+        );
+
+        await waitFor(() => {
+          expect(reloads).toStrictEqual(["reload", "reload"]);
+        });
+        expect(asked.sets).toStrictEqual([
+          [["browser", "block_rules"], ["example.com##.ad-slot"]],
+          [["browser", "block_rules"], []],
+        ]);
+        expect(screen.queryByRole("button", { name: "Undo hide" })).toBeNull();
       });
     });
   });
