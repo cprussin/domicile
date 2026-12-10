@@ -130,8 +130,8 @@ editor side by side. The log prints the resulting `get-tree`.
   client, and they show the workspace's display name and the account's,
   which aren't secret. What is masked in the log and `content` is its
   subdomain (`BENCH_SLACK_WORKSPACE`), which with a stolen cookie would
-  say where to use it, every sign-in link and token, and any email address
-  a page logs; names in titles
+  say where to use it, every sign-in link and token, any email address
+  a page logs, and every address's query; names in titles
   are masked too, by the same rule, as nothing needs them there. Under virgl QEMU's
   `screendump` would read a surface the run's QEMU no longer fills (see
   "On a GPU"). GNOME runs an extension that turns on
@@ -733,8 +733,10 @@ still differs, and which way it leans:
   where the desktop that came out ahead had a page more than 2% smaller
   than the other's in that workload (less for it to draw; each app's
   median area over the runs) and the gap is no bigger than that explains:
-  its median, scaled by the two pages' area ratio (the app whose page is
-  smallest against the other's), would no longer be ahead. The cell is
+  its median, scaled by the two desktops' area ratio, would no longer be
+  ahead. The ratio is the browser page's alone for frame rate and late
+  frames, which are read on it, and all the apps' pages summed for the
+  measures of the whole desktop (GPU busy and memory, QEMU's CPU). The cell is
   marked ≈†. A gap bigger than the page explains is still called, as is
   one where the desktop with the smaller page came out behind, and only measures of drawing, which grow with the area drawn (QEMU's host CPU, held to it as virgl's translation of what is drawn runs there, though it holds the guest's own CPU too, which makes the rule stricter there than it need be;
   GPU memory and busy, frame rate and late frames), are held to it: the
@@ -879,7 +881,9 @@ job, that some desktops would get and others not). A service starting or stoppin
 isn't held against a night by itself (its use is in those that came and
 went). A pool's scrub, resilver or trim works in kernel threads, in no
 service, so each run also asks `zpool status` at each end of each stretch,
-and a night where one was under way isn't published either. Only the
+and a night where one was under way isn't published either (the run
+records only which kind: a trim's line names the disk by its serial
+number). Only the
 runners' use of the card is named. The rest of the card's busy shares,
 on its shader cores and on its video engines, are held like the always-on
 services: a stretch where either went more than 5 percentage points past

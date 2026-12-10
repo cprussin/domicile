@@ -192,6 +192,8 @@ def masked(text):
     any Slack token (`xoxc-…`, `xoxd-…`) or email address a page logged; and Slack's team,
     user and channel IDs, which name the workspace too."""
     text = re.sub(r"app\.slack\.com/client/[^\s\"':]*", "app.slack.com/client/…", text)
+    # Any address's query, which may carry what a page sent.
+    text = re.sub(r"(https?://[^\s?\"']*)\?[^\s\"']*", r"\1?…", text)
     # The sign-in link whole: `slack://<team ID>/magic-login/<token>`.
     text = re.sub(r"slack://[^\s\"']*", "slack://masked", text)
     text = re.sub(r" - [^\"\n]*? - Slack", " - … - Slack", text)
@@ -576,11 +578,17 @@ def host_load():
     status = subprocess.run(
         ["/run/current-system/sw/bin/zpool", "status", "-t"], capture_output=True, text=True, check=True
     ).stdout
+    # Only which kind, never the line: a trim's line starts with the disk's
+    # name, its model and serial number.
     zfs_busy = sorted(
         {
-            line.strip()
-            for line in status.splitlines()
-            if re.search(r"(scrub|resilver) in progress|% trimmed, started at|\(trimming\)", line)
+            kind
+            for kind, pattern in (
+                ("scrub", r"scrub in progress"),
+                ("resilver", r"resilver in progress"),
+                ("trim", r"% trimmed, started at|\(trimming\)"),
+            )
+            if re.search(pattern, status)
         }
     )
     # Every counter below in one tight pass, nothing slow between them: a

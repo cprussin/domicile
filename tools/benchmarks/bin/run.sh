@@ -39,7 +39,8 @@ trap 'rm -rf "$links" "$machines"' EXIT
 # A log with the sign-in link (and its team ID), a Slack client address's
 # team and channel IDs, the Slack workspace's name (its subdomain,
 # made of letters, digits and dashes) and the display name in a Slack
-# window's title ("<channel> - <name> - Slack") masked, any email address,
+# window's title ("<channel> - <name> - Slack") masked, any address's query,
+# any email address,
 # and anything shaped
 # like a Slack team, user or channel ID (a capital and 8 or more capitals or
 # digits: an all-capitals word too, which costs only readability), and the
@@ -52,6 +53,7 @@ mask() {
   sed -E -e 's,slack://[^ "'"'"']*,slack://masked,g' \
     -e 's,magic-login/[^ "]*,magic-login/…,g' \
     -e 's,app\.slack\.com/client/[^ "'"'"':]*,app.slack.com/client/…,g' \
+    -e 's,(https?://[^ ?"'"'"']*)\?[^ "'"'"']*,\1?…,g' \
     -e 's, - [^"\n]* - Slack, - … - Slack,g' \
     -e "s/xox[a-z]-[^[:space:]\"']+/xox…/g" \
     -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/email…/g' \

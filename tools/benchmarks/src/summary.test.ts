@@ -432,6 +432,42 @@ describe("against Domicile", () => {
     expect(table).toContain("the smaller page may explain the gap (≈†)");
   });
 
+  test("holds frame rate to the browser's page alone", () => {
+    // Slack's page 10% smaller, the browser's the same: a smaller Slack
+    // page explains nothing about the browser page's frame rate.
+    const framed = (desktop: string, rate: number, slack: number) =>
+      runs(desktop, [4096, 4096, 4096, 4096, 4096]).map((r) => ({
+        ...r,
+        measures: { frameRate: rate },
+        viewports: {
+          browser: [1000, 1000] as [number, number],
+          slack: [slack, 1000] as [number, number],
+        },
+      }));
+    const table = markdown(
+      summarize([...framed("domicile", 66, 900), ...framed("gnome", 60, 1000)]),
+    );
+    expect(table).toContain("| gnome | 60 /s (60–60) ≠ |");
+  });
+
+  test("holds whole-desktop GPU busy to every page summed", () => {
+    // Slack's page 10% smaller, the browser's the same: 5% less drawn in
+    // all, which 10% against 12% is more than (10.5% scaled).
+    const both = (desktop: string, busy: number, slack: number) =>
+      runs(desktop, [4096, 4096, 4096, 4096, 4096]).map((r) => ({
+        ...r,
+        measures: { gpuBusyPercent: busy },
+        viewports: {
+          browser: [1000, 1000] as [number, number],
+          slack: [slack, 1000] as [number, number],
+        },
+      }));
+    const table = markdown(
+      summarize([...both("domicile", 10, 900), ...both("gnome", 12, 1000)]),
+    );
+    expect(table).toContain("| gnome | 12% (12–12) ≠ |");
+  });
+
   test("calls a gap bigger than the smaller page explains", () => {
     const table = markdown(
       summarize([

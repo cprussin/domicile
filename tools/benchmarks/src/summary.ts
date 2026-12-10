@@ -253,8 +253,10 @@ const MEASURES: Readonly<
   Record<
     string,
     {
-      /** Grows with the area drawn, so a smaller page explains a gap. */
-      areaScaled?: true;
+      /** Grows with the area drawn, so a smaller page explains a gap:
+       * `true` for all the apps' pages together, an app's name for that
+       * app's page alone. */
+      areaScaled?: true | string;
       /** Leans toward Domicile by design: tallied apart. */
       byDesign?: true;
       /** Drawing on the card, which virgl leans toward Domicile: tallied
@@ -287,7 +289,8 @@ const MEASURES: Readonly<
     unit: " s",
   },
   frameRate: {
-    areaScaled: true,
+    // Measured on the browser's page alone.
+    areaScaled: "browser",
     higherIsBetter: true,
     note: `How often the page's requestAnimationFrame callback ran, not frames shown on screen. Read it against each desktop's refresh rate, under What each ran on. ${VIRGL_LEAN}`,
     title:
@@ -322,7 +325,8 @@ const MEASURES: Readonly<
     unit: "",
   },
   longFrames: {
-    areaScaled: true,
+    // Measured on the browser's page alone.
+    areaScaled: "browser",
     note: `A callback 1.5 or more of the output's refresh periods after the last, so at least one refresh went by without one: a page held to every other refresh is late on every frame. ${VIRGL_LEAN}`,
     title:
       "Frame cadence: late animation frame callbacks of an animated page (per 10 s)",
@@ -1164,8 +1168,9 @@ const roundingStep = (a: Spread, b: Spread): number =>
   10 **
   -Math.max(
     0,
-    ...[a.min, a.max, a.median, b.min, b.max, b.median].map(
+    ...[a.min, a.max, b.min, b.max].map(
       // At most 6 places: a figure's float noise isn't a finer step.
+      // Not the median: of an even count it's a mean, finer than any run.
       (value) => Math.min(6, (String(value).split(".")[1] ?? "").length),
     ),
   );
@@ -1239,8 +1244,9 @@ const table = (
   higherIsBetter = false,
   apart: Apart = undefined,
   // Whether the measure grows with the area drawn: only then does a
-  // smaller page explain a gap (†).
-  areaScaled = true,
+  // smaller page explain a gap (†). `true` for all the pages together, an
+  // app's name for that app's page alone.
+  areaScaled: boolean | string = true,
 ): string => {
   const desktops = [...new Set(rows.map((row) => row.desktop))];
   let smallerMarked = false;
@@ -1289,10 +1295,10 @@ const table = (
       const [ahead, behind] = domicileAhead ? [domicile, row] : [row, domicile];
       const aheadMedian = domicileAhead ? against.median : spread.median;
       const behindMedian = domicileAhead ? spread.median : against.median;
-      const ratio = areaRatio(ahead, behind);
+      const ratio = areaRatio(ahead, behind, areaScaled);
       const scaled = higherIsBetter ? aheadMedian * ratio : aheadMedian / ratio;
       const smaller =
-        areaScaled &&
+        areaScaled !== false &&
         differs &&
         ratio < 1 - SMALLER_PAGE &&
         (higherIsBetter ? scaled <= behindMedian : scaled >= behindMedian);
@@ -1412,19 +1418,26 @@ const harnessCost = (rows: readonly Row[]): string[] => {
       ];
 };
 
-/** How much smaller a Domicile page may be before a difference is marked. */
+/** How much smaller the page of the desktop that came out ahead may be
+ * before its smaller page may explain a gap (†). */
 const SMALLER_PAGE = 0.02;
 
-/** The smallest of `one`'s pages' median areas as a share of `other`'s,
- * app by app; 1 when no page is smaller. */
-const areaRatio = (one: Row, other: Row): number =>
-  Math.min(
-    1,
-    ...Object.entries(one.areas).flatMap(([app, area]) => {
-      const theirs = new Map(Object.entries(other.areas)).get(app);
-      return theirs === undefined || theirs <= 0 ? [] : [area / theirs];
-    }),
+/** `one`'s median page area as a share of `other`'s, capped at 1: that
+ * app's page alone when `app` names one, otherwise every app's both rows
+ * show, summed (what the whole desktop draws). */
+const areaRatio = (one: Row, other: Row, app: boolean | string): number => {
+  const theirs = new Map(Object.entries(other.areas));
+  const shared = Object.entries(one.areas).filter(
+    ([name]) =>
+      (typeof app !== "string" || name === app) && (theirs.get(name) ?? 0) > 0,
   );
+  const mine = shared.reduce((sum, [, area]) => sum + area, 0);
+  const others = shared.reduce(
+    (sum, [name]) => sum + (theirs.get(name) ?? 0),
+    0,
+  );
+  return others > 0 ? Math.min(1, mine / others) : 1;
+};
 
 /** Each group's biggest programs, a table per desktop and workload. */
 const programTables = (rows: readonly Row[]): string =>
@@ -1871,10 +1884,6 @@ const otherCpu = (load: Load): number =>
   load.otherServicesCpuSeconds +
   load.comeAndGoneCpuSeconds;
 
-/** Each time in a run that crux did other work: a runner on the GPU; a
- * runner, the Nix daemon, any other service but crux's always-on ones
- * (benchmark.py's ALWAYS_ON), or those that came and went, over OTHER_CPU
- * of a core; sessions over USER_CPU; a pool's scrub, resilver or trim. */
 /** The night's usual always-on CPU for a stretch like this one. */
 const usualCpu = (night: Baseline, stretch: string): number | undefined =>
   stretch === "the window" ? night.cpu : night.cpuSteps;
@@ -1888,6 +1897,10 @@ const otherFixed = (stretch: string): number =>
 const userFixed = (stretch: string): number =>
   USER_CPU_SECONDS * (stretch === "the window" ? 1 : STEP_FIXED);
 
+/** Each time in a run that crux did other work: a runner on the GPU; a
+ * runner, the Nix daemon, any other service but crux's always-on ones
+ * (benchmark.py's ALWAYS_ON), or those that came and went, over OTHER_CPU
+ * of a core; sessions over USER_CPU; a pool's scrub, resilver or trim. */
 const otherLoad = (run: Run, night: Baseline): string[] =>
   run.otherLoad
     ? [
@@ -2020,17 +2033,6 @@ const STEAL_LIMIT = 5;
 /** Clock sources a guest reads without leaving the VM (the vDSO's). */
 const FAST_CLOCKSOURCES = new Set(["kvm-clock", "tsc"]);
 
-/**
- * Why these results aren't fit to publish, if they aren't: a desktop or
- * workload asked for with no finished run, drawn in software, on a checked
- * engine, too few runs to call a difference, editors that activated
- * different extensions, a retried Slack launch, or an app on Domicile that
- * reached for something its Electron host lacks; also a group with runs
- * that failed, runs from more than one attempt, a key press a page missed,
- * an extension that failed, and groups set up differently (keyboard focus,
- * pixel ratio, page area).
- * None: they are.
- */
 /** Fewer animation frames in a second than this is a page held to a lower
  * rate (Chromium's Energy Saver holds pages to 30; QEMU's display
  * refreshes at 75 Hz unless told otherwise). */
@@ -2047,7 +2049,18 @@ export const ALL_DESKTOPS = [
   "plasma",
 ] as const;
 
-export const unpublishable = (
+export /**
+ * Why these results aren't fit to publish, if they aren't: a desktop or
+ * workload asked for with no finished run, drawn in software, on a checked
+ * engine, too few runs to call a difference, editors that activated
+ * different extensions, a retried Slack launch, or an app on Domicile that
+ * reached for something its Electron host lacks; also a group with runs
+ * that failed, runs from more than one attempt, a key press a page missed,
+ * an extension that failed, and groups set up differently (keyboard focus,
+ * pixel ratio, page area).
+ * None: they are.
+ */
+const unpublishable = (
   rows: readonly Row[],
   expected?: number,
   desktops?: readonly string[],

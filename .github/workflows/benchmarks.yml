@@ -214,7 +214,8 @@ jobs:
         run: |
           set -euo pipefail
           status=$(/run/current-system/sw/bin/zpool status -t)
-          if grep -E '(scrub|resilver) in progress|% trimmed, started at|\(trimming\)' <<<"$status"; then
+          # -q: a trim's line starts with the disk's name and serial number.
+          if grep -qE '(scrub|resilver) in progress|% trimmed, started at|\(trimming\)' <<<"$status"; then
             echo "a pool is being scrubbed, resilvered or trimmed: dispatch the night after it ends" >&2
             exit 1
           fi
