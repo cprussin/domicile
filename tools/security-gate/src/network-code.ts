@@ -107,18 +107,21 @@ const TOOLCHAINS: ReadonlySet<string> = new Set([
 /**
  * Whether `after`, a label's text from its first `:` or `(`, holds variables
  * only where a label's name and toolchain go: a target's own name after the
- * `:` (`":${target_name}_x"`), and one of `TOOLCHAINS` the file doesn't set
+ * `:` (`":${target_name}_x"`) when the file doesn't set `target_name` (a
+ * target's name that could hold a path counts where it's spelled, see
+ * `gnNetworkUses`), and one of `TOOLCHAINS` the file doesn't set
  * as the whole toolchain (`"($host_toolchain)"`). Anywhere else, or any other
  * variable, can hold a path that climbs.
  */
 const labelTail = (after: string, assigned: ReadonlySet<string>): boolean => {
   const tail =
-    /^(?::[^/$()\\]*(?:\$(?:target_name|\{target_name\})[^/$()\\]*)?)?(?:\((?:[^$()]*|\$\{?([A-Za-z_]\w*)\}?)\))?$/u.exec(
+    /^(?::[^/$()\\]*(\$(?:target_name|\{target_name\}))?[^/$()\\]*)?(?:\((?:[^$()]*|\$\{?([A-Za-z_]\w*)\}?)\))?$/u.exec(
       after,
     );
-  const toolchain = tail?.[1];
+  const toolchain = tail?.[2];
   return (
     tail !== null &&
+    (tail[1] === undefined || !assigned.has("target_name")) &&
     (toolchain === undefined ||
       (TOOLCHAINS.has(toolchain) && !assigned.has(toolchain)))
   );
@@ -154,7 +157,7 @@ export const labelsNetwork = (
     /\$0x([\da-fA-F]{2})/gu,
     (_whole, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)),
   );
-  if (/\\(?!["$])/u.test(label)) {
+  if (/\\(?!["$])/u.test(label) || decoded.includes("\\")) {
     // A backslash, which GN may read as a path separator.
     return true;
   }
@@ -194,7 +197,10 @@ export const labelsNetwork = (
     // directory's name, which no string read alone names (`"${root}net"`).
     // Only a target's own name, which its invocation spells whole, and a
     // file extension after it pass.
-    return !/^\$(?:target_name|\{target_name\})(?:\.\w+)?$/u.test(directory);
+    return (
+      assigned.has("target_name") ||
+      !/^\$(?:target_name|\{target_name\})(?:\.\w+)?$/u.test(directory)
+    );
   }
   const known = directory;
   if (known.startsWith("/") && !known.startsWith("//")) {

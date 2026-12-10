@@ -370,6 +370,11 @@ describe(gnUses, () => {
       'sources = [ "a:/$up_toolchain/$up_toolchain/net/base/x.cc" ]',
       'sources = [ "a:/$target_name/$target_name/net/base/x.cc" ]',
       'sources = [ "x.cc($evil_toolchain)" ]',
+      'sources = [ "//chrome$0x5C..$0x5Cnet/base/x.cc" ]',
+      'foreach(target_name, [ "b" ]) {\n  sources += [ "../../a:$target_name" ]\n}',
+      'source_set("b/../net/base/x.cc") {\n  sources = [ "../../a:$target_name" ]\n}',
+      'source_set("..") {\n}',
+      'source_set("$x") {\n}',
       'host_toolchain = "/../../net"\nsources = [ "x.cc($host_toolchain)" ]',
       'deps = [ "//chrome\\\\..\\\\net" ]',
 

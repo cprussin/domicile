@@ -1016,6 +1016,17 @@ const gnNetworkUses = (path: string, text: string): Use[] => {
           ),
       )
       .map((match): Use => ({ at: match.index, key: "network" })),
+    // A target's (or template invocation's) name that could hold a path:
+    // `:$target_name` is trusted as a name, so the name must be one.
+    ...[
+      ...code.matchAll(
+        /(?<![\w$])[A-Za-z_]\w*\s*\(\s*"((?:[^"\\\n]|\\.)*)"\s*\)\s*\{/gu,
+      ),
+    ]
+      .filter(([, name = ""]) =>
+        /[/\\]|\$0x|^\.{1,2}$|\$(?!target_name\b|\{target_name\})/u.test(name),
+      )
+      .map((match): Use => ({ at: match.index, key: "network" })),
     ...[...code.matchAll(GN_BUILDERS)].map(
       (match): Use => ({ at: match.index, key: "network" }),
     ),
