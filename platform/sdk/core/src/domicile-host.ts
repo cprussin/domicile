@@ -1328,6 +1328,15 @@ export type DomicileHost = {
    */
   clickBrowserWindowMatch(id: string, selector: string): Promise<boolean>;
   /**
+   * The element at (`x`, `y`) in browser window `id`'s page, in CSS pixels
+   * from its view's top left at any page zoom, as JSON text: its tag, its
+   * box, up to 6 CSS selectors that each match it alone, and the same for up
+   * to 10 ancestors. "null" when no element is there. Rejects with
+   * InvalidStateError for an unknown window, and when the page gave no
+   * answer, as when it navigated first.
+   */
+  browserWindowElementAt(id: string, x: number, y: number): Promise<string>;
+  /**
    * Closes window `id`; it leaves the next `browserwindowschanged`. A page
    * with a `beforeunload` handler may first ask to stay, as a `domicile-dialog`
    * on its <webview>; Cancel keeps the window. An unknown id does nothing.

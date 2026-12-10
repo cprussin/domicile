@@ -22,7 +22,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 
 # Every suite in the filter, counted rather than estimated: FrameSinkBroker 59,
 # WindowDiff 7, EngineEventQueue 9, ShortcutRegistry 17, ShellURLLoaderFactory
-# 16, ShellDocument 13, ShellSource 6, CursorShape 3, CommandProtocol 87,
+# 16, ShellDocument 13, ShellSource 6, CursorShape 3, CommandProtocol 88,
 # DomicileDisplayList 13, DomicileKeyboardLayout 3, ShellWindows 10,
 # ShellWindowPlaces 8, LineFramer 4, DesktopPrefs 1, SurfaceCrop 3,
 # SurfaceTransform 3, SurfaceAlpha 2, BufferColor 4, ExtensionInstaller 4,
@@ -38,7 +38,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # DeskCursorThemeSource 3, XCursorTheme 5, XCursorThemeDirectory 4,
 # SyncedFrame 7, RenderProcess 3, ShellDeath 5, ProbeWait 3, ScreenCapture 7,
 # ScreenChoice 3, WebViewPartition 5, WillNavigate 4, DeskActivity 4,
-# DeskActivityReporter 7, DeskPointer 5, PointerWarp 10, PointerConfinementBoxes 4, PageMatches 8, ForceDark 2, HiddenFromCaptures 7,
+# DeskActivityReporter 7, DeskPointer 5, PointerWarp 10, PointerConfinementBoxes 4, PageMatches 11, ForceDark 2, HiddenFromCaptures 7,
 # LocaleFallback 2, DomicileLcdTextActivation 2, Rtkit 1, DeskGestures 14,
 # NativeGestureSequence 3, EdgeSwipe 10, DeskPointerHiding 2, PointerHiding 8,
 # InputMethodLines 7, AgentInputLines 6, AgentSeatTakeover 4, DeskModifierTaps 13, TapModifierOf 1, IdentityDialog 11,
@@ -57,6 +57,10 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # AdBlockerCsp 2, AdBlockerListExpiry 2, AdBlockerIncludes 5, PrivateAreas 3,
 # BeginFrameTime 7, WindowFrame 2, FenceWaits 4, Starvation 4.
 #
+# 1246, and it was 1245 — DOM.getNodeForLocation on the agents' DevTools
+# list is one more CommandProtocol case. Before that
+# 1245, and it was 1242 — the element at a point in a <webview>'s page is
+# three PageMatches cases. Before that
 # 1242, and it was 1238 — a `#hosts-only` list keeping only its
 # `||host^` rules, and hosts the lists name that are no host (uBlock
 # Origin's `amazon.*` in `$to=`), are four AdBlocker cases. Before that
@@ -443,7 +447,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=1242
+FLOOR=1246
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.

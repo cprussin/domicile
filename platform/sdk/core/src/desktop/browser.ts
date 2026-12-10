@@ -20,6 +20,40 @@ import { hostEvent, on } from "./subscribe";
 // `browsermemoryshort`'s `data`: window ids, hidden longest first.
 const memoryShortSchema = z.array(z.string());
 
+const pageElementSchema = z.object({
+  /** Its box in the view, in CSS pixels from the view's top left. */
+  box: z.object({
+    height: z.number(),
+    width: z.number(),
+    x: z.number(),
+    y: z.number(),
+  }),
+  /**
+   * 1 to 6 CSS selectors that each matched this element alone in the page's
+   * main document when read, best first: its id, test ids, `name` and
+   * classes, then its `:nth-child` path from the root, which is always there.
+   */
+  selectors: z.array(z.string()),
+  /** Its `localName`, as `button`. */
+  tag: z.string(),
+});
+
+const elementAtPointSchema = pageElementSchema.extend({
+  /** Its ancestors, nearest first, at most 10. */
+  ancestors: z.array(pageElementSchema),
+});
+
+// `browserWindowElementAt`'s JSON text: the element at the point, or `null`
+// when no element is there.
+const elementAtSchema = z
+  .string()
+  .transform((text): unknown => JSON.parse(text))
+  .pipe(
+    elementAtPointSchema
+      .nullable()
+      .transform((element) => (element === null ? undefined : element)),
+  );
+
 export type BrowserWindow = Defined<DomicileBrowserWindow>;
 
 /**
@@ -88,6 +122,15 @@ export type AppWindowOptions = {
    */
   profile?: string;
 };
+
+/** An element in a window's page, as {@link Browser.elementAt} reads it. */
+export type PageElement = z.infer<typeof pageElementSchema>;
+
+/** An element's box in the view, in CSS pixels. */
+export type ElementBox = PageElement["box"];
+
+/** The element at a point, with its ancestors. */
+export type ElementAtPoint = z.infer<typeof elementAtPointSchema>;
 
 export type BrowserListeners = {
   /** A window opened, closed or changed. */
@@ -213,6 +256,19 @@ export type Browser = {
    * answer.
    */
   clickMatch: (id: string, selector: string) => Promise<boolean>;
+  /**
+   * The element at (`x`, `y`) in window `id`'s page, in whole CSS pixels from
+   * its view's top left (a fraction is dropped), as a `<webview>`'s context
+   * menu gives a point, at any page zoom. `undefined` when no element is
+   * there. Rejects for an unknown window, and when the page gave no
+   * answer. It reads attributes and boxes only: no text, HTML or form values,
+   * and nothing inside frames.
+   */
+  elementAt: (
+    id: string,
+    x: number,
+    y: number,
+  ) => Promise<ElementAtPoint | undefined>;
   /** Close window `id`. Its page may ask to stay. */
   close: (id: string) => void;
   /**
@@ -268,6 +324,7 @@ export type BrowserHost = Pick<
   | "browserProfileFor"
   | "browserProfiles"
   | "browserSiteFor"
+  | "browserWindowElementAt"
   | "browserWindows"
   | "clickBrowserWindowMatch"
   | "clickBrowserWindowMenu"
@@ -325,6 +382,8 @@ export const browser = (
     discard: (id) => {
       host.discardBrowserWindow(id);
     },
+    elementAt: async (id, x, y) =>
+      elementAtSchema.parse(await host.browserWindowElementAt(id, x, y)),
     fetch: (
       url,
       {

@@ -246,7 +246,8 @@ $ domicile devtools --window Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE DOM.getContentQuad
 
 Only the methods an agent needs to read and drive a page go through:
 `Accessibility.getFullAXTree`, `getPartialAXTree` and `queryAXTree`;
-`DOM.focus`, `getBoxModel`, `getContentQuads` and `scrollIntoViewIfNeeded`;
+`DOM.focus`, `getBoxModel`, `getContentQuads`, `getNodeForLocation` and
+`scrollIntoViewIfNeeded`;
 `Input.dispatchKeyEvent`, `dispatchMouseEvent` and `insertText`; and `Page.captureScreenshot`,
 `getLayoutMetrics`, `getNavigationHistory`, `navigate` (to http and https
 only), `navigateToHistoryEntry` and `reload`. The engine answers its own
