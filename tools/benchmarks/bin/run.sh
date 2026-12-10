@@ -54,7 +54,7 @@ mask() {
     -e 's,magic-login[/\\][^ "]*,magic-login/…,g' \
     -e 's,slack:\\/\\/[^ "]*,slack://masked,g' \
     -e 's,app\.slack\.com/client/[^ "'"'"':]*,app.slack.com/client/…,g' \
-    -e 's,(https?://[^ ?#"'"'"']*)[?#][^ "'"'"']*,\1?…,g' \
+    -e 's,([A-Za-z][A-Za-z0-9+.-]*:(//|\\/\\/)[^ ?#"'"'"']*)[?#][^ "'"'"']*,\1?…,g' \
     -e 's, - [^"\n]* - Slack, - … - Slack,g' \
     -e "s/xox[a-z]-[^[:space:]\"']+/xox…/g" \
     -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/email…/g' \

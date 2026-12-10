@@ -496,7 +496,7 @@ describe("against Domicile", () => {
     expect(table).toContain("| gnome | 12 MiB (12–12) ≠ |");
   });
 
-  test("counts drawing on the card apart, as virgl leans", () => {
+  test("counts drawing in software with the rest", () => {
     const rated = (desktop: string, rates: readonly number[]) =>
       runs(desktop, [4096, 4096, 4096, 4096, 4096]).map((r, index) => ({
         ...r,
@@ -508,9 +508,35 @@ describe("against Domicile", () => {
         ...rated("gnome", [30, 30, 31, 30, 30]),
       ]),
     );
+    expect(table).not.toContain("cells of drawing on the card");
+  });
+
+  test("counts drawing on the card apart, as virgl leans", () => {
+    const rated = (desktop: string, rates: readonly number[]) =>
+      runs(desktop, [4096, 4096, 4096, 4096, 4096]).map((r, index) => ({
+        ...r,
+        // A GPU run: virgl drew it.
+        hostTicksPerSecond: 100,
+        measures: { frameRate: rates[index] ?? 0 },
+        samples: r.samples.map((one, at) => ({
+          ...one,
+          host: {
+            gpuMib: 100,
+            gpuPercent: 10,
+            qemuTicks: at * 1000,
+            seconds: at * 10,
+          },
+        })),
+      }));
+    const table = markdown(
+      summarize([
+        ...rated("domicile", [60, 60, 60, 60, 60]),
+        ...rated("gnome", [30, 30, 31, 30, 30]),
+      ]),
+    );
     expect(table).toContain("| gnome | 30 /s (30–31) ≠ |");
     expect(table).toContain(
-      "Nor: 1 of 1 cells of drawing on the card (frame rate, late frames, GPU busy and memory, QEMU's CPU on the host) differ",
+      "Nor: 1 of 3 cells of drawing on the card (frame rate, late frames, GPU busy and memory, QEMU's CPU on the host) differ",
     );
   });
 

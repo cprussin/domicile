@@ -1315,7 +1315,12 @@ const table = (
         if (apart === "byDesign") {
           tally.byDesignMade += 1;
           tally.byDesignDiffered += called;
-        } else if (apart === "virgl") {
+        } else if (
+          apart === "virgl" &&
+          // Drawn by virgl only on a GPU run, which reads the host.
+          row.host !== undefined &&
+          domicile.host !== undefined
+        ) {
           tally.virglMade += 1;
           tally.virglDiffered += called;
         } else {

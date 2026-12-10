@@ -194,8 +194,9 @@ def masked(text):
     any Slack token (`xoxc-…`, `xoxd-…`) or email address a page logged; and Slack's team,
     user, channel, file and app IDs, which name the workspace too."""
     text = re.sub(r"app\.slack\.com/client/[^\s\"':]*", "app.slack.com/client/…", text)
-    # Any address's query or fragment, which may carry what a page sent.
-    text = re.sub(r"(https?://[^\s?#\"']*)[?#][^\s\"']*", r"\1?…", text)
+    # Any address's query or fragment, which may carry what a page sent:
+    # any scheme (Slack's socket is wss://), its slashes escaped in JSON too.
+    text = re.sub(r"([A-Za-z][A-Za-z0-9+.-]*:(?://|\\/\\/)[^\s?#\"']*)[?#][^\s\"']*", r"\1?…", text)
     # The sign-in link whole: `slack://<team ID>/magic-login/<token>`.
     text = re.sub(r"slack://[^\s\"']*", "slack://masked", text)
     # And any other form of it: an https:// one, or one in escaped JSON.
@@ -267,7 +268,7 @@ STALLS = (
     "{ grep -aE \"domicile: (dropped |an observer dropped |frame sink |compositor )"
     "|starting the .* again|Hyprland exit not-cleanly\" /tmp/desktop.log 2>/dev/null;"
     " journalctl -b -o cat | grep -aE 'dumped core|KCrash: Application'; }"
-    " | sed -E 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g; s,(https?://[^ ?#]*)[?#][^ ]*,\\1,g' | sort -u | head -50 || true"
+    " | sed -E 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g; s,([A-Za-z][A-Za-z0-9+.-]*:(//|\\\\/\\\\/)[^ ?#]*)[?#][^ ]*,\\1,g' | sort -u | head -50 || true"
 )
 # How many animation frame callbacks a shown page runs in a second: a page
 # whose compositor stopped sending begin frames runs none.
@@ -1044,7 +1045,7 @@ HOST_WARNINGS = (
     " journalctl -b -p warning -o cat; } 2>/dev/null"
     " | grep -aE 'electron-host:|preload.* did not compile|preload stopped before"
     "|runs on the engine without what its wrappers set'"
-    " | sed -E 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g; s,(https?://[^ ?#]*)[?#][^ ]*,\\1,g' | sort -u | head -50 || true"
+    " | sed -E 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g; s,([A-Za-z][A-Za-z0-9+.-]*:(//|\\\\/\\\\/)[^ ?#]*)[?#][^ ]*,\\1,g' | sort -u | head -50 || true"
 )
 
 # The editor's processes, one line each, sorted (a Node service elsewhere
@@ -1359,12 +1360,12 @@ def what_shows():
         for target in json.loads(cdp_targets(port)):
             url = target.get("url", "")
             origin = url.split("/")[:3] if "://" in url else [url]
-            print(masked(f"target {port} {target.get('type')}: {'/'.join(origin)[:80]}"))
+            print(masked(f"target {port} {target.get('type')}: {'/'.join(origin)}")[:100])
     for port in sorted(ports):
         for target in pages(port, lambda url: url.startswith(("http", "vscode-file:"))):
             status, state = machine.execute(f"timeout 10 bench-eval {shlex.quote(target['webSocketDebuggerUrl'])} {shlex.quote(SHOWING)}")
             page = re.sub(r"magic-login/\S*", "magic-login/…", re.split(r"[?#]", target["url"])[0])
-            print(masked(f"page {page[:100]}: {state.strip() if status == 0 else 'unreadable'}"))
+            print(masked_lines(f"page {page}: {state.strip() if status == 0 else 'unreadable'}", 300))
     # Every app on screen, none hidden behind another and throttled for it,
     # and how big each one's page is.
     for app in WORKLOADS[WORKLOAD]:

@@ -131,7 +131,8 @@ editor side by side. The log prints the resulting `get-tree`.
   which aren't secret. What is masked in the log and `content` is its
   subdomain (`BENCH_SLACK_WORKSPACE`, wherever it appears, even inside
   another word), every sign-in link and token, any
-  email address a page logs, and every address's query and fragment, as nothing needs
+  email address a page logs, and every address's query and fragment (any
+  scheme, escaped in JSON too), as nothing needs
   them there; so is the display name in a Slack window's title
   ("<channel> - <name> - Slack"; in `content` "<name> - Slack" too). Under virgl QEMU's
   `screendump` would read a surface the run's QEMU no longer fills (see
@@ -610,8 +611,8 @@ still differs, and which way it leans:
   by design (its engine is already running; it reads the keyboard itself; the
   other desktops' browsers fetch what its engine has built in; its apps share
   its engine), are marked as
-  any other but counted apart, never in that count. So are the cells of
-  drawing on the card (frame rate, late frames, GPU busy and memory,
+  any other but counted apart, never in that count. So are, on a GPU run,
+  the cells of drawing on the card (frame rate, late frames, GPU busy and memory,
   QEMU's CPU on the host), which virgl leans toward Domicile (under On a GPU), and the
   ≈† cells below are counted among the cells compared, never as differing,
   and also tallied on their own. It
