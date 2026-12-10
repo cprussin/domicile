@@ -196,9 +196,8 @@ config's `browser.profiles`. See
   on its own, and the next list shows its new `profile`. The back and forward
   list comes along as addresses. Form input does not, and anything the old
   page was asking, such as a permission, is withdrawn.
-- A page's new window with no opener opens where its site goes, as above. A
-  private page's new windows stay in its profile, and a private page never
-  moves on its own.
+- A page's new windows, with an opener or not, open in the page's profile. A
+  private page never moves on its own.
 - A profile the desk no longer has opens in the default one, or the default
   private one for a private page.
 
