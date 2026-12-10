@@ -3221,7 +3221,7 @@ void WebViewGuest::ElementAt(int32_t x,
                              ElementAtCallback callback) {
   CHECK(guest_contents_);
   guest_contents_->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
-      ElementAtScript(x, y),
+      ElementAtScript(x, y, GetZoomFactor()),
       // A frame that goes before the read runs drops the callback unrun.
       base::BindOnce(
           [](ElementAtCallback callback, base::Value result) {

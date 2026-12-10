@@ -21,14 +21,26 @@ import { hostEvent, on } from "./subscribe";
 const memoryShortSchema = z.array(z.string());
 
 const pageElementSchema = z.object({
-  tag: z.string(),
+  /** Its box in the view, in CSS pixels from the view's top left. */
   box: z.object({
+    height: z.number(),
+    width: z.number(),
     x: z.number(),
     y: z.number(),
-    width: z.number(),
-    height: z.number(),
   }),
+  /**
+   * 1 to 6 CSS selectors that each matched this element alone in the page's
+   * main document when read, best first: its id, test ids, `name` and
+   * classes, then its `:nth-child` path from the root, which is always there.
+   */
   selectors: z.array(z.string()),
+  /** Its `localName`, as `button`. */
+  tag: z.string(),
+});
+
+const elementAtPointSchema = pageElementSchema.extend({
+  /** Its ancestors, nearest first, at most 10. */
+  ancestors: z.array(pageElementSchema),
 });
 
 // `browserWindowElementAt`'s JSON text: the element at the point, or `null`
@@ -37,8 +49,7 @@ const elementAtSchema = z
   .string()
   .transform((text): unknown => JSON.parse(text))
   .pipe(
-    pageElementSchema
-      .extend({ ancestors: z.array(pageElementSchema) })
+    elementAtPointSchema
       .nullable()
       .transform((element) => (element === null ? undefined : element)),
   );
@@ -112,32 +123,14 @@ export type AppWindowOptions = {
   profile?: string;
 };
 
-/** An element's box in its page's viewport, in CSS pixels. */
-export type ElementBox = {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-};
-
 /** An element in a window's page, as {@link Browser.elementAt} reads it. */
-export type PageElement = {
-  /** Its `localName`, as `button`. */
-  readonly tag: string;
-  readonly box: ElementBox;
-  /**
-   * 1 to 6 CSS selectors that each matched this element alone in the page's
-   * main document when read, best first: its id, test ids, `name` and
-   * classes, then its `:nth-of-type` path from the root, which is always
-   * there.
-   */
-  readonly selectors: readonly string[];
-};
+export type PageElement = z.infer<typeof pageElementSchema>;
 
-/** The element at a point, with its ancestors, nearest first, at most 10. */
-export type ElementAtPoint = PageElement & {
-  readonly ancestors: readonly PageElement[];
-};
+/** An element's box in the view, in CSS pixels. */
+export type ElementBox = PageElement["box"];
+
+/** The element at a point, with its ancestors. */
+export type ElementAtPoint = z.infer<typeof elementAtPointSchema>;
 
 export type BrowserListeners = {
   /** A window opened, closed or changed. */
@@ -266,8 +259,8 @@ export type Browser = {
   /**
    * The element at (`x`, `y`) in window `id`'s page, in whole CSS pixels from
    * its view's top left (a fraction is dropped), as a `<webview>`'s context
-   * menu gives a point. A hidden window answers. `undefined` when no element
-   * is there. Rejects for an unknown window, and when the page gave no
+   * menu gives a point, at any page zoom. `undefined` when no element is
+   * there. Rejects for an unknown window, and when the page gave no
    * answer. It reads attributes and boxes only: no text, HTML or form values,
    * and nothing inside frames.
    */

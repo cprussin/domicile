@@ -460,14 +460,14 @@ describe("browser", () => {
   it("reads the element at a point in a window's page", async () => {
     const fake = new FakeDomicileHost();
     const link = {
-      tag: "a",
-      box: { x: 10, y: 30, width: 40.5, height: 16 },
+      box: { height: 16, width: 40.5, x: 10, y: 30 },
       selectors: ["#home", ":root > body > a"],
+      tag: "a",
     };
     const body = {
-      tag: "body",
-      box: { x: 0, y: 0, width: 800, height: 600 },
+      box: { height: 600, width: 800, x: 0, y: 0 },
       selectors: [":root > body"],
+      tag: "body",
     };
     fake.elementsAt.set("1", JSON.stringify({ ...link, ancestors: [body] }));
 

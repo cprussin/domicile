@@ -56,10 +56,11 @@ TEST(PageMatchesTest, AnythingElseIsNoClick) {
 }
 
 TEST(PageMatchesTest, TheElementScriptReadsThePoint) {
-  // The point is two numbers, so nothing the caller passes is script.
-  const std::u16string script = ElementAtScript(12, -34);
-  EXPECT_TRUE(script.starts_with(u"((x, y) => {"));
-  EXPECT_TRUE(script.ends_with(u"})(12,-34)"));
+  // The point and the zoom are numbers, so nothing the caller passes is
+  // script.
+  const std::u16string script = ElementAtScript(12, -34, 1.5);
+  EXPECT_TRUE(script.starts_with(u"((x, y, zoom) => {"));
+  EXPECT_TRUE(script.ends_with(u"})(12,-34,1.5)"));
 }
 
 TEST(PageMatchesTest, TextIsTheElement) {
