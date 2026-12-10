@@ -143,7 +143,7 @@ An edit applies to the running desktop, and windows stay open:
 | `theme.cursor_hide_after_ms`, `cursor_hide_when_typing` | The pointer is shown, and hides by the new settings |
 | `theme.font_name`, `monospace_font_name` | Windows that read the settings portal follow |
 | `theme.force_dark` | Those sites are drawn dark from their next load |
-| `theme.colors` | Nothing yet: no shell receives them |
+| `theme.colors` | Sent to the browser; no shell paints from them yet. Tray icons are redrawn, as for an accent change |
 | `theme.icon_theme` | Shell and windows that read the settings portal follow; tray icons redrawn and later notifications drawn in it; manganese on the next menu or launcher opening, and title bars when a new app id appears |
 | `spellcheck` | Text fields check spelling in the new languages, or stop |
 | `files.omit` | Launcher file index rebuilt |
@@ -533,7 +533,8 @@ Shell side: [SHELL-DESKTOP-EVENTS.md](SHELL-DESKTOP-EVENTS.md#theme).
 ```
 
 `theme.colors.dark` and `theme.colors.light` each hold one mode's base
-colors. The compositor parses and checks them, but no shell receives them yet.
+colors. The compositor checks them and sends them to the browser, but no
+shell receives them yet.
 
 - `background` is for the shell's background, its panels and windows.
   `foreground` is for its text and icons. Each is written `"#rrggbb"` and is

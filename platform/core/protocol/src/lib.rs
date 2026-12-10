@@ -1510,13 +1510,19 @@ impl PortalWallpaper {
     }
 }
 
-/// The config's `theme` keys besides `mode`, which the Settings portal also
-/// serves applications in `org.freedesktop.appearance`.
+/// The config's `theme` keys besides `mode`. The Settings portal also serves
+/// applications all but the base colors in `org.freedesktop.appearance`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Appearance {
     /// `"#rrggbb"`, or absent to keep the shell's own accent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accent_color: Option<String>,
+    /// `"#rrggbb"`, or absent to keep the shell's own background.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
+    /// `"#rrggbb"`, or absent to keep the shell's own foreground.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foreground: Option<String>,
     pub high_contrast: bool,
     pub reduced_motion: bool,
     /// The XCursor theme the browser process draws the pointer from, or

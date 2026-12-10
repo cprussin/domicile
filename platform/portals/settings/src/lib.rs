@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 
-use domicile_config::{AccentColor, Contrast, CursorThemeName, ThemeConfig};
+use domicile_config::{AccentColor, Contrast, CursorThemeName, ThemeColors, ThemeConfig};
 use domicile_host::Appearances;
 use domicile_protocol::{CursorHiding, CursorTheme, Theme};
 use zbus::object_server::SignalEmitter;
@@ -81,10 +81,13 @@ fn wants(namespace: &str, requested: &[String]) -> bool {
         })
 }
 
-/// The config's `theme` keys besides `mode`.
+/// The config's `theme` keys besides `mode` and `force_dark`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Appearance {
     pub accent_color: Option<AccentColor>,
+    /// Only the shell is told these; `org.freedesktop.appearance` has no
+    /// base colors.
+    pub colors: ThemeColors,
     pub contrast: Contrast,
     pub reduced_motion: bool,
     pub icon_theme: Option<String>,
@@ -100,6 +103,7 @@ impl From<&ThemeConfig> for Appearance {
     fn from(theme: &ThemeConfig) -> Self {
         Appearance {
             accent_color: theme.accent_color,
+            colors: theme.colors.clone(),
             contrast: theme.contrast,
             reduced_motion: theme.reduced_motion,
             icon_theme: theme.icon_theme.clone(),
@@ -113,18 +117,22 @@ impl From<&ThemeConfig> for Appearance {
     }
 }
 
-/// The same keys for the shell in each theme, which follows them too. The
-/// icon theme reaches shells through this portal instead.
+/// The same keys for the shell in each theme, which follows them too, and the
+/// mode's base colors, which only the shell is told. The icon theme reaches
+/// shells through this portal instead.
 impl From<&Appearance> for Appearances {
     fn from(appearance: &Appearance) -> Self {
-        let in_theme = |theme| domicile_protocol::Appearance {
-            accent_color: appearance
-                .accent_color
-                .map(|AccentColor([r, g, b])| format!("#{r:02x}{g:02x}{b:02x}")),
-            high_contrast: appearance.contrast == Contrast::High,
-            reduced_motion: appearance.reduced_motion,
-            cursor: cursor_theme(theme, appearance),
-            cursor_hiding: cursor_hiding(appearance),
+        let in_theme = |theme| {
+            let colors = appearance.colors.in_mode(theme);
+            domicile_protocol::Appearance {
+                accent_color: appearance.accent_color.map(String::from),
+                background: colors.background.map(String::from),
+                foreground: colors.foreground.map(String::from),
+                high_contrast: appearance.contrast == Contrast::High,
+                reduced_motion: appearance.reduced_motion,
+                cursor: cursor_theme(theme, appearance),
+                cursor_hiding: cursor_hiding(appearance),
+            }
         };
         Appearances {
             dark: in_theme(Theme::Dark),
@@ -398,7 +406,9 @@ fn moved(was_theme: Theme, was: &Appearance, theme: Theme, now: &Appearance) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use domicile_config::{AccentColor, Contrast, CursorThemeName, PerModeCursorThemes};
+    use domicile_config::{
+        AccentColor, BaseColors, Contrast, CursorThemeName, PerModeCursorThemes, ThemeColors,
+    };
 
     fn string(text: &str) -> OwnedVariant {
         OwnedVariant::try_from(Variant::from(text)).expect("a string")
@@ -443,11 +453,41 @@ mod tests {
             told,
             domicile_protocol::Appearance {
                 accent_color: Some("#ff330a".into()),
+                background: None,
+                foreground: None,
                 high_contrast: true,
                 reduced_motion: true,
                 cursor: None,
                 cursor_hiding: None,
             }
+        );
+    }
+
+    #[test]
+    fn the_shell_is_told_each_modes_base_colors() {
+        let told = Appearances::from(&Appearance {
+            colors: ThemeColors {
+                dark: BaseColors {
+                    background: Some(AccentColor([0, 0, 0])),
+                    foreground: Some(AccentColor([0xff, 0xff, 0xff])),
+                },
+                light: BaseColors {
+                    background: Some(AccentColor([0xfa, 0xfa, 0xf0])),
+                    foreground: None,
+                },
+            },
+            ..Appearance::default()
+        });
+
+        assert_eq!(
+            (
+                (told.dark.background, told.dark.foreground),
+                (told.light.background, told.light.foreground)
+            ),
+            (
+                (Some("#000000".into()), Some("#ffffff".into())),
+                (Some("#fafaf0".into()), None)
+            )
         );
     }
 

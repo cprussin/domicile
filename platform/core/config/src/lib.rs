@@ -834,6 +834,16 @@ pub struct ThemeColors {
     pub light: BaseColors,
 }
 
+impl ThemeColors {
+    /// The base colors for `mode`.
+    pub fn in_mode(&self, mode: Theme) -> &BaseColors {
+        match mode {
+            Theme::Dark => &self.dark,
+            Theme::Light => &self.light,
+        }
+    }
+}
+
 /// One mode's base colors.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]

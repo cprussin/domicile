@@ -179,6 +179,8 @@ fn the_shell_follows_the_configs_look_and_its_reloads() {
     chrome
         .wait_for(appearance(Appearance {
             accent_color: Some("#3584e4".into()),
+            background: None,
+            foreground: None,
             high_contrast: true,
             reduced_motion: false,
             cursor: None,
@@ -196,6 +198,8 @@ fn the_shell_follows_the_configs_look_and_its_reloads() {
     chrome
         .wait_for(appearance(Appearance {
             accent_color: None,
+            background: None,
+            foreground: None,
             high_contrast: false,
             reduced_motion: true,
             cursor: None,

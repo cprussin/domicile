@@ -22,7 +22,7 @@
 //! | `theme.accent_color`, `contrast`, `reduced_motion`, `icon_theme`, `cursor_theme`, `cursor_size`, `font_name`, `monospace_font_name` | sent to the desk's clients (`Portals::restyle`); `icon_theme` also redraws tray and notification icons; `cursor_theme` and `cursor_size` also go to every chrome's browser, which draws the pointer (`DesktopState::set_appearance`) |
 //! | `theme.cursor_hide_after_ms`, `cursor_hide_when_typing` | sent to every chrome's browser, which hides the pointer (`DesktopState::set_appearance`) |
 //! | `theme.force_dark` | sent to every chrome, whose browser draws those sites dark from their next load (`DesktopState::set_force_dark`) |
-//! | `theme.colors` | nothing: no client reads them yet |
+//! | `theme.colors` | sent to every chrome, for its shell (`DesktopState::set_appearance`); restated with the rest of the appearance, so the desk's clients are also restyled (`Portals::restyle`) and tray and notification icons redrawn |
 //! | `spellcheck.*` | sent to every chrome, whose browser checks spelling in those languages (`DesktopState::set_spellcheck`) |
 //! | `files.omit` | sent to the index, which rewalks the home (`omit_from_the_index`) |
 //! | `electron.apps` | the entries that run them on the engine written again (`write_the_electron_entries`) |
@@ -80,8 +80,9 @@ pub struct Restatement {
     /// Just the mode, unlike `idle`: an absent `theme` means dark, so it needs
     /// no separate value.
     pub theme: Option<Theme>,
-    /// The theme, or `None` if nothing but the mode, `force_dark` and `colors`
-    /// changed. Clients read the rest through the settings portal.
+    /// The theme, or `None` if nothing but the mode and `force_dark` changed.
+    /// Clients read the rest through the settings portal, and the shell is
+    /// told it with the base colors.
     pub appearance: Option<ThemeConfig>,
     /// The sites the browser draws dark, or `None` if unchanged.
     pub force_dark: Option<Vec<String>>,
@@ -130,7 +131,6 @@ impl Restatement {
             appearance: (ThemeConfig {
                 mode: now.theme.mode,
                 force_dark: now.theme.force_dark.clone(),
-                colors: now.theme.colors.clone(),
                 ..was.theme.clone()
             } != now.theme)
                 .then(|| now.theme.clone()),
@@ -263,15 +263,17 @@ mod tests {
     }
 
     #[test]
-    fn base_colors_that_moved_restate_nothing() {
-        // No client reads them, and restyling would clear the tray's icon
-        // cache and resend an unchanged appearance.
+    fn base_colors_that_moved_are_restated_without_the_mode() {
+        // Every chrome is told them with the rest of the appearance, for its
+        // shell.
         let was = parsed(A_DVORAK_DESK);
+        let now = parsed(A_DVORAK_DESK_ON_BLACK);
 
-        assert_eq!(
-            Restatement::between(&was, &parsed(A_DVORAK_DESK_ON_BLACK)),
-            Restatement::default()
-        );
+        let restated = Restatement::between(&was, &now);
+
+        assert_eq!(restated.theme, None);
+        assert_eq!(restated.appearance, Some(now.theme.clone()));
+        assert_eq!(Restatement::between(&now, &now).appearance, None);
     }
 
     #[test]

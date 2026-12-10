@@ -783,6 +783,24 @@ fn hiding_the_pointer_rides_on_the_appearance() {
     assert!(v.get("cursor_hiding").is_none(), "{v}");
 }
 
+/// The engine reads the base colors off `appearance` by these names, for the
+/// shell.
+#[test]
+fn the_base_colors_ride_on_the_appearance() {
+    let on_black = HostMessage::Appearance(Appearance {
+        background: Some("#000000".into()),
+        foreground: Some("#ffffff".into()),
+        ..Appearance::default()
+    });
+    host_round_trip(&on_black);
+    let v = serde_json::to_value(on_black).unwrap();
+    assert_eq!(v["background"], "#000000");
+    assert_eq!(v["foreground"], "#ffffff");
+
+    let v = serde_json::to_value(HostMessage::Appearance(Appearance::default())).unwrap();
+    assert!(v.get("background").is_none() && v.get("foreground").is_none(), "{v}");
+}
+
 #[test]
 fn version_negotiation_accepts_matching_version() {
     assert_eq!(negotiate(PROTOCOL_VERSION).unwrap(), PROTOCOL_VERSION);
