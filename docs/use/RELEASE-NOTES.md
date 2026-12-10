@@ -78,7 +78,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - Sharing a window from a call while it is a background tab keeps its frame rate. Before, the share dropped to a frame a second, and could freeze after you showed the window and hid it again.
 - The launcher finds a file you just downloaded or saved while other apps keep changing files in your home. Before, it could miss new files until everything went quiet for a moment.
 - Sharing your screen again no longer hangs every desktop dialog and share for good when the app closes its last share at the moment the share ends. Before, the next share never started.
-- A browser window's keys work with Caps Lock on: Ctrl+Shift+I opens developer tools, Ctrl+Shift+P prints, and Ctrl+L and Alt+D put the keyboard in the address field. Ctrl+Shift+L stays an extension's key. [Keys](KEYS.md#in-a-browser-window)
+- Ctrl+Shift+I and Ctrl+Shift+P work in a browser window with Caps Lock on. Before, they did nothing, and Ctrl+I and Ctrl+P opened developer tools and printed instead. [Keys](KEYS.md#in-a-browser-window)
 - A background-tab window you share draws at 60 frames a second, not as fast as it can. Before, it drew hundreds a second for the share, which loaded the computer.
 - Settings sits centered under the rule at the bottom of the tray's menu, Quick settings and Wi-Fi.
 - Sharing an Electron app's window, such as Claude's, from a call in Slack or a browser window shows the whole window. Before, the share showed only its frame, without the chat.

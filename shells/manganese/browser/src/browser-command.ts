@@ -78,9 +78,9 @@ const altCommandFor = (key: string): BrowserCommand | undefined => {
 };
 
 /**
- * The Ctrl command for a case-folded key. Shift is ignored except where it
- * names the command: Chrome accepts both `=` and `+`, Ctrl+R and
- * Ctrl+Shift+R.
+ * The Ctrl command for a case-folded key. Inspect and Print need Shift,
+ * Ctrl+L needs it released, and the rest ignore it, as Chrome accepts both
+ * `=` and `+`, Ctrl+R and Ctrl+Shift+R.
  */
 const ctrlCommandFor = (
   key: string,
@@ -90,7 +90,7 @@ const ctrlCommandFor = (
     case "f": {
       return BrowserCommand.Find;
     }
-    // Shift is the whole of it: Ctrl+I alone is a page's italic.
+    // Shift makes it DevTools: Ctrl+I alone is a page's italic.
     case "i": {
       return shiftKey ? BrowserCommand.Inspect : undefined;
     }
