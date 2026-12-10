@@ -159,23 +159,32 @@ it.
 
 A password manager extension saves and fills your passwords, and holds your
 passkeys; the browser keeps none of its own. Bitwarden is the one checked
-here. A server you host yourself, such as Vaultwarden, is untested.
+here: its popup, sign-in window and passkeys. Others are untested, and so is a
+server you host yourself, such as Vaultwarden.
 
 Each profile has its own copy of the extension, so each signs in to its own
 vault: your work vault isn't open in your personal profile. The tray shows the
 extensions of the page you're on. Locking and signing out are the extension's,
 in each profile on its own.
 
+Set your vault to lock after some minutes. The browser doesn't tell
+extensions when you lock the screen or leave it idle, so "on system lock" and
+"on system idle" never lock it. "On browser restart" locks it each time the
+desktop starts.
+
 ### Google accounts
 
 Signing in to Google in a page signs that profile in to Google's sites, such
 as Gmail. It doesn't bring the passwords or passkeys saved in your Google
 account: Google gives those, and Chrome's sync, to Google Chrome only.
-Signing out of Google leaves your password manager signed in.
+Signing out of Google, or signing in to another Google account, leaves your
+password manager as it is. Both stay signed in when the desktop restarts,
+except in a private profile.
 
 - **To look one up**, open `passwords.google.com` in the profile.
 - **To move them**, export them there and import the file into your password
-  manager. Later changes in one don't reach the other.
+  manager. Delete the file afterwards: it holds every password unencrypted.
+  Later changes in one don't reach the other.
 - **Passkeys** saved in your Google account aren't in that file. Create a new
   one in your password manager on each site.
 
@@ -320,8 +329,7 @@ The browser is Chromium, with the desktop in place of Chrome's own window and
 menus. So:
 
 - **No saved passwords, autofill or translation.** Use a password manager
-  extension. Bitwarden is the one checked here: its popup, sign-in window and
-  passkeys. Others are untested.
+  extension. [Passwords and passkeys](#passwords-and-passkeys)
 - **Passkeys come from your password manager extension.** The browser has no
   passkey prompt of its own.
 - **No Chrome sign-in or sync.** Chrome's settings and profile menu aren't

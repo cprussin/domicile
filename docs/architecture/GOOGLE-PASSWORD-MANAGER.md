@@ -22,15 +22,16 @@ others:
 ### What a profile has
 
 - **A Google website sign-in is the profile's cookies.** Each profile is a
-  Chrome profile ([BROWSER-PROFILES.md](BROWSER-PROFILES.md#engine)), so each
-  signs in to its own Google account. The sign-in ends when the user signs out
-  on Google's site or removes the site's data. A private profile's ends with
-  its last page.
+  Chrome profile of its own ([EXTENSIONS.md](EXTENSIONS.md#installing)), so
+  each signs in to its own Google account. The sign-in ends when the user signs
+  out on Google's site or removes the site's data. A private profile's ends
+  with its last page.
 - **The engine saves and fills no password.** `TurnOffBrowserOffers`
   (`platform/core/engine/src/components/domicile/browser/desktop_prefs.cc`)
-  turns the password manager's prefs off in every profile on each start, and
-  the build has no password manager page
-  ([ENGINE-BROWSER-BEHAVIOR.md](ENGINE-BROWSER-BEHAVIOR.md#passwords-and-passkeys)).
+  turns the password manager's prefs off in every profile on each start
+  ([ENGINE-BROWSER-BEHAVIOR.md](ENGINE-BROWSER-BEHAVIOR.md#passwords-and-passkeys)),
+  and patch `0146` leaves its page out of the build
+  ([ENGINE-BROWSER-BEHAVIOR.md](ENGINE-BROWSER-BEHAVIOR.md#chromes-own-pages-and-strings)).
 - **No profile is signed in to Chrome.** The engine's builds set no Google API
   key or OAuth client (`platform/core/engine/scripts/build.sh`,
   `.github/scripts/engine-release-build.sh`), so a Google sign-in in a page
@@ -44,8 +45,10 @@ Bitwarden, against Bitwarden's servers or a self-hosted Vaultwarden set as the
 server on the extension's sign-in page.
 
 - **One vault per profile.** The extension is installed in every profile with
-  its own data in each, and is on in the profiles whose
-  `browser.profiles.<id>.extensions` list it. A work vault is not open in the
+  its own data in each. It is on wherever the profile's switch is on: every
+  profile by default, off in a private one, or as
+  `browser.profiles.<id>.extensions` sets and locks it
+  ([EXTENSIONS.md](EXTENSIONS.md#installing)). A work vault is not open in the
   personal profile.
 - **Which vault a profile uses** is in the extension's popup. The tray lists
   the extensions of the last focused page's profile
@@ -54,9 +57,33 @@ server on the extension's sign-in page.
   and its keys.
 - **Lock and sign-out** are the extension's, in each profile on its own.
   Signing out of Google in a profile leaves the vault as it is.
+- **The desk's lock and idle do not reach the extension on a tty.** There the
+  engine's screen is `DrmScreen`, which reports no screen saver and no idle
+  time (`IsScreenSaverActive` and `CalculateIdleTime` in
+  `platform/core/engine/src/ui/ozone/platform/drm/domicile/drm_screen.cc`,
+  recorded as intended by its tests). `chrome.idle` reads those answers, so a
+  vault timeout "on system lock" or "on system idle" never fires; a timeout of
+  some minutes does. Nested, the engine runs on Chrome's Wayland platform
+  (`platform/core/launch/src/spawn.rs`), and the answers are the host's.
 - **Moving the passwords** is a one-time step: export them at
   `passwords.google.com`, then import the file in Bitwarden. The two vaults do
-  not follow each other after that.
+  not follow each other after that. The file holds every password
+  unencrypted, so the user deletes it afterwards.
+
+### Restart and account change
+
+These follow from one Chrome profile on disk per browser profile, and are not
+yet checked on a built engine:
+
+- **A restart keeps both sign-ins.** The Google website sign-in and the
+  extension's data are in the profile's directory, so they last across a
+  restart of the engine. A private profile's do not.
+- **"On browser restart" means each start of the engine.** On a tty the engine
+  is the compositor, so a Bitwarden vault timeout "on browser restart" locks
+  the vault at each start of the desktop.
+- **Another Google account in a profile changes only Google's sites.** Signing
+  the profile in to a second account changes only the cookies it holds for
+  Google's sites. The extension's vault and its sign-in stay as they were.
 
 ### Passkeys
 
@@ -94,10 +121,11 @@ the password manager's prefs:
 - [ ] check Bitwarden against a Vaultwarden server in two profiles: sign-in,
   fill, save, update, a passkey
 - [ ] check `passwords.google.com` in a profile: list, copy, export
-- [ ] check a profile's Google sign-in after an engine restart, a sign-out,
-  and a second account in another profile
-- [ ] check that `chrome.idle` reports the desk's lock and idle, and wire it
-  to the compositor's if it does not
+- [ ] check a profile's Google sign-in and the extension's vault after an
+  engine restart, a sign-out, a second account in the same profile, and a
+  second account in another profile
+- [ ] engine: `DrmScreen` reports the compositor's idle time and lock, so
+  `chrome.idle` follows them
 
 ## Open questions
 
@@ -110,9 +138,10 @@ the password manager's prefs:
     the shell's own page
   - fill and save prompts drawn by the shell
   - a keyring in place of `--password-store=basic`
-- **Does `chrome.idle` follow the desk's lock?** A vault timeout "on system
-  lock" reads it. Recommendation: check on a built engine before the docs
-  promise that the screen lock locks the vault.
+- **Should the desk's lock and idle reach extensions?** `DrmScreen`'s tests
+  record no screen saver and no idle time as intended, since blanking is the
+  shell's decision. Recommendation: yes, report the lock as the screen saver
+  and the compositor's idle time, so a vault locks with the desk.
 - **Should the profile menu name the Google account a profile is signed in
   to?** The engine holds no Chrome account, so the name would come from
   Google's site. Recommendation: no; the profile's `name` in the config says
