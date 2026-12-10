@@ -464,7 +464,9 @@ still differs, and which way it leans:
   wouldn't. Every guest reads time from KVM's paravirtual clock
   (`clocksource=kvm-clock`, which replaces the `acpi_pm` NixOS's test VMs
   are given), which the vDSO can read without a system call when the
-  host's TSC is stable (not recorded per run): on a clock QEMU
+  host's TSC is stable (each run records the clock sources the guest
+  could use and the kernel's lines on the TSC and kvm-clock,
+  `clockDetail`): on a clock QEMU
   emulates, each read is a system call and a trip to QEMU, and CPU would
   count how often each program reads the clock. Each run records its
   clock source (`clocksource`), and results with any other than
@@ -582,7 +584,7 @@ still differs, and which way it leans:
   and `summary.json` carry the workflow's run number, one more each
   dispatch, so a gap between published nights' numbers shows a night
   that isn't among them; and every night that uploaded anything is signed
-  (below, unless the run is force-cancelled), which leaves an entry in
+  (below, unless the run is force-canceled), which leaves an entry in
   Sigstore's append-only public log that deleting a run can't remove. Results are kept as artifacts for 90 days.
   A night that is published gets its artifacts (every run's JSON,
   screenshots and text screen dumps, and `summary.json`) attached to a
@@ -600,12 +602,16 @@ still differs, and which way it leans:
   proves each file genuine; that a released night is whole shows two
   more ways: the attestation's statement lists every file it signed
   (`gh attestation verify <file> ... --format json`), so a file left out
-  of the release shows; and `bun tools/benchmarks/src/main.ts <extracted
-  results> <runs> '<desktops>'`, with the runs and desktops from the
-  signed `summary.json`'s `asked`, makes the same `summary.json` again
-  from the released files (it is deterministic), so a run left out
-  changes it. A night is at most 15 runs per desktop, so its files stay
-  within what one attestation can sign. The
+  of the release shows; and the summary can be made again from the
+  released files: check out the commit `summary.json` names (`commit`,
+  also in each run's JSON and the attestation), run `bun install
+  --frozen-lockfile`, copy the extracted results to a fresh directory
+  without `summary.json`, and run `bun tools/benchmarks/src/main.ts <that
+  directory> <runs> '<desktops>'` with the runs and desktops from the
+  signed `summary.json`'s `asked`; the `summary.json` it writes there
+  (the code is deterministic) matches the signed one, so a run left out
+  shows. A night is at most 9 runs per desktop: what crux's 30-hour job
+  limit fits, and within what one attestation can sign. The
   signature proves what the workflow uploaded, not what crux (the
   author's own machine) measured. The raw readings behind the timed
   figures are in each run's JSON (`raw`) to derive them again: each

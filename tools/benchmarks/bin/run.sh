@@ -27,12 +27,12 @@ mkdir -p "$out"
 # (virtiofsd's, the VNC one) must fit a socket path's ~108 bytes, so the
 # directory's name doesn't grow with the desktop's. Never in the results:
 # the disk holds the signed-in Slack profile, and the results are uploaded
-# even from a cancelled job. In a workflow, the runner's own temporary
+# even from a canceled job. In a workflow, the runner's own temporary
 # directory, which the runner empties between jobs, so a killed run's disk
 # doesn't stay; elsewhere beside the output directory.
 machines=$(mktemp -d -p "${RUNNER_TEMP:-$(dirname "$(dirname "$out")")}" .m.XXXX)
 # The one-time Slack link's directory: outside the results, which are
-# uploaded even from a cancelled job, and removed however the script ends.
+# uploaded even from a canceled job, and removed however the script ends.
 links=$(mktemp -d)
 trap 'rm -rf "$links" "$machines"' EXIT
 
@@ -82,7 +82,7 @@ for workload in "${workloads[@]}"; do
     mkdir -p "$out/$name"
     # A result left from an earlier try must never stand in for this one.
     rm -f "$out/$name.run.json"
-    rm -rf "$machines" && mkdir -p "$machines"
+    rm -rf "$machines" && mkdir -m 700 "$machines"
     # The run's whole log is kept beside its results too (`log.txt`), so it
     # is signed with them and outlives the job's log: the layout, the GL
     # renderer and the other proof the run prints. Masked, as GitHub's own
@@ -90,14 +90,12 @@ for workload in "${workloads[@]}"; do
     if ! env "${gpu_env[@]}" XDG_RUNTIME_DIR="$machines" BENCH_SLACK_LINK_FILE="$link" BENCH_WORKLOAD="$workload" BENCH_RUN="$run" \
       BENCH_RESULT="$out/$name.run.json" \
       "$driver/bin/nixos-test-driver" --output_directory "$out/$name" 2>&1 \
-      | tee >(mask >"$out/$name/log.txt"); then
+      | tee /dev/stderr | mask >"$out/$name/log.txt"; then
       failed+=("$name")
       # A driver that failed after writing its result (shutting the VM
       # down, say) leaves no result: a failed run never counts.
       rm -f "$out/$name.run.json"
     fi
-    # The masked log's writer, done before its file is read.
-    wait "$!" || true
     rm -rf "$machines" "$link"
   done
 done

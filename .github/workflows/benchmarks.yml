@@ -58,7 +58,7 @@ jobs:
     steps:
       - name: Check the inputs
         run: |
-          [[ "$RUNS" =~ ^([1-9]|1[0-5])$ ]] || { echo "runs is not a count from 1 to 15: $RUNS" >&2; exit 1; }
+          [[ "$RUNS" =~ ^[1-9]$ ]] || { echo "runs is not a count from 1 to 9: $RUNS" >&2; exit 1; }
           [[ "$DESKTOP" =~ ^[a-z0-9-]+$ ]] || { echo "not a desktop: $DESKTOP" >&2; exit 1; }
 
       - uses: actions/checkout@v7
@@ -154,7 +154,7 @@ jobs:
       - name: Run every desktop
         run: |
           set -uo pipefail
-          [[ "$RUNS" =~ ^([1-9]|1[0-5])$ ]] || { echo "runs is not a count from 1 to 15: $RUNS" >&2; exit 1; }
+          [[ "$RUNS" =~ ^[1-9]$ ]] || { echo "runs is not a count from 1 to 9: $RUNS" >&2; exit 1; }
           failed=()
           desktops=()
           for desktop in $(nix shell --inputs-from . nixpkgs#jq -c jq -r '.[]' <<<"$DESKTOPS"); do
@@ -258,7 +258,7 @@ jobs:
       # failed shows as missing even when nothing of it finished.
       - run: |
           set -o pipefail
-          [[ "$RUNS" =~ ^([1-9]|1[0-5])$ ]] || { echo "runs is not a count from 1 to 15: $RUNS" >&2; exit 1; }
+          [[ "$RUNS" =~ ^[1-9]$ ]] || { echo "runs is not a count from 1 to 9: $RUNS" >&2; exit 1; }
           bun tools/benchmarks/src/main.ts results "$RUNS" "$DESKTOPS" | tee -a "$GITHUB_STEP_SUMMARY"
         env:
           RUNS: ${{ inputs.runs }}

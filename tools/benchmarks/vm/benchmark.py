@@ -217,7 +217,7 @@ ANIMATIONS: dict[str, int] = {}
 DARK: dict[str, bool] = {}
 # Whether each app's shown page was asked for less motion: Domicile's engine
 # takes it from its compositor, Chromium elsewhere from GTK, and a page that
-# honours it animates less.
+# honors it animates less.
 REDUCED_MOTION: dict[str, bool] = {}
 # A desktop's own word that a page stalled or a part restarted, from its
 # log: Domicile's (the engine's patches 0237, 0248, 0255, logged at ERROR,
@@ -1458,6 +1458,17 @@ try:
             "clocksource": machine.succeed(
                 "cat /sys/devices/system/clocksource/clocksource0/current_clocksource"
             ).strip(),
+            # Whether the guest's clock reads skip the system call: the
+            # sources it could use, and the kernel's word on the TSC and
+            # kvm-clock (a stable TSC lets the vDSO read kvm-clock).
+            "clockDetail": {
+                "available": machine.succeed(
+                    "cat /sys/devices/system/clocksource/clocksource0/available_clocksource"
+                ).split(),
+                "kernel": machine.succeed("dmesg | grep -iE 'tsc|kvm-clock|clocksource' | cut -c1-200 | head -30 || true")
+                .strip()
+                .splitlines(),
+            },
             # The editor's processes, by program and Chromium type or bun
             # script: its extension host and any helper an extension started.
             "editorProcesses": machine.succeed(EDITOR_PROCESSES).splitlines()

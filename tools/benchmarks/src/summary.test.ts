@@ -603,7 +603,7 @@ describe("Electron host warnings", () => {
           },
         ]),
       ).join("\n"),
-    ).toContain("domicile chat-and-web: slack): a page that honours it");
+    ).toContain("domicile chat-and-web: slack): a page that honors it");
   });
 
   test("calls a run counted twice unpublishable", () => {

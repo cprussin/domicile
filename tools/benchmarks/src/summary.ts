@@ -39,6 +39,8 @@ const runSchema = z.object({
   browsers: z.record(z.string(), z.string()).optional(),
   /** The guest kernel's clock source. */
   clocksource: z.string().optional(),
+  /** The commit the run's code came from. */
+  commit: z.string().optional(),
   /** Each app's shown page's title (digits as #) and, in the editor, tabs. */
   content: z
     .record(z.string(), z.tuple([z.string(), z.array(z.string())]))
@@ -1698,7 +1700,7 @@ export const unpublishable = (
               (row) =>
                 `${row.desktop} ${row.workload}: ${row.reducedMotionPages.join(", ")}`,
             )
-            .join("; ")}): a page that honours it animates less.`,
+            .join("; ")}): a page that honors it animates less.`,
         ]
       : []),
     ...(settings.size !== 1 || !settings.has(STANDARD_SETTINGS)
