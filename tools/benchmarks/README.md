@@ -602,8 +602,9 @@ still differs, and which way it leans:
   can never show a difference), 1 in 126 at 5. With dozens of cells a gap
   can still be chance, so the summary says how many cells differ and how
   many alike desktops would show by chance alone at those run counts. The
-  launch and key lag cells, which lean toward Domicile by design (its
-  engine is already running; it reads the keyboard itself), are marked as
+  launch, key lag and network cells, which lean toward Domicile by design
+  (its engine is already running; it reads the keyboard itself; the other
+  desktops' browsers fetch what its engine has built in), are marked as
   any other but counted apart, never in that count. So are the cells of
   drawing on the card (frame rate, late frames, GPU busy and memory,
   QEMU's CPU on the host), which virgl leans toward Domicile (under On a GPU), and the
@@ -743,8 +744,8 @@ still differs, and which way it leans:
   design (a balanced Latin square), so no desktop always runs first or
   last, and none always follows the same one: with 6 desktops, over 6
   rounds each follows every other once within a round (5 rounds come one
-  short of that, so each desktop misses one place in the order and one
-  predecessor: with the fixed order, the round left out is the one where
+  short of that, so each desktop misses one place in the order, and each
+  but Plasma (first in the round left out) one predecessor: with the fixed order, the round left out is the one where
   Hyprland follows the idle console, so Hyprland never does within a
   round, while the other desktops each do once; the last of one round and
   the first of the next aren't

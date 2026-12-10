@@ -231,6 +231,12 @@ const KEY_LAG =
 const INDEXERS =
   "Every run is a fresh boot, so GNOME's Tracker and Plasma's Baloo index the home directory from scratch, as on a first login, and may still be at it in the window.";
 
+/** Said under the whole-VM, session, network and page-work tables: what
+ * leans toward Domicile there besides its design, as the README's "What
+ * differs, and why" says. */
+const DOMICILE_LEANS =
+  "Leaning toward Domicile here, besides its design: its engine is built with profile-guided optimization and nixpkgs' Chromium (the browser elsewhere) isn't (less CPU and page work); its Electron host starts no crash handler where stock Electron does (less memory); stock Chromium's requests that want Google API keys, and Chromium's and Slack's spellcheck dictionary downloads, which the engine has built in, add to the others' network and CPU; Slack, the browser and the editor share one network stack on Domicile; and Domicile logs errors only (less CPU).";
+
 /** Said under the peak memory table. */
 const PEAK =
   "Read every 10 seconds over the 5-minute window, after the apps started and settled: a briefer peak between readings, or one at launch, isn't seen.";
@@ -324,7 +330,10 @@ const MEASURES: Readonly<
     virgl: true,
   },
   networkMib: {
-    note: "Bytes eth0 received and sent over the window, per 300 seconds: the apps' background traffic and the desktop's own (manganese's wallpaper photos, GNOME Software's and Discover's refreshes and the like).",
+    // Two of its leans (the API-key requests, the dictionaries) can't be
+    // taken out: counted apart.
+    byDesign: true,
+    note: `Bytes eth0 received and sent over the window, per 300 seconds: the apps' background traffic and the desktop's own (manganese's wallpaper photos, GNOME Software's and Discover's refreshes and the like). ${DOMICILE_LEANS}`,
     title: "Network traffic over the window",
     unit: " MiB",
   },
@@ -1682,7 +1691,8 @@ const pageWork = (rows: readonly Row[]): string[] => {
         [
           "### What each page did over the window",
           "",
-          "Medians over each group's runs that read it, from DevTools' Performance metrics, read by one DevTools session per page held across the window on every desktop, scaled to 300 seconds. Seconds of the page's own work; live pages vary between runs.",
+          "Medians over each group's runs that read it, from DevTools' Performance metrics, read by one DevTools session per page held across the window on every desktop, scaled to 300 seconds. Seconds of the page's own work; live pages vary between runs. " +
+            DOMICILE_LEANS,
           "",
           "| Desktop | Workload | App | Task (s) | Script (s) | Layout (s) | Style (s) | Layouts | Style recalcs |",
           "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
@@ -2501,14 +2511,14 @@ export const markdown = (
       "Memory in use (whole VM)",
       (row) => row.usedMib,
       " MiB",
-      INDEXERS,
+      `${INDEXERS} ${DOMICILE_LEANS}`,
       harnessMib,
     ),
     tabled(
       "Peak memory in use (whole VM)",
       (row) => row.peakMib,
       " MiB",
-      PEAK,
+      `${PEAK} ${DOMICILE_LEANS}`,
       harnessMib,
     ),
     tabled("Memory growth over the window", (row) => row.driftMib, " MiB"),
@@ -2516,13 +2526,13 @@ export const markdown = (
       "Session processes (PSS)",
       (row) => row.sessionPssMib,
       " MiB",
-      SESSION,
+      `${SESSION} ${DOMICILE_LEANS}`,
     ),
     tabled(
       "CPU (% of one core)",
       (row) => row.cpuPercent,
       "%",
-      `${INDEXERS} The guest's CPU only: on a GPU run, virgl's translation of each desktop's GL on the host is in QEMU's CPU on the host, below.`,
+      `${INDEXERS} The guest's CPU only: on a GPU run, virgl's translation of each desktop's GL on the host is in QEMU's CPU on the host, below. ${DOMICILE_LEANS}`,
       (row) => row.harness?.cpuPercent,
     ),
     tabled(
@@ -2574,7 +2584,7 @@ export const markdown = (
   return [
     "Each cell is the median run, then the lowest and highest run. ≠: the cell differs from Domicile's in the same workload by more than chance and noise: 5 runs or more each, ranges apart by more than a rounding step (the figures are rounded run by run), medians further apart than the wider range plus that step (in tables of the whole VM, plus the two desktops' difference in the harness's own cost too) and by more than 1% of the larger. ≈: no difference called, whichever median is lower.",
     ...chance(rows, expected, desktops),
-    `${String(tally.differed)} of ${String(tally.made)} cells compared with Domicile's differ (≠). ${Math.min(...rows.map((row) => row.runs)) < ENOUGH_RUNS ? `With fewer than ${String(ENOUGH_RUNS)} runs, none can be called.` : `Alike desktops' ranges would miss each other in about ${(tally.made * chanceOfGap(Math.min(...rows.map((row) => row.runs)))).toFixed(1)} cells by chance alone at these run counts, before the noise rule: a single ≠ is weak evidence, a pattern across workloads strong.`}${tally.byDesignMade > 0 ? ` Not counted there: ${String(tally.byDesignDiffered)} of ${String(tally.byDesignMade)} launch and key lag cells differ, measures that lean toward Domicile by design (its engine is already running; it reads the keyboard itself), as their notes say.` : ""}${apartCounts(tally)}`,
+    `${String(tally.differed)} of ${String(tally.made)} cells compared with Domicile's differ (≠). ${Math.min(...rows.map((row) => row.runs)) < ENOUGH_RUNS ? `With fewer than ${String(ENOUGH_RUNS)} runs, none can be called.` : `Alike desktops' ranges would miss each other in about ${(tally.made * chanceOfGap(Math.min(...rows.map((row) => row.runs)))).toFixed(1)} cells by chance alone at these run counts, before the noise rule: a single ≠ is weak evidence, a pattern across workloads strong.`}${tally.byDesignMade > 0 ? ` Not counted there: ${String(tally.byDesignDiffered)} of ${String(tally.byDesignMade)} launch, key lag and network cells differ, measures that lean toward Domicile by design (its engine is already running; it reads the keyboard itself; other desktops' browsers fetch what its engine has built in), as their notes say.` : ""}${apartCounts(tally)}`,
     ...harnessCost(rows),
     ...restOfHost(rows),
     ...hostWarnings(rows),
