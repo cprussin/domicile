@@ -1,0 +1,67 @@
+// The Electron host's hand-offs of host power to the app: each function here
+// is one, and does nothing else. Each builds or names what it hands on itself
+// and takes nothing that could change it, so its text here is what the gate
+// pins. The security gate lets no other file hand host power on, lets only
+// main.ts and utility-process-child.ts import this one, and holds these files
+// and the ones this hands that power to (module-hooks.ts, uncaught-errors.ts)
+// for a signature.
+
+import type { EventEmitter } from "node:events";
+import * as fs from "node:fs";
+import Module from "node:module";
+import { electronProcess } from "./electron/process";
+import type { Resolver } from "./module-hooks";
+import { createRegisterHooks, registerModuleHooks } from "./module-hooks";
+import { keepRunningOnUncaughtErrors } from "./uncaught-errors";
+
+/**
+ * Gives the app `files` a `node:module` with `registerHooks`, as Node's,
+ * and has the hooks resolve through Node's own loader.
+ */
+export const giveNodeModuleHooks = (
+  files: readonly string[],
+  warn: (why: string) => void,
+): void => {
+  registerModuleHooks(files, {
+    ...Module,
+    registerHooks: createRegisterHooks(Module as unknown as Resolver, warn),
+  });
+};
+
+/**
+ * Answers the app's import of `original-fs` with Node's own fs: Electron's
+ * fs without its asar reading. The host mirrors the app to plain files, so
+ * Node's fs is it.
+ */
+export const giveOriginalFs = (): void => {
+  Bun.plugin({
+    name: "original-fs",
+    setup: (build) => {
+      build.module("original-fs", () => ({
+        exports: { ...fs, default: fs },
+        loader: "object",
+      }));
+    },
+  });
+};
+
+/**
+ * Adds Electron's main-process members (electron/process.ts: type,
+ * resourcesPath and the like) to the app's `process`, as Electron's has them.
+ */
+export const addMainProcessMembers = (resourcesPath: string): void => {
+  Object.assign(process, electronProcess(resourcesPath));
+};
+
+/**
+ * Gives a utility process Electron's `process.parentPort` and `process.type`,
+ * as Electron's own utility processes have them.
+ */
+export const addUtilityProcessMembers = (parentPort: EventEmitter): void => {
+  Object.assign(process, { parentPort, type: "utility" });
+};
+
+/** Keeps the app's `process` running past an error it leaves uncaught. */
+export const keepProcessRunning = (report: (text: string) => void): void => {
+  keepRunningOnUncaughtErrors(process, report);
+};

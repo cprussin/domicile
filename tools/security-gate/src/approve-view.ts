@@ -9,7 +9,11 @@ import { z } from "zod";
 
 import type { ChangedFile } from "./changed-file";
 import type { Finding } from "./finding";
-import type { PackagePolicyChanges, PolicyChange } from "./policy-changes";
+import type {
+  FileCountChange,
+  PackagePolicyChanges,
+  PolicyChange,
+} from "./policy-changes";
 import type { runCommand } from "./run-command";
 
 /** A finding as `approve` shows it, with what to check. */
@@ -55,6 +59,14 @@ export const shown = (text: string): string =>
     })
     .join("");
 
+/**
+ * Text that must stay on one line, shown like `shown` with its newlines and
+ * tabs as `^J` and `^I` too: a newline in a file name or an entry would print
+ * a line of its own, which could pass for one of the view's.
+ */
+export const shownLine = (text: string): string =>
+  shown(text).replace(/\n/gu, "^J").replace(/\t/gu, "^I");
+
 /** A section's heading: a colored rule across the screen with its name in it. */
 const section = (name: string): string =>
   `\n${paint("1;36", `── ${name} ${"─".repeat(Math.max(3, 72 - [...name].length))}`)}\n\n`;
@@ -74,6 +86,104 @@ const wrapped = (text: string, hang: number, width = 76): string => {
   lines.push(line);
   return lines.join(`\n${" ".repeat(hang)}`);
 };
+
+/** A word of shown text, and whether a diff marks it as changed. */
+type MarkedWord = { readonly text: string; readonly changed: boolean };
+
+/**
+ * Words wrapped like `wrapped`, by their shown width, each changed word
+ * painted with `codes` so what the change did stands out.
+ */
+const wrappedMarked = (
+  words: readonly MarkedWord[],
+  hang: number,
+  codes: string,
+  width = 76,
+): string => {
+  const lines: string[] = [];
+  let line = "";
+  let length = 0;
+  for (const { changed, text } of words) {
+    const word = changed ? paint(codes, text) : text;
+    const size = [...text].length;
+    if (line !== "" && hang + length + 1 + size > width) {
+      lines.push(line);
+      line = word;
+      length = size;
+    } else {
+      line = line === "" ? word : `${line} ${word}`;
+      length = length === 0 ? size : length + 1 + size;
+    }
+  }
+  lines.push(line);
+  return lines.join(`\n${" ".repeat(hang)}`);
+};
+
+/**
+ * The words of `was` and `is`, each marked when it isn't in their longest
+ * common run of words: what the change took out, and what it put in. Text too
+ * long to diff cheaply is marked whole.
+ */
+export const wordDiff = (
+  was: string,
+  is: string,
+): { was: MarkedWord[]; is: MarkedWord[] } => {
+  // Compared raw and shown after, so two words that only look alike once
+  // shown (an escape and a typed ^[) still differ. Split only on the spaces
+  // `shown` leaves as they are: a CR or U+FEFF stays in its word, so the
+  // word is marked and shows as ^M or <U+FEFF>.
+  const before = was.split(/[ \t\n]+/u).filter((word) => word !== "");
+  const after = is.split(/[ \t\n]+/u).filter((word) => word !== "");
+  if (before.length * after.length > 250_000) {
+    return {
+      is: after.map((word) => ({ changed: true, text: shown(word) })),
+      was: before.map((word) => ({ changed: true, text: shown(word) })),
+    };
+  }
+  // at(i, j): the longest common run of before[i..] and after[j..].
+  const columns = after.length + 1;
+  const common = new Array<number>((before.length + 1) * columns).fill(0);
+  const at = (i: number, j: number): number => common[i * columns + j] ?? 0;
+  for (let i = before.length - 1; i >= 0; i -= 1) {
+    for (let j = after.length - 1; j >= 0; j -= 1) {
+      common[i * columns + j] =
+        before[i] === after[j]
+          ? at(i + 1, j + 1) + 1
+          : Math.max(at(i + 1, j), at(i, j + 1));
+    }
+  }
+  const wasMarked: MarkedWord[] = [];
+  const isMarked: MarkedWord[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < before.length || j < after.length) {
+    if (i < before.length && j < after.length && before[i] === after[j]) {
+      wasMarked.push({ changed: false, text: shown(before[i] ?? "") });
+      isMarked.push({ changed: false, text: shown(after[j] ?? "") });
+      i += 1;
+      j += 1;
+    } else if (
+      j >= after.length ||
+      (i < before.length && at(i + 1, j) >= at(i, j + 1))
+    ) {
+      wasMarked.push({ changed: true, text: shown(before[i] ?? "") });
+      i += 1;
+    } else {
+      isMarked.push({ changed: true, text: shown(after[j] ?? "") });
+      j += 1;
+    }
+  }
+  return { is: isMarked, was: wasMarked };
+};
+
+/** Marked words between quotes. */
+const quoted = (words: readonly MarkedWord[]): MarkedWord[] =>
+  words.length === 0
+    ? [{ changed: false, text: '""' }]
+    : words.map((word, index) => ({
+        changed: word.changed,
+        text: `${index === 0 ? '"' : ""}${word.text}${index === words.length - 1 ? '"' : ""}`,
+      }));
 
 const OPS: Readonly<Record<PolicyChange["op"], string>> = {
   added: paint("1;32", "+"),
@@ -98,16 +208,46 @@ const LABELS: Readonly<Record<string, string>> = {
   reflection: "prototype, constructor or stack read",
 };
 
-const describeChange = (change: PolicyChange): string => {
-  const lines = [`  ${OPS[change.op]} ${bold(shown(change.title))}`];
-  if (change.entry !== undefined) {
-    lines.push(`      ${shown(change.entry)}`);
+/** One file whose count changed: added, dropped, or from one count to another. */
+const fileCountLine = (file: FileCountChange): string => {
+  const name = shownLine(file.file);
+  if (file.was === undefined) {
+    return `${OPS.added} ${name} (${file.is ?? 0})`;
+  } else if (file.is === undefined) {
+    return `${OPS.removed} ${name} (was ${file.was})`;
+  } else {
+    return `${OPS.changed} ${name}: ${file.was} → ${file.is}`;
   }
-  if (change.op === "changed") {
+};
+
+export const describeChange = (change: PolicyChange): string => {
+  const lines = [`  ${OPS[change.op]} ${bold(shownLine(change.title))}`];
+  if (change.entry !== undefined) {
+    lines.push(`      ${shownLine(change.entry)}`);
+  }
+  if (change.op === "changed" && change.files !== undefined) {
+    // Only what changed: a long list before and after hides it.
+    for (const file of change.files) {
+      lines.push(`      ${fileCountLine(file)}`);
+    }
+    if ((change.unchangedFiles ?? 0) > 0) {
+      lines.push(
+        `      ${dim(`${change.unchangedFiles} other file${change.unchangedFiles === 1 ? "" : "s"} unchanged`)}`,
+      );
+    }
+  } else if (change.op === "changed") {
+    // Changed words marked, so a small edit to a long why stands out.
+    const diff = wordDiff(change.was ?? "", change.why ?? "");
     lines.push(
-      `      ${paint("31", "Was:")} ${wrapped(`"${shown(change.was ?? "")}"`, 11)}`,
-      `      ${paint("32", "Now:")} ${wrapped(`"${shown(change.why ?? "")}"`, 11)}`,
+      `      ${paint("31", "Was:")} ${wrappedMarked(quoted(diff.was), 11, "1;4;31")}`,
+      `      ${paint("32", "Now:")} ${wrappedMarked(quoted(diff.is), 11, "1;4;32")}`,
     );
+    if (
+      change.was !== change.why &&
+      ![...diff.was, ...diff.is].some(({ changed }) => changed)
+    ) {
+      lines.push(`      ${dim("(only the spacing changed)")}`);
+    }
   } else if (change.op === "removed") {
     lines.push(
       `      ${dim("Was:")} ${wrapped(`"${shown(change.was ?? "")}"`, 11)}`,
@@ -127,7 +267,7 @@ const describeChange = (change: PolicyChange): string => {
   }
   // Every place, so what is approved is all on the page.
   for (const place of change.where ?? []) {
-    lines.push(`      ${dim(`Where: ${shown(place)}`)}`);
+    lines.push(`      ${dim(`Where: ${shownLine(place)}`)}`);
   }
   return `${lines.join("\n")}\n`;
 };
@@ -282,7 +422,7 @@ export const approveView = async ({
     view += refused
       .map(
         (finding) =>
-          `  ${refusal(shown(finding.rule).padEnd(refusedWidth))}  ${shown(finding.path)}\n`,
+          `  ${refusal(shownLine(finding.rule).padEnd(refusedWidth))}  ${shownLine(finding.path)}\n`,
       )
       .join("");
     view += `\n${paint(
@@ -294,7 +434,7 @@ export const approveView = async ({
   view += index
     .map(
       ([label, text]) =>
-        `  ${rule(shown(label).padEnd(width))}  ${shown(text)}\n`,
+        `  ${rule(shownLine(label).padEnd(width))}  ${shownLine(text)}\n`,
     )
     .join("");
   view += `\n${paint(
@@ -303,7 +443,7 @@ export const approveView = async ({
   )}\n`;
 
   for (const { changes: entries, root } of changes) {
-    view += section(`Policy · ${shown(root)}`);
+    view += section(`Policy · ${shownLine(root)}`);
     view += entries.map(describeChange).join("\n");
   }
 
@@ -314,13 +454,13 @@ export const approveView = async ({
       await run(["git", "show", `${head}:${path}`]),
     );
     const found = dependencies.filter((finding) => finding.path === path);
-    view += section(`Dependencies · ${shown(path)}`);
+    view += section(`Dependencies · ${shownLine(path)}`);
     for (const finding of found) {
       for (const name of namesIn(finding)) {
         const version = versions.get(name)?.join("; ");
-        view += `  ${OPS.added} ${bold(shown(name))}${version === undefined ? "" : ` ${shown(version)}`}\n`;
+        view += `  ${OPS.added} ${bold(shownLine(name))}${version === undefined ? "" : ` ${shownLine(version)}`}\n`;
       }
-      view += `      ${dim(shown(finding.why))}\n`;
+      view += `      ${dim(shownLine(finding.why))}\n`;
     }
     view += `      ${cyan("Check:")} ${wrapped(found[0]?.verify ?? "", 13)}\n`;
   }
@@ -331,7 +471,7 @@ export const approveView = async ({
     ({ path }) => path,
   );
   for (const [path, found] of byPath) {
-    view += section(shown(path));
+    view += section(shownLine(path));
     for (const finding of found) {
       const label = "fix" in finding ? refusal : rule;
       view += `  ${label(shown(finding.rule))}  ${wrapped(shown(finding.why), finding.rule.length + 4)}\n`;
@@ -356,7 +496,7 @@ export const approveView = async ({
     view += rest
       .map(
         ({ path }) =>
-          `  ${shown(path)}${described.has(path) ? `  ${dim("(its raw diff, policy included)")}` : ""}\n`,
+          `  ${shownLine(path)}${described.has(path) ? `  ${dim("(its raw diff, policy included)")}` : ""}\n`,
       )
       .join("");
     for (const { path } of rest) {

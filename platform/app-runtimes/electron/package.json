@@ -49,8 +49,8 @@
         "files": {
           "src/electron/browser-window.ts": 1,
           "src/electron/utility-process.ts": 1,
-          "src/main.ts": 3,
-          "src/utility-process-child.ts": 1
+          "src/host-hand-offs.ts": 3,
+          "src/main.ts": 1
         },
         "why": "Hands an Electron app its environment: the app's own process.env, passed whole to the windows and utility processes it starts, as Electron does (browser-window.ts, utility-process.ts, main.ts). main.ts and utility-process-child.ts also give the app's process Electron's members (Object.assign onto process: type, parentPort, versions), and main.ts hands process to keepRunningOnUncaughtErrors, which only listens for its uncaught-error events."
       },
@@ -184,57 +184,68 @@
       }
     },
     "exposesHost": {
+      "...Module": {
+        "files": {
+          "src/host-hand-offs.ts": 1
+        },
+        "why": "host-hand-offs.ts hands a copy of Node's module loader, with registerHooks added, to registerModuleHooks (module-hooks.ts), which serves it as domicile:node-module to the app files that import node:module, as Electron's main and utility processes give an app node:module."
+      },
       "default: fs": {
         "files": {
-          "src/main.ts": 1
+          "src/host-hand-offs.ts": 1
         },
-        "why": "The electron plugin exports Node's own fs as the virtual original-fs module (loader object), as Electron gives its apps an fs without asar reading. The app's main already runs in this process with Node's modules."
+        "why": "host-hand-offs.ts exports Node's own fs as the virtual original-fs module (loader object), as Electron gives its apps an fs without asar reading. The app's main already runs in this process with Node's modules."
       },
-      "keepRunningOnUncaughtErrors(process, (text) => { say(Priority.Error, `electron-host: ${text}`); })": {
+      "keepRunningOnUncaughtErrors(process, report)": {
         "files": {
-          "src/main.ts": 1
+          "src/host-hand-offs.ts": 1
         },
-        "why": "Hands the main process to uncaught-errors.ts, which only adds uncaughtException and unhandledRejection listeners to it, so the app runs on past an error as Electron's main process does."
+        "why": "host-hand-offs.ts hands the main process to uncaught-errors.ts, which only adds uncaughtException and unhandledRejection listeners to it, so the app runs on past an error as Electron's main process does. main.ts calls it."
       },
       "Module as unknown": {
         "files": {
-          "src/main.ts": 1,
-          "src/utility-process-child.ts": 1
+          "src/host-hand-offs.ts": 1
         },
-        "why": "Hands Node's module loader to createRegisterHooks (module-hooks.ts), so an app's require('electron') and its other imports resolve to this runtime, in the main process (main.ts) and in a utility process (utility-process-child.ts)."
+        "why": "host-hand-offs.ts hands Node's module loader to createRegisterHooks (module-hooks.ts), so an app's require('electron') and its other imports resolve to this runtime, in the main process (main.ts) and in a utility process (utility-process-child.ts)."
       },
       "Object.assign(process, { parentPort, type: \"utility\" })": {
         "files": {
-          "src/utility-process-child.ts": 1
+          "src/host-hand-offs.ts": 1
         },
-        "why": "Gives a utility process Electron's process.parentPort and process.type, as Electron's own utility processes have them. It writes two values onto process and loads nothing."
+        "why": "host-hand-offs.ts gives a utility process Electron's process.parentPort and process.type, as Electron's own utility processes have them; utility-process-child.ts calls it. It writes two values onto process and loads nothing."
       },
-      "Object.assign(process, electronProcess(mirror))": {
+      "Object.assign(process, electronProcess(resourcesPath))": {
         "files": {
-          "src/main.ts": 1
+          "src/host-hand-offs.ts": 1
         },
-        "why": "Adds Electron's process members (electron/process.ts: type, resourcesPath and the like) to the app's main process, as Electron's own main process has them. It writes plain values onto process and loads nothing."
+        "why": "host-hand-offs.ts adds Electron's main-process members (electron/process.ts: type, resourcesPath and the like) to the app's main process, as Electron's own main process has them; main.ts calls it. It writes plain values onto process and loads nothing."
       }
     },
     "layer": "platform",
     "loadsCode": {
       "...Module": {
         "files": {
-          "src/module-hooks.ts": 1
+          "src/host-hand-offs.ts": 1
         },
-        "why": "module-hooks.ts copies Node's module loader with a registerHooks added, for the app files that import node:module to load instead of the builtin. It loads nothing itself."
+        "why": "host-hand-offs.ts copies Node's module loader with a registerHooks added, for module-hooks.ts to give the app files that import node:module instead of the builtin. It loads nothing itself."
       },
-      "Bun.plugin({ name: \"electron\", setup: (build) => { // `default` for `import electron from \"electron\"`, which Electron's // CommonJS module answers with the whole module. const exports = { ...electron, default: electron }; for (const name of [\"electron\", \"electron/main\"]) { build.module(name, () => ({ exports, loader: \"object\" })); } // Electron's fs without its asar reading. The host mirrors the app // to plain files, so Node's own fs is it. build.module(\"original-fs\", () => ({ exports: { ...fs, default: fs }, loader: \"object\", })); }, })": {
+      "Bun.plugin({ name: \"electron\", setup: (build) => { // `default` for `import electron from \"electron\"`, which Electron's // CommonJS module answers with the whole module. const exports = { ...electron, default: electron }; for (const name of [\"electron\", \"electron/main\"]) { build.module(name, () => ({ exports, loader: \"object\" })); } }, })": {
         "files": {
           "src/main.ts": 1
         },
-        "why": "Answers an app's import of electron, electron/main and original-fs with this runtime's own objects (loader \"object\"): no string is run as code."
+        "why": "Answers an app's import of electron and electron/main with this runtime's own Electron API object (loader \"object\"): no string is run as code."
       },
-      "Bun.plugin({ name: \"node-module-hooks\", setup: (build) => { const withHooks = { ...Module, registerHooks }; build.module(WITH_HOOKS, () => ({ exports: { ...withHooks, default: withHooks }, loader: \"object\", })); // Only scripts, whatever the caller lists: a file loaded here runs as // JavaScript, so a `.txt` would run although nothing reads it as code. // Copied as plain strings first, so no object of the caller's answers // the check one way and the filter another. const scripts = Array.from(files, String).filter((file) => /\\.m?js$/.test(file), ); if (scripts.length > 0) { build.onLoad( { filter: new RegExp(`^(?:${scripts.map(escapeRegExp).join(\"|\")})$`), }, async ({ path }) => ({ contents: (await readFile(path, \"utf8\")).replace( /(from\\s*)([\"'])(?:node:)?module\\2/g, `$1$2${WITH_HOOKS}$2`, ), loader: \"js\", }), ); } }, })": {
+      "Bun.plugin({ name: \"node-module-hooks\", setup: (build) => { build.module(WITH_HOOKS, () => ({ exports: { ...withHooks, default: withHooks }, loader: \"object\", })); // Only scripts, whatever the caller lists: a file loaded here runs as // JavaScript, so a `.txt` would run although nothing reads it as code. // Copied as plain strings first, so no object of the caller's answers // the check one way and the filter another. const scripts = Array.from(files, String).filter((file) => /\\.m?js$/.test(file), ); if (scripts.length > 0) { build.onLoad( { filter: new RegExp(`^(?:${scripts.map(escapeRegExp).join(\"|\")})$`), }, async ({ path }) => ({ contents: (await readFile(path, \"utf8\")).replace( /(from\\s*)([\"'])(?:node:)?module\\2/g, `$1$2${WITH_HOOKS}$2`, ), loader: \"js\", }), ); } }, })": {
         "files": {
           "src/module-hooks.ts": 1
         },
-        "why": "Registers the node-module-hooks plugin, written out in this call: a virtual domicile:node-module whose exports are node:module plus registerHooks (an object, not code), and an onLoad hook that loads each listed .js/.mjs script (copied to plain strings and filtered by extension here, whatever the caller passes) with its node:module imports pointed there. The contents are the file's own text with only that specifier changed."
+        "why": "Registers the node-module-hooks plugin, written out in this call: a virtual domicile:node-module whose exports are the copy of node:module with registerHooks its caller hands it (an object, not code), and an onLoad hook that loads each listed .js/.mjs script (copied to plain strings and filtered by extension here, whatever the caller passes) with its node:module imports pointed there. The contents are the file's own text with only that specifier changed."
+      },
+      "Bun.plugin({ name: \"original-fs\", setup: (build) => { build.module(\"original-fs\", () => ({ exports: { ...fs, default: fs }, loader: \"object\", })); }, })": {
+        "files": {
+          "src/host-hand-offs.ts": 1
+        },
+        "why": "host-hand-offs.ts answers an app's import of original-fs with Node's own fs (loader \"object\"), as Electron gives its apps an fs without asar reading: no string is run as code."
       },
       "build.onLoad( { filter: new RegExp(`^(?:${scripts.map(escapeRegExp).join(\"|\")})$`), }, async ({ path }) => ({ contents: (await readFile(path, \"utf8\")).replace( /(from\\s*)([\"'])(?:node:)?module\\2/g, `$1$2${WITH_HOOKS}$2`, ), loader: \"js\", }), )": {
         "files": {
@@ -274,34 +285,39 @@
       },
       "Module as unknown": {
         "files": {
-          "src/main.ts": 1,
-          "src/utility-process-child.ts": 1
+          "src/host-hand-offs.ts": 1
         },
-        "why": "Hands Node's module loader to createRegisterHooks (module-hooks.ts), so an app's require('electron') and its other imports resolve to this runtime, in the main process (main.ts) and in a utility process (utility-process-child.ts)."
+        "why": "host-hand-offs.ts hands Node's module loader to createRegisterHooks (module-hooks.ts), so an app's require('electron') and its other imports resolve to this runtime, in the main process (main.ts) and in a utility process (utility-process-child.ts)."
       },
-      "registerHooks: registerHooks: ReturnType<typeof createRegisterHooks>": {
-        "files": {
-          "src/module-hooks.ts": 1
-        },
-        "why": "The registerHooks function the node-module-hooks plugin puts in domicile:node-module's exports (loader object), never code from a string."
-      },
-      "setup: (build) => { // `default` for `import electron from \"electron\"`, which Electron's // CommonJS module answers with the whole module. const exports = { ...electron, default: electron }; for (const name of [\"electron\", \"electron/main\"]) { build.module(name, () => ({ exports, loader: \"object\" })); } // Electron's fs without its asar reading. The host mirrors the app // to plain files, so Node's own fs is it. build.module(\"original-fs\", () => ({ exports: { ...fs, default: fs }, loader: \"object\", })); }": {
+      "setup: (build) => { // `default` for `import electron from \"electron\"`, which Electron's // CommonJS module answers with the whole module. const exports = { ...electron, default: electron }; for (const name of [\"electron\", \"electron/main\"]) { build.module(name, () => ({ exports, loader: \"object\" })); } }": {
         "files": {
           "src/main.ts": 1
         },
-        "why": "The electron plugin's setup, written out here: maps electron, electron/main and original-fs to virtual modules whose exports are objects (Electron's API and Node's fs), never code from a string."
+        "why": "The electron plugin's setup, written out here: maps electron and electron/main to a virtual module whose exports are Electron's API object, never code from a string."
       },
-      "setup: (build) => { const withHooks = { ...Module, registerHooks }; build.module(WITH_HOOKS, () => ({ exports: { ...withHooks, default: withHooks }, loader: \"object\", })); // Only scripts, whatever the caller lists: a file loaded here runs as // JavaScript, so a `.txt` would run although nothing reads it as code. // Copied as plain strings first, so no object of the caller's answers // the check one way and the filter another. const scripts = Array.from(files, String).filter((file) => /\\.m?js$/.test(file), ); if (scripts.length > 0) { build.onLoad( { filter: new RegExp(`^(?:${scripts.map(escapeRegExp).join(\"|\")})$`), }, async ({ path }) => ({ contents: (await readFile(path, \"utf8\")).replace( /(from\\s*)([\"'])(?:node:)?module\\2/g, `$1$2${WITH_HOOKS}$2`, ), loader: \"js\", }), ); } }": {
+      "setup: (build) => { build.module(\"original-fs\", () => ({ exports: { ...fs, default: fs }, loader: \"object\", })); }": {
+        "files": {
+          "src/host-hand-offs.ts": 1
+        },
+        "why": "The original-fs plugin's setup, written out here: maps original-fs to a virtual module whose exports are Node's fs, never code from a string."
+      },
+      "setup: (build) => { build.module(WITH_HOOKS, () => ({ exports: { ...withHooks, default: withHooks }, loader: \"object\", })); // Only scripts, whatever the caller lists: a file loaded here runs as // JavaScript, so a `.txt` would run although nothing reads it as code. // Copied as plain strings first, so no object of the caller's answers // the check one way and the filter another. const scripts = Array.from(files, String).filter((file) => /\\.m?js$/.test(file), ); if (scripts.length > 0) { build.onLoad( { filter: new RegExp(`^(?:${scripts.map(escapeRegExp).join(\"|\")})$`), }, async ({ path }) => ({ contents: (await readFile(path, \"utf8\")).replace( /(from\\s*)([\"'])(?:node:)?module\\2/g, `$1$2${WITH_HOOKS}$2`, ), loader: \"js\", }), ); } }": {
         "files": {
           "src/module-hooks.ts": 1
         },
-        "why": "The node-module-hooks plugin's setup, written out in its Bun.plugin call: a virtual domicile:node-module whose exports are node:module plus registerHooks (an object, not code), and an onLoad hook for each listed script, kept only if it is a .js or .mjs path (copied to plain strings first), whose contents are the file's own text with only its node:module specifier changed."
+        "why": "The node-module-hooks plugin's setup, written out in its Bun.plugin call: a virtual domicile:node-module whose exports are the copy of node:module with registerHooks its caller hands it (an object, not code), and an onLoad hook for each listed script, kept only if it is a .js or .mjs path (copied to plain strings first), whose contents are the file's own text with only its node:module specifier changed."
       },
       "WITH_HOOKS: WITH_HOOKS = \"domicile:node-module\"": {
         "files": {
           "src/module-hooks.ts": 1
         },
         "why": "The virtual module name the node-module-hooks plugin registers and points listed scripts' node:module imports at. Its value is written out here: a plain bare specifier, not code."
+      },
+      "withHooks: withHooks: { readonly registerHooks: ReturnType<typeof createRegisterHooks>; }": {
+        "files": {
+          "src/module-hooks.ts": 1
+        },
+        "why": "The copy of node:module with registerHooks, which main.ts and utility-process-child.ts make, that the node-module-hooks plugin puts in domicile:node-module's exports (loader object), never code from a string."
       }
     },
     "native": {
@@ -334,7 +350,8 @@
         "src/electron/web-request.ts": 2,
         "src/electron/web-socket.ts": 2,
         "src/engine.ts": 1,
-        "src/main.ts": 4,
+        "src/host-hand-offs.ts": 1,
+        "src/main.ts": 3,
         "src/module-hooks.ts": 1,
         "src/png.ts": 1,
         "src/wayland-bell.ts": 1
@@ -350,15 +367,15 @@
       },
       "Object.assign(process, { parentPort, type: \"utility\" })": {
         "files": {
-          "src/utility-process-child.ts": 1
+          "src/host-hand-offs.ts": 1
         },
-        "why": "Gives a utility process Electron's process.parentPort and process.type, as Electron's own utility processes have them. It writes two values onto process and loads nothing."
+        "why": "host-hand-offs.ts gives a utility process Electron's process.parentPort and process.type, as Electron's own utility processes have them; utility-process-child.ts calls it. It writes two values onto process and loads nothing."
       },
-      "Object.assign(process, electronProcess(mirror))": {
+      "Object.assign(process, electronProcess(resourcesPath))": {
         "files": {
-          "src/main.ts": 1
+          "src/host-hand-offs.ts": 1
         },
-        "why": "Adds Electron's process members (electron/process.ts: type, resourcesPath and the like) to the app's main process, as Electron's own main process has them. It writes plain values onto process and loads nothing."
+        "why": "host-hand-offs.ts adds Electron's main-process members (electron/process.ts: type, resourcesPath and the like) to the app's main process, as Electron's own main process has them; main.ts calls it. It writes plain values onto process and loads nothing."
       },
       "Object.assign(process.versions, { chrome: engine.browser.chromeVersion, electron: ELECTRON_VERSION, })": {
         "files": {

@@ -499,8 +499,10 @@ describe(scriptUses, () => {
       ),
     ).toEqual([
       "globals globalThis[name]",
+      "exposesHost globalThis[name]",
       "network",
       "globals Reflect.get(self, key)",
+      "exposesHost Reflect.get(self, key)",
       // As `self[key]`, which could be any method that loads.
       "network",
     ]);
@@ -1551,9 +1553,12 @@ describe(scriptUses, () => {
       ),
     ).toEqual([
       "globals g = globalThis",
+      "exposesHost g = globalThis",
       "globals f(window)",
+      "exposesHost f(window)",
       "exposesHost m = import.meta",
       "loadsCode import.meta.require",
+      "exposesHost import.meta.require",
       'exposesHost b = require("bun")',
       "programs {}",
       "network",
@@ -1622,6 +1627,7 @@ describe(scriptUses, () => {
       "programs {}",
       "loadsCode require.call",
       "loadsCode r = require",
+      "exposesHost r = require",
       "loadsCode module.constructor",
     ]);
   });
@@ -1845,12 +1851,14 @@ describe(scriptUses, () => {
       expect(readScript(code, path)).toEqual([
         "globals const o",
         "globals return this;",
+        "exposesHost return this;",
       ]);
     }
     // Loaded as written, as a classic script, `.mts` is sloppy too.
     expect(readScript(code, "a.mts")).toEqual([
       "globals const o",
       "globals return this;",
+      "exposesHost return this;",
     ]);
     expect(readScript(`"use strict";\n${code}`, "a.ts")).toEqual([
       "globals const o",
@@ -1860,7 +1868,7 @@ describe(scriptUses, () => {
     // listeners call it with the window.
     expect(
       readScript("export {};\nfunction f() { return this; }", "a.mts"),
-    ).toEqual(["globals return this;"]);
+    ).toEqual(["globals return this;", "exposesHost return this;"]);
     expect(
       readScript(
         [
@@ -1872,7 +1880,9 @@ describe(scriptUses, () => {
       ),
     ).toEqual([
       "loadsCode arguments[1]",
+      "exposesHost arguments[1]",
       "loadsCode arguments[1]",
+      "exposesHost arguments[1]",
       "globals function g",
     ]);
   });
@@ -1976,7 +1986,12 @@ describe(scriptUses, () => {
           "module.exports = o;",
         ].join("\n"),
       ),
-    ).toEqual(["globals return this;", "globals return this;"]);
+    ).toEqual([
+      "globals return this;",
+      "exposesHost return this;",
+      "globals return this;",
+      "exposesHost return this;",
+    ]);
   });
 
   it("reads JSX pragmas as code", () => {
@@ -2013,7 +2028,7 @@ describe(scriptUses, () => {
           "module.exports = {};",
         ].join("\n"),
       ),
-    ).toEqual(["globals return this;"]);
+    ).toEqual(["globals return this;", "exposesHost return this;"]);
     expect(
       readScript(
         ['import "./t";', "const o = { m() { return this; } };"].join("\n"),
@@ -2097,6 +2112,42 @@ describe(scriptUses, () => {
     ]);
   });
 
+  it("reads a loader reached through more than one member or a bind", () => {
+    expect(
+      read(
+        [
+          "send(require.main?.require);",
+          'send(require["main"]["require"]);',
+          "send(module.children[0].require);",
+          "send(module.constructor._load);",
+          'send(module.constructor.createRequire("/"));',
+          "send(import.meta.require.main);",
+          "send(require.bind(null));",
+          "send(require.main.filename);",
+          'require.main.require("x");',
+        ].join("\n"),
+      ),
+      // A module record's `filename` is data, and a loader called loads only.
+    ).toEqual([
+      "exposesHost require.main?.require",
+      "loadsCode require.main",
+      'exposesHost send(require["main"]["require"])',
+      'loadsCode require["main"]',
+      "exposesHost send(module.children[0].require)",
+      "loadsCode module.children",
+      "exposesHost send(module.constructor._load)",
+      "loadsCode module.constructor",
+      'exposesHost send(module.constructor.createRequire("/"))',
+      "loadsCode module.constructor",
+      "exposesHost send(import.meta.require.main)",
+      "loadsCode import.meta.require",
+      "exposesHost send(require.bind(null))",
+      "loadsCode require.bind",
+      "loadsCode require.main",
+      "loadsCode require.main",
+    ]);
+  });
+
   it("reads the global object reached through its own members", () => {
     expect(
       read(
@@ -2114,11 +2165,17 @@ describe(scriptUses, () => {
     ).toEqual([
       "reflection globalThis.valueOf",
       "globals globalThis.valueOf",
+      "exposesHost globalThis.valueOf",
       "globals globalThis.globalThis",
+      "exposesHost globalThis.globalThis",
       "globals window.top",
+      "exposesHost window.top",
       "globals self.frames",
+      "exposesHost self.frames",
       "globals global.global",
+      "exposesHost global.global",
       'globals Reflect.get(o, "g", globalThis)',
+      'exposesHost Reflect.get(o, "g", globalThis)',
     ]);
     expect(
       read(
@@ -2127,7 +2184,11 @@ describe(scriptUses, () => {
           "function f() { return this.valueOf(); }",
         ].join("\n"),
       ),
-    ).toEqual(["reflection this.valueOf", "globals this.valueOf"]);
+    ).toEqual([
+      "reflection this.valueOf",
+      "globals this.valueOf",
+      "exposesHost this.valueOf",
+    ]);
   });
 
   it("reads a prototype handed on or written as code", () => {
@@ -2243,10 +2304,12 @@ describe(scriptUses, () => {
       "native getProtectedObjects()",
       "globals globalThis.zz = function () { return this; }",
       "globals return this;",
+      "exposesHost return this;",
       "globals window.zz = f",
       "globals document.defaultView",
       "globals frame.contentWindow",
       "globals window.opener",
+      "exposesHost window.opener",
     ]);
   });
 
@@ -2560,6 +2623,7 @@ describe(scriptUses, () => {
       'patchesShared globalThis.process.getBuiltinModule("node:fs/promises").readFile = f',
       'exposesHost m = P.getBuiltinModule("node:fs/promises")',
       "loadsCode self.process.getBuiltinModule",
+      "exposesHost self.process.getBuiltinModule",
     ]);
   });
 
@@ -2599,6 +2663,7 @@ describe(scriptUses, () => {
       ),
     ).toEqual([
       "exposesHost A = Array",
+      "patchesShared A.from = f",
       "exposesHost J = globalThis.JSON",
       "exposesHost ((a) => {})(Reflect)",
     ]);
@@ -2775,6 +2840,7 @@ describe(scriptUses, () => {
   it("records a built-in module re-exported once", () => {
     expect(read('export * from "node:vm";')).toEqual([
       'eval export * from "node:vm";',
+      'exposesHost export * from "node:vm";',
     ]);
   });
   it("files a prototype handed on any way as a shared patch", () => {
@@ -2814,5 +2880,238 @@ describe(scriptUses, () => {
       "patchesShared x.__lookupSetter__",
       'patchesShared Object.getOwnPropertyDescriptor(Object.prototype, "__proto__")',
     ]);
+  });
+
+  it("reads the global object handed on whole, aliased, spread or read by a name that may be the host's as exposesHost", () => {
+    for (const text of [
+      "f(globalThis);",
+      "const g = self;",
+      "const all = { ...globalThis };",
+      "const { process: p } = globalThis;",
+      "const { Bun: b } = globalThis;",
+      'Reflect.get(globalThis, "process");',
+      "globalThis[k];",
+      "f(document.defaultView);",
+    ]) {
+      expect(read(text)).toContain(
+        `exposesHost ${read(text)[0]?.replace(/^globals /u, "")}`,
+      );
+    }
+    expect(read("export default globalThis;", "a.ts", "script")).toContain(
+      "exposesHost export default globalThis;",
+    );
+  });
+
+  it("passes the global object read for plain globals, its names, a write or a comparison", () => {
+    for (const text of [
+      "const { fetch } = globalThis;",
+      "Object.keys(globalThis);",
+      'Reflect.get(globalThis, "fetch");',
+      "globalThis != x;",
+      "Object.assign(globalThis, { a: 1 });",
+      'import { spyOn } from "bun:test";\nspyOn(window, "addEventListener");',
+    ]) {
+      expect(read(text).filter((use) => use.startsWith("exposesHost"))).toEqual(
+        [],
+      );
+    }
+  });
+
+  it("reads a loader handed on as loadsCode and exposesHost", () => {
+    expect(
+      read(
+        [
+          "f(module);",
+          "f(require);",
+          "f(import.meta.require);",
+          'import { createRequire } from "node:module";',
+          "f(createRequire);",
+          'import M from "node:module";',
+          "const copy = { ...M };",
+          "f(process.getBuiltinModule);",
+          "const m = process.mainModule;",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "loadsCode f(module)",
+      "exposesHost f(module)",
+      "loadsCode f(require)",
+      "exposesHost f(require)",
+      "loadsCode import.meta.require",
+      "exposesHost import.meta.require",
+      "loadsCode f(createRequire)",
+      "exposesHost f(createRequire)",
+      "loadsCode ...M",
+      "exposesHost ...M",
+      "loadsCode process.getBuiltinModule",
+      "exposesHost process.getBuiltinModule",
+      "loadsCode process.mainModule",
+      "exposesHost process.mainModule",
+    ]);
+    // Its list of built-in modules, iterated, loads nothing.
+    expect(
+      read(
+        'import { builtinModules } from "node:module";\nfor (const name of builtinModules) f(name);',
+      ),
+    ).toEqual([]);
+  });
+
+  it("reads a built-in module's member by any key handed on, and its objects written through a name", () => {
+    expect(read('import * as fs from "node:fs";\nf(fs[k]);')).toEqual([
+      "exposesHost f(fs[k])",
+    ]);
+    expect(
+      read('import * as fs from "node:fs";\nconst p = fs[k];\np.x = g;'),
+    ).toEqual(["exposesHost p = fs[k]", "patchesShared p.x = g"]);
+    expect(
+      read('import fs from "node:fs";\nconst c = fs.constants;\nc.X_OK = 0;'),
+    ).toEqual(["exposesHost c = fs.constants", "patchesShared c.X_OK = 0"]);
+    for (const imported of ["fs", "* as fs"]) {
+      expect(
+        read(
+          `import ${imported} from "node:fs";\nconst { constants } = fs;\nconstants.X_OK = 0;`,
+        ),
+      ).toEqual([
+        "exposesHost { constants } = fs",
+        "patchesShared constants.X_OK = 0",
+      ]);
+    }
+    expect(read('import { constants } from "node:fs";\nf(constants);')).toEqual(
+      ["exposesHost f(constants)"],
+    );
+  });
+
+  it("reads a write onto the global object whose result is kept as handing it on", () => {
+    const exposes = (text: string) =>
+      read(text).filter((use) => use.startsWith("exposesHost"));
+    expect(exposes("f(Object.assign(globalThis, {}));")).toEqual([
+      "exposesHost Object.assign(globalThis, {})",
+    ]);
+    expect(
+      exposes('const r = Object.defineProperty(globalThis, "x", d);'),
+    ).toEqual(['exposesHost Object.defineProperty(globalThis, "x", d)']);
+    expect(exposes("Object.defineProperties(globalThis, d);")).toEqual([]);
+    expect(exposes('f(Reflect.set(globalThis, "x", 1));')).toEqual([]);
+  });
+
+  it("reads eval taken off the global object as eval and handing it on", () => {
+    expect(read("const { eval: E } = globalThis;")).toEqual([
+      "globals { eval: E } = globalThis",
+      "eval { eval: E } = globalThis",
+      "exposesHost { eval: E } = globalThis",
+    ]);
+    expect(read('Reflect.get(globalThis, "eval");')).toEqual([
+      'globals Reflect.get(globalThis, "eval")',
+      'exposesHost Reflect.get(globalThis, "eval")',
+      'eval Reflect.get(globalThis, "eval")',
+    ]);
+  });
+
+  it("reads node:module's loaders handed on as members, made or destructured", () => {
+    const exposes = (text: string) =>
+      read(text)
+        .filter((use) => use.startsWith("exposesHost"))
+        .map((use) => use.replace(/^exposesHost /u, ""));
+    const M = 'import M from "node:module";\n';
+    expect(exposes(`${M}f(M.createRequire);`)).toEqual(["f(M.createRequire)"]);
+    expect(exposes(`${M}f(M?.createRequire);`)).toEqual(["M?.createRequire"]);
+    expect(exposes(`${M}f(M["_load"]);`)).toEqual(['f(M["_load"])']);
+    expect(exposes(`${M}f(M.Module);`)).toEqual(["f(M.Module)"]);
+    expect(exposes(`${M}const c = M.createRequire;\nf(c);`)).toEqual(["f(c)"]);
+    expect(exposes(`${M}f(M.prototype.require);`)).toEqual([
+      "f(M.prototype.require)",
+    ]);
+    expect(exposes('f(require("module").createRequire);')).toEqual([
+      'f(require("module").createRequire)',
+    ]);
+    expect(
+      exposes(
+        'const { createRequire } = await import("node:module");\nf(createRequire);',
+      ),
+    ).toEqual(["f(createRequire)"]);
+    const C = 'import { createRequire, Module } from "node:module";\n';
+    expect(exposes(`${C}f(createRequire(u));`)).toEqual([
+      "f(createRequire(u))",
+    ]);
+    expect(exposes(`${C}const r = createRequire(u);\nr("x");\nf(r);`)).toEqual([
+      "f(r)",
+    ]);
+    expect(exposes(`${C}f(new Module("x"));`)).toEqual(['f(new Module("x"))']);
+    expect(exposes(`${C}export const r = createRequire(u);`)).toEqual([
+      "r = createRequire(u)",
+    ]);
+    // Only called, or bound and called: nothing handed on.
+    expect(exposes(`${C}const r = createRequire(u);\nr("x");`)).toEqual([]);
+    expect(exposes(`${M}M.createRequire(u)("x");`)).toEqual([]);
+  });
+
+  it("reads a top-level this in a script with no module syntax as the global object, strict or not", () => {
+    for (const path of ["a.js", "a.ts"]) {
+      expect(readScript('"use strict";\nf(this);', path)).toEqual([
+        "globals f(this)",
+        "exposesHost f(this)",
+      ]);
+    }
+    expect(readScript('"use strict";\nf(this);', "a.cjs")).toEqual([]);
+  });
+
+  it("reads a hand-off file imported by any file but its callers as handing host power on", () => {
+    const electron = "platform/app-runtimes/electron/src";
+    const sandbox = "platform/core/sandbox/src";
+    expect(
+      scriptUses(
+        `${electron}/main.ts`,
+        'import { giveOriginalFs } from "./host-hand-offs";',
+      ),
+    ).toEqual([]);
+    expect(
+      scriptUses(
+        `${sandbox}/run-graph.ts`,
+        'import { a } from "./host-globals";',
+      ),
+    ).toEqual([]);
+    for (const [path, text] of [
+      [
+        `${electron}/other.ts`,
+        'import { addMainProcessMembers } from "./host-hand-offs";',
+      ],
+      [
+        `${electron}/x/other.ts`,
+        'const h = await import("../host-hand-offs.ts");',
+      ],
+      [`${sandbox}/endowments.ts`, 'export * from "./host-globals";'],
+      [
+        "shells/x/src/a.ts",
+        'import "@domicile-desktop/sandbox/src/host-globals";',
+      ],
+      // By any path an export or alias could map: its own name ends it.
+      [
+        "shells/x/src/a.ts",
+        'import "@domicile-desktop/app-host-electron/src/./host-hand-offs.ts?x";',
+      ],
+      ["shells/x/src/a.ts", 'import "pkg/HOST-GLOBALS.js";'],
+      ["shells/x/src/a.ts", 'import "file:///a/host-globals/";'],
+      ["shells/x/src/a.ts", 'import "../HOST-hand-offs.TS";'],
+      ["shells/x/src/a.ts", 'import "./host-globals.ts/";'],
+      // Through a workspace's link to the package.
+      [
+        "shells/x/src/a.ts",
+        'import "../../tools/builder/node_modules/@domicile-desktop/sandbox/src/host-globals.ts";',
+      ],
+    ] as const) {
+      expect(
+        scriptUses(path, text).filter(({ key }) => key === "exposesHost"),
+      ).toHaveLength(1);
+    }
+    for (const text of [
+      'import "./host-globals-of";',
+      'import "pkg/not-host-globals";',
+    ]) {
+      expect(
+        scriptUses("shells/x/src/a.ts", text).filter(
+          ({ key }) => key === "exposesHost",
+        ),
+      ).toEqual([]);
+    }
   });
 });

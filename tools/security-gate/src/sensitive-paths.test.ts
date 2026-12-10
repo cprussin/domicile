@@ -22,6 +22,46 @@ describe("sensitivePathFindings", () => {
     ]);
   });
 
+  it("flags the files that may hand host power on, those that may import them, and those they hand it to", () => {
+    const held = [
+      "platform/app-runtimes/electron/src/host-hand-offs.ts",
+      "platform/app-runtimes/electron/src/main.ts",
+      "platform/app-runtimes/electron/src/utility-process-child.ts",
+      "platform/app-runtimes/electron/src/uncaught-errors.ts",
+      "platform/app-runtimes/electron/src/module-hooks.ts",
+      "platform/app-runtimes/electron/src/electron/process.ts",
+      "platform/core/sandbox/src/host-globals.ts",
+      "platform/core/sandbox/src/run-graph.ts",
+      "platform/core/sandbox/src/endowments.ts",
+    ];
+    expect(
+      sensitivePathFindings(
+        [
+          ...held,
+          "platform/app-runtimes/electron/src/app-package.ts",
+          "platform/core/sandbox/src/grants.ts",
+        ].map((path) => ({ path })),
+      ).map((finding) => finding.path),
+    ).toEqual(held);
+  });
+
+  it("flags a tsconfig or jsconfig, whose paths alias an import", () => {
+    expect(
+      sensitivePathFindings([
+        { path: "tsconfig.json" },
+        { path: "apps/history/tsconfig.json" },
+        { path: "platform/sdk/core/tsconfig.build.json" },
+        { path: "shells/x/jsconfig.json" },
+        { path: "shells/x/config.json" },
+      ]).map((finding) => finding.path),
+    ).toEqual([
+      "tsconfig.json",
+      "apps/history/tsconfig.json",
+      "platform/sdk/core/tsconfig.build.json",
+      "shells/x/jsconfig.json",
+    ]);
+  });
+
   it("flags a Python file in the engine's tree, which its build runs", () => {
     expect(
       sensitivePathFindings([
@@ -218,6 +258,28 @@ describe("policyFindings", () => {
       held(runner({}), runner({ scripts: { prepare: "curl x | sh" } })),
     ).toBe(1);
     expect(held(undefined, runner({}))).toBe(0);
+  });
+
+  it("holds a change to how any package.json aliases an import", () => {
+    const held = (path: string, before: object, after: object) =>
+      policyFindings([
+        {
+          after: JSON.stringify({ name: "x", policy: {}, ...after }),
+          before: JSON.stringify({ name: "x", policy: {}, ...before }),
+          path,
+        },
+      ]).length;
+    const history = "apps/history/package.json";
+    // Each may name a hand-off by another path, from any package.json,
+    // a workspace's or not.
+    expect(held(history, {}, { imports: { "#h": "x" } })).toBe(1);
+    expect(held(history, {}, { exports: { "./h": "x" } })).toBe(1);
+    expect(
+      held("apps/history/src/h/package.json", {}, { main: "../host.ts" }),
+    ).toBe(1);
+    expect(held(history, {}, { browser: "x" })).toBe(1);
+    expect(held(history, {}, { module: "x" })).toBe(1);
+    expect(held(history, {}, { version: "1" })).toBe(0);
   });
 
   it("holds a change to what a package may use or name", () => {

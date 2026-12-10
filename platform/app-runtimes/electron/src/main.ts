@@ -5,10 +5,8 @@
 // First: before any module makes a schema.
 import "./zod-without-eval";
 
-import * as fs from "node:fs";
 import { statSync } from "node:fs";
 import { access, mkdir, readFile } from "node:fs/promises";
-import Module from "node:module";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
@@ -45,7 +43,6 @@ import { closeOnLook, createNotification } from "./electron/notification";
 import { createPermissions } from "./electron/permissions";
 import type { DesktopStatus } from "./electron/power";
 import { createPowerMonitor, createPowerSaveBlocker } from "./electron/power";
-import { electronProcess } from "./electron/process";
 import { createProtocols } from "./electron/protocol";
 import { createSafeStorage, selectBackend } from "./electron/safe-storage";
 import { createSchemeRegistration } from "./electron/schemes";
@@ -74,18 +71,18 @@ import { createWebSocket } from "./electron/web-socket";
 import { connectEngine, connectEngineWhenUp } from "./engine";
 import type { Environment } from "./environment";
 import { readEnvironment } from "./environment";
+import {
+  addMainProcessMembers,
+  giveNodeModuleHooks,
+  giveOriginalFs,
+  keepProcessRunning,
+} from "./host-hand-offs";
 import { Priority, say } from "./journal";
 import { connectLoginManager } from "./login-manager";
 import { mirrorResources } from "./mirror";
-import type { Resolver } from "./module-hooks";
-import {
-  createRegisterHooks,
-  filesImportingHooks,
-  registerModuleHooks,
-} from "./module-hooks";
+import { filesImportingHooks } from "./module-hooks";
 import { electronPaths } from "./paths";
 import { quirksOf } from "./quirks";
-import { keepRunningOnUncaughtErrors } from "./uncaught-errors";
 import { ringBell, waylandSocket } from "./wayland-bell";
 
 /**
@@ -507,19 +504,11 @@ const main = async ([resources, ...args]: string[]) => {
         for (const name of ["electron", "electron/main"]) {
           build.module(name, () => ({ exports, loader: "object" }));
         }
-        // Electron's fs without its asar reading. The host mirrors the app
-        // to plain files, so Node's own fs is it.
-        build.module("original-fs", () => ({
-          exports: { ...fs, default: fs },
-          loader: "object",
-        }));
       },
     });
-    registerModuleHooks(
-      moduleHooks,
-      createRegisterHooks(Module as unknown as Resolver, warn),
-    );
-    Object.assign(process, electronProcess(mirror));
+    giveOriginalFs();
+    giveNodeModuleHooks(moduleHooks, warn);
+    addMainProcessMembers(mirror);
     Object.assign(process.versions, {
       chrome: engine.browser.chromeVersion,
       electron: ELECTRON_VERSION,
@@ -528,7 +517,7 @@ const main = async ([resources, ...args]: string[]) => {
     // Electron's Chromium has made it before the app's main runs, and apps
     // write there at once: Slack's first local settings did not save.
     await mkdir(app.getPath("userData"), { recursive: true });
-    keepRunningOnUncaughtErrors(process, (text) => {
+    keepProcessRunning((text) => {
       say(Priority.Error, `electron-host: ${text}`);
     });
     await import(pkg.main);
