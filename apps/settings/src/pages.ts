@@ -121,7 +121,21 @@ export const pageName = (page: PageId): string =>
   PageId[page].replaceAll(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
 
 /** The page `hash`, an address's `#<name>`, names, if it names one. */
-export const pageNamed = (hash: string): PageId | undefined => {
-  const name = decodeURIComponent(hash.replace(/^#/, "")).toLowerCase();
-  return PAGES.find((page) => pageName(page.id) === name)?.id;
+export const pageNamed = (hash: string): PageId | undefined =>
+  pageCalled(hash.replace(/^#/, ""));
+
+/**
+ * The page an address names: its hash's, as `domicile-settings privacy` opens
+ * it, or else its path's, `domicile://settings/privacy`.
+ */
+export const pageAddressed = ({
+  hash,
+  pathname,
+}: Pick<Location, "hash" | "pathname">): PageId | undefined =>
+  pageNamed(hash) ?? pageCalled(pathname.replaceAll(/^\/+|\/+$/g, ""));
+
+/** The page `name` names, in any case, percent-encoded or not. */
+const pageCalled = (name: string): PageId | undefined => {
+  const lower = decodeURIComponent(name).toLowerCase();
+  return PAGES.find((page) => pageName(page.id) === lower)?.id;
 };
