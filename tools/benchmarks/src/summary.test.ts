@@ -409,8 +409,10 @@ describe("against Domicile", () => {
         ...sized("gnome", [12_288, 13_312, 12_288, 12_288, 12_288], 1000),
       ]),
     );
-    expect(table).toContain("| gnome | 12 MiB (12–13) ≠† |");
-    expect(table).toContain("†: one of the two desktops' pages");
+    expect(table).toContain("| gnome | 12 MiB (12–13) ≈† |");
+    expect(table).toContain(
+      "†: the ranges differ, but one of the two desktops' pages",
+    );
   });
 
   test("calls no memory difference within the harness's own", () => {
@@ -776,6 +778,67 @@ describe("Electron host warnings", () => {
       "run 1, the window: the Nix daemon, other services and those that came and went together used 9.00 s of CPU in 300.0 s",
     );
     expect(reasons).not.toContain("nix-daemon.service used");
+  });
+
+  test("calls a burst on the rest of the card unpublishable", () => {
+    const window = (othersSmPercentSum: number) => ({
+      alwaysOnCpuSeconds: 5,
+      changed: [],
+      comeAndGoneCpuSeconds: 0,
+      gpuSamples: 300,
+      hostBusySeconds: 40,
+      otherServicesCpuSeconds: 0,
+      othersSmPercentSum,
+      othersVideoPercentSum: 3000,
+      ownCpuSeconds: 10,
+      seconds: 300,
+      services: [],
+      units: {},
+      userCpuSeconds: 0,
+      zfsBusy: [],
+    });
+    const reasons = unpublishable(
+      summarize(
+        [600, 900, 6000].map((sum, index) => ({
+          ...run("domicile", "rest", 4096),
+          otherLoad: { steps: {}, window: window(sum) },
+          run: index + 1,
+        })),
+      ),
+    ).join("\n");
+    expect(reasons).toContain(
+      "run 3, the window: the rest of the card's shader cores were 20.0% busy over 300 samples, against 3.0% over the night",
+    );
+    expect(reasons).not.toContain("run 2, the window");
+    expect(reasons).not.toContain("video engines");
+  });
+
+  test("calls animation callbacks faster than the refresh unpublishable", () => {
+    const fast = {
+      ...run("domicile", "rest", 4096),
+      measures: { frameRate: 120 },
+      raw: { refreshHz: 60 },
+    };
+    expect(unpublishable(summarize([fast])).join("\n")).toContain(
+      "domicile rest: run 1: 120 /s at 60 Hz",
+    );
+  });
+
+  test("calls a night with no sample of QEMU's share of the card unpublishable", () => {
+    const blind = {
+      ...run("domicile", "rest", 4096),
+      raw: { gpuBusy: { samples: 300, smSamples: 0 } },
+    };
+    const seen = {
+      ...run("sway", "rest", 4096),
+      raw: { gpuBusy: { samples: 300, smSamples: 12 } },
+    };
+    expect(unpublishable(summarize([blind])).join("\n")).toContain(
+      "On no GPU run did the driver give QEMU's share",
+    );
+    expect(unpublishable(summarize([blind, seen])).join("\n")).not.toContain(
+      "On no GPU run did the driver give QEMU's share",
+    );
   });
 
   test("calls a run counted twice unpublishable", () => {

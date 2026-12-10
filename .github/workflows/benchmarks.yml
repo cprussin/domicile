@@ -237,7 +237,7 @@ jobs:
           set +e -uo pipefail
           while :; do
             busy=$(
-              ls -d /sys/fs/cgroup/system.slice/{borgbackup-job-*,zfs-scrub*,zpool-trim*,zfs-snapshot-*,nix-gc,bootstrap-chromium-tree,domicile-sandbox-gc,fwupd-refresh,systemd-tmpfiles-clean,logrotate}.service 2>/dev/null | wc -l
+              ls -d /sys/fs/cgroup/system.slice/{borgbackup-job-*,zfs-scrub*,zpool-trim*,zfs-snapshot-*,nix-gc,bootstrap-chromium-tree,domicile-sandbox-gc,fwupd-refresh,systemd-tmpfiles-clean,logrotate,inadyn,acme-order-renew-*}.service 2>/dev/null | wc -l
               # grep -c says 0 and fails when nothing matches: the usual case.
               /run/current-system/sw/bin/zpool status -t | grep -cE '(scrub|resilver) in progress|% trimmed, started at|\(trimming\)' || true
             )
@@ -321,7 +321,9 @@ jobs:
           # Latin square: 0, n-1, 1, n-2, 2, ... shifted by the round), so
           # no desktop always runs first or last, and none always follows
           # the same one (the idle console, say, which would leave the host
-          # cool for whatever comes next).
+          # cool for whatever comes next). Balanced only over as many rounds
+          # as desktops: with 5 rounds of 6, each desktop misses one place
+          # in the order and one predecessor.
           count=${#desktops[@]}
           base=()
           low=0

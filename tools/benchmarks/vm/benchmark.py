@@ -1381,7 +1381,14 @@ def gpu_busy_average(start, pid):
     if samples <= 0:
         raise RuntimeError(f"crux's gpu-usage service took no sample in the window: {after}")
     busy = mine_after["smPercentSum"] - (mine_before["smPercentSum"] if mine_before else 0)
-    RAW["gpuBusy"] = {"smPercentSum": busy, "samples": samples}
+    # pmon prints "-" for a process's sm when the driver has no sample of it,
+    # which the service adds as 0: a card that never gives QEMU's would read
+    # idle for every desktop alike. An idle desktop may have none in its
+    # window, so the summary checks the whole night has some.
+    if "smSamples" not in mine_after:
+        raise RuntimeError("crux's gpu-usage service doesn't count its sm samples: deploy a newer one")
+    sm_samples = mine_after["smSamples"] - (mine_before.get("smSamples", 0) if mine_before else 0)
+    RAW["gpuBusy"] = {"smPercentSum": busy, "samples": samples, "smSamples": sm_samples}
     return round(busy / samples, 1)
 
 

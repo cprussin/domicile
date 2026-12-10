@@ -154,7 +154,9 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   of the output's refresh periods after the last, per 10 s: a page held to
   every other refresh is late on every frame) come from its
   `requestAnimationFrame` times. QEMU's virtio card has no real vblank, so
-  these measure each compositor's own frame pacing, not a display's. Then QEMU presses the letters a to t, one each (a letter: Shift
+  these measure each compositor's own frame pacing, not a display's; a
+  rate past the output's refresh rate (by over 2%) would read as smoother
+  while showing no more frames, so a night with one isn't published. Then QEMU presses the letters a to t, one each (a letter: Shift
   pressed five times turns on sticky keys on some desktops), and each
   is timed from the kernel's stamp, read with `evtest` on QEMU's virtio
   keyboard, to its own answer, to the end of the
@@ -617,13 +619,14 @@ still differs, and which way it leans:
   whether its files were signed. A night can still be canceled once its
   owner has seen numbers on crux, and a canceled night is never
   publishable. So what a claim may cite is fixed: a difference is claimed
-  only if it holds (≠, the same way) in every publishable crux night from
-  main since the last one cited, and the claim reports every one of those
-  nights, and names every unpublishable one, whatever they showed and
-  however they ended (the releases and the `crux-night-<n>.txt` entries
-  list them all). A difference one of those nights doesn't show isn't
-  claimed, so waiting for a night that happens to show one gains
-  nothing. Results are kept as artifacts for 90 days.
+  only if it holds (≠, the same way) in every crux night from main since
+  the last one cited, and the claim reports every one of those nights,
+  whatever they showed and however they ended (the releases and the
+  `crux-night-<n>.txt` entries list them all). A night that isn't
+  publishable, for any reason (another job on crux, a session's burst,
+  a cancel), counts as one where the difference didn't hold. So neither
+  waiting for a night that happens to show one, nor spoiling a night that
+  doesn't, gains anything. Results are kept as artifacts for 90 days.
   Each night's artifacts (every run's JSON, screenshots, text screen
   dumps, traces and page dumps, and `summary.json`) go on a GitHub
   pre-release named `benchmarks-<run number>-<attempt>`, as a zip of
@@ -689,16 +692,17 @@ still differs, and which way it leans:
   (and QEMU's host CPU) is only called past the wider range plus the two
   desktops' difference in it. Memory growth over the window gets no such
   allowance: the harness's memory is there from start to end, so it
-  cancels out of a growth. The load average isn't compared at all. A difference is marked †
+  cancels out of a growth. The load average isn't compared at all. No difference is called
   where either desktop's page was more than 2% smaller than the other's
-  in that workload: less for that one to draw. And no gap under 1% of the
+  in that workload (less for that one to draw): the cell is marked ≈†. And no gap under 1% of the
   larger median is called, however steady the runs.
 - **Order and network**: on crux every desktop's first run comes before
   any desktop's second, and each round's order is a row of a Williams
   design (a balanced Latin square), so no desktop always runs first or
   last, and none always follows the same one: with 6 desktops, over 6
   rounds each follows every other once within a round (5 rounds come one
-  short of that; the last of one round and the first of the next aren't
+  short of that, so each desktop misses one place in the order and one
+  predecessor; the last of one round and the first of the next aren't
   balanced). The square is built from the desktops in one fixed order
   (console, domicile, sway, hyprland, gnome, plasma), whatever order the
   dispatch listed them in, so which pairs go one short isn't anyone's
@@ -803,10 +807,19 @@ isn't held against a night by itself (its use is in those that came and
 went). A pool's scrub, resilver or trim works in kernel threads, in no
 service, so each run also asks `zpool status` at each end of each stretch,
 and a night where one was under way isn't published either. Only the
-runners' use of the card is named: the rest of the card's use is tabled,
-not held against a night (the recorder's video scaling may use the shader
-cores too). A GPU night whose gpu-usage service doesn't total the rest of
-the card isn't published.
+runners' use of the card is named. The rest of the card's busy shares,
+on its shader cores and on its video engines, are held like the always-on
+services: a stretch where either went more than 5 percentage points past
+its median over the night (plus one sample at 100%) isn't published, so a
+burst there (the recorder's detector on motion, a session's work) can't
+land on some desktops and not others. A GPU night whose gpu-usage service
+doesn't total the rest of the card isn't published. pmon prints "-" for a
+process the driver has no sample of, which counts as 0, so the service
+also counts the samples that gave QEMU's share; a night where no GPU run
+had one isn't published (GPU busy would read 0 for every desktop alike).
+gpu-usage's file is readable only by crux's owner, whose runners run the
+benchmarks, not by the sandboxed pull-request runners: the rest of the
+card follows what the recorder's cameras see.
 
 crux skips its timed jobs (backups, the scrub and trim, Nix's garbage
 collection, the tree sync, the sandbox's clean-up) while the heartbeat is

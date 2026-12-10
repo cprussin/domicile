@@ -132,6 +132,13 @@ const runSchema = z.object({
       framesInASecond: z
         .record(z.string(), z.record(z.string(), z.number()))
         .optional(),
+      /** QEMU's share of the card over the window, and in how many of its
+       * samples the driver gave QEMU's share at all. */
+      gpuBusy: z
+        .object({ samples: z.number(), smSamples: z.number().optional() })
+        .optional(),
+      /** The outputs' refresh rate when the frame rate was read. */
+      refreshHz: z.number().optional(),
     })
     .optional(),
   /** Whether each app's shown page was asked for less motion. */
@@ -402,6 +409,11 @@ export type Row = {
   othersVideo?: number | null;
   /** Runs whose clock reads made a system call, or weren't checked. */
   clockSyscalls: number;
+  /** Runs whose animation callbacks ran faster than the output refreshes. */
+  fastFrames: string[];
+  /** GPU runs, and those of them where the driver gave QEMU's share of the
+   * card in any sample. */
+  smSampled: { runs: number; sampled: number };
   /** The editor's processes, in its first run. */
   editorProcesses: string[];
   /** What differed between its own runs' setups: outputs, page sizes, the
@@ -699,20 +711,44 @@ export const summarize = (runs: readonly Run[]): Row[] => {
  * core: the median of every run's window. A stretch past it by
  * ALWAYS_ON_EXTRA is one of their bursts (an upload's thumbnails, a print
  * job), which some desktops would get and others not. */
-const alwaysOnBaseline = (runs: readonly Run[]): number | undefined => {
-  const rates = runs.flatMap((run) => {
-    const window = run.otherLoad?.window;
-    return window === undefined || window.seconds <= 0
-      ? []
-      : [window.alwaysOnCpuSeconds / window.seconds];
-  });
-  return rates.length === 0 ? undefined : median(rates);
+const alwaysOnBaseline = (runs: readonly Run[]): Baseline => {
+  const over = (pick: (load: Load) => number | undefined) => {
+    const rates = runs.flatMap((run) => {
+      const window = run.otherLoad?.window;
+      const rate = window === undefined ? undefined : pick(window);
+      return rate === undefined || !Number.isFinite(rate) ? [] : [rate];
+    });
+    return rates.length === 0 ? undefined : median(rates);
+  };
+  return {
+    cpu: over((load) =>
+      load.seconds > 0 ? load.alwaysOnCpuSeconds / load.seconds : undefined,
+    ),
+    sm: over((load) =>
+      load.gpuSamples > 0 && load.othersSmPercentSum !== null
+        ? load.othersSmPercentSum / load.gpuSamples
+        : undefined,
+    ),
+    video: over((load) =>
+      load.gpuSamples > 0 &&
+      load.othersVideoPercentSum !== null &&
+      load.othersVideoPercentSum !== undefined
+        ? load.othersVideoPercentSum / load.gpuSamples
+        : undefined,
+    ),
+  };
 };
 
-const summarizeWith = (
-  runs: readonly Run[],
-  baseline: number | undefined,
-): Row[] =>
+/** The night's medians of crux's always-on services' CPU (a share of one
+ * core) and of the rest of the card's busy share on its shader cores and
+ * video engines (%). */
+type Baseline = {
+  cpu: number | undefined;
+  sm: number | undefined;
+  video: number | undefined;
+};
+
+const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
   Map.groupBy(runs, (run) => `${run.desktop}\0${run.workload}`)
     .values()
     .map((group) => {
@@ -800,6 +836,13 @@ const summarizeWith = (
               }),
           ).values(),
         ],
+        fastFrames: group.flatMap((run) => {
+          const rate = run.measures.frameRate;
+          const hz = run.raw?.refreshHz;
+          return rate !== undefined && hz !== undefined && rate > hz * 1.02
+            ? [`run ${String(run.run)}: ${String(rate)} /s at ${String(hz)} Hz`]
+            : [];
+        }),
         focus: [
           ...new Set(
             group.map((run) =>
@@ -947,6 +990,11 @@ const summarizeWith = (
             ),
           ),
         ].toSorted(),
+        smSampled: {
+          runs: group.filter((run) => run.raw?.gpuBusy !== undefined).length,
+          sampled: group.filter((run) => (run.raw?.gpuBusy?.smSamples ?? 0) > 0)
+            .length,
+        },
         stalls: group.flatMap((run) =>
           (run.stalls ?? []).map((line) => `run ${String(run.run)}: ${line}`),
         ),
@@ -1085,13 +1133,17 @@ const table = (
       const smaller =
         differs && (smallerPages(domicile, row) || smallerPages(row, domicile));
       smallerMarked ||= smaller;
+      // A gap beside pages of different sizes isn't called: the smaller
+      // page had less to draw.
       same = " ≈";
-      if (differs) {
-        same = smaller ? " ≠†" : " ≠";
+      if (smaller) {
+        same = " ≈†";
+      } else if (differs) {
+        same = " ≠";
       }
       if (tally !== undefined) {
         tally.made += 1;
-        tally.differed += differs ? 1 : 0;
+        tally.differed += differs && !smaller ? 1 : 0;
       }
     }
     const short =
@@ -1112,7 +1164,7 @@ const table = (
     ...(smallerMarked
       ? [
           "",
-          `†: one of the two desktops' pages was more than ${String(SMALLER_PAGE * 100)}% smaller than the other's in that workload: less for that one to draw.`,
+          `†: the ranges differ, but one of the two desktops' pages was more than ${String(SMALLER_PAGE * 100)}% smaller than the other's in that workload (less for that one to draw), so no difference is called.`,
         ]
       : []),
   ].join("\n");
@@ -1611,6 +1663,11 @@ const USER_CPU = 0.1;
  * a stretch, as a share of one core. */
 const ALWAYS_ON_EXTRA = 0.05;
 const USER_CPU_SECONDS = 1;
+/** How far past their night's median the rest of the card's busy shares
+ * may go over a stretch, in percentage points, on top of one sample at
+ * 100%: a burst there (the recorder's detector on motion) would land on
+ * some desktops and not others. */
+const OTHERS_GPU_EXTRA = 5;
 
 /** The Nix daemon's, every other service's but the always-on ones', and
  * those that came and went's CPU over a stretch, together: one limit for
@@ -1624,7 +1681,7 @@ const otherCpu = (load: Load): number =>
  * runner, the Nix daemon, any other service but crux's always-on ones
  * (benchmark.py's ALWAYS_ON), or those that came and went, over OTHER_CPU
  * of a core; sessions over USER_CPU; a pool's scrub, resilver or trim. */
-const otherLoad = (run: Run, baseline: number | undefined): string[] =>
+const otherLoad = (run: Run, night: Baseline): string[] =>
   run.otherLoad
     ? [
         ["the window", run.otherLoad.window] as const,
@@ -1639,13 +1696,29 @@ const otherLoad = (run: Run, baseline: number | undefined): string[] =>
           (line) =>
             `run ${String(run.run)}, ${stretch}: a pool was busy (${line})`,
         ),
-        ...(baseline !== undefined &&
+        ...(night.cpu !== undefined &&
         load.alwaysOnCpuSeconds >
-          OTHER_CPU_SECONDS + (baseline + ALWAYS_ON_EXTRA) * load.seconds
+          OTHER_CPU_SECONDS + (night.cpu + ALWAYS_ON_EXTRA) * load.seconds
           ? [
-              `run ${String(run.run)}, ${stretch}: crux's always-on services used ${load.alwaysOnCpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s, against ${(baseline * 100).toFixed(1)}% of a core over the night`,
+              `run ${String(run.run)}, ${stretch}: crux's always-on services used ${load.alwaysOnCpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s, against ${(night.cpu * 100).toFixed(1)}% of a core over the night`,
             ]
           : []),
+        ...(
+          [
+            ["shader cores", night.sm, load.othersSmPercentSum],
+            ["video engines", night.video, load.othersVideoPercentSum],
+          ] as const
+        ).flatMap(([engines, usual, sum]) =>
+          usual !== undefined &&
+          sum !== null &&
+          sum !== undefined &&
+          load.gpuSamples > 0 &&
+          sum > (usual + OTHERS_GPU_EXTRA) * load.gpuSamples + 100
+            ? [
+                `run ${String(run.run)}, ${stretch}: the rest of the card's ${engines} were ${(sum / load.gpuSamples).toFixed(1)}% busy over ${String(load.gpuSamples)} samples, against ${usual.toFixed(1)}% over the night`,
+              ]
+            : [],
+        ),
         ...(otherCpu(load) > OTHER_CPU_SECONDS + OTHER_CPU * load.seconds
           ? [
               `run ${String(run.run)}, ${stretch}: the Nix daemon, other services and those that came and went together used ${otherCpu(load).toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s`,
@@ -1928,6 +2001,25 @@ export const unpublishable = (
     rows.some((row) => row.clocksources.length === 0)
       ? [
           `A guest read time from a clock QEMU emulates, or didn't record its clock (${[...clocksources].join(", ") || "none"}): each read is a trip to QEMU, so CPU counts how often a program reads the clock.`,
+        ]
+      : []),
+    ...(rows.some((row) => row.fastFrames.length > 0)
+      ? [
+          `A page's animation callbacks ran faster than its output refreshes (${rows
+            .filter((row) => row.fastFrames.length > 0)
+            .map(
+              (row) =>
+                `${row.desktop} ${row.workload}: ${row.fastFrames.join(", ")}`,
+            )
+            .join(
+              "; ",
+            )}): a compositor that answers frame callbacks faster than it shows frames would read as smoother.`,
+        ]
+      : []),
+    ...(rows.some((row) => row.smSampled.runs > 0) &&
+    !rows.some((row) => row.smSampled.sampled > 0)
+      ? [
+          "On no GPU run did the driver give QEMU's share of the card in any sample (pmon's \"-\"): GPU busy would read 0 for every desktop alike.",
         ]
       : []),
     ...(rows.some((row) => row.clockSyscalls > 0)
