@@ -410,6 +410,21 @@ describe("against Domicile", () => {
     expect(table).toContain("| gnome | 12 MiB (12–13) ≈ |");
     expect(table).toContain("### The test harness's own cost");
   });
+
+  test("tables the harness's CPU over each timed step", () => {
+    const table = markdown(
+      summarize(
+        runs("domicile", [4096, 4096, 4096]).map((r, index) => ({
+          ...r,
+          harness: { cpuPercent: 1, pssMib: 0 },
+          stepHarness: {
+            "launch slack": { cpuSeconds: 0.5 + index * 0.1, seconds: 10 },
+          },
+        })),
+      ),
+    );
+    expect(table).toContain("| domicile | rest | launch slack | 6% |");
+  });
 });
 
 describe("editor extensions", () => {

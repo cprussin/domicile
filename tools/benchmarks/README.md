@@ -132,8 +132,9 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   (`bench-stamp`, after any step of the desktop's own before it, such as
   GNOME's activation token) to a time the page reads off its own clock, so
   how often the run looks doesn't count on the clock (its looks, a
-  DevTools client about once a second, still take a little of the VM's
-  CPU while the app starts, the same way on every desktop): Slack to its signed-in client page's
+  DevTools client started at intervals that grow from 0.1 s to 1 s, still
+  take some of the VM's CPU while the app starts, more on a longer launch;
+  the harness's own CPU over each launch is tabled, see "The sampler"): Slack to its signed-in client page's
   load event, the browser to Hacker News's first paint and to every page's
   load event, the editor to VSCodium's own `code/didStartWorkbench` mark (its
   workbench laid out and restored).
@@ -147,9 +148,10 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   pressed five times turns on sticky keys on some desktops), and each
   is timed from the kernel's stamp, read with `evtest` on QEMU's virtio
   keyboard, to its own answer, to the end of the
-  page's next frame callback after it answered: the median and 95th
-  percentile (of 20 presses, about the second slowest). Compositing and
-  scanout after that callback aren't in it. The run fails unless the kernel
+  page's next frame callback after it answered (a task posted from that
+  callback, so after the frame's main-thread work: style, layout, paint):
+  the median and 95th percentile (of 20 presses, about the second
+  slowest). Compositing and scanout after that frame aren't in it. The run fails unless the kernel
   saw all 20 presses and the page at least 15, and records how many it saw
   (`keysAnswered`); a page that missed any makes the results not ones to
   publish, since its lag leaves its worst presses out. Not
@@ -328,9 +330,10 @@ still differs, and which way it leans:
   `HYPRLAND_INSTANCE_SIGNATURE` and the like),
   with nothing of the test driver's (`in-session`), plus the session's
   Wayland socket and bus, `XDG_SESSION_TYPE=wayland` and
-  `NIXOS_OZONE_WL`. Each run fails if any of the apps' Chromium processes
-  was started on a platform other than Wayland (Xwayland, say, which sway
-  and Hyprland run). On Domicile, the editor is
+  `NIXOS_OZONE_WL`. Before its window, each run fails unless every
+  process under each app's main process that names a platform names
+  Wayland, and at least one does (not Xwayland, say, which sway and
+  Hyprland run); processes started later aren't checked. On Domicile, the editor is
   started through the compositor (`domicile exec`), as its launcher starts
   an app, so it gets the environment Domicile gives its clients (without
   the engine's libraries, with its desktop name); Slack's host is started
@@ -400,8 +403,11 @@ still differs, and which way it leans:
   draws in software would still make one. For Domicile the engine's own
   GPU features (compositing, rasterization, WebGL, canvas) are read too, in
   every workload, rest included, and must be on the card; for the other
-  compositors it isn't checked further, which would make them slower, not
-  faster. Anything found off
+  compositors it isn't checked further. A compositor drawing partly on the
+  CPU would look better in the GPU tables (less of the card's time and
+  memory, less of virgl's work in QEMU) and worse in the guest's CPU; the
+  3D-context check above is what keeps a compositor that falls back to
+  software from passing. Anything found off
   the card makes the results not ones to publish; the summary tables what
   each drew with.
 - **The VM's own settings**: NixOS's test VM forwards the journal to a slow
@@ -556,7 +562,8 @@ still differs, and which way it leans:
   the root `runuser` parents of the apps' commands (up to three on the
   other desktops, none on Domicile). The run measures all of it: the test
   driver's own cgroup's CPU over the window and its processes' memory,
-  tabled as the harness's own cost. A whole-VM CPU or memory difference
+  tabled as the harness's own cost, and its CPU over each timed step
+  (each launch, the smoothness and key tests), tabled beside it. A whole-VM CPU or memory difference
   (and QEMU's host CPU) is only called past the wider range plus the two
   desktops' difference in it. Memory growth over the window gets no such
   allowance: the harness's memory is there from start to end, so it

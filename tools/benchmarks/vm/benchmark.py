@@ -87,7 +87,7 @@ def split_out(matches, what):
 def cdp_urls():
     """Every DevTools page's address, its query left off, which can hold tokens."""
     return machine.execute(
-        "curl -s http://127.0.0.1:9222/json/list http://127.0.0.1:9223/json/list"
+        "curl -s http://127.0.0.1:9222/json/list http://127.0.0.1:9223/json/list http://127.0.0.1:9224/json/list"
         " | grep -o '\"url\": \"[^\"?]*' | sed 's,magic-login/[^ ]*,magic-login/…,' | cut -c9-120"
     )[1].split()
 
@@ -160,6 +160,8 @@ UP_TICKS: dict[str, int] = {}
 # app's launch, the smoothness and key tests): a burst of the host's other
 # work in one of them would skew its timing, however short.
 STEP_TICKS: dict[str, list[dict[str, int]]] = {}
+# The harness's own CPU over each timed step, and the step's length.
+STEP_HARNESS: dict[str, dict[str, float]] = {}
 # What each app's shown page shows, coarsely: its title (digits as #, so
 # an unread count doesn't count) and, in the editor, its open tabs. A banner
 # or tab one desktop shows and another doesn't is other work.
@@ -280,10 +282,21 @@ def ticks() -> dict[str, int]:
     return {"stealTicks": reading.get("stealTicks", 0), "totalTicks": reading["totalTicks"]}
 
 
+def harness_usec() -> int:
+    """The test harness's CPU so far, in microseconds: the cgroup of the
+    test driver's root shell, which runs this read, the polling DevTools
+    clients, the page-work readers and the apps' root `runuser` parents."""
+    cgroup = "/sys/fs/cgroup" + machine.succeed("cut -d: -f3 /proc/self/cgroup").strip()
+    return int(machine.succeed(f"awk '$1 == \"usage_usec\" {{ print $2 }}' {cgroup}/cpu.stat"))
+
+
 def timed_step(name, step):
-    """Runs `step`, recording the ticks at each end in STEP_TICKS."""
-    start = ticks()
+    """Runs `step`, recording the ticks at each end in STEP_TICKS, and the
+    harness's own CPU over it (its polling while an app starts) in
+    STEP_HARNESS."""
+    start, used, clock = ticks(), harness_usec(), time.monotonic()
     step()
+    STEP_HARNESS[name] = {"cpuSeconds": (harness_usec() - used) / 1e6, "seconds": time.monotonic() - clock}
     STEP_TICKS[name] = [start, ticks()]
 
 
@@ -816,7 +829,7 @@ def command_line(pid):
     sign-in link masked."""
     raw = base64.b64decode(machine.succeed(f"base64 -w0 /proc/{pid}/cmdline"))
     args = raw.decode(errors="replace").rstrip("\0").split("\0")
-    return [re.sub(r"magic-login/\S*", "magic-login/…", arg) for arg in args]
+    return [masked(re.sub(r"magic-login/\S*", "magic-login/…", arg)) for arg in args]
 
 
 def last_copy(line, flag):
@@ -1389,7 +1402,7 @@ try:
             "binaries": machine.succeed(BINARIES).split(),
             # What Domicile's Electron host said an app reached for and it
             # doesn't have, or failed at: work the app may have skipped.
-            "hostWarnings": machine.succeed(HOST_WARNINGS).splitlines(),
+            "hostWarnings": masked(machine.succeed(HOST_WARNINGS)).splitlines(),
             "cpu": machine.succeed("grep -m1 '^model name' /proc/cpuinfo | cut -d: -f2-").strip(),
             "engineBuild": DESKTOP["engineBuild"],
             "extensions": EXTENSIONS,
@@ -1416,6 +1429,7 @@ try:
             "retried": RETRIED,
             "upTicks": UP_TICKS,
             "stepTicks": STEP_TICKS,
+            "stepHarness": STEP_HARNESS,
             "window": WINDOW,
             "harness": HARNESS,
             "browsers": BROWSERS,
@@ -1425,7 +1439,7 @@ try:
             "pageWork": PAGE_WORK,
             "browserPages": HIDDEN,
             # Domicile's word that a page stalled or a part restarted.
-            "stalls": machine.succeed(STALLS).splitlines(),
+            "stalls": masked(machine.succeed(STALLS)).splitlines(),
             # The run's own timings, which the environment can change.
             "settings": {
                 "settleSeconds": SETTLE_SECONDS,
@@ -1437,7 +1451,7 @@ try:
             "desktop": DESKTOP["name"],
             "measures": MEASURED,
             **({"hostTicksPerSecond": os.sysconf("SC_CLK_TCK")} if DESKTOP["gpu"] else {}),
-            "processes": machine.succeed(PROCESSES),
+            "processes": masked(machine.succeed(PROCESSES)),
             # Every app's flags as it ran, which `processes` cuts short.
             "commandLines": command_lines_now,
             "run": RUN,

@@ -99,6 +99,13 @@ const runSchema = z.object({
     .optional(),
   /** Domicile's word that a page stalled or a part restarted. */
   stalls: z.array(z.string()).optional(),
+  /** The harness's own CPU over each timed step, and the step's length. */
+  stepHarness: z
+    .record(
+      z.string(),
+      z.object({ cpuSeconds: z.number(), seconds: z.number() }),
+    )
+    .optional(),
   /** CPU ticks, steal among them, at each end of each timed step. */
   stepTicks: z
     .record(
@@ -144,7 +151,7 @@ const WARM_ENGINE =
 
 /** Said under the key lag tables. */
 const KEY_LAG =
-  "The input half only: from the kernel's stamp on the key press to the page's next frame callback. Compositing and scanout after it aren't included, on any desktop. Domicile's engine reads the keyboard itself; elsewhere the compositor hands the key to the app. How many of the 20 presses each page saw is tabled too.";
+  "The input half only: from the kernel's stamp on the key press to a task the page posts from its next frame callback, which runs after that frame's main-thread work (style, layout, paint). Compositing and scanout after it aren't included, on any desktop. Domicile's engine reads the keyboard itself; elsewhere the compositor hands the key to the app. How many of the 20 presses each page saw is tabled too.";
 
 /** Said under the whole-VM CPU and memory tables. */
 const INDEXERS =
@@ -292,6 +299,9 @@ export type Row = {
   darkPages: string[];
   /** The test harness's own CPU (% of one core) and PSS, medians. */
   harness?: { cpuPercent: number; pssMib: number };
+  /** The test harness's own CPU (% of one core) over each timed step,
+   * medians: its polling while an app starts. */
+  stepHarness: Record<string, number>;
   /** Runs with no workflow run, attempt or clock source recorded. */
   unattributed: number;
   /** Each app's page's work over the window, each metric's median. */
@@ -766,6 +776,28 @@ export const summarize = (runs: readonly Run[]): Row[] =>
           (run.stalls ?? []).map((line) => `run ${String(run.run)}: ${line}`),
         ),
         stealWorst: Math.max(0, ...group.map(stealWorst)),
+        stepHarness: Object.fromEntries(
+          [
+            ...new Set(
+              group.flatMap((run) => Object.keys(run.stepHarness ?? {})),
+            ),
+          ]
+            .toSorted()
+            .map((step) => [
+              step,
+              median(
+                group.flatMap((run) => {
+                  const used = run.stepHarness?.[step];
+                  return used === undefined || used.seconds <= 0
+                    ? []
+                    : [
+                        Math.round((used.cpuSeconds / used.seconds) * 1000) /
+                          10,
+                      ];
+                }),
+              ),
+            ]),
+        ),
         unattributed: group.filter(
           (run) =>
             run.workflowRun === undefined ||
@@ -920,6 +952,12 @@ const harnessCost = (rows: readonly Row[]): string[] => {
           `| ${row.desktop} | ${row.workload} | ${String(row.harness.cpuPercent)}% | ${String(row.harness.pssMib)} MiB |`,
         ],
   );
+  const steps = rows.flatMap((row) =>
+    Object.entries(row.stepHarness).map(
+      ([step, percent]) =>
+        `| ${row.desktop} | ${row.workload} | ${step} | ${String(percent)}% |`,
+    ),
+  );
   return lines.length === 0
     ? []
     : [
@@ -931,6 +969,16 @@ const harnessCost = (rows: readonly Row[]): string[] => {
           "| Desktop | Workload | CPU (% of one core) | Memory (PSS) |",
           "| --- | --- | --- | --- |",
           ...lines,
+          ...(steps.length === 0
+            ? []
+            : [
+                "",
+                "Its CPU over each timed step (each app's launch, the smoothness and key tests), medians: mostly its polling DevTools clients, which look more often at a launch that takes longer. It runs in the VM beside the app, so it is in each launch time.",
+                "",
+                "| Desktop | Workload | Step | CPU (% of one core) |",
+                "| --- | --- | --- | --- |",
+                ...steps,
+              ]),
         ].join("\n"),
       ];
 };
@@ -1723,7 +1771,7 @@ export const markdown = (
             "QEMU's CPU on the host (% of one core)",
             (row) => row.host?.qemuCpuPercent,
             "%",
-            undefined,
+            "The guest's own CPU (KVM runs it in QEMU's threads) plus what QEMU does for it on the host: virgl's translation of its GL, its devices.",
             (row) => row.harness?.cpuPercent,
           ),
         ]
