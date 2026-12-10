@@ -872,15 +872,15 @@ runners' use of the card is named. The rest of the card's busy shares,
 on its shader cores and on its video engines, are held like the always-on
 services: a stretch where either went more than 5 percentage points past
 its median over the night (plus one sample at 100%) isn't published, so a
-burst there (the recorder's detector on motion, a session's work) can't
+burst there (a photo library's thumbnails, a session's work) can't
 land on some desktops and not others. A GPU night whose gpu-usage service
 doesn't total the rest of the card isn't published. pmon prints "-" for a
 process the driver has no sample of, which counts as 0, so the service
 also counts the samples that gave QEMU's share; a night where no GPU run
 had one isn't published (GPU busy would read 0 for every desktop alike).
 gpu-usage's file is readable only by crux's owner, whose runners run the
-benchmarks, not by the sandboxed pull-request runners: the rest of the
-card follows what the recorder's cameras see.
+benchmarks, not by the sandboxed pull-request runners: outside a night,
+the rest of the card follows what the camera recorder's cameras see.
 
 crux skips its timed jobs (backups, the scrub and trim, Nix's garbage
 collection, the tree sync, the sandbox's clean-up) while the heartbeat is
@@ -897,7 +897,12 @@ virgl, motion found and recorded on its CPU). The recorder stops for a
 night: within a minute of the heartbeat crux stops it, and starts it again
 once the heartbeat goes stale (`benchmark-quiet.nix`). The night waits for
 it to stop with its timed jobs, and a stretch that starts or ends with it
-running (a deploy or a hand started it again) isn't published. The rest
+running (a deploy or a hand started it again) isn't published. So a stray
+job can't keep the cameras off, crux stops them for at most 24 hours and
+not within 20 hours of their last start or of a boot: a night dispatched
+in that time waits for them, an hour, and fails (stop Frigate by hand to
+run it). A night queued behind another waits for the first one's
+heartbeat to go stale before it starts its own. The rest
 keep running through a night. Their steady load isn't gated: it is there for every
 desktop alike, by design, and the Williams order spreads its ups and
 downs over the desktops; the ranges hold what remains. Their bursts past

@@ -1328,7 +1328,7 @@ const restOfHost = (rows: readonly Row[]): string[] => {
           "### The rest of crux",
           "",
           [
-            "What else crux did over each window, the same for every desktop by design: its CPU outside this runner's service (the kernel's own threads, including those that write the VM's disk; the GPU sampler; crux's always-on services, such as its camera recorder), and the card's use by anything but the runners, on its shader cores and on its video engines (the recorder's decoders).",
+            "What else crux did over each window, the same for every desktop by design: its CPU outside this runner's service (the kernel's own threads, including those that write the VM's disk; the GPU sampler; crux's always-on services, such as its home automation and photo library), and the card's use by anything but the runners, on its shader cores and on its video engines. crux's camera recorder, its busiest service and the usual user of those video engines, is stopped for the night (a stretch where it ran isn't published), so they should read about 0.",
             `Held to ${String(OTHER_CPU * 100)}% of a core plus ${String(OTHER_CPU_SECONDS)} s over any stretch, or the night isn't published: each other runner (held for the night, and on the card not at all); the Nix daemon, every other service but the always-on ones (crux's timers' jobs among them) and those that came and went, together.`,
             `Also held: sessions on crux to ${String(USER_CPU * 100)}% of a core plus ${String(USER_CPU_SECONDS)} s; the always-on services to ${String(ALWAYS_ON_EXTRA * 100)}% of a core past their median over the night, and the rest of the card to ${String(OTHERS_GPU_EXTRA)} points past its; and no pool scrubbed, resilvered or trimmed.`,
             "Medians, and each desktop's lowest and highest run: a desktop measured beside more of the rest than another shows here.",
@@ -1828,7 +1828,7 @@ const ALWAYS_ON_EXTRA = 0.05;
 const USER_CPU_SECONDS = 1;
 /** How far past their night's median the rest of the card's busy shares
  * may go over a stretch, in percentage points, on top of one sample at
- * 100%: a burst there (the recorder's detector on motion) would land on
+ * 100%: a burst there (a photo library's thumbnails, say) would land on
  * some desktops and not others. */
 const OTHERS_GPU_EXTRA = 5;
 

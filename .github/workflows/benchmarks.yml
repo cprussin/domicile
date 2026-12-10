@@ -226,6 +226,17 @@ jobs:
         run: |
           set -euo pipefail
           beat="$DOMICILE_LOCK_NOTES/benchmark-night"
+          # A night just before this one (queued behind it) left its beat:
+          # let it go stale (5 minutes) for two more minutes first, so its
+          # `hold` jobs and crux's camera and timer checks, each looking once
+          # a minute, see that night end.
+          if [ -f "$beat" ]; then
+            age=$(( $(date +%s) - $(stat -c %Y "$beat") ))
+            if [ "$age" -lt 420 ]; then
+              echo "the last night's beat is ${age}s old: waiting for it to go stale"
+              sleep $(( 420 - (age < 0 ? 0 : age) ))
+            fi
+          fi
           # A new file each night (crux's benchmark-quiet.nix bounds each
           # timer's skips by its own record, not this file's age).
           rm -f "$beat"
