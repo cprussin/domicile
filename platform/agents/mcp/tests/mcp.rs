@@ -1369,7 +1369,7 @@ fn a_browser_click_holds_its_modifiers_by_ref_and_at_a_point() {
             ),
             call(
                 "browser_click",
-                json!({"window": "w1", "at": [200, 100], "modifiers": ["ctrl", "shift"]}),
+                json!({"window": "w1", "at": [200, 100], "modifiers": ["alt", "ctrl", "meta"]}),
             ),
         ],
         page(&[quads(), at_two_x()], &mut ran),
@@ -1381,16 +1381,17 @@ fn a_browser_click_holds_its_modifiers_by_ref_and_at_a_point() {
         .filter(|(method, _)| method == "Input.dispatchMouseEvent")
         .map(|(_, params)| &params["modifiers"])
         .collect();
-    // Each click's move, press and release: Shift is 8 in CDP's mask, Ctrl 2.
+    // Each click's move, press and release, in CDP's mask: Alt 1, Ctrl 2,
+    // Meta 4, Shift 8.
     assert_eq!(
         held,
         [
             &json!(8),
             &json!(8),
             &json!(8),
-            &json!(10),
-            &json!(10),
-            &json!(10),
+            &json!(7),
+            &json!(7),
+            &json!(7),
         ]
     );
 }
