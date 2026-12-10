@@ -7,8 +7,8 @@
 set -u
 
 ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
-# shellcheck source=platform/core/engine/scripts/lib-backdrop-filter-input.sh
-. "$ROOT/platform/core/engine/scripts/lib-backdrop-filter-input.sh"
+# shellcheck source=platform/core/engine/tests/backdrop-filter-input/lib-backdrop-filter-input.sh
+. "$ROOT/platform/core/engine/tests/backdrop-filter-input/lib-backdrop-filter-input.sh"
 
 FAILED=0
 expect() {
@@ -79,8 +79,27 @@ expect "the report has every measure under every state" \
   "filters on, event: median 40, p95 104, worst 104 ms over 3
 filters on, double rAF: median 41.2, p95 104.5, worst 104.5 ms over 3
 filters off, event: median 24, p95 24, worst 24 ms over 1
-filters off, double rAF: median 14.4, p95 18.4, worst 18.4 ms over 2" \
+filters off, double rAF: median 14.4, p95 18.4, worst 18.4 ms over 2
+unmatched keydown events: 0" \
   "$(backdrop_filter_input_report "$RUN_LOG")"
+
+# An entry the shell could pair with no key is a slow key missing from the
+# `event` spreads, so the report counts it rather than read as fast.
+UNMATCHED="$(cat <<'UNMATCHED'
+Dec 10 21:40:00 lyra domicile-shell[812]: backdrop-filter input: filters on, double rAF 1012.3 ms
+Dec 10 21:40:00 lyra domicile-shell[812]: backdrop-filter input: unmatched keydown event 1008 ms
+Dec 10 21:40:01 lyra domicile-shell[812]: backdrop-filter input: unmatched keydown event 24 ms
+UNMATCHED
+)"
+UNMATCHED_LOG="$(log_of "$UNMATCHED")"
+
+expect "an unmatched entry is not read as an event line" \
+  "nothing measured" \
+  "$(backdrop_filter_input_spread event on "$UNMATCHED_LOG")"
+
+expect "the report counts unmatched entries" \
+  "unmatched keydown events: 2" \
+  "$(backdrop_filter_input_report "$UNMATCHED_LOG" | tail -n 1)"
 
 if [ "$FAILED" -gt 0 ]; then
   echo "$FAILED failed"

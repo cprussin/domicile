@@ -3,7 +3,7 @@
 #
 # Sourced by `platform/core/engine/tests/test-backdrop-filter-input-report.sh`
 # and by hand, as docs/HARDWARE-CHECKS.md#input-latency-under-backdrop-filters
-# shows. The lines come from `backdrop-filter-input-shell.js`.
+# shows. The lines come from `backdrop-filter-input-shell.js`, beside it.
 
 # "median X, p95 Y, worst Z ms over N" for one measure under one filter state.
 #
@@ -32,10 +32,13 @@ backdrop_filter_input_spread() {
       }'
 }
 
-# Each measure's spread under each filter state, one line each.
+# Each measure's spread under each filter state, one line each, then how many
+# EventTiming entries matched no key.
 #
 # `double rAF` counts every key. `event` counts only keys that took 16 ms or
-# more, since EventTiming reports none sooner.
+# more, since EventTiming reports none sooner. An unmatched entry is a slow key
+# whose `event` line is missing, so a count above 0 means the `event` spreads
+# leave keys out.
 backdrop_filter_input_report() {
   local log="$1" filters measure
   for filters in on off; do
@@ -44,4 +47,6 @@ backdrop_filter_input_report() {
         "$(backdrop_filter_input_spread "$measure" "$filters" "$log")"
     done
   done
+  printf 'unmatched keydown events: %s\n' \
+    "$(grep -a -c "backdrop-filter input: unmatched keydown event " "$log")"
 }

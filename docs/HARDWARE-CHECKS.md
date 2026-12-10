@@ -301,19 +301,27 @@ Unverified on a panel. Tracks
 [#2226](https://github.com/cprussin/domicile/issues/2226): about a second a
 key on a Retina panel composited in software.
 
-`platform/core/engine/scripts/backdrop-filter-input-shell.js` is a
-launcher-shaped shell with no imports:
+`platform/core/engine/tests/backdrop-filter-input/backdrop-filter-input-shell.js`
+is the issue's reproduction, `minimal-filter-shell.js`, with timing added. It
+has no imports:
 
 - a full-screen layer with `backdrop-filter: blur(10px) saturate(1.4)`;
-- a popup with `backdrop-filter: blur(20px) saturate(1.8)`, holding a box
-  that filters 18 app names on each key;
-- Tab turns both filters off or on and clears the box.
+- a dialog `min(1280px, 92vw)` wide and 596 px high, centered, with
+  `backdrop-filter: blur(20px) saturate(1.8)`, holding a box that filters 18
+  app names on each key;
+- Space clears the box, and Tab turns every backdrop filter off or on and
+  clears the box. Neither is timed.
+
+It takes the keyboard when it loads. A window given the keyboard during the
+run takes the keys, and the log has no line for them.
 
 It logs two measures for each key at `debug`:
 
 - **`event`**: EventTiming's `duration` for the `keydown`, rounded to 8 ms.
   EventTiming reports nothing under 16 ms, so a key with no `event` line took
-  under 16 ms.
+  under 16 ms. An entry it cannot pair with a key, within 2 ms, is logged as
+  `unmatched`, and the report counts those: above 0, the `event` spreads leave
+  slow keys out.
 - **`double rAF`**: from the key's timestamp to the second frame callback
   after it, so the frame that shows the key has been produced.
 
@@ -321,42 +329,50 @@ Neither measures input to photon. Record first: the engine release, whether
 viz composites on the GPU, the monitor's size and scale, and the CPU
 temperature.
 
-Over SSH to the machine whose panel shows the desktop, in a checkout. Press
-Tab on that machine's keyboard where the script says so:
+Over SSH to the machine whose panel shows the desktop, in a checkout, with a
+US keymap loaded there (the typist presses US key positions):
 
 ```sh
-SCRIPTS="$PWD/platform/core/engine/scripts"
+CHECK="$PWD/platform/core/engine/tests/backdrop-filter-input"
 domicile which-shell >previous-shell
 domicile set-log-level debug shell
-domicile load-shell "$SCRIPTS/backdrop-filter-input-shell.js"
+domicile load-shell "$CHECK/backdrop-filter-input-shell.js"
 START="$(date '+%F %T')"
-WORDS="settings files music weather maps clocks"
-sudo "$SCRIPTS/type-through-uinput.py" $WORDS  # filters on
-# Press Tab.
-sudo "$SCRIPTS/type-through-uinput.py" $WORDS  # off
-sudo "$SCRIPTS/type-through-uinput.py" $WORDS  # off
-# Press Tab.
-sudo "$SCRIPTS/type-through-uinput.py" $WORDS  # on
+WORDS="kitty chrome files terminal notes code"
+sudo "$CHECK/type-through-uinput.py" $WORDS        # filters on
+sudo "$CHECK/type-through-uinput.py" --tab $WORDS  # off
+sudo "$CHECK/type-through-uinput.py" $WORDS        # off
+sudo "$CHECK/type-through-uinput.py" --tab $WORDS  # on
 journalctl --user -t domicile-shell -o cat --since "$START" >backdrop-filter.log
-. "$SCRIPTS/lib-backdrop-filter-input.sh"
+. "$CHECK/lib-backdrop-filter-input.sh"
 backdrop_filter_input_report backdrop-filter.log
 domicile load-shell "$(cat previous-shell)"
 domicile set-log-level --reset
 ```
 
 - `type-through-uinput.py` presses each key 400 ms apart through a uinput
-  keyboard, so it passes through libinput and the compositor.
+  keyboard, so it passes through libinput and the compositor. It presses
+  Space before each word, so every word filters from an empty box, and Tab
+  first with `--tab`.
+- Each block is the issue's 33 characters in 6 words; the report's counts are
+  of those characters only.
 - Blocks ordered on, off, off, on spread a warming CPU over both states.
 - The report gives each measure's median, p95 and worst under each state,
-  over how many keys.
+  over how many keys, then how many entries were unmatched.
+- `journalctl` reads the lines only from a desktop whose stderr is the
+  journal, such as a login session
+  ([where logs go](/docs/LOGGING.md#where-they-go)). Otherwise
+  `domicile logs` prints the same lines; keep those after `$START`.
 
-To see what each frame draws, start the desktop with a trace and repeat the
-run:
+To see what each frame draws, record a trace from a second session while
+repeating the run:
 
 ```sh
-DOMICILE_ENGINE_ARGS='--trace-startup=viz,disabled-by-default-viz.quads --trace-startup-file=/tmp/backdrop-filter-trace.json --trace-startup-duration=60' domicile
+domicile trace --seconds 120 --category disabled-by-default-viz.quads backdrop-filter.pftrace
 ```
 
+- It waits 31 seconds for the engine's processes to attach before it
+  records, so start typing after that.
 - Each `Display::DrawAndSwap` slice is one draw.
 - The `viz.quads` category records each frame's render passes. The root
   pass's `damage_rect` the size of the output on every key is

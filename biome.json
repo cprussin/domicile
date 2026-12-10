@@ -267,7 +267,10 @@
       ]
     },
     {
-      "includes": ["platform/core/engine/scripts/**"],
+      "includes": [
+        "platform/core/engine/scripts/**",
+        "platform/core/engine/tests/backdrop-filter-input/**"
+      ],
       "linter": {
         "rules": {
           "suspicious": {
