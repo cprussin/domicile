@@ -37,7 +37,7 @@ const plain = (overrides: Partial<PageContext> = {}): PageContext => ({
   ...overrides,
 });
 
-const page = { canGoBack: true, canGoForward: false, zoom: 1 };
+const page = { canGoBack: true, canGoForward: false, canHide: false, zoom: 1 };
 
 /** The commands a menu offers, group by group, and which are grayed out. */
 const commandsOf = (context: PageContext) =>
@@ -424,6 +424,32 @@ describe("pageMenuFor", () => {
     expect(selected?.[1]?.label).toBe(`Search for “${"a".repeat(40)}…”`);
   });
 
+  it("offers to hide what is under the click on a site a rule reaches", () => {
+    expect(
+      pageMenuFor(plain({ link: "https://example.test/" }), {
+        ...page,
+        canHide: true,
+      }).slice(-2),
+    ).toEqual([
+      [
+        {
+          command: PageMenuCommand.HideOnThisSite,
+          disabled: false,
+          label: "Hide on this site",
+          shortcut: undefined,
+        },
+      ],
+      [
+        {
+          command: PageMenuCommand.Inspect,
+          disabled: false,
+          label: "Inspect",
+          shortcut: "Ctrl+Shift+I",
+        },
+      ],
+    ]);
+  });
+
   it("names DevTools' chord beside Inspect", () => {
     const inspect = pageMenuFor(plain(), page).at(-1)?.[0];
     expect(inspect?.shortcut).toBe("Ctrl+Shift+I");
@@ -437,6 +463,7 @@ describe("choosePageCommand", () => {
       browse: (command: BrowserCommand) => {
         browsed.push(command);
       },
+      hide: () => undefined,
       openWindow: () => undefined,
     };
     choosePageCommand({ command: PageMenuCommand.ZoomIn }, plain(), window);
@@ -449,12 +476,31 @@ describe("choosePageCommand", () => {
     ]);
   });
 
+  it("hides what is under the click, where the click was", async () => {
+    const at = await new Promise<{ x: number; y: number }>((resolve) => {
+      choosePageCommand(
+        { command: PageMenuCommand.HideOnThisSite },
+        plain({ x: 12, y: 34 }),
+        {
+          browse: () => undefined,
+          hide: resolve,
+          openWindow: () => undefined,
+        },
+      );
+    });
+    expect(at).toEqual({ x: 12, y: 34 });
+  });
+
   it("asks the browser for picture-in-picture", async () => {
     const ran = await new Promise<string>((resolve) => {
       choosePageCommand(
         { command: PageMenuCommand.PictureInPicture },
         plain({ run: resolve }),
-        { browse: () => undefined, openWindow: () => undefined },
+        {
+          browse: () => undefined,
+          hide: () => undefined,
+          openWindow: () => undefined,
+        },
       );
     });
     expect(ran).toBe("picture-in-picture");
@@ -465,7 +511,11 @@ describe("choosePageCommand", () => {
       choosePageCommand(
         { command: PageMenuCommand.ReplaceMisspelling, replacement: "receive" },
         plain({ replaceMisspelling: resolve }),
-        { browse: () => undefined, openWindow: () => undefined },
+        {
+          browse: () => undefined,
+          hide: () => undefined,
+          openWindow: () => undefined,
+        },
       );
     });
     expect(replaced).toBe("receive");
@@ -476,7 +526,11 @@ describe("choosePageCommand", () => {
       choosePageCommand(
         { command: PageMenuCommand.AddToDictionary },
         plain({ run: resolve }),
-        { browse: () => undefined, openWindow: () => undefined },
+        {
+          browse: () => undefined,
+          hide: () => undefined,
+          openWindow: () => undefined,
+        },
       );
     });
     expect(ran).toBe("add-to-dictionary");

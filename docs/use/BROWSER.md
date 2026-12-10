@@ -36,7 +36,9 @@ Each browser window has one, with:
 - **Downloads**, while there are any: how far each has come.
 
 Right-click a page for its menu: open a link in a new window, copy or save an
-image, search for the selection.
+image, search for the selection. On a site that blocks ads, **Hide on this
+site** hides what you clicked on, on that site, from the page's next load
+until the desktop restarts ([Privacy](#privacy)).
 
 ## Profiles
 
@@ -279,9 +281,11 @@ and `block_popups`, each `true` unless set.
 file's absolute path, in the syntax uBlock Origin and Adblock Plus read.
 `browser.block_rules` adds rules of your own in the same syntax, in every
 profile that blocks ads: a rule that starts with `@@` lets something load that
-a list blocks. `browser.cookie_banner_lists` replaces the lists cookie banners
-are hidden with, the EasyList Cookie List and uBlock Origin's cookie notices
-unless set. `browser.scriptlet_resources` names the scripts the lists run in
+a list blocks, and `example.com##.banner` hides an element on one site. The
+page menu's **Hide on this site** adds such a rule, for the site's host and
+the element you clicked on, until the desktop restarts.
+`browser.cookie_banner_lists` replaces the lists cookie banners are hidden
+with, the EasyList Cookie List and uBlock Origin's cookie notices unless set. `browser.scriptlet_resources` names the scripts the lists run in
 a page to undo what hiding can't, such as a page that won't scroll under its
 cookie banner, and the harmless files the lists answer a blocked script or image with: uBlock Origin's unless set, and `null` runs none.
 `browser.block_in_electron_apps`, `false` unless set, blocks in Electron apps'

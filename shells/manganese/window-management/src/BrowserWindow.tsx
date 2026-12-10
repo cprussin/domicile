@@ -10,6 +10,10 @@ import {
   browserCommandFor,
 } from "@domicile-desktop/manganese-browser/browser-command";
 import { FindBar } from "@domicile-desktop/manganese-browser/FindBar";
+import {
+  hideOnSite,
+  hideRuleFor,
+} from "@domicile-desktop/manganese-browser/hide-rule";
 import { LinkTarget } from "@domicile-desktop/manganese-browser/LinkTarget";
 import { mediaDeviceChoiceFor } from "@domicile-desktop/manganese-browser/media-devices";
 import { PageMenu } from "@domicile-desktop/manganese-browser/PageMenu";
@@ -791,6 +795,21 @@ export const BrowserWindow = ({
     }
   };
 
+  // Hides the element under a right click on the page's site from its next
+  // load, with a rule of the user's own. The host comes from the address the
+  // engine reports for the view; only the selector comes from the page.
+  const hideAt = ({ x, y }: { x: number; y: number }): void => {
+    domicile.browser
+      .elementAt(window, x, y)
+      .then((element) =>
+        hideOnSite(domicile.config, hideRuleFor(shown.url, element)),
+      )
+      .catch((error: unknown) => {
+        // biome-ignore lint/suspicious/noConsole: the page left before it answered, the click was over the whole page, or the compositor refused the rule; the menu has closed, so nothing else can show it
+        console.error("Couldn't hide the element on this site", error);
+      });
+  };
+
   const drive = (command: (view: HTMLWebViewElement) => void) => () => {
     withView(command);
   };
@@ -1147,11 +1166,14 @@ export const BrowserWindow = ({
               items={pageMenuFor(menu.context, {
                 canGoBack,
                 canGoForward,
+                // `privacy` is none on a page that is not a website's.
+                canHide: privacy !== undefined && privacy.mode !== "off",
                 zoom,
               })}
               onChoose={(item) => {
                 choosePageCommand(item, menu.context, {
                   browse: run,
+                  hide: hideAt,
                   openWindow,
                 });
               }}

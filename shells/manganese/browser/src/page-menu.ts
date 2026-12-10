@@ -31,6 +31,7 @@ export enum PageMenuCommand {
   ZoomIn = "ZoomIn",
   ZoomOut = "ZoomOut",
   ZoomReset = "ZoomReset",
+  HideOnThisSite = "HideOnThisSite",
   OpenLink = "OpenLink",
   SaveLinkAs = "SaveLinkAs",
   CopyLinkAddress = "CopyLinkAddress",
@@ -181,11 +182,21 @@ export const pageContextOf = (
 /**
  * The menu for `context`, in groups a line goes between: what is under the
  * click — a link, an image, a field, a selection — or the page's history and
- * zoom when there is nothing, and DevTools last, always.
+ * zoom when there is nothing, then hiding what is under the click on the
+ * site when `page.canHide`, and DevTools last, always.
  */
 export const pageMenuFor = (
   context: PageContext,
-  page: { canGoBack: boolean; canGoForward: boolean; zoom: number },
+  page: {
+    canGoBack: boolean;
+    canGoForward: boolean;
+    /**
+     * Whether the page is a website's that blocks ads, so a rule of the
+     * user's own reaches it.
+     */
+    canHide: boolean;
+    zoom: number;
+  },
 ): PageMenuItem[][] => {
   const groups = [
     ...(context.link === undefined ? [] : [linkGroup()]),
@@ -196,6 +207,9 @@ export const pageMenuFor = (
     ...(groups.length === 0
       ? [historyGroup(page), zoomGroup(page.zoom)]
       : groups),
+    ...(page.canHide
+      ? [[item(PageMenuCommand.HideOnThisSite, "Hide on this site")]]
+      : []),
     [
       {
         command: PageMenuCommand.Inspect,
@@ -211,6 +225,11 @@ export const pageMenuFor = (
 export type PageMenuWindow = {
   /** Run one of the window's own commands: its history, its reload. */
   browse: (command: BrowserCommand) => void;
+  /**
+   * Hide the element at `at`, in CSS pixels from the view's top left, on the
+   * page's site from then on.
+   */
+  hide: (at: { x: number; y: number }) => void;
   /** Ask the desktop for a second browser window at `url`. */
   openWindow: (url: string) => void;
 };
@@ -254,6 +273,10 @@ export const choosePageCommand = (
     }
     case PageMenuCommand.ZoomReset: {
       window.browse(BrowserCommand.ZoomReset);
+      break;
+    }
+    case PageMenuCommand.HideOnThisSite: {
+      window.hide({ x: context.x, y: context.y });
       break;
     }
     case PageMenuCommand.OpenLink: {

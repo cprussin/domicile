@@ -21,7 +21,12 @@ does; the engine has neither limit.
   more say than one.
   `[]` fetches none.
 - **`browser.block_rules`**: rules of the user's own, in the same syntax,
-  which apply on top of the lists.
+  which apply on top of the lists. Manganese's page menu adds one with
+  **Hide on this site**: `host##selector`, the host from the address the
+  engine reports for the page and the selector the best of
+  `domicile.browser.elementAt`'s for the element under the click. It is a
+  [temporary change](../SETTINGS.md#temporary-changes) of the list, so it
+  holds until the desktop restarts, and a page gets it from its next load.
 - **`browser.cookie_banner_lists`**: the lists cookie banners are hidden
   with, the same way. Unset: the EasyList Cookie List and uBlock Origin's
   cookie notices (`DEFAULT_COOKIE_BANNER_LISTS`). `[]` hides none.
@@ -454,3 +459,8 @@ the screen's size.
 - [x] popups: without a click, `$popup`, `$popunder` and tab-unders, each
       listed for the shell to open after all
 - [ ] farbling in workers, WebGL, fonts and the screen
+- [x] manganese's "Hide on this site", a rule of the user's own for the
+      element under a right click, as a temporary change
+- [ ] that rule written into the config file, and Settings › Privacy listing
+      the user's rules to remove one
+- [ ] a choice of how broad the selector is, with how many elements it hides
