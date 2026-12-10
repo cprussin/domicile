@@ -47,6 +47,9 @@ retry past it.
 | `lib-annotate.sh` | reports where a guard stopped as a GitHub annotation |
 | `lib-last-words.sh` | prints the end of an engine's log, reaching back to a crash's fatal line |
 | `lib-latency.sh` | reads a latency run's log; also used by `/platform/core/engine/tests/test-latency-report.sh` |
+| `lib-backdrop-filter-input.sh` | summarizes a run of `backdrop-filter-input-shell.js`; also used by `/platform/core/engine/tests/test-backdrop-filter-input-report.sh` |
+| `backdrop-filter-input-shell.js` | a shell that times keys under two backdrop filters, for the [hardware check](/docs/HARDWARE-CHECKS.md#input-latency-under-backdrop-filters). Run by hand |
+| `type-through-uinput.py` | types words through a uinput keyboard at a fixed pace, for the same check |
 | `lib-compositor-cleanup.sh` | stops a nested compositor and its whole process group |
 | `lib-control-budget.sh` | sizes a control's timeout from how long its guard took |
 | `lib-ports.sh` | gives each guard free ports, since two engine jobs share `crux` |

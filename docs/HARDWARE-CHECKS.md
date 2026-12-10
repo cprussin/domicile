@@ -295,6 +295,77 @@ nix develop .#full --command env OUT=. PLATFORM=drm \
   in `under-wayland.sh` and takes `crux`'s render-node lock, which a laptop
   does not need.
 
+## Input latency under backdrop filters
+
+Unverified on a panel. Tracks
+[#2226](https://github.com/cprussin/domicile/issues/2226): about a second a
+key on a Retina panel composited in software.
+
+`platform/core/engine/scripts/backdrop-filter-input-shell.js` is a
+launcher-shaped shell with no imports:
+
+- a full-screen layer with `backdrop-filter: blur(10px) saturate(1.4)`;
+- a popup with `backdrop-filter: blur(20px) saturate(1.8)`, holding a box
+  that filters 18 app names on each key;
+- Tab turns both filters off or on and clears the box.
+
+It logs two measures for each key at `debug`:
+
+- **`event`**: EventTiming's `duration` for the `keydown`, rounded to 8 ms.
+  EventTiming reports nothing under 16 ms, so a key with no `event` line took
+  under 16 ms.
+- **`double rAF`**: from the key's timestamp to the second frame callback
+  after it, so the frame that shows the key has been produced.
+
+Neither measures input to photon. Record first: the engine release, whether
+viz composites on the GPU, the monitor's size and scale, and the CPU
+temperature.
+
+Over SSH to the machine whose panel shows the desktop, in a checkout. Press
+Tab on that machine's keyboard where the script says so:
+
+```sh
+SCRIPTS="$PWD/platform/core/engine/scripts"
+domicile which-shell >previous-shell
+domicile set-log-level debug shell
+domicile load-shell "$SCRIPTS/backdrop-filter-input-shell.js"
+START="$(date '+%F %T')"
+WORDS="settings files music weather maps clocks"
+sudo "$SCRIPTS/type-through-uinput.py" $WORDS  # filters on
+# Press Tab.
+sudo "$SCRIPTS/type-through-uinput.py" $WORDS  # off
+sudo "$SCRIPTS/type-through-uinput.py" $WORDS  # off
+# Press Tab.
+sudo "$SCRIPTS/type-through-uinput.py" $WORDS  # on
+journalctl --user -t domicile-shell -o cat --since "$START" >backdrop-filter.log
+. "$SCRIPTS/lib-backdrop-filter-input.sh"
+backdrop_filter_input_report backdrop-filter.log
+domicile load-shell "$(cat previous-shell)"
+domicile set-log-level --reset
+```
+
+- `type-through-uinput.py` presses each key 400 ms apart through a uinput
+  keyboard, so it passes through libinput and the compositor.
+- Blocks ordered on, off, off, on spread a warming CPU over both states.
+- The report gives each measure's median, p95 and worst under each state,
+  over how many keys.
+
+To see what each frame draws, start the desktop with a trace and repeat the
+run:
+
+```sh
+DOMICILE_ENGINE_ARGS='--trace-startup=viz,disabled-by-default-viz.quads --trace-startup-file=/tmp/backdrop-filter-trace.json --trace-startup-duration=60' domicile
+```
+
+- Each `Display::DrawAndSwap` slice is one draw.
+- The `viz.quads` category records each frame's render passes. The root
+  pass's `damage_rect` the size of the output on every key is
+  [whole-output damage](/docs/KNOWN-GAPS.md#windows-and-clients).
+- Keep traced and untraced numbers apart: tracing slows every draw.
+
+`platform/core/engine/tests/test-backdrop-filter-input-report.sh` covers the
+summary. Nothing covers the shell or the typing.
+
 ## Several monitors
 
 `two-monitors-on-a-tty` in `shells/manganese/shell/tests/vm/` checks the bars, wallpapers, focus,
