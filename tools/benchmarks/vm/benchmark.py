@@ -153,6 +153,11 @@ WORKBENCH_STARTED = """new Promise((resolve) => {
 
 # Once-per-run measures, by name: see `MEASURES` in src/summary.ts.
 MEASURED: dict[str, float] = {}
+# The smoothness and key tests' raw readings, so their figures can be
+# derived again: every animation frame callback's time (ms, the page's
+# clock), the refresh rate, each key's kernel stamp and the page's answers
+# (s, the wall clock).
+RAW: dict[str, object] = {}
 # Each app's page size, the outputs' modes, and what had to be tried twice.
 VIEWPORTS: dict[str, list[float]] = {}
 UP_TICKS: dict[str, int] = {}
@@ -215,7 +220,7 @@ STALLS = (
     "{ grep -aE \"domicile: (dropped |an observer dropped |frame sink |compositor )"
     "|starting the .* again|Hyprland exit not-cleanly\" /tmp/desktop.log 2>/dev/null;"
     " journalctl -b -o cat | grep -aE 'dumped core|KCrash: Application'; }"
-    " | sed 's,magic-login/[^ ]*,magic-login/…,' | cut -c1-300 | sort -u | head -50 || true"
+    " | sed -E 's,magic-login/[^ ]*,magic-login/…,; s,(https?://[^ ?]*)\\?[^ ]*,\\1,g' | cut -c1-300 | sort -u | head -50 || true"
 )
 # How many animation frame callbacks a shown page runs in a second: a page
 # whose compositor stopped sending begin frames runs none.
@@ -690,6 +695,8 @@ def smoothness():
         raise RuntimeError("the output says no refresh rate, so no frame can be called late")
     period = 1000 / hz
     MEASURED["longFrames"] = round(sum(gap >= period * 1.5 for gap in gaps) * 10 / seconds, 1)
+    RAW["frameTimesMs"] = times
+    RAW["refreshHz"] = hz
     evaluate(target, LISTEN)
     # The keyboard QEMU's `sendkey` types on: its virtio keyboard, which the
     # NixOS test VM adds and QEMU puts first, not the PS/2 one. Read beside
@@ -716,6 +723,8 @@ def smoothness():
     if len(seen) < len(KEYS) * 3 // 4:
         raise RuntimeError(f"the page saw {len(seen)} of {len(KEYS)} key presses")
     MEASURED["keysAnswered"] = len(seen)
+    RAW["keyPresses"] = presses
+    RAW["keyAnswers"] = answered
     taken = [lag * 1000 for lag in lags(presses, answered)]
     MEASURED["inputLagMs"] = round(statistics.median(taken), 1)
     # Over the presses the page saw, within their range: a press it missed
@@ -739,13 +748,13 @@ WEBGL_RENDERER = """(() => {
 # desktop wrote and the journal at warning and above (off the journal the
 # host leaves its debug lines out), and the engine's word that an Electron
 # preload didn't compile, so its page ran without it: once each, Slack's
-# sign-in link masked.
+# sign-in link masked and addresses' queries left off.
 HOST_WARNINGS = (
     "{ cat /tmp/desktop.log /tmp/editor.log /tmp/slack*.log /tmp/browser-*.log;"
     " journalctl -b -p warning -o cat; } 2>/dev/null"
     " | grep -aE 'electron-host:|preload.* did not compile|preload stopped before"
     "|runs on the engine without what its wrappers set'"
-    " | sed 's,magic-login/[^ ]*,magic-login/…,' | cut -c1-300 | sort -u | head -50 || true"
+    " | sed -E 's,magic-login/[^ ]*,magic-login/…,; s,(https?://[^ ?]*)\\?[^ ]*,\\1,g' | cut -c1-300 | sort -u | head -50 || true"
 )
 
 # The editor's processes, one line each, sorted (a Node service elsewhere
@@ -1427,6 +1436,9 @@ try:
             **({"workflowRun": int(os.environ["GITHUB_RUN_ID"])} if "GITHUB_RUN_ID" in os.environ else {}),
             # The commit the run's code came from.
             **({"commit": os.environ["GITHUB_SHA"]} if "GITHUB_SHA" in os.environ else {}),
+            # The workflow's run number, one more each dispatch: a gap in the
+            # published nights' numbers shows a run that isn't among them.
+            **({"runNumber": int(os.environ["GITHUB_RUN_NUMBER"])} if "GITHUB_RUN_NUMBER" in os.environ else {}),
             "finishedAt": machine.succeed("date -u +%Y-%m-%dT%H:%M:%SZ").strip(),
             "outputs": OUTPUTS,
             "renderers": RENDERERS,
@@ -1436,6 +1448,7 @@ try:
             "upTicks": UP_TICKS,
             "stepTicks": STEP_TICKS,
             "stepHarness": STEP_HARNESS,
+            "raw": RAW,
             "window": WINDOW,
             "harness": HARNESS,
             "browsers": BROWSERS,

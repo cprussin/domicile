@@ -436,7 +436,10 @@ still differs, and which way it leans:
   the test driver's root service. Elsewhere that scope holds the app. On
   Domicile the pages and the apps' windows run in the engine, in the
   session's scope, and the run's scope holds only a short-lived
-  `domicile open` or `domicile exec`. Both Electron hosts (Bun) are started
+  `domicile open` or `domicile exec`, and in the browser's launch
+  `bench-domicile-open-pages`, which polls `domicile list-windows` every
+  50 ms inside Domicile's clock (not in the harness's tabled CPU; it leans
+  against Domicile). Both Electron hosts (Bun) are started
   by the desktop, each in a scope of its own (`app-domicile-*.scope`, under
   `app.slice`), as every app the desktop starts is: Slack's when
   `domicile open` hands the engine the sign-in link, the editor's when
@@ -564,18 +567,29 @@ still differs, and which way it leans:
   publish come from 5 or more, every one asked for finished, from one
   attempt of the workflow. Every crux night that finishes is published,
   whatever it shows: a night is never re-run to get other numbers. Every
-  dispatch shows in the workflow's public run list, and its results are
-  kept as artifacts for 90 days. A night that is published gets its
-  artifacts (every run's JSON and screenshots, and `summary.json`)
-  attached to a GitHub release named `benchmarks-<date>` when it is
-  published, so they outlive the artifacts; each run's JSON names its
-  workflow run, attempt and commit. That those files are the ones the
-  workflow made is provable: the workflow's `attest` job signs each run's
-  JSON, every screenshot and `summary.json` with GitHub's build
-  provenance (logged in Sigstore's public log), tying each file's digest
-  to the workflow run and commit, so `gh attestation verify <file> --repo
-  cprussin/domicile` checks a release's file long after the artifacts are
-  gone. `summary.json` also names the desktops and run count asked for,
+  dispatch shows in the workflow's public run list, and each run's JSON
+  and `summary.json` carry the workflow's run number, one more each
+  dispatch, so a gap between published nights' numbers shows a night
+  that isn't among them; and every night that uploaded anything is signed
+  (below), which leaves an entry in Sigstore's append-only public log that
+  deleting a run can't remove. Results are kept as artifacts for 90 days.
+  A night that is published gets its artifacts (every run's JSON,
+  screenshots and text screen dumps, and `summary.json`) attached to a
+  GitHub release named `benchmarks-<date>`, so they outlive the
+  artifacts. That those files are the ones the workflow made is
+  provable: the workflow's `attest` job signs each of them with GitHub's
+  build provenance (in Sigstore's public log), tying each file's digest
+  to the workflow run and commit. Check one with
+  `gh attestation verify <file> --repo cprussin/domicile --signer-workflow
+  cprussin/domicile/.github/workflows/benchmarks.yml --source-ref
+  refs/heads/main --deny-self-hosted-runners`, and that the certificate's
+  run URL matches the JSON's `workflowRun` and `attempt`: only a dispatch
+  on main passes, not one from a branch with an edited workflow. The
+  signature proves what the workflow uploaded, not what crux (the
+  author's own machine) measured; the raw readings behind the smoothness
+  and key figures (every frame callback's time, each key's kernel stamp
+  and the page's answers) are in each run's JSON (`raw`) to derive them
+  again. `summary.json` also names the desktops and run count asked for,
   and a night that left a desktop out, or a re-run attempt, isn't one to
   publish.
 - **Hidden tabs**: elsewhere Hacker News's two neighbors are hidden tabs of

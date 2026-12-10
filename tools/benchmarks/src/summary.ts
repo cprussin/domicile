@@ -88,6 +88,8 @@ const runSchema = z.object({
   /** What the run had to try twice, such as Slack's sign-in link. */
   retried: z.array(z.string()).optional(),
   run: z.number().int(),
+  /** The workflow's run number, one more each dispatch. */
+  runNumber: z.number().int().positive().optional(),
   samples: z.array(sampleSchema).min(2),
   /** The run's own timings. */
   settings: z
@@ -308,6 +310,8 @@ export type Row = {
    * pages showed, their states, animations, stalls, host warnings): an
    * older or hand-made file, which would pass those gates unchecked. */
   incomplete: number;
+  /** Whether two runs of the group share a run number: one counted twice. */
+  repeatedRuns: boolean;
   /** Every process that made a 3D context on the card, in any run. */
   gpuContexts: string[];
   /** Each app's page's work over the window, each metric's median. */
@@ -723,7 +727,12 @@ export const summarize = (runs: readonly Run[]): Row[] =>
             run.hostWarnings === undefined ||
             run.viewports === undefined ||
             run.focus === undefined ||
-            run.harness === undefined,
+            run.harness === undefined ||
+            run.outputs === undefined ||
+            run.gpuFeatures === undefined ||
+            (workloadApps(run.workload).includes("editor") &&
+              (run.editorProcesses === undefined ||
+                run.extensions === undefined)),
         ).length,
         load1: spread(measured.map((m) => m.load1)),
         measures: measureSpreads(group, `${first.desktop}/${first.workload}`),
@@ -753,6 +762,7 @@ export const summarize = (runs: readonly Run[]): Row[] =>
         peakMib: spread(measured.map((m) => m.peakMib)),
         programs: programMedians(group),
         renderers: first.renderers ?? {},
+        repeatedRuns: new Set(group.map((run) => run.run)).size < group.length,
         retried: group.flatMap((run) =>
           (run.retried ?? []).map((what) => `run ${String(run.run)}: ${what}`),
         ),
@@ -1486,7 +1496,7 @@ export const unpublishable = (
   );
   const retried = rows.filter((row) => row.retried.length > 0);
   const short =
-    expected === undefined ? [] : rows.filter((row) => row.runs < expected);
+    expected === undefined ? [] : rows.filter((row) => row.runs !== expected);
   const attempts = new Set(rows.flatMap((row) => row.attempts));
   const missedKeys = rows.filter(
     // Unrecorded where the key test runs counts as missed: it can't be
@@ -1553,6 +1563,14 @@ export const unpublishable = (
   return [
     ...(rows.length > 0 && !rows.some((row) => row.desktop === DOMICILE)
       ? ["No Domicile runs: every comparison with Domicile's went unchecked."]
+      : []),
+    ...(rows.some((row) => row.repeatedRuns)
+      ? [
+          `Two runs share a number in ${rows
+            .filter((row) => row.repeatedRuns)
+            .map((row) => `${row.desktop} ${row.workload}`)
+            .join(", ")}: one run is counted twice.`,
+        ]
       : []),
     ...(rows.some((row) => row.incomplete > 0)
       ? [
@@ -1627,7 +1645,7 @@ export const unpublishable = (
       : []),
     ...(short.length > 0
       ? [
-          `Runs failed: ${short.map((row) => `${row.desktop} ${row.workload} has ${String(row.runs)} of ${String(expected)}`).join(", ")}. A failure can track the result, so the runs that finished aren't the whole comparison.`,
+          `Runs failed or are extra: ${short.map((row) => `${row.desktop} ${row.workload} has ${String(row.runs)} of ${String(expected)}`).join(", ")}. A failure can track the result, and an extra run isn't one asked for, so these aren't the whole comparison asked for.`,
         ]
       : []),
     ...(attempts.size > 1

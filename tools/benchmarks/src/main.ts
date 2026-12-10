@@ -52,6 +52,10 @@ writeFileSync(
       publishable: reasons.length === 0,
       reasons,
       rows,
+      // The workflow's run number: a gap between published nights' numbers
+      // shows a night that isn't among them.
+      runNumber:
+        runs.find((run) => run.runNumber !== undefined)?.runNumber ?? null,
     },
     null,
     2,

@@ -272,7 +272,9 @@ jobs:
   # sign.
   attest:
     needs: [summary]
-    if: always() && needs.summary.result == 'success'
+    # Every night that uploaded anything, its summary's outcome aside: a
+    # night whose summary failed still leaves its entry in the public log.
+    if: always()
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -288,4 +290,5 @@ jobs:
           subject-path: |
             results/**/*.run.json
             results/**/*.png
+            results/**/*.txt
             results/**/summary.json

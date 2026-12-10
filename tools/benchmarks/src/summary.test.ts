@@ -19,10 +19,14 @@ const run = (desktop: string, workload: string, usedKib: number) => ({
   content: {},
   cores: 4,
   desktop,
+  editorProcesses: [] as string[],
+  extensions: [] as string[],
   focus: { after: [] as string[], before: [] as string[] },
+  gpuFeatures: {},
   harness: { cpuPercent: 0, pssMib: 0 },
   hostWarnings: [],
   measures: {},
+  outputs: [] as string[],
   run: 1,
   samples: [sample(0, 1000, usedKib), sample(250, 2000, usedKib)],
   settings: { intervalSeconds: 10, settleSeconds: 120, windowSeconds: 300 },
@@ -572,6 +576,17 @@ describe("Electron host warnings", () => {
     );
   });
 
+  test("calls a run counted twice unpublishable", () => {
+    expect(
+      unpublishable(
+        summarize([
+          run("domicile", "rest", 4096),
+          run("domicile", "rest", 4096),
+        ]),
+      ).join("\n"),
+    ).toContain("Two runs share a number in domicile rest");
+  });
+
   test("calls runs with no Domicile row unpublishable", () => {
     expect(unpublishable(summarize([run("sway", "rest", 4096)]))).toContain(
       "No Domicile runs: every comparison with Domicile's went unchecked.",
@@ -659,7 +674,9 @@ describe("Electron host warnings", () => {
       { ...run("gnome", "chat-and-web", 4096), attempt: 2, run: 2 },
     ]);
     const reasons = unpublishable(rows, 2).join("\n");
-    expect(reasons).toContain("Runs failed: sway chat-and-web has 1 of 2");
+    expect(reasons).toContain(
+      "Runs failed or are extra: sway chat-and-web has 1 of 2",
+    );
     expect(reasons).toContain("2 attempts of the workflow");
     // gnome's runs recorded no key test: that counts as missed too.
     expect(reasons).toContain(
