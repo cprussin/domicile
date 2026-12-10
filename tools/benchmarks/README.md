@@ -118,7 +118,8 @@ editor side by side. The log prints the resulting `get-tree`.
   uploads with the results. In the chat workloads they show Slack signed
   in to the benchmark's own test workspace, which holds nothing but the
   benchmark's account: that is the proof each desktop showed the same
-  client. The run's text (the log, `content`) masks the workspace's name. Under virgl QEMU's
+  client. The run's page titles and content in its log and `content` mask
+  the workspace's name. Under virgl QEMU's
   `screendump` would read a surface the run's QEMU no longer fills (see
   "On a GPU"). GNOME runs an extension that turns on
   the Shell's unsafe mode, which lets the run take screenshots, start apps
@@ -195,7 +196,14 @@ still differs, and which way it leans:
   to have the keyboard and splits it beside Slack before opening the
   rest, and it opens Hacker News last; Chromium is given all three pages
   in one command. On Domicile the editor's launch clock starts before
-  `domicile exec` hands it to the compositor.
+  `domicile exec` hands it to the compositor. For Domicile: elsewhere
+  `codium` is VSCodium's own launcher (nixpkgs' wrapper, then
+  `ELECTRON_RUN_AS_NODE=1` Electron running `cli.js`, which starts the
+  main process detached), and that whole extra Electron start is in the
+  editor's clock; Domicile follows the wrapper to the app's resources and
+  starts its main in the Electron host, so no `cli.js` runs. A user
+  starting VSCodium from a launcher pays the same on each desktop, as
+  the desktop entry runs `codium`.
 - **Browser protections are off on Domicile** (its `browser` config in
   `desktops.nix`): no ad, tracker or cookie-banner lists fetched or applied,
   no device-detail farbling, no third-party cookie blocking, no Global
@@ -581,6 +589,9 @@ still differs, and which way it leans:
   so the summary calls results with any retry not ones to publish. A client
   page that is still loading is a slow launch, timed as it is, never
   retried.
+- **GPU tracing**: on a GPU run a tracepoint filter on virtio-gpu's command
+  queue (keeping only context creation) runs on every command each
+  desktop submits, so it costs a desktop that submits more a little more.
 - **Tools**: each VM holds only its own desktop's screenshot tool and
   helpers, so no desktop's installed size holds another's. The rest of the
   benchmark's tools are the same on every VM.

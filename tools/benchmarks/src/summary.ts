@@ -179,7 +179,7 @@ const MEASURES: Readonly<
     unit: " s",
   },
   editorLaunchSeconds: {
-    note: WARM_ENGINE,
+    note: `${WARM_ENGINE} Elsewhere the clock also holds VSCodium's own \`codium\` launcher (an Electron run as Node that starts the main process), which Domicile follows past to the app; on Domicile it holds the hand-off through \`domicile exec\`.`,
     title: "Editor: start to workbench ready",
     unit: " s",
   },

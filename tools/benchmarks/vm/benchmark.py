@@ -168,6 +168,13 @@ CONTENT: dict[str, list] = {}
 # results' text, with the name Slack's title shows: "\0" matches nothing.
 # The screenshots show the test workspace, as the README says.
 WORKSPACE = os.environ.get("BENCH_SLACK_WORKSPACE") or "\0"
+
+
+def masked(text):
+    """`text` with the Slack workspace's name masked: its subdomain, and the
+    display name in a Slack window's title ("<channel> - <name> - Slack")."""
+    text = re.sub(r" - [^\"\n]*? - Slack", " - … - Slack", text)
+    return re.sub(re.escape(WORKSPACE), "…", text, flags=re.I)
 CONTENT_SHOWN = """[document.title.replace(/[0-9]+/g, "#"),
   [...document.querySelectorAll(".tabs-container .tab")].map((tab) => tab.getAttribute("aria-label") ?? tab.textContent)]"""
 # Each browser page's state as the window ended, hidden tabs included:
@@ -326,7 +333,8 @@ def slack_clients():
 
 
 def start_slack():
-    fresh_slack_link()
+    # The link is fetched before the step (see the launch loop), so the
+    # host's sign-in work isn't in its steal.
     started = in_the_session(DESKTOP["slack"], "/tmp/slack.log")
     try:
         # Any client page, loaded or not: one that is still loading is a slow
@@ -843,17 +851,32 @@ def command_lines():
     lines = [command_line(pid) for pid in sorted(hosts)]
     if lines:
         found["Electron hosts"] = lines
-    if DESKTOP["engineBuild"] is None and WORKLOADS[WORKLOAD]:
+    if DESKTOP["engineBuild"] is None:
         # Each app on Wayland, never Xwayland (sway and Hyprland run it):
-        # the platform each Chromium-based process was started on.
-        platforms = set(
-            machine.succeed(
-                "pgrep -u alice -a -f -- '--ozone-platform=' | grep -oE -- '--ozone-platform=[a-z0-9_]+' || true"
-            ).split()
-        )
-        if platforms != {"--ozone-platform=wayland"}:
-            raise RuntimeError(f"the apps don't all run on Wayland: {sorted(platforms)}")
-        found["ozone platforms"] = [sorted(platforms)]
+        # the platform each of its processes was started on, at least one
+        # of them saying, every one saying Wayland.
+        table = [line.split(None, 2) for line in machine.succeed("ps -u alice -o pid=,ppid=,args=").splitlines()]
+        parents = {row[0]: row[1] for row in table if len(row) >= 2}
+        args = {row[0]: row[2] if len(row) == 3 else "" for row in table}
+
+        def under(pid, root):
+            while pid in parents and pid != root:
+                pid = parents[pid]
+            return pid == root
+
+        for port in sorted(devtools_ports()):
+            for holder in port_holders(port):
+                platforms = sorted(
+                    {
+                        flag
+                        for pid in args
+                        if under(pid, holder)
+                        for flag in re.findall(r"--ozone-platform=[a-z0-9_]+", args[pid])
+                    }
+                )
+                if platforms != ["--ozone-platform=wayland"]:
+                    raise RuntimeError(f"what holds DevTools port {port} doesn't run on Wayland alone: {platforms}")
+                found[f"ozone platforms {port}"] = [platforms]
     # On Domicile, each app's host must run with the flags the run gives it.
     for app, want in DESKTOP["hostFlags"].items():
         if app not in WORKLOADS[WORKLOAD]:
@@ -1316,6 +1339,8 @@ try:
         overview_trace()
     else:
         for app in WORKLOADS[WORKLOAD]:
+            if app == "slack":
+                fresh_slack_link()
             timed_step(f"launch {app}", STARTS[app])
         if WORKLOADS[WORKLOAD] and DESKTOP["arrange"] is not None:
             # Side by side, as the tiling desktops lay them out.
@@ -1340,7 +1365,7 @@ try:
             BROWSERS["engine"] = version.get("Browser", "unknown")
         if DESKTOP["split"] is not None:
             # Proof of the layout: each group and the windows in it.
-            print(machine.succeed(session_command(["domicile", "send-shell", "get-tree"])))
+            print(masked(machine.succeed(session_command(["domicile", "send-shell", "get-tree"]))))
         # Before the window: a run whose apps lost a flag stops here.
         command_lines_now = command_lines()
         screenshot(f"{DESKTOP['name']}-{WORKLOAD}-{RUN}")
