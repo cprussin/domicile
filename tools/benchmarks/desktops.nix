@@ -22,7 +22,9 @@ let
   pages = [
     "https://news.ycombinator.com/"
     "https://en.wikipedia.org/wiki/Wayland_(protocol)"
-    "https://github.com/cprussin/domicile"
+    # One commit's tree, not the repository's front page, which changes
+    # with every push (mid-night too).
+    "https://github.com/cprussin/domicile/tree/59ced816861d7a44df86809e78d8607d788d3199"
   ];
   # Which engine build Domicile's VM gets (see engine-pin.nix): `official`,
   # optimized with PGO as Chrome ships, or `checked`, with DCHECKs on and no
@@ -792,7 +794,8 @@ let
       drawers = [ "(^|/)sway( |$)" ];
       # The desktop's own parts besides the compositor, which must live
       # through the window as the compositor must.
-      parts = [ "swaybar( |$)" ];
+      # swaybg draws the default config's wallpaper.
+      parts = [ "swaybar( |$)" "swaybg( |$)" ];
       apps = ownApps;
       screenshot = [ "grim" ];
       tools = [ pkgs.grim ];

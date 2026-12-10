@@ -750,6 +750,16 @@ const alwaysOnBaseline = (runs: readonly Run[]): Baseline => {
     cpu: over((load) =>
       load.seconds > 0 ? load.alwaysOnCpuSeconds / load.seconds : undefined,
     ),
+    // Over the timed steps apart: a few seconds each, which may see the
+    // always-on services otherwise than 5-minute windows do.
+    cpuSteps: (() => {
+      const rates = runs.flatMap((run) =>
+        Object.values(run.otherLoad?.steps ?? {}).flatMap((load) =>
+          load.seconds > 0 ? [load.alwaysOnCpuSeconds / load.seconds] : [],
+        ),
+      );
+      return rates.length === 0 ? undefined : median(rates);
+    })(),
     sm: over((load) =>
       load.gpuSamples > 0 && load.othersSmPercentSum !== null
         ? load.othersSmPercentSum / load.gpuSamples
@@ -770,6 +780,7 @@ const alwaysOnBaseline = (runs: readonly Run[]): Baseline => {
  * video engines (%). */
 type Baseline = {
   cpu: number | undefined;
+  cpuSteps: number | undefined;
   sm: number | undefined;
   video: number | undefined;
 };
@@ -902,6 +913,8 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
             run.retried === undefined ||
             run.extensionFailures === undefined ||
             run.cpu === undefined ||
+            // Domicile's engine build, which a GPU run must show official.
+            (run.desktop.startsWith(DOMICILE) && run.engineBuild == null) ||
             (run.samples.some((sample) => sample.host !== undefined) &&
               (!run.otherLoad ||
                 run.raw?.gpuBusy === undefined ||
@@ -1749,6 +1762,10 @@ const otherCpu = (load: Load): number =>
  * runner, the Nix daemon, any other service but crux's always-on ones
  * (benchmark.py's ALWAYS_ON), or those that came and went, over OTHER_CPU
  * of a core; sessions over USER_CPU; a pool's scrub, resilver or trim. */
+/** The night's usual always-on CPU for a stretch like this one. */
+const usualCpu = (night: Baseline, stretch: string): number | undefined =>
+  stretch === "the window" ? night.cpu : night.cpuSteps;
+
 /** The fixed part of a stretch's allowances: smaller for a timed step
  * (a launch of a few seconds) than for the window, where it is
  * OTHER_CPU_SECONDS and USER_CPU_SECONDS. */
@@ -1778,11 +1795,12 @@ const otherLoad = (run: Run, night: Baseline): string[] =>
           (line) =>
             `run ${String(run.run)}, ${stretch}: a pool was busy (${line})`,
         ),
-        ...(night.cpu !== undefined &&
+        ...(usualCpu(night, stretch) !== undefined &&
         load.alwaysOnCpuSeconds >
-          OTHER_CPU_SECONDS + (night.cpu + ALWAYS_ON_EXTRA) * load.seconds
+          otherFixed(stretch) +
+            ((usualCpu(night, stretch) ?? 0) + ALWAYS_ON_EXTRA) * load.seconds
           ? [
-              `run ${String(run.run)}, ${stretch}: crux's always-on services used ${load.alwaysOnCpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s, against ${(night.cpu * 100).toFixed(1)}% of a core over the night`,
+              `run ${String(run.run)}, ${stretch}: crux's always-on services used ${load.alwaysOnCpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s, against ${((usualCpu(night, stretch) ?? 0) * 100).toFixed(1)}% of a core over the night's ${stretch === "the window" ? "windows" : "timed steps"}`,
             ]
           : []),
         ...(

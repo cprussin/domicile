@@ -520,6 +520,10 @@ def gpu_usage():
             usage = json.load(file)
     except FileNotFoundError:
         raise RuntimeError(f"no {GPU_USAGE}: is crux's gpu-usage service running?") from None
+    except PermissionError:
+        raise RuntimeError(
+            f"this runner may not read {GPU_USAGE}: only the gpu-usage group's (restart the runner after deploying it)"
+        ) from None
     # It writes about once a second; older means it stopped or hangs.
     if time.time() - usage["time"] > 30:
         raise RuntimeError(f"{GPU_USAGE} is {time.time() - usage['time']:.0f} s old: is crux's gpu-usage service running?")

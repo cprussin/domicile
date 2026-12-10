@@ -28,18 +28,21 @@ on:
 permissions:
   contents: read
 
-# One crux run at a time from any ref: two would share its CPU and GPU, and
-# each would hold some of crux's runners and wait forever for the rest.
-# GitHub runs queue per ref.
-concurrency:
-  group: benchmarks-${{ inputs.host == 'crux' && 'crux' || format('{0}-{1}', inputs.host, github.ref) }}
-  cancel-in-progress: false
-
+# One crux night at a time from any ref: two would share its CPU and GPU,
+# and each would hold some of crux's runners and wait forever for the rest.
+# GitHub runs queue per ref. Set on the measuring jobs, not the workflow, so
+# `announce` signs every dispatch's record even when GitHub cancels one
+# queued behind another (it keeps only the newest waiting): a run number
+# with a record but no measurements is a canceled dispatch, its release
+# says so, never a night that went missing.
 jobs:
   github:
     needs: [announce]
     if: inputs.host == 'github'
     runs-on: ubuntu-latest
+    concurrency:
+      group: benchmarks-github-${{ github.ref }}-${{ matrix.desktop }}
+      cancel-in-progress: false
     # The Slack bench account's cookie lives in the main-only environment,
     # out of reach of any branch's workflow.
     environment: publish
@@ -165,6 +168,9 @@ jobs:
     # config/machines/crux/domicile-ci.nix. Safe only while fork pull
     # requests need approval, and this workflow is started by hand anyway.
     runs-on: [self-hosted, crux]
+    concurrency:
+      group: benchmarks-crux
+      cancel-in-progress: false
     environment: publish
     # 6 desktops x ~33 minutes (3 workloads) = ~200 minutes a round: 5
     # rounds at most (~17 hours), plus builds, up to 3 hours' wait for
@@ -313,20 +319,17 @@ jobs:
               failed+=("$desktop")
             fi
           done
-          # Each run's VM packs its store image from its closure's files
-          # as it starts. Read every desktop's closure through once first,
-          # so no desktop's first run alone reads its files from the disk
-          # (Domicile's, built or checked last on this machine, would
-          # otherwise be the warmest).
-          for desktop in "${desktops[@]}"; do
-            if ! nix path-info --recursive "./driver-$desktop" |
+          # Each boot's VM packs its store image from its closure's files
+          # as it starts. Read the desktop's closure through just before its
+          # boots, so each reads its files from the host's cache as much as
+          # crux's ZFS cache (capped, cprussin/dotfiles hardware.nix) keeps
+          # them, whichever desktop ran before it.
+          warm() {
+            nix path-info --recursive "./driver-$1" |
               while IFS= read -r path; do
                 find "$path" -type f -print0 | xargs -0 -r cat >/dev/null || exit 1
-              done; then
-              echo "could not read $desktop's closure" >&2
-              exit 1
-            fi
-          done
+              done
+          }
           # Every desktop's first run, then every desktop's second, and so
           # on: the night's hours and the network's moods fall on each
           # desktop alike, not on one desktop's block of runs.
@@ -357,7 +360,8 @@ jobs:
               # map to it): with GitHub's timestamps, each desktop's run
               # lengths would show before the night is out.
               if [ "$offset" = 0 ]; then echo "=== round $run"; fi
-              if ! nix run .#benchmarks.run -- "$desktop" "./driver-$desktop" "results/$desktop" "$RUNS" "$run"; then
+              if ! warm "$desktop" ||
+                ! nix run .#benchmarks.run -- "$desktop" "./driver-$desktop" "results/$desktop" "$RUNS" "$run"; then
                 failed+=("$desktop run $run")
               fi
             done
@@ -401,6 +405,10 @@ jobs:
   hold:
     name: hold crux
     if: inputs.host == 'crux'
+    # Each hold behind the last night's same hold, as `crux` is.
+    concurrency:
+      group: benchmarks-crux-hold
+      cancel-in-progress: false
     runs-on: [self-hosted, crux]
     # Past `crux`'s 1380 minutes, but under a day: crux's build-pool clean-up
     # takes any job's temp files older than a day for a dead job's
@@ -450,6 +458,10 @@ jobs:
   hold-light:
     name: hold crux-light
     if: inputs.host == 'crux'
+    # Each hold behind the last night's same hold, as `crux` is.
+    concurrency:
+      group: benchmarks-crux-hold-light
+      cancel-in-progress: false
     runs-on: [self-hosted, crux-light]
     # Under a day, as `hold`'s says.
     timeout-minutes: 1430
@@ -494,6 +506,10 @@ jobs:
   hold-pr:
     name: hold crux-pr 1
     if: inputs.host == 'crux'
+    # Each hold behind the last night's same hold, as `crux` is.
+    concurrency:
+      group: benchmarks-crux-hold-pr
+      cancel-in-progress: false
     runs-on: [self-hosted, crux-pr]
     # Under a day, as `hold`'s says.
     timeout-minutes: 1430
@@ -538,6 +554,10 @@ jobs:
   hold-pr-two:
     name: hold crux-pr 2
     if: inputs.host == 'crux'
+    # Each hold behind the last night's same hold, as `crux` is.
+    concurrency:
+      group: benchmarks-crux-hold-pr-two
+      cancel-in-progress: false
     runs-on: [self-hosted, crux-pr]
     # Under a day, as `hold`'s says.
     timeout-minutes: 1430

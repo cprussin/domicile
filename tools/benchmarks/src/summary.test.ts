@@ -22,6 +22,7 @@ const run = (desktop: string, workload: string, usedKib: number) => ({
   cpu: "QEMU Virtual CPU",
   desktop,
   editorProcesses: [] as string[],
+  engineBuild: desktop.startsWith("domicile") ? "official" : null,
   extensionFailures: [] as string[],
   extensions: [] as string[],
   focus: { after: [] as string[], before: [] as string[] },

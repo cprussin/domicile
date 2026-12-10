@@ -630,7 +630,10 @@ still differs, and which way it leans:
   `printf 'cprussin/domicile benchmarks crux night %d\n' <n>`). Read each
   attestation's certificate: its source ref must be `refs/heads/main` and
   its signer workflow `.github/workflows/benchmarks.yml` for it to be a
-  night that counts, and every crux night from main has a release. If the `publish` job itself
+  night that counts, and every crux night from main has a release. GitHub keeps only the
+  newest dispatch waiting behind a running night and cancels any older
+  one; its record is signed all the same (only the measuring jobs wait
+  their turn), and its release says it was canceled before it measured. If the `publish` job itself
   failed (it retries), its job log says so; each release's notes say
   whether its files were signed. A night can still be canceled once its
   owner has seen numbers on crux, and a canceled night is never
@@ -749,9 +752,13 @@ still differs, and which way it leans:
   temporary directory on crux's disk), so a desktop with a bigger closure
   (GNOME's, Plasma's) reads and writes more on the host as it starts, which
   lands in the rest of crux's CPU, tabled, not in the desktop's own
-  measures. Before the first boot the night reads every desktop's closure
-  through once, so every boot, the first included, reads it mostly from
-  the host's page cache, not its disk.
+  measures. Just before each desktop's boots in a round, the night reads
+  its closure through, so they read it from crux's cache as far as it
+  keeps it, whichever desktop ran before. crux's ZFS cache is capped (8
+  GiB, favoring metadata, cprussin/dotfiles `hardware.nix`), smaller than
+  a desktop's closure, so a boot still reads some files from disk, a
+  bigger closure more: that cost lands in a desktop's boot and launches,
+  and isn't recorded.
 - **Retries**: when Slack opens no client page within 90 seconds of its
   sign-in link (it can lose the link to its first-run screen), the run gives
   it a new link, but that launch isn't timed: the summary lists the retry,
@@ -834,8 +841,10 @@ between, all added together, did; nor where sessions on crux
 used more than 10% of a core plus a second; nor where a session used the
 card at all (more than one sample's worth: crux's gpu-usage totals
 `user.slice`'s part of the rest of the card apart). Over a timed step (a
-launch, the key test: a few seconds) the fixed parts of those allowances
-shrink to 40%, to 0.2 s and 0.4 s; nor where crux's always-on
+launch, the key test: a few seconds) the fixed parts of those allowances,
+and of the always-on services' below, shrink to 40%, to 0.2 s and 0.4 s,
+and the always-on services are held against their median over the
+night's timed steps, not its windows; nor where crux's always-on
 services, together, went more than 5% of a core past their median over
 the night (a burst of theirs, such as an upload's thumbnails or a print
 job, that some desktops would get and others not). A service starting or stopping
