@@ -56,7 +56,7 @@
             }
           ],
           "default": null,
-          "description": "The color the shell draws its panels and windows on."
+          "description": "For the shell's background, its panels and windows."
         },
         "foreground": {
           "anyOf": [
@@ -68,7 +68,7 @@
             }
           ],
           "default": null,
-          "description": "The color of the shell's text and icons."
+          "description": "For the shell's text and icons."
         }
       },
       "type": "object"
@@ -1074,7 +1074,7 @@
               "foreground": null
             }
           },
-          "description": "The background and foreground of each mode, which shells mix their\nother colors from. Unset leaves shells their own."
+          "description": "Each mode's base colors, for the shell's background and foreground.\nNo shell receives them yet."
         },
         "contrast": {
           "$ref": "#/$defs/Contrast",

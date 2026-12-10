@@ -718,8 +718,8 @@ pub struct ThemeConfig {
     pub mode: Theme,
     /// The color clients highlight with, or their own when unset.
     pub accent_color: Option<AccentColor>,
-    /// The background and foreground of each mode, which shells mix their
-    /// other colors from. Unset leaves shells their own.
+    /// Each mode's base colors, for the shell's background and foreground.
+    /// No shell receives them yet.
     pub colors: ThemeColors,
     pub contrast: Contrast,
     /// Asks clients to keep animation to a minimum.
@@ -838,9 +838,9 @@ pub struct ThemeColors {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct BaseColors {
-    /// The color the shell draws its panels and windows on.
+    /// For the shell's background, its panels and windows.
     pub background: Option<AccentColor>,
-    /// The color of the shell's text and icons.
+    /// For the shell's text and icons.
     pub foreground: Option<AccentColor>,
 }
 

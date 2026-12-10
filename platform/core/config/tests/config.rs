@@ -698,10 +698,8 @@ fn rejects_a_base_color_that_is_not_a_hex_color_or_not_a_base_color() {
         r##"{ "dark": { "accent": "#000000" } }"##,
         r##"{ "night": { "background": "#000000" } }"##,
     ] {
-        let err = Config::parse(&format!(
-            r#"{{ "theme": {{ "colors": {colors} }} }}"#
-        ))
-        .unwrap_err();
+        let err = Config::parse(&format!(r#"{{ "theme": {{ "colors": {colors} }} }}"#))
+            .unwrap_err();
         assert!(
             matches!(err, ConfigError::Parse(_)),
             "{colors}: got {err:?}"

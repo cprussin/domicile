@@ -77,9 +77,9 @@ export type AgentsConfig = {
 
 /** One mode's base colors. */
 export type BaseColors = {
-  /** The color the shell draws its panels and windows on. */
+  /** For the shell's background, its panels and windows. */
   background?: AccentColor | null;
-  /** The color of the shell's text and icons. */
+  /** For the shell's text and icons. */
   foreground?: AccentColor | null;
 };
 
@@ -728,8 +728,8 @@ export type ThemeConfig = {
   /** The color clients highlight with, or their own when unset. */
   accent_color?: AccentColor | null;
   /**
-   * The background and foreground of each mode, which shells mix their
-   * other colors from. Unset leaves shells their own.
+   * Each mode's base colors, for the shell's background and foreground.
+   * No shell receives them yet.
    */
   colors?: ThemeColors;
   contrast?: Contrast;

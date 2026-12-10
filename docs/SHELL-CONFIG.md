@@ -143,6 +143,7 @@ An edit applies to the running desktop, and windows stay open:
 | `theme.cursor_hide_after_ms`, `cursor_hide_when_typing` | The pointer is shown, and hides by the new settings |
 | `theme.font_name`, `monospace_font_name` | Windows that read the settings portal follow |
 | `theme.force_dark` | Those sites are drawn dark from their next load |
+| `theme.colors` | Nothing yet: no shell receives them |
 | `theme.icon_theme` | Shell and windows that read the settings portal follow; tray icons redrawn and later notifications drawn in it; manganese on the next menu or launcher opening, and title bars when a new app id appears |
 | `spellcheck` | Text fields check spelling in the new languages, or stop |
 | `files.omit` | Launcher file index rebuilt |
@@ -531,15 +532,14 @@ Shell side: [SHELL-DESKTOP-EVENTS.md](SHELL-DESKTOP-EVENTS.md#theme).
 { "theme": { "colors": { "dark": { "background": "#000000", "foreground": "#ffffff" } } } }
 ```
 
-`theme.colors.dark` and `theme.colors.light` each hold one mode's base colors
-for the shell, written `"#rrggbb"`:
+`theme.colors.dark` and `theme.colors.light` each hold one mode's base
+colors. The compositor parses and checks them, but no shell receives them yet.
 
-- `background`: the color the shell draws its panels and windows on.
-- `foreground`: the color of the shell's text and icons.
-- Either key left out leaves the shell's own.
+- `background` is for the shell's background, its panels and windows.
+  `foreground` is for its text and icons. Each is written `"#rrggbb"` and is
+  unset by default.
 - A color not written `"#rrggbb"`, or any other key, is rejected.
 - Applications do not read them: the settings portal has no base colors.
-- The compositor checks them but does not send them to the shell.
 
 ### Sites drawn dark
 
