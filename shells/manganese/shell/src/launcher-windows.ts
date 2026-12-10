@@ -24,6 +24,8 @@ export const launcherWindowsOf = (
           {
             icon: windowIconOf(window, clientIcons),
             id: window.id,
+            isPage: window.kind === WindowKind.Browser,
+            isPrivate: window.kind === WindowKind.Browser && window.isPrivate,
             site: siteShownFor(window),
             title: window.title,
             workspace,

@@ -7,6 +7,10 @@ export type OpenWindow = {
   icon: string | undefined;
   /** The shell's id for it, which `Launch.Switched` names. */
   id: string;
+  /** Whether it is a browser page rather than a client's window. */
+  isPage: boolean;
+  /** Whether it is a private page; `false` for a client's window. */
+  isPrivate: boolean;
   /**
    * A browser window's site; `undefined` for a client's window or a blank
    * page.

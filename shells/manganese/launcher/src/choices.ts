@@ -21,7 +21,9 @@
 // once the desk lists it. Another profile's tag, such as
 // `!work`, offers only the web rows, all in that profile, and wins over `!p`.
 // `!g` offers only its Google search, so Enter searches without a look at the
-// matches.
+// matches. `!t` offers only the open browser pages, as row 6 matches them, or
+// all of them for no words. With `!p`, or a private profile's tag, it offers
+// only the private ones. `!t` wins over the other tags.
 //
 // `typedAddress` decides site vs. search, so this box and a browser window's
 // address bar agree.
@@ -161,6 +163,9 @@ export type Launchable = Exclude<
 /** The tag that makes every row private. */
 export const PRIVATE_TAG = "!p";
 
+/** The tag that offers only the open browser pages. */
+export const PAGES_TAG = "!t";
+
 /**
  * The rows for `query`, given what the host found for it.
  *
@@ -180,7 +185,9 @@ export const choicesFor = (
   const privateProfile = profiles.find((each) => each.isDefaultPrivate);
   const words = query.split(/\s+/).filter((word) => word !== "");
   const typed = words
-    .filter((word) => word !== PRIVATE_TAG && !tags.has(word))
+    .filter(
+      (word) => word !== PRIVATE_TAG && word !== PAGES_TAG && !tags.has(word),
+    )
     .join(" ");
   const isPrivateTagged = words.some((word) => isPrivateTag(word, tags));
   const profile =
@@ -189,29 +196,34 @@ export const choicesFor = (
     ) ?? (isPrivateTagged ? privateProfile : undefined);
   const isPrivate = profile?.isPrivate ?? isPrivateTagged;
   const isWebOnly = isPrivateTagged || profile !== undefined;
-  const tagged = taggedChoicesFor(
-    isWebOnly ? typed : query,
-    isPrivate,
-    profile,
-  );
-  return [
-    ...tagsFor(query, tags, privateProfile),
-    ...(taggedSearch(query)?.engine === Engine.Google
-      ? tagged
-      : [
-          ...tagged,
-          ...(isWebOnly
-            ? webChoicesFor(typed, isPrivate, profile)
-            : plainChoicesFor(
-                query,
-                found,
-                apps,
-                bookmarks,
-                profiles,
-                windows,
-              )),
-        ]),
-  ];
+  const tagRows = tagsFor(query, tags, privateProfile);
+  if (words.includes(PAGES_TAG)) {
+    return [...tagRows, ...pagesFor(typed, isPrivate, windows)];
+  } else {
+    const tagged = taggedChoicesFor(
+      isWebOnly ? typed : query,
+      isPrivate,
+      profile,
+    );
+    return [
+      ...tagRows,
+      ...(taggedSearch(query)?.engine === Engine.Google
+        ? tagged
+        : [
+            ...tagged,
+            ...(isWebOnly
+              ? webChoicesFor(typed, isPrivate, profile)
+              : plainChoicesFor(
+                  query,
+                  found,
+                  apps,
+                  bookmarks,
+                  profiles,
+                  windows,
+                )),
+          ]),
+    ];
+  }
 };
 
 /**
@@ -391,6 +403,26 @@ const windowsFor = (
   );
   return [...byTitle, ...bySite].map((window) => Choice.Window(window));
 };
+
+/**
+ * The open browser pages that hold every word of `typed` but its site tags,
+ * as `windowsFor` ranks them, or every page when no word is left. Only the
+ * private ones if `isPrivate`.
+ */
+const pagesFor = (
+  typed: string,
+  isPrivate: boolean,
+  windows: readonly OpenWindow[],
+): Choice[] =>
+  windowsFor(
+    typed
+      .split(" ")
+      .filter((word) => !(word in TAGS))
+      .join(" "),
+    windows.filter(
+      (window) => window.isPage && (window.isPrivate || !isPrivate),
+    ),
+  );
 
 /** Whether `text` holds each of `words`, which are lowercase, in any case. */
 const holdsEvery = (text: string, words: readonly string[]): boolean => {

@@ -30,6 +30,8 @@ describe("launcherWindowsOf", () => {
       {
         icon: undefined,
         id: "browser:7",
+        isPage: true,
+        isPrivate: false,
         site: "news.example.com",
         title: "Front page",
         workspace: "2",
@@ -37,6 +39,8 @@ describe("launcherWindowsOf", () => {
       {
         icon: "foot.png",
         id: "app:3",
+        isPage: false,
+        isPrivate: false,
         site: undefined,
         title: "fish",
         workspace: "1",
@@ -51,8 +55,33 @@ describe("launcherWindowsOf", () => {
       {
         icon: undefined,
         id: "browser:8",
+        isPage: true,
+        isPrivate: false,
         site: undefined,
         title: "about:blank",
+        workspace: "1",
+      },
+    ]);
+  });
+
+  it("marks a private page private", () => {
+    const secret = ShellWindow.Browser(
+      "9",
+      "https://bank.example.com",
+      "Accounts",
+      undefined,
+      true,
+      false,
+    );
+
+    expect(launcherWindowsOf([secret], () => "1", new Map())).toStrictEqual([
+      {
+        icon: undefined,
+        id: "browser:9",
+        isPage: true,
+        isPrivate: true,
+        site: "bank.example.com",
+        title: "Accounts",
         workspace: "1",
       },
     ]);

@@ -29,7 +29,11 @@ The site (2) and the search (7) each have a row beside them for every profile
 but the default one, in the desk's order, such as Private; until the desk lists
 its profiles, one that opens them in a private browser. `!p` anywhere in the line offers only the web rows (1, 2
 and 7), all private. `!g` offers only its Google search (1), so Enter
-searches without the matches. Opened over a private browser window, the box starts
+searches without the matches. `!t` offers only the open browser pages (4)
+that hold the other words, or every page, in the shell's order, for none;
+with `!p` or the private profile's tag, only private pages. It wins over the
+other tags. The `windows` prop's `isPage` and `isPrivate` say which windows
+count. The `!` completions and the footer don't list `!t` yet. Opened over a private browser window, the box starts
 with `!p `. A private browser's address bar is tinted the `private`
 color and says "Private"; its new windows are private too. See
 [private browsing](../../../../docs/SHELL-BROWSER-WINDOWS.md#private-browsing).

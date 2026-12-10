@@ -26,7 +26,7 @@ row beside it for every other profile, in your profiles' order, such as
 Private, which previews privately. `!p` (or `!private`) shows
 only private rows. A profile's tag, `!` and its id, such as `!work`, shows
 only sites and searches in that profile, previewed signed in as it is. See
-[Profiles](BROWSER.md#profiles). `!g` shows only the Google search, so Enter searches. See [Private windows](BROWSER.md#private-windows).
+[Profiles](BROWSER.md#profiles). `!g` shows only the Google search, so Enter searches. `!t` shows only your open browser pages that match the other words, or all of them on its own; `!p !t` shows only your private ones. See [Private windows](BROWSER.md#private-windows).
 
 ## Files
 

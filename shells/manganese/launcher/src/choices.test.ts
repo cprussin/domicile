@@ -59,10 +59,12 @@ const MAIL = {
   url: "https://mail.example.com",
 };
 
-/** Open windows, as the shell lists them. */
+/** Open windows, as the shell lists them. INBOX is a private page. */
 const NEWS: OpenWindow = {
   icon: undefined,
   id: "browser:7",
+  isPage: true,
+  isPrivate: false,
   site: "news.example.com",
   title: "Front page",
   workspace: "2",
@@ -70,6 +72,8 @@ const NEWS: OpenWindow = {
 const READER: OpenWindow = {
   icon: undefined,
   id: "app:reader",
+  isPage: false,
+  isPrivate: false,
   site: undefined,
   title: "Newsboat",
   workspace: "1",
@@ -77,6 +81,8 @@ const READER: OpenWindow = {
 const INBOX: OpenWindow = {
   icon: undefined,
   id: "browser:8",
+  isPage: true,
+  isPrivate: true,
   site: "mail.example.com",
   title: "Inbox",
   workspace: "1",
@@ -457,6 +463,52 @@ describe("choicesFor", () => {
     expect(
       choicesFor("Front News", [], [], [], [], [NEWS, INBOX, READER]),
     ).toStrictEqual([Choice.Window(NEWS), ...searches("Front News")]);
+  });
+
+  describe("with !t", () => {
+    it("offers only the open browser pages the words name", () => {
+      // READER's title holds "news", but it is a client's window.
+      expect(
+        choicesFor(
+          "!t news",
+          ["news.txt"],
+          [EDITOR],
+          [],
+          [],
+          [NEWS, INBOX, READER],
+        ),
+      ).toStrictEqual([Choice.Window(NEWS)]);
+    });
+
+    it("offers every open page, in the shell's order, for the tag alone", () => {
+      expect(
+        choicesFor("!t ", FOUND, [EDITOR], [MAIL], [], [INBOX, READER, NEWS]),
+      ).toStrictEqual([Choice.Window(INBOX), Choice.Window(NEWS)]);
+    });
+
+    it("reads the tag anywhere in the line", () => {
+      expect(
+        choicesFor("front !t", [], [], [], [], [NEWS, INBOX]),
+      ).toStrictEqual([Choice.Window(NEWS)]);
+    });
+
+    it("offers only the private pages with !p", () => {
+      expect(
+        choicesFor("!p !t", [], [], [], [], [NEWS, INBOX, READER]),
+      ).toStrictEqual([Choice.Window(INBOX)]);
+    });
+
+    it("offers only the private pages with the private profile's tag", () => {
+      expect(
+        choicesFor("!t !private ", [], [], [], PROFILES, [NEWS, INBOX]),
+      ).toStrictEqual([Choice.Window(INBOX)]);
+    });
+
+    it("wins over a site tag", () => {
+      expect(
+        choicesFor("!t !yt inbox", [], [], [], [], [NEWS, INBOX]),
+      ).toStrictEqual([Choice.Window(INBOX)]);
+    });
   });
 
   it("offers the bookmarks among the applications, by name, above the files", () => {

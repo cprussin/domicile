@@ -731,6 +731,8 @@ describe("Launcher", () => {
         {
           icon: undefined,
           id: "browser:7",
+          isPage: true,
+          isPrivate: false,
           site: "news.example.com",
           title: "Front page",
           workspace: "2",
