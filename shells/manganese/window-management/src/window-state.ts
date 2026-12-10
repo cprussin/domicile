@@ -825,10 +825,10 @@ export const WindowAction = {
   }),
 
   /**
-   * Window `id` asked for the keyboard: a client over `xdg-activation`, or a
-   * browser window's page or an extension. The compositor leaves the decision
-   * to the shell; Manganese grants it, shows the window's workspace and tab,
-   * and warps the pointer to it. `held` says an agent's seat holds it: the
+   * Window `id` asked for the keyboard: a client over `xdg-activation`, a
+   * browser window's page or an extension, or the launcher's switch row for
+   * it. The compositor leaves the decision to the shell; Manganese grants it,
+   * shows the window's workspace and tab, and warps the pointer to it. `held` says an agent's seat holds it: the
    * agent's input made it ask, so the user's keyboard stays where it is.
    */
   FocusRequested: (id: string, held = false) => ({

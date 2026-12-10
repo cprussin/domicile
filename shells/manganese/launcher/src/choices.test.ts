@@ -10,6 +10,7 @@ import {
 } from "./choices";
 import { fileRow } from "./file-row";
 import { Launch } from "./launch";
+import type { OpenWindow } from "./open-window";
 
 /** A browser profile, as the host sends it. */
 const profile = (
@@ -56,6 +57,29 @@ const MAIL = {
   icon: undefined,
   name: "Mail",
   url: "https://mail.example.com",
+};
+
+/** Open windows, as the shell lists them. */
+const NEWS: OpenWindow = {
+  icon: undefined,
+  id: "browser:7",
+  site: "news.example.com",
+  title: "Front page",
+  workspace: "2",
+};
+const READER: OpenWindow = {
+  icon: undefined,
+  id: "app:reader",
+  site: undefined,
+  title: "Newsboat",
+  workspace: "1",
+};
+const INBOX: OpenWindow = {
+  icon: undefined,
+  id: "browser:8",
+  site: "mail.example.com",
+  title: "Inbox",
+  workspace: "1",
 };
 
 /** Sample file search results. */
@@ -400,6 +424,26 @@ describe("choicesFor", () => {
     ]);
   });
 
+  it("offers the open windows the words name between the applications and the files, by title first", () => {
+    // NEWS matches by its site alone, so it follows READER, whose title does.
+    expect(
+      choicesFor("news", ["news.txt"], [EDITOR], [], [], [NEWS, INBOX, READER]),
+    ).toStrictEqual([
+      Choice.App(EDITOR),
+      Choice.Window(READER),
+      Choice.Window(NEWS),
+      Choice.File("news.txt"),
+      ...searches("news"),
+    ]);
+  });
+
+  it("offers only the open windows that hold every word, in any case", () => {
+    // "Front" is in NEWS's title and "News" in its site; READER lacks "front".
+    expect(
+      choicesFor("Front News", [], [], [], [], [NEWS, INBOX, READER]),
+    ).toStrictEqual([Choice.Window(NEWS), ...searches("Front News")]);
+  });
+
   it("offers the bookmarks among the applications, by name, above the files", () => {
     // Applications and bookmarks share one ranked list.
     const paint = { ...EDITOR, id: "paint.desktop", name: "Paint" };
@@ -539,6 +583,12 @@ describe("launchOf", () => {
     expect(
       launchOf(Choice.Site("https://example.com", false, WORK)),
     ).toStrictEqual(Launch.Browsed("https://example.com", false, "work"));
+  });
+
+  it("switches to a window", () => {
+    expect(launchOf(Choice.Window(NEWS))).toStrictEqual(
+      Launch.Switched("browser:7"),
+    );
   });
 });
 

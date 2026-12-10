@@ -4759,6 +4759,26 @@ describe("the launcher", () => {
     ]);
   });
 
+  it("switches to the open window whose title is typed, on its workspace", async () => {
+    await renderShell();
+    clientAppears("one", "Quarterly report");
+    clientAppears("two");
+    press("parenright");
+    press("space");
+
+    await typeIntoLauncher("quarterly{Enter}");
+    await launched();
+
+    // Closing the launcher gives "two" the keyboard back first.
+    expect(
+      domicile.calls.filter(([call]) => call === "focusApp").at(-1),
+    ).toStrictEqual(["focusApp", "one"]);
+    expect(screen.getByRole("button", { name: "1" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+  });
+
   it("takes the keyboard off the window it is opened over", async () => {
     // The page draws the panel but the compositor routes keys. Without this,
     // the focused client would keep receiving the typed text.

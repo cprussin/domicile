@@ -12,18 +12,22 @@ Every row is something Enter can do. Source: `src/`.
 2. A URL, if the line is one.
 3. Applications and bookmarks (the `applications` option), as one list by
    name.
-4. A path, if the line is spelled like one.
-5. Files from the compositor's index of the home directory.
-6. A Google search for the line as typed. Always present.
+4. Open windows whose title, or a browser window's site, holds every word
+   typed, in any case; title matches first. Enter shows the window's
+   workspace and tab and gives it the keyboard (`FocusRequested`), so no
+   second window opens. The shell lists them in the `windows` prop.
+5. A path, if the line is spelled like one.
+6. Files from the compositor's index of the home directory.
+7. A Google search for the line as typed. Always present.
 
 While the last word starts with `!`, the tags it could be (`!p` included) head
 the list, each with what it does. Enter, Tab or a click fills the tag in rather
 than launching.
 
-The site (2) and the search (6) each have a row beside them for every profile
+The site (2) and the search (7) each have a row beside them for every profile
 but the default one, in the desk's order, such as Private; until the desk lists
 its profiles, one that opens them in a private browser. `!p` anywhere in the line offers only the web rows (1, 2
-and 6), all private. `!g` offers only its Google search (1), so Enter
+and 7), all private. `!g` offers only its Google search (1), so Enter
 searches without the matches. Opened over a private browser window, the box starts
 with `!p `. A private browser's address bar is tinted the `private`
 color and says "Private"; its new windows are private too. See
@@ -89,6 +93,7 @@ settles, and keeps the last preview until then.
   count.
 - **Application**: the image named by `X-Domicile-Preview`, or else its
   description and the command Enter runs.
+- **Window**: its icon, title and workspace.
 
 ## Behavior
 

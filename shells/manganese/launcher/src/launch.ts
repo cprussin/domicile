@@ -1,5 +1,6 @@
 // The action for a chosen launcher row: run an app, open a file, ask what to
-// open it with, or browse to a URL. `choices.ts` builds the rows.
+// open it with, browse to a URL, or switch to an open window. `choices.ts`
+// builds the rows.
 
 /** The kind of launch. */
 export enum LaunchKind {
@@ -7,6 +8,7 @@ export enum LaunchKind {
   Opened,
   OpenedWith,
   Browsed,
+  Switched,
 }
 
 export const Launch = {
@@ -37,6 +39,11 @@ export const Launch = {
     command,
     kind: LaunchKind.Ran as const,
   }),
+  /**
+   * Show window `id`, on its workspace and in its tab, and give it the
+   * keyboard.
+   */
+  Switched: (id: string) => ({ id, kind: LaunchKind.Switched as const }),
 };
 
 export type Launch = ReturnType<(typeof Launch)[keyof typeof Launch]>;
