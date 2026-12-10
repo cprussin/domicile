@@ -1,4 +1,8 @@
 import { afterEach, describe, expect, it, mock } from "bun:test";
+import { Ok } from "@cprussin/option-result";
+import type { DrawPreview } from "@domicile-desktop/manganese-portal-dialog/useWindowPreview";
+import { PreviewedWindow } from "@domicile-desktop/sdk/previewed-window";
+import type { SystemError } from "@domicile-desktop/sdk/system";
 import { loadEmittedStylesheet } from "@domicile-desktop/test-support/emitted-stylesheet";
 import {
   drawAt,
@@ -6,7 +10,13 @@ import {
   popupLeft,
   undrawPopups,
 } from "@domicile-desktop/test-support/popup-layout";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { css } from "../styled-system/css";
 import { CROSSING, raised } from "./placement";
@@ -36,8 +46,8 @@ const ON_SCREEN = { height: 30, width: 1200, x: 0, y: 32 };
 /** The window's whole box, which the bar scales about. */
 const FRAME = { height: 830, width: 1200, x: 0, y: 32 };
 
-/** Longer than base-ui's tooltip delay, 600 ms. */
-const TOOLTIP_WAIT_MS = 800;
+/** Longer than a tab's longest wait before its card opens, 800 ms. */
+const TOOLTIP_WAIT_MS = 1000;
 
 const nothingEnded = () => {
   // No case here plays an animation to its end.
@@ -130,6 +140,19 @@ const MIDDLE_TAB = {
   open: false,
   tabs: 3,
 };
+
+/**
+ * A tab as narrow as its icon, whose card opens soonest (`hoverCardDelay`),
+ * well inside `findBy`'s wait.
+ */
+const NARROW_TAB = { height: 30, width: 40, x: 0, y: 0 };
+
+/** A window's picture, as a `data:` URL. */
+const PICTURE = "data:image/png;base64,AAAA";
+
+/** Draws every window as `PICTURE`. */
+const drawsPicture = () =>
+  mock<DrawPreview>(() => Promise.resolve(Ok<string, SystemError>(PICTURE)));
 
 // The bar and the contents are separate elements, so they must animate
 // identically or the window splits apart.
@@ -732,6 +755,7 @@ describe("TitleBar", () => {
     it("shows its whole title and its page's description while the pointer rests on it", async () => {
       const { getByText } = tab({
         description: "The Rust standard library",
+        rect: NARROW_TAB,
         title: "std - Rust",
       });
 
@@ -762,13 +786,56 @@ describe("TitleBar", () => {
     });
 
     it("shows only its whole title for a page with no description", async () => {
-      const { getByText } = tab({ title: "std - Rust" });
+      const { getByText } = tab({ rect: NARROW_TAB, title: "std - Rust" });
 
       await userEvent.hover(getByText("std - Rust"));
 
       expect(await screen.findByRole("tooltip")).toHaveTextContent(
         /^std - Rust$/,
       );
+    });
+
+    it("shows a hidden tab's window under its title", async () => {
+      const draw = drawsPicture();
+      const { getByText } = tab({
+        preview: { draw, window: PreviewedWindow.Browser("7") },
+        rect: NARROW_TAB,
+        title: "std - Rust",
+      });
+
+      await userEvent.hover(getByText("std - Rust"));
+
+      const tooltip = await screen.findByRole("tooltip");
+      expect(
+        await within(tooltip).findByRole("img", { name: "std - Rust" }),
+      ).toHaveAttribute("src", PICTURE);
+      expect(draw).toHaveBeenCalledWith(PreviewedWindow.Browser("7"));
+    });
+
+    it("draws no picture for the open tab, whose window is on screen", async () => {
+      const draw = drawsPicture();
+      const { getByText } = tab({
+        preview: { draw, window: PreviewedWindow.Browser("7") },
+        rect: NARROW_TAB,
+        strip: { ...MIDDLE_TAB, open: true },
+        title: "std - Rust",
+      });
+
+      await userEvent.hover(getByText("std - Rust"));
+
+      const tooltip = await screen.findByRole("tooltip");
+      expect(within(tooltip).queryByRole("img")).toBeNull();
+      expect(draw).not.toHaveBeenCalled();
+    });
+
+    // Drawing a hidden window has the engine capture it, so a tab nobody
+    // rests on draws nothing.
+    it("draws nothing until its card opens", () => {
+      const draw = drawsPicture();
+
+      tab({ preview: { draw, window: PreviewedWindow.Browser("7") } });
+
+      expect(draw).not.toHaveBeenCalled();
     });
 
     it("shows the layout and size of a group it stands for", () => {

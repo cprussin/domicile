@@ -1,6 +1,7 @@
 import { useProfileMark } from "@domicile-desktop/manganese-browser/useBrowserProfile";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import type { Seat } from "@domicile-desktop/sdk/desktop/seats";
+import { PreviewedWindow } from "@domicile-desktop/sdk/previewed-window";
 import type { ReactNode } from "react";
 import {
   Fragment,
@@ -69,7 +70,7 @@ import { focusedWindowIn } from "./tree/tiling";
 import type { Unseen } from "./unseen";
 import { keyOf, useFocusGlows } from "./useFocusGlows";
 import { useLentWindow } from "./useLentWindow";
-import { useCaptured } from "./useListedBrowserWindows";
+import { useCaptured, useDiscarded } from "./useListedBrowserWindows";
 import { useTabDrop } from "./useTabDrop";
 import { useTravels } from "./useTravels";
 import type { DrawnWindow, WindowMotions } from "./useWindowMotion";
@@ -1239,8 +1240,11 @@ const WindowContents = memo(
 type WindowBarProps = {
   /** See `DrawnWindow.crossing`. */
   crossing: boolean;
-  /** Where a browser window's page's profile comes from, for its mark. */
-  domicile: Pick<Domicile, "browser">;
+  /**
+   * Where a browser window's page's profile and state come from, for its
+   * mark, and what draws a hidden tab's window in its card.
+   */
+  domicile: Pick<Domicile, "browser" | "capture">;
   description: string | undefined;
   dragging: boolean;
   float: Float | undefined;
@@ -1313,10 +1317,15 @@ const WindowBar = memo(
     window,
   }: WindowBarProps) => {
     const { id } = window;
-    const mark = useProfileMark(
-      domicile,
-      window.kind === WindowKind.Browser ? engineWindowOf(id) : undefined,
-    );
+    const engineId =
+      window.kind === WindowKind.Browser ? engineWindowOf(id) : undefined;
+    const mark = useProfileMark(domicile, engineId);
+    // A discarded page would load again to be drawn, so its card has no
+    // picture.
+    const discarded = useDiscarded(domicile, engineId);
+    const preview = discarded
+      ? undefined
+      : { draw: domicile.capture.preview, window: previewedOf(window) };
     const hovered = useCallback(
       (at: Spot) => {
         onHover(id, at);
@@ -1400,6 +1409,7 @@ const WindowBar = memo(
           onMotionEnded={ended}
           onMove={moved}
           onPull={onPull}
+          preview={preview}
           rect={placement.bar}
           restack={restack}
           strip={placement.strip}
@@ -1919,6 +1929,16 @@ const engineWindowOf = (id: string): string => {
     throw new Error(`stage: ${id} is no browser window of the engine's`);
   } else {
     return engine;
+  }
+};
+
+/** The window `System.previewWindow` draws for `window`. */
+const previewedOf = (window: ShellWindow): PreviewedWindow => {
+  switch (window.kind) {
+    case WindowKind.App:
+      return PreviewedWindow.App(window.appId);
+    case WindowKind.Browser:
+      return PreviewedWindow.Browser(engineWindowOf(window.id));
   }
 };
 

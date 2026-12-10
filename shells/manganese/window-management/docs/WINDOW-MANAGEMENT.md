@@ -339,8 +339,14 @@ such as a Slack huddle.
 - The group's open tab draws the strip, and its tabs lie on it, each drawn by
   its own window. A tab switch hands the strip to the next open tab.
 - Tabs are at most 240px wide, so the strip always runs on past the last one.
-- Resting the pointer on a tab shows its whole name in a tooltip, with a
-  browser window's page description (`<meta name="description">`) under it.
+- Resting the pointer on a tab shows its card: its whole name, a browser
+  window's page description (`<meta name="description">`) and, for a hidden
+  tab, its window as it last drew itself (`capture.preview`). The picture
+  mounts only while the card is open, so only a hover draws a window, and a
+  reply for a tab no longer hovered is dropped. A page unloaded to free memory
+  (`isDiscarded`) gets no picture, so a hover never loads it. The card opens
+  after 300 ms on the narrowest tab and 800 ms on a full one, Chrome's log
+  scale (`hover-card.ts`).
 - A "+" past a tabbed strip's last tab focuses the strip's open tab and opens
   the launcher, so the launched window opens as a tab beside it.
 - Two buttons at the far end of a tabbed strip float/tile and fullscreen the
