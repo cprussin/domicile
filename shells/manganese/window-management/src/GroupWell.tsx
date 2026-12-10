@@ -94,8 +94,8 @@ export const GroupWell = ({
  */
 const wellStyles = cva({
   base: {
-    backgroundColor:
-      "color-mix(in oklab, {colors.foreground} 14%, {colors.background})",
+    // The preset's open-tab fill, so it follows a shell's own.
+    backgroundColor: "tabOpen",
     // Longhands, as for `edgeStyles`.
     borderBlockEndWidth: "1px",
     borderBlockStartWidth: 0,

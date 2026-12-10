@@ -195,6 +195,20 @@ describe("TitleBar's icon", () => {
     ).toBe("#d97706");
   });
 
+  // The ring is the bar's raised color: a tab's is the preset's `tabOpen`.
+  it("rings the mark in the open tab's fill on a tab only", () => {
+    const ring = (props: Partial<Parameters<typeof TitleBar>[0]>) =>
+      icon(
+        render(<TitleBar {...barProps} mark="#d97706" {...props} />).container,
+      ).querySelector("[data-mark]")?.className;
+    const onTab = css({ boxShadow: "0 0 0 2px {colors.tabOpen}" });
+    const onBar = css({ boxShadow: "0 0 0 2px {colors.chrome}" });
+
+    expect(ring({ strip: MIDDLE_TAB, tabbed: Layout.Tabbed })).toContain(onTab);
+    expect(ring({})).toContain(onBar);
+    expect(ring({})).not.toContain(onTab);
+  });
+
   it("leaves the icon unmarked by default", () => {
     const { container } = render(<TitleBar {...barProps} />);
 

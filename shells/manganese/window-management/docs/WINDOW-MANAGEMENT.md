@@ -350,7 +350,7 @@ such as a Slack huddle.
 - A tab for a nested container shows the name of its last-focused window, an
   icon for its layout and its window count.
 - A shown nested container sits in a well under its tab, in the open tab's
-  color, with a 10px margin around its windows (`GroupWell.tsx`).
+  color (`tabOpen`), with a 10px margin around its windows (`GroupWell.tsx`).
 - A tab strip inside a well, its open tab and its own well draw a stronger
   edge, so they stand out on the well.
 - A bar has four states, set as `data-focus` (`title-focus.ts`): sway's
@@ -374,13 +374,16 @@ manganese's tab.
 
 - A tab's fills, the open tab's and a hidden tab's hover lift, take both
   radii.
-- A window's own bar stays on `chrome`, the address bar's surface. Only tabs
+- A window's own bar stays on `chrome`, the address bar's surface. Tabs, a
+  group's well under its tab and the ring round a tab icon's profile dot
   read `tabOpen`.
 - A stack's bars keep their side inset; `tabGap` spaces a tabbed strip.
 - The open tab always covers the strip line to meet its window; no token sets
   an inset.
 - A nonzero `tabBottom` also rounds the open tab's bottom corners, so the
-  strip line shows at its corners where it meets its window.
+  strip line shows at its corners where it meets its window. The ring round
+  an opening or closing tab's contents (`TabEdge`) rounds its top corners
+  the same; its bottom corners stay a window's.
 
 ## Overview
 

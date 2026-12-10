@@ -63,7 +63,7 @@ Each agent gets its own pointer, keyboard and clipboard, in native and browser w
 - `@domicile-desktop/sdk-react` has `useShellOptions` for your shell's options, `useRequests` for requests to a system service, `useNamedIcons` and `sharedIconTheme` for icons by name, `watchHost` to follow an attribute outside React, `useProvided` for a context that must be set, and `superseded` for a `searchFiles` call a newer one replaced. [With React](WRITING-A-SHELL.md#with-react)
 - Extensions can group tabs: `tabs.group`, `tabs.ungroup`, `tabGroups.get`, `query` and `update`, and `tabs.query({groupId})`, so Claude in Chrome runs on a desk. Your shell is not told of groups yet. [Extensions](SHELL-EXTENSIONS.md)
 - A shell that grabs its own chords binds gestures with the grammar `bindKeys` uses: `@domicile-desktop/sdk/gesture-binding` parses `swipe:4:left` or `edge:bottom`, says what to grab, follows a gesture's phases and picks the binding it fits, and `@domicile-desktop/sdk/desktop/gestures` has the types. [Gestures](architecture/GESTURES.md#bindings)
-- Manganese's window-management preset names the tab face as tokens, each manganese's look unless set: `tabTop` and `tabBottom` (corner radii), `tabGap` (the space before each tab), `tabOpen` (the open tab's fill, `chrome` unless set) and `tabHiddenTitle` (a hidden tab's title, `muted` unless set). A shell built from manganese's parts sets them in its own Panda preset, with no fork of `TitleBar`. [Window management](/shells/manganese/window-management/docs/WINDOW-MANAGEMENT.md#tab-face-tokens)
+- Manganese's window-management preset names the tab face as tokens, each manganese's look unless set: `tabTop` and `tabBottom` (corner radii), `tabGap` (the space before each tab), `tabOpen` (the open tab's fill, `chrome` unless set) and `tabHiddenTitle` (a hidden tab's title, `muted` unless set). A group's well, the ring round a tab icon's profile dot and the top of an opening tab's ring follow them too. A shell built from manganese's parts sets them in its own Panda preset, with no fork of `TitleBar`. [Window management](/shells/manganese/window-management/docs/WINDOW-MANAGEMENT.md#tab-face-tokens)
 
 ### Breaking changes
 
@@ -85,6 +85,7 @@ Each agent gets its own pointer, keyboard and clipboard, in native and browser w
 
 ### Fixes
 
+- In light mode, a nested group's well under its tab is the open tab's white, so the two read as one piece. It was a gray of its own. [Window management](/shells/manganese/window-management/docs/WINDOW-MANAGEMENT.md#tab-face-tokens)
 - A touchscreen that reports only multitouch position axes, such as the Fairphone 4's, is read as a touchscreen. The engine took it for some other device, and its touches reached nothing.
 - A desktop on a second tty gives the session back to another compositor still running on the first, such as niri, when it exits. It stopped that compositor's `graphical-session.target` instead. [Portals](PORTALS.md)
 - A cast's buffers allocate for a consumer that asks for every memory type it reads as one plain int, as OBS Studio does, so OBS's "Screen Capture (PipeWire)" shows the screen. A cast named its one type as a plain int too, which PipeWire matches only when equal, so OBS stayed black with "error alloc buffers: Invalid argument".

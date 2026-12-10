@@ -328,6 +328,7 @@ export const TitleBar = ({
               isPrivate={isPrivate}
               key={icon}
               mark={mark}
+              tab={fill.tab}
             />
             <span
               className={titleStyles({ hoverable: fill.hoverable, lit })}
@@ -494,17 +495,20 @@ const WindowIcon = ({
   icon,
   isPrivate,
   mark,
+  tab,
 }: {
   icon: string | undefined;
   isPrivate: boolean;
   mark: string | undefined;
+  /** Whether the bar is a tab, which rings the mark in `tabOpen`. */
+  tab: boolean;
 }) => {
   const [failed, setFailed] = useState(false);
   return (
     <span className={iconStyles} data-icon {...privateMark(isPrivate)}>
       {mark !== undefined && (
         <span
-          className={markStyles}
+          className={markStyles({ tab })}
           data-mark
           // Inline because the color is the config's, at runtime.
           style={{ backgroundColor: mark }}
@@ -877,16 +881,24 @@ const iconStyles = css({
   position: "relative",
 });
 
-// A dot on the icon's bottom corner, ringed in the bar's color so it reads
-// on any icon.
-const markStyles = css({
-  blockSize: "8px",
-  borderRadius: "full",
-  boxShadow: "0 0 0 2px {colors.chrome}",
-  inlineSize: "8px",
-  insetBlockEnd: "-2px",
-  insetInlineEnd: "-2px",
-  position: "absolute",
+// A dot on the icon's bottom corner, ringed in the bar's raised color so it
+// reads on any icon: `chrome` on a window's own bar, the preset's `tabOpen`
+// on a tab.
+const markStyles = cva({
+  base: {
+    blockSize: "8px",
+    borderRadius: "full",
+    inlineSize: "8px",
+    insetBlockEnd: "-2px",
+    insetInlineEnd: "-2px",
+    position: "absolute",
+  },
+  variants: {
+    tab: {
+      false: { boxShadow: "0 0 0 2px {colors.chrome}" },
+      true: { boxShadow: "0 0 0 2px {colors.tabOpen}" },
+    },
+  },
 });
 
 const iconImageStyles = css({

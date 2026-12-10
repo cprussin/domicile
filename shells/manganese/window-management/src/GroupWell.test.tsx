@@ -64,10 +64,7 @@ describe("GroupWell", () => {
     const { container } = render(<GroupWell {...wellProps} />);
 
     expect(well(container).className).toContain(
-      css({
-        backgroundColor:
-          "color-mix(in oklab, {colors.foreground} 14%, {colors.background})",
-      }),
+      css({ backgroundColor: "tabOpen" }),
     );
   });
 
