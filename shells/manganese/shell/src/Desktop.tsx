@@ -147,10 +147,14 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useCastHolds } from "./cast-holds";
 import { LOCK_BAR } from "./default-bars";
+import type { DictationDestination } from "./dictation";
+import { createDictation } from "./dictation";
+import { commandInsert, commandRecognizer } from "./dictation-recognizer";
 import {
   backgroundAppsOf,
   launcherAppsOf,
@@ -524,6 +528,46 @@ export const Desktop = ({
   // Once for the desk, so a portal's sign-in page opens once, not per bar.
   const portal = useCaptivePortal(domicile);
 
+  // The browser window with the keyboard, read at a dictation's press and
+  // again before its text goes in. None while the desk is locked.
+  const dictationDestination = useRef<DictationDestination | undefined>(
+    undefined,
+  );
+  const keyboardBrowser =
+    windows.activeId === undefined ? undefined : browserIdOf(windows.activeId);
+  dictationDestination.current =
+    lock.locked || keyboardBrowser === undefined
+      ? undefined
+      : // The page's main view; a side view's id is not traced yet.
+        { view: undefined, window: keyboardBrowser };
+  // Push-to-talk dictation, through the recognizer the options name; none
+  // while they leave it off. See `docs/use/DICTATION.md`.
+  // By field, since an object read from the options is new on each change
+  // to any option, and a new dictation would drop the one running.
+  const {
+    cancel: cancelCommand,
+    enabled: dictates,
+    start: startCommand,
+    stop: stopCommand,
+  } = shellOptions.dictation;
+  const dictation = useMemo(
+    () =>
+      dictates
+        ? createDictation({
+            focused: () => dictationDestination.current,
+            insert: commandInsert(domicile.processes.run),
+            // Nothing shows the phase until the toolbar comes.
+            onPhase: () => undefined,
+            recognizer: commandRecognizer(domicile.processes.run, {
+              cancel: cancelCommand,
+              start: startCommand,
+              stop: stopCommand,
+            }),
+          })
+        : undefined,
+    [cancelCommand, dictates, domicile, startCommand, stopCommand],
+  );
+
   // Shift is spent whether or not a window was floated: the user pressed it
   // for the chord, so it should not carry over to the next window. Both the
   // page's keydown and the compositor's forwarded chords come through here.
@@ -574,6 +618,27 @@ export const Desktop = ({
         }
         case WindowActionKind.IdleInhibitorToggled: {
           deskIdleInhibitor(domicile).toggle();
+          break;
+        }
+        // Off until the options turn dictation on. Busy, no browser window
+        // with the keyboard, and text kept because the keyboard moved all
+        // insert nothing, so each press or release has nothing to show yet.
+        case WindowActionKind.DictationStarted: {
+          dictation
+            ?.press()
+            .then((result) => {
+              result.match({ Err: logDictationFailure, Ok: () => undefined });
+            })
+            .catch(logDictationFailure);
+          break;
+        }
+        case WindowActionKind.DictationStopped: {
+          dictation
+            ?.release()
+            .then((result) => {
+              result.match({ Err: logDictationFailure, Ok: () => undefined });
+            })
+            .catch(logDictationFailure);
           break;
         }
         case WindowActionKind.NightLightToggled: {
@@ -629,6 +694,7 @@ export const Desktop = ({
     [
       act,
       brightnessKeys,
+      dictation,
       dismissNotifications,
       domicile,
       closeNotifications,
@@ -1127,6 +1193,11 @@ export const Desktop = ({
 const logKeymapFailure = (error: unknown): void => {
   // biome-ignore lint/suspicious/noConsole: the desktop keeps the keymap it had
   console.error("could not switch the keymap", error);
+};
+
+const logDictationFailure = (error: unknown): void => {
+  // biome-ignore lint/suspicious/noConsole: a held chord has no answer to show, and nothing was typed
+  console.error("could not dictate", error);
 };
 
 const logInhibitorFailure = (error: unknown): void => {

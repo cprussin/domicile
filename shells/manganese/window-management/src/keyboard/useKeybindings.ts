@@ -182,22 +182,26 @@ export const useKeybindings = ({
  *
  * The launcher is modal, so keys must not act on windows behind it. Its own
  * toggle runs, and so does a screenshot, which acts on no window and is how
- * the launcher is shot.
+ * the launcher is shot. A dictation chord's release runs too, so a dictation
+ * started before the launcher opened ends when the chord is let go.
  */
 const heardOverLauncher = (action: WindowAction): boolean =>
   action.kind === WindowActionKind.LauncherToggled ||
-  action.kind === WindowActionKind.ScreenshotTaken;
+  action.kind === WindowActionKind.ScreenshotTaken ||
+  action.kind === WindowActionKind.DictationStopped;
 
 /**
  * The actions a key runs while the overview is open: its own, which steer it
  * (see `steeredInOverview`), close it or swap it for the launcher or the
- * clipboard, and the keys a keyboard's hardware labels, which act on no
- * window. The overview is for picking a workspace, so keys that open or work
+ * clipboard, the keys a keyboard's hardware labels, which act on no
+ * window, and a dictation chord's release. The overview is for picking a workspace, so keys that open or work
  * windows behind it wait.
  */
 const HEARD_OVER_OVERVIEW: ReadonlySet<WindowActionKind> = new Set([
   WindowActionKind.ClipboardToggled,
   WindowActionKind.DeskLocked,
+  // A dictation chord's release, so the dictation ends when it is let go.
+  WindowActionKind.DictationStopped,
   WindowActionKind.FocusStepped,
   WindowActionKind.LauncherToggled,
   WindowActionKind.LayerLowered,

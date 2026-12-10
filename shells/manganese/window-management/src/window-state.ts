@@ -486,6 +486,8 @@ export enum WindowActionKind {
   ClipboardToggled,
   ContainerSplit,
   DeskLocked,
+  DictationStarted,
+  DictationStopped,
   FileOpened,
   FloatToggled,
   FocusChanged,
@@ -794,6 +796,22 @@ export const WindowAction = {
    * Changes no state; the lock screen follows the host's `locked` message.
    */
   DeskLocked: () => ({ kind: WindowActionKind.DeskLocked as const }),
+
+  /**
+   * `dictation start`, a dictation chord's press. The shell starts its
+   * recognizer for the browser window with the keyboard.
+   */
+  DictationStarted: () => ({
+    kind: WindowActionKind.DictationStarted as const,
+  }),
+
+  /**
+   * `dictation stop`, a dictation chord's release. The shell stops its
+   * recognizer and types what was said.
+   */
+  DictationStopped: () => ({
+    kind: WindowActionKind.DictationStopped as const,
+  }),
 
   /**
    * The user picked a file in the launcher; the compositor opens it with the
@@ -1882,6 +1900,12 @@ const reduceAction = (
     }
     case WindowActionKind.DeskLocked: {
       // The compositor locks it and the host says so.
+      return state;
+    }
+    case WindowActionKind.DictationStarted:
+    case WindowActionKind.DictationStopped: {
+      // The shell runs the recognizer and types into the window; no window
+      // changes.
       return state;
     }
     case WindowActionKind.ScreenshotTaken: {

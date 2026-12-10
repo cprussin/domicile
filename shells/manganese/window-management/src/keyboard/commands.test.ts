@@ -6,6 +6,7 @@ import {
   brightness,
   clearNotifications,
   DEFAULT_KEYBINDINGS,
+  dictation,
   exec,
   focus,
   idleInhibitor,
@@ -90,6 +91,14 @@ describe("manganese's default keys", () => {
     expect(screenshot()).toEqual({
       args: ["screenshot"],
       kind: KeyActionKind.SendShell,
+    });
+  });
+
+  it("dictate while a chord is held", () => {
+    expect(dictation()).toEqual({
+      kind: KeyActionKind.Hold,
+      press: { args: ["dictation", "start"], kind: KeyActionKind.SendShell },
+      release: { args: ["dictation", "stop"], kind: KeyActionKind.SendShell },
     });
   });
 
