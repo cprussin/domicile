@@ -772,7 +772,7 @@ const gnValueEnd = (code: string, start: number): number => {
  * _wrapped)` and `_wrapped = [ … ]`), as eval by its whole text, so any
  * change to one is a new entry.
  */
-const gnFlagUses = (path: string, text: string): Use[] => {
+const gnFlagSpans = (path: string, text: string): [number, number][] => {
   const code = gnCode(text);
   const spans: [number, number][] = [];
   const seen = new Set<string>();
@@ -871,6 +871,12 @@ const gnFlagUses = (path: string, text: string): Use[] => {
       follow(start, gnValueEnd(code, start));
     }
   }
+  return spans;
+};
+
+/** What `gnFlagSpans` holds, each span once, by its text. */
+const gnFlagUses = (text: string, spans: [number, number][]): Use[] => {
+  const code = gnCode(text);
   const starts = new Set<number>();
   return spans.flatMap(([start, end]): Use[] => {
     if (starts.has(start)) {
@@ -887,10 +893,17 @@ const gnFlagUses = (path: string, text: string): Use[] => {
  * Each use in a GN file's `text`: a dependency on a network target, and
  * each line of a flags assignment (`GN_FLAGS`).
  */
-export const gnUses = (path: string, text: string): Use[] => [
-  ...gnNetworkUses(path, text),
-  ...gnFlagUses(path, text),
-];
+export const gnUses = (path: string, text: string): Use[] => {
+  const spans = gnFlagSpans(path, text);
+  return [
+    // A string inside a span held whole (a flag, `-Wl,--wrap=$f`) is held
+    // by its text already, and is no label.
+    ...gnNetworkUses(path, text).filter(
+      ({ at }) => !spans.some(([from, to]) => at >= from && at < to),
+    ),
+    ...gnFlagUses(text, spans),
+  ];
+};
 
 /**
  * The variables GN `code` sets, once and only once, to another toolchain's

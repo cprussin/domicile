@@ -306,15 +306,22 @@ describe(gnUses, () => {
   });
 
   it("reads any imported file's relative labels as from any importer", () => {
+    // A `.gni`'s are counted; any other imported file is held whole.
+    expect(
+      shown(
+        gnUses(
+          "platform/core/engine/src/chrome/browser/domicile/extra.gni",
+          'extra_deps = [ "../../sync/service", "x.cc" ]',
+        ),
+      ),
+    ).toEqual(["network"]);
     for (const file of [
       "platform/core/engine/src/chrome/browser/domicile/extra.gn",
       "platform/core/engine/src/build/args/extra",
     ]) {
       expect(
-        shown(
-          gnUses(file, 'extra_deps = [ "../../sync/service", "x.cc" ]'),
-        ).filter((use) => use === "network"),
-      ).toEqual(["network"]);
+        shown(gnUses(file, 'extra_deps = [ "../../sync/service", "x.cc" ]')),
+      ).toEqual(['native extra_deps = [ "../../sync/service", "x.cc" ]']);
     }
   });
 
@@ -354,6 +361,9 @@ describe(gnUses, () => {
       'deps = [ "${invoker.root}net" ]',
       'deps = [ "${p[0]}net" ]',
       'deps = [ "${target_name}t" ]',
+      'deps = [ "//third_party/$target_name/../../net" ]',
+      'deps = [ "//base/$up/net" ]',
+      'sources = [ "//base/${s.up}/net/base/x.cc" ]',
     ]) {
       expect(shown(gnUses(file, line))).toContain("network");
     }
@@ -449,7 +459,7 @@ describe(gnUses, () => {
           ].join("\n"),
         ),
       ),
-    ).toEqual(Array(12).fill("network"));
+    ).toEqual(Array(13).fill("network"));
   });
 });
 

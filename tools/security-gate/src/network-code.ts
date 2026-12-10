@@ -111,10 +111,9 @@ const OUTPUT_DIRECTORIES: ReadonlySet<string> = new Set([
  * or file in network code: `//net`, `//net/dns:x`, `//net:x($toolchain)`, or
  * a label relative to the file's directory (`../net` beside
  * `chrome/browser/x`). GN's `$0xNN` escapes are decoded first. A directory
- * built at build time (`"//n$x"`, `"//net/$x"`) counts when what comes
- * before its first `$` could lead into network code, and one that climbs out
- * of the tree counts too. Best effort for a variable's value, which the
- * reader doesn't follow (`"//components/sync_$x"` with `x = "/../sync"`).
+ * with a variable in it (`"//n$x"`, `"//base/$x/net"`) counts, since the
+ * variable can hold any path, and one that climbs out of the tree counts
+ * too; only GN's output directories and a target's own name pass.
  * `outputs` names the file's own variables that hold an output directory
  * (see `gnOutputVariables`), read like GN's own.
  */
@@ -147,21 +146,23 @@ export const labelsNetwork = (
     // A variable's directory, which the reader doesn't know, then a climb.
     return true;
   }
-  if (
-    directory.startsWith("$") &&
-    !/^\$(?:target_name|\{target_name\})(?:\.\w+)?$/u.test(directory)
-  ) {
+  if (directory.startsWith("$")) {
     // A variable first: its value can be `"//"` or a piece of a network
     // directory's name, which no string read alone names (`"${root}net"`).
     // Only a target's own name, which its invocation spells whole, and a
     // file extension after it pass.
-    return true;
+    return !/^\$(?:target_name|\{target_name\})(?:\.\w+)?$/u.test(directory);
   }
-  const built = directory.indexOf("$");
-  const known = built === -1 ? directory : directory.slice(0, built);
+  const known = directory;
   if (known.startsWith("/") && !known.startsWith("//")) {
     // A path on the build host's disk, which can name the checkout's own
     // network code by where it is.
+    return true;
+  }
+  if (known.includes("$")) {
+    // A variable inside the directory: its value can be any path, a climb
+    // included (`"//base/$up/net"` with `up = ".."`), so the directory is
+    // known nowhere.
     return true;
   }
   if (posix.basename(file) !== "BUILD.gn" && !known.startsWith("//")) {
@@ -178,36 +179,19 @@ export const labelsNetwork = (
     }
     const target = segments.join("/");
     if (target === "") {
-      // Only a variable (`"$target_name"`), whose value the reader doesn't
-      // follow, as everywhere else.
       return false;
     }
     return NETWORK_DIRECTORY_LIST.some((network) => {
       const parts = network.split("/");
       return parts.some((_part, start) => {
         const tail = parts.slice(start).join("/");
-        return (
-          target === tail ||
-          target.startsWith(`${tail}/`) ||
-          (built !== -1 && tail.startsWith(target))
-        );
+        return target === tail || target.startsWith(`${tail}/`);
       });
     });
   }
   const joined = known.startsWith("//")
     ? known.slice(2)
     : posix.join(posix.dirname(inChromium(file)), known);
-  if (built === -1) {
-    const at = resolved(joined);
-    return at === undefined || NETWORK_DIRECTORY.test(at);
-  }
-  // Only a prefix is known: `posix.join` would drop the trailing part of a
-  // name (`n` of `//n$x`), so resolve the text as written.
-  const at = resolved(joined === "" ? "." : joined);
-  const prefix = at === undefined || at === "." ? "" : at;
-  return (
-    at === undefined ||
-    NETWORK_DIRECTORY.test(prefix) ||
-    NETWORK_DIRECTORY_LIST.some((network) => network.startsWith(prefix))
-  );
+  const at = resolved(joined);
+  return at === undefined || NETWORK_DIRECTORY.test(at);
 };
