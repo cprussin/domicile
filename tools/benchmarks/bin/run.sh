@@ -28,6 +28,9 @@ mkdir -p "$out"
 # directory's name doesn't grow with the desktop's. Beside the results, not
 # in them: the disk holds the signed-in Slack profile, and the results are
 # uploaded even from a cancelled job.
+# A directory a killed run left (its exit trap never ran) goes first: its
+# disk holds a signed-in Slack profile. One run at a time uses this place.
+rm -rf "$(dirname "$(dirname "$out")")"/.m.*
 machines=$(mktemp -d -p "$(dirname "$(dirname "$out")")" .m.XXXX)
 # The one-time Slack link's directory: outside the results, which are
 # uploaded even from a cancelled job, and removed however the script ends.

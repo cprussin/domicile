@@ -530,10 +530,12 @@ describe("Electron host warnings", () => {
           {
             ...sample(0, 1000, 4096),
             host: { gpuMib: 100, gpuPercent: 10, qemuTicks: 0, seconds: 0 },
+            stealTicks: 0,
           },
           {
             ...sample(250, 2000, 4096),
             host: { gpuMib: 300, gpuPercent: 30, qemuTicks: 1500, seconds: 10 },
+            stealTicks: 0,
           },
         ],
       })),
@@ -542,6 +544,12 @@ describe("Electron host warnings", () => {
     expect(unpublishable(rows, 5, ["domicile"])).toEqual([
       "No run finished for domicile chat-and-web, domicile chat-web-and-editor: a comparison without them is not the one asked for.",
     ]);
+  });
+
+  test("calls a run with no steal recorded unpublishable", () => {
+    expect(
+      unpublishable(summarize([run("domicile", "rest", 4096)])).join("\n"),
+    ).toContain("(steal) in a run of domicile rest");
   });
 
   test("calls runs with no Domicile row unpublishable", () => {

@@ -48,7 +48,9 @@ with sync_playwright() as playwright:
 
     def found():
         texts = navigations + [frame.url for frame in page.frames] + [frame.content() for frame in page.frames]
-        links = [link for text in texts for link in LINK.findall(text) if "magic" in link]
+        # Only the shape every mask in the run hides (`magic-login/…`): a
+        # link of another shape would reach the public log unmasked.
+        links = [link for text in texts for link in LINK.findall(text) if "/magic-login/" in link]
         return links[0].replace("&amp;", "&") if links else None
 
     # It never fires `load`: it navigates to the app scheme first.

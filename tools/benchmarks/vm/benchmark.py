@@ -889,7 +889,7 @@ def command_lines():
                 )
                 if platforms != ["--ozone-platform=wayland"]:
                     raise RuntimeError(f"what holds DevTools port {port} doesn't run on Wayland alone: {platforms}")
-                found[f"ozone platforms {port}"] = [platforms]
+                found.setdefault(f"ozone platforms {port}", []).append(platforms)
     # On Domicile, each app's host must run with the flags the run gives it.
     for app, want in DESKTOP["hostFlags"].items():
         if app not in WORKLOADS[WORKLOAD]:
@@ -1470,7 +1470,6 @@ except Exception:
     print(f"DevTools pages: {cdp_urls()}")
     # Why a Slack page stalled: what it logged, errors and warnings only, with
     # the workspace's name masked (GitHub masks secrets in the log too).
-    workspace = WORKSPACE
     for port in (9222, 9223, 9224):
         for target in json.loads(cdp_targets(port)):
             url = target.get("url", "")
@@ -1488,8 +1487,8 @@ except Exception:
             if "slack.com" in url and "webSocketDebuggerUrl" in target:
                 page = target["url"].split("?")[0]
                 logged = machine.execute(f"bench-console '{target['webSocketDebuggerUrl']}'")[1]
-                print(f"== console of {page}".replace(workspace, "…"))
-                print(logged.replace(workspace, "…"))
+                print(masked(re.sub(r"magic-login/\S*", "magic-login/…", f"== console of {page}")))
+                print(masked(re.sub(r"magic-login/\S*", "magic-login/…", logged)))
     for command in [
         "dmesg | grep -iE 'virgl|drm|gpu' | tail -10",
         "ls -la /tmp/*.log",

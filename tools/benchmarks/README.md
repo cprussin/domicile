@@ -260,7 +260,21 @@ still differs, and which way it leans:
   module turns IBus on; no text field has the keyboard in the window, so
   that should cost little, and it is the other desktops' to pay. On Domicile, the engine has its own flags
   (`platform/core/launch/src/spawn.rs`), with a DevTools port added, and
-  Slack and VSCodium run in it with none of their own. Each run records,
+  Slack and VSCodium run in it with none of their own. That includes the
+  switches an app adds to its own Chromium from its main process
+  (`app.commandLine.appendSwitch`), which Domicile's host keeps (an app
+  can read them back) but doesn't apply, without logging it. VSCodium
+  1.143 adds, elsewhere only: `--enable-features` for
+  `EarlyEstablishGpuChannel` and `EstablishGpuChannelAsync` (a faster
+  start, leaning against Domicile's editor launch),
+  `NetAdapterMaxBufSizeFeature`, `DocumentPolicyIncludeJSCallStacksInCrashReports`
+  and `GlobalShortcutsPortal`; `--disable-features` for
+  `CalculateNativeWinOcclusion` and `HideCursorWhileTyping` (Windows
+  only); `--disable-blink-features` for `FontMatchingCTMigration` (macOS
+  only) and `StandardizedBrowserZoom` (the workbench's zoom, at its
+  default here); `--max-active-webgl-contexts=32`,
+  `--xdg-portal-required-version=4` and `--lang=en`. Slack's own aren't
+  checked here (its package isn't in the cloud's store). Each run records,
   before its window, the whole command line of what holds each DevTools
   port (Chromium's, Slack's and VSCodium's main process; Domicile's engine)
   and of Domicile's Electron hosts (`commandLines` in its JSON), and fails
@@ -332,8 +346,8 @@ still differs, and which way it leans:
   Wayland socket and bus, `XDG_SESSION_TYPE=wayland` and
   `NIXOS_OZONE_WL`. Before its window, each run fails unless every
   process under each app's main process that names a platform names
-  Wayland, and at least one does (not Xwayland, say, which sway and
-  Hyprland run); processes started later aren't checked. On Domicile, the editor is
+  Wayland, and at least one does (not Xwayland, which every other desktop here
+  runs); processes started later aren't checked. On Domicile, the editor is
   started through the compositor (`domicile exec`), as its launcher starts
   an app, so it gets the environment Domicile gives its clients (without
   the engine's libraries, with its desktop name); Slack's host is started
