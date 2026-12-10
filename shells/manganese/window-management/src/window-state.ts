@@ -2458,8 +2458,8 @@ const browserOf = ({
   );
 
 // Updates each browser window the shell has to its listed address and title,
-// keeping the icon and description its view reported, and where its address
-// bar was hidden.
+// keeping the icon and description its view reported, where an app window
+// opened and where its address bar was hidden.
 const pagesShown = (
   state: WindowState,
   listed: ReadonlyMap<string, BrowserRecord>,
@@ -2470,6 +2470,7 @@ const pagesShown = (
       ? drawn
       : {
           ...now,
+          appStart: drawn.appStart,
           barHiddenAt: drawn.barHiddenAt,
           description: drawn.description,
           icon: drawn.icon,
@@ -2846,8 +2847,8 @@ const describeBrowser = (
 
 /**
  * Shows or hides browser window `id`'s address bar. Hiding keeps the address
- * its page is at, whose origin the window keeps without a bar. A client's
- * window has no bar, so it stays as it is.
+ * whose origin the window keeps without a bar. A client's window and an
+ * extension popup have no bar, so they stay as they are.
  */
 const barSwitched = (
   state: WindowState,
@@ -2855,31 +2856,32 @@ const barSwitched = (
   change: AddressBarChange,
 ): WindowState =>
   windowsChanged(state, (window) =>
-    window.id === id && window.kind === WindowKind.Browser
-      ? {
-          ...window,
-          barHiddenAt: barHiddenAfter(window.barHiddenAt, window.url, change),
-        }
+    window.id === id &&
+    window.kind === WindowKind.Browser &&
+    window.popupWindow === undefined
+      ? { ...window, barHiddenAt: barHiddenAfter(window, change) }
       : window,
   );
 
 /**
- * Where a bar hidden at `hiddenAt`, or shown when `undefined`, is hidden
- * after `change`, the page being at `url`.
+ * Where a browser window's bar is hidden after `change`, or `undefined` when
+ * it is shown. An app window hides it at the address it opened at, wherever
+ * its page is, so hiding restores the app's origin. A browser window hides it
+ * at the address its page is at.
  */
 const barHiddenAfter = (
-  hiddenAt: string | undefined,
-  url: string,
+  { appStart, barHiddenAt, url }: BrowserRecord,
   change: AddressBarChange,
 ): string | undefined => {
+  const hideAt = appStart ?? url;
   switch (change) {
     case AddressBarChange.Hide:
-      // Hiding a hidden bar keeps its origin, so an app window keeps its app's.
-      return hiddenAt ?? url;
+      // Hiding a hidden bar keeps the origin it was hidden at.
+      return barHiddenAt ?? hideAt;
     case AddressBarChange.Show:
       return undefined;
     case AddressBarChange.Toggle:
-      return hiddenAt === undefined ? url : undefined;
+      return barHiddenAt === undefined ? hideAt : undefined;
   }
 };
 

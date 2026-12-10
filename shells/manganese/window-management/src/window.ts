@@ -120,10 +120,16 @@ export const ShellWindow = {
   ) => ({
     appId,
     /**
+     * The address an app window opened at, whose origin is the app's, or
+     * `undefined` for a browser window. The engine's list moves `url` with
+     * the page, so this keeps the first one.
+     */
+    appStart: isApp ? url : undefined,
+    /**
      * The address the page was at when the window's address bar was hidden,
      * or `undefined` while it has one. The window shows a read-only address
-     * once its page leaves that origin. An app window starts hidden at the
-     * address it opened at.
+     * once its page leaves that origin. An app window starts hidden at
+     * `appStart`.
      */
     barHiddenAt: isApp ? url : undefined,
     /**

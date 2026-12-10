@@ -503,7 +503,7 @@ The browser opens a window without you for:
   without an address bar, and with a read-only one while its page is off the
   origin it opened at ([WEB-APPS.md](architecture/WEB-APPS.md)). The bar is
   the shell's to draw: manganese's `address-bar` command shows it on such a
-  window, or hides it on any browser window.
+  window, or hides it on a browser window.
 - an extension's `tabs.create` or `windows.create`
 - DevTools, from `view.inspect()` or a context menu's `inspect`
 

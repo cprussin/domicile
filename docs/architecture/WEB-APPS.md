@@ -123,11 +123,12 @@ runs `domicile open --app <entry.js>`.
   for an installed app.
 - **The bar is per-window state in manganese, apart from the engine's flag.**
   `address-bar toggle|show|hide` shows an app window's bar, or hides a browser
-  window's, on the same page; `isApp` still decides History, profiles and
-  discard. A window with a hidden bar keeps the address it was hidden at, an
-  app window the first one manganese sees, and shows a read-only address off
-  that origin. The engine lists the page's current address, so the record
-  keeps it. The state does not survive `load-shell`.
+  window's, on the same page; `isApp` decides History, profiles and discard. A
+  window with a hidden bar shows a read-only address off the origin it was
+  hidden at. An app window's is the address it opened at, even after its bar
+  is shown and hidden again. The engine lists only the page's current
+  address, so manganese keeps the first one it sees. The state does not
+  survive `load-shell`.
 
 ## Plan
 

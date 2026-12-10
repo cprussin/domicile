@@ -91,6 +91,7 @@ describe("ShellWindow", () => {
         ),
       ).toEqual({
         appId: "",
+        appStart: undefined,
         barHiddenAt: undefined,
         // The view reports these later.
         description: undefined,
@@ -126,7 +127,10 @@ describe("ShellWindow", () => {
           false,
           true,
         ),
-      ).toMatchObject({ barHiddenAt: "https://music.example/" });
+      ).toMatchObject({
+        appStart: "https://music.example/",
+        barHiddenAt: "https://music.example/",
+      });
     });
   });
 });

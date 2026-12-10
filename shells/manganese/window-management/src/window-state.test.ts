@@ -490,7 +490,7 @@ describe("the address bar a command shows or hides", () => {
     });
   });
 
-  it("shows an app window's bar, and hides it where its page is now", () => {
+  it("shows an app window's bar, and hides it at the address it opened at", () => {
     const state = reduce(
       desktop("kitty"),
       WindowAction.BrowserWindowsListed([
@@ -503,8 +503,11 @@ describe("the address bar a command shows or hides", () => {
       WindowAction.AddressBarSwitched(AddressBarChange.Hide),
     );
 
+    // Hiding restores the app's origin, so the window shows a read-only
+    // address until its page returns there.
     expect(state.windows[1]).toMatchObject({
-      barHiddenAt: "https://login.example/",
+      barHiddenAt: "https://music.example/",
+      url: "https://login.example/",
     });
   });
 
@@ -542,6 +545,22 @@ describe("the address bar a command shows or hides", () => {
   it("leaves a client's window as it is", () => {
     // A client draws its own window, so it has no bar to show or hide.
     const before = desktop("kitty");
+
+    expect(reduce(before, TOGGLE)).toBe(before);
+  });
+
+  it("leaves an extension popup as it is", () => {
+    // A popup is drawn without a bar, and with no read-only address either.
+    const before = reduce(
+      desktop("kitty"),
+      WindowAction.BrowserWindowsListed([
+        listed("1", "chrome-extension://vault/popup/index.html", {
+          height: 630,
+          popupWindow: 7,
+          width: 380,
+        }),
+      ]),
+    );
 
     expect(reduce(before, TOGGLE)).toBe(before);
   });
