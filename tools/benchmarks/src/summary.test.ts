@@ -552,10 +552,12 @@ describe("Electron host warnings", () => {
             gpuSamples: 300,
             hostBusySeconds: 40,
             othersSmPercentSum: 600,
+            othersVideoPercentSum: 3000,
             ownCpuSeconds: 10,
             seconds: 300,
             units: {},
             userCpuSeconds: 0,
+            zfsBusy: [],
           },
         },
         run: index + 1,
@@ -635,6 +637,7 @@ describe("Electron host warnings", () => {
         "github-runner-domicile-light.service": { cpuSeconds, smPercentSum },
       },
       userCpuSeconds: 0,
+      zfsBusy: [] as string[],
     });
     const quiet = {
       ...run("domicile", "rest", 4096),
@@ -666,9 +669,14 @@ describe("Electron host warnings", () => {
               comeAndGoneCpuSeconds: 20,
               units: {
                 ...load(30, 0).units,
+                "bootstrap-chromium-tree.service": {
+                  cpuSeconds: 100,
+                  smPercentSum: 0,
+                },
                 "frigate.service": { cpuSeconds: 900, smPercentSum: 50 },
               },
               userCpuSeconds: 60,
+              zfsBusy: ["scan: scrub in progress since Sun"],
             },
           },
         },

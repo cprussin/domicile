@@ -46,6 +46,8 @@ const loadSchema = z.object({
   ),
   /** Everyone's sessions and user services. */
   userCpuSeconds: z.number(),
+  /** `zpool status` lines of a scrub, resilver or trim under way. */
+  zfsBusy: z.array(z.string()),
 });
 
 /** What one boot of one desktop under one workload measured. */
@@ -1568,12 +1570,15 @@ const nodeServices = (processes: readonly string[]): number =>
  * runner's listener, and a held runner's job polling GitHub once a
  * minute, use less. */
 const OTHER_CPU = 0.02;
-/** The services held to OTHER_CPU: crux's other runners, the Nix daemon,
- * and crux's timers' jobs (backups, snapshots, scrubs, garbage
- * collection). Its always-on services (a camera recorder, say) aren't:
- * they're tabled under The rest of crux. */
-const GATED_UNITS =
-  /^(github-runner-domicile|nix-daemon\.service|nix-gc|nix-optim|zfs-scrub|zfs-snapshot|zfs-trim|borgbackup-job-|domicile-sandbox|fstrim)/;
+/** crux's always-on services, which serve its own network around the
+ * clock (a camera recorder, home automation, photos, chat, DNS, the GPU
+ * sampler): not held to OTHER_CPU, as they run beside every desktop alike,
+ * but tabled under The rest of crux. Every other service is held to it:
+ * the other runners, the Nix daemon, crux's timers' jobs (backups,
+ * snapshots, scrubs, garbage collection, its Chromium tree's sync) and
+ * anything added later. */
+const ALWAYS_ON =
+  /^(frigate|go2rtc|podman-|zwave-js|home-assistant|immich|postgresql|redis|matrix-synapse|vaultwarden|nginx|coredns|inadyn|vsftpd|cups|mosquitto|syncthing|gpu-usage|systemd-journald|systemd-udevd|systemd-logind|systemd-networkd|systemd-resolved|systemd-timesyncd|dbus|nscd|sshd|nvidia-persistenced|zfs-zed|wireguard|acpid|cron|tailscaled)/;
 const OTHER_CPU_SECONDS = 0.5;
 /** The same for everyone's sessions and user services on crux together:
  * a person working there (a build, a browser) is far past it, idle user
@@ -1595,6 +1600,10 @@ const otherLoad = (run: Run): string[] =>
               `run ${String(run.run)}, ${stretch}: sessions on crux used ${load.userCpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s`,
             ]
           : []),
+        ...load.zfsBusy.map(
+          (line) =>
+            `run ${String(run.run)}, ${stretch}: a pool was busy (${line})`,
+        ),
         ...(load.comeAndGoneCpuSeconds >
         OTHER_CPU_SECONDS + OTHER_CPU * load.seconds
           ? [
@@ -1602,13 +1611,13 @@ const otherLoad = (run: Run): string[] =>
             ]
           : []),
         ...load.changed
-          .filter((unit) => GATED_UNITS.test(unit))
+          .filter((unit) => !ALWAYS_ON.test(unit))
           .map(
             (unit) =>
               `run ${String(run.run)}, ${stretch}: ${unit} started or stopped`,
           ),
         ...Object.entries(load.units)
-          .filter(([unit]) => GATED_UNITS.test(unit))
+          .filter(([unit]) => !ALWAYS_ON.test(unit))
           .flatMap(([unit, used]) => [
             ...(used.smPercentSum > 0
               ? [`run ${String(run.run)}, ${stretch}: ${unit} used the GPU`]
@@ -1811,6 +1820,11 @@ export const unpublishable = (
             .join(
               "; ",
             )}): held to a lower rate, as a throttle would, it does less work than the others' pages.`,
+        ]
+      : []),
+    ...(rows.some((row) => row.othersGpu === null || row.othersVideo === null)
+      ? [
+          "The rest of crux's card wasn't recorded on a GPU run (a gpu-usage service older than its `others` totals): what else used the card in the window can't be shown.",
         ]
       : []),
     ...(rows.some((row) => row.otherLoad.length > 0)

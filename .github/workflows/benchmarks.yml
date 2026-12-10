@@ -150,8 +150,9 @@ jobs:
     # 6 desktops x ~33 minutes (3 workloads) = ~200 minutes a round: 5
     # rounds at most (~17 hours), plus builds and up to 4 hours' wait for
     # crux's other runners, inside the 24 hours a job's tokens last (its
-    # artifact upload at the end needs them).
-    timeout-minutes: 1800
+    # artifact upload at the end needs them): stopped before then, so a slow
+    # night still uploads what it measured.
+    timeout-minutes: 1380
     permissions:
       contents: read
       actions: read
@@ -160,6 +161,12 @@ jobs:
         with:
           # Public repository: nothing on crux needs git's credentials.
           persist-credentials: false
+
+      # A re-run is never a night: its holds and announcement were the first
+      # attempt's, and the summary refuses its runs anyway.
+      - name: Refuse a re-run
+        run: |
+          [ "$GITHUB_RUN_ATTEMPT" = 1 ] || { echo "a crux night is never re-run; dispatch a new one" >&2; exit 1; }
 
       # The night's heartbeat, which the `hold` jobs read on crux: touched
       # every minute until this job ends (the runner stops what a job leaves
@@ -184,6 +191,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs
+
+      # Each run asks `zpool status` whether a pool is being scrubbed or
+      # trimmed: fail now, not after the first boot, if it can't.
+      - name: Check crux's pools can be read
+        run: /run/current-system/sw/bin/zpool status -t >/dev/null
 
       # The NVIDIA card's render node, not vkms's, for virgl to draw on.
       - name: Find the GPU
@@ -315,7 +327,12 @@ jobs:
               elif [ -n "$seen" ]; then
                 exit 0
               else
-                status=$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status")
+                # A few tries: one failed call shouldn't free crux.
+                for try in 1 2 3 4 5; do
+                  if status=$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status"); then break; fi
+                  [ "$try" != 5 ] || exit 1
+                  sleep 30
+                done
                 [ "$status" != completed ] || exit 0
               fi
               sleep 60
@@ -353,7 +370,12 @@ jobs:
               elif [ -n "$seen" ]; then
                 exit 0
               else
-                status=$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status")
+                # A few tries: one failed call shouldn't free crux.
+                for try in 1 2 3 4 5; do
+                  if status=$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status"); then break; fi
+                  [ "$try" != 5 ] || exit 1
+                  sleep 30
+                done
                 [ "$status" != completed ] || exit 0
               fi
               sleep 60
@@ -391,7 +413,12 @@ jobs:
               elif [ -n "$seen" ]; then
                 exit 0
               else
-                status=$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status")
+                # A few tries: one failed call shouldn't free crux.
+                for try in 1 2 3 4 5; do
+                  if status=$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status"); then break; fi
+                  [ "$try" != 5 ] || exit 1
+                  sleep 30
+                done
                 [ "$status" != completed ] || exit 0
               fi
               sleep 60
@@ -429,7 +456,12 @@ jobs:
               elif [ -n "$seen" ]; then
                 exit 0
               else
-                status=$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status")
+                # A few tries: one failed call shouldn't free crux.
+                for try in 1 2 3 4 5; do
+                  if status=$(gh api "$JOBS" --jq ".jobs[] | select(.name == \"crux\") | .status"); then break; fi
+                  [ "$try" != 5 ] || exit 1
+                  sleep 30
+                done
                 [ "$status" != completed ] || exit 0
               fi
               sleep 60

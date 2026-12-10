@@ -684,8 +684,8 @@ still differs, and which way it leans:
   window, and any run with over 5% of a core of it, unrounded, from the
   desktop coming up to the window, in any timed step (each app's launch,
   the smoothness and key tests), over the window, or in any one of the
-  window's 10-second intervals, makes the results not ones to publish. Other work on crux's card outside the
-  runner isn't measured. Each desktop's first run of a night
+  window's 10-second intervals, makes the results not ones to publish. Other work on crux's card and CPU
+  is recorded and checked as "On a GPU" says. Each desktop's first run of a night
   reads its store image from the host's disk, later ones mostly from the
   host's page cache: the same for every desktop.
 - **Retries**: when Slack opens no client page within 90 seconds of its
@@ -754,13 +754,19 @@ between) and the runners' GPU (`units.json`); everyone's sessions' CPU
 (`user.slice`); everything else's use of the card, unnamed totals for its
 shader cores and its video engines (`others` in `units.json`); and crux's
 whole busy CPU (`/proc/stat`) beside its own runner's. The summary won't
-publish a night where, over any stretch, another runner, the Nix daemon,
-one of crux's timers' jobs (its backups every 15 minutes, ZFS snapshots,
-the weekly ZFS scrub, Nix's weekly garbage collection, the sandbox's
-clean-ups) or any service that came and went used the GPU or more than 2%
-of a core plus half a second of CPU, or where one of those services
-started or stopped, or where sessions on crux used more than 10% of a
-core plus a second.
+publish a night where, over any stretch, any service but crux's always-on
+ones (listed in `src/summary.ts`, `ALWAYS_ON`: those that serve its own
+network around the clock) used the GPU or more than 2% of a core plus
+half a second of CPU, or started or stopped: so another runner, the Nix
+daemon, each of crux's timers' jobs (its backups every 15 minutes, ZFS
+snapshots, Nix's weekly garbage collection, the sandbox's clean-ups, the
+Chromium tree's daily sync) and anything added later; nor one where
+services that came and went in between did, or sessions on crux used
+more than 10% of a core plus a second. A pool's scrub, resilver or trim
+works in kernel threads, in no service, so each run also asks `zpool
+status` at each end of each stretch, and a night where one was under way
+isn't published either. A GPU night whose gpu-usage service doesn't total
+the rest of the card isn't published.
 
 crux isn't only a CI machine. It also runs its owner's services, the
 busiest a camera recorder (Frigate: eight cameras decoded on the same

@@ -1052,7 +1052,7 @@ let
 
   run = pkgs.writeShellApplication {
     name = "benchmark";
-    runtimeInputs = [ slackMagicLink pkgs.coreutils ];
+    runtimeInputs = [ slackMagicLink pkgs.coreutils pkgs.gnused ];
     text = builtins.readFile ./bin/run.sh;
   };
 in

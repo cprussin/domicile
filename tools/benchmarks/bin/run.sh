@@ -36,13 +36,15 @@ machines=$(mktemp -d -p "${RUNNER_TEMP:-$(dirname "$(dirname "$out")")}" .m.XXXX
 links=$(mktemp -d)
 trap 'rm -rf "$links" "$machines"' EXIT
 
-# A log with the sign-in link, the Slack workspace's name (its subdomain,
+# A log with the sign-in link, a Slack client address's team and channel
+# IDs, the Slack workspace's name (its subdomain,
 # made of letters, digits and dashes) and the display name in a Slack
 # window's title ("<channel> - <name> - Slack") masked.
 mask() {
   local workspace=${BENCH_SLACK_WORKSPACE:-}
   [[ "$workspace" =~ ^[A-Za-z0-9-]+$ ]] || workspace='\x00'
   sed -E -e 's,magic-login/[^ "]*,magic-login/…,g' \
+    -e 's,app\.slack\.com/client/[^ "'"'"':]*,app.slack.com/client/…,g' \
     -e 's, - [^"\n]* - Slack, - … - Slack,g' \
     -e "s/xox[a-z]-[^[:space:]\"']+/xox…/g" \
     -e "s/$workspace/…/Ig"

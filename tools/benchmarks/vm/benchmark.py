@@ -89,7 +89,8 @@ def cdp_urls():
     """Every DevTools page's address, its query left off, which can hold tokens."""
     return machine.execute(
         "curl -s http://127.0.0.1:9222/json/list http://127.0.0.1:9223/json/list http://127.0.0.1:9224/json/list"
-        " | grep -o '\"url\": \"[^\"?]*' | sed 's,magic-login/[^ ]*,magic-login/…,' | cut -c9-120"
+        " | grep -o '\"url\": \"[^\"?]*' | sed -e 's,magic-login/[^ ]*,magic-login/…,' -e 's,app\\.slack\\.com/client/[^ ]*,app.slack.com/client/…,'"
+        " | cut -c9-120"
     )[1].split()
 
 
@@ -188,7 +189,9 @@ WORKSPACE = os.environ.get("BENCH_SLACK_WORKSPACE") or "\0"
 def masked(text):
     """`text` with the Slack workspace's name masked: its subdomain, and the
     display name in a Slack window's title ("<channel> - <name> - Slack");
-    and any Slack token (`xoxc-…`, `xoxd-…`) a page logged."""
+    any Slack token (`xoxc-…`, `xoxd-…`) a page logged; and the team and
+    channel IDs in a Slack client address, which name the workspace too."""
+    text = re.sub(r"app\.slack\.com/client/[^\s\"':]*", "app.slack.com/client/…", text)
     text = re.sub(r" - [^\"\n]*? - Slack", " - … - Slack", text)
     text = re.sub(r"xox[a-z]-[^\s\"']+", "xox…", text)
     return re.sub(re.escape(WORKSPACE), "…", text, flags=re.I)
@@ -551,7 +554,7 @@ def host_load():
     # backups every 15 minutes, a ZFS scrub, Nix's garbage collection)
     # run beside a night too.
     others = sorted(
-        {os.path.basename(path) for path in glob.glob(f"{CGROUPS}/*.service")}
+        {os.path.basename(os.path.dirname(path)) for path in glob.glob(f"{CGROUPS}/*/cpu.stat")}
         | {unit for unit in usage["units"] if unit.startswith("github-runner-domicile")}
     )
     with open("/proc/stat") as file:
@@ -565,7 +568,20 @@ def host_load():
     # (a parent cgroup keeps a removed child's use).
     with open(f"{CGROUPS}/cpu.stat") as file:
         services_usec = next(int(line.split()[1]) for line in file if line.startswith("usage_usec "))
+    # A scrub, resilver or trim of crux's pools works in kernel threads, in no
+    # service: `zpool status` says whether one is under way.
+    status = subprocess.run(
+        ["/run/current-system/sw/bin/zpool", "status", "-t"], capture_output=True, text=True, check=True
+    ).stdout
+    zfs_busy = sorted(
+        {
+            line.strip()
+            for line in status.splitlines()
+            if re.search(r"(scrub|resilver) in progress|% trimmed, started at|\(trimming\)", line)
+        }
+    )
     return {
+        "zfsBusy": zfs_busy,
         "epoch": usage["epoch"],
         "samples": usage["samples"],
         "hostBusySeconds": busy / os.sysconf("SC_CLK_TCK"),
@@ -614,6 +630,8 @@ def host_load_since(start):
             "smPercentSum": (after["smPercentSum"] if after else 0) - (before["smPercentSum"] if before else 0),
         }
     return {
+        # Any pool scrubbed, resilvered or trimmed at either end.
+        "zfsBusy": sorted(set(start["zfsBusy"]) | set(end["zfsBusy"])),
         "seconds": end["seconds"] - start["seconds"],
         "gpuSamples": end["samples"] - start["samples"],
         "hostBusySeconds": end["hostBusySeconds"] - start["hostBusySeconds"],
@@ -1199,7 +1217,7 @@ def what_shows():
         for target in pages(port, lambda url: url.startswith(("http", "vscode-file:"))):
             status, state = machine.execute(f"bench-eval {shlex.quote(target['webSocketDebuggerUrl'])} {shlex.quote(SHOWING)}")
             page = re.sub(r"magic-login/\S*", "magic-login/…", target["url"].split("?")[0])
-            print(f"page {page[:100]}: {state.strip() if status == 0 else 'unreadable'}")
+            print(masked(f"page {page[:100]}: {state.strip() if status == 0 else 'unreadable'}"))
     # Every app on screen, none hidden behind another and throttled for it,
     # and how big each one's page is.
     for app in WORKLOADS[WORKLOAD]:
