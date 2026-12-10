@@ -78,6 +78,8 @@ describe("sensitivePathFindings", () => {
         { path: "platform/core/engine/src/components/domicile/x.s" },
         { path: "platform/core/engine/src/components/domicile/x.asm" },
         { path: "platform/core/engine/src/components/domicile/x.o" },
+        { path: "platform/core/engine/src/components/domicile/x.obj" },
+        { path: "platform/core/engine/src/components/domicile/x.lds" },
         { path: "platform/core/engine/src/components/domicile/x.c" },
       ]).map((finding) => finding.path),
     ).toEqual([
@@ -85,6 +87,8 @@ describe("sensitivePathFindings", () => {
       "platform/core/engine/src/components/domicile/x.s",
       "platform/core/engine/src/components/domicile/x.asm",
       "platform/core/engine/src/components/domicile/x.o",
+      "platform/core/engine/src/components/domicile/x.obj",
+      "platform/core/engine/src/components/domicile/x.lds",
     ]);
   });
 

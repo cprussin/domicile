@@ -783,6 +783,15 @@ const gnFlagUses = (path: string, text: string): Use[] => {
       end === -1 ? code.length : end,
     );
   }
+  // A `generated_file` writes its `contents`, and a `copy` any file, under
+  // any name the build then compiles (`$target_gen_dir/x.cc`), so the code
+  // is read nowhere as code.
+  for (const match of code.matchAll(
+    /(?<![\w$])(?:generated_file|copy)\s*\(/gu,
+  )) {
+    const start = code.lastIndexOf("\n", match.index) + 1;
+    follow(start, gnValueEnd(code, start));
+  }
   // A toolchain's tools run any `command` they're given at build time.
   for (const match of code.matchAll(/(?<![\w$])(?:toolchain|tool)\s*\(/gu)) {
     const start = code.lastIndexOf("\n", match.index) + 1;

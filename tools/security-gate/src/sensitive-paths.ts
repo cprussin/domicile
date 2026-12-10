@@ -27,9 +27,9 @@ const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
     },
     {
       glob: new Bun.Glob(
-        "platform/core/engine/src/**/*.{s,S,sx,asm,nasm,ll,bc,o,a,so}",
+        "platform/core/engine/src/**/*.{s,S,sx,asm,nasm,ll,bc,o,obj,a,lib,so,dll,dylib,lo,ld,lds}",
       ),
-      why: "Assembly, LLVM IR or an object file in the engine's tree, which the build can compile or link into the engine and the gate can't read.",
+      why: "Assembly, LLVM IR, an object or library file or a linker script in the engine's tree, which the build can compile or link into the engine and the gate can't read (a linker reads any text file it can't place as a linker script).",
     },
     {
       glob: new Bun.Glob("platform/sdk/core/src/policy-schema.ts"),

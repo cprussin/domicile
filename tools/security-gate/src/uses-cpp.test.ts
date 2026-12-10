@@ -370,6 +370,27 @@ describe("cppUses and gnUses on renames the build makes", () => {
     ]);
   });
 
+  it("holds a GN target that writes or copies a file the build may compile", () => {
+    const file = "platform/core/engine/src/components/domicile/BUILD.gn";
+    expect(
+      shown(
+        gnUses(
+          file,
+          [
+            'generated_file("payload") {',
+            '  outputs = [ "$target_gen_dir/payload.cc" ]',
+            '  contents = [ "int f() { return system(\\"id\\"); }" ]',
+            "}",
+            'copy("notes") {',
+            '  sources = [ "notes.txt" ]',
+            '  outputs = [ "$target_gen_dir/notes.cc" ]',
+            "}",
+          ].join("\n"),
+        ),
+      ).filter((use) => /^native (?:generated_file|copy)\(/u.test(use)),
+    ).toHaveLength(2);
+  });
+
   it("reads the host's environment, toolchains and every args file statement in GN", () => {
     expect(
       shown(
