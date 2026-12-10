@@ -66,14 +66,31 @@ struct DeskWindowCreate {
   bool set_self_as_opener = false;
 };
 
-// Whether a desk opens the window `create` asks for. Only a popup (`popup` or
-// the deprecated `panel`) with one address in the normal state, as extensions
-// use for their own pages such as Bitwarden's sign-in.
+// Which kind of window a windows.create asks for.
+enum class DeskWindowOpening {
+  // Answered with kNotOnADesk.
+  kRefused,
+  // A popup window at one address, which the shell draws. Extensions use
+  // these for their own pages, such as Bitwarden's sign-in.
+  kPopup,
+  // A normal or untyped window for an existing tab `tabId`, with no address,
+  // as Detach Tab and Vimium's `W` ask. See
+  // docs/architecture/EXTENSIONS.md#moving-a-tab-to-another-window.
+  kTabWindow,
+};
+
+// Which kind of window `create` asks for, or kRefused:
 //
-// Normal windows are refused because tabs.create covers them. Tab moves,
-// openers, multiple addresses and incognito are refused because the shell
-// cannot create them. Bounds are ignored; the shell decides size and position.
-bool DeskOpensWindow(const DeskWindowCreate& create);
+// - kPopup: a `popup` (or the deprecated `panel`) with one address and no
+//   tab, in the normal state.
+// - kTabWindow: a `normal` or untyped window with a tab and no address, in the
+//   normal or maximized state. `maximized` is a hint, as bounds are.
+// - kRefused otherwise. Normal windows at an address are refused because
+//   tabs.create covers them; openers, multiple addresses and incognito because
+//   the shell cannot create them.
+//
+// Bounds are ignored; the shell decides size and position.
+DeskWindowOpening DeskOpensWindow(const DeskWindowCreate& create);
 
 // The desk's tabs by SessionTabHelper id. Creation order gives the index;
 // focus order gives the active tab.

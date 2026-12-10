@@ -26,7 +26,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # DomicileDisplayList 13, DomicileKeyboardLayout 3, ShellWindows 10,
 # ShellWindowPlaces 8, LineFramer 4, DesktopPrefs 1, SurfaceCrop 3,
 # SurfaceTransform 3, SurfaceAlpha 2, BufferColor 4, ExtensionInstaller 4,
-# ExtensionMenu 3, ExtensionSettings 7, ExtensionTrayEntry 3, DeskTabs 21, DeskGeometry 32,
+# ExtensionMenu 3, ExtensionSettings 7, ExtensionTrayEntry 3, DeskTabs 23, DeskGeometry 32,
 # DomicileDisplayRegions 27, DomicileDeskTargeter 4, PlaceholderStage 3,
 # SystemCall 6, PortalRequest 3, FileChoice 13, DisplayCapture 9,
 # CapturedFourcc 1, DisplayCaptureTarget 4, HeldChords 6, ForwardedKeys 5,
@@ -57,6 +57,8 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # AdBlockerCsp 2, AdBlockerListExpiry 2, AdBlockerIncludes 5, PrivateAreas 3,
 # BeginFrameTime 7, WindowFrame 2, FenceWaits 4, Starvation 4.
 #
+# 1244, and it was 1242 — telling a window for a tab from a popup in
+# windows.create is two DeskTabs cases. Before that
 # 1242, and it was 1238 — a `#hosts-only` list keeping only its
 # `||host^` rules, and hosts the lists name that are no host (uBlock
 # Origin's `amazon.*` in `$to=`), are four AdBlocker cases. Before that
@@ -443,7 +445,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=1242
+FLOOR=1244
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.

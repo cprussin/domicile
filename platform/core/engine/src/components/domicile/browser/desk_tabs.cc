@@ -71,11 +71,23 @@ bool TakesActiveOnFocus(std::string_view scheme) {
   return scheme != "chrome-extension";
 }
 
-bool DeskOpensWindow(const DeskWindowCreate& create) {
-  return (create.type == "popup" || create.type == "panel") &&
-         create.urls == 1 && !create.tab_id && !create.incognito &&
-         !create.set_self_as_opener &&
-         (create.state.empty() || create.state == "normal");
+DeskWindowOpening DeskOpensWindow(const DeskWindowCreate& create) {
+  const bool plain = !create.incognito && !create.set_self_as_opener;
+  const bool normal_state = create.state.empty() || create.state == "normal";
+  const bool popup = plain &&
+                     (create.type == "popup" || create.type == "panel") &&
+                     create.urls == 1 && !create.tab_id && normal_state;
+  const bool tab_window =
+      plain && (create.type.empty() || create.type == "normal") &&
+      create.urls == 0 && create.tab_id &&
+      (normal_state || create.state == "maximized");
+  if (popup) {
+    return DeskWindowOpening::kPopup;
+  } else if (tab_window) {
+    return DeskWindowOpening::kTabWindow;
+  } else {
+    return DeskWindowOpening::kRefused;
+  }
 }
 
 DeskTabs::DeskTabs() = default;
