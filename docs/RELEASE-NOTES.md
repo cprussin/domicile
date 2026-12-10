@@ -64,6 +64,7 @@ Each agent gets its own pointer, keyboard and clipboard, in native and browser w
 - Extensions can group tabs: `tabs.group`, `tabs.ungroup`, `tabGroups.get`, `query` and `update`, and `tabs.query({groupId})`, so Claude in Chrome runs on a desk. Your shell is not told of groups yet. [Extensions](SHELL-EXTENSIONS.md)
 - A shell that grabs its own chords binds gestures with the grammar `bindKeys` uses: `@domicile-desktop/sdk/gesture-binding` parses `swipe:4:left` or `edge:bottom`, says what to grab, follows a gesture's phases and picks the binding it fits, and `@domicile-desktop/sdk/desktop/gestures` has the types. [Gestures](architecture/GESTURES.md#bindings)
 - The MCP server's `browser_click` takes `modifiers`, any of `alt`, `ctrl`, `meta` and `shift`, held during the click by ref or at a point, so an agent Shift-clicks a range or Ctrl-clicks to add to a selection. [`domicile mcp`](CLI.md#domicile-mcp)
+- The MCP server's `browser_key` presses chords and letter and digit keys, such as `a` with `modifiers` `["ctrl"]` to select all. `browser_drag` and `browser_scroll` hold `modifiers` as `browser_click` does, and `browser_click` triple-clicks and presses `button` and `count` by ref too. [`domicile mcp`](CLI.md#domicile-mcp)
 
 ### Breaking changes
 
