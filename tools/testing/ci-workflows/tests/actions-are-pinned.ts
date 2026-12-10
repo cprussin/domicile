@@ -68,7 +68,7 @@ for (const { file, at } of files) {
   const workflow: unknown = Bun.YAML.parse(readFileSync(at, "utf8"));
   if (/^action\.ya?ml$/u.test(basename(at))) {
     // An action: a composite one keeps its steps under `runs`, and a docker
-    // one its image, as `docker://…` to pull one or else the action's own
+    // one its image, as a `docker://` reference to pull or else the action's own
     // Dockerfile, built from this repository.
     const runs = isObject(workflow) ? workflow.runs : undefined;
     if (!isObject(runs)) {
@@ -81,7 +81,8 @@ for (const { file, at } of files) {
       });
       if (
         runs.image !== undefined &&
-        (typeof runs.image !== "string" || runs.image.startsWith("docker://"))
+        (typeof runs.image !== "string" ||
+          runs.image.toLowerCase().startsWith("docker://"))
       ) {
         checkImage(file, "runs.image", runs.image);
       }
