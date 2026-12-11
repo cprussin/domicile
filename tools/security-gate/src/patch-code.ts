@@ -427,6 +427,12 @@ const lexedTo = (text: string, from: Lexed): Lexed => {
     } else if (char === "/" && next === "*") {
       state = { in: "block" };
       at++;
+    } else if (
+      char === "'" &&
+      /(?:^|[^\w.])\.?\d[\w.']*$/u.test(code.slice(0, at)) &&
+      /^\w/u.test(next ?? "")
+    ) {
+      // A digit separator (`1'000`), inside a number: still code.
     } else if (char === '"' || char === "'") {
       const raw = /(?:^|[^\w])(?:u8|u|U|L)?R$/u.test(code.slice(0, at))
         ? /^"([^()\\\s"]{0,16})\(/u.exec(code.slice(at))
@@ -497,9 +503,16 @@ const runUses = (
   const shown = `${before}${run.lines.join("\n")}`;
   // A literal a splice carries on is only read into an added first line: a
   // context line is Chromium's own, or one a run of another hunk added.
-  const states = startingStates(shown, run.before.length === 0).map((from) =>
-    run.before.length === 0 ? from : lexedTo(before, from),
-  );
+  // Each state the hunk's lines can leave the run in, and, in case the
+  // lexing here reads them otherwise than the compiler, each state the run
+  // alone could start in.
+  const starts = startingStates(shown, run.before.length === 0);
+  const states = [
+    ...starts,
+    ...(run.before.length === 0
+      ? []
+      : starts.map((from) => lexedTo(before, from))),
+  ];
   const uses = states.map((state) =>
     usesOf(read, target, readFrom(state, run.lines)),
   );

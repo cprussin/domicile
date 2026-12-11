@@ -113,6 +113,13 @@ describe("patchCodeFindings", () => {
         `${head}@@ -1,3 +1,6 @@\n #include "a.h"\n // See C:\\\n+/*\n+${include}\n+// */\n int x;\n`,
       ).length,
     ).toBe(1);
+    // A digit separator is no character literal.
+    expect(
+      held(
+        "",
+        `${head}@@ -1,3 +1,8 @@\n int f();\n+#pragma clang diagnostic ignored "-Wcomment"\n+/*\n /* Shared note. */\n+int a = 1'0; auto s = "'/*";\n int h();\n+${include}\n+// */\n`,
+      ).length,
+    ).toBe(1);
     // A run inside a license comment closes it.
     expect(
       held(
