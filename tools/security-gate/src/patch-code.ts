@@ -556,11 +556,14 @@ const runUses = (
   const text = run.lines.join("\n");
   const closesAbove =
     run.before.length > 0 &&
-    [...text.matchAll(/\*\/|\)[^()\\\s"]{0,16}"/gu)].some(
-      (match) =>
-        lexedTo(`${before}${text.slice(0, match.index)}`, { in: "code" }).in ===
-        "code",
-    );
+    [...text.matchAll(/\*\/|\)[^()\\\s"]{0,16}"/gu)].some((match) => {
+      const at = lexedTo(`${before}${text.slice(0, match.index)}`, {
+        in: "code",
+      }).in;
+      // A `*/` anywhere but in a block comment closes one opened above,
+      // whatever a quote or `//` before it seems to start.
+      return at === "code" || (match[0] === "*/" && at !== "block");
+    });
   const unseen =
     run.before.length > 0 && (chainFrom === 0 || closesAbove)
       ? [`native: spliced onto lines above its hunk: ${text}`]
@@ -575,7 +578,32 @@ const runUses = (
       ? []
       : starts.map((from) => lexedTo(before, from))),
   ];
+  // Read too as the rest of a directive a comment or raw string above
+  // carries on: what follows the run's first close of it, in a `#define`.
+  const carried = starts.flatMap((from) => {
+    let close: string | undefined;
+    if (from.in === "block") {
+      close = "*/";
+    } else if (from.in === "raw") {
+      close = `)${from.delimiter}"`;
+    }
+    if (close === undefined) {
+      return [];
+    }
+    const index = run.lines.findIndex((line) => line.includes(close));
+    if (index === -1) {
+      return [];
+    }
+    const line = run.lines[index] ?? "";
+    return [
+      usesOf(read, target, [
+        `#define DOMICILE_GATE_ABOVE(...) ${line.slice(line.indexOf(close) + close.length)}`,
+        ...run.lines.slice(index + 1),
+      ]),
+    ];
+  });
   const uses = [
+    ...carried,
     ...states.map((state) => usesOf(read, target, readFrom(state, run.lines))),
     ...(chain.length === 0
       ? []

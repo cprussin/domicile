@@ -179,6 +179,21 @@ describe("patchCodeFindings", () => {
         `${head}@@ -15,2 +15,3 @@\n int v15;\n+*/ get##env(x)\n int v16;\n@@ -3,2 +3,3 @@\n int v3;\n+#define G(x) /*\n int v4;\n`,
       ).length,
     ).toBe(1);
+    // Whatever a quote or `//` before the close seems to start.
+    for (const close of ['" */', "' */", "// */"]) {
+      expect(
+        held(
+          "",
+          `${head}@@ -15,2 +15,3 @@\n int v15;\n+${close} get##env(x)\n int v16;\n@@ -3,2 +3,3 @@\n int v3;\n+#define G(x) /*\n int v4;\n`,
+        ).length,
+      ).toBe(1);
+    }
+    expect(
+      held(
+        "",
+        `${head}@@ -15,2 +15,3 @@\n int v15;\n+// )d" get##env(x)\n int v16;\n@@ -3,2 +3,3 @@\n int v3;\n+#define G(x) R"d(\n int v4;\n`,
+      ).length,
+    ).toBe(1);
     // A script's run below context could be inside a template it opens.
     const ts = "chrome/browser/resources/settings/x.ts";
     expect(
