@@ -40,7 +40,7 @@ printf '{"name":"pkg","policy":{"programs":{"git":{"files":{"a.ts":1,"b.ts":1},"
 printf 'Bun.spawn(["git"]);\n' > "$WORK/src/pkg/a.ts"
 # Code the change doesn't touch, which approve still shows beside the entry.
 printf 'export const log = () =>\n  Bun.spawn([\n    "git",\n    "log",\n  ]);\n' > "$WORK/src/pkg/b.ts"
-printf 'plain\n\033[8mhidden\r\n' > "$WORK/src/notes.txt"
+printf 'plain\n\033[8mhidden\b\n' > "$WORK/src/notes.txt"
 git -C "$WORK/src" add -A
 git -C "$WORK/src" -c user.name=t -c user.email=t@t commit -q -m change
 HEAD_SHA="$(git -C "$WORK/src" rev-parse HEAD)"
@@ -105,8 +105,8 @@ text="$(uncolored "$shown")"
 line_of() { grep -n -m1 -F -e "$1" <<< "$text" | cut -d: -f1; }
 expect "it colors added lines" "yes" \
   "$(grep -q $'\e\\[32m+on: push' <<< "$shown" && echo yes || echo no)"
-expect "the diff's own escapes and carriage returns show as text" "yes" \
-  "$(grep -qxF '+^[[8mhidden^M' <<< "$text" && echo yes || echo no)"
+expect "the diff's own escapes and control characters show as text" "yes" \
+  "$(grep -qxF '+^[[8mhidden^H' <<< "$text" && echo yes || echo no)"
 
 expect "it shows the title, author and description, with their escapes as text" "yes" \
   "$(grep -qxF ' #7 Add a ^[[8mthing ' <<< "$text" && grep -qx "by someone, at $HEAD_SHA" <<< "$text" \
