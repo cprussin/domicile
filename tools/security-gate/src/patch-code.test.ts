@@ -134,6 +134,18 @@ describe("patchCodeFindings", () => {
         `${head}@@ -1,2 +1,2 @@\n #include \\\n-"a.h"\n+"net/base/net_errors.h"\n`,
       ).length,
     ).toBe(1);
+    // A splice with spaces after its backslash is a splice still.
+    expect(
+      held(
+        "",
+        `${head}@@ -1,2 +1,2 @@\n #include \\ \t\n-"a.h"\n+"net/base/net_errors.h"\n`,
+      ).length,
+    ).toBe(1);
+    // A hunk with no leading context goes wherever its trailing context
+    // matches, under any line above it.
+    expect(
+      held("", `${head}@@ -3,2 +3,2 @@\n-"a.h"\n+"b.h"\n int m;\n`).length,
+    ).toBe(1);
     // A run inside a license comment closes it.
     expect(
       held(

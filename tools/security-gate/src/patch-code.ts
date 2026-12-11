@@ -294,7 +294,7 @@ export const patchedFiles = (text: string): PatchedFile[] => {
       index += 2;
       continue;
     }
-    const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/u.exec(line);
+    const hunk = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@/u.exec(line);
     if (hunk !== null) {
       const file = current ?? start();
       file.hunked = true;
@@ -303,13 +303,25 @@ export const patchedFiles = (text: string): PatchedFile[] => {
       if (/^@@ -[1-9]\d*,0 /u.test(line)) {
         file.headers.push(line);
       }
-      let old = Number(hunk[1] ?? "1");
-      let added = Number(hunk[2] ?? "1");
+      // A hunk with no context before its first change past line 1: git
+      // places it by its trailing context alone, under whatever a line above
+      // (an `#include \` say) starts; format-patch never makes one.
+      const first = lines[index + 1] ?? "";
+      if (
+        Number(hunk[1]) > 1 &&
+        (first.startsWith("+") || first.startsWith("-"))
+      ) {
+        file.headers.push(`no leading context: ${line}`);
+      }
+      let old = Number(hunk[2] ?? "1");
+      let added = Number(hunk[3] ?? "1");
       let run: { before: string[]; lines: string[] } | undefined;
       const shown: string[] = [];
       index += 1;
       while (index < lines.length && (old > 0 || added > 0)) {
-        const body = lines[index] ?? "";
+        // A backslash with only spaces or tabs after it still splices, in
+        // gcc and clang alike (with a warning a pragma can silence).
+        const body = (lines[index] ?? "").replace(/\\[ \t]+$/u, "\\");
         if (body.startsWith("+")) {
           file.added.push(body.slice(1));
           if (run === undefined) {
