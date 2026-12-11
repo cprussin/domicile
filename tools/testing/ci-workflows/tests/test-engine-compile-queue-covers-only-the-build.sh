@@ -140,10 +140,14 @@ echo "main's checks"
 # the snapshot the build took.
 checks_job="$(job checks)"
 has "engine.yml has a checks job" '^  checks:' "$checks_job"
-has "for main's own runs" "if: \\$\\{\\{ !cancelled\\(\\) && needs\\.build\\.result == 'success' && github\\.ref == 'refs/heads/main'" "$checks_job"
+has "for main's own runs, once the engine job packaged it" "if: \\$\\{\\{ !cancelled\\(\\) && needs\\.build\\.result == 'success' && needs\\.engine\\.result == 'success' && github\\.ref == 'refs/heads/main'" "$checks_job"
+has "after the engine job" '^    needs: \[gate, build, engine\]$' "$checks_job"
 has "on the sandbox" '^    runs-on: \[self-hosted, crux-pr\]$' "$checks_job"
 has "in a clone of the build's snapshot" 'domicile-sandbox clone "\$pin" "\$SNAPSHOT"' "$checks_job"
 has "runs test:engine" 'test:engine' "$checks_job"
+has "and checks the packaged release" 'check-the-packaged-release\.sh' "$checks_job"
+has "the trusted engine job checks the package only for a pull request" \
+  "env\\.CRUX_SANDBOX == 'true'" "$(step_running "$engine" 'check-the-packaged-release\.sh')"
 has "the trusted engine job runs them only for a pull request" \
   "if: \\$\\{\\{ env\\.CRUX_SANDBOX == 'true' \\}\\}" "$(step_running "$engine" 'test:engine')"
 has "on GitHub's machines, not crux" 'runs-on: ubuntu-latest' "$release"

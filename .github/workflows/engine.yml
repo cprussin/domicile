@@ -612,8 +612,11 @@ jobs:
 
       # No step of this workflow may set `DOMICILE_GUARD_CONTROL`. See
       # tools/testing/ci-workflows/tests/test-the-workflows-delegate-their-checks.sh.
+      #
+      # A pull request's only: it builds and runs the compositor and a guard,
+      # code no signature covers. Main's runs in the `checks` job.
       - name: The packaged release passes the guard
-        if: ${{ needs.build.outputs.build == 'true' }}
+        if: ${{ needs.build.outputs.build == 'true' && env.CRUX_SANDBOX == 'true' }}
         env:
           TARBALL: ${{ steps.package.outputs.tarball }}
         run: platform/core/engine/scripts/check-the-packaged-release.sh "$CHROMIUM" "$STAGE/$TARBALL"
@@ -662,8 +665,8 @@ jobs:
   # trusted runner. A pull request's run them in its engine job, already on
   # the sandbox, in its own clone.
   checks:
-    needs: [gate, build]
-    if: ${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/main' && contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name) }}
+    needs: [gate, build, engine]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.engine.result == 'success' && github.ref == 'refs/heads/main' && contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name) }}
     runs-on: [self-hosted, crux-pr]
     permissions:
       contents: read
@@ -676,6 +679,7 @@ jobs:
       # The build job's tree; this job's clone is mounted over its path.
       CHROMIUM: ${{ needs.build.outputs.chromium }}
       SNAPSHOT: ${{ needs.build.outputs.snapshot }}
+      TARBALL: ${{ needs.engine.outputs.tarball }}
       CARD_OWNER: engine.yml checks run ${{ github.run_id }} attempt ${{ github.run_attempt }}
     steps:
       - name: The build was snapshotted
@@ -735,6 +739,22 @@ jobs:
         run: |
           nix develop .#full --command bash -c 'bun install --frozen-lockfile &&
             bun run turbo run test:engine --filter=@domicile-desktop/engine --ui=stream'
+
+      # The release the engine job packaged, as the engine job checks a pull
+      # request's: unpacked beside out/Release in this clone, and run with the
+      # compositor this checkout carries.
+      - name: The packaged release
+        if: ${{ needs.build.outputs.build == 'true' }}
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: engine-release
+          path: ${{ env.DOMICILE_JOB_TMP }}/stage
+
+      - name: The packaged release passes the guard
+        if: ${{ needs.build.outputs.build == 'true' }}
+        env:
+          STAGE: ${{ env.DOMICILE_JOB_TMP }}/stage
+        run: platform/core/engine/scripts/check-the-packaged-release.sh "$CHROMIUM" "$STAGE/$TARBALL"
 
       - name: What the guards wrote down
         if: ${{ failure() }}
