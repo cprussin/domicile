@@ -79,6 +79,25 @@ git -C "$CHROMIUM" cat-file -e "$pin^{commit}" 2>/dev/null || {
   exit 1
 }
 
+# Only a commit on Chromium's own main. The pin is not held for a signature
+# (it rolls weekly), and gclient runs the pinned commit's DEPS hooks here,
+# while Gerrit serves anyone's unmerged change by its hash. Checked once per
+# pin: the note is beside the tree, where only this tree's runner writes.
+VERIFIED="$(dirname "$CHROMIUM")/.domicile-pins-on-main"
+if ! grep -qxF "$pin" "$VERIFIED" 2>/dev/null; then
+  if ! git -C "$CHROMIUM" merge-base --is-ancestor "$pin" refs/remotes/origin/main 2>/dev/null; then
+    echo "checking that $pin is on Chromium's main; fetching main"
+    git -C "$CHROMIUM" fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
+  fi
+  git -C "$CHROMIUM" merge-base --is-ancestor "$pin" refs/remotes/origin/main 2>/dev/null || {
+    echo "::error::$pin is not on Chromium's main" >&2
+    echo "It came from platform/core/engine/CHROMIUM_PIN. The engine builds only a commit" >&2
+    echo "upstream merged: an unmerged change's DEPS hooks would run here." >&2
+    exit 1
+  }
+  echo "$pin" >>"$VERIFIED"
+fi
+
 # Remove the previous run's series files as well as this one's, since another
 # branch may have added files this branch lacks. Each run records its file list
 # in a manifest beside the checkout. Files on neither list are left alone.

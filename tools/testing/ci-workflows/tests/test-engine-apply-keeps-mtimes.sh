@@ -72,6 +72,8 @@ write_series() { # b.cc's patched line
 }
 
 run() {
+  # The pin is on Chromium's main, as engine-reset.sh requires.
+  git -C "$TREE" update-ref refs/remotes/origin/main "$PIN"
   "$FAKE/.github/scripts/engine-reset.sh" "$TREE" >/dev/null 2>&1 &&
     "$FAKE/.github/scripts/engine-apply.sh" "$TREE" >/dev/null 2>&1
 }

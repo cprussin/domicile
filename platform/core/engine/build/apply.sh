@@ -54,6 +54,9 @@ if [ -n "$(ls -A "$SERIES/src" 2>/dev/null | grep -v '^\.gitkeep$')" ]; then
     rel="${entry#"$SERIES/src/"}"
     case "/$rel" in
       (*/.*) refused+="  $rel: a name starting with ."$'\n'; continue ;;
+      # Where the build writes, which may not exist yet: a file laid in there
+      # could pass for its output.
+      (/out|/out/*|/out_*) refused+="  $rel: the build's output directory"$'\n'; continue ;;
     esac
     if [ -L "$entry" ] || { [ ! -f "$entry" ] && [ ! -d "$entry" ]; }; then
       refused+="  $rel: not a plain file or directory"$'\n'
@@ -71,7 +74,7 @@ if [ -n "$(ls -A "$SERIES/src" 2>/dev/null | grep -v '^\.gitkeep$')" ]; then
     elif [ -e "$CHROMIUM/$rel" ] || [ -L "$CHROMIUM/$rel" ]; then
       refused+="  $rel: the tree already has it, so change it with a patch"$'\n'
     fi
-  done < <(find "$SERIES/src" -mindepth 1 ! -name .gitkeep -print0)
+  done < <(find "$SERIES/src" -mindepth 1 ! -path "$SERIES/src/.gitkeep" -print0)
   if [ -n "$refused" ]; then
     echo "the series' src/ would replace or shadow what the tree has:" >&2
     printf '%s' "$refused" >&2

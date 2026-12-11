@@ -93,6 +93,16 @@ mkdir -p "$ENGINE/src/components/a.cc"
 echo "x" >"$ENGINE/src/components/a.cc/b.cc"
 refused "a directory where the tree has a file"
 
+setup
+mkdir -p "$ENGINE/src/out/Official"
+echo "x" >"$ENGINE/src/out/Official/tool"
+refused "a file in the build's output directory, before the build made it"
+
+setup
+mkdir -p "$ENGINE/src/a"
+ln -s /tmp "$ENGINE/src/a/.gitkeep"
+refused "a .gitkeep below the top that is a link"
+
 if [ "$FAILED" -gt 0 ]; then
   echo "$FAILED failed"
   exit 1

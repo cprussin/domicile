@@ -78,9 +78,12 @@ runners that run as `domicile-sandbox`, a user that can write nothing under
   `docs-media.yml` run on `crux-pr` too.
 - What the trusted runners still run from this package is in `build/` (the
   patch series' `apply.sh`, and `update-engine-release.sh`, which the release
-  jobs run with the builds token). The security gate holds `build/`, and not
-  `scripts/` or `tests/`, which only the sandbox runs: a script a trusted job
-  runs belongs in `build/`.
+  jobs run with the builds token). The security gate holds `build/`, and
+  `node/`, `deps/` and `crates/`, which name code the trusted build fetches and
+  compiles unread, but not `scripts/` or `tests/`, which only the sandbox runs:
+  a script a trusted job runs belongs in `build/`. `apply.sh` lays in only new
+  files from `src/`, and `engine-reset.sh` builds only a pin on Chromium's
+  main.
 - The sandbox reads main's compiler cache and never writes it.
 - The compile slot and the render node lock are `flock` on root-made files in
   `/build/locks`, shared by both users. Each user keeps its notes (who holds a

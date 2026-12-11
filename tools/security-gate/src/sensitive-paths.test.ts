@@ -76,6 +76,10 @@ describe("sensitivePathFindings", () => {
       sensitivePathFindings([
         { path: "platform/core/engine/build/apply.sh" },
         { path: "platform/core/engine/build/update-engine-release.sh" },
+        { path: "platform/core/engine/node/NODE_PIN" },
+        { path: "platform/core/engine/node/patches/v8/0001-x.patch" },
+        { path: "platform/core/engine/deps/webrtc/PATH" },
+        { path: "platform/core/engine/crates/CRATES" },
         { path: "platform/core/engine/tests/guard-webview-find.py" },
         { path: "platform/core/engine/scripts/guard-client-window.sh" },
         { path: "platform/core/engine/scripts/run-checks.sh" },
@@ -92,6 +96,10 @@ describe("sensitivePathFindings", () => {
     ).toEqual([
       "platform/core/engine/build/apply.sh",
       "platform/core/engine/build/update-engine-release.sh",
+      "platform/core/engine/node/NODE_PIN",
+      "platform/core/engine/node/patches/v8/0001-x.patch",
+      "platform/core/engine/deps/webrtc/PATH",
+      "platform/core/engine/crates/CRATES",
       "test/runner/src/report.sh",
       "tools/testing/runner/src/report.sh",
       "platform/core/engine/turbo.json",
