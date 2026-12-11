@@ -88,7 +88,8 @@ every page and keep one state (one Bitwarden login).
   so existing sign-ins stay.
 - **Other profiles** live in `domicile-<id>` in the user data directory,
   since `ProfileManager` loads only its direct children. Each is loaded when
-  the config names it.
+  the config names it, except a private one, loaded with its first page: a
+  loaded profile holds several MiB.
 - **A private profile** is the primary off-the-record profile of a hidden
   regular profile `<id>`. Chrome gives an off-the-record profile its parent's
   extensions, so the hidden profile holds the private profile's extension
