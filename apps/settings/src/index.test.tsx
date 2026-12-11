@@ -41,4 +41,33 @@ describe(main, () => {
     );
     root.remove();
   });
+
+  it("follows the desktop's accent, contrast and motion from the Settings portal", async () => {
+    const calls: unknown[] = [];
+    const host: DomicileAppHost = {
+      addEventListener: () => {
+        /* the host never answers */
+      },
+      callSystem: (_id, request) => {
+        calls.push(JSON.parse(request));
+      },
+      removeEventListener: () => {
+        /* nothing listens */
+      },
+    };
+    const root = document.createElement("div");
+    document.body.append(root);
+    await act(async () => {
+      await main(root, appDesktop(host));
+    });
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        call: "dbus_match",
+        interface: "org.freedesktop.impl.portal.Settings",
+        member: "SettingChanged",
+        sender: "org.freedesktop.impl.portal.desktop.domicile",
+      }),
+    );
+    root.remove();
+  });
 });

@@ -274,6 +274,10 @@
       "types": "./dist/portal.d.ts",
       "default": "./dist/portal.js"
     },
+    "./portal-appearance": {
+      "types": "./dist/portal-appearance.d.ts",
+      "default": "./dist/portal-appearance.js"
+    },
     "./shell": {
       "types": "./dist/shell.d.ts",
       "default": "./dist/shell.js"
