@@ -137,11 +137,15 @@ const run = async (
     stderr: "pipe",
     stdout: "pipe",
   });
-  return {
+  const ran = {
     code: await child.exited,
     stderr: await new Response(child.stderr).text(),
     stdout: await new Response(child.stdout).text(),
   };
+  // No use the host's policy doesn't grant: refused once the sandbox
+  // refuses, so a report here is a host that would break.
+  expect(ran.stderr).not.toContain("domicile-sandbox:");
+  return ran;
 };
 
 let engine: FakeEngine | undefined;
