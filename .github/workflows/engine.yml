@@ -177,6 +177,8 @@ jobs:
       build: ${{ steps.release.outputs.build }}
       write: ${{ steps.release.outputs.write }}
       tag: ${{ steps.release.outputs.tag }}
+      # Main's own build, snapshotted for the `checks` job's clone.
+      snapshot: ${{ steps.snapshot.outputs.name }}
     # A per-run group (no queue) only when the plan said this run compiles
     # nothing; pull requests' own queue on the sandbox, so main's builds never
     # wait in line behind them; the warm queue only when it said warm. A failed plan queues as
@@ -436,13 +438,17 @@ jobs:
       # What the sandbox's clones start from: this tree, as main just built
       # it. Taken by the helper as root, since neither CI user can snapshot.
       # Trusted runs only; the helper refuses a sandbox runner anyway.
-      - name: Let pull requests start from this build
+      #
+      # Main's own checks run in a clone of exactly this snapshot (the
+      # `checks` job), so without it main's engine is not checked.
+      - name: Snapshot this build for the checks and for pull requests
+        id: snapshot
         if: ${{ env.CRUX_SANDBOX != 'true' }}
-        # Only pull requests need it, so a failure shows on the step without
-        # holding back main's engine; their clones start from an older build.
-        continue-on-error: true
         # The helper names a tree by its slot, tree-N; $CHROMIUM is its src.
-        run: domicile-sandbox snapshot "$(basename "$(dirname "$CHROMIUM")")"
+        run: |
+          set -euo pipefail
+          name="$(domicile-sandbox snapshot "$(basename "$(dirname "$CHROMIUM")")")"
+          echo "name=$name" >>"$GITHUB_OUTPUT"
 
       - name: Drop this job's temp directory
         # `env.DOMICILE_JOB_TMP != ''` because a job that failed before
@@ -478,6 +484,11 @@ jobs:
       contents: read
     outputs:
       tarball: ${{ steps.package.outputs.tarball }}
+      # What the release job publishes is checked against these, which only
+      # this job can set: main's `checks` job runs code no signature covers
+      # on the sandbox, and could overwrite the `engine-release` artifact.
+      sha256: ${{ steps.hash.outputs.sha256 }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
 
     # Most of this is the latency guard's wait for a quiet machine, which can
     # be another run's cold build.
@@ -563,7 +574,12 @@ jobs:
       # measurement. See .github/scripts/engine-render-node-lock.sh.
       #
       # Strict, because on `crux` no check has a reason to skip.
+      #
+      # A pull request's only: main's run in the `checks` job, on the
+      # sandbox, since they are code no signature covers and this runner runs
+      # as the person beside the trees main releases from.
       - name: The engine's checks
+        if: ${{ env.CRUX_SANDBOX == 'true' }}
         env:
           # The tree the pool picked for this run.
           DOMICILE_CHROMIUM: ${{ env.CHROMIUM }}
@@ -601,8 +617,11 @@ jobs:
 
       # No step of this workflow may set `DOMICILE_GUARD_CONTROL`. See
       # tools/testing/ci-workflows/tests/test-the-workflows-delegate-their-checks.sh.
+      #
+      # A pull request's only: it builds and runs the compositor and a guard,
+      # code no signature covers. Main's runs in the `checks` job.
       - name: The packaged release passes the guard
-        if: ${{ needs.build.outputs.build == 'true' }}
+        if: ${{ needs.build.outputs.build == 'true' && env.CRUX_SANDBOX == 'true' }}
         env:
           TARBALL: ${{ steps.package.outputs.tarball }}
         run: platform/core/engine/scripts/check-the-packaged-release.sh "$CHROMIUM" "$STAGE/$TARBALL"
@@ -610,7 +629,17 @@ jobs:
       # Handed to the release job below, which publishes it from GitHub's
       # machines: no secret reaches crux, where every pull request's code
       # runs. See platform/core/engine/docs/BUILD-MACHINE.md#secrets-stay-off-crux.
+      - name: The release's hash
+        id: hash
+        if: ${{ needs.build.outputs.build == 'true' }}
+        env:
+          TARBALL: ${{ steps.package.outputs.tarball }}
+        run: |
+          sum="$(sha256sum "$STAGE/$TARBALL")"
+          echo "sha256=${sum%% *}" >>"$GITHUB_OUTPUT"
+
       - name: Hand the release to the release job
+        id: upload
         if: ${{ needs.build.outputs.build == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -645,13 +674,120 @@ jobs:
         if: ${{ always() && env.CHROMIUM != '' && env.CRUX_SANDBOX != 'true' }}
         run: .github/scripts/engine-tree-lock.sh drop "$CHROMIUM" "$LOCK_OWNER"
 
+  # Main's checks, on the sandbox: the engine package's `test:engine` against
+  # main's own build, in a clone of the snapshot the build job took of it. The
+  # guards are code no signature covers, so they never run as the person on a
+  # trusted runner. A pull request's run them in its engine job, already on
+  # the sandbox, in its own clone.
+  checks:
+    needs: [gate, build, engine]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.engine.result == 'success' && github.ref == 'refs/heads/main' && contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name) }}
+    runs-on: [self-hosted, crux-pr]
+    permissions:
+      contents: read
+    # As the engine job: most of it is the latency guard's wait for a quiet
+    # machine.
+    timeout-minutes: 720
+    env:
+      # This job is the sandbox's, though the run is main's.
+      CRUX_SANDBOX: "true"
+      # The build job's tree; this job's clone is mounted over its path.
+      CHROMIUM: ${{ needs.build.outputs.chromium }}
+      SNAPSHOT: ${{ needs.build.outputs.snapshot }}
+      TARBALL: ${{ needs.engine.outputs.tarball }}
+      CARD_OWNER: engine.yml checks run ${{ github.run_id }} attempt ${{ github.run_attempt }}
+    steps:
+      - name: The build was snapshotted
+        run: |
+          if [ -z "$SNAPSHOT" ]; then
+            echo "::error::the build job took no snapshot of main's build, so there is nothing to check" >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Public repository: nothing on crux needs git's credentials.
+          persist-credentials: false
+
+      # A sandbox runner's /tmp is its own and emptied each start, but a
+      # second job of the same start would read the first one's.
+      - name: Forget the last run's logs
+        run: |
+          rm -f /tmp/domicile-*.log
+          rm -rf /tmp/domicile-control-budgets
+
+      - name: A temp directory for this job
+        run: |
+          set -euo pipefail
+          dir="$(.github/scripts/engine-job-tmp.sh make)"
+          echo "TMPDIR=$dir" >>"$GITHUB_ENV"
+          echo "DOMICILE_JOB_TMP=$dir" >>"$GITHUB_ENV"
+          echo "UNDER_WAYLAND_RUNTIME_DIR=$dir/wl" >>"$GITHUB_ENV"
+
+      # This run's own clone of the snapshot the build job took, mounted over
+      # the tree's path inside this runner alone. Checked as the engine job
+      # checks a pull request's: the same path, and out/Release as built.
+      - name: A clone of main's build
+        run: |
+          set -euo pipefail
+          pin="$(grep -v '^#' platform/core/engine/CHROMIUM_PIN | tr -d '[:space:]')"
+          tree="$(domicile-sandbox clone "$pin" "$SNAPSHOT")/src"
+          if [ "$tree" != "$CHROMIUM" ]; then
+            echo "::error::the build job built in $CHROMIUM, but this job's clone is over $tree" >&2
+            exit 1
+          fi
+          GITHUB_OUTPUT=/dev/stdout .github/scripts/engine-compile-slot.sh warm "$CHROMIUM" | grep -qx 'warm=true' || {
+            echo "::error::out/Release in this clone is not what the build job built" >&2
+            exit 1
+          }
+
+      # The engine job's step, for main. See there.
+      - name: The engine's checks
+        env:
+          DOMICILE_CHROMIUM: ${{ env.CHROMIUM }}
+          DOMICILE_ENGINE_OUT: ${{ env.OUT_RELEASE }}
+          # A sandbox runner's /tmp is emptied each job, so it builds cold.
+          DOMICILE_CARGO_TARGET: /tmp/cargo-target
+          DOMICILE_CHECK_STRICT: "1"
+          DOMICILE_RENDER_NODE_QUIET_WAIT: 36000
+          DOMICILE_CHECK_LOG_DIR: /tmp
+        run: |
+          nix develop .#full --command bash -c 'bun install --frozen-lockfile &&
+            bun run turbo run test:engine --filter=@domicile-desktop/engine --ui=stream'
+
+      # The release the engine job packaged, as the engine job checks a pull
+      # request's: unpacked beside out/Release in this clone, and run with the
+      # compositor this checkout carries.
+      - name: The packaged release
+        if: ${{ needs.build.outputs.build == 'true' }}
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          artifact-ids: ${{ needs.engine.outputs.artifact }}
+          path: ${{ env.DOMICILE_JOB_TMP }}/stage
+
+      - name: The packaged release passes the guard
+        if: ${{ needs.build.outputs.build == 'true' }}
+        env:
+          STAGE: ${{ env.DOMICILE_JOB_TMP }}/stage
+        run: platform/core/engine/scripts/check-the-packaged-release.sh "$CHROMIUM" "$STAGE/$TARBALL"
+
+      - name: What the guards wrote down
+        if: ${{ failure() }}
+        run: .github/scripts/engine-diagnostics.sh
+
+      - name: Drop this job's temp directory
+        if: ${{ always() && env.DOMICILE_JOB_TMP != '' }}
+        run: .github/scripts/engine-job-tmp.sh drop "$DOMICILE_JOB_TMP"
+
   # Publishes what the engine job built and checked, writes it back onto the
   # branch and records the proof, on GitHub's machines. It never runs on crux,
   # so the builds token and a token that writes never meet code a pull
   # request brought there. See platform/core/engine/docs/BUILD-MACHINE.md#secrets-stay-off-crux.
   release:
-    needs: [gate, build, engine]
-    if: ${{ !cancelled() && needs.engine.result == 'success' }}
+    needs: [gate, build, engine, checks]
+    # `checks` runs for main only; a pull request's checks are the engine
+    # job's.
+    if: ${{ !cancelled() && needs.engine.result == 'success' && (needs.checks.result == 'success' || needs.checks.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -664,10 +800,27 @@ jobs:
 
       - name: The release the engine job built
         if: ${{ needs.build.outputs.build == 'true' }}
+        # By id: an artifact uploaded again under the same name has another.
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: engine-release
+          artifact-ids: ${{ needs.engine.outputs.artifact }}
           path: ${{ runner.temp }}/stage
+
+      # And by hash: the engine job's outputs are its own, whatever ran after
+      # it uploaded the release.
+      - name: The release is the one the engine job built
+        if: ${{ needs.build.outputs.build == 'true' }}
+        env:
+          STAGE: ${{ runner.temp }}/stage
+          TARBALL: ${{ needs.engine.outputs.tarball }}
+          SHA256: ${{ needs.engine.outputs.sha256 }}
+        run: |
+          sum="$(sha256sum "$STAGE/$TARBALL")"
+          if [ -z "$SHA256" ] || [ "${sum%% *}" != "$SHA256" ]; then
+            echo "::error::$TARBALL is not the release the engine job built (expected '$SHA256', got '${sum%% *}')" >&2
+            exit 1
+          fi
+          echo "$SHA256  $TARBALL" >"$STAGE/$TARBALL.sha256"
 
       - name: Publish the release
         if: ${{ needs.build.outputs.build == 'true' }}

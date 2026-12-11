@@ -54,7 +54,7 @@ const DATA_ENV = new Set(
   DOMICILE_TREE_STILL_WANTED DOMICILE_WRITEBACK_OUT DOMICILE_WRITEBACK_TOKEN
   FILTER FLY_API_TOKEN GH_TOKEN GITHUB_TOKEN HEAD HEAD_REF HEAD_SHA JOBS KEEP
   KEY LOCK_OWNER MAIN MEDIA NIX_CACHE_SIGNING_KEY NUMBER OWNER PR PULL_REQUESTS R2_ACCESS_KEY_ID
-  R2_ACCOUNT_ID R2_SECRET_ACCESS_KEY RAN RESULT RUN RUNS SAME_REPO SCENES SHA
+  R2_ACCOUNT_ID R2_SECRET_ACCESS_KEY RAN RESULT RUN RUNS SAME_REPO SCENES SHA SHA256 SNAPSHOT
   STAGE STATE STEP_ASIDE TARBALL TARGET TIMES UNDER_WAYLAND_RUNTIME_DIR VERDICT VERDICTS`.split(
     /\s+/,
   ),
@@ -73,6 +73,7 @@ const DATA_INPUTS = new Set([
   "actions/checkout token",
   "actions/create-github-app-token client-id",
   "actions/create-github-app-token private-key",
+  "actions/download-artifact artifact-ids",
   "actions/download-artifact github-token",
   "actions/download-artifact path",
   "actions/download-artifact run-id",

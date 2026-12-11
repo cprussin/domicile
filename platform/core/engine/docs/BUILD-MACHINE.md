@@ -66,6 +66,11 @@ runners that run as `domicile-sandbox`, a user that can write nothing under
   that runner alone. Later pushes build on the same clone.
 - A trusted main build calls `domicile-sandbox snapshot <tree>` once it has
   built, so clones start from main.
+- Main's checks run on the sandbox too: `engine.yml`'s `checks` job clones the
+  snapshot main's build just took and runs `test:engine` there, and
+  `pinned-engine.yml` and `engine-check-repeat.yml` run on `crux-pr` for every
+  ref. The guards are code no signature covers, so the trusted runners only
+  build, package and check the packaged release.
 - The sandbox reads main's compiler cache and never writes it.
 - The compile slot and the render node lock are `flock` on root-made files in
   `/build/locks`, shared by both users. Each user keeps its notes (who holds a
