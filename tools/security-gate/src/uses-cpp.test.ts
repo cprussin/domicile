@@ -183,6 +183,10 @@ describe("cppUses on assembly a C-family file carries", () => {
       "  ldr x0, [sp]",
       "  pushq $0x68732f\n  call system",
       "  int $0x80",
+      "f:\n.dc.b 0xde, 0xad\n.uleb128 0x4142",
+      "  .sleb128 -1",
+      "#define X .dc.l 0x11223344",
+      "  .single 1.5",
       '#define R\nconst char* s = R"(";\n#include "net/x.h"\n// )";',
     ]) {
       expect(shown(cppUses("asm_base.h", text)).join()).toContain("native");
@@ -203,6 +207,8 @@ describe("cppUses on assembly a C-family file carries", () => {
             "call x = r8;",
             'auto r = R"(#define R)";',
             "syscall(SYS_getpid);",
+            "S s{ .x{1}, .value = 2 };",
+            "auto q = o.single() + o\n  .value;",
           ].join("\n"),
         ),
       ),

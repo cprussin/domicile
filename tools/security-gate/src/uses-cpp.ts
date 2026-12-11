@@ -110,9 +110,13 @@ const ATTRIBUTE_START = /\b__attribute__\b|\b__declspec\b|\[\[/gu;
 const ENVIRON = /^(?:\w+_)?_{0,2}environ$/u;
 
 /** Line patterns for what the grammar can't read. */
-/** What only an assembler reads: see `cppUses`. */
+/**
+ * What only an assembler reads: an assembler guard, any directive (`.byte`,
+ * `.dc.b`, `.uleb128`: a `.name` with an operand after it, or alone on its
+ * line, not a member's name) and NASM's `%` directives. See `cppUses`.
+ */
 const ASSEMBLY =
-  /\b__(?:ASSEMBLER|ASSEMBLY|ASM)__\b|(?<![\w)\]>.])\.(?:byte|[248]byte|short|hword|word|long|int|quad|octa|ascii|asciz|string|incbin|section|pushsection|popsection|previous|text|data|bss|rodata|globl|global|weak|type|size|align|balign|p2align|org|fill|skip|space|zero|equ|equiv|set|macro|endm|rept|irp|insn|inst|init_array|fini_array|cfi_\w+)\b(?=[ \t]+[^\s=(),;.[\]<>+\-*/&|?:!%^~]|[ \t]*(?:\\?$))|^[ \t]*%[ \t]*(?:macro|imacro|include|define|xdefine|idefine|assign|rep|use|pathsearch)\b/gmu;
+  /\b__(?:ASSEMBLER|ASSEMBLY|ASM)__\b|(?<![\w)\]>.])\.[A-Za-z_][\w.$]*\b(?=[ \t]+(?:[^\s=(),;.[\]{}<>+\-*/&|?:!%^~]|[-+~][\w(])|[ \t]*(?:\\?$))|^[ \t]*%[ \t]*(?:macro|imacro|include|define|xdefine|idefine|assign|rep|use|pathsearch)\b/gmu;
 
 /**
  * An assembly instruction, which needs no directive: an AT&T register or
