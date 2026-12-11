@@ -900,7 +900,11 @@ describe("TitleBar", () => {
   it("keeps a middle press from the window around it", () => {
     const onReach = mock(() => undefined);
     const { container } = render(
-      <div onPointerDown={onReach}>
+      <div
+        onPointerDown={() => {
+          onReach();
+        }}
+      >
         <TitleBar {...barProps} strip={MIDDLE_TAB} />
       </div>,
     );
