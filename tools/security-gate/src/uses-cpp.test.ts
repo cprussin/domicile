@@ -205,6 +205,20 @@ describe("cppUses on assembly a C-family file carries", () => {
     // C++ alone keeps its digit separators; C reads a character literal.
     expect(shown(cppUses("a.c", "int n = 1'000;"))).toEqual(["native 1'000;"]);
     expect(shown(cppUses("a.cc", "int n = 1'000;"))).toEqual([]);
+    // Nor a raw string, even in a macro's discarded argument, a number after
+    // a member's dot, or a header only C++ should read.
+    const ign = "#define IGN(x)\nint g(void) {\n";
+    for (const [name, text] of [
+      ["a.c", `${ign}  IGN(R"(") return 1; IGN(")")\n}`],
+      ["a.h", `${ign}  IGN(R"(") return 1; IGN(")")\n}`],
+      ["a.c", `${ign}  IGN(x.1'0 /*') return 1; //*/)\n}`],
+      ["a.c", '#include "probe_impl.hh"'],
+      ["a.h", "#  include <x/y.hpp>"],
+    ] as const) {
+      expect(shown(cppUses(name, text)).join()).toContain("native");
+    }
+    expect(shown(cppUses("a.cc", 'auto s = R"(x)";'))).toEqual([]);
+    expect(shown(cppUses("a.h", "// See 0183's note.\nint x;"))).toEqual([]);
     expect(
       shown(
         cppUses(

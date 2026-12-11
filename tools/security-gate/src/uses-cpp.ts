@@ -155,14 +155,20 @@ const RAW_PREFIX_MACRO =
   /^[ \t]*#[ \t]*(?:define|undef)[ \t]+(?:u8|u|U|L)?R\b/gmu;
 
 /**
- * A C++14 digit separator (`1'000`), in a file C may compile: a `.c` source,
- * or a header or include file one can include. C before C23 reads the `'` as
- * a character literal's start, so what C++ reads as a comment after it is
- * code to C. Names only C++ compiles keep them.
+ * What C lexes otherwise than C++, in a file C may compile: a `.c` source,
+ * or a header or include file one can include. C before C23 reads a digit
+ * separator's `'` (`1'000`) as a character literal's start, and a raw
+ * string's prefix (`R"(`) as a name before a plain string, so what C++ reads
+ * as a comment or a string can be code to C, even inside a macro's discarded
+ * argument. Names only C++ compiles keep them; such a file can't be
+ * included from one C may compile (`C_INCLUDES_CPP`).
  */
-const DIGIT_SEPARATOR = /(?<![\w.])\.?\d[\w.]*'(?=\w)/gu;
+const C_LEXES_OTHERWISE = /(?<!\w)\.?\d[\w.]*'(?=\w)|(?<!\w)(?:u8|u|U|L)?R"/gu;
 const CPP_ONLY =
   /\.(?:cc|cp|cpp|cxx|c\+\+|hh|hp|hpp|hxx|h\+\+|ipp|tcc|mm|ii|mii)$/iu;
+/** An include, in a file C may compile, of a file only C++ should. */
+const C_INCLUDES_CPP =
+  /^[ \t]*(?:#|%:|\?\?=)[ \t]*(?:include|include_next|import)[ \t]*["<][^">]*\.(?:cc|cp|cpp|cxx|c\+\+|hh|hp|hpp|hxx|h\+\+|ipp|tcc|mm|ii|mii)[">]/gimu;
 
 const FALLBACK: readonly LinePattern[] = [
   {
@@ -524,7 +530,6 @@ export const cppUses = (path: string, text: string): Use[] => {
     ...spliced.matchAll(ASSEMBLY),
     ...spliced.matchAll(INSTRUCTION),
     ...spliced.matchAll(RAW_PREFIX_MACRO),
-    ...(CPP_ONLY.test(path) ? [] : spliced.matchAll(DIGIT_SEPARATOR)),
   ]) {
     const at = joined[match.index] ?? 0;
     const end = text.indexOf("\n", at);
@@ -533,6 +538,29 @@ export const cppUses = (path: string, text: string): Use[] => {
       entry: collapsed(text.slice(at, end === -1 ? undefined : end)),
       key: "native",
     });
+  }
+  // What C lexes otherwise than C++, where C++ reads code: a digit
+  // separator, a raw string (as the grammar finds it, or by its prefix in
+  // code), and an include of a file only C++ should read. Within a comment
+  // or a plain string the two agree.
+  if (!CPP_ONLY.test(path)) {
+    const found = [
+      ...[...spliced.matchAll(C_LEXES_OTHERWISE)].map(
+        (match) => joined[match.index] ?? 0,
+      ),
+      ...[...text.matchAll(C_INCLUDES_CPP)].map((match) => match.index),
+      ...descendants(root, () => false)
+        .filter((node) => node.type === "raw_string_literal")
+        .map((node) => node.startIndex),
+    ];
+    for (const at of found) {
+      const end = text.indexOf("\n", at);
+      uses.push({
+        at,
+        entry: collapsed(text.slice(at, end === -1 ? undefined : end)),
+        key: "native",
+      });
+    }
   }
   // Base's `Environment::Create()` and `GetXDGDirectory(env, "ANY", …)` read
   // any variable, named at run time; so does an `Environment` under another
