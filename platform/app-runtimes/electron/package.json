@@ -190,6 +190,12 @@
         },
         "why": "host-hand-offs.ts hands a copy of Node's module loader, with registerHooks added, to registerModuleHooks (module-hooks.ts), which serves it as domicile:node-module to the app files that import node:module, as Electron's main and utility processes give an app node:module."
       },
+      "(Module as unknown as Resolver)._resolveFilename = next": {
+        "files": {
+          "src/host-hand-offs.ts": 1
+        },
+        "why": "host-hand-offs.ts's nodeResolver sets Node's module loader's _resolveFilename to the resolver an app's module.registerHooks builds (module-hooks.ts), and back on deregister, as Node's registerHooks does for require. It writes only that one member."
+      },
       "default: fs": {
         "files": {
           "src/host-hand-offs.ts": 1
@@ -204,9 +210,9 @@
       },
       "Module as unknown": {
         "files": {
-          "src/host-hand-offs.ts": 1
+          "src/host-hand-offs.ts": 2
         },
-        "why": "host-hand-offs.ts hands Node's module loader to createRegisterHooks (module-hooks.ts), so an app's require('electron') and its other imports resolve to this runtime, in the main process (main.ts) and in a utility process (utility-process-child.ts)."
+        "why": "host-hand-offs.ts hands Node's module loader to createRegisterHooks (module-hooks.ts), so an app's require('electron') and its other imports resolve to this runtime, in the main process (main.ts) and in a utility process (utility-process-child.ts); and its nodeResolver reads and swaps that loader's _resolveFilename for an app's registerHooks."
       },
       "Object.assign(process, { parentPort, type: \"utility\" })": {
         "files": {
@@ -219,6 +225,12 @@
           "src/host-hand-offs.ts": 1
         },
         "why": "host-hand-offs.ts adds Electron's main-process members (electron/process.ts: type, resourcesPath and the like) to the app's main process, as Electron's own main process has them; main.ts calls it. It writes plain values onto process and loads nothing."
+      },
+      "return (Module as unknown as Resolver)._resolveFilename;": {
+        "files": {
+          "src/host-hand-offs.ts": 1
+        },
+        "why": "host-hand-offs.ts's nodeResolver reads Node's module loader's current _resolveFilename, so module-hooks.ts can call it as the hook's next resolver and restore it on deregister."
       }
     },
     "layer": "platform",
@@ -285,9 +297,9 @@
       },
       "Module as unknown": {
         "files": {
-          "src/host-hand-offs.ts": 1
+          "src/host-hand-offs.ts": 2
         },
-        "why": "host-hand-offs.ts hands Node's module loader to createRegisterHooks (module-hooks.ts), so an app's require('electron') and its other imports resolve to this runtime, in the main process (main.ts) and in a utility process (utility-process-child.ts)."
+        "why": "host-hand-offs.ts hands Node's module loader to createRegisterHooks (module-hooks.ts), so an app's require('electron') and its other imports resolve to this runtime, in the main process (main.ts) and in a utility process (utility-process-child.ts); and its nodeResolver reads and swaps that loader's _resolveFilename for an app's registerHooks."
       },
       "setup: (build) => { // `default` for `import electron from \"electron\"`, which Electron's // CommonJS module answers with the whole module. const exports = { ...electron, default: electron }; for (const name of [\"electron\", \"electron/main\"]) { build.module(name, () => ({ exports, loader: \"object\" })); } }": {
         "files": {
@@ -350,7 +362,7 @@
         "src/electron/web-request.ts": 2,
         "src/electron/web-socket.ts": 2,
         "src/engine.ts": 1,
-        "src/host-hand-offs.ts": 1,
+        "src/host-hand-offs.ts": 2,
         "src/main.ts": 3,
         "src/module-hooks.ts": 1,
         "src/png.ts": 1,
@@ -359,6 +371,12 @@
       "why": "src/electron/net.ts, session.ts, web-socket.ts and protocol.ts, and src/main.ts handing them WebSocket, are Electron's net, session.fetch and WebSocket APIs, which an app calls to reach its own servers (net.ts also resolves a host name with node:dns for net.resolveHost); protocol.ts also serves a file an app's handler names, which Bun.file fetches when it is an s3:// URL. src/engine.ts and src/wayland-bell.ts connect to local Unix sockets: the engine's and the compositor's. scripts/electron-surface.ts is a maintenance script that reads Electron's release list from npm. The rest are writes the reader counts because it can't pin their key or source, and none is to an element (the main process has no DOM): complete.ts defines stubs on Electron's modules and prototypes by name; asar-fixture.ts, schemes.ts, net.ts, web-request.ts and electron-surface.ts fill plain maps of files, schemes, headers and API members; png.ts and native-image.ts write pixels into typed arrays; browser-window.ts and touch-bar.ts copy options onto their own instance; and main.ts adds Electron's process members to process and hands engine.browser (the engine's version details) to electronUserAgent. menu.ts calls the action for a menu item's role, looked up by the role's name in the runtime's own table of role handlers (dependencies.roles), which the reader can't pin. complete.ts's proxies also forward each member an app reads to the real module or object (Reflect.get(target, key)), by whatever name the app asked for. module-hooks.ts calls Node's previous _resolveFilename on the module resolver it was taken from, with the hook's own arguments. web-socket.ts calls the socket's own on* handler for an event, with the socket as this and the event as its only argument."
     },
     "patchesShared": {
+      "(Module as unknown as Resolver)._resolveFilename = next": {
+        "files": {
+          "src/host-hand-offs.ts": 1
+        },
+        "why": "An app's module.registerHooks resolve hook replaces Node's module loader's _resolveFilename, which every package's require shares, as on Node; deregister puts the previous one back. The write is here, in the hand-off file, and nowhere else."
+      },
       "made.prototype": {
         "files": {
           "src/main.ts": 1

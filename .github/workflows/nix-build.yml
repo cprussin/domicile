@@ -33,7 +33,7 @@ jobs:
     # Includes the VM tests in packages' `tests/vm/`.
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The runner's /dev/kvm is root's. Opened before nix is installed, so
       # nix sees the `kvm` feature the VM test asks for.
@@ -46,7 +46,7 @@ jobs:
 
       # `accept-flake-config` substitutes from Domicile's cache in flake.nix
       # what `stable` already built.
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
@@ -64,7 +64,7 @@ jobs:
       # The assertions are packages' `test:nix`, so they can also be run
       # from a checkout. Bun is here only to run turbo; a nix build has its own
       # node_modules.
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         # Not from the Actions cache: any job on main can write it, and this
         # run calls nix-cache.yml, which signs and uploads.
         with:

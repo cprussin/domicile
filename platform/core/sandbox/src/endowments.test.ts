@@ -75,6 +75,7 @@ const hostWith = (globals: Record<string, unknown>) => ({
     {},
   fromEngine: (value: unknown) => value,
   globals,
+  ownFile: () => false,
   path: "/bin:/usr/bin",
   reads: <T>(fn: T) => fn,
   rejected: (value: unknown) => value,
@@ -385,7 +386,7 @@ describe("Endowments#builtin", () => {
   });
 
   it("leaves a module whole whose kind the compartment is granted", () => {
-    const { allows, check } = recorder((use) => use.kind === "eval");
+    const { allows, check } = recorder((use) => use.kind === "loadsCode");
     const real = { createRequire: () => "native" };
     expect(
       new Endowments(check, allows, hostWith({})).builtin(
