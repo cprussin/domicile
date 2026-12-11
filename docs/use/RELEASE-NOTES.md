@@ -71,6 +71,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - When memory runs low, pages you can't see, like background tabs and windows on other workspaces, unload as in Chrome, and load again where you left off when you switch to them.
 - Ctrl+L and Alt+D put the keyboard in a browser window's address field with its text selected, as in Chrome, and Escape gives it back to the page. [Keys](KEYS.md#in-a-browser-window)
 - `domicile open domicile://settings/privacy` opens Settings on its Privacy page, and `domicile open domicile://history` opens History. [The CLI](../CLI.md)
+- The bar, launcher, lock screen, notifications, clipboard history, page dialogs and browser draw every color from the desktop's theme colors, so a theme can change them. A few shades shift slightly: some hover and selected fills, the launcher's list and preview backgrounds, and the lock screen's glass pane, which is lighter in the light theme.
 
 ### Fixes
 
