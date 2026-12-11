@@ -153,6 +153,13 @@ describe("patchCodeFindings", () => {
         `${head}@@ -2,4 +2,5 @@\n   \\\n   \\\n   \\\n+"net/base/net_errors.h" // \\\n "base/logging.h"\n`,
       ).length,
     ).toBe(1);
+    // A block comment carries a directive on into the run too.
+    expect(
+      held(
+        "",
+        `${head}@@ -2,2 +2,3 @@\n int x;\n #include /* a\n+*/ "net/base/net_errors.h"\n b\n`,
+      ).length,
+    ).toBe(1);
     // A script's run below context could be inside a template it opens.
     const ts = "chrome/browser/resources/settings/x.ts";
     expect(

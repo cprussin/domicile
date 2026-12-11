@@ -526,11 +526,20 @@ const runUses = (
   // or one a context line's splice joins on to: a string or directive that
   // spliced chain of context starts goes on into the run, so the chain is
   // read with the run too, from every state.
-  const chainFrom =
-    run.before.findLastIndex((line) => !line.endsWith("\\")) + 1;
+  // The chain runs back to the last shown line that ends in plain code:
+  // through splices, and through block comments, which continue a
+  // directive too (the compiler reads a comment as a space).
+  let chainFrom = 0;
+  let state: Lexed = { in: "code" };
+  run.before.forEach((line, index) => {
+    state = lexedTo(`${line}\n`, state);
+    if (state.in === "code" && !line.endsWith("\\")) {
+      chainFrom = index + 1;
+    }
+  });
   const chain = run.before.slice(chainFrom);
-  // Every line the hunk shows above the run splices into the next: what
-  // starts that directive or literal is out of view.
+  // Every line the hunk shows above the run carries on into the next: what
+  // starts that directive, comment or literal is out of view.
   const unseen =
     run.before.length > 0 && chainFrom === 0
       ? [`native: spliced onto lines above its hunk: ${run.lines.join("\n")}`]
