@@ -1282,8 +1282,8 @@ const stageActionsOf = (
   onBarPress: (id: string) => {
     act(WindowAction.WindowBarPressed(id));
   },
-  onClose: (id: string) => {
-    act(WindowAction.WindowClosed(id));
+  onClose: (...closed: Parameters<typeof WindowAction.WindowClosed>) => {
+    act(WindowAction.WindowClosed(...closed));
   },
   onDescription: (window: string, description: string) => {
     act(WindowAction.BrowserDescribed(window, description));
@@ -1321,8 +1321,8 @@ const stageActionsOf = (
   onGrab: (id: string) => {
     act(WindowAction.WindowGrabbed(id));
   },
-  onGroupClose: (group: NodeRef) => {
-    act(WindowAction.GroupClosed(group));
+  onGroupClose: (...closed: Parameters<typeof WindowAction.GroupClosed>) => {
+    act(WindowAction.GroupClosed(...closed));
   },
   onGroupDropOn: (group: NodeRef, aim: Aim) => {
     switch (aim.kind) {
