@@ -30,10 +30,16 @@ jobs:
     environment: publish
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The flyctl release too, not whatever fly calls latest on the day.
-      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # v1
-        with:
-          version: 0.5.31
+      # One flyctl release, checked against its sha256 (as its release's
+      # checksums file gives it), rather than whatever fly's API answers for
+      # a version: this job holds FLY_API_TOKEN.
+      - run: |
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/flyctl.tar.gz" \
+            https://github.com/superfly/flyctl/releases/download/v0.5.31/flyctl_0.5.31_Linux_x86_64.tar.gz
+          echo "12df9f489c830da10c9f762de65a65b2a5738635b836acae5d63bdee19d640bb  $RUNNER_TEMP/flyctl.tar.gz" | sha256sum --check --strict
+          mkdir "$RUNNER_TEMP/flyctl"
+          tar --extract --gzip --file "$RUNNER_TEMP/flyctl.tar.gz" --directory "$RUNNER_TEMP/flyctl" flyctl
+          echo "$RUNNER_TEMP/flyctl" >> "$GITHUB_PATH"
       # Built on fly's builder from the repository's root, which holds the
       # Cargo workspace. Exactly one machine: a desk's connection lives on the
       # machine it dialed, so a second machine would answer half the clients
