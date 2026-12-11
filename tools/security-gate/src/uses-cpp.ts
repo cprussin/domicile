@@ -5,20 +5,19 @@
  * dependency on a network target is read from its lines.
  */
 import type { Node } from "web-tree-sitter";
+import { includesNetwork, labelsNetwork } from "./network-code";
 import { descendants, syntaxTree } from "./tree-sitter";
 import type { LinePattern, Use } from "./use";
 import {
   COMPUTED,
   collapsed,
+  GN,
   namesEnviron,
   patternUses,
   quoted,
   unescaped,
 } from "./use";
 
-/** Headers that reach the network. */
-const NETWORK_HEADERS =
-  /^(?:net\/|services\/network\/|content\/public\/browser\/(?:storage_partition|url_loader)|google_apis\/)/u;
 /** Functions that read one environment variable, named by their argument. */
 const ENV_READS = new Set(["getenv", "secure_getenv", "GetVar", "HasVar"]);
 /** Functions that start or become a program, by a name nobody pins. */
@@ -146,11 +145,6 @@ const FALLBACK: readonly LinePattern[] = [
       /\b(?:__asm__|__asm|asm)\b\s*(?:volatile|__volatile__|goto|inline\s*)*\([^\n]*/gu,
     use: (match, at) => ({ at, entry: collapsed(match[0]), key: "native" }),
   },
-  {
-    pattern:
-      /#include\s+"(?:net\/|services\/network\/|content\/public\/browser\/(?:storage_partition|url_loader)|google_apis\/)/gu,
-    use: (_match, at) => ({ at, key: "network" }),
-  },
 ];
 
 /**
@@ -217,8 +211,31 @@ const unsafeAttributes = (text: string): { at: number; text: string }[] =>
  * starting at `offset`: by line patterns, and each attribute list the
  * reader can't pass.
  */
-const unparsedUses = (text: string, offset: number): Use[] => [
+const unparsedUses = (
+  path: string,
+  text: string,
+  offset: number,
+  following = "",
+): Use[] => [
   ...patternUses(FALLBACK, text, offset),
+  // An include, in any form a preprocessor reads one: counted unless a path
+  // right after it is one `includesNetwork` clears (a macro's name, a
+  // comment or a line splice before the path all count).
+  // `following` is the rest of the line after `text`: an ERROR can hold just
+  // `#include`, its path parsed apart (an include inside an initializer).
+  ...[
+    ...`${text}${following}`.matchAll(
+      /#[^\S\n]*(?:include_next|include|import)\b(?:[^\S\n]*(?:"([^"\n]*)"|<([^>\n]*)>))?/gu,
+    ),
+  ]
+    .filter((match) => match.index < text.length)
+    .flatMap((match): Use[] => {
+      const header = match[1] ?? match[2];
+      const clear =
+        header !== undefined &&
+        !includesNetwork(path, header, match[1] !== undefined);
+      return clear ? [] : [{ at: offset + match.index, key: "network" }];
+    }),
   ...unsafeAttributes(text).map(
     (attribute): Use => ({
       at: offset + attribute.at,
@@ -369,7 +386,11 @@ const LITERALS = new Set([
   "system_lib_string",
 ]);
 
-export const cppUses = (_path: string, text: string): Use[] => {
+export const cppUses = (path: string, source: string): Use[] => {
+  // A form feed or vertical tab is whitespace to the preprocessor
+  // (`#\finclude`), which the grammar doesn't take; a space reads the same
+  // and keeps every offset.
+  const text = source.replace(/[\f\v]/gu, " ");
   const root = syntaxTree("cpp", text);
   const bindings = new Map<string, number>();
   const strings = new Map<string, string | undefined>();
@@ -411,6 +432,10 @@ export const cppUses = (_path: string, text: string): Use[] => {
   const uses: Use[] = [
     ...text.matchAll(/(?:\w+|[^\s\\])(?:\\\r?\n)+(?:\w+|\S)/gu),
     ...text.matchAll(/^[ \t]*#(?:[ \t]*\\\r?\n)+[ \t]*\w*/gmu),
+    // A backslash with spaces or tabs after it splices too, in gcc and clang
+    // alike (with a warning a pragma can silence), where the grammar sees
+    // none.
+    ...text.matchAll(/\\[ \t]+\r?\n/gu),
     // A comment there (`#/**/define`) hides the directive from the grammar.
     ...text.matchAll(/^[ \t]*(?:#|%:)[ \t]*\/[*/][^\n]*/gmu),
   ].map(
@@ -464,13 +489,21 @@ export const cppUses = (_path: string, text: string): Use[] => {
     if (node.type === "comment") {
       return true;
     } else if (node.type === "ERROR") {
-      uses.push(...unparsedUses(node.text, node.startIndex));
+      const lineEnd = text.indexOf("\n", node.endIndex);
+      uses.push(
+        ...unparsedUses(
+          path,
+          node.text,
+          node.startIndex,
+          text.slice(node.endIndex, lineEnd === -1 ? text.length : lineEnd),
+        ),
+      );
       return true;
     } else if (node.type === "preproc_arg") {
       // A macro's body: read by line. `##` builds a name no line shows, and
       // `asm` or `main` hides where the reader looks for them (`AS volatile`,
       // `int M(…)`).
-      uses.push(...unparsedUses(node.text, node.startIndex));
+      uses.push(...unparsedUses(path, node.text, node.startIndex));
       if (
         node.text.includes("##") ||
         /\b(?:__asm__|__asm|asm|main)\b/u.test(node.text)
@@ -488,9 +521,39 @@ export const cppUses = (_path: string, text: string): Use[] => {
   })) {
     if (node.type === "preproc_include") {
       const header = node.childForFieldName("path");
+      // A path given by a macro (`#include H`) counts, as the reader can't
+      // see where it points.
       if (
-        header?.type === "string_literal" &&
-        NETWORK_HEADERS.test(header.text.slice(1, -1))
+        header === null ||
+        !(
+          header.type === "string_literal" ||
+          header.type === "system_lib_string"
+        ) ||
+        includesNetwork(
+          path,
+          header.text.slice(1, -1),
+          header.type === "string_literal",
+        )
+      ) {
+        uses.push({ at: node.startIndex, key: "network" });
+      }
+    } else if (
+      node.type === "preproc_call" &&
+      /^#\s*(?:include|include_next|import)$/u.test(
+        node.childForFieldName("directive")?.text ?? "",
+      )
+    ) {
+      // `#include_next` and `#import`, which the grammar leaves as calls.
+      const header = /^\s*(?:"([^"\n]*)"|<([^>\n]*)>)/u.exec(
+        node.childForFieldName("argument")?.text ?? "",
+      );
+      if (
+        header === null ||
+        includesNetwork(
+          path,
+          header[1] ?? header[2] ?? "",
+          header[1] !== undefined,
+        )
       ) {
         uses.push({ at: node.startIndex, key: "network" });
       }
@@ -610,9 +673,6 @@ export const cppUses = (_path: string, text: string): Use[] => {
   return uses;
 };
 
-/** A GN dependency on a network target. */
-const GN_NETWORK = /"\/\/(?:net|services\/network|google_apis)[:/"]/gu;
-
 /**
  * GN variables that hand the compiler or the linker flags: a define can
  * rename `getenv` (`H=getenv`), `-include` adds a header to every file, and
@@ -622,7 +682,7 @@ const GN_NETWORK = /"\/\/(?:net|services\/network|google_apis)[:/"]/gu;
  * time.
  */
 const GN_FLAG_NAMES =
-  "defines|cflags\\w*|asmflags|ldflags|libs|lib_dirs|ldscript|rustflags|rustenv|precompiled_header|precompiled_source|swiftflags|arflags|aliased_deps|externs|script|args|command";
+  "defines|cflags\\w*|asmflags|ldflags|libs|lib_dirs|ldscript|rustflags|rustenv|precompiled_header|precompiled_source|swiftflags|arflags|aliased_deps|externs|script|args|command|include_dirs|sysroot";
 /** An assignment to one of `GN_FLAG_NAMES`, a scope's (`x.defines`) too. */
 const GN_FLAGS = new RegExp(
   `(?<![\\w$])(?:${GN_FLAG_NAMES})\\s*[-+]?=(?!=)`,
@@ -716,7 +776,7 @@ const gnValueEnd = (code: string, start: number): number => {
  * _wrapped)` and `_wrapped = [ … ]`), as eval by its whole text, so any
  * change to one is a new entry.
  */
-const gnFlagUses = (path: string, text: string): Use[] => {
+const gnFlagSpans = (path: string, text: string): [number, number][] => {
   const code = gnCode(text);
   const spans: [number, number][] = [];
   const seen = new Set<string>();
@@ -761,6 +821,16 @@ const gnFlagUses = (path: string, text: string): Use[] => {
       }
     }
   };
+  // The line `at` is on, and on through any value an operator carries onto
+  // the next (`x = read_file(…) +` then `"//net"`).
+  const followLine = (at: number) => {
+    const start = code.lastIndexOf("\n", at) + 1;
+    const end = code.indexOf("\n", at);
+    follow(
+      start,
+      Math.max(end === -1 ? code.length : end, gnValueEnd(code, start)),
+    );
+  };
   for (const match of code.matchAll(GN_FLAGS)) {
     follow(match.index, gnValueEnd(code, match.index + match[0].length));
   }
@@ -777,11 +847,18 @@ const gnFlagUses = (path: string, text: string): Use[] => {
   for (const match of code.matchAll(
     /(?<![\w$])(?:exec_script|read_file|getenv|write_file)\s*\(|(?<![\w$])forward_variables_from\s*\(\s*(?!invoker\b)/gu,
   )) {
-    const end = code.indexOf("\n", match.index);
-    follow(
-      code.lastIndexOf("\n", match.index) + 1,
-      end === -1 ? code.length : end,
-    );
+    followLine(match.index);
+  }
+  // `import()` reads a file as GN whatever its name, but the gate reads only
+  // GN files by their names: an import of any other name, or of a name it
+  // builds, is read whole here.
+  for (const match of code.matchAll(/(?<![\w$])import\s*\(/gu)) {
+    const named = /^\s*"([^"$\\\n]*)"\s*\)/u.exec(
+      code.slice(match.index + match[0].length),
+    )?.[1];
+    if (named === undefined || !GN.test(named)) {
+      followLine(match.index);
+    }
   }
   // A toolchain's tools run any `command` they're given at build time.
   for (const match of code.matchAll(/(?<![\w$])(?:toolchain|tool)\s*\(/gu)) {
@@ -800,6 +877,12 @@ const gnFlagUses = (path: string, text: string): Use[] => {
       follow(start, gnValueEnd(code, start));
     }
   }
+  return spans;
+};
+
+/** What `gnFlagSpans` holds, each span once, by its text. */
+const gnFlagUses = (text: string, spans: [number, number][]): Use[] => {
+  const code = gnCode(text);
   const starts = new Set<number>();
   return spans.flatMap(([start, end]): Use[] => {
     if (starts.has(start)) {
@@ -816,24 +899,148 @@ const gnFlagUses = (path: string, text: string): Use[] => {
  * Each use in a GN file's `text`: a dependency on a network target, and
  * each line of a flags assignment (`GN_FLAGS`).
  */
-export const gnUses = (path: string, text: string): Use[] => [
-  ...gnNetworkUses(text),
-  ...gnFlagUses(path, text),
-];
+export const gnUses = (path: string, text: string): Use[] => {
+  const spans = gnFlagSpans(path, text);
+  return [
+    // A string inside a span held whole (a flag, `-Wl,--wrap=$f`) is held
+    // by its text already, and is no label.
+    ...gnNetworkUses(path, text).filter(
+      ({ at }) => !spans.some(([from, to]) => at >= from && at < to),
+    ),
+    ...gnFlagUses(text, spans),
+  ];
+};
 
-/** A GN file's dependencies on a network target. */
-const gnNetworkUses = (text: string): Use[] =>
-  text.split("\n").reduce<{ at: number; uses: Use[] }>(
-    ({ at, uses }, line) => ({
-      at: at + line.length + 1,
-      uses: /^\s*#/u.test(line)
-        ? uses
-        : [
-            ...uses,
-            ...[...line.matchAll(GN_NETWORK)].map(
-              (match): Use => ({ at: at + match.index, key: "network" }),
-            ),
-          ],
+/**
+ * The variables GN `code` sets, once and only once, to another toolchain's
+ * output directory (`get_label_info(":x($host_toolchain)", "root_out_dir")`):
+ * output directories as much as GN's own. The label asked about is a string
+ * read like any other.
+ */
+const gnOutputVariables = (code: string): ReadonlySet<string> =>
+  new Set(
+    [
+      ...code.matchAll(
+        /(?<![\w$.])([A-Za-z_]\w*)\s*=\s*get_label_info\s*\(\s*"(?:[^"\\\n]|\\.)*"\s*,\s*"(?:root_out_dir|root_gen_dir|target_gen_dir|target_out_dir)"\s*\)[^\S\n]*(?=\n|$)/gu,
+      ),
+    ]
+      .map((match) => match[1] ?? "")
+      // Named nowhere else outside a string (no second assignment, loop or
+      // scope reading it in), and in a file that forwards no variables in.
+      .filter(
+        (name) =>
+          !/(?<![\w$])forward_variables_from\s*\(/u.test(code) &&
+          [
+            ...code
+              .replace(/"(?:[^"\\\n]|\\.)*"/gu, '""')
+              .matchAll(new RegExp(`(?<![\\w$])${name}(?!\\w)`, "gu")),
+          ].length === 1,
+      ),
+  );
+
+/**
+ * GN functions that make a string or list from pieces, so a label they make
+ * is spelled whole nowhere in the file.
+ */
+const GN_BUILDERS =
+  /(?<![\w$])(?:string_replace|string_join|string_split|process_file_template)\s*\(/gu;
+
+/** The arguments, as written, of the call whose `(` is at `open` in GN `code`. */
+const gnArguments = (code: string, open: number): string[] => {
+  let depth = 0;
+  let from = open + 1;
+  const found: string[] = [];
+  for (let at = open; at < code.length; at++) {
+    const char = code[at];
+    if (char === '"') {
+      // A string: skip it, escapes and all.
+      const string = /"(?:[^"\\\n]|\\.)*"?/uy;
+      string.lastIndex = at;
+      at += (string.exec(code)?.[0].length ?? 1) - 1;
+    } else if (char === "(" || char === "[" || char === "{") {
+      depth++;
+    } else if (char === ")" || char === "]" || char === "}") {
+      depth--;
+      if (depth === 0) {
+        found.push(code.slice(from, at));
+        break;
+      }
+    } else if (char === "," && depth === 1) {
+      found.push(code.slice(from, at));
+      from = at + 1;
+    }
+  }
+  return found;
+};
+
+/**
+ * What `get_label_info` or `get_path_info` returns that can't be a bare
+ * name: a directory or label as absolute as its input, or an output
+ * directory. Any other (`"name"`, `"file"`, `"extension"`) turns a string
+ * naming no network code (`":sync"`) into a relative label that can.
+ */
+const GN_INFO_KEPT =
+  /^\s*"(?:dir|abspath|root_out_dir|root_gen_dir|target_gen_dir|target_out_dir|out_dir|gen_dir|label_no_toolchain|label_with_toolchain|toolchain)"\s*$/u;
+
+/**
+ * A GN file's dependencies on network code: each string, outside comments,
+ * that names a label or file in it (`"//net"`, or `"../net"` beside
+ * `chrome/browser/x`), however it is spelled (see `labelsNetwork`). A string
+ * joined to another with `+`, one a builder function makes, and a
+ * `rebase_path` onto any base but the file's own directory each count, since the label they make is in no one string.
+ */
+const gnNetworkUses = (path: string, text: string): Use[] => {
+  const code = gnCode(text);
+  const outputs = gnOutputVariables(code);
+  // Every name the file sets, which no builtin's reading can then trust.
+  const assigned = new Set(
+    [
+      ...code
+        .replace(/"(?:[^"\\\n]|\\.)*"/gu, '""')
+        .matchAll(/(?<![\w$])([A-Za-z_]\w*)\s*(?:[-+]?=(?!=)|,)/gu),
+    ].map((match) => match[1] ?? ""),
+  );
+  return [
+    ...[
+      ...code.matchAll(/(\+\s*)?"((?:[^"\\\n]|\\.)*)"(?=(\s*\+(?!=))?)/gu),
+    ].flatMap((match): Use[] => {
+      const label = match[2] ?? "";
+      const joined = match[1] !== undefined || match[3] !== undefined;
+      return joined ||
+        (label !== "" && labelsNetwork(path, label, outputs, assigned))
+        ? [{ at: match.index, key: "network" }]
+        : [];
     }),
-    { at: 0, uses: [] },
-  ).uses;
+    ...[...code.matchAll(/(?<![\w$])get_(?:label|path)_info\s*\(/gu)]
+      .filter(
+        (match) =>
+          !GN_INFO_KEPT.test(
+            gnArguments(code, match.index + match[0].length - 1)[1] ?? "",
+          ),
+      )
+      .map((match): Use => ({ at: match.index, key: "network" })),
+    // A target's (or template invocation's) name that could hold a path:
+    // `:$target_name` is trusted as a name, so the name must be one.
+    ...[
+      ...code.matchAll(
+        /(?<![\w$])[A-Za-z_]\w*\s*\(\s*"((?:[^"\\\n]|\\.)*)"\s*\)\s*\{/gu,
+      ),
+    ]
+      .filter(([, name = ""]) =>
+        /[/\\]|\$0x|^\.{1,2}$|\$(?!target_name\b|\{target_name\})/u.test(name),
+      )
+      .map((match): Use => ({ at: match.index, key: "network" })),
+    ...[...code.matchAll(GN_BUILDERS)].map(
+      (match): Use => ({ at: match.index, key: "network" }),
+    ),
+    ...[...code.matchAll(/(?<![\w$])rebase_path\s*\(/gu)]
+      .filter((match) => {
+        // One argument rebases onto the file's own directory. Any other base
+        // (the build directory included) can be deeper or shallower than the
+        // file, and GN reads the relative path it makes from the file's own
+        // directory, so it can reach one the input never named.
+        return gnArguments(code, match.index + match[0].length - 1).length > 1;
+      })
+      .map((match): Use => ({ at: match.index, key: "network" })),
+  ].sort((one, other) => one.at - other.at);
+};
