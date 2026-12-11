@@ -527,16 +527,25 @@ const runUses = (
   // spliced chain of context starts goes on into the run, so the chain is
   // read with the run too, from every state.
   // The chain runs back to the last shown line that ends in plain code:
-  // through splices, and through block comments, which continue a
-  // directive too (the compiler reads a comment as a space).
-  let chainFrom = 0;
-  let state: Lexed = { in: "code" };
-  run.before.forEach((line, index) => {
-    state = lexedTo(`${line}\n`, state);
-    if (state.in === "code" && !line.endsWith("\\")) {
-      chainFrom = index + 1;
-    }
-  });
+  // through splices, and through block comments and raw strings, which
+  // continue a directive too (the compiler reads a comment as a space).
+  // From each state the context itself can start in but a `//` comment's
+  // or a quote's (after which no `#` starts a directive), the earliest.
+  const chainFrom = Math.min(
+    ...startingStates(before, false)
+      .filter((from) => from.in !== "line")
+      .map((from) => {
+        let at = 0;
+        let state = from;
+        run.before.forEach((line, index) => {
+          state = lexedTo(`${line}\n`, state);
+          if (state.in === "code" && !line.endsWith("\\")) {
+            at = index + 1;
+          }
+        });
+        return at;
+      }),
+  );
   const chain = run.before.slice(chainFrom);
   // Every line the hunk shows above the run carries on into the next: what
   // starts that directive, comment or literal is out of view.

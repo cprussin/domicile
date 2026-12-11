@@ -160,6 +160,13 @@ describe("patchCodeFindings", () => {
         `${head}@@ -2,2 +2,3 @@\n int x;\n #include /* a\n+*/ "net/base/net_errors.h"\n b\n`,
       ).length,
     ).toBe(1);
+    // Or one the hunk's first line closes, opened above it.
+    expect(
+      held(
+        "",
+        `${head}@@ -1,2 +1,3 @@\n int x;\n a "*/ #define G(x) /* "\n+*/ get##env(x)\n b\n`,
+      ).length,
+    ).toBe(1);
     // A script's run below context could be inside a template it opens.
     const ts = "chrome/browser/resources/settings/x.ts";
     expect(
