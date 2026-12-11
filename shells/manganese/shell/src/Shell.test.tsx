@@ -3258,8 +3258,11 @@ describe("Shell", () => {
       press("v");
       clientAppears("three");
 
-      // The strip draws the line; the open tab covers it to join its window.
-      const covers = css({ marginBlockEnd: "-1px" });
+      // The strip draws the line; the open tab covers it to join its window,
+      // `-1px` at the default `tabInset`.
+      const covers = css({
+        marginBlockEnd: "calc(min({spacing.tabInset} * 1000, 1px) - 1px)",
+      });
       expect(faceOf(barFor(container, "app:two")).className).not.toContain(
         covers,
       );
