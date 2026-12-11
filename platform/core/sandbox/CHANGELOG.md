@@ -1,0 +1,19 @@
+# @domicile-desktop/sandbox
+
+## 0.1.0
+
+### Minor Changes
+
+- cc7a7f1: The Electron app host and the builder run each package's code in its own SES compartment, with JavaScript's built-ins frozen, from a module graph compiled when the distro is built. The security gate reads `ses` and `Compartment` as `eval`.
+- 3169385: The runtime sandbox passes the host's objects to each sandboxed file through one membrane, and reports a write to a shared host object (a global, a built-in module, what is read from them), an async hook or a diagnostics channel subscription as `eval`.
+- b61deb5: The runtime sandbox gives each file of Domicile's packages, and each dependency, its own compartment, and reports each use (environment variable, program, network, code from a string or native code) its policy doesn't grant. A policy's `dependencies` grants a dependency what it may use; the security gate reads it as a policy change.
+
+### Patch Changes
+
+- a5ed5c5: A package policy can hold the code lists `exposesHost`, `loadsCode`, `native`, `patchesShared` and `reflection`, beside `eval`. The security gate reads them, and the runtime sandbox grants each what it grants `eval`, until a later change files uses under them.
+- d32fb6d: The runtime sandbox reports each use of code under the policy list the security gate files it under (`eval`, `loadsCode`, `native`, `exposesHost`, `patchesShared`), and a file's entry in one list grants only that list's uses. A `Worker` that runs code rather than a file counts as `eval`. Electron's swap of Node's `_resolveFilename` for an app's `module.registerHooks` now happens in its hand-off file, under `patchesShared`.
+- 517bbe2: Electron apps that set `Buffer.poolSize`, such as VSCodium, open again under the sandbox.
+- 94194ca: The runtime sandbox removes a `process` listener another package added, as plain Bun does, and `process.listeners()` lists listeners as they were added.
+- 737aee0: The sandbox finds a program on the startup PATH itself, skipping relative folders, from the file's own mode and `fs.constants` as they were at start, and the console spy for tests needs no handle on `console`, so neither hands a host object on. The Electron host's hand-offs of host power to the app (the `node:module` copy with `registerHooks`, `original-fs`, `process`'s members and its uncaught-error listeners) each live in `host-hand-offs.ts` and do nothing else, the sandbox reads the host's globals in `host-globals.ts` alone, the procedural cosmetic filters read the page's window as `window`, and test support adds `onElement` for a patched element method that hands on no `this`.
+- ff69181: The runtime sandbox refuses what a package's policy doesn't grant when `DOMICILE_SANDBOX_REFUSE=1`: the use throws, and a variable not granted reads as unset. Report mode stays the default for now.
+- 3762cc4: A sandboxed process's unhandled emitter error is thrown as Bun's own again, not as "Error.isError is not a function": SES's lockdown dropped `Error.isError`, which Bun's `node:events` calls.
