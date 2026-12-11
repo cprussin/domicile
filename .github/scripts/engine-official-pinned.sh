@@ -20,8 +20,16 @@
 #   or second `url` can override what is read here.
 # - Its url is the `engine-official-s<series>` release. Only engine-release.yml's
 #   publish job, on main with the builds token, makes `engine-official-`
-#   releases (engine-release-publish.sh), and it never replaces one. The hash
-#   is then whatever that release holds, since fetchurl refuses anything else.
+#   releases (engine-release-publish.sh), and it never replaces one.
+# - Its hash is the digest that job uploaded beside the tarball.
+#
+# Both pins are parsed strictly, since engine-pin.nix compares what Nix
+# evaluates: a `let` or comment holding the right identity above another
+# must not pass here while Nix picks the checked pin.
+#
+# This guards the pins only. Everything else that builds the packages or the
+# flake's engine package is code like the rest of the tree: the gate reads it
+# by its own rules, and holds distro/nix/engine.nix and engine-pin.nix.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -39,23 +47,43 @@ series="$(.github/scripts/engine-series-stamp.sh identity)"
 [[ "$series" =~ ^[0-9a-f]{64}$ ]] || refuse "engine-series-stamp.sh gave no series"
 short="${series:0:12}"
 
-checked="$(sed -n 's/^ *identity = "\([0-9a-f]*\)";.*/\1/p' "$CHECKED" | head -1)"
-[ "$checked" = "$series" ] ||
-  refuse "$CHECKED names series ${checked:0:12}, not this tree's $short, so this commit does not run this tree's engine"
-
-url="https://github.com/$BUILDS_REPO/releases/download/engine-official-s$short/domicile-engine-s$short-linux-x64.tar.zst"
-
-# Everything but whole-line comments, which must be exactly the pin.
-body="$(grep -v '^[[:space:]]*#' "$OFFICIAL" | grep -v '^[[:space:]]*$' || true)"
-re='^\{
+# A pin's body: everything but whole-line comments, which must be exactly the
+# four attributes update-engine-release.sh writes, so that what this reads
+# is what Nix evaluates: no `let`, `//`, block comment or second attribute.
+# Sets URL and HASH.
+pin() { # file
+  local body re
+  body="$(grep -v '^[[:space:]]*#' "$1" | grep -v '^[[:space:]]*$' || true)"
+  re='^\{
   identity = "'"$series"'";
   commit = "[0-9a-f]{40}";
   url = "([^"]*)";
-  hash = "sha256-[A-Za-z0-9+/]{43}=";
+  hash = "sha256-([A-Za-z0-9+/]{43}=)";
 \}$'
-[[ "$body" =~ $re ]] ||
+  [[ "$body" =~ $re ]] || return 1
+  URL="${BASH_REMATCH[1]}"
+  HASH="${BASH_REMATCH[2]}"
+}
+
+pin "$CHECKED" ||
+  refuse "$CHECKED is not a pin of this tree's series $short as update-engine-release.sh writes it, so this commit does not run this tree's engine"
+pin "$OFFICIAL" ||
   refuse "$OFFICIAL is not the official pin of series $short as update-engine-release.sh writes it, so this commit runs the checked engine"
-[ "${BASH_REMATCH[1]}" = "$url" ] ||
-  refuse "$OFFICIAL fetches ${BASH_REMATCH[1]}, not $url"
+
+tarball="domicile-engine-s$short-linux-x64.tar.zst"
+url="https://github.com/$BUILDS_REPO/releases/download/engine-official-s$short/$tarball"
+[ "$URL" = "$url" ] || refuse "$OFFICIAL fetches $URL, not $url"
+
+# The hash, against the digest engine-release.yml's publish job uploaded
+# beside the tarball. Nix fetches the url only when no substituter has a path
+# of that name and hash, and unsigned Nix code could put one in the cache
+# CI signs, so the pin's hash must be the release's own.
+digest="$(curl -fsSL --retry 3 --max-time 60 "${DOMICILE_RELEASES_BASE:-https://github.com}/$BUILDS_REPO/releases/download/engine-official-s$short/$tarball.sha256")" ||
+  refuse "could not read $tarball.sha256 from the engine-official-s$short release"
+digest="${digest%% *}"
+[[ "$digest" =~ ^[0-9a-f]{64}$ ]] || refuse "$tarball.sha256 holds no sha256"
+pinned="$(printf '%s' "$HASH" | base64 -d | od -An -v -tx1 | tr -d ' \n')"
+[ "$pinned" = "$digest" ] ||
+  refuse "$OFFICIAL pins hash sha256-$HASH, not the release's sha256 $digest"
 
 echo "this commit runs the official engine of series $short"

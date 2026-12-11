@@ -64,6 +64,17 @@ setup() {
 # A series: its letter, 64 times.
 series() { printf "%0.s$1" $(seq 64); }
 
+# The digest each official release's publish job uploaded, read from
+# $WORK/releases instead of GitHub. Its hash is the one official_pin pins.
+release() { # series, [sha256]
+  local s="$1"
+  local dir="$WORK/releases/cprussin/domicile-builds/releases/download/engine-official-s${s:0:12}"
+  mkdir -p "$dir"
+  printf '%s  domicile-engine-s%s-linux-x64.tar.zst\n' "${2:-$(printf '%0.s0' $(seq 64))}" "${s:0:12}" \
+    >"$dir/domicile-engine-s${s:0:12}-linux-x64.tar.zst.sha256"
+}
+for letter in a b c; do release "$(series "$letter")"; done
+
 # engine-official.nix as update-engine-release.sh writes it, for a series,
 # fetching `url` (by default the official release of that series).
 official_pin() { # series, [url]
@@ -80,7 +91,11 @@ official_pin() { # series, [url]
 merge() { # checked series, official series, [tree series]
   git -C "$WORK/repo" checkout -q main 2>/dev/null || true
   series "${3:-$1}" >"$WORK/repo/platform/core/engine/SERIES"
-  printf '{\n  identity = "%s";\n}\n' "$(series "$1")" >"$WORK/repo/$CHECKED"
+  if [ "${CHECKED_PIN:-}" != "" ]; then
+    printf '%s' "$CHECKED_PIN" >"$WORK/repo/$CHECKED"
+  else
+    official_pin "$(series "$1")" "https://github.com/cprussin/domicile-builds/releases/download/engine-s$1/x.tar.zst" >"$WORK/repo/$CHECKED"
+  fi
   if [ "$2" = - ]; then
     cat >"$WORK/repo/$OFFICIAL"
   else
@@ -98,6 +113,7 @@ promote() {
   local out
   : >"$WORK/output"
   if out="$(cd "$WORK/repo" && GITHUB_OUTPUT="$WORK/output" \
+      DOMICILE_RELEASES_BASE="file://$WORK/releases" \
       bash .github/scripts/promote-stable.sh 2>&1)"; then
     printf 'ok\n%s\n' "$out"
   else
@@ -161,8 +177,23 @@ expect "and leaves stable where it was" "$before" "$(stable)"
 
 merge c c b >/dev/null
 out="$(promote)"
-contains "pins of a series the tree is not: says why it did nothing" "not this tree's bbbbbbbbbbbb" "$out"
+contains "pins of a series the tree is not: says why it did nothing" "not a pin of this tree's series bbbbbbbbbbbb" "$out"
 expect "and leaves stable where it was" "$before" "$(stable)"
+
+# Nix compares the identities it evaluates: a `let` naming the series above
+# a checked pin of another must not read as this series' pin.
+CHECKED_PIN="let identity = \"$(series b)\"; in
+$(official_pin "$(series c)")" merge b b >/dev/null
+out="$(promote)"
+contains "a checked pin whose let names the series: says why it did nothing" "engine-release.nix is not a pin of this tree's series" "$out"
+expect "and leaves stable where it was" "$before" "$(stable)"
+
+release "$(series b)" "$(printf '%0.s1' $(seq 64))"
+merge b b >/dev/null
+out="$(promote)"
+contains "a pin whose hash is not the release's: says why it did nothing" "not the release's sha256 1111" "$out"
+expect "and leaves stable where it was" "$before" "$(stable)"
+release "$(series b)"
 
 echo "== a run behind a newer one leaves stable alone =="
 

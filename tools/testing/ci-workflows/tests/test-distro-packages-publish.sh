@@ -96,7 +96,14 @@ setup() { # checked series, official series
   cp "$PUBLISH" "$PINNED" "$REPO/.github/scripts/"
   printf '#!/usr/bin/env bash\necho %s\n' "$checked" >"$REPO/.github/scripts/engine-series-stamp.sh"
   chmod +x "$REPO/.github/scripts/engine-series-stamp.sh"
-  printf '{\n  identity = "%s";\n}\n' "$checked" >"$REPO/platform/core/engine/engine-release.nix"
+  printf '{\n  identity = "%s";\n  commit = "%s";\n  url = "%s";\n  hash = "sha256-%s=";\n}\n' \
+    "$checked" "$(printf '%0.s1' $(seq 40))" "https://example.invalid/checked.tar.zst" \
+    "$(printf '%0.sA' $(seq 43))" >"$REPO/platform/core/engine/engine-release.nix"
+  # The digest the official release's publish job uploaded: the pin's hash.
+  local dir="$WORK/releases/cprussin/domicile-builds/releases/download/engine-official-s$short"
+  mkdir -p "$dir"
+  printf '%s  domicile-engine-s%s-linux-x64.tar.zst\n' "$(printf '%0.s0' $(seq 64))" "$short" \
+    >"$dir/domicile-engine-s$short-linux-x64.tar.zst.sha256"
   printf '{\n  identity = "%s";\n  commit = "%s";\n  url = "%s";\n  hash = "sha256-%s=";\n}\n' \
     "$official" "$(printf '%0.s1' $(seq 40))" \
     "https://github.com/cprussin/domicile-builds/releases/download/engine-official-s$short/domicile-engine-s$short-linux-x64.tar.zst" \
@@ -121,6 +128,7 @@ publish() {
   : >"$WORK/log"
   (cd "$REPO" && PATH="$WORK/bin:$PATH" GH_LOG="$WORK/log" GH="$GH" \
     GITHUB_REPOSITORY=cprussin/domicile GH_TOKEN=fake \
+    DOMICILE_RELEASES_BASE="file://$WORK/releases" \
     bash .github/scripts/distro-packages-publish.sh "$PACKAGES" 2>&1)
 }
 
