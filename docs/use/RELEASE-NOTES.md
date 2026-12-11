@@ -64,6 +64,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - Screen Record can record your voice: pick a microphone in "Record your screen", or the default one. It's mixed into the recording's sound, or kept on its own track for editing, and the next recording starts with the same choice. A Bluetooth headset such as AirPods switches to its microphone as it would for a call. [Screenshots and recordings](SCREENSHOTS.md#recordings)
 - When memory runs low, pages you can't see, like background tabs and windows on other workspaces, unload as in Chrome, and load again where you left off when you switch to them.
 - Ctrl+L and Alt+D put the keyboard in a browser window's address field with its text selected, as in Chrome, and Escape gives it back to the page. [Keys](KEYS.md#in-a-browser-window)
+- `domicile open domicile://settings/privacy` opens Settings on its Privacy page, and `domicile open domicile://history` opens History. [The CLI](../CLI.md)
 
 ### Fixes
 
