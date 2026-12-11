@@ -220,6 +220,10 @@ describe("cppUses on assembly a C-family file carries", () => {
       ["a.c", '#include \\\n  "x.hh"'],
       ["a.c", '#\finclude\v"x.hh"'],
       ["a.c", '#include "probe.txt"'],
+      ["a.c", '#inc\\ \nlude "x.cc"'],
+      ["a.cc", '#inc\\\t\nlude "net/base/net_errors.h"'],
+      ["a.c", '// note\r#include "x.cc"\n'],
+      ["a.cc", '// note\rint f(){return getenv("X")!=0;}\n'],
     ] as const) {
       expect(shown(cppUses(name, text)).join()).toContain("native");
     }
@@ -493,6 +497,16 @@ describe("cppUses and gnUses on renames the build makes", () => {
         ),
       ),
     ).toHaveLength(5);
+  });
+
+  it("holds a copied file's whole target, with its call or block on the next line", () => {
+    const file = "platform/core/engine/src/components/domicile/BUILD.gn";
+    for (const text of [
+      'copy\n("c") {\n  sources = [ "x.js" ]\n  outputs = [ "$target_gen_dir/x.cc" ]\n}',
+      'copy("c")\n{\n  sources = [ "x.js" ]\n  outputs = [ "$target_gen_dir/x.cc" ]\n}',
+    ]) {
+      expect(shown(gnUses(file, text)).join()).toContain("x.js");
+    }
   });
 
   it("reads the host's environment, toolchains and every args file statement in GN", () => {

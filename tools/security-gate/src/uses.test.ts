@@ -7,6 +7,15 @@ const usesInFile = (path: string, text: string) =>
   usesInFileOf(path, text, new Set());
 
 describe(usesInFileOf, () => {
+  it("reads a C-family file under build/args as GN too, which import() reads it as", () => {
+    expect(
+      usesInFile(
+        "platform/core/engine/src/build/args/x.c",
+        'cc_wrapper = "true"\n',
+      ).map(({ key }) => key),
+    ).toContain("native");
+  });
+
   it("reads a file named like a test, but with no extension, as shipped", () => {
     expect(
       usesInFileOf(

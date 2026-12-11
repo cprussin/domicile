@@ -39,10 +39,12 @@ export const readerOf = (
     return rustUses;
   } else if (CPP.test(path)) {
     // bun, and Node's `require`, run a file of any name as a script, so a
-    // C-family name is read as both.
+    // C-family name is read as both; under `build/args/`, GN's `import()`
+    // reads it as GN too.
     return (file, text, uncountedPackages) => [
       ...cppUses(file, text),
       ...anyNameUses(file, text, uncountedPackages),
+      ...(GN.test(file) ? gnUses(file, text) : []),
     ];
   } else if (GN.test(path)) {
     return gnUses;

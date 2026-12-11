@@ -15,10 +15,13 @@ export const CPP =
  * Whether the C++ reader reads `path` as code. An include file or
  * preprocessed output (`.inc`, `.def`, `.i`, `.ii`, `.mi`, `.mii`) is C++
  * only when a C++ file includes it: NASM, X-macro tables and other tools read
- * those names as their own languages, so they are held rather than read.
+ * those names as their own languages, so they are held rather than read. So
+ * is a C-family name under `build/args/`, which GN's `import()` reads as GN.
  */
 export const readAsCode = (path: string): boolean =>
-  CPP.test(path) && !/\.(?:inc|def|i|ii|mi|mii)$/iu.test(path);
+  CPP.test(path) &&
+  !/\.(?:inc|def|i|ii|mi|mii)$/iu.test(path) &&
+  !/(?:^|\/)build\/args\//u.test(path);
 /** GN files, and anything under an args directory, which `import()` reads whatever its name. */
 export const GN = /\.gni?$|(?:^|\/)build\/args\//u;
 

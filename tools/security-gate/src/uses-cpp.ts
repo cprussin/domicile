@@ -504,6 +504,12 @@ export const cppUses = (path: string, text: string): Use[] => {
   const uses: Use[] = [
     ...text.matchAll(/(?:\w+|[^\s\\])(?:\\\r?\n)+(?:\w+|\S)/gu),
     ...text.matchAll(/^[ \t]*#(?:[ \t]*\\\r?\n)+[ \t]*\w*/gmu),
+    // A backslash with spaces or tabs after it splices too, in gcc and clang
+    // alike (with a warning a pragma can silence), where the grammar sees
+    // none; and a lone CR ends a line for the compilers (and a `//` comment
+    // with it) but not for the grammar.
+    ...text.matchAll(/\\[ \t]+\r?\n/gu),
+    ...text.matchAll(/\r(?!\n)[^\n]*/gu),
     // A comment there (`#/**/define`) hides the directive from the grammar.
     ...text.matchAll(/^[ \t]*(?:#|%:)[ \t]*\/[*/][^\n]*/gmu),
   ].map(
@@ -829,7 +835,8 @@ const gnCode = (text: string): string =>
 /**
  * Where the value assigned at `start` in GN `code` ends: the first line end
  * outside brackets, strings and parentheses that no operator continues
- * (`args = [ … ] + rebase_path(outputs, "//x")` runs on past its `]`).
+ * (`args = [ … ] + rebase_path(outputs, "//x")` runs on past its `]`), nor a
+ * call's `(` or block's `{` on the next line (`copy("c")⏎{ … }`).
  */
 const gnValueEnd = (code: string, start: number): number => {
   let depth = 0;
@@ -851,7 +858,7 @@ const gnValueEnd = (code: string, start: number): number => {
       const after = code.slice(index).trimStart();
       if (
         !/[-+=|&!<>,]$/u.test(before) &&
-        !/^(?:[-+](?!=)|\|\||&&)/u.test(after)
+        !/^(?:[-+](?!=)|\|\||&&|[({])/u.test(after)
       ) {
         return index;
       }

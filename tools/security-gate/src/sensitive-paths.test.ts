@@ -93,6 +93,7 @@ describe("sensitivePathFindings", () => {
           "components/domicile/x.ii",
           "build/args/x.S",
           "build/args/x.c.txt",
+          "build/args/x.c",
           "build/args/headless.gn",
           "components/domicile/x.c",
           "components/domicile/x.CC",
@@ -123,6 +124,7 @@ describe("sensitivePathFindings", () => {
       "components/domicile/x.ii",
       "build/args/x.S",
       "build/args/x.c.txt",
+      "build/args/x.c",
     ]);
   });
 
