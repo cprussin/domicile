@@ -45,6 +45,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 
 ### Also new
 
+- A finished download leaves the downloads list once you move, rename or delete its file. [Browsing](BROWSER.md)
 - Meta+Shift+T brings back the window you closed last, where it was: a browser window with its history and profile, an app's window by starting the app again. Meta+T opens the launcher. [Browsing](BROWSER.md#open-a-site) · [Keys](KEYS.md)
 - `domicile trace --category <c>` records another trace category beside the usual ones, such as `disabled-by-default-devtools.timeline.invalidationTracking` for what made styles recalculate. [The CLI](../CLI.md)
 - Screen recordings of a monitor up to 5K are recorded at its own size when your graphics card encodes video, so small text stays sharp. Recordings encoded on the processor stay at most 4K.
