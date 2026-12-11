@@ -13,9 +13,9 @@ const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
     },
     {
       glob: new Bun.Glob(
-        "{platform/core/engine/{scripts,tests}/**,{test,tools/testing}/runner/**/*.sh}",
+        "{platform/core/engine/build/**,{test,tools/testing}/runner/**/*.sh}",
       ),
-      why: "The engine's CI job runs it on crux (applying the patch series, the guards and the release checks, and the test runner's shell its checks source), where the tree, its build cache and later jobs' secrets persist.",
+      why: "Crux's trusted runners, which run as you beside the trees main releases from, run it (applying the patch series), or the release job runs it with the builds token (pinning the release); or it is the test runner's shell, which CI's checks source.",
     },
     {
       glob: new Bun.Glob("{test/security,tools/security-gate}/**"),

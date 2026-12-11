@@ -2,7 +2,7 @@
 # Apply this series to a Chromium checkout: copy in `src/`, then `git am` the
 # patches.
 #
-#   ./scripts/apply.sh /build/chromium/src
+#   ./build/apply.sh /build/chromium/src
 #
 # Not idempotent: `git am` refuses a patch that is already applied. Refuses a
 # dirty tree.

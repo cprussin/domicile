@@ -71,11 +71,14 @@ describe("sensitivePathFindings", () => {
     ).toEqual(["platform/core/engine/src/electron/build/subprocess.py"]);
   });
 
-  it("flags a change to the scripts and guards the engine's CI job runs", () => {
+  it("flags a change to the scripts crux's trusted runners run, and not the guards the sandbox runs", () => {
     expect(
       sensitivePathFindings([
-        { path: "platform/core/engine/scripts/apply.sh" },
+        { path: "platform/core/engine/build/apply.sh" },
+        { path: "platform/core/engine/build/update-engine-release.sh" },
         { path: "platform/core/engine/tests/guard-webview-find.py" },
+        { path: "platform/core/engine/scripts/guard-client-window.sh" },
+        { path: "platform/core/engine/scripts/run-checks.sh" },
         { path: "test/runner/src/report.sh" },
         { path: "tools/testing/runner/src/report.sh" },
         { path: "platform/core/engine/turbo.json" },
@@ -87,8 +90,8 @@ describe("sensitivePathFindings", () => {
         { path: "tools/testing/runner/src/skips.ts" },
       ]).map((finding) => finding.path),
     ).toEqual([
-      "platform/core/engine/scripts/apply.sh",
-      "platform/core/engine/tests/guard-webview-find.py",
+      "platform/core/engine/build/apply.sh",
+      "platform/core/engine/build/update-engine-release.sh",
       "test/runner/src/report.sh",
       "tools/testing/runner/src/report.sh",
       "platform/core/engine/turbo.json",

@@ -74,7 +74,13 @@ runners that run as `domicile-sandbox`, a user that can write nothing under
   no signature covers, so the trusted runners only build and package. A job
   that publishes fetches the release by the artifact id the trusted job
   uploaded and checks it against that job's hash, since a sandbox job running
-  after the upload could replace the artifact.
+  after the upload could replace the artifact. `engine-drm-probe.yml` and
+  `docs-media.yml` run on `crux-pr` too.
+- What the trusted runners still run from this package is in `build/` (the
+  patch series' `apply.sh`, and `update-engine-release.sh`, which the release
+  jobs run with the builds token). The security gate holds `build/`, and not
+  `scripts/` or `tests/`, which only the sandbox runs: a script a trusted job
+  runs belongs in `build/`.
 - The sandbox reads main's compiler cache and never writes it.
 - The compile slot and the render node lock are `flock` on root-made files in
   `/build/locks`, shared by both users. Each user keeps its notes (who holds a
