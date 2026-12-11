@@ -1299,7 +1299,8 @@ mod tests {
 
     /// A stand-in for the Wayland thread: lists two windows, makes each
     /// stream ready at once unless `hold` is set, and reports what it starts
-    /// and stops.
+    /// and stops. A stop is reported once its stream's listener has heard
+    /// it ended, so a test that hears it sees the end handled.
     fn wayland_thread(hold: Arc<AtomicBool>) -> (Casting, Receiver<String>) {
         let (requests, heard) = calloop_channel::<Request>();
         let (told, casts) = channel();
@@ -1333,10 +1334,10 @@ mod tests {
                         listeners.insert(stream, listener);
                     }
                     Heard::Msg(Request::Stop { stream }) => {
-                        let _ = told.send("stop".to_string());
                         if let Some(mut listener) = listeners.remove(&stream) {
                             listener(Event::Ended(Ended::Stopped));
                         }
+                        let _ = told.send("stop".to_string());
                     }
                     Heard::Msg(Request::Shoot { developed, .. }) => {
                         developed(Err("no desk here".into()));
