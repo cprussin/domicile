@@ -151,6 +151,21 @@ has "the trusted engine job checks the package only for a pull request" \
 has "the trusted engine job runs them only for a pull request" \
   "if: \\$\\{\\{ env\\.CRUX_SANDBOX == 'true' \\}\\}" "$(step_running "$engine" 'test:engine')"
 has "on GitHub's machines, not crux" 'runs-on: ubuntu-latest' "$release"
+# Main's checks job runs code no signature covers after the engine job uploads
+# the release, so what is published is pinned to what the engine job built.
+has "fetches the release by the engine job's artifact id" \
+  'artifact-ids: \$\{\{ needs\.engine\.outputs\.artifact \}\}' "$release"
+lacks "never by name" '^          name: engine-release$' "$release"
+has "and checks its hash against the engine job's" \
+  'SHA256: \$\{\{ needs\.engine\.outputs\.sha256 \}\}' "$release"
+hashed="$(line_of "$release" 'needs\.engine\.outputs\.sha256')"
+published="$(line_of "$release" 'engine-release-publish\.sh')"
+if [ "$hashed" -gt 0 ] && [ "$hashed" -lt "$published" ]; then
+  ok "before it publishes"
+else
+  fail "before it publishes" "hash at line $hashed, publish at line $published"
+fi
+has "the engine job hashes the release itself" 'sha256: \$\{\{ steps\.hash\.outputs\.sha256 \}\}' "$engine"
 for what in 'engine-release-publish\.sh' 'engine-release-repin\.sh' 'engine-proof\.sh record'; do
   has "runs $what" "$what" "$release"
 done
