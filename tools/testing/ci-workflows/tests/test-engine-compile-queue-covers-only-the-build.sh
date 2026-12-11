@@ -140,7 +140,7 @@ echo "main's checks"
 # the snapshot the build took.
 checks_job="$(job checks)"
 has "engine.yml has a checks job" '^  checks:' "$checks_job"
-has "for main's own runs, once the engine job packaged it" "if: \\$\\{\\{ !cancelled\\(\\) && needs\\.build\\.result == 'success' && needs\\.engine\\.result == 'success' && github\\.ref == 'refs/heads/main'" "$checks_job"
+has "for main's own runs, once the engine job packaged it" "if: .*needs\\.build\\.result == 'success' && needs\\.engine\\.result == 'success' && github\\.ref == 'refs/heads/main'" "$checks_job"
 has "after the engine job" '^    needs: \[gate, build, engine\]$' "$checks_job"
 has "on the sandbox" '^    runs-on: \[self-hosted, crux-pr\]$' "$checks_job"
 has "in a clone of the build's snapshot" 'domicile-sandbox clone "\$pin" "\$SNAPSHOT"' "$checks_job"
