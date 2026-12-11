@@ -1,4 +1,5 @@
 import { CodeIcon } from "@phosphor-icons/react/dist/ssr/Code";
+import { CommandIcon } from "@phosphor-icons/react/dist/ssr/Command";
 import { CookieIcon } from "@phosphor-icons/react/dist/ssr/Cookie";
 import { GearSixIcon } from "@phosphor-icons/react/dist/ssr/GearSix";
 import { HandPalmIcon } from "@phosphor-icons/react/dist/ssr/HandPalm";
@@ -59,6 +60,8 @@ const PageIcon = ({ page }: { page: PageId }) => {
       return <PaletteIcon size={18} />;
     case PageId.Keyboard:
       return <KeyboardIcon size={18} />;
+    case PageId.Shortcuts:
+      return <CommandIcon size={18} />;
     case PageId.Displays:
       return <MonitorIcon size={18} />;
     case PageId.Power:

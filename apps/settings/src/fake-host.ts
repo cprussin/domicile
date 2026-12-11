@@ -12,6 +12,7 @@ import type {
   Monitor,
   SettingsFiles,
   SettingsHost,
+  ShellKeys,
   SiteData,
   SitePrivacy,
   SiteProtection,
@@ -37,6 +38,8 @@ export type FakeHostState = {
   media: MediaDevices;
   /** The lit monitors; none by default. */
   monitors?: Monitor[] | undefined;
+  /** The shell's bindings and the commands it describes; none by default. */
+  shellKeys?: ShellKeys | undefined;
   /** The agents in now and remembered; none by default. */
   agents?: KnownAgents | undefined;
   /** Agents on the web; no status and nobody signed in by default. */
@@ -315,6 +318,10 @@ export const fakeHost = (initial: FakeHostState) => {
           : [...others, changed];
       return Promise.resolve();
     },
+    shellKeys: () =>
+      Promise.resolve(
+        structuredClone(state.shellKeys ?? { bindings: [], commands: [] }),
+      ),
     signOutWebAgent: (client) => {
       if (state.webAgents !== undefined) {
         state.webAgents = {

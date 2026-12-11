@@ -194,6 +194,19 @@ describe(spawnedHost, () => {
       expect(await asked).toEqual(monitors);
     });
 
+    it("lists the shell's keys and commands", async () => {
+      const { asked, hosts } = await started((host) => host.shellKeys());
+      const bindings = [
+        { action: "send-shell focus left", chord: "Meta+h", mode: "default" },
+      ];
+      const commands = [
+        { description: "Move focus.", usage: "focus left|right", window: true },
+      ];
+      expect(hosts[0]?.sent.at(-1)).toEqual({ id: 1, type: "shell_keys" });
+      hosts[0]?.answer({ bindings, commands, id: 1, type: "shell_keys" });
+      expect(await asked).toEqual({ bindings, commands });
+    });
+
     it("lists, stops and forgets agents", async () => {
       const { asked, host, hosts } = await started((host) => host.agents());
       expect(hosts[0]?.sent.at(-1)).toEqual({ id: 1, type: "agents" });

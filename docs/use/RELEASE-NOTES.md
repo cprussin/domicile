@@ -62,6 +62,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - Codex on your desktop can add it as a local server, which answers in about a tenth of a second where a ChatGPT connector takes about 4. [Agents](AGENTS.md#codex)
 - Screen Record can record your voice: pick a microphone in "Record your screen", or the default one. It's mixed into the recording's sound, or kept on its own track for editing, and the next recording starts with the same choice. A Bluetooth headset such as AirPods switches to its microphone as it would for a call. [Screenshots and recordings](SCREENSHOTS.md#recordings)
 - When memory runs low, pages you can't see, like background tabs and windows on other workspaces, unload as in Chrome, and load again where you left off when you switch to them.
+- Settings has a Shortcuts page: every key and gesture your shell binds, in each mode, with what it does, and a search by key or name. A key that runs two things in one mode says so. [Keys](KEYS.md)
 
 ### Fixes
 

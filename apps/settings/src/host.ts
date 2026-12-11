@@ -1,7 +1,7 @@
 // `domicile-app-host`, the process the app runs, as Settings uses it: the
 // desktop's config and shell files, its site permissions and site data, the
-// extensions it loads, configures and uninstalls, and its cameras and microphones. Every reply is
-// parsed. The protocol is `domicile_app_host`'s.
+// extensions it loads, configures and uninstalls, its cameras and microphones,
+// and the shell's keys. Every reply is parsed. The protocol is `domicile_app_host`'s.
 
 import type { AppReply, StartHost } from "@domicile-desktop/app-host-client";
 import { spawnedAppHost } from "@domicile-desktop/app-host-client";
@@ -134,6 +134,12 @@ export type MediaDevices = Omit<Reply<"media_devices">, "type">;
 export type Monitor = Reply<"monitors">["monitors"][number];
 
 /**
+ * The shell's keys and gestures in every mode, as `domicile list-bindings`
+ * prints them, and the commands it describes, as `list-shell-commands` does.
+ */
+export type ShellKeys = Omit<Reply<"shell_keys">, "type">;
+
+/**
  * An extension's chrome://extensions settings, spelled as the config's
  * `extensions.settings`: whether it runs on local files, may run user
  * scripts, and which sites it runs on. A listed extension
@@ -248,6 +254,8 @@ export type SettingsHost = {
   mediaDevices: () => Promise<MediaDevices>;
   /** The lit monitors. */
   monitors: () => Promise<Monitor[]>;
+  /** The shell's keys and gestures in every mode, and the commands it describes. */
+  shellKeys: () => Promise<ShellKeys>;
   /** The temporary changes to the config, in the order they were made. */
   configOverrides: () => Promise<ConfigOverride[]>;
   /**
@@ -473,6 +481,10 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
     },
     setSitePrivacy: async (change) => {
       await ask({ change, type: "set_site_privacy" }, "stored");
+    },
+    shellKeys: async () => {
+      const reply = await ask({ type: "shell_keys" }, "shell_keys");
+      return { bindings: reply.bindings, commands: reply.commands };
     },
     signOutWebAgent: async (client) => {
       await ask({ client, type: "sign_out_web_agent" }, "done");

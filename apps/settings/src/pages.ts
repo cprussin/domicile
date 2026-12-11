@@ -3,6 +3,7 @@
 export enum PageId {
   Appearance,
   Keyboard,
+  Shortcuts,
   Displays,
   Power,
   Privacy,
@@ -35,6 +36,11 @@ export const PAGES = [
     id: PageId.Keyboard,
     sections: [["input"]],
     title: "Keyboard",
+  },
+  {
+    description: "Every key and gesture the shell binds, and what each does.",
+    id: PageId.Shortcuts,
+    title: "Shortcuts",
   },
   {
     description: "Where each monitor goes, and how large things are on it.",

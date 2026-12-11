@@ -18,7 +18,9 @@ use domicile_control::site_data::SiteData;
 use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
 use domicile_control::site_privacy::{SitePrivacy, SitePrivacyChange};
 use domicile_control::{ExportTo, Request, Response, SettingsFiles};
-use domicile_protocol::{DisplayHdr, LogLevel, LogLevels, MonitorInfo};
+use domicile_protocol::{
+    DisplayHdr, LogLevel, LogLevels, MonitorInfo, ShellBinding, ShellCommandHelp,
+};
 use serde_json::{json, Value};
 
 #[test]
@@ -279,6 +281,20 @@ fn the_monitors_are_the_desktops() {
             "id": 19,
             "type": "monitors",
             "monitors": [{"names": ["drm-1", "DEL DELL U3219Q 2ZLS413"], "hdr": "unsupported"}],
+        })
+    );
+}
+
+#[test]
+fn the_shells_keys_and_commands_are_the_desktops() {
+    let host = a_host(FILES.clone());
+    assert_eq!(
+        host.answer(&json!({"id": 40, "type": "shell_keys"})),
+        json!({
+            "id": 40,
+            "type": "shell_keys",
+            "bindings": [{"mode": "default", "chord": "Meta+Return", "action": "send-shell terminal"}],
+            "commands": [{"usage": "terminal", "description": "Open the config's terminal."}],
         })
     );
 }
@@ -931,6 +947,21 @@ impl Fake {
                                     "DEL DELL U3219Q 2ZLS413".to_string(),
                                 ],
                                 hdr: DisplayHdr::Unsupported,
+                            }],
+                        },
+                        Request::ShellBindings => Response::ShellBindings {
+                            bindings: vec![ShellBinding {
+                                mode: "default".to_string(),
+                                chord: "Meta+Return".to_string(),
+                                action: "send-shell terminal".to_string(),
+                            }],
+                        },
+                        Request::ShellCommands => Response::ShellCommands {
+                            commands: vec![ShellCommandHelp {
+                                usage: "terminal".to_string(),
+                                description: "Open the config's terminal.".to_string(),
+                                window: false,
+                                agent: false,
                             }],
                         },
                         Request::Agents => Response::Agents {

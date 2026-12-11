@@ -7,7 +7,8 @@
 //! refuses a config whose `shell_options` the shell's declaration refuses, and
 //! forwards site permissions, site data, extensions, media devices and
 //! addresses to open to the engine through the desktop, and lists, stops and
-//! forgets agents through the compositor, and
+//! forgets agents through the compositor, lists the shell's keys and the
+//! commands it describes, and
 //! reads and signs out agents on the web from the files `domicile mcp`
 //! keeps. For History, it forwards history
 //! searches, deletions and clearing browsing data. See `docs/SETTINGS.md` and
@@ -45,7 +46,10 @@ use domicile_control::{
 };
 use domicile_mcp::web::WebStatus;
 use domicile_mcp::SignedIn;
-use domicile_protocol::{ConfigKey, ConfigOverride, KnownAgents, LogLevel, LogLevels, MonitorInfo};
+use domicile_protocol::{
+    ConfigKey, ConfigOverride, KnownAgents, LogLevel, LogLevels, MonitorInfo, ShellBinding,
+    ShellCommandHelp,
+};
 
 /// The largest message the host reads or writes. A page's file, or a page of
 /// history with its icons, is far smaller.
@@ -260,6 +264,7 @@ enum AppRequest {
         client: String,
     },
     RetryWebAgents,
+    ShellKeys,
 }
 
 /// Which file a write replaces.
@@ -344,6 +349,13 @@ enum AppReply {
         path: PathBuf,
         /// What could not be hidden, and why, if anything.
         unhidden: Option<String>,
+    },
+    /// The shell's keys and gestures in every mode, and the commands it
+    /// describes, as `domicile list-bindings` and `list-shell-commands` print
+    /// them.
+    ShellKeys {
+        bindings: Vec<ShellBinding>,
+        commands: Vec<ShellCommandHelp>,
     },
     /// The host could not do the request, and why.
     Refused {
@@ -638,6 +650,18 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
             domicile_mcp::web::retry_now(path)
                 .map_err(|why| format!("could not ask the desk to try again: {why}"))?;
             Ok(AppReply::Done)
+        }
+        AppRequest::ShellKeys => {
+            let bindings = match (host.ask)(&Request::ShellBindings)? {
+                Response::ShellBindings { bindings } => bindings,
+                other => return Err(refusal_or_surprise(other)),
+            };
+            match (host.ask)(&Request::ShellCommands)? {
+                Response::ShellCommands { commands } => {
+                    Ok(AppReply::ShellKeys { bindings, commands })
+                }
+                other => Err(refusal_or_surprise(other)),
+            }
         }
     }
 }

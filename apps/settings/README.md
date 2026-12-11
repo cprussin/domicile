@@ -27,6 +27,7 @@ domicile open --app .vite/app/settings.js
 | `src/config-schema.ts` | The config's sections with the compositor's defaults. |
 | `src/config-state.ts` | Whether the form can change the config, and why not. |
 | `src/pages/` | One component per page. |
+| `src/desk-keys.ts` | The shell's keys as Shortcuts lists them: described, with clashes, searched. |
 | `src/CodeEditor.tsx`, `src/editing.ts` | The text editor and its keys. |
 | `icons/` | The app icon and the launcher preview. |
 

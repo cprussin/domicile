@@ -61,6 +61,13 @@ not in the Extensions page or any extension list.
   Downloads folder (`xdg-user-dir DOWNLOAD`), with **Open Downloads**. Web
   addresses and window titles are hidden unless that switch is off
   ([LOGGING.md](LOGGING.md#reading-them)).
+- **Shortcuts:** every key and gesture the running shell binds, mode by
+  mode, each with what its command does as the shell describes it, and a
+  search by key, name or command. A chord that runs two actions in one mode
+  says so on both rows. It is read-only: a shell's keys are its own
+  ([KEYBINDINGS.md](architecture/KEYBINDINGS.md#key-decisions)).
+  `domicile list-bindings` prints the same keys. Extensions' commands and
+  apps' global shortcuts are not listed yet.
 - **Code:** the config file and the shell's source in a plain text editor
   (line numbers, Tab indents, Enter keeps indentation, Ctrl+S saves).
 - Source and design: [`apps/settings`](/apps/settings/README.md).
@@ -143,7 +150,9 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
                                                                      extensions,                    load_unpacked,
                                                                      media_devices,                 uninstall_extension,
                                                                      site_data,                     config_extensions,
-                                                                     monitors
+                                                                     monitors,
+                                                                     shell_bindings,
+                                                                     shell_commands
                                                                                                     extensions,
                                                                                                     set_extension_enabled,
                                                                                                     browser_profiles,
@@ -157,7 +166,9 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
                                                                                                     clear_site_data
 
                                                     domicile ─ chrome socket ─▶ compositor
-                                                                                which_monitors
+                                                                                which_monitors,
+                                                                                which_shell_bindings,
+                                                                                which_shell_commands
 ```
 
 | Part | Where |
@@ -177,6 +188,7 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
 | Site data | The engine's `site_data` and `clear_site_data` commands. They read and remove the shell profile's data through Chrome's `BrowsingDataModel`, as `chrome://settings/content/all` does. |
 | Camera and microphone | The engine's `media_devices` and `set_media_device` commands. They read and write Chrome's device ranking in the shell profile's prefs, which Chrome uses for a site that names no device. |
 | HDR per monitor | The host's `monitors` asks the compositor `which_monitors`: each lit monitor's names (output name, connector, and its EDID name with either maker spelling) and HDR state. A profile monitor whose `display` names a plugged-in monitor that can't show HDR says "Not supported" in place of its switch. A monitor that isn't plugged in keeps its switch. |
+| The shell's keys | The host's `shell_keys` asks the control socket's `shell_bindings` and `shell_commands`, which the compositor answers with what each listening page said ([KEYBINDINGS.md](architecture/KEYBINDINGS.md#commands-from-a-terminal)). Settings matches each `send-shell` action to the usage its words fit, for the description (`apps/settings/src/desk-keys.ts`). |
 | Opening it | `domicile-settings` runs `domicile open --app` on `settings.js`, and `domicile-settings privacy` on `settings.js#privacy`. The app opens on the page its address's fragment names, and turns to the one a later `hashchange` names. |
 
 ## Key decisions

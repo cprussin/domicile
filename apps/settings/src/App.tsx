@@ -35,6 +35,7 @@ import { PowerPage } from "./pages/PowerPage";
 import { PrivacyPage } from "./pages/PrivacyPage";
 import { ProfilesPage } from "./pages/ProfilesPage";
 import { ShellPage } from "./pages/ShellPage";
+import { ShortcutsPage } from "./pages/ShortcutsPage";
 import { SiteDataPage } from "./pages/SiteDataPage";
 import { StartupPage } from "./pages/StartupPage";
 import { TroubleshootingPage } from "./pages/TroubleshootingPage";
@@ -234,6 +235,8 @@ const PageContent = ({
       );
     case PageId.SiteData:
       return <SiteDataPage {...named} host={host} report={report} />;
+    case PageId.Shortcuts:
+      return <ShortcutsPage {...named} host={host} report={report} />;
     case PageId.Agents:
       return (
         <AgentsPage {...named} editor={editor} host={host} report={report} />

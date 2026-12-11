@@ -310,6 +310,21 @@ export const webStatusSchema = z.object({
   ready: z.boolean(),
 });
 
+/** One key or gesture a shell binds, as `domicile list-bindings` prints it. */
+export const shellBindingSchema = z.object({
+  action: z.string(),
+  chord: z.string(),
+  mode: z.string(),
+});
+
+/** One command a shell runs, as `domicile list-shell-commands` prints it. */
+export const shellCommandHelpSchema = z.object({
+  agent: z.boolean().optional(),
+  description: z.string(),
+  usage: z.string(),
+  window: z.boolean().optional(),
+});
+
 /** The host's answer to one request, beside the request's `id`. */
 export const appReplySchema = z.union([
   z.object({
@@ -424,6 +439,11 @@ export const appReplySchema = z.union([
       .string()
       .nullish()
       .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    bindings: z.array(shellBindingSchema),
+    commands: z.array(shellCommandHelpSchema),
+    type: z.literal("shell_keys"),
   }),
   z.object({
     type: z.literal("refused"),
