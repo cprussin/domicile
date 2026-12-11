@@ -25,6 +25,10 @@ const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
       why: "A Python file in the engine's tree, which an action runs (or imports beside the script it runs: Python looks in the script's own directory first) on crux at build time, and whose output is compiled into the engine.",
     },
     {
+      glob: new Bun.Glob("platform/sdk/core/codegen/generate-engine-layer.ts"),
+      why: "The gate runs main's copy of it to make the engine's domicile_layer.js and refuses a pull request whose copy differs: a change here decides what the engine runs on every page.",
+    },
+    {
       glob: new Bun.Glob("platform/sdk/core/src/policy-schema.ts"),
       why: "It is the policy schema the security gate parses every package's policy with.",
     },

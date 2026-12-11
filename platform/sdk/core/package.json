@@ -374,11 +374,11 @@
     },
     "layer": "sdk",
     "loadsCode": {
-      "Bun.build({ entrypoints: [ENTRY], format: \"esm\", minify: true, target: \"browser\", })": {
+      "Bun.build({ entrypoints: [resolve(root, LAYER_ENTRY)], format: \"esm\", macros: false, metafile: true, minify: true, target: \"browser\", } as Parameters<typeof Bun.build>[0])": {
         "files": {
           "codegen/generate-engine-layer.ts": 1
         },
-        "why": "Codegen only: bundles the SDK's layer.ts, minified, into the engine's domicile_layer.js; it runs no plugin and no macro, and nothing it bundles."
+        "why": "Codegen only: bundles the SDK's layer.ts, minified, into the engine's domicile_layer.js; it runs no plugin and no macro (macros: false), and nothing it bundles. The gate runs main's copy on a pull request's sources, confined to them and the bundled packages."
       }
     },
     "network": {

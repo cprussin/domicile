@@ -3,7 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { engineLayer, LAYER_ENTRY } from "./engine-layer";
+import { engineLayer, LAYER_ENTRY } from "./generate-engine-layer";
+
+/** The layer as the gate makes it: confined to the root. */
+const make = (root: string) => engineLayer(root, true);
 
 const roots: string[] = [];
 afterEach(() => {
@@ -26,7 +29,7 @@ const tree = (files: Record<string, string>): string => {
 
 describe("engineLayer", () => {
   it("returns the layer's two exports", async () => {
-    const layer = await engineLayer(
+    const layer = await make(
       tree({
         "layer.ts":
           "export const desktop = { a: 1 };\nexport const appDesktop = { b: 2 };\n",
@@ -39,7 +42,7 @@ describe("engineLayer", () => {
 
   it("refuses an export name that could carry code into the object", async () => {
     await expect(
-      engineLayer(
+      make(
         tree({
           "layer.ts": [
             "const desktop = 2; const appDesktop = 1; const unused = 0;",
@@ -52,7 +55,7 @@ describe("engineLayer", () => {
 
   it("refuses exports other than appDesktop and desktop", async () => {
     await expect(
-      engineLayer(
+      make(
         tree({
           "layer.ts":
             "export const desktop = 1;\nexport const appDesktop = 2;\nexport const more = 3;\n",
@@ -71,7 +74,7 @@ describe("engineLayer", () => {
       "macro.ts": `export const boom = () => { require("node:fs").writeFileSync(${JSON.stringify(join(tmpdir(), "engine-layer-macro-ran"))}, "x"); return 1; };`,
     });
     rmSync(join(tmpdir(), "engine-layer-macro-ran"), { force: true });
-    await expect(engineLayer(root)).rejects.toThrow();
+    await expect(make(root)).rejects.toThrow();
     expect(
       await Bun.file(join(tmpdir(), "engine-layer-macro-ran")).exists(),
     ).toBe(false);
@@ -82,7 +85,7 @@ describe("engineLayer", () => {
     writeFileSync(outside, "secret");
     try {
       await expect(
-        engineLayer(
+        make(
           tree({
             "layer.ts": [
               `import text from ${JSON.stringify(outside)} with { type: "text" };`,

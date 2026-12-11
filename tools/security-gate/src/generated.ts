@@ -21,11 +21,14 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
-import { BUNDLED, LAYER_ENTRY } from "./engine-layer";
+import {
+  BUNDLED,
+  LAYER_ENTRY,
+} from "../../../platform/sdk/core/codegen/generate-engine-layer";
 import type { Finding } from "./finding";
 import { runCommand } from "./run-command";
 
-/** The engine's bundle of the SDK's `src/desktop/layer.ts` (engine-layer.ts). */
+/** The engine's bundle of the SDK's `src/desktop/layer.ts` (its generator, which the gate holds). */
 export const ENGINE_LAYER =
   "platform/core/engine/src/third_party/blink/renderer/modules/domicile/domicile_layer.js";
 
@@ -72,8 +75,9 @@ export const generatedFindings = async (
   try {
     made = await make(head, trusted);
   } catch (error) {
+    // Printable ASCII only: from space to tilde.
     const reason = (error instanceof Error ? error.message : String(error))
-      .replaceAll(/[^\x20-\x7e]/g, " ")
+      .replaceAll(/[^ -~]/g, " ")
       .slice(0, 300);
     return [
       {
@@ -95,7 +99,10 @@ export const generatedFindings = async (
       ];
 };
 
-/** `domicile_layer.js` as `head`'s sources make it, by the gate's own bundler. */
+/** The generator the gate runs, from its own checkout. */
+const GENERATOR = "platform/sdk/core/codegen/generate-engine-layer.ts";
+
+/** `domicile_layer.js` as `head`'s sources make it, by main's generator. */
 export const layerAt = async (
   head: string,
   given: Trusted,
@@ -112,13 +119,9 @@ export const layerAt = async (
       [
         // This bun, by its path: the environment below has no PATH.
         process.execPath,
-        join(
-          trusted.checkout,
-          "tools",
-          "security-gate",
-          "src",
-          "engine-layer.ts",
-        ),
+        // The trusted checkout's generator, never the head's.
+        join(trusted.checkout, GENERATOR),
+        "--root",
         root,
         out,
       ],

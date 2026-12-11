@@ -43,7 +43,7 @@ export const FIX: Readonly<Record<string, string>> = {
   "encoded-text":
     "Write the text plainly. If it has to be escaped, pin the file in its package's policy `files` with its sha256 and why.",
   "generated-mismatch":
-    "Run `bun run generate` in platform/sdk/core and commit the result. If the gate could not bundle it, the message says why: the layer may bundle only the packages BUNDLED in src/engine-layer.ts names, at a registry version bun.lock pins, and may import nothing outside the SDK's src/.",
+    "Run `bun run generate` in platform/sdk/core and commit the result. If the gate could not bundle it, the message says why: the layer may bundle only the packages BUNDLED in platform/sdk/core/codegen/generate-engine-layer.ts names, at a registry version bun.lock pins, and may import nothing outside the SDK's src/.",
   "hidden-text":
     "Remove the bidi control, invisible character, carriage return or other line end (end lines with a plain newline). Nothing may allow one.",
   "lookalike-url":

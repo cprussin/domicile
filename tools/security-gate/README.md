@@ -98,7 +98,7 @@ bun run turbo test --filter=@domicile-desktop/test-security
 | `hidden-text` | A bidi control, an invisible character, or a line end besides a newline: a carriage return (C and C++ end a line at a lone one), U+2028, U+2029 or U+0085. |
 | `lookalike-url` | A URL whose host holds a character outside ASCII. |
 | `unusual-name` | A file name with a control character in it. |
-| `generated-mismatch` | A generated file that is not what the gate itself makes from its source at the head (`src/generated.ts`), or one the gate could not make. Today that is the engine's `domicile_layer.js`, which the gate bundles from the SDK's `src/desktop/layer.ts` (`src/engine-layer.ts`) with only the packages `BUNDLED` names, at the versions `bun.lock` pins, checked against their integrity: a change to the SDK's sources, to `bun.lock` or to the file itself makes it again. |
+| `generated-mismatch` | A generated file that is not what the gate itself makes from its source at the head (`src/generated.ts`), or one the gate could not make. Today that is the engine's `domicile_layer.js`, which the gate bundles from the SDK's `src/desktop/layer.ts` with main's copy of its generator (`platform/sdk/core/codegen/generate-engine-layer.ts`, which the gate holds) with only the packages `BUNDLED` names, at the versions `bun.lock` pins, checked against their integrity: a change to the SDK's sources, to `bun.lock` or to the file itself makes it again. |
 
 A file pinned in its package's policy `files` is pinned by the sha256 of its
 contents (of its target, for a symlink), by its path in the package, with why it

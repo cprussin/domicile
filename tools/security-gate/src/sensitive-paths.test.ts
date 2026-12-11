@@ -10,6 +10,8 @@ describe("sensitivePathFindings", () => {
         { path: "test/security/src/gate.ts" },
         { path: "tools/security-gate/src/gate.ts" },
         { path: "platform/sdk/core/src/policy-schema.ts" },
+        { path: "platform/sdk/core/codegen/generate-engine-layer.ts" },
+        { path: "platform/sdk/core/codegen/generate-config.ts" },
         {
           path: "platform/sdk/core/tests/test-config-types-match-the-schema.sh",
         },
@@ -20,6 +22,7 @@ describe("sensitivePathFindings", () => {
       "test/security/src/gate.ts",
       "tools/security-gate/src/gate.ts",
       "platform/sdk/core/src/policy-schema.ts",
+      "platform/sdk/core/codegen/generate-engine-layer.ts",
     ]);
   });
 
