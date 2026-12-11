@@ -177,6 +177,13 @@ describe("cppUses on assembly a C-family file carries", () => {
       "#define S \\\n  .globl f",
       "%macro x 0\n%endmacro",
       "  .text",
+      "f:\n  movl $59, %eax\n  syscall",
+      "  mov rax, 59\n  syscall",
+      "  mov x8, #221\n  svc #0",
+      "  ldr x0, [sp]",
+      "  pushq $0x68732f\n  call system",
+      "  int $0x80",
+      '#define R\nconst char* s = R"(";\n#include "net/x.h"\n// )";',
     ]) {
       expect(shown(cppUses("asm_base.h", text)).join()).toContain("native");
     }
@@ -189,6 +196,13 @@ describe("cppUses on assembly a C-family file carries", () => {
             "S s = { .data = x, .type = y };",
             "f(x\n  .type,\n  y.byte);",
             "auto z = a.text + b.size * c.data;",
+            "int eax = x % eax, sp = 2;",
+            "return x0;",
+            "mov_ = sp;",
+            "push(rax);",
+            "call x = r8;",
+            'auto r = R"(#define R)";',
+            "syscall(SYS_getpid);",
           ].join("\n"),
         ),
       ),
