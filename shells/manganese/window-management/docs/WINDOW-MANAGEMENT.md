@@ -357,6 +357,51 @@ such as a Slack huddle.
   `focused`, `focused_inactive` and `unfocused`, plus `leaf` for the focused
   window inside a selected group.
 
+### Tab face tokens
+
+The tab face reads these tokens from the window-management Panda preset
+(`src/panda-preset.ts`). Each default draws manganese's own tab.
+
+| Token | Default | What it sets |
+|---|---|---|
+| `radii.tabTop` | `{radii.md}` | The open tab's top corners and a hidden tab's hover lift's. |
+| `radii.tabBottom` | `0` | The open tab's bottom corners, the hover lift's, and the top corners of the ring round a tab's contents as they open or close. |
+| `spacing.tabInset` | `0px` | The space between the tabs and the strip's bottom line. At zero the open tab covers the line to join its window. Above zero it stands clear with an edge all round. |
+| `spacing.tabGap` | `{spacing.1}` | The space before each tab and before the "+". Dividers sit in its middle. |
+| `colors.tabOpen` | `{colors.chrome}` | The open tab's fill, the color a hidden tab lifts toward under the pointer, the ring round a profile dot on a tab's icon, and, in dark mode, a nested group's well. |
+| `colors.tabHiddenTitle` | `{colors.muted}` | A hidden tab's title. |
+
+- A window's own bar and the accent wash on the `leaf` bar stay on `chrome`,
+  the address bar's surface.
+- A stack's bars ignore `tabInset` and `tabGap`: they span the strip.
+- The switch at `tabInset` zero is CSS alone: `min(inset * 1000, 1px)` is
+  `0px` at zero and `1px` at any inset a theme sets. Give the inset a unit,
+  since it goes into `calc()`.
+
+A theme sets them through `runManganese`'s `theme` option, which lands
+separately. A tab with four rounded corners, clear of the strip, as in Helium:
+
+```ts
+runManganese({
+  theme: {
+    radii: { tabBottom: "{radii.lg}", tabTop: "{radii.lg}" },
+    spacing: { tabInset: "{spacing.1}" },
+  },
+});
+```
+
+A black desk, with the open tab lifted off it:
+
+```ts
+runManganese({
+  theme: {
+    colors: {
+      tabOpen: "color-mix(in oklab, {colors.foreground} 20%, {colors.background})",
+    },
+  },
+});
+```
+
 ## Overview
 
 `overview` (Meta+O, the switcher's button) toggles, and `overview show`

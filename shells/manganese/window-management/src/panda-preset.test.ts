@@ -7,6 +7,13 @@ if (keyframes === undefined) {
   throw new Error("shell: the window management preset defines no keyframes");
 }
 
+const semanticTokens = windowManagementPreset.theme?.extend?.semanticTokens;
+if (semanticTokens === undefined) {
+  throw new Error(
+    "shell: the window management preset defines no semantic tokens",
+  );
+}
+
 describe("window keyframes", () => {
   // Chromium runs an animation on the compositor thread only when every
   // property it animates can run there. `z-index` cannot, so mixing it in
@@ -109,6 +116,29 @@ describe("window keyframes", () => {
         transform:
           "translate(var(--travel-x, 0px), var(--travel-y, 0px)) scale(var(--travel-scale, 0.6))",
       },
+    });
+  });
+});
+
+describe("the tab face", () => {
+  // A theme may reshape the tab. Unset, each token draws manganese's own tab.
+  it("draws manganese's own tab by default", () => {
+    expect({
+      tabBottom: semanticTokens.radii?.tabBottom,
+      tabGap: semanticTokens.spacing?.tabGap,
+      tabHiddenTitle: semanticTokens.colors?.tabHiddenTitle,
+      tabInset: semanticTokens.spacing?.tabInset,
+      tabOpen: semanticTokens.colors?.tabOpen,
+      tabTop: semanticTokens.radii?.tabTop,
+    }).toStrictEqual({
+      tabBottom: { value: "0" },
+      tabGap: { value: "{spacing.1}" },
+      tabHiddenTitle: { value: "{colors.muted}" },
+      // With a unit: the inset is used in `calc()`, where a bare `0` is not
+      // a length.
+      tabInset: { value: "0px" },
+      tabOpen: { value: "{colors.chrome}" },
+      tabTop: { value: "{radii.md}" },
     });
   });
 });
