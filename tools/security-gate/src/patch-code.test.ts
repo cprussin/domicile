@@ -120,6 +120,20 @@ describe("patchCodeFindings", () => {
         `${head}@@ -1,3 +1,8 @@\n int f();\n+#pragma clang diagnostic ignored "-Wcomment"\n+/*\n /* Shared note. */\n+int a = 1'0; auto s = "'/*";\n int h();\n+${include}\n+// */\n`,
       ).length,
     ).toBe(1);
+    // A string a spliced context line starts goes on into the run.
+    expect(
+      held(
+        "",
+        `${head}@@ -1,3 +1,3 @@\n const char* k = "a\\\n  b\\\n-";\n+"; const char* y = getenv("X"); (void)y; //"\n`,
+      ).length,
+    ).toBe(1);
+    // So does a directive.
+    expect(
+      held(
+        "",
+        `${head}@@ -1,2 +1,2 @@\n #include \\\n-"a.h"\n+"net/base/net_errors.h"\n`,
+      ).length,
+    ).toBe(1);
     // A run inside a license comment closes it.
     expect(
       held(

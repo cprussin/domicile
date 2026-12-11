@@ -501,21 +501,33 @@ const runUses = (
   }
   const before = run.before.length === 0 ? "" : `${run.before.join("\n")}\n`;
   const shown = `${before}${run.lines.join("\n")}`;
-  // A literal a splice carries on is only read into an added first line: a
-  // context line is Chromium's own, or one a run of another hunk added.
   // Each state the hunk's lines can leave the run in, and, in case the
   // lexing here reads them otherwise than the compiler, each state the run
-  // alone could start in.
-  const starts = startingStates(shown, run.before.length === 0);
+  // alone could start in. A literal is only read into an added first line,
+  // or one a context line's splice joins on to: a string or directive that
+  // spliced chain of context starts goes on into the run, so the chain is
+  // read with the run too, from every state.
+  const chainFrom =
+    run.before.findLastIndex((line) => !line.endsWith("\\")) + 1;
+  const chain = run.before.slice(chainFrom);
+  const starts = startingStates(
+    shown,
+    run.before.length === 0 || chain.length > 0,
+  );
   const states = [
     ...starts,
     ...(run.before.length === 0
       ? []
       : starts.map((from) => lexedTo(before, from))),
   ];
-  const uses = states.map((state) =>
-    usesOf(read, target, readFrom(state, run.lines)),
-  );
+  const uses = [
+    ...states.map((state) => usesOf(read, target, readFrom(state, run.lines))),
+    ...(chain.length === 0
+      ? []
+      : starts.map((state) =>
+          usesOf(read, target, readFrom(state, [...chain, ...run.lines])),
+        )),
+  ];
   // Each use as often as the reading that finds it most often.
   return uses.reduce(
     (all, found) => [...all, ...minus(found, all)],

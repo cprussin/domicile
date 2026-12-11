@@ -80,10 +80,19 @@ void F() { base::LaunchProcess(command_line, options); execvp(argv[0], argv); }`
             '#include "content/public/browser/storage_partition.h"',
             '#include "components/sync_preferences/pref_service_syncable.h"',
             '#include "chrome/browser/network_time/x.h"',
+            '#include "quiche/quic/core/quic_connection.h"',
+            '#include "quiche_platform_impl/quiche_logging_impl.h"',
           ].join("\n"),
         ),
       ),
-    ).toEqual(["network", "network", "network", "network"]);
+    ).toEqual([
+      "network",
+      "network",
+      "network",
+      "network",
+      "network",
+      "network",
+    ]);
   });
 
   it("reads a network header however the include spells its path", () => {

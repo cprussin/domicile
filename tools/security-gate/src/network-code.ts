@@ -44,10 +44,11 @@ export const NETWORK_FILE = new RegExp(`^${NETWORK_DIRECTORIES}/`, "u");
 /**
  * A header that reaches the network: any in `NETWORK_DIRECTORIES`, and the
  * content API's storage partitions, URL loaders and network service, which
- * hand out a URL loader factory or the network service itself.
+ * hand out a URL loader factory or the network service itself, and QUIC's
+ * library (`net/third_party/quiche/src`, included from its own root).
  */
 const NETWORK_HEADER = new RegExp(
-  `^(?:${NETWORK_DIRECTORIES}/|content/public/browser/(?:storage_partition|url_loader|network_service_instance))`,
+  `^(?:${NETWORK_DIRECTORIES}/|quiche/|quiche_platform_impl/|content/public/browser/(?:storage_partition|url_loader|network_service_instance))`,
   "u",
 );
 
