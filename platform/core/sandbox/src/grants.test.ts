@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { allowsOf } from "./grants";
+import { allowsOf, CODE_LISTS } from "./grants";
 
 describe("allowsOf", () => {
   const own = allowsOf(
@@ -31,15 +31,8 @@ describe("allowsOf", () => {
     expect(own({ kind: "eval", name: "Function" })).toBe(false);
   });
 
-  it("lets any code list's file do what `eval` does, until refuse mode", () => {
-    for (const key of [
-      "eval",
-      "exposesHost",
-      "loadsCode",
-      "native",
-      "patchesShared",
-      "reflection",
-    ] as const) {
+  it("lets a code list's file make only that list's uses", () => {
+    for (const key of CODE_LISTS) {
       const allows = allowsOf(
         {
           dependency: false,
@@ -47,7 +40,23 @@ describe("allowsOf", () => {
         },
         "src/c.ts",
       );
-      expect(allows({ kind: "eval", name: "Function" })).toBe(true);
+      for (const kind of CODE_LISTS) {
+        expect(allows({ kind, name: "x" })).toBe(kind === key);
+      }
+    }
+  });
+
+  it("lets a dependency granted `eval` make every code list's uses", () => {
+    const allows = allowsOf(
+      {
+        dependency: true,
+        grants: { env: [], eval: true, network: false, programs: [] },
+        name: "dep",
+      },
+      "index.js",
+    );
+    for (const kind of CODE_LISTS) {
+      expect(allows({ kind, name: "x" })).toBe(true);
     }
   });
 

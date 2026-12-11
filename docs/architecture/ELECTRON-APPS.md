@@ -58,6 +58,10 @@ domicile open --electron claude-desktop.desktop [-- <its Exec>]
   Whatever following the wrappers started is killed after, found by the
   launch directory in its environment, so a program that left their process
   group never runs the app on its own Electron as well.
+  `USER` and `SHELL` the session leaves unset are given from the user's
+  passwd entry, as a login would: Bun's `os.userInfo()` reads them where
+  Node's reads the entry, and VS Code's login-shell probe needs them
+  ([`login_variables.rs`](../../platform/core/launch/src/login_variables.rs)).
 - **`electron.apps`** in the desk config lists desktop entry ids. The
   compositor copies each entry into a directory first on the desk's
   `XDG_DATA_DIRS`, with every `Exec` running

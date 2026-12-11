@@ -5,10 +5,15 @@
 // docs/architecture/RUNTIME-SANDBOX.md.
 
 import { accessSync, constants, statSync } from "node:fs";
-import { delimiter, isAbsolute, join } from "node:path";
+import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, urlToHttpOptions } from "node:url";
 import { fixedTraps, listOf } from "./bound";
-import { HARMLESS_BUILTINS, NETWORK_BUILTINS } from "./builtin-modules";
+import {
+  builtinCodeList,
+  bunMemberCodeList,
+  HARMLESS_BUILTINS,
+  NETWORK_BUILTINS,
+} from "./builtin-modules";
 import type { Allows, Use } from "./grants";
 import { COMPUTED, parseUrl } from "./grants";
 import { sealedPrototype } from "./membrane";
@@ -694,6 +699,8 @@ export type Host = {
    * as they were before any package ran and could replace them.
    */
   readonly agents: Readonly<Record<string, HttpAgents>>;
+  /** Whether the absolute `path` is a module in the graph of the compartment's own package. */
+  readonly ownFile: (path: string) => boolean;
 };
 
 /**
@@ -801,6 +808,49 @@ const NETWORK_MODULES = new Set(NETWORK_BUILTINS);
 /** `child_process`'s functions whose first argument is the program. */
 const SPAWNS = new Set(["execFile", "execFileSync", "spawn", "spawnSync"]);
 
+/** A `Worker`'s options that only say how its file runs, as the gate reads them. */
+const WORKER_OPTIONS = new Set([
+  "credentials",
+  "name",
+  "resourceLimits",
+  "stderr",
+  "stdin",
+  "stdout",
+  "transferList",
+  "type",
+  "workerData",
+]);
+
+/**
+ * The file a `Worker` given `script` runs, as an absolute path: a `file:`
+ * URL's path, or a path against the working directory, as Bun resolves it.
+ * Anything else (code, another scheme) is no file.
+ */
+const workerPath = (script: string): string | undefined => {
+  if (script.startsWith("file:")) {
+    try {
+      return fileURLToPath(script);
+    } catch {
+      return undefined;
+    }
+  }
+  return /^[a-z][a-z0-9+.-]*:/iu.test(script) ? undefined : resolve(script);
+};
+
+/** Modules that start programs or threads, which the gate files as `programs`. */
+const PROGRAM_MODULES = new Set(["child_process", "cluster", "worker_threads"]);
+
+/**
+ * The list a use of a module neither harmless nor one the sandbox reads
+ * apart is filed under, as the gate files its import.
+ */
+const moduleKind = (bare: string): Use["kind"] => {
+  if (NETWORK_MODULES.has(bare)) {
+    return "network";
+  }
+  return PROGRAM_MODULES.has(bare) ? "programs" : builtinCodeList(bare);
+};
+
 /** `child_process`'s functions whose first argument is a shell command. */
 const SHELL_COMMANDS = new Set(["exec", "execSync"]);
 
@@ -872,7 +922,8 @@ export class Endowments {
     const check = this.#check;
     return view(real, (name, value) => {
       if (typeof name === "symbol") {
-        return guarded(value, check, { kind: "eval", name: "process" });
+        // A member no rule reads: the raw process, as the gate files it.
+        return guarded(value, check, { kind: "native", name: "process" });
       }
       switch (name) {
         case "env":
@@ -880,9 +931,14 @@ export class Endowments {
         case "_linkedBinding":
         case "binding":
         case "dlopen":
-        case "mainModule":
           return guarded(value, check, {
-            kind: "eval",
+            kind: "native",
+            name: `process.${name}`,
+          });
+        case "mainModule":
+          // A loader handed on.
+          return guarded(value, check, {
+            kind: "exposesHost",
             name: `process.${name}`,
           });
         case "execve":
@@ -971,7 +1027,7 @@ export class Endowments {
     const check = this.#check;
     return view(real, (name, value) => {
       if (typeof name === "symbol") {
-        return guarded(value, check, { kind: "eval", name: "Bun" });
+        return guarded(value, check, { kind: "native", name: "Bun" });
       } else if (name === "env") {
         return env;
       } else if (name === "spawn" || name === "spawnSync") {
@@ -1011,7 +1067,10 @@ export class Endowments {
       } else if (BUN_HARMLESS.has(name)) {
         return value;
       } else {
-        return guarded(value, check, { kind: "eval", name: `Bun.${name}` });
+        return guarded(value, check, {
+          kind: bunMemberCodeList(name),
+          name: `Bun.${name}`,
+        });
       }
     });
   }
@@ -1056,10 +1115,12 @@ export class Endowments {
     } else if (bare === "bun") {
       return this.bun();
     }
-    const kind = NETWORK_MODULES.has(bare) ? "network" : "eval";
-    const granted = this.#allows({ kind, name });
+    const kind = moduleKind(bare);
+    // Programs by any name, as the gate files a module starting them.
+    const use = { kind, name: kind === "programs" ? COMPUTED : name } as Use;
+    const granted = this.#allows(use);
     const requests = bare === "http" || bare === "https";
-    if (granted && bare !== "child_process" && !requests) {
+    if (granted && !PROGRAM_MODULES.has(bare) && !requests) {
       // Granted, so as it is: an Electron app's main, say, gets `module` whole.
       return real;
     } else {
@@ -1069,13 +1130,15 @@ export class Endowments {
           // A symbol's member is internal: checked as the module's kind.
           const member = typeof key === "symbol" ? "" : key;
           if (typeof key === "symbol") {
-            return guarded(value, check, { kind, name });
+            return guarded(value, check, use);
           } else if (bare === "child_process" && SPAWNS.has(member)) {
             return rewritten(value, (args) =>
               this.#spawnArgs(args, member.startsWith("spawn")),
             );
           } else if (bare === "child_process" && SHELL_COMMANDS.has(member)) {
             return rewritten(value, (args) => this.#execArgs(args));
+          } else if (bare === "worker_threads" && member === "Worker") {
+            return rewritten(value, (args) => this.#workerArgs(args, name));
           } else if (bare === "child_process" || bare === "cluster") {
             return guarded(value, check, { kind: "programs", name: COMPUTED });
           } else if (requests && REQUESTS.has(member)) {
@@ -1112,12 +1175,48 @@ export class Endowments {
               );
             });
           } else {
-            return guarded(value, check, { kind, name: `${name}.${member}` });
+            return guarded(
+              value,
+              check,
+              kind === "programs"
+                ? use
+                : ({ kind, name: `${name}.${member}` } as Use),
+            );
           }
         },
-        { onCall: () => check({ kind, name }) },
+        { onCall: () => check(use) },
       );
     }
+  }
+
+  /**
+   * A `Worker`'s arguments, checked as the gate files the call: `programs`
+   * `{}`, and `eval` too unless it runs a module of the caller's own package
+   * with only a file's options (code, `eval: true` or any other file runs
+   * whatever it likes). The path is resolved as `Worker` would, against the
+   * working directory now, and the options copied, so what was checked is
+   * what runs.
+   */
+  #workerArgs(args: readonly unknown[], name: string): unknown[] {
+    this.#check({ kind: "programs", name: COMPUTED });
+    const [script, options, ...rest] = args;
+    const path = typeof script === "string" ? workerPath(script) : undefined;
+    const keys = isObjectLike(options) ? Reflect.ownKeys(options) : [];
+    const plain =
+      options === undefined ||
+      (isObjectLike(options) &&
+        keys.every(
+          (key) => typeof key === "string" && WORKER_OPTIONS.has(key),
+        ));
+    if (path === undefined || !plain || !this.#host.ownFile(path)) {
+      this.#check({ kind: "eval", name: `${name}.Worker` });
+      return [script, options, ...rest];
+    }
+    const copied: Record<string, unknown> = {};
+    for (const key of keys as string[]) {
+      copied[key] = (options as Record<string, unknown>)[key];
+    }
+    return [path, options === undefined ? undefined : copied, ...rest];
   }
 
   /**

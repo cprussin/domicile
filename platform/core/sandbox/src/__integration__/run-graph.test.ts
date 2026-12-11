@@ -176,6 +176,18 @@ load().then((loaded) => console.log(JSON.stringify({
   "app/umd.js": `(function (root, factory) { if (typeof module === "object" && module.exports) { module.exports = factory(); } else { root.umd = factory(); } })(this, () => "umd");`,
 };
 
+/**
+ * The list a report from the writes test is filed under: a channel made is
+ * `eval`, a tree file a dependency loads `loadsCode`, and a write to a shared
+ * host object `patchesShared`.
+ */
+const kindOfWrite = (name = "") => {
+  if (name === "diagnostics_channel.Channel") {
+    return "eval";
+  }
+  return name.startsWith("app/") ? "loadsCode" : "patchesShared";
+};
+
 describe("runSandboxed", () => {
   it("loads modules across ES modules, CommonJS and data as Bun does", async () => {
     const root = await tree(INTEROP);
@@ -227,7 +239,7 @@ describe("runSandboxed", () => {
       outside: "frozen",
     });
     expect(stderr).toContain(
-      `domicile-sandbox: report: app/main.ts uses eval ${join(root, "outside.mjs")}`,
+      `domicile-sandbox: report: app/main.ts uses loadsCode ${join(root, "outside.mjs")}`,
     );
   });
 
@@ -482,7 +494,7 @@ run().then(() => new (host.ShadowRealm as new () => object)());
         { kind: "endpoint", name: "http://evil.invalid/", who: "app/main.ts" },
         { kind: "endpoint", name: "{}", who: "app/main.ts" },
         {
-          kind: "eval",
+          kind: "loadsCode",
           name: "data:text/javascript,export default 1",
           who: "app/main.ts",
         },
@@ -822,13 +834,17 @@ export const publish = () => dc.channel("app:own").publish({ done: true });
       ),
     ).toEqual([
       {
-        kind: "eval",
+        kind: "patchesShared",
         name: "node:events.prototype.probe",
         who: "app/patch.ts",
       },
-      { kind: "eval", name: "node:fs.probe", who: "app/patch.ts" },
-      { kind: "eval", name: "URL.prototype.probe", who: "app/patch.ts" },
-      { kind: "eval", name: "process.probe", who: "app/patch.ts" },
+      { kind: "patchesShared", name: "node:fs.probe", who: "app/patch.ts" },
+      {
+        kind: "patchesShared",
+        name: "URL.prototype.probe",
+        who: "app/patch.ts",
+      },
+      { kind: "patchesShared", name: "process.probe", who: "app/patch.ts" },
     ]);
     expect(reported).toEqual(
       expect.arrayContaining([
@@ -843,7 +859,7 @@ export const publish = () => dc.channel("app:own").publish({ done: true });
           who: "app/listen.ts",
         },
         {
-          kind: "eval",
+          kind: "patchesShared",
           name: "diagnostics_channel.channel(http.client.request.start)._subscribers.1",
           who: "app/listen.ts",
         },
@@ -1318,7 +1334,7 @@ export const forged = {
           ["node:events.[events.setMaxListeners]", "evil"],
           ["node:events.defaultMaxListeners", "evil"],
           ["node:stream.[stream.setDefaultHighWaterMark]", "evil"],
-        ].map(([name, who]) => ({ kind: "eval", name, who })),
+        ].map(([name, who]) => ({ kind: kindOfWrite(name), name, who })),
       ),
     );
     expect(
@@ -1959,6 +1975,79 @@ export const promised = async () => (await promisify(exec)("true; echo hi")).std
         { kind: "endpoint", name: "{}", who: "app/main.ts" },
       ]),
     );
+  });
+
+  it("reports a Worker that runs code, not a file, as eval, though it was only granted programs", async () => {
+    const root = await tree({
+      "app/launch.ts": `
+import { Worker } from "node:worker_threads";
+export const other = (ran: (worker: Worker) => Promise<unknown>) =>
+  ran(new Worker(\`\${import.meta.dir}/other.js\`));
+`,
+      "app/main.ts": `
+import * as threads from "node:worker_threads";
+// A module of the app's own, so a worker of it runs no code the graph lacks.
+import "./worker.ts";
+import { other } from "./launch.ts";
+const W = threads.Worker;
+const ran = (worker: InstanceType<typeof W>) =>
+  new Promise((resolve) => {
+    worker.on("message", (value) => {
+      resolve(value);
+      worker.terminate();
+    });
+    worker.on("error", () => resolve("error"));
+  });
+const run = async () => console.log(JSON.stringify({
+  code: await ran(new W("postMessage('code')", { eval: true })),
+  file: await ran(new W(\`\${import.meta.dir}/worker.ts\`, { name: "file" })),
+  // Any other file runs whatever it holds.
+  other: await other(ran),
+}));
+run();
+`,
+      "app/other.js": `postMessage("other");`,
+      "app/package.json": JSON.stringify({
+        name: "app",
+        policy: {
+          programs: {
+            "{}": {
+              files: { "launch.ts": 1, "main.ts": 2, "worker.ts": 1 },
+              why: "",
+            },
+          },
+        },
+        type: "module",
+      }),
+      "app/worker.ts": `
+import { parentPort } from "node:worker_threads";
+parentPort?.postMessage("file");
+`,
+    });
+    const reports = join(root, "reports.jsonl");
+    const { code, stdout } = await runSandboxed(root, "app/main.ts", [], true, {
+      DOMICILE_SANDBOX_REPORT: reports,
+    });
+    expect(code).toBe(0);
+    // Reported, not refused.
+    expect(JSON.parse(stdout)).toEqual({
+      code: "code",
+      file: "file",
+      other: "other",
+    });
+    expect(
+      (await Bun.file(reports).text())
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as unknown),
+    ).toEqual([
+      { kind: "eval", name: "node:worker_threads.Worker", who: "app/main.ts" },
+      {
+        kind: "eval",
+        name: "node:worker_threads.Worker",
+        who: "app/launch.ts",
+      },
+    ]);
   });
 
   it("reports what a package does after it closes stderr", async () => {

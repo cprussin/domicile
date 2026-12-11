@@ -65,6 +65,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 
 ### Fixes
 
+- VSCodium and other Electron apps on the engine find your login shell, and with it your shell's environment, when your session doesn't set `SHELL`. Before, VSCodium ran without it.
 - A window a page opens, such as a link that opens in a new window, starts in the page's profile. Before, it opened in your default profile unless its site had a profile of its own.
 - Files you download from Claude and other Electron apps keep their own names. Before, Claude saved them under a random name.
 - Notifications from a site, an Electron app such as Slack, or a Gmail inbox clear when you switch to its window, as an app's always did. Before, they stayed until you cleared them yourself.
@@ -124,6 +125,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - The lock screen's passphrase field always has focus, unless a panel such as quick settings is open. Before, it could lose focus, such as after a panel closed or when a browser window took the keyboard.
 - Switching workspaces right after you log in sticks. Before, the desktop could jump back to the first window's workspace a moment later.
 - Screen recordings keep up with the screen on a computer whose graphics card encodes video, without a hitch every second. Before, a 5K monitor recorded at about 3 frames a second.
+- Dragging an image from a browser window into another window, such as an image search, Google Messages or Claude, drops the image itself. Before, it dropped only the image's link, or nothing.
 
 ## 1.3.0
 

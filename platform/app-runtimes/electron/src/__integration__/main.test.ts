@@ -1,4 +1,11 @@
-import { afterEach, beforeAll, describe, expect, it } from "bun:test";
+import {
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+} from "bun:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,6 +40,12 @@ let sandboxed: Awaited<ReturnType<typeof sandboxedEnv>> | undefined;
 beforeAll(async () => {
   sandboxed = await sandboxedEnv(ROOT, ENTRIES);
 }, 60_000);
+
+// Each test starts the host sandboxed: about 0.6 s of CPU, most of it SES
+// evaluating the host's graph. On CI's 4-core runner, beside turbo's other
+// tasks, that took 1.5-4.6 s, so Bun's 5 s default failed hosts that had done
+// nothing wrong.
+setDefaultTimeout(30_000);
 
 const MAIN_JS = `
 const { app, nativeTheme, session } = require("electron");
@@ -124,11 +137,15 @@ const run = async (
     stderr: "pipe",
     stdout: "pipe",
   });
-  return {
+  const ran = {
     code: await child.exited,
     stderr: await new Response(child.stderr).text(),
     stdout: await new Response(child.stdout).text(),
   };
+  // No use the host's policy doesn't grant: refused once the sandbox
+  // refuses, so a report here is a host that would break.
+  expect(ran.stderr).not.toContain("domicile-sandbox:");
+  return ran;
 };
 
 let engine: FakeEngine | undefined;

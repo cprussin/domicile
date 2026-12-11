@@ -5,7 +5,8 @@
 //! capture is held to the screen's rate, and ends after a set number of
 //! frames. A source has sent everything before a time once its `clocksync`
 //! waits for that time or later. The sources wait at frame times, a frame's
-//! sound each; the muxer waits too, between them, for the encoders' latency.
+//! sound each; the muxer waits too, between them, for the encoders' latency,
+//! and a mixer for its own.
 
 use std::cell::Cell;
 use std::path::Path;
@@ -57,6 +58,11 @@ struct Test {
     waits: u64,
     /// How many of the sources' waits the clock has released.
     released: Cell<u64>,
+    /// When the sources wait for their last frame.
+    last: gst::ClockTime,
+    /// How many sources have been released from their last wait, and so
+    /// have ended.
+    ended: Cell<usize>,
 }
 
 impl Test {
@@ -80,6 +86,8 @@ impl Test {
             sources: count,
             waits: frames * count as u64,
             released: Cell::new(0),
+            last: frame_time(frames - 1),
+            ended: Cell::new(0),
         }
     }
 
@@ -87,29 +95,40 @@ impl Test {
     /// sent what it captured before then.
     fn pass(&self, frames: u64) -> gst::ClockTime {
         let until = self.clock.time() + frame() * frames;
-        let mut expected = self.sources;
+        loop {
+            let (next, sources) = self.next_wait();
+            if sources.iter().all(|time| *time >= until) {
+                self.clock.set_time(until);
+                return until;
+            }
+            self.release(&next);
+        }
+    }
+
+    /// The earliest wait on the clock, once every source still running
+    /// waits, and when each of those sources waits. Until then a source is
+    /// still sending what it captured before its next wait: releasing a
+    /// mixer's or muxer's wait sooner times it out with that still on its
+    /// way, and it fills the gap with silence of its own.
+    fn next_wait(&self) -> (gst::ClockId, Vec<gst::ClockTime>) {
+        let running = self.sources - self.ended.get();
+        let mut expected = running.max(1);
         loop {
             let waiting = self.waiting(expected);
             let sources: Vec<_> = waiting
                 .iter()
-                .filter(|id| is_frame_time(id.time()))
+                .map(gst::ClockId::time)
+                .filter(|time| is_frame_time(*time))
                 .collect();
-            if sources.len() == self.sources && sources.iter().all(|id| id.time() >= until) {
-                self.clock.set_time(until);
-                return until;
+            if sources.len() >= running {
+                let next = waiting
+                    .into_iter()
+                    .min_by_key(gst::ClockId::time)
+                    .expect("one wait at least");
+                return (next, sources);
             }
-            match waiting
-                .into_iter()
-                .filter(|id| id.time() < until)
-                .min_by_key(gst::ClockId::time)
-            {
-                Some(next) => {
-                    self.release(&next);
-                    expected = self.sources;
-                }
-                // A source is still on its way to its next wait.
-                None => expected += 1,
-            }
+            // A source is still on its way to its next wait.
+            expected = waiting.len() + 1;
         }
     }
 
@@ -137,17 +156,16 @@ impl Test {
         if is_frame_time(wait.time()) {
             assert!(released, "a source's wait stays until it is released");
             self.released.set(self.released.get() + 1);
+            if wait.time() == self.last {
+                self.ended.set(self.ended.get() + 1);
+            }
         }
     }
 
     /// Lets the sources run to their end, and stops the recording.
     fn stop(self) {
         while self.released.get() < self.waits {
-            let next = self
-                .waiting(1)
-                .into_iter()
-                .min_by_key(gst::ClockId::time)
-                .expect("one wait at least");
+            let (next, _) = self.next_wait();
             self.release(&next);
         }
         self.recording.stop().expect("the recording finishes");
@@ -156,6 +174,13 @@ impl Test {
 
 fn frame() -> gst::ClockTime {
     gst::ClockTime::SECOND / FPS
+}
+
+/// When the sources wait for frame `index`.
+fn frame_time(index: u64) -> gst::ClockTime {
+    gst::ClockTime::SECOND
+        .mul_div_floor(index, FPS)
+        .expect("a test's frames fit the clock")
 }
 
 /// Whether a wait at `time` is a source's: a frame's time.

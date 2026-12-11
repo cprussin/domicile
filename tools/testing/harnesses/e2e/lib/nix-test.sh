@@ -72,11 +72,18 @@ run_vm_test() {
   }
   need_nix
   # What building its VM costs: a long build here is a derivation the
-  # cache didn't have, or a large download. `awk` reads it all, where `head`
-  # would end the pipe early and fail the test under `pipefail`.
-  nix_test build "--dry-run" "$1" driver 2>&1 |
-    sed -n 's/^\(these [0-9]* \(derivations\|paths\) will be [a-z]*\)\(.*\):$/  PASS: \1\3/p;
-            s|^  /nix/store/[a-z0-9]*-\(.*\)\.drv$|  PASS:   builds \1|p' |
+  # cache didn't have, or a large download. The plan is kept whole, so a
+  # failed dry run prints nix's error rather than the lines `sed` keeps.
+  # `awk` reads it all, where `head` would end the pipe early and fail the
+  # test under `pipefail`.
+  local plan
+  plan="$(nix_test build "--dry-run" "$1" driver 2>&1)" || {
+    echo "  FAIL: nix could not plan building its VM:"
+    echo "$plan"
+    return 1
+  }
+  sed -n 's/^\(these [0-9]* \(derivations\|paths\) will be [a-z]*\)\(.*\):$/  PASS: \1\3/p;
+            s|^  /nix/store/[a-z0-9]*-\(.*\)\.drv$|  PASS:   builds \1|p' <<<"$plan" |
     awk '/PASS: these/ || n++ < 10'
   local started=$SECONDS built
   nix_test_build "$1" driver || return
