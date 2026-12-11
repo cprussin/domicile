@@ -411,6 +411,33 @@ describe("TabStrip", () => {
       ]);
     });
 
+    // As a tab in its slot; see `tabSlotStyles` in `TitleBar`.
+    it("spaces the new-tab button from the last tab as tabs are spaced", () => {
+      const { className } = partOf(
+        render(<TabStrip {...stripProps} />).container,
+        "[data-new-tab]",
+      );
+
+      expect(className).toContain(css({ paddingInlineStart: "tabGap" }));
+      expect(className).toContain(
+        css({
+          "&[data-divided]::before": {
+            insetInlineStart: "calc({spacing.tabGap} / 2)",
+          },
+        }),
+      );
+      expect(className).toContain(
+        css({
+          "&[data-divided]::before": {
+            insetBlockEnd: "calc({spacing.1} + {spacing.tabInset})",
+          },
+        }),
+      );
+      expect(className).toContain(
+        css({ insetBlockEnd: "calc(1px + {spacing.tabInset})" }),
+      );
+    });
+
     it("holds the handle that drags the whole group", () => {
       const { container } = render(<TabStrip {...stripProps} />);
 

@@ -94,8 +94,14 @@ export const GroupWell = ({
  */
 const wellStyles = cva({
   base: {
-    backgroundColor:
-      "color-mix(in oklab, {colors.foreground} 14%, {colors.background})",
+    // The open tab's fill, which a theme may change. In light mode the well
+    // is a gray darker than the open tab's white: the mix `chrome` is in dark
+    // mode.
+    backgroundColor: {
+      _light:
+        "color-mix(in oklab, {colors.foreground} 14%, {colors.background})",
+      base: "tabOpen",
+    },
     // Longhands, as for `edgeStyles`.
     borderBlockEndWidth: "1px",
     borderBlockStartWidth: 0,

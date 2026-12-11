@@ -996,6 +996,28 @@ describe("Shell", () => {
       document.documentElement.style.removeProperty("--desktop-font");
     });
 
+    it("sets the shell's theme option over the tokens as the config changes", async () => {
+      await renderShell();
+
+      act(() => {
+        domicile.fake.set({
+          shellOptions: '{"theme":{"colors":{"background":"#000000"}}}',
+        });
+      });
+
+      const overrides = document.head.querySelector<HTMLStyleElement>(
+        "style[data-theme-overrides]",
+      );
+      const rule = overrides?.sheet?.cssRules[0];
+      expect(rule instanceof CSSStyleRule ? rule.style.cssText : "").toContain(
+        "#000000",
+      );
+      act(() => {
+        domicile.fake.set({ shellOptions: "{}" });
+      });
+      expect(overrides?.sheet?.cssRules).toHaveLength(0);
+    });
+
     it("lays out every item of manganese's when it is given none", async () => {
       await renderShell();
 
@@ -3258,8 +3280,11 @@ describe("Shell", () => {
       press("v");
       clientAppears("three");
 
-      // The strip draws the line; the open tab covers it to join its window.
-      const covers = css({ marginBlockEnd: "-1px" });
+      // The strip draws the line; the open tab covers it to join its window,
+      // `-1px` at the default `tabInset`.
+      const covers = css({
+        marginBlockEnd: "calc(min({spacing.tabInset} * 1000, 1px) - 1px)",
+      });
       expect(faceOf(barFor(container, "app:two")).className).not.toContain(
         covers,
       );

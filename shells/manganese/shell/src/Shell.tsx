@@ -14,6 +14,7 @@ import { useDomicile } from "@domicile-desktop/sdk-react/domicile-provider";
 import { useMemo } from "react";
 import { Desktop } from "./Desktop";
 import { DEFAULT_BAR } from "./default-bars";
+import type { ManganeseTheme } from "./theme/shell-theme";
 
 type Props = {
   /**
@@ -35,6 +36,8 @@ type Props = {
    * Must be stable: the provider re-registers when its identity changes.
    */
   theme: ThemeSource;
+  /** Token overrides, under the config's. Defaults to none. */
+  themeOverrides?: ManganeseTheme | undefined;
   /** Each theme's wallpaper photographs. Defaults to manganese's. */
   wallpapers?: Wallpapers | undefined;
 };
@@ -51,6 +54,7 @@ export const Shell = ({
   inboxes = NO_INBOXES,
   keybindings = DEFAULT_SHELL_KEYBINDINGS,
   theme,
+  themeOverrides = NO_THEME_OVERRIDES,
   wallpapers = DEFAULT_WALLPAPERS,
 }: Props) => {
   const domicile = useDomicile();
@@ -65,6 +69,7 @@ export const Shell = ({
           floating={floating}
           inboxes={inboxes}
           keybindings={keybindings}
+          themeOverrides={themeOverrides}
           wallpapers={wallpapers}
         />
       </DisplayProvider>
@@ -74,6 +79,9 @@ export const Shell = ({
 
 /** No floating rules, defined once so the reference is stable. */
 const NO_FLOATING_RULES: FloatingRules = [];
+
+/** No token overrides, defined once so the reference is stable. */
+const NO_THEME_OVERRIDES: ManganeseTheme = {};
 
 /** No inboxes, defined once so the reference is stable. */
 const NO_INBOXES: readonly Inbox[] = [];

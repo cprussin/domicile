@@ -60,13 +60,18 @@ describe("GroupWell", () => {
     });
   });
 
+  // In light mode the well keeps a gray of its own, darker than the open
+  // tab's white. See `wellStyles`.
   it("matches the open tab it hangs from", () => {
-    const { container } = render(<GroupWell {...wellProps} />);
+    const { className } = well(render(<GroupWell {...wellProps} />).container);
 
-    expect(well(container).className).toContain(
+    expect(className).toContain(css({ backgroundColor: "tabOpen" }));
+    expect(className).toContain(
       css({
-        backgroundColor:
-          "color-mix(in oklab, {colors.foreground} 14%, {colors.background})",
+        _light: {
+          backgroundColor:
+            "color-mix(in oklab, {colors.foreground} 14%, {colors.background})",
+        },
       }),
     );
   });
