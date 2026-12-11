@@ -2125,6 +2125,162 @@ export const promised = async () => (await promisify(exec)("true; echo hi")).std
     );
   });
 
+  it("refuses what a policy doesn't grant, when told to refuse", async () => {
+    const root = await tree({
+      "app/main.ts": `
+import { spawnSync } from "node:child_process";
+const refused = (use: () => unknown) => {
+  try {
+    use();
+    return "ran";
+  } catch (error) {
+    return String((error as Error).message).split(":").slice(0, 2).join(":");
+  }
+};
+const proto = URL.prototype as unknown as Record<string, unknown>;
+console.log(JSON.stringify({
+  envKeys: Object.keys(process.env).includes("SANDBOX_SECRET"),
+  envWrite: refused(() => { process.env.SANDBOX_NEW = "x"; }),
+  granted: process.env.SANDBOX_GRANTED,
+  secret: process.env.SANDBOX_SECRET ?? null,
+  secretIn: "SANDBOX_SECRET" in process.env,
+  shared: refused(() => { proto.marked = 1; }),
+  sharedLanded: proto.marked ?? null,
+  spawn: refused(() => spawnSync("true")),
+}));
+`,
+      "app/package.json": JSON.stringify({
+        name: "app",
+        policy: {
+          env: { SANDBOX_GRANTED: { files: { "main.ts": 1 }, why: "" } },
+        },
+        type: "module",
+      }),
+    });
+    const { code, stderr, stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [],
+      true,
+      {
+        DOMICILE_SANDBOX_REFUSE: "1",
+        SANDBOX_GRANTED: "yes",
+        SANDBOX_SECRET: "secret",
+      },
+    );
+    expect(code).toBe(0);
+    expect(stderr).toContain(
+      "domicile-sandbox: refused: app/main.ts uses programs true",
+    );
+    expect(JSON.parse(stdout)).toEqual({
+      // Refused variables read as unset.
+      envKeys: false,
+      envWrite: "domicile-sandbox: refused",
+      granted: "yes",
+      secret: null,
+      secretIn: false,
+      shared: "domicile-sandbox: refused",
+      sharedLanded: null,
+      spawn: "domicile-sandbox: refused",
+    });
+  });
+
+  it("refuses a use only a variable check guards, and sends no request it refuses", async () => {
+    const seen: string[] = [];
+    using server = Bun.serve({
+      fetch: (request) => {
+        seen.push(request.headers.get("host") ?? "");
+        return new Response("ok");
+      },
+      port: 0,
+    });
+    const root = await tree({
+      "app/main.ts": `
+import { get } from "node:http";
+const refused = (use: () => unknown) => {
+  try {
+    use();
+    return "ran";
+  } catch (error) {
+    return String((error as Error).message).split(":").slice(0, 2).join(":");
+  }
+};
+console.log(JSON.stringify({
+  get: refused(() => get({
+    headers: { Host: "other.example" },
+    hostname: "127.0.0.1",
+    path: "/",
+    port: Number(process.env.SANDBOX_PORT),
+  })),
+  report: refused(() => process.report.getReport()),
+  shellEnv: refused(() => Bun.$.env({ SANDBOX_SET: "x" })),
+  sql: refused(() => new Bun.SQL().options.password),
+}));
+setTimeout(() => {}, 100);
+`,
+      "app/package.json": JSON.stringify({
+        name: "app",
+        policy: {
+          env: { SANDBOX_PORT: { files: { "main.ts": 1 }, why: "" } },
+          network: { files: { "main.ts": 1 }, why: "" },
+        },
+        type: "module",
+      }),
+    });
+    const { code, stderr, stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [],
+      true,
+      {
+        DATABASE_URL: "postgres://user:secret@127.0.0.1:1/db",
+        DOMICILE_SANDBOX_REFUSE: "1",
+        SANDBOX_PORT: String(server.port),
+      },
+    );
+    expect({ code, stderr }).toMatchObject({ code: 0 });
+    expect(JSON.parse(stdout)).toEqual({
+      get: "domicile-sandbox: refused",
+      report: "domicile-sandbox: refused",
+      shellEnv: "domicile-sandbox: refused",
+      sql: "domicile-sandbox: refused",
+    });
+    expect(seen).toEqual([]);
+  });
+
+  it("throws an emitter's error no listener hears as Bun's own", async () => {
+    const root = await tree({
+      "app/main.ts": `
+import { EventEmitter } from "node:events";
+try {
+  new EventEmitter().emit("error", new Error("the real one"));
+} catch (error) {
+  console.log(JSON.stringify({ message: (error as Error).message }));
+}
+`,
+      "app/package.json": JSON.stringify({
+        name: "app",
+        policy: {},
+        type: "module",
+      }),
+    });
+    const { code, stderr, stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [],
+      true,
+      { DOMICILE_SANDBOX_REPORT: join(root, "reports.jsonl") },
+    );
+    expect({ code, stderr: code === 0 ? "" : stderr }).toEqual({
+      code: 0,
+      stderr: "",
+    });
+    // Not "Error.isError is not a function", which hid every such error:
+    // lockdown keeps it.
+    const { message } = JSON.parse(stdout) as { message: string };
+    expect(message).toStartWith("Unhandled error.");
+  });
+
   it("reports a Worker that runs code, not a file, as eval, though it was only granted programs", async () => {
     const root = await tree({
       "app/launch.ts": `

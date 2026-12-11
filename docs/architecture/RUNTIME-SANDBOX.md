@@ -198,6 +198,23 @@ The Electron host's and the builder's integration tests fail on any report.
 Not loaded through a compartment: built-in modules, native addons, and
 modules missing from the graph (Bun's own `import`/`require`).
 
+### Refuse mode
+
+With `DOMICILE_SANDBOX_REFUSE=1` (read once, before any package runs), a use
+its grants don't cover is reported as above, `refused` in place of `report`,
+then refused where the code makes it:
+
+- A check throws `domicile-sandbox: refused: <who> uses <kind> <name>`, before
+  the call, the start or the write it guards: a write to a shared host object
+  doesn't land.
+- A variable not granted reads as unset: `undefined`, not `in`, not listed.
+  Setting or deleting one throws, and so does any other use that reads
+  variables (`process.report`, `Bun.SQL`, `$.env`). A child's environment and
+  `/proc/self/environ` still hold them (see Limits).
+- A request refused for its head is destroyed unsent.
+
+Report mode stays the default until every entry's tests pass refusing.
+
 ## Limits
 
 SES can't run some code, so the build refuses it:
