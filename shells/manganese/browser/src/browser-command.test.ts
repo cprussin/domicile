@@ -116,6 +116,24 @@ describe("browserCommandFor", () => {
     ).toBe(BrowserCommand.Print);
     expect(browserCommandFor(press("p", { ctrlKey: true }))).toBeUndefined();
   });
+
+  // Caps Lock capitalizes a letter without Shift, and with Shift held it
+  // arrives lowercase. The chord is the same either way.
+  describe("with Caps Lock on", () => {
+    it("inspects on Ctrl+Shift+I and prints on Ctrl+Shift+P", () => {
+      expect(
+        browserCommandFor(press("i", { ctrlKey: true, shiftKey: true })),
+      ).toBe(BrowserCommand.Inspect);
+      expect(
+        browserCommandFor(press("p", { ctrlKey: true, shiftKey: true })),
+      ).toBe(BrowserCommand.Print);
+    });
+
+    it("does not inspect on Ctrl+I or print on Ctrl+P", () => {
+      expect(browserCommandFor(press("I", { ctrlKey: true }))).toBeUndefined();
+      expect(browserCommandFor(press("P", { ctrlKey: true }))).toBeUndefined();
+    });
+  });
 });
 
 /** `KeyboardEvent.key` for a key as Chrome's accelerators name it. */
