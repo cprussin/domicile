@@ -63,10 +63,12 @@ jobs:
       # The motion and popover harnesses run manganese in headless Chromium,
       # Playwright's own build of the version in bun.lock. No GPU: they read
       # which thread ran each animation and where each panel lands, not
-      # pixels.
+      # pixels. `--with-deps` installs from apt, so `apt-sources.sh` first
+      # writes the Ubuntu source some runners boot without.
       - if: matrix.shard == 'rest'
         run: |
           bun install --frozen-lockfile
+          .github/scripts/apt-sources.sh
           tools/testing/harnesses/motion/node_modules/.bin/playwright install --with-deps chromium
 
       # `TURBO_CACHE_DIR` points turbo at the restored cache. The
