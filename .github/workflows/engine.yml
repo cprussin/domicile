@@ -127,8 +127,8 @@ jobs:
   #
   # A sandboxed run cannot read the trusted trees' stamps, and its clone is
   # made only once the build job asks for it, so it guesses: it compiles, and
-  # warm, since its clone starts from main's newest build at its pin. It plans
-  # off crux, where the guess costs no runner.
+  # plans as cold (see the `sandbox` step). It plans off crux, where the guess
+  # costs no runner.
   plan:
     needs: gate
     if: ${{ !cancelled() && needs.gate.outputs.proved != 'true' }}
