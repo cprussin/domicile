@@ -72,6 +72,10 @@ describe("unreadableCodeFindings", () => {
         { line: "%:define P(a, b) a %:%: b", path: `${dir}/q.S` },
         { line: ".macro m", path: `${dir}/r.S` },
         { line: '  .inc\\()lude "r.s"', path: `${dir}/r.S` },
+        { line: ".irp d,.incl", path: `${dir}/s.S` },
+        { line: "%macro m 2", path: `${dir}/t.asm` },
+        { line: '  %1%2 "t.bin"', path: `${dir}/t.asm` },
+        { line: "  ret", path: `${dir}/u.S` },
         { line: '#include "payload.h"', path: "tools/x/a.S" },
       ]),
     ).toEqual([
@@ -91,6 +95,8 @@ describe("unreadableCodeFindings", () => {
       `assembly-include ${dir}/p.S`,
       `assembly-include ${dir}/q.S`,
       `assembly-include ${dir}/r.S`,
+      `assembly-include ${dir}/s.S`,
+      `assembly-include ${dir}/t.asm`,
     ]);
   });
 

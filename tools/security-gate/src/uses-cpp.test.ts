@@ -198,9 +198,13 @@ describe("cppUses on assembly a C-family file carries", () => {
       "  rdtsc",
       "  ret",
       '#define R\nconst char* s = R"(";\n#include "net/x.h"\n// )";',
+      "#define IGN(x)\nint f(void) { IGN(1'0 /*') return 1; //*/)\n}",
     ]) {
       expect(shown(cppUses("asm_base.h", text)).join()).toContain("native");
     }
+    // C++ alone keeps its digit separators; C reads a character literal.
+    expect(shown(cppUses("a.c", "int n = 1'000;"))).toEqual(["native 1'000;"]);
+    expect(shown(cppUses("a.cc", "int n = 1'000;"))).toEqual([]);
     expect(
       shown(
         cppUses(

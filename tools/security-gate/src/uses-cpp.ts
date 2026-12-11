@@ -154,6 +154,16 @@ const INSTRUCTION = new RegExp(
 const RAW_PREFIX_MACRO =
   /^[ \t]*#[ \t]*(?:define|undef)[ \t]+(?:u8|u|U|L)?R\b/gmu;
 
+/**
+ * A C++14 digit separator (`1'000`), in a file C may compile: a `.c` source,
+ * or a header or include file one can include. C before C23 reads the `'` as
+ * a character literal's start, so what C++ reads as a comment after it is
+ * code to C. Names only C++ compiles keep them.
+ */
+const DIGIT_SEPARATOR = /(?<![\w.])\.?\d[\w.]*'(?=\w)/gu;
+const CPP_ONLY =
+  /\.(?:cc|cp|cpp|cxx|c\+\+|hh|hp|hpp|hxx|h\+\+|ipp|tcc|mm|ii|mii)$/iu;
+
 const FALLBACK: readonly LinePattern[] = [
   {
     pattern:
@@ -413,7 +423,7 @@ const LITERALS = new Set([
   "system_lib_string",
 ]);
 
-export const cppUses = (_path: string, text: string): Use[] => {
+export const cppUses = (path: string, text: string): Use[] => {
   const root = syntaxTree("cpp", text);
   const bindings = new Map<string, number>();
   const strings = new Map<string, string | undefined>();
@@ -514,6 +524,7 @@ export const cppUses = (_path: string, text: string): Use[] => {
     ...spliced.matchAll(ASSEMBLY),
     ...spliced.matchAll(INSTRUCTION),
     ...spliced.matchAll(RAW_PREFIX_MACRO),
+    ...(CPP_ONLY.test(path) ? [] : spliced.matchAll(DIGIT_SEPARATOR)),
   ]) {
     const at = joined[match.index] ?? 0;
     const end = text.indexOf("\n", at);

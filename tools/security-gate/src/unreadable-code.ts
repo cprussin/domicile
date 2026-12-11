@@ -97,15 +97,18 @@ const ASSEMBLY_INCLUDE =
  * What can build a directive or a path an assembly file reads from pieces:
  * a preprocessor directive other than the plain ones (`#import`, `#embed`,
  * `#include_next`, a macro-built `#include P`, each also by its `%:` digraph),
- * token pasting (`##`, `%:%:`, NASM's `%+`, `%[...]` and string-building
- * directives), and any GAS macro escape in a name (`.inc\arg`, `.inc\()lude`).
+ * token pasting (`##`, `%:%:`, NASM's `%+` and `%[...]`), and macros of the
+ * assembler's own, which substitute their arguments into any text: GAS's
+ * `.macro`, `.irp` and the rest with any backslash escape, and NASM's
+ * `%macro`, `%rep`, string-building directives and `%1`-style parameters.
  */
 const ASSEMBLY_BUILT = [
   /^[ \t]*(?:#|%:)[ \t]*(?!(?:include|define|undef|ifn?def|if|elif|else|endif|error)\b)\S/u,
   /^[ \t]*(?:#|%:)[ \t]*include(?![ \t]*["<])/u,
-  /##|%:%:|%\+|%\[/u,
-  /\.\w*\\/u,
-  /%[ \t]*(?:deftok|strcat|substr|defstr|pathsearch|depend|use)\b/iu,
+  /##|%:%:|%\+|%\[|%\{|%%|%-?\d/u,
+  /\\/u,
+  /\.(?:macro|irpc?|rept|altmacro|purgem|exitm|for|endr)\b/iu,
+  /%[ \t]*(?:i?macro|rep|i?x?define|i?assign|deftok|strcat|substr|defstr|pathsearch|depend|use)\b/iu,
 ];
 
 /**
