@@ -68,6 +68,119 @@ void F() { base::LaunchProcess(command_line, options); execvp(argv[0], argv); }`
     ).toEqual(["network", "programs {}", "programs {}"]);
   });
 
+  it("reads the headers of Chromium's code built on the network", () => {
+    expect(
+      shown(
+        cppUses(
+          "a.cc",
+          [
+            '#include "chrome/browser/net/system_network_context_manager.h"',
+            '#include "components/sync/service/sync_service.h"',
+            '#include "components/metrics/metrics_service.h"',
+            '#include "content/public/browser/storage_partition.h"',
+            '#include "components/sync_preferences/pref_service_syncable.h"',
+            '#include "chrome/browser/network_time/x.h"',
+            '#include "quiche/quic/core/quic_connection.h"',
+            '#include "quiche_platform_impl/quiche_logging_impl.h"',
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual([
+      "network",
+      "network",
+      "network",
+      "network",
+      "network",
+      "network",
+    ]);
+  });
+
+  it("reads a network header however the include spells its path", () => {
+    expect(
+      shown(
+        cppUses(
+          "platform/core/engine/src/chrome/browser/domicile/x.cc",
+          [
+            '#include "../net/system_network_context_manager.h"',
+            "#include <net/base/net_errors.h>",
+            '#include ".//net/base/x.h"',
+            '#include "chrome/browser/../../net/base/x.h"',
+            '#include "../../../../../outside.h"',
+            '#include "content/public/browser/network_service_instance.h"',
+            '#include "../../net/base/net_errors.h"',
+            '#include "../ui/browser.h"',
+            '#include "base/files/file_path.h"',
+            '#include "domicile/x.h"',
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual(Array(8).fill("network"));
+    // `<…>` is looked up from the include directories, never beside the file.
+    expect(shown(cppUses("net/base/x.cc", "#include <string_view>\n"))).toEqual(
+      [],
+    );
+  });
+
+  it("reads an include spaced by a form feed, or inside an initializer", () => {
+    expect(
+      shown(cppUses("a.cc", '#\finclude "net/x.h"\n#include\v"base/y.h"\n')),
+    ).toEqual(["network"]);
+    expect(
+      shown(
+        cppUses(
+          "a.cc",
+          [
+            "#define NET_ERROR(label, value) #label,",
+            "const char* const kNames[] = {",
+            '#include "net/base/net_error_list.h"',
+            "};",
+            "const char* const kOthers[] = {",
+            '#include "base/list.h"',
+            "};",
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual(["network"]);
+  });
+
+  it("counts an include whose path a macro gives", () => {
+    expect(
+      shown(
+        cppUses(
+          "a.cc",
+          ['#define H "net/x.h"', "#include H", '#include "base/x.h"'].join(
+            "\n",
+          ),
+        ),
+      ),
+    ).toEqual(["network"]);
+  });
+
+  it("refuses a splice with blanks after its backslash", () => {
+    expect(
+      shown(
+        cppUses("a.cc", 'const char* f() { return get\\ \nenv("X"); }'),
+      ).join(),
+    ).toContain("native");
+    expect(shown(cppUses("a.cc", "#define A(x) \\\n  (x)"))).toEqual([]);
+  });
+
+  it("reads a network header in C++ the grammar can't read", () => {
+    expect(
+      shown(
+        cppUses(
+          "chrome/browser/domicile/x.cc",
+          [
+            "#define M(x) x }",
+            '#  include "net/base/x.h"',
+            "#include_next <components/sync/y.h>",
+            '#import "../net/z.h"',
+          ].join("\n"),
+        ),
+      ).filter((use) => use === "network"),
+    ).toEqual(["network", "network", "network"]);
+  });
+
   it("reads every variable for environ, and a native library as code", () => {
     expect(
       shown(
@@ -179,6 +292,248 @@ describe(gnUses, () => {
         ),
       ),
     ).toEqual(["network"]);
+  });
+
+  it("reads a dependency on Chromium's code built on the network", () => {
+    expect(
+      shown(
+        gnUses(
+          "BUILD.gn",
+          'deps = [\n  "//components/sync/service",\n  "//chrome/browser/net:net",\n  "//components/sync_preferences",\n]',
+        ),
+      ),
+    ).toEqual(["network", "network"]);
+  });
+
+  it("reads a template's relative labels as from any invoker", () => {
+    expect(
+      shown(
+        gnUses(
+          "build/config/domicile.gni",
+          [
+            'template("fetcher") {',
+            "  source_set(target_name) {",
+            '    deps = [ "../sync", "sync:x", "browser/net", "sy$x" ]',
+            '    sources = [ "$target_name.cc", "fetch.cc", "util/x.h" ]',
+            "  }",
+            "}",
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual(["network", "network", "network", "network"]);
+  });
+
+  it("reads any imported file's relative labels as from any importer", () => {
+    // A `.gni`'s are counted; any other imported file is held whole.
+    expect(
+      shown(
+        gnUses(
+          "platform/core/engine/src/chrome/browser/domicile/extra.gni",
+          'extra_deps = [ "../../sync/service", "x.cc" ]',
+        ),
+      ),
+    ).toEqual(["network"]);
+    for (const file of [
+      "platform/core/engine/src/chrome/browser/domicile/extra.gn",
+      "platform/core/engine/src/build/args/extra",
+    ]) {
+      expect(
+        shown(gnUses(file, 'extra_deps = [ "../../sync/service", "x.cc" ]')),
+      ).toEqual(['native extra_deps = [ "../../sync/service", "x.cc" ]']);
+    }
+  });
+
+  it("reads a label built from pieces, or a host path", () => {
+    const file = "platform/core/engine/src/chrome/browser/domicile/BUILD.gn";
+    for (const line of [
+      'deps = [ "//n" + "et" ]',
+      'deps = [ x + "et" ]',
+      'deps = [ "//components/sy" +\n  # a comment\n  "nc/service" ]',
+      'deps = [ string_replace("//nXt", "X", "e") ]',
+      'deps = string_split("//net", ",")',
+      'deps = [ rebase_path("sync/service", ".", "//components") ]',
+      'deps = [ rebase_path("//chrome/net", "//chrome/browser/domicile/sub") ]',
+      'sources = [ rebase_path("//chrome/net/x.cc", "sub") ]',
+      'deps = [ rebase_path("//sync/service", root_build_dir) ]',
+      'deps = [ get_label_info(":x(//net:net)", "toolchain") ]',
+      'deps = [ get_label_info("//base:y(//services/network:n)", "toolchain") ]',
+      'sources = [ "/build/src/net/base/x.cc" ]',
+    ]) {
+      expect(shown(gnUses(file, line))).toContain("network");
+    }
+    expect(
+      shown(
+        gnUses(
+          file,
+          [
+            'sources += [ "x.cc" ]',
+            'args = [ rebase_path("x.py", root_build_dir) ] + [ "--y" ]',
+            'inputs = [ rebase_path("x.py") ]',
+            'outputs = [ "$target_gen_dir/x.h" ]',
+          ].join("\n"),
+        ),
+      ).filter((use) => use === "network"),
+    ).toEqual([]);
+  });
+
+  it("reads a label that starts with a variable, which can be the root", () => {
+    const file = "platform/core/engine/src/chrome/browser/domicile/BUILD.gn";
+    for (const line of [
+      'deps = [ "${slash}net" ]',
+      'deps = [ "$a$b" ]',
+      'deps = [ "${d}components/sync/service" ]',
+      'deps = [ "${invoker.root}net" ]',
+      'deps = [ "${p[0]}net" ]',
+      'deps = [ "${target_name}t" ]',
+      'deps = [ "//third_party/$target_name/../../net" ]',
+      'deps = [ "//base/$up/net" ]',
+      'sources = [ "//chrome(/../net/base/net_errors.cc" ]',
+      'sources = [ "x:/../../../../services/network/x.cc" ]',
+      'deps = [ get_path_info("//base(/../net", "abspath") ]',
+      'sources = [ "//base:x/$y" ]',
+      'sources = [ "a:/$up_toolchain/$up_toolchain/net/base/x.cc" ]',
+      'sources = [ "a:/$target_name/$target_name/net/base/x.cc" ]',
+      'sources = [ "x.cc($evil_toolchain)" ]',
+      'sources = [ "//chrome$0x5C..$0x5Cnet/base/x.cc" ]',
+      'foreach(target_name, [ "b" ]) {\n  sources += [ "../../a:$target_name" ]\n}',
+      'source_set("b/../net/base/x.cc") {\n  sources = [ "../../a:$target_name" ]\n}',
+      'source_set("..") {\n}',
+      'source_set("$x") {\n}',
+      'n = "y"\nsource_set(n) {\n  sources = [ "//chrome/browser:$target_name.cc" ]\n}',
+      'deps = [ ":${target_name}_x" ]',
+      'host_toolchain = "/../../net"\nsources = [ "x.cc($host_toolchain)" ]',
+      'deps = [ "//chrome\\\\..\\\\net" ]',
+
+      'sources = [ "//base/${s.up}/net/base/x.cc" ]',
+    ]) {
+      expect(shown(gnUses(file, line))).toContain("network");
+    }
+    expect(
+      shown(
+        gnUses(file, 'sources = [ "$target_name.cc", "${target_name}.h" ]'),
+      ),
+    ).toEqual([]);
+  });
+
+  it("reads a variable set once to another toolchain's output directory as one", () => {
+    const file = "platform/core/engine/src/electron/BUILD.gn";
+    const dir =
+      'js2c_dir = get_label_info(":x($host_toolchain)", "root_out_dir")\n';
+    expect(
+      shown(
+        gnUses(file, `${dir}args = [ rebase_path("$js2c_dir/node_js2c") ]`),
+      ).filter((use) => use === "network"),
+    ).toEqual([]);
+    for (const then of [
+      'js2c_dir = "//"\n',
+      'foreach(js2c_dir, [ "//" ]) {\n}\n',
+      'forward_variables_from(invoker, "*")\n',
+    ]) {
+      expect(
+        shown(gnUses(file, `${dir}${then}deps = [ "$js2c_dir/net" ]`)),
+      ).toContain("network");
+    }
+  });
+
+  it("reads a name that get_label_info or get_path_info makes", () => {
+    const file = "platform/core/engine/src/components/BUILD.gn";
+    for (const line of [
+      'deps = [ get_label_info(":sync", "name") ]',
+      'deps = [ get_path_info("sync.x", "name") ]',
+      'deps = [ get_path_info("x/sync", "file") ]',
+      'deps = [ get_label_info(":sync", mode) ]',
+      'x = get_label_info(":sync", "name")',
+    ]) {
+      expect(shown(gnUses(file, line))).toContain("network");
+    }
+    expect(
+      shown(
+        gnUses(
+          file,
+          'deps = [ get_label_info(":x", "label_no_toolchain") ]\nd = get_path_info("x/y", "dir")',
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it("lets GN's toolchains through in a label's tail, and a target's own file", () => {
+    expect(
+      shown(
+        gnUses(
+          "platform/core/engine/src/components/domicile/BUILD.gn",
+          'deps = [ "//base:x($host_toolchain)", ":y(${default_toolchain})", "//ui:z(//build/toolchain/linux:clang_x64)", "$target_name.cc" ]',
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it("reads a secondary source build file from the directory it stands for", () => {
+    expect(
+      shown(
+        gnUses(
+          "platform/core/engine/src/build/secondary/chrome/browser/domicile_x/BUILD.gn",
+          'source_set("domicile_x") {\n  deps = [ "../net" ]\n}',
+        ),
+      ),
+    ).toEqual(["network"]);
+  });
+
+  it("holds a line it reads whole on through what an operator carries on", () => {
+    expect(
+      shown(
+        gnUses(
+          "platform/core/engine/src/components/BUILD.gn",
+          'x = read_file("e.txt", "trim string") +\n  "//net"',
+        ),
+      ),
+    ).toEqual(['native x = read_file("e.txt", "trim string") + "//net"']);
+  });
+
+  it("holds include directories and an import of a file not named as GN", () => {
+    const file = "platform/core/engine/src/chrome/browser/domicile/BUILD.gn";
+    for (const line of [
+      'config("c") {\n  include_dirs = [ "//components" ]\n}',
+      'import("deps.txt")',
+      "import(deps_file)",
+      'import("//chrome/x.json")',
+    ]) {
+      expect(shown(gnUses(file, line)).length).toBeGreaterThan(0);
+    }
+    expect(
+      shown(gnUses(file, 'import("//build/config/features.gni")')),
+    ).toEqual([]);
+  });
+
+  it("reads a relative, toolchain or climbing label into network code", () => {
+    expect(
+      shown(
+        gnUses(
+          "platform/core/engine/src/chrome/browser/domicile/BUILD.gn",
+          [
+            "deps = [",
+            '  "../net",',
+            '  "//net(//build/toolchain/linux:clang_x64)",',
+            '  "//./net:x",',
+            '  "../../../../outside",',
+            '  ":local",',
+            '  "../ui",',
+            '  "$root_gen_dir/net",',
+            '  "//net:x($host_toolchain)",',
+            '  "//net/$x",',
+            '  "//n$x",',
+            '  "//$0x6Eet",',
+            '  "//ui/$x",',
+            '  "${target_gen_dir}/net",',
+            '  "$target_out_dir",',
+            '  "$root_build_dir/../../net",',
+            '  "${root_gen_dir}/../../../net",',
+            '  "$root_gen_dir/$x",',
+            '  "$x/../net",',
+            "]",
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual(Array(13).fill("network"));
   });
 });
 
