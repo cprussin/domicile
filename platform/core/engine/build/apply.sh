@@ -37,8 +37,46 @@ if [ -n "$(git -C "$CHROMIUM" status --porcelain)" ]; then
   exit 1
 fi
 
-# New files never conflict. See docs/architecture/ENGINE-FORK.md.
+# New files only, never a file Chromium already has. See
+# docs/architecture/ENGINE-FORK.md. Crux's trusted runners run this before
+# they run the tree's own tools (`tools/nix/shell.nix`, the build's config and
+# scripts), and the security gate reads the series' code but not every file in
+# `src/`: an edit to one of Chromium's files belongs in a patch, which the gate
+# reads. So the copy refuses anything that would replace or shadow one: a path
+# that already exists (the tree is reset, so it is Chromium's or a dep's), a
+# name starting with `.` (the tools read `.gn`, `.vpython3`, `.gitattributes`
+# and the like by name), something other than a plain file or directory, or a
+# directory in the tree that leads out of it.
 if [ -n "$(ls -A "$SERIES/src" 2>/dev/null | grep -v '^\.gitkeep$')" ]; then
+  REAL="$(cd "$CHROMIUM" && pwd -P)"
+  refused=""
+  while IFS= read -r -d '' entry; do
+    rel="${entry#"$SERIES/src/"}"
+    case "/$rel" in
+      (*/.*) refused+="  $rel: a name starting with ."$'\n'; continue ;;
+    esac
+    if [ -L "$entry" ] || { [ ! -f "$entry" ] && [ ! -d "$entry" ]; }; then
+      refused+="  $rel: not a plain file or directory"$'\n'
+    elif [ -d "$entry" ]; then
+      if [ -e "$CHROMIUM/$rel" ] || [ -L "$CHROMIUM/$rel" ]; then
+        if [ -L "$CHROMIUM/$rel" ] || [ ! -d "$CHROMIUM/$rel" ]; then
+          refused+="  $rel: the tree has it, and not as a plain directory"$'\n'
+        else
+          case "$(cd "$CHROMIUM/$rel" && pwd -P)/" in
+            ("$REAL"/*) ;;
+            (*) refused+="  $rel: the tree's directory leads out of the tree"$'\n' ;;
+          esac
+        fi
+      fi
+    elif [ -e "$CHROMIUM/$rel" ] || [ -L "$CHROMIUM/$rel" ]; then
+      refused+="  $rel: the tree already has it, so change it with a patch"$'\n'
+    fi
+  done < <(find "$SERIES/src" -mindepth 1 ! -name .gitkeep -print0)
+  if [ -n "$refused" ]; then
+    echo "the series' src/ would replace or shadow what the tree has:" >&2
+    printf '%s' "$refused" >&2
+    exit 1
+  fi
   echo "laying in new files..."
   cp -r "$SERIES/src/." "$CHROMIUM/"
 fi
