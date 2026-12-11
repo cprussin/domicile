@@ -5,77 +5,187 @@ import { hasDuplicateKey } from "./json-keys";
 import { readPolicyChange, rootOfManifest } from "./policy-changes";
 import { GENERATED } from "./unreadable-code";
 
-const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
-  [
-    {
-      glob: new Bun.Glob(".github/**"),
-      why: "CI runs it with this repository's secrets and on crux.",
-    },
-    {
-      glob: new Bun.Glob(
-        "{platform/core/engine/{scripts,tests}/**,{test,tools/testing}/runner/**/*.sh}",
+/**
+ * What kind of risk a held path carries, for `approve`'s summary: what a
+ * malicious change there could do, and what to look for. Display only; what
+ * is held is decided by `SENSITIVE` alone.
+ */
+export type SensitiveKind =
+  | "build-config"
+  | "ci"
+  | "crux"
+  | "enforcement"
+  | "host-power"
+  | "package"
+  | "signing-tools";
+
+export const KINDS: Readonly<
+  Record<
+    SensitiveKind,
+    { readonly title: string; readonly risk: string; readonly check: string }
+  >
+> = {
+  "build-config": {
+    check:
+      "Each removed or changed line, listed in the risks at the top. Then every new registry, script, wrapper, path alias, environment variable or file filter: what it points at, and whether it runs or fetches anything. Judge each yourself, not by the change's description.",
+    risk: "It configures what CI builds, installs or runs, or where an import resolves.",
+    title: "Build configuration",
+  },
+  ci: {
+    check:
+      "Each removed or changed line, listed in the risks at the top: a check, step or condition taken out. Then new secrets or tokens, new or wider `permissions`, new triggers, Actions not pinned by SHA, new `runs-on`, network calls, writes to GITHUB_ENV or GITHUB_PATH, anything that skips or loosens a check. The lines found below are a start, not all of it.",
+    risk: "It runs in CI, which holds secrets, can push and publish, and runs on crux.",
+    title: "CI",
+  },
+  crux: {
+    check:
+      "Each removed or changed line, listed in the risks at the top: these include the engine's guards and release checks, so does one drop or loosen a check? Then the added lines: new network calls, programs started, files written outside its own temporary directory, or anything left running after it ends.",
+    risk: "It runs on crux, whose tree, build cache and later jobs persist, and it includes the engine's guards and release checks, which a weaker version would let a broken or malicious engine pass.",
+    title: "Runs on crux",
+  },
+  enforcement: {
+    check:
+      "Each removed or changed line, listed in the risks at the top (tests included): does it drop or loosen a check? Then the added code: an early return, a caught and ignored error, or a wider match passes more. The gate's own code is also what `approve` runs on your machine, beside your GPG key and gh login: look for network calls, programs started, and anything that touches your key, your login or what gets signed. Its tests run in CI too: read what they add.",
+    risk: "It enforces security: a weaker version lets later malicious code through with no signature. The gate's own code also runs on your machine when you approve, beside your GPG key.",
+    title: "Security enforcement",
+  },
+  "host-power": {
+    check:
+      "Where each host object (process, fs, Module, the host's globals) goes: any new place it reaches, or any check around it removed.",
+    risk: "It holds the host's raw power, which the gate can't trace through it: anything it does or hands on goes unread.",
+    title: "Host power",
+  },
+  package: {
+    check:
+      "What its policy now lets the package use (its own section, as sentences), and any script, program or import alias it changes. A policy that doesn't read is held whole: read the whole diff.",
+    risk: "It changes what a package may use (its policy), what CI runs, or where an import resolves.",
+    title: "Package manifest",
+  },
+  "signing-tools": {
+    check:
+      "Read all of it: new network calls, new binary caches or keys, and anything that touches your login, token or key.",
+    risk: "It runs beside your GPG key or npm login, or decides what `nix run` trusts.",
+    title: "Your signing tools",
+  },
+};
+
+/** Kinds from the most serious, which a path matching several is shown as. */
+const SEVERITY: readonly SensitiveKind[] = [
+  "signing-tools",
+  "enforcement",
+  "host-power",
+  "ci",
+  "crux",
+  "build-config",
+  "package",
+];
+
+/**
+ * The most serious kind of risk any of `paths` (a file's old and new path)
+ * carries, by every sensitive glob it matches, if any does.
+ */
+export const sensitiveKindOf = (
+  ...paths: readonly string[]
+): SensitiveKind | undefined => {
+  const kinds = new Set(
+    paths.flatMap((path) => [
+      ...SENSITIVE.filter(({ glob }) => glob.match(path)).map(
+        ({ kind }) => kind,
       ),
-      why: "The engine's CI job runs it on crux (applying the patch series, the guards and the release checks, and the test runner's shell its checks source), where the tree, its build cache and later jobs' secrets persist.",
-    },
-    {
-      glob: new Bun.Glob("{test/security,tools/security-gate}/**"),
-      why: "It is the security gate.",
-    },
-    {
-      glob: new Bun.Glob("platform/core/engine/src/**/*.py"),
-      why: "A Python file in the engine's tree, which an action runs (or imports beside the script it runs: Python looks in the script's own directory first) on crux at build time, and whose output is compiled into the engine.",
-    },
-    {
-      glob: new Bun.Glob("platform/sdk/core/src/policy-schema.ts"),
-      why: "It is the policy schema the security gate parses every package's policy with.",
-    },
-    {
-      glob: new Bun.Glob("platform/core/sandbox/src/builtin-modules.ts"),
-      why: "It lists which built-in modules the security gate reads as reaching nothing, or the network.",
-    },
-    {
-      glob: new Bun.Glob(
-        "platform/{app-runtimes/electron/src/{host-hand-offs,main,utility-process-child,uncaught-errors,module-hooks,electron/process},core/sandbox/src/{host-globals,run-graph,endowments}}.ts",
-      ),
-      why: "The only files the gate lets hand host power on (the Electron host's host-hand-offs.ts, the sandbox's host-globals.ts), the only ones it lets import them (main.ts, utility-process-child.ts, run-graph.ts), or one they hand that power to: uncaught-errors.ts gets process, module-hooks.ts node:module, electron/process.ts the members written onto process (its methods run with process as this), run-graph.ts and endowments.ts the host's globals for the compartments. A change here can pass that power on with no policy entry the gate reads.",
-    },
-    {
-      glob: new Bun.Glob(
-        "{tsconfig*.json,**/tsconfig*.json,jsconfig*.json,**/jsconfig*.json}",
-      ),
-      why: "Bun resolves imports by its `paths` and `baseUrl`, and by those of the file it `extends`: an alias there can name a hand-off of host power (HOST_EXPOSERS) by a name the gate's import rule doesn't know.",
-    },
-    {
-      glob: new Bun.Glob("tools/auth/**"),
-      why: "approve runs it beside your GPG key, and the npm tools with your npm login.",
-    },
-    {
-      glob: new Bun.Glob(
-        "{turbo.json,**/turbo.json,turbo.jsonc,**/turbo.jsonc,bunfig.toml,**/bunfig.toml,renovate.json,.gitattributes,**/.gitattributes,.gitmodules,**/.npmrc,.env*,**/.env*}",
-      ),
-      why: "It configures what CI runs, installs or updates. An .env file can point bun install at another registry.",
-    },
-    {
-      // The flake also names the binary caches and their keys, and its
-      // nixpkgs overlay builds the bun `approve` runs.
-      glob: new Bun.Glob("{flake.nix,distro/nix/bun.nix,tools/npm-claim/**}"),
-      why: "It builds or is a tool you run with your GPG key or npm login (`approve`, `npm-claim`, `npm-trust-env`), or names whose binaries `nix run` trusts.",
-    },
-    {
-      glob: new Bun.Glob(
-        "{distro/nix/engine.nix,platform/core/engine/engine-pin.nix}",
-      ),
-      why: "It picks and unpacks the engine `stable` and the packages ship. They check only that engine-official.nix names engine-release.yml's release of this tree's series (engine-official-pinned.sh), so a change here could ship another tarball, such as a checked engine built beside unsigned code.",
-    },
-    {
-      glob: new Bun.Glob("{.cargo/**,**/.cargo/**}"),
-      why: "Cargo reads it when CI builds on crux: a rustc-wrapper, linker, runner or [env] there runs or steers any program.",
-    },
-    ...GENERATED.map(({ check }) => ({
-      glob: new Bun.Glob(check),
-      why: "It proves a generated file, which the gate does not read, is what its source generates.",
-    })),
-  ];
+      ...(isPolicyFile(path) ? (["package"] as const) : []),
+    ]),
+  );
+  return SEVERITY.find((kind) => kinds.has(kind));
+};
+
+const SENSITIVE: readonly {
+  readonly glob: Bun.Glob;
+  readonly kind: SensitiveKind;
+  readonly why: string;
+}[] = [
+  {
+    glob: new Bun.Glob(".github/**"),
+    kind: "ci",
+    why: "CI runs it with this repository's secrets and on crux.",
+  },
+  {
+    glob: new Bun.Glob(
+      "{platform/core/engine/{scripts,tests}/**,{test,tools/testing}/runner/**/*.sh}",
+    ),
+    kind: "crux",
+    why: "The engine's CI job runs it on crux (applying the patch series, the guards and the release checks, and the test runner's shell its checks source), where the tree, its build cache and later jobs' secrets persist.",
+  },
+  {
+    glob: new Bun.Glob("{test/security,tools/security-gate}/**"),
+    kind: "enforcement",
+    why: "It is the security gate.",
+  },
+  {
+    glob: new Bun.Glob("platform/core/engine/src/**/*.py"),
+    kind: "crux",
+    why: "A Python file in the engine's tree, which an action runs (or imports beside the script it runs: Python looks in the script's own directory first) on crux at build time, and whose output is compiled into the engine.",
+  },
+  {
+    glob: new Bun.Glob("platform/sdk/core/src/policy-schema.ts"),
+    kind: "enforcement",
+    why: "It is the policy schema the security gate parses every package's policy with.",
+  },
+  {
+    glob: new Bun.Glob("platform/core/sandbox/src/builtin-modules.ts"),
+    kind: "enforcement",
+    why: "It lists which built-in modules the security gate reads as reaching nothing, or the network.",
+  },
+  {
+    glob: new Bun.Glob(
+      "platform/{app-runtimes/electron/src/{host-hand-offs,main,utility-process-child,uncaught-errors,module-hooks,electron/process},core/sandbox/src/{host-globals,run-graph,endowments}}.ts",
+    ),
+    kind: "host-power",
+    why: "The only files the gate lets hand host power on (the Electron host's host-hand-offs.ts, the sandbox's host-globals.ts), the only ones it lets import them (main.ts, utility-process-child.ts, run-graph.ts), or one they hand that power to: uncaught-errors.ts gets process, module-hooks.ts node:module, electron/process.ts the members written onto process (its methods run with process as this), run-graph.ts and endowments.ts the host's globals for the compartments. A change here can pass that power on with no policy entry the gate reads.",
+  },
+  {
+    glob: new Bun.Glob(
+      "{tsconfig*.json,**/tsconfig*.json,jsconfig*.json,**/jsconfig*.json}",
+    ),
+    kind: "build-config",
+    why: "Bun resolves imports by its `paths` and `baseUrl`, and by those of the file it `extends`: an alias there can name a hand-off of host power (HOST_EXPOSERS) by a name the gate's import rule doesn't know.",
+  },
+  {
+    glob: new Bun.Glob("tools/auth/**"),
+    kind: "signing-tools",
+    why: "approve runs it beside your GPG key, and the npm tools with your npm login.",
+  },
+  {
+    glob: new Bun.Glob(
+      "{turbo.json,**/turbo.json,turbo.jsonc,**/turbo.jsonc,bunfig.toml,**/bunfig.toml,renovate.json,.gitattributes,**/.gitattributes,.gitmodules,**/.npmrc,.env*,**/.env*}",
+    ),
+    kind: "build-config",
+    why: "It configures what CI runs, installs or updates. An .env file can point bun install at another registry.",
+  },
+  {
+    // The flake also names the binary caches and their keys, and its
+    // nixpkgs overlay builds the bun `approve` runs.
+    glob: new Bun.Glob("{flake.nix,distro/nix/bun.nix,tools/npm-claim/**}"),
+    kind: "signing-tools",
+    why: "It builds or is a tool you run with your GPG key or npm login (`approve`, `npm-claim`, `npm-trust-env`), or names whose binaries `nix run` trusts.",
+  },
+  {
+    glob: new Bun.Glob(
+      "{distro/nix/engine.nix,platform/core/engine/engine-pin.nix}",
+    ),
+    kind: "build-config",
+    why: "It picks and unpacks the engine `stable` and the packages ship. They check only that engine-official.nix names engine-release.yml's release of this tree's series (engine-official-pinned.sh), so a change here could ship another tarball, such as a checked engine built beside unsigned code.",
+  },
+  {
+    glob: new Bun.Glob("{.cargo/**,**/.cargo/**}"),
+    kind: "build-config",
+    why: "Cargo reads it when CI builds on crux: a rustc-wrapper, linker, runner or [env] there runs or steers any program.",
+  },
+  ...GENERATED.map(({ check }) => ({
+    glob: new Bun.Glob(check),
+    kind: "enforcement" as const,
+    why: "It proves a generated file, which the gate does not read, is what its source generates.",
+  })),
+];
 
 // A package's policy is the `policy` key of its package.json.
 const POLICY = new Bun.Glob("{package.json,**/package.json}");

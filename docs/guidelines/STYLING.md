@@ -185,6 +185,7 @@ Stick to the **semantic** color tokens defined by the domicile preset:
 | `border` / `borderStrong` | Standard / emphasized borders |
 | `card` | Card / elevated surface backgrounds |
 | `accent` | Primary brand / focus / selection |
+| `accentTint` | A selected or focused item's wash: `accent` at 16% |
 | `danger` / `warning` / `success` | Status colors |
 | `onDanger` | Text on a `danger` fill |
 | `agent` / `onAgent` | An agent driving the desktop beside the user: its pill, ring, name and pointer / text on them |
@@ -192,9 +193,13 @@ Stick to the **semantic** color tokens defined by the domicile preset:
 | `backdrop` | Modal/popover backdrop overlay |
 | `skeleton` | Loading skeleton fills |
 | `onPhoto` / `panelOverPhoto` | Lettering and a frosted panel drawn straight onto the wallpaper. The panel is dark enough that its text reads over a white page or wallpaper |
+| `onPhotoInverse` | Text on an `onPhoto` fill, such as the bar's current workspace |
 | `fillOverPhoto` | A bar button lit under the pointer or while its panel is open |
+| `fillOverPhotoOn` | A bar button that is on, such as one with unread mail |
 | `textSoft` / `textFaint` | A second line or figure / a section label, drawn from `currentcolor` |
 | `fill` / `fillHover` / `divider` | A tile, row or card on a panel / under the pointer / a rule, drawn from `currentcolor` |
+| `fillSubtle` / `fillSelected` | A row under the pointer, fainter than `fillHover` / a highlighted or pressed row, or the current place in a list, drawn from `currentcolor` |
+| `glass` / `glassEdge` / `glassSheen` | A frosted dialog's panel / its border / the bright line along its top edge |
 
 **Do not reach for the palette** (`colors.red.500`, etc.). The palette is
 for the preset to derive semantic tokens *from* — not for consumer-side
@@ -214,10 +219,11 @@ Panda's `{path}` placeholder substitution resolves token references
 inside string values at build time. This is the pattern for all derived
 hover, active, and tinted states.
 
-Only promote a derived value to a new semantic token in the
-`@domicile-desktop/sdk-component-library` preset (`pandacss-preset.ts`) when it is
-**genuinely reusable across multiple components/apps** and represents a
-distinct semantic role. Updating one site is not a reason to add a token.
+Promote a value to a new semantic token in the
+`@domicile-desktop/sdk-component-library` preset (`pandacss-preset.ts`) when it
+is a distinct semantic role. Every visual value a theme should be able to
+change is a token, since the tokens are what a theme sets, so a role used in
+one place gets a token too.
 
 ### Light + dark themes
 
@@ -298,6 +304,7 @@ words, and pass the service's message as its `detail`.
 |---|---|
 | `colors.<palette>.<step>` | Default Tailwind-style palette. **Preset only** — do not use directly. |
 | `fontSize`, `fontWeight`, `letterSpacing`, `lineHeights` | Default Panda typography scales. `lineHeights.normal` (1.5), `lineHeights.tight` (1.25), etc. |
+| `fontSizes.ui`, `fontSizes.overline`, `fontSizes.badge` | Domicile preset. `ui` (13px) is the desktop's one text size: bar items, tab and window titles. `overline` (11px) is for section labels and column headers; the `panelOverline` text style uses it. `badge` (9px) is the count on a `CountBadge` pinned to an icon's corner. |
 | `borderRadius` | Named scale: `xs`, `sm`, `md`, `lg`, `xl`, `2xl`, `3xl`, `4xl`, `full`. Per-size radii that aren't in this scale can be expressed by interpolating spacing tokens (e.g. `borderRadius: "{spacing.4}"`). |
 | `shadows.md` | Default Panda shadow scale. |
 | `gradients.scrimOverPhoto` | Domicile preset. A black-to-transparent scrim for a band of light text drawn over a photograph — the pair to `shadows.textOverPhoto`, which draws the letters while this darkens the ground under them. Give it a band deeper than the text's own row, or the ramp is at its thinnest exactly where the letters are. `backgroundImage` is not mapped to this category, so reference it by interpolation: `backgroundImage: "{gradients.scrimOverPhoto}"`. |
