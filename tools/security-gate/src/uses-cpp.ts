@@ -168,14 +168,20 @@ const CPP_ONLY =
   /\.(?:cc|cp|cpp|cxx|c\+\+|hh|hp|hpp|hxx|h\+\+|ipp|tcc|mm|ii|mii)$/iu;
 /**
  * An include, in a file C may compile, read with comments blanked and
- * splices joined: its target, or `undefined` for one a macro names. One of
- * a file only C++ should read, or one the gate can't name, counts as native.
+ * splices joined, and its target. One that is not a plain `"x"` or `<x>`
+ * (a macro names it), or names a file C doesn't read as C (`C_TARGET`),
+ * counts as native.
  */
 const INCLUDE_TARGET =
-  /^[ \t]*(?:#|%:|\?\?=)[ \t]*(?:include|include_next|import|embed)\b[ \t]*([^\n]*)/gmu;
-const PLAIN_TARGET = /^(?:"[^"\n]*"|<[^>\n]*>)[ \t]*$/u;
-const CPP_ONLY_TARGET =
-  /\.(?:cc|cp|cpp|cxx|c\+\+|hh|hp|hpp|hxx|h\+\+|ipp|tcc|mm|ii|mii)[">]/iu;
+  /^[^\S\n]*(?:#|%:|\?\?=)[^\S\n]*(?:include|include_next|import|embed)\b[^\S\n]*([^\n]*)/gmu;
+const PLAIN_TARGET = /^(?:"[^"\n]*"|<[^>\n]*>)[^\S\n]*$/u;
+/**
+ * A target C reads as C: a header, source or include file by its C name, or
+ * a standard header named with no extension (`<algorithm>`, which C++ code
+ * in a `.h` includes). A name with any other extension (`.hh`, `.hpp`, `.cc`,
+ * `.txt`) is one only C++ or nothing should read.
+ */
+const C_TARGET = /(?:\.(?:h|c|inc|def)|(?:^["<]|\/)[\w+-]+)[^\S\n]*[">]$/iu;
 
 const FALLBACK: readonly LinePattern[] = [
   {
@@ -578,7 +584,7 @@ export const cppUses = (path: string, text: string): Use[] => {
       ...[...commentless(root, text).matchAll(INCLUDE_TARGET)]
         .filter(
           ([, target = ""]) =>
-            !PLAIN_TARGET.test(target) || CPP_ONLY_TARGET.test(target),
+            !PLAIN_TARGET.test(target) || !C_TARGET.test(target.trimEnd()),
         )
         .map((match) => match.index),
       ...descendants(root, () => false)
