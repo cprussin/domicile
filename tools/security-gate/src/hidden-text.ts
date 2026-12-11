@@ -11,7 +11,7 @@ import type { Finding } from "./finding";
  * continuation), the line and paragraph separators JavaScript ends a line
  * at, and a next-line character.
  */
-const HIDDEN = /[؜​-‏‪-‮⁠-⁤⁦-⁩﻿\r\u2028\u2029\u0085]/u;
+const HIDDEN = /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\r\u2028\u2029\u0085]/u;
 
 /** A URL host with a character outside ASCII, which can pass for another host. */
 const LOOKALIKE_URL =
