@@ -214,11 +214,18 @@ describe("cppUses on assembly a C-family file carries", () => {
       ["a.c", `${ign}  IGN(x.1'0 /*') return 1; //*/)\n}`],
       ["a.c", '#include "probe_impl.hh"'],
       ["a.h", "#  include <x/y.hpp>"],
+      ["a.c", '#include /**/ "x.hh"'],
+      ["a.c", '#include /* a\n */ "x.h"'],
+      ["a.c", '#define H "x.hh"\n#include H'],
+      ["a.c", '#include \\\n  "x.hh"'],
     ] as const) {
       expect(shown(cppUses(name, text)).join()).toContain("native");
     }
     expect(shown(cppUses("a.cc", 'auto s = R"(x)";'))).toEqual([]);
     expect(shown(cppUses("a.h", "// See 0183's note.\nint x;"))).toEqual([]);
+    expect(
+      shown(cppUses("a.c", '#include <stdio.h>\n#include "x/y.h" // z.hh')),
+    ).toEqual([]);
     expect(
       shown(
         cppUses(

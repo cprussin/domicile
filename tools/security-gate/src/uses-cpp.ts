@@ -161,14 +161,21 @@ const RAW_PREFIX_MACRO =
  * string's prefix (`R"(`) as a name before a plain string, so what C++ reads
  * as a comment or a string can be code to C, even inside a macro's discarded
  * argument. Names only C++ compiles keep them; such a file can't be
- * included from one C may compile (`C_INCLUDES_CPP`).
+ * included from one C may compile (`INCLUDE_TARGET`).
  */
 const C_LEXES_OTHERWISE = /(?<!\w)\.?\d[\w.]*'(?=\w)|(?<!\w)(?:u8|u|U|L)?R"/gu;
 const CPP_ONLY =
   /\.(?:cc|cp|cpp|cxx|c\+\+|hh|hp|hpp|hxx|h\+\+|ipp|tcc|mm|ii|mii)$/iu;
-/** An include, in a file C may compile, of a file only C++ should. */
-const C_INCLUDES_CPP =
-  /^[ \t]*(?:#|%:|\?\?=)[ \t]*(?:include|include_next|import)[ \t]*["<][^">]*\.(?:cc|cp|cpp|cxx|c\+\+|hh|hp|hpp|hxx|h\+\+|ipp|tcc|mm|ii|mii)[">]/gimu;
+/**
+ * An include, in a file C may compile, read with comments blanked and
+ * splices joined: its target, or `undefined` for one a macro names. One of
+ * a file only C++ should read, or one the gate can't name, counts as native.
+ */
+const INCLUDE_TARGET =
+  /^[ \t]*(?:#|%:|\?\?=)[ \t]*(?:include|include_next|import|embed)\b[ \t]*([^\n]*)/gmu;
+const PLAIN_TARGET = /^(?:"[^"\n]*"|<[^>\n]*>)[ \t]*$/u;
+const CPP_ONLY_TARGET =
+  /\.(?:cc|cp|cpp|cxx|c\+\+|hh|hp|hpp|hxx|h\+\+|ipp|tcc|mm|ii|mii)[">]/iu;
 
 const FALLBACK: readonly LinePattern[] = [
   {
@@ -406,6 +413,26 @@ const literal = (node: Node | null | undefined): string | undefined =>
     ? node.text.slice(1, -1)
     : undefined;
 
+/**
+ * `text` with its comments blanked and its line splices joined, offsets
+ * kept: each splice becomes blanks and the line it joins moves up.
+ */
+const commentless = (root: Node, text: string): string => {
+  const chars = [...text];
+  for (const node of descendants(root, () => false).filter(
+    ({ type }) => type === "comment",
+  )) {
+    for (let index = node.startIndex; index < node.endIndex; index += 1) {
+      if (chars[index] !== "\n") {
+        chars[index] = " ";
+      }
+    }
+  }
+  return chars
+    .join("")
+    .replace(/\\[ \t]*\r?\n/gu, (splice) => " ".repeat(splice.length));
+};
+
 /** Each use in the C++ `text` of a file. */
 /** `text` with its comments and string and character literals blanked. */
 const outsideLiterals = (root: Node, text: string): string => {
@@ -548,7 +575,12 @@ export const cppUses = (path: string, text: string): Use[] => {
       ...[...spliced.matchAll(C_LEXES_OTHERWISE)].map(
         (match) => joined[match.index] ?? 0,
       ),
-      ...[...text.matchAll(C_INCLUDES_CPP)].map((match) => match.index),
+      ...[...commentless(root, text).matchAll(INCLUDE_TARGET)]
+        .filter(
+          ([, target = ""]) =>
+            !PLAIN_TARGET.test(target) || CPP_ONLY_TARGET.test(target),
+        )
+        .map((match) => match.index),
       ...descendants(root, () => false)
         .filter((node) => node.type === "raw_string_literal")
         .map((node) => node.startIndex),
