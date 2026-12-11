@@ -30,7 +30,10 @@ jobs:
     environment: publish
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The flyctl release too, not whatever fly calls latest on the day.
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # v1
+        with:
+          version: 0.5.31
       # Built on fly's builder from the repository's root, which holds the
       # Cargo workspace. Exactly one machine: a desk's connection lives on the
       # machine it dialed, so a second machine would answer half the clients
