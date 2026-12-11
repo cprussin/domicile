@@ -42,7 +42,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # LocaleFallback 2, DomicileLcdTextActivation 2, Rtkit 1, DeskGestures 14,
 # NativeGestureSequence 3, EdgeSwipe 10, DeskPointerHiding 2, PointerHiding 8,
 # InputMethodLines 7, AgentInputLines 6, AgentSeatTakeover 4, DeskModifierTaps 13, TapModifierOf 1, IdentityDialog 11,
-# PictureInPictureVideos 15, ElectronProtocol 74, ElectronApp 93,
+# PictureInPictureVideos 15, ElectronProtocol 74, ElectronApp 95,
 # ElectronSessionEvents 1, ElectronPageCall 4, ElectronPageReports 12,
 # ElectronInput 12, ElectronPermissionFor 2, ElectronSchemes 8,
 # ContextBridge 11, ContextMenu 13, UnacceleratedMotion 5, WarpLanding 4,
@@ -57,6 +57,8 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # AdBlockerCsp 2, AdBlockerListExpiry 2, AdBlockerIncludes 5, PrivateAreas 3,
 # BeginFrameTime 7, WindowFrame 2, FenceWaits 4, Starvation 4, DroppedImage 4.
 #
+# 1251, and it was 1249 — whether an Electron app placed its download is two
+# more ElectronApp cases. Before that
 # 1249, and it was 1246 — a scriptlet that needs a trusted list running
 # only for uBlock Origin's own lists is two AdBlockerScriptlets cases and
 # one AdBlocker case. Before that
@@ -447,7 +449,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=1249
+FLOOR=1251
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.

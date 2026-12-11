@@ -2200,6 +2200,7 @@ source_set("unit_tests") {
     ":display_transform",
     ":download_list",
     ":electron_app",
+    ":electron_downloads",
     ":electron_input",
     ":electron_protocol",
     ":electron_schemes",
@@ -2283,6 +2284,8 @@ source_set("unit_tests") {
     "//components/permissions",
     # Global Privacy Control's pref, in the protections' tests.
     "//components/universal_optout",
+    # MockDownloadItem, an Electron app's download in its tests.
+    "//components/download/public/common:test_support",
     "//components/sync_preferences:test_support",
     "//components/prefs:test_support",
     "//components/translate/core/browser:translate_pref_names",
