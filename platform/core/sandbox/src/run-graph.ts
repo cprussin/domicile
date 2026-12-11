@@ -456,7 +456,13 @@ class Sandbox {
   readonly #graph: Graph;
   readonly #host: Omit<
     Host,
-    "asItIs" | "builtin" | "fromEngine" | "reads" | "rejected" | "shared"
+    | "asItIs"
+    | "builtin"
+    | "fromEngine"
+    | "ownFile"
+    | "reads"
+    | "rejected"
+    | "shared"
   >;
   readonly #root: string;
   readonly #membrane: Membrane;
@@ -468,14 +474,20 @@ class Sandbox {
     root: string,
     host: Omit<
       Host,
-      "asItIs" | "builtin" | "fromEngine" | "reads" | "rejected" | "shared"
+      | "asItIs"
+      | "builtin"
+      | "fromEngine"
+      | "ownFile"
+      | "reads"
+      | "rejected"
+      | "shared"
     >,
     entryFile: Specifier,
     report: Reporter,
     asItIs: WeakSet<object>,
   ) {
     this.#membrane = new Membrane(asItIs, (name) => {
-      this.checkOnStack({ kind: "eval", name });
+      this.checkOnStack({ kind: "patchesShared", name });
     });
     formatsAndWrites(this.#membrane, host.globals);
     this.#host = host;
@@ -577,6 +589,7 @@ class Sandbox {
           graphPackage.dependency,
           key,
           graphPackage.dependency ? graphPackage.name : key,
+          graphModule.package,
           allowsOf(
             graphPackage,
             relative(join(this.#root, graphModule.package), file),
@@ -586,11 +599,12 @@ class Sandbox {
     }
   }
 
-  /** A compartment, by `key`, for code `who` names in a report. */
+  /** A compartment, by `key`, for code of `graphPackage` that `who` names in a report. */
   #makePlace(
     dependency: boolean,
     key: string,
     who: string,
+    graphPackage: string,
     allows: Allows,
   ): Place {
     const report = this.#report;
@@ -604,6 +618,7 @@ class Sandbox {
       asItIs: (value) => membrane.asItIs(value),
       builtin: (name) => this.#native(compartment, name),
       fromEngine: (value) => membrane.fromEngine(value),
+      ownFile: (path) => this.#moduleOf(path)?.package === graphPackage,
       reads: (fn, options) => {
         membrane.reads(fn, options);
         return fn;
@@ -626,7 +641,7 @@ class Sandbox {
         if (this.#moduleOf(specifier) === undefined && isAbsolute(specifier)) {
           // Bun's own `import`, for a module the graph doesn't hold, such as
           // one with top-level await: it runs outside every compartment.
-          check({ kind: "eval", name: specifier });
+          check({ kind: "loadsCode", name: specifier });
           return {
             source: esModuleSource(
               membrane.shared(await import(specifier), specifier) as Record<
@@ -676,7 +691,7 @@ class Sandbox {
     } else if (isAbsolute(specifier) || !isBuiltin(specifier)) {
       // A file outside the graph, or code a specifier holds (`data:`,
       // `blob:`): Bun runs it outside every compartment.
-      check({ kind: "eval", name: specifier });
+      check({ kind: "loadsCode", name: specifier });
       return this.#membrane.shared(nativeRequire(specifier), specifier);
     } else {
       return this.#membrane.shared(
@@ -746,7 +761,7 @@ class Sandbox {
       to !== undefined &&
       this.#graph.packages[to.package]?.dependency === false
     ) {
-      place.check({ kind: "eval", name: relative(this.#root, file) });
+      place.check({ kind: "loadsCode", name: relative(this.#root, file) });
     }
     return file;
   }
@@ -793,7 +808,7 @@ class Sandbox {
         return { source: dataSource(compiled.value) };
       case "addon":
         // Native code, which no compartment holds.
-        this.#placeOf(compartment).check({ kind: "eval", name: file });
+        this.#placeOf(compartment).check({ kind: "native", name: file });
         return {
           source: namespaceSource(
             this.#membrane.shared(nativeRequire(file), file),
@@ -876,7 +891,7 @@ class Sandbox {
       if (graphModule === undefined) {
         return this.#native(compartment, resolved);
       } else if (graphModule.compiled.kind === "addon") {
-        this.#placeOf(compartment).check({ kind: "eval", name: resolved });
+        this.#placeOf(compartment).check({ kind: "native", name: resolved });
         return nativeRequire(resolved);
       } else {
         const namespace = compartment.importNow(resolved) as {

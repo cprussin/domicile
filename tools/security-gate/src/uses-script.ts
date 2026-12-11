@@ -14,6 +14,8 @@ import { isBuiltin } from "node:module";
 import { posix } from "node:path";
 import { parseSync } from "oxc-parser";
 import {
+  builtinCodeList,
+  bunMemberCodeList,
   HARMLESS_BUILTINS,
   NETWORK_BUILTINS,
 } from "../../../platform/core/sandbox/src/builtin-modules.ts";
@@ -745,35 +747,6 @@ const CONTENT_SCHEMES = new Set(["about:", "blob:", "data:"]);
  */
 const INERT_DATA =
   /^(?:text\/plain|application\/(?:json|octet-stream)|image\/(?:avif|bmp|gif|jpeg|png|webp|x-icon|vnd\.microsoft\.icon)|(?:audio|video|font)\/[\w.-]+)?$/u;
-
-/**
- * The code list a native module's use is filed under: what runs a string
- * (`ses`'s `Compartment`, `vm`, `repl`) is `eval`, `module`'s loaders are
- * `loadsCode`, and the rest (`bun:ffi`, sqlite, the inspector, `v8`, WASI, an
- * addon, any other `bun:` module) is `native`.
- */
-const nativeKey = (module: string): CodeList => {
-  const name = module.replace(/^node:/u, "");
-  if (
-    name === "ses" ||
-    name.startsWith("ses/") ||
-    name === "vm" ||
-    name === "repl"
-  ) {
-    return "eval";
-  }
-  return name === "module" ? "loadsCode" : "native";
-};
-
-/**
- * The code list a member of Bun no rule reads is filed under: what bundles
- * or transpiles code is `loadsCode`; anything else (`FFI`, `WebView`,
- * `cron`) is the raw runtime, `native`.
- */
-const bunMemberKey = (name: string | undefined): CodeList =>
-  name === "build" || name === "plugin" || name === "Transpiler"
-    ? "loadsCode"
-    : "native";
 
 /**
  * Whether `name` is a member that changes an object's prototype or accessors,
@@ -2341,7 +2314,7 @@ export const scriptUses = (
       uses.push({
         at: node.start,
         entry: source(node),
-        key: nativeKey(module),
+        key: builtinCodeList(module),
       });
     } else if (!bound && CHILD_PROCESS.has(module)) {
       uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
@@ -2581,10 +2554,10 @@ export const scriptUses = (
         uses.push({
           at: node.start,
           entry: listedAs(node, place),
-          key: nativeKey(from.source),
+          key: builtinCodeList(from.source),
         });
         if (
-          nativeKey(from.source) === "loadsCode" &&
+          builtinCodeList(from.source) === "loadsCode" &&
           !MODULE_DATA.has(from.name) &&
           passedOn(place)
         ) {
@@ -2627,7 +2600,7 @@ export const scriptUses = (
         uses.push({
           at: node.start,
           entry: listedAs(node, place),
-          key: bunMemberKey(from.name),
+          key: bunMemberCodeList(from.name),
         });
       } else if (
         from !== undefined &&
@@ -4433,7 +4406,7 @@ export const scriptUses = (
         uses.push({
           at: node.start,
           entry: listedAs(node, place),
-          key: bunMemberKey(property),
+          key: bunMemberCodeList(property),
         });
       }
     } else if (
