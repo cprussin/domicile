@@ -171,6 +171,8 @@ import { SHADER_EFFECTS } from "./shader-effects/shader-effects";
 import { useDevicePixelRatio } from "./shader-effects/useDevicePixelRatio";
 import { useShaderEffects } from "./shader-effects/useShaderEffects";
 import { showsSharing } from "./shows-sharing";
+import type { ManganeseTheme } from "./theme/shell-theme";
+import { applyShellTheme } from "./theme/shell-theme";
 import { deskVirtualMonitors } from "./virtual-monitors";
 
 /** No photographs, while the config's folders are listed. */
@@ -190,6 +192,8 @@ type Props = {
   inboxes: readonly Inbox[];
   /** The keys this desktop binds, merged under the config's. */
   keybindings: ShellKeybindings;
+  /** Token overrides, under the config's `shell_options.theme`. */
+  themeOverrides: ManganeseTheme;
   /** Each theme's wallpaper photographs. */
   wallpapers: Wallpapers;
 };
@@ -214,6 +218,7 @@ export const Desktop = ({
   floating,
   inboxes,
   keybindings,
+  themeOverrides,
   wallpapers,
 }: Props) => {
   const domicile = useDomicile();
@@ -500,6 +505,9 @@ export const Desktop = ({
   useLayoutEffect(() => {
     applyFont(shellOptions.font);
   }, [shellOptions.font]);
+  useLayoutEffect(() => {
+    applyShellTheme(themeOverrides, shellOptions.theme);
+  }, [themeOverrides, shellOptions.theme]);
   const { reducedMotion } = useAppearance();
   const pixelRatio = useDevicePixelRatio();
   useShaderEffects(

@@ -25,6 +25,12 @@ Browser windows now block ads and the trackers that follow you from site to site
 
 [Privacy](BROWSER.md#privacy)
 
+### Your own colors
+
+Set the desktop's colors, corners and spacing with the `theme` option, such as a black desk with white text: `{ "shell_options": { "theme": { "colors": { "background": "#000000", "foreground": "#ffffff" } } } }`. Changes show as soon as you save.
+
+[Your own colors](APPEARANCE.md#your-own-colors)
+
 ### Window effects and smoother motion
 
 ![A workspace switch, the overview, a theme change and a window closing, with manganese's window effects](../media/release-window-effects.png)
