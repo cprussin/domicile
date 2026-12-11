@@ -177,6 +177,8 @@ jobs:
       build: ${{ steps.release.outputs.build }}
       write: ${{ steps.release.outputs.write }}
       tag: ${{ steps.release.outputs.tag }}
+      # Main's own build, snapshotted for the `checks` job's clone.
+      snapshot: ${{ steps.snapshot.outputs.name }}
     # A per-run group (no queue) only when the plan said this run compiles
     # nothing; pull requests' own queue on the sandbox, so main's builds never
     # wait in line behind them; the warm queue only when it said warm. A failed plan queues as
@@ -436,13 +438,17 @@ jobs:
       # What the sandbox's clones start from: this tree, as main just built
       # it. Taken by the helper as root, since neither CI user can snapshot.
       # Trusted runs only; the helper refuses a sandbox runner anyway.
-      - name: Let pull requests start from this build
+      #
+      # Main's own checks run in a clone of exactly this snapshot (the
+      # `checks` job), so without it main's engine is not checked.
+      - name: Snapshot this build for the checks and for pull requests
+        id: snapshot
         if: ${{ env.CRUX_SANDBOX != 'true' }}
-        # Only pull requests need it, so a failure shows on the step without
-        # holding back main's engine; their clones start from an older build.
-        continue-on-error: true
         # The helper names a tree by its slot, tree-N; $CHROMIUM is its src.
-        run: domicile-sandbox snapshot "$(basename "$(dirname "$CHROMIUM")")"
+        run: |
+          set -euo pipefail
+          name="$(domicile-sandbox snapshot "$(basename "$(dirname "$CHROMIUM")")")"
+          echo "name=$name" >>"$GITHUB_OUTPUT"
 
       - name: Drop this job's temp directory
         # `env.DOMICILE_JOB_TMP != ''` because a job that failed before
@@ -563,7 +569,12 @@ jobs:
       # measurement. See .github/scripts/engine-render-node-lock.sh.
       #
       # Strict, because on `crux` no check has a reason to skip.
+      #
+      # A pull request's only: main's run in the `checks` job, on the
+      # sandbox, since they are code no signature covers and this runner runs
+      # as the person beside the trees main releases from.
       - name: The engine's checks
+        if: ${{ env.CRUX_SANDBOX == 'true' }}
         env:
           # The tree the pool picked for this run.
           DOMICILE_CHROMIUM: ${{ env.CHROMIUM }}
@@ -645,13 +656,103 @@ jobs:
         if: ${{ always() && env.CHROMIUM != '' && env.CRUX_SANDBOX != 'true' }}
         run: .github/scripts/engine-tree-lock.sh drop "$CHROMIUM" "$LOCK_OWNER"
 
+  # Main's checks, on the sandbox: the engine package's `test:engine` against
+  # main's own build, in a clone of the snapshot the build job took of it. The
+  # guards are code no signature covers, so they never run as the person on a
+  # trusted runner. A pull request's run them in its engine job, already on
+  # the sandbox, in its own clone.
+  checks:
+    needs: [gate, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/main' && contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name) }}
+    runs-on: [self-hosted, crux-pr]
+    permissions:
+      contents: read
+    # As the engine job: most of it is the latency guard's wait for a quiet
+    # machine.
+    timeout-minutes: 720
+    env:
+      # This job is the sandbox's, though the run is main's.
+      CRUX_SANDBOX: "true"
+      # The build job's tree; this job's clone is mounted over its path.
+      CHROMIUM: ${{ needs.build.outputs.chromium }}
+      SNAPSHOT: ${{ needs.build.outputs.snapshot }}
+      CARD_OWNER: engine.yml checks run ${{ github.run_id }} attempt ${{ github.run_attempt }}
+    steps:
+      - name: The build was snapshotted
+        run: |
+          if [ -z "$SNAPSHOT" ]; then
+            echo "::error::the build job took no snapshot of main's build, so there is nothing to check" >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Public repository: nothing on crux needs git's credentials.
+          persist-credentials: false
+
+      # A sandbox runner's /tmp is its own and emptied each start, but a
+      # second job of the same start would read the first one's.
+      - name: Forget the last run's logs
+        run: |
+          rm -f /tmp/domicile-*.log
+          rm -rf /tmp/domicile-control-budgets
+
+      - name: A temp directory for this job
+        run: |
+          set -euo pipefail
+          dir="$(.github/scripts/engine-job-tmp.sh make)"
+          echo "TMPDIR=$dir" >>"$GITHUB_ENV"
+          echo "DOMICILE_JOB_TMP=$dir" >>"$GITHUB_ENV"
+          echo "UNDER_WAYLAND_RUNTIME_DIR=$dir/wl" >>"$GITHUB_ENV"
+
+      # This run's own clone of the snapshot the build job took, mounted over
+      # the tree's path inside this runner alone. Checked as the engine job
+      # checks a pull request's: the same path, and out/Release as built.
+      - name: A clone of main's build
+        run: |
+          set -euo pipefail
+          pin="$(grep -v '^#' platform/core/engine/CHROMIUM_PIN | tr -d '[:space:]')"
+          tree="$(domicile-sandbox clone "$pin" "$SNAPSHOT")/src"
+          if [ "$tree" != "$CHROMIUM" ]; then
+            echo "::error::the build job built in $CHROMIUM, but this job's clone is over $tree" >&2
+            exit 1
+          fi
+          GITHUB_OUTPUT=/dev/stdout .github/scripts/engine-compile-slot.sh warm "$CHROMIUM" | grep -qx 'warm=true' || {
+            echo "::error::out/Release in this clone is not what the build job built" >&2
+            exit 1
+          }
+
+      # The engine job's step, for main. See there.
+      - name: The engine's checks
+        env:
+          DOMICILE_CHROMIUM: ${{ env.CHROMIUM }}
+          DOMICILE_ENGINE_OUT: ${{ env.OUT_RELEASE }}
+          # A sandbox runner's /tmp is emptied each job, so it builds cold.
+          DOMICILE_CARGO_TARGET: /tmp/cargo-target
+          DOMICILE_CHECK_STRICT: "1"
+          DOMICILE_RENDER_NODE_QUIET_WAIT: 36000
+          DOMICILE_CHECK_LOG_DIR: /tmp
+        run: |
+          nix develop .#full --command bash -c 'bun install --frozen-lockfile &&
+            bun run turbo run test:engine --filter=@domicile-desktop/engine --ui=stream'
+
+      - name: What the guards wrote down
+        if: ${{ failure() }}
+        run: .github/scripts/engine-diagnostics.sh
+
+      - name: Drop this job's temp directory
+        if: ${{ always() && env.DOMICILE_JOB_TMP != '' }}
+        run: .github/scripts/engine-job-tmp.sh drop "$DOMICILE_JOB_TMP"
+
   # Publishes what the engine job built and checked, writes it back onto the
   # branch and records the proof, on GitHub's machines. It never runs on crux,
   # so the builds token and a token that writes never meet code a pull
   # request brought there. See platform/core/engine/docs/BUILD-MACHINE.md#secrets-stay-off-crux.
   release:
-    needs: [gate, build, engine]
-    if: ${{ !cancelled() && needs.engine.result == 'success' }}
+    needs: [gate, build, engine, checks]
+    # `checks` runs for main only; a pull request's checks are the engine
+    # job's.
+    if: ${{ !cancelled() && needs.engine.result == 'success' && (needs.checks.result == 'success' || needs.checks.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:

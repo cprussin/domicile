@@ -131,8 +131,21 @@ has "and hands the release on" 'name: engine-release$' "$engine"
 echo "the release job"
 release="$(job release)"
 has "engine.yml has a release job" '^  release:' "$release"
-has "after the checks" 'needs: \[gate, build, engine\]' "$release"
-has "only when they passed" "needs\\.engine\\.result == 'success'" "$release"
+has "after the checks" 'needs: \[gate, build, engine, checks\]' "$release"
+has "only when they passed" "needs\\.engine\\.result == 'success' && (needs\\.checks\\.result == 'success' || needs\\.checks\\.result == 'skipped')" "$release"
+
+echo "main's checks"
+# A trusted runner runs as the person beside the trees main releases from, so
+# main's guards, which no signature covers, run on the sandbox, in a clone of
+# the snapshot the build took.
+checks_job="$(job checks)"
+has "engine.yml has a checks job" '^  checks:' "$checks_job"
+has "for main's own runs" "if: \\$\\{\\{ !cancelled\\(\\) && needs\\.build\\.result == 'success' && github\\.ref == 'refs/heads/main'" "$checks_job"
+has "on the sandbox" '^    runs-on: \[self-hosted, crux-pr\]$' "$checks_job"
+has "in a clone of the build's snapshot" 'domicile-sandbox clone "\$pin" "\$SNAPSHOT"' "$checks_job"
+has "runs test:engine" 'test:engine' "$checks_job"
+has "the trusted engine job runs them only for a pull request" \
+  "if: \\$\\{\\{ env\\.CRUX_SANDBOX == 'true' \\}\\}" "$(step_running "$engine" 'test:engine')"
 has "on GitHub's machines, not crux" 'runs-on: ubuntu-latest' "$release"
 for what in 'engine-release-publish\.sh' 'engine-release-repin\.sh' 'engine-proof\.sh record'; do
   has "runs $what" "$what" "$release"
