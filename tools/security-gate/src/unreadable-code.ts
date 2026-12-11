@@ -96,15 +96,15 @@ const ASSEMBLY_INCLUDE =
 /**
  * What can build a directive or a path an assembly file reads from pieces:
  * a preprocessor directive other than the plain ones (`#import`, `#embed`,
- * `#include_next`, a macro-built `#include P`), token pasting (`##`, NASM's
- * `%+`, `%[...]` and string-building directives), and GAS macro arguments
- * pasted into a name (`.inc\arg`).
+ * `#include_next`, a macro-built `#include P`, each also by its `%:` digraph),
+ * token pasting (`##`, `%:%:`, NASM's `%+`, `%[...]` and string-building
+ * directives), and any GAS macro escape in a name (`.inc\arg`, `.inc\()lude`).
  */
 const ASSEMBLY_BUILT = [
-  /^[ \t]*#[ \t]*(?!(?:include|define|undef|ifn?def|if|elif|else|endif|error)\b)\S/u,
-  /^[ \t]*#[ \t]*include(?![ \t]*["<])/u,
-  /##|%\+|%\[/u,
-  /\.\w*\\\w/u,
+  /^[ \t]*(?:#|%:)[ \t]*(?!(?:include|define|undef|ifn?def|if|elif|else|endif|error)\b)\S/u,
+  /^[ \t]*(?:#|%:)[ \t]*include(?![ \t]*["<])/u,
+  /##|%:%:|%\+|%\[/u,
+  /\.\w*\\/u,
   /%[ \t]*(?:deftok|strcat|substr|defstr|pathsearch|depend|use)\b/iu,
 ];
 

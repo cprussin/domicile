@@ -68,6 +68,10 @@ describe("unreadableCodeFindings", () => {
         { line: '#include "../../../payload.S"', path: `${dir}/m.S` },
         { line: '#include "/tmp/payload.S"', path: `${dir}/n.S` },
         { line: '#include_next "o.S"', path: `${dir}/o.S` },
+        { line: '%:import "net/base/net_errors.h"', path: `${dir}/p.S` },
+        { line: "%:define P(a, b) a %:%: b", path: `${dir}/q.S` },
+        { line: ".macro m", path: `${dir}/r.S` },
+        { line: '  .inc\\()lude "r.s"', path: `${dir}/r.S` },
         { line: '#include "payload.h"', path: "tools/x/a.S" },
       ]),
     ).toEqual([
@@ -84,6 +88,9 @@ describe("unreadableCodeFindings", () => {
       `assembly-include ${dir}/m.S`,
       `assembly-include ${dir}/n.S`,
       `assembly-include ${dir}/o.S`,
+      `assembly-include ${dir}/p.S`,
+      `assembly-include ${dir}/q.S`,
+      `assembly-include ${dir}/r.S`,
     ]);
   });
 
