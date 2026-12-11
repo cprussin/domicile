@@ -62,9 +62,11 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - Codex on your desktop can add it as a local server, which answers in about a tenth of a second where a ChatGPT connector takes about 4. [Agents](AGENTS.md#codex)
 - Screen Record can record your voice: pick a microphone in "Record your screen", or the default one. It's mixed into the recording's sound, or kept on its own track for editing, and the next recording starts with the same choice. A Bluetooth headset such as AirPods switches to its microphone as it would for a call. [Screenshots and recordings](SCREENSHOTS.md#recordings)
 - When memory runs low, pages you can't see, like background tabs and windows on other workspaces, unload as in Chrome, and load again where you left off when you switch to them.
+- Ctrl+L and Alt+D put the keyboard in a browser window's address field with its text selected, as in Chrome, and Escape gives it back to the page. [Keys](KEYS.md#in-a-browser-window)
 
 ### Fixes
 
+- Ctrl+Shift+I and Ctrl+Shift+P work in a browser window with Caps Lock on. Before, they did nothing, and Ctrl+I and Ctrl+P opened developer tools and printed instead. [Keys](KEYS.md#in-a-browser-window)
 - VSCodium and other Electron apps on the engine find your login shell, and with it your shell's environment, when your session doesn't set `SHELL`. Before, VSCodium ran without it.
 - A window a page opens, such as a link that opens in a new window, starts in the page's profile. Before, it opened in your default profile unless its site had a profile of its own.
 - Files you download from Claude and other Electron apps keep their own names. Before, Claude saved them under a random name.
