@@ -124,6 +124,7 @@ export const runSandboxed = (
         env: process.env,
         globals,
         path: hostPath,
+        processRemovers: listenerRemovers(hostGlobals.process),
       },
       entryFile,
       report,
@@ -386,6 +387,15 @@ const leaveToTheSandbox = (entryFile: string) => {
  * modules sealed before any package runs.
  */
 const nativeRequire = createRequire(import.meta.url);
+
+/** `real`'s own `off` and `removeListener` (`process`'s), as they are before any package runs. */
+const listenerRemovers = (real: unknown): ReadonlySet<unknown> => {
+  const { off, removeListener } = real as {
+    off: unknown;
+    removeListener: unknown;
+  };
+  return new Set([off, removeListener]);
+};
 
 /**
  * `http`'s and `https`'s agents, before any package runs and before their

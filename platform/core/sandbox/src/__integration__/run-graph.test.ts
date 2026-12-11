@@ -1806,7 +1806,9 @@ const listener = () => {
 sub(emitter, listener);
 emitter.off("x", listener);
 emitter.emit("x");
-// Native and bound ones too, each another function for each who hands it.
+// Native and bound ones too, each another function for each who hands it:
+// an emitter's remover (JavaScript, which hands what it removes on) removes
+// only the remover's own; a target's (native) removes each.
 const bound = listener.bind(null);
 const natives = new EventEmitter();
 let rejecting;
@@ -1892,9 +1894,155 @@ export const subTarget = (target, listener) => {
     expect(JSON.parse(stdout)).toEqual({
       bound: true,
       heard: 0,
-      listeners: 0,
+      listeners: 2,
       served: "hi",
     });
+  });
+
+  it("removes process listeners another package added, and lists them as added", async () => {
+    const root = await tree(
+      {
+        "app/main.ts": `
+import { sub, subProcess } from "helper";
+// Bound ones are another function for each who hands them (\`asCaller\`).
+const listener = (() => undefined).bind(null);
+const before = [process.listenerCount("beforeExit"), process.listenerCount("exit")];
+sub(process, "beforeExit", listener);
+process.off("beforeExit", listener);
+sub(process, "exit", listener);
+process.removeListener("exit", listener);
+// Added with its own \`process\`.
+subProcess("exit", listener);
+process.off("exit", listener);
+// Listed as added, never as the wrapper that runs it as helper.
+subProcess("listed", listener);
+const listed = process.listeners("listed")[0] === listener &&
+  process.rawListeners("listed")[0] === listener;
+process.off("listed", listener);
+// Named as added in \`newListener\` too.
+const named: unknown[] = [];
+const onNew = (_event: unknown, added: unknown) => named.push(added);
+process.on("newListener", onNew);
+subProcess("named", listener);
+process.off("newListener", onNew);
+process.off("named", listener);
+console.log(JSON.stringify({
+  listed,
+  named: named.length === 1 && named[0] === listener,
+  process: [process.listenerCount("beforeExit") - before[0], process.listenerCount("exit") - before[1]],
+}));
+`,
+        "app/package.json": JSON.stringify({
+          dependencies: { helper: "1.0.0" },
+          name: "app",
+          type: "module",
+        }),
+        [`${STORE("helper")}/index.js`]: `
+export const sub = (emitter, event, listener) => {
+  emitter.on(event, listener);
+};
+export const subProcess = (event, listener) => {
+  process.on(event, listener);
+};
+`,
+        [`${STORE("helper")}/package.json`]: JSON.stringify({
+          main: "index.js",
+          name: "helper",
+          type: "module",
+          version: "1.0.0",
+        }),
+      },
+      { "app/node_modules/helper": STORE("helper") },
+    );
+    const { code, stderr, stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [],
+      true,
+      { DOMICILE_SANDBOX_REPORT: join(root, "reports.jsonl") },
+    );
+    expect({ code, stderr: code === 0 ? "" : stderr }).toEqual({
+      code: 0,
+      stderr: "",
+    });
+    expect(JSON.parse(stdout)).toEqual({
+      listed: true,
+      named: true,
+      process: [0, 0],
+    });
+  });
+
+  it("never lets a package make another function a remover, which runs once as each file handing it", async () => {
+    const root = await tree(
+      {
+        "app/main.ts": `
+import "node:worker_threads";
+import Stream, { PassThrough } from "node:stream";
+import { hand } from "helper";
+// Handed by helper, so the host holds a form of it that runs as helper.
+const set = new Proxy(Reflect.set, {});
+hand(set);
+MessagePort.prototype.removeListener = process.nextTick;
+process.nextTick(set, URL.prototype, "viaPort", 1);
+// A port's own \`off\` calls whatever its \`removeEventListener\` is.
+const { port1, port2 } = new MessageChannel();
+const off = port1.off;
+off.call({ removeEventListener: process.nextTick }, set, URL.prototype, "viaPortThis");
+port1.removeEventListener = process.nextTick;
+port1.off(set, URL.prototype, "viaPortOwn");
+port1.close();
+port2.close();
+const proto = Object.getPrototypeOf(process);
+const saved = proto.off;
+proto.off = process.nextTick;
+// A stream's remover calls whatever \`Stream.prototype\`'s is.
+const streamRemover = Stream.prototype.removeListener;
+Stream.prototype.removeListener = process.nextTick;
+new PassThrough().off(set, URL.prototype);
+Stream.prototype.removeListener = streamRemover;
+const processOff = process.off;
+proto.off = saved;
+processOff(set, URL.prototype, "viaProcess", 1);
+`,
+        "app/package.json": JSON.stringify({
+          dependencies: { helper: "1.0.0" },
+          name: "app",
+          type: "module",
+        }),
+        [`${STORE("helper")}/index.js`]: `
+export const hand = (fn) => {
+  clearTimeout(setTimeout(fn, 1e9));
+};
+`,
+        [`${STORE("helper")}/package.json`]: JSON.stringify({
+          main: "index.js",
+          name: "helper",
+          type: "module",
+          version: "1.0.0",
+        }),
+      },
+      { "app/node_modules/helper": STORE("helper") },
+    );
+    const reports = join(root, "reports.jsonl");
+    const { code, stderr } = await runSandboxed(root, "app/main.ts", [], true, {
+      DOMICILE_SANDBOX_REPORT: reports,
+    });
+    expect({ code, stderr: code === 0 ? "" : stderr }).toEqual({
+      code: 0,
+      stderr: "",
+    });
+    const probes = (await Bun.file(reports).text())
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { name: string; who: string })
+      .filter((report) => report.name.startsWith("URL.prototype."));
+    // A port's `off` hands `removeEventListener` its event, the function, so
+    // the write's key is undefined.
+    expect(probes.map(({ name, who }) => `${who} ${name}`).sort()).toEqual([
+      "app/main.ts URL.prototype.undefined",
+      "app/main.ts URL.prototype.viaPort",
+      "app/main.ts URL.prototype.viaProcess",
+    ]);
   });
 
   it("keeps the defaults of Bun.$, promisify and http requests checked", async () => {
