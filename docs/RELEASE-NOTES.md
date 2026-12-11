@@ -85,6 +85,7 @@ Each agent gets its own pointer, keyboard and clipboard, in native and browser w
 
 ### Fixes
 
+- Pages animate at the display's full refresh rate on a GPU without vblank interrupts, such as virtio-gpu in a VM or simpledrm: the engine no longer stretches each frame by the time the last one took to reach the screen (68 fps on a 75 Hz virtio-gpu output), and with no 3D it paces frames at the mode's refresh rather than at 60 Hz.
 - A touchscreen that reports only multitouch position axes, such as the Fairphone 4's, is read as a touchscreen. The engine took it for some other device, and its touches reached nothing.
 - A desktop on a second tty gives the session back to another compositor still running on the first, such as niri, when it exits. It stopped that compositor's `graphical-session.target` instead. [Portals](PORTALS.md)
 - A cast's buffers allocate for a consumer that asks for every memory type it reads as one plain int, as OBS Studio does, so OBS's "Screen Capture (PipeWire)" shows the screen. A cast named its one type as a plain int too, which PipeWire matches only when equal, so OBS stayed black with "error alloc buffers: Invalid argument".
