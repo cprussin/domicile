@@ -374,7 +374,8 @@ goes_on() { # seconds what
   after="$(frames)"
   ! grep -aq "viz kept a copy" "$LOG" ||
     fail "FAIL: viz kept the frames of a $2 window: $(grep -ac "viz kept a copy" "$LOG") times, first at" \
-      "  $(grep -am1 "viz kept a copy" "$LOG" | cut -c1-240)"
+      "  $(grep -am1 "viz kept a copy" "$LOG" | cut -c1-240)" \
+      "  Buffers viz gave back in time whose GPU reads ran late, not counted: $(grep -ac "its GPU reads of it ended past" "$LOG")"
   [ "$after" -gt "$before" ] ||
     fail "FAIL: the share of a $2 window stopped at frame $before: $(titled shared)"
   passed "the share of a $2 window goes on: frame $before to $after, $(titled shared | cut -d' ' -f4)"
