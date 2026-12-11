@@ -102,6 +102,26 @@ describe("patchCodeFindings", () => {
     expect(held("", hunks).length).toBe(1);
   });
 
+  it("reads a run from where the hunk's context leaves it", () => {
+    const file = "chrome/browser/foo/a.cc";
+    const head = `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n`;
+    const include = '#include "net/base/net_errors.h"';
+    // A context line's splice carries its `//` comment onto the `/*`.
+    expect(
+      held(
+        "",
+        `${head}@@ -1,3 +1,6 @@\n #include "a.h"\n // See C:\\\n+/*\n+${include}\n+// */\n int x;\n`,
+      ).length,
+    ).toBe(1);
+    // A run inside a license comment closes it.
+    expect(
+      held(
+        "",
+        `${head}@@ -1,4 +1,8 @@\n /*\n  * Copyright\n+"*/ static_assert(sizeof " /* ");\n+${include}\n+// */\n+static_assert(1); /*\n  *\n  * Redistribution\n`,
+      ).length,
+    ).toBe(1);
+  });
+
   it("reads each run of added lines on its own, wherever git places it", () => {
     const file = "chrome/browser/ui/a.cc";
     const head = `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n`;

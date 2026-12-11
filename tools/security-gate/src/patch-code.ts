@@ -134,6 +134,15 @@ export const decodedSeries = async (
 const UNREADABLE = "diff --git ?\n";
 
 /** One file a patch edits, as `git apply` reads it. */
+/**
+ * A run of added lines next to each other in the patched file, after the
+ * lines its hunk shows before it (context and added, not removed).
+ */
+export type Run = {
+  readonly before: readonly string[];
+  readonly lines: readonly string[];
+};
+
 export type PatchedFile = {
   /** Every path the section names: before and after, and a rename's. */
   readonly paths: readonly string[];
@@ -146,7 +155,7 @@ export type PatchedFile = {
    * file: a context line or another hunk ends a run, since git places each
    * hunk by its context, wherever it is in the patch.
    */
-  readonly runs: readonly (readonly string[])[];
+  readonly runs: readonly Run[];
   /**
    * Header lines that change more than text: a mode, a rename or copy, a
    * symlink, a binary file. None of them shows as an added line.
@@ -203,7 +212,7 @@ export const patchedFiles = (text: string): PatchedFile[] => {
     paths: Set<string>;
     target?: string;
     added: string[];
-    runs: string[][];
+    runs: { before: string[]; lines: string[] }[];
     headers: string[];
     hunked: boolean;
     git: boolean;
@@ -296,17 +305,19 @@ export const patchedFiles = (text: string): PatchedFile[] => {
       }
       let old = Number(hunk[1] ?? "1");
       let added = Number(hunk[2] ?? "1");
-      let run: string[] | undefined;
+      let run: { before: string[]; lines: string[] } | undefined;
+      const shown: string[] = [];
       index += 1;
       while (index < lines.length && (old > 0 || added > 0)) {
         const body = lines[index] ?? "";
         if (body.startsWith("+")) {
           file.added.push(body.slice(1));
           if (run === undefined) {
-            run = [];
+            run = { before: [...shown], lines: [] };
             file.runs.push(run);
           }
-          run.push(body.slice(1));
+          run.lines.push(body.slice(1));
+          shown.push(body.slice(1));
           added -= 1;
         } else if (body.startsWith("-")) {
           old -= 1;
@@ -318,6 +329,7 @@ export const patchedFiles = (text: string): PatchedFile[] => {
           // Context: a space, or an empty line `git apply` reads as one.
           splitSplice(file.added);
           run = undefined;
+          shown.push(body.slice(1));
           old -= 1;
           added -= 1;
         }
@@ -376,6 +388,128 @@ export const patchedFiles = (text: string): PatchedFile[] => {
   });
 };
 
+/**
+ * Where C or C++ lexing stands: in code, a `//` comment, a block comment, a
+ * string or character literal, or a raw string with its delimiter.
+ */
+type Lexed =
+  | { readonly in: "code" | "line" | "block" | '"' | "'" }
+  | { readonly in: "raw"; readonly delimiter: string };
+
+/** Where lexing `text` from `from` ends, with line splices joined first. */
+const lexedTo = (text: string, from: Lexed): Lexed => {
+  const code = text.replace(/\\\n/gu, "");
+  let state = from;
+  for (let at = 0; at < code.length; at++) {
+    const char = code[at];
+    const next = code[at + 1];
+    if (state.in === "line") {
+      state = char === "\n" ? { in: "code" } : state;
+    } else if (state.in === "block") {
+      if (char === "*" && next === "/") {
+        state = { in: "code" };
+        at++;
+      }
+    } else if (state.in === '"' || state.in === "'") {
+      if (char === "\\") {
+        at++;
+      } else if (char === state.in || char === "\n") {
+        state = { in: "code" };
+      }
+    } else if (state.in === "raw") {
+      const close = `)${state.delimiter}"`;
+      if (code.startsWith(close, at)) {
+        state = { in: "code" };
+        at += close.length - 1;
+      }
+    } else if (char === "/" && next === "/") {
+      state = { in: "line" };
+    } else if (char === "/" && next === "*") {
+      state = { in: "block" };
+      at++;
+    } else if (char === '"' || char === "'") {
+      const raw = /(?:^|[^\w])(?:u8|u|U|L)?R$/u.test(code.slice(0, at))
+        ? /^"([^()\\\s"]{0,16})\(/u.exec(code.slice(at))
+        : null;
+      if (raw === null) {
+        state = { in: char };
+      } else {
+        state = { delimiter: raw[1] ?? "", in: "raw" };
+        at += raw[0].length - 1;
+      }
+    }
+  }
+  return state;
+};
+
+/**
+ * Each state the lines above `shown` (lines a hunk shows, the run last),
+ * which the gate doesn't see, can leave its first line in: plain code;
+ * joined to a `//` comment by a splice; inside a block comment `shown`
+ * closes; inside a raw string it closes; and, where `literal`, inside a
+ * string or character literal.
+ */
+const startingStates = (shown: string, literal: boolean): readonly Lexed[] => [
+  { in: "code" },
+  { in: "line" },
+  ...(shown.includes("*/") ? [{ in: "block" } as const] : []),
+  ...[...shown.matchAll(/\)([^()\\\s"]{0,16})"/gu)].map(
+    ([, delimiter]): Lexed => ({ delimiter: delimiter ?? "", in: "raw" }),
+  ),
+  ...(literal ? (['"', "'"] as const) : []).map(
+    (quote): Lexed => ({ in: quote }),
+  ),
+];
+
+/** `lines`, read from `state`: what puts a reader there, then the lines. */
+const readFrom = (state: Lexed, lines: readonly string[]): string[] => {
+  const [first = "", ...rest] = lines;
+  switch (state.in) {
+    case "code":
+      return [...lines];
+    case "line":
+      return [`//${first}`, ...rest];
+    case "block":
+      return ["/*", ...lines];
+    case "raw":
+      return [`R"${state.delimiter}(`, ...lines];
+    default:
+      return [`${state.in}${first}`, ...rest];
+  }
+};
+
+/**
+ * The uses a run of added lines has, read from each state the lines its hunk
+ * shows before it can leave it in (see `startingStates`): hunks out of
+ * order, two patches to one file, or context ending in a splice or inside a
+ * comment can put it somewhere its lines read differently. Only C and C++
+ * are lexed so; other runs are read as they stand.
+ */
+const runUses = (
+  read: NonNullable<ReturnType<typeof readerOf>>,
+  target: string,
+  run: Run,
+): string[] => {
+  if (!CPP.test(target)) {
+    return usesOf(read, target, run.lines);
+  }
+  const before = run.before.length === 0 ? "" : `${run.before.join("\n")}\n`;
+  const shown = `${before}${run.lines.join("\n")}`;
+  // A literal a splice carries on is only read into an added first line: a
+  // context line is Chromium's own, or one a run of another hunk added.
+  const states = startingStates(shown, run.before.length === 0).map((from) =>
+    run.before.length === 0 ? from : lexedTo(before, from),
+  );
+  const uses = states.map((state) =>
+    usesOf(read, target, readFrom(state, run.lines)),
+  );
+  // Each use as often as the reading that finds it most often.
+  return uses.reduce(
+    (all, found) => [...all, ...minus(found, all)],
+    [] as string[],
+  );
+};
+
 /** Chromium's root build file: it sets which scripts GN may run, and how. */
 const ROOT_GN = ".gn";
 
@@ -400,7 +534,7 @@ const byTarget = (
   string,
   {
     added: string[];
-    runs: (readonly string[])[];
+    runs: Run[];
     headers: string[];
     patches: Set<string>;
   }
@@ -409,7 +543,7 @@ const byTarget = (
     string,
     {
       added: string[];
-      runs: (readonly string[])[];
+      runs: Run[];
       headers: string[];
       patches: Set<string>;
     }
@@ -489,14 +623,16 @@ export const patchCodeFindings = (
     let uses: string[];
     try {
       // The added lines are read joined, as one file, and each run on its
-      // own: hunks out of order, or two patches to one file, can put a
-      // `/*` the joined lines open before an include git places above it.
+      // own, from every state the unseen lines before it can leave: hunks
+      // out of order, or two patches to one file, can put a `/*` the joined
+      // lines open before an include git places above it, and a context
+      // line can end in a splice or inside a comment.
       const all = (edits: typeof after | undefined): string[] => {
         if (edits === undefined) {
           return [];
         }
         const joined = usesOf(read, target, edits.added);
-        const runs = edits.runs.flatMap((lines) => usesOf(read, target, lines));
+        const runs = edits.runs.flatMap((run) => runUses(read, target, run));
         return [...joined, ...minus(runs, joined)];
       };
       uses = minus(all(after), all(was));
