@@ -37,6 +37,13 @@ git -C "$CHROMIUM" rev-parse --git-dir >/dev/null 2>&1 || {
 
 SERIES="$ROOT/platform/core/engine/src"
 pin="$(grep -v '^#' "$ROOT/platform/core/engine/CHROMIUM_PIN" | tr -d '[:space:]')"
+# A full commit id and nothing else: the security gate does not hold
+# CHROMIUM_PIN, and git reads a revision expression (`<id>^{/...}`, a ref,
+# FETCH_HEAD) as more than a commit.
+[[ "$pin" =~ ^[0-9a-f]{40}$ ]] || {
+  echo "::error::platform/core/engine/CHROMIUM_PIN must hold one full commit id, not '${pin:0:80}'" >&2
+  exit 1
+}
 
 # A canceled run can leave index.lock behind. This job holds the tree lock, so
 # any index.lock is stale.

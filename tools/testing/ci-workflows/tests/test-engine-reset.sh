@@ -309,6 +309,13 @@ repin "$UNMERGED"
 out="$(run_reset)"
 expect "a pin not on Chromium's main is refused" refused "$(status "$out")"
 expect "and says so" yes "$(printf '%s\n' "$out" | grep -q "is not on Chromium's main" && echo yes || echo no)"
+
+# A revision expression that names a commit on main is still not a pin: git
+# would read more than a commit id from it.
+repin "$NEWER_PIN^{/another}"
+out="$(run_reset)"
+expect "a pin that is not a bare commit id is refused" refused "$(status "$out")"
+expect "and says so" yes "$(printf '%s\n' "$out" | grep -q "must hold one full commit id" && echo yes || echo no)"
 expect "and the tree stays where it was" "$NEWER_PIN" "$(git -C "$TREE" rev-parse HEAD)"
 git -C "$UPSTREAM" config uploadpack.allowReachableSHA1InWant false
 
