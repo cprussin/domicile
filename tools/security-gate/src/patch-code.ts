@@ -509,7 +509,14 @@ const runUses = (
   run: Run,
 ): string[] => {
   if (!CPP.test(target)) {
-    return usesOf(read, target, run.lines);
+    // A script's or Rust's run below context could be inside a string or
+    // template literal the file opens above it; no series patch has one.
+    return [
+      ...usesOf(read, target, run.lines),
+      ...(run.before.length > 0 && (SCRIPT.test(target) || RUST.test(target))
+        ? [`native: added inside its hunk's context: ${run.lines.join("\n")}`]
+        : []),
+    ];
   }
   const before = run.before.length === 0 ? "" : `${run.before.join("\n")}\n`;
   const shown = `${before}${run.lines.join("\n")}`;
@@ -522,6 +529,12 @@ const runUses = (
   const chainFrom =
     run.before.findLastIndex((line) => !line.endsWith("\\")) + 1;
   const chain = run.before.slice(chainFrom);
+  // Every line the hunk shows above the run splices into the next: what
+  // starts that directive or literal is out of view.
+  const unseen =
+    run.before.length > 0 && chainFrom === 0
+      ? [`native: spliced onto lines above its hunk: ${run.lines.join("\n")}`]
+      : [];
   const starts = startingStates(
     shown,
     run.before.length === 0 || chain.length > 0,
@@ -541,10 +554,7 @@ const runUses = (
         )),
   ];
   // Each use as often as the reading that finds it most often.
-  return uses.reduce(
-    (all, found) => [...all, ...minus(found, all)],
-    [] as string[],
-  );
+  return uses.reduce((all, found) => [...all, ...minus(found, all)], unseen);
 };
 
 /** Chromium's root build file: it sets which scripts GN may run, and how. */

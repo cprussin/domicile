@@ -432,6 +432,10 @@ export const cppUses = (path: string, source: string): Use[] => {
   const uses: Use[] = [
     ...text.matchAll(/(?:\w+|[^\s\\])(?:\\\r?\n)+(?:\w+|\S)/gu),
     ...text.matchAll(/^[ \t]*#(?:[ \t]*\\\r?\n)+[ \t]*\w*/gmu),
+    // A backslash with spaces or tabs after it splices too, in gcc and clang
+    // alike (with a warning a pragma can silence), where the grammar sees
+    // none.
+    ...text.matchAll(/\\[ \t]+\r?\n/gu),
     // A comment there (`#/**/define`) hides the directive from the grammar.
     ...text.matchAll(/^[ \t]*(?:#|%:)[ \t]*\/[*/][^\n]*/gmu),
   ].map(

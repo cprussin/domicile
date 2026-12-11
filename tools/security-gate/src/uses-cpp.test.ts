@@ -156,6 +156,15 @@ void F() { base::LaunchProcess(command_line, options); execvp(argv[0], argv); }`
     ).toEqual(["network"]);
   });
 
+  it("refuses a splice with blanks after its backslash", () => {
+    expect(
+      shown(
+        cppUses("a.cc", 'const char* f() { return get\\ \nenv("X"); }'),
+      ).join(),
+    ).toContain("native");
+    expect(shown(cppUses("a.cc", "#define A(x) \\\n  (x)"))).toEqual([]);
+  });
+
   it("reads a network header in C++ the grammar can't read", () => {
     expect(
       shown(

@@ -146,6 +146,21 @@ describe("patchCodeFindings", () => {
     expect(
       held("", `${head}@@ -3,2 +3,2 @@\n-"a.h"\n+"b.h"\n int m;\n`).length,
     ).toBe(1);
+    // Every line shown above the run splices on: what starts it is unseen.
+    expect(
+      held(
+        "",
+        `${head}@@ -2,4 +2,5 @@\n   \\\n   \\\n   \\\n+"net/base/net_errors.h" // \\\n "base/logging.h"\n`,
+      ).length,
+    ).toBe(1);
+    // A script's run below context could be inside a template it opens.
+    const ts = "chrome/browser/resources/settings/x.ts";
+    expect(
+      held(
+        "",
+        `diff --git a/${ts} b/${ts}\n--- a/${ts}\n+++ b/${ts}\n@@ -1,2 +1,3 @@\n const t = html\`\n+\`; const u = html\`\n </div>\`;\n`,
+      ).length,
+    ).toBe(1);
     // A run inside a license comment closes it.
     expect(
       held(
