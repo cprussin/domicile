@@ -121,9 +121,12 @@ const ASSEMBLY =
 /**
  * An assembly instruction, which needs no directive: an AT&T register or
  * immediate operand (`%eax`, `$59,`), a trap (`syscall`, `svc #0`,
- * `int $0x80`), or an Intel or Arm move, load, store, jump or arithmetic
- * whose first operand is a register (`mov rax, 59`, `ldr x0, [sp]`). C++
- * spells none of these outside a literal.
+ * `int $0x80`), an Intel or Arm move, load, store, jump or arithmetic
+ * whose first operand is a register or sized memory (`mov rax, 59`,
+ * `ldr x0, [sp]`, `mov byte ptr [rdi], 1`), a call or branch to a symbol,
+ * or an instruction with no operand, alone on its line. C++ spells none of
+ * these outside a literal. Assembly files themselves are held whole (see
+ * sensitive-paths.ts); this reads what a header they include can carry.
  */
 const REGISTER =
   "(?:[re]?(?:ax|bx|cx|dx|si|di|sp|bp|ip)|r(?:[89]|1[0-5])[dwb]?|[abcd][lh]|[sd]il|[bs]pl|[xyz]mm\\d+|[xw](?:[12]?\\d|3[01])|[xw]zr|[cdefgs]s)";
@@ -132,7 +135,12 @@ const INSTRUCTION = new RegExp(
     `(?<![\\w%])%${REGISTER}\\b`,
     "(?<![\\w$])\\$(?:0x[\\da-fA-F]+|-?\\d+)\\s*(?:,|$)",
     "^[ \\t]*(?:[A-Za-z_.$][\\w.$]*:[ \\t]*)?(?:syscall|sysenter|sysret|ecall|svc[ \\t]+#?\\w+|int[ \\t]+\\$?(?:0x[\\da-fA-F]+|\\d+)|hvc[ \\t]+#?\\w+)[ \\t]*(?:;|$)",
-    `^[ \\t]*(?:[A-Za-z_.$][\\w.$]*:[ \\t]*)?(?:mov[a-z]*|lea[a-z]?|push[a-z]?|pop[a-z]?|xor[a-z]?|add[a-z]?|sub[a-z]?|inc|dec|neg|cmp[a-z]?|test[a-z]?|call[a-z]?|jmp[a-z]?|j[a-z]{1,3}|ldr[a-z]*|str[a-z]*|ldp|stp|adrp?|blr|br|cbn?z|eor|orr|li|la|lui|auipc)[ \\t]+(?:qword[ \\t]+ptr[ \\t]+|dword[ \\t]+ptr[ \\t]+)?\\[?${REGISTER}\\b(?![ \\t]*[(=;.]|[ \\t]*->|::)`,
+    `^[ \\t]*(?:[A-Za-z_.$][\\w.$]*:[ \\t]*)?(?:mov[a-z]*|lea[a-z]?|push[a-z]?|pop[a-z]?|xor[a-z]?|add[a-z]?|sub[a-z]?|inc|dec|neg|cmp[a-z]?|test[a-z]?|call[a-z]?|jmp[a-z]?|j[a-z]{1,3}|ldr[a-z]*|str[a-z]*|ldp|stp|adrp?|blr|br|cbn?z|eor|orr|li|la|lui|auipc|mrs)[ \\t]+(?:[a-z]+[ \\t]+ptr[ \\t]+)?\\[?${REGISTER}\\b(?![ \\t]*[(=;.]|[ \\t]*->|::)`,
+    // A call, jump or branch to a symbol, a system register write, alone on
+    // its line.
+    "^[ \\t]*(?:[A-Za-z_.$][\\w.$]*:[ \\t]*)?(?:callq?|jmpq?|j(?:n?[abceglopsz]|n?[abgl]e|p[eo]|[er]?cxz)|b(?:l|\\.[a-z]{2})?|tbn?z|msr)[ \\t]+[A-Za-z_.$#][\\w.$@#,+\\- \\t]*$",
+    // An instruction with no operand, alone on its line.
+    "^[ \\t]*(?:[A-Za-z_.$][\\w.$]*:[ \\t]*)?(?:retq?|nop|leave|hlt|cpuid|rdtscp?|rdrand|rdseed|pause|ud2|int3|into|endbr(?:32|64)|cli|sti|clts|iretq?|eret|wfi|wfe|sev|isb|dsb|dmb|brk|smc)[ \\t]*(?:;|$)",
   ].join("|"),
   "gmu",
 );
