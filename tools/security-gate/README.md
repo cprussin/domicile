@@ -114,14 +114,26 @@ own code, never the pull request's, and refuses it unless it matches
 ## Approving
 
 ```sh
-nix run github:cprussin/domicile#approve -- <pull request>
+nix run github:cprussin/domicile#approve -- <pull request>...
 # or, from a checkout after `bun install`:
-tools/security-gate/scripts/approve.sh <pull request>
+tools/security-gate/scripts/approve.sh <pull request>...
 ```
 
-- Shows, in order (`src/approve-view.ts`): the pull request's title, author
-  and description; first, what fails whatever is signed, if anything, by rule
-  and file; a list of what needs approval; each package's policy
+- Given several pull requests, it goes through them in order, each exactly as
+  if approved alone (its own report, diff, prompt and signature), then lists
+  which it signed. It fails unless it signed them all.
+
+- Shows, in order (`src/approve-view.ts`): the pull request's title and
+  author; first, what fails whatever is signed, if anything, by rule and file;
+  the risks the held files carry (`src/risk-summary.ts`), by kind: what a
+  malicious change there could do, what to look for, and facts read from the
+  diff, never from the pull request's words: line counts; each file changed
+  in a way its lines don't count (moved, deleted, its mode, binary, a link),
+  flagged to read in its diff; every removed or changed line, tests included;
+  and the added lines naming a secret, permission, trigger, Action, the
+  network and the like. It never says a file is safe. Held findings of other
+  rules are listed there too, pointing at their sections. Then a list of what
+  needs approval; each package's policy
   changes, read as sentences (`src/policy-changes.ts`): what it may now do,
   no longer does, or does for a new reason, with the why, what to check and
   the lines that use it (for an entry of `env`, `programs`, `eval`, `globals`
@@ -129,8 +141,10 @@ tools/security-gate/scripts/approve.sh <pull request>
   its syntax tree by `src/uses.ts`); the new dependencies, with their versions; each
   other file with a finding, refused ones first in red with how to fix them,
   held ones with what to check (`src/rules.ts`), and its diff;
-  and last everything else, including the policy files' raw diffs, so nothing
-  the sentences leave out goes unseen. Every policy key has a describer or is
+  then everything else, including the policy files' raw diffs, so nothing
+  the sentences leave out goes unseen; and last the pull request's
+  description, labeled as the author's claim, since it is where a prompt
+  injection or a false "this is safe" would be. Every policy key has a describer or is
   marked as no security matter, which the types require, and a key the schema
   doesn't know stops the report rather than go unshown. Text from the pull
   request is shown with its control, bidi and zero-width characters as text.
