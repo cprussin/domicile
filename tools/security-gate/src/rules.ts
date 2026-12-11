@@ -36,6 +36,8 @@ export const verifyFor = (rule: string): string =>
  * the gate's summary show these; README.md lists the same rules.
  */
 export const FIX: Readonly<Record<string, string>> = {
+  "assembly-include":
+    "Include only other assembly files (.S, .asm, .inc) inside the tree by a plain written name, which are held whole, build bytes from source rather than `.incbin`, and spell directives out rather than paste them together or build them with the assembler's own macros. Nothing may allow it.",
   "binary-file":
     "Rebuild it from source in the build instead, or pin it in its package's policy `files`, by its path in the package, with its sha256 and why it has to be a binary. That policy change is what gets signed.",
   "encoded-blob":

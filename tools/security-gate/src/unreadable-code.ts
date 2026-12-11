@@ -57,6 +57,15 @@ const LINE_RULES: readonly {
     why: "It runs code built at runtime, which no check can read.",
   },
   {
+    // grit evaluates `<if expr="…">` as Python on the build host, in a .grd
+    // and in any WebUI file its preprocessor reads, behind a `//` too.
+    applies: (path) => path.startsWith("platform/core/engine/"),
+    // Any `<if` tag, since grit's own pattern lets the tag run over lines.
+    pattern: /<if\b/iu,
+    rule: "dynamic-code",
+    why: "It holds a grit `<if expr=…>`, which grit runs as Python on the build host.",
+  },
+  {
     applies: (path) => SCRIPT.match(path),
     pattern: /String\.fromCharCode|\batob\s*\(|\\x[0-9a-fA-F]{2}/u,
     rule: "encoded-text",
@@ -75,6 +84,67 @@ const LINE_RULES: readonly {
     why: "A line over 1000 characters is minified or generated, and unreadable in review.",
   },
 ];
+
+/** An assembly file in the engine's tree: held whole (./sensitive-paths). */
+const ENGINE_ASSEMBLY =
+  /^platform\/core\/engine\/src\/.*\.(?:s|sx|asm|inc|mac)$/iu;
+
+/** An include of another assembly file, by a plain name. */
+const ASSEMBLY_INCLUDE =
+  /^[ \t]*(?:#[ \t]*include|%[ \t]*include|\.include)[ \t]*["<](?!\/)(?![^">]*\.\.)[\w./-]+\.(?:S|s|sx|asm|inc|mac)[">][ \t]*$/u;
+
+/**
+ * What can build a directive or a path an assembly file reads from pieces:
+ * a preprocessor directive other than the plain ones (`#import`, `#embed`,
+ * `#include_next`, a macro-built `#include P`, each also by its `%:` digraph),
+ * token pasting (`##`, `%:%:`, NASM's `%+` and `%[...]`), and macros of the
+ * assembler's own, which substitute their arguments into any text: GAS's
+ * `.macro`, `.irp` and the rest with any backslash escape, and NASM's
+ * `%macro`, `%rep`, string-building directives and `%1`-style parameters.
+ */
+const ASSEMBLY_BUILT = [
+  /^[ \t]*(?:#|%:)[ \t]*(?!(?:include|define|undef|ifn?def|if|elif|else|endif|error)\b)\S/u,
+  /^[ \t]*(?:#|%:)[ \t]*include(?![ \t]*["<])/u,
+  /##|%:%:|%\+|%\[|%\{|%%|%-?\d/u,
+  /\\/u,
+  /\.(?:macro|irpc?|rept|altmacro|purgem|exitm|for|endr)\b/iu,
+  /%[ \t]*(?:i?macro|rep|i?x?define|i?assign|deftok|strcat|substr|defstr|pathsearch|depend|use)\b/iu,
+];
+
+/**
+ * An engine assembly file that includes anything but another assembly file,
+ * embeds a file's bytes (`.incbin`), or builds a directive or path from
+ * pieces. The assembly file is held whole, but a C or C++ header it includes
+ * is read as C++, whose reader can't tell every assembly instruction from
+ * code; so a header signed off as C++ could later carry assembly. Read with
+ * line splices joined.
+ */
+const assemblyIncludeFindings = (source: readonly AddedLine[]): Finding[] =>
+  [
+    ...new Set(
+      source
+        .filter(({ path }) => ENGINE_ASSEMBLY.test(path))
+        .map(({ path }) => path),
+    ),
+  ]
+    .filter((path) =>
+      source
+        .filter((added) => added.path === path)
+        .map(({ line }) => line)
+        .join("\n")
+        .replace(/\\\n/gu, "")
+        .split("\n")
+        .some(
+          (line) =>
+            ASSEMBLY_BUILT.some((pattern) => pattern.test(line)) ||
+            (/inc(?:lude|bin)/iu.test(line) && !ASSEMBLY_INCLUDE.test(line)),
+        ),
+    )
+    .map((path) => ({
+      path,
+      rule: "assembly-include",
+      why: "An assembly file in the engine's tree includes a file that is not assembly, embeds a file's bytes, or builds a directive from pieces.",
+    }));
 
 // Control characters, which can make a name read as something it is not.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point.
@@ -116,5 +186,10 @@ export const unreadableCodeFindings = ({
       ),
     ].map((path) => ({ path, rule, why })),
   );
-  return [...binaryFindings, ...nameFindings, ...lineFindings];
+  return [
+    ...binaryFindings,
+    ...nameFindings,
+    ...lineFindings,
+    ...assemblyIncludeFindings(source),
+  ];
 };

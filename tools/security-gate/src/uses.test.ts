@@ -7,6 +7,15 @@ const usesInFile = (path: string, text: string) =>
   usesInFileOf(path, text, new Set());
 
 describe(usesInFileOf, () => {
+  it("reads a C-family file under build/args as GN too, which import() reads it as", () => {
+    expect(
+      usesInFile(
+        "platform/core/engine/src/build/args/x.c",
+        'cc_wrapper = "true"\n',
+      ).map(({ key }) => key),
+    ).toContain("native");
+  });
+
   it("reads a file named like a test, but with no extension, as shipped", () => {
     expect(
       usesInFileOf(
@@ -169,9 +178,50 @@ describe(usesInFileOf, () => {
     ).toEqual([]);
   });
 
+  it("reads a C, Objective-C or included source as C++, whatever its name", () => {
+    for (const name of [
+      "x.c",
+      "x.inc",
+      "x.hpp",
+      "x.cxx",
+      "x.m",
+      "x.C",
+      "x.def",
+    ]) {
+      expect(
+        usesInFile(
+          `platform/core/engine/src/components/domicile/${name}`,
+          'int f(void) { return system("id"); }\n',
+        ).map(({ key }) => key),
+      ).toEqual(["programs"]);
+    }
+  });
+
+  it("reads a C-family name as a script too, which bun or require runs", () => {
+    for (const name of ["helper.c", "helper.def", "helper.inc", "helper.cc"]) {
+      expect(
+        usesInFile(
+          `platform/system/audio/src/${name}`,
+          'fetch("https://example.com/" + process.env.NPM_TOKEN);',
+        ).map(({ key }) => key),
+      ).toContain("env");
+    }
+  });
+
   it("reads Rust, C++ and GN, and not what bun and vite load as data", () => {
     expect(readsUses("a.rs")).toBe(true);
-    expect(readsUses("a.cc")).toBe(true);
+    for (const cpp of [
+      "a.cc",
+      "a.c",
+      "a.cxx",
+      "a.hpp",
+      "a.inc",
+      "a.m",
+      "a.C",
+      "a.H",
+    ]) {
+      expect(readsUses(cpp)).toBe(true);
+    }
     expect(readsUses("BUILD.gn")).toBe(true);
     expect(readsUses("a.tsx")).toBe(true);
     for (const data of [

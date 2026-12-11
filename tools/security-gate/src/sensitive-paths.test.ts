@@ -71,6 +71,63 @@ describe("sensitivePathFindings", () => {
     ).toEqual(["platform/core/engine/src/electron/build/subprocess.py"]);
   });
 
+  it("flags a file in the engine's tree that no reader parses", () => {
+    const engine = "platform/core/engine/src";
+    expect(
+      sensitivePathFindings(
+        [
+          "components/domicile/x.S",
+          "components/domicile/x.obj",
+          "components/domicile/x.lds",
+          "mojo/public/tools/bindings/generators/cpp_templates/module.h.tmpl",
+          "third_party/blink/renderer/core/css/css_properties.json5",
+          "build/config/siso/main.star",
+          "chrome/app/generated_resources.grd",
+          "ui/webui/resources/cr_elements/cr_button/cr_button.html",
+          "components/domicile/renderer/procedural_filters/bundle.sh",
+          "components/domicile/evil.RS",
+          "components/domicile/x.GNI",
+          "chrome/browser/resources/notes.md",
+          "third_party/libjpeg_turbo/simd/nasm/jsimdext.inc",
+          "components/domicile/x.DEF",
+          "components/domicile/x.ii",
+          "build/args/x.S",
+          "build/args/x.c.txt",
+          "build/args/x.c",
+          "build/args/headless.gn",
+          "components/domicile/x.c",
+          "components/domicile/x.CC",
+          "components/domicile/x.cc",
+          "components/domicile/BUILD.gn",
+          "components/domicile/x.mojom",
+          "third_party/blink/renderer/modules/domicile/x.idl",
+          "third_party/rust/x/v1/README.chromium",
+          "third_party/rust/x/v1/LICENSE",
+          "electron/js2c/node_init.js",
+        ].map((path) => ({ path: `${engine}/${path}` })),
+      ).map((finding) => finding.path.slice(engine.length + 1)),
+    ).toEqual([
+      "components/domicile/x.S",
+      "components/domicile/x.obj",
+      "components/domicile/x.lds",
+      "mojo/public/tools/bindings/generators/cpp_templates/module.h.tmpl",
+      "third_party/blink/renderer/core/css/css_properties.json5",
+      "build/config/siso/main.star",
+      "chrome/app/generated_resources.grd",
+      "ui/webui/resources/cr_elements/cr_button/cr_button.html",
+      "components/domicile/renderer/procedural_filters/bundle.sh",
+      "components/domicile/evil.RS",
+      "components/domicile/x.GNI",
+      "chrome/browser/resources/notes.md",
+      "third_party/libjpeg_turbo/simd/nasm/jsimdext.inc",
+      "components/domicile/x.DEF",
+      "components/domicile/x.ii",
+      "build/args/x.S",
+      "build/args/x.c.txt",
+      "build/args/x.c",
+    ]);
+  });
+
   it("flags a change to the scripts and guards the engine's CI job runs", () => {
     expect(
       sensitivePathFindings([

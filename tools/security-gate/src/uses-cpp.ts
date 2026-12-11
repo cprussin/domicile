@@ -110,6 +110,79 @@ const ATTRIBUTE_START = /\b__attribute__\b|\b__declspec\b|\[\[/gu;
 const ENVIRON = /^(?:\w+_)?_{0,2}environ$/u;
 
 /** Line patterns for what the grammar can't read. */
+/**
+ * What only an assembler reads: an assembler guard, any directive (`.byte`,
+ * `.dc.b`, `.uleb128`: a `.name` with an operand after it, or alone on its
+ * line, not a member's name) and NASM's `%` directives. See `cppUses`.
+ */
+const ASSEMBLY =
+  /\b__(?:ASSEMBLER|ASSEMBLY|ASM)__\b|(?<![\w)\]>.])\.[A-Za-z_][\w.$]*\b(?=[ \t]+(?:[^\s=(),;.[\]{}<>+\-*/&|?:!%^~]|[-+~][\w(])|[ \t]*(?:\\?$))|^[ \t]*%[ \t]*(?:macro|imacro|include|define|xdefine|idefine|assign|rep|use|pathsearch)\b/gmu;
+
+/**
+ * An assembly instruction, which needs no directive: an AT&T register or
+ * immediate operand (`%eax`, `$59,`), a trap (`syscall`, `svc #0`,
+ * `int $0x80`), an Intel or Arm move, load, store, jump or arithmetic
+ * whose first operand is a register or sized memory (`mov rax, 59`,
+ * `ldr x0, [sp]`, `mov byte ptr [rdi], 1`), a call or branch to a symbol,
+ * or an instruction with no operand, alone on its line. C++ spells none of
+ * these outside a literal. Assembly files themselves are held whole (see
+ * sensitive-paths.ts); this reads what a header they include can carry.
+ */
+const REGISTER =
+  "(?:[re]?(?:ax|bx|cx|dx|si|di|sp|bp|ip)|r(?:[89]|1[0-5])[dwb]?|[abcd][lh]|[sd]il|[bs]pl|[xyz]mm\\d+|[xw](?:[12]?\\d|3[01])|[xw]zr|[cdefgs]s)";
+const INSTRUCTION = new RegExp(
+  [
+    `(?<![\\w%])%${REGISTER}\\b`,
+    "(?<![\\w$])\\$(?:0x[\\da-fA-F]+|-?\\d+)\\s*(?:,|$)",
+    "^[ \\t]*(?:[A-Za-z_.$][\\w.$]*:[ \\t]*)?(?:syscall|sysenter|sysret|ecall|svc[ \\t]+#?\\w+|int[ \\t]+\\$?(?:0x[\\da-fA-F]+|\\d+)|hvc[ \\t]+#?\\w+)[ \\t]*(?:;|$)",
+    `^[ \\t]*(?:[A-Za-z_.$][\\w.$]*:[ \\t]*)?(?:mov[a-z]*|lea[a-z]?|push[a-z]?|pop[a-z]?|xor[a-z]?|add[a-z]?|sub[a-z]?|inc|dec|neg|cmp[a-z]?|test[a-z]?|call[a-z]?|jmp[a-z]?|j[a-z]{1,3}|ldr[a-z]*|str[a-z]*|ldp|stp|adrp?|blr|br|cbn?z|eor|orr|li|la|lui|auipc|mrs)[ \\t]+(?:[a-z]+[ \\t]+ptr[ \\t]+)?\\[?${REGISTER}\\b(?![ \\t]*[(=;.]|[ \\t]*->|::)`,
+    // A call, jump or branch to a symbol, a system register write, alone on
+    // its line.
+    "^[ \\t]*(?:[A-Za-z_.$][\\w.$]*:[ \\t]*)?(?:callq?|jmpq?|j(?:n?[abceglopsz]|n?[abgl]e|p[eo]|[er]?cxz)|b(?:l|\\.[a-z]{2})?|tbn?z|msr)[ \\t]+[A-Za-z_.$#][\\w.$@#,+\\- \\t]*$",
+    // An instruction with no operand, alone on its line.
+    "^[ \\t]*(?:[A-Za-z_.$][\\w.$]*:[ \\t]*)?(?:retq?|nop|leave|hlt|cpuid|rdtscp?|rdrand|rdseed|pause|ud2|int3|into|endbr(?:32|64)|cli|sti|clts|iretq?|eret|wfi|wfe|sev|isb|dsb|dmb|brk|smc)[ \\t]*(?:;|$)",
+  ].join("|"),
+  "gmu",
+);
+
+/**
+ * A macro named as a raw string's prefix (`#define R`). C has no raw
+ * strings, so in a `.c` file, or a header one includes, `R"(";` is the macro
+ * then a plain string, and what C++ reads as the rest of a raw string (an
+ * `#include`, code) is code to C.
+ */
+const RAW_PREFIX_MACRO =
+  /^[ \t]*#[ \t]*(?:define|undef)[ \t]+(?:u8|u|U|L)?R\b/gmu;
+
+/**
+ * What C lexes otherwise than C++, in a file C may compile: a `.c` source,
+ * or a header or include file one can include. C before C23 reads a digit
+ * separator's `'` (`1'000`) as a character literal's start, and a raw
+ * string's prefix (`R"(`) as a name before a plain string, so what C++ reads
+ * as a comment or a string can be code to C, even inside a macro's discarded
+ * argument. Names only C++ compiles keep them; such a file can't be
+ * included from one C may compile (`INCLUDE_TARGET`).
+ */
+const C_LEXES_OTHERWISE = /(?<!\w)\.?\d[\w.]*'(?=\w)|(?<!\w)(?:u8|u|U|L)?R"/gu;
+const CPP_ONLY =
+  /\.(?:cc|cp|cpp|cxx|c\+\+|hh|hp|hpp|hxx|h\+\+|ipp|tcc|mm|ii|mii)$/iu;
+/**
+ * An include, in a file C may compile, read with comments blanked and
+ * splices joined, and its target. One that is not a plain `"x"` or `<x>`
+ * (a macro names it), or names a file C doesn't read as C (`C_TARGET`),
+ * counts as native.
+ */
+const INCLUDE_TARGET =
+  /^[^\S\n]*(?:#|%:|\?\?=)[^\S\n]*(?:include|include_next|import|embed)\b[^\S\n]*([^\n]*)/gmu;
+const PLAIN_TARGET = /^(?:"[^"\n]*"|<[^>\n]*>)[^\S\n]*$/u;
+/**
+ * A target C reads as C: a header, source or include file by its C name, or
+ * a standard header named with no extension (`<algorithm>`, which C++ code
+ * in a `.h` includes). A name with any other extension (`.hh`, `.hpp`, `.cc`,
+ * `.txt`) is one only C++ or nothing should read.
+ */
+const C_TARGET = /(?:\.(?:h|c|inc|def)|(?:^["<]|\/)[\w+-]+)[^\S\n]*[">]$/iu;
+
 const FALLBACK: readonly LinePattern[] = [
   {
     pattern:
@@ -346,6 +419,26 @@ const literal = (node: Node | null | undefined): string | undefined =>
     ? node.text.slice(1, -1)
     : undefined;
 
+/**
+ * `text` with its comments blanked and its line splices joined, offsets
+ * kept: each splice becomes blanks and the line it joins moves up.
+ */
+const commentless = (root: Node, text: string): string => {
+  const chars = [...text];
+  for (const node of descendants(root, () => false).filter(
+    ({ type }) => type === "comment",
+  )) {
+    for (let index = node.startIndex; index < node.endIndex; index += 1) {
+      if (chars[index] !== "\n") {
+        chars[index] = " ";
+      }
+    }
+  }
+  return chars
+    .join("")
+    .replace(/\\[ \t]*\r?\n/gu, (splice) => " ".repeat(splice.length));
+};
+
 /** Each use in the C++ `text` of a file. */
 /** `text` with its comments and string and character literals blanked. */
 const outsideLiterals = (root: Node, text: string): string => {
@@ -369,7 +462,7 @@ const LITERALS = new Set([
   "system_lib_string",
 ]);
 
-export const cppUses = (_path: string, text: string): Use[] => {
+export const cppUses = (path: string, text: string): Use[] => {
   const root = syntaxTree("cpp", text);
   const bindings = new Map<string, number>();
   const strings = new Map<string, string | undefined>();
@@ -411,6 +504,12 @@ export const cppUses = (_path: string, text: string): Use[] => {
   const uses: Use[] = [
     ...text.matchAll(/(?:\w+|[^\s\\])(?:\\\r?\n)+(?:\w+|\S)/gu),
     ...text.matchAll(/^[ \t]*#(?:[ \t]*\\\r?\n)+[ \t]*\w*/gmu),
+    // A backslash with spaces or tabs after it splices too, in gcc and clang
+    // alike (with a warning a pragma can silence), where the grammar sees
+    // none; and a lone CR ends a line for the compilers (and a `//` comment
+    // with it) but not for the grammar.
+    ...text.matchAll(/\\[ \t]+\r?\n/gu),
+    ...text.matchAll(/\r(?!\n)[^\n]*/gu),
     // A comment there (`#/**/define`) hides the directive from the grammar.
     ...text.matchAll(/^[ \t]*(?:#|%:)[ \t]*\/[*/][^\n]*/gmu),
   ].map(
@@ -449,6 +548,63 @@ export const cppUses = (_path: string, text: string): Use[] => {
       entry: collapsed(text.slice(match.index, end === -1 ? undefined : end)),
       key: "native",
     });
+  }
+  // Assembly in a C-family file, which the assembler reads when a `.S` or
+  // `.asm` includes it (`#include "asm_base.h"`, `%include "x.inc"`): a
+  // test of `__ASSEMBLER__`, an assembler directive (`.byte`, `.section`),
+  // a NASM directive line or an instruction, or a macro that C reads in
+  // place of a raw string's prefix, read with line splices joined.
+  const joined: number[] = [];
+  let spliced = "";
+  for (let at = 0; at < code.length; at++) {
+    const splice = /^\\\r?\n/u.exec(code.slice(at, at + 3));
+    if (splice === null) {
+      joined.push(at);
+      spliced += code[at];
+    } else {
+      at += splice[0].length - 1;
+    }
+  }
+  for (const match of [
+    ...spliced.matchAll(ASSEMBLY),
+    ...spliced.matchAll(INSTRUCTION),
+    ...spliced.matchAll(RAW_PREFIX_MACRO),
+  ]) {
+    const at = joined[match.index] ?? 0;
+    const end = text.indexOf("\n", at);
+    uses.push({
+      at,
+      entry: collapsed(text.slice(at, end === -1 ? undefined : end)),
+      key: "native",
+    });
+  }
+  // What C lexes otherwise than C++, where C++ reads code: a digit
+  // separator, a raw string (as the grammar finds it, or by its prefix in
+  // code), and an include of a file only C++ should read. Within a comment
+  // or a plain string the two agree.
+  if (!CPP_ONLY.test(path)) {
+    const found = [
+      ...[...spliced.matchAll(C_LEXES_OTHERWISE)].map(
+        (match) => joined[match.index] ?? 0,
+      ),
+      ...[...commentless(root, text).matchAll(INCLUDE_TARGET)]
+        .filter(
+          ([, target = ""]) =>
+            !PLAIN_TARGET.test(target) || !C_TARGET.test(target.trimEnd()),
+        )
+        .map((match) => match.index),
+      ...descendants(root, () => false)
+        .filter((node) => node.type === "raw_string_literal")
+        .map((node) => node.startIndex),
+    ];
+    for (const at of found) {
+      const end = text.indexOf("\n", at);
+      uses.push({
+        at,
+        entry: collapsed(text.slice(at, end === -1 ? undefined : end)),
+        key: "native",
+      });
+    }
   }
   // Base's `Environment::Create()` and `GetXDGDirectory(env, "ANY", …)` read
   // any variable, named at run time; so does an `Environment` under another
@@ -679,7 +835,8 @@ const gnCode = (text: string): string =>
 /**
  * Where the value assigned at `start` in GN `code` ends: the first line end
  * outside brackets, strings and parentheses that no operator continues
- * (`args = [ … ] + rebase_path(outputs, "//x")` runs on past its `]`).
+ * (`args = [ … ] + rebase_path(outputs, "//x")` runs on past its `]`), nor a
+ * call's `(` or block's `{` on the next line (`copy("c")⏎{ … }`).
  */
 const gnValueEnd = (code: string, start: number): number => {
   let depth = 0;
@@ -701,7 +858,7 @@ const gnValueEnd = (code: string, start: number): number => {
       const after = code.slice(index).trimStart();
       if (
         !/[-+=|&!<>,]$/u.test(before) &&
-        !/^(?:[-+](?!=)|\|\||&&)/u.test(after)
+        !/^(?:[-+](?!=)|\|\||&&|[({])/u.test(after)
       ) {
         return index;
       }
@@ -782,6 +939,18 @@ const gnFlagUses = (path: string, text: string): Use[] => {
       code.lastIndexOf("\n", match.index) + 1,
       end === -1 ? code.length : end,
     );
+  }
+  // A `generated_file` writes its `contents`, and a `copy` any file, under
+  // any name the build then compiles (`$target_gen_dir/x.cc`), so the code
+  // is read nowhere as code. So do `target("copy", …)`, whose type can be
+  // built, Chromium's `process_version` (a template file filled in and
+  // compiled) and `copy_ex`, and a `template_file`, `renaming_*` or
+  // `contents` set anywhere for a template that passes it on.
+  for (const match of code.matchAll(
+    /(?<![\w$])(?:generated_file|copy|target|process_version|copy_ex)\s*\(|(?<![\w$])(?:template_file|renaming_sources|renaming_destinations|contents)\s*[-+]?=(?!=)/gu,
+  )) {
+    const start = code.lastIndexOf("\n", match.index) + 1;
+    follow(start, gnValueEnd(code, start));
   }
   // A toolchain's tools run any `command` they're given at build time.
   for (const match of code.matchAll(/(?<![\w$])(?:toolchain|tool)\s*\(/gu)) {

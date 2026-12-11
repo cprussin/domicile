@@ -57,6 +57,12 @@
     },
     "layer": "platform",
     "native": {
+      "__attribute__((used, no_sanitize(\"alloc-token\")))": {
+        "files": {
+          "src/components/domicile/engine/process_allocator.c": 1
+        },
+        "why": "Keeps alloc-token instrumentation out of the wrappers that send the engine's __alloc_token_* calls to the process's allocator, so each wrapper calls the plain allocator instead of itself."
+      },
       "_alloc_token_functions = [ \"__alloc_token_aligned_alloc\", \"__alloc_token_calloc\", \"__alloc_token_malloc\", \"__alloc_token_memalign\", \"__alloc_token_posix_memalign\", \"__alloc_token_pvalloc\", \"__alloc_token_realloc\", \"__alloc_token_reallocarray\", \"__alloc_token_valloc\", \"__alloc_token__Znam\", \"__alloc_token__ZnamRKSt9nothrow_t\", \"__alloc_token__ZnamSt11align_val_t\", \"__alloc_token__ZnamSt11align_val_tRKSt9nothrow_t\", \"__alloc_token__Znwm\", \"__alloc_token__ZnwmRKSt9nothrow_t\", \"__alloc_token__ZnwmSt11align_val_t\", \"__alloc_token__ZnwmSt11align_val_tRKSt9nothrow_t\", ]": {
         "files": {
           "src/components/domicile/engine/BUILD.gn": 1

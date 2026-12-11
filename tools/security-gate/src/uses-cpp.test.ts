@@ -169,6 +169,104 @@ void F() { base::LaunchProcess(command_line, options); execvp(argv[0], argv); }`
   });
 });
 
+describe("cppUses on assembly a C-family file carries", () => {
+  it("reads assembler directives and guards, and not member names", () => {
+    for (const text of [
+      "#if defined(__ASSEMBLER__)\n.section .init_array\n.quad f\n#endif",
+      "#define _CET_ENDBR .byte 0xf3, 0x0f, 0x1e, 0xfa",
+      "#define S \\\n  .globl f",
+      "%macro x 0\n%endmacro",
+      "  .text",
+      "f:\n  movl $59, %eax\n  syscall",
+      "  mov rax, 59\n  syscall",
+      "  mov x8, #221\n  svc #0",
+      "  ldr x0, [sp]",
+      "  pushq $0x68732f\n  call system",
+      "  int $0x80",
+      "f:\n.dc.b 0xde, 0xad\n.uleb128 0x4142",
+      "  .sleb128 -1",
+      "#define X .dc.l 0x11223344",
+      "  .single 1.5",
+      "  call exit",
+      "  bl printf",
+      "loop:\n  b loop",
+      "  jne done",
+      "  mrs x0, tpidr_el0",
+      "  msr daifclr, #2",
+      "  mov byte ptr [rdi], 1",
+      "  cpuid",
+      "  rdtsc",
+      "  ret",
+      '#define R\nconst char* s = R"(";\n#include "net/x.h"\n// )";',
+      "#define IGN(x)\nint f(void) { IGN(1'0 /*') return 1; //*/)\n}",
+    ]) {
+      expect(shown(cppUses("asm_base.h", text)).join()).toContain("native");
+    }
+    // C++ alone keeps its digit separators; C reads a character literal.
+    expect(shown(cppUses("a.c", "int n = 1'000;"))).toEqual(["native 1'000;"]);
+    expect(shown(cppUses("a.cc", "int n = 1'000;"))).toEqual([]);
+    // Nor a raw string, even in a macro's discarded argument, a number after
+    // a member's dot, or a header only C++ should read.
+    const ign = "#define IGN(x)\nint g(void) {\n";
+    for (const [name, text] of [
+      ["a.c", `${ign}  IGN(R"(") return 1; IGN(")")\n}`],
+      ["a.h", `${ign}  IGN(R"(") return 1; IGN(")")\n}`],
+      ["a.c", `${ign}  IGN(x.1'0 /*') return 1; //*/)\n}`],
+      ["a.c", '#include "probe_impl.hh"'],
+      ["a.h", "#  include <x/y.hpp>"],
+      ["a.c", '#include /**/ "x.hh"'],
+      ["a.c", '#include /* a\n */ "x.h"'],
+      ["a.c", '#define H "x.hh"\n#include H'],
+      ["a.c", '#include \\\n  "x.hh"'],
+      ["a.c", '#\finclude\v"x.hh"'],
+      ["a.c", '#include "probe.txt"'],
+      ["a.c", '#inc\\ \nlude "x.cc"'],
+      ["a.cc", '#inc\\\t\nlude "net/base/net_errors.h"'],
+      ["a.c", '// note\r#include "x.cc"\n'],
+      ["a.cc", '// note\rint f(){return getenv("X")!=0;}\n'],
+    ] as const) {
+      expect(shown(cppUses(name, text)).join()).toContain("native");
+    }
+    expect(shown(cppUses("a.cc", 'auto s = R"(x)";'))).toEqual([]);
+    expect(shown(cppUses("a.h", "// See 0183's note.\nint x;"))).toEqual([]);
+    expect(
+      shown(
+        cppUses(
+          "a.h",
+          '#include <stdio.h>\n#include <algorithm>\n#include "x/y.h" // z.hh',
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      shown(
+        cppUses(
+          "a.cc",
+          [
+            "auto n = v.size();",
+            "S s = { .data = x, .type = y };",
+            "f(x\n  .type,\n  y.byte);",
+            "auto z = a.text + b.size * c.data;",
+            "int eax = x % eax, sp = 2;",
+            "return x0;",
+            "mov_ = sp;",
+            "push(rax);",
+            "call x = r8;",
+            'auto r = R"(#define R)";',
+            "syscall(SYS_getpid);",
+            "call(x);",
+            "b = c;",
+            "auto ret = f();\nreturn ret;",
+            "jint value;",
+            "Type b,\n    c;",
+            "S s{ .x{1}, .value = 2 };",
+            "auto q = o.single() + o\n  .value;",
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe(gnUses, () => {
   it("reads a dependency on a network target", () => {
     expect(
@@ -368,6 +466,47 @@ describe("cppUses and gnUses on renames the build makes", () => {
       "native uv_dlopen(p, &l)",
       'native PR_LoadLibrary("x")',
     ]);
+  });
+
+  it("holds a GN target that writes or copies a file the build may compile", () => {
+    const file = "platform/core/engine/src/components/domicile/BUILD.gn";
+    expect(
+      shown(
+        gnUses(
+          file,
+          [
+            'generated_file("payload") {',
+            '  outputs = [ "$target_gen_dir/payload.cc" ]',
+            '  contents = [ "int f() { return system(\\"id\\"); }" ]',
+            "}",
+            'copy("notes") {',
+            '  sources = [ "notes.txt" ]',
+            '  outputs = [ "$target_gen_dir/notes.cc" ]',
+            "}",
+            'target("co" + "py", "x") {',
+            "}",
+            'process_version("v") {',
+            "}",
+            'copy_ex("c") {',
+            "}",
+          ].join("\n"),
+        ),
+      ).filter((use) =>
+        /^native (?:generated_file|copy|target|process_version|copy_ex)\(/u.test(
+          use,
+        ),
+      ),
+    ).toHaveLength(5);
+  });
+
+  it("holds a copied file's whole target, with its call or block on the next line", () => {
+    const file = "platform/core/engine/src/components/domicile/BUILD.gn";
+    for (const text of [
+      'copy\n("c") {\n  sources = [ "x.js" ]\n  outputs = [ "$target_gen_dir/x.cc" ]\n}',
+      'copy("c")\n{\n  sources = [ "x.js" ]\n  outputs = [ "$target_gen_dir/x.cc" ]\n}',
+    ]) {
+      expect(shown(gnUses(file, text)).join()).toContain("x.js");
+    }
   });
 
   it("reads the host's environment, toolchains and every args file statement in GN", () => {

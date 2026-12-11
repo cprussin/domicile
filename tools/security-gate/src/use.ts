@@ -3,7 +3,25 @@
 /** The files each reader in ./uses parses, by language. */
 export const SCRIPT = /\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts)$/u;
 export const RUST = /\.rs$/u;
-export const CPP = /\.(?:cc|cpp|h|mm)$/u;
+/**
+ * C, C++ and Objective-C sources and headers, by every name gcc or clang
+ * compiles as one (`-x` aside), and the names an `#include` conventionally
+ * pulls in (`.inc`, `.inl`, `.ipp`, `.tcc`, `.def`): an include reads any file
+ * as C++, so whatever name it is read under is read here.
+ */
+export const CPP =
+  /\.(?:c|cc|cp|cpp|cxx|c\+\+|h|hh|hp|hpp|hxx|h\+\+|inc|inl|ipp|tcc|def|m|mm|mi|mii|ii|i)$/iu;
+/**
+ * Whether the C++ reader reads `path` as code. An include file or
+ * preprocessed output (`.inc`, `.def`, `.i`, `.ii`, `.mi`, `.mii`) is C++
+ * only when a C++ file includes it: NASM, X-macro tables and other tools read
+ * those names as their own languages, so they are held rather than read. So
+ * is a C-family name under `build/args/`, which GN's `import()` reads as GN.
+ */
+export const readAsCode = (path: string): boolean =>
+  CPP.test(path) &&
+  !/\.(?:inc|def|i|ii|mi|mii)$/iu.test(path) &&
+  !/(?:^|\/)build\/args\//u.test(path);
 /** GN files, and anything under an args directory, which `import()` reads whatever its name. */
 export const GN = /\.gni?$|(?:^|\/)build\/args\//u;
 
