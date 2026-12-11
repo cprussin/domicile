@@ -179,6 +179,18 @@ const headerPath = (raw: string): string | undefined => {
  * read by their line counts, as `git apply` reads them, so a `+` line is an
  * added line only where `git apply` adds it, and every one is found.
  */
+/**
+ * Ends a line splice the last added line in `added` ends with, where a
+ * context line or another hunk comes between it and the next added line: in
+ * the patched file the splice joins it to that line, not the next added one,
+ * so a `// x \` would otherwise hide the next added line from the reader.
+ */
+const splitSplice = (added: string[]): void => {
+  if (added.at(-1)?.endsWith("\\") === true) {
+    added.push("");
+  }
+};
+
 export const patchedFiles = (text: string): PatchedFile[] => {
   const lines = text.split("\n");
   const files: {
@@ -284,11 +296,13 @@ export const patchedFiles = (text: string): PatchedFile[] => {
           file.headers.push(body);
         } else {
           // Context: a space, or an empty line `git apply` reads as one.
+          splitSplice(file.added);
           old -= 1;
           added -= 1;
         }
         index += 1;
       }
+      splitSplice(file.added);
       continue;
     }
     if (current !== undefined) {

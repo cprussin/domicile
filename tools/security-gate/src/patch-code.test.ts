@@ -93,6 +93,14 @@ describe("patchCodeFindings", () => {
         .length,
     ).toBe(1);
   });
+
+  it("ends a splice an added line carries onto a context line", () => {
+    const file = "chrome/browser/foo/a.cc";
+    const patch = `diff --git a/${file} b/${file}\nindex 1..2 100644\n--- a/${file}\n+++ b/${file}\n@@ -1,3 +1,5 @@\n #include "a.h"\n+// note \\\n \n+#include "net/base/net_errors.h"\n int x;\n`;
+    expect(held("", patch).length).toBe(1);
+    const hunks = `diff --git a/${file} b/${file}\nindex 1..2 100644\n--- a/${file}\n+++ b/${file}\n@@ -1,1 +1,2 @@\n a\n+// note \\\n@@ -9,1 +10,2 @@\n b\n+  getenv("X");\n`;
+    expect(held("", hunks).length).toBe(1);
+  });
 });
 
 describe("mailedPatch", () => {
