@@ -1928,6 +1928,23 @@ pub enum AgentReach {
     Windows { windows: Vec<AgentWindow> },
 }
 
+/// What an agent may do in the windows it reaches, each tier holding the
+/// ones before it. The user grants one per session; it starts at
+/// [`AgentTier::Drive`] and is never remembered.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentTier {
+    /// Read and drive a page, as the DevTools allowlist lets it.
+    #[default]
+    Drive,
+    /// Also read a page's console messages and the requests it makes.
+    Inspect,
+    /// Also evaluate script in a page.
+    Script,
+}
+
 /// A running [`CapturingKind::Agent`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct AgentSession {
@@ -3204,7 +3221,13 @@ pub enum SystemReply {
     VirtualMonitor { output: String },
     /// The user let the agent reach this, as agent session `session`. A
     /// [`SystemEvent::AgentReach`] follows each time they change it.
-    Agent { reach: AgentReach, session: u32 },
+    Agent {
+        reach: AgentReach,
+        session: u32,
+        /// [`AgentTier::Drive`] from a compositor that does not know tiers.
+        #[serde(default)]
+        tier: AgentTier,
+    },
     /// The agents the desk knows.
     Agents(KnownAgents),
     /// The applications installed on the desk, by desktop file id, an id in

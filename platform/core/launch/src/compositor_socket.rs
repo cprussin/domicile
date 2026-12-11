@@ -15,10 +15,10 @@ use std::time::Duration;
 
 use domicile_host::system::DisplayPower;
 use domicile_protocol::{
-    AgentReach, ChromeMessage, ConfigOverride, DeskRect, DeskShot, DesktopStatus, DisplayChange,
-    EmulatedInput, HostMessage, KnownAgents, ListedDisplay, ListedInput, ListedWindow, LogLevels,
-    MonitorInfo, ShellBinding, ShellCommandHelp, SystemError, SystemErrorKind, SystemEvent,
-    SystemReply, SystemRequest, Theme, WatchTopic, WindowAct,
+    AgentReach, AgentTier, ChromeMessage, ConfigOverride, DeskRect, DeskShot, DesktopStatus,
+    DisplayChange, EmulatedInput, HostMessage, KnownAgents, ListedDisplay, ListedInput,
+    ListedWindow, LogLevels, MonitorInfo, ShellBinding, ShellCommandHelp, SystemError,
+    SystemErrorKind, SystemEvent, SystemReply, SystemRequest, Theme, WatchTopic, WindowAct,
 };
 
 use crate::cli::MonitorMode;
@@ -725,6 +725,7 @@ pub fn virtual_monitor(
 pub struct HeldAgent {
     reach: AgentReach,
     session: u32,
+    tier: AgentTier,
     stream: UnixStream,
     /// What the compositor says after letting it in.
     told: Mutex<BufReader<UnixStream>>,
@@ -740,6 +741,11 @@ impl HeldAgent {
     /// Its session: the number `--agent` and `stop-agent` take.
     pub fn session(&self) -> u32 {
         self.session
+    }
+
+    /// What it may do in the windows it reaches, as the user let it in.
+    pub fn tier(&self) -> AgentTier {
+        self.tier
     }
 
     /// Lists `said` as what it did last.
@@ -822,7 +828,11 @@ pub fn agent(
         }
     };
     match reply {
-        SystemReply::Agent { reach, session } => {
+        SystemReply::Agent {
+            reach,
+            session,
+            tier,
+        } => {
             // It lasts until the shell stops it, however long that is.
             stream
                 .set_read_timeout(None)
@@ -833,6 +843,7 @@ pub fn agent(
             Ok(HeldAgent {
                 reach,
                 session,
+                tier,
                 stream,
                 told: Mutex::new(told),
                 path: socket.to_path_buf(),

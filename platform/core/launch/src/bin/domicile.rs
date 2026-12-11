@@ -1686,7 +1686,11 @@ fn let_in(binary: &Path, name: &str, socket: Option<&Path>) -> Result<mcp::Grant
     let mut said = BufReader::new(agent.stdout.take().expect("stdout is piped"));
     let mut allowed = String::new();
     let _ = said.read_line(&mut allowed);
-    let AgentLetIn { reach, session } = match serde_json::from_str(allowed.trim()) {
+    let AgentLetIn {
+        reach,
+        session,
+        tier,
+    } = match serde_json::from_str(allowed.trim()) {
         Ok(let_in) => let_in,
         Err(_) => {
             let mut why = String::new();
@@ -1701,20 +1705,25 @@ fn let_in(binary: &Path, name: &str, socket: Option<&Path>) -> Result<mcp::Grant
     // user stopping it.
     let stopped = Arc::new(AtomicBool::new(false));
     let reach = Arc::new(Mutex::new(reach));
+    let tier = Arc::new(Mutex::new(tier));
     // It runs until the grant is dropped, as this process or its session
     // ends, which closes its stdin and lets the agent go.
     let mut actions = agent.stdin.take().expect("stdin is piped");
     std::thread::spawn({
-        let (stopped, reach) = (Arc::clone(&stopped), Arc::clone(&reach));
+        let (stopped, reach, tier) = (
+            Arc::clone(&stopped),
+            Arc::clone(&reach),
+            Arc::clone(&tier),
+        );
         move || {
             for line in said.lines() {
                 let Ok(changed) = line.map_err(|_| ()).and_then(|line| {
-                    serde_json::from_str::<domicile_protocol::AgentReach>(line.trim())
-                        .map_err(|_| ())
+                    serde_json::from_str::<AgentLetIn>(line.trim()).map_err(|_| ())
                 }) else {
                     break;
                 };
-                *reach.lock().unwrap() = changed;
+                *reach.lock().unwrap() = changed.reach;
+                *tier.lock().unwrap() = changed.tier;
             }
             stopped.store(true, Ordering::SeqCst);
             // `--http` outlives many agents; none is left a zombie.
@@ -1724,6 +1733,7 @@ fn let_in(binary: &Path, name: &str, socket: Option<&Path>) -> Result<mcp::Grant
     Ok(mcp::Grant {
         session,
         reach: Box::new(move || reach.lock().unwrap().clone()),
+        tier: Box::new(move || *tier.lock().unwrap()),
         stopped: Box::new(move || stopped.load(Ordering::SeqCst)),
         did: Box::new(move |said| {
             // Gone once the user stopped it, which the next call says.
@@ -1901,12 +1911,21 @@ fn admitted(name: String) -> Result<ExitCode, String> {
     )
     .map_err(|why| why.to_string())?;
     match answer {
-        Response::Agent { reach, session } => {
+        Response::Agent {
+            reach,
+            session,
+            tier,
+        } => {
             let mut stdout = std::io::stdout().lock();
             let _ = writeln!(
                 stdout,
                 "{}",
-                serde_json::to_string(&AgentLetIn { session, reach }).expect("a reach serializes")
+                serde_json::to_string(&AgentLetIn {
+                    session,
+                    tier,
+                    reach,
+                })
+                .expect("a reach serializes")
             )
             .and_then(|()| stdout.flush());
         }
@@ -1922,7 +1941,11 @@ fn admitted(name: String) -> Result<ExitCode, String> {
     // first was; anything else, or a hang-up, is the user stopping it.
     std::thread::spawn(move || {
         for line in BufReader::new(told).lines() {
-            let Ok(Response::Agent { reach, session }) = line
+            let Ok(Response::Agent {
+                reach,
+                session,
+                tier,
+            }) = line
                 .map_err(|_| ())
                 .and_then(|line| serde_json::from_str(&line).map_err(|_| ()))
             else {
@@ -1932,7 +1955,12 @@ fn admitted(name: String) -> Result<ExitCode, String> {
             let _ = writeln!(
                 stdout,
                 "{}",
-                serde_json::to_string(&AgentLetIn { session, reach }).expect("a reach serializes")
+                serde_json::to_string(&AgentLetIn {
+                    session,
+                    tier,
+                    reach,
+                })
+                .expect("a reach serializes")
             )
             .and_then(|()| stdout.flush());
         }

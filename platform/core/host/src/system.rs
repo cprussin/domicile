@@ -34,9 +34,9 @@ use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
 use domicile_protocol::{
-    named_window, AgentReach, Bus, DirEntry, FileType, HostMessage, InhibitorAction, KeymapChoice,
-    KnownAgents, PreviewedWindow, Scale, Signal, Stream, SystemEnd, SystemError, SystemErrorKind,
-    SystemEvent, SystemReply, SystemRequest, WindowState,
+    named_window, AgentReach, AgentTier, Bus, DirEntry, FileType, HostMessage, InhibitorAction,
+    KeymapChoice, KnownAgents, PreviewedWindow, Scale, Signal, Stream, SystemEnd, SystemError,
+    SystemErrorKind, SystemEvent, SystemReply, SystemRequest, WindowState,
 };
 use domicile_xdg::base_dirs::process_env;
 use domicile_xdg::opening::Places;
@@ -215,6 +215,8 @@ pub type AgentChanged = Box<dyn Fn(AgentReach) + Send + Sync>;
 /// An agent the user let in.
 pub struct LetIn {
     pub reach: AgentReach,
+    /// What it may do in the windows it reaches.
+    pub tier: AgentTier,
     /// Its session's id, which its input names to reach its own seat.
     pub session: u32,
     pub lease: Box<dyn AgentLease>,
@@ -1724,6 +1726,7 @@ impl System {
                 reply: SystemReply::Agent {
                     reach: let_in.reach,
                     session: let_in.session,
+                    tier: let_in.tier,
                 },
             });
             if stopped.load(Ordering::SeqCst) {

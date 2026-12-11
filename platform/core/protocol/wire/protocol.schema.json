@@ -497,6 +497,26 @@
         "actions"
       ]
     },
+    "AgentTier": {
+      "description": "What an agent may do in the windows it reaches, each tier holding the\nones before it. The user grants one per session; it starts at\n[`AgentTier::Drive`] and is never remembered.",
+      "oneOf": [
+        {
+          "description": "Read and drive a page, as the DevTools allowlist lets it.",
+          "type": "string",
+          "const": "drive"
+        },
+        {
+          "description": "Also read a page's console messages and the requests it makes.",
+          "type": "string",
+          "const": "inspect"
+        },
+        {
+          "description": "Also evaluate script in a page.",
+          "type": "string",
+          "const": "script"
+        }
+      ]
+    },
     "AgentWindow": {
       "description": "A window an agent may be let reach.",
       "type": "object",
@@ -8801,6 +8821,11 @@
               "type": "integer",
               "format": "uint32",
               "minimum": 0
+            },
+            "tier": {
+              "description": "[`AgentTier::Drive`] from a compositor that does not know tiers.",
+              "$ref": "#/$defs/AgentTier",
+              "default": "drive"
             }
           },
           "required": [
