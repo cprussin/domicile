@@ -27,7 +27,7 @@ Browser windows now block ads and the trackers that follow you from site to site
 
 ### Your own colors
 
-Set the desktop's colors, corners and spacing with the `theme` option, such as a black desk with white text: `{ "shell_options": { "theme": { "colors": { "background": "#000000", "foreground": "#ffffff" } } } }`. Changes show as soon as you save.
+Set the desktop's colors, corners and spacing with the `theme` option, such as a black desk with white text: `{ "shell_options": { "theme": { "colors": { "background": "#000000", "foreground": "#ffffff" } } } }`. Changes show as soon as you save. The window chrome follows it too: the focused window's glow, the tabs' hover, edges and wells, the drop box, the overview's rings and an agent's paused pointer each have a token of their own. Selected windows and a window dragged in the overview now share one accent wash.
 
 [Your own colors](APPEARANCE.md#your-own-colors)
 

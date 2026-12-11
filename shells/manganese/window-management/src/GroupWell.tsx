@@ -94,14 +94,7 @@ export const GroupWell = ({
  */
 const wellStyles = cva({
   base: {
-    // The open tab's fill, which a theme may change. In light mode the well
-    // is a gray darker than the open tab's white: the mix `chrome` is in dark
-    // mode.
-    backgroundColor: {
-      _light:
-        "color-mix(in oklab, {colors.foreground} 14%, {colors.background})",
-      base: "tabOpen",
-    },
+    backgroundColor: "tabWell",
     // Longhands, as for `edgeStyles`.
     borderBlockEndWidth: "1px",
     borderBlockStartWidth: 0,
@@ -116,10 +109,7 @@ const wellStyles = cva({
     // As its strip's open tab draws it. See `TabStrip`.
     nested: {
       false: { borderColor: "borderStrong" },
-      true: {
-        borderColor:
-          "color-mix(in oklab, {colors.foreground} 40%, {colors.background})",
-      },
+      true: { borderColor: "tabEdgeNested" },
     },
   },
 });

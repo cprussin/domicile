@@ -191,6 +191,17 @@ describe("TitleBar's icon", () => {
     );
   });
 
+  it("sizes the window's icon to the title's line", () => {
+    const { container } = render(
+      <TitleBar {...barProps} icon="data:image/png;base64,AA==" />,
+    );
+
+    const className = icon(container).querySelector("img")?.className;
+
+    expect(className).toContain(css({ blockSize: 4 }));
+    expect(className).toContain(css({ inlineSize: 4 }));
+  });
+
   // A page outside the default browser profile says so on its tab.
   it("marks the icon in the color it is given", () => {
     const { container } = render(<TitleBar {...barProps} mark="#d97706" />);
@@ -202,13 +213,28 @@ describe("TitleBar's icon", () => {
   });
 
   // The ring is the raised fill the dot sits on.
+  it("hangs the mark off the icon's bottom corner", () => {
+    const { container } = render(<TitleBar {...barProps} mark="#d97706" />);
+
+    const className = icon(container).querySelector("[data-mark]")?.className;
+
+    for (const style of [
+      { blockSize: 2 },
+      { inlineSize: 2 },
+      { insetBlockEnd: -0.5 },
+      { insetInlineEnd: -0.5 },
+    ]) {
+      expect(className).toContain(css(style));
+    }
+  });
+
   it("rings the mark in the open tab's fill on a tab, and the bar's on a bar", () => {
     const ring = (props: Partial<Parameters<typeof TitleBar>[0]>) =>
       icon(
         render(<TitleBar {...barProps} mark="#d97706" {...props} />).container,
       ).querySelector("[data-mark]")?.className;
-    const onTab = css({ boxShadow: "0 0 0 2px {colors.tabOpen}" });
-    const onBar = css({ boxShadow: "0 0 0 2px {colors.chrome}" });
+    const onTab = css({ boxShadow: "0 0 0 {spacing.0.5} {colors.tabOpen}" });
+    const onBar = css({ boxShadow: "0 0 0 {spacing.0.5} {colors.chrome}" });
 
     expect(ring({ strip: MIDDLE_TAB, tabbed: Layout.Tabbed })).toContain(onTab);
     expect(ring({})).toContain(onBar);
@@ -585,10 +611,7 @@ describe("TitleBar", () => {
     const { container } = render(<TitleBar {...barProps} focus="leaf" />);
 
     expect(fill(container, "leaf").className).toContain(
-      css({
-        backgroundColor:
-          "color-mix(in oklab, {colors.accent} 45%, {colors.chrome})",
-      }),
+      css({ backgroundColor: "tabLeaf" }),
     );
     expect(shows(fill(container, "leaf"))).toBe(true);
     expect(
@@ -676,10 +699,7 @@ describe("TitleBar", () => {
     });
 
     it("edges the open tab stronger in a strip inside another group's well", () => {
-      const strong = css({
-        borderColor:
-          "color-mix(in oklab, {colors.foreground} 40%, {colors.background})",
-      });
+      const strong = css({ borderColor: "tabEdgeNested" });
 
       expect(
         fill(
@@ -747,10 +767,7 @@ describe("TitleBar", () => {
 
     it("lifts a hidden tab toward the open tab's fill under the pointer", () => {
       expect(fill(tab({}).container, "hover").className).toContain(
-        css({
-          backgroundColor:
-            "color-mix(in oklab, {colors.tabOpen} 60%, {colors.tabRail})",
-        }),
+        css({ backgroundColor: "tabHover" }),
       );
     });
 

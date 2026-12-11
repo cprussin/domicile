@@ -375,8 +375,12 @@ The tab face reads these tokens from the window-management Panda preset
 | `radii.tabBottom` | `0` | The open tab's bottom corners, the hover lift's, and the top corners of the ring round a tab's contents as they open or close. |
 | `spacing.tabInset` | `0px` | The space between the tabs and the strip's bottom line. At zero the open tab covers the line to join its window. Above zero it stands clear with an edge all round. |
 | `spacing.tabGap` | `{spacing.1}` | The space before each tab and before the "+". Dividers sit in its middle. |
-| `colors.tabOpen` | `{colors.chrome}` | The open tab's fill, the color a hidden tab lifts toward under the pointer, the ring round a profile dot on a tab's icon, and, in dark mode, a nested group's well. |
+| `colors.tabOpen` | `{colors.chrome}` | The open tab's fill, the color a hidden tab lifts toward under the pointer, and the ring round a profile dot on a tab's icon. |
 | `colors.tabHiddenTitle` | `{colors.muted}` | A hidden tab's title. |
+| `colors.tabHover` | `tabOpen` 60% over `tabRail` | A hidden tab under the pointer. |
+| `colors.tabLeaf` | `accent` 45% over `chrome` | The keyboard's own bar inside a selected group. |
+| `colors.tabWell` | `{colors.tabOpen}`; light: `foreground` 14% over `background` | A nested group's well, under its strip's open tab. |
+| `colors.tabEdgeNested` | `foreground` 40% over `background` | The edges of a strip, its open tab and its well inside another group's well. |
 
 - A window's own bar and the accent wash on the `leaf` bar stay on `chrome`,
   the address bar's surface.
@@ -408,6 +412,20 @@ runManganese({
   },
 });
 ```
+
+### Window chrome tokens
+
+The rest of the window chrome reads these tokens from the same preset. Each
+default draws manganese's own; [TOKENS.md](/shells/manganese/shell/docs/TOKENS.md)
+has their values.
+
+| Token | What it sets |
+|---|---|
+| `shadows.focusGlow` | The focused window's ring and glow. |
+| `colors.accentTint` | The selected windows' wash and the window dragged in the overview. From the component library. |
+| `colors.dropTint` | The box a dragged window would drop into. |
+| `colors.overviewTileHover` | The overview's ring round a workspace under the pointer. |
+| `colors.agentPointerPaused` | An agent's arrow and name over a window the user took from it. |
 
 ## Overview
 
