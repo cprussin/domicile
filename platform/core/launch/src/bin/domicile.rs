@@ -81,6 +81,7 @@ use domicile_launch::listing::{
     agents_table, bindings_table, displays_table, inputs_table, log_levels_table,
     shell_commands_table, status_table, windows_table,
 };
+use domicile_launch::login_variables;
 use domicile_launch::man;
 use domicile_launch::milestones::{reach, Milestone, Stalled};
 use domicile_launch::monitor_lending::{forward_sizes, lend};
@@ -609,6 +610,12 @@ fn electron_opened(target: &str, command: &[String]) -> Result<ExitCode, String>
     let recorder = myself()?;
     let mut run = Command::new(&host);
     run.arg(&app.resources);
+    // The host's Bun reads the login name and shell from these, where Node
+    // reads the passwd entry: see `domicile_launch::login_variables`.
+    let login = login_variables::missing_here().unwrap_or_else(|why| {
+        eprintln!("domicile: {target} runs on the engine without USER or SHELL: {why}");
+        Vec::new()
+    });
     // What the app's wrappers set (a preloaded library, programs on PATH,
     // flags) reaches it on the engine too. An app run straight from its
     // binary has none.
@@ -618,14 +625,19 @@ fn electron_opened(target: &str, command: &[String]) -> Result<ExitCode, String>
         .map(|command| through_wrappers(command, &app.resources, &recorder, WRAPPERS_WAIT))
     {
         Some(Ok(launch)) => {
-            run.args(&launch.args).env_clear().envs(launch.env);
+            // The recorded environment is this one plus what the wrappers
+            // set, so it lacks what this one does, unless a wrapper set it.
+            run.args(&launch.args)
+                .env_clear()
+                .envs(login)
+                .envs(launch.env);
         }
         Some(Err(WrapperError::NotBash { .. })) | None => {
-            run.args(&app.args);
+            run.args(&app.args).envs(login);
         }
         Some(Err(why)) => {
             eprintln!("domicile: {target} runs on the engine without what its wrappers set: {why}");
-            run.args(&app.args);
+            run.args(&app.args).envs(login);
         }
     }
     let journal = journal_name(target, &app.resources);
