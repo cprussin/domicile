@@ -65,6 +65,11 @@ pin() { # file
   HASH="${BASH_REMATCH[2]}"
 }
 
+# Nix ends a `#` comment at a lone carriage return too, which grep does not.
+for file in "$CHECKED" "$OFFICIAL"; do
+  ! grep -q $'\r' "$file" || refuse "$file holds a carriage return"
+done
+
 pin "$CHECKED" ||
   refuse "$CHECKED is not a pin of this tree's series $short as update-engine-release.sh writes it, so this commit does not run this tree's engine"
 pin "$OFFICIAL" ||
@@ -73,6 +78,18 @@ pin "$OFFICIAL" ||
 tarball="domicile-engine-s$short-linux-x64.tar.zst"
 url="https://github.com/$BUILDS_REPO/releases/download/engine-official-s$short/$tarball"
 [ "$URL" = "$url" ] || refuse "$OFFICIAL fetches $URL, not $url"
+
+# The release's own series, in full: its tag holds only twelve characters,
+# and another series could be ground to share them. engine-release-publish.sh
+# writes the full identity into the body.
+auth=()
+[ -z "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ] || auth=(-H "Authorization: Bearer ${GH_TOKEN:-$GITHUB_TOKEN}")
+release="$(curl -fsSL --retry 3 --max-time 60 "${auth[@]}" -H "Accept: application/vnd.github+json" \
+  "${DOMICILE_GITHUB_API:-https://api.github.com}/repos/$BUILDS_REPO/releases/tags/engine-official-s$short")" ||
+  refuse "could not read the engine-official-s$short release"
+released="$(printf '%s' "$release" | sed -n 's/.*series identity: `\([0-9a-f]\{64\}\)`.*/\1/p')"
+[ "$released" = "$series" ] ||
+  refuse "the engine-official-s$short release is of series ${released:-unknown}, not this tree's $series"
 
 # The hash, against the digest engine-release.yml's publish job uploaded
 # beside the tarball. Nix fetches the url only when no substituter has a path

@@ -104,6 +104,9 @@ setup() { # checked series, official series
   mkdir -p "$dir"
   printf '%s  domicile-engine-s%s-linux-x64.tar.zst\n' "$(printf '%0.s0' $(seq 64))" "$short" \
     >"$dir/domicile-engine-s$short-linux-x64.tar.zst.sha256"
+  mkdir -p "$WORK/api/repos/cprussin/domicile-builds/releases/tags"
+  printf '{"body": "- series identity: `%s`\\n"}\n' "$official" \
+    >"$WORK/api/repos/cprussin/domicile-builds/releases/tags/engine-official-s$short"
   printf '{\n  identity = "%s";\n  commit = "%s";\n  url = "%s";\n  hash = "sha256-%s=";\n}\n' \
     "$official" "$(printf '%0.s1' $(seq 40))" \
     "https://github.com/cprussin/domicile-builds/releases/download/engine-official-s$short/domicile-engine-s$short-linux-x64.tar.zst" \
@@ -128,7 +131,7 @@ publish() {
   : >"$WORK/log"
   (cd "$REPO" && PATH="$WORK/bin:$PATH" GH_LOG="$WORK/log" GH="$GH" \
     GITHUB_REPOSITORY=cprussin/domicile GH_TOKEN=fake \
-    DOMICILE_RELEASES_BASE="file://$WORK/releases" \
+    DOMICILE_RELEASES_BASE="file://$WORK/releases" DOMICILE_GITHUB_API="file://$WORK/api" \
     bash .github/scripts/distro-packages-publish.sh "$PACKAGES" 2>&1)
 }
 

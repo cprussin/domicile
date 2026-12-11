@@ -45,6 +45,10 @@ jobs:
           token: ${{ steps.app.outputs.token }}
       - id: promote
         run: .github/scripts/promote-stable.sh
+        env:
+          # To read the official release's series from the builds repository
+          # (engine-official-pinned.sh) without the anonymous rate limit.
+          GH_TOKEN: ${{ github.token }}
 
   packages:
     needs: promote

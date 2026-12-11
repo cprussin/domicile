@@ -66,12 +66,17 @@ series() { printf "%0.s$1" $(seq 64); }
 
 # The digest each official release's publish job uploaded, read from
 # $WORK/releases instead of GitHub. Its hash is the one official_pin pins.
-release() { # series, [sha256]
+release() { # series, [sha256], [series its body names]
   local s="$1"
   local dir="$WORK/releases/cprussin/domicile-builds/releases/download/engine-official-s${s:0:12}"
   mkdir -p "$dir"
   printf '%s  domicile-engine-s%s-linux-x64.tar.zst\n' "${2:-$(printf '%0.s0' $(seq 64))}" "${s:0:12}" \
     >"$dir/domicile-engine-s${s:0:12}-linux-x64.tar.zst.sha256"
+  # The release as GitHub's API answers, its body naming its full series.
+  local api="$WORK/api/repos/cprussin/domicile-builds/releases/tags"
+  mkdir -p "$api"
+  printf '{\n  "tag_name": "engine-official-s%s",\n  "body": "- series identity: `%s`\\n"\n}\n' "${s:0:12}" "${3:-$s}" \
+    >"$api/engine-official-s${s:0:12}"
 }
 for letter in a b c; do release "$(series "$letter")"; done
 
@@ -113,7 +118,7 @@ promote() {
   local out
   : >"$WORK/output"
   if out="$(cd "$WORK/repo" && GITHUB_OUTPUT="$WORK/output" \
-      DOMICILE_RELEASES_BASE="file://$WORK/releases" \
+      DOMICILE_RELEASES_BASE="file://$WORK/releases" DOMICILE_GITHUB_API="file://$WORK/api" \
       bash .github/scripts/promote-stable.sh 2>&1)"; then
     printf 'ok\n%s\n' "$out"
   else
@@ -186,6 +191,22 @@ CHECKED_PIN="let identity = \"$(series b)\"; in
 $(official_pin "$(series c)")" merge b b >/dev/null
 out="$(promote)"
 contains "a checked pin whose let names the series: says why it did nothing" "engine-release.nix is not a pin of this tree's series" "$out"
+expect "and leaves stable where it was" "$before" "$(stable)"
+
+# A series ground to share an older release's twelve characters names that
+# release's tag: its body's full series must be this tree's.
+release "$(series b)" "" "$(series b | sed 's/b$/c/')"
+merge b b >/dev/null
+out="$(promote)"
+contains "a release of another series under this tag: says why it did nothing" "release is of series bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbc" "$out"
+expect "and leaves stable where it was" "$before" "$(stable)"
+
+# Nix ends a comment at a carriage return, so `# x<CR>// {...}` reads as a
+# comment line here and as an override to Nix.
+release "$(series b)"
+{ official_pin "$(series b)"; printf '# x\r// { url = "https://example.invalid/x"; }\n'; } | merge b - >/dev/null
+out="$(promote)"
+contains "a pin with a carriage return: says why it did nothing" "holds a carriage return" "$out"
 expect "and leaves stable where it was" "$before" "$(stable)"
 
 release "$(series b)" "$(printf '%0.s1' $(seq 64))"
