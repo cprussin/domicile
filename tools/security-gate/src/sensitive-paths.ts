@@ -4,7 +4,7 @@ import type { Finding } from "./finding";
 import { hasDuplicateKey } from "./json-keys";
 import { readPolicyChange, rootOfManifest } from "./policy-changes";
 import { GENERATED } from "./unreadable-code";
-import { CPP, GN, RUST, SCRIPT } from "./use";
+import { RUST, readAsCode, SCRIPT } from "./use";
 
 /**
  * What the engine's overlay (`platform/core/engine/src/`, which
@@ -19,12 +19,12 @@ import { CPP, GN, RUST, SCRIPT } from "./use";
 const overlayRead = (path: string): boolean =>
   // C and C++ by any case, as the compiler takes them; the rest only by the
   // exact names their readers match, since a Rust or GN file under another
-  // case still builds (`include!("x.RS")`) but goes unread. An include
-  // file or preprocessed output is held too: NASM and other tools read
-  // `.inc`, `.def` and `.i` files as their own languages.
-  (CPP.test(path) && !/\.(?:inc|def|i|ii|mi|mii)$/iu.test(path)) ||
+  // case still builds (`include!("x.RS")`) but goes unread. GN only by its
+  // own names: any other file under `build/args/` is held, as GN's reader
+  // finds nothing in assembly or C saved there.
+  readAsCode(path) ||
   new RegExp(
-    `${RUST.source}|${GN.source}|${SCRIPT.source}|\\.(?:idl|mojom)$|/(?:README\\.chromium|LICENSE)$`,
+    `${RUST.source}|\\.gni?$|(?:^|/)args\\.gn$|${SCRIPT.source}|\\.(?:idl|mojom)$|/(?:README\\.chromium|LICENSE)$`,
     "u",
   ).test(path);
 

@@ -19,11 +19,20 @@ import type { ChangedContent } from "./changed-content";
 import type { ChangedFile } from "./changed-file";
 import type { Finding } from "./finding";
 import { runCommand } from "./run-command";
-import { CPP, GN, RUST, SCRIPT } from "./use";
+import { RUST, readAsCode, SCRIPT } from "./use";
 import { readerOf } from "./uses";
 
-/** The languages the gate parses in a Chromium file. */
-const KNOWN_LANGUAGE = [SCRIPT, RUST, CPP, GN];
+/**
+ * The languages the gate parses in a Chromium file: C and C++ as
+ * `readAsCode` takes them (an include file or preprocessed output is held),
+ * and GN by its own names only (a non-GN file under `build/args/` is held).
+ */
+const KNOWN_LANGUAGE: readonly ((path: string) => boolean)[] = [
+  (path) => SCRIPT.test(path),
+  (path) => RUST.test(path),
+  readAsCode,
+  (path) => /\.gni?$|(?:^|\/)args\.gn$/u.test(path),
+];
 
 /** The series' patches: regular `.patch` files at the top of `patches/`. */
 export const SERIES = new Bun.Glob("platform/core/engine/patches/*.patch");
@@ -429,7 +438,7 @@ export const patchCodeFindings = (
     // Only a language the gate parses: `readerOf` reads a repository file of
     // any other name as a script bun could load, but a Chromium file such as
     // DEPS, a Makefile or a shell script is no script, so its lines are held.
-    const read = KNOWN_LANGUAGE.some((language) => language.test(target))
+    const read = KNOWN_LANGUAGE.some((language) => language(target))
       ? readerOf(target)
       : undefined;
     if (read === undefined || target === ROOT_GN) {

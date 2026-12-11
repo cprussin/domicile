@@ -91,6 +91,9 @@ describe("sensitivePathFindings", () => {
           "third_party/libjpeg_turbo/simd/nasm/jsimdext.inc",
           "components/domicile/x.DEF",
           "components/domicile/x.ii",
+          "build/args/x.S",
+          "build/args/x.c.txt",
+          "build/args/headless.gn",
           "components/domicile/x.c",
           "components/domicile/x.CC",
           "components/domicile/x.cc",
@@ -118,6 +121,8 @@ describe("sensitivePathFindings", () => {
       "third_party/libjpeg_turbo/simd/nasm/jsimdext.inc",
       "components/domicile/x.DEF",
       "components/domicile/x.ii",
+      "build/args/x.S",
+      "build/args/x.c.txt",
     ]);
   });
 

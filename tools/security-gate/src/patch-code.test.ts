@@ -64,7 +64,14 @@ describe("patchCodeFindings", () => {
   });
 
   it("holds any line added to Python, an unread file or the root .gn", () => {
-    for (const file of ["tools/grit/grit.py", "DEPS", ".gn"]) {
+    for (const file of [
+      "tools/grit/grit.py",
+      "DEPS",
+      ".gn",
+      "third_party/x/table.inc",
+      "base/x.def",
+      "build/args/x.S",
+    ]) {
       expect(held("", edit(file, "x = 1")).length).toBe(1);
     }
   });

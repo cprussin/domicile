@@ -11,6 +11,14 @@ export const RUST = /\.rs$/u;
  */
 export const CPP =
   /\.(?:c|cc|cp|cpp|cxx|c\+\+|h|hh|hp|hpp|hxx|h\+\+|inc|inl|ipp|tcc|def|m|mm|mi|mii|ii|i)$/iu;
+/**
+ * Whether the C++ reader reads `path` as code. An include file or
+ * preprocessed output (`.inc`, `.def`, `.i`, `.ii`, `.mi`, `.mii`) is C++
+ * only when a C++ file includes it: NASM, X-macro tables and other tools read
+ * those names as their own languages, so they are held rather than read.
+ */
+export const readAsCode = (path: string): boolean =>
+  CPP.test(path) && !/\.(?:inc|def|i|ii|mi|mii)$/iu.test(path);
 /** GN files, and anything under an args directory, which `import()` reads whatever its name. */
 export const GN = /\.gni?$|(?:^|\/)build\/args\//u;
 

@@ -37,7 +37,7 @@ export const verifyFor = (rule: string): string =>
  */
 export const FIX: Readonly<Record<string, string>> = {
   "assembly-include":
-    "Include only other assembly files (.S, .asm, .inc), which are held whole, and build bytes from source rather than `.incbin`. Nothing may allow it.",
+    "Include only other assembly files (.S, .asm, .inc) inside the tree by a plain written name, which are held whole, build bytes from source rather than `.incbin`, and spell directives out rather than paste them together. Nothing may allow it.",
   "binary-file":
     "Rebuild it from source in the build instead, or pin it in its package's policy `files`, by its path in the package, with its sha256 and why it has to be a binary. That policy change is what gets signed.",
   "encoded-blob":

@@ -59,6 +59,15 @@ describe("unreadableCodeFindings", () => {
         { line: 'lude "payload.h"', path: `${dir}/d.S` },
         { line: '  .incbin "blob.bin"', path: `${dir}/e.s` },
         { line: "#include MACRO", path: `${dir}/f.S` },
+        { line: '#import "g.S"', path: `${dir}/g.S` },
+        { line: '#embed "blob.bin"', path: `${dir}/h.S` },
+        { line: "#define P(x) x##.h", path: `${dir}/i.S` },
+        { line: "%define P x %+ .h", path: `${dir}/j.asm` },
+        { line: "%strcat P 'x', '.h'", path: `${dir}/k.asm` },
+        { line: "  .inc\\arg", path: `${dir}/l.S` },
+        { line: '#include "../../../payload.S"', path: `${dir}/m.S` },
+        { line: '#include "/tmp/payload.S"', path: `${dir}/n.S` },
+        { line: '#include_next "o.S"', path: `${dir}/o.S` },
         { line: '#include "payload.h"', path: "tools/x/a.S" },
       ]),
     ).toEqual([
@@ -66,6 +75,15 @@ describe("unreadableCodeFindings", () => {
       `assembly-include ${dir}/d.S`,
       `assembly-include ${dir}/e.s`,
       `assembly-include ${dir}/f.S`,
+      `assembly-include ${dir}/g.S`,
+      `assembly-include ${dir}/h.S`,
+      `assembly-include ${dir}/i.S`,
+      `assembly-include ${dir}/j.asm`,
+      `assembly-include ${dir}/k.asm`,
+      `assembly-include ${dir}/l.S`,
+      `assembly-include ${dir}/m.S`,
+      `assembly-include ${dir}/n.S`,
+      `assembly-include ${dir}/o.S`,
     ]);
   });
 

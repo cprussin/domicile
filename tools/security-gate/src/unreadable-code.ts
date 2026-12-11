@@ -91,14 +91,30 @@ const ENGINE_ASSEMBLY =
 
 /** An include of another assembly file, by a plain name. */
 const ASSEMBLY_INCLUDE =
-  /^[ \t]*(?:#[ \t]*include|%[ \t]*include|\.include)[ \t]*["<][\w./-]+\.(?:S|s|sx|asm|inc|mac)[">][ \t]*$/u;
+  /^[ \t]*(?:#[ \t]*include|%[ \t]*include|\.include)[ \t]*["<](?!\/)(?![^">]*\.\.)[\w./-]+\.(?:S|s|sx|asm|inc|mac)[">][ \t]*$/u;
+
+/**
+ * What can build a directive or a path an assembly file reads from pieces:
+ * a preprocessor directive other than the plain ones (`#import`, `#embed`,
+ * `#include_next`, a macro-built `#include P`), token pasting (`##`, NASM's
+ * `%+`, `%[...]` and string-building directives), and GAS macro arguments
+ * pasted into a name (`.inc\arg`).
+ */
+const ASSEMBLY_BUILT = [
+  /^[ \t]*#[ \t]*(?!(?:include|define|undef|ifn?def|if|elif|else|endif|error)\b)\S/u,
+  /^[ \t]*#[ \t]*include(?![ \t]*["<])/u,
+  /##|%\+|%\[/u,
+  /\.\w*\\\w/u,
+  /%[ \t]*(?:deftok|strcat|substr|defstr|pathsearch|depend|use)\b/iu,
+];
 
 /**
  * An engine assembly file that includes anything but another assembly file,
- * or embeds a file's bytes (`.incbin`). The assembly file is held whole, but
- * a C or C++ header it includes is read as C++, whose reader can't tell
- * every assembly instruction from code; so a header signed off as C++ could
- * later carry assembly. Read with line splices joined.
+ * embeds a file's bytes (`.incbin`), or builds a directive or path from
+ * pieces. The assembly file is held whole, but a C or C++ header it includes
+ * is read as C++, whose reader can't tell every assembly instruction from
+ * code; so a header signed off as C++ could later carry assembly. Read with
+ * line splices joined.
  */
 const assemblyIncludeFindings = (source: readonly AddedLine[]): Finding[] =>
   [
@@ -117,13 +133,14 @@ const assemblyIncludeFindings = (source: readonly AddedLine[]): Finding[] =>
         .split("\n")
         .some(
           (line) =>
-            /inc(?:lude|bin)/iu.test(line) && !ASSEMBLY_INCLUDE.test(line),
+            ASSEMBLY_BUILT.some((pattern) => pattern.test(line)) ||
+            (/inc(?:lude|bin)/iu.test(line) && !ASSEMBLY_INCLUDE.test(line)),
         ),
     )
     .map((path) => ({
       path,
       rule: "assembly-include",
-      why: "An assembly file in the engine's tree includes a file that is not assembly, or embeds a file's bytes.",
+      why: "An assembly file in the engine's tree includes a file that is not assembly, embeds a file's bytes, or builds a directive from pieces.",
     }));
 
 // Control characters, which can make a name read as something it is not.
