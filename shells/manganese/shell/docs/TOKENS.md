@@ -133,6 +133,10 @@ Media queries take these when the CSS is built, so an override changes nothing.
 | `colors.private` | `{colors.violet.400}` | `{colors.violet.700}` |  |  |
 | `colors.skeleton` | `color-mix(in oklab, {colors.foreground} 25%, {colors.background})` |  |  |  |
 | `colors.success` | `{colors.green.500}` | `{colors.green.700}` |  |  |
+| `colors.syntaxType` | `color-mix(in oklab, {colors.warning} 60%, {colors.danger})` |  |  |  |
+| `colors.syntaxVariable` | `color-mix(in oklab, {colors.accent} 55%, {colors.foreground})` |  |  |  |
+| `colors.tabHiddenTitle` | `{colors.muted}` |  |  |  |
+| `colors.tabOpen` | `{colors.chrome}` |  |  |  |
 | `colors.tabRail` | `color-mix(in oklab, {colors.card} 45%, {colors.background})` | `color-mix(in oklab, {colors.foreground} 10%, {colors.background})` |  |  |
 | `colors.textFaint` | `color-mix(in oklab, currentcolor 65%, transparent)` |  |  |  |
 | `colors.textSoft` | `color-mix(in oklab, currentcolor 75%, transparent)` |  |  |  |
@@ -271,6 +275,8 @@ Media queries take these when the CSS is built, so an override changes nothing.
 | `radii.lg` | `0.5rem` |
 | `radii.md` | `0.375rem` |
 | `radii.sm` | `0.25rem` |
+| `radii.tabBottom` | `0` |
+| `radii.tabTop` | `{radii.md}` |
 | `radii.xl` | `0.75rem` |
 | `radii.xs` | `0.125rem` |
 
@@ -326,6 +332,12 @@ Media queries take these when the CSS is built, so an override changes nothing.
 
 - `spacing.0` to `spacing.1000` in quarter steps (4001 tokens), each step `0.25rem`: `spacing.0.5` is `0.125rem`.
 - `spacing.-0.25` to `spacing.-1000` negate the step of the same number, and share its custom property: override the positive step.
+
+| Token | Value |
+|---|---|
+| `spacing.-tabGap` | `{spacing.-1}` |
+| `spacing.tabGap` |  |
+| `spacing.tabInset` | `0px` |
 
 ## zIndex
 
