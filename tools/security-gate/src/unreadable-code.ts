@@ -85,6 +85,47 @@ const LINE_RULES: readonly {
   },
 ];
 
+/** An assembly file in the engine's tree: held whole (./sensitive-paths). */
+const ENGINE_ASSEMBLY =
+  /^platform\/core\/engine\/src\/.*\.(?:s|sx|asm|inc|mac)$/iu;
+
+/** An include of another assembly file, by a plain name. */
+const ASSEMBLY_INCLUDE =
+  /^[ \t]*(?:#[ \t]*include|%[ \t]*include|\.include)[ \t]*["<][\w./-]+\.(?:S|s|sx|asm|inc|mac)[">][ \t]*$/u;
+
+/**
+ * An engine assembly file that includes anything but another assembly file,
+ * or embeds a file's bytes (`.incbin`). The assembly file is held whole, but
+ * a C or C++ header it includes is read as C++, whose reader can't tell
+ * every assembly instruction from code; so a header signed off as C++ could
+ * later carry assembly. Read with line splices joined.
+ */
+const assemblyIncludeFindings = (source: readonly AddedLine[]): Finding[] =>
+  [
+    ...new Set(
+      source
+        .filter(({ path }) => ENGINE_ASSEMBLY.test(path))
+        .map(({ path }) => path),
+    ),
+  ]
+    .filter((path) =>
+      source
+        .filter((added) => added.path === path)
+        .map(({ line }) => line)
+        .join("\n")
+        .replace(/\\\n/gu, "")
+        .split("\n")
+        .some(
+          (line) =>
+            /inc(?:lude|bin)/iu.test(line) && !ASSEMBLY_INCLUDE.test(line),
+        ),
+    )
+    .map((path) => ({
+      path,
+      rule: "assembly-include",
+      why: "An assembly file in the engine's tree includes a file that is not assembly, or embeds a file's bytes.",
+    }));
+
 // Control characters, which can make a name read as something it is not.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point.
 const CONTROL = /[\u0000-\u001f\u007f]/u;
@@ -125,5 +166,10 @@ export const unreadableCodeFindings = ({
       ),
     ].map((path) => ({ path, rule, why })),
   );
-  return [...binaryFindings, ...nameFindings, ...lineFindings];
+  return [
+    ...binaryFindings,
+    ...nameFindings,
+    ...lineFindings,
+    ...assemblyIncludeFindings(source),
+  ];
 };

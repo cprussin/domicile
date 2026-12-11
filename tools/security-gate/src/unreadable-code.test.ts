@@ -48,6 +48,27 @@ describe("unreadableCodeFindings", () => {
     ]);
   });
 
+  it("refuses an engine assembly file that includes a header or a file's bytes", () => {
+    const dir = "platform/core/engine/src/components/domicile";
+    expect(
+      flagged([
+        { line: '#include "asm_macros.S"', path: `${dir}/a.S` },
+        { line: '%include "x86inc.asm"', path: `${dir}/b.asm` },
+        { line: '#include "payload.h"', path: `${dir}/c.S` },
+        { line: "#inc\\", path: `${dir}/d.S` },
+        { line: 'lude "payload.h"', path: `${dir}/d.S` },
+        { line: '  .incbin "blob.bin"', path: `${dir}/e.s` },
+        { line: "#include MACRO", path: `${dir}/f.S` },
+        { line: '#include "payload.h"', path: "tools/x/a.S" },
+      ]),
+    ).toEqual([
+      `assembly-include ${dir}/c.S`,
+      `assembly-include ${dir}/d.S`,
+      `assembly-include ${dir}/e.s`,
+      `assembly-include ${dir}/f.S`,
+    ]);
+  });
+
   it("flags code that is built at runtime or hidden in encodings", () => {
     expect(
       flagged([

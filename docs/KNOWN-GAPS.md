@@ -141,3 +141,10 @@ the detail, when there is one. Remove a gap when it's fixed.
   from a fork at another's head and have its runs post over that head's
   verdict: a failure, or a run that ends with none and leaves it pending.
   It fails closed: nothing passes that the gate didn't pass.
+- **Assembly in a C or C++ header that Chromium's own assembly includes is
+  read only as well as patterns can.** An engine assembly file may include
+  only other assembly files, which are held whole (`assembly-include`), but
+  the engine's tree can replace a Chromium header that one of Chromium's own
+  `.S` files includes, and a patch can add such an include to one. The C++
+  reader counts assembler guards, directives, registers, traps, branches and
+  bare instructions in a header as native, which is a list, not a parse.
