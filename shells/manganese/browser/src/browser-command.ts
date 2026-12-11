@@ -8,6 +8,7 @@
 export enum BrowserCommand {
   Back = "Back",
   Find = "Find",
+  FocusAddress = "FocusAddress",
   Forward = "Forward",
   Inspect = "Inspect",
   Print = "Print",
@@ -24,11 +25,13 @@ export enum BrowserCommand {
  * none an extension may have.
  */
 export const BROWSER_KEYS: readonly string[] = [
+  "Alt+D",
   "Alt+Left",
   "Alt+Right",
   "Ctrl+F",
   "Ctrl+Shift+F",
   "Ctrl+Shift+I",
+  "Ctrl+L",
   "Ctrl+Shift+P",
   "Ctrl+R",
   "Ctrl+Shift+R",
@@ -49,7 +52,7 @@ type Press = Pick<
  */
 export const browserCommandFor = (press: Press): BrowserCommand | undefined => {
   if (press.altKey && !press.ctrlKey && !press.metaKey && !press.shiftKey) {
-    return altCommandFor(press.key);
+    return altCommandFor(caseFolded(press.key));
   } else if (press.ctrlKey && !press.altKey && !press.metaKey) {
     return ctrlCommandFor(caseFolded(press.key), press.shiftKey);
   } else {
@@ -59,6 +62,9 @@ export const browserCommandFor = (press: Press): BrowserCommand | undefined => {
 
 const altCommandFor = (key: string): BrowserCommand | undefined => {
   switch (key) {
+    case "d": {
+      return BrowserCommand.FocusAddress;
+    }
     case "ArrowLeft": {
       return BrowserCommand.Back;
     }
@@ -72,8 +78,9 @@ const altCommandFor = (key: string): BrowserCommand | undefined => {
 };
 
 /**
- * The Ctrl command for a case-folded key. Inspect and Print need Shift; the
- * rest ignore it, as Chrome accepts both `=` and `+`, Ctrl+R and Ctrl+Shift+R.
+ * The Ctrl command for a case-folded key. Inspect and Print need Shift,
+ * Ctrl+L needs it released, and the rest ignore it, as Chrome accepts both
+ * `=` and `+`, Ctrl+R and Ctrl+Shift+R.
  */
 const ctrlCommandFor = (
   key: string,
@@ -86,6 +93,11 @@ const ctrlCommandFor = (
     // Shift makes it DevTools: Ctrl+I alone is a page's italic.
     case "i": {
       return shiftKey ? BrowserCommand.Inspect : undefined;
+    }
+    // Chrome's focus-location. Without Shift only: Ctrl+Shift+L is
+    // Bitwarden's and other extensions' key.
+    case "l": {
+      return shiftKey ? undefined : BrowserCommand.FocusAddress;
     }
     // Shift too: Ctrl+P alone is Chrome's Print Preview, which the engine
     // does not have, and a page may want it.
