@@ -404,6 +404,20 @@ YML
   expect "an unfiltered push may not" \
     "w.yml plain.runs-on may take a trusted runner
 exit 0" "$(check "$WORK/wf")"
+
+  fixture <<'YML'
+on:
+  push:
+    tags: [engine-v*]
+jobs:
+  plain:
+    runs-on: [self-hosted, crux]
+    steps:
+      - run: echo hi
+YML
+  expect "a pushed tag, which can name any commit, may not" \
+    "w.yml plain.runs-on may take a trusted runner
+exit 0" "$(check "$WORK/wf")"
 }
 
 exit "$FAILED"
