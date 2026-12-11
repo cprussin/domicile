@@ -11,7 +11,10 @@ set -u
 
 ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 PROMOTE="$ROOT/.github/scripts/promote-stable.sh"
-[ -x "$PROMOTE" ] || { echo "no $PROMOTE" >&2; exit 1; }
+PINNED="$ROOT/.github/scripts/engine-official-pinned.sh"
+for f in "$PROMOTE" "$PINNED"; do
+  [ -x "$f" ] || { echo "no $f" >&2; exit 1; }
+done
 
 command -v git >/dev/null 2>&1 || { echo "  SKIP: no git"; exit 77; }
 
@@ -50,15 +53,39 @@ setup() {
   git -C "$WORK/repo" config push.negotiate false
   git -C "$WORK/repo" remote add origin "$WORK/remote"
   mkdir -p "$WORK/repo/.github/scripts" "$WORK/repo/platform/core/engine"
-  cp "$PROMOTE" "$WORK/repo/.github/scripts/"
+  cp "$PROMOTE" "$PINNED" "$WORK/repo/.github/scripts/"
+  # The tree's own series is whatever SERIES says, so a case can set it apart
+  # from the pins.
+  printf '#!/usr/bin/env bash\ncat platform/core/engine/SERIES\n' \
+    >"$WORK/repo/.github/scripts/engine-series-stamp.sh"
+  chmod +x "$WORK/repo/.github/scripts/engine-series-stamp.sh"
 }
 
-# Pushes a commit on main pinning these two series, then detaches the
-# checkout as `actions/checkout` does.
-merge() { # checked series, official series
+# A series: its letter, 64 times.
+series() { printf "%0.s$1" $(seq 64); }
+
+# engine-official.nix as update-engine-release.sh writes it, for a series,
+# fetching `url` (by default the official release of that series).
+official_pin() { # series, [url]
+  local s="$1"
+  local url="${2:-https://github.com/cprussin/domicile-builds/releases/download/engine-official-s${s:0:12}/domicile-engine-s${s:0:12}-linux-x64.tar.zst}"
+  printf '# GENERATED\n{\n  identity = "%s";\n  commit = "%s";\n  url = "%s";\n  hash = "sha256-%s=";\n}\n' \
+    "$s" "$(printf '%0.s1' $(seq 40))" "$url" "$(printf '%0.sA' $(seq 43))"
+}
+
+# Pushes a commit on main pinning these two series (letters; see `series`),
+# then detaches the checkout as `actions/checkout` does. The tree's series is
+# the checked pin's unless a third letter says otherwise; an official pin of
+# `-` is the file on stdin instead.
+merge() { # checked series, official series, [tree series]
   git -C "$WORK/repo" checkout -q main 2>/dev/null || true
-  printf '{\n  identity = "%s";\n}\n' "$1" >"$WORK/repo/$CHECKED"
-  printf '{\n  identity = "%s";\n}\n' "$2" >"$WORK/repo/$OFFICIAL"
+  series "${3:-$1}" >"$WORK/repo/platform/core/engine/SERIES"
+  printf '{\n  identity = "%s";\n}\n' "$(series "$1")" >"$WORK/repo/$CHECKED"
+  if [ "$2" = - ]; then
+    cat >"$WORK/repo/$OFFICIAL"
+  else
+    official_pin "$(series "$2")" >"$WORK/repo/$OFFICIAL"
+  fi
   git -C "$WORK/repo" add -A
   git -C "$WORK/repo" commit -qm "checked $1, official $2" --allow-empty
   git -C "$WORK/repo" push -q origin main
@@ -84,13 +111,13 @@ promoted() { sed -n 's/^promoted=//p' "$WORK/output"; }
 echo "== a main that runs the official engine is stable =="
 
 setup
-tip="$(merge aaaa aaaa)"
+tip="$(merge a a)"
 out="$(promote)"
 expect "the promotion succeeds" ok "$(status "$out")"
 expect "and stable is made, at main" "$tip" "$(stable)"
 expect "and the step says which commit it promoted" "$tip" "$(promoted)"
 
-tip="$(merge aaaa aaaa)"
+tip="$(merge a a)"
 out="$(promote)"
 expect "a later main of the same series succeeds" ok "$(status "$out")"
 expect "and moves stable forward to it" "$tip" "$(stable)"
@@ -98,23 +125,48 @@ expect "and moves stable forward to it" "$tip" "$(stable)"
 echo "== a main still running the checked engine is not =="
 
 before="$(stable)"
-merge bbbb aaaa >/dev/null
+merge b a >/dev/null
 out="$(promote)"
 expect "the promotion succeeds" ok "$(status "$out")"
-contains "and says why it did nothing" "series bbbb" "$out"
+contains "and says why it did nothing" "series bbbbbbbbbbbb" "$out"
 expect "and leaves stable where it was" "$before" "$(stable)"
 expect "and the step says it promoted nothing" "" "$(promoted)"
 
 echo "== the night's pin brings stable up to main =="
 
-tip="$(merge bbbb bbbb)"
+tip="$(merge b b)"
 out="$(promote)"
 expect "the promotion succeeds" ok "$(status "$out")"
 expect "and stable is main again" "$tip" "$(stable)"
 
+echo "== an official pin that is not engine-release.yml's release is not =="
+
+before="$(stable)"
+official_pin "$(series b)" "https://github.com/cprussin/domicile-builds/releases/download/engine-sbbbbbbbbbbbb/domicile-engine-sbbbbbbbbbbbb-linux-x64.tar.zst" |
+  merge b - >/dev/null
+out="$(promote)"
+expect "a pin of the checked release: the promotion succeeds" ok "$(status "$out")"
+contains "and says why it did nothing" "not https://github.com/cprussin/domicile-builds/releases/download/engine-official-sbbbbbbbbbbbb/" "$out"
+expect "and leaves stable where it was" "$before" "$(stable)"
+
+{ official_pin "$(series b)"; echo '// { url = "https://example.invalid/x.tar.zst"; }'; } | merge b - >/dev/null
+out="$(promote)"
+contains "a pin overridden after its attributes: says why it did nothing" "is not the official pin" "$out"
+expect "and leaves stable where it was" "$before" "$(stable)"
+
+official_pin "$(series b)" | sed 's/^{/let x = 1; in {/' | merge b - >/dev/null
+out="$(promote)"
+contains "a pin wrapped in more Nix: says why it did nothing" "is not the official pin" "$out"
+expect "and leaves stable where it was" "$before" "$(stable)"
+
+merge c c b >/dev/null
+out="$(promote)"
+contains "pins of a series the tree is not: says why it did nothing" "not this tree's bbbbbbbbbbbb" "$out"
+expect "and leaves stable where it was" "$before" "$(stable)"
+
 echo "== a run behind a newer one leaves stable alone =="
 
-newer="$(merge bbbb bbbb)"
+newer="$(merge b b)"
 promote >/dev/null
 git -C "$WORK/repo" checkout -q --detach "$tip"
 out="$(promote)"
@@ -125,7 +177,7 @@ expect "and the step says it promoted nothing" "" "$(promoted)"
 echo "== a stable that is not main's is refused, not overwritten =="
 
 setup
-merge aaaa aaaa >/dev/null
+merge a a >/dev/null
 git -C "$WORK/repo" checkout -q --orphan elsewhere
 git -C "$WORK/repo" commit -qm elsewhere --allow-empty
 git -C "$WORK/repo" push -q origin elsewhere:stable
