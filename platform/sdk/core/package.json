@@ -323,9 +323,53 @@
   "name": "@domicile-desktop/sdk",
   "policy": {
     "endpoints": {
+      "https://easylist.to/easylist/easylist.txt": {
+        "kind": "not-fetched",
+        "why": "A default in the config types config-schema.ts holds, generated from platform/core/config's schema. The SDK never fetches it; the engine does (platform/core/config's policy)."
+      },
+      "https://easylist.to/easylist/easyprivacy.txt": {
+        "kind": "not-fetched",
+        "why": "A default in the config types config-schema.ts holds, generated from platform/core/config's schema. The SDK never fetches it; the engine does (platform/core/config's policy)."
+      },
+      "https://github.com/cprussin/domicile-builds/releases/download/ublock-origin-resources-1.77.2/resources.json": {
+        "kind": "not-fetched",
+        "why": "A default in the config types config-schema.ts holds, generated from platform/core/config's schema. The SDK never fetches it; the engine does (platform/core/config's policy)."
+      },
       "https://json-schema.org/draft/2020-12/schema": {
         "kind": "not-fetched",
         "why": "The $schema id of the JSON Schemas the control protocol and config publish. Never fetched."
+      },
+      "https://pgl.yoyo.org/adservers/serverlist.php": {
+        "kind": "not-fetched",
+        "why": "A default in the config types config-schema.ts holds, generated from platform/core/config's schema. The SDK never fetches it; the engine does (platform/core/config's policy)."
+      },
+      "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt": {
+        "kind": "not-fetched",
+        "why": "A default in the config types config-schema.ts holds, generated from platform/core/config's schema. The SDK never fetches it; the engine does (platform/core/config's policy)."
+      },
+      "https://ublockorigin.github.io/uAssets/filters/annoyances-cookies.txt": {
+        "kind": "not-fetched",
+        "why": "A default in the config types config-schema.ts holds, generated from platform/core/config's schema. The SDK never fetches it; the engine does (platform/core/config's policy)."
+      },
+      "https://ublockorigin.github.io/uAssets/filters/badware.txt": {
+        "kind": "not-fetched",
+        "why": "A default in the config types config-schema.ts holds, generated from platform/core/config's schema. The SDK never fetches it; the engine does (platform/core/config's policy)."
+      },
+      "https://ublockorigin.github.io/uAssets/filters/filters.txt": {
+        "kind": "not-fetched",
+        "why": "A default in the config types config-schema.ts holds, generated from platform/core/config's schema. The SDK never fetches it; the engine does (platform/core/config's policy)."
+      },
+      "https://ublockorigin.github.io/uAssets/filters/privacy.txt": {
+        "kind": "not-fetched",
+        "why": "A default in the config types config-schema.ts holds, generated from platform/core/config's schema. The SDK never fetches it; the engine does (platform/core/config's policy)."
+      },
+      "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt": {
+        "kind": "not-fetched",
+        "why": "A default in the config types config-schema.ts holds, generated from platform/core/config's schema. The SDK never fetches it; the engine does (platform/core/config's policy)."
+      },
+      "https://ublockorigin.github.io/uAssets/filters/unbreak.txt": {
+        "kind": "not-fetched",
+        "why": "A default in the config types config-schema.ts holds, generated from platform/core/config's schema. The SDK never fetches it; the engine does (platform/core/config's policy)."
       }
     },
     "layer": "sdk",

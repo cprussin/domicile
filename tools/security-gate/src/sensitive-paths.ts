@@ -3,7 +3,6 @@ import type { ChangedFile } from "./changed-file";
 import type { Finding } from "./finding";
 import { hasDuplicateKey } from "./json-keys";
 import { readPolicyChange, rootOfManifest } from "./policy-changes";
-import { GENERATED } from "./unreadable-code";
 
 const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
   [
@@ -65,10 +64,6 @@ const SENSITIVE: readonly { readonly glob: Bun.Glob; readonly why: string }[] =
       glob: new Bun.Glob("{.cargo/**,**/.cargo/**}"),
       why: "Cargo reads it when CI builds on crux: a rustc-wrapper, linker, runner or [env] there runs or steers any program.",
     },
-    ...GENERATED.map(({ check }) => ({
-      glob: new Bun.Glob(check),
-      why: "It proves a generated file, which the gate does not read, is what its source generates.",
-    })),
   ];
 
 // A package's policy is the `policy` key of its package.json.
