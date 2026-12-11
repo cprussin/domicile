@@ -996,6 +996,28 @@ describe("Shell", () => {
       document.documentElement.style.removeProperty("--desktop-font");
     });
 
+    it("sets the shell's theme option over the tokens as the config changes", async () => {
+      await renderShell();
+
+      act(() => {
+        domicile.fake.set({
+          shellOptions: '{"theme":{"colors":{"background":"#000000"}}}',
+        });
+      });
+
+      const overrides = document.head.querySelector<HTMLStyleElement>(
+        "style[data-theme-overrides]",
+      );
+      const rule = overrides?.sheet?.cssRules[0];
+      expect(rule instanceof CSSStyleRule ? rule.style.cssText : "").toContain(
+        "#000000",
+      );
+      act(() => {
+        domicile.fake.set({ shellOptions: "{}" });
+      });
+      expect(overrides?.sheet?.cssRules).toHaveLength(0);
+    });
+
     it("lays out every item of manganese's when it is given none", async () => {
       await renderShell();
 
