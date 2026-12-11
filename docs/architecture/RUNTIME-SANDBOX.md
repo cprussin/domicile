@@ -37,7 +37,7 @@ its file chooser, safe-storage and utility-process children.
   else (one a dependency carries in its own `node_modules`, an npm alias, a
   hoisted install) gets no grants. A dependency that loads one of the tree's
   own files (`../../../app/helper.ts`, a `createRequire` from one) uses
-  `eval` named for that file; finding one or reading its JSON doesn't.
+  `loadsCode` named for that file; finding one or reading its JSON doesn't.
 
 ### The membrane
 
@@ -47,7 +47,7 @@ compartment object reaches the host wrapped, both ways through one membrane
 all compartments share, so identity and `instanceof` hold across files.
 
 - A host object reachable from the host's own (a global, a module, what is
-  read from one, any prototype) is shared: a write to it is `eval`, for the
+  read from one, any prototype) is shared: a write to it is `patchesShared`, for the
   innermost sandboxed module on the stack, since every compartment calling it
   would run what was written. So is a language method that changes one's
   data (`Map.prototype.set` on a shared map), a write to one as another's
@@ -150,15 +150,28 @@ of what a policy names is checked against its grants:
     bytes written to a checked request's connection (`_writeRaw`),
     reach any address: endpoints don't bind them. The kernel backstop's
     per-process egress allowlist does.
-- `eval`: a write to a shared host object, an async hook, a diagnostics
-  channel subscribed to (see the membrane), the compartment's `eval`,
-  `Function` and `Compartment`, `Worker`,
-  Bun's members no rule clears, any other built-in module's members (`vm`,
-  `bun:ffi`, `module`), a native addon, and a module outside the graph (a file, or code a
-  `data:` or `blob:` specifier holds), which Bun loads outside every
-  compartment. Each of these but the compartment's
-  own evaluators runs code outside every check, so an `eval` grant holds the
-  whole process's authority.
+- The code lists, each use filed under the one the gate files the same use
+  under (one file's entry in a list grants it only that list's uses; a
+  dependency's `eval` grants all of them):
+  - `eval`: the compartment's `eval`, `Function` and `Compartment`, `vm`,
+    `repl`, an async hook, a diagnostics channel subscribed to or made (see
+    the membrane), and a host global no rule clears (`ShadowRealm`).
+  - `loadsCode`: a module outside the graph (a file, or code a `data:` or
+    `blob:` specifier holds), which Bun loads outside every compartment,
+    `module`'s loaders, Bun's bundler (`build`, `plugin`, `Transpiler`), and a
+    tree file a dependency loads.
+  - `native`: a native addon, `bun:ffi` and the other native modules,
+    `process.dlopen` and `binding`, and Bun's and `process`'s members no
+    rule clears.
+  - `exposesHost`: `process.mainModule`.
+  - `patchesShared`: a write to a shared host object (see the membrane).
+
+  Each of these but the compartment's own evaluators runs code outside every
+  check, so any code list's grant holds the whole process's authority.
+- `programs` `{}`: `child_process`'s, `cluster`'s and `worker_threads`'
+  members no other rule reads. A `Worker` is `eval` too unless it runs a
+  module of the caller's own package in the graph (resolved as `Worker`
+  resolves it, and passed on resolved) with only a file's options.
 
 `module`'s `createRequire` gives the compartment's own `require`, and the build
 follows what such a `require` loads by a written-out name, so a bundle's

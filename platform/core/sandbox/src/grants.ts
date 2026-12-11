@@ -10,7 +10,24 @@ export type Use =
   | { readonly kind: "programs"; readonly name: string }
   | { readonly kind: "network"; readonly name: string }
   | { readonly kind: "endpoint"; readonly name: string }
-  | { readonly kind: "eval"; readonly name: string };
+  | { readonly kind: CodeList; readonly name: string };
+
+/**
+ * The policy lists whose entries are code, as the gate files a use under
+ * them (docs/PACKAGE-POLICY.md): a use the sandbox checks is filed under the
+ * one the gate files the same use under.
+ */
+export const CODE_LISTS = [
+  "eval",
+  "exposesHost",
+  "loadsCode",
+  "native",
+  "patchesShared",
+  "reflection",
+] as const;
+
+/** A policy list whose entries are code. */
+export type CodeList = (typeof CODE_LISTS)[number];
 
 /** A name built at run time, which a policy's `{}` entry covers. */
 export const COMPUTED = "{}";
@@ -25,16 +42,16 @@ export type Allows = (use: Use) => boolean;
  * name, and reach no address but this machine's.
  */
 export const allowsOf = (graphPackage: GraphPackage, file: string): Allows => {
-  const { env, evaluates, network, programs, endpoints } =
-    graphPackage.dependency
-      ? {
-          endpoints: [],
-          env: new Set(graphPackage.grants.env),
-          evaluates: graphPackage.grants.eval,
-          network: graphPackage.grants.network,
-          programs: new Set(graphPackage.grants.programs),
-        }
-      : ownUses(graphPackage.grants, file);
+  const { code, env, network, programs, endpoints } = graphPackage.dependency
+    ? {
+        // A dependency's one code grant, `eval`, covers each code list.
+        code: new Set<string>(graphPackage.grants.eval ? CODE_LISTS : []),
+        endpoints: [],
+        env: new Set(graphPackage.grants.env),
+        network: graphPackage.grants.network,
+        programs: new Set(graphPackage.grants.programs),
+      }
+    : ownUses(graphPackage.grants, file);
   return (use) => {
     switch (use.kind) {
       case "env":
@@ -48,8 +65,8 @@ export const allowsOf = (graphPackage: GraphPackage, file: string): Allows => {
           network &&
           (isLoopback(use.name) || matchesEndpoint(endpoints, use.name))
         );
-      case "eval":
-        return evaluates;
+      default:
+        return code.has(use.kind);
     }
   };
 };
@@ -73,6 +90,10 @@ const ownUses = (grants: Grants, file: string) => {
       ),
     );
   return {
+    // Each code list that lists the file.
+    code: new Set<string>(
+      CODE_LISTS.filter((list) => names(grants[list]).size > 0),
+    ),
     endpoints: Object.entries(grants.endpoints ?? {}).flatMap(
       ([endpoint, { files, kind }]) =>
         kind === "fetched" &&
@@ -81,16 +102,6 @@ const ownUses = (grants: Grants, file: string) => {
           : [],
     ),
     env: names(grants.env),
-    // Any code list: until refuse mode tells them apart, each holds what
-    // `eval` holds, the whole process.
-    evaluates: [
-      grants.eval,
-      grants.exposesHost,
-      grants.loadsCode,
-      grants.native,
-      grants.patchesShared,
-      grants.reflection,
-    ].some((list) => names(list).size > 0),
     network: grants.network !== undefined && lists(grants.network),
     programs: names(grants.programs),
   };

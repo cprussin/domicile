@@ -15,6 +15,20 @@ import { createRegisterHooks, registerModuleHooks } from "./module-hooks";
 import { keepRunningOnUncaughtErrors } from "./uncaught-errors";
 
 /**
+ * Node's module loader's `_resolveFilename`, which an app's
+ * `module.registerHooks` swaps (module-hooks.ts): read and written here, so
+ * the sandbox sees that write to what every package shares here.
+ */
+const nodeResolver: Resolver = {
+  get _resolveFilename() {
+    return (Module as unknown as Resolver)._resolveFilename;
+  },
+  set _resolveFilename(next) {
+    (Module as unknown as Resolver)._resolveFilename = next;
+  },
+};
+
+/**
  * Gives the app `files` a `node:module` with `registerHooks`, as Node's,
  * and has the hooks resolve through Node's own loader.
  */
@@ -24,7 +38,7 @@ export const giveNodeModuleHooks = (
 ): void => {
   registerModuleHooks(files, {
     ...Module,
-    registerHooks: createRegisterHooks(Module as unknown as Resolver, warn),
+    registerHooks: createRegisterHooks(nodeResolver, warn),
   });
 };
 
