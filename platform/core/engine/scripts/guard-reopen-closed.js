@@ -55,7 +55,9 @@ export const HostShell = (_root, desktop) => {
   const negative = required(parameters, "negative") === "1";
 
   const later = (then) => {
-    setTimeout(then, settle);
+    setTimeout(() => {
+      then();
+    }, settle);
   };
   const answered = (id) => (id === "" ? "none" : id);
 
