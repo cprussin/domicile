@@ -111,6 +111,7 @@ export const runSandboxed = (
     );
     showSourceAsWritten();
     keepPoolSizeAssignable();
+    keepEvaluationNamed();
     bindAsTheBinder();
     // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
     lockdown(LOCKDOWN_OPTIONS);
@@ -379,6 +380,37 @@ const keepPoolSizeAssignable = () => {
   });
 };
 
+/**
+ * Refuses `evaluate`'s `__moduleShimLexicals__`, with which SES runs none of
+ * the compartment's transforms: code a compartment evaluates is named by
+ * them. Runs before lockdown.
+ */
+const keepEvaluationNamed = () => {
+  // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
+  const evaluate = Compartment.prototype.evaluate;
+  // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
+  Object.defineProperty(Compartment.prototype, "evaluate", {
+    configurable: true,
+    // A method, as the original.
+    value: {
+      evaluate(this: Compartment, source: unknown, options: object = {}) {
+        // Read once, so a getter can't answer SES otherwise.
+        const { __moduleShimLexicals__: lexicals, ...rest } = options as {
+          __moduleShimLexicals__?: unknown;
+        };
+        if (lexicals === undefined) {
+          return Reflect.apply(evaluate, this, [source, rest]);
+        } else {
+          throw new TypeError(
+            "sandbox: evaluate's __moduleShimLexicals__ would skip naming the code",
+          );
+        }
+      },
+    }.evaluate,
+    writable: true,
+  });
+};
+
 /** What `@endo/module-source` starts the names it adds to a module with. */
 const HIDDEN = "$h\u034f_";
 
@@ -489,6 +521,8 @@ class Sandbox {
   readonly #membrane: Membrane;
   /** Each module's file, by the name its code's frames give it. */
   readonly #sourceFiles = new Map<string, Specifier>();
+  /** The code the sandbox itself has a compartment evaluate now, named already. */
+  #evaluating: string | undefined;
 
   constructor(
     graph: Graph,
@@ -611,6 +645,7 @@ class Sandbox {
       const place =
         this.#places.get(key) ??
         this.#makePlace(
+          file,
           graphPackage.dependency,
           key,
           graphPackage.dependency ? graphPackage.name : key,
@@ -624,8 +659,12 @@ class Sandbox {
     }
   }
 
-  /** A compartment, by `key`, for code of `graphPackage` that `who` names in a report. */
+  /**
+   * A compartment, by `key`, for code of `graphPackage` that `who` names in a
+   * report. Code it evaluates is named as `file`'s.
+   */
   #makePlace(
+    file: Specifier,
     dependency: boolean,
     key: string,
     who: string,
@@ -658,6 +697,10 @@ class Sandbox {
       ...this.#host,
     });
     const globals = endowments.globals();
+    // Appended, as a stack takes the last name code gives itself. The
+    // sandbox's own CommonJS modules keep theirs.
+    const named: Transform = (source) =>
+      source === this.#evaluating ? source : this.#withSourceUrl(source, file);
     // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
     const compartment: Compartment = new Compartment({
       __options__: true,
@@ -689,9 +732,11 @@ class Sandbox {
       name: key,
       resolveHook: (specifier: string, referrer: Specifier) =>
         this.#resolve(specifier, referrer, compartment),
+      // Run on what `evaluate`, `eval` and `Function` run, not on modules.
+      transforms: [named],
     });
     ownGlobalObject(compartment);
-    checkEvaluators(compartment, check);
+    checkEvaluators(compartment, check, named);
     const place = { allows, check, compartment, dependency, endowments };
     this.#places.set(key, place);
     this.#placeOfCompartment.set(compartment, place);
@@ -854,25 +899,34 @@ class Sandbox {
   ): VirtualModuleSource {
     return {
       execute: (exports: Record<string, unknown>, compartment: Compartment) => {
-        const module = { exports: {} as unknown, filename: file, id: file };
-        this.#commonJsModules.set(file, module);
-        const wrapper = compartment.evaluate(
-          this.#withSourceUrl(compiled.functor, file),
-        ) as (this: unknown, ...args: unknown[]) => void;
-        wrapper.call(
-          module.exports,
-          this.#requireFor(compartment, file),
-          module.exports,
-          module,
-          file,
-          dirname(file),
-          // `import()`, which the functor takes when the module calls it.
-          (specifier: string) =>
-            compartment
-              .import(this.#resolve(specifier, file, compartment))
-              .then(({ namespace }) => namespace),
-        );
-        assignNamespace(exports, compiled.exports, module.exports);
+        // SES copies a source into any compartment that names it as one
+        // (`{ source: file }`), which would run it named as `file`.
+        if (compartment === this.#compartmentOf(file)) {
+          const module = { exports: {} as unknown, filename: file, id: file };
+          this.#commonJsModules.set(file, module);
+          const wrapper = this.#evaluate(
+            compartment,
+            this.#withSourceUrl(compiled.functor, file),
+          ) as (this: unknown, ...args: unknown[]) => void;
+          wrapper.call(
+            module.exports,
+            this.#requireFor(compartment, file),
+            module.exports,
+            module,
+            file,
+            dirname(file),
+            // `import()`, which the functor takes when the module calls it.
+            (specifier: string) =>
+              compartment
+                .import(this.#resolve(specifier, file, compartment))
+                .then(({ namespace }) => namespace),
+          );
+          assignNamespace(exports, compiled.exports, module.exports);
+        } else {
+          throw new Error(
+            "sandbox: a CommonJS module runs only in its own compartment",
+          );
+        }
       },
       exports: [...new Set([...compiled.exports, "default"])],
       imports: compiled.imports.filter(
@@ -880,6 +934,16 @@ class Sandbox {
       ),
       reexports: compiled.reexports,
     };
+  }
+
+  /** Has `compartment` evaluate `code`, which names itself. */
+  #evaluate(compartment: Compartment, code: string): unknown {
+    this.#evaluating = code;
+    try {
+      return compartment.evaluate(code);
+    } finally {
+      this.#evaluating = undefined;
+    }
   }
 
   /**
@@ -983,16 +1047,24 @@ const ownGlobalObject = (compartment: Compartment) => {
 
 /**
  * Checks each use of `compartment`'s own evaluators, which run a string as
- * code in it: `eval`, `Function` and `Compartment`. A function's
- * `constructor` is the shared `Function`, which lockdown makes throw.
+ * code in it: `eval`, `Function` and `Compartment`, whose compartments name
+ * what they evaluate by `named` too. A function's `constructor` is the shared
+ * `Function`, which lockdown makes throw.
  */
-const checkEvaluators = (compartment: Compartment, check: Check) => {
+const checkEvaluators = (
+  compartment: Compartment,
+  check: Check,
+  named: Transform,
+) => {
   const own = compartment.globalThis as Record<string, AnyFunction>;
   for (const name of ["Compartment", "Function", "eval"] as const) {
+    const real = own[name] as AnyFunction;
     Object.defineProperty(own, name, {
       configurable: true,
-      value: checkedEvaluator(name, own[name] as AnyFunction, () =>
-        check({ kind: "eval", name }),
+      value: checkedEvaluator(
+        name,
+        name === "Compartment" ? namingCompartments(real, named) : real,
+        () => check({ kind: "eval", name }),
       ),
       writable: true,
     });
@@ -1000,6 +1072,81 @@ const checkEvaluators = (compartment: Compartment, check: Check) => {
 };
 
 type AnyFunction = (...args: unknown[]) => unknown;
+
+/** A source transform, as SES runs one on code before it evaluates it. */
+type Transform = (source: string) => string;
+
+/** SES's getter of a compartment's global object, taken before any package runs. */
+const globalThisOf = (() => {
+  const get = Reflect.getOwnPropertyDescriptor(
+    // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
+    Compartment.prototype,
+    "globalThis",
+  )?.get;
+  if (get === undefined) {
+    throw new Error("sandbox: Compartment has no globalThis getter");
+  } else {
+    return get;
+  }
+})();
+
+/**
+ * `real`, a `Compartment`, making compartments that name the code they
+ * evaluate by `named`, and whose own `Compartment` does the same: a stack
+ * names code as its last `//# sourceURL` says, so code could otherwise name
+ * itself as any module.
+ */
+const namingCompartments = (
+  real: AnyFunction,
+  named: Transform,
+): AnyFunction => {
+  const naming = {
+    Compartment: function (...args: unknown[]) {
+      const made = Reflect.construct(
+        real,
+        [namingOptions(args, named)],
+        new.target === naming ? real : new.target,
+      ) as Compartment;
+      // By SES's own getter: `made`'s prototype is the caller's choice.
+      const own = Reflect.apply(globalThisOf, made, []) as Record<
+        string,
+        AnyFunction
+      >;
+      Object.defineProperty(own, "Compartment", {
+        configurable: true,
+        value: namingCompartments(own.Compartment as AnyFunction, named),
+        writable: true,
+      });
+      return made;
+    },
+  }.Compartment;
+  // `instanceof` answers as the real one's.
+  naming.prototype = real.prototype;
+  return naming;
+};
+
+/**
+ * `new Compartment`'s arguments, either form, as options whose transforms
+ * end with `named`. SES runs `transforms` then `__shimTransforms__` on what
+ * `evaluate`, `eval` and `Function` run, and only the latter on modules.
+ */
+const namingOptions = (args: readonly unknown[], named: Transform) => {
+  const [first, modules, options] = args;
+  // Each read once, so a getter or a proxy can't answer SES otherwise.
+  const given: Record<string, unknown> =
+    args.length === 1 &&
+    typeof first === "object" &&
+    first !== null &&
+    "__options__" in first
+      ? { ...first }
+      : { ...(options as object), globals: first, modules };
+  return {
+    ...given,
+    __options__: true,
+    __shimTransforms__: [...[given.__shimTransforms__ ?? []].flat(), named],
+    transforms: [given.transforms ?? []].flat(),
+  };
+};
 
 /**
  * The evaluator `real`, checked by `check` each time it's called: a

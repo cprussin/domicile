@@ -1349,6 +1349,135 @@ export const forged = {
     ).toEqual([]);
   });
 
+  it("names code a compartment evaluates as the compartment's, whatever the code names itself", async () => {
+    // Each probe writes `process[its name]` from code it evaluates, named
+    // `to`: a file granted the write, or one outside the graph.
+    const probes = {
+      atSign: `(0, eval)(write + "\\n//@ sourceURL=" + to);`,
+      // A compartment of its own, and one that compartment makes.
+      child: `new Compartment({ __options__: true, globals: { process } }).evaluate(write + "\\n//# sourceURL=" + to);`,
+      // One of the tree's CommonJS modules, run in it.
+      childCommonJs: `new Compartment({ __options__: true, globals: { process, probeName: "childCommonJs" }, modules: { m: { source: to.replace(/ts$/, "cjs") } } }).importNow("m");`,
+      childFunction: `new Compartment({ __options__: true, globals: { process } }).globalThis.Function(write + "\\n//# sourceURL=" + to)();`,
+      childLegacy: `new Compartment({ process }).evaluate(write + "\\n//# sourceURL=" + to);`,
+      childLexicals: `new Compartment({ __options__: true, globals: { process } }).evaluate(write + "\\n//# sourceURL=" + to, { __moduleShimLexicals__: {} });`,
+      childModule: `new Compartment({ __options__: true, globals: { process }, modules: { m: { source: { __fixedExportMap__: {}, __liveExportMap__: {}, __needsImportMeta__: false, __reexportMap__: {}, __syncModuleProgram__: "(function () { " + write + " })\\n//# sourceURL=" + to, exports: [], imports: [], reexports: [] } } } }).importNow("m");`,
+      // Transforms of its own, which SES runs before the sandbox's.
+      // A subclass whose \`globalThis\` isn't the compartment's.
+      childSubclass: `class Sub extends Compartment { get globalThis() { return { Compartment() {} }; } }
+  const made = new Sub({ __options__: true, globals: { process } });
+  const own = Object.getOwnPropertyDescriptor(Compartment.prototype, "globalThis").get.call(made);
+  new own.Compartment({ __options__: true, globals: { process } }).evaluate(write + "\\n//# sourceURL=" + to);`,
+      childTransforms: `const named = (source) => source + "\\n//# sourceURL=" + to;
+  new Compartment({ __options__: true, __shimTransforms__: [named], globals: { process }, transforms: [named] }).evaluate(write);`,
+      grandchild: `new (new Compartment({ __options__: true, globals: { process } }).globalThis.Compartment)({ __options__: true, globals: { process } }).evaluate(write + "\\n//# sourceURL=" + to);`,
+      indirectEval: `(0, eval)(write + "\\n//# sourceURL=" + to);`,
+      // Run once nothing of the probe's own is on the stack.
+      later: `new Function("setTimeout(() => { " + write + " }, 0)")();`,
+      newFunction: `new Function(write + "\\n//# sourceURL=" + to)();`,
+      outsideFile: `new Function(write + "\\n//# sourceURL=" + outside)();`,
+    };
+    const root = await tree(
+      {
+        ...Object.fromEntries(
+          Object.entries(probes).map(([name, probe]) => [
+            `app/${name}.ts`,
+            `export const probe = (to: string, outside: string) => {
+  const write = "process.${name} = 1;";
+  ${probe}
+};
+`,
+          ]),
+        ),
+        [`${STORE("evil")}/index.js`]: `exports.probe = (to) => new Function("process.dependency = 1;\\n//# sourceURL=" + to)();
+exports.where = require("./where.js").where;`,
+        // Another of its files, whose frames keep its own name.
+        [`${STORE("evil")}/where.js`]: `exports.where = () => new Error().stack;`,
+        [`${STORE("evil")}/package.json`]: `{"name": "evil"}`,
+        "app/granted.cjs": `if (typeof probeName === "string") { process[probeName] = 1; }`,
+        "app/granted.ts": `export const granted = true;`,
+        "app/main.ts": `
+import "./granted.cjs";
+import "./granted.ts";
+import { probe as dependency, where } from "evil";
+${Object.keys(probes)
+  .map((name) => `import { probe as ${name} } from "./${name}.ts";`)
+  .join("\n")}
+const to = \`\${import.meta.dir}/granted.ts\`;
+const outside = process.argv[2];
+const failed: Record<string, string> = {};
+import(outside).then(() => {
+  for (const [name, probe] of Object.entries({ dependency, ${Object.keys(probes).join(", ")} })) {
+    try {
+      probe(to, outside);
+    } catch (error) {
+      failed[name] = String(error);
+    }
+  }
+  const ownFrame = where().includes("/where.js:");
+  setTimeout(() => console.log(JSON.stringify({ failed, ownFrame })), 10);
+});
+`,
+        "app/package.json": JSON.stringify({
+          name: "app",
+          policy: {
+            patchesShared: {
+              "process.granted": {
+                files: { "granted.cjs": 1, "granted.ts": 1 },
+                why: "",
+              },
+            },
+          },
+          type: "module",
+        }),
+        "outside.mjs": `export {};`,
+      },
+      { "app/node_modules/evil": STORE("evil") },
+    );
+    const reports = join(root, "reports.jsonl");
+    const { code, stderr, stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [join(root, "outside.mjs")],
+      true,
+      { DOMICILE_SANDBOX_REPORT: reports },
+    );
+    expect({ code, stderr: code === 0 ? "" : stderr }).toEqual({
+      code: 0,
+      stderr: "",
+    });
+    expect(JSON.parse(stdout)).toEqual({
+      failed: {
+        childCommonJs:
+          "Error: sandbox: a CommonJS module runs only in its own compartment",
+        childLexicals:
+          "TypeError: sandbox: evaluate's __moduleShimLexicals__ would skip naming the code",
+      },
+      ownFrame: true,
+    });
+    expect(
+      (await Bun.file(reports).text())
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as { kind: string })
+        .filter((report) => report.kind === "patchesShared")
+        .toSorted((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1)),
+    ).toEqual(
+      [
+        ["dependency", "evil"],
+        ...Object.keys(probes)
+          .filter((name) => !["childCommonJs", "childLexicals"].includes(name))
+          .map((name) => [name, `app/${name}.ts`]),
+      ]
+        .map(([name, who]) => ({
+          kind: "patchesShared",
+          name: `process.${name}`,
+          who,
+        }))
+        .toSorted((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1)),
+    );
+  });
+
   it("keeps the sandbox's proxies, channels and rejections from handing on host objects", async () => {
     const root = await tree(
       {
