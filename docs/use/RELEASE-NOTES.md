@@ -77,6 +77,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 ### Fixes
 
 - Ctrl+Shift+I and Ctrl+Shift+P work in a browser window with Caps Lock on. Before, they did nothing, and Ctrl+I and Ctrl+P opened developer tools and printed instead. [Keys](KEYS.md#in-a-browser-window)
+- Bitwarden and other password managers offer a site's logins as soon as you click its login field. Before, they often offered none until you reloaded the page or reopened their menu, because a page you clicked into became the browser's current tab only a moment later.
 - VSCodium and other Electron apps on the engine find your login shell, and with it your shell's environment, when your session doesn't set `SHELL`. Before, VSCodium ran without it.
 - A window a page opens, such as a link that opens in a new window, starts in the page's profile. Before, it opened in your default profile unless its site had a profile of its own.
 - Files you download from Claude and other Electron apps keep their own names. Before, Claude saved them under a random name.
