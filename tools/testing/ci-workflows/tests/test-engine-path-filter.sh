@@ -198,9 +198,9 @@ real platform/core/engine/CHROMIUM_PIN &&
   triggers "the Chromium pin builds the engine" \
     platform/core/engine/CHROMIUM_PIN "${patterns[@]}"
 
-real platform/core/engine/scripts/apply.sh &&
+real platform/core/engine/build/apply.sh &&
   triggers "the apply script builds the engine" \
-    platform/core/engine/scripts/apply.sh "${patterns[@]}"
+    platform/core/engine/build/apply.sh "${patterns[@]}"
 
 source_file="$(cd "$ROOT" && find platform/core/engine/src -name '*.cc' | head -1)"
 if [ -n "$source_file" ]; then

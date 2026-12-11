@@ -68,7 +68,7 @@ engine_guard_and_control() { # guard script name, args...
 # Whether to run controls. Defaults on, so a caller that forgets still runs
 # them.
 #
-# `pinned-engine.yml` and `engine-release.yml` set `DOMICILE_GUARD_CONTROL=0`:
+# `pinned-engine.yml` sets `DOMICILE_GUARD_CONTROL=0`:
 # `engine.yml` already runs the controls, and a second run doubles the cost.
 # `tools/testing/ci-workflows/tests/test-the-workflows-delegate-their-checks.sh` asserts that
 # `engine.yml` never opts out.
