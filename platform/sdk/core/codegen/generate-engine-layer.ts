@@ -34,6 +34,31 @@ const HEADER = [
 /** The bundle's closing `export{a as appDesktop,b as desktop};`. */
 const EXPORTS = /export\s*\{([^}]*)\};?\s*$/;
 
+/** One binding of that clause: a local name, and the name it exports. */
+const BINDING = /^([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?$/;
+
+/**
+ * The clause's bindings as the members of the object the layer returns:
+ * exactly `appDesktop` and `desktop`, each bound to a plain name. Anything
+ * else, such as a string export name, could carry code into the object.
+ */
+const layerMembers = (clause: string): string => {
+  const members = clause.split(",").map((binding) => {
+    const match = BINDING.exec(binding.trim());
+    if (match?.[1] === undefined) {
+      throw new Error(
+        "the layer's bundle exports something other than plain names",
+      );
+    }
+    return { local: match[1], name: match[2] ?? match[1] };
+  });
+  const names = members.map(({ name }) => name).sort();
+  if (names.join(",") !== "appDesktop,desktop") {
+    throw new Error("the layer must export exactly appDesktop and desktop");
+  }
+  return members.map(({ local, name }) => `${name}:${local}`).join(",");
+};
+
 /** `layer.ts`, minified, as one ASCII expression. */
 export const engineLayer = async (): Promise<string> => {
   const built = await Bun.build({
@@ -51,11 +76,7 @@ export const engineLayer = async (): Promise<string> => {
   if (exported?.[1] === undefined) {
     throw new Error("the layer's bundle does not end in its exports");
   }
-  const members = exported[1]
-    .split(",")
-    .map((binding) => binding.trim().split(/\s+as\s+/))
-    .map(([local, name]) => `${name ?? local}:${local}`)
-    .join(",");
+  const members = layerMembers(exported[1]);
   const body = bundle.slice(0, exported.index);
   return `${HEADER}(()=>{${ascii(body)}return{${members}};})()\n`;
 };

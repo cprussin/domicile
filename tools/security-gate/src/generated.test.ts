@@ -23,7 +23,7 @@ describe("generatedFindings", () => {
         trusted,
         () => {
           made = true;
-          return Promise.resolve("");
+          return Promise.resolve(new Uint8Array());
         },
       ),
     ).toEqual([]);
@@ -36,7 +36,7 @@ describe("generatedFindings", () => {
         head,
         ["platform/sdk/core/src/desktop/layer.ts"],
         trusted,
-        async () => checkedIn,
+        async () => Buffer.from(checkedIn),
       ),
     ).toEqual([]);
   });
@@ -49,11 +49,8 @@ describe("generatedFindings", () => {
     ]) {
       expect(
         (
-          await generatedFindings(
-            head,
-            [changed],
-            trusted,
-            async () => `${checkedIn}x`,
+          await generatedFindings(head, [changed], trusted, async () =>
+            Buffer.from(`${checkedIn}x`),
           )
         ).map(({ rule }) => rule),
       ).toEqual(["generated-mismatch"]);
@@ -74,6 +71,8 @@ describe("generatedFindings", () => {
 
 describe("layerAt", () => {
   it("makes the layer checked in at this commit", async () => {
-    expect(await layerAt(head, trusted)).toBe(checkedIn);
+    expect(Buffer.from(await layerAt(head, trusted)).toString("utf8")).toBe(
+      checkedIn,
+    );
   }, 60_000);
 });

@@ -41,6 +41,31 @@ const HEADER = [
 /** The bundle's closing `export{a as appDesktop,b as desktop};`. */
 const EXPORTS = /export\s*\{([^}]*)\};?\s*$/;
 
+/** One binding of that clause: a local name, and the name it exports. */
+const BINDING = /^([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?$/;
+
+/**
+ * The clause's bindings as the members of the object the layer returns:
+ * exactly `appDesktop` and `desktop`, each bound to a plain name. Anything
+ * else, such as a string export name, could carry code into the object.
+ */
+const layerMembers = (clause: string): string => {
+  const members = clause.split(",").map((binding) => {
+    const match = BINDING.exec(binding.trim());
+    if (match?.[1] === undefined) {
+      throw new Error(
+        "the layer's bundle exports something other than plain names",
+      );
+    }
+    return { local: match[1], name: match[2] ?? match[1] };
+  });
+  const names = members.map(({ name }) => name).sort();
+  if (names.join(",") !== "appDesktop,desktop") {
+    throw new Error("the layer must export exactly appDesktop and desktop");
+  }
+  return members.map(({ local, name }) => `${name}:${local}`).join(",");
+};
+
 /**
  * Throws unless every file the bundle read is under `root`: in the SDK's
  * sources or one of {@link BUNDLED}. A resolver plugin could refuse such an
@@ -52,7 +77,8 @@ const confined = (root: string, inputs: readonly string[]): void => {
   const packages = BUNDLED.map((name) => resolve(root, "node_modules", name));
   const sources = resolve(root, "platform/sdk/core/src");
   for (const input of inputs) {
-    const file = resolve(root, input);
+    // Bun names each input relative to this process's working directory.
+    const file = resolve(process.cwd(), input);
     if (
       ![sources, ...packages].some((dir) => file.startsWith(`${dir}${sep}`))
     ) {
@@ -101,11 +127,7 @@ export const engineLayer = async (rootPath: string): Promise<string> => {
   if (exported?.[1] === undefined) {
     throw new Error("the layer's bundle does not end in its exports");
   }
-  const members = exported[1]
-    .split(",")
-    .map((binding) => binding.trim().split(/\s+as\s+/))
-    .map(([local, name]) => `${name ?? local}:${local}`)
-    .join(",");
+  const members = layerMembers(exported[1]);
   const body = bundle.slice(0, exported.index);
   return `${HEADER}(()=>{${ascii(body)}return{${members}};})()\n`;
 };

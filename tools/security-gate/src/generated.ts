@@ -47,7 +47,7 @@ export const generatedFindings = async (
   head: string,
   changed: readonly string[],
   trusted: Trusted,
-  make: (head: string, trusted: Trusted) => Promise<string> = layerAt,
+  make: (head: string, trusted: Trusted) => Promise<Uint8Array> = layerAt,
 ): Promise<Finding[]> => {
   if (
     !changed.some((path) => path === ENGINE_LAYER || LAYER_INPUTS.match(path))
@@ -67,13 +67,8 @@ export const generatedFindings = async (
   if (listed === "") {
     return [];
   }
-  const checkedIn = await runCommand([
-    "git",
-    "cat-file",
-    "blob",
-    `${head}:${ENGINE_LAYER}`,
-  ]);
-  let made: string;
+  const checkedIn = await blobAt(`${head}:${ENGINE_LAYER}`);
+  let made: Uint8Array;
   try {
     made = await make(head, trusted);
   } catch (error) {
@@ -88,7 +83,8 @@ export const generatedFindings = async (
       },
     ];
   }
-  return made === checkedIn
+  // Bytes, not text: decoding could map different bytes to the same text.
+  return Buffer.from(made).equals(checkedIn)
     ? []
     : [
         {
@@ -103,7 +99,7 @@ export const generatedFindings = async (
 export const layerAt = async (
   head: string,
   given: Trusted,
-): Promise<string> => {
+): Promise<Uint8Array> => {
   // The bundler runs in another directory, so the checkout must be absolute.
   const trusted = { checkout: resolve(given.checkout) };
   const root = mkdtempSync(join(tmpdir(), "gate-layer-"));
@@ -140,7 +136,7 @@ export const layerAt = async (
       // process's environment, which holds the job's token.
       throw new Error(`the bundler exited ${code}`);
     }
-    return readFileSync(out, "utf8");
+    return readFileSync(out);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
@@ -330,4 +326,20 @@ const refuseLinks = (path: string): void => {
       `${basename(path)} in a bundled package is not a plain file`,
     );
   }
+};
+
+/** A blob's bytes, by any name git takes for one. */
+const blobAt = async (name: string): Promise<Buffer> => {
+  const child = Bun.spawn(["git", "cat-file", "blob", name], {
+    stderr: "ignore",
+    stdout: "pipe",
+  });
+  const [bytes, code] = await Promise.all([
+    new Response(child.stdout).arrayBuffer(),
+    child.exited,
+  ]);
+  if (code !== 0) {
+    throw new Error(`git cat-file blob ${name} exited ${code}`);
+  }
+  return Buffer.from(bytes);
 };
