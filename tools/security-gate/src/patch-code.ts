@@ -142,6 +142,12 @@ export type PatchedFile = {
   /** Each line a hunk adds, without its `+`. */
   readonly added: readonly string[];
   /**
+   * The added lines, in runs that are next to each other in the patched
+   * file: a context line or another hunk ends a run, since git places each
+   * hunk by its context, wherever it is in the patch.
+   */
+  readonly runs: readonly (readonly string[])[];
+  /**
    * Header lines that change more than text: a mode, a rename or copy, a
    * symlink, a binary file. None of them shows as an added line.
    */
@@ -197,13 +203,21 @@ export const patchedFiles = (text: string): PatchedFile[] => {
     paths: Set<string>;
     target?: string;
     added: string[];
+    runs: string[][];
     headers: string[];
     hunked: boolean;
     git: boolean;
   }[] = [];
   let current: (typeof files)[number] | undefined;
   const start = (git = false) => {
-    current = { added: [], git, headers: [], hunked: false, paths: new Set() };
+    current = {
+      added: [],
+      git,
+      headers: [],
+      hunked: false,
+      paths: new Set(),
+      runs: [],
+    };
     files.push(current);
     return current;
   };
@@ -282,11 +296,17 @@ export const patchedFiles = (text: string): PatchedFile[] => {
       }
       let old = Number(hunk[1] ?? "1");
       let added = Number(hunk[2] ?? "1");
+      let run: string[] | undefined;
       index += 1;
       while (index < lines.length && (old > 0 || added > 0)) {
         const body = lines[index] ?? "";
         if (body.startsWith("+")) {
           file.added.push(body.slice(1));
+          if (run === undefined) {
+            run = [];
+            file.runs.push(run);
+          }
+          run.push(body.slice(1));
           added -= 1;
         } else if (body.startsWith("-")) {
           old -= 1;
@@ -297,6 +317,7 @@ export const patchedFiles = (text: string): PatchedFile[] => {
         } else {
           // Context: a space, or an empty line `git apply` reads as one.
           splitSplice(file.added);
+          run = undefined;
           old -= 1;
           added -= 1;
         }
@@ -333,7 +354,7 @@ export const patchedFiles = (text: string): PatchedFile[] => {
     }
     index += 1;
   }
-  return files.flatMap(({ paths, target, added, headers }) => {
+  return files.flatMap(({ paths, target, added, runs, headers }) => {
     if (target === undefined) {
       return [];
     }
@@ -348,6 +369,7 @@ export const patchedFiles = (text: string): PatchedFile[] => {
             ? [...headers, `names ${[...paths].join(" ")}`]
             : headers,
         paths: [...paths],
+        runs,
         target,
       },
     ];
@@ -376,11 +398,21 @@ const byTarget = (
   side: "after" | "before",
 ): Map<
   string,
-  { added: string[]; headers: string[]; patches: Set<string> }
+  {
+    added: string[];
+    runs: (readonly string[])[];
+    headers: string[];
+    patches: Set<string>;
+  }
 > => {
   const targets = new Map<
     string,
-    { added: string[]; headers: string[]; patches: Set<string> }
+    {
+      added: string[];
+      runs: (readonly string[])[];
+      headers: string[];
+      patches: Set<string>;
+    }
   >();
   for (const file of files) {
     for (const edit of patchedFiles(file[side] ?? "")) {
@@ -388,8 +420,10 @@ const byTarget = (
         added: [],
         headers: [],
         patches: new Set<string>(),
+        runs: [],
       };
       entry.added.push(...edit.added);
+      entry.runs.push(...edit.runs);
       entry.headers.push(...edit.headers);
       entry.patches.add(file.path);
       targets.set(edit.target, entry);
@@ -454,8 +488,18 @@ export const patchCodeFindings = (
     }
     let uses: string[];
     try {
-      const old = usesOf(read, target, was?.added ?? []);
-      uses = minus(usesOf(read, target, after.added), old);
+      // The added lines are read joined, as one file, and each run on its
+      // own: hunks out of order, or two patches to one file, can put a
+      // `/*` the joined lines open before an include git places above it.
+      const all = (edits: typeof after | undefined): string[] => {
+        if (edits === undefined) {
+          return [];
+        }
+        const joined = usesOf(read, target, edits.added);
+        const runs = edits.runs.flatMap((lines) => usesOf(read, target, lines));
+        return [...joined, ...minus(runs, joined)];
+      };
+      uses = minus(all(after), all(was));
     } catch {
       return held("It adds code to a Chromium file the gate can't parse.", {
         lines,

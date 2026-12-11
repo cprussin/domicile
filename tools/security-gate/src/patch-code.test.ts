@@ -101,6 +101,29 @@ describe("patchCodeFindings", () => {
     const hunks = `diff --git a/${file} b/${file}\nindex 1..2 100644\n--- a/${file}\n+++ b/${file}\n@@ -1,1 +1,2 @@\n a\n+// note \\\n@@ -9,1 +10,2 @@\n b\n+  getenv("X");\n`;
     expect(held("", hunks).length).toBe(1);
   });
+
+  it("reads each run of added lines on its own, wherever git places it", () => {
+    const file = "chrome/browser/ui/a.cc";
+    const head = `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n`;
+    const at = (line: number, shift: number, added: string) =>
+      `@@ -${line},2 +${line + shift},3 @@\n int v${line} = ${line};\n+${added}\n int v${line + 1} = ${line + 1};\n`;
+    const include = '#include "net/base/net_errors.h"';
+    expect(
+      held(
+        "",
+        `${head}${at(20, 0, "/*")}${at(2, 0, include)}${at(25, 1, "*/")}`,
+      ).length,
+    ).toBe(1);
+    expect(
+      patchCodeFindings([
+        { after: `${head}${at(20, 0, "/*")}`, path: `${series}/0300-a.patch` },
+        {
+          after: `${head}${at(2, 0, include)}${at(25, 2, "*/")}`,
+          path: `${series}/0301-b.patch`,
+        },
+      ]).length,
+    ).toBe(1);
+  });
 });
 
 describe("mailedPatch", () => {
