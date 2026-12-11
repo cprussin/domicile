@@ -83,7 +83,7 @@ jobs:
       DOMICILE_COMPILE_SLOT_WAIT: 36000
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Public repository: nothing on crux needs git's credentials.
           persist-credentials: false
@@ -244,7 +244,7 @@ jobs:
       # Handed to the publish job below, which publishes it from GitHub's
       # machines.
       - name: Hand the release to the publish job
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engine-release
           path: |
@@ -301,10 +301,10 @@ jobs:
     environment: publish
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: The release the release job built
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: engine-release
           path: ${{ runner.temp }}/stage
@@ -321,7 +321,7 @@ jobs:
 
       # `update-engine-release.sh` hashes the published tarball with nix.
       - if: ${{ github.ref == 'refs/heads/main' }}
-        uses: cachix/install-nix-action@v31
+        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
 
       # Only from main: a tag's release is pinned by hand, and a dispatch on a
       # branch is not what main runs.
