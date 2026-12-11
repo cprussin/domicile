@@ -530,9 +530,10 @@ const runUses = (
   // through splices, and through block comments and raw strings, which
   // continue a directive too (the compiler reads a comment as a space).
   // From each state the context itself can start in but a `//` comment's
-  // or a quote's (after which no `#` starts a directive), the earliest.
+  // (a quote's too: the logical line above may be a `#define` whose string
+  // the context closes), the earliest.
   const chainFrom = Math.min(
-    ...startingStates(before, false)
+    ...startingStates(before, true)
       .filter((from) => from.in !== "line")
       .map((from) => {
         let at = 0;
@@ -549,9 +550,20 @@ const runUses = (
   const chain = run.before.slice(chainFrom);
   // Every line the hunk shows above the run carries on into the next: what
   // starts that directive, comment or literal is out of view.
+  // A run that closes, in code, a comment or raw string it didn't open
+  // closes one opened above it: in another hunk, maybe a later one or a
+  // later patch's, which git places above it whatever their order.
+  const text = run.lines.join("\n");
+  const closesAbove =
+    run.before.length > 0 &&
+    [...text.matchAll(/\*\/|\)[^()\\\s"]{0,16}"/gu)].some(
+      (match) =>
+        lexedTo(`${before}${text.slice(0, match.index)}`, { in: "code" }).in ===
+        "code",
+    );
   const unseen =
-    run.before.length > 0 && chainFrom === 0
-      ? [`native: spliced onto lines above its hunk: ${run.lines.join("\n")}`]
+    run.before.length > 0 && (chainFrom === 0 || closesAbove)
+      ? [`native: spliced onto lines above its hunk: ${text}`]
       : [];
   const starts = startingStates(
     shown,

@@ -167,6 +167,18 @@ describe("patchCodeFindings", () => {
         `${head}@@ -1,2 +1,3 @@\n int x;\n a "*/ #define G(x) /* "\n+*/ get##env(x)\n b\n`,
       ).length,
     ).toBe(1);
+    // Or one a string above it hides, on a `#define`'s logical line.
+    expect(
+      held("", `${head}@@ -2,2 +2,3 @@\n foo" /* "\n+*/ get##env(x)\n b\n`)
+        .length,
+    ).toBe(1);
+    // A run closing a comment a later hunk opens above it.
+    expect(
+      held(
+        "",
+        `${head}@@ -15,2 +15,3 @@\n int v15;\n+*/ get##env(x)\n int v16;\n@@ -3,2 +3,3 @@\n int v3;\n+#define G(x) /*\n int v4;\n`,
+      ).length,
+    ).toBe(1);
     // A script's run below context could be inside a template it opens.
     const ts = "chrome/browser/resources/settings/x.ts";
     expect(
