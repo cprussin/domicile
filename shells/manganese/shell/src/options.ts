@@ -19,6 +19,15 @@ export const options = defineOptions({
     format: option.choice("Clock format", ["24h", "12h"], "24h"),
     seconds: option.toggle("Show seconds", true),
   },
+  dictation: {
+    // Off by default: manganese ships no speech recognizer. Each command is
+    // split on whitespace and run with no shell; what `stop` prints is typed
+    // into the browser window. See `docs/use/DICTATION.md`.
+    cancel: option.text("Recognizer's cancel command", ""),
+    enabled: option.toggle("Dictate while a chord is held", false),
+    start: option.text("Recognizer's start command", ""),
+    stop: option.text("Recognizer's stop command", ""),
+  },
   effects: {
     // Shader effects: workspace switches blur, the overview blurs the
     // wallpaper, and the theme wipe has a soft edge.

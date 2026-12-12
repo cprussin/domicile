@@ -78,6 +78,7 @@ Manganese-only commands:
 | `layer up` / `layer down` | Step from the scratchpad to the desk to the overview: up runs `scratchpad hide` while a scratchpad window is out, else `overview show`; down runs `overview hide` while the overview is open, else `scratchpad bring`. Both run while the overview is open. |
 | `clipboard` | Toggle the clipboard history. |
 | `screenshot` | Take a screenshot, as Print does. |
+| `dictation start` / `dictation stop` | Start dictating into the browser window with the keyboard, and stop and type what was said. Bound to a held chord's press and release; does nothing until `dictation.enabled` is on. Unbound by default. See [Dictation](../../../../docs/use/DICTATION.md). |
 | `search-clipboard` | Open the newest copy in a browser window: as a site if it is a URL, else as a search. The window is private when the active one is. Reads the first 480 characters. |
 | `resize grow left/right/up/down` | Grow the window that way: a tiled window by 1/50 of its container, a floating one by 10 px. Unbound by default. |
 | `volume up/down/mute` | Step the default output's volume, or toggle its mute. |
