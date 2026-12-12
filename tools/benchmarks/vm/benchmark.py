@@ -164,7 +164,9 @@ def read_now(target, expression):
 def read_time(target, expression):
     """[its time origin, `expression`'s milliseconds after it] on a page,
     read again while the page navigates as it's read."""
-    for _ in range(5):
+    for attempt in range(5):
+        if attempt > 0:
+            REREAD.append(masked(target["url"])[:112])
         read = read_now(target, f"(async () => [performance.timeOrigin, await ({expression})])()")
         if read is not None:
             STEP_END.update(
@@ -175,7 +177,7 @@ def read_time(target, expression):
             )
             return read
         machine.sleep(dt.timedelta(seconds=1))
-    raise RuntimeError(f"{masked(target['url'])[:112]} kept navigating")
+    raise RuntimeError(f"{masked(target['url'])[:112]} kept navigating, or closed")
 
 
 def on_pages(targets, expression):
@@ -188,14 +190,20 @@ def on_pages(targets, expression):
     read again on that document, and checked again at the new deadline;
     one that began later is a navigation the rule doesn't catch, and its
     first time stands. A navigation that began in time but hadn't committed
-    by the check, or gave way to a later one before it, may go uncaught;
-    one whose document gave way before it could be read fails the run."""
+    by the check, or gave way to a later one before it, may go uncaught; a
+    re-read that finds a document that began after the deadline fails the
+    run. A navigation while a time is read (`read_time`'s retries, listed
+    in REREAD too) or before the first read is timed on its new document,
+    whatever the deadline."""
     reads = [read_time(target, expression) for target in targets]
+    # Each page is checked once per read: after the first pass only the
+    # pages just read again, so one page's re-read never re-checks another.
+    pending = list(range(len(targets)))
     for _ in range(5):
         ends = [(origin + value) / 1000 for origin, value in reads]
         deadlines = [end + SETTLED_SECONDS for end in ends]
         moved = []
-        for i in sorted(range(len(targets)), key=lambda i: deadlines[i]):
+        for i in sorted(pending, key=lambda i: deadlines[i]):
             wait = deadlines[i] - float(machine.succeed("date +%s.%N"))
             if wait > 0:
                 machine.sleep(dt.timedelta(seconds=wait))
@@ -206,7 +214,7 @@ def on_pages(targets, expression):
                     break
                 machine.sleep(dt.timedelta(seconds=1))
             if origin is None:
-                raise RuntimeError(f"{masked(targets[i]['url'])[:112]} kept navigating")
+                raise RuntimeError(f"{masked(targets[i]['url'])[:112]} kept navigating, or closed")
             if origin != reads[i][0] and origin / 1000 < deadlines[i]:
                 moved.append(i)
         if not moved:
@@ -220,6 +228,7 @@ def on_pages(targets, expression):
             if read[0] / 1000 >= deadlines[i]:
                 raise RuntimeError(f"{url}'s new page gave way to a later one before it could be read")
             reads[i] = read
+        pending = moved
     raise RuntimeError("a page kept navigating after its time was read")
 
 
@@ -574,7 +583,7 @@ def start_browser():
         raise RuntimeError(f"{masked(shown['url'])[:112]} navigated again before its first paint was read")
     painted = None if paint is None else origin + paint
     if painted is None:
-        raise RuntimeError(f"{shown['url']} has not drawn")
+        raise RuntimeError(f"{masked(shown['url'])[:112]} has not drawn")
     MEASURED["browserFirstPaintSeconds"] = round(painted / 1000 - started, 2)
     RAW["browserLaunch"] = {"started": started, "loadEnded": ends, "firstPaint": painted / 1000}
 

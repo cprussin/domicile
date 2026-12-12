@@ -160,15 +160,17 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   workbench laid out and restored). Each of those times is read off its
   page, then each page's document is checked at that page's own deadline,
   its time read plus 5 seconds (by the VM's clock, which the pages'
-  share; as soon after as the harness gets to it), so the order the
-  harness reads pages in and the other pages don't move it. A page whose
+  share; as soon after as the harness gets to it), each page once per
+  read, so the other pages don't move it. A page whose
   current document began (its time origin) before its deadline (a
   script's redirect after its load) is read again on that document and
   checked again; one that began later is a navigation the rule doesn't
   catch, and its first time stands. A navigation that began in time but
   hadn't committed by the check, or gave way to a later one before it,
-  may go uncaught; one whose new document gave way before it could be
-  read fails the run. Hacker News's first paint is read after that check,
+  may go uncaught; a re-read that finds a document that began after the
+  deadline fails the run. A page that navigates while its time is being
+  read, or between its load and the first read, is timed on its new
+  document whatever the deadline (one caught mid-read is listed too). Hacker News's first paint is read after that check,
   and the run fails if that page is no longer on the document that held.
   The summary lists every page read again ("Read again"). Each launch
   step ends at the last time read off its pages, so the wait for the
