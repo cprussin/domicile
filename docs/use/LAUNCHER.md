@@ -1,7 +1,7 @@
 # The launcher
 
 Press Meta+Space (or Meta+D, Meta+T, or the button at the left of the bar) and type.
-The launcher finds apps, files, websites and searches. Enter opens the
+The launcher finds apps, open windows, files, websites and searches. Enter opens the
 highlighted row; a preview of it shows beside the list.
 
 ![The launcher](../media/tour-launcher.png)
@@ -15,16 +15,18 @@ In this order:
    Type `!` to see every tag and what it does; Enter or Tab fills one in.
 2. **A web address**, if you typed one.
 3. **Apps and bookmarks**, by name.
-4. **A path**, if you typed one.
-5. **Files** in your home folder.
-6. **A web search** for what you typed. Always there.
+4. **Open windows**, by title or a page's site. Enter switches to the
+   window, on whatever workspace it is.
+5. **A path**, if you typed one.
+6. **Files** in your home folder.
+7. **A web search** for what you typed. Always there.
 
 Sites and searches preview signed in with your default profile. Each has a
 row beside it for every other profile, in your profiles' order, such as
 Private, which previews privately. `!p` (or `!private`) shows
 only private rows. A profile's tag, `!` and its id, such as `!work`, shows
 only sites and searches in that profile, previewed signed in as it is. See
-[Profiles](BROWSER.md#profiles). `!g` shows only the Google search, so Enter searches. See [Private windows](BROWSER.md#private-windows).
+[Profiles](BROWSER.md#profiles). `!g` shows only the Google search, so Enter searches. `!t` shows only your open browser pages that match the other words, or all of them on its own; `!p !t` shows only your private ones. See [Private windows](BROWSER.md#private-windows).
 
 ## Files
 

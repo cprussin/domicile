@@ -37,6 +37,7 @@ import type { Bookmark, DesktopEntry } from "./found-apps";
 import { Launcher } from "./Launcher";
 import { Launch } from "./launch";
 import { learnedIcons, learnIcon } from "./learned-icons";
+import type { OpenWindow } from "./open-window";
 import { WikipediaLogoIcon } from "./WikipediaLogoIcon";
 
 const FILES = ["Notes/2026/april.org", "Notes/today.org", "src/", "todo.txt"];
@@ -211,6 +212,7 @@ const launcher = (
   glances: ReadonlyMap<string, AppGlance> = new Map(),
   settle: After = AT_ONCE,
   profiles: readonly BrowserProfile[] = [],
+  windows: readonly OpenWindow[] = [],
 ) => {
   previewed.length = 0;
   const launched: Launch[] = [];
@@ -235,6 +237,7 @@ const launcher = (
       search={searching(files, indexing)}
       searchApps={searchingApps(apps, bookmarks)}
       settle={settle}
+      windows={windows}
     />,
     { wrapper: OnOneScreen },
   );
@@ -712,6 +715,36 @@ describe("Launcher", () => {
     expect(panel.launched).toStrictEqual([
       Launch.Browsed("https://mail.example.com", false),
     ]);
+  });
+
+  it("switches to the open window chosen", async () => {
+    using panel = launcher(
+      [],
+      false,
+      [],
+      [],
+      false,
+      new Map(),
+      AT_ONCE,
+      [],
+      [
+        {
+          icon: undefined,
+          id: "browser:7",
+          isPage: true,
+          isPrivate: false,
+          site: "news.example.com",
+          title: "Front page",
+          workspace: "2",
+        },
+      ],
+    );
+
+    await panel.user.type(panel.box(), "front");
+    await panel.rows();
+    await panel.user.keyboard("{Enter}");
+
+    expect(panel.launched).toStrictEqual([Launch.Switched("browser:7")]);
   });
 
   it("offers a tagged search on its engine above the rows the line gets", async () => {

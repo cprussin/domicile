@@ -504,6 +504,7 @@ export enum WindowActionKind {
   KeyPressed,
   LauncherDismissed,
   LauncherToggled,
+  LauncherWindowPicked,
   LayerLowered,
   LayerRaised,
   LayoutSet,
@@ -947,6 +948,16 @@ export const WindowAction = {
    * `mod+space`, which opens and closes the launcher.
    */
   LauncherToggled: () => ({ kind: WindowActionKind.LauncherToggled as const }),
+
+  /**
+   * A window picked in the launcher, which goes to it as a press in the
+   * overview does. The user chose it, so unlike `FocusRequested` it also goes
+   * to a window an agent's seat holds.
+   */
+  LauncherWindowPicked: (id: string) => ({
+    id,
+    kind: WindowActionKind.LauncherWindowPicked as const,
+  }),
 
   /** `layer down`: close the overview, or else bring the scratchpad. */
   LayerLowered: () => ({ kind: WindowActionKind.LayerLowered as const }),
@@ -1846,6 +1857,7 @@ const reduceAction = (
         overviewOpen: !state.overviewOpen,
       };
     }
+    case WindowActionKind.LauncherWindowPicked:
     case WindowActionKind.OverviewWindowPicked: {
       // Counted as a press, so the pointer moves to the window.
       return {

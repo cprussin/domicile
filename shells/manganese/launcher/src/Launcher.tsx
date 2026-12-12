@@ -67,6 +67,7 @@ import type { Launch } from "./launch";
 import type { LearnedIcons } from "./learned-icons";
 import { learnedIcons, learnIcon } from "./learned-icons";
 import { homeUrl, MediaKind, mediaOf } from "./media";
+import type { OpenWindow } from "./open-window";
 import { TextPreview } from "./TextPreview";
 import type { Found } from "./useFound";
 import { useFound } from "./useFound";
@@ -96,6 +97,9 @@ const EMPTY_ICON_SIZE = 64;
 
 /** No app has a glance. */
 const NO_GLANCES: ReadonlyMap<string, AppGlance> = new Map();
+
+/** No window is open. */
+const NO_WINDOWS: readonly OpenWindow[] = [];
 
 /** Glyph size in the box and the indexing notice. */
 const ICON_SIZE = 16;
@@ -141,6 +145,8 @@ type Props = {
   screen: string;
   /** Waits for the highlight to rest on a row before previewing it. */
   settle?: After;
+  /** The open windows, which rows switch to. */
+  windows?: readonly OpenWindow[];
 };
 
 /** Search home for files matching a query. */
@@ -180,6 +186,7 @@ export const Launcher = memo(
     search,
     searchApps,
     settle = PREVIEW_SETTLE,
+    windows = NO_WINDOWS,
   }: Props) => (
     <ModalDialog
       // Keyboard-driven, so no close button; Escape closes it.
@@ -223,6 +230,7 @@ export const Launcher = memo(
         search={search}
         searchApps={searchApps}
         settle={settle}
+        windows={windows}
       />
     </ModalDialog>
   ),
@@ -239,6 +247,7 @@ type QueryProps = {
   search: Search;
   searchApps: SearchApps;
   settle: After;
+  windows: readonly OpenWindow[];
 };
 
 /**
@@ -258,6 +267,7 @@ const Query = ({
   search,
   searchApps,
   settle,
+  windows,
 }: QueryProps) => {
   const listId = useId();
   const [query, setQuery] = useState(fromPrivate ? `${PRIVATE_TAG} ` : "");
@@ -270,8 +280,15 @@ const Query = ({
   // Memoized, so a render that changes no input keeps the rows.
   const choices = useMemo(
     () =>
-      choicesFor(query, found.files, offered.apps, offered.bookmarks, profiles),
-    [found.files, offered.apps, offered.bookmarks, profiles, query],
+      choicesFor(
+        query,
+        found.files,
+        offered.apps,
+        offered.bookmarks,
+        profiles,
+        windows,
+      ),
+    [found.files, offered.apps, offered.bookmarks, profiles, query, windows],
   );
   const highlighted = highlightIn(choices.length, stepped);
   const chosen = highlighted === undefined ? undefined : choices[highlighted];
@@ -526,6 +543,9 @@ const ChoiceRow = ({
         />
       );
     }
+    case ChoiceKind.Window: {
+      return <WindowChoice query={query} window={choice.window} />;
+    }
     case ChoiceKind.Site: {
       return (
         <>
@@ -657,6 +677,29 @@ const FileChoice = ({
           {nothingOpens(row.name)}
         </span>
       )}
+    </span>
+  </>
+);
+
+/** An open window's row: its title over its site and workspace. */
+const WindowChoice = ({
+  query,
+  window,
+}: {
+  query: string;
+  window: OpenWindow;
+}) => (
+  <>
+    <AppTile icon={window.icon} />
+    <span className={rowTextStyles}>
+      <span className={rowNameStyles}>
+        <span className={rowVerbStyles}>Switch to</span>{" "}
+        <Marked query={query} text={window.title} />
+      </span>
+      <span className={rowDirectoryStyles}>
+        {window.site === undefined ? "" : `${window.site} · `}
+        {`Workspace ${window.workspace}`}
+      </span>
     </span>
   </>
 );
@@ -898,6 +941,16 @@ const ChoicePreview = ({
           profile={choice.profile?.id}
           src={choice.url}
           title={choice.url}
+        />
+      );
+    }
+    case ChoiceKind.Window: {
+      return (
+        <Placeholder
+          icon={AppWindowIcon}
+          note={`On workspace ${choice.window.workspace}. Press Enter to switch to it.`}
+          picture={choice.window.icon}
+          title={choice.window.title}
         />
       );
     }
@@ -1151,6 +1204,9 @@ const keyOf = (choice: Choice): string => {
     case ChoiceKind.TaggedSite: {
       return `tagged-site:${whereOf(choice)}:${choice.url}`;
     }
+    case ChoiceKind.Window: {
+      return `window:${choice.window.id}`;
+    }
   }
 };
 
@@ -1343,7 +1399,7 @@ const viewStyles = css({
   inlineSize: "100%",
 });
 
-// Directory over name, each truncating independently.
+// Two lines, such as a directory over a name, each truncating independently.
 const rowTextStyles = css({
   display: "flex",
   flex: "1 1 auto",
@@ -1358,12 +1414,12 @@ const rowNameStyles = css({
   whiteSpace: "nowrap",
 });
 
-// The action word on site and search rows, muted.
+// The action word on site, search and window rows, muted.
 const rowVerbStyles = css({
   color: "muted",
 });
 
-// Smaller and muted, since it only disambiguates same-named files.
+// Smaller and muted, since it only tells apart rows with the same name.
 const rowDirectoryStyles = css({
   color: "muted",
   fontSize: "xs",

@@ -7,10 +7,11 @@
 // 3. The tagged search, if the query has a tag.
 // 4. A site, if the query is a URL. A full URL is almost always meant as one.
 // 5. Matching applications and bookmarks, as one list.
-// 6. A path, if the query is spelled like one.
-// 7. Matching files. Applications rank above files because they are asked
+// 6. Open windows whose title or site holds every word, title matches first.
+// 7. A path, if the query is spelled like one.
+// 8. Matching files. Applications rank above files because they are asked
 //    for more often.
-// 8. A Google search for the query, always, as the fallback.
+// 9. A Google search for the query, always, as the fallback.
 //
 // The site and the search each have a row beside them for every profile but
 // the default one, in the desk's order, such as one in Private. Until the desk
@@ -20,7 +21,9 @@
 // once the desk lists it. Another profile's tag, such as
 // `!work`, offers only the web rows, all in that profile, and wins over `!p`.
 // `!g` offers only its Google search, so Enter searches without a look at the
-// matches.
+// matches. `!t` offers only the open browser pages, as row 6 matches them, or
+// all of them for no words. With `!p`, or a private profile's tag, it offers
+// only the private ones. `!t` wins over the other tags.
 //
 // `typedAddress` decides site vs. search, so this box and a browser window's
 // address bar agree.
@@ -44,6 +47,7 @@ import type { BrowserProfile } from "@domicile-desktop/sdk/desktop/browser";
 import { fileRow } from "./file-row";
 import type { Bookmark, DesktopEntry } from "./found-apps";
 import { Launch } from "./launch";
+import type { OpenWindow } from "./open-window";
 
 /** The kind of a launcher row. */
 export enum ChoiceKind {
@@ -56,6 +60,7 @@ export enum ChoiceKind {
   Tag,
   TaggedSearch,
   TaggedSite,
+  Window,
 }
 
 export const Choice = {
@@ -140,6 +145,11 @@ export const Choice = {
     profile,
     ...site,
   }),
+  /** An open window, which Enter switches to. */
+  Window: (window: OpenWindow) => ({
+    kind: ChoiceKind.Window as const,
+    window,
+  }),
 };
 
 export type Choice = ReturnType<(typeof Choice)[keyof typeof Choice]>;
@@ -152,6 +162,9 @@ export type Launchable = Exclude<
 
 /** The tag that makes every row private. */
 export const PRIVATE_TAG = "!p";
+
+/** The tag that offers only the open browser pages. */
+export const PAGES_TAG = "!t";
 
 /**
  * The rows for `query`, given what the host found for it.
@@ -166,12 +179,15 @@ export const choicesFor = (
   apps: readonly DesktopEntry[],
   bookmarks: readonly Bookmark[],
   profiles: readonly BrowserProfile[],
+  windows: readonly OpenWindow[],
 ): Choice[] => {
   const tags = profileTagsOf(profiles);
   const privateProfile = profiles.find((each) => each.isDefaultPrivate);
   const words = query.split(/\s+/).filter((word) => word !== "");
   const typed = words
-    .filter((word) => word !== PRIVATE_TAG && !tags.has(word))
+    .filter(
+      (word) => word !== PRIVATE_TAG && word !== PAGES_TAG && !tags.has(word),
+    )
     .join(" ");
   const isPrivateTagged = words.some((word) => isPrivateTag(word, tags));
   const profile =
@@ -180,22 +196,34 @@ export const choicesFor = (
     ) ?? (isPrivateTagged ? privateProfile : undefined);
   const isPrivate = profile?.isPrivate ?? isPrivateTagged;
   const isWebOnly = isPrivateTagged || profile !== undefined;
-  const tagged = taggedChoicesFor(
-    isWebOnly ? typed : query,
-    isPrivate,
-    profile,
-  );
-  return [
-    ...tagsFor(query, tags, privateProfile),
-    ...(taggedSearch(query)?.engine === Engine.Google
-      ? tagged
-      : [
-          ...tagged,
-          ...(isWebOnly
-            ? webChoicesFor(typed, isPrivate, profile)
-            : plainChoicesFor(query, found, apps, bookmarks, profiles)),
-        ]),
-  ];
+  const tagRows = tagsFor(query, tags, privateProfile);
+  if (words.includes(PAGES_TAG)) {
+    return [...tagRows, ...pagesFor(typed, isPrivate, windows)];
+  } else {
+    const tagged = taggedChoicesFor(
+      isWebOnly ? typed : query,
+      isPrivate,
+      profile,
+    );
+    return [
+      ...tagRows,
+      ...(taggedSearch(query)?.engine === Engine.Google
+        ? tagged
+        : [
+            ...tagged,
+            ...(isWebOnly
+              ? webChoicesFor(typed, isPrivate, profile)
+              : plainChoicesFor(
+                  query,
+                  found,
+                  apps,
+                  bookmarks,
+                  profiles,
+                  windows,
+                )),
+          ]),
+    ];
+  }
 };
 
 /**
@@ -235,6 +263,9 @@ export const launchOf = (choice: Launchable): Launch => {
     case ChoiceKind.TaggedSearch:
     case ChoiceKind.TaggedSite: {
       return Launch.Browsed(choice.url, choice.isPrivate, choice.profile?.id);
+    }
+    case ChoiceKind.Window: {
+      return Launch.Switched(choice.window.id);
     }
   }
 };
@@ -321,6 +352,7 @@ const plainChoicesFor = (
   apps: readonly DesktopEntry[],
   bookmarks: readonly Bookmark[],
   profiles: readonly BrowserProfile[],
+  windows: readonly OpenWindow[],
 ): Choice[] => {
   const typed = query.trim();
   const others = otherProfilesOf(profiles);
@@ -342,6 +374,7 @@ const plainChoicesFor = (
             ]
           : []),
         ...applications,
+        ...windowsFor(typed, windows),
         ...typedPath(typed, found),
         ...files,
         Choice.Search(typed, googleUrl(typed), false),
@@ -349,6 +382,52 @@ const plainChoicesFor = (
           Choice.Search(typed, googleUrl(typed), isPrivate, profile),
         ),
       ];
+};
+
+/**
+ * The open windows that hold every word of `typed`, as rows: those whose
+ * title holds them all first, then those that need their site, each group in
+ * the order given. As Chrome's tab search does, the title counts more than
+ * the site.
+ */
+const windowsFor = (
+  typed: string,
+  windows: readonly OpenWindow[],
+): Choice[] => {
+  const words = typed.toLowerCase().split(/\s+/);
+  const byTitle = windows.filter((window) => holdsEvery(window.title, words));
+  const bySite = windows.filter(
+    (window) =>
+      !byTitle.includes(window) &&
+      holdsEvery(`${window.title} ${window.site ?? ""}`, words),
+  );
+  return [...byTitle, ...bySite].map((window) => Choice.Window(window));
+};
+
+/**
+ * The open browser pages that hold every word of `typed` but its site tags,
+ * as `windowsFor` ranks them, or every page when no word is left. Only the
+ * private ones if `isPrivate`.
+ */
+const pagesFor = (
+  typed: string,
+  isPrivate: boolean,
+  windows: readonly OpenWindow[],
+): Choice[] =>
+  windowsFor(
+    typed
+      .split(" ")
+      .filter((word) => !Object.hasOwn(TAGS, word))
+      .join(" "),
+    windows.filter(
+      (window) => window.isPage && (window.isPrivate || !isPrivate),
+    ),
+  );
+
+/** Whether `text` holds each of `words`, which are lowercase, in any case. */
+const holdsEvery = (text: string, words: readonly string[]): boolean => {
+  const lowered = text.toLowerCase();
+  return words.every((word) => lowered.includes(word));
 };
 
 /**

@@ -56,6 +56,8 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - Screen recordings of a monitor up to 5K are recorded at its own size when your graphics card encodes video, so small text stays sharp. Recordings encoded on the processor stay at most 4K.
 - Type a profile's tag in the launcher, `!` and its id such as `!work`, to open a site or search in that profile, with a preview signed in as it is. `!private` is the same as `!p`, and private rows show the Private profile's chip. [The launcher](LAUNCHER.md)
 - A site or search in the launcher has a row for each of your profiles, not just Private, each with its chip. [The launcher](LAUNCHER.md)
+- Type part of a window's title, or a page's site, in the launcher to switch to that window, on whatever workspace it is. [The launcher](LAUNCHER.md)
+- Add `!t` in the launcher to list only your open browser pages, all of them on its own, and `!p !t` for only your private ones. [The launcher](LAUNCHER.md)
 - Screenshots and screen casts of a browser window on another workspace work, as they already did for a tab behind another, and so do an agent's screenshots of a window you can't see.
 - Closing a window or a tab is a short, quiet fade, and closing one tab of a group looks the same as closing the whole group.
 - Closing tabs one after another, including a tab that holds a group of windows, keeps the rest the same width until the pointer leaves the tab strip, so the next tab's close button comes under the pointer, as in Chrome.
