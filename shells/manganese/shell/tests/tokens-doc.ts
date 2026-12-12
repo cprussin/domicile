@@ -37,6 +37,12 @@ const NOTES: Readonly<Record<string, string>> = {
 /** A spacing or size step: `spacing.0.25`, `sizes.-1`. */
 const STEP = /^(?:spacing|sizes)\.-?\d+(?:\.\d+)?$/u;
 
+/**
+ * A negated spacing or size token: `spacing.-1`, `spacing.-tabGap`. It shares
+ * the custom property of the token it negates.
+ */
+const NEGATIVE = /^(?:spacing|sizes)\.-/u;
+
 /** A palette's step: `colors.amber.500`. */
 const PALETTE_STEP = /^colors\.(?<palette>\w+)\.\d+$/u;
 
@@ -92,6 +98,7 @@ const conditionValues = (
   const layer = css.slice(css.indexOf("@layer tokens {"));
   const pathOf = new Map(
     paths
+      .filter((path) => !NEGATIVE.test(path))
       .toReversed()
       .map((path) => [propertyOf(path), path] as const)
       .filter(
@@ -148,7 +155,8 @@ const categorySection = (
     (path) => PALETTE_STEP.exec(path)?.groups?.palette ?? "",
   );
   const listed = paths.filter(
-    (path) => !STEP.test(path) && !PALETTE_STEP.test(path),
+    (path) =>
+      !STEP.test(path) && !PALETTE_STEP.test(path) && !NEGATIVE.test(path),
   );
   const columns = CONDITIONS.map(({ name }) => name).filter((name) =>
     listed.some((path) => values.get(path)?.[name] !== undefined),
@@ -189,7 +197,7 @@ const stepLines = (category: string, steps: readonly string[]): string[] => {
     ...(negative.length === 0
       ? []
       : [
-          `- \`${category}.-0.25\` to \`${category}.-1000\` negate the step of the same number, and share its custom property: override the positive step.`,
+          `- \`${category}.-0.25\` to \`${category}.-1000\`, and \`${category}.-\` before any other name, negate the token of the same name, and share its custom property: override the positive token.`,
         ]),
   ];
 };

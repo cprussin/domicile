@@ -27,7 +27,7 @@ Browser windows now block ads and the trackers that follow you from site to site
 
 ### Your own colors
 
-Set the desktop's colors, corners and spacing with the `theme` option, such as a black desk with white text: `{ "shell_options": { "theme": { "colors": { "background": "#000000", "foreground": "#ffffff" } } } }`. Changes show as soon as you save.
+Set the desktop's colors, corners and spacing with the `theme` option, such as a black desk with white text: `{ "shell_options": { "theme": { "colors": { "background": "#000000", "foreground": "#ffffff" } } } }`. Changes show as soon as you save. The window chrome follows it too: the focused window's glow, the tabs' hover, edges and wells, the drop box, the overview's rings and an agent's paused pointer each have a token of their own. Selected windows and a window dragged in the overview now share one accent wash.
 
 [Your own colors](APPEARANCE.md#your-own-colors)
 
@@ -51,6 +51,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 
 ### Also new
 
+- Choose the buttons on tabs and tab rails in your config: `tab` and `tabRail` replace the float, maximize, close and **+** buttons with your own, and `NewTabButton`'s `run` makes **+**, or a button beside it, run a `domicile` command, such as opening a start page or a terminal, instead of opening the launcher. [Windows](WINDOWS.md#change-a-tabs-buttons)
 - Meta+Shift+T brings back the window you closed last, where it was: a browser window with its history and profile, an app's window by starting the app again. Meta+T opens the launcher. [Browsing](BROWSER.md#open-a-site) · [Keys](KEYS.md)
 - `domicile trace --category <c>` records another trace category beside the usual ones, such as `disabled-by-default-devtools.timeline.invalidationTracking` for what made styles recalculate. [The CLI](../CLI.md)
 - Screen recordings of a monitor up to 5K are recorded at its own size when your graphics card encodes video, so small text stays sharp. Recordings encoded on the processor stay at most 4K.
@@ -72,6 +73,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - Ctrl+L and Alt+D put the keyboard in a browser window's address field with its text selected, as in Chrome, and Escape gives it back to the page. [Keys](KEYS.md#in-a-browser-window)
 - `domicile open domicile://settings/privacy` opens Settings on its Privacy page, and `domicile open domicile://history` opens History. [The CLI](../CLI.md)
 - The bar, launcher, lock screen, notifications, clipboard history, page dialogs and browser draw every color from the desktop's theme colors, so a theme can change them. A few shades shift slightly: some hover and selected fills, the launcher's list and preview backgrounds, and the lock screen's glass pane, which is lighter in the light theme.
+- Electron apps start faster: the browser reads their pages' files itself, so VSCodium's window draws about a quarter of a second sooner.
 
 ### Fixes
 
@@ -105,6 +107,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - Claude's find bar searches, closes with its X, and shows without a black box around it, and zooming Claude from its menu or with Ctrl+Plus and Ctrl+Minus works.
 - A bar panel easing to a new height, such as when notifications arrive or are cleared, no longer fills the desktop's log with errors.
 - Electron apps that start as you log in, such as Slack and Element, find their saved data even before the desktop has finished loading.
+- Electron apps that start as you log in open their window even when the desktop is slow to come up. Before, an app that started before the desktop had loaded could quit without showing anything.
 - Claude desktop 18.19841.1 and later open again. Before, their window never appeared.
 - The desktop's log no longer shows an error each time the network drops or changes, a site probes for a video-call server that doesn't exist, or a touchpad reports a glitch it already ignored.
 - A headset's play button, such as squeezing an AirPod, now plays and pauses, as the keyboard's play/pause key does.

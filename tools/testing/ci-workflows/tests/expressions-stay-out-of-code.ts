@@ -17,8 +17,9 @@
  *
  * And a plain `runs-on` that may take a self-hosted runner other than the
  * sandbox (`crux-pr`) only in a workflow that runs on nothing but main's
- * pushes, tags, schedules and dispatches: on any other event it could run that
- * event's code as the person.
+ * pushes, schedules and dispatches: on any other event (a pushed tag, which
+ * can name any commit, among them) it could run that event's code as the
+ * person.
  *
  * Never in a key. Pass values to scripts through `env:`. Prints one
  * `workflow path` line each; none is a pass.
@@ -41,7 +42,7 @@ const hasExpression = (value: string): boolean => value.includes("${{");
 // scripts read, never one a shell, a tool, the loader or the runner reads.
 // Add a name here only after checking that nothing but our scripts reads it.
 const DATA_ENV = new Set(
-  `API APP_TOKEN AUR_SSH_KEY BASE BENCH_SLACK_COOKIE BENCH_SLACK_WORKSPACE BRANCH
+  `API APP_TOKEN AUR_SSH_KEY BASE BENCH_HOST BENCH_SLACK_COOKIE BENCH_SLACK_WORKSPACE BRANCH
   CARD_OWNER CHECK CHROMIUM CRUX_SANDBOX COMMIT COMMITS DEFAULT_BRANCH DESCRIPTION DESKTOP
   DESKTOPS
   DOCS_MEDIA_R2_BUCKET DOMICILE_BUILDS_TOKEN DOMICILE_BUILD_SHA
@@ -54,7 +55,7 @@ const DATA_ENV = new Set(
   DOMICILE_TREE_STILL_WANTED DOMICILE_WRITEBACK_OUT DOMICILE_WRITEBACK_TOKEN
   FILTER FLY_API_TOKEN GH_TOKEN GITHUB_TOKEN HEAD HEAD_REF HEAD_SHA JOBS KEEP
   KEY LOCK_OWNER MAIN MEDIA NIX_CACHE_SIGNING_KEY NUMBER OWNER PR PULL_REQUESTS R2_ACCESS_KEY_ID
-  R2_ACCOUNT_ID R2_SECRET_ACCESS_KEY RAN RESULT RUN RUNS SAME_REPO SCENES SHA
+  R2_ACCOUNT_ID R2_SECRET_ACCESS_KEY RAN RESULT RUN RUNS SAME_REPO SCENES SHA SHA256 SNAPSHOT
   STAGE STATE STEP_ASIDE TARBALL TARGET TIMES UNDER_WAYLAND_RUNTIME_DIR VERDICT VERDICTS`.split(
     /\s+/,
   ),
@@ -73,6 +74,7 @@ const DATA_INPUTS = new Set([
   "actions/checkout token",
   "actions/create-github-app-token client-id",
   "actions/create-github-app-token private-key",
+  "actions/download-artifact artifact-ids",
   "actions/download-artifact github-token",
   "actions/download-artifact path",
   "actions/download-artifact run-id",
@@ -182,9 +184,9 @@ const RUNS_ON = new Set(
 const SANDBOX_LABEL = "crux-pr";
 const HOSTED = /^(?:ubuntu|windows|macos)-[0-9a-z.-]+$/u;
 
-// Whether a workflow's `on:` holds only events whose runs are main's own, or a
-// tag's: pushes to main or of tags, schedules and dispatches. A dispatch from
-// another branch is left to the trusted runners' job-started hook.
+// Whether a workflow's `on:` holds only events whose runs are main's own:
+// pushes to main, schedules and dispatches. A dispatch from another branch is
+// left to the trusted runners' job-started hook.
 const onlyMainEvents = (on: unknown): boolean => {
   const events = typeof on === "string" ? { [on]: null } : on;
   if (Array.isArray(events)) {
@@ -208,11 +210,10 @@ const onlyMainEvents = (on: unknown): boolean => {
       Array.isArray(branches) &&
       branches.length === 1 &&
       branches[0] === "main";
-    // A push with no `branches` or `tags` (only `paths`, or nothing) fires
-    // on every branch and tag.
+    // A push with no `branches` (only `paths`, or nothing) fires on every
+    // branch and tag, and one with `tags` on tags, which can name any commit.
     return (
-      keys.length > 0 &&
-      keys.every((key) => (key === "branches" ? mainOnly : key === "tags"))
+      keys.length > 0 && keys.every((key) => key === "branches" && mainOnly)
     );
   });
 };
