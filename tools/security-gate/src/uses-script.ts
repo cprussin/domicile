@@ -1637,6 +1637,37 @@ export const scriptUses = (
     }
   };
 
+  /**
+   * Whether a global timer `node`, at `place`, is handed on, so no reader
+   * sees what it is given (`setTimeout.bind(null, code)`, `const t =
+   * setTimeout`, `(0, setTimeout)(code)`, `[code].forEach(setTimeout)`):
+   * anything but called, called by `.call` or `.apply`, handed first to
+   * `Reflect.apply` (each read in `call`), asked its type or compared.
+   */
+  const timerHandedOn = (node: Node, place: Place): boolean => {
+    const { grand, key, parent } = place;
+    if (parent?.type === "CallExpression" && key === "callee") {
+      return false;
+    } else if (parent?.type === "MemberExpression" && key === "object") {
+      return !(
+        parent.computed !== true &&
+        (memberName(parent) === "call" || memberName(parent) === "apply") &&
+        grand?.type === "CallExpression" &&
+        unwrap(child(grand, "callee")) === parent
+      );
+    } else if (parent?.type === "CallExpression") {
+      const callee = pathOf(unwrap(child(parent, "callee"))) ?? [];
+      if (
+        globalNamed(callee) === "Reflect.apply" &&
+        global(callee[0] ?? "") &&
+        unwrap(children(parent, "arguments")[0]) === node
+      ) {
+        return false;
+      }
+    }
+    return !onlyTypeOf(place) && !onlyCompared(place);
+  };
+
   /** Whether `node`, at `place`, is only asked its type: `typeof process`. */
   const onlyTypeOf = ({ parent }: Place): boolean =>
     parent?.type === "UnaryExpression" && parent.operator === "typeof";
@@ -2455,9 +2486,10 @@ export const scriptUses = (
       }
       if (
         GLOBAL_OBJECTS.has(pathOf(first)?.join(".") ?? "") &&
-        EVALUATORS.has(key ?? "")
+        (EVALUATORS.has(key ?? "") || TIMERS.has(key ?? ""))
       ) {
-        // `Reflect.get(globalThis, "eval")`: `eval` itself.
+        // `Reflect.get(globalThis, "eval")`: `eval` itself, or a timer, which
+        // runs a string it is given as code.
         uses.push({ at: node.start, entry: source(node), key: "eval" });
       }
     } else if (/^import\.meta\.glob/u.test(named)) {
@@ -3311,6 +3343,15 @@ export const scriptUses = (
     if (file.counted.has(node)) {
       return;
     }
+    if (
+      TIMERS.has(name) &&
+      global(name) &&
+      !file.locals.has(node) &&
+      timerHandedOn(node, place)
+    ) {
+      // A browser timer runs a string it is given as code.
+      uses.push({ at: node.start, entry: listedAs(node, place), key: "eval" });
+    }
     if (prototypes.names.has(name)) {
       prototypeValue(node, place);
     }
@@ -3442,8 +3483,20 @@ export const scriptUses = (
         entry: source(place.parent ?? node),
         key: "globals",
       });
-      if (takenNames(place)?.some((taken) => EVALUATORS.has(taken))) {
-        // `const { eval: e } = globalThis`: `eval` itself.
+      const taken = takenNames(place);
+      if (
+        (taken === undefined &&
+          !listsNamesOnly(node, place) &&
+          !writtenOnto(node, place) &&
+          // Strictly compared, it is handed to nothing (`instanceof` hands it
+          // to the class's `Symbol.hasInstance`).
+          !onlyCompared(place)) ||
+        taken?.some((name) => EVALUATORS.has(name) || TIMERS.has(name))
+      ) {
+        // `const { eval: e } = globalThis`: `eval` itself, or a timer, which
+        // runs a string it is given as code. Handed on whole (`const w =
+        // window`, `{ ...window }`, a rest), it is any of them: a timer is an
+        // enumerable own property, so a copy carries it.
         uses.push({
           at: node.start,
           entry: source(place.parent ?? node),
@@ -5086,6 +5139,14 @@ export const scriptUses = (
       // `import.meta.valueOf()`, `Array[Symbol.species]`: the object itself,
       // under a name no rule follows.
       uses.push({ at: node.start, entry: source(node), key: "reflection" });
+    }
+    if (
+      TIMERS.has(property ?? "") &&
+      isGlobalObject(object) &&
+      timerHandedOn(node, place)
+    ) {
+      // `window.setTimeout.bind(window, code)`: see `reference`.
+      uses.push({ at: node.start, entry: listedAs(node, place), key: "eval" });
     }
     if (isWindowAdder(node) && adderValue(node, place)) {
       // `reg(window.addEventListener)`: as the global, handed on.
