@@ -582,13 +582,7 @@ class Sandbox {
   readonly #graph: Graph;
   readonly #host: Omit<
     Host,
-    | "asItIs"
-    | "builtin"
-    | "fromEngine"
-    | "ownFile"
-    | "reads"
-    | "rejected"
-    | "shared"
+    "asItIs" | "builtin" | "fromEngine" | "reads" | "rejected" | "shared"
   >;
   readonly #root: string;
   readonly #membrane: Membrane;
@@ -604,13 +598,7 @@ class Sandbox {
     root: string,
     host: Omit<
       Host,
-      | "asItIs"
-      | "builtin"
-      | "fromEngine"
-      | "ownFile"
-      | "reads"
-      | "rejected"
-      | "shared"
+      "asItIs" | "builtin" | "fromEngine" | "reads" | "rejected" | "shared"
     >,
     entryFile: Specifier,
     report: Reporter,
@@ -757,7 +745,6 @@ class Sandbox {
           graphPackage.dependency,
           key,
           graphPackage.dependency ? graphPackage.name : key,
-          graphModule.package,
           allowsOf(
             graphPackage,
             relative(join(this.#root, graphModule.package), file),
@@ -768,15 +755,14 @@ class Sandbox {
   }
 
   /**
-   * A compartment, by `key`, for code of `graphPackage` that `who` names in a
-   * report. Code it evaluates is named as `file`'s.
+   * A compartment, by `key`, for code that `who` names in a report. Code it
+   * evaluates is named as `file`'s.
    */
   #makePlace(
     file: Specifier,
     dependency: boolean,
     key: string,
     who: string,
-    graphPackage: string,
     allows: Allows,
   ): Place {
     const report = this.#report;
@@ -795,7 +781,6 @@ class Sandbox {
       asItIs: (value) => membrane.asItIs(value),
       builtin: (name) => this.#native(compartment, name),
       fromEngine: (value) => membrane.fromEngine(value),
-      ownFile: (path) => this.#moduleOf(path)?.package === graphPackage,
       reads: (fn, options) => {
         membrane.reads(fn, options);
         return fn;

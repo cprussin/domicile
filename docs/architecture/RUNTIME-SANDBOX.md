@@ -198,9 +198,8 @@ of what a policy names is checked against its grants:
   Each of these but the compartment's own evaluators runs code outside every
   check, so any code list's grant holds the whole process's authority.
 - `programs` `{}`: `child_process`'s, `cluster`'s and `worker_threads`'
-  members no other rule reads. A `Worker` is `eval` too unless it runs a
-  module of the caller's own package in the graph (resolved as `Worker`
-  resolves it, and passed on resolved) with only a file's options.
+  members no other rule reads. A `Worker` is `eval` too, whatever file it
+  starts: a worker runs outside the sandbox.
 
 `module`'s `createRequire` gives the compartment's own `require`, and the build
 follows what such a `require` loads by a written-out name, so a bundle's

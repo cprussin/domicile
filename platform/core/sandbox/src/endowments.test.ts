@@ -75,7 +75,6 @@ const hostWith = (globals: Record<string, unknown>) => ({
     {},
   fromEngine: (value: unknown) => value,
   globals,
-  ownFile: () => false,
   path: "/bin:/usr/bin",
   processRemovers: new Set<unknown>(),
   reads: <T>(fn: T) => fn,

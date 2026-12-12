@@ -3066,7 +3066,7 @@ setTimeout(() => console.log(JSON.stringify({ heard, listeners })), 50);
     expect(stderr).not.toContain("SES_UNCAUGHT_EXCEPTION");
   });
 
-  it("reports a Worker that runs code, not a file, as eval, though it was only granted programs", async () => {
+  it("reports every Worker as eval, its own file's too, though it was only granted programs", async () => {
     const root = await tree({
       "app/launch.ts": `
 import { Worker } from "node:worker_threads";
@@ -3075,9 +3075,10 @@ export const other = (ran: (worker: Worker) => Promise<unknown>) =>
 `,
       "app/main.ts": `
 import * as threads from "node:worker_threads";
-// A module of the app's own, so a worker of it runs no code the graph lacks.
+// A module of the app's own: a worker of it runs outside the sandbox too.
 import "./worker.ts";
 import { other } from "./launch.ts";
+import { own } from "./own.ts";
 const W = threads.Worker;
 const ran = (worker: InstanceType<typeof W>) =>
   new Promise((resolve) => {
@@ -3089,19 +3090,30 @@ const ran = (worker: InstanceType<typeof W>) =>
   });
 const run = async () => console.log(JSON.stringify({
   code: await ran(new W("postMessage('code')", { eval: true })),
-  file: await ran(new W(\`\${import.meta.dir}/worker.ts\`, { name: "file" })),
+  file: await own(ran),
   // Any other file runs whatever it holds.
   other: await other(ran),
 }));
 run();
 `,
       "app/other.js": `postMessage("other");`,
+      // A worker runs outside the sandbox, whatever file it starts.
+      "app/own.ts": `
+import { Worker } from "node:worker_threads";
+export const own = (ran: (worker: Worker) => Promise<unknown>) =>
+  ran(new Worker(\`\${import.meta.dir}/worker.ts\`, { name: "file" }));
+`,
       "app/package.json": JSON.stringify({
         name: "app",
         policy: {
           programs: {
             "{}": {
-              files: { "launch.ts": 1, "main.ts": 2, "worker.ts": 1 },
+              files: {
+                "launch.ts": 1,
+                "main.ts": 1,
+                "own.ts": 1,
+                "worker.ts": 1,
+              },
               why: "",
             },
           },
@@ -3133,6 +3145,8 @@ parentPort?.postMessage("file");
       // A worker's `process.env` copies every variable.
       { kind: "env", name: "{}", who: "app/main.ts" },
       { kind: "eval", name: "node:worker_threads.Worker", who: "app/main.ts" },
+      { kind: "env", name: "{}", who: "app/own.ts" },
+      { kind: "eval", name: "node:worker_threads.Worker", who: "app/own.ts" },
       { kind: "env", name: "{}", who: "app/launch.ts" },
       {
         kind: "eval",

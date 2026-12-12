@@ -5,7 +5,7 @@
 // docs/architecture/RUNTIME-SANDBOX.md.
 
 import { accessSync, constants, statSync } from "node:fs";
-import { delimiter, isAbsolute, join, resolve } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 import { fileURLToPath, urlToHttpOptions } from "node:url";
 import { fixedTraps, listOf } from "./bound";
 import {
@@ -748,8 +748,6 @@ export type Host = {
    * as they were before any package ran and could replace them.
    */
   readonly agents: Readonly<Record<string, HttpAgents>>;
-  /** Whether the absolute `path` is a module in the graph of the compartment's own package. */
-  readonly ownFile: (path: string) => boolean;
   /** `process`'s own `off` and `removeListener`, as they were before any package ran. */
   readonly processRemovers: ReadonlySet<unknown>;
   /** Whether a use the policy doesn't grant is refused, not only reported. */
@@ -860,35 +858,6 @@ const NETWORK_MODULES = new Set(NETWORK_BUILTINS);
 
 /** `child_process`'s functions whose first argument is the program. */
 const SPAWNS = new Set(["execFile", "execFileSync", "spawn", "spawnSync"]);
-
-/** A `Worker`'s options that only say how its file runs, as the gate reads them. */
-const WORKER_OPTIONS = new Set([
-  "credentials",
-  "name",
-  "resourceLimits",
-  "stderr",
-  "stdin",
-  "stdout",
-  "transferList",
-  "type",
-  "workerData",
-]);
-
-/**
- * The file a `Worker` given `script` runs, as an absolute path: a `file:`
- * URL's path, or a path against the working directory, as Bun resolves it.
- * Anything else (code, another scheme) is no file.
- */
-const workerPath = (script: string): string | undefined => {
-  if (script.startsWith("file:")) {
-    try {
-      return fileURLToPath(script);
-    } catch {
-      return undefined;
-    }
-  }
-  return /^[a-z][a-z0-9+.-]*:/iu.test(script) ? undefined : resolve(script);
-};
 
 /** Modules that start programs or threads, which the gate files as `programs`. */
 const PROGRAM_MODULES = new Set(["child_process", "cluster", "worker_threads"]);
@@ -1355,35 +1324,15 @@ export class Endowments {
   }
 
   /**
-   * A `Worker`'s arguments, checked as the gate files the call: `programs`
-   * `{}`, and `eval` too unless it runs a module of the caller's own package
-   * with only a file's options (code, `eval: true` or any other file runs
-   * whatever it likes). The path is resolved as `Worker` would, against the
-   * working directory now, and the options copied, so what was checked is
-   * what runs.
+   * A `Worker`'s arguments, checked: `programs` `{}`, `env` `{}` (its
+   * `process.env` copies every variable) and `eval`, since a worker runs
+   * outside the sandbox, whatever file it starts.
    */
   #workerArgs(args: readonly unknown[], name: string): unknown[] {
     this.#check({ kind: "programs", name: COMPUTED });
-    // A worker's `process.env` is a copy of every variable.
     this.#check({ kind: "env", name: COMPUTED });
-    const [script, options, ...rest] = args;
-    const path = typeof script === "string" ? workerPath(script) : undefined;
-    const keys = isObjectLike(options) ? Reflect.ownKeys(options) : [];
-    const plain =
-      options === undefined ||
-      (isObjectLike(options) &&
-        keys.every(
-          (key) => typeof key === "string" && WORKER_OPTIONS.has(key),
-        ));
-    if (path === undefined || !plain || !this.#host.ownFile(path)) {
-      this.#check({ kind: "eval", name: `${name}.Worker` });
-      return [script, options, ...rest];
-    }
-    const copied: Record<string, unknown> = {};
-    for (const key of keys as string[]) {
-      copied[key] = (options as Record<string, unknown>)[key];
-    }
-    return [path, options === undefined ? undefined : copied, ...rest];
+    this.#check({ kind: "eval", name: `${name}.Worker` });
+    return [...args];
   }
 
   /**
