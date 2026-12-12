@@ -1,6 +1,16 @@
 name: End to end
+
+# On a pull request, every change but the engine's patch series, as in
+# nix-build.yml: these checks never build it. Every push to main runs,
+# unfiltered. `tools/testing/ci-workflows/tests/test-engine-path-filter.sh`
+# asserts both.
 on:
   pull_request:
+    paths:
+      - "**"
+      - "!platform/core/engine/patches/**"
+      - "!platform/core/engine/src/**"
+      - platform/core/engine/src/components/domicile/engine/**
   push:
     branches: [main]
 

@@ -75,6 +75,14 @@ domicile open --electron claude-desktop.desktop [-- <its Exec>]
   (`~/.local/share/applications`) comes before every data directory, so it
   can't be overridden; that is logged as an error. The app's own package
   installs and updates it; nothing is repackaged.
+- **`lib.withoutElectron`** in the flake, for a Nix config, makes a copy of an
+  app's package without the Electron it bundles, since an app in
+  `electron.apps` never runs it: Electron's binary becomes a script that
+  says the app runs on Domicile only, and everything beside it but
+  `resources/` goes
+  ([`without-electron.nix`](../../distro/nix/without-electron.nix)).
+  VSCodium's copy is 290 MiB against 584, its closure 1.35 GiB against
+  1.67.
 - **`domicile` runs `electron-host`** (`libexec/domicile/electron-host`, or
   `DOMICILE_ELECTRON_HOST`) and waits on it, in the place of whatever started
   it: the compositor, for an app the launcher starts. So the app outlives a
@@ -132,6 +140,10 @@ names it to apps in `DOMICILE_ELECTRON_SOCK`.
   ([`electron_protocol.h`](../../platform/core/engine/src/components/domicile/browser/electron_protocol.h)).
   Protocol bodies travel as base64.
 - One connection is one app. Closing it closes the app's windows.
+- The engine binds it once the shell's page is up, so no window is refused
+  for want of a shell at login. An app waits up to 60 s for the socket
+  (`connectEngineWhenUp`); the engine binds it anyway after 60 s without a
+  shell, and logs why.
 - A request the engine needs answered (a protocol request, `sendSync`)
   carries an id; the host replies with that id.
 

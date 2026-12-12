@@ -112,10 +112,7 @@ describe("TabStrip", () => {
   });
 
   it("draws its edge stronger inside another group's well", () => {
-    const strong = css({
-      "--strip-edge":
-        "color-mix(in oklab, {colors.foreground} 40%, {colors.background})",
-    });
+    const strong = css({ "--strip-edge": "{colors.tabEdgeNested}" });
 
     expect(
       stripOf(render(<TabStrip {...stripProps} nested />).container).className,
