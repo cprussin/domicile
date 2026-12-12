@@ -1,9 +1,17 @@
 import { describe, expect, it } from "bun:test";
-import { mkdir, mkdtemp, realpath, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { env } from "node:process";
 
+import { compileGraph } from "../compile-graph";
 import { sandboxedEnv } from "../sandboxed-env";
 
 /**
@@ -257,6 +265,59 @@ describe("runSandboxed", () => {
     const root = await tree(APP);
     const { stdout } = await runSandboxed(root, "loose.ts");
     expect(stdout).toBe("false\n");
+  });
+
+  it("leaves an entry outside the tree to Bun, whatever file is where its graph would be", async () => {
+    const parent = await tree({
+      "out/loose.ts": `console.log(Object.isFrozen(Array.prototype));`,
+      "out/package.json": `{"name": "out", "type": "module"}`,
+    });
+    const root = join(parent, "root");
+    await mkdir(root);
+    const sandboxed = await sandboxedEnv(root, []);
+    const graphs = join(
+      dirname(sandboxed.BUN_OPTIONS.replace("--preload=", "")),
+      "graphs",
+    );
+    // A graph naming the entry as the tree would: `../out/loose.ts`.
+    await mkdir(join(graphs, "../out"), { recursive: true });
+    await writeFile(
+      join(graphs, "../out/loose.ts.json"),
+      JSON.stringify(compileGraph(parent, ["out/loose.ts"])).replaceAll(
+        '"out/loose.ts"',
+        '"../out/loose.ts"',
+      ),
+    );
+
+    const child = Bun.spawn(["bun", join(parent, "out/loose.ts")], {
+      env: { ...env, ...sandboxed },
+      stderr: "pipe",
+      stdout: "pipe",
+    });
+
+    expect(await child.exited).toBe(0);
+    expect(await new Response(child.stdout).text()).toBe("false\n");
+  });
+
+  it("refuses to run when the install has no graphs", async () => {
+    const root = await tree(APP);
+    const sandboxed = await sandboxedEnv(root, ["app/main.ts"]);
+    await rm(
+      join(dirname(sandboxed.BUN_OPTIONS.replace("--preload=", "")), "graphs"),
+      { recursive: true },
+    );
+
+    const child = Bun.spawn(["bun", join(root, "app/main.ts")], {
+      env: { ...env, ...sandboxed },
+      stderr: "pipe",
+      stdout: "pipe",
+    });
+
+    expect(await child.exited).not.toBe(0);
+    expect(await new Response(child.stdout).text()).toBe("");
+    expect(await new Response(child.stderr).text()).toContain(
+      "the sandbox has no graphs",
+    );
   });
 
   it("leaves Bun with no entry file to Bun", async () => {
