@@ -142,3 +142,51 @@ describe("the tab face", () => {
     });
   });
 });
+
+describe("the window chrome's colors and shadows", () => {
+  // A theme may restyle each. Unset, each draws manganese's own.
+  it("draws manganese's own by default", () => {
+    expect({
+      agentPointerPaused: semanticTokens.colors?.agentPointerPaused,
+      dropTint: semanticTokens.colors?.dropTint,
+      focusGlow: semanticTokens.shadows?.focusGlow,
+      overviewTileHover: semanticTokens.colors?.overviewTileHover,
+      tabEdgeNested: semanticTokens.colors?.tabEdgeNested,
+      tabHover: semanticTokens.colors?.tabHover,
+      tabLeaf: semanticTokens.colors?.tabLeaf,
+      tabWell: semanticTokens.colors?.tabWell,
+    }).toStrictEqual({
+      agentPointerPaused: { value: "{colors.neutral.500}" },
+      dropTint: {
+        value: "color-mix(in oklab, {colors.accent} 30%, transparent)",
+      },
+      focusGlow: {
+        value: {
+          _light:
+            "0 0 0 {spacing.0.75} {colors.accent}, 0 0 0 {spacing.1.25} color-mix(in oklab, {colors.accent} 35%, {colors.background}), 0 0 {spacing.6} {spacing.1.5} color-mix(in oklab, {colors.accent} 50%, transparent), {shadows.lifted}",
+          base: "0 0 0 1px color-mix(in oklab, {colors.accent} 70%, transparent), 0 0 {spacing.9} color-mix(in oklab, {colors.accent} 45%, transparent), {shadows.lifted}",
+        },
+      },
+      overviewTileHover: {
+        value: "color-mix(in oklab, {colors.onPhoto} 40%, transparent)",
+      },
+      tabEdgeNested: {
+        value:
+          "color-mix(in oklab, {colors.foreground} 40%, {colors.background})",
+      },
+      tabHover: {
+        value: "color-mix(in oklab, {colors.tabOpen} 60%, {colors.tabRail})",
+      },
+      tabLeaf: {
+        value: "color-mix(in oklab, {colors.accent} 45%, {colors.chrome})",
+      },
+      tabWell: {
+        value: {
+          _light:
+            "color-mix(in oklab, {colors.foreground} 14%, {colors.background})",
+          base: "{colors.tabOpen}",
+        },
+      },
+    });
+  });
+});

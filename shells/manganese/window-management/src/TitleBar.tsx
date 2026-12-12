@@ -705,8 +705,7 @@ const fillStyles = cva({
       nested: {
         borderBlockEndWidth: 0,
         borderBlockStartWidth: "1px",
-        borderColor:
-          "color-mix(in oklab, {colors.foreground} 40%, {colors.background})",
+        borderColor: "tabEdgeNested",
         borderInlineWidth: "1px",
         borderStyle: "solid",
       },
@@ -727,14 +726,8 @@ const fillStyles = cva({
     inner: { false: { inset: 0 }, true: {} },
     layer: {
       // Only a hidden tab shows it.
-      hover: {
-        backgroundColor:
-          "color-mix(in oklab, {colors.tabOpen} 60%, {colors.tabRail})",
-      },
-      leaf: {
-        backgroundColor:
-          "color-mix(in oklab, {colors.accent} 45%, {colors.chrome})",
-      },
+      hover: { backgroundColor: "tabHover" },
+      leaf: { backgroundColor: "tabLeaf" },
       // Opaque, not clear: a hidden tab broken out of its group grows into a
       // bar, and from clear the desktop would show through.
       rail: { backgroundColor: "tabRail" },
@@ -926,25 +919,25 @@ const iconStyles = css({
 // reads on any icon: a tab's `tabOpen`, a window's own bar's `chrome`.
 const markStyles = cva({
   base: {
-    blockSize: "8px",
+    blockSize: 2,
     borderRadius: "full",
-    inlineSize: "8px",
-    insetBlockEnd: "-2px",
-    insetInlineEnd: "-2px",
+    inlineSize: 2,
+    insetBlockEnd: -0.5,
+    insetInlineEnd: -0.5,
     position: "absolute",
   },
   variants: {
     tab: {
-      false: { boxShadow: "0 0 0 2px {colors.chrome}" },
-      true: { boxShadow: "0 0 0 2px {colors.tabOpen}" },
+      false: { boxShadow: "0 0 0 {spacing.0.5} {colors.chrome}" },
+      true: { boxShadow: "0 0 0 {spacing.0.5} {colors.tabOpen}" },
     },
   },
 });
 
 const iconImageStyles = css({
-  height: "16px",
+  blockSize: 4,
+  inlineSize: 4,
   objectFit: "contain",
-  width: "16px",
 });
 
 /**

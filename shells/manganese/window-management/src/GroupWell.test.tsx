@@ -60,20 +60,11 @@ describe("GroupWell", () => {
     });
   });
 
-  // In light mode the well keeps a gray of its own, darker than the open
-  // tab's white. See `wellStyles`.
-  it("matches the open tab it hangs from", () => {
+  // The open tab's fill, but in light mode a gray darker than its white.
+  it("fills itself with the tab well's color", () => {
     const { className } = well(render(<GroupWell {...wellProps} />).container);
 
-    expect(className).toContain(css({ backgroundColor: "tabOpen" }));
-    expect(className).toContain(
-      css({
-        _light: {
-          backgroundColor:
-            "color-mix(in oklab, {colors.foreground} 14%, {colors.background})",
-        },
-      }),
-    );
+    expect(className).toContain(css({ backgroundColor: "tabWell" }));
   });
 
   it("casts a float's shadow only when asked to", () => {
@@ -89,10 +80,7 @@ describe("GroupWell", () => {
   });
 
   it("draws its edge stronger inside another group's well", () => {
-    const strong = css({
-      borderColor:
-        "color-mix(in oklab, {colors.foreground} 40%, {colors.background})",
-    });
+    const strong = css({ borderColor: "tabEdgeNested" });
 
     expect(
       well(render(<GroupWell {...wellProps} nested />).container).className,
