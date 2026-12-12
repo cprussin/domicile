@@ -106,6 +106,7 @@ export const findingsBetween = async (
       files.filter((file) => SERIES.match(file.path)),
     ),
   );
+  const patchCode = patchCodeFindings(series);
   return {
     held: [
       ...sensitivePathFindings(files),
@@ -152,7 +153,7 @@ export const findingsBetween = async (
         ),
       ),
       ...seriesLayoutFindings(files),
-      ...patchCodeFindings(series),
+      ...patchCode.filter(({ rule }) => rule !== "hidden-text"),
       ...engineFootprintFindings(
         series,
         footprint.parse(
@@ -171,6 +172,8 @@ export const findingsBetween = async (
       ),
     ],
     refused: [
+      // Hidden text an encoded engine patch adds: as refused as written text.
+      ...patchCode.filter(({ rule }) => rule === "hidden-text"),
       ...content.filter(
         ({ path, rule }) =>
           !HELD_CONTENT.has(rule) && !(PINNABLE.has(rule) && pinned.has(path)),
