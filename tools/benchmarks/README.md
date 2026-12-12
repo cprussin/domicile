@@ -149,7 +149,8 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   how often the run looks doesn't count on the clock (its looks, a
   DevTools client started at intervals that grow from 0.1 s to 1 s, still
   take some of the VM's CPU while the app starts, more on a longer launch;
-  the harness's own CPU over each launch is tabled, see "The sampler";
+  the harness's own CPU over each launch, to its last read, is tabled,
+  see "The sampler";
   in the browser's launch, Chromium has all three pages almost at once,
   so each look attaches to up to three loading pages, where on Domicile
   it attaches to none until the last one opens, which leans a little
