@@ -1422,7 +1422,7 @@ const harnessCost = (rows: readonly Row[]): string[] => {
             ? []
             : [
                 "",
-                "Its CPU over each timed step (each app's launch, the smoothness and key tests), medians: mostly its polling DevTools clients, which look more often at a launch that takes longer. It runs in the VM beside the app, so it is in each launch time; on Domicile the editor's step also holds the split that lays its window out, after its clock stops (the browser's split is inside its clock).",
+                "Its CPU over each timed step (each app's launch, the smoothness and key tests), medians: mostly its polling DevTools clients, which look more often at a launch that takes longer. It runs in the VM beside the app, so it is in each launch time. Each step ends at its last read of a page (the browser's split on Domicile is inside its clock; the editor's split comes after the step, on Domicile only).",
                 "",
                 "| Desktop | Workload | Step | CPU (% of one core) |",
                 "| --- | --- | --- | --- |",
@@ -2487,7 +2487,7 @@ const rereads = (rows: readonly Row[]): string[] => {
         [
           "### Read again",
           "",
-          "These pages navigated again during or within 5 seconds after their launch time was read, so it was read again on the new page: the launch is timed to the page that held, as on every desktop.",
+          "These pages started a new document within 5 seconds of the time read off them, so it was read again on the new document: the launch is timed to the document that held, by the same rule on every desktop. Each is listed by its address before.",
           "",
           ...made,
         ].join("\n"),

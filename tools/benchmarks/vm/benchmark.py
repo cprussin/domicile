@@ -136,8 +136,12 @@ NAVIGATED = ("Execution context was destroyed", "Inspected target navigated or c
 # every desktop, whatever order or pace the harness reads pages at; a
 # navigation later than this isn't caught.
 SETTLED_SECONDS = 5
-# The pages read again on a later document than the first, by address.
+# The pages read again on a later document than the first, by the address
+# they had before it.
 REREAD: list[str] = []
+# Each page's time origin as its read held, by DevTools target ID: a later
+# read of it (Hacker News's first paint) must be on that document.
+HELD: dict[str, float] = {}
 # Where the launch step being timed ends: at its last read (a re-read
 # moves it), not after the check that the page held, which would spread
 # the step's CPU over idle seconds. Set by `on_pages`.
@@ -163,33 +167,53 @@ def read_time(target, expression):
     for _ in range(5):
         read = read_now(target, f"(async () => [performance.timeOrigin, await ({expression})])()")
         if read is not None:
-            STEP_END.update(ticks=ticks(), used=harness_usec(), clock=time.monotonic())
+            STEP_END.update(
+                ticks=ticks(),
+                used=harness_usec(),
+                clock=time.monotonic(),
+                load=host_load() if DESKTOP["gpu"] else None,
+            )
             return read
         machine.sleep(dt.timedelta(seconds=1))
-    raise RuntimeError(f"{masked(target['url'])[:112]} kept navigating")
+    raise RuntimeError(f"{masked(target['url'])[:112]} kept navigating, or closed")
 
 
 def on_pages(targets, expression):
     """A time on each page's own clock, `expression` milliseconds after its
-    time origin, as the VM's wall clock in seconds: each read, then, once
+    time origin, as the VM's wall clock in seconds. Each is read; once
     SETTLED_SECONDS have passed since every time read (by the VM's clock,
-    which the pages' share), each page's document checked to be the one
-    read (its time origin unchanged). One that changed is read again on its
-    new document, and checked again, until every one holds."""
+    which the pages' share), each page's document is checked. A page whose
+    document began (its time origin, when its navigation started) before
+    its own read time plus SETTLED_SECONDS is read again on that document,
+    and checked again; one that began later is "a navigation later than
+    that", and its first read stands. Each page by its own deadline, so
+    neither read order, pace nor the other pages change which counts."""
     reads = [read_time(target, expression) for target in targets]
     for _ in range(5):
         ends = [(origin + value) / 1000 for origin, value in reads]
-        now = float(machine.succeed("date +%s.%N"))
-        wait = max(ends) + SETTLED_SECONDS - now
+        deadlines = [end + SETTLED_SECONDS for end in ends]
+        wait = max(deadlines) - float(machine.succeed("date +%s.%N"))
         if wait > 0:
             machine.sleep(dt.timedelta(seconds=wait))
-        moved = [i for i, target in enumerate(targets) if read_now(target, "performance.timeOrigin") != reads[i][0]]
+        moved = []
+        for i, target in enumerate(targets):
+            origin = None
+            for _ in range(5):
+                origin = read_now(target, "performance.timeOrigin")
+                if origin is not None:
+                    break
+                machine.sleep(dt.timedelta(seconds=1))
+            if origin is None:
+                raise RuntimeError(f"{masked(target['url'])[:112]} kept navigating, or closed")
+            if origin != reads[i][0] and origin / 1000 < deadlines[i]:
+                moved.append(i)
         if not moved:
+            HELD.update((target["id"], read[0]) for target, read in zip(targets, reads))
             return ends
         for i in moved:
             url = masked(targets[i]["url"])[:112]
             REREAD.append(url)
-            print(f"{url} navigated again after its time was read: read on its new page")
+            print(f"{url} (first address) navigated again within {SETTLED_SECONDS} s of its time: read on its new page")
             reads[i] = read_time(targets[i], expression)
     raise RuntimeError("a page kept navigating after its time was read")
 
@@ -420,11 +444,16 @@ def timed_step(name, step):
     STEP_END.clear()
     step()
     # At the step's last read where it has one (see STEP_END).
-    end = STEP_END or {"ticks": ticks(), "used": harness_usec(), "clock": time.monotonic()}
+    end = STEP_END or {
+        "ticks": ticks(),
+        "used": harness_usec(),
+        "clock": time.monotonic(),
+        "load": host_load() if DESKTOP["gpu"] else None,
+    }
     STEP_HARNESS[name] = {"cpuSeconds": (end["used"] - used) / 1e6, "seconds": end["clock"] - clock}
     STEP_TICKS[name] = [start, end["ticks"]]
     if load is not None:
-        OTHER_LOAD_STEPS[name] = host_load_since(load)
+        OTHER_LOAD_STEPS[name] = host_load_since(load, end["load"])
 
 
 def arrange():
@@ -532,9 +561,13 @@ def start_browser():
     # The page every desktop shows, the same one on each. Domicile opens it
     # last (see `browser` in desktops.nix), after the others and the split.
     [shown] = [t for t in targets if t["url"].startswith(DESKTOP["pages"][0])]
-    painted = evaluate(
-        shown, "performance.timeOrigin + (performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? NaN)"
+    origin, paint = evaluate(
+        shown,
+        "[performance.timeOrigin, performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? null]",
     )
+    if origin != HELD[shown["id"]]:
+        raise RuntimeError(f"{shown['url']} navigated again before its first paint was read")
+    painted = None if paint is None else origin + paint
     if painted is None:
         raise RuntimeError(f"{shown['url']} has not drawn")
     MEASURED["browserFirstPaintSeconds"] = round(painted / 1000 - started, 2)
@@ -769,11 +802,12 @@ def service_kind(unit):
     return next((kind for pattern, kind in KINDS if pattern.search(unit)), "another service")
 
 
-def host_load_since(start):
-    """The rest of crux's load since `start`. A unit that started, stopped
+def host_load_since(start, end=None):
+    """The rest of crux's load from `start` to `end` (a `host_load()`, by
+    default now). A unit that started, stopped
     or restarted in between (its counter reset) is listed in `changed`, its
     use counted with the services that came and went."""
-    end = host_load()
+    end = end if end is not None else host_load()
     if start["epoch"] != end["epoch"]:
         raise RuntimeError("crux's gpu-usage service restarted during a measurement")
     units = {}
@@ -1497,12 +1531,12 @@ def what_shows():
     print(f"viewports: {VIEWPORTS}; renderers: {RENDERERS}; features: {FEATURES}")
     if "editor" in WORKLOADS[WORKLOAD]:
         activated = machine.succeed(
-            f"grep -rhoE '_doActivateExtension [^ ,]+' {EDITOR_LOGS} 2>/dev/null | cut -d' ' -f2 | sort -u || true"
+            f"grep -arhoE '_doActivateExtension [^ ,]+' {EDITOR_LOGS} 2>/dev/null | cut -d' ' -f2 | sort -u || true"
         )
         EXTENSIONS.extend(activated.split())
         # Started isn't activated: one whose activation threw did less work.
         failed = machine.succeed(
-            f"grep -rhoE 'Activating extension [^ ]+ failed' {EDITOR_LOGS} 2>/dev/null | cut -d' ' -f3 | sort -u || true"
+            f"grep -arhoE 'Activating extension [^ ]+ failed' {EDITOR_LOGS} 2>/dev/null | cut -d' ' -f3 | sort -u || true"
         )
         EXTENSION_FAILURES.extend(failed.split())
         print(f"editor extensions activated: {EXTENSIONS}; failed: {EXTENSION_FAILURES}")
@@ -1979,13 +2013,14 @@ except Exception:
         "ls -la /home/alice/.config/Slack/DomicileSingletonInbox",
         # Only lines shaped like log lines (Chromium's "[pid:…]", a
         # bracketed tag, an error's name or its stack's "at …", Domicile's
-        # Electron host's "electron-host: …"), each cut short: an uncaught
+        # Electron host's "electron-host: …"), each cut short once masked
+        # (masked_lines; cut first, a name could escape its mask): an uncaught
         # error's preview of the source line that threw (Node's, Bun's)
         # would put an app's own bundled code in the public log. Read as
         # text, printable bytes only: this listing once stopped after its
         # first log (2026-12-12), likely at a byte the driver's output
         # couldn't carry.
-        "for log in /tmp/*.log; do echo \"== $log\"; grep -aE '^\\[|^[A-Za-z]*Error:|^ +at |^(<[0-7]>)?electron-host: ' \"$log\" | tr -c '[:print:]\\t\\n' ' ' | cut -c1-200 | tail -30 | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g'; done",
+        "for log in /tmp/*.log; do echo \"== $log\"; grep -aE '^\\[|^[A-Za-z]*Error:|^ +at |^(<[0-7]>)?electron-host: ' \"$log\" | tr -c '[:print:]\\t\\n' ' ' | tail -30 | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g'; done",
         PROCESSES,
     ]:
         print(f"$ {command}")
