@@ -156,6 +156,17 @@ describe("sensitivePathFindings", () => {
     ]);
   });
 
+  it("flags a change to what picks and unpacks the shipped engine", () => {
+    expect(
+      sensitivePathFindings([
+        { path: "distro/nix/engine.nix" },
+        { path: "platform/core/engine/engine-pin.nix" },
+        { path: "platform/core/engine/engine-official.nix" },
+        { path: "platform/core/engine/engine-release.nix" },
+      ]).map((finding) => finding.path),
+    ).toEqual(["distro/nix/engine.nix", "platform/core/engine/engine-pin.nix"]);
+  });
+
   it("lets a change to code-quality configuration through", () => {
     expect(
       sensitivePathFindings([

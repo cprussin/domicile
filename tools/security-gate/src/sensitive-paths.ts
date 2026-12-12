@@ -173,6 +173,13 @@ const SENSITIVE: readonly {
     why: "It builds or is a tool you run with your GPG key or npm login (`approve`, `npm-claim`, `npm-trust-env`), or names whose binaries `nix run` trusts.",
   },
   {
+    glob: new Bun.Glob(
+      "{distro/nix/engine.nix,platform/core/engine/engine-pin.nix}",
+    ),
+    kind: "build-config",
+    why: "It picks and unpacks the engine `stable` and the packages ship. They check only that engine-official.nix names engine-release.yml's release of this tree's series (engine-official-pinned.sh), so a change here could ship another tarball, such as a checked engine built beside unsigned code.",
+  },
+  {
     glob: new Bun.Glob("{.cargo/**,**/.cargo/**}"),
     kind: "build-config",
     why: "Cargo reads it when CI builds on crux: a rustc-wrapper, linker, runner or [env] there runs or steers any program.",
