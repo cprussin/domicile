@@ -209,6 +209,7 @@ export const TitleBar = ({
     hoverable: hidden,
     leaf: strip === undefined && focus === "leaf",
     lit,
+    tab: tabOf(strip, tabbed),
   };
   // The open tab's edge follows its strip's: stronger on a well. See
   // `TabStrip`. A bar's own edge never changes, so it stays on the bar.
@@ -309,9 +310,9 @@ export const TitleBar = ({
                 )
               : tabStyles({
                   focus,
-                  joined: !hidden && tabbed === Layout.Tabbed,
                   nested: strip.nested,
                   open: !hidden,
+                  tabbed: tabbed === Layout.Tabbed,
                 }),
           )}
           data-face
@@ -327,6 +328,7 @@ export const TitleBar = ({
               isPrivate={isPrivate}
               key={icon}
               mark={mark}
+              tab={strip !== undefined}
             />
             <span
               className={titleStyles({ hoverable: fill.hoverable, lit })}
@@ -437,6 +439,18 @@ const TabTooltip = ({
     </PopupBoundary>
   );
 
+/** Whether a bar is a tab, and in which kind of strip. See `Fill`. */
+const tabOf = (
+  strip: StripPlace | undefined,
+  tabbed: TabLayout | undefined,
+): FillProps["tab"] => {
+  if (strip === undefined) {
+    return "none";
+  } else {
+    return tabbed === Layout.Tabbed ? "tabbed" : "stacked";
+  }
+};
+
 /** The open tab's edge in `strip`. */
 const edgeOf = (strip: StripPlace): FillProps["edge"] =>
   strip.nested ? "nested" : "strong";
@@ -493,17 +507,20 @@ const WindowIcon = ({
   icon,
   isPrivate,
   mark,
+  tab,
 }: {
   icon: string | undefined;
   isPrivate: boolean;
   mark: string | undefined;
+  /** On a tab, whose raised fill is `tabOpen`. See `markStyles`. */
+  tab: boolean;
 }) => {
   const [failed, setFailed] = useState(false);
   return (
     <span className={iconStyles} data-icon {...privateMark(isPrivate)}>
       {mark !== undefined && (
         <span
-          className={markStyles}
+          className={markStyles({ tab })}
           data-mark
           // Inline because the color is the config's, at runtime.
           style={{ backgroundColor: mark }}
@@ -538,22 +555,25 @@ const tabSlotStyles = cva({
   base: {
     paddingBlockEnd: "1px",
     paddingBlockStart: "calc({spacing.1} + 1px)",
-    paddingInlineStart: 1,
   },
   variants: {
     stacked: {
-      // A short line in the gap before the tab, between two hidden tabs.
+      // The tab face's `tabGap` before the tab, and its `tabInset` above the
+      // strip's bottom row. A short line in the middle of the gap, between
+      // two hidden tabs.
       false: {
         "&[data-divided]::before": {
           backgroundColor: "borderStrong",
           content: '""',
           inlineSize: "1px",
-          // Centered on the tab's title.
-          insetBlockEnd: 1.5,
+          // Centered on the tab's title, which the inset lifts.
+          insetBlockEnd: "calc({spacing.1.5} + {spacing.tabInset})",
           insetBlockStart: 2.5,
-          insetInlineStart: 0.5,
+          insetInlineStart: "calc({spacing.tabGap} / 2)",
           position: "absolute",
         },
+        paddingBlockEnd: "calc(1px + {spacing.tabInset})",
+        paddingInlineStart: "tabGap",
       },
       // A stack's bars each span the strip, with a line between two.
       true: {
@@ -567,6 +587,7 @@ const tabSlotStyles = cva({
           position: "absolute",
         },
         paddingInlineEnd: 1,
+        paddingInlineStart: 1,
       },
     },
   },
@@ -596,8 +617,14 @@ type FillProps = {
   inner?: boolean;
   /** The keyboard's own bar inside a selected group, washed in the accent. */
   leaf: boolean;
-  /** Raised to the address bar's surface: an open tab, or a bar not resting. */
+  /** Raised: an open tab, or a bar not resting. */
   lit: boolean;
+  /**
+   * A tab, raised to `tabOpen` rather than the address bar's `chrome`, and in
+   * which kind of strip. A tabbed strip's open tab has an edge along its
+   * bottom once `tabInset` stands it clear of the strip's line.
+   */
+  tab: "none" | "stacked" | "tabbed";
 };
 
 /**
@@ -611,11 +638,18 @@ type FillProps = {
  * The rest of the bar is clear, so its buttons carry their own, over the
  * title running under them as the bar settles.
  */
-const Fill = ({ edge, hoverable, inner = false, leaf, lit }: FillProps) => (
+const Fill = ({
+  edge,
+  hoverable,
+  inner = false,
+  leaf,
+  lit,
+  tab,
+}: FillProps) => (
   <>
     <span className={fillStyles({ inner, layer: "rail" })} data-fill="rail" />
     <span
-      className={fillStyles({ edge, inner, layer: "raised", shown: lit })}
+      className={fillStyles({ edge, inner, layer: "raised", shown: lit, tab })}
       data-fill="raised"
     />
     <span
@@ -647,20 +681,31 @@ const fillStyles = cva({
     { css: { inset: "1px" }, inner: true, layer: ["hover", "leaf"] },
     { css: { inset: "2px" }, inner: true, layer: "raised" },
     { css: { inset: "3px" }, inner: true, layer: "rail" },
+    {
+      css: { backgroundColor: "tabOpen" },
+      layer: "raised",
+      tab: ["stacked", "tabbed"],
+    },
+    // See `tabStyles`.
+    {
+      css: { borderBlockEndWidth: "min({spacing.tabInset} * 1000, 1px)" },
+      edge: ["nested", "strong"],
+      tab: "tabbed",
+    },
   ],
   defaultVariants: {
     edge: "none",
     hoverable: false,
     inner: false,
     shown: true,
+    tab: "none",
   },
   variants: {
     edge: {
       nested: {
         borderBlockEndWidth: 0,
         borderBlockStartWidth: "1px",
-        borderColor:
-          "color-mix(in oklab, {colors.foreground} 40%, {colors.background})",
+        borderColor: "tabEdgeNested",
         borderInlineWidth: "1px",
         borderStyle: "solid",
       },
@@ -680,22 +725,18 @@ const fillStyles = cva({
     // The buttons' own fill, inset by `compoundVariants`.
     inner: { false: { inset: 0 }, true: {} },
     layer: {
-      hover: {
-        backgroundColor:
-          "color-mix(in oklab, {colors.chrome} 60%, {colors.tabRail})",
-      },
-      leaf: {
-        backgroundColor:
-          "color-mix(in oklab, {colors.accent} 45%, {colors.chrome})",
-      },
+      // Only a hidden tab shows it.
+      hover: { backgroundColor: "tabHover" },
+      leaf: { backgroundColor: "tabLeaf" },
       // Opaque, not clear: a hidden tab broken out of its group grows into a
       // bar, and from clear the desktop would show through.
       rail: { backgroundColor: "tabRail" },
       // One surface with the address bar, which it meets. It stands out from
-      // the strip's `tabRail`.
+      // the strip's `tabRail`. A tab's is `tabOpen`; see `compoundVariants`.
       raised: { backgroundColor: "chrome" },
     },
     shown: { false: { opacity: 0 }, true: { opacity: 1 } },
+    tab: { none: {}, stacked: {}, tabbed: {} },
   },
 });
 
@@ -712,19 +753,41 @@ const fauxMedium = {
 /**
  * A tab, in its slot of the strip. The open tab is raised with an edge, and
  * covers the strip's bottom edge to meet its window. Hidden tabs lie flat on
- * the strip.
+ * the strip. Its corners are the tab face's `tabTop` and `tabBottom`, which
+ * `Fill`'s layers inherit.
+ *
+ * In a tabbed strip a `tabInset` above zero stands the tabs clear of the
+ * strip's bottom row (see `tabSlotStyles`). The open tab then stops covering
+ * that row and draws an edge all round. `min(inset * 1000, 1px)` is the switch,
+ * in CSS alone: `0px` at an inset of zero, `1px` at any inset a theme sets.
  */
 const tabStyles = cva({
   base: hstack.raw({
     ...faceStyles,
-    borderStartEndRadius: "md",
-    borderStartStartRadius: "md",
+    borderEndEndRadius: "tabBottom",
+    borderEndStartRadius: "tabBottom",
+    borderStartEndRadius: "tabTop",
+    borderStartStartRadius: "tabTop",
     // Room for the open tab's edge, which its raised layer draws (see
     // `Fill`), so opening a tab moves nothing.
     paddingBlockStart: "1px",
     paddingInlineEnd: "calc({spacing.0.5} + 1px)",
     paddingInlineStart: "calc({spacing.2} + 1px)",
   }),
+  compoundVariants: [
+    // Over the strip's bottom row, which draws the window's top edge: `-1px`
+    // at an inset of zero, none above it. The padding fills that row, or
+    // makes room for the open tab's bottom edge, so the title stays level
+    // with a hidden tab's.
+    {
+      css: {
+        marginBlockEnd: "calc(min({spacing.tabInset} * 1000, 1px) - 1px)",
+        paddingBlockEnd: "1px",
+      },
+      open: true,
+      tabbed: true,
+    },
+  ],
   variants: {
     // Weight as well as color, for users who cannot tell the colors apart.
     focus: {
@@ -733,17 +796,17 @@ const tabStyles = cva({
       resting: {},
       selected: {},
     },
-    // Over the strip's bottom row, which draws the window's top edge. The
-    // padding fills that row, so the title stays level with a hidden tab's.
-    joined: {
-      false: {},
-      true: { marginBlockEnd: "-1px", paddingBlockEnd: "1px" },
-    },
     nested: { false: {}, true: {} },
     open: {
       // A press opens a hidden tab.
       false: { cursor: "pointer" },
       true: {},
+    },
+    // Room for the open tab's bottom edge once the inset stands it clear, so
+    // opening a tab moves nothing.
+    tabbed: {
+      false: {},
+      true: { paddingBlockEnd: "min({spacing.tabInset} * 1000, 1px)" },
     },
   },
 });
@@ -852,29 +915,36 @@ const iconStyles = css({
   position: "relative",
 });
 
-// A dot on the icon's bottom corner, ringed in the bar's color so it reads
-// on any icon.
-const markStyles = css({
-  blockSize: "8px",
-  borderRadius: "full",
-  boxShadow: "0 0 0 2px {colors.chrome}",
-  inlineSize: "8px",
-  insetBlockEnd: "-2px",
-  insetInlineEnd: "-2px",
-  position: "absolute",
+// A dot on the icon's bottom corner, ringed in the bar's raised color so it
+// reads on any icon: a tab's `tabOpen`, a window's own bar's `chrome`.
+const markStyles = cva({
+  base: {
+    blockSize: 2,
+    borderRadius: "full",
+    inlineSize: 2,
+    insetBlockEnd: -0.5,
+    insetInlineEnd: -0.5,
+    position: "absolute",
+  },
+  variants: {
+    tab: {
+      false: { boxShadow: "0 0 0 {spacing.0.5} {colors.chrome}" },
+      true: { boxShadow: "0 0 0 {spacing.0.5} {colors.tabOpen}" },
+    },
+  },
 });
 
 const iconImageStyles = css({
-  height: "16px",
+  blockSize: 4,
+  inlineSize: 4,
   objectFit: "contain",
-  width: "16px",
 });
 
 /**
- * The title, in two copies stacked in one cell: its own text in `muted` and,
- * over it, an `::after` copy in `foreground` that the screen reader skips.
- * Raising the bar crossfades them, with `opacity` alone, as `Fill` does its
- * colors.
+ * The title, in two copies stacked in one cell: its own text in `muted` (a
+ * hidden tab's in `tabHiddenTitle`) and, over it, an `::after` copy in
+ * `foreground` that the screen reader skips. Raising the bar crossfades them,
+ * with `opacity` alone, as `Fill` does its colors.
  */
 const titleStyles = cva({
   base: {
@@ -901,10 +971,11 @@ const titleStyles = cva({
   variants: {
     hoverable: {
       false: {},
-      // As `Fill`'s hover layer.
+      // A hidden tab. Its title lifts as `Fill`'s hover layer does.
       true: {
         "[data-face]:hover & > *": { opacity: 0 },
         "[data-face]:hover &::after": { opacity: 1 },
+        "& > *": { color: "tabHiddenTitle" },
       },
     },
     lit: {

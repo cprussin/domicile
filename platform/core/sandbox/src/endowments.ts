@@ -16,10 +16,13 @@ import {
 } from "./builtin-modules";
 import type { Allows, Use } from "./grants";
 import { COMPUTED, parseUrl } from "./grants";
-import { sealedPrototype } from "./membrane";
+import { removesListeners, sealedPrototype } from "./membrane";
 
-/** Checks one use against the compartment's grants: reports it, for now. */
-export type Check = (use: Use) => void;
+/**
+ * Checks `use`: one not granted is reported and, in refuse mode, refused,
+ * unless `quietly` (a read that answers as if unset instead).
+ */
+export type Check = (use: Use, quietly?: boolean) => void;
 
 type AnyFunction = (...args: unknown[]) => unknown;
 
@@ -142,12 +145,17 @@ const checkedEnv = (
   env: Record<string, string | undefined>,
   check: Check,
   allows: Allows,
+  refuses: boolean,
 ) => {
+  /** Whether the variable `key` reads as it is: refused, it reads as unset. */
   const use = (key: string | symbol) => {
     if (typeof key === "string") {
-      check({ kind: "env", name: key });
+      check({ kind: "env", name: key }, true);
     }
-    return typeof key === "string";
+    return (
+      typeof key === "string" &&
+      (!refuses || allows({ kind: "env", name: key }))
+    );
   };
   /**
    * A change: one to a proxy variable sends every request elsewhere, and one
@@ -160,7 +168,13 @@ const checkedEnv = (
     if (typeof key === "string" && LOADER_VARIABLE.test(key)) {
       check({ kind: "programs", name: COMPUTED });
     }
-    return use(key);
+    if (use(key) || typeof key !== "string") {
+      return typeof key === "string";
+    }
+    // A change refused can't be read as made.
+    throw new Error(
+      `domicile-sandbox: refused: a change to ${key}, which its policy doesn't grant`,
+    );
   };
   /**
    * A key no variable has that an ordinary object answers itself
@@ -202,7 +216,7 @@ const checkedEnv = (
         if (allows({ kind: "env", name: COMPUTED })) {
           return keys;
         } else {
-          check({ kind: "env", name: COMPUTED });
+          check({ kind: "env", name: COMPUTED }, true);
           return keys.filter((key) => allows({ kind: "env", name: key }));
         }
       },
@@ -531,12 +545,23 @@ const pinnedRequest = (
       ? new Set([named, `${named}:${String(options.port)}`])
       : undefined;
   const checkHead = (value: unknown) => {
+    // Bun sends any value as the head, so one not a string is unchecked.
     if (
-      typeof value === "string" &&
+      value !== undefined &&
+      value !== null &&
       value !== "" &&
-      !isRequestHead(value, String(path), hosts)
+      (typeof value !== "string" || !isRequestHead(value, String(path), hosts))
     ) {
-      unchecked();
+      try {
+        unchecked();
+      } catch (error) {
+        // Refused: never sent, and nothing left open to hold the process.
+        // No caller holds it, so its abort error is heard here.
+        const refused = request as { destroy: AnyFunction; on: AnyFunction };
+        refused.on("error", () => undefined);
+        refused.destroy();
+        throw error;
+      }
     }
   };
   // Bun may have made the head already (from headers given as a list).
@@ -701,6 +726,10 @@ export type Host = {
   readonly agents: Readonly<Record<string, HttpAgents>>;
   /** Whether the absolute `path` is a module in the graph of the compartment's own package. */
   readonly ownFile: (path: string) => boolean;
+  /** `process`'s own `off` and `removeListener`, as they were before any package ran. */
+  readonly processRemovers: ReadonlySet<unknown>;
+  /** Whether a use the policy doesn't grant is refused, not only reported. */
+  readonly refuses: boolean;
 };
 
 /**
@@ -861,6 +890,38 @@ const REQUESTS = new Set(["get", "request"]);
  * Builds what one compartment gets in place of the host's powers, each
  * checked against its grants.
  */
+/** Every compartment's `process` listener made of a function (`#ownListener`). */
+const ownListeners = new WeakMap<object, AnyFunction[]>();
+
+/** `method`, one of `process`'s own listener methods, called on the real `process`. */
+const onProcess = (method: unknown, real: object, args: unknown[]): unknown =>
+  Reflect.apply(method as AnyFunction, real, args);
+
+/** The function each `#ownListener` listener was made of. */
+const listenerOf = new WeakMap<object, unknown>();
+
+/** The listener a wrapper of `#ownListener` runs, or `value` as it is. */
+const ownedBy = (value: unknown): unknown =>
+  isObjectLike(value) && listenerOf.has(value) ? listenerOf.get(value) : value;
+
+/**
+ * `listener` as it was added, for a `process` listener `#ownListener` made
+ * (also inside a `once` wrapper): never the wrapper, which runs it as the
+ * file that added it.
+ */
+const addedListener = (listener: unknown): unknown => {
+  if (!isObjectLike(listener)) {
+    return listener;
+  }
+  if (listenerOf.has(listener)) {
+    return listenerOf.get(listener);
+  }
+  const wrapped: unknown = Reflect.get(listener, "listener");
+  return isObjectLike(wrapped) && listenerOf.has(wrapped)
+    ? listenerOf.get(wrapped)
+    : listener;
+};
+
 export class Endowments {
   readonly #allows: Allows;
   readonly #check: Check;
@@ -920,7 +981,7 @@ export class Endowments {
     const real = this.#host.globals.process as Record<string, unknown>;
     const env = this.env();
     const check = this.#check;
-    return view(real, (name, value) => {
+    return view(real, (name, value, raw) => {
       if (typeof name === "symbol") {
         // A member no rule reads: the raw process, as the gate files it.
         return guarded(value, check, { kind: "native", name: "process" });
@@ -960,6 +1021,11 @@ export class Endowments {
         case "report":
           // Reports hold every variable.
           return guarded(value, check, { kind: "env", name: COMPUTED });
+        case "listeners":
+        case "rawListeners":
+          // As they were added (`addedListener`).
+          return (event: unknown) =>
+            (onProcess(value, real, [event]) as unknown[]).map(addedListener);
         case "addListener":
         case "on":
         case "once":
@@ -967,22 +1033,59 @@ export class Endowments {
         case "prependOnceListener":
         case "off":
         case "removeListener":
-          // A listener's `this` is the compartment's `process`, not the real.
-          return (event: unknown, listener: unknown, ...rest: unknown[]) => {
-            Reflect.apply(value as AnyFunction, real, [
-              event,
-              this.#ownListener(
-                listener,
-                event === "unhandledRejection" || event === "rejectionHandled",
-              ),
-              ...rest,
-            ]);
-            return this.process();
-          };
+          // Only `process`'s own removers remove each form: one a package
+          // put in their place is called as any other listener method.
+          return this.#listenerMethod(
+            real,
+            value as AnyFunction,
+            this.#host.processRemovers.has(raw),
+          );
         default:
           return value;
       }
     });
+  }
+
+  readonly #listenerMethods = new WeakMap<AnyFunction, AnyFunction>();
+
+  /**
+   * `method`, adding or removing a listener on the real `process`. Each
+   * listener is the compartment's own (`#ownListener`), so its `this` is the
+   * compartment's `process`. A remover removes each compartment's form of it,
+   * as one another file added is removed in plain Bun; the membrane hands it
+   * each form it gave of the listener too (`removesListeners`).
+   */
+  #listenerMethod(
+    real: object,
+    method: AnyFunction,
+    removes: boolean,
+  ): AnyFunction {
+    const known = this.#listenerMethods.get(method);
+    if (known !== undefined) {
+      return known;
+    }
+    const made = (event: unknown, listener: unknown, ...rest: unknown[]) => {
+      let forms: unknown[] = [listener];
+      if (typeof listener === "function") {
+        forms = removes
+          ? [listener, ...(ownListeners.get(listener) ?? [])]
+          : [
+              this.#ownListener(
+                listener,
+                event === "unhandledRejection" || event === "rejectionHandled",
+              ),
+            ];
+      }
+      for (const form of forms) {
+        onProcess(method, real, [event, form, ...rest]);
+      }
+      return this.process();
+    };
+    if (removes) {
+      removesListeners(made);
+    }
+    this.#listenerMethods.set(method, made);
+    return made;
   }
 
   readonly #listeners = new WeakMap<object, AnyFunction>();
@@ -1008,10 +1111,20 @@ export class Endowments {
           Reflect.apply(listener, this.process(), [
             this.#host.fromEngine(reason),
             this.#host.rejected(promise),
-            ...rest,
+            ...rest.map(ownedBy),
           ])
-      : (...args: unknown[]) => Reflect.apply(listener, this.process(), args);
+      : (...args: unknown[]) =>
+          // `newListener` and `removeListener` name the listener as stored:
+          // another file's wrapper, which runs as that file.
+          Reflect.apply(listener, this.process(), args.map(ownedBy));
     listeners.set(listener, own);
+    let forms = ownListeners.get(listener);
+    if (forms === undefined) {
+      forms = [];
+      ownListeners.set(listener, forms);
+    }
+    forms.push(own);
+    listenerOf.set(own, listener);
     return own;
   }
 
@@ -1078,7 +1191,7 @@ export class Endowments {
   /** `process.env` and `Bun.env`, one object as in Bun. */
   env(): object {
     this.#env ??= this.#host.asItIs(
-      checkedEnv(this.#host.env, this.#check, this.#allows),
+      checkedEnv(this.#host.env, this.#check, this.#allows, this.#host.refuses),
     );
     return this.#env;
   }
@@ -1149,11 +1262,23 @@ export class Endowments {
                   `${bare}:`,
                   `${name}.${member}`,
                 );
-                return pinnedRequest(
-                  Reflect.apply(value as AnyFunction, undefined, checked),
+                // `get` sends as it returns: made by `request` and ended once
+                // its head is checked, so a refused one is never sent.
+                const request = pinnedRequest(
+                  Reflect.apply(
+                    member === "get"
+                      ? (real as { request: AnyFunction }).request
+                      : (value as AnyFunction),
+                    undefined,
+                    checked,
+                  ),
                   checked[0] as Record<string, unknown>,
                   () => check({ kind: "endpoint", name: COMPUTED }),
                 );
+                if (member === "get") {
+                  (request as { end: AnyFunction }).end();
+                }
+                return request;
               },
             });
           } else if (requests && member === "ClientRequest") {
@@ -1926,7 +2051,7 @@ const UNBOUND_METHODS = new Set<unknown>([
 
 export const view = (
   real: unknown,
-  member: (name: string | symbol, value: unknown) => unknown,
+  member: (name: string | symbol, value: unknown, raw: unknown) => unknown,
   calls: Calls = {},
 ): object => {
   if (!isObjectLike(real)) {
@@ -1973,7 +2098,7 @@ export const view = (
             }),
           )
         : raw;
-    const value = member(key, given);
+    const value = member(key, given, raw);
     made.set(key, { checked: value !== given, made: value, raw });
     return value;
   };

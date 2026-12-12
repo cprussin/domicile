@@ -1,9 +1,17 @@
 import { describe, expect, it } from "bun:test";
-import { mkdir, mkdtemp, realpath, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { env } from "node:process";
 
+import { compileGraph } from "../compile-graph";
 import { sandboxedEnv } from "../sandboxed-env";
 
 /**
@@ -257,6 +265,59 @@ describe("runSandboxed", () => {
     const root = await tree(APP);
     const { stdout } = await runSandboxed(root, "loose.ts");
     expect(stdout).toBe("false\n");
+  });
+
+  it("leaves an entry outside the tree to Bun, whatever file is where its graph would be", async () => {
+    const parent = await tree({
+      "out/loose.ts": `console.log(Object.isFrozen(Array.prototype));`,
+      "out/package.json": `{"name": "out", "type": "module"}`,
+    });
+    const root = join(parent, "root");
+    await mkdir(root);
+    const sandboxed = await sandboxedEnv(root, []);
+    const graphs = join(
+      dirname(sandboxed.BUN_OPTIONS.replace("--preload=", "")),
+      "graphs",
+    );
+    // A graph naming the entry as the tree would: `../out/loose.ts`.
+    await mkdir(join(graphs, "../out"), { recursive: true });
+    await writeFile(
+      join(graphs, "../out/loose.ts.json"),
+      JSON.stringify(compileGraph(parent, ["out/loose.ts"])).replaceAll(
+        '"out/loose.ts"',
+        '"../out/loose.ts"',
+      ),
+    );
+
+    const child = Bun.spawn(["bun", join(parent, "out/loose.ts")], {
+      env: { ...env, ...sandboxed },
+      stderr: "pipe",
+      stdout: "pipe",
+    });
+
+    expect(await child.exited).toBe(0);
+    expect(await new Response(child.stdout).text()).toBe("false\n");
+  });
+
+  it("refuses to run when the install has no graphs", async () => {
+    const root = await tree(APP);
+    const sandboxed = await sandboxedEnv(root, ["app/main.ts"]);
+    await rm(
+      join(dirname(sandboxed.BUN_OPTIONS.replace("--preload=", "")), "graphs"),
+      { recursive: true },
+    );
+
+    const child = Bun.spawn(["bun", join(root, "app/main.ts")], {
+      env: { ...env, ...sandboxed },
+      stderr: "pipe",
+      stdout: "pipe",
+    });
+
+    expect(await child.exited).not.toBe(0);
+    expect(await new Response(child.stdout).text()).toBe("");
+    expect(await new Response(child.stderr).text()).toContain(
+      "the sandbox has no graphs",
+    );
   });
 
   it("leaves Bun with no entry file to Bun", async () => {
@@ -1349,6 +1410,135 @@ export const forged = {
     ).toEqual([]);
   });
 
+  it("names code a compartment evaluates as the compartment's, whatever the code names itself", async () => {
+    // Each probe writes `process[its name]` from code it evaluates, named
+    // `to`: a file granted the write, or one outside the graph.
+    const probes = {
+      atSign: `(0, eval)(write + "\\n//@ sourceURL=" + to);`,
+      // A compartment of its own, and one that compartment makes.
+      child: `new Compartment({ __options__: true, globals: { process } }).evaluate(write + "\\n//# sourceURL=" + to);`,
+      // One of the tree's CommonJS modules, run in it.
+      childCommonJs: `new Compartment({ __options__: true, globals: { process, probeName: "childCommonJs" }, modules: { m: { source: to.replace(/ts$/, "cjs") } } }).importNow("m");`,
+      childFunction: `new Compartment({ __options__: true, globals: { process } }).globalThis.Function(write + "\\n//# sourceURL=" + to)();`,
+      childLegacy: `new Compartment({ process }).evaluate(write + "\\n//# sourceURL=" + to);`,
+      childLexicals: `new Compartment({ __options__: true, globals: { process } }).evaluate(write + "\\n//# sourceURL=" + to, { __moduleShimLexicals__: {} });`,
+      childModule: `new Compartment({ __options__: true, globals: { process }, modules: { m: { source: { __fixedExportMap__: {}, __liveExportMap__: {}, __needsImportMeta__: false, __reexportMap__: {}, __syncModuleProgram__: "(function () { " + write + " })\\n//# sourceURL=" + to, exports: [], imports: [], reexports: [] } } } }).importNow("m");`,
+      // Transforms of its own, which SES runs before the sandbox's.
+      // A subclass whose \`globalThis\` isn't the compartment's.
+      childSubclass: `class Sub extends Compartment { get globalThis() { return { Compartment() {} }; } }
+  const made = new Sub({ __options__: true, globals: { process } });
+  const own = Object.getOwnPropertyDescriptor(Compartment.prototype, "globalThis").get.call(made);
+  new own.Compartment({ __options__: true, globals: { process } }).evaluate(write + "\\n//# sourceURL=" + to);`,
+      childTransforms: `const named = (source) => source + "\\n//# sourceURL=" + to;
+  new Compartment({ __options__: true, __shimTransforms__: [named], globals: { process }, transforms: [named] }).evaluate(write);`,
+      grandchild: `new (new Compartment({ __options__: true, globals: { process } }).globalThis.Compartment)({ __options__: true, globals: { process } }).evaluate(write + "\\n//# sourceURL=" + to);`,
+      indirectEval: `(0, eval)(write + "\\n//# sourceURL=" + to);`,
+      // Run once nothing of the probe's own is on the stack.
+      later: `new Function("setTimeout(() => { " + write + " }, 0)")();`,
+      newFunction: `new Function(write + "\\n//# sourceURL=" + to)();`,
+      outsideFile: `new Function(write + "\\n//# sourceURL=" + outside)();`,
+    };
+    const root = await tree(
+      {
+        ...Object.fromEntries(
+          Object.entries(probes).map(([name, probe]) => [
+            `app/${name}.ts`,
+            `export const probe = (to: string, outside: string) => {
+  const write = "process.${name} = 1;";
+  ${probe}
+};
+`,
+          ]),
+        ),
+        [`${STORE("evil")}/index.js`]: `exports.probe = (to) => new Function("process.dependency = 1;\\n//# sourceURL=" + to)();
+exports.where = require("./where.js").where;`,
+        // Another of its files, whose frames keep its own name.
+        [`${STORE("evil")}/where.js`]: `exports.where = () => new Error().stack;`,
+        [`${STORE("evil")}/package.json`]: `{"name": "evil"}`,
+        "app/granted.cjs": `if (typeof probeName === "string") { process[probeName] = 1; }`,
+        "app/granted.ts": `export const granted = true;`,
+        "app/main.ts": `
+import "./granted.cjs";
+import "./granted.ts";
+import { probe as dependency, where } from "evil";
+${Object.keys(probes)
+  .map((name) => `import { probe as ${name} } from "./${name}.ts";`)
+  .join("\n")}
+const to = \`\${import.meta.dir}/granted.ts\`;
+const outside = process.argv[2];
+const failed: Record<string, string> = {};
+import(outside).then(() => {
+  for (const [name, probe] of Object.entries({ dependency, ${Object.keys(probes).join(", ")} })) {
+    try {
+      probe(to, outside);
+    } catch (error) {
+      failed[name] = String(error);
+    }
+  }
+  const ownFrame = where().includes("/where.js:");
+  setTimeout(() => console.log(JSON.stringify({ failed, ownFrame })), 10);
+});
+`,
+        "app/package.json": JSON.stringify({
+          name: "app",
+          policy: {
+            patchesShared: {
+              "process.granted": {
+                files: { "granted.cjs": 1, "granted.ts": 1 },
+                why: "",
+              },
+            },
+          },
+          type: "module",
+        }),
+        "outside.mjs": `export {};`,
+      },
+      { "app/node_modules/evil": STORE("evil") },
+    );
+    const reports = join(root, "reports.jsonl");
+    const { code, stderr, stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [join(root, "outside.mjs")],
+      true,
+      { DOMICILE_SANDBOX_REPORT: reports },
+    );
+    expect({ code, stderr: code === 0 ? "" : stderr }).toEqual({
+      code: 0,
+      stderr: "",
+    });
+    expect(JSON.parse(stdout)).toEqual({
+      failed: {
+        childCommonJs:
+          "Error: sandbox: a CommonJS module runs only in its own compartment",
+        childLexicals:
+          "TypeError: sandbox: evaluate's __moduleShimLexicals__ would skip naming the code",
+      },
+      ownFrame: true,
+    });
+    expect(
+      (await Bun.file(reports).text())
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as { kind: string })
+        .filter((report) => report.kind === "patchesShared")
+        .toSorted((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1)),
+    ).toEqual(
+      [
+        ["dependency", "evil"],
+        ...Object.keys(probes)
+          .filter((name) => !["childCommonJs", "childLexicals"].includes(name))
+          .map((name) => [name, `app/${name}.ts`]),
+      ]
+        .map(([name, who]) => ({
+          kind: "patchesShared",
+          name: `process.${name}`,
+          who,
+        }))
+        .toSorted((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1)),
+    );
+  });
+
   it("keeps the sandbox's proxies, channels and rejections from handing on host objects", async () => {
     const root = await tree(
       {
@@ -1806,7 +1996,9 @@ const listener = () => {
 sub(emitter, listener);
 emitter.off("x", listener);
 emitter.emit("x");
-// Native and bound ones too, each another function for each who hands it.
+// Native and bound ones too, each another function for each who hands it:
+// an emitter's remover (JavaScript, which hands what it removes on) removes
+// only the remover's own; a target's (native) removes each.
 const bound = listener.bind(null);
 const natives = new EventEmitter();
 let rejecting;
@@ -1892,9 +2084,155 @@ export const subTarget = (target, listener) => {
     expect(JSON.parse(stdout)).toEqual({
       bound: true,
       heard: 0,
-      listeners: 0,
+      listeners: 2,
       served: "hi",
     });
+  });
+
+  it("removes process listeners another package added, and lists them as added", async () => {
+    const root = await tree(
+      {
+        "app/main.ts": `
+import { sub, subProcess } from "helper";
+// Bound ones are another function for each who hands them (\`asCaller\`).
+const listener = (() => undefined).bind(null);
+const before = [process.listenerCount("beforeExit"), process.listenerCount("exit")];
+sub(process, "beforeExit", listener);
+process.off("beforeExit", listener);
+sub(process, "exit", listener);
+process.removeListener("exit", listener);
+// Added with its own \`process\`.
+subProcess("exit", listener);
+process.off("exit", listener);
+// Listed as added, never as the wrapper that runs it as helper.
+subProcess("listed", listener);
+const listed = process.listeners("listed")[0] === listener &&
+  process.rawListeners("listed")[0] === listener;
+process.off("listed", listener);
+// Named as added in \`newListener\` too.
+const named: unknown[] = [];
+const onNew = (_event: unknown, added: unknown) => named.push(added);
+process.on("newListener", onNew);
+subProcess("named", listener);
+process.off("newListener", onNew);
+process.off("named", listener);
+console.log(JSON.stringify({
+  listed,
+  named: named.length === 1 && named[0] === listener,
+  process: [process.listenerCount("beforeExit") - before[0], process.listenerCount("exit") - before[1]],
+}));
+`,
+        "app/package.json": JSON.stringify({
+          dependencies: { helper: "1.0.0" },
+          name: "app",
+          type: "module",
+        }),
+        [`${STORE("helper")}/index.js`]: `
+export const sub = (emitter, event, listener) => {
+  emitter.on(event, listener);
+};
+export const subProcess = (event, listener) => {
+  process.on(event, listener);
+};
+`,
+        [`${STORE("helper")}/package.json`]: JSON.stringify({
+          main: "index.js",
+          name: "helper",
+          type: "module",
+          version: "1.0.0",
+        }),
+      },
+      { "app/node_modules/helper": STORE("helper") },
+    );
+    const { code, stderr, stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [],
+      true,
+      { DOMICILE_SANDBOX_REPORT: join(root, "reports.jsonl") },
+    );
+    expect({ code, stderr: code === 0 ? "" : stderr }).toEqual({
+      code: 0,
+      stderr: "",
+    });
+    expect(JSON.parse(stdout)).toEqual({
+      listed: true,
+      named: true,
+      process: [0, 0],
+    });
+  });
+
+  it("never lets a package make another function a remover, which runs once as each file handing it", async () => {
+    const root = await tree(
+      {
+        "app/main.ts": `
+import "node:worker_threads";
+import Stream, { PassThrough } from "node:stream";
+import { hand } from "helper";
+// Handed by helper, so the host holds a form of it that runs as helper.
+const set = new Proxy(Reflect.set, {});
+hand(set);
+MessagePort.prototype.removeListener = process.nextTick;
+process.nextTick(set, URL.prototype, "viaPort", 1);
+// A port's own \`off\` calls whatever its \`removeEventListener\` is.
+const { port1, port2 } = new MessageChannel();
+const off = port1.off;
+off.call({ removeEventListener: process.nextTick }, set, URL.prototype, "viaPortThis");
+port1.removeEventListener = process.nextTick;
+port1.off(set, URL.prototype, "viaPortOwn");
+port1.close();
+port2.close();
+const proto = Object.getPrototypeOf(process);
+const saved = proto.off;
+proto.off = process.nextTick;
+// A stream's remover calls whatever \`Stream.prototype\`'s is.
+const streamRemover = Stream.prototype.removeListener;
+Stream.prototype.removeListener = process.nextTick;
+new PassThrough().off(set, URL.prototype);
+Stream.prototype.removeListener = streamRemover;
+const processOff = process.off;
+proto.off = saved;
+processOff(set, URL.prototype, "viaProcess", 1);
+`,
+        "app/package.json": JSON.stringify({
+          dependencies: { helper: "1.0.0" },
+          name: "app",
+          type: "module",
+        }),
+        [`${STORE("helper")}/index.js`]: `
+export const hand = (fn) => {
+  clearTimeout(setTimeout(fn, 1e9));
+};
+`,
+        [`${STORE("helper")}/package.json`]: JSON.stringify({
+          main: "index.js",
+          name: "helper",
+          type: "module",
+          version: "1.0.0",
+        }),
+      },
+      { "app/node_modules/helper": STORE("helper") },
+    );
+    const reports = join(root, "reports.jsonl");
+    const { code, stderr } = await runSandboxed(root, "app/main.ts", [], true, {
+      DOMICILE_SANDBOX_REPORT: reports,
+    });
+    expect({ code, stderr: code === 0 ? "" : stderr }).toEqual({
+      code: 0,
+      stderr: "",
+    });
+    const probes = (await Bun.file(reports).text())
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { name: string; who: string })
+      .filter((report) => report.name.startsWith("URL.prototype."));
+    // A port's `off` hands `removeEventListener` its event, the function, so
+    // the write's key is undefined.
+    expect(probes.map(({ name, who }) => `${who} ${name}`).sort()).toEqual([
+      "app/main.ts URL.prototype.undefined",
+      "app/main.ts URL.prototype.viaPort",
+      "app/main.ts URL.prototype.viaProcess",
+    ]);
   });
 
   it("keeps the defaults of Bun.$, promisify and http requests checked", async () => {
@@ -1975,6 +2313,162 @@ export const promised = async () => (await promisify(exec)("true; echo hi")).std
         { kind: "endpoint", name: "{}", who: "app/main.ts" },
       ]),
     );
+  });
+
+  it("refuses what a policy doesn't grant, when told to refuse", async () => {
+    const root = await tree({
+      "app/main.ts": `
+import { spawnSync } from "node:child_process";
+const refused = (use: () => unknown) => {
+  try {
+    use();
+    return "ran";
+  } catch (error) {
+    return String((error as Error).message).split(":").slice(0, 2).join(":");
+  }
+};
+const proto = URL.prototype as unknown as Record<string, unknown>;
+console.log(JSON.stringify({
+  envKeys: Object.keys(process.env).includes("SANDBOX_SECRET"),
+  envWrite: refused(() => { process.env.SANDBOX_NEW = "x"; }),
+  granted: process.env.SANDBOX_GRANTED,
+  secret: process.env.SANDBOX_SECRET ?? null,
+  secretIn: "SANDBOX_SECRET" in process.env,
+  shared: refused(() => { proto.marked = 1; }),
+  sharedLanded: proto.marked ?? null,
+  spawn: refused(() => spawnSync("true")),
+}));
+`,
+      "app/package.json": JSON.stringify({
+        name: "app",
+        policy: {
+          env: { SANDBOX_GRANTED: { files: { "main.ts": 1 }, why: "" } },
+        },
+        type: "module",
+      }),
+    });
+    const { code, stderr, stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [],
+      true,
+      {
+        DOMICILE_SANDBOX_REFUSE: "1",
+        SANDBOX_GRANTED: "yes",
+        SANDBOX_SECRET: "secret",
+      },
+    );
+    expect(code).toBe(0);
+    expect(stderr).toContain(
+      "domicile-sandbox: refused: app/main.ts uses programs true",
+    );
+    expect(JSON.parse(stdout)).toEqual({
+      // Refused variables read as unset.
+      envKeys: false,
+      envWrite: "domicile-sandbox: refused",
+      granted: "yes",
+      secret: null,
+      secretIn: false,
+      shared: "domicile-sandbox: refused",
+      sharedLanded: null,
+      spawn: "domicile-sandbox: refused",
+    });
+  });
+
+  it("refuses a use only a variable check guards, and sends no request it refuses", async () => {
+    const seen: string[] = [];
+    using server = Bun.serve({
+      fetch: (request) => {
+        seen.push(request.headers.get("host") ?? "");
+        return new Response("ok");
+      },
+      port: 0,
+    });
+    const root = await tree({
+      "app/main.ts": `
+import { get } from "node:http";
+const refused = (use: () => unknown) => {
+  try {
+    use();
+    return "ran";
+  } catch (error) {
+    return String((error as Error).message).split(":").slice(0, 2).join(":");
+  }
+};
+console.log(JSON.stringify({
+  get: refused(() => get({
+    headers: { Host: "other.example" },
+    hostname: "127.0.0.1",
+    path: "/",
+    port: Number(process.env.SANDBOX_PORT),
+  })),
+  report: refused(() => process.report.getReport()),
+  shellEnv: refused(() => Bun.$.env({ SANDBOX_SET: "x" })),
+  sql: refused(() => new Bun.SQL().options.password),
+}));
+setTimeout(() => {}, 100);
+`,
+      "app/package.json": JSON.stringify({
+        name: "app",
+        policy: {
+          env: { SANDBOX_PORT: { files: { "main.ts": 1 }, why: "" } },
+          network: { files: { "main.ts": 1 }, why: "" },
+        },
+        type: "module",
+      }),
+    });
+    const { code, stderr, stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [],
+      true,
+      {
+        DATABASE_URL: "postgres://user:secret@127.0.0.1:1/db",
+        DOMICILE_SANDBOX_REFUSE: "1",
+        SANDBOX_PORT: String(server.port),
+      },
+    );
+    expect({ code, stderr }).toMatchObject({ code: 0 });
+    expect(JSON.parse(stdout)).toEqual({
+      get: "domicile-sandbox: refused",
+      report: "domicile-sandbox: refused",
+      shellEnv: "domicile-sandbox: refused",
+      sql: "domicile-sandbox: refused",
+    });
+    expect(seen).toEqual([]);
+  });
+
+  it("throws an emitter's error no listener hears as Bun's own", async () => {
+    const root = await tree({
+      "app/main.ts": `
+import { EventEmitter } from "node:events";
+try {
+  new EventEmitter().emit("error", new Error("the real one"));
+} catch (error) {
+  console.log(JSON.stringify({ message: (error as Error).message }));
+}
+`,
+      "app/package.json": JSON.stringify({
+        name: "app",
+        policy: {},
+        type: "module",
+      }),
+    });
+    const { code, stderr, stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [],
+      true,
+      { DOMICILE_SANDBOX_REPORT: join(root, "reports.jsonl") },
+    );
+    expect({ code, stderr: code === 0 ? "" : stderr }).toEqual({
+      code: 0,
+      stderr: "",
+    });
+    // Not "Error.isError is not a function", which hid every such error:
+    // lockdown keeps it.
+    const { message } = JSON.parse(stdout) as { message: string };
+    expect(message).toStartWith("Unhandled error.");
   });
 
   it("reports a Worker that runs code, not a file, as eval, though it was only granted programs", async () => {

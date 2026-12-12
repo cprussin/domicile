@@ -19,6 +19,8 @@ import {
 import { mount } from "@domicile-desktop/sdk-react/mount";
 import { Manganese } from "./Manganese";
 import { rememberedTheme } from "./theme/remembered-theme";
+import type { ManganeseTheme } from "./theme/shell-theme";
+import { checkedTheme } from "./theme/shell-theme";
 
 // The desktop's default face, which the `font` option can replace.
 import "@domicile-desktop/sdk-component-library/fonts/inter.css";
@@ -68,6 +70,13 @@ export type ManganeseOptions = {
    */
   readonly keybindings?: ShellKeybindings;
   /**
+   * Overrides of manganese's design tokens, such as
+   * `{ colors: { background: "#000000" } }`: a value for every condition, or
+   * one per condition. The config's `shell_options.theme` goes over it. See
+   * "Theming" in `docs/guidelines/STYLING.md` and `docs/TOKENS.md`.
+   */
+  readonly theme?: ManganeseTheme;
+  /**
    * Each theme's wallpaper photographs, `dark` and `light`: web addresses,
    * and paths to images or folders of them.
    * A theme left out keeps `DEFAULT_WALLPAPERS`. See
@@ -82,6 +91,7 @@ export const runManganese = (options: ManganeseOptions = {}): ShellModule => {
   const applications = applicationsConfigSchema.parse(options.applications);
   const floating = floatingRulesSchema.parse(options.floating);
   const wallpapers = wallpapersSchema.parse(options.wallpapers);
+  const themeOverrides = checkedTheme(options.theme ?? NO_THEME);
   const App = () => (
     <Manganese
       applications={applications}
@@ -89,6 +99,7 @@ export const runManganese = (options: ManganeseOptions = {}): ShellModule => {
       floating={floating}
       inboxes={options.inboxes}
       keybindings={options.keybindings}
+      themeOverrides={themeOverrides}
       wallpapers={wallpapers}
     />
   );
@@ -102,6 +113,9 @@ export const runManganese = (options: ManganeseOptions = {}): ShellModule => {
     mount(App)(root, domicile);
   };
 };
+
+/** No overrides, defined once so the reference is stable. */
+const NO_THEME: ManganeseTheme = {};
 
 /** The default shell, loaded by `"shell": "@domicile-desktop/manganese"`. */
 export const Shell: ShellModule = runManganese();

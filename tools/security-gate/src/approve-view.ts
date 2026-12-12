@@ -1,6 +1,7 @@
 /**
  * What `approve` shows of a pull request's findings, in color for `less -R`:
- * first what fails whatever is signed, if anything; then what changed in each package's policy, read as sentences; then the
+ * first what fails whatever is signed, if anything; then the risks held files
+ * carry, with facts from their diffs (./risk-summary); then what changed in each package's policy, read as sentences; then the
  * new dependencies; then each other file with a finding, with what to check
  * and its diff; and last everything else, with the raw diffs of the policy
  * files too, so nothing the sentences leave out goes unseen.
@@ -14,7 +15,9 @@ import type {
   PackagePolicyChanges,
   PolicyChange,
 } from "./policy-changes";
+import { riskSummary } from "./risk-summary";
 import type { runCommand } from "./run-command";
+import { KINDS, sensitiveKindOf } from "./sensitive-paths";
 
 /** A finding as `approve` shows it, with what to check. */
 export type ShownFinding = Finding & { readonly verify: string };
@@ -430,6 +433,38 @@ export const approveView = async ({
       "  No signature passes these: fix them, then approve the new head. Each\n  is shown with its file below.",
     )}\n`;
   }
+  // Each file's diff also by its old path, which a finding on a moved file
+  // may name.
+  const diffsByAnyPath = new Map([
+    ...files.flatMap(({ oldPath, path }): [string, string][] =>
+      oldPath === undefined ? [] : [[oldPath, diffs.get(path) ?? ""]],
+    ),
+    ...diffs,
+  ]);
+  // Every held finding but the dependencies, which have their own section:
+  // a package.json's scripts or alias finding too, which the index leaves to
+  // its policy's sentences.
+  const summary = riskSummary({
+    diffs: diffsByAnyPath,
+    held: findings.filter((finding) => finding.rule !== "new-dependency"),
+    otherPath: new Map(
+      files.flatMap(({ oldPath, path }): [string, string][] =>
+        oldPath === undefined
+          ? []
+          : [
+              [oldPath, path],
+              [path, oldPath],
+            ],
+      ),
+    ),
+    paint,
+    show: shownLine,
+    wrap: (text, hang) => wrapped(text, hang),
+  });
+  if (summary !== "") {
+    view += section("The risks you are signing for");
+    view += summary;
+  }
   view += section(`Why it needs your approval (${counts.join(", ")})`);
   view += index
     .map(
@@ -439,7 +474,7 @@ export const approveView = async ({
     .join("");
   view += `\n${paint(
     "33",
-    "  Approving says you checked each of these, and that the change does what\n  its description says and nothing else. It lasts while what these findings\n  judged stays as it is: a merge or a change elsewhere keeps it.",
+    "  Approving says you checked each of these risks yourself. The author's\n  description comes last, and is only their claim. It lasts while what these\n  findings judged stays as it is: a merge or a change elsewhere keeps it.",
   )}\n`;
 
   for (const { changes: entries, root } of changes) {
@@ -482,7 +517,26 @@ export const approveView = async ({
       view += `  ${paint("31", "Fix:")} ${wrapped(fix, 7)}\n`;
     }
     for (const verify of new Set(
-      found.flatMap((finding) => ("verify" in finding ? [finding.verify] : [])),
+      found.flatMap((finding) => {
+        if (!("verify" in finding)) {
+          return [];
+        }
+        // What to look for in this kind of file, rather than the rule's
+        // catch-all.
+        const other = files.find(
+          ({ oldPath, path }) =>
+            path === finding.path || oldPath === finding.path,
+        );
+        const kind =
+          finding.rule === "sensitive-path"
+            ? sensitiveKindOf(
+                ...[other?.oldPath, other?.path, finding.path].filter(
+                  (path) => path !== undefined,
+                ),
+              )
+            : undefined;
+        return [kind === undefined ? finding.verify : KINDS[kind].check];
+      }),
     )) {
       view += `  ${cyan("Check:")} ${wrapped(verify, 9)}\n`;
     }

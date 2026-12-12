@@ -61,8 +61,8 @@ import { tabTargetsOf } from "./tiled/tab-targets";
 import { titleFocus } from "./title-focus";
 import type { Travel } from "./travel";
 import { traveled } from "./travel";
-import type { StripPlace } from "./tree/frames";
-import { tabKeyOf } from "./tree/frames";
+import type { HeldTabs, StripPlace } from "./tree/frames";
+import { heldOnClose, heldOnGroupClose, tabKeyOf } from "./tree/frames";
 import { windowsIn } from "./tree/node";
 import type { NodeRef } from "./tree/path";
 import { focusedWindowIn } from "./tree/tiling";
@@ -111,7 +111,11 @@ type Props = {
   modifiers: Modifiers;
   /** A press on window `id`'s title bar or tab. */
   onBarPress: (id: string) => void;
-  onClose: (id: string) => void;
+  /**
+   * Closes window `id`; `held` is the tab strip the close holds the tab
+   * widths of (see `heldOnClose`).
+   */
+  onClose: (id: string, held: HeldTabs | undefined) => void;
   /** A press on the backdrop under scratchpad window `id`. */
   onDismiss: (id: string) => void;
   onDrop: () => void;
@@ -122,8 +126,11 @@ type Props = {
   /** Toggles fullscreen from a window's title bar. */
   onFullscreen: (id: string) => void;
   onGrab: (id: string) => void;
-  /** Closes every window in a group, from the tab that holds it. */
-  onGroupClose: (group: NodeRef) => void;
+  /**
+   * Closes every window in a group, from the tab that holds it; `held` is the
+   * tab strip the close holds the tab widths of (see `heldOnGroupClose`).
+   */
+  onGroupClose: (group: NodeRef, held: HeldTabs | undefined) => void;
   /** A tiled group dropped where it was aimed, on any screen. */
   onGroupDropOn: (group: NodeRef, aim: Aim) => void;
   /** Toggles floating from a tab group's strip. */
@@ -1251,7 +1258,7 @@ type WindowBarProps = {
   icon: string | undefined;
   motion: WindowMotion;
   onAim: (aim: Aim | undefined) => void;
-  onClose: (id: string) => void;
+  onClose: (id: string, held: HeldTabs | undefined) => void;
   onDrop: () => void;
   onDropOn: (id: string, aim: Aim) => void;
   onFloat: (id: string) => void;
@@ -1330,8 +1337,8 @@ const WindowBar = memo(
       onPlayedOut(id, motion, screen, "bar");
     }, [id, motion, onPlayedOut, screen]);
     const closed = useCallback(() => {
-      onClose(id);
-    }, [id, onClose]);
+      onClose(id, heldOnClose(placement));
+    }, [id, onClose, placement]);
     const droppedOn = useCallback(
       (aim: Aim) => {
         onDropOn(id, aim);
@@ -1426,8 +1433,8 @@ type ContainerTabProps = {
   motion: WindowMotion;
   on: StageScreen | undefined;
   onAim: (aim: Aim | undefined) => void;
-  /** Closes the tab's group, every window in it. */
-  onClose: (group: NodeRef) => void;
+  /** Closes the tab's group, every window in it, holding the strip's widths. */
+  onClose: (group: NodeRef, held: HeldTabs | undefined) => void;
   onDrop: () => void;
   /** The tab's group dropped where it was aimed. */
   onDropOn: (group: NodeRef, aim: Aim) => void;
@@ -1485,8 +1492,8 @@ const ContainerTab = memo(
   }: ContainerTabProps) => {
     const { id, node } = tab;
     const closed = useCallback(() => {
-      onClose(node);
-    }, [node, onClose]);
+      onClose(node, heldOnGroupClose(tab));
+    }, [node, onClose, tab]);
     const droppedOn = useCallback(
       (aim: Aim) => {
         onDropOn(node, aim);

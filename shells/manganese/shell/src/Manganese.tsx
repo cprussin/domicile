@@ -14,6 +14,7 @@ import { useLayoutEffect, useMemo } from "react";
 
 import { Shell } from "./Shell";
 import { hostTheme } from "./theme/host-theme";
+import type { ManganeseTheme } from "./theme/shell-theme";
 
 type Props = {
   readonly applications: ApplicationsConfig;
@@ -21,6 +22,7 @@ type Props = {
   readonly floating: FloatingRules;
   readonly inboxes?: readonly Inbox[] | undefined;
   readonly keybindings?: ShellKeybindings | undefined;
+  readonly themeOverrides?: ManganeseTheme | undefined;
   readonly wallpapers?: Wallpapers | undefined;
 };
 
@@ -31,6 +33,7 @@ export const Manganese = ({
   floating,
   inboxes,
   keybindings,
+  themeOverrides,
   wallpapers,
 }: Props) => {
   const domicile = useDomicile();
@@ -50,6 +53,7 @@ export const Manganese = ({
       inboxes={inboxes}
       keybindings={keybindings}
       theme={theme}
+      themeOverrides={themeOverrides}
       wallpapers={wallpapers}
     />
   );

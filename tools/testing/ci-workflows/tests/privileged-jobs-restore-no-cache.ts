@@ -268,7 +268,6 @@ const RESTORE_NOTHING = new Set([
   "cachix/install-nix-action",
   "changesets/action",
   "dtolnay/rust-toolchain",
-  "superfly/flyctl-actions/setup-flyctl",
 ]);
 
 // Actions whose job is to restore the cache.

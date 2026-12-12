@@ -2,6 +2,7 @@
 // writes and the loader runs. Paths are relative to the graph's root, so the
 // graph moves with the tree it was compiled from.
 
+import { join } from "node:path";
 import { z } from "zod";
 
 /** A precompiled ES module record, as SES's `Compartment` takes it. */
@@ -121,5 +122,13 @@ export type DependencyGrants = z.infer<typeof dependencyGrantsSchema>;
 
 export type GraphPackage = z.infer<typeof graphPackage>;
 
-/** The graph's file, at the root of the tree it was compiled from. */
-export const GRAPH_FILE = "sandbox-graph.json";
+/**
+ * The directory of the entries' graphs, at the root of the tree they were
+ * compiled from. Each entry has its own, so a process holds only the modules
+ * its entry reaches.
+ */
+export const GRAPHS_DIRECTORY = "sandbox-graphs";
+
+/** The file in `graphs` of the graph of `entry`, a path relative to the tree. */
+export const graphFileOf = (graphs: string, entry: string): string =>
+  join(graphs, `${entry}.json`);

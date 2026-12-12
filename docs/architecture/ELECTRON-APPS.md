@@ -132,6 +132,10 @@ names it to apps in `DOMICILE_ELECTRON_SOCK`.
   ([`electron_protocol.h`](../../platform/core/engine/src/components/domicile/browser/electron_protocol.h)).
   Protocol bodies travel as base64.
 - One connection is one app. Closing it closes the app's windows.
+- The engine binds it once the shell's page is up, so no window is refused
+  for want of a shell at login. An app waits up to 60 s for the socket
+  (`connectEngineWhenUp`); the engine binds it anyway after 60 s without a
+  shell, and logs why.
 - A request the engine needs answered (a protocol request, `sendSync`)
   carries an id; the host replies with that id.
 
