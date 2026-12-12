@@ -305,10 +305,7 @@ const stripStyles = cva({
       false: { "--strip-edge": "{colors.borderStrong}" },
       // On a well, as light as the open tab, the usual edge fades into it.
       // See `GroupWell`.
-      true: {
-        "--strip-edge":
-          "color-mix(in oklab, {colors.foreground} 40%, {colors.background})",
-      },
+      true: { "--strip-edge": "{colors.tabEdgeNested}" },
     },
   },
 });

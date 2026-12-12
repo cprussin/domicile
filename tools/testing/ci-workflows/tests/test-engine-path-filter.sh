@@ -12,7 +12,7 @@
 #     check goes red; the check just does not run.
 #
 # The exclusions are checked to be as narrow as they claim, and `nix-build.yml`
-# is checked to have no `paths:` filter, since it is the only check that
+# is checked to run on every pin file, since it is the only check that
 # resolves a repinned url and hash.
 #
 # GitHub filter rules: the last matching pattern wins, `!` negates, `*` stops
@@ -293,19 +293,67 @@ fi
 
 # --- what makes excluding the pin safe --------------------------------------
 
-echo "nix-build.yml"
-
 # `nix build .#manganese .#simple` fetches the url and hash in
-# `engine-release.nix`. It is the only check that resolves a repin, so it must
-# run on every change.
-nix_push="$(paths_for "$NIX_BUILD" push)"
-nix_pr="$(paths_for "$NIX_BUILD" pull_request)"
-if [ -z "$nix_push" ] && [ -z "$nix_pr" ]; then
-  ok "nix-build.yml still runs on every change, so a repin is proved by it"
-else
-  fail "nix-build.yml still runs on every change, so a repin is proved by it" \
-    "it now has a paths filter, and engine.yml no longer builds on a repin — the pin would be proved by nothing"
-fi
+# `engine-release.nix`. It is the only check that resolves a repin, so every
+# pin file must start it. e2e.yml shares its filter: neither builds the series.
+for flow in nix-build e2e; do
+  echo "$flow.yml"
+  file="$WORKFLOWS/$flow.yml"
+  [ -f "$file" ] || { fail "$flow.yml is in the tree" "no $file"; continue; }
+
+  if [ -z "$(paths_for "$file" push)" ] && grep -qE '^  push:$' "$file"; then
+    ok "every push to main runs $flow.yml, unfiltered"
+  else
+    fail "every push to main runs $flow.yml, unfiltered" \
+      "main's push is filtered or gone; it is the backstop for a pull request over GitHub's 300-file filter limit"
+  fi
+
+  flow_patterns=()
+  while IFS= read -r pattern; do
+    [ -n "$pattern" ] && flow_patterns+=("$pattern")
+  done <<EOF
+$(paths_for "$file" pull_request)
+EOF
+  if [ "${#flow_patterns[@]}" -eq 0 ]; then
+    fail "$flow.yml's pull_request filter was read" \
+      "it is empty or unparsed; nothing below asserted anything"
+    continue
+  fi
+
+  for path in \
+    platform/core/engine/engine-release.nix \
+    platform/core/engine/engine-official.nix \
+    platform/core/engine/engine-pin.nix \
+    platform/core/engine/CHROMIUM_PIN \
+    platform/core/engine/src/components/domicile/engine/domicile_engine.h \
+    platform/core/engine/src/components/domicile/engine/domicile_engine_spike.h \
+    platform/core/engine/tests/vm/touchscreen-on-a-tty.nix \
+    platform/core/engine/scripts/apply.sh \
+    platform/core/engine/package.json \
+    distro/nix/package.nix \
+    shells/manganese/shell/package.json \
+    ".github/workflows/$flow.yml"; do
+    real "$path" && triggers "$path starts $flow.yml" "$path" "${flow_patterns[@]}"
+  done
+  # A path not in the tree: the exclusions must not swallow new files beside
+  # the series, such as another pin file.
+  triggers "a new file beside the series starts $flow.yml" \
+    platform/core/engine/other.nix "${flow_patterns[@]}"
+
+  # The series itself, which only engine.yml builds. A fixed fork source
+  # outside the re-included ABI directory, so the pick never depends on the
+  # order `find` lists a directory in.
+  for path in "$patch" platform/core/engine/src/components/domicile/renderer/context_bridge_unittest.cc; do
+    [ -n "$path" ] || continue
+    real "$path" || continue
+    if included "$path" "${flow_patterns[@]}"; then
+      fail "$path does not start $flow.yml" \
+        "it is in the engine's series, so a series-only head would test the old engine again"
+    else
+      ok "$path does not start $flow.yml"
+    fi
+  done
+done
 
 if [ "$FAILED" -gt 0 ]; then
   echo "$FAILED failed"
