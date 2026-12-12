@@ -314,24 +314,25 @@ const stripStyles = cva({
 });
 
 /**
- * Level with the tabs, which sit below the strip's top inset, and centered as
- * `StripButtons` centers the group buttons. A divided button's divider matches
- * a hidden tab's, at the same height on the strip.
+ * Level with the tabs, which sit below the strip's top inset and the tab
+ * face's `tabInset` above its bottom row, and centered as `StripButtons`
+ * centers the group buttons. `tabGap` before it, as before a tab. A divided
+ * button's divider matches a hidden tab's, at the same height on the strip.
  */
 const newTabStyles = flex({
   "&[data-divided]::before": {
     backgroundColor: "borderStrong",
     content: '""',
     inlineSize: "1px",
-    insetBlockEnd: 1,
+    insetBlockEnd: "calc({spacing.1} + {spacing.tabInset})",
     insetBlockStart: "calc({spacing.1} + 1px)",
-    insetInlineStart: 0.5,
+    insetInlineStart: "calc({spacing.tabGap} / 2)",
     position: "absolute",
   },
   align: "center",
-  insetBlockEnd: "1px",
+  insetBlockEnd: "calc(1px + {spacing.tabInset})",
   insetBlockStart: 1,
-  paddingInlineStart: 1,
+  paddingInlineStart: "tabGap",
   pointerEvents: "auto",
   position: "absolute",
 });

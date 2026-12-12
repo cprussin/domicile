@@ -248,7 +248,7 @@ const workspaceStyles = cva({
 
 // A copy of the row over it, clipped to the current chip. The bouncy spring
 // overshoots the chip a little and settles back, and a switch midway picks up
-// where the clip is. Black needs no shadow, and one would smudge it.
+// where the clip is. Its dark text needs no shadow, and one would smudge it.
 const highlightStyles = css({
   "&[data-shown=false]": { opacity: 0 },
   alignItems: "center",
@@ -257,7 +257,7 @@ const highlightStyles = css({
   // comes or goes at the row's end and the row's width jumps.
   clipPath:
     "xywh(calc(var(--highlight-start) + {spacing.10}) 0 var(--highlight-width) 100% round {radii.lg})",
-  color: "black",
+  color: "onPhotoInverse",
   display: "flex",
   fontWeight: "semibold",
   gap: 0.5,

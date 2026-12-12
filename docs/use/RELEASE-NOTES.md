@@ -25,6 +25,12 @@ Browser windows now block ads and the trackers that follow you from site to site
 
 [Privacy](BROWSER.md#privacy)
 
+### Your own colors
+
+Set the desktop's colors, corners and spacing with the `theme` option, such as a black desk with white text: `{ "shell_options": { "theme": { "colors": { "background": "#000000", "foreground": "#ffffff" } } } }`. Changes show as soon as you save.
+
+[Your own colors](APPEARANCE.md#your-own-colors)
+
 ### Window effects and smoother motion
 
 ![A workspace switch, the overview, a theme change and a window closing, with manganese's window effects](../media/release-window-effects.png)
@@ -52,6 +58,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - A site or search in the launcher has a row for each of your profiles, not just Private, each with its chip. [The launcher](LAUNCHER.md)
 - Screenshots and screen casts of a browser window on another workspace work, as they already did for a tab behind another, and so do an agent's screenshots of a window you can't see.
 - Closing a window or a tab is a short, quiet fade, and closing one tab of a group looks the same as closing the whole group.
+- Closing tabs one after another, including a tab that holds a group of windows, keeps the rest the same width until the pointer leaves the tab strip, so the next tab's close button comes under the pointer, as in Chrome.
 - Extensions are switched on per profile, each with its own data. Installing one asks which profiles to turn it on in, the tray's menu switches it in the profile you're on, and its site and file access apply in every profile even while it's off. A config you can't write switches until the desktop restarts. [Extensions](BROWSER.md#extensions)
 - Settings changes a config file it can't write, such as home-manager's, until the desktop restarts or the file changes that setting. Each change says "Changed from your config", with Reset. [Configure](CONFIGURE.md)
 - Extensions' keyboard shortcuts work in browser windows, such as Bitwarden's Ctrl+Shift+L, including extensions you installed before. The desk's and the browser's own shortcuts come first. [Extensions](BROWSER.md#extensions)
@@ -62,9 +69,13 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - Codex on your desktop can add it as a local server, which answers in about a tenth of a second where a ChatGPT connector takes about 4. [Agents](AGENTS.md#codex)
 - Screen Record can record your voice: pick a microphone in "Record your screen", or the default one. It's mixed into the recording's sound, or kept on its own track for editing, and the next recording starts with the same choice. A Bluetooth headset such as AirPods switches to its microphone as it would for a call. [Screenshots and recordings](SCREENSHOTS.md#recordings)
 - When memory runs low, pages you can't see, like background tabs and windows on other workspaces, unload as in Chrome, and load again where you left off when you switch to them.
+- Ctrl+L and Alt+D put the keyboard in a browser window's address field with its text selected, as in Chrome, and Escape gives it back to the page. [Keys](KEYS.md#in-a-browser-window)
+- `domicile open domicile://settings/privacy` opens Settings on its Privacy page, and `domicile open domicile://history` opens History. [The CLI](../CLI.md)
+- The bar, launcher, lock screen, notifications, clipboard history, page dialogs and browser draw every color from the desktop's theme colors, so a theme can change them. A few shades shift slightly: some hover and selected fills, the launcher's list and preview backgrounds, and the lock screen's glass pane, which is lighter in the light theme.
 
 ### Fixes
 
+- Ctrl+Shift+I and Ctrl+Shift+P work in a browser window with Caps Lock on. Before, they did nothing, and Ctrl+I and Ctrl+P opened developer tools and printed instead. [Keys](KEYS.md#in-a-browser-window)
 - VSCodium and other Electron apps on the engine find your login shell, and with it your shell's environment, when your session doesn't set `SHELL`. Before, VSCodium ran without it.
 - A window a page opens, such as a link that opens in a new window, starts in the page's profile. Before, it opened in your default profile unless its site had a profile of its own.
 - Files you download from Claude and other Electron apps keep their own names. Before, Claude saved them under a random name.

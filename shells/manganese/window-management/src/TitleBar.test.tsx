@@ -22,8 +22,17 @@ loadEmittedStylesheet(
   new URL("../styled-system/styles.css", import.meta.url),
 );
 
-/** The address bar's surface, which the bar or open tab above matches. */
+/** The address bar's surface, which a window's raised bar matches. */
 const RAISED = "chrome";
+
+/** The open tab's fill: `chrome` unless a theme sets it apart. */
+const OPEN_TAB = "tabOpen";
+
+/**
+ * The open tab's edge along the strip's bottom line: none while the tab
+ * covers the line, `1px` once `tabInset` stands it clear. See `tabStyles`.
+ */
+const CLEAR_EDGE = "min({spacing.tabInset} * 1000, 1px)";
 
 /** The heavier look of the bar or tab being worked in. */
 const FAUX_MEDIUM = css({
@@ -190,6 +199,20 @@ describe("TitleBar's icon", () => {
       (icon(container).querySelector("[data-mark]") as HTMLElement | null)
         ?.style.backgroundColor,
     ).toBe("#d97706");
+  });
+
+  // The ring is the raised fill the dot sits on.
+  it("rings the mark in the open tab's fill on a tab, and the bar's on a bar", () => {
+    const ring = (props: Partial<Parameters<typeof TitleBar>[0]>) =>
+      icon(
+        render(<TitleBar {...barProps} mark="#d97706" {...props} />).container,
+      ).querySelector("[data-mark]")?.className;
+    const onTab = css({ boxShadow: "0 0 0 2px {colors.tabOpen}" });
+    const onBar = css({ boxShadow: "0 0 0 2px {colors.chrome}" });
+
+    expect(ring({ strip: MIDDLE_TAB, tabbed: Layout.Tabbed })).toContain(onTab);
+    expect(ring({})).toContain(onBar);
+    expect(ring({})).not.toContain(onTab);
   });
 
   it("leaves the icon unmarked by default", () => {
@@ -590,7 +613,8 @@ describe("TitleBar", () => {
     // tab covers it there to join its window; a stack's bars sit over each
     // other, not over the window.
     it("covers the strip's bottom edge only where it is the open tab", () => {
-      const covers = css({ marginBlockEnd: "-1px" });
+      // `-1px` at the default `tabInset`. See `stands the open tab clear`.
+      const covers = css({ marginBlockEnd: `calc(${CLEAR_EDGE} - 1px)` });
 
       expect(
         face(tab({ strip: { ...MIDDLE_TAB, open: true } }).container).className,
@@ -669,13 +693,13 @@ describe("TitleBar", () => {
       ).not.toContain(strong);
     });
 
-    it("draws the open tab on the address bar's surface", () => {
+    it("draws the open tab on the open tab's fill", () => {
       const open = fill(
         tab({ strip: { ...MIDDLE_TAB, open: true } }).container,
         "raised",
       );
 
-      expect(open.className).toContain(css({ backgroundColor: RAISED }));
+      expect(open.className).toContain(css({ backgroundColor: OPEN_TAB }));
       expect(open.className).toContain(css({ borderColor: "borderStrong" }));
       expect(shows(open)).toBe(true);
       expect(shows(fill(tab({}).container, "raised"))).toBe(false);
@@ -709,6 +733,95 @@ describe("TitleBar", () => {
       expect(
         cursor(tab({ strip: { ...MIDDLE_TAB, open: true } }).container),
       ).not.toBe("pointer");
+    });
+
+    // A theme reshapes the tab through these. See `panda-preset.ts`.
+    it("rounds a tab's corners from the tab face's tokens", () => {
+      const { className } = face(tab({}).container);
+
+      expect(className).toContain(css({ borderStartStartRadius: "tabTop" }));
+      expect(className).toContain(css({ borderStartEndRadius: "tabTop" }));
+      expect(className).toContain(css({ borderEndStartRadius: "tabBottom" }));
+      expect(className).toContain(css({ borderEndEndRadius: "tabBottom" }));
+    });
+
+    it("lifts a hidden tab toward the open tab's fill under the pointer", () => {
+      expect(fill(tab({}).container, "hover").className).toContain(
+        css({
+          backgroundColor:
+            "color-mix(in oklab, {colors.tabOpen} 60%, {colors.tabRail})",
+        }),
+      );
+    });
+
+    it("titles a hidden tab in the hidden title color, and the open tab not", () => {
+      const hiddenTitle = css({ "& > *": { color: "tabHiddenTitle" } });
+      const title = (container: HTMLElement) =>
+        plainTitle(container).parentElement?.className;
+
+      expect(title(tab({}).container)).toContain(hiddenTitle);
+      expect(
+        title(tab({ strip: { ...MIDDLE_TAB, open: true } }).container),
+      ).not.toContain(hiddenTitle);
+    });
+
+    it("spaces tabs apart by the tab gap, with a divider in its middle", () => {
+      const { className } = bar(tab({}).container);
+
+      expect(className).toContain(css({ paddingInlineStart: "tabGap" }));
+      expect(className).toContain(
+        css({
+          "&[data-divided]::before": {
+            insetInlineStart: "calc({spacing.tabGap} / 2)",
+          },
+        }),
+      );
+    });
+
+    // A stack's bars span its strip, inset the same on either side.
+    it("keeps a stack's side insets whatever the tab gap", () => {
+      const { className } = bar(tab({ tabbed: Layout.Stacking }).container);
+
+      expect(className).not.toContain(css({ paddingInlineStart: "tabGap" }));
+      expect(className).toContain(css({ paddingInlineStart: 1 }));
+      expect(className).toContain(css({ paddingInlineEnd: 1 }));
+    });
+
+    // `tabInset` above zero lifts every tab off the strip's bottom line, and
+    // the open tab stops covering it and draws its own edge there.
+    it("stands the open tab clear of the strip's line by the tab inset", () => {
+      const slot = bar(tab({}).container).className;
+      const open = tab({ strip: { ...MIDDLE_TAB, open: true } }).container;
+
+      expect(slot).toContain(
+        css({ paddingBlockEnd: "calc(1px + {spacing.tabInset})" }),
+      );
+      expect(slot).toContain(
+        css({
+          "&[data-divided]::before": {
+            insetBlockEnd: "calc({spacing.1.5} + {spacing.tabInset})",
+          },
+        }),
+      );
+      expect(fill(open, "raised").className).toContain(
+        css({ borderBlockEndWidth: CLEAR_EDGE }),
+      );
+      // Room for that edge, so opening a tab moves nothing.
+      expect(face(tab({}).container).className).toContain(
+        css({ paddingBlockEnd: CLEAR_EDGE }),
+      );
+    });
+
+    it("keeps a stack's bars on the strip whatever the tab inset", () => {
+      const stacked = tab({
+        strip: { ...MIDDLE_TAB, open: true },
+        tabbed: Layout.Stacking,
+      }).container;
+
+      expect(bar(stacked).className).toContain(css({ paddingBlockEnd: "1px" }));
+      expect(fill(stacked, "raised").className).toContain(
+        css({ borderBlockEndWidth: 0 }),
+      );
     });
 
     it("marks off a hidden tab from the hidden tab before it", () => {

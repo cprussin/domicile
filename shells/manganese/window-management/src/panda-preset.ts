@@ -105,7 +105,10 @@ const BACKDROP_FADE_OUT = {
   "100%": { opacity: "0" },
 };
 
-/** Keyframes and tokens for windows: opening, closing, restacking, workspace switches and the scratchpad. */
+/**
+ * Keyframes and tokens for windows: opening, closing, restacking, workspace
+ * switches, the scratchpad and the tab face.
+ */
 export const windowManagementPreset = definePreset({
   // A shader effect the shell lists on `<html>` as one that may draw: its
   // switch is on, motion is not reduced, and the GPU compiled and kept it.
@@ -288,6 +291,9 @@ export const windowManagementPreset = definePreset({
         },
         windowStowing: SCRATCHPAD_STOW,
       },
+      // The tab face's shape and colors (`tab*`) default to manganese's own
+      // tab. A theme overrides them to draw another; see "Tab face tokens" in
+      // `docs/WINDOW-MANAGEMENT.md`.
       semanticTokens: {
         colors: {
           // The open tab and the browser toolbar under it, one surface. White
@@ -298,6 +304,11 @@ export const windowManagementPreset = definePreset({
               base: "color-mix(in oklab, {colors.foreground} 14%, {colors.background})",
             },
           },
+          // A hidden tab's title. The open tab's is `foreground`.
+          tabHiddenTitle: { value: "{colors.muted}" },
+          // The open tab, what a hidden tab lifts toward under the pointer,
+          // and the ring round a profile dot on a tab's icon.
+          tabOpen: { value: "{colors.chrome}" },
           // A tab strip behind its tabs.
           tabRail: {
             value: {
@@ -306,6 +317,23 @@ export const windowManagementPreset = definePreset({
               base: "color-mix(in oklab, {colors.card} 45%, {colors.background})",
             },
           },
+        },
+        radii: {
+          // The open tab's bottom corners, a hidden tab's hover lift's, and
+          // the top corners of the ring round its contents. Square, so the
+          // open tab meets its window.
+          tabBottom: { value: "0" },
+          // The open tab's top corners, and a hidden tab's hover lift's.
+          tabTop: { value: "{radii.md}" },
+        },
+        spacing: {
+          // Before each tab and before the new-tab button.
+          tabGap: { value: "{spacing.1}" },
+          // Between the tabs and the strip's bottom line. At zero the open
+          // tab covers the line to join its window; above it the open tab
+          // stands clear with an edge all round. A length even at zero: it
+          // goes into `calc()`, where a bare `0` is not one.
+          tabInset: { value: "0px" },
         },
       },
     },

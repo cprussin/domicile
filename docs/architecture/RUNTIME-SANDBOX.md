@@ -99,6 +99,13 @@ all compartments share, so identity and `instanceof` hold across files.
   never a stack's text. Tail calls keep their callers' frames
   (`BUN_JSC_useTailCalls=0`, set by the wrappers): the loader refuses to
   start without it.
+- Code a compartment evaluates (`eval`, `Function`, and what any
+  compartment it makes evaluates or loads as a module) is named as one of
+  that compartment's files: a transform appends the file's `//# sourceURL`,
+  and a stack takes the last one, so code can't name itself as another
+  module. `evaluate`'s `__moduleShimLexicals__`, with which SES skips the
+  transforms, is refused, and a CommonJS module runs only in its own
+  compartment, never one another names it in (`{ source: file }`).
 
 A compartment gets the real `Date` and `Math`, behind frozen intrinsics, and
 the host's globals Bun adds: those that reach nothing a policy names as they
