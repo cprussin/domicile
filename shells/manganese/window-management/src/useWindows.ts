@@ -24,6 +24,7 @@ import type { ClosedWindow } from "./recently-closed";
 import { ClosedKind, REOPEN_WAIT_MS } from "./recently-closed";
 import { reopened } from "./reopen";
 import type { PlacedScreen } from "./screens/screen-toward";
+import { useHeldTabs } from "./useHeldTabs";
 import { appIdOf, appWindowId, browserIdOf } from "./window";
 import { windowChanges } from "./window-changes";
 import { describedAction, describedChange } from "./window-log";
@@ -207,6 +208,9 @@ export const useWindows = (
     },
     [domicile, dispatch],
   );
+
+  // A tab strip a close held lets go once the pointer leaves it.
+  useHeldTabs({ act: dispatch, workspaces: state.workspaces });
 
   // The host's last window list, diffed against the next. A ref, not
   // effect-local, so a re-run effect does not announce every window again.

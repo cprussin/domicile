@@ -18,8 +18,11 @@ import type { Allows, Use } from "./grants";
 import { COMPUTED, parseUrl } from "./grants";
 import { removesListeners, sealedPrototype } from "./membrane";
 
-/** Checks one use against the compartment's grants: reports it, for now. */
-export type Check = (use: Use) => void;
+/**
+ * Checks `use`: one not granted is reported and, in refuse mode, refused,
+ * unless `quietly` (a read that answers as if unset instead).
+ */
+export type Check = (use: Use, quietly?: boolean) => void;
 
 type AnyFunction = (...args: unknown[]) => unknown;
 
@@ -142,12 +145,17 @@ const checkedEnv = (
   env: Record<string, string | undefined>,
   check: Check,
   allows: Allows,
+  refuses: boolean,
 ) => {
+  /** Whether the variable `key` reads as it is: refused, it reads as unset. */
   const use = (key: string | symbol) => {
     if (typeof key === "string") {
-      check({ kind: "env", name: key });
+      check({ kind: "env", name: key }, true);
     }
-    return typeof key === "string";
+    return (
+      typeof key === "string" &&
+      (!refuses || allows({ kind: "env", name: key }))
+    );
   };
   /**
    * A change: one to a proxy variable sends every request elsewhere, and one
@@ -160,7 +168,13 @@ const checkedEnv = (
     if (typeof key === "string" && LOADER_VARIABLE.test(key)) {
       check({ kind: "programs", name: COMPUTED });
     }
-    return use(key);
+    if (use(key) || typeof key !== "string") {
+      return typeof key === "string";
+    }
+    // A change refused can't be read as made.
+    throw new Error(
+      `domicile-sandbox: refused: a change to ${key}, which its policy doesn't grant`,
+    );
   };
   /**
    * A key no variable has that an ordinary object answers itself
@@ -202,7 +216,7 @@ const checkedEnv = (
         if (allows({ kind: "env", name: COMPUTED })) {
           return keys;
         } else {
-          check({ kind: "env", name: COMPUTED });
+          check({ kind: "env", name: COMPUTED }, true);
           return keys.filter((key) => allows({ kind: "env", name: key }));
         }
       },
@@ -531,12 +545,23 @@ const pinnedRequest = (
       ? new Set([named, `${named}:${String(options.port)}`])
       : undefined;
   const checkHead = (value: unknown) => {
+    // Bun sends any value as the head, so one not a string is unchecked.
     if (
-      typeof value === "string" &&
+      value !== undefined &&
+      value !== null &&
       value !== "" &&
-      !isRequestHead(value, String(path), hosts)
+      (typeof value !== "string" || !isRequestHead(value, String(path), hosts))
     ) {
-      unchecked();
+      try {
+        unchecked();
+      } catch (error) {
+        // Refused: never sent, and nothing left open to hold the process.
+        // No caller holds it, so its abort error is heard here.
+        const refused = request as { destroy: AnyFunction; on: AnyFunction };
+        refused.on("error", () => undefined);
+        refused.destroy();
+        throw error;
+      }
     }
   };
   // Bun may have made the head already (from headers given as a list).
@@ -703,6 +728,8 @@ export type Host = {
   readonly ownFile: (path: string) => boolean;
   /** `process`'s own `off` and `removeListener`, as they were before any package ran. */
   readonly processRemovers: ReadonlySet<unknown>;
+  /** Whether a use the policy doesn't grant is refused, not only reported. */
+  readonly refuses: boolean;
 };
 
 /**
@@ -1164,7 +1191,7 @@ export class Endowments {
   /** `process.env` and `Bun.env`, one object as in Bun. */
   env(): object {
     this.#env ??= this.#host.asItIs(
-      checkedEnv(this.#host.env, this.#check, this.#allows),
+      checkedEnv(this.#host.env, this.#check, this.#allows, this.#host.refuses),
     );
     return this.#env;
   }
@@ -1235,11 +1262,23 @@ export class Endowments {
                   `${bare}:`,
                   `${name}.${member}`,
                 );
-                return pinnedRequest(
-                  Reflect.apply(value as AnyFunction, undefined, checked),
+                // `get` sends as it returns: made by `request` and ended once
+                // its head is checked, so a refused one is never sent.
+                const request = pinnedRequest(
+                  Reflect.apply(
+                    member === "get"
+                      ? (real as { request: AnyFunction }).request
+                      : (value as AnyFunction),
+                    undefined,
+                    checked,
+                  ),
                   checked[0] as Record<string, unknown>,
                   () => check({ kind: "endpoint", name: COMPUTED }),
                 );
+                if (member === "get") {
+                  (request as { end: AnyFunction }).end();
+                }
+                return request;
               },
             });
           } else if (requests && member === "ClientRequest") {

@@ -61,11 +61,11 @@ const endStyles = css({ pointerEvents: "none" });
 
 /**
  * At the strip's far end, level with the new-tab button at its start (see
- * `newTabStyles` in `TabStrip`).
+ * `newTabStyles` in `TabStrip`), and so with the tabs.
  */
 const controlStyles = hstack({
   gap: 0,
-  insetBlockEnd: "1px",
+  insetBlockEnd: "calc(1px + {spacing.tabInset})",
   insetBlockStart: 1,
   insetInlineEnd: 1,
   pointerEvents: "auto",

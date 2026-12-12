@@ -295,6 +295,7 @@ How to use, configure and debug Domicile. No authority level.
 | [/shells/manganese/window-management/docs/WINDOW-MANAGEMENT.md](/shells/manganese/window-management/docs/WINDOW-MANAGEMENT.md) | Layout tree, screens and workspaces, focus, pointer warping, dragging, title bars, animations. |
 | [/shells/manganese/window-management/docs/FOCUS-INTERNALS.md](/shells/manganese/window-management/docs/FOCUS-INTERNALS.md) | How pointer warping, browser-window focus and modifier drags over clients work. |
 | [/shells/manganese/window-management/docs/KEYS.md](/shells/manganese/window-management/docs/KEYS.md) | Default bindings, resize mode, commands, keysym rules, a sample config, differences from sway. |
+| [/shells/manganese/shell/docs/TOKENS.md](/shells/manganese/shell/docs/TOKENS.md) | Every token the `theme` option can override, with its value in each condition. Generated: `bun shells/manganese/shell/tests/tokens-doc.ts`. |
 | [/shells/manganese/shell/docs/TOP-BAR.md](/shells/manganese/shell/docs/TOP-BAR.md) | The `bar` option and its items: workspaces, clock, network, Bluetooth, battery, brightness, volume, notifications, tray. |
 | [/shells/manganese/shell/docs/HOST-READOUTS.md](/shells/manganese/shell/docs/HOST-READOUTS.md) | How backlight and audio are read for the top bar. |
 | [/shells/manganese/shell/docs/CUSTOM-BAR-ITEMS.md](/shells/manganese/shell/docs/CUSTOM-BAR-ITEMS.md) | Styling custom bar items. |

@@ -100,8 +100,8 @@ describe("Workspaces", () => {
       );
     });
 
-    it("is a white chip that shows only the numbers under it, in black", () => {
-      // A copy of the row, clipped to the chip, so a number turns black as
+    it("is an onPhoto chip that shows only the numbers under it, in onPhotoInverse", () => {
+      // A copy of the row, clipped to the chip, so a number turns dark as
       // the chip slides under it.
       const { highlight } = switcher();
 
@@ -110,7 +110,7 @@ describe("Workspaces", () => {
       expect(highlight().className).toContain(
         css({ backgroundColor: "onPhoto" }),
       );
-      expect(highlight().className).toContain(css({ color: "black" }));
+      expect(highlight().className).toContain(css({ color: "onPhotoInverse" }));
       expect(highlight().className).toContain(
         css({
           // From the start edge only, so it slides smoothly while a
