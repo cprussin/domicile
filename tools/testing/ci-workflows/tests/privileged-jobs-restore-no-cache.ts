@@ -262,6 +262,7 @@ const NOT_ON_PULL_REQUESTS =
 const RESTORE_NOTHING = new Set([
   "actions/cache/save",
   "actions/checkout",
+  "actions/attest-build-provenance",
   "actions/create-github-app-token",
   "actions/download-artifact",
   "actions/upload-artifact",

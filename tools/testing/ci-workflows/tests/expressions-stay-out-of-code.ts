@@ -42,7 +42,7 @@ const hasExpression = (value: string): boolean => value.includes("${{");
 // scripts read, never one a shell, a tool, the loader or the runner reads.
 // Add a name here only after checking that nothing but our scripts reads it.
 const DATA_ENV = new Set(
-  `API APP_TOKEN AUR_SSH_KEY BASE BENCH_SLACK_COOKIE BENCH_SLACK_WORKSPACE BRANCH
+  `API APP_TOKEN AUR_SSH_KEY BASE BENCH_HOST BENCH_SLACK_COOKIE BENCH_SLACK_WORKSPACE BRANCH
   CARD_OWNER CHECK CHROMIUM CRUX_SANDBOX COMMIT COMMITS DEFAULT_BRANCH DESCRIPTION DESKTOP
   DESKTOPS
   DOCS_MEDIA_R2_BUCKET DOMICILE_BUILDS_TOKEN DOMICILE_BUILD_SHA
