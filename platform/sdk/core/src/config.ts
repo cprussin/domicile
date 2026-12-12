@@ -340,6 +340,12 @@ export type ElectronConfig = {
 
 /** One extension's settings. See [`ExtensionsConfig::settings`]. */
 export type ExtensionSettings = {
+  /**
+   * Keys for its commands, by command name, as Chrome spells them, such as
+   * `"Ctrl+Shift+K"`; `""` for none. A command left out keeps the keys the
+   * extension suggests.
+   */
+  commands?: Record<string, string>;
   /** Runs on local files (`file://` pages). Chrome's default is no. */
   file_access?: boolean | null;
   /** Which of the sites it asks for it runs on. Chrome's default is all. */
