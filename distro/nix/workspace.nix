@@ -96,7 +96,7 @@ rec {
     dontFixup = true;
     outputHashMode = "recursive";
     outputHashAlgo = "sha256";
-    outputHash = "sha256-70iYayq0pwuX2R+tuRz7zIE1xT8YAGdeya4huX/YCRQ=";
+    outputHash = "sha256-pJIkHcnYXYFVxQ1ZyHg2JqNzS6Q31EVSKZa/7TKQtac=";
   };
 
   # The production modules the shell builder runs with, from
@@ -122,7 +122,7 @@ rec {
     dontFixup = true;
     outputHashMode = "recursive";
     outputHashAlgo = "sha256";
-    outputHash = "sha256-Ui4sTUDrfjVIOsGC+vMXze38rk62ovYUF9wcXCP3DYc=";
+    outputHash = "sha256-fNgYhxrdRvGII6ckPYBIi2TgPU91kuzsjE2pRB1O7m0=";
   };
 
   # Puts `nodeModules` in place in a checkout, as `bun install` would, so
