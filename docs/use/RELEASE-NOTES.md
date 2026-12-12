@@ -72,6 +72,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - Ctrl+L and Alt+D put the keyboard in a browser window's address field with its text selected, as in Chrome, and Escape gives it back to the page. [Keys](KEYS.md#in-a-browser-window)
 - `domicile open domicile://settings/privacy` opens Settings on its Privacy page, and `domicile open domicile://history` opens History. [The CLI](../CLI.md)
 - The bar, launcher, lock screen, notifications, clipboard history, page dialogs and browser draw every color from the desktop's theme colors, so a theme can change them. A few shades shift slightly: some hover and selected fills, the launcher's list and preview backgrounds, and the lock screen's glass pane, which is lighter in the light theme.
+- Electron apps start faster: the browser reads their pages' files itself, so VSCodium's window draws about a quarter of a second sooner.
 
 ### Fixes
 
