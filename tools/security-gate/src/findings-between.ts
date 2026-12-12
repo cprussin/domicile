@@ -15,6 +15,7 @@ import { changedContents } from "./changed-contents";
 import { changedFiles } from "./changed-files";
 import { endpointFindings } from "./endpoints";
 import { engineFootprintFindings } from "./engine-footprint";
+import { enginePinFindings, PIN, VERSION } from "./engine-pin";
 import { fileModes } from "./file-modes";
 import type { Finding, Findings } from "./finding";
 import { hiddenTextFindings } from "./hidden-text";
@@ -152,6 +153,9 @@ export const findingsBetween = async (
         ),
       ),
       ...seriesLayoutFindings(files),
+      ...enginePinFindings(
+        await changedContents(from, to, [{ path: PIN }, { path: VERSION }]),
+      ),
       ...patchCodeFindings(series),
       ...engineFootprintFindings(
         series,
