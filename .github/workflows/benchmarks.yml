@@ -107,8 +107,9 @@ jobs:
   crux:
     if: inputs.host == 'crux'
     # `crux` is a label set in cprussin/dotfiles:
-    # config/machines/crux/domicile-ci.nix. Safe only while fork pull
-    # requests need approval, and this workflow is started by hand anyway.
+    # config/machines/crux/domicile-ci.nix. Dispatch it from main: the
+    # trusted runners' job-started hook refuses any other ref, since this runs
+    # as the person (and `publish` takes only main anyway).
     runs-on: [self-hosted, crux]
     environment: publish
     # 6 desktops x ~90 minutes.

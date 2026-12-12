@@ -17,8 +17,9 @@
  *
  * And a plain `runs-on` that may take a self-hosted runner other than the
  * sandbox (`crux-pr`) only in a workflow that runs on nothing but main's
- * pushes, tags, schedules and dispatches: on any other event it could run that
- * event's code as the person.
+ * pushes, schedules and dispatches: on any other event (a pushed tag, which
+ * can name any commit, among them) it could run that event's code as the
+ * person.
  *
  * Never in a key. Pass values to scripts through `env:`. Prints one
  * `workflow path` line each; none is a pass.
@@ -182,9 +183,9 @@ const RUNS_ON = new Set(
 const SANDBOX_LABEL = "crux-pr";
 const HOSTED = /^(?:ubuntu|windows|macos)-[0-9a-z.-]+$/u;
 
-// Whether a workflow's `on:` holds only events whose runs are main's own, or a
-// tag's: pushes to main or of tags, schedules and dispatches. A dispatch from
-// another branch is left to the trusted runners' job-started hook.
+// Whether a workflow's `on:` holds only events whose runs are main's own:
+// pushes to main, schedules and dispatches. A dispatch from another branch is
+// left to the trusted runners' job-started hook.
 const onlyMainEvents = (on: unknown): boolean => {
   const events = typeof on === "string" ? { [on]: null } : on;
   if (Array.isArray(events)) {
@@ -208,11 +209,10 @@ const onlyMainEvents = (on: unknown): boolean => {
       Array.isArray(branches) &&
       branches.length === 1 &&
       branches[0] === "main";
-    // A push with no `branches` or `tags` (only `paths`, or nothing) fires
-    // on every branch and tag.
+    // A push with no `branches` (only `paths`, or nothing) fires on every
+    // branch and tag, and one with `tags` on tags, which can name any commit.
     return (
-      keys.length > 0 &&
-      keys.every((key) => (key === "branches" ? mainOnly : key === "tags"))
+      keys.length > 0 && keys.every((key) => key === "branches" && mainOnly)
     );
   });
 };
