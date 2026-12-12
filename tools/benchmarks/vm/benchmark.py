@@ -133,8 +133,8 @@ NAVIGATED = ("Execution context was destroyed", "Inspected target navigated or c
 # How long a page's document must hold after the time read off it, by
 # the page's own clock: a page that navigates again within it (a script's
 # redirect after its load) is read again on its new document. The same on
-# every desktop, whatever order or pace the harness reads pages at; a
-# navigation later than this isn't caught.
+# every desktop, each page by its own deadline; a navigation later than
+# this isn't caught (see `on_pages` for what else isn't).
 SETTLED_SECONDS = 5
 # The pages read again on a later document than the first, by the address
 # they had before it.
@@ -195,8 +195,7 @@ def on_pages(targets, expression):
     re-read that finds a document that began after the deadline fails the
     run. A navigation while a time is first read (`read_time`'s retries,
     listed in REREAD too) or between its load and that read is timed on
-    its new document, whatever the deadline; one during a re-read fails
-    the run."""
+    its new document, whatever the deadline."""
     reads = [read_time(target, expression) for target in targets]
     # Each page is checked once per read: after the first pass only the
     # pages just read again, so one page's re-read never re-checks another.
@@ -2033,11 +2032,12 @@ except Exception:
         # Electron host's "electron-host: …"), each cut short once masked
         # (masked_lines: cut first, a name could escape its mask): an uncaught
         # error's preview of the source line that threw (Node's, Bun's)
-        # would put an app's own bundled code in the public log. Read as
-        # text, printable bytes only: this listing once stopped after its
-        # first log (2026-12-12), likely at a byte the driver's output
-        # couldn't carry.
-        "for log in /tmp/*.log; do echo \"== $log\"; grep -aE '^\\[|^[A-Za-z]*Error:|^ +at |^(<[0-7]>)?electron-host: ' \"$log\" | tr -c '[:print:]\\t\\n' ' ' | tail -30 | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g'; done",
+        # would put an app's own bundled code in the public log. A log with
+        # no such line goes on to the next: the driver runs commands under
+        # `set -euo pipefail`, where grep's miss ended the listing after its
+        # first log (2026-12-12). Printable bytes only, so a stray byte
+        # can't break the driver's decoding of the output.
+        "for log in /tmp/*.log; do echo \"== $log\"; { grep -aE '^\\[|^[A-Za-z]*Error:|^ +at |^(<[0-7]>)?electron-host: ' \"$log\" || true; } | tr -c '[:print:]\\t\\n' ' ' | tail -30 | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g'; done",
         PROCESSES,
     ]:
         print(f"$ {command}")

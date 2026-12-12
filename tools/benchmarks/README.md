@@ -170,8 +170,7 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   may go uncaught; a re-read that finds a document that began after the
   deadline fails the run. A page that navigates while its time is first
   read, or between its load and that read, is timed on its new document
-  whatever the deadline (one caught mid-read is listed too); one that
-  navigates during a re-read fails the run. Hacker News's first paint is read after that check,
+  whatever the deadline (one caught mid-read is listed too). Hacker News's first paint is read after that check,
   and the run fails if that page is no longer on the document that held.
   The summary lists every page read again ("Read again"). Each launch
   step ends at the last time read off its pages, so the wait for the
