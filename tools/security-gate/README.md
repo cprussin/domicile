@@ -66,7 +66,7 @@ bun run turbo test --filter=@domicile-desktop/test-security
 
 | Rule | Flags |
 |---|---|
-| `sensitive-path` | A change to `.github/` (CI, its scripts and secrets' users), to `platform/core/engine/scripts/`, `platform/core/engine/tests/`, the test runner's shell (`test/runner/**/*.sh`, `tools/testing/runner/**/*.sh`), any `package.json`'s `scripts`, `bin` or `directories` and the engine's dependencies (what CI runs on crux, and the programs it finds on `PATH`), any `package.json` with a key twice (bun reads the first, the gate the last), or `.cargo/` anywhere (cargo's wrapper, linker, runner and env), to `test/security/` or `tools/security-gate/` (the gate), to a Python file in the engine's tree (`platform/core/engine/src/**/*.py`, which the build runs or imports beside a script it runs), to an engine file a system header's path could name (`platform/core/engine/src/` outside Chromium's top directories, or directly in `net/`: the build searches the engine's tree before the system's, so `bits/socket.h` would stand in for libc's), to `tools/auth/` (the logins `approve` and the npm tools run), an entry added to, or changed in, a package's `package.json` `policy`'s `endpoints`, `files`, `env`, `programs`, `eval`, `globals` or `network` (what a package may use, name or hold unreadable; an entry only removed goes through), to what configures what CI runs, installs or updates (any `turbo.json` or `turbo.jsonc`, any `bunfig.toml`, `renovate.json`, any `.gitattributes` (a filter or `working-tree-encoding` changes the bytes CI checks out), `.gitmodules`, `.npmrc`, `.env` files, which can point `bun install` at another registry), to the tools you run with your GPG key or npm login and what builds them (`flake.nix`, which also names the binary caches `nix run` trusts, `distro/nix/bun.nix`, `tools/npm-claim/`), to what picks and unpacks the engine `stable` ships (`distro/nix/engine.nix`, `platform/core/engine/engine-pin.nix`), to the files that hand host power on (`host-hand-offs.ts`, `host-globals.ts`), their callers and the files they hand it to, or to what could alias an import of one (any `tsconfig*.json` or `jsconfig*.json`, any `package.json`'s `imports`, `exports`, `main`, `module` and `browser`, other than `exports`, `main` or `module` pointed only at plain files of its own, none a hand-off or a test, fixture, example or website file), or to the check that proves a generated file. Code-quality settings, such as lint rules, layers, cluster reasons or the clone baseline, are not security policy and change freely. |
+| `sensitive-path` | A change to `.github/` (CI, its scripts and secrets' users), to `platform/core/engine/scripts/`, `platform/core/engine/tests/`, the test runner's shell (`test/runner/**/*.sh`, `tools/testing/runner/**/*.sh`), any `package.json`'s `scripts`, `bin` or `directories` and the engine's dependencies (what CI runs on crux, and the programs it finds on `PATH`), any `package.json` with a key twice (bun reads the first, the gate the last), or `.cargo/` anywhere (cargo's wrapper, linker, runner and env), to `test/security/` or `tools/security-gate/` (the gate), to a Python file in the engine's tree (`platform/core/engine/src/**/*.py`, which the build runs or imports beside a script it runs), to an engine file a system header's path could name (`platform/core/engine/src/` outside Chromium's top directories, or directly in `net/`: the build searches the engine's tree before the system's, so `bits/socket.h` would stand in for libc's), to `tools/auth/` (the logins `approve` and the npm tools run), an entry added to, or changed in, a package's `package.json` `policy`'s `endpoints`, `files`, `env`, `programs`, `eval`, `globals` or `network` (what a package may use, name or hold unreadable; an entry only removed goes through), to what configures what CI runs, installs or updates (any `turbo.json` or `turbo.jsonc`, any `bunfig.toml`, `renovate.json`, any `.gitattributes` (a filter or `working-tree-encoding` changes the bytes CI checks out), `.gitmodules`, `.npmrc`, `.env` files, which can point `bun install` at another registry), to the tools you run with your GPG key or npm login and what builds them (`flake.nix`, which also names the binary caches `nix run` trusts, `distro/nix/bun.nix`, `tools/npm-claim/`), to what picks and unpacks the engine `stable` ships (`distro/nix/engine.nix`, `platform/core/engine/engine-pin.nix`), to the files that hand host power on (`host-hand-offs.ts`, `host-globals.ts`), their callers and the files they hand it to, or to what could alias an import of one (any `tsconfig*.json` or `jsconfig*.json`, any `package.json`'s `imports`, `exports`, `main`, `module` and `browser`, other than `exports`, `main` or `module` pointed only at plain files of its own, none a hand-off or a test, fixture, example or website file). Code-quality settings, such as lint rules, layers, cluster reasons or the clone baseline, are not security policy and change freely. |
 | `engine-footprint` | An engine patch that edits a Chromium directory not in `engine-footprint.json`. |
 | `engine-patch-code` | What a changed engine patch newly adds to a Chromium file, read from the diff `git am` decodes from the mail (`git mailsplit` + `git mailinfo`), hunk by hunk: a use the file's reader finds (or code it can't parse), any line in a file no reader reads (Python, `DEPS`, …) or in the root `.gn`, a mode, rename, copy or binary header, or a file named two ways without a rename or named in quotes (git decodes their escapes, so `\000` ends a name); a section without `diff --git`, a `diff --git` header line git doesn't read, any `\ No newline` line, a hunk with no context after line 1, a side that isn't UTF-8, a `Files … differ` line, a control character other than a tab, or a file of more than one message. Also anything under `patches/` that is not a top-level `.patch` file (`git am` reads a `.patch` directory as a Maildir). |
 | `engine-network` | An engine patch that edits Chromium's network, sync, crash, metrics, update or sign-in code. |
@@ -102,6 +102,7 @@ bun run turbo test --filter=@domicile-desktop/test-security
 | `hidden-text` | A bidi control, an invisible character, or a line end besides a newline: a carriage return (C and C++ end a line at a lone one), U+2028, U+2029 or U+0085. |
 | `lookalike-url` | A URL whose host holds a character outside ASCII. |
 | `unusual-name` | A file name with a control character in it. |
+| `generated-mismatch` | A generated file that is not what the gate itself makes from its source at the head (`src/generated.ts`), or one the gate could not make. Today that is the engine's `domicile_layer.js`, which the gate bundles from the SDK's `src/desktop/layer.ts` with main's copy of its generator (`platform/sdk/core/codegen/generate-engine-layer.ts`, which the gate holds) with only the packages `BUNDLED` names, at the versions `bun.lock` pins, checked against their integrity: a change to the SDK's sources, to `bun.lock` or to the file itself makes it again. |
 
 A file pinned in its package's policy `files` is pinned by the sha256 of its
 contents (of its target, for a symlink), by its path in the package, with why it
@@ -109,8 +110,10 @@ has to be that way. Changing the file changes its hash, so a new version is a
 policy change too. The tree test fails on a pin that names no file, the wrong
 hash or no reason.
 
-Generated files (`GENERATED` in `src/unreadable-code.ts`) and docs (`*.md`)
-are not read for the line rules.
+Generated files (`isGenerated` in `src/generated.ts`) are not read for the line,
+capability or endpoint rules: the gate makes each one from its source with its
+own code, never the pull request's, and refuses it unless it matches
+(`generated-mismatch`). Docs (`*.md`) are not read for the line rules.
 
 ## Approving
 
@@ -125,14 +128,19 @@ tools/security-gate/scripts/approve.sh <pull request>...
   which it signed. It fails unless it signed them all.
 
 - Shows, in order (`src/approve-view.ts`): the pull request's title and
-  author; first, what fails whatever is signed, if anything, by rule and file;
-  the risks the held files carry (`src/risk-summary.ts`), by kind: what a
-  malicious change there could do, what to look for, and facts read from the
-  diff, never from the pull request's words: line counts; each file changed
-  in a way its lines don't count (moved, deleted, its mode, binary, a link),
-  flagged to read in its diff; every removed or changed line, tests included;
-  and the added lines naming a secret, permission, trigger, Action, the
-  network and the like. It never says a file is safe. Held findings of other
+  author, and its description, marked as the author's unverified words, each
+  line folded to 72 columns behind a gutter it can't draw, blank runs as one
+  and at most 60 rows,
+  then a rule the gate draws where its own text starts; what
+  fails whatever is signed, if anything, by rule and file; what you're
+  signing (`src/risk-summary.ts`), by kind of held file: a line on what a
+  malicious change there could do, a line on what to look for, and facts read
+  from the diff, never from the pull request's words: each file's line counts,
+  or that it changed in a way its lines don't count (moved, deleted, its mode,
+  binary, a link), to read in its diff; the removed or changed lines, tests
+  included, code before comments; and the added lines (not Markdown) naming a
+  secret, permission, trigger, Action, the network and the like, each cut to
+  one row around what it was flagged for. It never says a file is safe. Held findings of other
   rules are listed there too, pointing at their sections. Then a list of what
   needs approval; each package's policy
   changes, read as sentences (`src/policy-changes.ts`): what it may now do,
@@ -141,11 +149,11 @@ tools/security-gate/scripts/approve.sh <pull request>...
   or `network`, every place the package's code uses it at the head, read from
   its syntax tree by `src/uses.ts`); the new dependencies, with their versions; each
   other file with a finding, refused ones first in red with how to fix them,
-  held ones with what to check (`src/rules.ts`), and its diff;
-  then everything else, including the policy files' raw diffs, so nothing
-  the sentences leave out goes unseen; and last the pull request's
-  description, labeled as the author's claim, since it is where a prompt
-  injection or a false "this is safe" would be. Every policy key has a describer or is
+  held ones of other rules with what to check (`src/rules.ts`), and its
+  diff; then everything else, including the policy files' raw diffs, so
+  nothing the sentences leave out goes unseen. The description is labeled as
+  unverified since it is where a prompt injection or a false "this is safe"
+  would be. Every policy key has a describer or is
   marked as no security matter, which the types require, and a key the schema
   doesn't know stops the report rather than go unshown. Text from the pull
   request is shown with its control, bidi and zero-width characters as text.

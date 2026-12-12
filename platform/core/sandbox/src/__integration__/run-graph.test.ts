@@ -261,6 +261,42 @@ describe("runSandboxed", () => {
     expect(stderr).toContain("absent");
   });
 
+  it("makes an ES module once when several loads ask for it at the same time, or again after one failed", async () => {
+    const root = await tree({
+      ...APP,
+      "app/a.mjs": `import { made } from "./shared.mjs"; export const a = made;`,
+      "app/b.mjs": `import { made } from "./shared.mjs"; export const b = made;`,
+      "app/late.mjs": `import "./absent-file.mjs"; export const late = 1;`,
+      "app/main.ts": `
+const run = async () => {
+const [{ a }, { b }, shared, again] = await Promise.all([
+  import("./a.mjs"),
+  import("./b.mjs"),
+  import("./shared.mjs"),
+  import("./shared.mjs"),
+]);
+const late = await import("./late.mjs").catch((error: Error) => error.message);
+const retried = await import("./late.mjs").catch((error: Error) => error.message);
+console.log(JSON.stringify({ a, b, same: shared === again, made: shared.made, late: late === retried }));
+};
+run().catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
+});
+`,
+      "app/shared.mjs": `globalThis.madeTimes = (globalThis.madeTimes ?? 0) + 1; export const made = globalThis.madeTimes;`,
+    });
+    const { code, stderr, stdout } = await runSandboxed(root, "app/main.ts");
+    expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+    expect(JSON.parse(stdout)).toEqual({
+      a: 1,
+      b: 1,
+      late: true,
+      made: 1,
+      same: true,
+    });
+  });
+
   it("leaves an entry the graph doesn't hold to Bun", async () => {
     const root = await tree(APP);
     const { stdout } = await runSandboxed(root, "loose.ts");
@@ -2861,6 +2897,44 @@ try {
     // lockdown keeps it.
     const { message } = JSON.parse(stdout) as { message: string };
     expect(message).toStartWith("Unhandled error.");
+  });
+
+  it("leaves an uncaught exception to the process's own listeners, as plain Bun does", async () => {
+    const root = await tree({
+      "app/main.ts": `
+const heard: string[] = [];
+const listeners = process.listenerCount("uncaughtException");
+process.on("uncaughtException", (error) => heard.push((error as Error).message));
+setTimeout(() => {
+  throw new Error("thrown");
+});
+setTimeout(() => console.log(JSON.stringify({ heard, listeners })), 50);
+`,
+      "app/package.json": JSON.stringify({
+        name: "app",
+        policy: {},
+        type: "module",
+      }),
+    });
+    const { code, stderr, stdout } = await runSandboxed(root, "app/main.ts");
+    // Not SES's exit after its own report of the exception.
+    expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+    expect(JSON.parse(stdout)).toEqual({ heard: ["thrown"], listeners: 0 });
+  });
+
+  it("exits on an uncaught error no listener hears, as plain Bun does", async () => {
+    const root = await tree({
+      "app/main.ts": `setTimeout(() => { throw new Error("nobody heard"); });`,
+      "app/package.json": JSON.stringify({
+        name: "app",
+        policy: {},
+        type: "module",
+      }),
+    });
+    const { code, stderr } = await runSandboxed(root, "app/main.ts");
+    expect(code).toBe(1);
+    expect(stderr).toContain("nobody heard");
+    expect(stderr).not.toContain("SES_UNCAUGHT_EXCEPTION");
   });
 
   it("reports a Worker that runs code, not a file, as eval, though it was only granted programs", async () => {
