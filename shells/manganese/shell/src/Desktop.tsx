@@ -160,6 +160,7 @@ import { KeymapNotice } from "./KeymapNotice";
 import type { LevelPress } from "./LevelNotice";
 import { LevelNotice } from "./LevelNotice";
 import { launcherGlancesOf } from "./launcher-glances";
+import { launcherWindowsOf } from "./launcher-windows";
 import { pressMediaKey } from "./media-keys";
 import { options } from "./options";
 import { usePageDuplicates } from "./page-duplicates";
@@ -747,6 +748,11 @@ export const Desktop = ({
     },
     [screens, windows],
   );
+  // The windows the launcher offers to switch to.
+  const launcherWindows = useMemo(
+    () => launcherWindowsOf(windows.windows, workspaceOf, clientIcons),
+    [clientIcons, windows.windows, workspaceOf],
+  );
   // Frames with their bars; the page's own boxes leave those out and still
   // count a hidden tab.
   const shownWindows = useCallback(() => shownWindowsOf(screens), [screens]);
@@ -1007,6 +1013,7 @@ export const Desktop = ({
           screen={windows.focused}
           search={search}
           searchApps={apps.search}
+          windows={launcherWindows}
         />
         {openingWith !== undefined && (
           <OpenWith
@@ -1271,6 +1278,10 @@ const launch = (
           picked.profile,
         ),
       );
+      break;
+    }
+    case LaunchKind.Switched: {
+      act(WindowAction.LauncherWindowPicked(picked.id));
       break;
     }
   }

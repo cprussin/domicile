@@ -77,7 +77,7 @@ import { useWindowMotion } from "./useWindowMotion";
 import { WindowFrame } from "./WindowFrame";
 import { WindowTitleBar } from "./WindowTitleBar";
 import type { ShellWindow } from "./window";
-import { browserIdOf, WindowKind } from "./window";
+import { browserIdOf, WindowKind, windowIconOf } from "./window";
 import type { WindowMotion } from "./window-motion";
 import { barMotion } from "./window-motion";
 import {
@@ -676,7 +676,7 @@ export const Stage = memo(
                   float={desk.floats.get(window.id)}
                   focused={focused}
                   fullscreen={desk.fullscreen.get(window.id) === false}
-                  icon={iconOf(window, clientIcons)}
+                  icon={windowIconOf(window, clientIcons)}
                   isPrivate={isPrivateWindow(window)}
                   key={window.id}
                   motion={motion}
@@ -894,7 +894,7 @@ export const Stage = memo(
                   // Always false: a fullscreen workspace draws no tabs. See
                   // `placement.ts`.
                   fullscreen={desk.fullscreen.get(tab.id) === false}
-                  icon={iconOf(tabbed, clientIcons)}
+                  icon={windowIconOf(tabbed, clientIcons)}
                   isPrivate={isPrivateWindow(tabbed)}
                   key={tabKeyOf(tab)}
                   motion={motion}
@@ -1893,20 +1893,6 @@ const windowNamed = (
     return window;
   }
 };
-
-/**
- * A window's icon URL: a client's from its desktop entry, an app window's
- * from its app's (an Electron app's, whose page icon isn't its own), else a
- * browser window's page icon.
- */
-const iconOf = (
-  window: ShellWindow,
-  clientIcons: ReadonlyMap<string, string>,
-): string | undefined =>
-  window.kind === WindowKind.App
-    ? clientIcons.get(window.desktopId)
-    : ((window.appId === "" ? undefined : clientIcons.get(window.appId)) ??
-      window.icon);
 
 /** A browser window's page description; a client's window has none. */
 const descriptionOf = (window: ShellWindow): string | undefined =>

@@ -179,3 +179,17 @@ export const siteOf = (url: string): string => {
 /** The name of a page with no title: its site, or a blank page's name. */
 const untitledName = (url: string): string =>
   url === "" ? BLANK_PAGE : siteOf(url);
+
+/**
+ * A window's icon URL: a client's from its desktop entry, an app window's
+ * from its app's (an Electron app's, whose page icon isn't its own), else a
+ * browser window's page icon.
+ */
+export const windowIconOf = (
+  window: ShellWindow,
+  clientIcons: ReadonlyMap<string, string>,
+): string | undefined =>
+  window.kind === WindowKind.App
+    ? clientIcons.get(window.desktopId)
+    : ((window.appId === "" ? undefined : clientIcons.get(window.appId)) ??
+      window.icon);
