@@ -152,7 +152,7 @@ const runSchema = z.object({
   ref: z.string().optional(),
   /** What each app's pages draw WebGL with. */
   renderers: z.record(z.string(), z.string()).optional(),
-  /** The pages it read again because they navigated after a read. */
+  /** The pages it read again because they navigated while or after a read. */
   reread: z.array(z.string()).optional(),
   /** What the run had to try twice, such as Slack's sign-in link. */
   retried: z.array(z.string()).optional(),

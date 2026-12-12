@@ -144,7 +144,8 @@ REREAD: list[str] = []
 HELD: dict[str, float] = {}
 # Where the launch step being timed ends: at its last read (a re-read
 # moves it), not after the check that the page held, which would spread
-# the step's CPU over idle seconds. Set by `on_pages`.
+# the step's CPU over idle seconds. Set by `read_time`, which `on_pages`
+# calls.
 STEP_END: dict[str, Any] = {}
 
 
@@ -192,9 +193,10 @@ def on_pages(targets, expression):
     first time stands. A navigation that began in time but hadn't committed
     by the check, or gave way to a later one before it, may go uncaught; a
     re-read that finds a document that began after the deadline fails the
-    run. A navigation while a time is read (`read_time`'s retries, listed
-    in REREAD too) or before the first read is timed on its new document,
-    whatever the deadline."""
+    run. A navigation while a time is first read (`read_time`'s retries,
+    listed in REREAD too) or between its load and that read is timed on
+    its new document, whatever the deadline; one during a re-read fails
+    the run."""
     reads = [read_time(target, expression) for target in targets]
     # Each page is checked once per read: after the first pass only the
     # pages just read again, so one page's re-read never re-checks another.
@@ -452,7 +454,8 @@ def timed_step(name, step):
     """Runs `step`, recording the ticks at each end in STEP_TICKS, the
     harness's own CPU over it (its polling while an app starts) in
     STEP_HARNESS, and on crux the rest of the host's load in
-    OTHER_LOAD_STEPS."""
+    OTHER_LOAD_STEPS: all from its start to its last time read off a page
+    (STEP_END), or to its end if it reads none."""
     load = host_load() if DESKTOP["gpu"] else None
     start, used, clock = ticks(), harness_usec(), time.monotonic()
     STEP_END.clear()
@@ -2028,7 +2031,7 @@ except Exception:
         # Only lines shaped like log lines (Chromium's "[pid:…]", a
         # bracketed tag, an error's name or its stack's "at …", Domicile's
         # Electron host's "electron-host: …"), each cut short once masked
-        # (masked_lines; cut first, a name could escape its mask): an uncaught
+        # (masked_lines: cut first, a name could escape its mask): an uncaught
         # error's preview of the source line that threw (Node's, Bun's)
         # would put an app's own bundled code in the public log. Read as
         # text, printable bytes only: this listing once stopped after its
