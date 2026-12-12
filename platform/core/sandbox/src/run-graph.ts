@@ -215,10 +215,11 @@ const cloneArguments = () => {
  * unchanged, `eval` inside a compartment allowed (it reaches only that
  * compartment's globals), assignments that override a frozen prototype's
  * member allowed, and locale methods (`toLocaleString`, `localeCompare`) and
- * `RegExp.prototype.compile` as they are. Uncaught errors and rejections are
- * left to the process's own listeners, as in plain Bun: SES's own would exit
- * on an exception even where the app keeps running, as an Electron app's main
- * process does (VSCodium's logs the error and goes on).
+ * `RegExp.prototype.compile` as they are. An uncaught exception is left to the
+ * process's own listeners, as in plain Bun: SES's own listener would exit even
+ * where the app keeps running, as an Electron app's main process does
+ * (VSCodium's logs the error and goes on). SES still reports a rejection
+ * nothing handles, and the process runs on past it, as before.
  */
 const LOCKDOWN_OPTIONS = {
   consoleTaming: "unsafe",
@@ -230,7 +231,6 @@ const LOCKDOWN_OPTIONS = {
   regExpTaming: "unsafe",
   reporting: "none",
   stackFiltering: "verbose",
-  unhandledRejectionTrapping: "none",
 } as const;
 
 /**
