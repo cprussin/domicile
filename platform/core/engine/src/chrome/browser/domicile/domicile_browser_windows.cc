@@ -2240,6 +2240,10 @@ DeskWindows* ShellDeskWindows() {
 
 }  // namespace
 
+bool AShellCanOwnElectronWindows() {
+  return ShellDeskWindows() != nullptr;
+}
+
 std::optional<std::string> AdoptElectronWindow(
     std::unique_ptr<ElectronHeldPage> page,
     const std::string& app_id,
