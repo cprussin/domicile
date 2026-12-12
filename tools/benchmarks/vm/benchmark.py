@@ -128,8 +128,21 @@ def pages(port, matches):
 
 def on_page(target, expression):
     """A time on a page's own clock, `expression` milliseconds after its
-    time origin, as the VM's wall clock in seconds."""
-    return evaluate(target, f"(async () => performance.timeOrigin + (await ({expression})))()") / 1000
+    time origin, as the VM's wall clock in seconds. A page that navigates
+    again while it's read (a script's redirect after its load) is read
+    again, on its new document's clock: the time it settled, on every
+    desktop alike, and said in the log."""
+    address = shlex.quote(target["webSocketDebuggerUrl"])
+    timed = shlex.quote(f"(async () => performance.timeOrigin + (await ({expression})))()")
+    for _ in range(5):
+        status, output = machine.execute(f"timeout 600 bench-eval {address} {timed} 2>/tmp/bench-eval.err")
+        if status == 0:
+            return json.loads(output) / 1000
+        error = machine.succeed("cat /tmp/bench-eval.err")
+        if "Execution context was destroyed" not in error:
+            raise RuntimeError(f"reading {masked(target['url'])[:112]} failed: {masked(error.strip()[-300:])}")
+        print(f"{masked(target['url'])[:112]} navigated again while read: read on its new page")
+    raise RuntimeError(f"{masked(target['url'])[:112]} kept navigating")
 
 
 # When the page's load event ended: `readyState` turns complete before the
@@ -1134,9 +1147,14 @@ def port_holders(port):
 
 
 def command_line(pid):
-    """Process `pid`'s whole command line, an argument each, uncut."""
+    """Process `pid`'s whole command line, an argument each, uncut.
+    Chromium (and so Slack's, VSCodium's and Domicile's engine) writes its
+    own over its arguments as one line, the arguments joined by spaces
+    (`SetProcessTitleFromCommandLine`): split at the spaces again. No flag
+    the checks read holds a space."""
     raw = base64.b64decode(machine.succeed(f"base64 -w0 /proc/{pid}/cmdline"))
-    return raw.decode(errors="replace").rstrip("\0").split("\0")
+    line = raw.decode(errors="replace").rstrip("\0").split("\0")
+    return line[0].split(" ") if len(line) == 1 else line
 
 
 def kept(line):
@@ -1347,6 +1365,12 @@ def still_running(before, documents):
     print(f"after the window, still running: {after}")
 
 
+# Where VSCodium keeps its logs, the extension host's among them: 1.143
+# keeps them under XDG_STATE_HOME whatever --user-data-dir says, an older
+# one in its data directory.
+EDITOR_LOGS = "/home/alice/.local/state/VSCodium /home/alice/.local/share/bench/codium/logs /home/alice/.config/VSCodium/logs"
+
+
 def what_shows():
     """Each page's visibility and running animations, in the log, and that
     the browser shows the same page on every desktop: the first of
@@ -1416,14 +1440,12 @@ def what_shows():
     print(f"viewports: {VIEWPORTS}; renderers: {RENDERERS}; features: {FEATURES}")
     if "editor" in WORKLOADS[WORKLOAD]:
         activated = machine.succeed(
-            "grep -rhoE '_doActivateExtension [^ ,]+' /home/alice/.local/share/bench/codium/logs"
-            " /home/alice/.config/VSCodium/logs 2>/dev/null | cut -d' ' -f2 | sort -u || true"
+            f"grep -rhoE '_doActivateExtension [^ ,]+' {EDITOR_LOGS} 2>/dev/null | cut -d' ' -f2 | sort -u || true"
         )
         EXTENSIONS.extend(activated.split())
         # Started isn't activated: one whose activation threw did less work.
         failed = machine.succeed(
-            "grep -rhoE 'Activating extension [^ ]+ failed' /home/alice/.local/share/bench/codium/logs"
-            " /home/alice/.config/VSCodium/logs 2>/dev/null | cut -d' ' -f3 | sort -u || true"
+            f"grep -rhoE 'Activating extension [^ ]+ failed' {EDITOR_LOGS} 2>/dev/null | cut -d' ' -f3 | sort -u || true"
         )
         EXTENSION_FAILURES.extend(failed.split())
         print(f"editor extensions activated: {EXTENSIONS}; failed: {EXTENSION_FAILURES}")
@@ -1898,10 +1920,14 @@ except Exception:
         # A link left here is one Slack's first instance never read.
         "ls -la /home/alice/.config/Slack/DomicileSingletonInbox",
         # Only lines shaped like log lines (Chromium's "[pid:…]", a
-        # bracketed tag, an error's name or its stack's "at …"), cut short:
+        # bracketed tag, an error's name or its stack's "at …") or that
+        # say an app ended (an exit, a signal) or name the editor or its
+        # Electron host, cut short:
         # an uncaught error's preview of the source line that threw (Node's,
         # Bun's) would put an app's own bundled code in the public log.
-        "for log in /tmp/*.log; do echo \"== $log\"; grep -E '^\\[|^[A-Za-z]*Error:|^ +at ' \"$log\" | tail -20 | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g'; done",
+        # Read as text, printable bytes only: this listing once stopped after
+        # its first log (2026-12-12), a NUL in the next one the likely cause.
+        "for log in /tmp/*.log; do echo \"== $log\"; grep -aE '^\\[|^[A-Za-z]*Error:|^ +at |exit(ed)? |signal|electron-host|codium' \"$log\" | tr -cd '[:print:]\\t\\n' | tail -30 | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g'; done",
         PROCESSES,
     ]:
         print(f"$ {command}")
