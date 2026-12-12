@@ -400,6 +400,24 @@ fn an_extension_s_settings_are_changed_by_id_naming_only_those_that_change() {
 }
 
 #[test]
+fn an_extension_s_command_keys_are_changed_by_command_name() {
+    assert_eq!(
+        configure_extension_line(
+            "abcdefghijklmnopabcdefghijklmnop",
+            &ExtensionSettings {
+                commands: [
+                    ("_execute_action".to_string(), "Ctrl+Shift+Y".to_string()),
+                    ("lock_vault".to_string(), String::new()),
+                ]
+                .into(),
+                ..ExtensionSettings::default()
+            }
+        ),
+        "{\"type\":\"configure_extension\",\"version\":1,\"id\":\"abcdefghijklmnopabcdefghijklmnop\",\"settings\":{\"commands\":{\"_execute_action\":\"Ctrl+Shift+Y\",\"lock_vault\":\"\"}}}\n"
+    );
+}
+
+#[test]
 fn an_extension_is_enabled_or_disabled_by_id() {
     assert_eq!(
         set_extension_enabled_line("abcdefghijklmnopabcdefghijklmnop", false, None),

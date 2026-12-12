@@ -154,6 +154,12 @@ pub struct ExtensionSettings {
     /// Which sites it runs on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub site_access: Option<SiteAccess>,
+    /// Keys for its commands, by command name, as Chrome spells them, such as
+    /// `"Ctrl+Shift+K"`; `""` for none. A command left out keeps the keys the
+    /// extension suggests, as `domicile_config::ExtensionSettings::commands`
+    /// promises; the engine's reconcile applies that.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub commands: BTreeMap<String, String>,
 }
 
 /// Which sites an extension runs on: a mode, or only the hosts listed (each

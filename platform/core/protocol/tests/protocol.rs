@@ -6,8 +6,9 @@
 use domicile_protocol::{
     negotiate, ActivityKind, AdBlocking, AdaptiveSync, AppCursorImage, AppFrame, Appearance,
     BrowserProfile, BrowserProtections, ChromeMessage, ClipboardEntry, CursorHiding, CursorImage,
-    CursorShape, CursorTheme, DisplayHdr, DisplayInfo, DisplayTransform, HostMessage, Owner,
-    Passphrase, PointerConstraint, PointerOverWindow, SurfaceRect, PROTOCOL_VERSION,
+    CursorShape, CursorTheme, DisplayHdr, DisplayInfo, DisplayTransform, ExtensionSettings,
+    HostMessage, Owner, Passphrase, PointerConstraint, PointerOverWindow, SurfaceRect,
+    PROTOCOL_VERSION,
 };
 
 fn chrome_round_trip(msg: &ChromeMessage) {
@@ -338,6 +339,48 @@ fn browser_profiles_wire_shape_is_pinned() {
             "cookie_banner_lists": ["https://secure.fanboy.co.nz/fanboy-cookiemonster.txt"],
             "scriptlet_resources": "/etc/domicile/scriptlets.json",
             "block_in_electron_apps": true,
+        })
+    );
+}
+
+/// An extension's command keys cross only when the config names some, so a
+/// config without them sends what it sent before.
+#[test]
+fn extension_command_keys_wire_shape_is_pinned() {
+    const VAULT: &str = "nngceckbapebfimnlniiiahkandclblb";
+    const READER: &str = "eimadpbcbfnmbkopoojfekhnkhdbieeh";
+    let msg = HostMessage::Extensions {
+        web_store: vec![VAULT.into(), READER.into()],
+        unpacked: vec![],
+        settings: [
+            (
+                VAULT.to_string(),
+                ExtensionSettings {
+                    commands: [
+                        ("lock_vault".to_string(), "Ctrl+Shift+K".to_string()),
+                        ("_execute_action".to_string(), String::new()),
+                    ]
+                    .into(),
+                    ..ExtensionSettings::default()
+                },
+            ),
+            (READER.to_string(), ExtensionSettings::default()),
+        ]
+        .into(),
+    };
+    host_round_trip(&msg);
+    assert_eq!(
+        serde_json::to_value(msg).unwrap(),
+        serde_json::json!({
+            "type": "extensions",
+            "web_store": [VAULT, READER],
+            "unpacked": [],
+            "settings": {
+                "nngceckbapebfimnlniiiahkandclblb": {
+                    "commands": { "_execute_action": "", "lock_vault": "Ctrl+Shift+K" },
+                },
+                "eimadpbcbfnmbkopoojfekhnkhdbieeh": {},
+            },
         })
     );
 }

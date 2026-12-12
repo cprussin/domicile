@@ -274,6 +274,7 @@ export const siteAccessSchema = z.union([
 
 /** One extension's settings. See [`ExtensionsConfig::settings`]. */
 export const extensionSettingsSchema = z.strictObject({
+  commands: z.record(z.string(), z.string()).prefault({}),
   file_access: z
     .boolean()
     .nullish()
