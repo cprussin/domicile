@@ -1027,7 +1027,13 @@ export class Endowments {
             name: `process.${name}`,
           });
         case "execve":
-          return guarded(value, check, { kind: "programs", name: COMPUTED });
+          // The program takes the process's place, with every variable
+          // unless it is given an environment.
+          return guarded(
+            guarded(value, check, { kind: "programs", name: COMPUTED }),
+            check,
+            { kind: "env", name: COMPUTED },
+          );
         case "getBuiltinModule":
           // As the compartment's own `import` gets the module.
           return (id: unknown) =>
@@ -1188,7 +1194,12 @@ export class Endowments {
           ...rest,
         ]);
       } else if (name === "openInEditor") {
-        return guarded(value, check, { kind: "programs", name: COMPUTED });
+        // The editor inherits every variable.
+        return guarded(
+          guarded(value, check, { kind: "programs", name: COMPUTED }),
+          check,
+          { kind: "env", name: COMPUTED },
+        );
       } else if (BUN_ENV_CLIENTS.has(name)) {
         // Reads its address and credentials from the environment itself.
         return guarded(
@@ -1277,7 +1288,12 @@ export class Endowments {
           } else if (bare === "worker_threads" && member === "Worker") {
             return rewritten(value, (args) => this.#workerArgs(args, name));
           } else if (bare === "child_process" || bare === "cluster") {
-            return guarded(value, check, { kind: "programs", name: COMPUTED });
+            // `fork` and the like: a child that may inherit every variable.
+            return guarded(
+              guarded(value, check, { kind: "programs", name: COMPUTED }),
+              check,
+              { kind: "env", name: COMPUTED },
+            );
           } else if (requests && REQUESTS.has(member)) {
             return view(value, (_key, inner) => inner, {
               run: (args) => {
@@ -1348,6 +1364,8 @@ export class Endowments {
    */
   #workerArgs(args: readonly unknown[], name: string): unknown[] {
     this.#check({ kind: "programs", name: COMPUTED });
+    // A worker's `process.env` is a copy of every variable.
+    this.#check({ kind: "env", name: COMPUTED });
     const [script, options, ...rest] = args;
     const path = typeof script === "string" ? workerPath(script) : undefined;
     const keys = isObjectLike(options) ? Reflect.ownKeys(options) : [];
@@ -1435,9 +1453,17 @@ export class Endowments {
 
   /**
    * A child's environment, copied; one that makes the program run code it
-   * names or holds (`LOADER_VARIABLE`) runs any code, so it is `{}`.
+   * names or holds (`LOADER_VARIABLE`) runs any code, so it is `{}`. None
+   * given, the child inherits every variable, so it reads each: `env` `{}`.
+   * A copy of the compartment's own `process.env` holds only those it may
+   * read.
    */
   #childEnv(env: unknown): unknown {
+    // `child_process` takes `env || process.env`.
+    if (!env) {
+      this.#check({ kind: "env", name: COMPUTED });
+      return env;
+    }
     if (!isObjectLike(env)) {
       return env;
     }
@@ -1463,10 +1489,12 @@ export class Endowments {
         options.cmd = this.#argv(Array.from(options.cmd as unknown[]), options);
       } else {
         this.#program(undefined);
+        options.env = this.#childEnv(options.env);
       }
       return [options, second, ...rest];
     } else {
       this.#check({ kind: "programs", name: COMPUTED });
+      this.#check({ kind: "env", name: COMPUTED });
       return [...args];
     }
   }
@@ -1580,6 +1608,9 @@ export class Endowments {
       return seen;
     };
     const run = (args: readonly unknown[]) => {
+      // A command's environment is set after it is made (`.env`, `$.env`),
+      // so each is taken to read every variable: `Bun.$` needs `env` `{}`.
+      check({ kind: "env", name: COMPUTED });
       const [strings, ...values] = args;
       const texts = Array.isArray(strings)
         ? Array.from(strings as unknown[])
@@ -1667,7 +1698,12 @@ export class Endowments {
           case "name":
             return value;
           default:
-            return guarded(value, check, { kind: "programs", name: COMPUTED });
+            // `Shell` and the like: a `$` of its own, unchecked.
+            return guarded(
+              guarded(value, check, { kind: "programs", name: COMPUTED }),
+              check,
+              { kind: "env", name: COMPUTED },
+            );
         }
       },
       { run },

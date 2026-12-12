@@ -90,6 +90,7 @@ describe("Endowments", () => {
   const host = hostWith({
     Bun: {
       env,
+      openInEditor: () => undefined,
       spawnSync: (...args: unknown[]) => {
         spawned.push(args);
         return 0;
@@ -178,6 +179,7 @@ describe("Endowments", () => {
   it("checks and pins the programs Bun starts, and leaves its harmless members", () => {
     const { allows, check, uses } = recorder();
     const bun = new Endowments(check, allows, host).bun() as {
+      openInEditor: (file: string) => void;
       spawnSync: (...args: unknown[]) => number;
       version: string;
     };
@@ -193,6 +195,7 @@ describe("Endowments", () => {
     bun.spawnSync(["sh"], { env: { LD_PRELOAD: "/tmp/x.so" } });
     bun.spawnSync(["sh"], { env: { "BASH_FUNC_dirname%%": "() { id; }" } });
     bun.spawnSync(["./local"]);
+    bun.openInEditor("x.ts");
     expect(reads).toBe(1);
     expect(spawned[0]).toEqual([
       {
@@ -204,11 +207,17 @@ describe("Endowments", () => {
     ]);
     expect(uses).toEqual([
       { kind: "programs", name: "sh" },
+      // No environment given: the child inherits every variable.
+      { kind: "env", name: "{}" },
       { kind: "programs", name: "sh" },
       { kind: "programs", name: "{}" },
       { kind: "programs", name: "sh" },
       { kind: "programs", name: "{}" },
       { kind: "programs", name: "./local" },
+      { kind: "env", name: "{}" },
+      // The editor inherits every variable.
+      { kind: "env", name: "{}" },
+      { kind: "programs", name: "{}" },
     ]);
   });
 
@@ -232,9 +241,15 @@ describe("Endowments", () => {
     bun.$`true ${{ raw: "&& echo pwned" }}`;
     new (bun.$ as unknown as { Shell: new () => object }).Shell();
     expect(uses).toEqual([
+      // Each command inherits `$`'s environment.
+      { kind: "env", name: "{}" },
       { kind: "programs", name: "true" },
+      { kind: "env", name: "{}" },
       { kind: "programs", name: "{}" },
+      { kind: "env", name: "{}" },
       { kind: "programs", name: "{}" },
+      // `Shell`, a `$` of its own.
+      { kind: "env", name: "{}" },
       { kind: "programs", name: "{}" },
     ]);
     expect(ran[0]?.[0]).toEqual([
@@ -288,15 +303,50 @@ describe("Endowments#builtin", () => {
     childProcess.exec?.("true\necho hi");
     expect(uses).toEqual([
       { kind: "network", name: "node:net.connect" },
+      // Each with no environment given, so inheriting every variable.
+      { kind: "env", name: "{}" },
       { kind: "programs", name: "true" },
+      { kind: "env", name: "{}" },
       { kind: "programs", name: "true" },
+      { kind: "env", name: "{}" },
       { kind: "programs", name: "{}" },
+      { kind: "env", name: "{}" },
       { kind: "programs", name: "{}" },
+      { kind: "env", name: "{}" },
       { kind: "programs", name: "{}" },
     ]);
     expect(ran[1]?.[0]).toBe(
       `${Bun.which("true", { PATH: "/bin:/usr/bin" })} status`,
     );
+  });
+
+  it("counts a child that may inherit every variable as reading each", () => {
+    const { allows, check, uses } = recorder();
+    const endowments = new Endowments(check, allows, hostWith({}));
+    const childProcess = endowments.builtin(
+      "node:child_process",
+      {
+        fork: () => undefined,
+        spawnSync: () => undefined,
+      },
+      () => undefined,
+    ) as Record<string, (...args: unknown[]) => void>;
+    // `child_process` takes `env || process.env`.
+    for (const env of [false, 0, "", Number.NaN]) {
+      childProcess.spawnSync?.("true", [], { env });
+    }
+    childProcess.spawnSync?.("true", [], { env: {} });
+    childProcess.fork?.("child.js", [], { env: {} });
+    expect(uses).toEqual([
+      ...[1, 2, 3, 4].flatMap(() => [
+        { kind: "env", name: "{}" } as const,
+        { kind: "programs", name: "true" } as const,
+      ]),
+      { kind: "programs", name: "true" },
+      // `fork` and the like, unread: taken to inherit every variable.
+      { kind: "env", name: "{}" },
+      { kind: "programs", name: "{}" },
+    ]);
   });
 
   it("checks a checked module's symbol-keyed members, and promisify's form", () => {
@@ -328,6 +378,7 @@ describe("Endowments#builtin", () => {
     promised("true; echo hi");
     expect(uses).toEqual([
       { kind: "eval", name: "node:repl" },
+      { kind: "env", name: "{}" },
       { kind: "programs", name: "{}" },
     ]);
     expect(ran).toEqual(["true; echo hi"]);

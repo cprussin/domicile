@@ -201,7 +201,7 @@
     "network": {
       "files": {
         "src/bound.ts": 8,
-        "src/endowments.ts": 63,
+        "src/endowments.ts": 64,
         "src/grants.ts": 1,
         "src/host-globals.ts": 2,
         "src/membrane.ts": 48,

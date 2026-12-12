@@ -155,6 +155,11 @@ of what a policy names is checked against its grants:
     `PERL*`, `PYTHON*`, `JAVA_TOOL_OPTIONS`, `GIT_*`, `LESSOPEN`, `EDITOR`,
     `SSH_ASKPASS`; `LOADER_VARIABLE` in `endowments.ts`), and
     `process.loadEnvFile`.
+  - A start that may hand the child every variable reads `env` `{}`: no
+    `env` (or a falsy one: `child_process` takes `env || process.env`),
+    `fork`, `cluster`, `process.execve`, `Bun.openInEditor`, a `Worker`, and
+    every `Bun.$` command (its environment is set after it is made) and
+    `$.Shell`. Give a started program an explicit `env`.
   - Arguments are copied before they are checked, so what was checked runs.
 - `network`: `fetch`, `WebSocket`, Bun's sockets, servers, SQL, Redis and S3,
   and a network module's members, when used.
@@ -228,8 +233,8 @@ then refused where the code makes it:
   doesn't land.
 - A variable not granted reads as unset: `undefined`, not `in`, not listed.
   Setting or deleting one throws, and so does any other use that reads
-  variables (`process.report`, `Bun.SQL`, `$.env`). A child's environment and
-  `/proc/self/environ` still hold them (see Limits).
+  variables (`process.report`, `Bun.SQL`, `$.env`, a child started with no
+  `env`). `/proc/self/environ` still holds them (see Limits).
 - A request refused for its head is destroyed unsent.
 
 Report mode stays the default until every entry's tests pass refusing.
@@ -283,7 +288,7 @@ Not covered here:
   `XDG_CONFIG_HOME`), which needs a file written too.
 - The bytes of a host's binary data a compartment reaches.
 - A shared pattern's `lastIndex`, which its methods change.
-- What a started program does, and the environment it inherits.
+- What a started program does.
 - Variables the harmless built-ins read themselves: `os.homedir()` (`HOME`),
   `os.tmpdir()` (`TMPDIR`) and `Bun.which` (`PATH`).
 

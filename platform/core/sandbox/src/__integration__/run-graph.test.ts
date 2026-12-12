@@ -454,6 +454,8 @@ run();
       { kind: "env", name: "SANDBOX_DEP", who: "net-dep" },
       { kind: "env", name: "SANDBOX_UNGRANTED", who: "app/main.ts" },
       { kind: "env", name: "{}", who: "app/main.ts" },
+      // Its program inherits every variable.
+      { kind: "env", name: "{}", who: "spawner" },
       { kind: "eval", name: "Function", who: "app/main.ts" },
       { kind: "programs", name: "true", who: "spawner" },
     ]);
@@ -2869,9 +2871,11 @@ console.log(JSON.stringify({
   granted: process.env.SANDBOX_GRANTED,
   secret: process.env.SANDBOX_SECRET ?? null,
   secretIn: "SANDBOX_SECRET" in process.env,
+  // A program inherits every variable, unless given its own.
+  inherits: refused(() => spawnSync("true")),
   shared: refused(() => { proto.marked = 1; }),
   sharedLanded: proto.marked ?? null,
-  spawn: refused(() => spawnSync("true")),
+  spawn: refused(() => spawnSync("true", { env: {} })),
 }));
 `,
       "app/package.json": JSON.stringify({
@@ -2902,6 +2906,7 @@ console.log(JSON.stringify({
       envKeys: false,
       envWrite: "domicile-sandbox: refused",
       granted: "yes",
+      inherits: "domicile-sandbox: refused",
       secret: null,
       secretIn: false,
       shared: "domicile-sandbox: refused",
@@ -3125,7 +3130,10 @@ parentPort?.postMessage("file");
         .split("\n")
         .map((line) => JSON.parse(line) as unknown),
     ).toEqual([
+      // A worker's `process.env` copies every variable.
+      { kind: "env", name: "{}", who: "app/main.ts" },
       { kind: "eval", name: "node:worker_threads.Worker", who: "app/main.ts" },
+      { kind: "env", name: "{}", who: "app/launch.ts" },
       {
         kind: "eval",
         name: "node:worker_threads.Worker",
