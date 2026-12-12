@@ -126,23 +126,48 @@ def pages(port, matches):
     ]
 
 
+# What DevTools answers when a page navigates while it's read: in its
+# renderer, across renderers, or before the new page has a context.
+NAVIGATED = ("Execution context was destroyed", "Inspected target navigated or closed", "Cannot find default execution context")
+# How long a page's document must stay the same after it's read for the
+# read to count: a page that navigates again (a script's redirect after
+# its load) is read on its new document. The same wait on every desktop,
+# after every read: it moves no launch time, only lengthens the launch
+# step around it.
+SETTLED_SECONDS = 5
+# The pages read again on a later document than the first, by address.
+REREAD: list[str] = []
+
+
+def read_now(target, expression):
+    """`expression`'s value on a page, or None if the page navigated while
+    it was read."""
+    address = shlex.quote(target["webSocketDebuggerUrl"])
+    status, output = machine.execute(f"timeout 600 bench-eval {address} {shlex.quote(expression)} 2>/tmp/bench-eval.err")
+    if status == 0:
+        return json.loads(output)
+    error = machine.succeed("cat /tmp/bench-eval.err")
+    if any(navigated in error for navigated in NAVIGATED):
+        return None
+    raise RuntimeError(f"reading {masked(target['url'])[:112]} failed ({status}): {masked(error.strip())[-300:]}")
+
+
 def on_page(target, expression):
     """A time on a page's own clock, `expression` milliseconds after its
-    time origin, as the VM's wall clock in seconds. A page that navigates
-    again while it's read (a script's redirect after its load) is read
-    again, on its new document's clock: the time it settled, on every
-    desktop alike, and said in the log."""
-    address = shlex.quote(target["webSocketDebuggerUrl"])
-    timed = shlex.quote(f"(async () => performance.timeOrigin + (await ({expression})))()")
+    time origin, as the VM's wall clock in seconds: read, then
+    SETTLED_SECONDS later the page's document checked to be the same one
+    (its time origin unchanged). One that changed is read again, on its
+    new document, until one holds: so the time is always the last
+    document's, whenever its navigation fell against the read."""
+    url = masked(target["url"])[:112]
     for _ in range(5):
-        status, output = machine.execute(f"timeout 600 bench-eval {address} {timed} 2>/tmp/bench-eval.err")
-        if status == 0:
-            return json.loads(output) / 1000
-        error = machine.succeed("cat /tmp/bench-eval.err")
-        if "Execution context was destroyed" not in error:
-            raise RuntimeError(f"reading {masked(target['url'])[:112]} failed: {masked(error.strip()[-300:])}")
-        print(f"{masked(target['url'])[:112]} navigated again while read: read on its new page")
-    raise RuntimeError(f"{masked(target['url'])[:112]} kept navigating")
+        read = read_now(target, f"(async () => [performance.timeOrigin, await ({expression})])()")
+        machine.sleep(dt.timedelta(seconds=SETTLED_SECONDS))
+        if read is not None and read_now(target, "performance.timeOrigin") == read[0]:
+            return (read[0] + read[1]) / 1000
+        REREAD.append(url)
+        print(f"{url} navigated again after it was read: read on its new page")
+    raise RuntimeError(f"{url} kept navigating")
 
 
 # When the page's load event ended: `readyState` turns complete before the
@@ -1843,6 +1868,7 @@ try:
             "gpuFeatures": FEATURES,
             **({"drawnOnCard": ON_CARD, "gpuContexts": CONTEXTS} if DESKTOP["gpu"] else {}),
             "retried": RETRIED,
+            "reread": REREAD,
             "upTicks": UP_TICKS,
             "stepTicks": STEP_TICKS,
             "stepHarness": STEP_HARNESS,
@@ -1920,14 +1946,14 @@ except Exception:
         # A link left here is one Slack's first instance never read.
         "ls -la /home/alice/.config/Slack/DomicileSingletonInbox",
         # Only lines shaped like log lines (Chromium's "[pid:…]", a
-        # bracketed tag, an error's name or its stack's "at …") or that
-        # say an app ended (an exit, a signal) or name the editor or its
-        # Electron host, cut short:
-        # an uncaught error's preview of the source line that threw (Node's,
-        # Bun's) would put an app's own bundled code in the public log.
-        # Read as text, printable bytes only: this listing once stopped after
-        # its first log (2026-12-12), a NUL in the next one the likely cause.
-        "for log in /tmp/*.log; do echo \"== $log\"; grep -aE '^\\[|^[A-Za-z]*Error:|^ +at |exit(ed)? |signal|electron-host|codium' \"$log\" | tr -cd '[:print:]\\t\\n' | tail -30 | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g'; done",
+        # bracketed tag, an error's name or its stack's "at …", Domicile's
+        # Electron host's "electron-host: …"), each cut short: an uncaught
+        # error's preview of the source line that threw (Node's, Bun's)
+        # would put an app's own bundled code in the public log. Read as
+        # text, printable bytes only: this listing once stopped after its
+        # first log (2026-12-12), likely at a byte the driver's output
+        # couldn't carry.
+        "for log in /tmp/*.log; do echo \"== $log\"; grep -aE '^\\[|^[A-Za-z]*Error:|^ +at |^(<[0-7]>)?electron-host: ' \"$log\" | tr -cd '[:print:]\\t\\n' | cut -c1-200 | tail -30 | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g'; done",
         PROCESSES,
     ]:
         print(f"$ {command}")

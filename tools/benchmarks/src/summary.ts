@@ -152,6 +152,8 @@ const runSchema = z.object({
   ref: z.string().optional(),
   /** What each app's pages draw WebGL with. */
   renderers: z.record(z.string(), z.string()).optional(),
+  /** The pages it read again because they navigated after a read. */
+  reread: z.array(z.string()).optional(),
   /** What the run had to try twice, such as Slack's sign-in link. */
   retried: z.array(z.string()).optional(),
   run: z.number().int(),
@@ -375,6 +377,8 @@ export type Row = {
   measures: Record<string, Spread>;
   /** The most memory in use at any sample. */
   peakMib: Spread;
+  /** The pages any run read again on a later document, by run. */
+  reread: string[];
   /** What any run had to try twice, by run. */
   retried: string[];
   runs: number;
@@ -1007,6 +1011,9 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
         ].toSorted(),
         renderers: first.renderers ?? {},
         repeatedRuns: new Set(group.map((run) => run.run)).size < group.length,
+        reread: group.flatMap((run) =>
+          (run.reread ?? []).map((page) => `run ${String(run.run)}: ${page}`),
+        ),
         retried: group.flatMap((run) =>
           (run.retried ?? []).map((what) => `run ${String(run.run)}: ${what}`),
         ),
@@ -2466,6 +2473,25 @@ const gpuContexts = (rows: readonly Row[]): string[] => {
       ];
 };
 
+/** Every page a run read again, so a launch timed to a later document
+ * than its first shows. */
+const rereads = (rows: readonly Row[]): string[] => {
+  const made = rows.flatMap((row) =>
+    row.reread.map((page) => `- ${row.desktop}, ${row.workload}, ${page}`),
+  );
+  return made.length === 0
+    ? []
+    : [
+        [
+          "### Read again",
+          "",
+          "These pages navigated again after their launch time was read, so it was read again on the new page: the launch is timed to the last page's load, as on every desktop.",
+          "",
+          ...made,
+        ].join("\n"),
+      ];
+};
+
 /** Every retry any run made, so none is hidden in a median. */
 const retries = (rows: readonly Row[]): string[] => {
   const made = rows.flatMap((row) =>
@@ -2615,6 +2641,7 @@ export const markdown = (
     ...hostWarnings(rows),
     ...gpuContexts(rows),
     ...retries(rows),
+    ...rereads(rows),
     ...editorExtensions(rows),
     ...editorProcesses(rows),
     ...stalls(rows),

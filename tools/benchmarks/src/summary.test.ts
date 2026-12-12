@@ -32,6 +32,7 @@ const run = (desktop: string, workload: string, usedKib: number) => ({
   measures: {},
   outputs: [] as string[],
   raw: { framesInASecond: {} },
+  reread: [] as string[],
   retried: [] as string[],
   run: 1,
   samples: [sample(0, 1000, usedKib), sample(250, 2000, usedKib)],
@@ -181,6 +182,21 @@ describe("retries", () => {
       summarize([{ ...run("sway", "chat-and-web", 4096), retried: ["slack"] }]),
     );
     expect(table).toContain("- sway, chat-and-web, run 1: slack");
+  });
+
+  test("lists every page a run read again", () => {
+    const table = markdown(
+      summarize([
+        {
+          ...run("sway", "chat-and-web", 4096),
+          reread: ["https://news.ycombinator.com/"],
+        },
+      ]),
+    );
+    expect(table).toContain("### Read again");
+    expect(table).toContain(
+      "- sway, chat-and-web, run 1: https://news.ycombinator.com/",
+    );
   });
 
   test("says nothing when no run retried", () => {

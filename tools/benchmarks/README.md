@@ -156,7 +156,14 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   against the other desktops): Slack to its signed-in client page's
   load event, the browser to Hacker News's first paint and to every page's
   load event, the editor to VSCodium's own `code/didStartWorkbench` mark (its
-  workbench laid out and restored).
+  workbench laid out and restored). Each of those times is read off its
+  page, then 5 seconds later the page is checked to be on the same
+  document: one that navigated again (a script's redirect after its load)
+  is read again on its new document, until one holds, so the time is
+  always the last document's, on every desktop alike, whenever its
+  navigation fell against the read. The summary lists every page read
+  again ("Read again"). The 5-second checks lengthen each launch step but
+  move no launch time.
 - **Smoothness and input lag** (chat-and-web, before the window): on the
   browser page that shows with the keyboard, a box animates for 10 seconds;
   the rate of its animation frame callbacks and its late ones (1.5 or more
