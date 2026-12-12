@@ -13,7 +13,7 @@
 import { isGenerated } from "./generated";
 import { isUncounted } from "./package-of";
 import type { Use } from "./use";
-import { CPP, GN, isCodeList, RUST, SCRIPT } from "./use";
+import { CPP, GN, isCodeList, RUST, SCRIPT, STANDARD_HEADER } from "./use";
 import { cppUses, gnUses } from "./uses-cpp";
 import { rustUses } from "./uses-rust";
 import { scriptUses } from "./uses-script";
@@ -44,6 +44,13 @@ export const readerOf = (
     return gnUses;
   } else if (NOT_SCRIPT.test(path)) {
     return undefined;
+  } else if (STANDARD_HEADER.test(path)) {
+    // `#include <vector>` compiles a file by that name on an include path,
+    // and bun runs a file with no extension as a script: read as both.
+    return (file, text, uncountedPackages) => [
+      ...cppUses(file, text),
+      ...anyNameUses(file, text, uncountedPackages),
+    ];
   } else {
     return anyNameUses;
   }
