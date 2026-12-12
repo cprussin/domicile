@@ -52,6 +52,12 @@
       }
     },
     "eval": {
+      "Compartment.prototype": {
+        "files": {
+          "src/run-graph.ts": 3
+        },
+        "why": "run-graph.ts reads Compartment.prototype.evaluate, then replaces it (below), before lockdown freezes it, and its globalThis getter, to read the global object of each compartment one makes whatever that compartment's prototype."
+      },
       "Function.prototype": {
         "files": {
           "src/bound.ts": 3,
@@ -76,11 +82,11 @@
         },
         "why": "An empty compartment, only to read the globals a compartment starts with: host-globals.ts and run-graph.ts list them, so the host's others can be given to each package's; membrane.ts takes the language's own from it, before lockdown and after, which hold none of the host's. run-graph.ts also walks another's, after lockdown, for lockdown's own functions, which run as whoever calls them, as native code does. Runs nothing."
       },
-      "new Compartment({ __options__: true, globals: Object.fromEntries( Object.entries(globals).map(([name, value]) => [ name, membrane.shared(value, name), ]), ), importHook: async (specifier: Specifier) => { if (this.#moduleOf(specifier) === undefined && isAbsolute(specifier)) { // Bun's own `import`, for a module the graph doesn't hold, such as // one with top-level await: it runs outside every compartment. check({ kind: \"loadsCode\", name: specifier }); return { source: esModuleSource( membrane.shared(await import(specifier), specifier) as Record< string, unknown >, ), }; } else { return this.#descriptorFor(compartment, specifier); } }, importNowHook: (specifier: Specifier) => this.#descriptorFor(compartment, specifier), name: key, resolveHook: (specifier: string, referrer: Specifier) => this.#resolve(specifier, referrer, compartment), })": {
+      "new Compartment({ __options__: true, globals: Object.fromEntries( Object.entries(globals).map(([name, value]) => [ name, membrane.shared(value, name), ]), ), importHook: async (specifier: Specifier) => { if (this.#moduleOf(specifier) === undefined && isAbsolute(specifier)) { // Bun's own `import`, for a module the graph doesn't hold, such as // one with top-level await: it runs outside every compartment. check({ kind: \"loadsCode\", name: specifier }); return { source: esModuleSource( membrane.shared(await import(specifier), specifier) as Record< string, unknown >, ), }; } else { return this.#descriptorFor(compartment, specifier); } }, importNowHook: (specifier: Specifier) => this.#descriptorFor(compartment, specifier), name: key, resolveHook: (specifier: string, referrer: Specifier) => this.#resolve(specifier, referrer, compartment), // Run on what `evaluate`, `eval` and `Function` run, not on modules. transforms: [named], })": {
         "files": {
           "src/run-graph.ts": 1
         },
-        "why": "Each compartment: a dependency's, or one file's of the tree's own packages. It runs those modules from the build graph (records compiled at build time, from files the build installed), resolving imports only through the graph, and its endowments check each use against its grants."
+        "why": "Each compartment: a dependency's, or one file's of the tree's own packages. It runs those modules from the build graph (records compiled at build time, from files the build installed), resolving imports only through the graph, and its endowments check each use against its grants. Its transforms name the code it evaluates (eval, Function, evaluate, and a compartment it makes) as one of its files, so code can't name itself as another module."
       },
       "new Function(`let result; ${code}; return result;`)": {
         "files": {
@@ -199,9 +205,9 @@
         "src/grants.ts": 1,
         "src/host-globals.ts": 2,
         "src/membrane.ts": 44,
-        "src/run-graph.ts": 14
+        "src/run-graph.ts": 18
       },
-      "why": "Writes the reader can't pin, none to an element: run-graph.ts copies a module's exports by name into its compartment namespace (exports[name]), and a required ES module's members onto a fresh object, calls a CommonJS module's wrapper with its exports as this, reads the host's globals by name (Reflect.get), and puts each compartment's checked eval, Function and Compartment on its global object (Object.defineProperty), the checked Function and Compartment with the real one's prototype (checked.prototype). endowments.ts seals each checked class's constructor (above), copies the options of each spawn, request and shell command and sets their members it checked (env, argv0, cmd, proxy, unix, socketPath), and its views and environment write through to the real object by name (Reflect.set, Reflect.defineProperty, env[name]). bound.ts reads each member of what lockdown hardened by name (Reflect.getOwnPropertyDescriptor), to find lockdown's own functions, a bound function's own members for its proxy (Reflect.get), and instanceof on a bound function as the language answers it (Reflect.apply). grants.ts reads a URL's parts by URL's own getters, taken before any package runs."
+      "why": "Writes the reader can't pin, none to an element: run-graph.ts copies a module's exports by name into its compartment namespace (exports[name]), and a required ES module's members onto a fresh object, calls a CommonJS module's wrapper with its exports as this, reads the host's globals by name (Reflect.get), and puts each compartment's checked eval, Function and Compartment on its global object (Object.defineProperty), the checked Function and Compartment with the real one's prototype (checked.prototype), and the same on the global object of each compartment one makes, from options copied from its own (namingOptions). endowments.ts seals each checked class's constructor (above), copies the options of each spawn, request and shell command and sets their members it checked (env, argv0, cmd, proxy, unix, socketPath), and its views and environment write through to the real object by name (Reflect.set, Reflect.defineProperty, env[name]). bound.ts reads each member of what lockdown hardened by name (Reflect.getOwnPropertyDescriptor), to find lockdown's own functions, a bound function's own members for its proxy (Reflect.get), and instanceof on a bound function as the language answers it (Reflect.apply). grants.ts reads a URL's parts by URL's own getters, taken before any package runs."
     },
     "patchesShared": {
       "(real as { prototype?: unknown }).prototype": {
@@ -427,6 +433,12 @@
         },
         "why": "Before lockdown, makes Buffer.poolSize an accessor that keeps the number set, since SES freezes Buffer and VSCodium's main sets it. Bun allocates without a pool; its one reader, a streams helper, uses it only as a copy threshold. It runs no code and loads nothing."
       },
+      "Object.defineProperty(Compartment.prototype, \"evaluate\", { configurable: true, // A method, as the original. value: { evaluate(this: Compartment, source: unknown, options: object = {}) { // Read once, so a getter can't answer SES otherwise. const { __moduleShimLexicals__: lexicals, ...rest } = options as { __moduleShimLexicals__?: unknown; }; if (lexicals === undefined) { return Reflect.apply(evaluate, this, [source, rest]); } else { throw new TypeError( \"sandbox: evaluate's __moduleShimLexicals__ would skip naming the code\", ); } }, }.evaluate, writable: true, })": {
+        "files": {
+          "src/run-graph.ts": 1
+        },
+        "why": "Before lockdown, makes Compartment.prototype.evaluate refuse __moduleShimLexicals__, with which SES skips a compartment's transforms, and otherwise call the original: those transforms name the code each compartment evaluates as its own file's, so it can't name itself as another module. It runs no code and loads nothing."
+      },
       "Object.defineProperty(Function.prototype, \"toString\", { configurable: true, // A method, so it has the name and no prototype, as the original. value: { toString(this: unknown) { return Reflect.apply(original, this, []) .replaceAll(`${HIDDEN}___meta`, \"import.meta\") .replaceAll(`${HIDDEN}import(`, \"import(\"); }, }.toString, writable: true, })": {
         "files": {
           "src/run-graph.ts": 1
@@ -551,9 +563,9 @@
       },
       "real.prototype": {
         "files": {
-          "src/run-graph.ts": 1
+          "src/run-graph.ts": 2
         },
-        "why": "run-graph.ts reads a compartment's own Function's and Compartment's prototype, for the plain functions that check each call of them to carry, so instanceof answers as before. Reads it; changes nothing."
+        "why": "run-graph.ts reads a compartment's own Function's and Compartment's prototype, and that of the Compartment of each compartment one makes, for the plain functions that check or name each call of them to carry, so instanceof answers as before. Reads it; changes nothing."
       },
       "SEALED.get(prototype)": {
         "files": {
