@@ -202,10 +202,11 @@ except Exception:
     machine.execute("systemctl stop getty@tty1.service; pkill -u alice; sleep 3")
     for command in [
         "tail -8 /tmp/open.log | cut -c1-200",
+        "grep -aE '^(<[0-9]>)?domicile: ' /tmp/domicile.log | tail -20 | cut -c1-300 || true",
         "tail -30 /tmp/electron.log | cut -c1-200",
         "ls /run/user/1000; pgrep -a -u alice -f electron | cut -c1-200",
         "grep -iE 'electron' /tmp/domicile.log | tail -8 | cut -c1-200 || true",
-        "grep -E 'FATAL|Check failed|ERROR:.*domicile' /tmp/domicile.log | tail -4 | cut -c1-200 || true",
+        "grep -E 'FATAL|Check failed|ERROR:.*domicile' /tmp/domicile.log | tail -4 | cut -c1-300 || true",
     ]:
         print(f"$ {command}")
         print(machine.execute(f"{command} 2>&1")[1])
