@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
+import { AddressBarChange } from "./address-bar-change";
 import { Direction } from "./direction";
 import {
   ClosedWindow,
@@ -35,6 +36,10 @@ const browser = (id: string, isPrivate = false, popupWindow?: number) =>
     false,
   );
 
+/** An app window (`domicile open --app`), its bar hidden as it opens. */
+const appWindow = (id: string) =>
+  ShellWindow.Browser(id, "https://music.example/", "", undefined, false, true);
+
 const app = (appId: string, desktopId: string, opener?: string) => ({
   ...ShellWindow.App(appId, appId, opener),
   desktopId,
@@ -50,6 +55,32 @@ describe("closedWindowOf", () => {
         workspace: "2",
       }),
     );
+  });
+
+  it("keeps that the user hid a browser window's address bar", () => {
+    const hidden = { ...browser("7"), barHiddenAt: "https://example.com/" };
+
+    expect(closedWindowOf(hidden, undefined)).toEqual(
+      ClosedWindow.Browser(
+        "7",
+        { neighbor: undefined, workspace: undefined },
+        AddressBarChange.Hide,
+      ),
+    );
+  });
+
+  it("keeps an app window bare", () => {
+    expect(closedWindowOf(appWindow("7"), undefined)).toMatchObject({
+      bar: AddressBarChange.Hide,
+    });
+  });
+
+  it("keeps the address bar the user showed on an app window", () => {
+    const shown = { ...appWindow("7"), barHiddenAt: undefined };
+
+    expect(closedWindowOf(shown, undefined)).toMatchObject({
+      bar: AddressBarChange.Show,
+    });
   });
 
   it("keeps a client's desktop id", () => {

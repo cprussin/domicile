@@ -3,6 +3,7 @@ import { Err, Ok } from "@cprussin/option-result";
 import type { InstalledApp } from "@domicile-desktop/sdk/system";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 
+import { AddressBarChange } from "./address-bar-change";
 import { ClosedWindow, Reopening } from "./recently-closed";
 import type { ReopenDesktop } from "./reopen";
 import { reopened } from "./reopen";
@@ -58,17 +59,17 @@ const foot = (id: string) => ({
 });
 
 describe("reopened", () => {
-  it("asks the engine for a browser window and waits for the new one", async () => {
+  it("asks the engine for a browser window and waits for the new one, its bar as it was", async () => {
     const { asked, desktop, launch } = desktopWith([], "9");
 
     expect(
       await reopened(
         desktop,
-        ClosedWindow.Browser("2", SLOT),
+        ClosedWindow.Browser("2", SLOT, AddressBarChange.Hide),
         () => [],
         launch,
       ),
-    ).toEqual(Reopening.Browser("browser:9", SLOT));
+    ).toEqual(Reopening.Browser("browser:9", SLOT, AddressBarChange.Hide));
     expect(asked).toEqual(["2"]);
   });
 
