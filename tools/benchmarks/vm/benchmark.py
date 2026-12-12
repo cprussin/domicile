@@ -175,36 +175,38 @@ def read_time(target, expression):
             )
             return read
         machine.sleep(dt.timedelta(seconds=1))
-    raise RuntimeError(f"{masked(target['url'])[:112]} kept navigating, or closed")
+    raise RuntimeError(f"{masked(target['url'])[:112]} kept navigating")
 
 
 def on_pages(targets, expression):
     """A time on each page's own clock, `expression` milliseconds after its
-    time origin, as the VM's wall clock in seconds. Each is read; once
-    SETTLED_SECONDS have passed since every time read (by the VM's clock,
-    which the pages' share), each page's document is checked. A page whose
-    document began (its time origin, when its navigation started) before
-    its own read time plus SETTLED_SECONDS is read again on that document,
-    and checked again; one that began later is "a navigation later than
-    that", and its first read stands. Each page by its own deadline, so
-    neither read order, pace nor the other pages change which counts."""
+    time origin, as the VM's wall clock in seconds. Each is read, then each
+    page's document is checked at that page's own deadline, its time read
+    plus SETTLED_SECONDS (by the VM's clock, which the pages' share; as soon
+    after as the harness gets to it). A page whose current document began
+    (its time origin, when its navigation started) before its deadline is
+    read again on that document, and checked again at the new deadline;
+    one that began later is a navigation the rule doesn't catch, and its
+    first time stands. A navigation that began in time but hadn't committed
+    by the check, or gave way to a later one before it, may go uncaught;
+    one whose document gave way before it could be read fails the run."""
     reads = [read_time(target, expression) for target in targets]
     for _ in range(5):
         ends = [(origin + value) / 1000 for origin, value in reads]
         deadlines = [end + SETTLED_SECONDS for end in ends]
-        wait = max(deadlines) - float(machine.succeed("date +%s.%N"))
-        if wait > 0:
-            machine.sleep(dt.timedelta(seconds=wait))
         moved = []
-        for i, target in enumerate(targets):
+        for i in sorted(range(len(targets)), key=lambda i: deadlines[i]):
+            wait = deadlines[i] - float(machine.succeed("date +%s.%N"))
+            if wait > 0:
+                machine.sleep(dt.timedelta(seconds=wait))
             origin = None
             for _ in range(5):
-                origin = read_now(target, "performance.timeOrigin")
+                origin = read_now(targets[i], "performance.timeOrigin")
                 if origin is not None:
                     break
                 machine.sleep(dt.timedelta(seconds=1))
             if origin is None:
-                raise RuntimeError(f"{masked(target['url'])[:112]} kept navigating, or closed")
+                raise RuntimeError(f"{masked(targets[i]['url'])[:112]} kept navigating")
             if origin != reads[i][0] and origin / 1000 < deadlines[i]:
                 moved.append(i)
         if not moved:
@@ -214,7 +216,10 @@ def on_pages(targets, expression):
             url = masked(targets[i]["url"])[:112]
             REREAD.append(url)
             print(f"{url} (first address) navigated again within {SETTLED_SECONDS} s of its time: read on its new page")
-            reads[i] = read_time(targets[i], expression)
+            read = read_time(targets[i], expression)
+            if read[0] / 1000 >= deadlines[i]:
+                raise RuntimeError(f"{url}'s new page gave way to a later one before it could be read")
+            reads[i] = read
     raise RuntimeError("a page kept navigating after its time was read")
 
 
@@ -554,8 +559,8 @@ def start_browser():
 
     retry(every_page_loaded, timeout=WAIT)
     targets = browser_pages()
-    # Each page's load end, by its address (query left off), so which page
-    # ended the clock shows.
+    # Each page's load end, by its address before any re-read (query left
+    # off), so which page ended the clock shows.
     ends = dict(zip([re.split(r"[?#]", t["url"])[0] for t in targets], on_pages(targets, LOAD_ENDED)))
     MEASURED["browserLaunchSeconds"] = round(max(ends.values()) - started, 2)
     # The page every desktop shows, the same one on each. Domicile opens it
@@ -566,7 +571,7 @@ def start_browser():
         "[performance.timeOrigin, performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? null]",
     )
     if origin != HELD[shown["id"]]:
-        raise RuntimeError(f"{shown['url']} navigated again before its first paint was read")
+        raise RuntimeError(f"{masked(shown['url'])[:112]} navigated again before its first paint was read")
     painted = None if paint is None else origin + paint
     if painted is None:
         raise RuntimeError(f"{shown['url']} has not drawn")
