@@ -1,5 +1,14 @@
 # @domicile-desktop/dev-shell
 
+## 0.0.4
+
+### Patch Changes
+
+- 9045d2a: `shellBuild` moved from `@domicile-desktop/component-library/vite-shell` to the
+  new `@domicile-desktop/sdk-vite` package, so the component library holds only
+  UI. The shells, apps and builder import it from there, and `shell-simple` uses
+  it instead of its own copy of the CSS plugin.
+
 ## 0.0.3
 
 ### Patch Changes
