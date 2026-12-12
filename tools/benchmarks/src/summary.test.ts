@@ -184,6 +184,14 @@ describe("retries", () => {
     expect(table).toContain("- sway, chat-and-web, run 1: slack");
   });
 
+  test("says nothing when no run retried", () => {
+    expect(markdown(summarize([run("sway", "rest", 4096)]))).not.toContain(
+      "### Retried",
+    );
+  });
+});
+
+describe("rereads", () => {
   test("lists every page a run read again", () => {
     const table = markdown(
       summarize([
@@ -199,10 +207,10 @@ describe("retries", () => {
     );
   });
 
-  test("says nothing when no run retried", () => {
-    expect(markdown(summarize([run("sway", "rest", 4096)]))).not.toContain(
-      "### Retried",
-    );
+  test("says nothing when no page was read again", () => {
+    expect(
+      markdown(summarize([run("sway", "chat-and-web", 4096)])),
+    ).not.toContain("### Read again");
   });
 });
 

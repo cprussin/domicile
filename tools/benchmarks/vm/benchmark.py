@@ -2,6 +2,7 @@
 # workload's apps, let them settle, then sample memory and CPU over a window.
 # desktops.nix fills in `DESKTOP`; the rest comes from the environment
 # run.sh sets. See tools/benchmarks/README.md.
+from typing import Any
 import base64
 import datetime as dt
 import glob
@@ -129,14 +130,18 @@ def pages(port, matches):
 # What DevTools answers when a page navigates while it's read: in its
 # renderer, across renderers, or before the new page has a context.
 NAVIGATED = ("Execution context was destroyed", "Inspected target navigated or closed", "Cannot find default execution context")
-# How long a page's document must stay the same after it's read for the
-# read to count: a page that navigates again (a script's redirect after
-# its load) is read on its new document. The same wait on every desktop,
-# after every read: it moves no launch time, only lengthens the launch
-# step around it.
+# How long a page's document must hold after the time read off it, by
+# the page's own clock: a page that navigates again within it (a script's
+# redirect after its load) is read again on its new document. The same on
+# every desktop, whatever order or pace the harness reads pages at; a
+# navigation later than this isn't caught.
 SETTLED_SECONDS = 5
 # The pages read again on a later document than the first, by address.
 REREAD: list[str] = []
+# Where the launch step being timed ends: at its last read (a re-read
+# moves it), not after the check that the page held, which would spread
+# the step's CPU over idle seconds. Set by `on_pages`.
+STEP_END: dict[str, Any] = {}
 
 
 def read_now(target, expression):
@@ -152,22 +157,46 @@ def read_now(target, expression):
     raise RuntimeError(f"reading {masked(target['url'])[:112]} failed ({status}): {masked(error.strip())[-300:]}")
 
 
-def on_page(target, expression):
-    """A time on a page's own clock, `expression` milliseconds after its
-    time origin, as the VM's wall clock in seconds: read, then
-    SETTLED_SECONDS later the page's document checked to be the same one
-    (its time origin unchanged). One that changed is read again, on its
-    new document, until one holds: so the time is always the last
-    document's, whenever its navigation fell against the read."""
-    url = masked(target["url"])[:112]
+def read_time(target, expression):
+    """[its time origin, `expression`'s milliseconds after it] on a page,
+    read again while the page navigates as it's read."""
     for _ in range(5):
         read = read_now(target, f"(async () => [performance.timeOrigin, await ({expression})])()")
-        machine.sleep(dt.timedelta(seconds=SETTLED_SECONDS))
-        if read is not None and read_now(target, "performance.timeOrigin") == read[0]:
-            return (read[0] + read[1]) / 1000
-        REREAD.append(url)
-        print(f"{url} navigated again after it was read: read on its new page")
-    raise RuntimeError(f"{url} kept navigating")
+        if read is not None:
+            STEP_END.update(ticks=ticks(), used=harness_usec(), clock=time.monotonic())
+            return read
+        machine.sleep(dt.timedelta(seconds=1))
+    raise RuntimeError(f"{masked(target['url'])[:112]} kept navigating")
+
+
+def on_pages(targets, expression):
+    """A time on each page's own clock, `expression` milliseconds after its
+    time origin, as the VM's wall clock in seconds: each read, then, once
+    SETTLED_SECONDS have passed since every time read (by the VM's clock,
+    which the pages' share), each page's document checked to be the one
+    read (its time origin unchanged). One that changed is read again on its
+    new document, and checked again, until every one holds."""
+    reads = [read_time(target, expression) for target in targets]
+    for _ in range(5):
+        ends = [(origin + value) / 1000 for origin, value in reads]
+        now = float(machine.succeed("date +%s.%N"))
+        wait = max(ends) + SETTLED_SECONDS - now
+        if wait > 0:
+            machine.sleep(dt.timedelta(seconds=wait))
+        moved = [i for i, target in enumerate(targets) if read_now(target, "performance.timeOrigin") != reads[i][0]]
+        if not moved:
+            return ends
+        for i in moved:
+            url = masked(targets[i]["url"])[:112]
+            REREAD.append(url)
+            print(f"{url} navigated again after its time was read: read on its new page")
+            reads[i] = read_time(targets[i], expression)
+    raise RuntimeError("a page kept navigating after its time was read")
+
+
+def on_page(target, expression):
+    """`on_pages` for one page."""
+    return on_pages([target], expression)[0]
 
 
 # When the page's load event ended: `readyState` turns complete before the
@@ -388,9 +417,12 @@ def timed_step(name, step):
     OTHER_LOAD_STEPS."""
     load = host_load() if DESKTOP["gpu"] else None
     start, used, clock = ticks(), harness_usec(), time.monotonic()
+    STEP_END.clear()
     step()
-    STEP_HARNESS[name] = {"cpuSeconds": (harness_usec() - used) / 1e6, "seconds": time.monotonic() - clock}
-    STEP_TICKS[name] = [start, ticks()]
+    # At the step's last read where it has one (see STEP_END).
+    end = STEP_END or {"ticks": ticks(), "used": harness_usec(), "clock": time.monotonic()}
+    STEP_HARNESS[name] = {"cpuSeconds": (end["used"] - used) / 1e6, "seconds": end["clock"] - clock}
+    STEP_TICKS[name] = [start, end["ticks"]]
     if load is not None:
         OTHER_LOAD_STEPS[name] = host_load_since(load)
 
@@ -495,7 +527,7 @@ def start_browser():
     targets = browser_pages()
     # Each page's load end, by its address (query left off), so which page
     # ended the clock shows.
-    ends = {re.split(r"[?#]", t["url"])[0]: on_page(t, LOAD_ENDED) for t in targets}
+    ends = dict(zip([re.split(r"[?#]", t["url"])[0] for t in targets], on_pages(targets, LOAD_ENDED)))
     MEASURED["browserLaunchSeconds"] = round(max(ends.values()) - started, 2)
     # The page every desktop shows, the same one on each. Domicile opens it
     # last (see `browser` in desktops.nix), after the others and the split.
@@ -1953,7 +1985,7 @@ except Exception:
         # text, printable bytes only: this listing once stopped after its
         # first log (2026-12-12), likely at a byte the driver's output
         # couldn't carry.
-        "for log in /tmp/*.log; do echo \"== $log\"; grep -aE '^\\[|^[A-Za-z]*Error:|^ +at |^(<[0-7]>)?electron-host: ' \"$log\" | tr -cd '[:print:]\\t\\n' | cut -c1-200 | tail -30 | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g'; done",
+        "for log in /tmp/*.log; do echo \"== $log\"; grep -aE '^\\[|^[A-Za-z]*Error:|^ +at |^(<[0-7]>)?electron-host: ' \"$log\" | tr -c '[:print:]\\t\\n' ' ' | cut -c1-200 | tail -30 | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g'; done",
         PROCESSES,
     ]:
         print(f"$ {command}")

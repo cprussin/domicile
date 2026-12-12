@@ -157,13 +157,18 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   load event, the browser to Hacker News's first paint and to every page's
   load event, the editor to VSCodium's own `code/didStartWorkbench` mark (its
   workbench laid out and restored). Each of those times is read off its
-  page, then 5 seconds later the page is checked to be on the same
-  document: one that navigated again (a script's redirect after its load)
-  is read again on its new document, until one holds, so the time is
-  always the last document's, on every desktop alike, whenever its
-  navigation fell against the read. The summary lists every page read
-  again ("Read again"). The 5-second checks lengthen each launch step but
-  move no launch time.
+  page; then, once 5 seconds have passed since the time read (by the VM's
+  clock, which the pages' share), each page is checked to be on the same
+  document. One that navigated again within them (a script's redirect
+  after its load) is read again on its new document, and checked again,
+  until every one holds, so the time is the document that held 5 seconds
+  past it, on every desktop alike, whatever order or pace the harness
+  reads pages at; a navigation later than that isn't caught. Hacker News's
+  first paint is read after that check, on the document that held. The
+  summary lists every page read again ("Read again"). Each launch step
+  ends at its last read, before the check: the check's wait delays the
+  next app's start, by the same rule on every desktop, but isn't in the
+  launch's steal or harness CPU.
 - **Smoothness and input lag** (chat-and-web, before the window): on the
   browser page that shows with the keyboard, a box animates for 10 seconds;
   the rate of its animation frame callbacks and its late ones (1.5 or more

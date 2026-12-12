@@ -955,7 +955,9 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
                 run.ref === undefined)) ||
             (workloadApps(run.workload).includes("editor") &&
               (run.editorProcesses === undefined ||
-                run.extensions === undefined)),
+                run.extensions === undefined)) ||
+            // Whether a launch was timed on its page's last document.
+            (workloadApps(run.workload).length > 0 && run.reread === undefined),
         ).length,
         load1: spread(measured.map((m) => m.load1)),
         measures: measureSpreads(group, `${first.desktop}/${first.workload}`),
@@ -2218,7 +2220,7 @@ const unpublishable = (
       : []),
     ...(rows.some((row) => row.incomplete > 0)
       ? [
-          "Some runs lack a record the checks here read (steal over the launches, what pages showed, their states, animations, stalls or host warnings): those checks couldn't be made.",
+          "Some runs lack a record the checks here read (steal over the launches, what pages showed, their states, animations, stalls or host warnings, or whether a launch was timed on its page's last document): those checks couldn't be made.",
         ]
       : []),
     ...(rows.some((row) => row.unattributed > 0)
@@ -2485,7 +2487,7 @@ const rereads = (rows: readonly Row[]): string[] => {
         [
           "### Read again",
           "",
-          "These pages navigated again after their launch time was read, so it was read again on the new page: the launch is timed to the last page's load, as on every desktop.",
+          "These pages navigated again during or within 5 seconds after their launch time was read, so it was read again on the new page: the launch is timed to the page that held, as on every desktop.",
           "",
           ...made,
         ].join("\n"),
