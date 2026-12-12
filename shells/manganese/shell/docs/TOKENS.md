@@ -102,6 +102,7 @@ Media queries take these when the CSS is built, so an override changes nothing.
 | `colors.accentTint` | `color-mix(in oklab, {colors.accent} 16%, transparent)` |  |  |  |
 | `colors.agent` | `{colors.violet.600}` |  |  |  |
 | `colors.agentPaused` | `{colors.amber.700}` |  |  |  |
+| `colors.agentPointerPaused` | `{colors.neutral.500}` |  |  |  |
 | `colors.backdrop` | `rgb(from black r g b / 70%)` |  |  |  |
 | `colors.background` | `{colors.neutral.900}` | `{colors.neutral.50}` |  |  |
 | `colors.black` | `#000` |  |  |  |
@@ -114,6 +115,7 @@ Media queries take these when the CSS is built, so an override changes nothing.
 | `colors.danger` | `{colors.red.500}` | `{colors.red.600}` |  |  |
 | `colors.dangerSoft` | `color-mix(in oklab, {colors.danger} 70%, {colors.background})` |  |  |  |
 | `colors.divider` | `color-mix(in oklab, currentcolor 12%, transparent)` |  |  |  |
+| `colors.dropTint` | `color-mix(in oklab, {colors.accent} 30%, transparent)` |  |  |  |
 | `colors.fill` | `color-mix(in oklab, currentcolor 8%, transparent)` |  |  |  |
 | `colors.fillHover` | `color-mix(in oklab, currentcolor 14%, transparent)` |  |  |  |
 | `colors.fillOverPhoto` | `color-mix(in oklab, white 16%, transparent)` |  |  |  |
@@ -129,15 +131,20 @@ Media queries take these when the CSS is built, so an override changes nothing.
 | `colors.onDanger` | `white` |  |  |  |
 | `colors.onPhoto` | `white` |  |  |  |
 | `colors.onPhotoInverse` | `black` |  |  |  |
+| `colors.overviewTileHover` | `color-mix(in oklab, {colors.onPhoto} 40%, transparent)` |  |  |  |
 | `colors.panelOverPhoto` | `rgb(from black r g b / 75%)` |  |  |  |
 | `colors.private` | `{colors.violet.400}` | `{colors.violet.700}` |  |  |
 | `colors.skeleton` | `color-mix(in oklab, {colors.foreground} 25%, {colors.background})` |  |  |  |
 | `colors.success` | `{colors.green.500}` | `{colors.green.700}` |  |  |
 | `colors.syntaxType` | `color-mix(in oklab, {colors.warning} 60%, {colors.danger})` |  |  |  |
 | `colors.syntaxVariable` | `color-mix(in oklab, {colors.accent} 55%, {colors.foreground})` |  |  |  |
+| `colors.tabEdgeNested` | `color-mix(in oklab, {colors.foreground} 40%, {colors.background})` |  |  |  |
 | `colors.tabHiddenTitle` | `{colors.muted}` |  |  |  |
+| `colors.tabHover` | `color-mix(in oklab, {colors.tabOpen} 60%, {colors.tabRail})` |  |  |  |
+| `colors.tabLeaf` | `color-mix(in oklab, {colors.accent} 45%, {colors.chrome})` |  |  |  |
 | `colors.tabOpen` | `{colors.chrome}` |  |  |  |
 | `colors.tabRail` | `color-mix(in oklab, {colors.card} 45%, {colors.background})` | `color-mix(in oklab, {colors.foreground} 10%, {colors.background})` |  |  |
+| `colors.tabWell` | `{colors.tabOpen}` | `color-mix(in oklab, {colors.foreground} 14%, {colors.background})` |  |  |
 | `colors.textFaint` | `color-mix(in oklab, currentcolor 65%, transparent)` |  |  |  |
 | `colors.textSoft` | `color-mix(in oklab, currentcolor 75%, transparent)` |  |  |  |
 | `colors.transparent` | `oklch(0 0 0 / 0)` |  |  |  |
@@ -286,6 +293,7 @@ Media queries take these when the CSS is built, so an override changes nothing.
 |---|---|---|
 | `shadows.2xl` | `0 25px 50px -12px rgb(0 0 0 / 0.25)` |  |
 | `shadows.2xs` | `0 1px rgb(0 0 0 / 0.05)` |  |
+| `shadows.focusGlow` | `0 0 0 1px color-mix(in oklab, {colors.accent} 70%, transparent), 0 0 {spacing.9} color-mix(in oklab, {colors.accent} 45%, transparent), {shadows.lifted}` | `0 0 0 {spacing.0.75} {colors.accent}, 0 0 0 {spacing.1.25} color-mix(in oklab, {colors.accent} 35%, {colors.background}), 0 0 {spacing.6} {spacing.1.5} color-mix(in oklab, {colors.accent} 50%, transparent), {shadows.lifted}` |
 | `shadows.inner` | `inset 0 2px 4px 0 rgb(0 0 0 / 0.05)` |  |
 | `shadows.inset-2xs` | `inset 0 1px rgb(0 0 0 / 0.05)` |  |
 | `shadows.inset-sm` | `inset 0 2px 4px rgb(0 0 0 / 0.05)` |  |
@@ -331,12 +339,11 @@ Media queries take these when the CSS is built, so an override changes nothing.
 ## spacing
 
 - `spacing.0` to `spacing.1000` in quarter steps (4001 tokens), each step `0.25rem`: `spacing.0.5` is `0.125rem`.
-- `spacing.-0.25` to `spacing.-1000` negate the step of the same number, and share its custom property: override the positive step.
+- `spacing.-0.25` to `spacing.-1000`, and `spacing.-` before any other name, negate the token of the same name, and share its custom property: override the positive token.
 
 | Token | Value |
 |---|---|
-| `spacing.-tabGap` | `{spacing.-1}` |
-| `spacing.tabGap` |  |
+| `spacing.tabGap` | `{spacing.1}` |
 | `spacing.tabInset` | `0px` |
 
 ## zIndex
