@@ -144,6 +144,9 @@ except Exception:
     machine.execute("systemctl stop getty@tty1.service; pkill -u alice; sleep 3")
     for command in [
         "cat /tmp/open.log",
+        "grep -aE '^(<[0-9]>)?domicile: ' /tmp/domicile.log | tail -40 | cut -c1-300 || true",
+        "grep -aiE 'shell|splash|control socket|hello' /tmp/domicile.log | grep -v VERBOSE | tail -40 | cut -c1-300 || true",
+        "grep -avE 'VERBOSE|libinput|imposter' /tmp/domicile.log | tail -150 | cut -c1-400",
         "grep -E 'FATAL|Check failed|ERROR:.*domicile' /tmp/domicile.log | tail -6 | cut -c1-200 || true",
         "grep -E ' (WARN|ERROR) ' /tmp/domicile.log | tail -8 | cut -c1-200 || true",
         "grep -iE 'input device|evdev|test mouse|test keyboard' /tmp/domicile.log | tail -8 | cut -c1-200 || true",
