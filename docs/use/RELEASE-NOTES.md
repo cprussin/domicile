@@ -105,6 +105,7 @@ An agent that needs a window you're using asks for it on the window, saying why:
 - Claude's find bar searches, closes with its X, and shows without a black box around it, and zooming Claude from its menu or with Ctrl+Plus and Ctrl+Minus works.
 - A bar panel easing to a new height, such as when notifications arrive or are cleared, no longer fills the desktop's log with errors.
 - Electron apps that start as you log in, such as Slack and Element, find their saved data even before the desktop has finished loading.
+- Electron apps that start as you log in open their window even when the desktop is slow to come up. Before, an app that started before the desktop had loaded could quit without showing anything.
 - Claude desktop 18.19841.1 and later open again. Before, their window never appeared.
 - The desktop's log no longer shows an error each time the network drops or changes, a site probes for a video-call server that doesn't exist, or a touchpad reports a glitch it already ignored.
 - A headset's play button, such as squeezing an AirPod, now plays and pauses, as the keyboard's play/pause key does.
