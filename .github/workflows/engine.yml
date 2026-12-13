@@ -760,7 +760,7 @@ jobs:
       # compositor this checkout carries.
       - name: The packaged release
         if: ${{ needs.build.outputs.build == 'true' }}
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.engine.outputs.artifact }}
           path: ${{ env.DOMICILE_JOB_TMP }}/stage
@@ -801,7 +801,7 @@ jobs:
       - name: The release the engine job built
         if: ${{ needs.build.outputs.build == 'true' }}
         # By id: an artifact uploaded again under the same name has another.
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.engine.outputs.artifact }}
           path: ${{ runner.temp }}/stage
@@ -837,7 +837,7 @@ jobs:
           ${{ needs.build.outputs.write == 'true'
               && github.event_name == 'pull_request'
               && github.event.pull_request.head.repo.full_name == github.repository }}
-        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
 
       # Only for a pull request from this repository: this job never commits to
       # main, and a fork's branch is not writable. On main,
