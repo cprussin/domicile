@@ -9,7 +9,7 @@ publish = false
 
 [dependencies]
 serde_json.workspace = true
-syn = { version = "2", default-features = false, features = ["full", "parsing", "visit"] }
+syn = { version = "3", default-features = false, features = ["full", "parsing", "visit"] }
 
 [lints]
 workspace = true
