@@ -150,9 +150,10 @@ export const createLinkedPorts = (
     give: (given: readonly MessagePortMain[]) =>
       given
         .map((port) => transfer(port))
-        .map((partner) => {
+        .map(({ local, linked }) => {
           const port = name();
-          attach(port, partner);
+          attach(port, local);
+          linked();
           return port;
         }),
     /** The other side went, and every port it had. */
@@ -256,22 +257,47 @@ const entangle = (from: MessagePortMain, to: MessagePortMain) => {
   });
 };
 
+/** Ports already sent elsewhere: each goes once, as in Electron. */
+const sent = new WeakSet<MessagePortMain>();
+
 /**
  * Takes `port` out of its channel, for a page or a utility process, and
- * returns its partner.
+ * returns the port here that stands for it (`local`): its partner, or, when
+ * the partner went elsewhere first (VSCodium sends one end of a channel to
+ * its window and the other to its extension host), a new port that relays to
+ * where the partner went. `linked` is called once `local` is linked there.
  */
 const transfer = (port: MessagePortMain) => {
-  const partner = control(port).partner;
-  if (partner === undefined) {
+  if (sent.has(port)) {
     throw new Error(
       "a MessagePortMain goes elsewhere once, from its MessageChannelMain",
     );
+  }
+  sent.add(port);
+  const partner = control(port).partner;
+  if (partner === undefined) {
+    return relayed(port);
   } else {
     control(port).pair(undefined);
     control(port).link({ close: () => undefined, post: () => undefined });
     control(partner).pair(undefined);
-    return partner;
+    return { linked: () => undefined, local: partner };
   }
+};
+
+/**
+ * A new port whose messages and close `port` carries to its own other end,
+ * and that hears what comes from there. What arrives on `port` waits until
+ * the new port is linked, so nothing is lost.
+ */
+const relayed = (port: MessagePortMain) => {
+  const relay = new MessagePortMain();
+  port.on("message", ({ data }) => relay.postMessage(data));
+  relay.on("message", ({ data }) => port.postMessage(data));
+  port.once("close", () => relay.close());
+  relay.once("close", () => port.close());
+  relay.start();
+  return { linked: () => port.start(), local: relay };
 };
 
 const control = (port: MessagePortMain) => {

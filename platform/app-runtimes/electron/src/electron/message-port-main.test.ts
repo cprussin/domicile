@@ -89,6 +89,37 @@ describe(createPagePorts, () => {
     );
   });
 
+  it("relays between where each end of a channel went, when both go elsewhere", () => {
+    // As VSCodium starts its extension host: one end to the window, the
+    // other to the extension host.
+    const { ports, sent } = pagePorts();
+    const { port1, port2 } = new MessageChannelMain();
+    ports.message(2, "m0", "lost");
+    ports.give(2, [port1]);
+    // What the window sends before the other end has gone anywhere waits.
+    ports.message(2, "m1", "early");
+    ports.give(3, [port2]);
+    ports.message(3, "m2", "back");
+    ports.closed(2, "m1");
+
+    expect(sent).toEqual([
+      { data: "early", port: "m2", type: "port_post", window: 3 },
+      { data: "back", port: "m1", type: "port_post", window: 2 },
+      { port: "m2", type: "port_close", window: 3 },
+    ]);
+  });
+
+  it("gives each end of a channel once, wherever the other went", () => {
+    const { ports } = pagePorts();
+    const { port1, port2 } = new MessageChannelMain();
+    ports.give(2, [port1]);
+    ports.give(3, [port2]);
+
+    expect(() => ports.give(4, [port2])).toThrow(
+      "a MessagePortMain goes elsewhere once, from its MessageChannelMain",
+    );
+  });
+
   it("carries the page's messages and close to the partner", async () => {
     const { ports } = pagePorts();
     const { port1, port2 } = new MessageChannelMain();
