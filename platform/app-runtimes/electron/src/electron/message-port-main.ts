@@ -179,7 +179,9 @@ export const createLinkedPorts = (
       given: readonly MessagePortMain[],
       carry: (names: string[]) => void,
     ) => {
-      if (
+      if (given.some((port) => !controls.has(port))) {
+        throw new TypeError("only a MessagePortMain goes elsewhere");
+      } else if (
         new Set(given).size !== given.length ||
         given.some((port) => sent.has(port))
       ) {

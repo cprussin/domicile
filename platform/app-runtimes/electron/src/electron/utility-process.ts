@@ -178,6 +178,10 @@ export class UtilityProcess extends EventEmitter {
     this.#ports.give(transfer, (names) => {
       this.#send({ data: message, kind: "parent", ports: names });
     });
+    if (this.#exited) {
+      // Nobody hears them there: their other ends close, as when it went.
+      this.#ports.gone();
+    }
   };
 
   readonly kill = () => this.#child.kill();

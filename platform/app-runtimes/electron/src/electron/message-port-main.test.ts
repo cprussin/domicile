@@ -230,6 +230,9 @@ describe(createPagePorts, () => {
     expect(() => give(3, [first.port1, first.port1])).toThrow(
       "a MessagePortMain goes elsewhere once, from its MessageChannelMain",
     );
+    expect(() =>
+      give(3, [first.port2, {} as unknown as MessagePortMain]),
+    ).toThrow("only a MessagePortMain goes elsewhere");
     expect(give(3, [first.port2])).toEqual(["m2"]);
     expect(sent).toEqual([
       { ports: ["m1"], type: "carry", window: 2 },
