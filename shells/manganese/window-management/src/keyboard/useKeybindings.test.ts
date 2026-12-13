@@ -14,6 +14,8 @@ import { useKeybindings } from "./useKeybindings";
 /** A sample of manganese's bindings. */
 const KEYS: ShellKeybindings = {
   keybindings: {
+    // A dictation chord's release, sent as a press here.
+    "Meta+d": KeyAction.SendShell(["dictation", "stop"]),
     "Meta+l": KeyAction.SendShell(["focus", "right"]),
     "Meta+o": KeyAction.SendShell(["overview"]),
     "Meta+Return": KeyAction.SendShell(["terminal"]),
@@ -104,6 +106,19 @@ describe("useKeybindings", () => {
       WindowAction.ScreenshotTaken(),
       WindowAction.LauncherToggled(),
     ]);
+  });
+
+  it("ends a dictation while the launcher or the overview is up", () => {
+    // Otherwise a chord let go over either would leave the recognizer
+    // listening.
+    const overLauncher = bound(true);
+    const overOverview = bound(false, true);
+
+    overLauncher.presses("Meta+d");
+    overOverview.presses("Meta+d");
+
+    expect(overLauncher.acted).toStrictEqual([WindowAction.DictationStopped()]);
+    expect(overOverview.acted).toStrictEqual([WindowAction.DictationStopped()]);
   });
 
   it("answers only the overview's own keys while it is up, and the hardware keys", () => {

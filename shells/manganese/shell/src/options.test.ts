@@ -10,4 +10,15 @@ describe("options", () => {
     expect(from.choices.at(-1)).toBe("23:30");
     expect(from.choices).toContain(from.default);
   });
+
+  it("leaves dictation off, with no recognizer named", () => {
+    const { cancel, enabled, start, stop } = options.dictation.options;
+
+    expect(enabled.default).toBe(false);
+    expect([start.default, stop.default, cancel.default]).toEqual([
+      "",
+      "",
+      "",
+    ]);
+  });
 });
