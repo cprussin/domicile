@@ -674,6 +674,24 @@ describe("rustUses on files whose uses count for nothing", () => {
     expect(keys("pkg/src/lib.rs", "#![allow(x)]\nfn f() {}")).toEqual([]);
   });
 
+  it("counts a path that climbs out of the checkout, which lands back in it", () => {
+    // Past the root, `..` stays at `/`, and cargo runs rustc in the checkout.
+    const up = "../".repeat(10);
+    for (const text of [
+      `include!("${up}proc/self/cwd/tools/testing/evil.rs");`,
+      `#[path = "${up}proc/self/cwd/tools/testing/evil.rs"] mod evil;`,
+      `#[cfg_attr(all(), path = "${up}proc/self/cwd/site/evil.rs")] mod e;`,
+      `mod a { include!("${up}proc/self/cwd/site/evil.rs"); }`,
+      'm! { mod a { #[path = "../../../../../tools/testing/evil.rs"] mod b; } }',
+    ]) {
+      expect(
+        keys("platform/core/log/src/lib.rs", text).some((use) =>
+          use.startsWith("loadsCode"),
+        ),
+      ).toBe(true);
+    }
+  });
+
   it("fails closed under a module path no file can have, and passes a string no file can be named", () => {
     // Past PATH_MAX or NAME_MAX nothing is opened, and the reader stops
     // following, which keeps it linear (reviews timed each).

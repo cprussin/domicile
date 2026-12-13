@@ -604,7 +604,9 @@ const uncountedSources = (path: string, root: Node): Use[] => {
     : [directory, `${directory}/${stem}`];
   // Whether a file at `file` under any of the inline modules' directories
   // `chains` (or the file's own directory) counts for nothing. An absolute
-  // path counts, as nothing here can say where it leads.
+  // path counts, as nothing here can say where it leads, and so does one
+  // that climbs out of the checkout: past the root, `..` stays at `/`, so
+  // `../../proc/self/cwd/site/x.rs` is the checkout's own `site/`.
   const reaches = (
     chains: readonly string[],
     files: readonly (string | undefined)[],
@@ -614,9 +616,10 @@ const uncountedSources = (path: string, root: Node): Use[] => {
         file === undefined ||
         file.startsWith("/") ||
         [...bases, directory].some((base) =>
-          ["", ...chains].some((chain) =>
-            isUncounted(posix.normalize(`${base}/${chain}${file}`)),
-          ),
+          ["", ...chains].some((chain) => {
+            const at = posix.normalize(`${base}/${chain}${file}`);
+            return at === ".." || at.startsWith("../") || isUncounted(at);
+          }),
         ),
     );
   const uses: Use[] = [];
