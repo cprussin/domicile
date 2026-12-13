@@ -171,17 +171,34 @@ export const createLinkedPorts = (
     },
     /**
      * Sends `given`, ends of MessageChannelMains, to the other side, and links
-     * each one's partner there instead. Returns their names.
+     * each one's partner there instead. `carry` sends the message that names
+     * them there; what waited for them goes after it, once the other side
+     * knows the names. Refuses, moving none, if any went elsewhere before.
      */
-    give: (given: readonly MessagePortMain[]) =>
-      given
-        .map((port) => transfer(port))
-        .map(({ local, linked }) => {
+    give: (
+      given: readonly MessagePortMain[],
+      carry: (names: string[]) => void,
+    ) => {
+      if (
+        new Set(given).size !== given.length ||
+        given.some((port) => sent.has(port))
+      ) {
+        throw new Error(
+          "a MessagePortMain goes elsewhere once, from its MessageChannelMain",
+        );
+      }
+      const moved = given.map((port) => transfer(port));
+      carry(
+        moved.map(({ local }) => {
           const port = name();
           attach(port, local);
-          linked();
           return port;
         }),
+      );
+      for (const { linked } of moved) {
+        linked();
+      }
+    },
     /** The other side went, and every port it had. */
     gone: () => {
       const ended = [...linked.values()];
@@ -250,10 +267,14 @@ export const createPagePorts = (send: (request: PortRequest) => void) => {
     },
     /**
      * Sends `given`, ends of MessageChannelMains, to window `window`'s page,
-     * and links each one's partner to the page instead. Returns their names.
+     * and links each one's partner to the page instead. `carry` sends the
+     * message that names them there.
      */
-    give: (window: number, given: readonly MessagePortMain[]) =>
-      of(window).give(given),
+    give: (
+      window: number,
+      given: readonly MessagePortMain[],
+      carry: (names: string[]) => void,
+    ) => of(window).give(given, carry),
     /** Window `window`'s page went, and every port it had with it. */
     gone: (window: number) => {
       windows.get(window)?.gone();
@@ -291,14 +312,10 @@ const sent = new WeakSet<MessagePortMain>();
  * returns the port here that stands for it (`local`): its partner, or, when
  * the partner went elsewhere first (VSCodium sends one end of a channel to
  * its window and the other to its extension host), a new port that relays to
- * where the partner went. `linked` is called once `local` is linked there.
+ * where the partner went. `linked` is called once the other side knows
+ * `local`'s name: what waited on `port` goes there then.
  */
 const transfer = (port: MessagePortMain) => {
-  if (sent.has(port)) {
-    throw new Error(
-      "a MessagePortMain goes elsewhere once, from its MessageChannelMain",
-    );
-  }
   sent.add(port);
   const partner = control(port).partner;
   if (partner === undefined) {
@@ -307,7 +324,14 @@ const transfer = (port: MessagePortMain) => {
     control(port).pair(undefined);
     control(port).link({ close: () => undefined, post: () => undefined });
     control(partner).pair(undefined);
-    return { linked: () => undefined, local: partner };
+    // What the partner sent before `port` went goes with it, as in Electron.
+    const linked = () => {
+      control(port).redirect({
+        deliver: (data) => partner.postMessage(data),
+        end: () => undefined,
+      });
+    };
+    return { linked, local: partner };
   }
 };
 
