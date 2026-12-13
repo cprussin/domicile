@@ -29,6 +29,18 @@ type Control = {
   readonly partner: MessagePortMain | undefined;
   /** Makes `to` the other end, or none. */
   readonly pair: (to: MessagePortMain | undefined) => void;
+  /**
+   * Hands what comes from the other end, waiting or still to come, to
+   * `to` instead, and leaves the port as one sent elsewhere: it carries
+   * nothing more. Returns the other end, if it's still open.
+   */
+  readonly redirect: (to: Receiver) => Peer | undefined;
+};
+
+/** Where what comes from a port's other end goes, once it went elsewhere. */
+type Receiver = {
+  readonly deliver: (data: unknown) => void;
+  readonly end: () => void;
 };
 
 const controls = new WeakMap<MessagePortMain, Control>();
@@ -48,16 +60,21 @@ export class MessagePortMain extends EventEmitter<{
   constructor() {
     super();
     let partner: MessagePortMain | undefined;
+    let redirected: Receiver | undefined;
     controls.set(this, {
       deliver: (data) => {
-        if (this.#started) {
+        if (redirected !== undefined) {
+          redirected.deliver(data);
+        } else if (this.#started) {
           this.emit("message", { data, ports: [] });
         } else {
           this.#waiting.push(data);
         }
       },
       end: () => {
-        if (this.#peer !== undefined) {
+        if (redirected !== undefined) {
+          redirected.end();
+        } else if (this.#peer !== undefined) {
           this.#peer = undefined;
           this.emit("close");
         }
@@ -70,6 +87,15 @@ export class MessagePortMain extends EventEmitter<{
       },
       get partner() {
         return partner;
+      },
+      redirect: (to) => {
+        const peer = this.#peer;
+        this.#peer = undefined;
+        redirected = to;
+        for (const data of this.#waiting.splice(0)) {
+          to.deliver(data);
+        }
+        return peer;
       },
     });
   }
@@ -286,18 +312,28 @@ const transfer = (port: MessagePortMain) => {
 };
 
 /**
- * A new port whose messages and close `port` carries to its own other end,
- * and that hears what comes from there. What arrives on `port` waits until
- * the new port is linked, so nothing is lost.
+ * A new port that stands for `port` where `port`'s partner went: what comes
+ * there goes to `port`'s other end, and the other way. What waits on `port`
+ * goes once the new port is linked, so nothing is lost, and `port` itself
+ * carries nothing more, as a port sent elsewhere. When `port`'s other end
+ * already closed, the new port closes at once.
  */
 const relayed = (port: MessagePortMain) => {
   const relay = new MessagePortMain();
-  port.on("message", ({ data }) => relay.postMessage(data));
-  relay.on("message", ({ data }) => port.postMessage(data));
-  port.once("close", () => relay.close());
-  relay.once("close", () => port.close());
-  relay.start();
-  return { linked: () => port.start(), local: relay };
+  const linked = () => {
+    const other = control(port).redirect({
+      deliver: (data) => relay.postMessage(data),
+      end: () => relay.close(),
+    });
+    if (other === undefined) {
+      relay.close();
+    } else {
+      relay.on("message", ({ data }) => other.post(data));
+      relay.once("close", () => other.close());
+      relay.start();
+    }
+  };
+  return { linked, local: relay };
 };
 
 const control = (port: MessagePortMain) => {

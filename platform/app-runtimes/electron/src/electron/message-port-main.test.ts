@@ -94,7 +94,6 @@ describe(createPagePorts, () => {
     // other to the extension host.
     const { ports, sent } = pagePorts();
     const { port1, port2 } = new MessageChannelMain();
-    ports.message(2, "m0", "lost");
     ports.give(2, [port1]);
     // What the window sends before the other end has gone anywhere waits.
     ports.message(2, "m1", "early");
@@ -107,6 +106,74 @@ describe(createPagePorts, () => {
       { data: "back", port: "m1", type: "port_post", window: 2 },
       { port: "m2", type: "port_close", window: 3 },
     ]);
+  });
+
+  it("carries a close from where the second end went back to the first", () => {
+    const { ports, sent } = pagePorts();
+    const { port1, port2 } = new MessageChannelMain();
+    ports.give(2, [port1]);
+    ports.give(3, [port2]);
+    ports.closed(3, "m2");
+
+    expect(sent).toEqual([{ port: "m1", type: "port_close", window: 2 }]);
+  });
+
+  it("closes the second end at once where it went, when the first already closed", () => {
+    const { ports, sent } = pagePorts();
+    const { port1, port2 } = new MessageChannelMain();
+    ports.give(2, [port1]);
+    ports.gone(2);
+    ports.give(3, [port2]);
+
+    expect(sent).toEqual([{ port: "m2", type: "port_close", window: 3 }]);
+  });
+
+  it("leaves the second end carrying nothing here once it went elsewhere", () => {
+    const { ports, sent } = pagePorts();
+    const { port1, port2 } = new MessageChannelMain();
+    const heard: unknown[] = [];
+    port2.on("message", ({ data }) => heard.push(data));
+    ports.give(2, [port1]);
+    ports.give(3, [port2]);
+    port2.start();
+    ports.message(2, "m1", "to the other window");
+    port2.postMessage("from the app");
+    port2.close();
+
+    expect(heard).toEqual([]);
+    expect(sent).toEqual([
+      { data: "to the other window", port: "m2", type: "port_post", window: 3 },
+    ]);
+  });
+
+  it("relays between both ends given in one message", () => {
+    const { ports, sent } = pagePorts();
+    const { port1, port2 } = new MessageChannelMain();
+    expect(ports.give(2, [port1, port2])).toEqual(["m1", "m2"]);
+    ports.message(2, "m1", "one");
+    ports.message(2, "m2", "two");
+
+    expect(sent).toEqual([
+      { data: "one", port: "m2", type: "port_post", window: 2 },
+      { data: "two", port: "m1", type: "port_post", window: 2 },
+    ]);
+  });
+
+  it("relays a port a page sent on to another, with what came before", () => {
+    const { ports, sent } = pagePorts();
+    const [port] = ports.take(2, ["r1"]);
+    if (port === undefined) {
+      throw new Error("no port taken");
+    } else {
+      ports.message(2, "r1", "first");
+      ports.give(3, [port]);
+      ports.message(3, "m1", "reply");
+
+      expect(sent).toEqual([
+        { data: "first", port: "m1", type: "port_post", window: 3 },
+        { data: "reply", port: "r1", type: "port_post", window: 2 },
+      ]);
+    }
   });
 
   it("gives each end of a channel once, wherever the other went", () => {
