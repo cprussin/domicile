@@ -137,14 +137,14 @@ const FALLBACK: readonly LinePattern[] = [
   {
     // A macro named by a `macro_rules!` metavariable or repetition, `$x!(…)`
     // or `$($p)::*!(…)`: any macro, `env!` or `asm!` as well.
-    pattern: /(?:\$\s*\w*|[)*+?])\s*!\s*[([{]/gu,
+    pattern: /(?:\$\s*\p{ID_Continue}*|[)*+?])\s*!\s*[([{]/gu,
     use: (match, at) => ({ at, entry: collapsed(match[0]), key: "native" }),
   },
   {
     // A path built from a metavariable or a repetition, `std::$m::$f` or
     // `std::$($t)*`: any path, `env::var` as well.
     pattern:
-      /::\s*\$(?!crate\b)|\$\s*(?!crate\b)[A-Za-z_]\w*\s*::|\)\s*(?:(?:"(?:[^"\\]|\\[\s\S])*"|[^\s()[\]{}]+?)\s*)?[*+?]\s*::/gu,
+      /::\s*\$(?!crate(?!\p{ID_Continue}))|\$\s*(?!crate(?!\p{ID_Continue}))[\p{ID_Start}_]\p{ID_Continue}*\s*::|\)\s*(?:(?:"(?:[^"\\]|\\[\s\S])*"|[^\s()[\]{}]+?)\s*)?[*+?]\s*::/gu,
     use: (match, at) => ({ at, entry: collapsed(match[0]), key: "native" }),
   },
   {
@@ -228,7 +228,7 @@ const isTestOnly = (node: Node): boolean => {
 const pathText = (text: string): string => {
   let path = qualifiedSelf(text.trim().replace(/^::\s*/u, ""))
     .replace(/\s+/gu, "")
-    .replace(/\br#(?=[A-Za-z_])/gu, "")
+    .replace(/(?<!\p{ID_Continue})r#(?=[\p{ID_Start}_])/gu, "")
     .replace(/^::/u, "");
   for (let before = ""; before !== path; ) {
     before = path;
@@ -577,6 +577,12 @@ export const rustUses = (path: string, text: string): Use[] => {
   ];
 };
 
+/**
+ * A path the root's uncounted directories could be under, from wherever a
+ * macro expands: `site/`, or `tools/`'s `testing/` and `security-gate/`.
+ */
+const UNDER_ANY_BASE = /(?:^|\/)(?:site|testing|security-gate)\//u;
+
 /** The directories `isUncounted` names from the root, under any root. */
 const ROOTED_ANYWHERE = /(?:^|\/)(?:site|tools\/(?:testing|security-gate))\//u;
 
@@ -639,8 +645,12 @@ const uncountedSources = (path: string, root: Node): Use[] => {
       value.split("/").every((segment) => segment.length <= 255) &&
       (value.startsWith("/")
         ? // Anywhere: `/proc/self/cwd/site/x.rs` is the checkout's.
-          ROOTED_ANYWHERE.test(posix.normalize(`${value}/x.rs`)) ||
-          isUncounted(posix.normalize(`${value}/x.rs`))
+          // As a file too: `/…/src/evil.test.rs`.
+          [value, `${value}/x.rs`].some(
+            (path) =>
+              ROOTED_ANYWHERE.test(posix.normalize(path)) ||
+              isUncounted(posix.normalize(path)),
+          )
         : holds(chains, value)));
   // Whether `name`, as a file or a directory, counts for nothing.
   const holds = (chains: readonly string[], name: string | undefined) =>
@@ -700,6 +710,22 @@ const uncountedSources = (path: string, root: Node): Use[] => {
     // The tokens as rustc reads them: each literal one token, comments none.
     const tokens: Node[] = [];
     const walk = (current: Node): void => {
+      if (current.type === "token_repetition") {
+        // The grammar keeps no node for a repetition's separator (`$($g)#*`
+        // emits `#` between each), so a `#`, `=`, string or name there would
+        // go unread: any but plain punctuation counts. So does any comment
+        // in one, which can hide a `)` (`$($g)# // )` then `*`) or pass for
+        // the operator (`$($g) // *` then `= *`).
+        const { code } = blanked(current.text);
+        if (
+          code !== current.text ||
+          !/^(?:[,;|.:&+-]|=>|::|->|&&|\|\|)?$/u.test(
+            code.slice(code.lastIndexOf(")") + 1, -1).trim(),
+          )
+        ) {
+          flag(current, current.text);
+        }
+      }
       if (current.type === "line_comment" || current.type === "block_comment") {
         // A doc comment is a `#[doc = "…"]` to a macro, its text a string.
         if (DOC_COMMENT.test(current.text)) {
@@ -718,21 +744,30 @@ const uncountedSources = (path: string, root: Node): Use[] => {
       }
     };
     walk(node);
-    // A `#[path]` with `..` on an inline module (`#[path = "../../d.rs"]
-    // mod a { … }`) can set the directory the strings after it are read
-    // from higher than any chain here, so a short path can reach the root's
-    // `site/`: where the tokens can set a path (`path`, or a metavariable),
-    // every string that climbs counts.
-    const climbs =
-      chains !== undefined &&
-      tokens.some(
-        ({ text, type }) =>
-          (type === "identifier" && unrawn(text) === "path") || text === "$",
-      );
+    // Where the tokens can set a path or compile a file (`path`, `include`,
+    // or a metavariable), a bare name can be a module's directory
+    // (`#[path = "testing"] mod a { … }`), and a `..` can climb from where
+    // the macro expands (`include!("../../testing/x.rs")`).
+    const setsPath = tokens.some(
+      ({ text, type }) =>
+        (type === "identifier" && ["include", "path"].includes(unrawn(text))) ||
+        text === "$",
+    );
+    // A string, or a doc comment's text (`#[doc = "…"]` to a macro), that
+    // could be a path. Where the macro expands sets the base, as it does for
+    // `include!`: `site/x.rs` from a module at the root is the checkout's
+    // `site/`, `testing/x.rs` from one in `tools/` is `tools/testing/`, and
+    // a `..` can climb from anywhere.
+    const anyPath = (text: string | undefined) =>
+      names(chains, text) ||
+      (text !== undefined &&
+        (text.includes("/") || setsPath) &&
+        UNDER_ANY_BASE.test(posix.normalize(`${text}/x.rs`))) ||
+      (setsPath && text !== undefined && /(?:^|\/)\.\.(?:\/|$)/u.test(text));
     tokens.forEach((token, index) => {
       if (token.type === "line_comment" || token.type === "block_comment") {
         const text = token.text.replace(/^\/\/[/!]|^\/\*[*!]|\*\/$/gu, "");
-        if (names(chains, text) || names(chains, text.trim())) {
+        if (anyPath(text) || anyPath(text.trim())) {
           flag(token, token.text);
         }
       } else if (
@@ -741,17 +776,25 @@ const uncountedSources = (path: string, root: Node): Use[] => {
       ) {
         // Every string, as any could become a path: `include!`'s, or one
         // through metavariables (`#$a`, `[$k = $v]`) no pattern can follow.
-        const text = decoded(token);
-        if (
-          names(chains, text) ||
-          // Where the macro expands sets the base: `site/x.rs` from a module
-          // at the root is the checkout's `site/`.
-          (text !== undefined &&
-            ROOTED_ANYWHERE.test(posix.normalize(`${text}/x.rs`))) ||
-          (climbs && text !== undefined && /(?:^|\/)\.\.(?:\/|$)/u.test(text))
-        ) {
+        if (anyPath(decoded(token))) {
           flag(token, token.text);
         }
+      } else if (
+        token.text === "!" &&
+        tokens[index + 1]?.text.startsWith("$") === true
+      ) {
+        // `include ! $g`, `env ! $g`: a macro whose arguments come whole
+        // from a metavariable or repetition, read nowhere.
+        flag(token, token.text);
+      } else if (
+        token.text === "#" &&
+        // `#$b` is read as an attribute built from a metavariable.
+        !/^(?:\[|!|\$)/u.test(tokens[index + 1]?.text ?? "")
+      ) {
+        // A `#` handed on by itself (`g!((#) ([$k = $v]))`) can join any
+        // group into an attribute, `#[path = "testing"]` among them, where no
+        // one tree holds both.
+        flag(token, token.text);
       } else if (token.text === "mod") {
         // A `mod` not followed by a name and `;` or `{` (`mod $n;`, or
         // `$k $n;` given `mod`) can be any module.
@@ -761,7 +804,7 @@ const uncountedSources = (path: string, root: Node): Use[] => {
           chains === undefined ||
           name?.type !== "identifier" ||
           // `mod site { mod x; }`, expanded in a module at the root.
-          ["site", "tools"].includes(unrawn(name.text)) ||
+          ["site", "tools", "testing"].includes(unrawn(name.text)) ||
           (end === ";"
             ? reaches(chains, [
                 `${unrawn(name.text)}.rs`,
@@ -1012,7 +1055,7 @@ const readTree = (
       // separator token: `x`, `=>`, `'a`, `"s"`) followed by `[` or another,
       // and `#` followed by one, count.
       for (const built of blanked(unraw(node.text)).bare.matchAll(
-        /(?:\$\s*[A-Za-z_]\w*|\)\s*(?:(?:"(?:[^"\\]|\\[\s\S])*"|[^\s()[\]{}]+?)\s*)?[*+?])\s*!?\s*[[$]|#\s*!?\s*\$/gu,
+        /(?:\$\s*[\p{ID_Start}_]\p{ID_Continue}*|\)\s*(?:(?:"(?:[^"\\]|\\[\s\S])*"|[^\s()[\]{}]+?)\s*)?[*+?])\s*!?\s*[[$]|#\s*!?\s*\$/gu,
       )) {
         uses.push({
           at: at(node) + built.index,
@@ -1123,13 +1166,17 @@ const readTree = (
     } else if (
       (node.type === "attribute_item" ||
         node.type === "inner_attribute_item") &&
-      /\$(?!crate\b)/u.test(node.text.replace(/"(?:[^"\\]|\\.)*"/gu, '""'))
+      /\$(?!crate(?!\p{ID_Continue}))/u.test(
+        node.text.replace(/"(?:[^"\\]|\\.)*"/gu, '""'),
+      )
     ) {
       // `#[$m]` in a `macro_rules!` body: any attribute, `link_section` too.
       uses.push({ at: at(node), entry: collapsed(node.text), key: "native" });
     } else if (
       node.type === "macro_invocation" &&
-      /\$(?!crate\b)/u.test(node.childForFieldName("macro")?.text ?? "")
+      /\$(?!crate(?!\p{ID_Continue}))/u.test(
+        node.childForFieldName("macro")?.text ?? "",
+      )
     ) {
       // `$x!(…)`: any macro, `env!` or `asm!` as well.
       uses.push({ at: at(node), entry: collapsed(node.text), key: "native" });
@@ -1571,4 +1618,7 @@ const blanked = (text: string): { code: string; bare: string } => {
  * patterns read `env::r#var` as `env::var` and every offset after it stays.
  */
 const unraw = (text: string): string =>
-  text.replace(/\br#([A-Za-z_]\w*)/gu, "$1  ");
+  text.replace(
+    /(?<!\p{ID_Continue})r#([\p{ID_Start}_]\p{ID_Continue}*)/gu,
+    "$1  ",
+  );

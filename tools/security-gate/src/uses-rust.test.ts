@@ -678,6 +678,18 @@ describe("rustUses on files whose uses count for nothing", () => {
     expect(keys("pkg/src/lib.rs", "#![allow(x)]\nfn f() {}")).toEqual([]);
   });
 
+  it("reads a metavariable of any name rustc takes", () => {
+    for (const text of [
+      "macro_rules! p { ($hé:tt [] $k:ident $a:literal) => { $hé [$k = $a] pub mod m { pub mod x; } }; }",
+      'macro_rules! m { ($mé:ident) => { pub fn f() -> &\'static str { $mé!("HOME") } }; }',
+      "macro_rules! m { ($é:ident) => { $é::f(); }; }",
+    ]) {
+      expect(
+        keys("pkg/src/lib.rs", text).map((use) => use.split(" ")[0]),
+      ).toContain("native");
+    }
+  });
+
   it("counts a path that climbs out of the checkout, which lands back in it", () => {
     // Past the root, `..` stays at `/`, and cargo runs rustc in the checkout.
     const up = "../".repeat(10);
@@ -695,6 +707,30 @@ describe("rustUses on files whose uses count for nothing", () => {
       "macro_rules! m { () => { mod site { mod x; } } }",
       "macro_rules! m { () => { mod tools { mod testing { mod x; } } } }",
       'macro_rules! m { () => { #[path = "site/x.rs"] mod x; } }',
+      // Expanded in a module in `tools/`, or by `include!` from deeper.
+      "macro_rules! m { () => { pub mod testing { pub mod x; } } }",
+      'macro_rules! m { () => { #[path = "security-gate/x.rs"] mod x; } }',
+      // An attribute put together from pieces in different trees.
+      "macro_rules! w { ($($g:tt)*) => { const _: () = () $($g)#* mod a { mod x; } }; }",
+      "macro_rules! b { ($($p:tt)*) => { w!(; [$($p)=*]); }; }",
+      'macro_rules! b { ($($p:tt)*) => { $($p)"site"* }; }',
+      "macro_rules! b { ($($p:tt)*) => { $($p)path* }; }",
+      "macro_rules! w { ($($g:tt)*) => { const _: () = () $($g)# // )\n* mod a { mod x; } }; }",
+      "macro_rules! b { ($($p:tt)*) => { w!(; [$($p)= /* ) */ *]); }; }",
+      "macro_rules! b { ($($p:tt)*) => { $($p) /// )\n* }; }",
+      "macro_rules! b { ($($p:tt)*) => { w!(; [$($p) // *\n = *]); }; }",
+      'macro_rules! m { ($g:tt) => { include ! $g; } }\nm!((concat!("../../si", "te/x.rs")));',
+      "macro_rules! m { ($g:tt) => { include $(! $g)*; } }",
+      "macro_rules! m { ($g:tt) => { env ! $g; } }",
+      'include!("/proc/self/cwd/pkg/src/evil.test.rs");',
+      "macro_rules! g { ($( ( $t:tt ) )*) => { $($t)* pub mod a { pub mod x; } } } macro_rules! e { ($k:ident $v:literal) => { g!((#) ([$k = $v])); } }",
+      "m!(# path);",
+      // A doc comment is a string to a macro.
+      "macro_rules! m { () => { n! {\n    ///../../../../site/x.rs\n} } }",
+      "macro_rules! m { () => { n! { /**site/x.rs*/ } } }",
+      "macro_rules! m { () => { n! { include /** ../x.rs */ } } }",
+      'macro_rules! m { () => { include!("../../testing/x.rs"); } }',
+      'macro_rules! m { () => { #[path = "testing"] mod a { mod x; } } }',
       // `test` rebound: a bare `#[test]` may keep the function.
       'use tracing::instrument as test;\n#[test] pub fn f() { include!("../tests/x.rs"); }',
       'use tracing::instrument as test;\n#[test] fn g() { #[path = "../tests/x.rs"] mod m; }',
