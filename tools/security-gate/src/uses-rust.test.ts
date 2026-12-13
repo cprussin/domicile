@@ -91,10 +91,14 @@ fn f() { let s = "std::process::Command::new(x)"; }
 #[cfg(test)]
 mod tests {
     fn t() { std::env::var("TEST"); }
-}
-#[test]
-fn t() { std::process::Command::new("ls"); }`),
+}`),
     ).toEqual([]);
+    // `test` is a prelude macro a `use`, glob or `#[macro_use]` can replace,
+    // so a `#[test]` alone keeps nothing out of the build.
+    expect(
+      read(`#[test]
+fn t() { std::process::Command::new("ls"); }`),
+    ).toEqual(["programs ls"]);
   });
 
   it("names a variable cargo compiles in, through macros inside macros", () => {
@@ -687,6 +691,13 @@ describe("rustUses on files whose uses count for nothing", () => {
       'm! { #[path = "../../../d.rs"] mod a { #[path = "../../site/x.rs"] mod b; } }',
       'm! { mod a { #![path = "../../../d.rs"] #[path = "../../site/x.rs"] mod b; } }',
       'm! { #[path = "../../../d.rs"] mod a { mod b { #[path = "../../../site/x.rs"] mod c; } } }',
+      // Expanded in a module at the root, where `site/` is the checkout's.
+      "macro_rules! m { () => { mod site { mod x; } } }",
+      "macro_rules! m { () => { mod tools { mod testing { mod x; } } } }",
+      'macro_rules! m { () => { #[path = "site/x.rs"] mod x; } }',
+      // `test` rebound: a bare `#[test]` may keep the function.
+      'use tracing::instrument as test;\n#[test] pub fn f() { include!("../tests/x.rs"); }',
+      'use tracing::instrument as test;\n#[test] fn g() { #[path = "../tests/x.rs"] mod m; }',
     ]) {
       expect(
         keys("platform/core/log/src/lib.rs", text).some((use) =>

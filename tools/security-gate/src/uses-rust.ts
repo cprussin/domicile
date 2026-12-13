@@ -198,12 +198,12 @@ const FALLBACK: readonly LinePattern[] = [
 
 /** An attribute that marks the next item as a test's. */
 const CFG_TEST = /^#\[\s*cfg\s*\(\s*test\s*\)/u;
-const TEST = /^#\[\s*(?:\w+::)*test\s*(?:\(|\])/u;
 
 /**
- * Whether `node` is an item only tests build: under `#[cfg(test)]`, or a
- * function under a `#[test]`. On anything else (`#[test] include!(…);`)
- * rustc only warns, and builds it.
+ * Whether `node` is an item only tests build: under `#[cfg(test)]`. A
+ * `#[test]` alone doesn't say: `test` is a prelude macro any `use`, glob or
+ * `#[macro_use]` (in this file or a parent) can replace with one that keeps
+ * the function in every build.
  */
 const isTestOnly = (node: Node): boolean => {
   let previous = node.previousNamedSibling;
@@ -213,11 +213,7 @@ const isTestOnly = (node: Node): boolean => {
       previous.type === "line_comment" ||
       previous.type === "block_comment")
   ) {
-    if (
-      previous.type === "attribute_item" &&
-      (CFG_TEST.test(previous.text) ||
-        (node.type === "function_item" && TEST.test(previous.text)))
-    ) {
+    if (previous.type === "attribute_item" && CFG_TEST.test(previous.text)) {
       return true;
     }
     previous = previous.previousNamedSibling;
@@ -748,6 +744,10 @@ const uncountedSources = (path: string, root: Node): Use[] => {
         const text = decoded(token);
         if (
           names(chains, text) ||
+          // Where the macro expands sets the base: `site/x.rs` from a module
+          // at the root is the checkout's `site/`.
+          (text !== undefined &&
+            ROOTED_ANYWHERE.test(posix.normalize(`${text}/x.rs`))) ||
           (climbs && text !== undefined && /(?:^|\/)\.\.(?:\/|$)/u.test(text))
         ) {
           flag(token, token.text);
@@ -760,6 +760,8 @@ const uncountedSources = (path: string, root: Node): Use[] => {
         if (
           chains === undefined ||
           name?.type !== "identifier" ||
+          // `mod site { mod x; }`, expanded in a module at the root.
+          ["site", "tools"].includes(unrawn(name.text)) ||
           (end === ";"
             ? reaches(chains, [
                 `${unrawn(name.text)}.rs`,
