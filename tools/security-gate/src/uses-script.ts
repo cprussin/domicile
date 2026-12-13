@@ -292,6 +292,14 @@ const SHARED = new Set([
  * `evaluate` and module sources do, and which `ses` puts on every global object.
  */
 const EVALUATORS = new Set(["Compartment", "Function", "eval"]);
+/** `child_process`'s starts that take an argv array before their options. */
+const ARGV_STARTS = new Set([
+  "execFile",
+  "execFileSync",
+  "fork",
+  "spawn",
+  "spawnSync",
+]);
 /** Modules whose import starts programs. */
 const CHILD_PROCESS = new Set(["child_process", "node:child_process"]);
 /** Modules whose import runs code on another thread or process. */
@@ -1477,6 +1485,8 @@ export const scriptUses = (
     if (name === "Bun") {
       uses.push(
         { at, entry: COMPUTED, key: "programs" },
+        // A start the reader can't see inherits every variable.
+        { at, entry: COMPUTED, key: "env" },
         { at, key: "network" },
         // `FFI`, `build` and the rest no rule reads.
         { at, entry, key: "exposesHost" },
@@ -1880,6 +1890,30 @@ export const scriptUses = (
           !isProcessEnv(child(entry, "argument")),
       );
     });
+  };
+
+  /**
+   * Whether a start's options surely give it an environment of its own: an
+   * object literal whose `env` is an object literal or `process.env` (whose
+   * read counts as `{}` by itself), with no spread or built key after it
+   * that could take it back. A start without one
+   * inherits every variable of the process (`env` `{}`), as does one whose
+   * `env` is `undefined`, `null` or a value the reader can't see.
+   */
+  const givesEnv = (options: Node | undefined): boolean => {
+    const bare = unwrap(options);
+    if (bare?.type !== "ObjectExpression") {
+      return false;
+    }
+    const keys = children(bare, "properties").map(keyOf);
+    const at = keys.lastIndexOf("env");
+    return (
+      at !== -1 &&
+      !keys.slice(at + 1).includes(undefined) &&
+      (unwrap(child(children(bare, "properties")[at], "value"))?.type ===
+        "ObjectExpression" ||
+        isProcessEnv(child(children(bare, "properties")[at], "value")))
+    );
   };
 
   /**
@@ -2415,6 +2449,16 @@ export const scriptUses = (
           : fromCwd(programOf(command), [settings]),
         key: "programs",
       });
+      // Bun reads a second argument only after an argv array: a first one
+      // of any other kind is the options, whatever follows.
+      if (
+        options?.type === "ObjectExpression" ||
+        options?.type === "ArrayExpression"
+          ? !givesEnv(settings)
+          : true
+      ) {
+        uses.push({ at: node.start, entry: COMPUTED, key: "env" });
+      }
     } else if (
       callee?.type === "MemberExpression" &&
       callee.computed !== true &&
@@ -2499,12 +2543,17 @@ export const scriptUses = (
         imported(node, module, false);
       }
     } else {
-      const from = importOf(callee) ?? importOf(child(callee, "object"));
+      const direct = importOf(callee);
+      const from = direct ?? importOf(child(callee, "object"));
       if (from !== undefined && CHILD_PROCESS.has(from.source)) {
+        // A start imported by name, then a member of it (`spawn.apply`),
+        // names no start: its arguments aren't the start's.
         const name =
           from.name === "*" || from.name === "default"
             ? memberName(callee ?? node)
-            : from.name;
+            : direct === undefined
+              ? undefined
+              : from.name;
         file.counted.add(callee);
         file.counted.add(unwrap(child(callee, "object")));
         // Its options come after the program, and after an argv array.
@@ -2518,6 +2567,24 @@ export const scriptUses = (
             : fromCwd(childProcessProgram(name ?? "", first), options),
           key: "programs",
         });
+        // A spread moves the arguments where the reader can't follow.
+        const spread = children(node, "arguments").some(
+          (argument) => argument?.type === "SpreadElement",
+        );
+        const given =
+          !spread &&
+          (name === "exec" || name === "execSync"
+            ? givesEnv(rest[0])
+            : ARGV_STARTS.has(name ?? "") && givesEnv(options[0]));
+        if (!given) {
+          // Node takes the options from where `options` starts, after an
+          // argv array (`exec` and `execSync` take none, so an array there
+          // is the options): an object there is the options, whatever
+          // follows. Any other member, or one the reader can't name
+          // (`cp[k]`, `new ChildProcess(…)`, whose `spawn` takes the env
+          // later), counts.
+          uses.push({ at: node.start, entry: COMPUTED, key: "env" });
+        }
       }
     }
   };
@@ -2560,7 +2627,11 @@ export const scriptUses = (
     } else if (isNetworkModule(module)) {
       uses.push({ at: node.start, key: "network" });
     } else if (WORKER_THREADS.has(module)) {
-      uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+      // A forked process or a thread starts with a copy of every variable.
+      uses.push(
+        { at: node.start, entry: COMPUTED, key: "programs" },
+        { at: node.start, entry: COMPUTED, key: "env" },
+      );
     } else if (
       isNative(module) &&
       !(bound && children(node, "specifiers").length > 0)
@@ -2574,6 +2645,7 @@ export const scriptUses = (
       });
     } else if (!bound && CHILD_PROCESS.has(module)) {
       uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+      uses.push({ at: node.start, entry: COMPUTED, key: "env" });
     } else if (!bound && PROCESS.has(module)) {
       handedOn("process", node, { key: "", parent: undefined });
     } else if (!bound && module === "bun") {
@@ -3509,6 +3581,7 @@ export const scriptUses = (
         place.parent?.type === "MemberExpression" && place.key === "object";
       if (from !== undefined && CHILD_PROCESS.has(from.source)) {
         uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+        uses.push({ at: node.start, entry: COMPUTED, key: "env" });
       } else if (
         from !== undefined &&
         isNative(from.source) &&
@@ -3549,8 +3622,14 @@ export const scriptUses = (
         });
       } else if (from?.source === "bun" && whole && !memberOf) {
         handedOn("Bun", node, place);
+      } else if (from?.source === "bun" && from.name === "openInEditor") {
+        uses.push(
+          { at: node.start, entry: COMPUTED, key: "programs" },
+          { at: node.start, entry: COMPUTED, key: "env" },
+        );
       } else if (from?.source === "bun" && BUN_PROGRAMS.has(from.name)) {
         uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+        uses.push({ at: node.start, entry: COMPUTED, key: "env" });
       } else if (from?.source === "bun" && BUN_NETWORK.has(from.name)) {
         uses.push({ at: node.start, key: "network" });
       } else if (from?.source === "bun" && from.name === "env") {
@@ -3578,6 +3657,7 @@ export const scriptUses = (
       ) {
         // Replaces the process with any program.
         uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+        uses.push({ at: node.start, entry: COMPUTED, key: "env" });
       } else if (
         from !== undefined &&
         PROCESS.has(from.source) &&
@@ -5347,6 +5427,7 @@ export const scriptUses = (
     ) {
       // Replaces the process with any program.
       uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+      uses.push({ at: node.start, entry: COMPUTED, key: "env" });
     } else if (
       named === "process" &&
       isGlobal(object, objectPath, "process") &&
@@ -5378,6 +5459,13 @@ export const scriptUses = (
         });
       } else if (BUN_NETWORK.has(property ?? "")) {
         uses.push({ at: node.start, key: "network" });
+      } else if (property === "openInEditor") {
+        // Starts `$VISUAL`, `$EDITOR` or the editor it is given, with every
+        // variable.
+        uses.push(
+          { at: node.start, entry: COMPUTED, key: "programs" },
+          { at: node.start, entry: COMPUTED, key: "env" },
+        );
       } else if (
         property === "$" &&
         !(
@@ -5386,11 +5474,13 @@ export const scriptUses = (
         )
       ) {
         uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+        uses.push({ at: node.start, entry: COMPUTED, key: "env" });
       } else if (
         (property === "spawn" || property === "spawnSync") &&
         !(place.parent?.type === "CallExpression" && place.key === "callee")
       ) {
         uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+        uses.push({ at: node.start, entry: COMPUTED, key: "env" });
       } else if (
         (property === "file" || property === "write") &&
         !(place.parent?.type === "CallExpression" && place.key === "callee")
@@ -5520,6 +5610,8 @@ export const scriptUses = (
         entry: shellProgram(child(node, "quasi"), place) ?? COMPUTED,
         key: "programs",
       });
+      // Bun's shell hands every command the process's environment.
+      uses.push({ at: node.start, entry: COMPUTED, key: "env" });
       file.counted.add(tag);
     }
   };
