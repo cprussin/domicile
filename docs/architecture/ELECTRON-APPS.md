@@ -75,6 +75,14 @@ domicile open --electron claude-desktop.desktop [-- <its Exec>]
   (`~/.local/share/applications`) comes before every data directory, so it
   can't be overridden; that is logged as an error. The app's own package
   installs and updates it; nothing is repackaged.
+- **`lib.withoutElectron`** in the flake, for a Nix config, makes a copy of an
+  app's package without the Electron it bundles, since an app in
+  `electron.apps` never runs it: Electron's binary becomes a script that
+  says the app runs on Domicile only, and everything beside it but
+  `resources/` goes
+  ([`without-electron.nix`](../../distro/nix/without-electron.nix)).
+  VSCodium's copy is 290 MiB against 584, its closure 1.35 GiB against
+  1.67.
 - **`domicile` runs `electron-host`** (`libexec/domicile/electron-host`, or
   `DOMICILE_ELECTRON_HOST`) and waits on it, in the place of whatever started
   it: the compositor, for an app the launcher starts. So the app outlives a

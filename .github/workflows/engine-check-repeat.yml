@@ -37,14 +37,13 @@ permissions:
 
 jobs:
   repeat:
-    # `crux-light` is a label set in cprussin/dotfiles:
+    # `crux-pr` is a label set in cprussin/dotfiles:
     # config/machines/crux/domicile-ci.nix.
     #
-    # Main's own runs on `crux-light`; everything else, every pull request
-    # above all, on the sandbox runners, `crux-pr`, which run as a user of
-    # their own. The trusted runners run as the person and take only main's
-    # runs (engine.yml's `CRUX_SANDBOX`).
-    runs-on: ${{ (github.ref == 'refs/heads/main' && contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name)) && fromJSON('["self-hosted", "crux-light"]') || fromJSON('["self-hosted", "crux-pr"]') }}
+    # Every run, main's too, on the sandbox runners, which run as a user of
+    # their own: the checks are code no signature covers, and the trusted
+    # runners run as the person beside the trees main releases from.
+    runs-on: [self-hosted, crux-pr]
     timeout-minutes: 240
 
     env:

@@ -41,7 +41,13 @@ import { allowsOf } from "./grants";
 import type { CompiledModule, Graph, GraphModule } from "./graph";
 import { graphFileOf, graphSchema } from "./graph";
 import { captureHostGlobals, clockGlobals } from "./host-globals";
-import { addFrozen, isNative, Membrane, sourceOf } from "./membrane";
+import {
+  addFrozen,
+  clonesArguments,
+  isNative,
+  Membrane,
+  sourceOf,
+} from "./membrane";
 import type { Report, Reporter } from "./report";
 import { makeReporter } from "./report";
 
@@ -78,7 +84,9 @@ export const runSandboxed = (
           ChildProcess: { prototype: object };
         }
       ).ChildProcess,
+      clonesArguments,
     );
+    cloneArguments();
     sealBuiltinClasses();
     // Checked, once the sandbox is made, for the compartment subscribing.
     let onSubscribe: ((name: string) => void) | undefined;
@@ -177,15 +185,46 @@ const entryGraph = (
 };
 
 /**
+ * The host's functions that structured-clone their first argument, before
+ * any package could replace them (a child's `send`: `startOnce`): a
+ * compartment's object reaches them as a stand-in, a proxy, which a clone
+ * refuses (see `clonesArguments`).
+ */
+const cloneArguments = () => {
+  const { Worker } = nativeRequire("worker_threads") as {
+    Worker: { prototype: { postMessage: unknown } };
+  };
+  const { serialize } = nativeRequire("v8") as { serialize: unknown };
+  for (const fn of [
+    structuredClone,
+    Worker.prototype.postMessage,
+    MessagePort.prototype.postMessage,
+    BroadcastChannel.prototype.postMessage,
+    serialize,
+    // A forked child's own, to its parent.
+    process.send,
+  ]) {
+    if (fn !== undefined) {
+      clonesArguments(fn);
+    }
+  }
+};
+
+/**
  * Keeps intrinsics as close to Bun's as SES allows: stacks and the console
  * unchanged, `eval` inside a compartment allowed (it reaches only that
  * compartment's globals), assignments that override a frozen prototype's
  * member allowed, and locale methods (`toLocaleString`, `localeCompare`) and
- * `RegExp.prototype.compile` as they are.
+ * `RegExp.prototype.compile` as they are. An uncaught exception is left to the
+ * process's own listeners, as in plain Bun: SES's own listener would exit even
+ * where the app keeps running, as an Electron app's main process does
+ * (VSCodium's logs the error and goes on). SES still reports a rejection
+ * nothing handles, and the process runs on past it, as before.
  */
 const LOCKDOWN_OPTIONS = {
   consoleTaming: "unsafe",
   errorTaming: "unsafe",
+  errorTrapping: "none",
   evalTaming: "unsafe-eval",
   localeTaming: "unsafe",
   overrideTaming: "severe",
@@ -524,6 +563,8 @@ class Sandbox {
   readonly #entryFile: Specifier;
   readonly #places = new Map<string, Place>();
   readonly #placeOfCompartment = new WeakMap<Compartment, Place>();
+  /** Each ES module's descriptor, made once, by its file: see #ownDescriptor. */
+  readonly #madeModules = new Map<Specifier, ModuleDescriptor>();
   readonly #report: Reporter;
   /** Each CommonJS module's `module`, whose `exports` a `require` reads when it runs. */
   readonly #commonJsModules = new Map<Specifier, { exports: unknown }>();
@@ -647,6 +688,22 @@ class Sandbox {
     const url = sourceUrlOf(file);
     this.#sourceFiles.set(url, file);
     return `${code}\n//# sourceURL=${url}\n`;
+  }
+
+  /**
+   * `code`, the graph's program of the module `file`, named as `file`, for
+   * the one time the module is made. The caller then drops the graph's copy:
+   * SES and the engine keep their own, so it would only double the text (about
+   * 3 MiB of an Electron app's main process). A second time throws, so a
+   * module never runs as nothing.
+   */
+  #programOf(file: Specifier, code: string | undefined): string {
+    if (code === undefined) {
+      throw new Error(
+        `sandbox: ${file} was already made once, and its program let go`,
+      );
+    }
+    return this.#withSourceUrl(code, file);
   }
 
   /** The compartment of the graph's module `file`. */
@@ -887,18 +944,28 @@ class Sandbox {
     compiled: CompiledModule,
   ): ModuleDescriptor {
     switch (compiled.kind) {
-      case "esm":
-        return {
+      case "esm": {
+        // SES asks again for a module whose load is under way in another
+        // import (two `import()`s sharing it, an `importNow` meanwhile) or
+        // failed: each gets this one, made once, as the file has one owner.
+        const made = this.#madeModules.get(file);
+        if (made !== undefined) {
+          return made;
+        }
+        const program = this.#programOf(
+          file,
+          compiled.record.__syncModuleProgram__,
+        );
+        delete (compiled.record as { __syncModuleProgram__?: string })
+          .__syncModuleProgram__;
+        const descriptor = {
           importMeta: this.#importMeta(compartment, file),
-          source: {
-            ...compiled.record,
-            __syncModuleProgram__: this.#withSourceUrl(
-              compiled.record.__syncModuleProgram__,
-              file,
-            ),
-          },
+          source: { ...compiled.record, __syncModuleProgram__: program },
           specifier: file,
         };
+        this.#madeModules.set(file, descriptor);
+        return descriptor;
+      }
       case "cjs":
         return { source: this.#commonJsSource(file, compiled) };
       case "json":
@@ -926,10 +993,12 @@ class Sandbox {
         if (compartment === this.#compartmentOf(file)) {
           const module = { exports: {} as unknown, filename: file, id: file };
           this.#commonJsModules.set(file, module);
-          const wrapper = this.#evaluate(
-            compartment,
-            this.#withSourceUrl(compiled.functor, file),
-          ) as (this: unknown, ...args: unknown[]) => void;
+          const functor = this.#programOf(file, compiled.functor);
+          delete (compiled as { functor?: string }).functor;
+          const wrapper = this.#evaluate(compartment, functor) as (
+            this: unknown,
+            ...args: unknown[]
+          ) => void;
           wrapper.call(
             module.exports,
             this.#requireFor(compartment, file),

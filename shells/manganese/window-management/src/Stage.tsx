@@ -158,6 +158,8 @@ type Props = {
   onMove: (id: string, x: number, y: number) => void;
   /** The new-tab button past the last tab of the strip holding tab `id`. */
   onNewTab: (id: string) => void;
+  /** A control on the strip holding tab `id` ran `domicile <args>`. */
+  onNewTabRun: (id: string, args: readonly string[]) => void;
   /** Browser window `id`'s page entered or left fullscreen. */
   onPageFullscreen: (id: string, fullscreen: boolean) => void;
   /** A page's text, link or image dropped on a tab strip. See `useTabDrop`. */
@@ -239,6 +241,7 @@ export const Stage = memo(
     onIcon,
     onMove,
     onNewTab,
+    onNewTabRun,
     onPageFullscreen,
     onResize,
     onTabDrop,
@@ -400,6 +403,7 @@ export const Stage = memo(
       onHover,
       onMove,
       onNewTab,
+      onNewTabRun,
       onPull: pull,
       targets,
     };
@@ -1703,6 +1707,7 @@ type GroupStripProps = {
   onHover: (id: string, at: Spot) => void;
   onMove: (id: string, x: number, y: number) => void;
   onNewTab: (id: string) => void;
+  onNewTabRun: (id: string, args: readonly string[]) => void;
   onPull: () => void;
   restack: Restack | undefined;
   rewound: number;
@@ -1738,6 +1743,7 @@ const GroupStrip = memo(
     onHover,
     onMove,
     onNewTab,
+    onNewTabRun,
     onPull,
     restack,
     rewound,
@@ -1784,6 +1790,12 @@ const GroupStrip = memo(
     const tabbed = useCallback(() => {
       onNewTab(id);
     }, [id, onNewTab]);
+    const ran = useCallback(
+      (args: readonly string[]) => {
+        onNewTabRun(id, args);
+      },
+      [id, onNewTabRun],
+    );
     return (
       <Sliding
         depth={depth}
@@ -1816,6 +1828,7 @@ const GroupStrip = memo(
           onMove={moved}
           onNewTab={tabbed}
           onPull={onPull}
+          onRun={ran}
           restack={restack}
           targets={targets}
         />
