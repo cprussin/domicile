@@ -722,6 +722,17 @@ const uncountedSources = (path: string, root: Node): Use[] => {
       }
     };
     walk(node);
+    // A `#[path]` with `..` on an inline module (`#[path = "../../d.rs"]
+    // mod a { … }`) can set the directory the strings after it are read
+    // from higher than any chain here, so a short path can reach the root's
+    // `site/`: where the tokens can set a path (`path`, or a metavariable),
+    // every string that climbs counts.
+    const climbs =
+      chains !== undefined &&
+      tokens.some(
+        ({ text, type }) =>
+          (type === "identifier" && unrawn(text) === "path") || text === "$",
+      );
     tokens.forEach((token, index) => {
       if (token.type === "line_comment" || token.type === "block_comment") {
         const text = token.text.replace(/^\/\/[/!]|^\/\*[*!]|\*\/$/gu, "");
@@ -734,7 +745,11 @@ const uncountedSources = (path: string, root: Node): Use[] => {
       ) {
         // Every string, as any could become a path: `include!`'s, or one
         // through metavariables (`#$a`, `[$k = $v]`) no pattern can follow.
-        if (names(chains, decoded(token))) {
+        const text = decoded(token);
+        if (
+          names(chains, text) ||
+          (climbs && text !== undefined && /(?:^|\/)\.\.(?:\/|$)/u.test(text))
+        ) {
           flag(token, token.text);
         }
       } else if (token.text === "mod") {

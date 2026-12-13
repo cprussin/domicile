@@ -683,6 +683,10 @@ describe("rustUses on files whose uses count for nothing", () => {
       `#[cfg_attr(all(), path = "${up}proc/self/cwd/site/evil.rs")] mod e;`,
       `mod a { include!("${up}proc/self/cwd/site/evil.rs"); }`,
       'm! { mod a { #[path = "../../../../../tools/testing/evil.rs"] mod b; } }',
+      'cfg_if::cfg_if! { if #[cfg(unix)] { #[path = "../../../../d.rs"] mod a { #[path = "../tools/testing/x.rs"] mod b; } } }',
+      'm! { #[path = "../../../d.rs"] mod a { #[path = "../../site/x.rs"] mod b; } }',
+      'm! { mod a { #![path = "../../../d.rs"] #[path = "../../site/x.rs"] mod b; } }',
+      'm! { #[path = "../../../d.rs"] mod a { mod b { #[path = "../../../site/x.rs"] mod c; } } }',
     ]) {
       expect(
         keys("platform/core/log/src/lib.rs", text).some((use) =>
