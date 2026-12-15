@@ -5,7 +5,12 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import type { Resolver } from "./module-hooks";
-import { createRegisterHooks, filesImportingHooks } from "./module-hooks";
+import {
+  createImportResolver,
+  createRegisterHooks,
+  filesImportingHooks,
+  rewrittenImports,
+} from "./module-hooks";
 
 /** A `require` resolver that answers every package from /pkgs. */
 const fakeResolver = (): Resolver => ({
@@ -60,6 +65,57 @@ describe("module.registerHooks", () => {
     expect(resolver._resolveFilename("a", undefined, false)).toBe("/pkgs/a.js");
   });
 
+  it("answers an ES module's imports Bun can't find, as VS Code's extension host has them", async () => {
+    const root = await mkdtemp(join(tmpdir(), "module-hooks-"));
+    const extension = join(root, "extension.js");
+    const imports = createImportResolver();
+    const seen: unknown[] = [];
+    const registered = createRegisterHooks(
+      fakeResolver(),
+      () => undefined,
+      imports,
+    )({
+      // As VS Code's: `vscode`, from a module, is a module made for it.
+      resolve: (specifier, context, next) => {
+        seen.push(context);
+        return specifier !== "vscode" || context.parentURL === undefined
+          ? next(specifier, context)
+          : {
+              shortCircuit: true,
+              url: "data:text/javascript,export const window = 1;",
+            };
+      },
+    });
+    const text = [
+      `import{window as w}from"vscode";`,
+      `import * as v from 'vscode';`,
+      `export { commands } from "vscode";`,
+      `import path from "node:path";`,
+      `import "./local.js";`,
+      `import missing from "not-installed";`,
+    ].join("\n");
+
+    expect(rewrittenImports(text, extension, imports)).toBe(
+      [
+        `import{window as w}from"data:text/javascript,export const window = 1;";`,
+        `import * as v from "data:text/javascript,export const window = 1;";`,
+        `export { commands } from "data:text/javascript,export const window = 1;";`,
+        `import path from "node:path";`,
+        `import "./local.js";`,
+        // Not the hook's to answer: Bun says it can't find it.
+        `import missing from "not-installed";`,
+      ].join("\n"),
+    );
+    expect(seen[0]).toEqual({
+      conditions: ["node", "import", "module-sync", "node-addons"],
+      importAttributes: {},
+      parentURL: pathToFileURL(extension).href,
+    });
+
+    registered.deregister();
+    expect(rewrittenImports(text, extension, imports)).toBe(text);
+  });
+
   it("says the app's imports don't pass through its resolve hook", () => {
     const said: string[] = [];
     createRegisterHooks(fakeResolver(), (why) => said.push(why))({
@@ -67,7 +123,7 @@ describe("module.registerHooks", () => {
     });
 
     expect(said).toEqual([
-      "module.registerHooks resolve hooks run for require only: the app's imports resolve as Bun resolves them",
+      "module.registerHooks resolve hooks run for require, and for imports of packages Bun can't find: the app's other imports resolve as Bun resolves them",
     ]);
   });
 
@@ -109,17 +165,44 @@ describe("filesImportingHooks", () => {
     );
     await symlink(install, join(mirror, "app"));
     await writeFile(join(mirror, "icon.png"), "png");
+    // An ES module extension importing `vscode`, which only a hook answers.
+    const extension = join(install, "extensions/github");
+    await mkdir(join(extension, "dist"), { recursive: true });
+    await writeFile(
+      join(extension, "package.json"),
+      JSON.stringify({ type: "module" }),
+    );
+    await writeFile(
+      join(extension, "dist/extension.js"),
+      `import{window}from"vscode";import path from"node:path";`,
+    );
+    await writeFile(
+      join(extension, "dist/found.js"),
+      `import path from"node:path";import"./extension.js";`,
+    );
+    // A CommonJS one stays out: loaded as an ES module, it'd lose its exports.
+    const common = join(install, "extensions/common");
+    await mkdir(common, { recursive: true });
+    await writeFile(join(common, "package.json"), JSON.stringify({}));
+    await writeFile(
+      join(common, "extension.js"),
+      `// from "vscode"\nmodule.exports = require("vscode");`,
+    );
 
     const found = await filesImportingHooks(mirror);
 
     expect(found.toSorted()).toEqual([
+      join(extension, "dist/extension.js"),
       join(install, "out/host.js"),
       join(install, "out/main.js"),
       join(mirror, "app.asar/index.mjs"),
     ]);
     expect(
       JSON.parse(
-        await readFile(join(root, "mirror/module-hooks.json"), "utf8"),
+        await readFile(
+          join(root, "mirror/module-hooks-and-missing-imports.json"),
+          "utf8",
+        ),
       ),
     ).toEqual(found);
   });

@@ -240,13 +240,22 @@ import dependency from "dependency";
 const { app } = await import("electron");
 let conditions;
 registerHooks({ resolve: (specifier, context, next) => {
+  if (specifier === "vscode" && context.parentURL !== undefined) {
+    // As VS Code's extension host answers an extension's import.
+    return { shortCircuit: true, url: "data:text/javascript,export const answer = 42;" };
+  }
   conditions ??= context.conditions;
   return next(specifier, context);
 } });
 createRequire(import.meta.url).resolve("node:fs");
-console.log(JSON.stringify({ conditions, dependency, exists: existsSync("/") }));
+const { default: extension } = await import("./extension.mjs");
+console.log(JSON.stringify({ conditions, dependency, exists: existsSync("/"), extension }));
 app.quit();
 `,
+      },
+      // An ES module extension, importing what only a hook answers.
+      "extension.mjs": {
+        content: `import { answer } from "vscode"; export default answer;`,
       },
       "node_modules/dependency/index.js": {
         content: "module.exports = { from: 'commonjs' };",
@@ -263,12 +272,13 @@ app.quit();
     expect({ code, stderr }).toEqual({
       code: 0,
       stderr:
-        "electron-host: module.registerHooks resolve hooks run for require only: the app's imports resolve as Bun resolves them\n",
+        "electron-host: module.registerHooks resolve hooks run for require, and for imports of packages Bun can't find: the app's other imports resolve as Bun resolves them\n",
     });
     expect(JSON.parse(stdout)).toEqual({
       conditions: ["require", "node", "module-sync", "node-addons"],
       dependency: { from: "commonjs" },
       exists: true,
+      extension: 42,
     });
   });
 

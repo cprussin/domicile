@@ -1,5 +1,6 @@
 // Node's `module.registerHooks` for the app's main, which Bun lacks. VS Code
-// imports it at start and registers resolve hooks with it.
+// imports it at start and registers resolve hooks with it: its extension
+// host answers an ES module extension's `import … from "vscode"` that way.
 
 import {
   access,
@@ -17,6 +18,16 @@ import { z } from "zod";
 /** What `require` resolves under, as Node gives a resolve hook. */
 const REQUIRE_CONDITIONS = ["require", "node", "module-sync", "node-addons"];
 
+/** What `import` resolves under, as Node gives a resolve hook. */
+const IMPORT_CONDITIONS = ["node", "import", "module-sync", "node-addons"];
+
+/** An ES module's static `import`/`export … from` of a specifier, by its text. */
+const IMPORT_FROM = /(\b(?:from|import)\s*)(["'])([^"'\n]+)\2/g;
+
+/** A specifier naming a package (`vscode`), not a path or a URL. */
+const isBare = (specifier: string) =>
+  !/^(?:\.{0,2}\/|[a-z][\w+.-]*:)/iu.test(specifier) && !isBuiltin(specifier);
+
 /** An ES import from `node:module`, by name, default or namespace. */
 const IMPORTS_MODULE = /\bfrom\s*["'](?:node:)?module["']/;
 
@@ -27,6 +38,20 @@ const IMPORTS_MODULE = /\bfrom\s*["'](?:node:)?module["']/;
  */
 const importsHooks = (text: string) =>
   IMPORTS_MODULE.test(text) && /\bregisterHooks\b/.test(text);
+
+/**
+ * Where an ES module's `import` of `specifier` from `parentURL` goes once
+ * the registered resolve hooks have run: the URL they answer, when they
+ * answer one other than Bun's own; else `undefined`.
+ */
+export type ImportResolver = {
+  resolve: (specifier: string, parentURL: string) => string | undefined;
+};
+
+/** An import resolver that leaves every import to Bun, until hooks are registered. */
+export const createImportResolver = (): ImportResolver => ({
+  resolve: () => undefined,
+});
 
 /** Where those scripts import `node:module` from instead. */
 const WITH_HOOKS = "domicile:node-module";
@@ -69,12 +94,18 @@ type Hooks = {
 
 /**
  * `module.registerHooks` over `resolver`: a resolve hook runs for `require`,
- * `require.resolve` and `createRequire`, before the hooks registered earlier.
- * The app's imports don't pass through it, which `warn` says. A load hook
- * throws.
+ * `require.resolve` and `createRequire`, before the hooks registered earlier,
+ * and through `imports` for an ES module's imports of a package Bun can't
+ * find (see `registerModuleHooks`). The app's other imports don't pass
+ * through it, which `warn` says. A load hook throws.
  */
 export const createRegisterHooks =
-  (resolver: Resolver, warn: (why: string) => void) => (hooks: Hooks) => {
+  (
+    resolver: Resolver,
+    warn: (why: string) => void,
+    imports: ImportResolver = createImportResolver(),
+  ) =>
+  (hooks: Hooks) => {
     if (hooks.load !== undefined) {
       throw new Error(
         "module.registerHooks load hooks don't run on Domicile's Electron",
@@ -85,8 +116,27 @@ export const createRegisterHooks =
       return { deregister: () => undefined };
     } else {
       warn(
-        "module.registerHooks resolve hooks run for require only: the app's imports resolve as Bun resolves them",
+        "module.registerHooks resolve hooks run for require, and for imports of packages Bun can't find: the app's other imports resolve as Bun resolves them",
       );
+      const previousImport = imports.resolve;
+      imports.resolve = (specifier, parent) => {
+        const next: NextResolve = (nextSpecifier) => {
+          const redirected = previousImport(nextSpecifier, parent);
+          return redirected === undefined
+            ? bunResolved(nextSpecifier, parent)
+            : { url: redirected };
+        };
+        const { url } = resolve(
+          specifier,
+          {
+            conditions: IMPORT_CONDITIONS,
+            importAttributes: {},
+            parentURL: parent,
+          },
+          next,
+        );
+        return url === bunResolvedUrl(specifier, parent) ? undefined : url;
+      };
       const previous = resolver._resolveFilename;
       resolver._resolveFilename = (request, parent, isMain, options) => {
         const next: NextResolve = (specifier) =>
@@ -108,6 +158,7 @@ export const createRegisterHooks =
       return {
         deregister: () => {
           resolver._resolveFilename = previous;
+          imports.resolve = previousImport;
         },
       };
     }
@@ -115,13 +166,16 @@ export const createRegisterHooks =
 
 /**
  * The real paths of the scripts under `mirror` that import `registerHooks`
- * from `node:module`, following the mirror's links into the install. Kept
+ * from `node:module`, or are ES modules importing a package Bun can't find
+ * (a hook's to answer), following the mirror's links into the install. Kept
  * beside the mirror, which a changed app doesn't reuse.
  */
 export const filesImportingHooks = async (
   mirror: string,
 ): Promise<string[]> => {
-  const kept = join(dirname(mirror), "module-hooks.json");
+  // Named anew when what's listed changes: a list kept by an older host
+  // lacks the scripts it didn't look for.
+  const kept = join(dirname(mirror), "module-hooks-and-missing-imports.json");
   if (await exists(kept)) {
     return z.array(z.string()).parse(JSON.parse(await readFile(kept, "utf8")));
   } else {
@@ -134,7 +188,9 @@ export const filesImportingHooks = async (
 /**
  * Gives `files` `withHooks`, a copy of `node:module` with `registerHooks`,
  * which the caller (main.ts, utility-process-child.ts) makes: the host's
- * loader is handed on only there. Bun won't let a plugin replace a builtin,
+ * loader is handed on only there. Their imports of packages Bun can't find
+ * go where `imports`, the hooks' answers, says. Bun won't let a plugin
+ * replace a builtin,
  * so they import the copy instead. Only these
  * files are loaded through the plugin: Bun takes a script a plugin loads as
  * an ES module, which would empty a CommonJS one's exports. The plugin is
@@ -146,6 +202,7 @@ export const registerModuleHooks = (
   withHooks: {
     readonly registerHooks: ReturnType<typeof createRegisterHooks>;
   },
+  imports: ImportResolver,
 ): void => {
   Bun.plugin({
     name: "node-module-hooks",
@@ -167,9 +224,13 @@ export const registerModuleHooks = (
             filter: new RegExp(`^(?:${scripts.map(escapeRegExp).join("|")})$`),
           },
           async ({ path }) => ({
-            contents: (await readFile(path, "utf8")).replace(
-              /(from\s*)(["'])(?:node:)?module\2/g,
-              `$1$2${WITH_HOOKS}$2`,
+            contents: rewrittenImports(
+              (await readFile(path, "utf8")).replace(
+                /(from\s*)(["'])(?:node:)?module\2/g,
+                `$1$2${WITH_HOOKS}$2`,
+              ),
+              path,
+              imports,
             ),
             loader: "js",
           }),
@@ -177,6 +238,65 @@ export const registerModuleHooks = (
       }
     },
   });
+};
+
+/** Where Bun's own `import` of `specifier` from `parentURL` goes, as a hook sees it. */
+const bunResolved = (specifier: string, parentURL: string): Resolved => {
+  const path = Bun.resolveSync(specifier, dirname(fileURLToPath(parentURL)));
+  return isBuiltin(path)
+    ? {
+        format: "builtin",
+        url: path.startsWith("node:") ? path : `node:${path}`,
+      }
+    : { url: pathToFileURL(path).href };
+};
+
+/** Bun's own URL for that import, or `undefined` for one it can't find. */
+const bunResolvedUrl = (specifier: string, parentURL: string) => {
+  try {
+    return bunResolved(specifier, parentURL).url;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * The ES module at `path`, its `text` with each import of a package that
+ * `imports` sends elsewhere (a `data:` module VS Code makes for `vscode`)
+ * naming that URL instead. Only `data:`, `file:` and `node:` URLs, which Bun
+ * imports as written.
+ */
+export const rewrittenImports = (
+  text: string,
+  path: string,
+  imports: ImportResolver,
+): string => {
+  const parent = pathToFileURL(path).href;
+  const answered = new Map<string, string | undefined>();
+  return text.replace(
+    IMPORT_FROM,
+    (whole, lead: string, _quote: string, specifier: string) => {
+      if (!isBare(specifier)) {
+        return whole;
+      }
+      if (!answered.has(specifier)) {
+        let url: string | undefined;
+        try {
+          url = imports.resolve(specifier, parent);
+        } catch {
+          // Left to Bun, which says it can't find it as it would.
+        }
+        answered.set(
+          specifier,
+          url !== undefined && /^(?:data|file|node):/u.test(url)
+            ? url
+            : undefined,
+        );
+      }
+      const url = answered.get(specifier);
+      return url === undefined ? whole : `${lead}${JSON.stringify(url)}`;
+    },
+  );
 };
 
 /** A filename `require` resolved, as a hook sees it. */
@@ -222,16 +342,76 @@ const scanDirectory = async (root: string): Promise<string[]> => {
     )
       .filter((entry) => entry.isFile() && /\.m?js$/.test(entry.name))
       .map((entry) => join(entry.parentPath, entry.name));
+    const modules = new Map<string, Promise<boolean>>();
     const importing = await Promise.all(
-      scripts.map(async (path) =>
-        importsHooks(await readFile(path, "latin1")) ? [path] : [],
-      ),
+      scripts.map(async (path) => {
+        const text = await readFile(path, "latin1");
+        return importsHooks(text) ||
+          ((await isModule(path, modules)) && importsMissing(text, path))
+          ? [path]
+          : [];
+      }),
     );
     return importing.flat();
   } else {
     return [];
   }
 };
+
+/**
+ * Whether the script at `path` is an ES module: `.mjs`, or `.js` under a
+ * `package.json` of `"type": "module"`. `modules` keeps each folder's answer.
+ */
+const isModule = (
+  path: string,
+  modules: Map<string, Promise<boolean>>,
+): Promise<boolean> =>
+  path.endsWith(".mjs")
+    ? Promise.resolve(true)
+    : folderIsModule(dirname(path), modules);
+
+const folderIsModule = (
+  folder: string,
+  modules: Map<string, Promise<boolean>>,
+): Promise<boolean> => {
+  const known = modules.get(folder);
+  if (known !== undefined) {
+    return known;
+  }
+  const answer = (async () => {
+    const manifest = join(folder, "package.json");
+    if (await exists(manifest)) {
+      const parsed = PACKAGE_TYPE.safeParse(
+        JSON.parse(await readFile(manifest, "utf8")),
+      );
+      return parsed.success && parsed.data.type === "module";
+    }
+    return folder === dirname(folder)
+      ? false
+      : folderIsModule(dirname(folder), modules);
+  })();
+  modules.set(folder, answer);
+  return answer;
+};
+
+/** A `package.json`'s module type. */
+const PACKAGE_TYPE = z.object({ type: z.string().optional() });
+
+/** Whether the ES module `text` at `path` imports a package Bun can't find from there. */
+const importsMissing = (text: string, path: string) =>
+  Array.from(text.matchAll(IMPORT_FROM), (match) => match[3] ?? "").some(
+    (specifier) => {
+      if (!isBare(specifier)) {
+        return false;
+      }
+      try {
+        Bun.resolveSync(specifier, dirname(path));
+        return false;
+      } catch {
+        return true;
+      }
+    },
+  );
 
 const exists = async (path: string) => {
   try {
