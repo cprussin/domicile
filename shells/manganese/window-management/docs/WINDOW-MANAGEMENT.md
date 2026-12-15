@@ -346,14 +346,44 @@ such as a Slack huddle.
   tab goes, the rest widen out to its right edge instead. A close a window
   refuses leaves the strip as it was; a group's tab goes once its last window
   does. Only the strip closed from last holds.
-- Resting the pointer on a tab shows its whole name in a tooltip, with a
-  browser window's page description (`<meta name="description">`) under it.
+- Resting the pointer on a tab shows its card: its whole name, a browser
+  window's page description (`<meta name="description">`) and, for a hidden
+  tab, its window as it last drew itself (`capture.preview`). The picture
+  mounts only while the card is open, so only a hover draws a window, and a
+  reply for a tab no longer hovered is dropped. A page unloaded to free memory
+  (`isDiscarded`) gets no picture, so a hover never loads it. The card opens
+  after 300 ms on the narrowest tab and 800 ms on a full one, Chrome's log
+  scale (`hover-card.ts`). Once one card is open, the next tab's opens at once
+  (`TooltipGroup` around the stage). A dragged tab's card stays shut. The
+  `windows.tabPictures` shell option (`Stage`'s `tabPictures`) drops pictures.
 - A "+" past a tabbed strip's last tab focuses the strip's open tab and opens
   the launcher, so the launched window opens as a tab beside it.
 - Two buttons at the far end of a tabbed strip float/tile and fullscreen the
   whole group (`StripButtons.tsx`). Float selects the group as Meta+A does.
   Fullscreen focuses the strip's open tab and leaves the selection on it.
 - A hidden tab shows only its close button. Dividers separate hidden tabs.
+
+### Tab controls
+
+The buttons above are each bar's and strip's defaults (`title-controls.tsx`).
+`runManganese`'s `tab` and `tabRail` options, or `Shell`'s props of the same
+names, replace any list:
+
+- `tab.onHover`: on the open tab under the pointer or keyboard, and always on
+  a window's own bar unless it is under 10rem wide. A hidden tab leaves them
+  out. Defaults to `FloatTabButton` and `MaximizeTabButton`.
+- `tab.always`: on every tab, a hidden one's under the pointer. Defaults to
+  `CloseTabButton`.
+- `tabRail.afterTabs`: past the last tab, easing along with it. Defaults to
+  `NewTabButton`.
+- `tabRail.end`: at the strip's far end. Defaults to `FloatGroupButton` and
+  `MaximizeGroupButton`.
+- A tab's controls read it with `useTab()` (`tab-context.ts`); a strip's with
+  `useTabRail()` (`tab-rail-context.ts`). `run(args)` focuses the strip's
+  open tab, as "+" does, and starts `domicile <args>` (`NewTabRun`), so a
+  window the command opens joins the strip. `NewTabButton`'s `run` calls it.
+- The strip keeps 72px past its last tab (`STRIP_END` in `tree/frames.ts`)
+  whatever its controls are.
 - A tab for a nested container shows the name of its last-focused window, an
   icon for its layout and its window count.
 - A shown nested container sits in a well under its tab, in the open tab's

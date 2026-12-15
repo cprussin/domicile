@@ -22,6 +22,7 @@ import {
   screenHolding,
   screenOfApp,
   shutIdsOf,
+  titlesByWorkspace,
   WindowAction,
   windowActedOn,
   windowNamed,
@@ -1408,6 +1409,32 @@ describe("an agent that chose no workspace", () => {
     );
 
     expect(windowsOn(workspaceNamed(state, "7"))).toEqual([APP("browser")]);
+  });
+});
+
+describe("titlesByWorkspace", () => {
+  it("lists each workspace's window titles, in its windows' order", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.WorkspaceSelected("2"),
+      WindowAction.AppAppeared("mail", "Inbox"),
+    );
+
+    const titles = titlesByWorkspace(state);
+
+    // Each client is titled with its app id here.
+    expect(titles["1"]).toEqual(
+      windowsOn(workspaceNamed(state, "1")).map((id) => ({
+        id,
+        isPrivate: false,
+        title: id === APP("kitty") ? "kitty" : "editor",
+      })),
+    );
+    expect(titles["1"]).toHaveLength(2);
+    expect(titles["2"]).toEqual([
+      { id: APP("mail"), isPrivate: false, title: "Inbox" },
+    ]);
+    expect(titles["3"]).toEqual([]);
   });
 });
 
@@ -2931,6 +2958,23 @@ describe("the launcher", () => {
     );
 
     expect(state.launcherOpen).toBe(true);
+    expect(activeIdOf(state)).toBe(APP("editor"));
+  });
+
+  it("stays shut when a tab strip's control runs a command, on the strip's open tab", () => {
+    // What the command opens opens beside the focused window, so it joins the
+    // strip.
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.LayoutSet(Layout.SplitH),
+      WindowAction.ContainerSplit(Axis.Vertical),
+      WindowAction.AppAppeared("mail", "mail"),
+      WindowAction.FocusStepped(Direction.Left),
+      WindowAction.FocusStepped(Direction.Left),
+      WindowAction.NewTabRun(APP("mail"), ["open", "https://example.com/"]),
+    );
+
+    expect(state.launcherOpen).toBe(false);
     expect(activeIdOf(state)).toBe(APP("editor"));
   });
 

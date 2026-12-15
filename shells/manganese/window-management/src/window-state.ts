@@ -340,6 +340,43 @@ export const workspacesOn = (
   screen: string,
 ): readonly string[] => WORKSPACES.filter((name) => homes[name] === screen);
 
+/** A window's title, as a workspace's card in the bar lists it. */
+export type ListedTitle = {
+  /** The window's id. */
+  id: string;
+  /**
+   * Whether it is a private browser window's, which an agent's screenshot
+   * blacks out.
+   */
+  isPrivate: boolean;
+  title: string;
+};
+
+/**
+ * The titles of each workspace's windows, by workspace name: the tiled ones,
+ * then the floating ones, as {@link windowsOn} orders them. A workspace's
+ * card in the bar lists them.
+ */
+export const titlesByWorkspace = (
+  state: Pick<WindowState, "windows" | "workspaces">,
+): Readonly<Partial<Record<string, readonly ListedTitle[]>>> =>
+  Object.fromEntries(
+    state.workspaces.map((workspace) => [
+      workspace.name,
+      windowsOn(workspace).flatMap((id) => {
+        const window = state.windows.find((found) => found.id === id);
+        return window === undefined ? [] : [listedTitle(window)];
+      }),
+    ]),
+  );
+
+/** `window`'s title, as a workspace's card lists it. */
+const listedTitle = (window: ShellWindow): ListedTitle => ({
+  id: window.id,
+  isPrivate: window.kind === WindowKind.Browser && window.isPrivate,
+  title: window.title,
+});
+
 /** The workspace called `name`. Throws for an unknown name. */
 export const workspaceNamed = (
   state: Pick<WindowState, "workspaces">,
@@ -510,6 +547,7 @@ export enum WindowActionKind {
   MediaKeyPressed,
   ModeSet,
   ModeSwapped,
+  NewTabRun,
   NewTabPressed,
   NightLightToggled,
   NotificationsCleared,
@@ -977,14 +1015,25 @@ export const WindowAction = {
   /** `focus mode_toggle`: switch focus between floating and tiled windows. */
   ModeSwapped: () => ({ kind: WindowActionKind.ModeSwapped as const }),
 
+  NewTabPressed: (id: string) => ({
+    id,
+    kind: WindowActionKind.NewTabPressed as const,
+  }),
+
   /**
    * The new-tab button at the end of the strip that holds tab `id`. Focuses
    * the strip's open tab, so the window launched opens beside it, and opens
    * the launcher.
    */
-  NewTabPressed: (id: string) => ({
+  /**
+   * A control on the strip that holds tab `id` ran `domicile <args>`, such as
+   * `open <url>`. Focuses the strip's open tab, so a window the command opens
+   * joins the strip beside it. `useWindows` runs it.
+   */
+  NewTabRun: (id: string, args: readonly string[]) => ({
+    args,
     id,
-    kind: WindowActionKind.NewTabPressed as const,
+    kind: WindowActionKind.NewTabRun as const,
   }),
 
   /** `night-light`. The shell turns the night light on or off. */
@@ -1795,6 +1844,12 @@ const reduceAction = (
         ...state,
         launcherOpen: false,
         newTabAt: { edge: action.edge, target: action.target },
+      };
+    }
+    case WindowActionKind.NewTabRun: {
+      return {
+        ...reachWindow(state, openTabBeside(state, action.id)),
+        launcherOpen: false,
       };
     }
     case WindowActionKind.NewTabPressed: {
