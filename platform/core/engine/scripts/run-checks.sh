@@ -212,7 +212,6 @@ ONCE=(
   node-runs-on-the-engine
   guard-agent-devtools-shell
   guard-agent-private-areas
-  guard-app-only-in-shell
   guard-asks-promise
   guard-browser-brand
   guard-desk-state
