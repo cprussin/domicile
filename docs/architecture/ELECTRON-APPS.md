@@ -101,8 +101,15 @@ A bun workspace package, `platform/app-runtimes/electron`, run by Bun.
   implements Electron's main-process API over the Electron socket, and
   `original-fs` with Node's `fs`: the mirror is plain files.
 - `module.registerHooks`, which Bun lacks, is given to the scripts that
-  import it (found once per mirror), in the main and in utility processes. Resolve hooks run for `require`; the
-  app's imports resolve as Bun resolves them, which is logged. Load hooks
+  import it, by name or as a member of `node:module`'s default (found once
+  per mirror by
+  [`scripts-importing-hooks.ts`](../../platform/app-runtimes/electron/src/scripts-importing-hooks.ts)),
+  in the main and in utility processes. Resolve hooks run for `require`,
+  and for an ES module's imports of a package Bun can't find (VS Code's
+  extension host answers an extension's `vscode` with a `data:` module):
+  such modules are found with the others and load with those imports
+  pointed at the hook's `data:`, `file:` or `node:` URL. The app's other
+  imports resolve as Bun resolves them, which is logged. Load hooks
   throw. VS Code registers one at start
   ([`module-hooks.ts`](../../platform/app-runtimes/electron/src/module-hooks.ts)).
 - Sets `process.type`, `process.versions.electron`, `process.resourcesPath`
@@ -118,7 +125,12 @@ A bun workspace package, `platform/app-runtimes/electron`, run by Bun.
   message carry structured clones over the child's IPC channel. Messages
   wait until the module has loaded, so one sent right after `fork` is not
   lost. The child lives until it exits or the app kills it, and goes with the
-  host. Its `require("electron")` is not answered yet.
+  host. Its `require("electron")` gets Electron's `net` (no `WebSocket`).
+- Native modules that start a libuv thread crash Bun. VS Code's extension
+  host starts `@vscode/native-watchdog`, so a utility process gets a
+  stand-in whose `start` does nothing; the host polls its parent itself.
+- SES lets a function's own `apply` and `call` be set (VS Code's
+  `Object.assign(fn, { apply, call })`), as it lets `bind` be.
 - **Quirks table:** per-app overrides inside the package, keyed by the
   app's `package.json` name
   ([`quirks.ts`](../../platform/app-runtimes/electron/src/quirks.ts)). Today it names
@@ -638,7 +650,9 @@ The host carries out the webContents members that act on the page with
   `cancel()`, or neither, and the shell's picker asks, as Electron's save
   dialog does. Then `download_updated` says how it goes, which the item emits
   as `updated` and, once done, `done`; `pause`, `resume` and `cancel` go back
-  as `download_control`. An app that goes first cancels the downloads it
+  as `download_control`. A download the app places leaves the folder the
+  picker opens in as it was (patch 0331), as Claude stages its downloads in a
+  folder of its own. An app that goes first cancels the downloads it
   never answered
   ([`electron_downloads.h`](../../platform/core/engine/src/components/domicile/browser/electron_downloads.h),
   `src/electron/downloads.ts`). Not yet: `session.downloadURL`,
