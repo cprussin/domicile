@@ -1143,7 +1143,9 @@ once the heartbeat goes stale (`benchmark-quiet.nix`). The night waits for
 it to stop with its timed jobs, and if it starts again (a deploy or a
 hand) the run under way, if any, fails and the night stops before its
 next run, as its GPU readings go (above), and isn't published. The results' `camerasRunning` check stays as a second
-guard. So a stray
+guard. Syncthing and Immich stop for a night the same way, and the night
+waits for them too; one running at a stretch's start or end
+(`pausedRunning`) makes the night not one to publish. So a stray
 job can't keep the cameras off, crux stops them for at most 24 hours and
 not within 20 hours of their last start or of a boot: a night dispatched
 in that time waits for them, an hour, and fails (stop Frigate by hand to

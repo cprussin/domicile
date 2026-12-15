@@ -61,6 +61,9 @@ const loadSchema = z.object({
   ownCpuSeconds: z.number(),
   /** The runner unit that measured it. */
   ownUnit: z.string().optional(),
+  /** Which of the other services crux stops for a night (Syncthing,
+   * Immich) ran at the stretch's start or end; absent from older runs. */
+  pausedRunning: z.array(z.string()).optional(),
   seconds: z.number(),
   /** Every other service with any use, by kind (its name kept private). */
   services: z.array(z.object({ cpuSeconds: z.number(), kind: z.string() })),
@@ -2014,6 +2017,11 @@ const otherLoad = (run: Run, night: Baseline): string[] =>
         ...(load.camerasRunning
           ? [
               `run ${String(run.run)}, ${stretch}: crux's cameras were running (a night stops them)`,
+            ]
+          : []),
+        ...((load.pausedRunning ?? []).length > 0
+          ? [
+              `run ${String(run.run)}, ${stretch}: ${(load.pausedRunning ?? []).join(", ")} ran on crux (a night stops ${(load.pausedRunning ?? []).length === 1 ? "it" : "them"})`,
             ]
           : []),
         ...((load.nfsdCalls ?? 0) > NFSD_CALLS * fixedShare(stretch)
