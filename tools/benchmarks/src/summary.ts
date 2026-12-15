@@ -296,7 +296,11 @@ const PEAK =
 
 /** Said under the session memory table. */
 const SESSION =
-  "The user's processes only: system services a desktop runs as other users (GNOME's gdm and accounts-daemon, Plasma's sddm) aren't in it. The whole-VM tables count them. It counts the code and other files each process maps, which the kernel can drop, and each Chromium-based app on the other desktops maps its own copy of Chromium's code where Domicile's apps share one engine: a lean toward Domicile.";
+  "The user's processes only: system services a desktop runs as other users (GNOME's gdm and accounts-daemon, Plasma's sddm) aren't in it. The whole-VM tables count them.";
+
+/** Said under the session memory table, not the one less files. */
+const SESSION_LEAN =
+  "It counts the code and other files each process maps, which the kernel can drop, and each Chromium-based app on the other desktops maps its own copy of Chromium's code where Domicile's apps share one engine: a lean toward Domicile.";
 
 /** Said under the session memory table less files. */
 const SESSION_OWN =
@@ -2770,7 +2774,7 @@ export const markdown = (
       "Session processes (PSS)",
       (row) => row.sessionPssMib,
       " MiB",
-      `${SESSION} ${INDEXERS} ${DOMICILE_LEANS}`,
+      `${SESSION} ${SESSION_LEAN} ${INDEXERS} ${DOMICILE_LEANS}`,
     ),
     ...(rows.some((row) => row.sessionOwnMib !== undefined)
       ? [
