@@ -122,8 +122,8 @@ editor side by side. The log prints the resulting `get-tree`.
   clock (the samples' own reads stretch each desktop's window a little,
   by its processes; the window's length is recorded), are a measure of
   their own (`networkMib`), so a desktop whose apps talk more shows it. It holds the
-  desktop's own traffic too, such as manganese's wallpaper photo, which
-  it downloads at login.
+  desktop's own traffic in the window too (manganese's wallpaper photos
+  are downloaded at login, before it).
 - Which apps' pages have the keyboard, before and after the window
   (`focus`): a focused page blinks a caret and draws focus rings.
 - Memory's peak and its growth from the window's first sample to its last,
@@ -252,25 +252,29 @@ Every desktop runs the same apps on the same pages in the same VM. What
 still differs, and which way it leans:
 
 - **Settings the run changes**, so that every desktop has the same
-  features on (see "Desktops" above): sway's bar clock to the minute;
-  Hyprland's waybar, and its example config without the line that marks it
-  written; Domicile's light theme, engine-run Slack and VSCodium, browser
+  features on (see "Desktops" above): sway's bar clock to the minute,
+  and mako; Hyprland's waybar and mako, and its example config without the
+  line that marks it written; Domicile's light theme, engine-run Slack and VSCodium, browser
   protections and lists, clock without seconds, still wallpaper and night
   light off; GNOME's and Plasma's idle dimming, blanking and locking off;
-  Plasma's KWallet and fwupd off.
+  Plasma's KWallet, fwupd and KDE PIM off; Domicile's VM gets what NixOS
+  gives every other desktop (`services.graphical-desktop`: PipeWire and
+  its Pulse server, speech-dispatcher, default fonts); and the first-run
+  screens (GNOME's setup and tour, Plasma's welcome) are left out.
 - **Features that still differ**, which no setting evens out without
   taking a desktop's own design away: sway draws no animations, shadows,
   rounded corners or blur, where Hyprland's example config has all of them
   and GNOME, Plasma and Domicile animate windows opening and closing (inside
-  the launch clocks) and draw shadows. Domicile, GNOME and Plasma run a
-  notification server and sway and Hyprland don't, so a notification an
-  app sends is drawn only on those three. Domicile, GNOME and Plasma index
+  the launch clocks) and draw shadows. Every desktop but Domicile runs
+  Xwayland (Hyprland even at rest, a few tens of MiB), which Domicile has
+  none of by design: that leans toward Domicile. Domicile, GNOME and Plasma index
   the home directory and sway and Hyprland don't. Domicile's bar has a tray
   and quick settings and checks for hardware every 10 seconds (audio,
   Bluetooth, backlight, battery), where swaybar and the run's waybar show
   only workspaces and the clock: that leans against Domicile.
 - **Wallpapers**: Domicile's still wallpaper is a photo from Wikimedia
-  Commons, picked and downloaded at login on each run, and Hyprland's
+  Commons (one per theme, both downloaded), picked and downloaded at login
+  on each run, and Hyprland's
   default is one of three, at random; the others' are fixed.
 
 - **Domicile's engine is already running** when an app starts, so its launch
@@ -635,7 +639,8 @@ still differs, and which way it leans:
   the apps' Node side (Electron's Node services elsewhere, Domicile's
   Electron hosts and their utility processes), each browser's network and
   storage services, the desktop's drawers, its
-  other parts (sway's bar, Plasma's shell; GNOME's is its compositor,
+  other parts (sway's bar and background, Hyprland's waybar, sway's and
+  Hyprland's mako, Plasma's shell; GNOME's is its compositor,
   Domicile's the shell page above) and its compositor all have the same
   PIDs as before it; and on a GPU run that
   each app's browser draws with what it did before. Anything else fails the

@@ -1391,7 +1391,7 @@ BINARIES = (
     " ps -u alice -o args=; } 2>/dev/null"
     " | grep -oE '/nix/store/[a-z0-9]{32}-[^/ ]+' | sed 's,^/nix/store/[a-z0-9]*-,,'"
     " | grep -E '^(domicile|manganese|chromium|slack|vscodium|electron|sway|hyprland|gnome-shell|mutter"
-    "|kwin|plasma-workspace|xwayland|bun-)' | sort -u || true"
+    "|kwin|plasma-workspace|xwayland|waybar|swaybg|mako|bun-)' | sort -u || true"
 )
 
 
@@ -1535,7 +1535,8 @@ def survivors():
     """The processes that must live through the window, by role: each
     DevTools port's browser (Chromium's, Slack's, VSCodium's main process;
     Domicile's engine), every GPU process, the apps' Node side, the
-    desktop's drawers, its other parts (sway's bar, Plasma's shell) and
+    desktop's drawers, its other parts (sway's bar and background,
+    Hyprland's waybar, sway's and Hyprland's mako, Plasma's shell) and
     its compositor. A crash in the window would
     otherwise leave less work measured."""
     roles: dict[str, list[str]] = {}

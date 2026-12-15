@@ -683,7 +683,7 @@ let
 
   # The config NixOS gives sway (/etc/sway/config), its bar's clock to the
   # minute: a line printed only when the minute changes (swaybar redraws on
-  # each line), from one read of the clock.
+  # each line), from one read of the clock; and mako started.
   swayConfig = default: let
     seconds = "    status_command while date +'%Y-%m-%d %X'; do sleep 1; done";
     minutes = pkgs.writeText "sway-bar-clock" "    status_command while t=$(date +'%-S %Y-%m-%d %H:%M'); do echo \"\${t#* }\"; sleep $((60 - \${t%% *})); done\n";
@@ -697,6 +697,9 @@ let
         printf '%s\n' "$line"
       fi
     done <${default} >$out
+    # A notification server, as GNOME, Plasma and Domicile have their own
+    # (and the run gives Hyprland mako too).
+    echo "exec ${pkgs.mako}/bin/mako" >>$out
   '';
 
   # Hyprland's bar (see `hyprland` below).
@@ -704,6 +707,7 @@ let
 
     hl.on("hyprland.start", function ()
       hl.exec_cmd("${pkgs.waybar}/bin/waybar")
+      hl.exec_cmd("${pkgs.mako}/bin/mako")
     end)
   '';
   waybarConfig = pkgs.writeText "waybar.jsonc" (builtins.toJSON {
@@ -797,6 +801,10 @@ let
         {
           imports = [ self.nixosModules.domicile ];
           programs.domicile.enable = true;
+          # What NixOS gives every other desktop here (their modules turn it
+          # on): PipeWire with its Pulse and ALSA servers, speech-dispatcher,
+          # default fonts, XDG menus, icons and autostart.
+          services.graphical-desktop.enable = true;
           xdg.portal.enable = true;
           users.users.alice.extraGroups = [ "domicile" ];
         }
@@ -817,7 +825,7 @@ let
               # blocking is off wherever ad blocking is `off`.
               # The same features as the other desktops, not each one's
               # defaults: a clock to the minute (GNOME's and Plasma's, and
-              # sway's bar here), one still wallpaper (none of the others
+              # sway's and Hyprland's bars here), one still wallpaper (none of the others
               # changes theirs), and no night light (GNOME and Plasma ship it
               # off; on its schedule it would tint some runs and not others,
               # by the hour each falls in).
@@ -868,7 +876,8 @@ let
       # The desktop's own parts besides the compositor, which must live
       # through the window as the compositor must.
       # swaybg draws the default config's wallpaper.
-      parts = [ "swaybar( |$)" "swaybg( |$)" ];
+      # mako is the notification server the run gives it: see swayConfig.
+      parts = [ "swaybar( |$)" "swaybg( |$)" "mako( |$)" ];
       apps = ownApps;
       screenshot = [ "grim" ];
       tools = [ pkgs.grim ];
@@ -887,8 +896,8 @@ let
 
     hyprland = {
       compositor = "(^|/)Hyprland( |$)";
-      # The bar the run gives it: see below.
-      parts = [ "waybar( |$)" ];
+      # The bar and notification server the run gives it: see below.
+      parts = [ "waybar( |$)" "mako( |$)" ];
       apps = ownApps;
       screenshot = [ "grim" ];
       tools = [ pkgs.grim hyprlandArrange ];
@@ -903,12 +912,13 @@ let
         # draws a red warning for its first 15 seconds and runs without the
         # watchdog that restarts it after a crash (in safe mode, a restart
         # the run fails on: see STALLS in vm/benchmark.py).
-        # Hyprland has no bar of its own, where every other desktop here has
-        # a bar or panel with a clock: the example config's autostart
-        # suggests waybar, so the run starts it with its workspaces and a
-        # clock to the minute, as swaybar shows (waybar's own example config
-        # also polls CPU, memory and more every few seconds), in waybar's
-        # own style.
+        # Hyprland has no bar or notification server of its own, where every
+        # other desktop here has a bar or panel with a clock, and (with
+        # sway's, from the run) a notification server: the example config's
+        # autostart suggests both, so the run starts waybar with its
+        # workspaces and a clock to the minute, as swaybar shows (waybar's
+        # own example config also polls CPU, memory and more every few
+        # seconds), in waybar's own style, and mako.
         (ttyLogin ''
           mkdir -p ~/.config/hypr ~/.config/waybar
           cp ${pkgs.hyprland}/share/hypr/hyprland.lua ~/.config/hypr/hyprland.lua
@@ -972,9 +982,13 @@ let
         environment.plasma6.excludePackages = [ pkgs.kdePackages.plasma-welcome ];
         # No updater, as no other desktop here has one: NixOS turns on fwupd
         # for Plasma, and with it Discover's notifier, which would fetch
-        # firmware and app metadata on each fresh boot. A VM has no
-        # firmware to update.
+        # firmware metadata on each fresh boot. A VM has no firmware to
+        # update.
         services.fwupd.enable = false;
+        # No mail and groupware suite, as no other desktop here runs one:
+        # NixOS turns on KDE PIM (Akonadi, its MariaDB and mail agents) for
+        # Plasma.
+        programs.kde-pim.enable = false;
         # Never dim, blank or lock the idle screen mid-run: the other
         # desktops here don't, and a lock screen would be what we measure.
         environment.etc."xdg/kscreenlockerrc".text = lib.generators.toINI { } {
