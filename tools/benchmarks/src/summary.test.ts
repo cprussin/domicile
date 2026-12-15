@@ -29,6 +29,7 @@ const run = (desktop: string, workload: string, usedKib: number) => ({
   gpuFeatures: {},
   harness: { cpuPercent: 0, pssMib: 0 },
   hostWarnings: [],
+  kernelRelease: "7.3.7",
   measures: {},
   outputs: [] as string[],
   raw: { framesInASecond: {} },
@@ -955,6 +956,27 @@ describe("Electron host warnings", () => {
     );
     expect(reasons).not.toContain("run 2, the window");
     expect(reasons).not.toContain("video engines");
+  });
+
+  test("calls an old or mixed guest kernel unpublishable", () => {
+    const on = (kernelRelease: string | undefined, desktop = "sway") => ({
+      ...run(desktop, "rest", 4096),
+      kernelRelease,
+    });
+    const reasons = (runs: ReturnType<typeof on>[]) =>
+      unpublishable(summarize(runs)).join("\n");
+    expect(reasons([on("7.3.7"), on("7.3.7", "domicile")])).not.toContain(
+      "kernel",
+    );
+    expect(reasons([on("6.18.66"), on("6.18.66", "domicile")])).toContain(
+      "The guests ran a kernel (6.18.66)",
+    );
+    expect(reasons([on("7.3.7"), on("6.19.1", "domicile")])).toContain(
+      "The guests ran different kernels (6.19.1, 7.3.7)",
+    );
+    expect(reasons([on(undefined), on("7.3.7", "domicile")])).toContain(
+      "unrecorded",
+    );
   });
 
   test("calls another desktop's animation callbacks faster than the refresh unpublishable", () => {

@@ -635,7 +635,8 @@ def sign_in_slack():
     checked = float(machine.succeed("date +%s.%N"))
     if checked > deadline:
         raise RuntimeError(f"the hand-off's checks passed {checked - deadline:.1f} s after the next app was due")
-    RAW["slackSignIn"] = {"handedOff": handed, "loadEnded": loaded_at, "checked": checked}
+    record: dict[str, object] = {"handedOff": handed, "loadEnded": loaded_at, "checked": checked}
+    RAW["slackSignIn"] = record
     machine.sleep(dt.timedelta(seconds=deadline - checked))
     # The time above holds only if the client is still the page it was read
     # on: one that reloaded since would still be loading as the browser is
@@ -647,6 +648,14 @@ def sign_in_slack():
     again = hand_off_left(before)
     if again:
         raise RuntimeError(masked(f"What the hand-off left came back by the deadline: {again}"))
+    # Every other process in a control group made since the hand-off began,
+    # which the checks above leave alone (a service the bus started for it,
+    # say): recorded, so what one desktop kept running shows.
+    record["newGroups"] = [
+        f"{pid} {cgroup} {masked(args)[:160]}"
+        for pid, (cgroup, args, _) in alice_processes().items()
+        if cgroup not in before
+    ]
 
 
 def alice_processes():
@@ -2075,6 +2084,9 @@ try:
             "engineBuild": DESKTOP["engineBuild"],
             "extensions": EXTENSIONS,
             "extensionFailures": EXTENSION_FAILURES,
+            # The guest's kernel: from 6.19 its virtio-gpu paces flips to
+            # each output's refresh (see desktops.nix).
+            "kernelRelease": machine.succeed("uname -r").strip(),
             # The guest's clock source: each clock read's cost depends on it.
             "clocksource": machine.succeed(
                 "cat /sys/devices/system/clocksource/clocksource0/current_clocksource"

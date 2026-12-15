@@ -186,8 +186,9 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   the rate of its animation frame callbacks and its late ones (1.5 or more
   of the output's refresh periods after the last, per 10 s: a page held to
   every other refresh is late on every frame) come from its
-  `requestAnimationFrame` times. QEMU's virtio card has no display, so the
-  guest's kernel (newer than 6.19, the same on every desktop) times its
+  `requestAnimationFrame` times. QEMU's virtio card has no vblank interrupt
+  of its own, so the guest's kernel (6.19 or newer, the same on every
+  desktop, recorded with each run and checked by the summary) times its
   vblank events itself at each output's refresh rate, and every compositor
   is paced by the same timer; older kernels sent each flip's event at
   once, so a compositor that waits for flips answered frame callbacks as
@@ -837,7 +838,14 @@ still differs, and which way it leans:
   the engine, which runs in the session's scope before the host and goes
   on after it: anything it left there isn't checked, where elsewhere the
   second Slack's own helper processes are. Anything left there would be
-  measured against Domicile. When the 30 seconds are up,
+  measured against Domicile. Any other process in a control group made
+  since the hand-off began (a service the bus started for it, say) is
+  recorded with the sign-in, not checked: it would run on into the
+  browser's launch and the window, against whichever desktop it appeared
+  on. The others' hand-off is Slack's own command, `--remote-debugging-port`
+  included, so their second Slack may try for the port the first holds
+  before it exits: a little untimed work Domicile's second host doesn't do
+  (against the others). When the 30 seconds are up,
   those checks must still pass and the client must still be the page whose
   load was read; those reads, like the rest of what comes before the
   browser's command, lag its start past the 30 seconds by about the same on

@@ -118,6 +118,8 @@ const runSchema = z.object({
   hostTicksPerSecond: z.number().positive().optional(),
   /** What Domicile's Electron host warned an app reached for, or failed at. */
   hostWarnings: z.array(z.string()).optional(),
+  /** The guest kernel's release (`uname -r`). */
+  kernelRelease: z.string().optional(),
   /** Measures taken once per run, by name: see `MEASURES`. */
   measures: z.record(z.string(), z.number()),
   /** The rest of crux over the window and each timed step; null off crux. */
@@ -407,6 +409,8 @@ export type Row = {
   workflowRuns: number[];
   /** The clock sources its runs had. */
   clocksources: string[];
+  /** The guest kernels its runs ran, "unrecorded" for a run without. */
+  kernels: string[];
   /** Each app's browser, in its first run. */
   browsers: Record<string, string>;
   /** Each app's most running animations in any run. */
@@ -848,6 +852,9 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
         browsers: first.browsers ?? {},
         clocksources: [
           ...new Set(group.flatMap((run) => run.clocksource ?? [])),
+        ].toSorted(),
+        kernels: [
+          ...new Set(group.map((run) => run.kernelRelease ?? "unrecorded")),
         ].toSorted(),
         ...(group.every((run) => run.harness !== undefined)
           ? {
@@ -2109,6 +2116,7 @@ const unpublishable = (
   const workflowRuns = new Set(rows.flatMap((row) => row.workflowRuns));
   const cpus = new Set(rows.flatMap((row) => row.cpus));
   const clocksources = new Set(rows.flatMap((row) => row.clocksources));
+  const kernels = new Set(rows.flatMap((row) => row.kernels));
   const varied = rows.filter((row) => row.setupVaries.length > 0);
   const stolen = rows.filter((row) => row.stealWorst > STEAL_LIMIT);
   const stalled = rows.filter((row) => row.stalls.length > 0);
@@ -2219,6 +2227,11 @@ const unpublishable = (
     ...(cpus.size > 1
       ? [
           `The runs ran on ${String(cpus.size)} different CPUs (${[...cpus].join(", ")}).`,
+        ]
+      : []),
+    ...(kernels.size > 1 || [...kernels].some((kernel) => !pacesFlips(kernel))
+      ? [
+          `The guests ran ${kernels.size > 1 ? "different kernels" : "a kernel"} (${[...kernels].toSorted().join(", ")}): only one kernel, 6.19 or newer, paces every desktop's virtio-gpu flips to the output's refresh alike.`,
         ]
       : []),
     ...(clocksources.size > 1
@@ -2398,6 +2411,17 @@ const unpublishable = (
         ]
       : []),
   ];
+};
+
+/** Whether a kernel release (`uname -r`) is 6.19 or newer, whose
+ * virtio-gpu times its flips' vblank events to the output's refresh. */
+const pacesFlips = (release: string): boolean => {
+  const match = /^(\d+)\.(\d+)/.exec(release);
+  if (match === null) {
+    return false;
+  }
+  const [major, minor] = [Number(match[1]), Number(match[2])];
+  return major > 6 || (major === 6 && minor >= 19);
 };
 
 /** The reasons not to publish, in bold, and the multiple-comparisons caveat. */
