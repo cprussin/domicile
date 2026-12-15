@@ -1980,12 +1980,12 @@ const usualCpu = (night: Baseline, stretch: string): number | undefined =>
  * (a launch of a few seconds) than for the window, where it is
  * OTHER_CPU_SECONDS and USER_CPU_SECONDS. */
 const STEP_FIXED = 0.4;
+const fixedShare = (stretch: string): number =>
+  stretch === "the window" || stretch === WHOLE_RUN ? 1 : STEP_FIXED;
 const otherFixed = (stretch: string): number =>
-  OTHER_CPU_SECONDS *
-  (stretch === "the window" || stretch === WHOLE_RUN ? 1 : STEP_FIXED);
+  OTHER_CPU_SECONDS * fixedShare(stretch);
 const userFixed = (stretch: string): number =>
-  USER_CPU_SECONDS *
-  (stretch === "the window" || stretch === WHOLE_RUN ? 1 : STEP_FIXED);
+  USER_CPU_SECONDS * fixedShare(stretch);
 
 /** A run's window and timed steps' readings of the rest of crux. */
 const stretches = (run: Run): z.infer<typeof loadSchema>[] =>
@@ -2026,12 +2026,12 @@ const otherLoad = (run: Run, night: Baseline): string[] =>
               `run ${String(run.run)}, ${stretch}: crux's cameras were running (a night stops them)`,
             ]
           : []),
-        ...((load.nfsdCalls ?? 0) > NFSD_CALLS
+        ...((load.nfsdCalls ?? 0) > NFSD_CALLS * fixedShare(stretch)
           ? [
               `run ${String(run.run)}, ${stretch}: crux's NFS server answered ${String(load.nfsdCalls)} calls`,
             ]
           : []),
-        ...((load.nfsdBytes ?? 0) > NFSD_BYTES
+        ...((load.nfsdBytes ?? 0) > NFSD_BYTES * fixedShare(stretch)
           ? [
               `run ${String(run.run)}, ${stretch}: crux's NFS server served ${(
                 (load.nfsdBytes ?? 0) / 2 ** 20

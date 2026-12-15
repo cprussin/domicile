@@ -683,21 +683,23 @@ still differs, and which way it leans:
   publishable: the summary is given how the measuring job ended
   (`jobResult`) and refuses anything but success, even a night canceled
   or timed out after its last result was uploaded. So what a claim may cite is fixed. A claim is one cell's
-  difference: a measure, a workload and a desktop against Domicile. Its
-  start isn't the claimant's to pick: every claim starts at the first
-  crux night from main after the benchmark itself last changed (a commit
-  to `tools/benchmarks/` or `.github/workflows/benchmarks.yml`, which
-  restarts every claim at once, visibly in the history). It holds only
-  while every crux night from main since that start shows it (≠, the
-  same way); the claim reports every one of those nights, whatever they
-  showed and however they ended (the releases and the
-  `crux-night-<n>.txt` entries list them all). A night that isn't
-  publishable, for any reason (another job on crux, a session's burst, a
-  cancel), counts as one where it didn't hold. Once a night doesn't show
-  it, the claim is withdrawn until the benchmark next changes. So
-  neither waiting for a night that happens to show a difference, nor
-  spoiling a night that doesn't, gains anything: the nights a claim
-  stands on are all the nights since a start fixed for every cell alike. Results are kept as artifacts for 90 days.
+  difference: a measure, a workload and a desktop against Domicile. It
+  starts at the first crux night from main it cites and holds only while
+  every crux night from main since then shows it (≠, the same way); the
+  claim reports every one of those nights, whatever they showed and
+  however they ended (the releases and the `crux-night-<n>.txt` entries
+  list them all). A night that isn't publishable, for any reason (another
+  job on crux, a session's burst, a cancel), counts as one where it didn't
+  hold. Once a night doesn't show it, the claim is withdrawn; it may be
+  made again only as a new claim, from a later night on. Citing a night
+  for one claim moves no other claim's start. So once a claim starts, it
+  can't leave out a night that didn't show it. What this rule doesn't
+  stop: nights are dispatched by hand, so a claim's start (and when to
+  stop dispatching) is the claimant's choice, and a claim may stand on a
+  single night; and crux's owner can spoil a night (it then counts
+  against every claim). A claim's nights may also span changes to the
+  benchmark, the desktops' packages (`flake.lock`) or crux's own
+  configuration, which are checked within a night but not across nights. Results are kept as artifacts for 90 days.
   Each night's artifacts (every run's JSON, screenshots, text screen
   dumps, traces and page dumps, and `summary.json`) go on a GitHub
   pre-release named `benchmarks-<run number>-1`, one per night (crux
@@ -802,9 +804,9 @@ still differs, and which way it leans:
   choice. Nor is which place each desktop misses, so over 5 rounds their
   average places within a round differ, the same way every night: sway
   2.0, Domicile 2.2, Hyprland 2.4, console 2.6, GNOME 2.8 and Plasma 3.0
-  (counting from 0), so Plasma's turn comes about one turn later in the
-  night than sway's on average, and Domicile's 0.8 of a turn earlier than
-  Plasma's: in minutes, (4T + C) / 5 and (3T + C) / 5 for a desktop's
+  (counting from 0), so Plasma's turn comes about one place later in the
+  night than sway's on average, and Domicile's 0.8 of a place earlier
+  than Plasma's: in minutes, (4T + C) / 5 and (3T + C) / 5 for a desktop's
   turn T and the console's C (about 29 and 22 minutes for turns of 33
   minutes and a console turn of 11). A turn is one
   desktop's workloads, run in the same order for every desktop (rest,
@@ -1049,12 +1051,13 @@ ends early, above) and crux's timed jobs wait; what crux's own services
 write to the pool meanwhile isn't measured or checked, beyond what
 `room.txt` shows.
 
-Each run's `otherLoad.ownUnit` names the runner unit that measured it, a
+Each stretch's `ownUnit` (`otherLoad.window.ownUnit`, and the same in
+each step and the whole run) names the runner unit that measured it, a
 sandboxed one (`github-runner-domicile-pr*`; a GPU run on any other
 fails); runs that lack it are from
 before nights moved there, and ran on crux's owner's runners. The summary
-lists each row's (`ownUnits`), and refuses a night measured by more than
-one.
+lists each row's in `summary.json` (`ownUnits`), and refuses a night
+measured by more than one.
 
 crux isn't only a CI machine. It also runs its owner's services, the
 busiest a camera recorder (Frigate: eight cameras decoded on the same
@@ -1091,8 +1094,11 @@ against the night would hold one desktop's own work against it. crux's
 NFS server, which also works in kernel threads but serves only other
 machines, is gated: a stretch in which it served over 8 MiB (read and
 written, `/proc/net/rpc/nfsd`'s `io`, as `nfsdBytes`) or answered over
-1,000 calls (its `rpc`, as `nfsdCalls`: metadata work moves few bytes)
-isn't published. The
+1,000 calls (its `rpc`, as `nfsdCalls`: metadata work moves few bytes),
+each 40% of that over a timed step, isn't published. crux's WireGuard
+hub (its peers' traffic, encrypted and forwarded in the kernel) also
+works in no service for other machines, and isn't gated: it is only in
+the tabled rest of crux. The
 summary tables, under The rest of crux, each desktop's median and
 lowest-to-highest CPU outside its runner over the window (kernel threads,
 including those that write the VM's disk, the GPU sampler, those
