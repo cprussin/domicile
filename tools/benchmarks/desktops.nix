@@ -809,8 +809,8 @@ let
           programs.domicile.enable = true;
           # What NixOS gives every other desktop here (their modules turn it
           # on): PipeWire with its Pulse and ALSA servers, speech-dispatcher's
-          # socket, the graphics drivers in /run/opengl-driver and the X11
-          # keyboard config.
+          # socket, the graphics drivers in /run/opengl-driver, xdg-utils,
+          # NixOS's icons and the X11 keyboard config.
           services.graphical-desktop.enable = true;
           xdg.portal.enable = true;
           users.users.alice.extraGroups = [ "domicile" ];

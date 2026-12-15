@@ -277,20 +277,26 @@ still differs, and which way it leans:
   draw shadows. Turning those off on four desktops to match sway would
   take away how each looks; they lean toward sway, in launch times (the
   opening animations run inside the launch clocks) and in each frame's
-  compositing (Hyprland's blur and shadows most). Hyprland, GNOME and Plasma start
+  compositing (Hyprland's shadows and rounded corners; its blur draws only
+  under translucent surfaces, of which there are none here). Hyprland, GNOME and Plasma start
   Xwayland at login, and sway once an app connects (in every app workload
   here), a few tens of MiB each; Domicile has none by design: that leans
   toward Domicile. GNOME keeps its Evolution Data Server (three processes
   from login, for calendars and contacts), which its clock's calendar reads
   events from and NixOS's GNOME module turns on unconditionally, where
   Plasma's KDE PIM is optional and off here: that leans against GNOME.
-  Domicile's, GNOME's and Plasma's sound controls keep PipeWire running
-  from login, where on sway and Hyprland, whose bars have none, it starts
-  only with an app that plays or records: that leans against those three
-  in `rest`. Domicile's bar has a tray
-  and quick settings and checks for hardware every 10 seconds (audio,
-  Bluetooth, backlight, battery), where swaybar and the run's waybar show
-  only workspaces and the clock: that leans against Domicile.
+  GNOME runs IBus, its input-method framework, from login (about 40 MiB
+  over five processes), which the others have no counterpart of: that
+  leans against GNOME. Domicile, GNOME and Plasma keep PipeWire and the
+  desktop portal running from login (their sound controls, and their
+  sessions), where on sway and Hyprland, whose bars have no sound control,
+  both start once the apps connect to them at startup (in every app
+  workload here): that leans against those three in `rest`. Domicile's
+  bar has a tray and quick settings and checks for hardware every 10
+  seconds (audio, Bluetooth, backlight, battery), where swaybar and the
+  run's waybar show only workspaces and the clock: that leans against
+  Domicile beside sway and Hyprland (GNOME's and Plasma's panels have
+  both).
 - **Wallpapers**: Domicile's still wallpaper is a photo from Wikimedia
   Commons (one per theme, both downloaded), picked and downloaded at login
   on each run, and Hyprland's
@@ -369,8 +375,9 @@ still differs, and which way it leans:
   --electron slack.desktop` runs, so Slack gets it everywhere), and nixpkgs' wrappers add
   their Wayland flags, among them the Wayland input method
   (`--enable-wayland-ime`, and text-input v3 for VSCodium), and GNOME's
-  module turns IBus on; no text field has the keyboard in the window, so
-  that should cost little, and it is the other desktops' to pay. On Domicile, the engine has its own flags
+  module turns IBus on (see "Features that still differ" for its own
+  cost); no text field has the keyboard in the window, so the apps' input
+  method flags should cost little, and that is the other desktops' to pay. On Domicile, the engine has its own flags
   (`platform/core/launch/src/spawn.rs`), with a DevTools port added, and
   Slack and VSCodium run in it with none of their own. That includes the
   switches an app adds to its own Chromium from its main process
@@ -449,8 +456,12 @@ still differs, and which way it leans:
   each desktop's NixOS module brings its own fonts on top of NixOS's
   (GNOME's and Plasma's bring more), so a page that names a font only one
   VM has (GitHub's stack names Noto Sans, which only Plasma's has) or
-  needs a character its own fonts lack draws another font there. The pages are
-  the same; what a fallback costs isn't measured.
+  needs a character its own fonts lack draws another font there. A page or
+  app that asks for `system-ui` (VSCodium's workbench does) gets each
+  desktop's own UI font (GNOME's Adwaita Sans, Plasma's Noto Sans, DejaVu
+  Sans on sway and Hyprland, the engine's own on Domicile), kept as part of
+  each desktop's look. The pages are the same; what another font costs
+  isn't measured.
 - **App environment**: on the other desktops every app starts with the
   compositor's own starting environment (KWin's itself, not its
   wrapper's), whole, which lacks what some compositors add for their
@@ -585,8 +596,9 @@ still differs, and which way it leans:
   other desktops (one an app's command that hands off and exits doesn't
   keep), none on Domicile, where every command hands off and exits. A few
   MiB each in the whole-VM memory, counted against the other desktops.
-- **Domicile's NixOS module** starts avahi (for Miracast; GNOME's runs it
-  too, with bluetoothd), rtkit, UPower and
+- **Domicile's NixOS module** starts avahi (for Miracast; GNOME's module
+  turns it on too, and Bluetooth, whose daemon doesn't start in a VM with
+  no adapter), rtkit, UPower and
   the accessibility bus, as a Domicile install does; GNOME and Plasma bring
   their own (GNOME's NetworkManager and Evolution Data Server and others),
   each as its NixOS module does. Those count as each desktop's cost.
@@ -746,7 +758,7 @@ still differs, and which way it leans:
   starts at the first crux night from main it cites and holds only while
   every crux night from main since then shows it (≠, the same way), and
   only while every one of those nights ran the same benchmark (the same
-  `tools/benchmarks` tree, workflow and `flake.lock`, so the same versions
+  `tools/benchmarks` tree, workflow, `flake.nix` and `flake.lock`, so the same versions
   of every desktop, and the editor's project,
   `shells/manganese/window-management`): any change to the benchmark ends
   every claim, as a change to what was measured; the

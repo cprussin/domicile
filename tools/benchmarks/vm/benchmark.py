@@ -1496,7 +1496,7 @@ def command_lines():
     if lines:
         found["Electron hosts"] = [kept(line) for line in lines]
     if DESKTOP["engineBuild"] is None:
-        # Each app on Wayland, never Xwayland (sway and Hyprland run it):
+        # Each app on Wayland, never Xwayland (every other desktop runs it):
         # the platform each of its processes was started on, at least one
         # of them saying, every one saying Wayland.
         table = [line.split(None, 2) for line in machine.succeed("ps -u alice -o pid=,ppid=,args=").splitlines()]
