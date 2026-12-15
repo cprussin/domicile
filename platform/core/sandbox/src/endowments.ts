@@ -1228,13 +1228,13 @@ export class Endowments {
         return this.#host.reads(value, 1);
       } else if (name === "file") {
         return rewritten(value, ([path, options, ...rest]) => [
-          this.#fileTarget(path, options),
+          this.#fileTarget(path, options, "Bun.file"),
           isObjectLike(options) ? { ...options } : options,
           ...rest,
         ]);
       } else if (name === "write") {
         return rewritten(value, ([destination, ...rest]) => [
-          this.#fileTarget(destination, undefined),
+          this.#fileTarget(destination, undefined, "Bun.write"),
           ...rest,
         ]);
       } else if (name === "openInEditor") {
@@ -2036,9 +2036,14 @@ export class Endowments {
 
   /**
    * What `Bun.file` or `Bun.write` reaches: an S3 object (an `s3://` path, or
-   * S3 options) is the network, at any address. A URL is copied.
+   * S3 options) is the network, at any address; a local file by name is
+   * `native`; a descriptor a pin holds is refused. A URL is copied.
    */
-  #fileTarget(path: unknown, options: unknown): unknown {
+  #fileTarget(
+    path: unknown,
+    options: unknown,
+    name: "Bun.file" | "Bun.write",
+  ): unknown {
     // Copied, so the path checked is the one used.
     let target = path;
     if (path instanceof String) {
@@ -2070,6 +2075,22 @@ export class Endowments {
       this.#check({ kind: "endpoint", name: COMPUTED });
       // Its endpoint and credentials, unless given, are the environment's.
       this.#check({ kind: "env", name: COMPUTED });
+    }
+    if (
+      !/^s3:/iu.test(asUrlParserReads(text)) &&
+      (typeof target === "string" ||
+        target instanceof URL ||
+        target instanceof Uint8Array)
+    ) {
+      // A local file by name, S3 options or not (Bun reads it locally). A
+      // Bun file reads its name only when read, so
+      // no check made now holds then (a link swapped in reaches
+      // `/proc/self/environ`), and pinning its file instead would hold it
+      // open for good: a Response keeps it with no reference anyone can
+      // see go. So it's `native`; `fs` checks its process files instead.
+      this.#check({ kind: "native", name });
+    } else if (typeof target === "number" && isPinned(target)) {
+      throw badDescriptor();
     }
     return target;
   }

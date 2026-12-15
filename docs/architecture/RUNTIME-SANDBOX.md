@@ -224,6 +224,11 @@ of what a policy names is checked against its grants:
         `tty`'s streams, which close their number whatever holds it by
         then, are `native`, as are `cp` (it follows links in the tree it
         writes) and any member not reviewed. A Buffer path must be UTF-8.
+    - `Bun.file` and `Bun.write` of a local file by name (not S3, not a
+      descriptor): a Bun file opens its name only when read or written, so
+      no check made first holds then, and a `Response` keeps it with
+      nothing to say when the file could be let go. A descriptor a pin
+      holds is refused.
   - `exposesHost`: `process.mainModule`.
   - `patchesShared`: a write to a shared host object (see the membrane).
 
@@ -286,10 +291,8 @@ SES can't run some code, so the build refuses it:
 Not covered here:
 
 - Files. Policies don't name them, so `fs` reaches any file the process
-  can but those under `/proc` (see `native`), and `Bun.file` and
-  `Bun.write` reach every file, `/proc/self/environ` (every variable) and
-  `/proc/self/mem` (native code) among them. A program a compartment starts
-  reads whatever it likes.
+  can but those under `/proc` (see `native`). A program a compartment
+  starts reads whatever it likes.
 - A harmless module's class can lead to a checked one (`tty.ReadStream`
   extends `net.Socket`).
 - An object a call made and one compartment hands another: the second can

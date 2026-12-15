@@ -228,6 +228,68 @@ describe("Endowments", () => {
     ]);
   });
 
+  it("checks Bun.file and Bun.write by name as native, and refuses a pin's descriptor", async () => {
+    const { allows, check, uses } = recorder();
+    const bun = new Endowments(
+      check,
+      allows,
+      hostWith({
+        Bun: {
+          file: (...args: unknown[]) => args,
+          write: (...args: unknown[]) => args,
+        },
+      }),
+    ).bun() as {
+      file: (...args: unknown[]) => unknown[];
+      write: (...args: unknown[]) => unknown[];
+    };
+    expect(bun.file(3)).toEqual([3, undefined]);
+    expect(bun.write(4, "x")).toEqual([4, "x"]);
+    bun.file("/proc/self/environ");
+    bun.file(new URL("file:///tmp/x"));
+    bun.write(new TextEncoder().encode("/tmp/x"), "x");
+    bun.file("s3://bucket/key");
+    bun.file("/tmp/x", { bucket: "b" });
+    expect(uses).toEqual([
+      { kind: "native", name: "Bun.file" },
+      { kind: "native", name: "Bun.file" },
+      { kind: "native", name: "Bun.write" },
+      { kind: "network", name: "Bun.file" },
+      { kind: "endpoint", name: "{}" },
+      { kind: "env", name: "{}" },
+      { kind: "network", name: "Bun.file" },
+      { kind: "endpoint", name: "{}" },
+      { kind: "env", name: "{}" },
+      { kind: "native", name: "Bun.file" },
+    ]);
+    const folder = await mkdtemp(join(tmpdir(), "bun-file-"));
+    await writeFile(join(folder, "file"), "x");
+    const refused: unknown[] = [];
+    const files = fileModules(
+      {
+        fs: {
+          readFileSync: (path: string) => {
+            const fd = Number(path.slice("/proc/self/fd/".length));
+            for (const call of [() => bun.file(fd), () => bun.write(fd, "")]) {
+              try {
+                call();
+              } catch (error) {
+                refused.push((error as { code?: unknown }).code);
+              }
+            }
+            return path;
+          },
+        },
+        promises: {},
+      },
+      check,
+    ) as unknown as { fs: { readFileSync: (path: string) => string } };
+
+    files.fs.readFileSync(join(folder, "file"));
+
+    expect(refused).toEqual(["EBADF", "EBADF"]);
+  });
+
   it("checks a Bun.$ command's program, pinned, and `{}` for any shell syntax", () => {
     const { allows, check, uses } = recorder();
     const ran: unknown[][] = [];
