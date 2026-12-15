@@ -859,11 +859,16 @@ surface (screenshots are taken in the guest), so the GPU runs' QEMU is
 patched to skip the copy (`qemu-no-headless-readback.patch`). virgl
 compiles each desktop's shaders through the host's NVIDIA driver, whose
 shader disk cache is off for the VM (`__GL_SHADER_DISK_CACHE=0`), so no
-run starts with shaders an earlier run or night compiled. crux's CPU
-governor and clock speed, and the NVIDIA card's clocks and power state
-(which scale its busy share), over each window aren't recorded: run-to-run
-noise the ranges hold, which the Williams order spreads over the
-desktops.
+run starts with shaders an earlier run or night compiled. crux's cores
+and the NVIDIA card pick their own clock speeds and power states as their
+load asks, as on any machine, and those aren't pinned or recorded over a
+window. That isn't noise the run order spreads: a lighter desktop can
+leave the card or a core at a lower clock, where the same work reads as a
+larger busy share, so CPU and GPU busy are time busy at the clocks each
+desktop's own load chose, and gaps between desktops read smaller than
+the same work at fixed clocks would. crux's CPU frequency policy (each
+core's scaling driver and governor) is recorded at each stretch's ends,
+and the summary refuses a night whose runs saw different ones.
 
 The card's share comes from `/run/gpu-usage-night/units.json`, which a service on
 crux writes (cprussin/dotfiles: `config/machines/crux/gpu-usage.nix`) only
@@ -952,10 +957,12 @@ never starts without the view of the epoch the night began with: once it
 closes, the run under way, if any, fails (a new epoch, or no file), and the
 night stops before its next run, recording what crux showed then (the
 view, Frigate's cgroup, the cameras-off flag, the heartbeat's age) in its
-results (`night-stopped.txt`). A view that closed and opened again between
-runs stops the night too. Its missing runs show as short or never
-finished in the summary, which never publishes such a night; like every
-night, it is still released.
+results (`night-stopped.txt`). A view that closed and opened again stops
+the night too: each run checks every reading it takes, from before its
+boot to its result, against the night's first epoch, and fails on another.
+The summary never publishes a night with `night-stopped.txt` (even one
+that stopped only after its last run), or whose runs' readings carry more
+than one epoch (`gpuEpoch`); like every night, it is still released.
 
 crux skips its timed jobs (backups, the scrub and trims, Nix's garbage
 collection, the tree sync, the sandbox's clean-up) while the heartbeat is
@@ -980,16 +987,18 @@ pausing it, so once every desktop is built, the night starts its runs only
 with enough left of the smaller of the user's and the dataset's room: a
 boot holds its closure's store image (uncompressed) and a disk of up to
 8G, and ZFS frees the last boot's in the background so two can briefly
-overlap, so it needs twice the largest closure plus 8G, plus 4G for the
-results. The room before the night and after each run goes in the
-results (`room.txt`), and a run whose guest logged a disk error fails.
+overlap, so it needs twice (the largest closure plus 8G), plus 4G for
+the results. The room before the night and after each run goes in the
+results (`room.txt`), and a run whose guest's kernel logged a disk error
+fails.
 Through the night nothing else on crux builds or writes much there: every
 other runner is held, and its timed jobs wait.
 
 Each run's `otherLoad.ownUnit` names the runner unit that measured it, a
 sandboxed one (`github-runner-domicile-pr*`); runs that lack it are from
-before nights moved there, and ran on crux's owner's runners. The summary doesn't carry it:
-a night's runs all come from one job.
+before nights moved there, and ran on crux's owner's runners. The summary
+lists each row's (`ownUnits`), and refuses a night measured by more than
+one.
 
 crux isn't only a CI machine. It also runs its owner's services, the
 busiest a camera recorder (Frigate: eight cameras decoded on the same
@@ -1011,7 +1020,10 @@ a night queued behind another waits two minutes past that before its own
 first beat, so crux's camera and timer checks see the first one end. One
 queued for over about 6 hours gets no beat and fails, released and not
 published: `hold crux` waits for the night's job to start from a
-GitHub-hosted job, which gives up then. Either way it falls within a day
+GitHub-hosted job, which gives up then. The night's job shares the two
+sandboxed runners with pull requests' jobs (and `hold crux-pr` takes one
+from dispatch), so a long queue of those can delay it that far too:
+dispatch a night when the pull request queue is quiet. Either way it falls within a day
 of the last night, so a daily timer skipped then may run in it, and it
 isn't published (above). Dispatch a night once the last has ended. The rest
 keep running through a night. Their steady load isn't gated: it is there for every

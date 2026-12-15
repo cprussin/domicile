@@ -1168,6 +1168,69 @@ describe("Electron host warnings", () => {
     expect(reasons).toContain("a re-run of the workflow");
   });
 
+  test("calls a night that stopped, or whose GPU readings or runner changed, unpublishable", () => {
+    const window = (
+      gpuEpoch: number,
+      ownUnit: string,
+      cpuPolicies = ["amd-pstate-epp/powersave"],
+    ) => ({
+      alwaysOnCpuSeconds: 5,
+      camerasRunning: false,
+      changed: [],
+      comeAndGoneCpuSeconds: 0,
+      cpuPolicies,
+      gpuEpoch,
+      gpuSamples: 300,
+      hostBusySeconds: 40,
+      otherServicesCpuSeconds: 0,
+      othersSmPercentSum: 600,
+      othersVideoPercentSum: 3000,
+      ownCpuSeconds: 10,
+      ownUnit,
+      seconds: 300,
+      services: [],
+      units: {},
+      userCpuSeconds: 0,
+      zfsBusy: [],
+    });
+    const night = (loads: ReturnType<typeof window>[]) =>
+      summarize(
+        loads.map((load, index) => ({
+          ...run("domicile", "rest", 4096),
+          otherLoad: { steps: {}, window: load },
+          run: index + 1,
+        })),
+      );
+    const alike = night([
+      window(1, "github-runner-domicile-pr.service"),
+      window(1, "github-runner-domicile-pr.service"),
+    ]);
+    expect(unpublishable(alike).join("\n")).not.toContain("epochs");
+    expect(unpublishable(alike).join("\n")).not.toContain("runners");
+    expect(
+      unpublishable(alike, undefined, undefined, ["the view was gone"]).join(
+        "\n",
+      ),
+    ).toContain("The night stopped before its end (the view was gone)");
+    const reasons = unpublishable(
+      night([
+        window(1, "github-runner-domicile-pr.service"),
+        window(2, "github-runner-domicile-pr-two.service"),
+      ]),
+    ).join("\n");
+    expect(reasons).toContain("in 2 epochs of crux's readings");
+    expect(reasons).toContain("measured by 2 runners");
+    const policies = unpublishable(
+      night([
+        window(1, "github-runner-domicile-pr.service"),
+        window(1, "github-runner-domicile-pr.service", [
+          "amd-pstate-epp/performance",
+        ]),
+      ]),
+    ).join("\n");
+    expect(policies).toContain("CPU frequency policy changed");
+  });
+
   test("calls desktops set up differently unpublishable", () => {
     const rows = summarize([
       {

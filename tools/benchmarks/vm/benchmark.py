@@ -650,6 +650,15 @@ def qemu_pid():
 # sandboxed runner, which may read the readings only while a night has
 # crux's cameras stopped.
 GPU_USAGE = "/run/gpu-usage-night/units.json"
+# The night view's epoch as the night began (the workflow's): every reading
+# must share it, so a view that closed and opened again at any point of the
+# night, between runs or within one, fails the run that sees it.
+GPU_EPOCH = os.environ.get("BENCH_GPU_EPOCH")
+
+
+def read_text(path):
+    with open(path) as file:
+        return file.read().strip()
 
 
 def own_unit():
@@ -675,6 +684,10 @@ def gpu_usage():
     # It writes about once a second; older means it stopped or hangs.
     if time.time() - usage["time"] > 30:
         raise RuntimeError(f"{GPU_USAGE} is {time.time() - usage['time']:.0f} s old: is crux's gpu-usage service running?")
+    if GPU_EPOCH is not None and usage["epoch"] != float(GPU_EPOCH):
+        raise RuntimeError(
+            f"{GPU_USAGE} started over during the night (epoch {usage['epoch']}, not {GPU_EPOCH}): gpu-usage restarted, or its view closed as the cameras ran"
+        )
     return usage, usage["units"].get(own_unit())
 
 
@@ -715,6 +728,15 @@ def host_load():
                 ("trim", r"% trimmed, started at|\(trimming\)"),
             )
             if re.search(pattern, status)
+        }
+    )
+    # crux's CPU frequency policy (its scaling driver and governor, for
+    # every CPU): it decides how fast a core runs for a given load, so the
+    # night's runs must share one.
+    policies = sorted(
+        {
+            f"{read_text(f'{policy}/scaling_driver')}/{read_text(f'{policy}/scaling_governor')}"
+            for policy in glob.glob("/sys/devices/system/cpu/cpufreq/policy*")
         }
     )
     # Every counter below in one tight pass, nothing slow between them: a
@@ -770,6 +792,7 @@ def host_load():
         "samples": usage["samples"],
         "hostBusySeconds": busy / os.sysconf("SC_CLK_TCK"),
         "ownUnit": own,
+        "cpuPolicies": policies,
         "ownCpuUsec": own_usec,
         # Everyone's sessions and user services: a person working on crux.
         "userCpuUsec": user_usec,
@@ -869,9 +892,11 @@ def host_load_since(start, end=None):
         # runners to a sandboxed one (2026-12), so a claim across nights
         # can tell them apart.
         "ownUnit": end["ownUnit"],
-        # The GPU readings' epoch (the night view's, on crux): a night's runs
-        # can be checked to share one.
+        # The GPU readings' epoch (the night view's, on crux): the summary
+        # refuses a night whose runs don't share one.
         "gpuEpoch": end["epoch"],
+        # crux's CPU frequency policies at either end.
+        "cpuPolicies": sorted(set(start["cpuPolicies"]) | set(end["cpuPolicies"])),
         "ownCpuSeconds": (end["ownCpuUsec"] - start["ownCpuUsec"]) / 1e6,
         "userCpuSeconds": (end["userCpuUsec"] - start["userCpuUsec"]) / 1e6,
         # Services that weren't there at both ends (a timer's job that ran
@@ -1850,6 +1875,11 @@ if DESKTOP["gpu"] and DESKTOP["engineBuild"] == "checked":
     # DCHECKs and no PGO: what a GPU run publishes would understate Domicile.
     raise RuntimeError("the engine is the checked build, not the official one: wait for engine-release")
 
+# A GPU run reads the night view before the boot and again before its
+# result: with every reading in between, the whole run, boot included, is
+# in the night's epoch.
+if DESKTOP["gpu"]:
+    gpu_usage()
 machine.start()
 try:
     the_desktop_is_up()
@@ -1998,12 +2028,16 @@ try:
             "workload": WORKLOAD,
         }
         # A disk that filled on the host reaches the guest as write errors
-        # rather than pausing it: a run whose guest saw one isn't a run.
+        # rather than pausing it: a run whose guest saw one isn't a run. Read
+        # from the guest's journal, which a desktop's busy kernel log can't
+        # roll an early error out of as it can the kernel's ring buffer.
         disk_errors = machine.succeed(
-            "dmesg | grep -E 'I/O error, dev vd|Buffer I/O error on dev vd|EXT4-fs error|BTRFS error|EROFS.*error' | head -5 || true"
+            "journalctl -k -b --no-pager -o cat | grep -iE 'I/O error, dev vd|Buffer I/O error on dev vd|EXT4-fs error|BTRFS error|erofs.*error' | head -5 || true"
         ).strip()
         if disk_errors:
             raise RuntimeError(f"the guest's disk failed writes during the run: {disk_errors}")
+        if DESKTOP["gpu"]:
+            gpu_usage()
         with open(RESULT, "w") as file:
             json.dump(result, file, indent=2)
         # The run in the job's log too, readable without the artifact; not

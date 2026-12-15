@@ -404,7 +404,7 @@ jobs:
           # saw). A boot holds its closure's store image (uncompressed) and
           # a disk of up to 8G; ZFS frees the last boot's in the background,
           # so two can briefly overlap; the night's results add a few GB. So
-          # the night needs twice the largest closure plus 8G, plus 4G, left
+          # the night needs twice (the largest closure plus 8G), plus 4G, left
           # of the smaller of the two, and fails before any run with less.
           # Through the night nothing else on crux builds or writes much
           # there (every other runner is held, its timed jobs wait), and the
@@ -449,13 +449,20 @@ jobs:
           # and opened again between runs (the cameras run and stopped, or
           # gpu-usage restarted) has another, and stops the night too.
           epoch=$(jq -r .epoch /run/gpu-usage-night/units.json 2>/dev/null) || epoch=
+          if ! [[ "$epoch" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "can't read crux's GPU night view's epoch" >&2
+            exit 1
+          fi
+          # Each run checks every reading it takes against it too, boot to
+          # result (benchmark.py).
+          export BENCH_GPU_EPOCH="$epoch"
           view() {
             local now
             now=$(jq -r .epoch /run/gpu-usage-night/units.json 2>/dev/null) || now=
             if [ -n "$now" ] && [ "$now" = "$epoch" ]; then
               return 0
             fi
-            local why="crux's GPU night view was ${now:+of another epoch}${now:-gone} $1"
+            local why="crux's GPU night view was ${now:+of another epoch ($now)}${now:-gone} $1"
             why+="; Frigate's cgroup $( [ -e /sys/fs/cgroup/system.slice/frigate.service ] && echo present || echo absent)"
             why+=", the cameras-off flag $( [ -e /run/benchmark-night/cameras-off ] && echo present || echo absent)"
             local beat

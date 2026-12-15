@@ -39,6 +39,11 @@ const loadSchema = z.object({
   changed: z.array(z.string()),
   /** Services that came and went in the stretch, together. */
   comeAndGoneCpuSeconds: z.number(),
+  /** crux's CPU frequency policies (scaling driver/governor) at its ends. */
+  cpuPolicies: z.array(z.string()).optional(),
+  /** The GPU readings' epoch at the stretch's end (on crux, the night
+   * view's): a night's runs all share one. */
+  gpuEpoch: z.number().optional(),
   gpuSamples: z.number(),
   hostBusySeconds: z.number(),
   /** Every other service but the always-on ones and the named units,
@@ -49,6 +54,8 @@ const loadSchema = z.object({
   /** The same on its video engines (encode, decode, JPEG). */
   othersVideoPercentSum: z.number().nullable().optional(),
   ownCpuSeconds: z.number(),
+  /** The runner unit that measured it. */
+  ownUnit: z.string().optional(),
   seconds: z.number(),
   /** Every other service with any use, by kind (its name kept private). */
   services: z.array(z.object({ cpuSeconds: z.number(), kind: z.string() })),
@@ -409,6 +416,12 @@ export type Row = {
   attempts: number[];
   /** The workflow runs its runs came from. */
   workflowRuns: number[];
+  /** The GPU readings' epochs its runs saw (crux's night view's). */
+  gpuEpochs: number[];
+  /** The runner units that measured its runs. */
+  ownUnits: string[];
+  /** crux's CPU frequency policies its runs saw, each stretch's joined. */
+  cpuPolicies: string[];
   /** The clock sources its runs had. */
   clocksources: string[];
   /** Each app's browser, in its first run. */
@@ -1104,6 +1117,31 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
             ),
           ]),
         ),
+        cpuPolicies: [
+          ...new Set(
+            group.flatMap((run) =>
+              stretches(run).flatMap((load) =>
+                load.cpuPolicies === undefined
+                  ? []
+                  : [load.cpuPolicies.join(" ")],
+              ),
+            ),
+          ),
+        ].toSorted(),
+        gpuEpochs: [
+          ...new Set(
+            group.flatMap((run) =>
+              stretches(run).flatMap((load) => load.gpuEpoch ?? []),
+            ),
+          ),
+        ].toSorted((a, b) => a - b),
+        ownUnits: [
+          ...new Set(
+            group.flatMap((run) =>
+              stretches(run).flatMap((load) => load.ownUnit ?? []),
+            ),
+          ),
+        ].toSorted(),
         stepHarness: Object.fromEntries(
           [
             ...new Set(
@@ -1915,6 +1953,12 @@ const userFixed = (stretch: string): number =>
  * runner, the Nix daemon, any other service but crux's always-on ones
  * (benchmark.py's ALWAYS_ON), or those that came and went, over OTHER_CPU
  * of a core; sessions over USER_CPU; a pool's scrub, resilver or trim. */
+/** A run's window and timed steps' readings of the rest of crux. */
+const stretches = (run: Run): z.infer<typeof loadSchema>[] =>
+  run.otherLoad
+    ? [run.otherLoad.window, ...Object.values(run.otherLoad.steps)]
+    : [];
+
 const otherLoad = (run: Run, night: Baseline): string[] =>
   run.otherLoad
     ? [
@@ -2078,6 +2122,7 @@ const unpublishable = (
   rows: readonly Row[],
   expected?: number,
   desktops?: readonly string[],
+  stopped: readonly string[] = [],
 ): string[] => {
   const runs = Math.min(
     ...rows.map((row) => row.runs),
@@ -2105,6 +2150,9 @@ const unpublishable = (
   const short =
     expected === undefined ? [] : rows.filter((row) => row.runs !== expected);
   const attempts = new Set(rows.flatMap((row) => row.attempts));
+  const gpuEpochs = new Set(rows.flatMap((row) => row.gpuEpochs));
+  const ownUnits = new Set(rows.flatMap((row) => row.ownUnits));
+  const cpuPolicies = new Set(rows.flatMap((row) => row.cpuPolicies));
   const missedKeys = rows.filter(
     // Unrecorded where the key test runs counts as missed: it can't be
     // shown it wasn't.
@@ -2339,6 +2387,25 @@ const unpublishable = (
           `Runs failed or are extra: ${short.map((row) => `${row.desktop} ${row.workload} has ${String(row.runs)} of ${String(expected)}`).join(", ")}. A failure can track the result, and an extra run isn't one asked for, so these aren't the whole comparison asked for.`,
         ]
       : []),
+    ...stopped.map(
+      (why) =>
+        `The night stopped before its end (${why}), so its runs aren't the whole comparison asked for.`,
+    ),
+    ...(gpuEpochs.size > 1
+      ? [
+          `The runs read the GPU in ${String(gpuEpochs.size)} epochs of crux's readings: they started over during the night (gpu-usage restarted, or the cameras ran), so the runs weren't measured alike.`,
+        ]
+      : []),
+    ...(cpuPolicies.size > 1
+      ? [
+          `crux's CPU frequency policy changed during the night (${[...cpuPolicies].map((policies) => policies || "none").join("; ")}): its cores ran the runs' loads at different speeds.`,
+        ]
+      : []),
+    ...(ownUnits.size > 1
+      ? [
+          `The runs were measured by ${String(ownUnits.size)} runners (${[...ownUnits].join(", ")}), not one.`,
+        ]
+      : []),
     ...(attempts.size > 1
       ? [
           `The runs came from ${String(attempts.size)} attempts of the workflow (${[...attempts].join(", ")}), not one night's comparison.`,
@@ -2427,8 +2494,9 @@ const chance = (
   rows: readonly Row[],
   expected?: number,
   desktops?: readonly string[],
+  stopped: readonly string[] = [],
 ): string[] => [
-  ...unpublishable(rows, expected, desktops).map(
+  ...unpublishable(rows, expected, desktops, stopped).map(
     (why) => `**Not results to publish: ${why}**`,
   ),
 ];
@@ -2517,6 +2585,7 @@ export const markdown = (
   rows: readonly Row[],
   expected?: number,
   desktops?: readonly string[],
+  stopped: readonly string[] = [],
 ): string => {
   const tabled = (
     title: string,
@@ -2636,7 +2705,7 @@ export const markdown = (
   ];
   return [
     "Each cell is the median run, then the lowest and highest run. ≠: the cell differs from Domicile's in the same workload by more than chance and noise: 5 runs or more each, ranges apart by more than a rounding step (the figures are rounded run by run), medians further apart than the wider range plus that step (in tables of the whole VM but memory growth, plus the two desktops' difference in the harness's own cost too) and by more than 1% of the larger. ≈: no difference called, whichever median is lower.",
-    ...chance(rows, expected, desktops),
+    ...chance(rows, expected, desktops, stopped),
     `${String(tally.differed)} of ${String(tally.made)} cells compared with Domicile's differ (≠). ${Math.min(...rows.map((row) => row.runs)) < ENOUGH_RUNS ? `With fewer than ${String(ENOUGH_RUNS)} runs, none can be called.` : `Alike desktops' ranges would miss each other in about ${(tally.made * chanceOfGap(Math.min(...rows.map((row) => row.runs)))).toFixed(1)} cells by chance alone at these run counts, before the noise rule: a single ≠ is weak evidence, a pattern across workloads strong.`}${tally.byDesignMade > 0 ? ` Not counted there: ${String(tally.byDesignDiffered)} of ${String(tally.byDesignMade)} launch, key lag, network and install size cells differ, measures that lean toward Domicile by design (its engine is already running; it reads the keyboard itself; other desktops' browsers fetch what its engine has built in; its apps share its engine), as their notes say.` : ""}${apartCounts(tally)}`,
     ...harnessCost(rows),
     ...restOfHost(rows),
