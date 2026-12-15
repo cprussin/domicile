@@ -295,7 +295,8 @@ const bunResolvedUrl = (specifier: string, parentURL: string) => {
  * `imports` sends elsewhere (a `data:` module VS Code makes for `vscode`)
  * naming that URL instead. Only `data:`, `file:` and `node:` URLs, which Bun
  * imports as written. A string or comment holding the same text as a real
- * import (`from "vscode"`) changes too, but stays valid.
+ * import (`from "vscode"`) changes too, but stays valid. Packages Bun finds
+ * are left to Bun.
  */
 export const rewrittenImports = (
   text: string,
@@ -306,30 +307,48 @@ export const rewrittenImports = (
   const answered = new Map<string, string | undefined>();
   const real =
     text.search(IMPORT_FROM) === -1 ? new Set() : staticImports(text);
-  return text.replace(
-    IMPORT_FROM,
-    (whole, lead: string, quote: string, specifier: string) => {
-      if (!isBare(specifier) || !real.has(specifier)) {
-        return whole;
-      }
-      if (!answered.has(specifier)) {
-        let url: string | undefined;
-        try {
-          url = imports.resolve(specifier, parent);
-        } catch {
-          // Left to Bun, which says it can't find it as it would.
-        }
-        answered.set(
-          specifier,
-          url !== undefined && /^(?:data|file|node):/u.test(url)
-            ? url
-            : undefined,
-        );
-      }
-      const url = answered.get(specifier);
-      return url === undefined ? whole : `${lead}${literal(url, quote)}`;
-    },
-  );
+  /** The URL to import `specifier` from instead, if any. */
+  const answer = (specifier: string) => {
+    if (
+      !isBare(specifier) ||
+      !real.has(specifier) ||
+      bunResolvedUrl(specifier, parent) !== undefined
+    ) {
+      return undefined;
+    }
+    if (!answered.has(specifier)) {
+      // A hook that throws fails the import with its error, as under Node.
+      const url = imports.resolve(specifier, parent);
+      answered.set(
+        specifier,
+        url !== undefined && /^(?:data|file|node):/u.test(url)
+          ? url
+          : undefined,
+      );
+    }
+    return answered.get(specifier);
+  };
+  // By hand, not `replace`: a match left alone resumes one past its start,
+  // so text before a real import on its line (`x("from",1);import…`) can't
+  // swallow the import's opening quote.
+  const pattern = new RegExp(IMPORT_FROM.source, "g");
+  let rewritten = "";
+  let copied = 0;
+  for (
+    let match = pattern.exec(text);
+    match !== null;
+    match = pattern.exec(text)
+  ) {
+    const [whole, lead = "", quote = "", specifier = ""] = match;
+    const url = answer(specifier);
+    if (url === undefined) {
+      pattern.lastIndex = match.index + 1;
+    } else {
+      rewritten += `${text.slice(copied, match.index)}${lead}${literal(url, quote)}`;
+      copied = match.index + whole.length;
+    }
+  }
+  return rewritten + text.slice(copied);
 };
 
 /** A filename `require` resolved, as a hook sees it. */

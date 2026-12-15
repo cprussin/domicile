@@ -231,6 +231,10 @@ describe("electron-host", () => {
     const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
     const resources = join(home, "install/resources");
     await writeAsar(join(resources, "app.asar"), {
+      // An ES module extension, importing what only a hook answers.
+      "extension.mjs": {
+        content: `import { answer } from "vscode"; export default answer;`,
+      },
       // As VS Code's main starts: a resolve hook, then a require through it.
       "main.mjs": {
         content: `
@@ -252,10 +256,6 @@ const { default: extension } = await import("./extension.mjs");
 console.log(JSON.stringify({ conditions, dependency, exists: existsSync("/"), extension }));
 app.quit();
 `,
-      },
-      // An ES module extension, importing what only a hook answers.
-      "extension.mjs": {
-        content: `import { answer } from "vscode"; export default answer;`,
       },
       "node_modules/dependency/index.js": {
         content: "module.exports = { from: 'commonjs' };",

@@ -68,6 +68,8 @@ describe("module.registerHooks", () => {
   it("answers an ES module's imports Bun can't find, as VS Code's extension host has them", async () => {
     const root = await mkdtemp(join(tmpdir(), "module-hooks-"));
     const extension = join(root, "extension.js");
+    await mkdir(join(root, "node_modules/found"), { recursive: true });
+    await writeFile(join(root, "node_modules/found/index.js"), "export {};");
     const imports = createImportResolver();
     const seen: unknown[] = [];
     const registered = createRegisterHooks(
@@ -78,7 +80,11 @@ describe("module.registerHooks", () => {
       // As VS Code's: `vscode`, from a module, is a module made for it.
       resolve: (specifier, context, next) => {
         seen.push(context);
-        return specifier !== "vscode" || context.parentURL === undefined
+        if (specifier === "web-only") {
+          return { url: "https://example.com/web-only.js" };
+        }
+        return !["vscode", "found"].includes(specifier) ||
+          context.parentURL === undefined
           ? next(specifier, context)
           : {
               shortCircuit: true,
@@ -92,7 +98,12 @@ describe("module.registerHooks", () => {
       `export { commands } from "vscode";`,
       `import path from "node:path";`,
       `import "./local.js";`,
-      `import missing from "not-installed";`,
+      // Bun finds it: left to Bun, whatever a hook answers.
+      `import found from "found";`,
+      // Only data:, file: and node: URLs.
+      `import web from "web-only";`,
+      // A string before it on the line doesn't hide it.
+      `x("from", 1);import{window as y}from"vscode";`,
       // Strings and comments: not imports, but holding the same text.
       `const said = 'import w from "vscode"';`,
       `/* from "vscode" */ const t = \`from 'vscode' \${said}\`;`,
@@ -109,8 +120,9 @@ describe("module.registerHooks", () => {
         `export { commands } from ${url};`,
         `import path from "node:path";`,
         `import "./local.js";`,
-        // Not the hook's to answer: Bun says it can't find it.
-        `import missing from "not-installed";`,
+        `import found from "found";`,
+        `import web from "web-only";`,
+        `x("from", 1);import{window as y}from${url};`,
         `const said = 'import w from ${url}';`,
         `/* from ${url} */ const t = \`from '${url.slice(1, -1)}' \${said}\`;`,
         `const other = ["from", "not-imported", "x"].join("from" + "y");`,
@@ -133,8 +145,38 @@ describe("module.registerHooks", () => {
       parentURL: pathToFileURL(extension).href,
     });
 
+    // Not the hook's to answer: Bun says it can't find it, as Node would.
+    expect(() =>
+      rewrittenImports(
+        `import missing from "not-installed";`,
+        extension,
+        imports,
+      ),
+    ).toThrow("Cannot find package 'not-installed'");
+
     registered.deregister();
     expect(rewrittenImports(text, extension, imports)).toBe(text);
+  });
+
+  it("fails an import with the error its hook throws, as Node does", () => {
+    const imports = createImportResolver();
+    createRegisterHooks(
+      fakeResolver(),
+      () => undefined,
+      imports,
+    )({
+      resolve: () => {
+        throw new Error("vscode API not ready");
+      },
+    });
+
+    expect(() =>
+      rewrittenImports(
+        `import{window}from"vscode";`,
+        join(tmpdir(), "extension.js"),
+        imports,
+      ),
+    ).toThrow("vscode API not ready");
   });
 
   it("resolves an import's next hook from the parent it's given", () => {
