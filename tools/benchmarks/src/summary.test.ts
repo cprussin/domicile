@@ -968,6 +968,9 @@ describe("Electron host warnings", () => {
     expect(reasons([on("7.3.7"), on("7.3.7", "domicile")])).not.toContain(
       "kernel",
     );
+    expect(reasons([on("6.19.0"), on("6.19.0", "domicile")])).not.toContain(
+      "kernel",
+    );
     expect(reasons([on("6.18.66"), on("6.18.66", "domicile")])).toContain(
       "The guests ran a kernel (6.18.66)",
     );

@@ -845,7 +845,11 @@ still differs, and which way it leans:
   on. The others' hand-off is Slack's own command, `--remote-debugging-port`
   included, so their second Slack may try for the port the first holds
   before it exits: a little untimed work Domicile's second host doesn't do
-  (against the others). When the 30 seconds are up,
+  (against the others). More broadly, their second instance starts a whole
+  Electron (its zygote and crash handler) up to its single-instance check,
+  where Domicile's is a Bun host talking to the running engine: untimed and
+  gone within the 30 seconds, but more work (against the others). When the
+  30 seconds are up,
   those checks must still pass and the client must still be the page whose
   load was read; those reads, like the rest of what comes before the
   browser's command, lag its start past the 30 seconds by about the same on

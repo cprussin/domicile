@@ -345,7 +345,7 @@ const MEASURES: Readonly<
   },
   slackFirstScreenSeconds: {
     byDesign: true,
-    note: `${WARM_ENGINE} The first-run screen is light, so this is mostly start-up, which the warm engine shortens most, plus that screen's fetch from Slack's servers. On Domicile the clock also holds the hand-off through \`domicile exec\`. The sign-in comes after, untimed.`,
+    note: `${WARM_ENGINE} The first-run screen is light, so this is mostly start-up, which the warm engine shortens most, plus that screen's fetch from Slack's servers. On Domicile the clock also holds the hop through \`domicile exec\` to the compositor. The sign-in comes after, untimed.`,
     title: "Slack: start to its first-run screen loaded",
     unit: " s",
   },
@@ -2062,7 +2062,7 @@ export /**
  * that failed, runs from more than one attempt, a key press a page missed,
  * an extension that failed, and groups set up differently (keyboard focus,
  * pixel ratio, page area); a desktop's animation callbacks faster than its
- * refresh.
+ * refresh; a guest kernel older than 6.19, mixed, or unrecorded.
  * None: they are.
  */
 const unpublishable = (

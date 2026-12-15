@@ -562,7 +562,11 @@ def start_slack():
     started = in_the_session(DESKTOP["slack"], "/tmp/slack.log")
     # Until it has loaded, however long that takes: a slow launch is timed
     # as it is.
-    retry(lambda _: one_first_screen() is not None, timeout=WAIT)
+    try:
+        retry(lambda _: one_first_screen() is not None, timeout=WAIT)
+    except Exception:
+        print(masked(f"Slack's first-run screen didn't load: {cdp_urls()}"))
+        raise
     screen = one_first_screen()
     if screen is None:
         raise RuntimeError(masked(f"Slack's first-run screen went away as it was read: {cdp_urls()}"))
@@ -624,7 +628,9 @@ def sign_in_slack():
     left: list[list[str]] = [[]]
 
     def cleaned_up(_):
-        left[0] = hand_off_left(before)
+        # DevTools may take until the deadline to answer: a slow answer
+        # isn't a failure while there's time left.
+        left[0] = hand_off_left(before, max(1.0, deadline - float(machine.succeed("date +%s.%N"))))
         return not left[0]
 
     try:
@@ -645,7 +651,7 @@ def sign_in_slack():
     # its start past the deadline by about the same on every desktop.
     if read_now(client, "performance.timeOrigin") != origin:
         raise RuntimeError(f"Slack's client navigated within {SIGNED_IN_SECONDS} s of its load")
-    again = hand_off_left(before)
+    again = hand_off_left(before, 10)
     if again:
         raise RuntimeError(masked(f"What the hand-off left came back by the deadline: {again}"))
     # Every other process in a control group made since the hand-off began,
@@ -684,7 +690,7 @@ def slack_mains(processes):
     return sorted(pid for pid in matching if processes[pid][2] not in matching)
 
 
-def hand_off_left(before):
+def hand_off_left(before, answer_within):
     """What is wrong after the hand-off, as words with masked arguments
     (the hand-off's hold the link): another Slack main process; a process in a
     control group made since `before` (the cgroups alice's processes were
@@ -713,7 +719,9 @@ def hand_off_left(before):
     port = DESKTOP["slackDevtoolsPort"]
     # Masked: a failing command's output is logged, and a cut-off answer
     # holds pages' addresses.
-    targets = json.loads(machine.succeed(f"curl -sf --max-time 5 http://127.0.0.1:{port}/json/list | {MASK}"))
+    targets = json.loads(
+        machine.succeed(f"curl -sf --max-time {answer_within:.1f} http://127.0.0.1:{port}/json/list | {MASK}")
+    )
     screens = [
         target for target in targets
         if not target.get("type", "").endswith("worker") and first_screen(target.get("url", ""))
