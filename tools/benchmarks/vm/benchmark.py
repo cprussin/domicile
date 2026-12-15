@@ -769,6 +769,7 @@ def host_load():
         "epoch": usage["epoch"],
         "samples": usage["samples"],
         "hostBusySeconds": busy / os.sysconf("SC_CLK_TCK"),
+        "ownUnit": own,
         "ownCpuUsec": own_usec,
         # Everyone's sessions and user services: a person working on crux.
         "userCpuUsec": user_usec,
@@ -864,6 +865,10 @@ def host_load_since(start, end=None):
         "seconds": end["seconds"] - start["seconds"],
         "gpuSamples": end["samples"] - start["samples"],
         "hostBusySeconds": end["hostBusySeconds"] - start["hostBusySeconds"],
+        # Which runner's unit measured: nights moved from the person's
+        # runners to a sandboxed one (2026-12), so a claim across nights
+        # can tell them apart.
+        "ownUnit": end["ownUnit"],
         "ownCpuSeconds": (end["ownCpuUsec"] - start["ownCpuUsec"]) / 1e6,
         "userCpuSeconds": (end["userCpuUsec"] - start["userCpuUsec"]) / 1e6,
         # Services that weren't there at both ends (a timer's job that ran

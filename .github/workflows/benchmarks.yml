@@ -366,6 +366,28 @@ jobs:
                 find "$path" -type f -print0 | xargs -0 -r cat >/dev/null || exit 1
               done
           }
+          # This runner's user has a quota on /build, where the VM's store
+          # image and disk go (cprussin/dotfiles: domicile-sandbox.nix). A
+          # write past it fails as EDQUOT, which QEMU hands the guest as a
+          # disk error rather than pausing: a run would go on with a failing
+          # disk. Each boot needs about 20G at most, so one with less room
+          # left fails before it starts, as a failed run, and leaves behind
+          # no VM files of a run killed before its clean-up.
+          room() {
+            rm -rf "${RUNNER_TEMP:?}"/.m.* 2>/dev/null || true
+            read -r quota used < <(/run/current-system/sw/bin/zfs get -Hp -o value userquota@"$(id -un)",userused@"$(id -un)" "$(findmnt -no SOURCE -T "$RUNNER_TEMP")" | paste -s) || {
+              echo "can't read this runner's quota on /build" >&2
+              return 1
+            }
+            [[ "$quota" =~ ^[0-9]+$ && "${used:-}" =~ ^[0-9]+$ ]] || {
+              echo "can't read this runner's quota on /build" >&2
+              return 1
+            }
+            if [ "$quota" != 0 ] && [ $(( quota - used )) -lt $(( 25 * 1024 * 1024 * 1024 )) ]; then
+              echo "under 25G left in this runner's quota on /build" >&2
+              return 1
+            fi
+          }
           # Every desktop's first run, then every desktop's second, and so
           # on: the night's hours and the network's moods fall on each
           # desktop alike, not on one desktop's block of runs.
@@ -406,7 +428,8 @@ jobs:
               # map to it): with GitHub's timestamps, each desktop's run
               # lengths would show before the night is out.
               if [ "$offset" = 0 ]; then echo "=== round $run"; fi
-              if ! warm "$desktop" 2>>"$held" ||
+              if ! room 2>>"$held" ||
+                ! warm "$desktop" 2>>"$held" ||
                 ! ./bench-run/bin/benchmark "$desktop" "./driver-$desktop" "results/$desktop" "$RUNS" "$run" 2>>"$held"; then
                 failed+=("$desktop run $run")
               fi
@@ -460,8 +483,32 @@ jobs:
   # is read only as "still measuring". Nothing of the repository runs in
   # the trusted holds: no checkout and no Nix, only this file's scripts
   # with the runner's own curl and jq.
+  # `hold crux`'s clock starts only once `crux` has: its time limit, which
+  # ends the night's quiet with it, then outlasts `crux`'s. The other holds
+  # start at once, as an early end of theirs only frees a runner.
+  crux-started:
+    if: inputs.host == 'crux'
+    runs-on: ubuntu-latest
+    # A hosted job's most is 6 hours; a `crux` still queued after that
+    # gets no beat, and fails waiting for its holds.
+    timeout-minutes: 350
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs
+    steps:
+      - name: Wait for crux to start
+        run: |
+          set -euo pipefail
+          until status=$(gh api "$JOBS?per_page=100" --jq '.jobs[] | select(.name == "crux") | .status') &&
+            { [ "$status" = in_progress ] || [ "$status" = completed ]; }; do
+            sleep 30
+          done
+
   hold:
     name: hold crux
+    needs: [crux-started]
     if: inputs.host == 'crux'
     # Each hold behind the last night's same hold, as `crux` is.
     concurrency:
@@ -470,10 +517,12 @@ jobs:
     runs-on: [self-hosted, crux]
     # Past `crux`'s 1380 minutes, but under a day: crux's build-pool clean-up
     # takes any job's temp files older than a day for a dead job's
-    # (engine-release-room.sh), so no job here may run longer. A hold that
-    # started over 50 minutes before `crux` (its runner busy) could end
-    # before the night: a job that then lands on its runner is in the
-    # night's record of other work, and the night isn't published.
+    # (engine-release-room.sh), so no job here may run longer. This one
+    # starts after `crux` (see `crux-started`), so it outlasts the night;
+    # its end marks the beat ended, and crux's timers and cameras resume.
+    # Another hold that started over 50 minutes before `crux` (its runner
+    # busy) could end before the night: a job that then lands on its runner
+    # is in the night's record of other work, and the night isn't published.
     timeout-minutes: 1430
     permissions:
       contents: read
@@ -485,7 +534,8 @@ jobs:
       # Begun only once every hold and `crux` run: a night that never gets
       # crux shouldn't pause its timers or stop its cameras. Touched every
       # minute while `crux` says it measures, in its runner's lock notes;
-      # ended once that note says anything else, goes quiet for 5 minutes,
+      # ended once that note says anything else, goes quiet for 5 minutes
+      # (a read that fails, on a disk busy with a VM's start, is no news),
       # or never comes in 30, or GitHub says `crux` ended.
       - name: Beat while the night's measuring job runs
         run: |
@@ -542,32 +592,40 @@ jobs:
           echo "$!" >"$RUNNER_TEMP/beat.pid"
 
           # `crux`'s note, written by a pull request's user: a regular
-          # file, read without following a link, a few bytes, digits only,
-          # with a time limit (a FIFO swapped in would block), and never
-          # printed. All it can do is keep the beat going, as long as this
-          # job's own time limit.
+          # file, read without following a link, a few bytes, lowercase
+          # letters and digits only, with a time limit (a FIFO swapped in
+          # would block), and never printed. All it can do is keep the beat
+          # going, as long as this job's own time limit.
           started=$(date +%s)
-          seen=
+          heard=
+          asked=$started
           while :; do
             sleep 60
+            now=$(date +%s)
             said=
             if [ -n "$(find "$notes" -maxdepth 1 -name benchmark-measuring -type f -mmin -5 ! -newermt "$(date -d "+1 minute" "+%F %T")" 2>/dev/null)" ]; then
-              said=$(timeout 5 dd if="$notes/benchmark-measuring" iflag=nofollow,nonblock bs=64 count=1 status=none 2>/dev/null | head -n 1 | tr -cd '0-9') || said=
+              said=$(timeout 5 dd if="$notes/benchmark-measuring" iflag=nofollow,nonblock bs=64 count=1 status=none 2>/dev/null | head -n 1 | tr -cd 'a-z0-9') || said=
             fi
             if [ "$said" = "$GITHUB_RUN_ID" ]; then
-              seen=1
-            elif [ -n "$seen" ]; then
-              echo "the measuring job's note ended"
+              heard=$now
+            elif [ -n "$said" ] && [ -n "$heard" ]; then
+              echo "the measuring job's note says it has ended"
               break
-            elif [ $(( $(date +%s) - started )) -gt 1800 ]; then
+            elif [ -n "$heard" ] && [ $(( now - heard )) -ge 300 ]; then
+              echo "the measuring job's note has been quiet for 5 minutes"
+              break
+            elif [ -z "$heard" ] && [ $(( now - started )) -gt 1800 ]; then
               echo "the measuring job never said it was measuring" >&2
               break
             fi
-            # GitHub, while this job's token lasts: a quick end however
-            # the note reads.
-            if status=$(api 2>/dev/null | jq -r '.jobs[] | select(.name == "crux") | .status') && [ "$status" = completed ]; then
-              echo "crux ended"
-              break
+            # GitHub, every 5 minutes while this job's token lasts: a
+            # quick end however the note reads.
+            if [ $(( now - asked )) -ge 300 ]; then
+              asked=$now
+              if status=$(api 2>/dev/null | jq -r '.jobs[] | select(.name == "crux") | .status') && [ "$status" = completed ]; then
+                echo "crux ended"
+                break
+              fi
             fi
           done
 

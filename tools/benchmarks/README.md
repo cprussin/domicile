@@ -887,13 +887,14 @@ measuring: a sandboxed job may not write the heartbeat itself, since it
 pauses crux's timers and stops its cameras. The trusted holds run nothing
 from the repository (no checkout, no Nix). The holds end within a minute or
 two of the night's last step, which says it has ended, or about 5 minutes
-after its last word if that step never ran, however the night ends. A hold lasts at most 1430 minutes (no job on crux may run a day, or its build pool's clean-up takes its files for a dead job's), so one that started long before the night could end before it: whatever then ran on its runner shows in the night's record of other work below. The Nix daemon builds for every runner, outside their services. So
+after its last word if that step never ran, however the night ends. A hold lasts at most 1430 minutes (no job on crux may run a day, or its build pool's clean-up takes its files for a dead job's). `hold crux` starts only once the night's job has, so it outlasts the night's 1380 (its end ends the night's quiet). Another hold that started long before the night could end before it: whatever then ran on its runner shows in the night's record of other work below. The Nix daemon builds for every runner, outside their services. So
 each run also records, over its window and each timed step (`otherLoad`):
 every system service's CPU (each service's `cpu.stat`, and
 `system.slice`'s, which keeps the use of a service that came and went in
-between) and the runners' GPU (`units.json`); everyone's sessions' CPU
+between) and the runners' GPU (the night view's `units.json`); everyone's sessions' CPU
 (`user.slice`); everything else's use of the card, unnamed totals for its
-shader cores and its video engines (`others` in `units.json`); and crux's
+shader cores and its video engines (`others` there, totaled from when the
+view opened: only differences between two readings are used); and crux's
 whole busy CPU (`/proc/stat`) beside its own runner's. A run's data names
 only the runners and the Nix daemon; crux's other services are totaled
 (its always-on ones, those that serve its own network around the clock,
@@ -936,13 +937,17 @@ doesn't total the rest of the card isn't published. pmon prints "-" for a
 process the driver has no sample of, which counts as 0, so the service
 also counts the samples that gave QEMU's share; a night where no GPU run
 had one isn't published (GPU busy would read 0 for every desktop alike).
-gpu-usage's file is readable only by crux's owner, whose runners run the
-benchmarks, not by the sandboxed pull-request runners: outside a night,
-the rest of the card follows what the camera recorder's cameras see.
-A night's results do publish the rest of the card's totals for each
+gpu-usage's main file is readable only by crux's owner: outside a night,
+the rest of the card follows what the camera recorder's cameras see. The
+night runs on a sandboxed runner, which reads the night view instead
+(`/run/gpu-usage-night/units.json`, readable by the CI group): written only
+while root's camera check says a night has Frigate stopped and Frigate has
+no cgroup, with totals and an epoch of its own from when it opened. A
+night's results do publish the rest of the card's totals for each
 stretch, so readers can check that gate: with the cameras stopped they
-show little; a night where the cameras ran is marked not to publish,
-though, like every night, it is still released.
+show little. If the cameras start during a run, the view closes and that
+run fails (a new epoch, or no file), so it shows among the failed runs and
+the night isn't published; like every night, it is still released.
 
 crux skips its timed jobs (backups, the scrub and trims, Nix's garbage
 collection, the tree sync, the sandbox's clean-up) while the heartbeat is
@@ -963,8 +968,10 @@ NVIDIA card's video decoders, which share its memory, clocks and power with
 virgl, motion found and recorded on its CPU). The recorder stops for a
 night: within a minute of the heartbeat crux stops it, and starts it again
 once the heartbeat goes stale (`benchmark-quiet.nix`). The night waits for
-it to stop with its timed jobs, and a stretch that starts or ends with it
-running (a deploy or a hand started it again) isn't published. So a stray
+it to stop with its timed jobs, and a run during which it started again
+(a deploy or a hand) fails, as its GPU readings go (above), so that night
+isn't published. The results' `camerasRunning` check stays as a second
+guard. So a stray
 job can't keep the cameras off, crux stops them for at most 24 hours and
 not within 20 hours of their last start or of a boot: a night dispatched
 in that time waits for them, an hour, and fails (stop Frigate by hand to
