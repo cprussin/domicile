@@ -131,7 +131,13 @@ const runSchema = z.object({
   measures: z.record(z.string(), z.number()),
   /** The rest of crux over the window and each timed step; null off crux. */
   otherLoad: z
-    .object({ steps: z.record(z.string(), loadSchema), window: loadSchema })
+    .object({
+      /** From before the boot to the result: work in the boot or a settle,
+       * outside every timed stretch. */
+      run: loadSchema.optional(),
+      steps: z.record(z.string(), loadSchema),
+      window: loadSchema,
+    })
     .nullable()
     .optional(),
   /** Each output's mode and refresh rate, as `wayland-info` lists it. */
@@ -1938,35 +1944,48 @@ const otherCpu = (load: Load): number =>
   load.otherServicesCpuSeconds +
   load.comeAndGoneCpuSeconds;
 
+/** The stretch from before a run's boot to its result. */
+const WHOLE_RUN = "the whole run";
+
 /** The night's usual always-on CPU for a stretch like this one. */
 const usualCpu = (night: Baseline, stretch: string): number | undefined =>
-  stretch === "the window" ? night.cpu : night.cpuSteps;
+  stretch === "the window" || stretch === WHOLE_RUN
+    ? night.cpu
+    : night.cpuSteps;
 
 /** The fixed part of a stretch's allowances: smaller for a timed step
  * (a launch of a few seconds) than for the window, where it is
  * OTHER_CPU_SECONDS and USER_CPU_SECONDS. */
 const STEP_FIXED = 0.4;
 const otherFixed = (stretch: string): number =>
-  OTHER_CPU_SECONDS * (stretch === "the window" ? 1 : STEP_FIXED);
+  OTHER_CPU_SECONDS *
+  (stretch === "the window" || stretch === WHOLE_RUN ? 1 : STEP_FIXED);
 const userFixed = (stretch: string): number =>
-  USER_CPU_SECONDS * (stretch === "the window" ? 1 : STEP_FIXED);
+  USER_CPU_SECONDS *
+  (stretch === "the window" || stretch === WHOLE_RUN ? 1 : STEP_FIXED);
 
 /** A run's window and timed steps' readings of the rest of crux. */
 const stretches = (run: Run): z.infer<typeof loadSchema>[] =>
   run.otherLoad
-    ? [run.otherLoad.window, ...Object.values(run.otherLoad.steps)]
+    ? [
+        run.otherLoad.window,
+        ...Object.values(run.otherLoad.steps),
+        ...(run.otherLoad.run === undefined ? [] : [run.otherLoad.run]),
+      ]
     : [];
 
 /** Each time in a run that crux did other work: a runner on the GPU; a
  * runner, the Nix daemon, any other service but crux's always-on ones
  * (benchmark.py's ALWAYS_ON), or those that came and went, over OTHER_CPU
  * of a core; sessions over USER_CPU; a pool's scrub, resilver or trim. */
-
 const otherLoad = (run: Run, night: Baseline): string[] =>
   run.otherLoad
     ? [
         ["the window", run.otherLoad.window] as const,
         ...Object.entries(run.otherLoad.steps),
+        ...(run.otherLoad.run === undefined
+          ? []
+          : [[WHOLE_RUN, run.otherLoad.run] as const]),
       ].flatMap(([stretch, load]) => [
         ...(load.userCpuSeconds > userFixed(stretch) + USER_CPU * load.seconds
           ? [
@@ -2126,6 +2145,7 @@ const unpublishable = (
   expected?: number,
   desktops?: readonly string[],
   stopped: readonly string[] = [],
+  jobResult?: string,
 ): string[] => {
   const runs = Math.min(
     ...rows.map((row) => row.runs),
@@ -2390,6 +2410,11 @@ const unpublishable = (
           `Runs failed or are extra: ${short.map((row) => `${row.desktop} ${row.workload} has ${String(row.runs)} of ${String(expected)}`).join(", ")}. A failure can track the result, and an extra run isn't one asked for, so these aren't the whole comparison asked for.`,
         ]
       : []),
+    ...(jobResult !== undefined && jobResult !== "success"
+      ? [
+          `The job that measured the night ended "${jobResult}", not "success" (canceled, timed out or failed), so its runs aren't the whole comparison asked for.`,
+        ]
+      : []),
     ...stopped.map(
       (why) =>
         `The night stopped before its end (${why}), so its runs aren't the whole comparison asked for.`,
@@ -2498,8 +2523,9 @@ const chance = (
   expected?: number,
   desktops?: readonly string[],
   stopped: readonly string[] = [],
+  jobResult?: string,
 ): string[] => [
-  ...unpublishable(rows, expected, desktops, stopped).map(
+  ...unpublishable(rows, expected, desktops, stopped, jobResult).map(
     (why) => `**Not results to publish: ${why}**`,
   ),
 ];
@@ -2589,6 +2615,7 @@ export const markdown = (
   expected?: number,
   desktops?: readonly string[],
   stopped: readonly string[] = [],
+  jobResult?: string,
 ): string => {
   const tabled = (
     title: string,
@@ -2708,7 +2735,7 @@ export const markdown = (
   ];
   return [
     "Each cell is the median run, then the lowest and highest run. ≠: the cell differs from Domicile's in the same workload by more than chance and noise: 5 runs or more each, ranges apart by more than a rounding step (the figures are rounded run by run), medians further apart than the wider range plus that step (in tables of the whole VM but memory growth, plus the two desktops' difference in the harness's own cost too) and by more than 1% of the larger. ≈: no difference called, whichever median is lower.",
-    ...chance(rows, expected, desktops, stopped),
+    ...chance(rows, expected, desktops, stopped, jobResult),
     `${String(tally.differed)} of ${String(tally.made)} cells compared with Domicile's differ (≠). ${Math.min(...rows.map((row) => row.runs)) < ENOUGH_RUNS ? `With fewer than ${String(ENOUGH_RUNS)} runs, none can be called.` : `Alike desktops' ranges would miss each other in about ${(tally.made * chanceOfGap(Math.min(...rows.map((row) => row.runs)))).toFixed(1)} cells by chance alone at these run counts, before the noise rule: a single ≠ is weak evidence, a pattern across workloads strong.`}${tally.byDesignMade > 0 ? ` Not counted there: ${String(tally.byDesignDiffered)} of ${String(tally.byDesignMade)} launch, key lag, network and install size cells differ, measures that lean toward Domicile by design (its engine is already running; it reads the keyboard itself; other desktops' browsers fetch what its engine has built in; its apps share its engine), as their notes say.` : ""}${apartCounts(tally)}`,
     ...harnessCost(rows),
     ...restOfHost(rows),

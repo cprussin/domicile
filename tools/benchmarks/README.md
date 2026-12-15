@@ -678,7 +678,9 @@ still differs, and which way it leans:
   failed (it retries), its job log says so; each release's notes say
   whether its files were signed. A night can still be canceled once its
   owner has seen numbers on crux, and a canceled night is never
-  publishable. So what a claim may cite is fixed. A claim is one cell's
+  publishable: the summary is given how the measuring job ended
+  (`jobResult`) and refuses anything but success, even a night canceled
+  or timed out after its last result was uploaded. So what a claim may cite is fixed. A claim is one cell's
   difference: a measure, a workload and a desktop against Domicile. It
   starts at the first crux night from main it cites and holds only while
   every crux night from main since then shows it (≠, the same way); the
@@ -715,8 +717,8 @@ still differs, and which way it leans:
   also in each run's JSON and the attestation), run `bun install
   --frozen-lockfile`, copy the extracted results to a fresh directory
   without `summary.json`, and run `bun tools/benchmarks/src/main.ts <that
-  directory> <runs> '<desktops>'` with the runs and desktops from the
-  signed `summary.json`'s `asked`, under the Bun version its `bun` field
+  directory> <runs> '<desktops>' <job result>` with the runs and desktops
+  from the signed `summary.json`'s `asked` and its `jobResult`, under the Bun version its `bun` field
   names (that field is the one that would differ otherwise); the
   `summary.json` it writes there
   (the code is deterministic) matches the signed one, so a run left out
@@ -877,10 +879,13 @@ Which way that leans for any one desktop isn't measured. It can move
 every measure that reads time: CPU and GPU busy, launch times, key lag
 and frame pacing (a clock ramping up from idle). So these are what each
 desktop costs on crux as its own load drives the clocks, not at fixed
-clocks. What sets those speeds is recorded at each stretch's ends (each
-CPU policy's scaling driver, governor, energy/performance preference and
-frequency limits, and the driver's turbo and performance limits), and the
-summary refuses a night whose runs saw it change.
+clocks. These settings are recorded at each stretch's ends, and the
+summary refuses a night whose runs saw any of them change: each CPU
+policy's scaling driver, governor, energy/performance preference and
+frequency limits; the driver's status, turbo, performance limits and
+dynamic boost; SMT; the idle governor; the energy/performance bias; and
+the card's power limits, application clocks, persistence and compute
+modes (`nvidia-smi`). Nothing else that sets a speed is.
 
 The card's share comes from `/run/gpu-usage-night/units.json`, which a service on
 crux writes (cprussin/dotfiles: `config/machines/crux/gpu-usage.nix`) only
@@ -905,8 +910,10 @@ pauses crux's timers and stops its cameras. The trusted holds check
 nothing out and run no Nix: only the workflow's own steps, with the
 runner's curl and jq. The holds end within a minute or
 two of the night's last step, which says it has ended, or about 5 minutes
-after its last word if that step never ran, however the night ends. A hold lasts at most 1430 minutes (no job on crux may run a day, or its build pool's clean-up takes its files for a dead job's). `hold crux` starts only once the night's job has, so it outlasts the night's 1380 (its end ends the night's quiet). Another hold that started long before the night could end before it: whatever then ran on its runner shows in the night's record of other work below. The Nix daemon builds for every runner, outside their services. So
-each run also records, over its window and each timed step (`otherLoad`):
+after its last word if that step never ran, however the night ends. A hold lasts at most 1430 minutes (no job on crux may run a day, or its build pool's clean-up takes its files for a dead job's). `hold crux` starts only once the night's job has, so it outlasts the night's 1380 (its end ends the night's quiet). Another hold that started long before the night could end before it: whatever then ran on its runner during a run shows in that run's record of other work below (between two runs, nowhere). The Nix daemon builds for every runner, outside their services. So
+each run also records, over its window, each timed step and the whole run
+from before its boot to its result (`otherLoad`, the last as `run`), so
+work that fell only in a boot or a settle counts too:
 every system service's CPU (each service's `cpu.stat`, and
 `system.slice`'s, which keeps the use of a service that came and went in
 between) and the runners' GPU (the night view's `units.json`); everyone's sessions' CPU
@@ -986,8 +993,10 @@ scrub or trim under way when the night is dispatched fails it at once.
 A unit that keeps skipping, each skip within 26 hours of its last, runs
 anyway after 23.5 hours (so a job keeping the heartbeat fresh can't hold
 crux's backups off): a daily job skipped in one night and due again in a
-night a day later runs in that one, which then isn't published. Nights
-are run two days apart or more.
+night a day later runs in that one: during a run (boot to result) it
+shows in that run's record of other work and the night isn't published;
+in the minutes between two runs it shows nowhere. Nights are run two
+days apart or more.
 
 The night's runner has a quota on crux's `/build` (for the sandboxed
 runners' user, both runners' files counting, cprussin/dotfiles:
@@ -1002,9 +1011,10 @@ boot holds its closure's store image (uncompressed) and a disk of up to
 overlap, so it needs twice (the largest closure plus 8G), plus 4G for
 the results. The room before the night and after each run goes in the
 results (`room.txt`), and a run whose guest's kernel logged a disk error
-fails. Through the night every other runner is held and crux's timed jobs
-wait, so none of them builds there; what crux's own services write to the
-pool meanwhile isn't measured or checked, beyond what `room.txt` shows.
+fails. Through the night every other runner is held (but for a hold that
+ends early, above) and crux's timed jobs wait; what crux's own services
+write to the pool meanwhile isn't measured or checked, beyond what
+`room.txt` shows.
 
 Each run's `otherLoad.ownUnit` names the runner unit that measured it, a
 sandboxed one (`github-runner-domicile-pr*`; a GPU run on any other
@@ -1037,8 +1047,7 @@ GitHub-hosted job, which gives up then. The night's job shares the two
 sandboxed runners with pull requests' jobs (and `hold crux-pr` takes one
 from dispatch), so a long queue of those can delay it that far too:
 dispatch a night when the pull request queue is quiet. Either way it falls within a day
-of the last night, so a daily timer skipped then may run in it, and it
-isn't published (above). Dispatch a night once the last has ended. The rest
+of the last night, so a daily timer skipped then may run in it (above). Dispatch a night once the last has ended. The rest
 keep running through a night. Their steady load isn't gated: it is there for every
 desktop alike, by design, and the Williams order spreads its ups and
 downs over the desktops; the ranges hold what remains. Their bursts past

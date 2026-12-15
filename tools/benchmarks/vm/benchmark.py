@@ -656,12 +656,31 @@ GPU_USAGE = "/run/gpu-usage-night/units.json"
 GPU_EPOCH = os.environ.get("BENCH_GPU_EPOCH")
 
 
+def gpu_settings():
+    """The NVIDIA card's settings that set its speed: power limits,
+    application clocks, persistence and compute modes."""
+    result = subprocess.run(
+        [
+            "/run/current-system/sw/bin/nvidia-smi",
+            "--query-gpu=power.limit,enforced.power.limit,clocks.applications.graphics,clocks.applications.memory,persistence_mode,compute_mode",
+            "--format=csv,noheader",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"nvidia-smi couldn't read the card's settings: {result.stderr.strip()}")
+    return result.stdout.strip()
+
+
 def read_text(path, missing=None):
-    """A sysfs file's text; `missing` if it isn't there (when given)."""
+    """A sysfs file's text; `missing` if it isn't there or readable (when
+    given)."""
     try:
         with open(path) as file:
             return file.read().strip()
-    except FileNotFoundError:
+    except (FileNotFoundError, PermissionError):
         if missing is None:
             raise
         return missing
@@ -768,10 +787,18 @@ def host_load():
                 "intel_pstate/no_turbo",
                 "intel_pstate/min_perf_pct",
                 "intel_pstate/max_perf_pct",
+                "intel_pstate/hwp_dynamic_boost",
                 "cpufreq/boost",
+                "smt/control",
+                "cpuidle/current_governor",
             )
             if os.path.exists(f"/sys/devices/system/cpu/{name}")
         }
+        | {
+            f"{os.path.basename(path)}={read_text(path, 'unreadable')}"
+            for path in sorted(glob.glob("/sys/devices/system/cpu/cpu*/power/energy_perf_bias"))[:1]
+        }
+        | {f"gpu={gpu_settings()}"}
     )
     # Every counter below in one tight pass, nothing slow between them: a
     # gap at one end and not the other would move CPU between them.
@@ -1909,11 +1936,13 @@ if DESKTOP["gpu"] and DESKTOP["engineBuild"] == "checked":
     # DCHECKs and no PGO: what a GPU run publishes would understate Domicile.
     raise RuntimeError("the engine is the checked build, not the official one: wait for engine-release")
 
-# A GPU run reads the night view before the boot and again before its
-# result: with every reading in between, the whole run, boot included, is
-# in the night's epoch.
-if DESKTOP["gpu"]:
-    gpu_usage()
+# A GPU run reads the night view before the boot (host_load) and again
+# before its result: with every reading in between, the whole run, boot
+# included, is in the night's epoch.
+# With the rest of crux's load from here to the result (`otherLoad.run`):
+# work that fell only in the boot or a settle, outside every timed stretch,
+# still counts.
+RUN_LOAD = host_load() if DESKTOP["gpu"] else None
 machine.start()
 try:
     the_desktop_is_up()
@@ -2028,7 +2057,9 @@ try:
             "upTicks": UP_TICKS,
             "stepTicks": STEP_TICKS,
             "stepHarness": STEP_HARNESS,
-            "otherLoad": {"window": OTHER_LOAD, "steps": OTHER_LOAD_STEPS} if DESKTOP["gpu"] else None,
+            "otherLoad": {"window": OTHER_LOAD, "steps": OTHER_LOAD_STEPS, "run": host_load_since(RUN_LOAD)}
+            if DESKTOP["gpu"]
+            else None,
             "raw": RAW,
             "window": WINDOW,
             "harness": HARNESS,
@@ -2071,8 +2102,6 @@ try:
         ).strip()
         if disk_errors:
             raise RuntimeError(f"the guest's disk failed writes during the run: {disk_errors}")
-        if DESKTOP["gpu"]:
-            gpu_usage()
         with open(RESULT, "w") as file:
             json.dump(result, file, indent=2)
         # The run in the job's log too, readable without the artifact; not

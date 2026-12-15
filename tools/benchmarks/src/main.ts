@@ -7,10 +7,10 @@ import { markdown, parseRun, summarize, unpublishable } from "./summary";
  * Summarizes every run's JSON under the directory given, recursively: prints
  * markdown tables and writes `summary.json` beside the runs.
  */
-const [directory, asked, listed] = process.argv.slice(2);
+const [directory, asked, listed, ended] = process.argv.slice(2);
 if (directory === undefined) {
   throw new Error(
-    "usage: main.ts <directory of run JSON> [runs per group] [desktops asked for, as a JSON list]",
+    "usage: main.ts <directory of run JSON> [runs per group] [desktops asked for, as a JSON list] [the measuring job's result]",
   );
 }
 const expected = asked === undefined ? undefined : Number(asked);
@@ -54,7 +54,11 @@ if (runs.length === 0) {
 const rows = summarize(runs);
 // Whether these are results to publish rides with them, not only in the
 // markdown: a reader of the JSON alone sees it too.
-const reasons = unpublishable(rows, expected, desktops, stopped);
+// How the job that measured ended (GitHub's `needs.<job>.result`): a night
+// canceled or timed out after its last result was uploaded is still not
+// one to publish.
+const jobResult = ended;
+const reasons = unpublishable(rows, expected, desktops, stopped, jobResult);
 // The overview trace measures nothing: summarizing it is a mistake, which
 // fails the job.
 const overviewOnly =
@@ -70,6 +74,8 @@ writeFileSync(
       bun: process.versions.bun ?? null,
       // The commit the runs' code came from: re-derive this file there.
       commit: runs.find((run) => run.commit !== undefined)?.commit ?? null,
+      // How the measuring job ended, as given: re-derive with the same.
+      jobResult: jobResult ?? null,
       publishable: reasons.length === 0,
       reasons,
       rows,
@@ -87,7 +93,7 @@ console.log(
   `Asked for: ${desktops === undefined ? "desktops not given" : (desktops as string[]).join(", ")}; ${expected === undefined ? "runs not given" : `${String(expected)} runs each`}.\n`,
 );
 // biome-ignore lint/suspicious/noConsole: the summary is the output
-console.log(markdown(rows, expected, desktops, stopped));
+console.log(markdown(rows, expected, desktops, stopped, jobResult));
 if (overviewOnly) {
   throw new Error(
     "only the overview trace, which measures nothing: summarizing it is a mistake",

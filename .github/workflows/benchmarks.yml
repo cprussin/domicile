@@ -600,7 +600,8 @@ jobs:
     # its end marks the beat ended, and crux's timers and cameras resume.
     # Another hold that started over 50 minutes before `crux` (its runner
     # busy) could end before the night: a job that then lands on its runner
-    # is in the night's record of other work, and the night isn't published.
+    # while a run is under way (boot to result) is in that run's record of
+    # other work, and the night isn't published.
     timeout-minutes: 1430
     permissions:
       contents: read
@@ -908,10 +909,17 @@ jobs:
       - run: |
           set -o pipefail
           [[ "$RUNS" =~ ^[1-5]$ ]] || { echo "runs is not a count from 1 to 5: $RUNS" >&2; exit 1; }
-          bun tools/benchmarks/src/main.ts results "$RUNS" "$DESKTOPS" | tee -a "$GITHUB_STEP_SUMMARY"
+          # How the job that measured ended (crux's, or GitHub's runners'):
+          # a night canceled or timed out after its last upload isn't one to
+          # publish.
+          ended=$CRUX_RESULT
+          [ "$ended" != skipped ] || ended=$GITHUB_RESULT
+          bun tools/benchmarks/src/main.ts results "$RUNS" "$DESKTOPS" "$ended" | tee -a "$GITHUB_STEP_SUMMARY"
         env:
           RUNS: ${{ inputs.runs }}
           DESKTOPS: ${{ inputs.desktops }}
+          CRUX_RESULT: ${{ needs.crux.result }}
+          GITHUB_RESULT: ${{ needs.github.result }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark-summary

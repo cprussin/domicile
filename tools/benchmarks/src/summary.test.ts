@@ -1229,6 +1229,39 @@ describe("Electron host warnings", () => {
       ]),
     ).join("\n");
     expect(policies).toContain("CPU frequency settings changed");
+    expect(
+      unpublishable(alike, undefined, undefined, [], "cancelled").join("\n"),
+    ).toContain('measured the night ended "cancelled"');
+    expect(
+      unpublishable(alike, undefined, undefined, [], "success").join("\n"),
+    ).not.toContain("measured the night ended");
+    // Work only in the boot or a settle, outside every timed stretch.
+    const booted = unpublishable(
+      summarize(
+        [0, 100].map((cpuSeconds, index) => ({
+          ...run("domicile", "rest", 4096),
+          otherLoad: {
+            run: {
+              ...window(1, "github-runner-domicile-pr.service"),
+              seconds: 1800,
+              units: {
+                "github-runner-domicile.service": {
+                  cpuSeconds,
+                  smPercentSum: 0,
+                },
+              },
+            },
+            steps: {},
+            window: window(1, "github-runner-domicile-pr.service"),
+          },
+          run: index + 1,
+        })),
+      ),
+    ).join("\n");
+    expect(booted).toContain(
+      "run 2, the whole run: github-runner-domicile.service used 100.00 s",
+    );
+    expect(booted).not.toContain("run 1, the whole run");
   });
 
   test("calls desktops set up differently unpublishable", () => {
