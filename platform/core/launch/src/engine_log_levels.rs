@@ -141,12 +141,14 @@ const FILES: [(Subsystem, &[&str]); 13] = [
             "domicile_extension_*",
             "domicile_window_controller",
             "desk_downloads",
+            "download_file_watch",
         ],
     ),
     (
         Subsystem::Session,
         &[
             "domicile_engine",
+            "broker_socket",
             "domicile_desk",
             "drm_logind_session",
             "drm_vt_switcher",

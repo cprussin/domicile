@@ -66,6 +66,8 @@ Every pull request passes a security gate that refuses code using more than its 
 - Extensions get `chrome.commands`, context menu items, tab groups and `chrome.debugger` on desk tabs, enough for Claude in Chrome to work. [Extensions](SHELL-EXTENSIONS.md)
 - `domicile.config` makes temporary config changes, and extensions are turned on per profile. [Temporary changes](SETTINGS.md#temporary-changes)
 - Load an unpacked extension with `domicile load-extension <directory>`. [`domicile load-extension`](CLI.md#domicile-load-extension-directory)
+- `domicile.downloads` drops a finished download once its file is moved, renamed or deleted. [Browser windows](SHELL-BROWSER-WINDOWS.md#downloads)
+- Scriptlets that need a trusted list, such as `trusted-set-cookie`, run only for uBlock Origin's own lists. [Ad and tracker blocking](architecture/AD-BLOCKING.md#scriptlets)
 
 #### Shell building blocks
 
@@ -74,9 +76,10 @@ Every pull request passes a security gate that refuses code using more than its 
 - `@domicile-desktop/sdk-react` adds hooks including `useShellOptions`, `useRequests` and `useNamedIcons`. [With React](WRITING-A-SHELL.md#with-react)
 - Shells that grab their own gestures can parse and match bindings with `@domicile-desktop/sdk/gesture-binding`. [Gestures](architecture/GESTURES.md#bindings)
 - The SDK has helpers to grant pointer lock and confinement. [Windows](WRITING-A-SHELL.md#windows)
-- Screen recordings can now include microphone audio. [Portals](PORTALS.md#screen-recording)
+- Screen recordings can now include microphone audio, and the `screen_record` system call's `scripted` records a monitor, window or region without the picker. [Portals](PORTALS.md#screen-recording)
 - `TooltipGroup` groups side-by-side tooltips, such as a strip's tabs: once one is open, the next opens at once. [Component library](/platform/sdk/component-library/README.md)
 - `useWindowPreview` draws a window that isn't on screen, as manganese's tab cards and screen pickers do. [manganese-portal-dialog](/shells/manganese/portal-dialogs/core/README.md)
+- App modules can show pages in a `<webview>`, in storage of their own. `<app>` stays the shell's. [App modules](architecture/APP-MODULES.md#webview)
 
 #### The `domicile` command
 
@@ -99,6 +102,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - `domicile.pointer.warp` requires an `onlyOver` list of boxes. [Writing a shell](WRITING-A-SHELL.md#focus-follows-the-mouse)
 - D-Bus names moved to `com.domicile_desktop.*`. [Casting to TVs](CASTING-TO-TVS.md)
 - `@domicile-desktop/system-audio`'s `Timing` requires `reopenMaxMs`.
+- `PortalAnswer.ScreenCast(sources, { microphone, seconds })` takes an options object. [Portals](PORTALS.md#screen-recording)
 - Package repositories are signed with a new key. [Install](use/INSTALL.md)
 
 ### Fixes
@@ -115,6 +119,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - Pages get `pagehide` and `unload` at logout, so apps can save their work.
 - Electron apps' `webContents.focus()` and logind sleep and shutdown signals work. [Electron apps](architecture/ELECTRON-APPS.md)
 - Fixed engine crashes on an agent's fullscreen request, DevTools auto-attach, and extensions asking for a page's language.
+- A compositor restarted right after a crash waits for the engine to listen again, instead of sometimes failing to start. [Engine fork](architecture/ENGINE-FORK.md#a-compositor-restart)
 
 Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf) & [Lillecarl](https://github.com/Lillecarl)
 
