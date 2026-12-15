@@ -296,11 +296,11 @@ const PEAK =
 
 /** Said under the session memory table. */
 const SESSION =
-  "The user's processes only: system services a desktop runs as other users (GNOME's gdm and accounts-daemon, Plasma's sddm) aren't in it. The whole-VM tables count them.";
+  "The user's processes only: system services a desktop runs as other users (GNOME's gdm and accounts-daemon, Plasma's sddm) aren't in it. The whole-VM tables count them. It counts the code and other files each process maps, which the kernel can drop, and each Chromium-based app on the other desktops maps its own copy of Chromium's code where Domicile's apps share one engine: a lean toward Domicile.";
 
 /** Said under the session memory table less files. */
 const SESSION_OWN =
-  "The session's PSS without its file-backed part: programs' and libraries' code and other mapped files, which the kernel can drop and read again, so the whole-VM tables (MemTotal less MemAvailable) mostly leave it out. Each Chromium-based app on the other desktops maps its own copy of Chromium's code, where Domicile's apps share one engine, so the session table above leans toward Domicile by that code; this one doesn't.";
+  "The session's PSS without its file-backed part: programs' and libraries' code and other mapped files, which the kernel can drop and read again, so the whole-VM tables (MemTotal less MemAvailable) mostly leave it out. Each Chromium-based app on the other desktops maps its own copy of Chromium's code, where Domicile's apps share one engine, so the session table above leans toward Domicile by that code; this one doesn't lean by that code.";
 
 /**
  * Each once-per-run measure's table title, unit and a note under it, in

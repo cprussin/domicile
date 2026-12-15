@@ -68,7 +68,7 @@ let
       read -r all mine allAnon allFile allShmem mineAnon mineFile mineShmem < <(
         awk 'BEGIN {
           for (i = 1; i < ARGC; i++) {
-            dir = ARGV[i]; uid = ""; pss = ""; anon = 0; file = 0; shmem = 0
+            dir = ARGV[i]; uid = ""; pss = ""; anon = ""; file = ""; shmem = ""
             while ((getline line < (dir "/status")) > 0) {
               if (line ~ /^Uid:/) { split(line, field); uid = field[2] }
             }
@@ -82,6 +82,11 @@ let
             }
             close(dir "/smaps_rollup")
             if (pss == "") continue
+            # A kernel without the split would table nothing as none.
+            if (anon == "" || file == "" || shmem == "") {
+              print "bench-sample: " dir "/smaps_rollup has no Pss_Anon, Pss_File or Pss_Shmem" > "/dev/stderr"
+              exit 1
+            }
             all += pss; allAnon += anon; allFile += file; allShmem += shmem
             if (uid == 1000) { mine += pss; mineAnon += anon; mineFile += file; mineShmem += shmem }
           }
@@ -92,7 +97,7 @@ let
       # Where the rest of the VM's memory is: the kernel's own, shared
       # memory no process maps (tmpfs files, graphics buffers), page tables.
       meminfo=$(awk -F'[: ]+' '
-        $1 ~ /^(MemFree|Buffers|Cached|AnonPages|Mapped|Shmem|KReclaimable|Slab|SReclaimable|SUnreclaim|KernelStack|PageTables|SecPageTables|Unevictable|Mlocked|VmallocUsed|Percpu|HugePages_Total|Hugetlb|CmaTotal)$/ {
+        $1 ~ /^(MemFree|Buffers|Cached|AnonPages|Mapped|Shmem|KReclaimable|Slab|SReclaimable|SUnreclaim|KernelStack|PageTables|SecPageTables|Unevictable|Mlocked|VmallocUsed|Percpu|Hugetlb|CmaTotal)$/ {
           printf "%s\"%s\":%d", sep, $1, $2; sep = ","
         }' /proc/meminfo)
       if [ "$all" -le 0 ]; then
@@ -117,8 +122,9 @@ let
         # memory).
         read -r pss own < <(awk '
           /^Pss:/ { pss = $2 }
-          /^Pss_(Anon|Shmem):/ { own += $2 }
-          END { if (pss != "") print pss, own + 0 }' "$dir/smaps_rollup" 2>/dev/null) || continue
+          /^Pss_(Anon|Shmem):/ { own += $2; seen++ }
+          # "-" when the kernel has no split, so none is recorded.
+          END { if (pss != "") print pss, (seen == 2 ? own : "-") }' "$dir/smaps_rollup" 2>/dev/null) || continue
         name=$(cat "$dir/comm" 2>/dev/null) || continue
         args=$(tr '\0' ' ' <"$dir/cmdline" 2>/dev/null) || continue
         type=$(grep -o -- '--type=[^ ]*' <<<"$args" | head -1 | cut -d= -f2) || true
@@ -133,9 +139,9 @@ let
         fi
         [ -n "$pss" ] && printf '%s\t%s\t%s\n' "$pss" "$own" "$name''${type:+[$type]}"
       done |
-        awk -F'\t' '{ sum[$3] += $1; own[$3] += $2 } END { for (name in sum) printf "%d\t%d\t%s\n", sum[name], own[name], name }' |
+        awk -F'\t' '{ sum[$3] += $1; if ($2 == "-") unsplit[$3] = 1; else own[$3] += $2 } END { for (name in sum) printf "%d\t%s\t%s\n", sum[name], (name in unsplit ? "-" : own[name] + 0), name }' |
         sort -rn | head -25 |
-        jq -R -s 'split("\n") | map(select(length > 0) | split("\t") | { pssKib: (.[0] | tonumber), ownKib: (.[1] | tonumber), name: .[2] })'
+        jq -R -s 'split("\n") | map(select(length > 0) | split("\t") | { pssKib: (.[0] | tonumber), name: .[2] } + (if .[1] == "-" then {} else { ownKib: (.[1] | tonumber) } end))'
     '';
   };
 

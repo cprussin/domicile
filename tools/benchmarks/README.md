@@ -227,8 +227,9 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   its service), bun's by the script they run and the app it runs it for.
   Each also records the part of its PSS that files don't back (`ownKib`).
 - **Why the memory tables can disagree**: a process's PSS counts the files
-  it maps, its programs' and libraries' code above all, which the kernel
-  can drop and read again, so `MemAvailable` counts them as free and the
+  it maps, its programs' and libraries' code and other mapped files, which
+  the kernel can drop and read again, so `MemAvailable` counts them as
+  available and the
   whole-VM tables mostly leave them out. Each Chromium-based app on the
   other desktops maps its own copy of Chromium's code (Chromium, Slack's
   Electron, VSCodium's Electron), where Domicile's apps share one engine,
