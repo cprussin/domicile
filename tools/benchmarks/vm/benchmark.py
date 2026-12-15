@@ -646,8 +646,10 @@ def qemu_pid():
 # (cprussin/dotfiles: config/machines/crux/gpu-usage.nix). The runner's own
 # PID namespace hides every process from `nvidia-smi pmon` here, so it reads
 # them in the host's and sums them by systemd unit. QEMU is the only process
-# on the card in this runner's unit.
-GPU_USAGE = "/run/gpu-usage/units.json"
+# on the card in this runner's unit. Its night view: this runs on a
+# sandboxed runner, which may read the readings only while a night has
+# crux's cameras stopped.
+GPU_USAGE = "/run/gpu-usage-night/units.json"
 
 
 def own_unit():
@@ -665,11 +667,11 @@ def gpu_usage():
         with open(GPU_USAGE) as file:
             usage = json.load(file)
     except FileNotFoundError:
-        raise RuntimeError(f"no {GPU_USAGE}: is crux's gpu-usage service running?") from None
-    except PermissionError:
         raise RuntimeError(
-            f"this runner may not read {GPU_USAGE}: only the gpu-usage group's (restart the runner after deploying it)"
+            f"no {GPU_USAGE}: is crux's gpu-usage service running, and are the cameras still stopped?"
         ) from None
+    except PermissionError:
+        raise RuntimeError(f"this runner may not read {GPU_USAGE}: only the CI group's (domicile-ci)") from None
     # It writes about once a second; older means it stopped or hangs.
     if time.time() - usage["time"] > 30:
         raise RuntimeError(f"{GPU_USAGE} is {time.time() - usage['time']:.0f} s old: is crux's gpu-usage service running?")

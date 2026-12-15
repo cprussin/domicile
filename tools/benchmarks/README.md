@@ -865,8 +865,10 @@ governor and clock speed, and the NVIDIA card's clocks and power state
 noise the ranges hold, which the Williams order spreads over the
 desktops.
 
-The card's share comes from `/run/gpu-usage/units.json`, which a service on
-crux writes (cprussin/dotfiles: `config/machines/crux/gpu-usage.nix`): crux's
+The card's share comes from `/run/gpu-usage-night/units.json`, which a service on
+crux writes (cprussin/dotfiles: `config/machines/crux/gpu-usage.nix`) only
+while a night has the cameras stopped, as the sandboxed runner may otherwise
+not see what they do on the card: crux's
 runners have a PID namespace of their own, so `nvidia-smi pmon` inside a job
 lists no process. The service samples pmon in the host's namespace and keeps
 running totals per runner unit, and the job reads its own unit's at each end
@@ -874,11 +876,18 @@ of the window.
 
 crux has five runners (cprussin/dotfiles:
 `config/machines/crux/domicile-ci.nix`): two `crux`, `crux-light` and two
-sandboxed `crux-pr`. A night runs on one `crux` runner and waits, up to 3
-hours, until a `hold` job runs on each of the other four, so any job that
-was on one has ended. The night touches a heartbeat file on crux every
-minute (`benchmark-night` in its lock notes, under `/build/locks`); the
-holds end within a minute of the night's last step, which marks its heartbeat ended, or 5 minutes after its last beat if that step never ran, however the night ends. A hold lasts at most 1430 minutes (no job on crux may run a day, or its build pool's clean-up takes its files for a dead job's), so one that started long before the night could end before it: whatever then ran on its runner shows in the night's record of other work below. The Nix daemon builds for every runner, outside their services. So
+sandboxed `crux-pr`. A night runs on one `crux-pr` runner, as the sandbox's
+user (the benchmark's code isn't held by the security gate, so it never runs
+as crux's owner), and waits, up to 3 hours, until a `hold` job runs on each
+of the other four, so any job that was on one has ended. The `hold crux`
+job, on a trusted runner, then touches a heartbeat file on crux every minute
+(`benchmark-night` in the owner's lock notes, under `/build/locks`) for as
+long as the night's job says, in its own runner's notes, that it is
+measuring: a sandboxed job may not write the heartbeat itself, since it
+pauses crux's timers and stops its cameras. The trusted holds run nothing
+from the repository (no checkout, no Nix). The holds end within a minute or
+two of the night's last step, which says it has ended, or about 5 minutes
+after its last word if that step never ran, however the night ends. A hold lasts at most 1430 minutes (no job on crux may run a day, or its build pool's clean-up takes its files for a dead job's), so one that started long before the night could end before it: whatever then ran on its runner shows in the night's record of other work below. The Nix daemon builds for every runner, outside their services. So
 each run also records, over its window and each timed step (`otherLoad`):
 every system service's CPU (each service's `cpu.stat`, and
 `system.slice`'s, which keeps the use of a service that came and went in
@@ -961,7 +970,7 @@ not within 20 hours of their last start or of a boot: a night dispatched
 in that time waits for them, an hour, and fails (stop Frigate by hand to
 run it, and start it again by hand after: crux starts only what it
 stopped). The heartbeat holds its night's run id, so each `hold` job
-lets go when its own night ends, and the night's last step marks it ended;
+lets go when its own night ends, and `hold crux` marks it ended;
 a night queued behind another waits two minutes past that before its own
 first beat, so crux's camera and timer checks see the first one end. The rest
 keep running through a night. Their steady load isn't gated: it is there for every
