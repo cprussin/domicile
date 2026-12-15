@@ -23,6 +23,7 @@ export type SyntaxNode = {
   readonly local?: SyntaxNode;
   readonly name?: string;
   readonly object?: SyntaxNode;
+  readonly options?: SyntaxNode | null;
   readonly pattern?: unknown;
   readonly property?: SyntaxNode;
   readonly quasi?: SyntaxNode;

@@ -38,6 +38,7 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "postcss": "catalog:",
+    "react-docgen": "catalog:",
     "react-dom": "catalog:",
     "storybook": "catalog:",
     "typescript": "catalog:",
