@@ -48,7 +48,7 @@ use domicile_launch::commands;
 use domicile_launch::completion::{complete, Completion, Sources};
 use domicile_launch::component_log::{self, Sink};
 use domicile_launch::components::{
-    builder, components, electron_host, engine as engine_path, our_shell,
+    app_module, builder, components, electron_host, engine as engine_path, our_shell,
     perfetto as perfetto_path, version_file, Components,
 };
 use domicile_launch::compositor_socket::{
@@ -86,7 +86,9 @@ use domicile_launch::man;
 use domicile_launch::milestones::{reach, Milestone, Stalled};
 use domicile_launch::monitor_lending::{forward_sizes, lend};
 use domicile_launch::notification;
-use domicile_launch::open::{app_opening, claimable, opener, opening, AppOpening, Opening, Places};
+use domicile_launch::open::{
+    app_opening, check_own_app, claimable, opener, opening, AppOpening, Opening, OwnApp, Places,
+};
 use domicile_launch::paint::{Paint, Style};
 use domicile_launch::platform::platform;
 use domicile_launch::power::{confirmed, Power, Program};
@@ -257,15 +259,18 @@ fn run() -> Result<ExitCode, String> {
         } => {
             let here = typed_in()?;
             match app_opening(&target, &here).map_err(|why| why.to_string())? {
-                AppOpening::Module { .. } if id.is_some() => Err(format!(
+                AppOpening::Module { .. } | AppOpening::OwnApp(_) if id.is_some() => Err(format!(
                     "--id is for a site; {target} is an app module, which opens \
                      a window of its own each time"
                 )),
-                AppOpening::Module { .. } if profile.is_some() => Err(format!(
-                    "--profile is for a site; {target} is an app module, whose \
-                     page is its app's, in no browser profile"
-                )),
+                AppOpening::Module { .. } | AppOpening::OwnApp(_) if profile.is_some() => {
+                    Err(format!(
+                        "--profile is for a site; {target} is an app module, whose \
+                         page is its app's, in no browser profile"
+                    ))
+                }
                 AppOpening::Module { entry, fragment } => ran_app(&entry, fragment, &here),
+                AppOpening::OwnApp(app) => own_app_ran(app, &here),
                 AppOpening::Address(url) => asked(&Request::OpenApp {
                     url,
                     id,
@@ -541,21 +546,25 @@ fn versioned() -> Result<ExitCode, String> {
 /// compositor, or in a browser window of the running desktop, in browser profile `profile` when
 /// given; see `domicile_launch::open`. Only a web address takes a profile.
 /// What opens it, a browser window or a program's windows, starts held by
-/// agent session `agent`'s seat, if given.
+/// agent session `agent`'s seat, if given. Domicile's own addresses
+/// (`domicile_launch::open::own_app`) run their app, and take neither.
 fn opened(target: &str, profile: Option<String>, agent: Option<u32>) -> Result<ExitCode, String> {
     // A shell page that claims the link's scheme, such as manganese's inbox
     // picker for `mailto:`, opens it instead of an application.
     if claimable(target) && profile.is_none() && link_taken(target)? {
         return Ok(ExitCode::SUCCESS);
     }
-    match opening(target, &typed_in()?, &Places::of_this_process())
-        .map_err(|why| why.to_string())?
-    {
+    let here = typed_in()?;
+    match opening(target, &here, &Places::of_this_process()).map_err(|why| why.to_string())? {
         Opening::Browse(url) => asked(&Request::OpenUrl {
             url,
             profile,
             agent,
         }),
+        Opening::OwnApp(app) => {
+            check_own_app(target, profile.as_deref(), agent).map_err(|why| why.to_string())?;
+            own_app_ran(app, &here)
+        }
         Opening::Run(_) if profile.is_some() => Err(CliError::ProfileForAFile {
             target: target.to_string(),
         }
@@ -697,6 +706,21 @@ fn ran_app(entry: &str, fragment: Option<String>, here: &Path) -> Result<ExitCod
         root: app.root,
         module: app.module,
         fragment,
+    })
+}
+
+/// Runs Domicile's own app `app` in an app window, at `#<page>` when its
+/// address names one, as `domicile-settings <page>` does. A relative
+/// `DOMICILE_APP_MODULES` is relative to `here`, where this was typed, as it
+/// is for `domicile-settings`.
+fn own_app_ran(app: OwnApp, here: &Path) -> Result<ExitCode, String> {
+    let module = app_module(&myself()?, app.name, &process_env, &|path| path.exists())
+        .map_err(|missing| missing.to_string())?;
+    let entry = app_entry(&module, here)?;
+    asked(&Request::RunApp {
+        root: entry.root,
+        module: entry.module,
+        fragment: app.page,
     })
 }
 

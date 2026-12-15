@@ -539,7 +539,7 @@ const frameStyles = css({
 
 const pickedStyles = css({
   "&[data-shaded]": { boxShadow: "0 0 0 100vmax {colors.backdrop}" },
-  border: "2px solid {colors.accent}",
+  border: "{spacing.0.5} solid {colors.accent}",
   pointerEvents: "none",
   position: "absolute",
 });

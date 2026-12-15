@@ -5,7 +5,7 @@
 #
 #   the warm tree's `out/Domicile`   `engine.yml`, the dev build on `crux`
 #   `out/Release-staged`             `engine-release.yml`, the release tarball
-#                                    unpacked into the tree
+#                                    unpacked on its own, with no tree
 #   a store path (an out directory)  `pinned-engine.yml`, the pinned engine
 #
 # Guards take the engine directory as `$1` and the out directory as `OUT`.

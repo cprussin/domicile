@@ -394,6 +394,22 @@ describe("the desk's browser windows", () => {
     y: 0,
   };
 
+  it("runs the domicile command a tab strip's control names", () => {
+    const { host, result } = desktop([LEFT]);
+    host.lists([EXAMPLE]);
+
+    act(() => {
+      result.current.act(
+        WindowAction.NewTabRun(browserWindowId("1"), [
+          "open",
+          "file:///start.html",
+        ]),
+      );
+    });
+
+    expect(host.spawned).toEqual([["domicile", "open", "file:///start.html"]]);
+  });
+
   it("leave the user's keyboard where it is when one an agent holds asks for it", () => {
     // A page an agent drives asks to be in front when the agent focuses a
     // field in it.
@@ -557,7 +573,9 @@ describe("the desk's browser windows", () => {
     host.lists([EXAMPLE]);
 
     act(() => {
-      result.current.act(WindowAction.WindowClosed(browserWindowId("1")));
+      result.current.act(
+        WindowAction.WindowClosed(browserWindowId("1"), undefined),
+      );
     });
 
     expect(host.closed).toEqual(["1"]);
@@ -643,7 +661,7 @@ describe("a command", () => {
 
     act(() => {
       result.current.act(
-        WindowAction.GroupClosed({ id: appWindowId("foot"), up: 1 }),
+        WindowAction.GroupClosed({ id: appWindowId("foot"), up: 1 }, undefined),
       );
     });
 
@@ -823,8 +841,8 @@ describe("a command", () => {
     host.lists([window, { ...window, appId: "", id: "2", isApp: false }]);
 
     act(() => {
-      result.current.act(WindowAction.WindowClosed("browser:1"));
-      result.current.act(WindowAction.WindowClosed("browser:2"));
+      result.current.act(WindowAction.WindowClosed("browser:1", undefined));
+      result.current.act(WindowAction.WindowClosed("browser:2", undefined));
     });
 
     expect(host.closed).toEqual(["2"]);

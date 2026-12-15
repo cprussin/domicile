@@ -57,6 +57,7 @@ or Super key).
 
 | Keys | Does |
 |---|---|
+| Ctrl+L, Alt+D | Type in the address field, its text selected. Escape goes back to the page |
 | Alt+Left / Alt+Right | Back / forward |
 | Ctrl+R | Reload |
 | Ctrl+F | Find in the page |
