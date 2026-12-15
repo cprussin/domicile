@@ -41,10 +41,34 @@ if (runs.length === 0) {
   throw new Error(`no *.run.json under ${directory}`);
 }
 
+// Runs the host never started, for want of room on crux (the workflow's
+// `room`): named as the host's, not the desktop's.
+const hostFailures = readdirSync(directory, {
+  encoding: "utf8",
+  recursive: true,
+})
+  .filter(
+    (file) =>
+      file === "host-failures.txt" || file.endsWith("/host-failures.txt"),
+  )
+  .toSorted()
+  .flatMap((file) =>
+    readFileSync(join(directory, file), "utf8")
+      .split("\n")
+      .filter((line) => line !== ""),
+  );
+
 const rows = summarize(runs);
 // Whether these are results to publish rides with them, not only in the
 // markdown: a reader of the JSON alone sees it too.
-const reasons = unpublishable(rows, expected, desktops);
+const reasons = [
+  ...unpublishable(rows, expected, desktops),
+  ...(hostFailures.length > 0
+    ? [
+        `Runs the host never started, which count as missing above but are no desktop's failure: ${hostFailures.join("; ")}.`,
+      ]
+    : []),
+];
 // The overview trace measures nothing: summarizing it is a mistake, which
 // fails the job.
 const overviewOnly =
@@ -60,6 +84,7 @@ writeFileSync(
       bun: process.versions.bun ?? null,
       // The commit the runs' code came from: re-derive this file there.
       commit: runs.find((run) => run.commit !== undefined)?.commit ?? null,
+      hostFailures,
       publishable: reasons.length === 0,
       reasons,
       rows,
@@ -81,5 +106,11 @@ console.log(markdown(rows, expected, desktops));
 if (overviewOnly) {
   throw new Error(
     "only the overview trace, which measures nothing: summarizing it is a mistake",
+  );
+}
+if (hostFailures.length > 0) {
+  // biome-ignore lint/suspicious/noConsole: the summary is the output
+  console.log(
+    `\nRuns the host never started (no desktop's failure): ${hostFailures.join("; ")}.`,
   );
 }

@@ -366,25 +366,35 @@ jobs:
                 find "$path" -type f -print0 | xargs -0 -r cat >/dev/null || exit 1
               done
           }
-          # This runner's user has a quota on /build, where the VM's store
-          # image and disk go (cprussin/dotfiles: domicile-sandbox.nix). A
-          # write past it fails as EDQUOT, which QEMU hands the guest as a
-          # disk error rather than pausing: a run would go on with a failing
-          # disk. Each boot needs about 20G at most, so one with less room
-          # left fails before it starts, as a failed run, and leaves behind
-          # no VM files of a run killed before its clean-up.
+          # This runner's user has a quota on /build (60G, cprussin/dotfiles:
+          # domicile-sandbox.nix), where the VM's store image and disk go,
+          # beside the trusted builds' room on the same dataset. A write past
+          # either fails as EDQUOT or ENOSPC, which QEMU may hand the guest as
+          # a disk error rather than pausing: a run would go on with a failing
+          # disk. So before each desktop's runs (its workloads' boots, one
+          # after another, each up to its closure's store image and an 8G
+          # disk), under 25G left of the smaller of the two fails that run
+          # before it starts, recorded as the host's in host-failures.txt,
+          # never as the desktop's own. A run killed before its clean-up
+          # leaves VM files behind: they go first.
           room() {
             rm -rf "${RUNNER_TEMP:?}"/.m.* 2>/dev/null || true
-            read -r quota used < <(/run/current-system/sw/bin/zfs get -Hp -o value userquota@"$(id -un)",userused@"$(id -un)" "$(findmnt -no SOURCE -T "$RUNNER_TEMP")" | paste -s) || {
-              echo "can't read this runner's quota on /build" >&2
+            local dataset quota used available left
+            # -v: the dataset's own name, not a bind mount's root beside it.
+            dataset=$(findmnt -nv -o SOURCE -T "$RUNNER_TEMP") || dataset=
+            eval "$(/run/current-system/sw/bin/zfs get -Hp -o property,value "userquota@$(id -un),userused@$(id -un),available" "$dataset" 2>/dev/null |
+              awk -F '\t' '$2 ~ /^[0-9]+$/ { sub(/@.*/, "", $1); print $1 "=" $2 }')"
+            quota=${userquota:-} used=${userused:-}
+            if ! [[ "$quota" =~ ^[0-9]+$ && "$used" =~ ^[0-9]+$ && "${available:-}" =~ ^[0-9]+$ ]]; then
+              echo "can't read this runner's room on /build ($dataset)"
               return 1
-            }
-            [[ "$quota" =~ ^[0-9]+$ && "${used:-}" =~ ^[0-9]+$ ]] || {
-              echo "can't read this runner's quota on /build" >&2
-              return 1
-            }
-            if [ "$quota" != 0 ] && [ $(( quota - used )) -lt $(( 25 * 1024 * 1024 * 1024 )) ]; then
-              echo "under 25G left in this runner's quota on /build" >&2
+            fi
+            left=$available
+            if [ "$quota" != 0 ] && [ $(( quota - used )) -lt "$left" ]; then
+              left=$(( quota - used ))
+            fi
+            if [ "$left" -lt $(( 25 * 1024 * 1024 * 1024 )) ]; then
+              echo "under 25G left on /build for this runner ($(( left / 1024 / 1024 / 1024 ))G)"
               return 1
             fi
           }
@@ -421,6 +431,7 @@ jobs:
           # timestamps would show how long the desktops before it ran.
           held="$RUNNER_TEMP/held.log"
           : >"$held"
+          mkdir -p results
           for run in $(seq "$RUNS"); do
             for offset in $(seq 0 $((count - 1))); do
               desktop=${desktops[$(((base[offset] + run - 1) % count))]}
@@ -428,8 +439,13 @@ jobs:
               # map to it): with GitHub's timestamps, each desktop's run
               # lengths would show before the night is out.
               if [ "$offset" = 0 ]; then echo "=== round $run"; fi
-              if ! room 2>>"$held" ||
-                ! warm "$desktop" 2>>"$held" ||
+              if ! why=$(room); then
+                failed+=("$desktop run $run")
+                echo "round $run, before $desktop's run: $why" >>results/host-failures.txt
+                echo "$why" >>"$held"
+                continue
+              fi
+              if ! warm "$desktop" 2>>"$held" ||
                 ! ./bench-run/bin/benchmark "$desktop" "./driver-$desktop" "results/$desktop" "$RUNS" "$run" 2>>"$held"; then
                 failed+=("$desktop run $run")
               fi
@@ -468,6 +484,9 @@ jobs:
           fi
           note="$DOMICILE_LOCK_NOTES/benchmark-measuring"
           echo ended >"$note.new" && mv -f "$note.new" "$note"
+          # Long enough for `hold crux`, reading once a minute, to see it:
+          # this ephemeral runner empties its notes as it starts again.
+          sleep 70
 
   # Occupy each of crux's other runners until `crux` ends, however it ends:
   # both `crux` ones, `crux-light` and the other sandboxed `crux-pr` one

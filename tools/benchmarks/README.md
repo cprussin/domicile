@@ -653,7 +653,7 @@ still differs, and which way it leans:
   that failed (which never counts) adds the end of its log and a
   `failed:` line naming it, and a failed Slack sign-in its error, all
   masked, printed only once every run has ended, so their times give no
-  run's length away. crux's owner can read those files on the machine as the night runs.
+  run's length away. Those files are readable on the machine as the night runs only by root and the sandboxed runners' user; the other sandboxed runner, which runs as that user too, is held for the night and can't reach this one's directories.
   And no night can quietly go missing, even force-canceled (which skips
   the release) or with its workflow run deleted: before any measurement,
   every dispatch's `announce` job signs into Sigstore's append-only public
@@ -884,8 +884,9 @@ job, on a trusted runner, then touches a heartbeat file on crux every minute
 (`benchmark-night` in the owner's lock notes, under `/build/locks`) for as
 long as the night's job says, in its own runner's notes, that it is
 measuring: a sandboxed job may not write the heartbeat itself, since it
-pauses crux's timers and stops its cameras. The trusted holds run nothing
-from the repository (no checkout, no Nix). The holds end within a minute or
+pauses crux's timers and stops its cameras. The trusted holds check
+nothing out and run no Nix: only the workflow's own steps, with the
+runner's curl and jq. The holds end within a minute or
 two of the night's last step, which says it has ended, or about 5 minutes
 after its last word if that step never ran, however the night ends. A hold lasts at most 1430 minutes (no job on crux may run a day, or its build pool's clean-up takes its files for a dead job's). `hold crux` starts only once the night's job has, so it outlasts the night's 1380 (its end ends the night's quiet). Another hold that started long before the night could end before it: whatever then ran on its runner shows in the night's record of other work below. The Nix daemon builds for every runner, outside their services. So
 each run also records, over its window and each timed step (`otherLoad`):
@@ -945,9 +946,10 @@ while root's camera check says a night has Frigate stopped and Frigate has
 no cgroup, with totals and an epoch of its own from when it opened. A
 night's results do publish the rest of the card's totals for each
 stretch, so readers can check that gate: with the cameras stopped they
-show little. If the cameras start during a run, the view closes and that
-run fails (a new epoch, or no file), so it shows among the failed runs and
-the night isn't published; like every night, it is still released.
+show little. If the cameras start during a night, the view closes, and
+the run under way and every later one while they run fail (a new epoch,
+or no file), so they show among the failed runs and the night isn't
+published; like every night, it is still released.
 
 crux skips its timed jobs (backups, the scrub and trims, Nix's garbage
 collection, the tree sync, the sandbox's clean-up) while the heartbeat is
@@ -962,15 +964,24 @@ crux's backups off): a daily job skipped in one night and due again in a
 night a day later runs in that one, which then isn't published. Nights
 are run two days apart or more.
 
+The night's runner has a quota on crux's `/build` (60G for the sandboxed
+runners' user, cprussin/dotfiles: `domicile-sandbox.nix`), where each
+boot's store image and disk go, beside the trusted builds' room on the
+same dataset. A disk that fills mid-boot can reach the guest as write
+errors rather than pausing it, so before each desktop's runs the night
+checks that at least 25G is left of the smaller of the two, and with less
+doesn't start that run: it counts as missing, and the summary lists it as
+the host's (`host-failures.txt`), never as the desktop's failure.
+
 crux isn't only a CI machine. It also runs its owner's services, the
 busiest a camera recorder (Frigate: eight cameras decoded on the same
 NVIDIA card's video decoders, which share its memory, clocks and power with
 virgl, motion found and recorded on its CPU). The recorder stops for a
 night: within a minute of the heartbeat crux stops it, and starts it again
 once the heartbeat goes stale (`benchmark-quiet.nix`). The night waits for
-it to stop with its timed jobs, and a run during which it started again
-(a deploy or a hand) fails, as its GPU readings go (above), so that night
-isn't published. The results' `camerasRunning` check stays as a second
+it to stop with its timed jobs, and if it starts again (a deploy or a
+hand) the runs from then on fail, as their GPU readings go (above), so that
+night isn't published. The results' `camerasRunning` check stays as a second
 guard. So a stray
 job can't keep the cameras off, crux stops them for at most 24 hours and
 not within 20 hours of their last start or of a boot: a night dispatched
@@ -978,8 +989,12 @@ in that time waits for them, an hour, and fails (stop Frigate by hand to
 run it, and start it again by hand after: crux starts only what it
 stopped). The heartbeat holds its night's run id, so each `hold` job
 lets go when its own night ends, and `hold crux` marks it ended;
-a night queued behind another waits two minutes past that before its own
-first beat, so crux's camera and timer checks see the first one end. The rest
+a night queued behind another would wait two minutes past that before its
+own first beat, so crux's camera and timer checks see the first one end,
+but a night isn't queued behind another: `hold crux` waits for the night's
+job to start from a GitHub-hosted job, which gives up after under 6 hours,
+so a night queued longer gets no beat and fails, released and not
+published. Dispatch a night once the last has ended. The rest
 keep running through a night. Their steady load isn't gated: it is there for every
 desktop alike, by design, and the Williams order spreads its ups and
 downs over the desktops; the ranges hold what remains. Their bursts past
