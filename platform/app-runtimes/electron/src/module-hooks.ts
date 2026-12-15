@@ -21,8 +21,37 @@ const REQUIRE_CONDITIONS = ["require", "node", "module-sync", "node-addons"];
 /** What `import` resolves under, as Node gives a resolve hook. */
 const IMPORT_CONDITIONS = ["node", "import", "module-sync", "node-addons"];
 
-/** An ES module's static `import`/`export … from` of a specifier, by its text. */
+/**
+ * Where an ES module's static `import`/`export … from` of a specifier may be,
+ * by its text. Strings and comments match too: only specifiers that
+ * `staticImports` finds count.
+ */
 const IMPORT_FROM = /(\b(?:from|import)\s*)(["'])([^"'\n]+)\2/g;
+
+/** The specifiers the ES module `text` imports statically; none if it doesn't parse. */
+const staticImports = (text: string): Set<string> => {
+  try {
+    return new Set(
+      new Bun.Transpiler({ loader: "js" })
+        .scanImports(text)
+        .filter((entry) => entry.kind === "import-statement")
+        .map((entry) => entry.path),
+    );
+  } catch {
+    return new Set();
+  }
+};
+
+/**
+ * `url` as a string literal between `quote`s: every character but a few
+ * plain ones as a `\u` escape, so the literal reads the same in a string, a
+ * template or a comment the match was really in, and ends none of them.
+ */
+const literal = (url: string, quote: string) =>
+  `${quote}${url.replace(
+    /[^\w ,.:;=+%-]/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  )}${quote}`;
 
 /** A specifier naming a package (`vscode`), not a path or a URL. */
 const isBare = (specifier: string) =>
@@ -120,10 +149,11 @@ export const createRegisterHooks =
       );
       const previousImport = imports.resolve;
       imports.resolve = (specifier, parent) => {
-        const next: NextResolve = (nextSpecifier) => {
-          const redirected = previousImport(nextSpecifier, parent);
+        const next: NextResolve = (nextSpecifier, context) => {
+          const from = context?.parentURL ?? parent;
+          const redirected = previousImport(nextSpecifier, from);
           return redirected === undefined
-            ? bunResolved(nextSpecifier, parent)
+            ? bunResolved(nextSpecifier, from)
             : { url: redirected };
         };
         const { url } = resolve(
@@ -264,7 +294,8 @@ const bunResolvedUrl = (specifier: string, parentURL: string) => {
  * The ES module at `path`, its `text` with each import of a package that
  * `imports` sends elsewhere (a `data:` module VS Code makes for `vscode`)
  * naming that URL instead. Only `data:`, `file:` and `node:` URLs, which Bun
- * imports as written.
+ * imports as written. A string or comment holding the same text as a real
+ * import (`from "vscode"`) changes too, but stays valid.
  */
 export const rewrittenImports = (
   text: string,
@@ -273,10 +304,12 @@ export const rewrittenImports = (
 ): string => {
   const parent = pathToFileURL(path).href;
   const answered = new Map<string, string | undefined>();
+  const real =
+    text.search(IMPORT_FROM) === -1 ? new Set() : staticImports(text);
   return text.replace(
     IMPORT_FROM,
-    (whole, lead: string, _quote: string, specifier: string) => {
-      if (!isBare(specifier)) {
+    (whole, lead: string, quote: string, specifier: string) => {
+      if (!isBare(specifier) || !real.has(specifier)) {
         return whole;
       }
       if (!answered.has(specifier)) {
@@ -294,7 +327,7 @@ export const rewrittenImports = (
         );
       }
       const url = answered.get(specifier);
-      return url === undefined ? whole : `${lead}${JSON.stringify(url)}`;
+      return url === undefined ? whole : `${lead}${literal(url, quote)}`;
     },
   );
 };
@@ -345,9 +378,9 @@ const scanDirectory = async (root: string): Promise<string[]> => {
     const modules = new Map<string, Promise<boolean>>();
     const importing = await Promise.all(
       scripts.map(async (path) => {
-        const text = await readFile(path, "latin1");
+        const text = await readFile(path, "utf8");
         return importsHooks(text) ||
-          ((await isModule(path, modules)) && importsMissing(text, path))
+          (importsMissing(text, path) && (await isModule(path, modules)))
           ? [path]
           : [];
       }),
@@ -381,9 +414,14 @@ const folderIsModule = (
   const answer = (async () => {
     const manifest = join(folder, "package.json");
     if (await exists(manifest)) {
-      const parsed = PACKAGE_TYPE.safeParse(
-        JSON.parse(await readFile(manifest, "utf8")),
-      );
+      let json: unknown;
+      try {
+        json = JSON.parse(await readFile(manifest, "utf8"));
+      } catch {
+        // Node won't load it either way; not one to answer imports for.
+        return false;
+      }
+      const parsed = PACKAGE_TYPE.safeParse(json);
       return parsed.success && parsed.data.type === "module";
     }
     return folder === dirname(folder)
@@ -399,19 +437,18 @@ const PACKAGE_TYPE = z.object({ type: z.string().optional() });
 
 /** Whether the ES module `text` at `path` imports a package Bun can't find from there. */
 const importsMissing = (text: string, path: string) =>
-  Array.from(text.matchAll(IMPORT_FROM), (match) => match[3] ?? "").some(
-    (specifier) => {
-      if (!isBare(specifier)) {
-        return false;
-      }
-      try {
-        Bun.resolveSync(specifier, dirname(path));
-        return false;
-      } catch {
-        return true;
-      }
-    },
-  );
+  text.search(IMPORT_FROM) !== -1 &&
+  Array.from(staticImports(text)).some((specifier) => {
+    if (!isBare(specifier)) {
+      return false;
+    }
+    try {
+      Bun.resolveSync(specifier, dirname(path));
+      return false;
+    } catch {
+      return true;
+    }
+  });
 
 const exists = async (path: string) => {
   try {

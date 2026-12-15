@@ -325,11 +325,18 @@
         },
         "why": "The net the electron-utility plugin exports: electron/net.ts's createNet, which utility-process-child.ts makes. An object, not code."
       },
-      "rewrittenImports: rewrittenImports = ( text: string, path: string, imports: ImportResolver, ): string => { const parent = pathToFileURL(path).href; const answered = new Map<string, string | undefined>(); return text.replace( IMPORT_FROM, (whole, lead: string, _quote: string, specifier: string) => { if (!isBare(specifier)) { return whole; } if (!answered.has(specifier)) { let url: string | undefined; try { url = imports.resolve(specifier, parent); } catch { // Left to Bun, which says it can't find it as it would. } answered.set( specifier, url !== undefined && /^(?:data|file|node):/u.test(url) ? url : undefined, ); } const url = answered.get(specifier); return url === undefined ? whole : `${lead}${JSON.stringify(url)}`; }, ); }": {
+      "new Bun.Transpiler({ loader: \"js\" })": {
+        "files": {
+          "src/module-hooks.test.ts": 2,
+          "src/module-hooks.ts": 1
+        },
+        "why": "Only lists an ES module's static imports (scanImports), to tell real imports from text that looks like one in strings and comments: it transpiles nothing and runs nothing. The tests check the same."
+      },
+      "rewrittenImports: rewrittenImports = ( text: string, path: string, imports: ImportResolver, ): string => { const parent = pathToFileURL(path).href; const answered = new Map<string, string | undefined>(); const real = text.search(IMPORT_FROM) === -1 ? new Set() : staticImports(text); return text.replace( IMPORT_FROM, (whole, lead: string, quote: string, specifier: string) => { if (!isBare(specifier) || !real.has(specifier)) { return whole; } if (!answered.has(specifier)) { let url: string | undefined; try { url = imports.resolve(specifier, parent); } catch { // Left to Bun, which says it can't find it as it would. } answered.set( specifier, url !== undefined && /^(?:data|file|node):/u.test(url) ? url : undefined, ); } const url = answered.get(specifier); return url === undefined ? whole : `${lead}${literal(url, quote)}`; }, ); }": {
         "files": {
           "src/module-hooks.ts": 1
         },
-        "why": "Points a listed script's imports of packages Bun can't find at the URL the app's own resolve hooks answer for each, keeping only data:, file: and node: URLs; any other import keeps its text. The hooks' answer is the app's own code (VS Code's data: module of its API for vscode), as Node would load it."
+        "why": "Points a listed script's imports of packages Bun can't find at the URL the app's own resolve hooks answer for each, keeping only data:, file: and node: URLs; any other import, and text that only looks like one, keeps its text (or, where it repeats a real import's text in a string or comment, holds the same URL, escaped so it stays a valid string). The hooks' answer is the app's own code (VS Code's data: module of its API for vscode), as Node would load it."
       },
       "setup: (build) => { // `default` for `import electron from \"electron\"`, which Electron's // CommonJS module answers with the whole module. const exports = { ...electron, default: electron }; for (const name of [\"electron\", \"electron/main\"]) { build.module(name, () => ({ exports, loader: \"object\" })); } }": {
         "files": {

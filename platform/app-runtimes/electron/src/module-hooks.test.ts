@@ -93,18 +93,39 @@ describe("module.registerHooks", () => {
       `import path from "node:path";`,
       `import "./local.js";`,
       `import missing from "not-installed";`,
+      // Strings and comments: not imports, but holding the same text.
+      `const said = 'import w from "vscode"';`,
+      `/* from "vscode" */ const t = \`from 'vscode' \${said}\`;`,
+      `const other = ["from", "not-imported", "x"].join("from" + "y");`,
     ].join("\n");
+    const url = String.raw`"data:text\u002fjavascript,export const window = 1;"`;
 
-    expect(rewrittenImports(text, extension, imports)).toBe(
+    const rewritten = rewrittenImports(text, extension, imports);
+
+    expect(rewritten).toBe(
       [
-        `import{window as w}from"data:text/javascript,export const window = 1;";`,
-        `import * as v from "data:text/javascript,export const window = 1;";`,
-        `export { commands } from "data:text/javascript,export const window = 1;";`,
+        `import{window as w}from${url};`,
+        `import * as v from '${url.slice(1, -1)}';`,
+        `export { commands } from ${url};`,
         `import path from "node:path";`,
         `import "./local.js";`,
         // Not the hook's to answer: Bun says it can't find it.
         `import missing from "not-installed";`,
+        `const said = 'import w from ${url}';`,
+        `/* from ${url} */ const t = \`from '${url.slice(1, -1)}' \${said}\`;`,
+        `const other = ["from", "not-imported", "x"].join("from" + "y");`,
       ].join("\n"),
+    );
+    // Still a module, its strings reading the URL.
+    expect(new Bun.Transpiler({ loader: "js" }).scanImports(rewritten)).toEqual(
+      new Bun.Transpiler({ loader: "js" }).scanImports(text).map((entry) =>
+        entry.path === "vscode"
+          ? {
+              ...entry,
+              path: "data:text/javascript,export const window = 1;",
+            }
+          : entry,
+      ),
     );
     expect(seen[0]).toEqual({
       conditions: ["node", "import", "module-sync", "node-addons"],
@@ -114,6 +135,33 @@ describe("module.registerHooks", () => {
 
     registered.deregister();
     expect(rewrittenImports(text, extension, imports)).toBe(text);
+  });
+
+  it("resolves an import's next hook from the parent it's given", () => {
+    const imports = createImportResolver();
+    const resolver = fakeResolver();
+    createRegisterHooks(
+      resolver,
+      () => undefined,
+      imports,
+    )({
+      resolve: (specifier, context, next) =>
+        specifier === "vscode" && context.parentURL?.endsWith("/real.js")
+          ? { url: "data:text/javascript,export default 1;" }
+          : next(specifier, context),
+    });
+    createRegisterHooks(
+      resolver,
+      () => undefined,
+      imports,
+    )({
+      resolve: (specifier, _context, next) =>
+        next(specifier, { parentURL: "file:///elsewhere/real.js" }),
+    });
+
+    expect(imports.resolve("vscode", "file:///app/extension.js")).toBe(
+      "data:text/javascript,export default 1;",
+    );
   });
 
   it("says the app's imports don't pass through its resolve hook", () => {
@@ -188,6 +236,17 @@ describe("filesImportingHooks", () => {
       join(common, "extension.js"),
       `// from "vscode"\nmodule.exports = require("vscode");`,
     );
+
+    // Only mentioning one, in a string: not imported.
+    await writeFile(
+      join(extension, "dist/mentions.js"),
+      `const f = (a) => a, R = f, e = 0;\nexport default [f("from"),R(e,"x")];`,
+    );
+    // A folder whose package.json doesn't parse doesn't stop the scan.
+    const broken = join(install, "extensions/broken");
+    await mkdir(broken, { recursive: true });
+    await writeFile(join(broken, "package.json"), "{ not json");
+    await writeFile(join(broken, "extension.js"), `import "vscode";`);
 
     const found = await filesImportingHooks(mirror);
 
