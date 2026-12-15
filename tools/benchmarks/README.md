@@ -186,30 +186,15 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   the rate of its animation frame callbacks and its late ones (1.5 or more
   of the output's refresh periods after the last, per 10 s: a page held to
   every other refresh is late on every frame) come from its
-  `requestAnimationFrame` times. QEMU's virtio card has no real vblank, so
-  these measure each compositor's own frame pacing, not a display's; a
-  rate past the output's refresh rate (by over 2%) would read as smoother
-  while showing no more frames. On Domicile that would flatter it, so a
-  night with one isn't published. On another desktop it can only raise that
-  desktop's rate, which leans away from Domicile, so its runs are listed
-  under the frame-rate table instead. Its late frames and key lag can lean
-  either way (evenly paced, fast callbacks come sooner after a key and are
-  seldom late; in bursts, they wait longer and are often late), so no gap
-  between it and Domicile is called in those tables (‡), whichever came
-  out ahead. Such a desktop would also draw a shown page more often
-  whenever the page asks to draw again over the window, in every workload,
-  raising its CPU and GPU (toward Domicile). So each shown page counts,
-  from just before the window to its end, what keeps asking it to draw:
-  frame callbacks that ask for the next (`requestAnimationFrame` and its
-  `webkit` name; a one-off request draws once however fast frames come, so
-  it doesn't count), CSS animations and transitions that start,
-  `element.animate()` calls, animations running (`getAnimations()`) as the
-  counter starts and at the end, and SVG animation elements. A night where
-  such a desktop's page counted any isn't published. The counter asks for
-  no frame itself. What it misses leans toward Domicile: a script that kept
-  its own reference to `requestAnimationFrame` from before the counter,
-  animations inside shadow roots (their events don't leave them), workers'
-  frame callbacks, frames inside the page's iframes, and video. Then QEMU presses the letters a to t, one each (a letter: Shift
+  `requestAnimationFrame` times. QEMU's virtio card has no display, so the
+  guest's kernel (newer than 6.19, the same on every desktop) times its
+  vblank events itself at each output's refresh rate, and every compositor
+  is paced by the same timer; older kernels sent each flip's event at
+  once, so a compositor that waits for flips answered frame callbacks as
+  fast as it could draw. A rate past the output's refresh rate (by over 2%)
+  would read as smoother while showing no more frames, and would draw
+  whatever keeps asking for frames more often, so a night with one, on any
+  desktop, isn't published. Then QEMU presses the letters a to t, one each (a letter: Shift
   pressed five times turns on sticky keys on some desktops), and each
   is timed from the kernel's stamp, read with `evtest` on QEMU's virtio
   keyboard, to its own answer, to the end of the
@@ -798,9 +783,6 @@ still differs, and which way it leans:
   measures it), launch
   times, key lag, network traffic and installed size aren't. And no gap under 1% of the
   larger median is called, however steady the runs.
-  Late frames and key lag beside a desktop whose frame callbacks ran
-  faster than its output refreshes, or beside Domicile's when its did,
-  aren't compared either way (≈‡; see "Smoothness and input lag").
 - **Order and network**: on crux every desktop's first run comes before
   any desktop's second, and each round's order is a row of a Williams
   design (a balanced Latin square), so no desktop always runs first or

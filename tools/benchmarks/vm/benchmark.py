@@ -358,50 +358,6 @@ WINDOW: dict[str, float] = {}
 BROWSERS: dict[str, str] = {}
 # Each app's shown page's running CSS and Web Animations, which redraw it.
 ANIMATIONS: dict[str, int] = {}
-# What asked each app's shown page to draw again over the window, counted
-# from just before it to its end. A compositor that answers frame callbacks
-# faster than it refreshes draws more often whatever keeps asking: a frame
-# callback that asks for the next (a loop: `frameLoops`, of all the calls
-# to requestAnimationFrame, `frameRequests`, which a one-off call isn't, as
-# it draws once however fast frames come), an animation (CSS animations
-# and transitions started, `element.animate()` calls, and those running as
-# the counter starts and at the end) or an SVG animation element. Not
-# counted: a script that kept its own reference to requestAnimationFrame
-# from before, animations inside shadow roots (their events don't leave
-# them), workers' frame callbacks, iframes and video. The counter asks for
-# no frame itself.
-MOTION: dict[str, dict[str, int]] = {}
-RUNNING = 'document.getAnimations().filter((a) => a.playState === "running").length'
-SMIL = 'document.querySelectorAll("animate, animateTransform, animateMotion, set").length'
-WATCH_MOTION = f"""(() => {{
-  const motion = {{ frameRequests: 0, frameLoops: 0, started: 0, runningBefore: {RUNNING}, smilBefore: {SMIL} }};
-  window.benchMotion = motion;
-  let inFrame = false;
-  for (const name of ["requestAnimationFrame", "webkitRequestAnimationFrame"]) {{
-    const ask = window[name];
-    if (typeof ask !== "function") continue;
-    window[name] = (callback) => {{
-      motion.frameRequests += 1;
-      if (inFrame) motion.frameLoops += 1;
-      return ask.call(window, (time) => {{
-        inFrame = true;
-        try {{ return callback(time); }} finally {{ inFrame = false; }}
-      }});
-    }};
-  }}
-  const animate = Element.prototype.animate;
-  Element.prototype.animate = function (...args) {{
-    motion.started += 1;
-    return animate.apply(this, args);
-  }};
-  for (const type of ["animationstart", "transitionrun"]) {{
-    document.addEventListener(type, () => {{ motion.started += 1; }}, true);
-  }}
-  return true;
-}})()"""
-# Null if the page navigated over the window, losing its count.
-MOTION_SEEN = f"""window.benchMotion === undefined ? null : {{
-  ...window.benchMotion, running: {RUNNING}, smil: {SMIL} }}"""
 # Whether each app's shown page is drawn dark (prefers-color-scheme): a dark
 # page is other CSS and images than a light one.
 DARK: dict[str, bool] = {}
@@ -1879,9 +1835,6 @@ def measure():
             evaluate(target, WATCH_FREEZE)
     machine.succeed("rm -f /tmp/work-stop /tmp/work-stop-ready-*")
     targets = {app: app_page(app) for app in WORKLOADS[WORKLOAD]}
-    for app, target in targets.items():
-        assert target is not None
-        evaluate(target, WATCH_MOTION)
     # The thread walk takes seconds, longer with more threads, so it goes
     # outside the window, and the network and GPU readings sit right beside
     # the window's first and last samples: every desktop's window is as long.
@@ -1957,13 +1910,6 @@ def measure():
         unscaled = RAW.setdefault("pageWork", {})
         assert isinstance(unscaled, dict)
         unscaled[app] = {"seconds": seconds, **read}
-    for app, target in targets.items():
-        assert target is not None
-        seen = evaluate(target, MOTION_SEEN)
-        if seen is None:
-            raise RuntimeError(f"{app}'s page navigated over the window, so its count of what asked it to draw was lost")
-        MOTION[app] = seen
-    print(f"what asked the pages to draw over the window: {MOTION}")
     FOCUS["after"] = focused()
     print(f"focus: {FOCUS}")
     if "browser" in WORKLOADS[WORKLOAD]:
@@ -2184,7 +2130,6 @@ try:
             "harness": HARNESS,
             "browsers": BROWSERS,
             "animations": ANIMATIONS,
-            "motion": MOTION,
             "dark": DARK,
             "reducedMotion": REDUCED_MOTION,
             "content": CONTENT,

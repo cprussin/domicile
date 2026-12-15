@@ -120,21 +120,6 @@ const runSchema = z.object({
   hostWarnings: z.array(z.string()).optional(),
   /** Measures taken once per run, by name: see `MEASURES`. */
   measures: z.record(z.string(), z.number()),
-  /** What asked each app's shown page to draw again over the window. */
-  motion: z
-    .record(
-      z.string(),
-      z.object({
-        frameLoops: z.number().int().nonnegative(),
-        frameRequests: z.number().int().nonnegative(),
-        running: z.number().int().nonnegative(),
-        runningBefore: z.number().int().nonnegative(),
-        smil: z.number().int().nonnegative(),
-        smilBefore: z.number().int().nonnegative(),
-        started: z.number().int().nonnegative(),
-      }),
-    )
-    .optional(),
   /** The rest of crux over the window and each timed step; null off crux. */
   otherLoad: z
     .object({ steps: z.record(z.string(), loadSchema), window: loadSchema })
@@ -426,11 +411,6 @@ export type Row = {
   browsers: Record<string, string>;
   /** Each app's most running animations in any run. */
   animations: Record<string, number>;
-  /** The runs and apps whose shown page kept asking to draw again over the
-   * window (frame callback loops, animations started or running, SVG
-   * animation elements): one-off frame requests don't count, as they draw
-   * once however fast frames come. */
-  windowMotion: string[];
   /** Each app whose shown page was drawn dark, or whose scheme wasn't
    * recorded, in any run. */
   darkPages: string[];
@@ -943,7 +923,6 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
             run.content === undefined ||
             run.browserPages === undefined ||
             run.animations === undefined ||
-            run.motion === undefined ||
             run.stalls === undefined ||
             run.hostWarnings === undefined ||
             run.viewports === undefined ||
@@ -1092,22 +1071,6 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
           (run.stalls ?? []).map((line) => `run ${String(run.run)}: ${line}`),
         ),
         stealWorst: Math.max(0, ...group.map(stealWorst)),
-        windowMotion: group.flatMap((run) =>
-          Object.entries(run.motion ?? {})
-            .filter(
-              ([, seen]) =>
-                seen.frameLoops > 0 ||
-                seen.started > 0 ||
-                seen.runningBefore > 0 ||
-                seen.running > 0 ||
-                seen.smilBefore > 0 ||
-                seen.smil > 0,
-            )
-            .map(
-              ([app, seen]) =>
-                `run ${String(run.run)} ${app}: ${String(seen.frameLoops)} of ${String(seen.frameRequests)} frame requests from a frame callback, ${String(seen.started)} animations started, ${String(seen.runningBefore)} running before and ${String(seen.running)} at the end, ${String(Math.max(seen.smilBefore, seen.smil))} SVG animation elements`,
-            ),
-        ),
         ...restOfHostFields(group),
         areas: Object.fromEntries(
           [
@@ -1222,8 +1185,6 @@ type Tally = {
   virglDiffered: number;
   /** Cells whose gap the smaller page explains (≈†). */
   smallerMarked: number;
-  /** Cells whose gap unpaced callbacks, that desktop's or Domicile's, may explain (≈‡). */
-  unpacedMarked: number;
 };
 
 /** Which count a table's cells go in. */
@@ -1237,9 +1198,6 @@ const apartCounts = (tally: Tally): string =>
       : "",
     tally.smallerMarked > 0
       ? ` ${String(tally.smallerMarked)} cells' ranges differ but the smaller page may explain the gap (≈†): neither called nor counted as differing.`
-      : "",
-    tally.unpacedMarked > 0
-      ? ` ${String(tally.unpacedMarked)} cells' ranges differ but that desktop's or Domicile's callbacks ran faster than the output refreshes, which can move late frames and key lag either way (≈‡): neither called nor counted as differing.`
       : "",
   ].join("");
 
@@ -1281,15 +1239,9 @@ const table = (
   // smaller page explain a gap (†). `true` for all the pages together, an
   // app's name for that app's page alone.
   areaScaled: boolean | string = true,
-  // Whether callbacks faster than the output refreshes can move the measure
-  // either way: evenly paced, they come sooner after a key and are seldom
-  // late; in bursts, they wait longer and are often late. A gap beside such
-  // a run isn't called, whichever desktop came out ahead.
-  unpaced = false,
 ): string => {
   const desktops = [...new Set(rows.map((row) => row.desktop))];
   let smallerMarked = false;
-  let unpacedMarked = false;
   const workloads = [...new Set(rows.map((row) => row.workload))];
   const most = expected ?? Math.max(...rows.map((row) => row.runs));
   const find = (desktop: string, workload: string) =>
@@ -1342,25 +1294,16 @@ const table = (
         differs &&
         ratio < 1 - SMALLER_PAGE &&
         (higherIsBetter ? scaled <= behindMedian : scaled >= behindMedian);
-      const muddled =
-        unpaced &&
-        differs &&
-        !smaller &&
-        (row.fastFrames.length > 0 || domicile.fastFrames.length > 0);
       smallerMarked ||= smaller;
-      unpacedMarked ||= muddled;
       same = " ≈";
       if (smaller) {
         same = " ≈†";
-      } else if (muddled) {
-        same = " ≈‡";
       } else if (differs) {
         same = " ≠";
       }
       if (tally !== undefined) {
-        const called = differs && !smaller && !muddled ? 1 : 0;
+        const called = differs && !smaller ? 1 : 0;
         tally.smallerMarked += smaller ? 1 : 0;
-        tally.unpacedMarked += muddled ? 1 : 0;
         if (apart === "byDesign") {
           tally.byDesignMade += 1;
           tally.byDesignDiffered += called;
@@ -1397,12 +1340,6 @@ const table = (
       ? [
           "",
           `†: the ranges differ, but the desktop that came out ahead had a smaller page (by more than ${String(SMALLER_PAGE * 100)}%, its median area over the runs) in that workload, and its median scaled to the other's area is no longer ahead: the smaller page may explain the gap, so no difference is called.`,
-        ]
-      : []),
-    ...(unpacedMarked
-      ? [
-          "",
-          "‡: the ranges differ, but in at least one run of that desktop's or Domicile's the page's animation callbacks ran faster than the output refreshes (see the frame-rate table and, for Domicile's, the reasons not to publish). Evenly paced, such callbacks come sooner after a key and are seldom late; in bursts, they wait longer and are often late. Either way the gap may come from the pacing rather than what was shown, so no difference is called, whichever desktop came out ahead.",
         ]
       : []),
   ].join("\n");
@@ -1573,7 +1510,7 @@ const measureTables = (
           title,
           (row) => row.measures[name],
           unit,
-          name === "frameRate" ? withFastFrames(rows, note) : note,
+          note,
           expected,
           tally,
           undefined,
@@ -1581,7 +1518,6 @@ const measureTables = (
           higherIsBetter ?? false,
           apartOf(byDesign, virgl),
           areaScaled ?? false,
-          FAST_FRAMES_UNPACED.has(name),
         ),
     );
 };
@@ -2118,8 +2054,8 @@ export /**
  * reached for something its Electron host lacks; also a group with runs
  * that failed, runs from more than one attempt, a key press a page missed,
  * an extension that failed, and groups set up differently (keyboard focus,
- * pixel ratio, page area); Domicile's animation callbacks faster than its
- * refresh, or another desktop's with a page asked to draw over the window.
+ * pixel ratio, page area); a desktop's animation callbacks faster than its
+ * refresh.
  * None: they are.
  */
 const unpublishable = (
@@ -2209,24 +2145,6 @@ const unpublishable = (
               `${row.desktop} ${row.workload} ${app}: ${String(count)} against Domicile's ${String(domicile.animations[app] ?? 0)}`,
           );
   });
-  // A desktop that answers frame callbacks faster than it refreshes also
-  // runs a page's animations faster over the window, which would read as
-  // more CPU and GPU work than Domicile's: only harmless with none running.
-  // Its callbacks are timed in one workload only, but it is the same
-  // compositor in every workload.
-  const fastDesktops = new Set(
-    rows
-      .filter(
-        (row) => !row.desktop.startsWith(DOMICILE) && row.fastFrames.length > 0,
-      )
-      .map((row) => row.desktop),
-  );
-  const fastAnimated = rows.filter(
-    (row) =>
-      fastDesktops.has(row.desktop) &&
-      (Object.values(row.animations).some((count) => count > 0) ||
-        row.windowMotion.length > 0),
-  );
   const services = new Set(
     rows
       .filter((row) => row.workload === "chat-web-and-editor")
@@ -2319,22 +2237,17 @@ const unpublishable = (
           `Runs from a workflow run on something other than main (${[...new Set(rows.flatMap((row) => row.otherRefs))].join(", ")}): only main's nights count, and only they are released.`,
         ]
       : []),
-    ...(rows.some(
-      (row) => row.desktop.startsWith(DOMICILE) && row.fastFrames.length > 0,
-    )
+    ...(rows.some((row) => row.fastFrames.length > 0)
       ? [
-          `Domicile's page's animation callbacks ran faster than its output refreshes (${rows
-            .filter(
-              (row) =>
-                row.desktop.startsWith(DOMICILE) && row.fastFrames.length > 0,
-            )
+          `A page's animation callbacks ran faster than its output refreshes (${rows
+            .filter((row) => row.fastFrames.length > 0)
             .map(
               (row) =>
                 `${row.desktop} ${row.workload}: ${row.fastFrames.join(", ")}`,
             )
             .join(
               "; ",
-            )}): a compositor that answers frame callbacks faster than it shows frames would read as smoother.`,
+            )}): a compositor that answers frame callbacks faster than it shows frames would read as smoother, and would draw whatever keeps asking for frames more often, which costs it CPU and GPU.`,
         ]
       : []),
     ...(rows.some((row) => row.smSampled.runs > 0) &&
@@ -2392,11 +2305,6 @@ const unpublishable = (
     ...(animated.length > 0
       ? [
           `A shown page ran a different number of animations than Domicile's (${animated.join("; ")}): different work every frame.`,
-        ]
-      : []),
-    ...(fastAnimated.length > 0
-      ? [
-          `A desktop whose animation callbacks ran faster than its output refreshes had a shown page that kept asking to draw again just before or over the window (${fastAnimated.map((row) => `${row.desktop} ${row.workload}${row.windowMotion.length > 0 ? ` (${row.windowMotion.join("; ")})` : ""}`).join(", ")}): it would draw more often there too, so its CPU and GPU would read higher than Domicile's for the same pages.`,
         ]
       : []),
     ...(services.size > 1
@@ -2490,34 +2398,6 @@ const unpublishable = (
         ]
       : []),
   ];
-};
-
-/**
- * The measures callbacks faster than the output refreshes can move either
- * way (see `table`'s `unpaced`). The frame rate they can only raise.
- */
-const FAST_FRAMES_UNPACED = new Set([
-  "longFrames",
-  "inputLagMs",
-  "inputLagP95Ms",
-]);
-
-/**
- * The frame rate's note, and the other desktops' runs whose callbacks ran
- * faster than their output refreshes. Those runs' frame rate reads higher
- * than what they showed, which can only narrow a lead of Domicile's, never
- * make one: a run of Domicile's that did is a reason not to publish instead.
- */
-const withFastFrames = (
-  rows: readonly Row[],
-  note: string | undefined,
-): string | undefined => {
-  const fast = rows.filter(
-    (row) => !row.desktop.startsWith(DOMICILE) && row.fastFrames.length > 0,
-  );
-  return fast.length === 0
-    ? note
-    : `${note === undefined ? "" : `${note} `}Callbacks ran faster than the output refreshes (${fast.map((row) => `${row.desktop} ${row.workload}: ${row.fastFrames.join(", ")}`).join("; ")}): a compositor that answers frame callbacks faster than it shows frames reads as smoother, so those runs' frame rate leans away from Domicile. Their late frames and key lag can lean either way, so any gap beside them there isn't called (‡). A shown page that kept asking to draw again over the window would draw more often there too and read as more CPU and GPU than Domicile's (toward Domicile): a night with any counted isn't published. Not counted, so leaning that way unseen: a script's own saved reference to requestAnimationFrame, animations inside shadow roots, workers' frame callbacks, iframes and video.`;
 };
 
 /** The reasons not to publish, in bold, and the multiple-comparisons caveat. */
@@ -2630,7 +2510,6 @@ export const markdown = (
     differed: 0,
     made: 0,
     smallerMarked: 0,
-    unpacedMarked: 0,
     virglDiffered: 0,
     virglMade: 0,
   };

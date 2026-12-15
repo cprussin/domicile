@@ -1007,6 +1007,12 @@ let
     # each program reads the clock. The kernel takes the last value given.
     # The summary refuses runs on any clock but kvm-clock or tsc.
     boot.kernelParams = lib.mkAfter [ "clocksource=kvm-clock" ];
+    # virtio-gpu has no display to wait on: from 6.19 the kernel times its
+    # vblank events itself, at each output's refresh rate, where older ones
+    # sent each flip's event at once, so a compositor that waits for flips
+    # answered frame callbacks as fast as it drew. The newest kernel on
+    # every desktop, so each is paced by the same timer, as by a display.
+    boot.kernelPackages = pkgs.linuxPackages_latest;
     # The test VM forwards the journal to its serial console, a slow port
     # every write to which stops the VM: GNOME and Plasma log their
     # sessions there, the others to a file. Off, so no desktop pays for it.

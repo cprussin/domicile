@@ -11,8 +11,6 @@ const sample = (busyTicks: number, totalTicks: number, usedKib: number) => ({
   usedKib,
 });
 
-const DOMICILE_NAME = "domicile";
-
 const run = (desktop: string, workload: string, usedKib: number) => ({
   animations: {},
   attempt: 1,
@@ -32,7 +30,6 @@ const run = (desktop: string, workload: string, usedKib: number) => ({
   harness: { cpuPercent: 0, pssMib: 0 },
   hostWarnings: [],
   measures: {},
-  motion: {},
   outputs: [] as string[],
   raw: { framesInASecond: {} },
   reread: [] as string[],
@@ -960,6 +957,17 @@ describe("Electron host warnings", () => {
     expect(reasons).not.toContain("video engines");
   });
 
+  test("calls another desktop's animation callbacks faster than the refresh unpublishable", () => {
+    const fast = {
+      ...run("sway", "chat-and-web", 4096),
+      measures: { frameRate: 81.7 },
+      raw: { refreshHz: 75 },
+    };
+    expect(unpublishable(summarize([fast])).join("\n")).toContain(
+      "sway chat-and-web: run 1: 81.7 /s at 75 Hz",
+    );
+  });
+
   test("calls Domicile's animation callbacks faster than the refresh unpublishable", () => {
     const fast = {
       ...run("domicile", "rest", 4096),
@@ -969,176 +977,6 @@ describe("Electron host warnings", () => {
     expect(unpublishable(summarize([fast])).join("\n")).toContain(
       "domicile rest: run 1: 120 /s at 60 Hz",
     );
-  });
-
-  test("notes another desktop's callbacks faster than the refresh, without holding the night back", () => {
-    const fast = {
-      ...run("sway", "chat-and-web", 4096),
-      measures: { frameRate: 81.7 },
-      raw: { refreshHz: 75 },
-    };
-    const rows = summarize([fast]);
-    expect(unpublishable(rows).join("\n")).not.toContain("81.7 /s");
-    expect(unpublishable(rows).join("\n")).not.toContain(
-      "faster than its output refreshes",
-    );
-    const table = markdown(rows);
-    expect(table).toContain(
-      "Callbacks ran faster than the output refreshes (sway chat-and-web: run 1: 81.7 /s at 75 Hz)",
-    );
-  });
-
-  test("calls no late-frame or key-lag gap beside callbacks faster than the refresh, either way", () => {
-    const paced = (
-      desktop: string,
-      rate: number,
-      late: readonly number[],
-      lag: readonly number[],
-    ) =>
-      [1, 2, 3, 4, 5].map((index) => ({
-        ...run(desktop, "rest", 4096),
-        measures: {
-          frameRate: rate,
-          inputLagMs: lag[index - 1] ?? 0,
-          inputLagP95Ms: (lag[index - 1] ?? 0) * 2,
-          longFrames: late[index - 1] ?? 0,
-        },
-        raw: { refreshHz: 75 },
-        run: index,
-      }));
-    // Sway's bursty callbacks: faster than the refresh on average, yet late
-    // more often and slower after a key than Domicile's.
-    const worse = markdown(
-      summarize([
-        ...paced("domicile", 75, [0, 0, 1, 0, 0], [3, 3, 3, 3, 3]),
-        ...paced("sway", 82, [40, 41, 40, 40, 40], [9, 9, 9, 10, 9]),
-      ]),
-    );
-    expect(worse).toContain("| sway | 40 (40–41) ≈‡ |");
-    expect(worse).toContain("| sway | 9 ms (9–10) ≈‡ |");
-    expect(worse).toContain("| sway | 18 ms (18–20) ≈‡ |");
-    expect(worse).toContain("‡: the ranges differ");
-    expect(worse).toContain(
-      "3 cells' ranges differ but that desktop's or Domicile's callbacks ran faster than the output refreshes",
-    );
-    // Evenly paced: sooner and seldom late, which isn't called either.
-    const better = markdown(
-      summarize([
-        ...paced("domicile", 75, [40, 41, 40, 40, 40], [9, 9, 9, 10, 9]),
-        ...paced("sway", 82, [0, 0, 1, 0, 0], [3, 3, 3, 3, 3]),
-      ]),
-    );
-    expect(better).toContain("| sway | 0 (0–1) ≈‡ |");
-    expect(better).toContain("| sway | 3 ms (3–3) ≈‡ |");
-    // The frame rate itself is still called: fast callbacks only raise it.
-    expect(better).toContain("| sway | 82 /s (82–82) ≠ |");
-    // The note under it names the other desktop's runs, never Domicile's.
-    const note =
-      better.split("\n").find((l) => l.includes("Callbacks ran faster")) ?? "";
-    expect(note).toContain("sway rest");
-    expect(note).not.toContain("domicile rest");
-  });
-
-  test("calls a fast desktop's animations over the window unpublishable", () => {
-    const fast = (animations: Record<string, number>) => ({
-      ...run("sway", "chat-and-web", 4096),
-      animations,
-      measures: { frameRate: 81.7 },
-      raw: { refreshHz: 75 },
-    });
-    const domicile = (animations: Record<string, number>) => ({
-      ...run("domicile", "chat-and-web", 4096),
-      animations,
-    });
-    expect(
-      unpublishable(
-        summarize([domicile({ browser: 1 }), fast({ browser: 1 })]),
-      ).join("\n"),
-    ).toContain(
-      "had a shown page that kept asking to draw again just before or over the window (sway chat-and-web)",
-    );
-    const still = {
-      frameLoops: 0,
-      frameRequests: 0,
-      running: 0,
-      runningBefore: 0,
-      smil: 0,
-      smilBefore: 0,
-      started: 0,
-    };
-    const moved = (motion: Partial<typeof still>, desktop = "sway") =>
-      unpublishable(
-        summarize([
-          desktop === DOMICILE_NAME
-            ? {
-                ...domicile({ browser: 0 }),
-                motion: { browser: { ...still, ...motion } },
-              }
-            : domicile({ browser: 0 }),
-          desktop === DOMICILE_NAME
-            ? fast({ browser: 0 })
-            : {
-                ...fast({ browser: 0 }),
-                motion: { browser: { ...still, ...motion } },
-              },
-        ]),
-      ).join("\n");
-    // A frame callback asking for the next: a loop.
-    expect(moved({ frameLoops: 2, frameRequests: 3 })).toContain(
-      "(sway chat-and-web (run 1 browser: 2 of 3 frame requests from a frame callback, 0 animations started, 0 running before and 0 at the end, 0 SVG animation elements))",
-    );
-    // One-off requests draw once however fast frames come.
-    expect(moved({ frameRequests: 3 })).not.toContain(
-      "kept asking to draw again",
-    );
-    for (const one of [
-      { started: 1 },
-      { runningBefore: 1 },
-      { running: 1 },
-      { smilBefore: 1 },
-      { smil: 1 },
-    ]) {
-      expect(moved(one)).toContain("kept asking to draw again");
-    }
-    // Domicile's own page's motion isn't the fast desktop's.
-    expect(moved({ frameLoops: 5 }, DOMICILE_NAME)).not.toContain(
-      "kept asking to draw again",
-    );
-    // Timed in chat-and-web, but the same compositor in the other workload.
-    expect(
-      unpublishable(
-        summarize([
-          domicile({ browser: 0 }),
-          fast({ browser: 0 }),
-          {
-            ...run("sway", "chat-web-and-editor", 4096),
-            animations: { editor: 2 },
-          },
-        ]),
-      ).join("\n"),
-    ).toContain("over the window (sway chat-web-and-editor)");
-    expect(
-      unpublishable(
-        summarize([domicile({ browser: 0 }), fast({ browser: 0 })]),
-      ).join("\n"),
-    ).not.toContain("kept asking to draw again");
-  });
-
-  test("calls no late-frame gap where Domicile's own callbacks ran fast either", () => {
-    const paced = (desktop: string, rate: number, late: readonly number[]) =>
-      [1, 2, 3, 4, 5].map((index) => ({
-        ...run(desktop, "rest", 4096),
-        measures: { frameRate: rate, longFrames: late[index - 1] ?? 0 },
-        raw: { refreshHz: 75 },
-        run: index,
-      }));
-    const table = markdown(
-      summarize([
-        ...paced("domicile", 90, [0, 0, 1, 0, 0]),
-        ...paced("sway", 75, [40, 41, 40, 40, 40]),
-      ]),
-    );
-    expect(table).toContain("| sway | 40 (40–41) ≈‡ |");
   });
 
   test("calls a night with no sample of QEMU's share of the card unpublishable", () => {
