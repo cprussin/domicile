@@ -43,8 +43,8 @@ if (base === undefined || checkout === undefined || head === undefined) {
 // What merging it lands, as the gate judges it (./merged-onto).
 const judged = await mergedOnto(base, head);
 if (judged === undefined) {
-  // Its own exit code, which `approve` tells apart from a failure: matched as
-  // text, a crash whose trace quoted this line read as a conflict.
+  // Its own exit code, which `approve` tells apart from a failure: a crash's
+  // trace can quote this line.
   process.stderr.write(
     `${head} doesn't merge cleanly into ${base}: merge it in and fix the conflicts\n`,
   );

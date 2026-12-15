@@ -255,9 +255,10 @@ echo "TypeError: the reader broke" >&2
 exit 1
 STUB
 chmod +x "$WORK/bin/gate-crashes"
+rm -f "$WORK/comment"
 out="$(printf 'n\n' | PATH="$WORK/bin:$PATH" DOMICILE_GATE_FINDINGS="$WORK/bin/gate-crashes" "$ROOT/scripts/approve.sh" 7 2>&1)"
-expect "checks that crash quoting a conflict say they failed, not that it conflicts" "no yes" \
-  "$(grep -q "^Not signing: #7 doesn't merge cleanly" <<< "$out" && echo yes || echo no) $(grep -q "The gate's checks failed: " <<< "$out" && grep -q "the reader broke" <<< "$out" && echo yes || echo no)"
+expect "checks that crash quoting a conflict say they failed, not that it conflicts, and sign nothing unasked" "1 no no yes" \
+  "$? $([ -e "$WORK/comment" ] && echo yes || echo no) $(grep -q "^Not signing: #7 doesn't merge cleanly" <<< "$out" && echo yes || echo no) $(grep -q "The gate's checks failed: " <<< "$out" && grep -q "the reader broke" <<< "$out" && echo yes || echo no)"
 
 echo evil > "$WORK/base-ref"
 out="$(printf 'y\n' | PATH="$WORK/bin:$PATH" "$ROOT/scripts/approve.sh" 7 2>&1)"
