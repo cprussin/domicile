@@ -57,6 +57,19 @@ const literal = (url: string, quote: string) =>
 const isBare = (specifier: string) =>
   !/^(?:\.{0,2}\/|[a-z][\w+.-]*:)/iu.test(specifier) && !isBuiltin(specifier);
 
+/**
+ * The modules the runtime answers itself, with `Bun.plugin` virtual modules
+ * (run-app.ts, host-hand-offs.ts), as Electron has them built in. Bun's
+ * resolver doesn't see those, so they're never a hook's to answer.
+ */
+const RUNTIME_MODULES = new Set([
+  "@vscode/native-watchdog",
+  "electron",
+  "electron/main",
+  "electron/utility",
+  "original-fs",
+]);
+
 /** An ES import from `node:module`, by name, default or namespace. */
 const IMPORTS_MODULE = /\bfrom\s*["'](?:node:)?module["']/;
 
@@ -312,6 +325,7 @@ export const rewrittenImports = (
     if (
       !isBare(specifier) ||
       !real.has(specifier) ||
+      RUNTIME_MODULES.has(specifier) ||
       bunResolvedUrl(specifier, parent) !== undefined
     ) {
       return undefined;
