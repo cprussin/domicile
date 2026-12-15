@@ -11,7 +11,11 @@ import * as fs from "node:fs";
 import Module from "node:module";
 import { electronProcess } from "./electron/process";
 import type { Resolver } from "./module-hooks";
-import { createRegisterHooks, registerModuleHooks } from "./module-hooks";
+import {
+  createImportResolver,
+  createRegisterHooks,
+  registerModuleHooks,
+} from "./module-hooks";
 import { keepRunningOnUncaughtErrors } from "./uncaught-errors";
 
 /**
@@ -30,16 +34,22 @@ const nodeResolver: Resolver = {
 
 /**
  * Gives the app `files` a `node:module` with `registerHooks`, as Node's,
- * and has the hooks resolve through Node's own loader.
+ * and has the hooks resolve through Node's own loader, and answer the
+ * files' imports of packages Bun can't find.
  */
 export const giveNodeModuleHooks = (
   files: readonly string[],
   warn: (why: string) => void,
 ): void => {
-  registerModuleHooks(files, {
-    ...Module,
-    registerHooks: createRegisterHooks(nodeResolver, warn),
-  });
+  const imports = createImportResolver();
+  registerModuleHooks(
+    files,
+    {
+      ...Module,
+      registerHooks: createRegisterHooks(nodeResolver, warn, imports),
+    },
+    imports,
+  );
 };
 
 /**
@@ -53,6 +63,33 @@ export const giveOriginalFs = (): void => {
     setup: (build) => {
       build.module("original-fs", () => ({
         exports: { ...fs, default: fs },
+        loader: "object",
+      }));
+    },
+  });
+};
+
+/**
+ * Answers a utility process's imports as Electron's would: `electron` (and
+ * `electron/utility`) with `net`, which VS Code's shared process imports,
+ * and `@vscode/native-watchdog` with a stand-in that watches nothing. VS
+ * Code's extension host starts that one to exit when its parent goes, and
+ * polls its parent itself too; the real one starts a libuv thread, which
+ * crashes Bun. Virtual modules of objects, as `original-fs`, never code.
+ */
+export const giveUtilityModules = (net: object): void => {
+  Bun.plugin({
+    name: "electron-utility",
+    setup: (build) => {
+      for (const name of ["electron", "electron/utility"]) {
+        build.module(name, () => ({
+          exports: { default: { net }, net },
+          loader: "object",
+        }));
+      }
+      const watchdog = { start: (_pid: number) => undefined };
+      build.module("@vscode/native-watchdog", () => ({
+        exports: { ...watchdog, default: watchdog },
         loader: "object",
       }));
     },

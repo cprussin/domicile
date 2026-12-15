@@ -244,7 +244,9 @@ lifts only the cookie list's rules, as one in EasyList lifts only EasyList's.
 Hiding a banner answers nothing, so a page that waits for consent before it
 sets its trackers' cookies never sets them. A page that locks its scrolling
 under the banner is unlocked by the cookie list's scriptlets, which run only
-where the protection is on.
+where the protection is on. Many of uBlock Origin's cookie notices' rules
+name a trusted scriptlet, such as `trusted-click-element` or
+`trusted-set-cookie`, to answer the banner as a person would.
 
 ## Popups
 
@@ -296,8 +298,11 @@ any of its scripts.
   GPL-3.0, so they are not in the engine. `.github/scripts/scriptlet-resources.sh` clones
   uBlock Origin at a pinned version and commit, and
   `scriptlet-resources.ts` writes each function of `builtinScriptlets` as an
-  adblock-rust resource, leaving out those that need a trusted list
-  (`requiresTrust`, which Domicile has none of). Those uBlock Origin runs in
+  adblock-rust resource. Those that need a trusted list (`requiresTrust`)
+  carry `permission` `1`, which only uBlock Origin's own lists are granted
+  by the engine; a scriptlet whose helper needs more
+  permission than it does fails the build, and stand-ins that need one are
+  left out. Those uBlock Origin runs in
   its isolated world, such as `remove-class` and `set-cookie`, run in the
   page's world, as Brave runs them. CI (`.github/workflows/scriptlets.yml`) publishes it once per
   version as a release in `cprussin/domicile-builds`, apart from Domicile's
@@ -310,6 +315,21 @@ any of its scripts.
   `AdBlocker::ScriptletsIn` reads it and each engine, the lists', the
   user's rules' and the cookie lists', gets the scriptlets
   (`use_scriptlets`).
+- **Which lists run which.** A resource may carry a `permission`,
+  adblock-rust's mask, and a rule runs it only if its list was granted it.
+  `1` (`AdBlocker::kTrustedPermission`) marks a scriptlet that needs a
+  trusted list, as uBlock Origin's `trusted-set-cookie` and
+  `trusted-click-element` do, since it sets a cookie or clicks for the user.
+  Trust follows who publishes the list, as in uBlock Origin, which trusts
+  only its own (`trustedListPrefixes`). `AdBlocker::IsTrusted` grants it to
+  the lists uBlock Origin keys `ublock-`, such as
+  `https://ublockorigin.github.io/uAssets/filters/filters.txt`, with the
+  lists they include. Others' lists uBlock Origin serves, such as EasyList
+  in `uAssets/thirdparties/` or AdGuard's in `filters/`, its mirrors
+  (`uAssetsCDN`, `ublockorigin.pages.dev`), every other address, an
+  absolute path and `block_rules` get none, and their rules that name such
+  a scriptlet run nothing. A resource with a permission is never a
+  `$redirect` stand-in.
 - **How a page runs them.** `CosmeticsFor` asks each engine for the site's
   `injected_script`, adblock-rust's calls of the scriptlets the site's rules
   name, each wrapped in a `try`, with what they depend on. The Hide that

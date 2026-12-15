@@ -231,6 +231,11 @@ describe("electron-host", () => {
     const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
     const resources = join(home, "install/resources");
     await writeAsar(join(resources, "app.asar"), {
+      // An ES module extension, importing what only a hook answers, and
+      // what the runtime answers itself, past the hook.
+      "extension.mjs": {
+        content: `import { answer } from "vscode"; import { existsSync } from "original-fs"; import { app } from "electron"; export default existsSync("/") && app !== undefined ? answer : 0;`,
+      },
       // As VS Code's main starts: a resolve hook, then a require through it.
       "main.mjs": {
         content: `
@@ -240,11 +245,16 @@ import dependency from "dependency";
 const { app } = await import("electron");
 let conditions;
 registerHooks({ resolve: (specifier, context, next) => {
+  if (specifier === "vscode" && context.parentURL !== undefined) {
+    // As VS Code's extension host answers an extension's import.
+    return { shortCircuit: true, url: "data:text/javascript,export const answer = 42;" };
+  }
   conditions ??= context.conditions;
   return next(specifier, context);
 } });
 createRequire(import.meta.url).resolve("node:fs");
-console.log(JSON.stringify({ conditions, dependency, exists: existsSync("/") }));
+const { default: extension } = await import("./extension.mjs");
+console.log(JSON.stringify({ conditions, dependency, exists: existsSync("/"), extension }));
 app.quit();
 `,
       },
@@ -263,13 +273,64 @@ app.quit();
     expect({ code, stderr }).toEqual({
       code: 0,
       stderr:
-        "electron-host: module.registerHooks resolve hooks run for require only: the app's imports resolve as Bun resolves them\n",
+        "electron-host: module.registerHooks resolve hooks run for require, and for imports of packages Bun can't find: the app's other imports resolve as Bun resolves them\n",
     });
     expect(JSON.parse(stdout)).toEqual({
       conditions: ["require", "node", "module-sync", "node-addons"],
       dependency: { from: "commonjs" },
       exists: true,
+      extension: 42,
     });
+  });
+
+  it("runs a utility process as VS Code's extension host runs, over a port its main sends it", async () => {
+    const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
+    const resources = join(home, "install/resources");
+    await writeAsar(join(resources, "app.asar"), {
+      // As VS Code's extension host and shared process start.
+      "host.js": {
+        content: `
+const { net } = require("electron");
+// Its native module would crash Bun.
+require("@vscode/native-watchdog").start(process.ppid);
+const cls = function () {};
+Object.assign(cls, { apply: Function.prototype.apply, call: Function.prototype.call });
+process.parentPort.on("message", (o) => {
+  const port = o.ports[0];
+  port.on("message", () => {});
+  port.start();
+  const bytes = Buffer.from([typeof net.fetch === "function" ? 1 : 0, 2, 3]);
+  // A VSBuffer's bytes.
+  port.postMessage(bytes);
+});
+`,
+      },
+      // As VS Code's main starts its extension host.
+      "main.js": {
+        content: `
+const { app, MessageChannelMain, utilityProcess } = require("electron");
+const child = utilityProcess.fork(require("node:path").join(__dirname, "host.js"));
+const { port1, port2 } = new MessageChannelMain();
+port1.on("message", (event) => {
+  console.log(JSON.stringify(Array.from(new Uint8Array(event.data))));
+  child.kill();
+  app.quit();
+});
+port1.start();
+child.postMessage({}, [port2]);
+`,
+      },
+      "package.json": {
+        content: `{"main":"main.js","name":"editor","version":"1.0.0"}`,
+      },
+    });
+    engine = await startFakeEngine();
+    desktopBus = await startFakeDesktopBus({ colorScheme: 1, contrast: 0 });
+
+    const { code, stderr, stdout } = await run(resources, home, [], engine);
+
+    expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+    expect(JSON.parse(stdout)).toEqual([1, 2, 3]);
   });
 
   it("says why when the app can't be read", async () => {

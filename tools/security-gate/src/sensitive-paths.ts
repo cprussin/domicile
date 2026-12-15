@@ -91,9 +91,7 @@ export const sensitiveKindOf = (
 ): SensitiveKind | undefined => {
   const kinds = new Set(
     paths.flatMap((path) => [
-      ...SENSITIVE.filter(({ glob }) => glob.match(path)).map(
-        ({ kind }) => kind,
-      ),
+      ...sensitiveAt(path).map(({ kind }) => kind),
       ...(isPolicyFile(path) ? (["package"] as const) : []),
     ]),
   );
@@ -103,6 +101,8 @@ export const sensitiveKindOf = (
 const SENSITIVE: readonly {
   readonly glob: Bun.Glob;
   readonly kind: SensitiveKind;
+  /** Paths under `glob` it doesn't hold. */
+  readonly unless?: Bun.Glob;
   readonly why: string;
 }[] = [
   {
@@ -120,7 +120,22 @@ const SENSITIVE: readonly {
   {
     glob: new Bun.Glob("{test/security,tools/security-gate}/**"),
     kind: "enforcement",
+    // Its Markdown: nothing runs or reads it but a test that it lists the
+    // rules, and its edits beside a held hunk voided signatures.
+    unless: new Bun.Glob("**/*.md"),
     why: "It is the security gate.",
+  },
+  {
+    // A Chromium top directory no system header shares, or one of `net/`'s
+    // subdirectories (`<net/if.h>` is libc's).
+    glob: new Bun.Glob(
+      "platform/core/engine/src/{!(ALLOWED),!(ALLOWED)/**,net/*}".replaceAll(
+        "ALLOWED",
+        "android_webview|apps|ash|base|build|buildtools|cc|chrome|chromeos|components|content|crypto|device|electron|extensions|gin|google_apis|gpu|headless|ipc|media|mojo|net|pdf|ppapi|printing|remoting|sandbox|services|skia|sql|storage|testing|third_party|tools|ui|url|v8",
+      ),
+    ),
+    kind: "build-config",
+    why: "A file in the engine's tree that a system header's path could name (`bits/socket.h`, `sys/x.h`, `stdlib.h`, `net/if.h`): Chromium's build searches its own tree before the system's, so it would stand in for libc's header, and for anything that header defines (`AF_UNIX`), in every file that includes it.",
   },
   {
     glob: new Bun.Glob("platform/core/engine/src/**/*.py"),
@@ -437,7 +452,7 @@ export const sensitivePathFindings = (
     [file.oldPath, file.path]
       .filter((path) => path !== undefined)
       .flatMap((path) =>
-        SENSITIVE.filter(({ glob }) => glob.match(path)).map(({ why }) => ({
+        sensitiveAt(path).map(({ why }) => ({
           path,
           rule: "sensitive-path",
           why,
@@ -446,3 +461,10 @@ export const sensitivePathFindings = (
       // One finding per file, even when it moved between two sensitive paths.
       .slice(0, 1),
   );
+
+/** The sensitive globs that hold `path`. */
+function sensitiveAt(path: string): typeof SENSITIVE {
+  return SENSITIVE.filter(
+    ({ glob, unless }) => glob.match(path) && !unless?.match(path),
+  );
+}

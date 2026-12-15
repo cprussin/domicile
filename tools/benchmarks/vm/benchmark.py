@@ -50,14 +50,16 @@ def session_command(argv):
     return f"runuser -u alice -- in-session {quoted}"
 
 
-def in_the_session(argv, log):
+def in_the_session(argv, log, unit=None):
     """Starts `argv` in the session, in the background, as its launcher
-    would. Answers when, on the VM's wall clock in seconds: launch times
-    count from there to a time a page reads off its own clock (`on_page`),
-    so they don't depend on how often the run looks."""
+    would, in the scope `unit` if named. Answers when, on the VM's wall
+    clock in seconds: launch times count from there to a time a page reads
+    off its own clock (`on_page`), so they don't depend on how often the run
+    looks."""
     # In a scope of the user's own systemd, as a desktop's launcher starts
     # an app, not in the test driver's root service it runs from.
-    scope = ["systemd-run", "--user", "--scope", "--quiet", "--"]
+    named = [] if unit is None else [f"--unit={unit}"]
+    scope = ["systemd-run", "--user", "--scope", "--quiet", *named, "--"]
     command = session_command(scope + DESKTOP["launch"] + ["bench-stamp", f"{log}.start"] + argv)
     machine.succeed(f"rm -f {log}.start; {command} >{log} 2>&1 &")
     machine.wait_until_succeeds(f"test -s {log}.start", timeout=WAIT)
@@ -270,7 +272,7 @@ MEASURED: dict[str, float] = {}
 # answers (s, the wall clock), the network's byte counts and the card's
 # busy readings.
 RAW: dict[str, object] = {}
-# Each app's page size, the outputs' modes, and what had to be tried twice.
+# Each app's page size and the outputs' modes.
 VIEWPORTS: dict[str, list[float]] = {}
 UP_TICKS: dict[str, int] = {}
 # The CPU ticks, steal among them, at each end of each timed step (each
@@ -396,7 +398,6 @@ FOCUS: dict[str, list[str]] = {}
 # The editor's extensions that failed to activate.
 EXTENSION_FAILURES: list[str] = []
 OUTPUTS: list[str] = []
-RETRIED: list[str] = []
 # The VSCodium extensions its extension host activated: the same on every
 # desktop, or one desktop's editor did less.
 EXTENSIONS: list[str] = []
@@ -517,35 +518,225 @@ def slack_clients():
     return sorted(shown, key=lambda target: not loaded(target, "document.visibilityState === 'visible'"))
 
 
+def first_screen(url):
+    """Whether `url` is Slack's first-run screen: what a Slack with no
+    workspace shows first."""
+    return url.startswith("https://app.slack.com/ssb/first")
+
+
+def slack_first_screens():
+    """Slack's first-run screen, loaded."""
+    return [target for target in pages(DESKTOP["slackDevtoolsPort"], first_screen) if loaded(target)]
+
+
+def one_first_screen():
+    """The one first-run screen, once it has loaded; more than one fails
+    the run, as the desktops could pick different ones."""
+    screens = slack_first_screens()
+    if len(screens) > 1:
+        raise RuntimeError(masked(f"Slack shows {len(screens)} first-run screens: {cdp_urls()}"))
+    return screens[0] if screens else None
+
+
+# The scope the sign-in's hand-off runs in: everything it starts, however
+# far forked, stays in it, and it ends once they all have.
+HAND_OFF_SCOPE = "bench-slack-link"
+# How long after the signed-in client's load event the next app starts, the
+# same on every desktop: the hand-off's checks must pass within it, so how
+# long a desktop takes to clean up after the hand-off doesn't give Slack
+# more or less time to go quiet before the browser is timed.
+SIGNED_IN_SECONDS = 30
+# The pid of Slack's main process (Slack itself, or its Electron host on
+# Domicile), from its launch: the sign-in's hand-off must leave it alone.
+SLACK_MAIN: list[int] = []
+
+
 def start_slack():
-    # The link is fetched before the step (see the launch loop), so the
-    # host's sign-in work isn't in its steal.
+    """Starts Slack with no link, timed to its first screen. A link given to
+    Slack as it starts can be lost to that screen, which then never opens a
+    client page; given to the running app, it signs in. So every desktop
+    hands it the link once that screen has loaded (`sign_in_slack`), outside
+    the timed step: the sign-in waits on Slack's servers, and the hand-off is
+    a second instance passing the link to the first, which a launch doesn't
+    make."""
     started = in_the_session(DESKTOP["slack"], "/tmp/slack.log")
+    # Until it has loaded, however long that takes: a slow launch is timed
+    # as it is.
     try:
-        # Any client page, loaded or not: one that is still loading is a slow
-        # launch, timed as it is, never retried.
-        retry(
-            lambda _: pages(DESKTOP["slackDevtoolsPort"], lambda url: "app.slack.com/client" in url),
-            timeout=dt.timedelta(seconds=90),
-        )
+        retry(lambda _: one_first_screen() is not None, timeout=WAIT)
     except Exception:
-        # A link given to Slack as it starts can be lost to its first-run
-        # screen, which then never opens a client page; given to the running
-        # app, it signs in. That isn't a launch, so it isn't timed.
-        print(masked(f"Slack isn't signed in yet: {cdp_urls()}; giving it a new link"))
-        RETRIED.append("slack")
-        fresh_slack_link()
-        started = in_the_session(DESKTOP["slack"], "/tmp/slack-again.log")
-    # Then until it has loaded, however long that takes: a slow launch is
-    # timed as it is.
-    retry(lambda _: slack_clients(), timeout=WAIT)
-    [client, *_] = slack_clients()
-    # A second link goes to a Slack already running: not a launch, so not
-    # timed. The summary lists the retry and medians the other runs.
-    if "slack" not in RETRIED:
-        ended = on_page(client, LOAD_ENDED)
-        RAW["slackLaunch"] = {"started": started, "loadEnded": ended}
-        MEASURED["slackLaunchSeconds"] = round(ended - started, 2)
+        print(masked(f"Slack's first-run screen didn't load: {cdp_urls()}"))
+        raise
+    screen = one_first_screen()
+    if screen is None:
+        raise RuntimeError(masked(f"Slack's first-run screen went away as it was read: {cdp_urls()}"))
+    ended = on_page(screen, LOAD_ENDED)
+    RAW["slackFirstScreen"] = {"started": started, "loadEnded": ended}
+    MEASURED["slackFirstScreenSeconds"] = round(ended - started, 2)
+    processes = alice_processes()
+    mains = slack_mains(processes)
+    if len(mains) != 1:
+        found = [f"{pid} {processes[pid][0]} {masked(processes[pid][1])[:160]}" for pid in mains]
+        raise RuntimeError(masked(f"{len(mains)} Slack main processes after its launch, not one: {found}"))
+    # Where the hand-off's check looks for its host depends on it (see
+    # `slackLinkScopes`).
+    want = DESKTOP["slackMain"]["cgroup"]
+    if want is not None and want not in DESKTOP["slackLinkScopes"]:
+        raise RuntimeError(f"Slack's main process's scope {want} isn't one the hand-off's check counts")
+    if want is not None and not re.search(want, processes[mains[0]][0]):
+        raise RuntimeError(masked(f"Slack's main process is in {processes[mains[0]][0]}, not a scope matching {want}"))
+    SLACK_MAIN[:] = mains
+
+
+def sign_in_slack():
+    """Hands the running Slack the sign-in link and waits for its client to
+    load, then until SIGNED_IN_SECONDS after that load, when the next app
+    starts. The hand-off is a second instance on every desktop: within that
+    time it must have passed the link on and left nothing of its own, the
+    first Slack its one main process and the first-run screen gone."""
+    before = {cgroup for cgroup, _, _ in alice_processes().values()}
+    handed = in_the_session(DESKTOP["slackLink"], "/tmp/slack-link.log", HAND_OFF_SCOPE)
+    clients: list[list[Any]] = [[]]
+
+    def signed_in(_):
+        clients[0] = slack_clients()
+        return bool(clients[0])
+
+    try:
+        retry(signed_in, timeout=WAIT)
+    except Exception:
+        print(masked(f"Slack didn't sign in: {cdp_urls()}"))
+        raise
+    client = clients[0][0]
+    # On the VM's wall clock, as the other stamps are; read again if the
+    # client navigates as it's read. Not `read_time`: this isn't a timed
+    # step's read.
+    read = None
+    for _ in range(5):
+        read = read_now(client, f"(async () => [performance.timeOrigin, await ({LOAD_ENDED})])()")
+        if read is not None:
+            break
+        machine.sleep(dt.timedelta(seconds=1))
+    if read is None:
+        raise RuntimeError("Slack's client kept navigating, or closed")
+    origin, value = read
+    loaded_at = (origin + value) / 1000
+    deadline = loaded_at + SIGNED_IN_SECONDS
+    wait = deadline - float(machine.succeed("date +%s.%N"))
+    if wait <= 0:
+        raise RuntimeError(f"Slack's client loaded more than {SIGNED_IN_SECONDS} s before it was read")
+    left: list[list[str]] = [[]]
+
+    def cleaned_up(last):
+        # DevTools may take until the deadline to answer: a slow or failed
+        # answer isn't a failure while there's time left, only on the last
+        # try.
+        within = max(0.2, deadline - float(machine.succeed("date +%s.%N")))
+        left[0] = hand_off_left(before, within, strict=last)
+        return not left[0]
+
+    try:
+        retry(cleaned_up, timeout=dt.timedelta(seconds=wait))
+    except Exception:
+        print(masked(f"What the hand-off left {SIGNED_IN_SECONDS} s after the client loaded: {left[0]}"))
+        raise
+    checked = float(machine.succeed("date +%s.%N"))
+    if checked > deadline:
+        raise RuntimeError(f"the hand-off's checks passed {checked - deadline:.1f} s after the next app was due")
+    record: dict[str, object] = {"handedOff": handed, "loadEnded": loaded_at, "checked": checked}
+    RAW["slackSignIn"] = record
+    machine.sleep(dt.timedelta(seconds=deadline - checked))
+    # The time above holds only if the client is still the page it was read
+    # on: one that reloaded since would still be loading as the browser is
+    # timed. And what the hand-off left must not have come back. These two
+    # reads, like the rest of what comes before the browser's command, lag
+    # its start past the deadline by about the same on every desktop.
+    if read_now(client, "performance.timeOrigin") != origin:
+        raise RuntimeError(f"Slack's client navigated within {SIGNED_IN_SECONDS} s of its load")
+    again = hand_off_left(before, 10, strict=True)
+    if again:
+        raise RuntimeError(masked(f"What the hand-off left came back by the deadline: {again}"))
+    record["rechecked"] = float(machine.succeed("date +%s.%N"))
+    # Every other process in a control group made since the hand-off began,
+    # which the checks above leave alone (a service the bus started for it,
+    # say): recorded, so what one desktop kept running shows.
+    record["newGroups"] = [
+        f"{pid} {cgroup} {masked(args)[:160]}"
+        for pid, (cgroup, args, _) in alice_processes().items()
+        if cgroup not in before
+    ]
+
+
+def alice_processes():
+    """alice's processes: each pid's control group, arguments and parent."""
+    processes = {}
+    # A cgroup v2 path is one word ("0::/user.slice/…"). Masked as every
+    # list of processes is (see PROCESSES): the hand-off's arguments hold
+    # the link, and a failing command's output is logged.
+    for line in machine.succeed(f"ps -ww -u alice -o pid=,ppid=,cgroup=,args= | {MASK}").splitlines():
+        pid, ppid, cgroup, args = (line.split(None, 3) + [""])[:4]
+        processes[int(pid)] = (cgroup, args, int(ppid))
+    return processes
+
+
+def slack_mains(processes):
+    """The pids of Slack's main processes, by their arguments: its host on
+    Domicile, Slack itself elsewhere (`slackMain` names what they hold and
+    lack)."""
+    want = DESKTOP["slackMain"]
+    matching = {
+        pid for pid, (_, args, _) in processes.items()
+        if all(part in args for part in want["has"]) and not any(part in args for part in want["lacks"])
+    }
+    # A child forked from one that hasn't run its own program yet still
+    # shows its parent's arguments: not a main of its own.
+    return sorted(pid for pid in matching if processes[pid][2] not in matching)
+
+
+def hand_off_left(before, answer_within, strict):
+    """What is wrong after the hand-off, as words with masked arguments
+    (the hand-off's hold the link): another Slack main process; a process in a
+    control group made since `before` (the cgroups alice's processes were
+    in before the hand-off) that is the hand-off's scope or names Slack; or
+    a first-run screen still open. A new control group is the hand-off's
+    if it matches `slackLinkScopes` (the hand-off's own scope, and on
+    Domicile the compositor's scope for its second host), and every process
+    in it counts, whatever it is; one in any other new group counts if it
+    names Slack. By control group, not by parent: a process the first Slack
+    starts and that forks away stays in the first Slack's scope."""
+    processes = alice_processes()
+    wrong = []
+    if slack_mains(processes) != SLACK_MAIN:
+        wrong.append(f"Slack main processes {slack_mains(processes)}, not {SLACK_MAIN}")
+    scopes = [f"/{re.escape(HAND_OFF_SCOPE)}\\.scope$", *DESKTOP["slackLinkScopes"]]
+    strays = [
+        f"{pid} {masked(args)[:160]}" for pid, (cgroup, args, _) in processes.items()
+        if cgroup not in before
+        and (any(re.search(scope, cgroup) for scope in scopes) or "slack" in args.lower())
+    ]
+    if strays:
+        # Masked by `alice_processes`.
+        wrong.append(f"the hand-off's processes are still running: {strays}")
+    # Without `cdp_targets`' empty fallback: a DevTools that doesn't answer
+    # is something wrong (`strict`: fails the run), never no screen left.
+    port = DESKTOP["slackDevtoolsPort"]
+    # Masked: a failing command's output is logged, and a cut-off answer
+    # holds pages' addresses.
+    listing = f"curl -sf --max-time {answer_within:.1f} http://127.0.0.1:{port}/json/list | {MASK}"
+    if strict:
+        answer = machine.succeed(listing)
+    else:
+        status, answer = machine.execute(listing)
+        if status != 0:
+            return wrong + [f"DevTools didn't answer (exit {status})"]
+    targets = json.loads(answer)
+    screens = [
+        target for target in targets
+        if not target.get("type", "").endswith("worker") and first_screen(target.get("url", ""))
+    ]
+    if screens:
+        wrong.append(f"{len(screens)} first-run screens still open")
+    return wrong
 
 
 def browser_pages():
@@ -615,7 +806,9 @@ def start_editor():
 
 # Every list of processes: the one-time Slack link is on Slack's command
 # line, and the log and the artifact are public.
-PROCESSES = "ps -u alice -o pid=,rss=,args= | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g'"
+# Up to a space or a quote, so masked JSON stays JSON.
+MASK = "sed 's,slack://[^ \"]*,slack://masked,g; s,magic-login/[^ \"]*,magic-login/…,g'"
+PROCESSES = f"ps -u alice -o pid=,rss=,args= | {MASK}"
 
 STARTS = {"slack": start_slack, "browser": start_browser, "editor": start_editor}
 
@@ -646,8 +839,48 @@ def qemu_pid():
 # (cprussin/dotfiles: config/machines/crux/gpu-usage.nix). The runner's own
 # PID namespace hides every process from `nvidia-smi pmon` here, so it reads
 # them in the host's and sums them by systemd unit. QEMU is the only process
-# on the card in this runner's unit.
-GPU_USAGE = "/run/gpu-usage/units.json"
+# on the card in this runner's unit. Its night view: this runs on a
+# sandboxed runner, which may read the readings only while a night has
+# crux's cameras stopped.
+GPU_USAGE = "/run/gpu-usage-night/units.json"
+# Besides the cameras, the services crux stops for a night
+# (cprussin/dotfiles: config/machines/crux/benchmark-quiet.nix): one running
+# in a stretch means a deploy or a hand started it again.
+PAUSED = ["syncthing.service", "immich-server.service", "immich-machine-learning.service"]
+# The night view's epoch as the night began (the workflow's): every reading
+# must share it, so a view that closed and opened again at any point of the
+# night, between runs or within one, fails the run that sees it.
+GPU_EPOCH = os.environ.get("BENCH_GPU_EPOCH")
+
+
+def gpu_settings():
+    """The NVIDIA card's driver and the settings that set its speed: power limits,
+    application clocks, persistence and compute modes."""
+    result = subprocess.run(
+        [
+            "/run/current-system/sw/bin/nvidia-smi",
+            "--query-gpu=driver_version,power.limit,enforced.power.limit,clocks.applications.graphics,clocks.applications.memory,persistence_mode,compute_mode",
+            "--format=csv,noheader",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"nvidia-smi couldn't read the card's settings: {result.stderr.strip()}")
+    return result.stdout.strip()
+
+
+def read_text(path, missing=None):
+    """A sysfs file's text; `missing` if it isn't there (when given). One
+    that can't be read fails the run."""
+    try:
+        with open(path) as file:
+            return file.read().strip()
+    except FileNotFoundError:
+        if missing is None:
+            raise
+        return missing
 
 
 def own_unit():
@@ -665,15 +898,25 @@ def gpu_usage():
         with open(GPU_USAGE) as file:
             usage = json.load(file)
     except FileNotFoundError:
-        raise RuntimeError(f"no {GPU_USAGE}: is crux's gpu-usage service running?") from None
-    except PermissionError:
         raise RuntimeError(
-            f"this runner may not read {GPU_USAGE}: only the gpu-usage group's (restart the runner after deploying it)"
+            f"no {GPU_USAGE}: is crux's gpu-usage service running, and are the cameras still stopped?"
         ) from None
+    except PermissionError:
+        raise RuntimeError(f"this runner may not read {GPU_USAGE}: only the CI group's (domicile-ci)") from None
     # It writes about once a second; older means it stopped or hangs.
     if time.time() - usage["time"] > 30:
         raise RuntimeError(f"{GPU_USAGE} is {time.time() - usage['time']:.0f} s old: is crux's gpu-usage service running?")
-    return usage, usage["units"].get(own_unit())
+    if GPU_EPOCH is not None and usage["epoch"] != float(GPU_EPOCH):
+        raise RuntimeError(
+            f"{GPU_USAGE} started over during the night (epoch {usage['epoch']}, not {GPU_EPOCH}): gpu-usage restarted, or its view closed as the cameras ran"
+        )
+    own = own_unit()
+    # A night measures on a sandboxed runner only (cprussin/dotfiles:
+    # domicile-ci.nix): one on crux's owner's runners would run this
+    # unsigned code as its owner.
+    if not re.fullmatch(r"github-runner-domicile-pr(-two)?\.service", own):
+        raise RuntimeError(f"this runs on {own}, not one of crux's sandboxed runners")
+    return usage, usage["units"].get(own)
 
 
 CGROUPS = "/sys/fs/cgroup/system.slice"
@@ -691,7 +934,99 @@ def cgroup_usec(unit):
     raise RuntimeError(f"no usage_usec in {CGROUPS}/{unit}/cpu.stat")
 
 
-def host_load():
+def build_pool():
+    """The pool under crux's /build, where each boot's image and disk go
+    (and /nix, on the same pool)."""
+    pool = subprocess.run(
+        ["/run/current-system/sw/bin/findmnt", "-no", "SOURCE", "--target", "/build"], capture_output=True, text=True, check=True
+    ).stdout.strip().split("/")[0]
+    if not re.fullmatch(r"[A-Za-z0-9_.:-]+", pool):
+        raise RuntimeError("can't tell which pool /build is on")
+    return pool
+
+
+def pool_props(pool, *names):
+    return subprocess.run(
+        ["/run/current-system/sw/bin/zpool", "get", "-Hp", "-o", "value", ",".join(names), pool],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+
+
+def speed_settings():
+    """crux's settings that set how fast it runs a given load, and its
+    software: each CPU policy's scaling driver, governor,
+    energy/performance preference and frequency limits; the driver's
+    status, turbo, performance limits and dynamic boost; SMT; the idle
+    governor; every CPU's energy/performance bias; the card's driver,
+    power limits, application clocks, persistence and compute modes; the
+    deployed system; the /build pool's autotrim. The night's runs must
+    share them. Not the speed each
+    core ran at, which follows its load. Read only at a run's ends: the
+    card's query runs nvidia-smi, kept out of the timed stretches."""
+    # Each by name, so a change to one CPU or policy shows even where
+    # another already had the value it changed to. A file a kernel has is
+    # read or the run fails.
+    return sorted(
+        {
+            f"{os.path.basename(policy)}/{name}={read_text(f'{policy}/{name}', '-')}"
+            for policy in glob.glob("/sys/devices/system/cpu/cpufreq/policy*")
+            for name in (
+                "scaling_driver",
+                "scaling_governor",
+                "energy_performance_preference",
+                "scaling_min_freq",
+                "scaling_max_freq",
+            )
+        }
+        | {
+            f"{name}={read_text(f'/sys/devices/system/cpu/{name}')}"
+            for name in (
+                "intel_pstate/status",
+                "intel_pstate/no_turbo",
+                "intel_pstate/min_perf_pct",
+                "intel_pstate/max_perf_pct",
+                "intel_pstate/hwp_dynamic_boost",
+                "cpufreq/boost",
+                "smt/control",
+                "cpuidle/current_governor",
+            )
+            if os.path.exists(f"/sys/devices/system/cpu/{name}")
+        }
+        | {
+            f"{path.split('/')[5]}/energy_perf_bias={read_text(path)}"
+            for path in glob.glob("/sys/devices/system/cpu/cpu*/power/energy_perf_bias")
+        }
+        | {f"gpu={gpu_settings()}"}
+        # The host's software: a deploy between two runs changes crux for
+        # the desktops after it.
+        | {f"system={os.readlink('/run/current-system')}"}
+        # Whether the pool trims what it frees: the last boot's frees would
+        # then send trims to its disks in the next.
+        | {f"autotrim={pool_props(build_pool(), 'autotrim')[0]}"}
+    )
+
+
+def nfsd_served():
+    """What crux's NFS server has served since it started: bytes read and
+    written (its `io` line) and calls answered (its `rpc` line), so
+    metadata work that moves few bytes counts too; 0, 0 on a host serving
+    none."""
+    try:
+        with open("/proc/net/rpc/nfsd") as file:
+            lines = {line.split()[0]: line.split()[1:] for line in file if line.strip()}
+    except FileNotFoundError:
+        # No NFS server, which crux has: a GPU run there must see it.
+        if os.path.exists("/proc/fs/nfsd"):
+            raise
+        return 0, 0
+    if "io" not in lines or "rpc" not in lines:
+        raise RuntimeError("no io or rpc line in /proc/net/rpc/nfsd")
+    return sum(int(field) for field in lines["io"][:2]), int(lines["rpc"][0])
+
+
+def host_load(settings=False):
     """Where crux's other work stands: every other system service's CPU
     (the runners', the Nix daemon's, which builds for every runner, the
     timers'), the runners' GPU totals, this
@@ -715,6 +1050,7 @@ def host_load():
             if re.search(pattern, status)
         }
     )
+    policies = speed_settings() if settings else None
     # Every counter below in one tight pass, nothing slow between them: a
     # gap at one end and not the other would move CPU between them.
     own = own_unit()
@@ -761,12 +1097,19 @@ def host_load():
         machines_usec = 0
     return {
         "zfsBusy": zfs_busy,
+        # crux's NFS server works in kernel threads, in no service: what it
+        # has served so far, in bytes read and written and calls answered.
+        **dict(zip(("nfsdBytes", "nfsdCalls"), nfsd_served())),
         # crux stops its cameras for a night (dotfiles: benchmark-quiet.nix);
         # one running means a deploy or a hand started them again.
         "camerasRunning": os.path.isdir("/sys/fs/cgroup/system.slice/frigate.service"),
+        # crux stops Syncthing and Immich for a night too, the same way.
+        "pausedRunning": [unit for unit in PAUSED if os.path.isdir(f"/sys/fs/cgroup/system.slice/{unit}")],
         "epoch": usage["epoch"],
         "samples": usage["samples"],
         "hostBusySeconds": busy / os.sysconf("SC_CLK_TCK"),
+        "ownUnit": own,
+        **({"cpuPolicies": policies} if settings else {}),
         "ownCpuUsec": own_usec,
         # Everyone's sessions and user services: a person working on crux.
         "userCpuUsec": user_usec,
@@ -825,7 +1168,7 @@ def host_load_since(start, end=None):
     use counted with the services that came and went."""
     end = end if end is not None else host_load()
     if start["epoch"] != end["epoch"]:
-        raise RuntimeError("crux's gpu-usage service restarted during a measurement")
+        raise RuntimeError("crux's GPU readings started over during a measurement (gpu-usage restarted, or its night view closed and reopened as the cameras ran)")
     units = {}
     services = []
     always_on = 0.0
@@ -858,10 +1201,31 @@ def host_load_since(start, end=None):
     return {
         # Any pool scrubbed, resilvered or trimmed at either end.
         "zfsBusy": sorted(set(start["zfsBusy"]) | set(end["zfsBusy"])),
+        # What crux's NFS server served in the stretch, in bytes and calls
+        # (all since, if it restarted in between).
+        **{
+            key: end[key] - start[key] if end[key] >= start[key] else end[key]
+            for key in ("nfsdBytes", "nfsdCalls")
+        },
         "camerasRunning": start["camerasRunning"] or end["camerasRunning"],
+        "pausedRunning": sorted(set(start["pausedRunning"]) | set(end["pausedRunning"])),
         "seconds": end["seconds"] - start["seconds"],
         "gpuSamples": end["samples"] - start["samples"],
         "hostBusySeconds": end["hostBusySeconds"] - start["hostBusySeconds"],
+        # Which runner's unit measured: nights moved from the person's
+        # runners to a sandboxed one (2026-12), so a claim across nights
+        # can tell them apart.
+        "ownUnit": end["ownUnit"],
+        # The GPU readings' epoch (the night view's, on crux): the summary
+        # refuses a night whose runs don't share one.
+        "gpuEpoch": end["epoch"],
+        # crux's speed settings and software at either end, where both
+        # read them (a run's ends).
+        **(
+            {"cpuPolicies": sorted(set(start["cpuPolicies"]) | set(end["cpuPolicies"]))}
+            if "cpuPolicies" in start and "cpuPolicies" in end
+            else {}
+        ),
         "ownCpuSeconds": (end["ownCpuUsec"] - start["ownCpuUsec"]) / 1e6,
         "userCpuSeconds": (end["userCpuUsec"] - start["userCpuUsec"]) / 1e6,
         # Services that weren't there at both ends (a timer's job that ran
@@ -1578,7 +1942,7 @@ def gpu_busy():
 def gpu_busy_average(start, pid):
     (before, mine_before), (after, mine_after) = start, gpu_usage()
     if before["epoch"] != after["epoch"]:
-        raise RuntimeError("crux's gpu-usage service restarted during the window")
+        raise RuntimeError("crux's GPU readings started over during the window (gpu-usage restarted, or its night view closed and reopened as the cameras ran)")
     if mine_after is None:
         # Why: the service lists a unit once it has a process with a
         # context on the card, so QEMU missing from it most likely means
@@ -1840,6 +2204,46 @@ if DESKTOP["gpu"] and DESKTOP["engineBuild"] == "checked":
     # DCHECKs and no PGO: what a GPU run publishes would understate Domicile.
     raise RuntimeError("the engine is the checked build, not the official one: wait for engine-release")
 
+def pool_settled():
+    """Waits, before the boot and outside every measured stretch, until
+    ZFS has finished freeing what the last boot left on crux's /build
+    pool: its store image and disk, which ZFS frees in the background. A
+    boot after the same desktop's last one (its turn's next workload)
+    would otherwise get that desktop's own frees in its launches, larger
+    with a larger closure. A deleted file's blocks don't show in the
+    pool's `freeing` (which counts destroyed datasets and snapshots), so
+    the gate is the pool's free space holding within 64 MiB over 10
+    seconds, with `freeing` at 0 besides. Not in 5 minutes: something
+    keeps writing, and the run fails. The wait is in no run's record of
+    other work (the workflow checks the holds around each turn instead);
+    how long it took and its last readings go in the run's result
+    (`poolSettled`)."""
+    pool = build_pool()
+
+    def read():
+        free, freeing = pool_props(pool, "free", "freeing")
+        return int(free), int(freeing)
+
+    started = time.monotonic()
+    free, _ = read()
+    while True:
+        time.sleep(10)
+        now, freeing = read()
+        if freeing == 0 and abs(now - free) <= 64 << 20:
+            return {"seconds": round(time.monotonic() - started, 1), "freeBytes": now, "changedBytes": now - free}
+        if time.monotonic() - started > 5 * 60:
+            raise RuntimeError("crux's /build pool didn't settle in 5 minutes before the boot")
+        free = now
+
+
+POOL_SETTLED = pool_settled() if DESKTOP["gpu"] else None
+# A GPU run reads the night view before the boot (host_load) and again
+# before its result: with every reading in between, the whole run, boot
+# included, is in the night's epoch.
+# With the rest of crux's load from here to the result (`otherLoad.run`):
+# work that fell only in the boot or a settle, outside every timed stretch,
+# still counts.
+RUN_LOAD = host_load(settings=True) if DESKTOP["gpu"] else None
 machine.start()
 try:
     the_desktop_is_up()
@@ -1849,9 +2253,12 @@ try:
         overview_trace()
     else:
         for app in WORKLOADS[WORKLOAD]:
-            if app == "slack":
-                fresh_slack_link()
             timed_step(f"launch {app}", STARTS[app])
+            if app == "slack":
+                # Fetched right before it's used: the links expire within
+                # minutes.
+                fresh_slack_link()
+                sign_in_slack()
         if WORKLOADS[WORKLOAD] and DESKTOP["arrange"] is not None:
             # Side by side, as the tiling desktops lay them out.
             arrange()
@@ -1904,6 +2311,9 @@ try:
             "engineBuild": DESKTOP["engineBuild"],
             "extensions": EXTENSIONS,
             "extensionFailures": EXTENSION_FAILURES,
+            # The guest's kernel: from 6.19 its virtio-gpu paces flips to
+            # each output's refresh (see desktops.nix).
+            "kernelRelease": machine.succeed("uname -r").strip(),
             # The guest's clock source: each clock read's cost depends on it.
             "clocksource": machine.succeed(
                 "cat /sys/devices/system/clocksource/clocksource0/current_clocksource"
@@ -1949,12 +2359,14 @@ try:
             "renderers": RENDERERS,
             "gpuFeatures": FEATURES,
             **({"drawnOnCard": ON_CARD, "gpuContexts": CONTEXTS} if DESKTOP["gpu"] else {}),
-            "retried": RETRIED,
             "reread": REREAD,
             "upTicks": UP_TICKS,
             "stepTicks": STEP_TICKS,
             "stepHarness": STEP_HARNESS,
-            "otherLoad": {"window": OTHER_LOAD, "steps": OTHER_LOAD_STEPS} if DESKTOP["gpu"] else None,
+            "poolSettled": POOL_SETTLED,
+            "otherLoad": {"window": OTHER_LOAD, "steps": OTHER_LOAD_STEPS, "run": host_load_since(RUN_LOAD, host_load(settings=True))}
+            if DESKTOP["gpu"]
+            else None,
             "raw": RAW,
             "window": WINDOW,
             "harness": HARNESS,
@@ -1987,6 +2399,16 @@ try:
             "top": top,
             "workload": WORKLOAD,
         }
+        # A disk that filled on the host reaches the guest as write errors
+        # rather than pausing it: a run whose guest saw one isn't a run. Read
+        # from the kernel's ring buffer and the guest's journal both: a busy
+        # kernel log can roll an early error out of the first, and the
+        # second may fail to keep lines written as its disk fails.
+        disk_errors = machine.succeed(
+            "{ dmesg; journalctl -k -b --no-pager -o cat; } 2>/dev/null | grep -iE 'I/O error, dev vd|Buffer I/O error on dev vd|EXT4-fs error|BTRFS error|erofs.*error' | head -5 || true"
+        ).strip()
+        if disk_errors:
+            raise RuntimeError(f"the guest's disks logged errors during the run: {disk_errors}")
         with open(RESULT, "w") as file:
             json.dump(result, file, indent=2)
         # The run in the job's log too, readable without the artifact; not
