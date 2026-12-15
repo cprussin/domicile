@@ -675,6 +675,17 @@ let
     };
   };
 
+  # The config NixOS gives sway (/etc/sway/config), its bar's clock to the
+  # minute: a line printed only when the minute changes (swaybar redraws on
+  # each line).
+  swayConfig = default: pkgs.runCommand "sway-config" { } ''
+    grep -qxF "    status_command while date +'%Y-%m-%d %X'; do sleep 1; done" ${default} \
+      || { echo "sway's default bar clock changed: update swayConfig" >&2; exit 1; }
+    sed "s|^    status_command while date +'%Y-%m-%d %X'; do sleep 1; done\$|    status_command while date +'%Y-%m-%d %H:%M'; do sleep \$((60 - \$(date +%-S))); done|" \
+      ${default} >$out
+    grep -qF "%H:%M" $out
+  '';
+
   ttyLogin = command: {
     services.getty.autologinUser = "alice";
     environment.loginShellInit = ''
@@ -776,11 +787,17 @@ let
               # default (popup blocking, local IPs hidden in WebRTC) stay:
               # ad blocking stays `standard` with no lists, as popup
               # blocking is off wherever ad blocking is `off`.
-              # The shell keeps its own defaults, as every desktop here does,
-              # but for night light, which GNOME and Plasma ship off, and
-              # which would tint the screen on some runs and not others by
-              # the hour the run falls in.
-              shell_options.nightLight.schedule = "off";
+              # The same features as the other desktops, not each one's
+              # defaults: a clock to the minute (GNOME's and Plasma's, and
+              # sway's bar here), one still wallpaper (none of the others
+              # changes theirs), and no night light (GNOME and Plasma ship it
+              # off; on its schedule it would tint some runs and not others,
+              # by the hour each falls in).
+              shell_options = {
+                clock.seconds = false;
+                wallpaper.rotate = false;
+                nightLight.schedule = "off";
+              };
               browser = {
                 block_lists = [ ];
                 cookie_banner_lists = [ ];
@@ -829,8 +846,14 @@ let
       tools = [ pkgs.grim ];
       module.imports = [
         { programs.sway.enable = true; }
-        # pixman: the CPU renderer, for a card with no 3D.
-        (ttyLogin "${lib.optionalString (!gpu) "WLR_RENDERER=pixman "}exec sway >/tmp/desktop.log 2>&1")
+        # pixman: the CPU renderer, for a card with no 3D. Sway's own
+        # config, but for its bar's clock: to the minute, as every clock
+        # here is, where sway's prints the time each second.
+        ({ config, ... }: ttyLogin ''
+          mkdir -p ~/.config/sway
+          cp ${swayConfig config.environment.etc."sway/config".source} ~/.config/sway/config
+          ${lib.optionalString (!gpu) "WLR_RENDERER=pixman "}exec sway >/tmp/desktop.log 2>&1
+        '')
       ];
     };
 

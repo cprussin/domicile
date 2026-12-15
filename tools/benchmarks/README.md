@@ -23,12 +23,15 @@ example config's gaps and 2-pixel window borders stay: its pages are that
 much smaller, as other desktops' are by their title bars. GNOME and Plasma never
 dim, blank or lock the idle screen, as the others don't. Otherwise each
 desktop runs on its defaults, except where "What differs, and why" below
-says the run changes a browser setting so that two browsers do the same
-work. Manganese's defaults stay on, though they cost it something the
-others mostly don't pay: its clock shows seconds, as sway's default bar
-does, and its wallpaper changes every minute, a photo it downloads each
-time (in `networkMib`, and in its CPU). Domicile's config changes four
-of its defaults. Slack and VSCodium run on its engine
+says the run changes a setting so that every desktop has the same features
+on: fair here means the same work and features, not each desktop's
+defaults. Every clock shows the time to the minute: sway's default bar
+prints it each second, so the run gives sway its default config with the
+bar's clock to the minute, and Domicile's clock, which shows seconds by
+default, shows none. Domicile's wallpaper stays still, as every other
+desktop's does: by default it changes every minute, to a photo it
+downloads each time. Domicile's config changes six of its defaults.
+Slack and VSCodium run on its engine
 (`electron.apps`), which a Domicile user turns on with that one config
 line: by default they would run on their own Electron, as elsewhere. Its
 browser's protections and lists are off (see "Browser protections" below),
@@ -115,8 +118,8 @@ editor side by side. The log prints the resulting `get-tree`.
   clock (the samples' own reads stretch each desktop's window a little,
   by its processes; the window's length is recorded), are a measure of
   their own (`networkMib`), so a desktop whose apps talk more shows it. It holds the
-  desktop's own traffic too: manganese's wallpaper downloads a photo
-  every minute.
+  desktop's own traffic too, such as GNOME Software's and Discover's
+  refreshes.
 - Which apps' pages have the keyboard, before and after the window
   (`focus`): a focused page blinks a caret and draws focus rings.
 - Memory's peak and its growth from the window's first sample to its last,
