@@ -737,6 +737,26 @@ def cgroup_usec(unit):
     raise RuntimeError(f"no usage_usec in {CGROUPS}/{unit}/cpu.stat")
 
 
+def build_pool():
+    """The pool under crux's /build, where each boot's image and disk go
+    (and /nix, on the same pool)."""
+    pool = subprocess.run(
+        ["/run/current-system/sw/bin/findmnt", "-no", "SOURCE", "--target", "/build"], capture_output=True, text=True, check=True
+    ).stdout.strip().split("/")[0]
+    if not re.fullmatch(r"[A-Za-z0-9_.:-]+", pool):
+        raise RuntimeError("can't tell which pool /build is on")
+    return pool
+
+
+def pool_props(pool, *names):
+    return subprocess.run(
+        ["/run/current-system/sw/bin/zpool", "get", "-Hp", "-o", "value", ",".join(names), pool],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+
+
 def speed_settings():
     """crux's settings that set how fast it runs a given load, and its
     software: each CPU policy's scaling driver, governor,
@@ -744,7 +764,8 @@ def speed_settings():
     status, turbo, performance limits and dynamic boost; SMT; the idle
     governor; every CPU's energy/performance bias; the card's driver,
     power limits, application clocks, persistence and compute modes; the
-    deployed system. The night's runs must share them. Not the speed each
+    deployed system; the /build pool's autotrim. The night's runs must
+    share them. Not the speed each
     core ran at, which follows its load. Read only at a run's ends: the
     card's query runs nvidia-smi, kept out of the timed stretches."""
     # Each by name, so a change to one CPU or policy shows even where
@@ -784,6 +805,9 @@ def speed_settings():
         # The host's software: a deploy between two runs changes crux for
         # the desktops after it.
         | {f"system={os.readlink('/run/current-system')}"}
+        # Whether the pool trims what it frees: the last boot's frees would
+        # then send trims to its disks in the next.
+        | {f"autotrim={pool_props(build_pool(), 'autotrim')[0]}"}
     )
 
 
@@ -1980,50 +2004,45 @@ if DESKTOP["gpu"] and DESKTOP["engineBuild"] == "checked":
     # DCHECKs and no PGO: what a GPU run publishes would understate Domicile.
     raise RuntimeError("the engine is the checked build, not the official one: wait for engine-release")
 
-# A GPU run reads the night view before the boot (host_load) and again
-# before its result: with every reading in between, the whole run, boot
-# included, is in the night's epoch.
-# With the rest of crux's load from here to the result (`otherLoad.run`):
-# work that fell only in the boot or a settle, outside every timed stretch,
-# still counts.
 def pool_settled():
     """Waits, before the boot and outside every measured stretch, until
     ZFS has finished freeing what the last boot left on crux's /build
     pool: its store image and disk, which ZFS frees in the background. A
     boot after the same desktop's last one (its turn's next workload)
     would otherwise get that desktop's own frees in its launches, larger
-    with a larger closure. Settled: nothing left to free (`freeing`) and
-    the pool's free space holding within 64 MiB over 10 seconds. Not in 15
-    minutes: something keeps writing, and the run fails."""
-    pool = subprocess.run(
-        ["/run/current-system/sw/bin/findmnt", "-no", "SOURCE", "--target", "/build"], capture_output=True, text=True, check=True
-    ).stdout.strip().split("/")[0]
-    if not re.fullmatch(r"[A-Za-z0-9_.:-]+", pool):
-        raise RuntimeError("can't tell which pool /build is on")
+    with a larger closure. A deleted file's blocks don't show in the
+    pool's `freeing` (which counts destroyed datasets and snapshots), so
+    the gate is the pool's free space holding within 64 MiB over 10
+    seconds, with `freeing` at 0 besides. Not in 5 minutes: something
+    keeps writing, and the run fails. The wait is in no run's record of
+    other work (the workflow checks the holds around each turn instead);
+    how long it took and its last readings go in the run's result
+    (`poolSettled`)."""
+    pool = build_pool()
 
     def read():
-        out = subprocess.run(
-            ["/run/current-system/sw/bin/zpool", "get", "-Hp", "-o", "value", "free,freeing", pool],
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.split()
-        return int(out[0]), int(out[1])
+        free, freeing = pool_props(pool, "free", "freeing")
+        return int(free), int(freeing)
 
-    deadline = time.monotonic() + 15 * 60
+    started = time.monotonic()
     free, _ = read()
     while True:
         time.sleep(10)
         now, freeing = read()
         if freeing == 0 and abs(now - free) <= 64 << 20:
-            return
-        if time.monotonic() > deadline:
-            raise RuntimeError("crux's /build pool didn't settle in 15 minutes before the boot")
+            return {"seconds": round(time.monotonic() - started, 1), "freeBytes": now, "changedBytes": now - free}
+        if time.monotonic() - started > 5 * 60:
+            raise RuntimeError("crux's /build pool didn't settle in 5 minutes before the boot")
         free = now
 
 
-if DESKTOP["gpu"]:
-    pool_settled()
+POOL_SETTLED = pool_settled() if DESKTOP["gpu"] else None
+# A GPU run reads the night view before the boot (host_load) and again
+# before its result: with every reading in between, the whole run, boot
+# included, is in the night's epoch.
+# With the rest of crux's load from here to the result (`otherLoad.run`):
+# work that fell only in the boot or a settle, outside every timed stretch,
+# still counts.
 RUN_LOAD = host_load(settings=True) if DESKTOP["gpu"] else None
 machine.start()
 try:
@@ -2139,6 +2158,7 @@ try:
             "upTicks": UP_TICKS,
             "stepTicks": STEP_TICKS,
             "stepHarness": STEP_HARNESS,
+            "poolSettled": POOL_SETTLED,
             "otherLoad": {"window": OTHER_LOAD, "steps": OTHER_LOAD_STEPS, "run": host_load_since(RUN_LOAD, host_load(settings=True))}
             if DESKTOP["gpu"]
             else None,

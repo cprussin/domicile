@@ -181,7 +181,8 @@ jobs:
       group: benchmarks-crux
       cancel-in-progress: false
     environment: publish
-    # 6 desktops x ~33 minutes (3 workloads) = ~200 minutes a round: 5
+    # 6 desktops x ~33 minutes (3 workloads, plus seconds before each
+    # boot for ZFS's frees, at most 5 minutes) = ~200 minutes a round: 5
     # rounds at most (~17 hours), plus builds, up to 3 hours' wait for
     # crux's other runners and up to 1 hour for its timed jobs (a scrub
     # fails the night at once), inside the 24 hours a job's tokens last (its
@@ -402,8 +403,9 @@ jobs:
           # which /nix shares. A write past either can reach the guest as
           # disk errors rather than pausing it (each run fails on any it
           # saw). A boot holds its closure's store image (uncompressed) and
-          # a disk of up to 8G; ZFS frees the last boot's in the background,
-          # so two can briefly overlap; the night's results add a few GB. So
+          # a disk of up to 8G; ZFS frees the last boot's in the background
+          # (each boot waits for that, so twice is a margin); the night's
+          # results add a few GB. So
           # the night needs twice (the largest closure plus 8G), plus 4G, left
           # of the smaller of the two, and fails before any run with less.
           # Through the night nothing else on crux builds or writes much
@@ -474,15 +476,11 @@ jobs:
             done
             echo unknown
           }
-          # The holds checked before each turn, not after the last: nothing
-          # runs after it to spoil.
+          # The holds checked before each turn and after the last: a turn's
+          # boots have gaps between them that no run's record covers.
           view() {
             local now running
-            if [ "${2:-}" != last ]; then
-              running=$(holds)
-            else
-              running=4
-            fi
+            running=$(holds)
             if [ "$running" != 4 ]; then
               local why="$running of crux's four other runners were held $1: the night stopped there"
               failed+=("(the host: $why)")
@@ -539,7 +537,7 @@ jobs:
             done
           done
           # The view gone during the last run: said too.
-          [ -f results/night-stopped.txt ] || view "after the last run" last || true
+          [ -f results/night-stopped.txt ] || view "after the last run" || true
           cat "$held" >&2
           if [ "${#failed[@]}" -gt 0 ]; then
             echo "failed: ${failed[*]}" >&2

@@ -730,7 +730,8 @@ still differs, and which way it leans:
   `summary.json` it writes there
   (the code is deterministic) matches the signed one, so a run left out
   shows. A night is at most 5 runs per desktop: about 200 minutes a round for
-  six desktops, plus builds, up to 3 hours' wait for the other runners to
+  six desktops, plus builds, the wait before each boot for ZFS's frees
+(seconds as a rule, at most 5 minutes), up to 3 hours' wait for the other runners to
   free and up to 1 hour for crux's timed jobs to end, inside the 24 hours
   a job's GitHub tokens last (a pool's scrub or trim under way fails the
   night at once). The
@@ -909,12 +910,14 @@ preference and frequency limits; the driver's status, turbo, performance limits 
 dynamic boost; SMT; the idle governor; every CPU's energy/performance
 bias; the card's driver version, power limits, application clocks,
 persistence and compute modes (`nvidia-smi`, run only there, outside the
-timed stretches); and the deployed system (`/run/current-system`), so a
+timed stretches); the `/build` pool's `autotrim`; and the deployed system (`/run/current-system`), so a
 deploy to crux between two runs refuses the night. Nothing else that
 sets a speed is recorded: whether huge pages back each VM's memory, for
 one, depends on how broken up crux's free memory is as it boots, which the
 last VM's freed memory shapes, so it can differ between runs and follow
-the desktop before; its effect isn't measured.
+the VM before: for a turn's second and third workloads, the same
+desktop's own, which the run order doesn't spread. Its effect isn't
+measured.
 
 The card's share comes from `/run/gpu-usage-night/units.json`, which a service on
 crux writes (cprussin/dotfiles: `config/machines/crux/gpu-usage.nix`) only
@@ -1050,17 +1053,23 @@ that fills mid-boot can reach the guest as write errors rather than
 pausing it, so once every desktop is built, the night starts its runs only
 with enough left of the smaller of the user's and the dataset's room: a
 boot holds its closure's store image (uncompressed) and a disk of up to
-8G, and ZFS frees the last boot's in the background so two can briefly
-overlap, so it needs twice (the largest closure plus 8G), plus 4G for
+8G, and ZFS frees the last boot's in the background (each boot waits
+for that, below, so twice is a margin), so it needs twice (the largest closure plus 8G), plus 4G for
 the results. That is room in bytes, not how full the pool is: ZFS writes
 slow as a pool nears full, and a night's results add to it, which no
 gate bounds. ZFS frees the last boot's image and disk in the background, more for a
 larger closure, and a turn's workloads boot one after another, so
 unchecked those frees would land in the same desktop's next boot and
 launches. So before each boot, outside every measured stretch, a GPU run
-waits until the pool has nothing left to free (`freeing`) and its free
-space holds within 64 MiB over 10 seconds; one that doesn't settle in 15
-minutes fails. The
+waits until the pool's free space holds within 64 MiB over 10 seconds
+(a deleted file's blocks don't show in its `freeing`, which must be 0
+too); one that doesn't settle in 5 minutes fails. Frees slower than
+that, or under 64 MiB, can remain, as can ZFS's later upkeep of its
+space maps; whether the pool trims what it frees (`autotrim`) is
+recorded with the settings, below. The wait is in no run's record of
+other work (each run's `poolSettled` has its length and last
+readings); a hold that ended during it is caught by the check after
+the turn. The
 room before the night and after each run goes in the results
 (`room.txt`), and a run whose guest's kernel logged a disk error
 fails. Through the night every other runner is held (a hold that ends
