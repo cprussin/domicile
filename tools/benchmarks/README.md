@@ -225,6 +225,21 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   seconds on), before the end screenshot, each by its median over
   the group's runs, Chromium's processes by type (and a utility process by
   its service), bun's by the script they run and the app it runs it for.
+  Each also records the part of its PSS that files don't back (`ownKib`).
+- **Why the memory tables can disagree**: a process's PSS counts the files
+  it maps, its programs' and libraries' code above all, which the kernel
+  can drop and read again, so `MemAvailable` counts them as free and the
+  whole-VM tables mostly leave them out. Each Chromium-based app on the
+  other desktops maps its own copy of Chromium's code (Chromium, Slack's
+  Electron, VSCodium's Electron), where Domicile's apps share one engine,
+  so the session PSS table charges the others for code the whole-VM tables
+  don't. The whole-VM tables in turn count what no process maps: the
+  kernel's own memory, page tables, and shared memory and graphics buffers
+  no process has mapped. So every sample also splits the PSS of every
+  process and of the user's by what backs it (`pssSplitKib`,
+  `sessionPssSplitKib`: anonymous, file, shared memory) and records part of
+  `/proc/meminfo` (`meminfoKib`), and the summary tables the session's PSS
+  less files beside the session's whole PSS.
 - **GPU busy** (on a GPU): QEMU's share of the card each second over the
   window, averaged, from crux's `gpu-usage` service (see below).
 
