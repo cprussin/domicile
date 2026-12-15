@@ -39,8 +39,18 @@ const loadSchema = z.object({
   changed: z.array(z.string()),
   /** Services that came and went in the stretch, together. */
   comeAndGoneCpuSeconds: z.number(),
+  /** crux's speed settings and software at its ends (benchmark.py's
+   * speed_settings), read only for the whole run. */
+  cpuPolicies: z.array(z.string()).optional(),
+  /** The GPU readings' epoch at the stretch's end (on crux, the night
+   * view's): a night's runs all share one. */
+  gpuEpoch: z.number().optional(),
   gpuSamples: z.number(),
   hostBusySeconds: z.number(),
+  /** What crux's NFS server (kernel threads, in no service) served: bytes
+   * read and written, and calls answered. */
+  nfsdBytes: z.number().optional(),
+  nfsdCalls: z.number().optional(),
   /** Every other service but the always-on ones and the named units,
    * together, however little each used. */
   otherServicesCpuSeconds: z.number(),
@@ -49,6 +59,8 @@ const loadSchema = z.object({
   /** The same on its video engines (encode, decode, JPEG). */
   othersVideoPercentSum: z.number().nullable().optional(),
   ownCpuSeconds: z.number(),
+  /** The runner unit that measured it. */
+  ownUnit: z.string().optional(),
   seconds: z.number(),
   /** Every other service with any use, by kind (its name kept private). */
   services: z.array(z.object({ cpuSeconds: z.number(), kind: z.string() })),
@@ -118,11 +130,19 @@ const runSchema = z.object({
   hostTicksPerSecond: z.number().positive().optional(),
   /** What Domicile's Electron host warned an app reached for, or failed at. */
   hostWarnings: z.array(z.string()).optional(),
+  /** The guest kernel's release (`uname -r`). */
+  kernelRelease: z.string().optional(),
   /** Measures taken once per run, by name: see `MEASURES`. */
   measures: z.record(z.string(), z.number()),
   /** The rest of crux over the window and each timed step; null off crux. */
   otherLoad: z
-    .object({ steps: z.record(z.string(), loadSchema), window: loadSchema })
+    .object({
+      /** From before the boot to the result: work in the boot or a settle,
+       * outside every timed stretch. */
+      run: loadSchema.optional(),
+      steps: z.record(z.string(), loadSchema),
+      window: loadSchema,
+    })
     .nullable()
     .optional(),
   /** Each output's mode and refresh rate, as `wayland-info` lists it. */
@@ -154,8 +174,6 @@ const runSchema = z.object({
   renderers: z.record(z.string(), z.string()).optional(),
   /** The pages it read again because they navigated while or after a read. */
   reread: z.array(z.string()).optional(),
-  /** What the run had to try twice, such as Slack's sign-in link. */
-  retried: z.array(z.string()).optional(),
   run: z.number().int(),
   /** The workflow's run number, one more each dispatch. */
   runNumber: z.number().int().positive().optional(),
@@ -343,10 +361,10 @@ const MEASURES: Readonly<
     title: "Network traffic over the window",
     unit: " MiB",
   },
-  slackLaunchSeconds: {
+  slackFirstScreenSeconds: {
     byDesign: true,
-    note: WARM_ENGINE,
-    title: "Slack: start to its signed-in client page loaded",
+    note: `${WARM_ENGINE} The first-run screen is light, so this is mostly start-up, which the warm engine shortens most, plus that screen's fetch from Slack's servers. On Domicile the clock also holds the hop through \`domicile exec\` to the compositor. The sign-in comes after, untimed.`,
+    title: "Slack: start to its first-run screen loaded",
     unit: " s",
   },
   storeMib: {
@@ -379,8 +397,6 @@ export type Row = {
   peakMib: Spread;
   /** The pages any run read again on a later document, by run. */
   reread: string[];
-  /** What any run had to try twice, by run. */
-  retried: string[];
   runs: number;
   sessionPssMib: Spread;
   /** The CPU models its runs ran on. */
@@ -409,8 +425,16 @@ export type Row = {
   attempts: number[];
   /** The workflow runs its runs came from. */
   workflowRuns: number[];
+  /** The GPU readings' epochs its runs saw (crux's night view's). */
+  gpuEpochs: number[];
+  /** The runner units that measured its runs. */
+  ownUnits: string[];
+  /** crux's speed settings and software its runs saw, each run's joined. */
+  cpuPolicies: string[];
   /** The clock sources its runs had. */
   clocksources: string[];
+  /** The guest kernels its runs ran, "unrecorded" for a run without. */
+  kernels: string[];
   /** Each app's browser, in its first run. */
   browsers: Record<string, string>;
   /** Each app's most running animations in any run. */
@@ -732,11 +756,7 @@ const programMedians = (group: readonly Run[]): Row["programs"] =>
     .toSorted((a, b) => b.mib - a.mib)
     .slice(0, BIGGEST);
 
-/**
- * Each once-per-run measure across a group's runs, which all took it but a
- * run that retried what it times (`slack` for `slackLaunchSeconds`): a
- * retried launch isn't a launch, so it isn't timed.
- */
+/** Each once-per-run measure across a group's runs, which all took it. */
 const measureSpreads = (
   group: readonly Run[],
   name: string,
@@ -749,14 +769,9 @@ const measureSpreads = (
         if (value !== undefined) {
           return [value];
         }
-        if ((run.retried ?? []).some((what) => measure.startsWith(what))) {
-          return [];
-        }
         throw new Error(`${name} took ${measure} on some runs only`);
       });
-      // Retried on every run: no spread, and the cell says so (`runs`
-      // below what was asked for makes the results not ones to publish).
-      return values.length === 0 ? [] : [[measure, spread(values)]];
+      return [[measure, spread(values)]];
     }),
   );
 };
@@ -862,6 +877,9 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
         clocksources: [
           ...new Set(group.flatMap((run) => run.clocksource ?? [])),
         ].toSorted(),
+        kernels: [
+          ...new Set(group.map((run) => run.kernelRelease ?? "unrecorded")),
+        ].toSorted(),
         ...(group.every((run) => run.harness !== undefined)
           ? {
               harness: {
@@ -944,13 +962,24 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
             run.outputs === undefined ||
             run.gpuFeatures === undefined ||
             run.raw?.framesInASecond === undefined ||
-            run.retried === undefined ||
             run.extensionFailures === undefined ||
             run.cpu === undefined ||
             // Domicile's engine build, which a GPU run must show official.
             (run.desktop.startsWith(DOMICILE) && run.engineBuild == null) ||
             (run.samples.some((sample) => sample.host !== undefined) &&
               (!run.otherLoad ||
+                // The whole run's stretch, with the speed settings and
+                // software at its ends, and every stretch's GPU epoch and
+                // runner: without them the night's checks of those
+                // couldn't be made.
+                run.otherLoad.run?.cpuPolicies === undefined ||
+                stretches(run).some(
+                  (load) =>
+                    load.gpuEpoch === undefined ||
+                    load.ownUnit === undefined ||
+                    load.nfsdBytes === undefined ||
+                    load.nfsdCalls === undefined,
+                ) ||
                 run.raw?.gpuBusy === undefined ||
                 run.ref === undefined)) ||
             (workloadApps(run.workload).includes("editor") &&
@@ -1015,9 +1044,6 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
         repeatedRuns: new Set(group.map((run) => run.run)).size < group.length,
         reread: group.flatMap((run) =>
           (run.reread ?? []).map((page) => `run ${String(run.run)}: ${page}`),
-        ),
-        retried: group.flatMap((run) =>
-          (run.retried ?? []).map((what) => `run ${String(run.run)}: ${what}`),
         ),
         runs: measured.length,
         sessionPssMib: spread(measured.map((m) => m.sessionPssMib)),
@@ -1104,6 +1130,31 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
             ),
           ]),
         ),
+        cpuPolicies: [
+          ...new Set(
+            group.flatMap((run) =>
+              stretches(run).flatMap((load) =>
+                load.cpuPolicies === undefined
+                  ? []
+                  : [load.cpuPolicies.join(" ")],
+              ),
+            ),
+          ),
+        ].toSorted(),
+        gpuEpochs: [
+          ...new Set(
+            group.flatMap((run) =>
+              stretches(run).flatMap((load) => load.gpuEpoch ?? []),
+            ),
+          ),
+        ].toSorted((a, b) => a - b),
+        ownUnits: [
+          ...new Set(
+            group.flatMap((run) =>
+              stretches(run).flatMap((load) => load.ownUnit ?? []),
+            ),
+          ),
+        ].toSorted(),
         stepHarness: Object.fromEntries(
           [
             ...new Set(
@@ -1422,7 +1473,7 @@ const harnessCost = (rows: readonly Row[]): string[] => {
             ? []
             : [
                 "",
-                "Its CPU over each timed step (each app's launch, the smoothness and key tests), medians: mostly its polling DevTools clients, which look more often at a launch that takes longer. It runs in the VM beside the app, so it is in each launch time. Each launch step ends at the last time read off its pages (a retried Slack launch, untimed, at its end; the browser's split on Domicile is inside its clock; the editor's split comes after the step, on Domicile only); the smoothness and key step ends when its test does.",
+                "Its CPU over each timed step (each app's launch, the smoothness and key tests), medians: mostly its polling DevTools clients, which look more often at a launch that takes longer. It runs in the VM beside the app, so it is in each launch time. Each launch step ends at the last time read off its pages (the browser's split on Domicile is inside its clock; the editor's split comes after the step, on Domicile only); the smoothness and key step ends when its test does.",
                 "",
                 "| Desktop | Workload | Step | CPU (% of one core) |",
                 "| --- | --- | --- | --- |",
@@ -1884,6 +1935,14 @@ const USER_CPU = 0.1;
  * a stretch, as a share of one core. */
 const ALWAYS_ON_EXTRA = 0.05;
 const USER_CPU_SECONDS = 1;
+/** What crux's NFS server may serve over a stretch: its threads work in
+ * no service, outside every other gate, and a machine in the house reading
+ * from it would load crux's CPU and disks for one desktop's run alone. */
+const NFSD_BYTES = 8 * 2 ** 20;
+/** And the calls it may answer: metadata work (lookups, directory
+ * listings) loads it with few bytes. A mounted, idle client renews its
+ * lease about once a minute. */
+const NFSD_CALLS = 1000;
 /** How far past their night's median the rest of the card's busy shares
  * may go over a stretch, in percentage points, on top of one sample at
  * 100%: a burst there (a photo library's thumbnails, say) would land on
@@ -1898,20 +1957,38 @@ const otherCpu = (load: Load): number =>
   load.otherServicesCpuSeconds +
   load.comeAndGoneCpuSeconds;
 
+/** The stretch from before a run's boot to its result. */
+const WHOLE_RUN = "the whole run";
+
 /** The night's usual always-on CPU for a stretch like this one. */
 const usualCpu = (night: Baseline, stretch: string): number | undefined =>
-  stretch === "the window" ? night.cpu : night.cpuSteps;
+  stretch === "the window" || stretch === WHOLE_RUN
+    ? night.cpu
+    : night.cpuSteps;
 
 /** The fixed part of a stretch's allowances: smaller for a timed step
  * (a launch of a few seconds) than for the window, where it is
  * OTHER_CPU_SECONDS and USER_CPU_SECONDS. */
 const STEP_FIXED = 0.4;
+const fixedShare = (stretch: string): number =>
+  stretch === "the window" || stretch === WHOLE_RUN ? 1 : STEP_FIXED;
 const otherFixed = (stretch: string): number =>
-  OTHER_CPU_SECONDS * (stretch === "the window" ? 1 : STEP_FIXED);
+  OTHER_CPU_SECONDS * fixedShare(stretch);
 const userFixed = (stretch: string): number =>
-  USER_CPU_SECONDS * (stretch === "the window" ? 1 : STEP_FIXED);
+  USER_CPU_SECONDS * fixedShare(stretch);
 
-/** Each time in a run that crux did other work: a runner on the GPU; a
+/** A run's window and timed steps' readings of the rest of crux. */
+const stretches = (run: Run): z.infer<typeof loadSchema>[] =>
+  run.otherLoad
+    ? [
+        run.otherLoad.window,
+        ...Object.values(run.otherLoad.steps),
+        ...(run.otherLoad.run === undefined ? [] : [run.otherLoad.run]),
+      ]
+    : [];
+
+/** Each time in a run (its window, timed steps and the whole run) that
+ * crux did other work: a runner on the GPU; a
  * runner, the Nix daemon, any other service but crux's always-on ones
  * (benchmark.py's ALWAYS_ON), or those that came and went, over OTHER_CPU
  * of a core; sessions over USER_CPU; a pool's scrub, resilver or trim. */
@@ -1920,6 +1997,9 @@ const otherLoad = (run: Run, night: Baseline): string[] =>
     ? [
         ["the window", run.otherLoad.window] as const,
         ...Object.entries(run.otherLoad.steps),
+        ...(run.otherLoad.run === undefined
+          ? []
+          : [[WHOLE_RUN, run.otherLoad.run] as const]),
       ].flatMap(([stretch, load]) => [
         ...(load.userCpuSeconds > userFixed(stretch) + USER_CPU * load.seconds
           ? [
@@ -1936,6 +2016,18 @@ const otherLoad = (run: Run, night: Baseline): string[] =>
               `run ${String(run.run)}, ${stretch}: crux's cameras were running (a night stops them)`,
             ]
           : []),
+        ...((load.nfsdCalls ?? 0) > NFSD_CALLS * fixedShare(stretch)
+          ? [
+              `run ${String(run.run)}, ${stretch}: crux's NFS server answered ${String(load.nfsdCalls)} calls`,
+            ]
+          : []),
+        ...((load.nfsdBytes ?? 0) > NFSD_BYTES * fixedShare(stretch)
+          ? [
+              `run ${String(run.run)}, ${stretch}: crux's NFS server served ${(
+                (load.nfsdBytes ?? 0) / 2 ** 20
+              ).toFixed(1)} MiB`,
+            ]
+          : []),
         ...load.zfsBusy.map(
           (line) =>
             `run ${String(run.run)}, ${stretch}: a pool was busy (${line})`,
@@ -1945,7 +2037,7 @@ const otherLoad = (run: Run, night: Baseline): string[] =>
           otherFixed(stretch) +
             ((usualCpu(night, stretch) ?? 0) + ALWAYS_ON_EXTRA) * load.seconds
           ? [
-              `run ${String(run.run)}, ${stretch}: crux's always-on services used ${load.alwaysOnCpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s, against ${((usualCpu(night, stretch) ?? 0) * 100).toFixed(1)}% of a core over the night's ${stretch === "the window" ? "windows" : "timed steps"}`,
+              `run ${String(run.run)}, ${stretch}: crux's always-on services used ${load.alwaysOnCpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s, against ${((usualCpu(night, stretch) ?? 0) * 100).toFixed(1)}% of a core over the night's ${stretch === "the window" || stretch === WHOLE_RUN ? "windows" : "timed steps"}`,
             ]
           : []),
         ...(
@@ -2067,17 +2159,20 @@ export /**
  * Why these results aren't fit to publish, if they aren't: a desktop or
  * workload asked for with no finished run, drawn in software, on a checked
  * engine, too few runs to call a difference, editors that activated
- * different extensions, a retried Slack launch, or an app on Domicile that
+ * different extensions, or an app on Domicile that
  * reached for something its Electron host lacks; also a group with runs
  * that failed, runs from more than one attempt, a key press a page missed,
  * an extension that failed, and groups set up differently (keyboard focus,
- * pixel ratio, page area).
+ * pixel ratio, page area); a desktop's animation callbacks faster than its
+ * refresh; a guest kernel older than 6.19, mixed, or unrecorded.
  * None: they are.
  */
 const unpublishable = (
   rows: readonly Row[],
   expected?: number,
   desktops?: readonly string[],
+  stopped: readonly string[] = [],
+  jobResult?: string,
 ): string[] => {
   const runs = Math.min(
     ...rows.map((row) => row.runs),
@@ -2101,10 +2196,12 @@ const unpublishable = (
   const extensionSets = new Set(
     rows.flatMap((row) => row.extensionSets.map((set) => set.join(" "))),
   );
-  const retried = rows.filter((row) => row.retried.length > 0);
   const short =
     expected === undefined ? [] : rows.filter((row) => row.runs !== expected);
   const attempts = new Set(rows.flatMap((row) => row.attempts));
+  const gpuEpochs = new Set(rows.flatMap((row) => row.gpuEpochs));
+  const ownUnits = new Set(rows.flatMap((row) => row.ownUnits));
+  const cpuPolicies = new Set(rows.flatMap((row) => row.cpuPolicies));
   const missedKeys = rows.filter(
     // Unrecorded where the key test runs counts as missed: it can't be
     // shown it wasn't.
@@ -2126,6 +2223,7 @@ const unpublishable = (
   const workflowRuns = new Set(rows.flatMap((row) => row.workflowRuns));
   const cpus = new Set(rows.flatMap((row) => row.cpus));
   const clocksources = new Set(rows.flatMap((row) => row.clocksources));
+  const kernels = new Set(rows.flatMap((row) => row.kernels));
   const varied = rows.filter((row) => row.setupVaries.length > 0);
   const stolen = rows.filter((row) => row.stealWorst > STEAL_LIMIT);
   const stalled = rows.filter((row) => row.stalls.length > 0);
@@ -2238,6 +2336,11 @@ const unpublishable = (
           `The runs ran on ${String(cpus.size)} different CPUs (${[...cpus].join(", ")}).`,
         ]
       : []),
+    ...(kernels.size > 1 || [...kernels].some((kernel) => !pacesFlips(kernel))
+      ? [
+          `The guests ran ${kernels.size > 1 ? "different kernels" : "a kernel"} (${[...kernels].toSorted().join(", ")}): only one kernel, 6.19 or newer, paces every desktop's virtio-gpu flips to the output's refresh alike.`,
+        ]
+      : []),
     ...(clocksources.size > 1
       ? [
           `The guests read time from different clock sources (${[...clocksources].join(", ")}), whose reads cost differently.`,
@@ -2264,7 +2367,7 @@ const unpublishable = (
             )
             .join(
               "; ",
-            )}): a compositor that answers frame callbacks faster than it shows frames would read as smoother.`,
+            )}): a compositor that answers frame callbacks faster than it shows frames would read as smoother, and would draw whatever keeps asking for frames more often, which costs it CPU and GPU.`,
         ]
       : []),
     ...(rows.some((row) => row.smSampled.runs > 0) &&
@@ -2339,6 +2442,35 @@ const unpublishable = (
           `Runs failed or are extra: ${short.map((row) => `${row.desktop} ${row.workload} has ${String(row.runs)} of ${String(expected)}`).join(", ")}. A failure can track the result, and an extra run isn't one asked for, so these aren't the whole comparison asked for.`,
         ]
       : []),
+    ...(jobResult === undefined && rows.some((row) => row.ownUnits.length > 0)
+      ? [
+          "How the job that measured the night on crux ended wasn't given, so a night canceled or timed out after its last result can't be told apart.",
+        ]
+      : []),
+    ...(jobResult !== undefined && jobResult !== "success"
+      ? [
+          `The job that measured the night ended "${jobResult}", not "success" (canceled, timed out or failed), so its runs aren't the whole comparison asked for.`,
+        ]
+      : []),
+    ...stopped.map(
+      (why) =>
+        `The night stopped before its end (${why}), so its runs aren't the whole comparison asked for.`,
+    ),
+    ...(gpuEpochs.size > 1
+      ? [
+          `The runs read the GPU in ${String(gpuEpochs.size)} epochs of crux's readings: they started over during the night (gpu-usage restarted, or the cameras ran), so the runs weren't measured alike.`,
+        ]
+      : []),
+    ...(cpuPolicies.size > 1
+      ? [
+          `crux's speed settings or software changed during the night (${[...cpuPolicies].map((policies) => policies || "none").join("; ")}): its CPU or card may have run the same load at different speeds, or under other software, in different runs.`,
+        ]
+      : []),
+    ...(ownUnits.size > 1
+      ? [
+          `The runs were measured by ${String(ownUnits.size)} runners (${[...ownUnits].join(", ")}), not one.`,
+        ]
+      : []),
     ...(attempts.size > 1
       ? [
           `The runs came from ${String(attempts.size)} attempts of the workflow (${[...attempts].join(", ")}), not one night's comparison.`,
@@ -2409,11 +2541,6 @@ const unpublishable = (
           "VSCodium activated different extensions on different runs, so the editor did different work. See Editor extensions differ.",
         ]
       : []),
-    ...(retried.length > 0
-      ? [
-          `Slack's launch was retried (${retried.map((row) => `${row.desktop} ${row.workload}`).join(", ")}): those runs' memory and CPU include a second launch the others didn't make. See Retried.`,
-        ]
-      : []),
     ...(warned.length > 0
       ? [
           `Domicile's Electron host warned that an app reached for something it lacks or failed (${warned.map((row) => `${row.desktop} ${row.workload}`).join(", ")}): the app may have skipped work the others did. See Electron host warnings.`,
@@ -2422,13 +2549,26 @@ const unpublishable = (
   ];
 };
 
+/** Whether a kernel release (`uname -r`) is 6.19 or newer, whose
+ * virtio-gpu times its flips' vblank events to the output's refresh. */
+const pacesFlips = (release: string): boolean => {
+  const match = /^(\d+)\.(\d+)/.exec(release);
+  if (match === null) {
+    return false;
+  }
+  const [major, minor] = [Number(match[1]), Number(match[2])];
+  return major > 6 || (major === 6 && minor >= 19);
+};
+
 /** The reasons not to publish, in bold, and the multiple-comparisons caveat. */
 const chance = (
   rows: readonly Row[],
   expected?: number,
   desktops?: readonly string[],
+  stopped: readonly string[] = [],
+  jobResult?: string,
 ): string[] => [
-  ...unpublishable(rows, expected, desktops).map(
+  ...unpublishable(rows, expected, desktops, stopped, jobResult).map(
     (why) => `**Not results to publish: ${why}**`,
   ),
 ];
@@ -2494,29 +2634,13 @@ const rereads = (rows: readonly Row[]): string[] => {
       ];
 };
 
-/** Every retry any run made, so none is hidden in a median. */
-const retries = (rows: readonly Row[]): string[] => {
-  const made = rows.flatMap((row) =>
-    row.retried.map((what) => `- ${row.desktop}, ${row.workload}, ${what}`),
-  );
-  return made.length === 0
-    ? []
-    : [
-        [
-          "### Retried",
-          "",
-          "Slack opened no client page within 90 seconds of its sign-in link, so the run gave it a new one. That launch isn't timed: its cell says how many runs its median stands on.",
-          "",
-          ...made,
-        ].join("\n"),
-      ];
-};
-
 /** The summary as markdown tables: the median run, then its range. */
 export const markdown = (
   rows: readonly Row[],
   expected?: number,
   desktops?: readonly string[],
+  stopped: readonly string[] = [],
+  jobResult?: string,
 ): string => {
   const tabled = (
     title: string,
@@ -2636,13 +2760,12 @@ export const markdown = (
   ];
   return [
     "Each cell is the median run, then the lowest and highest run. ≠: the cell differs from Domicile's in the same workload by more than chance and noise: 5 runs or more each, ranges apart by more than a rounding step (the figures are rounded run by run), medians further apart than the wider range plus that step (in tables of the whole VM but memory growth, plus the two desktops' difference in the harness's own cost too) and by more than 1% of the larger. ≈: no difference called, whichever median is lower.",
-    ...chance(rows, expected, desktops),
+    ...chance(rows, expected, desktops, stopped, jobResult),
     `${String(tally.differed)} of ${String(tally.made)} cells compared with Domicile's differ (≠). ${Math.min(...rows.map((row) => row.runs)) < ENOUGH_RUNS ? `With fewer than ${String(ENOUGH_RUNS)} runs, none can be called.` : `Alike desktops' ranges would miss each other in about ${(tally.made * chanceOfGap(Math.min(...rows.map((row) => row.runs)))).toFixed(1)} cells by chance alone at these run counts, before the noise rule: a single ≠ is weak evidence, a pattern across workloads strong.`}${tally.byDesignMade > 0 ? ` Not counted there: ${String(tally.byDesignDiffered)} of ${String(tally.byDesignMade)} launch, key lag, network and install size cells differ, measures that lean toward Domicile by design (its engine is already running; it reads the keyboard itself; other desktops' browsers fetch what its engine has built in; its apps share its engine), as their notes say.` : ""}${apartCounts(tally)}`,
     ...harnessCost(rows),
     ...restOfHost(rows),
     ...hostWarnings(rows),
     ...gpuContexts(rows),
-    ...retries(rows),
     ...rereads(rows),
     ...editorExtensions(rows),
     ...editorProcesses(rows),

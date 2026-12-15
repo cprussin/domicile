@@ -118,6 +118,12 @@ lists two undocumented transport constraints.
   turns on there. Elsewhere `<app>` is an `HTMLUnknownElement`. A page that
   embedded a window would take its pixels from the shell, since the last embed
   wins.
+- `<webview>` is behind its own origin trial feature, `DomicileWebView`
+  (patch `0333`), which `DomicileShell` and `DomicileApp` turn on: an app
+  module may show pages but not embed windows
+  ([APP-MODULES.md](APP-MODULES.md#webview)). A site in a `<webview>` has
+  neither element, and the browser binds a guest only for the shell's
+  document and an app's own.
 
 - `LayoutAppSurface::UpdateAfterLayout` reports the box layout gave it.
 - `ExternalSurfaceEmbedder` resolves the `SurfaceId` for the app id.
@@ -170,7 +176,11 @@ two frame sinks, so the page needs a new token for it.
   producer, and `<app>` retries with the new token.
 - The engine listens on the broker socket again when the producer
   disconnects (`FrameSinkBroker::SetProducerGoneCallback`), since an
-  invitation is accepted once.
+  invitation is accepted once. It binds off the UI thread once it has heard
+  the old producer go, so a compositor started at once can dial before it
+  listens: the socket file refuses, or is briefly missing while the next one
+  is bound. `ConnectToBroker` dials again on those two answers, for up to
+  10 s, instead of failing the new compositor's start.
 - The producer's end of the broker socket is close-on-exec
   (`broker_socket.cc`). A child the compositor starts would otherwise hold it,
   and the engine would never see the compositor go.
