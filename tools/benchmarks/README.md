@@ -1143,14 +1143,15 @@ once the heartbeat goes stale (`benchmark-quiet.nix`). The night waits for
 it to stop with its timed jobs, and if it starts again (a deploy or a
 hand) the run under way, if any, fails and the night stops before its
 next run, as its GPU readings go (above), and isn't published. The results' `camerasRunning` check stays as a second
-guard. Syncthing and Immich stop for a night the same way, and the night
-waits for them too; one running at a stretch's start or end
-(`pausedRunning`) makes the night not one to publish. So a stray
+guard. So a stray
 job can't keep the cameras off, crux stops them for at most 24 hours and
 not within 20 hours of their last start or of a boot: a night dispatched
-in that time waits for them, an hour, and fails (stop Frigate by hand to
-run it, and start it again by hand after: crux starts only what it
-stopped). The heartbeat holds its night's run id, so each `hold` job
+in that time waits for them, an hour, and fails (stop `frigate`,
+`syncthing`, `immich-server` and `immich-machine-learning` by hand to run
+it, and start them again by hand after: crux starts only what it
+stopped). Syncthing and Immich stop for a night the same way as the
+cameras, and the night waits for them too; one running at a stretch's
+start or end (`pausedRunning`) makes the night not one to publish. The heartbeat holds its night's run id, so each `hold` job
 lets go when its own night ends, and `hold crux` marks it ended;
 a night queued behind another waits two minutes past that before its own
 first beat, so crux's camera and timer checks see the first one end. One
@@ -1168,7 +1169,7 @@ past the night's median are gated, as above; the disk reads they cause
 (served by ZFS's kernel threads, below), the cache those reads evict
 (the closure the night warmed) and the bandwidth they share with the
 VM's page loads are not, so a low-CPU burst (a video streamed from the
-library, a phone's photo backup over WireGuard) can fall in one
+library on an older night) can fall in one
 desktop's boot or launches and not another's, unseen. crux's own kernel work outside
 any service isn't: it is only tabled, because ZFS's threads also write
 each VM's own disk, so they follow the desktop's own I/O, and a gate
