@@ -957,7 +957,7 @@ describe("Electron host warnings", () => {
     expect(reasons).not.toContain("video engines");
   });
 
-  test("calls animation callbacks faster than the refresh unpublishable", () => {
+  test("calls Domicile's animation callbacks faster than the refresh unpublishable", () => {
     const fast = {
       ...run("domicile", "rest", 4096),
       measures: { frameRate: 120 },
@@ -994,6 +994,7 @@ describe("Electron host warnings", () => {
         measures: {
           frameRate: rate,
           inputLagMs: lag[index - 1] ?? 0,
+          inputLagP95Ms: (lag[index - 1] ?? 0) * 2,
           longFrames: late[index - 1] ?? 0,
         },
         raw: { refreshHz: 75 },
@@ -1009,9 +1010,10 @@ describe("Electron host warnings", () => {
     );
     expect(worse).toContain("| sway | 40 (40–41) ≈‡ |");
     expect(worse).toContain("| sway | 9 ms (9–10) ≈‡ |");
+    expect(worse).toContain("| sway | 18 ms (18–20) ≈‡ |");
     expect(worse).toContain("‡: the ranges differ");
     expect(worse).toContain(
-      "2 cells' ranges differ but that desktop's callbacks ran faster than its output refreshes",
+      "3 cells' ranges differ but that desktop's callbacks ran faster than its output refreshes",
     );
     // Evenly paced: sooner and seldom late, which isn't called either.
     const better = markdown(
@@ -1024,6 +1026,11 @@ describe("Electron host warnings", () => {
     expect(better).toContain("| sway | 3 ms (3–3) ≈‡ |");
     // The frame rate itself is still called: fast callbacks only raise it.
     expect(better).toContain("| sway | 82 /s (82–82) ≠ |");
+    // The note under it names the other desktop's runs, never Domicile's.
+    const note =
+      better.split("\n").find((l) => l.includes("Callbacks ran faster")) ?? "";
+    expect(note).toContain("sway rest");
+    expect(note).not.toContain("domicile rest");
   });
 
   test("calls a night with no sample of QEMU's share of the card unpublishable", () => {

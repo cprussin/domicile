@@ -50,14 +50,16 @@ def session_command(argv):
     return f"runuser -u alice -- in-session {quoted}"
 
 
-def in_the_session(argv, log):
+def in_the_session(argv, log, unit=None):
     """Starts `argv` in the session, in the background, as its launcher
-    would. Answers when, on the VM's wall clock in seconds: launch times
-    count from there to a time a page reads off its own clock (`on_page`),
-    so they don't depend on how often the run looks."""
+    would, in the scope `unit` if named. Answers when, on the VM's wall
+    clock in seconds: launch times count from there to a time a page reads
+    off its own clock (`on_page`), so they don't depend on how often the run
+    looks."""
     # In a scope of the user's own systemd, as a desktop's launcher starts
     # an app, not in the test driver's root service it runs from.
-    scope = ["systemd-run", "--user", "--scope", "--quiet", "--"]
+    named = [] if unit is None else [f"--unit={unit}"]
+    scope = ["systemd-run", "--user", "--scope", "--quiet", *named, "--"]
     command = session_command(scope + DESKTOP["launch"] + ["bench-stamp", f"{log}.start"] + argv)
     machine.succeed(f"rm -f {log}.start; {command} >{log} 2>&1 &")
     machine.wait_until_succeeds(f"test -s {log}.start", timeout=WAIT)
@@ -536,6 +538,9 @@ def one_first_screen():
     return screens[0] if screens else None
 
 
+# The scope the sign-in's hand-off runs in: everything it starts, however
+# far forked, stays in it, and it ends once they all have.
+HAND_OFF_SCOPE = "bench-slack-link"
 # How long after the signed-in client's load event the next app starts, the
 # same on every desktop: the hand-off's checks must pass within it, so how
 # long a desktop takes to clean up after the hand-off doesn't give Slack
@@ -577,7 +582,7 @@ def sign_in_slack():
     time it must have passed the link on and left nothing of its own, the
     first Slack its one main process and the first-run screen gone."""
     before = {(pid, start) for pid, (_, _, start) in alice_processes().items()}
-    handed = in_the_session(DESKTOP["slackLink"], "/tmp/slack-link.log")
+    handed = in_the_session(DESKTOP["slackLink"], "/tmp/slack-link.log", HAND_OFF_SCOPE)
     try:
         retry(lambda _: slack_clients(), timeout=WAIT)
     except Exception:
@@ -585,20 +590,29 @@ def sign_in_slack():
         raise
     [client, *_] = slack_clients()
     # On the VM's wall clock, as the other stamps are; read again if the
-    # client navigates as it's read.
-    origin, value = read_time(client, LOAD_ENDED)
+    # client navigates as it's read. Not `read_time`: this isn't a timed
+    # step's read.
+    read = None
+    for _ in range(5):
+        read = read_now(client, f"(async () => [performance.timeOrigin, await ({LOAD_ENDED})])()")
+        if read is not None:
+            break
+        machine.sleep(dt.timedelta(seconds=1))
+    if read is None:
+        raise RuntimeError("Slack's client kept navigating, or closed")
+    origin, value = read
     loaded_at = (origin + value) / 1000
     deadline = loaded_at + SIGNED_IN_SECONDS
+    wait = deadline - float(machine.succeed("date +%s.%N"))
+    if wait <= 0:
+        raise RuntimeError(f"Slack's client loaded more than {SIGNED_IN_SECONDS} s before it was read")
     left: list[list[str]] = [[]]
 
     def cleaned_up(_):
         left[0] = hand_off_left(before)
         return not left[0]
 
-    wait = deadline - float(machine.succeed("date +%s.%N"))
     try:
-        if wait <= 0:
-            raise RuntimeError(f"Slack's client loaded more than {SIGNED_IN_SECONDS} s before it was read")
         retry(cleaned_up, timeout=dt.timedelta(seconds=wait))
     except Exception:
         print(f"What the hand-off left {SIGNED_IN_SECONDS} s after the client loaded: {left[0]}")
@@ -608,6 +622,11 @@ def sign_in_slack():
         raise RuntimeError(f"the hand-off's checks passed {checked - deadline:.1f} s after the next app was due")
     RAW["slackSignIn"] = {"handedOff": handed, "loadEnded": loaded_at, "checked": checked}
     machine.sleep(dt.timedelta(seconds=deadline - checked))
+    # The time above holds only if the client is still the page it was read
+    # on: one that reloaded since would still be loading as the browser is
+    # timed.
+    if read_now(client, "performance.timeOrigin") != origin:
+        raise RuntimeError(f"Slack's client navigated within {SIGNED_IN_SECONDS} s of its load")
 
 
 def alice_processes():
@@ -615,7 +634,9 @@ def alice_processes():
     used again reads as a new process)."""
     processes = {}
     # `lstart` is five words in the C locale: "Tue Dec 15 10:00:00 2026".
-    for line in machine.succeed("LC_ALL=C ps -ww -u alice -o pid=,ppid=,lstart=,args=").splitlines():
+    # Masked as every list of processes is (see PROCESSES): the hand-off's
+    # arguments hold the link, and a failing command's output is logged.
+    for line in machine.succeed(f"LC_ALL=C ps -ww -u alice -o pid=,ppid=,lstart=,args= | {MASK}").splitlines():
         pid, ppid, *start, args = (line.split(None, 7) + [""])[:8]
         processes[int(pid)] = (int(ppid), args, " ".join(start))
     return processes
@@ -653,6 +674,11 @@ def hand_off_left(before):
     ]
     if strays:
         wrong.append(f"the hand-off's Slack processes {strays} are still running")
+    # Whatever the hand-off started, Slack's or not (Domicile's is
+    # `domicile open`), must have ended: its scope with it.
+    state = machine.execute(session_command(["systemctl", "--user", "is-active", f"{HAND_OFF_SCOPE}.scope"]))[1].strip()
+    if state in ("active", "activating", "deactivating", "reloading"):
+        wrong.append(f"the hand-off's scope is {state}")
     # Without `cdp_targets`' empty fallback: a DevTools that doesn't answer
     # fails the run rather than reading as no screen left.
     targets = json.loads(machine.succeed(f"curl -sf http://127.0.0.1:{DESKTOP['slackDevtoolsPort']}/json/list"))
@@ -732,7 +758,8 @@ def start_editor():
 
 # Every list of processes: the one-time Slack link is on Slack's command
 # line, and the log and the artifact are public.
-PROCESSES = "ps -u alice -o pid=,rss=,args= | sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g'"
+MASK = "sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g'"
+PROCESSES = f"ps -u alice -o pid=,rss=,args= | {MASK}"
 
 STARTS = {"slack": start_slack, "browser": start_browser, "editor": start_editor}
 

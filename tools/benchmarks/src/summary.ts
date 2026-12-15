@@ -343,7 +343,7 @@ const MEASURES: Readonly<
   },
   slackFirstScreenSeconds: {
     byDesign: true,
-    note: `${WARM_ENGINE} The first-run screen is light, so this is mostly start-up, which the warm engine shortens most. The sign-in comes after, untimed.`,
+    note: `${WARM_ENGINE} The first-run screen is light, so this is mostly start-up, which the warm engine shortens most. On Domicile the clock also holds the hand-off through \`domicile exec\`. The sign-in comes after, untimed.`,
     title: "Slack: start to its first-run screen loaded",
     unit: " s",
   },
@@ -2453,7 +2453,7 @@ const withFastFrames = (
   );
   return fast.length === 0
     ? note
-    : `${note === undefined ? "" : `${note} `}Callbacks ran faster than the output refreshes (${fast.map((row) => `${row.desktop} ${row.workload}: ${row.fastFrames.join(", ")}`).join("; ")}): a compositor that answers frame callbacks faster than it shows frames reads as smoother, so those runs' frame rate leans away from Domicile. Their late frames and key lag can lean either way, so no gap beside them is called there (‡).`;
+    : `${note === undefined ? "" : `${note} `}Callbacks ran faster than the output refreshes (${fast.map((row) => `${row.desktop} ${row.workload}: ${row.fastFrames.join(", ")}`).join("; ")}): a compositor that answers frame callbacks faster than it shows frames reads as smoother, so those runs' frame rate leans away from Domicile. Their late frames and key lag can lean either way, so any gap beside them there isn't called (‡).`;
 };
 
 /** The reasons not to publish, in bold, and the multiple-comparisons caveat. */

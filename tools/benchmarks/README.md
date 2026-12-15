@@ -820,16 +820,18 @@ still differs, and which way it leans:
   bigger closure more: that cost lands in a desktop's boot and launches,
   and isn't recorded.
 - **Slack's sign-in**: a sign-in link given to Slack as it starts can be
-  lost to its first-run screen, which then never opens a client page (about
-  1 launch in 10, on every desktop, in the 2026-12-14 night); given to the
-  running app, it signs in. So every desktop starts Slack with no link, times
+  lost to its first-run screen, which then never opens a client page, on
+  any desktop; given to the running app, it signs in. So every desktop starts Slack with no link, times
   it to that screen's load, then hands the running Slack the link, untimed
   and outside the launch step. On every desktop that is a second instance
   passing the link to the first: a second Slack process on the others, a
   second Electron host on Domicile (`domicile open` of the link). The run
   waits for the client's load. Then, within 30 seconds of that load, the
   first Slack's main process must be the only one, with no Slack process the
-  hand-off started outside it and no first-run screen, or the run fails; the
+  hand-off started outside it, nothing left in the hand-off's own scope
+  (whatever it started, however far forked) and no first-run screen, or the
+  run fails; and the client must still be the page whose load was read when
+  the 30 seconds are up. The
   browser starts at those 30 seconds whenever the checks passed, so a desktop
   that cleans up after the hand-off sooner or later gives Slack no more or
   less time to go quiet before the browser is timed (when they passed is
