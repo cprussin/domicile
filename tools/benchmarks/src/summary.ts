@@ -39,9 +39,8 @@ const loadSchema = z.object({
   changed: z.array(z.string()),
   /** Services that came and went in the stretch, together. */
   comeAndGoneCpuSeconds: z.number(),
-  /** crux's CPU frequency settings (each policy's driver, governor,
-   * preference and limits; the driver's turbo and performance limits) at
-   * its ends. */
+  /** crux's speed settings and software at its ends (benchmark.py's
+   * speed_settings), read only for the whole run. */
   cpuPolicies: z.array(z.string()).optional(),
   /** The GPU readings' epoch at the stretch's end (on crux, the night
    * view's): a night's runs all share one. */
@@ -428,7 +427,7 @@ export type Row = {
   gpuEpochs: number[];
   /** The runner units that measured its runs. */
   ownUnits: string[];
-  /** crux's CPU frequency policies its runs saw, each stretch's joined. */
+  /** crux's speed settings and software its runs saw, each run's joined. */
   cpuPolicies: string[];
   /** The clock sources its runs had. */
   clocksources: string[];
@@ -1974,7 +1973,8 @@ const stretches = (run: Run): z.infer<typeof loadSchema>[] =>
       ]
     : [];
 
-/** Each time in a run that crux did other work: a runner on the GPU; a
+/** Each time in a run (its window, timed steps and the whole run) that
+ * crux did other work: a runner on the GPU; a
  * runner, the Nix daemon, any other service but crux's always-on ones
  * (benchmark.py's ALWAYS_ON), or those that came and went, over OTHER_CPU
  * of a core; sessions over USER_CPU; a pool's scrub, resilver or trim. */
@@ -2011,7 +2011,7 @@ const otherLoad = (run: Run, night: Baseline): string[] =>
           otherFixed(stretch) +
             ((usualCpu(night, stretch) ?? 0) + ALWAYS_ON_EXTRA) * load.seconds
           ? [
-              `run ${String(run.run)}, ${stretch}: crux's always-on services used ${load.alwaysOnCpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s, against ${((usualCpu(night, stretch) ?? 0) * 100).toFixed(1)}% of a core over the night's ${stretch === "the window" ? "windows" : "timed steps"}`,
+              `run ${String(run.run)}, ${stretch}: crux's always-on services used ${load.alwaysOnCpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s, against ${((usualCpu(night, stretch) ?? 0) * 100).toFixed(1)}% of a core over the night's ${stretch === "the window" || stretch === WHOLE_RUN ? "windows" : "timed steps"}`,
             ]
           : []),
         ...(
@@ -2426,7 +2426,7 @@ const unpublishable = (
       : []),
     ...(cpuPolicies.size > 1
       ? [
-          `crux's CPU frequency settings changed during the night (${[...cpuPolicies].map((policies) => policies || "none").join("; ")}): its cores may have run the same load at different speeds in different runs.`,
+          `crux's speed settings or software changed during the night (${[...cpuPolicies].map((policies) => policies || "none").join("; ")}): its CPU or card may have run the same load at different speeds, or under other software, in different runs.`,
         ]
       : []),
     ...(ownUnits.size > 1

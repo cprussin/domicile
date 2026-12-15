@@ -1228,7 +1228,7 @@ describe("Electron host warnings", () => {
         ]),
       ]),
     ).join("\n");
-    expect(policies).toContain("CPU frequency settings changed");
+    expect(policies).toContain("speed settings or software changed");
     expect(
       unpublishable(alike, undefined, undefined, [], "cancelled").join("\n"),
     ).toContain('measured the night ended "cancelled"');

@@ -636,7 +636,9 @@ still differs, and which way it leans:
   its engine), are marked as
   any other but counted apart, never in that count. So are, on a GPU run,
   the cells of drawing on the card (frame rate, late frames, GPU busy and memory,
-  QEMU's CPU on the host), which virgl leans toward Domicile (under On a GPU), and the
+  QEMU's CPU on the host, which also holds QEMU's user-mode networking
+  and disk emulation, so it follows each desktop's network and disk
+  traffic too), which virgl leans toward Domicile (under On a GPU), and the
   ≈† cells below are counted among the cells compared, never as differing,
   and also tallied on their own. It
   says in bold that results below 5 runs aren't to publish; results to
@@ -794,8 +796,12 @@ still differs, and which way it leans:
   choice. Nor is which place each desktop misses, so over 5 rounds their
   average places within a round differ, the same way every night: sway
   2.0, Domicile 2.2, Hyprland 2.4, console 2.6, GNOME 2.8 and Plasma 3.0
-  (counting from 0), so Plasma's runs come about one run later in the
-  night than sway's on average, and Domicile's 0.8 earlier than Plasma's.
+  (counting from 0), so Plasma's turn comes about one turn later in the
+  night than sway's on average (about 29 minutes), and Domicile's 0.8 of
+  a turn (about 22 minutes) earlier than Plasma's. A turn is one
+  desktop's workloads, run in the same order for every desktop (rest,
+  then chat-and-web, then chat-web-and-editor; the console has only
+  rest).
   Anything that drifts one way through a night (each run's new Slack
   session loading more history, `/build`'s room as results pile up)
   leans that way too; nothing measures how much.
@@ -879,13 +885,17 @@ Which way that leans for any one desktop isn't measured. It can move
 every measure that reads time: CPU and GPU busy, launch times, key lag
 and frame pacing (a clock ramping up from idle). So these are what each
 desktop costs on crux as its own load drives the clocks, not at fixed
-clocks. These settings are recorded at each stretch's ends, and the
+clocks. These settings, and crux's software, are recorded at each run's
+start (before its boot) and end (`otherLoad.run.cpuPolicies`), and the
 summary refuses a night whose runs saw any of them change: each CPU
 policy's scaling driver, governor, energy/performance preference and
 frequency limits; the driver's status, turbo, performance limits and
-dynamic boost; SMT; the idle governor; the energy/performance bias; and
-the card's power limits, application clocks, persistence and compute
-modes (`nvidia-smi`). Nothing else that sets a speed is.
+dynamic boost; SMT; the idle governor; every CPU's energy/performance
+bias; the card's driver version, power limits, application clocks,
+persistence and compute modes (`nvidia-smi`, run only there, outside the
+timed stretches); and the deployed system (`/run/current-system`), so a
+deploy to crux between two runs refuses the night. Nothing else that
+sets a speed is recorded.
 
 The card's share comes from `/run/gpu-usage-night/units.json`, which a service on
 crux writes (cprussin/dotfiles: `config/machines/crux/gpu-usage.nix`) only
@@ -894,7 +904,9 @@ not see what they do on the card: crux's
 runners have a PID namespace of their own, so `nvidia-smi pmon` inside a job
 lists no process. The service samples pmon in the host's namespace and keeps
 running totals per runner unit, and the job reads its own unit's at each end
-of the window.
+of the window. It samples about every 1.2 seconds through every run, for
+every desktop alike: its own CPU is tabled with the rest of crux's, and
+what its queries cost the card isn't measured.
 
 crux has five runners (cprussin/dotfiles:
 `config/machines/crux/domicile-ci.nix`): two `crux`, `crux-light` and two

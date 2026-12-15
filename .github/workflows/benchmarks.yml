@@ -912,14 +912,11 @@ jobs:
           # How the job that measured ended (crux's, or GitHub's runners'):
           # a night canceled or timed out after its last upload isn't one to
           # publish.
-          ended=$CRUX_RESULT
-          [ "$ended" != skipped ] || ended=$GITHUB_RESULT
-          bun tools/benchmarks/src/main.ts results "$RUNS" "$DESKTOPS" "$ended" | tee -a "$GITHUB_STEP_SUMMARY"
+          bun tools/benchmarks/src/main.ts results "$RUNS" "$DESKTOPS" "$RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
         env:
           RUNS: ${{ inputs.runs }}
           DESKTOPS: ${{ inputs.desktops }}
-          CRUX_RESULT: ${{ needs.crux.result }}
-          GITHUB_RESULT: ${{ needs.github.result }}
+          RESULT: ${{ needs.crux.result != 'skipped' && needs.crux.result || needs.github.result }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark-summary

@@ -657,12 +657,12 @@ GPU_EPOCH = os.environ.get("BENCH_GPU_EPOCH")
 
 
 def gpu_settings():
-    """The NVIDIA card's settings that set its speed: power limits,
+    """The NVIDIA card's driver and the settings that set its speed: power limits,
     application clocks, persistence and compute modes."""
     result = subprocess.run(
         [
             "/run/current-system/sw/bin/nvidia-smi",
-            "--query-gpu=power.limit,enforced.power.limit,clocks.applications.graphics,clocks.applications.memory,persistence_mode,compute_mode",
+            "--query-gpu=driver_version,power.limit,enforced.power.limit,clocks.applications.graphics,clocks.applications.memory,persistence_mode,compute_mode",
             "--format=csv,noheader",
         ],
         capture_output=True,
@@ -737,36 +737,17 @@ def cgroup_usec(unit):
     raise RuntimeError(f"no usage_usec in {CGROUPS}/{unit}/cpu.stat")
 
 
-def host_load():
-    """Where crux's other work stands: every other system service's CPU
-    (the runners', the Nix daemon's, which builds for every runner, the
-    timers'), the runners' GPU totals, this
-    runner's own CPU, everyone's sessions' CPU, the rest of the card, and
-    the whole host's busy CPU time."""
-    # A scrub, resilver or trim of crux's pools works in kernel threads, in no
-    # service: `zpool status` says whether one is under way.
-    status = subprocess.run(
-        ["/run/current-system/sw/bin/zpool", "status", "-t"], capture_output=True, text=True, check=True
-    ).stdout
-    # Only which kind, never the line: a trim's line starts with the disk's
-    # name, its model and serial number.
-    zfs_busy = sorted(
-        {
-            kind
-            for kind, pattern in (
-                ("scrub", r"scrub in progress"),
-                ("resilver", r"resilver in progress"),
-                ("trim", r"% trimmed, started at|\(trimming\)"),
-            )
-            if re.search(pattern, status)
-        }
-    )
-    # crux's CPU frequency settings: each policy's scaling driver,
-    # governor, energy/performance preference and frequency limits, and
-    # the driver's global turbo and performance limits. They decide how
-    # fast a core runs for a given load, so the night's runs must share
-    # them. Not the speed each core ran at, which follows its load.
-    policies = sorted(
+def speed_settings():
+    """crux's settings that set how fast it runs a given load, and its
+    software: each CPU policy's scaling driver, governor,
+    energy/performance preference and frequency limits; the driver's
+    status, turbo, performance limits and dynamic boost; SMT; the idle
+    governor; every CPU's energy/performance bias; the card's driver,
+    power limits, application clocks, persistence and compute modes; the
+    deployed system. The night's runs must share them. Not the speed each
+    core ran at, which follows its load. Read only at a run's ends: the
+    card's query runs nvidia-smi, kept out of the timed stretches."""
+    return sorted(
         {
             "/".join(
                 read_text(f"{policy}/{name}", "-")
@@ -795,11 +776,48 @@ def host_load():
             if os.path.exists(f"/sys/devices/system/cpu/{name}")
         }
         | {
-            f"{os.path.basename(path)}={read_text(path, 'unreadable')}"
-            for path in sorted(glob.glob("/sys/devices/system/cpu/cpu*/power/energy_perf_bias"))[:1]
+            "energy_perf_bias="
+            + ",".join(
+                sorted(
+                    {
+                        read_text(path, "unreadable")
+                        for path in glob.glob("/sys/devices/system/cpu/cpu*/power/energy_perf_bias")
+                    }
+                )
+            )
         }
         | {f"gpu={gpu_settings()}"}
+        # The host's software: a deploy between two runs changes crux for
+        # the desktops after it.
+        | {f"system={os.readlink('/run/current-system')}"}
     )
+
+
+def host_load(settings=False):
+    """Where crux's other work stands: every other system service's CPU
+    (the runners', the Nix daemon's, which builds for every runner, the
+    timers'), the runners' GPU totals, this
+    runner's own CPU, everyone's sessions' CPU, the rest of the card, and
+    the whole host's busy CPU time."""
+    # A scrub, resilver or trim of crux's pools works in kernel threads, in no
+    # service: `zpool status` says whether one is under way.
+    status = subprocess.run(
+        ["/run/current-system/sw/bin/zpool", "status", "-t"], capture_output=True, text=True, check=True
+    ).stdout
+    # Only which kind, never the line: a trim's line starts with the disk's
+    # name, its model and serial number.
+    zfs_busy = sorted(
+        {
+            kind
+            for kind, pattern in (
+                ("scrub", r"scrub in progress"),
+                ("resilver", r"resilver in progress"),
+                ("trim", r"% trimmed, started at|\(trimming\)"),
+            )
+            if re.search(pattern, status)
+        }
+    )
+    policies = speed_settings() if settings else None
     # Every counter below in one tight pass, nothing slow between them: a
     # gap at one end and not the other would move CPU between them.
     own = own_unit()
@@ -853,7 +871,7 @@ def host_load():
         "samples": usage["samples"],
         "hostBusySeconds": busy / os.sysconf("SC_CLK_TCK"),
         "ownUnit": own,
-        "cpuPolicies": policies,
+        **({"cpuPolicies": policies} if settings else {}),
         "ownCpuUsec": own_usec,
         # Everyone's sessions and user services: a person working on crux.
         "userCpuUsec": user_usec,
@@ -956,8 +974,13 @@ def host_load_since(start, end=None):
         # The GPU readings' epoch (the night view's, on crux): the summary
         # refuses a night whose runs don't share one.
         "gpuEpoch": end["epoch"],
-        # crux's CPU frequency policies at either end.
-        "cpuPolicies": sorted(set(start["cpuPolicies"]) | set(end["cpuPolicies"])),
+        # crux's speed settings and software at either end, where both
+        # read them (a run's ends).
+        **(
+            {"cpuPolicies": sorted(set(start["cpuPolicies"]) | set(end["cpuPolicies"]))}
+            if "cpuPolicies" in start and "cpuPolicies" in end
+            else {}
+        ),
         "ownCpuSeconds": (end["ownCpuUsec"] - start["ownCpuUsec"]) / 1e6,
         "userCpuSeconds": (end["userCpuUsec"] - start["userCpuUsec"]) / 1e6,
         # Services that weren't there at both ends (a timer's job that ran
@@ -1942,7 +1965,7 @@ if DESKTOP["gpu"] and DESKTOP["engineBuild"] == "checked":
 # With the rest of crux's load from here to the result (`otherLoad.run`):
 # work that fell only in the boot or a settle, outside every timed stretch,
 # still counts.
-RUN_LOAD = host_load() if DESKTOP["gpu"] else None
+RUN_LOAD = host_load(settings=True) if DESKTOP["gpu"] else None
 machine.start()
 try:
     the_desktop_is_up()
@@ -2057,7 +2080,7 @@ try:
             "upTicks": UP_TICKS,
             "stepTicks": STEP_TICKS,
             "stepHarness": STEP_HARNESS,
-            "otherLoad": {"window": OTHER_LOAD, "steps": OTHER_LOAD_STEPS, "run": host_load_since(RUN_LOAD)}
+            "otherLoad": {"window": OTHER_LOAD, "steps": OTHER_LOAD_STEPS, "run": host_load_since(RUN_LOAD, host_load(settings=True))}
             if DESKTOP["gpu"]
             else None,
             "raw": RAW,
