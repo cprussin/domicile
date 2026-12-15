@@ -1137,7 +1137,9 @@ let
     boot.kernelPackages = pkgs.linuxPackages_latest;
     # The same default font families on every desktop (NixOS's own, which
     # every module but Plasma's keeps; Plasma's makes them Noto and Hack),
-    # so a page's `sans-serif`, `serif` and `monospace` draw the same fonts.
+    # so `monospace` (VSCodium's editor), GTK's "Sans" and fallbacks draw the
+    # same fonts (Chromium's own `sans-serif` and `serif` are Arial's and
+    # Times New Roman's stand-ins, Liberation, on every VM anyway).
     fonts.fontconfig.defaultFonts = lib.mkForce {
       emoji = [ "Noto Color Emoji" ];
       monospace = [ "DejaVu Sans Mono" ];

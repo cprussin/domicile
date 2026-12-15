@@ -29,12 +29,13 @@ desktop's defaults. Every desktop has a bar or panel with a clock to the
 minute: sway's default bar prints the time each second, so the run gives
 sway its default config with the bar's clock to the minute; Hyprland has
 no bar of its own, so the run starts waybar (which its example config
-suggests) with its workspaces and a clock to the minute; Domicile's
+suggests) with its workspaces, a tray and a clock to the minute, and
+sway and Hyprland get mako, a notification server, as the others have one; Domicile's
 clock, which shows seconds by default, shows none. Every wallpaper stays
 still: Domicile's changes every minute by default, to a photo it
 downloads each time. No desktop runs an updater: Plasma's fwupd, which
 NixOS turns on with it (and with it Discover's notifier), is off. No
-desktop indexes the home directory: GNOME's LocalSearch, Plasma's Baloo
+desktop indexes the home directory: GNOME's LocalSearch and Plasma's Baloo
 are off and Domicile's file index covers nothing (`files.omit`), as sway and Hyprland
 have none. Domicile's config changes seven of its defaults.
 Slack and VSCodium run on its engine
@@ -271,7 +272,7 @@ still differs, and which way it leans:
   its Pulse and ALSA servers, speech-dispatcher's socket, the graphics
   drivers' directory, xdg-utils); the first-run screens (GNOME's setup and tour,
   Plasma's welcome) are left out; the same default font families
-  (DejaVu, NixOS's own) on every desktop, where Plasma's module would make
+  (NixOS's own: DejaVu, and Noto Color Emoji) on every desktop, where Plasma's module would make
   them Noto and Hack; and the browsers' flags and policies (see "Browser
   protections").
 - **Features that still differ**, kept because evening them out would take
@@ -300,7 +301,7 @@ still differs, and which way it leans:
   need), as parts of each one's session that others lack, and their own
   daemons besides (GNOME's settings-daemon plugins and calendar server;
   Plasma's PowerDevil, KAccess, activity manager, polkit agent and DrKonqi;
-  both run xdg-desktop-portal-gtk beside their own portal, and udisks2,
+  both run udisks2,
   accounts-daemon, power-profiles-daemon and a display manager), kept as
   each one's design: they lean against GNOME and Plasma. A few smaller
   parts differ too, a few MiB each: the accessibility bus (Domicile, GNOME,
@@ -315,7 +316,8 @@ still differs, and which way it leans:
   run's waybar, Domicile's bar and Plasma's panel have a tray, so Slack's
   icon is drawn there; GNOME's panel has none by design, a small lean
   toward GNOME. Domicile's bar also has quick settings and checks for
-  hardware every 10 seconds (audio, Bluetooth, backlight, battery), where
+  hardware every 10 seconds (audio, Bluetooth, backlight, battery) and the
+  network every 5, where
   swaybar and waybar show only workspaces, the tray and the clock: that
   leans against Domicile beside sway and Hyprland (GNOME's and Plasma's
   panels have quick settings too).
