@@ -572,11 +572,13 @@ def start_slack():
     processes = alice_processes()
     mains = slack_mains(processes)
     if len(mains) != 1:
-        found = [f"{pid} {processes[pid][0]} {processes[pid][1][:160]}" for pid in mains]
+        found = [f"{pid} {processes[pid][0]} {masked(processes[pid][1])[:160]}" for pid in mains]
         raise RuntimeError(masked(f"{len(mains)} Slack main processes after its launch, not one: {found}"))
     # Where the hand-off's check looks for its host depends on it (see
     # `slackLinkScopes`).
     want = DESKTOP["slackMain"]["cgroup"]
+    if want is not None and want not in DESKTOP["slackLinkScopes"]:
+        raise RuntimeError(f"Slack's main process's scope {want} isn't one the hand-off's check counts")
     if want is not None and not re.search(want, processes[mains[0]][0]):
         raise RuntimeError(masked(f"Slack's main process is in {processes[mains[0]][0]}, not a scope matching {want}"))
     SLACK_MAIN[:] = mains
@@ -674,8 +676,8 @@ def slack_mains(processes):
 
 
 def hand_off_left(before):
-    """What is wrong after the hand-off, as words without arguments (the
-    hand-off's hold the link): another Slack main process; a process in a
+    """What is wrong after the hand-off, as words with masked arguments
+    (the hand-off's hold the link): another Slack main process; a process in a
     control group made since `before` (the cgroups alice's processes were
     in before the hand-off) that is the hand-off's scope or names Slack; or
     a first-run screen still open. A new control group is the hand-off's
@@ -690,7 +692,7 @@ def hand_off_left(before):
         wrong.append(f"Slack main processes {slack_mains(processes)}, not {SLACK_MAIN}")
     scopes = [f"/{re.escape(HAND_OFF_SCOPE)}\\.scope$", *DESKTOP["slackLinkScopes"]]
     strays = [
-        f"{pid} {args[:160]}" for pid, (cgroup, args, _) in processes.items()
+        f"{pid} {masked(args)[:160]}" for pid, (cgroup, args, _) in processes.items()
         if cgroup not in before
         and (any(re.search(scope, cgroup) for scope in scopes) or "slack" in args.lower())
     ]

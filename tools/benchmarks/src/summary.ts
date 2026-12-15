@@ -1185,7 +1185,7 @@ type Tally = {
   virglDiffered: number;
   /** Cells whose gap the smaller page explains (≈†). */
   smallerMarked: number;
-  /** Cells whose gap the other desktop's unpaced callbacks may explain (≈‡). */
+  /** Cells whose gap unpaced callbacks, that desktop's or Domicile's, may explain (≈‡). */
   unpacedMarked: number;
 };
 
@@ -1202,7 +1202,7 @@ const apartCounts = (tally: Tally): string =>
       ? ` ${String(tally.smallerMarked)} cells' ranges differ but the smaller page may explain the gap (≈†): neither called nor counted as differing.`
       : "",
     tally.unpacedMarked > 0
-      ? ` ${String(tally.unpacedMarked)} cells' ranges differ but that desktop's callbacks ran faster than its output refreshes, which can move late frames and key lag either way (≈‡): neither called nor counted as differing.`
+      ? ` ${String(tally.unpacedMarked)} cells' ranges differ but that desktop's or Domicile's callbacks ran faster than the output refreshes, which can move late frames and key lag either way (≈‡): neither called nor counted as differing.`
       : "",
   ].join("");
 
@@ -2081,7 +2081,8 @@ export /**
  * reached for something its Electron host lacks; also a group with runs
  * that failed, runs from more than one attempt, a key press a page missed,
  * an extension that failed, and groups set up differently (keyboard focus,
- * pixel ratio, page area).
+ * pixel ratio, page area); Domicile's animation callbacks faster than its
+ * refresh, or another desktop's with Web Animations over the window.
  * None: they are.
  */
 const unpublishable = (
@@ -2478,7 +2479,7 @@ const withFastFrames = (
   );
   return fast.length === 0
     ? note
-    : `${note === undefined ? "" : `${note} `}Callbacks ran faster than the output refreshes (${fast.map((row) => `${row.desktop} ${row.workload}: ${row.fastFrames.join(", ")}`).join("; ")}): a compositor that answers frame callbacks faster than it shows frames reads as smoother, so those runs' frame rate leans away from Domicile. Their late frames and key lag can lean either way, so any gap beside them there isn't called (‡).`;
+    : `${note === undefined ? "" : `${note} `}Callbacks ran faster than the output refreshes (${fast.map((row) => `${row.desktop} ${row.workload}: ${row.fastFrames.join(", ")}`).join("; ")}): a compositor that answers frame callbacks faster than it shows frames reads as smoother, so those runs' frame rate leans away from Domicile. Their late frames and key lag can lean either way, so any gap beside them there isn't called (‡). A page animating from its own frame callbacks or on a canvas over the window would run faster there too and read as more CPU and GPU than Domicile's (toward Domicile); only Web Animations are counted, and a night with any isn't published.`;
 };
 
 /** The reasons not to publish, in bold, and the multiple-comparisons caveat. */

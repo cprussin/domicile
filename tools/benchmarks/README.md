@@ -201,7 +201,7 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   night where one ran Web Animations (CSS animations and transitions, which
   `getAnimations()` counts) there isn't published. A page drawing its own
   animation from frame callbacks or on a canvas isn't counted, and would
-  lean the same way. Then QEMU presses the letters a to t, one each (a letter: Shift
+  lean the same way, toward Domicile. Then QEMU presses the letters a to t, one each (a letter: Shift
   pressed five times turns on sticky keys on some desktops), and each
   is timed from the kernel's stamp, read with `evtest` on QEMU's virtio
   keyboard, to its own answer, to the end of the

@@ -1016,7 +1016,7 @@ describe("Electron host warnings", () => {
     expect(worse).toContain("| sway | 18 ms (18–20) ≈‡ |");
     expect(worse).toContain("‡: the ranges differ");
     expect(worse).toContain(
-      "3 cells' ranges differ but that desktop's callbacks ran faster than its output refreshes",
+      "3 cells' ranges differ but that desktop's or Domicile's callbacks ran faster than the output refreshes",
     );
     // Evenly paced: sooner and seldom late, which isn't called either.
     const better = markdown(
