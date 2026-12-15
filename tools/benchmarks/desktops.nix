@@ -399,7 +399,13 @@ let
     name = "bench-hyprland-arrange";
     runtimeInputs = [ pkgs.hyprland pkgs.jq pkgs.coreutils ];
     text = ''
-      hyprctl --instance 0 eval 'local windows = {}; for _, w in ipairs(hl.get_windows()) do if w.mapped and not w.hidden then table.insert(windows, w) end end; local outer, inner, border = 20, 5, 2; local column = (1920 - 2 * outer - (#windows - 1) * 2 * inner) / #windows; for i, w in ipairs(windows) do hl.dispatch(hl.dsp.window.float({ action = "enable", window = w })); hl.dispatch(hl.dsp.window.resize({ x = math.floor(column - 2 * border), y = 1080 - 2 * outer - 2 * border, window = w })); hl.dispatch(hl.dsp.window.move({ x = math.floor(outer + (i - 1) * (column + 2 * inner) + border), y = outer + border, window = w })) end' >&2
+      # The bar's reserved strip at the top, which tiling keeps clear.
+      top=$(hyprctl --instance 0 monitors -j | jq -e '.[0].reserved[1]')
+      if [ "$top" -le 0 ]; then
+        echo "Hyprland reserves no room for its bar: $top" >&2
+        exit 1
+      fi
+      hyprctl --instance 0 eval "local top = $top"'; local windows = {}; for _, w in ipairs(hl.get_windows()) do if w.mapped and not w.hidden then table.insert(windows, w) end end; local outer, inner, border = 20, 5, 2; local column = (1920 - 2 * outer - (#windows - 1) * 2 * inner) / #windows; for i, w in ipairs(windows) do hl.dispatch(hl.dsp.window.float({ action = "enable", window = w })); hl.dispatch(hl.dsp.window.resize({ x = math.floor(column - 2 * border), y = 1080 - top - 2 * outer - 2 * border, window = w })); hl.dispatch(hl.dsp.window.move({ x = math.floor(outer + (i - 1) * (column + 2 * inner) + border), y = top + outer + border, window = w })) end' >&2
       sleep 2
       clients=$(hyprctl --instance 0 clients -j)
       # The Lua said nothing back if it failed: every window must be floated.
@@ -677,14 +683,36 @@ let
 
   # The config NixOS gives sway (/etc/sway/config), its bar's clock to the
   # minute: a line printed only when the minute changes (swaybar redraws on
-  # each line).
-  swayConfig = default: pkgs.runCommand "sway-config" { } ''
-    grep -qxF "    status_command while date +'%Y-%m-%d %X'; do sleep 1; done" ${default} \
+  # each line), from one read of the clock.
+  swayConfig = default: let
+    seconds = "    status_command while date +'%Y-%m-%d %X'; do sleep 1; done";
+    minutes = pkgs.writeText "sway-bar-clock" "    status_command while t=$(date +'%-S %Y-%m-%d %H:%M'); do echo \"\${t#* }\"; sleep $((60 - \${t%% *})); done\n";
+  in pkgs.runCommand "sway-config" { } ''
+    grep -qxF ${lib.escapeShellArg seconds} ${default} \
       || { echo "sway's default bar clock changed: update swayConfig" >&2; exit 1; }
-    sed "s|^    status_command while date +'%Y-%m-%d %X'; do sleep 1; done\$|    status_command while date +'%Y-%m-%d %H:%M'; do sleep \$((60 - \$(date +%-S))); done|" \
-      ${default} >$out
-    grep -qF "%H:%M" $out
+    while IFS= read -r line; do
+      if [ "$line" = ${lib.escapeShellArg seconds} ]; then
+        cat ${minutes}
+      else
+        printf '%s\n' "$line"
+      fi
+    done <${default} >$out
   '';
+
+  # Hyprland's bar (see `hyprland` below).
+  hyprlandBar = pkgs.writeText "hyprland-bar.lua" ''
+
+    hl.on("hyprland.start", function ()
+      hl.exec_cmd("${pkgs.waybar}/bin/waybar")
+    end)
+  '';
+  waybarConfig = pkgs.writeText "waybar.jsonc" (builtins.toJSON {
+    layer = "top";
+    position = "top";
+    modules-left = [ "hyprland/workspaces" ];
+    modules-right = [ "clock" ];
+    clock = { interval = 60; format = "{:%Y-%m-%d %H:%M}"; tooltip = false; };
+  });
 
   ttyLogin = command: {
     services.getty.autologinUser = "alice";
@@ -859,6 +887,8 @@ let
 
     hyprland = {
       compositor = "(^|/)Hyprland( |$)";
+      # The bar the run gives it: see below.
+      parts = [ "waybar( |$)" ];
       apps = ownApps;
       screenshot = [ "grim" ];
       tools = [ pkgs.grim hyprlandArrange ];
@@ -873,9 +903,19 @@ let
         # draws a red warning for its first 15 seconds and runs without the
         # watchdog that restarts it after a crash (in safe mode, a restart
         # the run fails on: see STALLS in vm/benchmark.py).
+        # Hyprland has no bar of its own, where every other desktop here has
+        # a bar or panel with a clock: the example config's autostart
+        # suggests waybar, so the run starts it with its workspaces and a
+        # clock to the minute, as swaybar shows (waybar's own example config
+        # also polls CPU, memory and more every few seconds), in waybar's
+        # own style.
         (ttyLogin ''
-          mkdir -p ~/.config/hypr
+          mkdir -p ~/.config/hypr ~/.config/waybar
           cp ${pkgs.hyprland}/share/hypr/hyprland.lua ~/.config/hypr/hyprland.lua
+          chmod u+w ~/.config/hypr/hyprland.lua
+          cat ${hyprlandBar} >>~/.config/hypr/hyprland.lua
+          cp ${waybarConfig} ~/.config/waybar/config.jsonc
+          cp ${pkgs.waybar}/etc/xdg/waybar/style.css ~/.config/waybar/style.css
           exec start-hyprland >/tmp/desktop.log 2>&1
         '')
       ];
@@ -930,6 +970,11 @@ let
         services.desktopManager.plasma6.enable = true;
         # A first-run screen a user dismisses once.
         environment.plasma6.excludePackages = [ pkgs.kdePackages.plasma-welcome ];
+        # No updater, as no other desktop here has one: NixOS turns on fwupd
+        # for Plasma, and with it Discover's notifier, which would fetch
+        # firmware and app metadata on each fresh boot. A VM has no
+        # firmware to update.
+        services.fwupd.enable = false;
         # Never dim, blank or lock the idle screen mid-run: the other
         # desktops here don't, and a lock screen would be what we measure.
         environment.etc."xdg/kscreenlockerrc".text = lib.generators.toINI { } {

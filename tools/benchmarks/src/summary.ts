@@ -231,7 +231,7 @@ const KEY_LAG =
 
 /** Said under the whole-VM CPU and memory tables. */
 const INDEXERS =
-  "Every run is a fresh boot, so GNOME's Tracker and Plasma's Baloo index the home directory from scratch, as on a first login, and may still be at it in the window.";
+  "Every run is a fresh boot, so GNOME's Tracker, Plasma's Baloo and Domicile's compositor index the home directory from scratch, as on a first login, and may still be at it in the window.";
 
 /** Said under the whole-VM, session, network and page-work tables: what
  * leans toward Domicile there besides its design, as the README's "What
@@ -339,7 +339,7 @@ const MEASURES: Readonly<
     // Two of its leans (the API-key requests, the dictionaries) can't be
     // taken out: counted apart.
     byDesign: true,
-    note: `Bytes eth0 received and sent over the window, per 300 seconds: the apps' background traffic and the desktop's own (GNOME Software's and Discover's refreshes and the like). ${DOMICILE_LEANS}`,
+    note: `Bytes eth0 received and sent over the window, per 300 seconds: the apps' background traffic and the desktop's own (manganese's wallpaper photo at login and the like). ${DOMICILE_LEANS}`,
     title: "Network traffic over the window",
     unit: " MiB",
   },
