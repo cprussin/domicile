@@ -946,10 +946,11 @@ while root's camera check says a night has Frigate stopped and Frigate has
 no cgroup, with totals and an epoch of its own from when it opened. A
 night's results do publish the rest of the card's totals for each
 stretch, so readers can check that gate: with the cameras stopped they
-show little. If the cameras start during a night, the view closes, and
-the run under way and every later one while they run fail (a new epoch,
-or no file), so they show among the failed runs and the night isn't
-published; like every night, it is still released.
+show little. If the cameras start during a night, the view closes: the
+run under way fails (a new epoch, or no file), and the night stops before
+the next, saying why in its log. Its missing runs show as short in the
+summary, which never publishes such a night; like every night, it is
+still released.
 
 crux skips its timed jobs (backups, the scrub and trims, Nix's garbage
 collection, the tree sync, the sandbox's clean-up) while the heartbeat is
@@ -968,18 +969,17 @@ The night's runner has a quota on crux's `/build` (60G for the sandboxed
 runners' user, cprussin/dotfiles: `domicile-sandbox.nix`), where each
 boot's store image and disk go, beside the trusted builds' room on the
 same dataset. A disk that fills mid-boot can reach the guest as write
-errors rather than pausing it, so before each run of each desktop, every
-round, the night checks that at least 25G is left of the smaller of the
-two (read again for up to a minute and a half, as freed space shows a
-moment late; the night's own results count too). With less, the night
-stops there: the host's trouble, recorded in `host-failures.txt` and
-named first in the summary's reasons not to publish, never as a desktop's
-failure. 25G is a margin, not a measured need: a boot holds its closure's
-store image and a disk of up to 8G, and clears the last boot's first.
+errors rather than pausing it, so the night starts only with 40G left of
+the smaller of the two: a boot holds at most its closure's store image and
+an 8G disk and clears the last boot's first, the night's results add a few
+GB, and nothing else writes there through the night (every other runner
+on crux is held, and its timed jobs wait). 40G is a margin, not a measured
+need.
 
-Each run's `otherLoad.ownUnit` names the runner unit that measured it:
-from 2026-12 on, a sandboxed one (`github-runner-domicile-pr*`), before
-that one of crux's owner's.
+Each run's `otherLoad.ownUnit` names the runner unit that measured it, a
+sandboxed one (`github-runner-domicile-pr*`); runs from before 2026-12-16
+lack it, and ran on crux's owner's runners. The summary doesn't carry it:
+a night's runs all come from one job.
 
 crux isn't only a CI machine. It also runs its owner's services, the
 busiest a camera recorder (Frigate: eight cameras decoded on the same
@@ -988,8 +988,8 @@ virgl, motion found and recorded on its CPU). The recorder stops for a
 night: within a minute of the heartbeat crux stops it, and starts it again
 once the heartbeat goes stale (`benchmark-quiet.nix`). The night waits for
 it to stop with its timed jobs, and if it starts again (a deploy or a
-hand) the runs from then on fail, as their GPU readings go (above), so that
-night isn't published. The results' `camerasRunning` check stays as a second
+hand) the night stops, as its GPU readings go (above), and isn't
+published. The results' `camerasRunning` check stays as a second
 guard. So a stray
 job can't keep the cameras off, crux stops them for at most 24 hours and
 not within 20 hours of their last start or of a boot: a night dispatched

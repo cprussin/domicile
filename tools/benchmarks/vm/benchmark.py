@@ -828,7 +828,7 @@ def host_load_since(start, end=None):
     use counted with the services that came and went."""
     end = end if end is not None else host_load()
     if start["epoch"] != end["epoch"]:
-        raise RuntimeError("crux's gpu-usage service restarted during a measurement")
+        raise RuntimeError("crux's GPU readings started over during a measurement (gpu-usage restarted, or its night view closed and reopened as the cameras ran)")
     units = {}
     services = []
     always_on = 0.0
@@ -1585,7 +1585,7 @@ def gpu_busy():
 def gpu_busy_average(start, pid):
     (before, mine_before), (after, mine_after) = start, gpu_usage()
     if before["epoch"] != after["epoch"]:
-        raise RuntimeError("crux's gpu-usage service restarted during the window")
+        raise RuntimeError("crux's GPU readings started over during the window (gpu-usage restarted, or its night view closed and reopened as the cameras ran)")
     if mine_after is None:
         # Why: the service lists a unit once it has a process with a
         # context on the card, so QEMU missing from it most likely means

@@ -316,6 +316,37 @@ jobs:
           echo "no NVIDIA render node under /sys/class/drm" >&2
           exit 1
 
+      # This runner's user has a quota on /build (60G, cprussin/dotfiles:
+      # domicile-sandbox.nix), where each boot's store image and disk go,
+      # beside the trusted builds' room on the same dataset. A write past
+      # either can reach the guest as disk errors rather than pausing it. A
+      # boot holds at most its closure's store image and an 8G disk and
+      # clears the last boot's first, and a night's results add a few GB:
+      # with 40G left of the smaller of the two at the start, nothing else
+      # writes there through the night (every other runner on crux is held,
+      # and its timed jobs wait), so it can't fill mid-night. Fewer fails
+      # the night before any run. VM files a killed run left go first.
+      - name: Check there's room on /build
+        run: |
+          set -euo pipefail
+          rm -rf "${RUNNER_TEMP:?}"/.m.* || true
+          # -v: the dataset's own name, not a bind mount's root beside it.
+          dataset=$(findmnt -nv -o SOURCE -T "$RUNNER_TEMP")
+          user=$(id -un)
+          value() {
+            /run/current-system/sw/bin/zfs get -Hp -o value "$1" "$dataset"
+          }
+          quota=$(value "userquota@$user") used=$(value "userused@$user") available=$(value available)
+          [[ "$quota" =~ ^[0-9]+$ && "$used" =~ ^[0-9]+$ && "$available" =~ ^[0-9]+$ ]] ||
+            { echo "can't read this runner's room on /build ($dataset)" >&2; exit 1; }
+          left=$available
+          if [ "$quota" != 0 ] && [ $(( quota - used )) -lt "$left" ]; then
+            left=$(( quota - used ))
+          fi
+          echo "$(( left / 1024 / 1024 / 1024 ))G left on /build for this runner"
+          [ "$left" -ge $(( 40 * 1024 * 1024 * 1024 )) ] ||
+            { echo "under 40G left on /build for this runner: free some before the night" >&2; exit 1; }
+
       # A failed desktop is reported at the end, so the others still run.
       - name: Run every desktop
         run: |
@@ -366,50 +397,6 @@ jobs:
                 find "$path" -type f -print0 | xargs -0 -r cat >/dev/null || exit 1
               done
           }
-          # This runner's user has a quota on /build (60G, cprussin/dotfiles:
-          # domicile-sandbox.nix), where the VM's store image and disk go,
-          # beside the trusted builds' room on the same dataset. A write past
-          # either fails as EDQUOT or ENOSPC, which QEMU may hand the guest as
-          # a disk error rather than pausing: a run would go on with a failing
-          # disk. So before each run of each desktop, every round (its
-          # workloads' boots, one after another, each clearing the last's
-          # files, each up to its closure's store image and an 8G disk),
-          # under 25G left of the smaller of the two stops the night there:
-          # a host's trouble, recorded as such in host-failures.txt, never as
-          # a desktop's failure. The night's results count toward the quota
-          # too. Space a removal frees shows a moment later, so a low reading
-          # is read again for up to a minute and a half first. A run killed
-          # before its clean-up leaves VM files behind: they go first.
-          room() {
-            rm -rf "${RUNNER_TEMP:?}"/.m.* 2>/dev/null || true
-            local dataset quota used available left
-            # -v: the dataset's own name, not a bind mount's root beside it.
-            dataset=$(findmnt -nv -o SOURCE -T "$RUNNER_TEMP") || dataset=
-            eval "$(/run/current-system/sw/bin/zfs get -Hp -o property,value "userquota@$(id -un),userused@$(id -un),available" "$dataset" 2>/dev/null |
-              awk -F '\t' '$2 ~ /^[0-9]+$/ { sub(/@.*/, "", $1); print $1 "=" $2 }')"
-            quota=${userquota:-} used=${userused:-}
-            if ! [[ "$quota" =~ ^[0-9]+$ && "$used" =~ ^[0-9]+$ && "${available:-}" =~ ^[0-9]+$ ]]; then
-              echo "can't read this runner's room on /build ($dataset)"
-              return 1
-            fi
-            left=$available
-            if [ "$quota" != 0 ] && [ $(( quota - used )) -lt "$left" ]; then
-              left=$(( quota - used ))
-            fi
-            if [ "$left" -lt $(( 25 * 1024 * 1024 * 1024 )) ]; then
-              echo "under 25G left on /build for this runner ($(( left / 1024 / 1024 / 1024 ))G)"
-              return 1
-            fi
-          }
-          enough_room() {
-            local why
-            for try in 1 2 3 4; do
-              why=$(room) && return 0
-              [ "$try" = 4 ] || sleep 30
-            done
-            echo "$why"
-            return 1
-          }
           # Every desktop's first run, then every desktop's second, and so
           # on: the night's hours and the network's moods fall on each
           # desktop alike, not on one desktop's block of runs.
@@ -443,7 +430,6 @@ jobs:
           # timestamps would show how long the desktops before it ran.
           held="$RUNNER_TEMP/held.log"
           : >"$held"
-          mkdir -p results
           for run in $(seq "$RUNS"); do
             for offset in $(seq 0 $((count - 1))); do
               desktop=${desktops[$(((base[offset] + run - 1) % count))]}
@@ -451,10 +437,11 @@ jobs:
               # map to it): with GitHub's timestamps, each desktop's run
               # lengths would show before the night is out.
               if [ "$offset" = 0 ]; then echo "=== round $run"; fi
-              if ! why=$(enough_room); then
-                failed+=("(the host: $why; the night stopped there)")
-                echo "the night stopped in round $run, before $desktop's run: $why" >>results/host-failures.txt
-                echo "$why" >>"$held"
+              # The GPU night view goes when the cameras start again (or
+              # gpu-usage restarts), and every run from then on would fail:
+              # the night stops, its reason in the log, and isn't published.
+              if [ ! -f /run/gpu-usage-night/units.json ]; then
+                failed+=("(the host: crux's GPU night view closed, as the cameras started or gpu-usage restarted; the night stopped there)")
                 break 2
               fi
               if ! warm "$desktop" 2>>"$held" ||
