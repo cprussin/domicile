@@ -743,9 +743,7 @@ const measureSpreads = (
         }
         throw new Error(`${name} took ${measure} on some runs only`);
       });
-      // Retried on every run: no spread, and the cell says so (`runs`
-      // below what was asked for makes the results not ones to publish).
-      return values.length === 0 ? [] : [[measure, spread(values)]];
+      return [[measure, spread(values)]];
     }),
   );
 };
@@ -1512,7 +1510,7 @@ const measureTables = (
           title,
           (row) => row.measures[name],
           unit,
-          name === "frameRate" ? withFastFrames(rows, note) : note,
+          FAST_FRAMES_LEAN.has(name) ? withFastFrames(rows, note) : note,
           expected,
           tally,
           undefined,
@@ -2406,8 +2404,16 @@ const unpublishable = (
   ];
 };
 
+/** The measures a run's callbacks faster than its refresh lean. */
+const FAST_FRAMES_LEAN = new Set([
+  "frameRate",
+  "longFrames",
+  "inputLagMs",
+  "inputLagP95Ms",
+]);
+
 /**
- * The frame rate's note, and the other desktops' runs whose callbacks ran
+ * The note of a measure fast callbacks lean, and the other desktops' runs whose callbacks ran
  * faster than their output refreshes. Those read smoother than what they
  * showed, which can only narrow a lead of Domicile's, never make one: a run
  * of Domicile's that did is a reason not to publish instead.
@@ -2421,7 +2427,7 @@ const withFastFrames = (
   );
   return fast.length === 0
     ? note
-    : `${note === undefined ? "" : `${note} `}Callbacks ran faster than the output refreshes (${fast.map((row) => `${row.desktop} ${row.workload}: ${row.fastFrames.join(", ")}`).join("; ")}): a compositor that answers frame callbacks faster than it shows frames reads as smoother, so those cells, and those runs' late frames and key lag, lean away from Domicile.`;
+    : `${note === undefined ? "" : `${note} `}Callbacks ran faster than the output refreshes (${fast.map((row) => `${row.desktop} ${row.workload}: ${row.fastFrames.join(", ")}`).join("; ")}): a compositor that answers frame callbacks faster than it shows frames reads as smoother, so those runs' frame rate, late frames and key lag lean away from Domicile.`;
 };
 
 /** The reasons not to publish, in bold, and the multiple-comparisons caveat. */

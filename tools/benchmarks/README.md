@@ -179,8 +179,8 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   inside it. Hacker News's first-paint read, after the check, is outside
   the browser's step. The wait delays the next app's start, by the same
   rule on every desktop. Slack's sign-in comes after its step, untimed (see
-  "Slack's sign-in"), and the browser starts 5 seconds after Slack's client
-  has loaded.
+  "Slack's sign-in"), and the browser starts 5 seconds after that sign-in's
+  checks pass.
 - **Smoothness and input lag** (chat-and-web, before the window): on the
   browser page that shows with the keyboard, a box animates for 10 seconds;
   the rate of its animation frame callbacks and its late ones (1.5 or more
@@ -497,9 +497,10 @@ still differs, and which way it leans:
   launch clock starts; on Domicile the Electron hosts' scopes are made
   after it, inside Slack's and the editor's clocks (against Domicile). Both Electron hosts (Bun) are started
   by the desktop, each in a scope of its own (`app-domicile-*.scope`, under
-  `app.slice`), as every app the desktop starts is: Slack's when
-  `domicile open` hands the engine the sign-in link, the editor's when
-  `domicile exec` hands the compositor `domicile open --electron`. Leaning toward Domicile: its engine,
+  `app.slice`), as every app the desktop starts is: each when `domicile
+  exec` hands the compositor `domicile open --electron`. Slack's sign-in
+  link then goes to it with `domicile open` of the link, outside the
+  compositor, through a second, short-lived host (untimed). Leaning toward Domicile: its engine,
   which renders every app's pages, runs in the tty login's session scope,
   outside user@1000.service, so under full CPU load (launches) its
   renderers get that scope's share apart from the apps' scopes, where
@@ -822,8 +823,9 @@ still differs, and which way it leans:
   and outside the launch step. On every desktop that is a second instance
   passing the link to the first: a second Slack process on the others, a
   second Electron host on Domicile (`domicile open` of the link). The run
-  waits for the client's load, then for one Slack main process to be left,
-  and fails if not. The sign-in itself waits on Slack's servers. The first-run
+  waits for the client's load, then, for up to a minute, for the first
+  Slack's main process to be the only one, no Slack process the hand-off
+  started outside it, and no first-run screen, and fails if not. The sign-in itself waits on Slack's servers. The first-run
   screen is light, so the launch is mostly start-up, which Domicile's warm
   engine shortens most. A screen still loading is a slow launch, timed as it
   is; a sign-in that never opens a client fails the run.

@@ -270,7 +270,7 @@ MEASURED: dict[str, float] = {}
 # answers (s, the wall clock), the network's byte counts and the card's
 # busy readings.
 RAW: dict[str, object] = {}
-# Each app's page size, the outputs' modes, and what had to be tried twice.
+# Each app's page size and the outputs' modes.
 VIEWPORTS: dict[str, list[float]] = {}
 UP_TICKS: dict[str, int] = {}
 # The CPU ticks, steal among them, at each end of each timed step (each
@@ -523,53 +523,113 @@ def slack_first_screens():
     return [target for target in screens if loaded(target)]
 
 
+def one_first_screen():
+    """The one first-run screen, once it has loaded; more than one fails
+    the run, as the desktops could pick different ones."""
+    screens = slack_first_screens()
+    if len(screens) > 1:
+        raise RuntimeError(masked(f"Slack shows {len(screens)} first-run screens: {cdp_urls()}"))
+    return screens[0] if screens else None
+
+
+# The pid of Slack's main process (Slack itself, or its Electron host on
+# Domicile), from its launch: the sign-in's hand-off must leave it alone.
+SLACK_MAIN: list[int] = []
+
+
 def start_slack():
     """Starts Slack with no link, timed to its first screen. A link given to
     Slack as it starts can be lost to that screen, which then never opens a
     client page; given to the running app, it signs in. So every desktop
     hands it the link once that screen has loaded (`sign_in_slack`), outside
-    the timed step: the sign-in waits on Slack's servers, and on the other
-    desktops the hand-off is a second Slack process that passes the link to
-    the first, which a launch doesn't make."""
+    the timed step: the sign-in waits on Slack's servers, and the hand-off is
+    a second instance passing the link to the first, which a launch doesn't
+    make."""
     started = in_the_session(DESKTOP["slack"], "/tmp/slack.log")
     # Until it has loaded, however long that takes: a slow launch is timed
     # as it is.
-    retry(lambda _: slack_first_screens(), timeout=WAIT)
-    [screen, *_] = slack_first_screens()
+    retry(lambda _: one_first_screen() is not None, timeout=WAIT)
+    screen = one_first_screen()
+    if screen is None:
+        raise RuntimeError(masked(f"Slack's first-run screen went away as it was read: {cdp_urls()}"))
     ended = on_page(screen, LOAD_ENDED)
     RAW["slackLaunch"] = {"started": started, "loadEnded": ended}
     MEASURED["slackFirstScreenSeconds"] = round(ended - started, 2)
+    mains = slack_mains(alice_processes())
+    if len(mains) != 1:
+        raise RuntimeError(f"{len(mains)} Slack main processes after its launch, not one")
+    SLACK_MAIN[:] = mains
 
 
 def sign_in_slack():
     """Hands the running Slack the sign-in link and waits for its client to
     load, then as long as a launch's check waits, so the next app starts
     as it did after a timed launch. The hand-off is a second instance on
-    every desktop, which must pass the link on and leave one Slack."""
-    in_the_session(DESKTOP["slackLink"], "/tmp/slack-link.log")
+    every desktop: it must pass the link on and leave nothing of its own,
+    the first Slack its one main process and the first-run screen gone."""
+    before = set(alice_processes())
+    handed = in_the_session(DESKTOP["slackLink"], "/tmp/slack-link.log")
     try:
         retry(lambda _: slack_clients(), timeout=WAIT)
     except Exception:
         print(masked(f"Slack didn't sign in: {cdp_urls()}"))
         raise
     [client, *_] = slack_clients()
-    evaluate(client, LOAD_ENDED)
-    retry(lambda _: len(slack_mains()) == 1, timeout=dt.timedelta(seconds=60))
+    loaded_at = evaluate(client, LOAD_ENDED)
+    try:
+        retry(lambda _: not hand_off_left(before), timeout=dt.timedelta(seconds=60))
+    except Exception:
+        print(f"What the hand-off left: {hand_off_left(before)}")
+        raise
+    RAW["slackSignIn"] = {"handedOff": handed, "loadEnded": loaded_at}
     machine.sleep(dt.timedelta(seconds=SETTLED_SECONDS))
 
 
-def slack_mains():
-    """alice's Slack main processes, each by its arguments: its host on
+def alice_processes():
+    """alice's processes: each pid's parent and arguments."""
+    processes = {}
+    for line in machine.succeed("ps -ww -u alice -o pid=,ppid=,args=").splitlines():
+        pid, ppid, args = (line.split(None, 2) + [""])[:3]
+        processes[int(pid)] = (int(ppid), args)
+    return processes
+
+
+def slack_mains(processes):
+    """The pids of Slack's main processes, by their arguments: its host on
     Domicile, Slack itself elsewhere (`slackMain` names what they hold and
     lack)."""
     want = DESKTOP["slackMain"]
-    lines = machine.succeed("ps -u alice -o args=").splitlines()
-    mains = [
-        line for line in lines
-        if all(part in line for part in want["has"]) and not any(part in line for part in want["lacks"])
+    return [
+        pid for pid, (_, args) in processes.items()
+        if all(part in args for part in want["has"]) and not any(part in args for part in want["lacks"])
     ]
-    print(f"Slack main processes: {len(mains)}")
-    return mains
+
+
+def hand_off_left(before):
+    """What is wrong after the hand-off, as words without arguments (the
+    hand-off's hold the link): another Slack main process, a Slack process
+    it started that isn't the first Slack's (a second instance's crash
+    handler, say), or a first-run screen still open."""
+    processes = alice_processes()
+    wrong = []
+    if slack_mains(processes) != SLACK_MAIN:
+        wrong.append(f"Slack main processes {slack_mains(processes)}, not {SLACK_MAIN}")
+
+    def the_first_slacks(pid):
+        while pid in processes and pid not in SLACK_MAIN:
+            pid = processes[pid][0]
+        return pid in SLACK_MAIN
+
+    strays = [
+        pid for pid, (_, args) in processes.items()
+        if pid not in before and "/lib/slack/" in args and not the_first_slacks(pid)
+    ]
+    if strays:
+        wrong.append(f"the hand-off's Slack processes {strays} are still running")
+    screens = pages(DESKTOP["slackDevtoolsPort"], lambda url: url.startswith("https://app.slack.com/ssb/first"))
+    if screens:
+        wrong.append(f"{len(screens)} first-run screens still open")
+    return wrong
 
 
 def browser_pages():
