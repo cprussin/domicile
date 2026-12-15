@@ -459,25 +459,32 @@ jobs:
           # How many of the night's four holds GitHub says still run: one
           # that ended (each has a time limit, and one that started long
           # before this job can end before the night) frees a runner, whose
-          # next job between two runs would show nowhere. A few tries: one
-          # failed call says nothing.
+          # next job between two turns would show nowhere. A few tries: one
+          # failed call says nothing. Its errors wait in the held log, as a
+          # run's do: printed live, GitHub's timestamps would date the turn.
           holds() {
             local try jobs
             for try in 1 2 3; do
               if jobs=$(printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" |
-                curl -K - -fsS --max-time 60 -H "Accept: application/vnd.github+json" "https://api.github.com/$JOBS?per_page=100"); then
-                jq '[.jobs[] | select(.name | startswith("hold ")) | select(.status == "in_progress")] | length' <<<"$jobs"
+                curl -K - -fsS --max-time 60 -H "Accept: application/vnd.github+json" "https://api.github.com/$JOBS?per_page=100" 2>>"$held"); then
+                jq '[.jobs[] | select(.name | startswith("hold ")) | select(.status == "in_progress")] | length' <<<"$jobs" 2>>"$held"
                 return
               fi
               [ "$try" = 3 ] || sleep 20
             done
             echo unknown
           }
+          # The holds checked before each turn, not after the last: nothing
+          # runs after it to spoil.
           view() {
-            local now held
-            held=$(holds)
-            if [ "$held" != 4 ]; then
-              local why="$held of crux's four other runners were held $1: the night stopped there"
+            local now running
+            if [ "${2:-}" != last ]; then
+              running=$(holds)
+            else
+              running=4
+            fi
+            if [ "$running" != 4 ]; then
+              local why="$running of crux's four other runners were held $1: the night stopped there"
               failed+=("(the host: $why)")
               echo "$why" >results/night-stopped.txt
               return 1
@@ -532,7 +539,7 @@ jobs:
             done
           done
           # The view gone during the last run: said too.
-          [ -f results/night-stopped.txt ] || view "after the last run" || true
+          [ -f results/night-stopped.txt ] || view "after the last run" last || true
           cat "$held" >&2
           if [ "${#failed[@]}" -gt 0 ]; then
             echo "failed: ${failed[*]}" >&2
@@ -627,7 +634,7 @@ jobs:
     # Another hold that started over 50 minutes before `crux` (its runner
     # busy) could end before the night: a job that then lands on its runner
     # while a run is under way (boot to result) is in that run's record of
-    # other work, and `crux` checks all four still run before each run, so
+    # other work, and `crux` checks all four still run before each turn, so
     # the night stops there and isn't published.
     timeout-minutes: 1430
     permissions:

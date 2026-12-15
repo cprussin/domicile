@@ -912,9 +912,9 @@ persistence and compute modes (`nvidia-smi`, run only there, outside the
 timed stretches); and the deployed system (`/run/current-system`), so a
 deploy to crux between two runs refuses the night. Nothing else that
 sets a speed is recorded: whether huge pages back each VM's memory, for
-one, depends on how broken up crux's free memory is as it boots, so it
-can differ between runs (a small effect with crux's 62G and 8G cache
-cap).
+one, depends on how broken up crux's free memory is as it boots, which the
+last VM's freed memory shapes, so it can differ between runs and follow
+the desktop before; its effect isn't measured.
 
 The card's share comes from `/run/gpu-usage-night/units.json`, which a service on
 crux writes (cprussin/dotfiles: `config/machines/crux/gpu-usage.nix`) only
@@ -941,7 +941,7 @@ pauses crux's timers and stops its cameras. The trusted holds check
 nothing out and run no Nix: only the workflow's own steps, with the
 runner's curl and jq. The holds end within a minute or
 two of the night's last step, which says it has ended, or about 5 minutes
-after its last word if that step never ran, however the night ends. A hold lasts at most 1430 minutes (no job on crux may run a day, or its build pool's clean-up takes its files for a dead job's). `hold crux` starts only once the night's job has, so it outlasts the night's 1380 (its end ends the night's quiet). Another hold that started long before the night could end before it: whatever then ran on its runner during a run shows in that run's record of other work below, and before each run the night's job asks GitHub whether all four holds still run: if one has ended (or GitHub can't say, after three tries), the night stops there and isn't published. The Nix daemon builds for every runner, outside their services. So
+after its last word if that step never ran, however the night ends. A hold lasts at most 1430 minutes (no job on crux may run a day, or its build pool's clean-up takes its files for a dead job's). `hold crux` starts only once the night's job has, so it outlasts the night's 1380 (its end ends the night's quiet). Another hold that started long before the night could end before it: whatever then ran on its runner during a run shows in that run's record of other work below, and before each desktop's turn the night's job asks GitHub whether all four holds still run: if one has ended (or GitHub can't say, after three tries), the night stops there and isn't published. The Nix daemon builds for every runner, outside their services. So
 each run also records, over its window, each timed step and the whole run
 from before its boot to its result (`otherLoad`, the last as `run`), so
 work that fell only in a boot or a settle counts too:
@@ -1054,11 +1054,13 @@ boot holds its closure's store image (uncompressed) and a disk of up to
 overlap, so it needs twice (the largest closure plus 8G), plus 4G for
 the results. That is room in bytes, not how full the pool is: ZFS writes
 slow as a pool nears full, and a night's results add to it, which no
-gate bounds. ZFS's background frees of the last boot's image and disk
-also land in the next run's boot and launches, and how much depends on
-which desktop ran before (GNOME's and Plasma's images are larger): the
-Williams order gives each desktop each predecessor but one within a
-round, not across a round's start, so this is spread, not removed. The
+gate bounds. ZFS frees the last boot's image and disk in the background, more for a
+larger closure, and a turn's workloads boot one after another, so
+unchecked those frees would land in the same desktop's next boot and
+launches. So before each boot, outside every measured stretch, a GPU run
+waits until the pool has nothing left to free (`freeing`) and its free
+space holds within 64 MiB over 10 seconds; one that doesn't settle in 15
+minutes fails. The
 room before the night and after each run goes in the results
 (`room.txt`), and a run whose guest's kernel logged a disk error
 fails. Through the night every other runner is held (a hold that ends

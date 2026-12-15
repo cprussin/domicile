@@ -1986,6 +1986,44 @@ if DESKTOP["gpu"] and DESKTOP["engineBuild"] == "checked":
 # With the rest of crux's load from here to the result (`otherLoad.run`):
 # work that fell only in the boot or a settle, outside every timed stretch,
 # still counts.
+def pool_settled():
+    """Waits, before the boot and outside every measured stretch, until
+    ZFS has finished freeing what the last boot left on crux's /build
+    pool: its store image and disk, which ZFS frees in the background. A
+    boot after the same desktop's last one (its turn's next workload)
+    would otherwise get that desktop's own frees in its launches, larger
+    with a larger closure. Settled: nothing left to free (`freeing`) and
+    the pool's free space holding within 64 MiB over 10 seconds. Not in 15
+    minutes: something keeps writing, and the run fails."""
+    pool = subprocess.run(
+        ["/run/current-system/sw/bin/findmnt", "-no", "SOURCE", "--target", "/build"], capture_output=True, text=True, check=True
+    ).stdout.strip().split("/")[0]
+    if not re.fullmatch(r"[A-Za-z0-9_.:-]+", pool):
+        raise RuntimeError("can't tell which pool /build is on")
+
+    def read():
+        out = subprocess.run(
+            ["/run/current-system/sw/bin/zpool", "get", "-Hp", "-o", "value", "free,freeing", pool],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split()
+        return int(out[0]), int(out[1])
+
+    deadline = time.monotonic() + 15 * 60
+    free, _ = read()
+    while True:
+        time.sleep(10)
+        now, freeing = read()
+        if freeing == 0 and abs(now - free) <= 64 << 20:
+            return
+        if time.monotonic() > deadline:
+            raise RuntimeError("crux's /build pool didn't settle in 15 minutes before the boot")
+        free = now
+
+
+if DESKTOP["gpu"]:
+    pool_settled()
 RUN_LOAD = host_load(settings=True) if DESKTOP["gpu"] else None
 machine.start()
 try:
