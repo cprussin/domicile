@@ -1168,8 +1168,8 @@ downs over the desktops; the ranges hold what remains. Their CPU bursts
 past the night's median are gated, as above; the disk reads they cause
 (served by ZFS's kernel threads, below), the cache those reads evict
 (the closure the night warmed) and the bandwidth they share with the
-VM's page loads are not, so a low-CPU burst (a video streamed from the
-library on an older night) can fall in one
+VM's page loads are not, so a low-CPU burst (a camera clip or video
+streamed from crux's disks) can fall in one
 desktop's boot or launches and not another's, unseen. crux's own kernel work outside
 any service isn't: it is only tabled, because ZFS's threads also write
 each VM's own disk, so they follow the desktop's own I/O, and a gate
