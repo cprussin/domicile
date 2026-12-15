@@ -651,9 +651,10 @@ let
     # Slack's main process, which the hand-off must leave alone: in any
     # control group (`cgroup`, a regex; null for any).
     slackMain = { has = [ "--user-data-dir=/home/alice/.local/share/bench/slack" ]; lacks = [ "--type=" ]; cgroup = null; };
-    # The control groups the hand-off's processes land in (regexes): its own
-    # scope, which holds the second Slack and all it forks.
-    slackLinkScopes = [ "/bench-slack-link\\.scope$" ];
+    # The control groups the hand-off's processes land in (regexes) besides
+    # its own scope (benchmark.py's HAND_OFF_SCOPE), which holds the second
+    # Slack and all it forks.
+    slackLinkScopes = [ ];
     slackDevtoolsPort = 9223;
     editor = [ "codium" "--disable-workspace-trust" "--password-store=basic"
                "--user-data-dir=/home/alice/.local/share/bench/codium"
@@ -714,10 +715,10 @@ let
         # scope the compositor made for it: then the hand-off's host gets
         # one of its own too, which the check below can see.
         slackMain = { has = [ "electron/src/main.ts" "/lib/slack/resources" ]; lacks = [ ]; cgroup = "/app-domicile-[^/]*\\.scope$"; };
-        # The hand-off's own scope (`domicile open`), and the compositor's
-        # new scope for the second host: nothing else starts through the
-        # compositor while Slack signs in.
-        slackLinkScopes = [ "/bench-slack-link\\.scope$" "/app-domicile-[^/]*\\.scope$" ];
+        # Besides the hand-off's own scope (`domicile open`), the
+        # compositor's new scope for the second host: nothing else starts
+        # through the compositor while Slack signs in.
+        slackLinkScopes = [ "/app-domicile-[^/]*\\.scope$" ];
         slackDevtoolsPort = 9222;
         # Through the compositor, as its launcher starts an app: with the
         # environment it gives its clients (without the engine's libraries,

@@ -197,8 +197,11 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   seldom late; in bursts, they wait longer and are often late), so no gap
   between it and Domicile is called in those tables (‡), whichever came
   out ahead. Such a desktop would also run any animation on a shown page
-  faster over the window, raising its CPU and GPU, so a night where one
-  ran animations there isn't published. Then QEMU presses the letters a to t, one each (a letter: Shift
+  faster over the window, in every workload, raising its CPU and GPU, so a
+  night where one ran Web Animations (CSS animations and transitions, which
+  `getAnimations()` counts) there isn't published. A page drawing its own
+  animation from frame callbacks or on a canvas isn't counted, and would
+  lean the same way. Then QEMU presses the letters a to t, one each (a letter: Shift
   pressed five times turns on sticky keys on some desktops), and each
   is timed from the kernel's stamp, read with `evtest` on QEMU's virtio
   keyboard, to its own answer, to the end of the
@@ -779,7 +782,10 @@ still differs, and which way it leans:
   ahead. The ratio is the browser page's alone for frame rate and late
   frames, which are read on it, and all the apps' pages summed for the
   measures of the whole desktop (GPU busy and memory, QEMU's CPU). The cell is
-  marked ≈†. A gap bigger than the page explains is still called, as is
+  marked ≈†. Late frames and key lag beside a desktop whose frame
+  callbacks ran faster than its output refreshes, or beside Domicile's when
+  its did, aren't compared either way (≈‡; see "Smoothness and input
+  lag"). A gap bigger than the page explains is still called, as is
   one where the desktop with the smaller page came out behind, and only measures of drawing, which grow with the area drawn (QEMU's host CPU, held to it as virgl's translation of what is drawn runs there, though it holds the guest's own CPU too, which makes the rule stricter there than it need be;
   GPU memory and busy, frame rate and late frames), are held to it: the
   whole VM's memory and CPU as the guest reads them, which a page's size
@@ -840,7 +846,8 @@ still differs, and which way it leans:
   Slack in any other new group. On Domicile the second host also talks to
   the engine, which runs in the session's scope before the host and goes
   on after it: anything it left there isn't checked, where elsewhere the
-  second Slack's own helper processes are. When the 30 seconds are up,
+  second Slack's own helper processes are. Anything left there would be
+  measured against Domicile. When the 30 seconds are up,
   those checks must still pass and the client must still be the page whose
   load was read; those reads, like the rest of what comes before the
   browser's command, lag its start past the 30 seconds by about the same on
@@ -848,9 +855,12 @@ still differs, and which way it leans:
   passed, so a desktop that cleans up after the hand-off sooner or later
   gives Slack no more or less time to go quiet before the browser is timed
   (when they passed is recorded). On GNOME the hand-off, like every command
-  the run starts there, asks GNOME Shell for a launch token, which the second
-  instance never uses as it maps no window: GNOME then keeps waiting on a
-  launch that never shows, inside those 30 seconds. The sign-in itself waits
+  the run starts there, asks GNOME Shell for a launch token, and on
+  Domicile the compositor makes one for the second host it starts; the
+  second instance never uses it, as it maps no window, so each may keep
+  waiting on a launch that never shows, inside those 30 seconds. GNOME's
+  is extra work in its shell (toward Domicile); Domicile's in its
+  compositor (against it). The sign-in itself waits
   on Slack's servers. The first-run screen is light, so the launch is mostly
   start-up plus that screen's fetch from Slack's servers, and the start-up
   is what Domicile's warm engine shortens most. A screen still loading is a slow launch, timed as it

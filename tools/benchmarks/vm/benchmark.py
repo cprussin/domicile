@@ -540,7 +540,7 @@ def one_first_screen():
 
 # The scope the sign-in's hand-off runs in: everything it starts, however
 # far forked, stays in it, and it ends once they all have.
-HAND_OFF_SCOPE = "bench-slack-link"  # desktops.nix `slackLinkScopes` names it too
+HAND_OFF_SCOPE = "bench-slack-link"
 # How long after the signed-in client's load event the next app starts, the
 # same on every desktop: the hand-off's checks must pass within it, so how
 # long a desktop takes to clean up after the hand-off doesn't give Slack
@@ -572,12 +572,13 @@ def start_slack():
     processes = alice_processes()
     mains = slack_mains(processes)
     if len(mains) != 1:
-        raise RuntimeError(f"{len(mains)} Slack main processes after its launch, not one")
+        found = [f"{pid} {processes[pid][0]} {processes[pid][1][:160]}" for pid in mains]
+        raise RuntimeError(masked(f"{len(mains)} Slack main processes after its launch, not one: {found}"))
     # Where the hand-off's check looks for its host depends on it (see
     # `slackLinkScopes`).
     want = DESKTOP["slackMain"]["cgroup"]
     if want is not None and not re.search(want, processes[mains[0]][0]):
-        raise RuntimeError(f"Slack's main process is in {processes[mains[0]][0]}, not a scope matching {want}")
+        raise RuntimeError(masked(f"Slack's main process is in {processes[mains[0]][0]}, not a scope matching {want}"))
     SLACK_MAIN[:] = mains
 
 
@@ -587,7 +588,7 @@ def sign_in_slack():
     starts. The hand-off is a second instance on every desktop: within that
     time it must have passed the link on and left nothing of its own, the
     first Slack its one main process and the first-run screen gone."""
-    before = {cgroup for cgroup, _ in alice_processes().values()}
+    before = {cgroup for cgroup, _, _ in alice_processes().values()}
     handed = in_the_session(DESKTOP["slackLink"], "/tmp/slack-link.log", HAND_OFF_SCOPE)
     clients: list[list[Any]] = [[]]
 
@@ -627,7 +628,7 @@ def sign_in_slack():
     try:
         retry(cleaned_up, timeout=dt.timedelta(seconds=wait))
     except Exception:
-        print(f"What the hand-off left {SIGNED_IN_SECONDS} s after the client loaded: {left[0]}")
+        print(masked(f"What the hand-off left {SIGNED_IN_SECONDS} s after the client loaded: {left[0]}"))
         raise
     checked = float(machine.succeed("date +%s.%N"))
     if checked > deadline:
@@ -643,18 +644,18 @@ def sign_in_slack():
         raise RuntimeError(f"Slack's client navigated within {SIGNED_IN_SECONDS} s of its load")
     again = hand_off_left(before)
     if again:
-        raise RuntimeError(f"What the hand-off left came back by the deadline: {again}")
+        raise RuntimeError(masked(f"What the hand-off left came back by the deadline: {again}"))
 
 
 def alice_processes():
-    """alice's processes: each pid's control group and arguments."""
+    """alice's processes: each pid's control group, arguments and parent."""
     processes = {}
     # A cgroup v2 path is one word ("0::/user.slice/…"). Masked as every
     # list of processes is (see PROCESSES): the hand-off's arguments hold
     # the link, and a failing command's output is logged.
-    for line in machine.succeed(f"ps -ww -u alice -o pid=,cgroup=,args= | {MASK}").splitlines():
-        pid, cgroup, args = (line.split(None, 2) + [""])[:3]
-        processes[int(pid)] = (cgroup, args)
+    for line in machine.succeed(f"ps -ww -u alice -o pid=,ppid=,cgroup=,args= | {MASK}").splitlines():
+        pid, ppid, cgroup, args = (line.split(None, 3) + [""])[:4]
+        processes[int(pid)] = (cgroup, args, int(ppid))
     return processes
 
 
@@ -663,10 +664,13 @@ def slack_mains(processes):
     Domicile, Slack itself elsewhere (`slackMain` names what they hold and
     lack)."""
     want = DESKTOP["slackMain"]
-    return [
-        pid for pid, (_, args) in processes.items()
+    matching = {
+        pid for pid, (_, args, _) in processes.items()
         if all(part in args for part in want["has"]) and not any(part in args for part in want["lacks"])
-    ]
+    }
+    # A child forked from one that hasn't run its own program yet still
+    # shows its parent's arguments: not a main of its own.
+    return sorted(pid for pid in matching if processes[pid][2] not in matching)
 
 
 def hand_off_left(before):
@@ -684,10 +688,11 @@ def hand_off_left(before):
     wrong = []
     if slack_mains(processes) != SLACK_MAIN:
         wrong.append(f"Slack main processes {slack_mains(processes)}, not {SLACK_MAIN}")
+    scopes = [f"/{re.escape(HAND_OFF_SCOPE)}\\.scope$", *DESKTOP["slackLinkScopes"]]
     strays = [
-        f"{pid} {args[:160]}" for pid, (cgroup, args) in processes.items()
+        f"{pid} {args[:160]}" for pid, (cgroup, args, _) in processes.items()
         if cgroup not in before
-        and (any(re.search(scope, cgroup) for scope in DESKTOP["slackLinkScopes"]) or "slack" in args.lower())
+        and (any(re.search(scope, cgroup) for scope in scopes) or "slack" in args.lower())
     ]
     if strays:
         # Masked by `alice_processes`.
@@ -774,7 +779,8 @@ def start_editor():
 
 # Every list of processes: the one-time Slack link is on Slack's command
 # line, and the log and the artifact are public.
-MASK = "sed 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g'"
+# Up to a space or a quote, so masked JSON stays JSON.
+MASK = "sed 's,slack://[^ \"]*,slack://masked,g; s,magic-login/[^ \"]*,magic-login/…,g'"
 PROCESSES = f"ps -u alice -o pid=,rss=,args= | {MASK}"
 
 STARTS = {"slack": start_slack, "browser": start_browser, "editor": start_editor}

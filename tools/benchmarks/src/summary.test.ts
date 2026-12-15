@@ -1052,13 +1052,26 @@ describe("Electron host warnings", () => {
         summarize([domicile({ browser: 1 }), fast({ browser: 1 })]),
       ).join("\n"),
     ).toContain(
-      "also ran animations on a shown page over the window (sway chat-and-web)",
+      "ran Web Animations on a shown page over the window (sway chat-and-web)",
     );
+    // Timed in chat-and-web, but the same compositor in the other workload.
+    expect(
+      unpublishable(
+        summarize([
+          domicile({ browser: 0 }),
+          fast({ browser: 0 }),
+          {
+            ...run("sway", "chat-web-and-editor", 4096),
+            animations: { editor: 2 },
+          },
+        ]),
+      ).join("\n"),
+    ).toContain("over the window (sway chat-web-and-editor)");
     expect(
       unpublishable(
         summarize([domicile({ browser: 0 }), fast({ browser: 0 })]),
       ).join("\n"),
-    ).not.toContain("also ran animations");
+    ).not.toContain("ran Web Animations");
   });
 
   test("calls no late-frame gap where Domicile's own callbacks ran fast either", () => {

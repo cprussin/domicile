@@ -2174,10 +2174,18 @@ const unpublishable = (
   // A desktop that answers frame callbacks faster than it refreshes also
   // runs a page's animations faster over the window, which would read as
   // more CPU and GPU work than Domicile's: only harmless with none running.
+  // Its callbacks are timed in one workload only, but it is the same
+  // compositor in every workload.
+  const fastDesktops = new Set(
+    rows
+      .filter(
+        (row) => !row.desktop.startsWith(DOMICILE) && row.fastFrames.length > 0,
+      )
+      .map((row) => row.desktop),
+  );
   const fastAnimated = rows.filter(
     (row) =>
-      !row.desktop.startsWith(DOMICILE) &&
-      row.fastFrames.length > 0 &&
+      fastDesktops.has(row.desktop) &&
       Object.values(row.animations).some((count) => count > 0),
   );
   const services = new Set(
@@ -2349,7 +2357,7 @@ const unpublishable = (
       : []),
     ...(fastAnimated.length > 0
       ? [
-          `A desktop whose animation callbacks ran faster than its output refreshes also ran animations on a shown page over the window (${fastAnimated.map((row) => `${row.desktop} ${row.workload}`).join(", ")}): they'd run faster there too, so its CPU and GPU would read higher than Domicile's for the same pages.`,
+          `A desktop whose animation callbacks ran faster than its output refreshes ran Web Animations on a shown page over the window (${fastAnimated.map((row) => `${row.desktop} ${row.workload}`).join(", ")}): they'd run faster there too, so its CPU and GPU would read higher than Domicile's for the same pages.`,
         ]
       : []),
     ...(services.size > 1
