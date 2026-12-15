@@ -292,6 +292,14 @@ const SHARED = new Set([
  * `evaluate` and module sources do, and which `ses` puts on every global object.
  */
 const EVALUATORS = new Set(["Compartment", "Function", "eval"]);
+/** `child_process`'s starts that take an argv array before their options. */
+const ARGV_STARTS = new Set([
+  "execFile",
+  "execFileSync",
+  "fork",
+  "spawn",
+  "spawnSync",
+]);
 /** Modules whose import starts programs. */
 const CHILD_PROCESS = new Set(["child_process", "node:child_process"]);
 /** Modules whose import runs code on another thread or process. */
@@ -652,6 +660,216 @@ const isNative = (module: string): boolean =>
   (module.startsWith("bun:") && module !== "bun:test");
 /** The SDK's `processes` methods that start a program. */
 const STARTS = new Set(["launch", "run", "spawn"]);
+/**
+ * String methods whose result depends only on the text and arguments, read
+ * on pinned ones so a name made from a literal (`"xconstructor".slice(1)`)
+ * reads as spelled. Locale-dependent ones are left out.
+ */
+/** A value pinned by the gate's reading that is not a string. */
+type Other = bigint | boolean | number | null | undefined;
+/** The steps of a `+` chain, left to right, without recursing on its spine. */
+const plusPieces = (node: Node): (Node | undefined)[] => {
+  const pieces: (Node | undefined)[] = [];
+  let next: Node | undefined = node;
+  while (next?.type === "BinaryExpression" && next.operator === "+") {
+    pieces.push(child(next, "right"));
+    next = unwrap(child(next, "left"));
+  }
+  pieces.push(next);
+  return pieces.reverse();
+};
+/** Array methods whose result is an array. */
+const ARRAY_RESULTS = new Set(["concat", "reverse", "slice"]);
+/** Arithmetic the gate works out, besides `+`. */
+const NUMBER_STEPS = new Set(["-", "*", "/", "%", "**"]);
+const numberStep = (operator: string, a: number, b: number) => {
+  switch (operator) {
+    case "+":
+      return a + b;
+    case "-":
+      return a - b;
+    case "*":
+      return a * b;
+    case "/":
+      return a / b;
+    case "%":
+      return a % b;
+    case "**":
+      return a ** b;
+    default:
+      return undefined;
+  }
+};
+const bigintStep = (operator: string, a: bigint, b: bigint) => {
+  switch (operator) {
+    case "+":
+      return a + b;
+    case "-":
+      return a - b;
+    case "*":
+      return a * b;
+    case "/":
+      return a / b;
+    case "%":
+      return a % b;
+    case "**":
+      return a ** b;
+    default:
+      return undefined;
+  }
+};
+const PURE_STRING_METHODS = new Set([
+  "at",
+  "charAt",
+  "normalize",
+  "padEnd",
+  "padStart",
+  "repeat",
+  "replace",
+  "replaceAll",
+  "slice",
+  "substr",
+  "substring",
+  "toLocaleLowerCase",
+  "toLocaleUpperCase",
+  "toLowerCase",
+  "toString",
+  "toUpperCase",
+  "trim",
+  "trimEnd",
+  "trimLeft",
+  "trimRight",
+  "trimStart",
+  "valueOf",
+]);
+/** Locales whose case rules differ from the rest (dotted and dotless i). */
+const CASE_LOCALES = ["en", "tr", "az", "lt"];
+/**
+ * `text` in one case under `locale`, or, with none, under the reader's
+ * locale, which the gate can't know: a result that differs by locale is
+ * undefined then, and counts as any name. An unknown locale throws, so it is
+ * undefined too.
+ */
+const localeCase = (
+  text: string,
+  upper: boolean,
+  locale: string | undefined,
+): string | undefined => {
+  const once = (name: string) => {
+    try {
+      return upper
+        ? text.toLocaleUpperCase(name)
+        : text.toLocaleLowerCase(name);
+    } catch {
+      return undefined;
+    }
+  };
+  if (locale !== undefined) {
+    return once(locale);
+  }
+  const results = new Set(CASE_LOCALES.map(once));
+  return results.size === 1 ? [...results][0] : undefined;
+};
+/** `method` of `text` with `values`, if they fit it: no prototype is read. */
+const pureString = (
+  text: string,
+  method: string,
+  values: readonly (number | string | undefined)[],
+): string | undefined => {
+  const [a, b] = values;
+  const number = (value: number | string | undefined) =>
+    value === undefined || typeof value === "number" ? value : undefined;
+  const string = (value: number | string | undefined) =>
+    typeof value === "string" ? value : undefined;
+  switch (method) {
+    case "at":
+      return typeof a === "number" ? text.at(a) : undefined;
+    case "charAt":
+      return typeof a === "number" ? text.charAt(a) : undefined;
+    case "normalize":
+      return a === undefined ||
+        (typeof a === "string" && ["NFC", "NFD", "NFKC", "NFKD"].includes(a))
+        ? text.normalize(a)
+        : undefined;
+    case "padEnd":
+    case "padStart":
+      if (
+        typeof a !== "number" ||
+        (b !== undefined && string(b) === undefined)
+      ) {
+        return undefined;
+      }
+      return method === "padEnd"
+        ? text.padEnd(a, string(b))
+        : text.padStart(a, string(b));
+    case "repeat":
+      // A count is truncated; a negative or infinite one throws.
+      return typeof a === "number" && !(a < 0) && a !== Number.POSITIVE_INFINITY
+        ? text.repeat(a)
+        : undefined;
+    case "replace":
+    case "replaceAll":
+      if (typeof a !== "string" || typeof b !== "string") {
+        return undefined;
+      }
+      return method === "replace" ? text.replace(a, b) : text.replaceAll(a, b);
+    case "slice":
+    case "substr":
+    case "substring": {
+      const start = number(a);
+      const end = number(b);
+      if (
+        (a !== undefined && start === undefined) ||
+        (b !== undefined && end === undefined)
+      ) {
+        return undefined;
+      }
+      if (method === "slice") {
+        return text.slice(start, end);
+      }
+      const clamp = (value: number) =>
+        Math.min(
+          Math.max(Number.isNaN(value) ? 0 : Math.trunc(value), 0),
+          text.length,
+        );
+      if (method === "substring") {
+        const from = clamp(start ?? 0);
+        const to = clamp(end ?? text.length);
+        return text.slice(Math.min(from, to), Math.max(from, to));
+      }
+      // `substr(start, length)`, a negative start counted from the end.
+      const first = clamp(
+        (start ?? 0) < 0 ? text.length + (start ?? 0) : (start ?? 0),
+      );
+      return text.slice(
+        first,
+        first + Math.max(0, Math.trunc(end ?? text.length)),
+      );
+    }
+    case "toLowerCase":
+      return text.toLowerCase();
+    case "toUpperCase":
+      return text.toUpperCase();
+    case "toString":
+    case "valueOf":
+      return text;
+    case "trim":
+      return text.trim();
+    case "toLocaleLowerCase":
+    case "toLocaleUpperCase":
+      return a === undefined || typeof a === "string"
+        ? localeCase(text, method === "toLocaleUpperCase", a)
+        : undefined;
+    case "trimEnd":
+    case "trimRight":
+      return text.trimEnd();
+    case "trimStart":
+    case "trimLeft":
+      return text.trimStart();
+    default:
+      return undefined;
+  }
+};
 /** What starts a worker on a script, which is then code it runs. */
 const WORKERS = new Set(["SharedWorker", "Worker"]);
 /**
@@ -1477,6 +1695,8 @@ export const scriptUses = (
     if (name === "Bun") {
       uses.push(
         { at, entry: COMPUTED, key: "programs" },
+        // A start the reader can't see inherits every variable.
+        { at, entry: COMPUTED, key: "env" },
         { at, key: "network" },
         // `FFI`, `build` and the rest no rule reads.
         { at, entry, key: "exposesHost" },
@@ -1660,26 +1880,689 @@ export const scriptUses = (
     }
   };
 
+  /**
+   * Whether a global timer `node`, at `place`, is handed on, so no reader
+   * sees what it is given (`setTimeout.bind(null, code)`, `const t =
+   * setTimeout`, `(0, setTimeout)(code)`, `[code].forEach(setTimeout)`):
+   * anything but called, called by `.call` or `.apply`, handed first to
+   * `Reflect.apply` (each read in `call`), asked its type or compared.
+   */
+  const timerHandedOn = (node: Node, place: Place): boolean => {
+    const { grand, key, parent } = place;
+    if (parent?.type === "CallExpression" && key === "callee") {
+      return false;
+    } else if (parent?.type === "MemberExpression" && key === "object") {
+      return !(
+        parent.computed !== true &&
+        (memberName(parent) === "call" || memberName(parent) === "apply") &&
+        grand?.type === "CallExpression" &&
+        unwrap(child(grand, "callee")) === parent
+      );
+    } else if (parent?.type === "CallExpression") {
+      const callee = pathOf(unwrap(child(parent, "callee"))) ?? [];
+      if (
+        globalNamed(callee) === "Reflect.apply" &&
+        global(callee[0] ?? "") &&
+        unwrap(children(parent, "arguments")[0]) === node
+      ) {
+        return false;
+      }
+    }
+    return !onlyTypeOf(place) && !onlyCompared(place);
+  };
+
   /** Whether `node`, at `place`, is only asked its type: `typeof process`. */
   const onlyTypeOf = ({ parent }: Place): boolean =>
     parent?.type === "UnaryExpression" && parent.operator === "typeof";
 
-  /** The string `node` is pinned to, if any. */
-  const stringOf = (node: Node | undefined, depth = 0): string | undefined => {
-    const bare = depth > 8 ? undefined : unwrap(node);
-    switch (bare?.type) {
-      case "Literal":
-        return typeof bare.value === "string" ? bare.value : undefined;
-      case "TemplateLiteral":
-        return children(bare, "expressions").length === 0
-          ? cooked(children(bare, "quasis")[0])
-          : undefined;
-      case "Identifier":
-        return stringOf(file.constant(nameOf(bare)), depth + 1);
+  /**
+   * The text `node` is pinned to, if any: a literal, a constant naming one,
+   * or one worked out only from those, so a name built from pieces reads as
+   * if spelled (`"__pro" + "to__"`, a template, `"a".concat("b")`,
+   * `["a", "b"].join("")`, `"xa".slice(1)`, `m[0]`, `String("a")`). Each
+   * node is worked out once; one too long or too deep to work out is marked
+   * in `unpinnable`, so a name hidden past the limits still counts.
+   */
+  const pinnedStrings = new WeakMap<Node, string | undefined>();
+  const unpinnable = new WeakSet<Node>();
+  /** Set when a limit stops a reading, which then isn't remembered. */
+  let limited = false;
+  const PIN_LIMIT = 1 << 16;
+  /** Characters and elements worked out in the whole file, at most. */
+  const WORK_LIMIT = 1 << 24;
+  let work = 0;
+  const textOf = (node: Node | undefined, depth = 0): string | undefined => {
+    const bare = unwrap(node);
+    if (bare === undefined) {
+      return undefined;
+    }
+    if (pinnedStrings.has(bare)) {
+      return pinnedStrings.get(bare);
+    }
+    if (unpinnable.has(bare)) {
+      // Cut off before: it stays any name, and is not worked out again.
+      limited = true;
+      return undefined;
+    }
+    if (depth > 512) {
+      limited = true;
+      unpinnable.add(bare);
+      return undefined;
+    }
+    const outer = limited;
+    limited = false;
+    const text = pinnedHere(bare, depth);
+    if (text !== undefined && bare.type !== "Literal") {
+      work += text.length;
+    }
+    const kept =
+      text !== undefined && text.length <= PIN_LIMIT && work <= WORK_LIMIT
+        ? text
+        : undefined;
+    if (text !== undefined && kept === undefined) {
+      limited = true;
+    }
+    if (limited) {
+      unpinnable.add(bare);
+    } else {
+      pinnedStrings.set(bare, kept);
+    }
+    limited ||= outer;
+    return kept;
+  };
+  /** Whether a string at `node` was cut off by a limit while worked out. */
+  const pastLimits = (node: Node | undefined): boolean => {
+    const bare = unwrap(node);
+    return bare !== undefined && unpinnable.has(bare);
+  };
+  /** Hex digits a pinned bigint may have, at most. */
+  const BIGINT_DIGITS = 4096;
+  const digitsOf = (value: bigint) =>
+    (value < 0n ? -value : value).toString(16).length;
+  /** `a operator b` as JavaScript works it out, unless it throws. */
+  const arithmetic = (
+    operator: string,
+    a: Other,
+    b: Other,
+  ): { value: Other } | undefined => {
+    if (typeof a === "bigint" || typeof b === "bigint") {
+      // Mixing a bigint with anything else throws, as do `/ 0n` and `** -1n`.
+      if (
+        typeof a !== "bigint" ||
+        typeof b !== "bigint" ||
+        ((operator === "/" || operator === "%") && b === 0n) ||
+        (operator === "**" && b < 0n)
+      ) {
+        return undefined;
+      }
+      if (
+        operator === "**" &&
+        (a < -1n || a > 1n) &&
+        BigInt(digitsOf(a)) * b > BigInt(BIGINT_DIGITS)
+      ) {
+        limited = true;
+        return undefined;
+      }
+      const value = bigintStep(operator, a, b);
+      if (value !== undefined && digitsOf(value) > BIGINT_DIGITS) {
+        limited = true;
+        return undefined;
+      }
+      return value === undefined ? undefined : { value };
+    }
+    const value = numberStep(operator, Number(a), Number(b));
+    return value === undefined ? undefined : { value };
+  };
+  /**
+   * The value other than a string `node` is pinned to, if any: a number,
+   * `true`, `null`, `undefined`, a bigint, a constant naming one, a pinned
+   * string's or array's `length`, or arithmetic on those.
+   */
+  const pinnedOthers = new WeakMap<Node, { value: Other } | undefined>();
+  const unpinnableOthers = new WeakSet<Node>();
+  const otherOf = (
+    node: Node | undefined,
+    depth: number,
+  ): { value: Other } | undefined => {
+    const bare = unwrap(node);
+    if (bare === undefined) {
+      return undefined;
+    }
+    if (pinnedOthers.has(bare)) {
+      return pinnedOthers.get(bare);
+    }
+    if (unpinnableOthers.has(bare) || depth > 512) {
+      limited = true;
+      unpinnableOthers.add(bare);
+      return undefined;
+    }
+    const outer = limited;
+    limited = false;
+    const other = otherHere(bare, depth);
+    if (limited) {
+      unpinnableOthers.add(bare);
+    } else {
+      pinnedOthers.set(bare, other);
+    }
+    limited ||= outer;
+    return other;
+  };
+  const otherHere = (
+    bare: Node,
+    depth: number,
+  ): { value: Other } | undefined => {
+    switch (bare.type) {
+      case "Literal": {
+        const { value } = bare;
+        if (
+          typeof value === "number" ||
+          typeof value === "boolean" ||
+          typeof value === "bigint"
+        ) {
+          return { value };
+        }
+        return bare.raw === "null" ? { value: null } : undefined;
+      }
+      case "Identifier": {
+        const name = nameOf(bare);
+        if (name === "undefined" && global(name)) {
+          return { value: undefined };
+        }
+        if (name === "NaN" && global(name)) {
+          return { value: Number.NaN };
+        }
+        if (name === "Infinity" && global(name)) {
+          return { value: Number.POSITIVE_INFINITY };
+        }
+        return otherOf(file.constant(name), depth + 1);
+      }
+      case "UnaryExpression": {
+        if (bare.operator === "void") {
+          return { value: undefined };
+        }
+        if (bare.operator !== "-" && bare.operator !== "+") {
+          return undefined;
+        }
+        const argument = child(bare, "argument");
+        const inner = otherOf(argument, depth + 1);
+        if (typeof inner?.value === "bigint") {
+          // `+1n` throws.
+          return bare.operator === "-" ? { value: -inner.value } : undefined;
+        }
+        const number = numberOf(argument, depth + 1);
+        if (number === undefined) {
+          return undefined;
+        }
+        return { value: bare.operator === "-" ? -number : number };
+      }
+      case "BinaryExpression": {
+        const operator = String(bare.operator);
+        if (operator === "+") {
+          // Only when no step is a string: then the chain is text. Each
+          // step's sum is kept, so a step read later is not worked out again.
+          const spine: Node[] = [];
+          let next: Node | undefined = bare;
+          while (next?.type === "BinaryExpression" && next.operator === "+") {
+            spine.push(next);
+            next = unwrap(child(next, "left"));
+          }
+          let sum = otherOf(next, depth + 1);
+          for (const step of spine.reverse()) {
+            if (sum !== undefined) {
+              const part = otherOf(child(step, "right"), depth + 1);
+              sum =
+                part === undefined
+                  ? undefined
+                  : arithmetic("+", sum.value, part.value);
+            }
+            if (step !== bare && !limited) {
+              pinnedOthers.set(step, sum);
+            }
+          }
+          return sum;
+        }
+        if (!NUMBER_STEPS.has(operator)) {
+          return undefined;
+        }
+        const left = child(bare, "left");
+        const right = child(bare, "right");
+        const a = otherOf(left, depth + 1);
+        const b = otherOf(right, depth + 1);
+        if (typeof a?.value === "bigint" || typeof b?.value === "bigint") {
+          return a === undefined || b === undefined
+            ? undefined
+            : arithmetic(operator, a.value, b.value);
+        }
+        // A string operand is read as a number: `"2" * 1`.
+        const x = a === undefined ? numberOf(left, depth + 1) : a.value;
+        const y = b === undefined ? numberOf(right, depth + 1) : b.value;
+        return (a === undefined && x === undefined) ||
+          (b === undefined && y === undefined)
+          ? undefined
+          : arithmetic(operator, x, y);
+      }
+      case "MemberExpression": {
+        if (
+          bare.computed === true ||
+          stringField(child(bare, "property"), "name") !== "length"
+        ) {
+          return undefined;
+        }
+        const object = child(bare, "object");
+        const length = arrayShaped(object, depth + 1)
+          ? textsOf(object, depth + 1, true)?.length
+          : textOf(object, depth + 1)?.length;
+        return length === undefined ? undefined : { value: length };
+      }
       default:
         return undefined;
     }
   };
+  /** Whether `node` is an array: a literal, or one `split`, `slice`, `concat` or `reverse` make. */
+  const arrays = new WeakMap<Node, boolean>();
+  const arrayShaped = (node: Node | undefined, depth: number): boolean => {
+    const bare = unwrap(node);
+    if (bare === undefined) {
+      return false;
+    }
+    const known = arrays.get(bare);
+    if (known !== undefined) {
+      return known;
+    }
+    if (depth > 512) {
+      limited = true;
+      return false;
+    }
+    let shaped = bare.type === "ArrayExpression";
+    if (bare.type === "Identifier") {
+      shaped = arrayShaped(file.constant(nameOf(bare)), depth + 1);
+    } else if (bare.type === "CallExpression") {
+      const callee = unwrap(child(bare, "callee"));
+      const method =
+        callee?.type === "MemberExpression"
+          ? methodOf(callee, depth + 1)
+          : undefined;
+      shaped =
+        method === "split" ||
+        (method !== undefined &&
+          ARRAY_RESULTS.has(method) &&
+          arrayShaped(child(callee, "object"), depth + 1));
+    }
+    arrays.set(bare, shaped);
+    return shaped;
+  };
+  /** The name of the method `callee` reads, if pinned: `a.b`, `a["b"]`. */
+  const methodOf = (callee: Node, depth: number): string | undefined =>
+    callee.computed === true
+      ? textOf(child(callee, "property"), depth)
+      : stringField(child(callee, "property"), "name");
+  /** Whether `node` is pinned to `undefined`: `undefined`, `void 0`. */
+  const isUndefined = (node: Node | undefined, depth: number): boolean => {
+    const other = otherOf(node, depth);
+    return other !== undefined && other.value === undefined;
+  };
+  /** The number `node` is pinned to, as a method's count reads it. */
+  const numberOf = (
+    node: Node | undefined,
+    depth: number,
+  ): number | undefined => {
+    const other = otherOf(node, depth);
+    if (other !== undefined) {
+      // A bigint count throws.
+      return typeof other.value === "bigint" ? undefined : Number(other.value);
+    }
+    const text = textOf(node, depth + 1);
+    return text === undefined ? undefined : Number(text);
+  };
+  const pinnedHere = (bare: Node, depth: number): string | undefined => {
+    if (bare.type !== "BinaryExpression" || bare.operator !== "+") {
+      const other = otherOf(bare, depth + 1);
+      if (other !== undefined) {
+        return String(other.value);
+      }
+    }
+    switch (bare.type) {
+      case "Literal":
+        return typeof bare.value === "string" ? bare.value : undefined;
+      case "TemplateLiteral": {
+        let text = "";
+        const parts = children(bare, "expressions");
+        for (const [index, quasi] of children(bare, "quasis").entries()) {
+          const piece = cooked(quasi);
+          const part =
+            index < parts.length ? textOf(parts[index], depth + 1) : "";
+          if (piece === undefined || part === undefined) {
+            return undefined;
+          }
+          text += piece + part;
+          if (text.length > PIN_LIMIT) {
+            return text;
+          }
+        }
+        return text;
+      }
+      case "Identifier":
+        return textOf(file.constant(nameOf(bare)), depth + 1);
+      case "BinaryExpression": {
+        if (bare.operator !== "+") {
+          return undefined;
+        }
+        // Left to right: values add until the first string, then all is text.
+        let sum: { value: Other } | undefined;
+        let text: string | undefined;
+        for (const piece of plusPieces(bare)) {
+          const other =
+            text === undefined ? otherOf(piece, depth + 1) : undefined;
+          if (other !== undefined) {
+            sum =
+              sum === undefined
+                ? other
+                : arithmetic("+", sum.value, other.value);
+            if (sum === undefined) {
+              return undefined;
+            }
+            continue;
+          }
+          const part = textOf(piece, depth + 1);
+          if (part === undefined) {
+            return undefined;
+          }
+          text = `${text ?? (sum === undefined ? "" : String(sum.value))}${part}`;
+          if (text.length > PIN_LIMIT) {
+            return text;
+          }
+        }
+        return text ?? (sum === undefined ? undefined : String(sum.value));
+      }
+      case "MemberExpression": {
+        // `m[0]`, `"abc"[2]`, `["a", "b"][1]`.
+        const index =
+          bare.computed === true
+            ? numberOf(child(bare, "property"), depth + 1)
+            : undefined;
+        if (index === undefined || !Number.isInteger(index) || index < 0) {
+          return undefined;
+        }
+        const object = child(bare, "object");
+        if (arrayShaped(object, depth + 1)) {
+          return textsOf(object, depth + 1)?.[index];
+        }
+        return textOf(object, depth + 1)?.[index];
+      }
+      case "ArrayExpression":
+        // An array read as text: its elements joined with commas.
+        return textsOf(bare, depth + 1, true)?.join(",");
+      case "CallExpression":
+      case "NewExpression":
+        return calledString(bare, depth);
+      default:
+        return undefined;
+    }
+  };
+  /** A pure string method's result on pinned text and arguments. */
+  const calledString = (bare: Node, depth: number): string | undefined => {
+    const callee = unwrap(child(bare, "callee"));
+    const args = children(bare, "arguments");
+    if (
+      callee?.type === "Identifier" &&
+      nameOf(callee) === "String" &&
+      global("String")
+    ) {
+      // `String("a")`, `new String("a")`.
+      return args.length === 0 ? "" : textOf(args[0], depth + 1);
+    }
+    if (bare.type !== "CallExpression" || callee?.type !== "MemberExpression") {
+      return undefined;
+    }
+    const method = methodOf(callee, depth + 1);
+    const object = child(callee, "object");
+    if (method === "join") {
+      const texts = textsOf(object, depth + 1, true);
+      // No separator, or `undefined`, joins with commas.
+      const separator =
+        args.length === 0 || isUndefined(args[0], depth + 1)
+          ? ","
+          : textOf(args[0], depth + 1);
+      if (texts === undefined || separator === undefined) {
+        return undefined;
+      }
+      const text = texts.join(separator);
+      return text;
+    }
+    if (arrayShaped(object, depth + 1)) {
+      // An array's own methods, never a string's on the array's text.
+      if (method === "at") {
+        const index = args.length === 0 ? 0 : numberOf(args[0], depth + 1);
+        return index === undefined
+          ? undefined
+          : textsOf(object, depth + 1)?.at(index);
+      }
+      if (method === "toString") {
+        return textsOf(object, depth + 1, true)?.join(",");
+      }
+      return method !== undefined && ARRAY_RESULTS.has(method)
+        ? textsOf(bare, depth + 1, true)?.join(",")
+        : undefined;
+    }
+    const receiver = textOf(object, depth + 1);
+    if (receiver === undefined || method === undefined) {
+      return undefined;
+    }
+    if (method === "concat") {
+      const parts = textsOf(
+        { elements: args, type: "ArrayExpression" } as unknown as Node,
+        depth + 1,
+      );
+      return parts === undefined ? undefined : receiver + parts.join("");
+    }
+    if (!PURE_STRING_METHODS.has(method)) {
+      return undefined;
+    }
+    const numeric = ![
+      "normalize",
+      "replace",
+      "replaceAll",
+      "toLocaleLowerCase",
+      "toLocaleUpperCase",
+    ].includes(method);
+    const values: (number | string | undefined)[] = [];
+    for (const [index, arg] of args.entries()) {
+      const bareArg = unwrap(arg);
+      const text = !numeric || (method.startsWith("pad") && index === 1);
+      // `undefined` is the default, but `replace` reads it as text.
+      const other = otherOf(bareArg, depth + 1);
+      if (
+        !method.startsWith("replace") &&
+        other !== undefined &&
+        other.value === undefined
+      ) {
+        values.push(undefined);
+        continue;
+      }
+      // A pad's filler is text; every other argument of these is a count.
+      const value = text
+        ? textOf(bareArg, depth + 1)
+        : numberOf(bareArg, depth + 1);
+      if (value === undefined) {
+        // A locale the gate can't pin may be any locale.
+        limited ||= method.startsWith("toLocale");
+        return undefined;
+      }
+      values.push(value);
+    }
+    const [count] = values;
+    if (
+      (method === "repeat" || method.startsWith("pad")) &&
+      (typeof count !== "number" ||
+        (method === "repeat" ? count * receiver.length : count) > PIN_LIMIT)
+    ) {
+      limited = typeof count === "number";
+      return undefined;
+    }
+    const result = pureString(receiver, method, values);
+    // A case that differs by locale, or a locale that throws, is any name.
+    limited ||= result === undefined && method.startsWith("toLocale");
+    return result;
+  };
+  /**
+   * The texts of an array pinned to strings: a literal (its spreads of pinned
+   * arrays or strings opened), a constant one only read, a pinned string's
+   * `split`, and `slice`, `reverse` or `concat` of those. `holes` reads a
+   * hole, `null` and `undefined` as "", as `join` does.
+   */
+  const unpinnableTexts = new WeakSet<Node>();
+  const pinnedTexts = [
+    new WeakMap<Node, string[] | undefined>(),
+    new WeakMap<Node, string[] | undefined>(),
+  ] as const;
+  const textsOf = (
+    node: Node | undefined,
+    depth: number,
+    holes = false,
+  ): string[] | undefined => {
+    const bare = unwrap(node);
+    if (bare === undefined) {
+      return undefined;
+    }
+    const memo = pinnedTexts[holes ? 1 : 0];
+    if (memo.has(bare)) {
+      return memo.get(bare);
+    }
+    if (unpinnableTexts.has(bare)) {
+      limited = true;
+      return undefined;
+    }
+    if (depth > 512) {
+      limited = true;
+      return undefined;
+    }
+    const outer = limited;
+    limited = false;
+    let texts = textsHere(bare, depth, holes);
+    if (texts !== undefined && bare.type !== "Identifier") {
+      let size = texts.length;
+      for (const text of texts) {
+        size += text.length;
+      }
+      work += size;
+      if (size > PIN_LIMIT || work > WORK_LIMIT) {
+        limited = true;
+        texts = undefined;
+      }
+    }
+    if (limited) {
+      unpinnableTexts.add(bare);
+    } else {
+      memo.set(bare, texts);
+    }
+    limited ||= outer;
+    return texts;
+  };
+  const textsHere = (
+    bare: Node,
+    depth: number,
+    holes: boolean,
+  ): string[] | undefined => {
+    if (bare.type === "Identifier") {
+      return file.textOnly(nameOf(bare))
+        ? textsOf(file.constant(nameOf(bare)), depth + 1, holes)
+        : undefined;
+    }
+    if (bare.type === "CallExpression") {
+      const callee = unwrap(child(bare, "callee"));
+      if (callee?.type !== "MemberExpression" || callee.computed === true) {
+        return undefined;
+      }
+      const method = stringField(child(callee, "property"), "name");
+      const object = child(callee, "object");
+      const args = children(bare, "arguments");
+      if (method === "split") {
+        const text = textOf(object, depth + 1);
+        if (text === undefined) {
+          return undefined;
+        }
+        const separator = textOf(args[0], depth + 1);
+        const count =
+          args.length > 1 ? numberOf(args[1], depth + 1) : undefined;
+        return separator === undefined ||
+          args.length > 2 ||
+          (args.length > 1 && count === undefined)
+          ? undefined
+          : text.split(separator, count);
+      }
+      const texts = textsOf(object, depth + 1, holes);
+      if (texts === undefined) {
+        return undefined;
+      }
+      if (method === "reverse" && args.length === 0) {
+        return [...texts].reverse();
+      }
+      if (method === "slice") {
+        const [start, end] = args.map((arg) => numberOf(arg, depth + 1));
+        return args.length <= 2 &&
+          (args[0] === undefined || start !== undefined) &&
+          (args[1] === undefined || end !== undefined)
+          ? texts.slice(start, end)
+          : undefined;
+      }
+      if (method === "concat") {
+        const out = [...texts];
+        for (const arg of args) {
+          const inner = textsOf(arg, depth + 1, holes);
+          const one = inner === undefined ? textOf(arg, depth + 1) : undefined;
+          if (inner === undefined && one === undefined) {
+            return undefined;
+          }
+          out.push(...(inner ?? [one ?? ""]));
+        }
+        return out;
+      }
+      return undefined;
+    }
+    if (bare.type !== "ArrayExpression") {
+      return undefined;
+    }
+    const out: string[] = [];
+    let size = 0;
+    for (const element of children(bare, "elements")) {
+      const value = unwrap(element);
+      if (value?.type === "SpreadElement") {
+        const spread = child(value, "argument");
+        const inner = textsOf(spread, depth + 1);
+        const text = inner === undefined ? textOf(spread, depth + 1) : "";
+        if (inner === undefined && text === undefined) {
+          return undefined;
+        }
+        // A string spreads into its characters.
+        out.push(...(inner ?? [...(text ?? "")]));
+      } else if (
+        holes &&
+        (value === undefined ||
+          (value.type === "Literal" && value.value === null) ||
+          (value.type === "Identifier" && nameOf(value) === "undefined"))
+      ) {
+        out.push("");
+      } else {
+        // A hole read as an element is `undefined`, as a key "undefined".
+        const text =
+          value === undefined ? "undefined" : textOf(value, depth + 1);
+        if (text === undefined) {
+          return undefined;
+        }
+        out.push(text);
+      }
+      size += out.at(-1)?.length ?? 0;
+      if (out.length > PIN_LIMIT || size > PIN_LIMIT) {
+        limited = true;
+        return undefined;
+      }
+    }
+    return out;
+  };
+
+  /** The string `node` is pinned to, if any: never a number or other value read as text. */
+  const stringOf = (node: Node | undefined, depth = 0): string | undefined =>
+    otherOf(node, depth) === undefined ? textOf(node, depth) : undefined;
 
   /** The elements of the array `node` is pinned to, if any. */
   const elementsOf = (
@@ -1724,19 +2607,45 @@ export const scriptUses = (
   };
 
   /** The text a string built only from literals spells: `"brow" + "ser"`. */
-  const pinnedText = (
-    node: Node | undefined,
-    depth = 0,
-  ): string | undefined => {
-    const bare = depth > 8 ? undefined : unwrap(node);
-    if (bare?.type === "BinaryExpression" && bare.operator === "+") {
-      const left = pinnedText(child(bare, "left"), depth + 1);
-      const right = pinnedText(child(bare, "right"), depth + 1);
-      return left === undefined || right === undefined
-        ? undefined
-        : left + right;
+  const pinnedText = (node: Node | undefined): string | undefined =>
+    textOf(node);
+
+  /** Whether the string at `place` is a piece of one built around it. */
+  const partOfBuilt = ({ parent }: Place): boolean =>
+    (parent?.type === "BinaryExpression" && parent.operator === "+") ||
+    parent?.type === "TemplateLiteral";
+
+  /**
+   * A trap's name built from literal pieces (`"__pro" + "to__"`), read as if
+   * spelled: on the outermost piece, wherever it can become a key.
+   */
+  const builtTrap = (node: Node, place: Place): void => {
+    const text = pinnedText(node);
+    if (text === undefined && pastLimits(node)) {
+      // Too long or deep to work out: it could spell any name.
+      uses.push(
+        { at: node.start, entry: source(place.parent ?? node), key: "eval" },
+        {
+          at: node.start,
+          entry: source(place.parent ?? node),
+          key: "patchesShared",
+        },
+      );
+      return;
     }
-    return stringOf(bare);
+    if (
+      text !== undefined &&
+      spellsTrap(text) &&
+      !isConstructorKey(place) &&
+      !onlyCompared(place) &&
+      !(place.parent?.type === "SwitchCase" && place.key === "test")
+    ) {
+      uses.push({
+        at: node.start,
+        entry: source(place.parent ?? node),
+        key: trapKey(text),
+      });
+    }
   };
 
   /** The literal text in a string built from parts: `["de", "View"]` in `"de" + x + "View"`. */
@@ -1880,6 +2789,30 @@ export const scriptUses = (
           !isProcessEnv(child(entry, "argument")),
       );
     });
+  };
+
+  /**
+   * Whether a start's options surely give it an environment of its own: an
+   * object literal whose `env` is an object literal or `process.env` (whose
+   * read counts as `{}` by itself), with no spread or built key after it
+   * that could take it back. A start without one
+   * inherits every variable of the process (`env` `{}`), as does one whose
+   * `env` is `undefined`, `null` or a value the reader can't see.
+   */
+  const givesEnv = (options: Node | undefined): boolean => {
+    const bare = unwrap(options);
+    if (bare?.type !== "ObjectExpression") {
+      return false;
+    }
+    const keys = children(bare, "properties").map(keyOf);
+    const at = keys.lastIndexOf("env");
+    return (
+      at !== -1 &&
+      !keys.slice(at + 1).includes(undefined) &&
+      (unwrap(child(children(bare, "properties")[at], "value"))?.type ===
+        "ObjectExpression" ||
+        isProcessEnv(child(children(bare, "properties")[at], "value")))
+    );
   };
 
   /**
@@ -2415,6 +3348,16 @@ export const scriptUses = (
           : fromCwd(programOf(command), [settings]),
         key: "programs",
       });
+      // Bun reads a second argument only after an argv array: a first one
+      // of any other kind is the options, whatever follows.
+      if (
+        options?.type === "ObjectExpression" ||
+        options?.type === "ArrayExpression"
+          ? !givesEnv(settings)
+          : true
+      ) {
+        uses.push({ at: node.start, entry: COMPUTED, key: "env" });
+      }
     } else if (
       callee?.type === "MemberExpression" &&
       callee.computed !== true &&
@@ -2478,9 +3421,10 @@ export const scriptUses = (
       }
       if (
         GLOBAL_OBJECTS.has(pathOf(first)?.join(".") ?? "") &&
-        EVALUATORS.has(key ?? "")
+        (EVALUATORS.has(key ?? "") || TIMERS.has(key ?? ""))
       ) {
-        // `Reflect.get(globalThis, "eval")`: `eval` itself.
+        // `Reflect.get(globalThis, "eval")`: `eval` itself, or a timer, which
+        // runs a string it is given as code.
         uses.push({ at: node.start, entry: source(node), key: "eval" });
       }
     } else if (/^import\.meta\.glob/u.test(named)) {
@@ -2499,12 +3443,17 @@ export const scriptUses = (
         imported(node, module, false);
       }
     } else {
-      const from = importOf(callee) ?? importOf(child(callee, "object"));
+      const direct = importOf(callee);
+      const from = direct ?? importOf(child(callee, "object"));
       if (from !== undefined && CHILD_PROCESS.has(from.source)) {
+        // A start imported by name, then a member of it (`spawn.apply`),
+        // names no start: its arguments aren't the start's.
         const name =
           from.name === "*" || from.name === "default"
             ? memberName(callee ?? node)
-            : from.name;
+            : direct === undefined
+              ? undefined
+              : from.name;
         file.counted.add(callee);
         file.counted.add(unwrap(child(callee, "object")));
         // Its options come after the program, and after an argv array.
@@ -2518,6 +3467,24 @@ export const scriptUses = (
             : fromCwd(childProcessProgram(name ?? "", first), options),
           key: "programs",
         });
+        // A spread moves the arguments where the reader can't follow.
+        const spread = children(node, "arguments").some(
+          (argument) => argument?.type === "SpreadElement",
+        );
+        const given =
+          !spread &&
+          (name === "exec" || name === "execSync"
+            ? givesEnv(rest[0])
+            : ARGV_STARTS.has(name ?? "") && givesEnv(options[0]));
+        if (!given) {
+          // Node takes the options from where `options` starts, after an
+          // argv array (`exec` and `execSync` take none, so an array there
+          // is the options): an object there is the options, whatever
+          // follows. Any other member, or one the reader can't name
+          // (`cp[k]`, `new ChildProcess(…)`, whose `spawn` takes the env
+          // later), counts.
+          uses.push({ at: node.start, entry: COMPUTED, key: "env" });
+        }
       }
     }
   };
@@ -2560,7 +3527,11 @@ export const scriptUses = (
     } else if (isNetworkModule(module)) {
       uses.push({ at: node.start, key: "network" });
     } else if (WORKER_THREADS.has(module)) {
-      uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+      // A forked process or a thread starts with a copy of every variable.
+      uses.push(
+        { at: node.start, entry: COMPUTED, key: "programs" },
+        { at: node.start, entry: COMPUTED, key: "env" },
+      );
     } else if (
       isNative(module) &&
       !(bound && children(node, "specifiers").length > 0)
@@ -2574,6 +3545,7 @@ export const scriptUses = (
       });
     } else if (!bound && CHILD_PROCESS.has(module)) {
       uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+      uses.push({ at: node.start, entry: COMPUTED, key: "env" });
     } else if (!bound && PROCESS.has(module)) {
       handedOn("process", node, { key: "", parent: undefined });
     } else if (!bound && module === "bun") {
@@ -3345,6 +4317,15 @@ export const scriptUses = (
     if (file.counted.has(node)) {
       return;
     }
+    if (
+      TIMERS.has(name) &&
+      global(name) &&
+      !file.locals.has(node) &&
+      timerHandedOn(node, place)
+    ) {
+      // A browser timer runs a string it is given as code.
+      uses.push({ at: node.start, entry: listedAs(node, place), key: "eval" });
+    }
     if (prototypes.names.has(name)) {
       prototypeValue(node, place);
     }
@@ -3476,8 +4457,20 @@ export const scriptUses = (
         entry: source(place.parent ?? node),
         key: "globals",
       });
-      if (takenNames(place)?.some((taken) => EVALUATORS.has(taken))) {
-        // `const { eval: e } = globalThis`: `eval` itself.
+      const taken = takenNames(place);
+      if (
+        (taken === undefined &&
+          !listsNamesOnly(node, place) &&
+          !writtenOnto(node, place) &&
+          // Strictly compared, it is handed to nothing (`instanceof` hands it
+          // to the class's `Symbol.hasInstance`).
+          !onlyCompared(place)) ||
+        taken?.some((name) => EVALUATORS.has(name) || TIMERS.has(name))
+      ) {
+        // `const { eval: e } = globalThis`: `eval` itself, or a timer, which
+        // runs a string it is given as code. Handed on whole (`const w =
+        // window`, `{ ...window }`, a rest), it is any of them: a timer is an
+        // enumerable own property, so a copy carries it.
         uses.push({
           at: node.start,
           entry: source(place.parent ?? node),
@@ -3509,6 +4502,7 @@ export const scriptUses = (
         place.parent?.type === "MemberExpression" && place.key === "object";
       if (from !== undefined && CHILD_PROCESS.has(from.source)) {
         uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+        uses.push({ at: node.start, entry: COMPUTED, key: "env" });
       } else if (
         from !== undefined &&
         isNative(from.source) &&
@@ -3549,8 +4543,14 @@ export const scriptUses = (
         });
       } else if (from?.source === "bun" && whole && !memberOf) {
         handedOn("Bun", node, place);
+      } else if (from?.source === "bun" && from.name === "openInEditor") {
+        uses.push(
+          { at: node.start, entry: COMPUTED, key: "programs" },
+          { at: node.start, entry: COMPUTED, key: "env" },
+        );
       } else if (from?.source === "bun" && BUN_PROGRAMS.has(from.name)) {
         uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+        uses.push({ at: node.start, entry: COMPUTED, key: "env" });
       } else if (from?.source === "bun" && BUN_NETWORK.has(from.name)) {
         uses.push({ at: node.start, key: "network" });
       } else if (from?.source === "bun" && from.name === "env") {
@@ -3578,6 +4578,7 @@ export const scriptUses = (
       ) {
         // Replaces the process with any program.
         uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+        uses.push({ at: node.start, entry: COMPUTED, key: "env" });
       } else if (
         from !== undefined &&
         PROCESS.has(from.source) &&
@@ -5121,6 +6122,14 @@ export const scriptUses = (
       // under a name no rule follows.
       uses.push({ at: node.start, entry: source(node), key: "reflection" });
     }
+    if (
+      TIMERS.has(property ?? "") &&
+      isGlobalObject(object) &&
+      timerHandedOn(node, place)
+    ) {
+      // `window.setTimeout.bind(window, code)`: see `reference`.
+      uses.push({ at: node.start, entry: listedAs(node, place), key: "eval" });
+    }
     if (isWindowAdder(node) && adderValue(node, place)) {
       // `reg(window.addEventListener)`: as the global, handed on.
       uses.push(
@@ -5347,6 +6356,7 @@ export const scriptUses = (
     ) {
       // Replaces the process with any program.
       uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+      uses.push({ at: node.start, entry: COMPUTED, key: "env" });
     } else if (
       named === "process" &&
       isGlobal(object, objectPath, "process") &&
@@ -5378,6 +6388,13 @@ export const scriptUses = (
         });
       } else if (BUN_NETWORK.has(property ?? "")) {
         uses.push({ at: node.start, key: "network" });
+      } else if (property === "openInEditor") {
+        // Starts `$VISUAL`, `$EDITOR` or the editor it is given, with every
+        // variable.
+        uses.push(
+          { at: node.start, entry: COMPUTED, key: "programs" },
+          { at: node.start, entry: COMPUTED, key: "env" },
+        );
       } else if (
         property === "$" &&
         !(
@@ -5386,11 +6403,13 @@ export const scriptUses = (
         )
       ) {
         uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+        uses.push({ at: node.start, entry: COMPUTED, key: "env" });
       } else if (
         (property === "spawn" || property === "spawnSync") &&
         !(place.parent?.type === "CallExpression" && place.key === "callee")
       ) {
         uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+        uses.push({ at: node.start, entry: COMPUTED, key: "env" });
       } else if (
         (property === "file" || property === "write") &&
         !(place.parent?.type === "CallExpression" && place.key === "callee")
@@ -5520,6 +6539,8 @@ export const scriptUses = (
         entry: shellProgram(child(node, "quasi"), place) ?? COMPUTED,
         key: "programs",
       });
+      // Bun's shell hands every command the process's environment.
+      uses.push({ at: node.start, entry: COMPUTED, key: "env" });
       file.counted.add(tag);
     }
   };
@@ -6360,6 +7381,14 @@ export const scriptUses = (
         loaded(node);
         invoked(node);
         if (
+          unwrap(child(node, "callee"))?.type === "MemberExpression" &&
+          !partOfBuilt(place)
+        ) {
+          // `"__pro".concat("to__")`, `["__pro", "to__"].join("")`,
+          // `"xconstructor".slice(1)`: a string method on pinned text.
+          builtTrap(node, place);
+        }
+        if (
           memberName(unwrap(child(node, "callee")) ?? node) === "getPrototypeOf"
         ) {
           prototypeValue(node, place);
@@ -6393,6 +7422,10 @@ export const scriptUses = (
         // `{ k: "constructor" }`. Only a key written out, or a comparison,
         // is passed.
         const written = plainText(node);
+        if (written === undefined && !partOfBuilt(place)) {
+          // `__pro${"to__"}`.
+          builtTrap(node, place);
+        }
         // A JSX attribute's string is HTML: `k="&#99;onstructor"`.
         if (
           node.type === "Literal" &&
@@ -6485,6 +7518,9 @@ export const scriptUses = (
           )
         ) {
           procFile(node);
+          if (node.operator === "+" && !partOfBuilt(place)) {
+            builtTrap(node, place);
+          }
         }
         break;
       case "AssignmentExpression":
@@ -6526,6 +7562,10 @@ export const scriptUses = (
       case "MemberExpression":
         objects.add(unwrap(child(node, "object")));
         member(node, place);
+        if (node.computed === true && !partOfBuilt(place)) {
+          // `"__proto__,a".split(",")[0]`: an element worked out to a name.
+          builtTrap(node, place);
+        }
         // Counted already where it's called another way.
         if (!flowed.has(node) && handsOnLoading(node, place)) {
           uses.push({ at: node.start, key: "network" });
@@ -7309,6 +8349,11 @@ type FileFacts = {
   readonly instanceThis: ReadonlySet<Node>;
   /** Whether every use of the array `const` `name` only reads it. */
   readonly readOnly: (name: string) => boolean;
+  /**
+   * Whether every use of the array `const` `name` only reads its text: a
+   * spread, or a member that changes nothing (`a.join("")`, `a[0]`).
+   */
+  readonly textOnly: (name: string) => boolean;
   /** Names a class declaration of the file binds, once. */
   readonly classes: ReadonlySet<string>;
   /** Of those, the ones whose `new` is always their own plain instance. */
@@ -7702,6 +8747,26 @@ const readFile = (program: Node, path: string): FileFacts => {
     },
     reassigned,
     started: new Set(),
+    textOnly: (name) =>
+      !exported.has(name) &&
+      !(classic && topLevel.has(name)) &&
+      (references.get(name) ?? []).every(
+        ({ place: { key, parent, grand } }) =>
+          (parent?.type === "SpreadElement" && key === "argument") ||
+          (parent?.type === "MemberExpression" &&
+            key === "object" &&
+            !(
+              grand?.type === "AssignmentExpression" ||
+              grand?.type === "UpdateExpression" ||
+              (grand?.type === "UnaryExpression" && grand.operator === "delete")
+            ) &&
+            (parent.computed === true
+              ? unwrap(child(parent, "property"))?.type === "Literal" &&
+                typeof unwrap(child(parent, "property"))?.value === "number"
+              : ["join", "length", "at", "indexOf", "includes"].includes(
+                  stringField(child(parent, "property"), "name") ?? "",
+                ))),
+      ),
     topLevel,
     wrapperArguments: wrapperArguments(program),
   };
