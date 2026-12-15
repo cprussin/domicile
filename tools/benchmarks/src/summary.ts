@@ -120,6 +120,17 @@ const runSchema = z.object({
   hostWarnings: z.array(z.string()).optional(),
   /** Measures taken once per run, by name: see `MEASURES`. */
   measures: z.record(z.string(), z.number()),
+  /** What asked each app's shown page to draw again over the window. */
+  motion: z
+    .record(
+      z.string(),
+      z.object({
+        frameRequests: z.number().int().nonnegative(),
+        running: z.number().int().nonnegative(),
+        started: z.number().int().nonnegative(),
+      }),
+    )
+    .optional(),
   /** The rest of crux over the window and each timed step; null off crux. */
   otherLoad: z
     .object({ steps: z.record(z.string(), loadSchema), window: loadSchema })
@@ -411,6 +422,9 @@ export type Row = {
   browsers: Record<string, string>;
   /** Each app's most running animations in any run. */
   animations: Record<string, number>;
+  /** The runs and apps whose shown page was asked to draw again over the
+   * window (frame requests, animations started or running). */
+  windowMotion: string[];
   /** Each app whose shown page was drawn dark, or whose scheme wasn't
    * recorded, in any run. */
   darkPages: string[];
@@ -923,6 +937,7 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
             run.content === undefined ||
             run.browserPages === undefined ||
             run.animations === undefined ||
+            run.motion === undefined ||
             run.stalls === undefined ||
             run.hostWarnings === undefined ||
             run.viewports === undefined ||
@@ -1071,6 +1086,17 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
           (run.stalls ?? []).map((line) => `run ${String(run.run)}: ${line}`),
         ),
         stealWorst: Math.max(0, ...group.map(stealWorst)),
+        windowMotion: group.flatMap((run) =>
+          Object.entries(run.motion ?? {})
+            .filter(
+              ([, seen]) =>
+                seen.frameRequests > 0 || seen.started > 0 || seen.running > 0,
+            )
+            .map(
+              ([app, seen]) =>
+                `run ${String(run.run)} ${app}: ${String(seen.frameRequests)} frame requests, ${String(seen.started)} animations started, ${String(seen.running)} running at the end`,
+            ),
+        ),
         ...restOfHostFields(group),
         areas: Object.fromEntries(
           [
@@ -2082,7 +2108,7 @@ export /**
  * that failed, runs from more than one attempt, a key press a page missed,
  * an extension that failed, and groups set up differently (keyboard focus,
  * pixel ratio, page area); Domicile's animation callbacks faster than its
- * refresh, or another desktop's with Web Animations over the window.
+ * refresh, or another desktop's with a page asked to draw over the window.
  * None: they are.
  */
 const unpublishable = (
@@ -2187,7 +2213,8 @@ const unpublishable = (
   const fastAnimated = rows.filter(
     (row) =>
       fastDesktops.has(row.desktop) &&
-      Object.values(row.animations).some((count) => count > 0),
+      (Object.values(row.animations).some((count) => count > 0) ||
+        row.windowMotion.length > 0),
   );
   const services = new Set(
     rows
@@ -2358,7 +2385,7 @@ const unpublishable = (
       : []),
     ...(fastAnimated.length > 0
       ? [
-          `A desktop whose animation callbacks ran faster than its output refreshes ran Web Animations on a shown page over the window (${fastAnimated.map((row) => `${row.desktop} ${row.workload}`).join(", ")}): they'd run faster there too, so its CPU and GPU would read higher than Domicile's for the same pages.`,
+          `A desktop whose animation callbacks ran faster than its output refreshes had a shown page asked to draw again just before or over the window (${fastAnimated.map((row) => `${row.desktop} ${row.workload}${row.windowMotion.length > 0 ? ` (${row.windowMotion.join("; ")})` : ""}`).join(", ")}): it would draw more often there too, so its CPU and GPU would read higher than Domicile's for the same pages.`,
         ]
       : []),
     ...(services.size > 1
@@ -2479,7 +2506,7 @@ const withFastFrames = (
   );
   return fast.length === 0
     ? note
-    : `${note === undefined ? "" : `${note} `}Callbacks ran faster than the output refreshes (${fast.map((row) => `${row.desktop} ${row.workload}: ${row.fastFrames.join(", ")}`).join("; ")}): a compositor that answers frame callbacks faster than it shows frames reads as smoother, so those runs' frame rate leans away from Domicile. Their late frames and key lag can lean either way, so any gap beside them there isn't called (‡). A page animating from its own frame callbacks or on a canvas over the window would run faster there too and read as more CPU and GPU than Domicile's (toward Domicile); only Web Animations are counted, and a night with any isn't published.`;
+    : `${note === undefined ? "" : `${note} `}Callbacks ran faster than the output refreshes (${fast.map((row) => `${row.desktop} ${row.workload}: ${row.fastFrames.join(", ")}`).join("; ")}): a compositor that answers frame callbacks faster than it shows frames reads as smoother, so those runs' frame rate leans away from Domicile. Their late frames and key lag can lean either way, so any gap beside them there isn't called (‡). A shown page asked to draw again over the window would draw more often there too and read as more CPU and GPU than Domicile's (toward Domicile): a night with any isn't published.`;
 };
 
 /** The reasons not to publish, in bold, and the multiple-comparisons caveat. */

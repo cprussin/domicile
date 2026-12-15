@@ -196,12 +196,16 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   either way (evenly paced, fast callbacks come sooner after a key and are
   seldom late; in bursts, they wait longer and are often late), so no gap
   between it and Domicile is called in those tables (‡), whichever came
-  out ahead. Such a desktop would also run any animation on a shown page
-  faster over the window, in every workload, raising its CPU and GPU, so a
-  night where one ran Web Animations (CSS animations and transitions, which
-  `getAnimations()` counts) there isn't published. A page drawing its own
-  animation from frame callbacks or on a canvas isn't counted, and would
-  lean the same way, toward Domicile. Then QEMU presses the letters a to t, one each (a letter: Shift
+  out ahead. Such a desktop would also draw a shown page more often
+  whenever the page asks to draw again over the window, in every workload,
+  raising its CPU and GPU (toward Domicile). So each shown page counts,
+  from just before the window to its end, its calls to
+  `requestAnimationFrame`, the CSS animations and transitions that start,
+  and those running (`getAnimations()`) before and at the end; a night where
+  such a desktop's page counted any isn't published. The counter asks for
+  no frame itself. What it misses leans toward Domicile: a script that kept
+  its own reference to `requestAnimationFrame` from before the counter,
+  frames inside the page's iframes, and video. Then QEMU presses the letters a to t, one each (a letter: Shift
   pressed five times turns on sticky keys on some desktops), and each
   is timed from the kernel's stamp, read with `evtest` on QEMU's virtio
   keyboard, to its own answer, to the end of the
@@ -782,10 +786,7 @@ still differs, and which way it leans:
   ahead. The ratio is the browser page's alone for frame rate and late
   frames, which are read on it, and all the apps' pages summed for the
   measures of the whole desktop (GPU busy and memory, QEMU's CPU). The cell is
-  marked ≈†. Late frames and key lag beside a desktop whose frame
-  callbacks ran faster than its output refreshes, or beside Domicile's when
-  its did, aren't compared either way (≈‡; see "Smoothness and input
-  lag"). A gap bigger than the page explains is still called, as is
+  marked ≈†. A gap bigger than the page explains is still called, as is
   one where the desktop with the smaller page came out behind, and only measures of drawing, which grow with the area drawn (QEMU's host CPU, held to it as virgl's translation of what is drawn runs there, though it holds the guest's own CPU too, which makes the rule stricter there than it need be;
   GPU memory and busy, frame rate and late frames), are held to it: the
   whole VM's memory and CPU as the guest reads them, which a page's size
@@ -793,6 +794,9 @@ still differs, and which way it leans:
   measures it), launch
   times, key lag, network traffic and installed size aren't. And no gap under 1% of the
   larger median is called, however steady the runs.
+  Late frames and key lag beside a desktop whose frame callbacks ran
+  faster than its output refreshes, or beside Domicile's when its did,
+  aren't compared either way (≈‡; see "Smoothness and input lag").
 - **Order and network**: on crux every desktop's first run comes before
   any desktop's second, and each round's order is a row of a Williams
   design (a balanced Latin square), so no desktop always runs first or

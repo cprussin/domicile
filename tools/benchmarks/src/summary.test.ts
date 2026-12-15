@@ -30,6 +30,7 @@ const run = (desktop: string, workload: string, usedKib: number) => ({
   harness: { cpuPercent: 0, pssMib: 0 },
   hostWarnings: [],
   measures: {},
+  motion: {},
   outputs: [] as string[],
   raw: { framesInASecond: {} },
   reread: [] as string[],
@@ -1052,7 +1053,21 @@ describe("Electron host warnings", () => {
         summarize([domicile({ browser: 1 }), fast({ browser: 1 })]),
       ).join("\n"),
     ).toContain(
-      "ran Web Animations on a shown page over the window (sway chat-and-web)",
+      "had a shown page asked to draw again just before or over the window (sway chat-and-web)",
+    );
+    // A page that only asked for frames over the window.
+    expect(
+      unpublishable(
+        summarize([
+          domicile({ browser: 0 }),
+          {
+            ...fast({ browser: 0 }),
+            motion: { browser: { frameRequests: 3, running: 0, started: 0 } },
+          },
+        ]),
+      ).join("\n"),
+    ).toContain(
+      "(sway chat-and-web (run 1 browser: 3 frame requests, 0 animations started, 0 running at the end))",
     );
     // Timed in chat-and-web, but the same compositor in the other workload.
     expect(
@@ -1071,7 +1086,7 @@ describe("Electron host warnings", () => {
       unpublishable(
         summarize([domicile({ browser: 0 }), fast({ browser: 0 })]),
       ).join("\n"),
-    ).not.toContain("ran Web Animations");
+    ).not.toContain("asked to draw again");
   });
 
   test("calls no late-frame gap where Domicile's own callbacks ran fast either", () => {

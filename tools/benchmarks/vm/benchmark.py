@@ -358,6 +358,28 @@ WINDOW: dict[str, float] = {}
 BROWSERS: dict[str, str] = {}
 # Each app's shown page's running CSS and Web Animations, which redraw it.
 ANIMATIONS: dict[str, int] = {}
+# What asked each app's shown page to draw again over the window, counted
+# from just before it to its end: its calls to requestAnimationFrame (a
+# script that kept its own reference from before isn't counted), CSS
+# animations and transitions that started, and those running at the end.
+# A compositor that answers frame callbacks faster than it refreshes draws
+# all of them more often. The counter asks for no frame itself.
+MOTION: dict[str, dict[str, int]] = {}
+WATCH_MOTION = """(() => {
+  const motion = { frameRequests: 0, started: 0 };
+  window.benchMotion = motion;
+  const ask = window.requestAnimationFrame;
+  window.requestAnimationFrame = (callback) => {
+    motion.frameRequests += 1;
+    return ask.call(window, callback);
+  };
+  for (const type of ["animationstart", "transitionrun"]) {
+    document.addEventListener(type, () => { motion.started += 1; }, true);
+  }
+  return true;
+})()"""
+MOTION_SEEN = """[window.benchMotion.frameRequests, window.benchMotion.started,
+  document.getAnimations().filter((a) => a.playState === "running").length]"""
 # Whether each app's shown page is drawn dark (prefers-color-scheme): a dark
 # page is other CSS and images than a light one.
 DARK: dict[str, bool] = {}
@@ -567,7 +589,7 @@ def start_slack():
     if screen is None:
         raise RuntimeError(masked(f"Slack's first-run screen went away as it was read: {cdp_urls()}"))
     ended = on_page(screen, LOAD_ENDED)
-    RAW["slackLaunch"] = {"started": started, "loadEnded": ended}
+    RAW["slackFirstScreen"] = {"started": started, "loadEnded": ended}
     MEASURED["slackFirstScreenSeconds"] = round(ended - started, 2)
     processes = alice_processes()
     mains = slack_mains(processes)
@@ -1835,6 +1857,9 @@ def measure():
             evaluate(target, WATCH_FREEZE)
     machine.succeed("rm -f /tmp/work-stop /tmp/work-stop-ready-*")
     targets = {app: app_page(app) for app in WORKLOADS[WORKLOAD]}
+    for app, target in targets.items():
+        assert target is not None
+        evaluate(target, WATCH_MOTION)
     # The thread walk takes seconds, longer with more threads, so it goes
     # outside the window, and the network and GPU readings sit right beside
     # the window's first and last samples: every desktop's window is as long.
@@ -1910,6 +1935,11 @@ def measure():
         unscaled = RAW.setdefault("pageWork", {})
         assert isinstance(unscaled, dict)
         unscaled[app] = {"seconds": seconds, **read}
+    for app, target in targets.items():
+        assert target is not None
+        requests, started, running = evaluate(target, MOTION_SEEN)
+        MOTION[app] = {"frameRequests": requests, "started": started, "running": running}
+    print(f"what asked the pages to draw over the window: {MOTION}")
     FOCUS["after"] = focused()
     print(f"focus: {FOCUS}")
     if "browser" in WORKLOADS[WORKLOAD]:
@@ -2130,6 +2160,7 @@ try:
             "harness": HARNESS,
             "browsers": BROWSERS,
             "animations": ANIMATIONS,
+            "motion": MOTION,
             "dark": DARK,
             "reducedMotion": REDUCED_MOTION,
             "content": CONTENT,
