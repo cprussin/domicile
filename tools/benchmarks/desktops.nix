@@ -61,32 +61,51 @@ let
       # who owns its /proc directory: a process that made itself
       # non-dumpable, as Chromium's sandboxed processes do, has a
       # directory root owns.
-      read -r all mine < <(
+      # PSS split by what backs it as well: anonymous memory, files
+      # (programs' and libraries' code and data, which the kernel can drop
+      # and read again, so MemAvailable counts it as available) and shared
+      # memory.
+      read -r all mine allAnon allFile allShmem mineAnon mineFile mineShmem < <(
         awk 'BEGIN {
           for (i = 1; i < ARGC; i++) {
-            dir = ARGV[i]; uid = ""; pss = ""
+            dir = ARGV[i]; uid = ""; pss = ""; anon = ""; file = ""; shmem = ""
             while ((getline line < (dir "/status")) > 0) {
               if (line ~ /^Uid:/) { split(line, field); uid = field[2] }
             }
             close(dir "/status")
             while ((getline line < (dir "/smaps_rollup")) > 0) {
-              if (line ~ /^Pss:/) { split(line, field); pss = field[2] }
+              split(line, field)
+              if (line ~ /^Pss:/) pss = field[2]
+              else if (line ~ /^Pss_Anon:/) anon = field[2]
+              else if (line ~ /^Pss_File:/) file = field[2]
+              else if (line ~ /^Pss_Shmem:/) shmem = field[2]
             }
             close(dir "/smaps_rollup")
             if (pss == "") continue
-            all += pss
-            if (uid == 1000) mine += pss
+            # A kernel without the split would table nothing as none.
+            if (anon == "" || file == "" || shmem == "") {
+              print "bench-sample: " dir "/smaps_rollup has no Pss_Anon, Pss_File or Pss_Shmem" > "/dev/stderr"
+              exit 1
+            }
+            all += pss; allAnon += anon; allFile += file; allShmem += shmem
+            if (uid == 1000) { mine += pss; mineAnon += anon; mineFile += file; mineShmem += shmem }
           }
-          printf "%d %d\n", all, mine
+          printf "%d %d %d %d %d %d %d %d\n", all, mine, allAnon, allFile, allShmem, mineAnon, mineFile, mineShmem
           exit
         }' /proc/[0-9]*
       )
+      # Where the rest of the VM's memory is: the kernel's own, shared
+      # memory no process maps (tmpfs files, graphics buffers), page tables.
+      meminfo=$(awk -F'[: ]+' '
+        $1 ~ /^(MemFree|Buffers|Cached|AnonPages|Mapped|Shmem|KReclaimable|Slab|SReclaimable|SUnreclaim|KernelStack|PageTables|SecPageTables|Unevictable|Mlocked|VmallocUsed|Percpu|Hugetlb|CmaTotal)$/ {
+          printf "%s\"%s\":%d", sep, $1, $2; sep = ","
+        }' /proc/meminfo)
       if [ "$all" -le 0 ]; then
         echo "bench-sample: read no process's memory" >&2
         exit 1
       fi
-      printf '{"busyTicks":%d,"stealTicks":%d,"totalTicks":%d,"usedKib":%d,"load1":%s,"pssKib":%d,"sessionPssKib":%d}\n' \
-        "$busy" "$steal" "$total" "$used" "$load" "$all" "$mine"
+      printf '{"busyTicks":%d,"stealTicks":%d,"totalTicks":%d,"usedKib":%d,"load1":%s,"pssKib":%d,"sessionPssKib":%d,"pssSplitKib":{"anon":%d,"file":%d,"shmem":%d},"sessionPssSplitKib":{"anon":%d,"file":%d,"shmem":%d},"meminfoKib":{%s}}\n' \
+        "$busy" "$steal" "$total" "$used" "$load" "$all" "$mine" "$allAnon" "$allFile" "$allShmem" "$mineAnon" "$mineFile" "$mineShmem" "$meminfo"
     '';
   };
 
@@ -99,7 +118,13 @@ let
     runtimeInputs = [ pkgs.coreutils pkgs.gawk pkgs.gnugrep pkgs.jq ];
     text = ''
       for dir in /proc/[0-9]*; do
-        pss=$(awk '/^Pss:/ { print $2 }' "$dir/smaps_rollup" 2>/dev/null) || continue
+        # PSS, and the part of it files don't back (anonymous and shared
+        # memory).
+        read -r pss own < <(awk '
+          /^Pss:/ { pss = $2 }
+          /^Pss_(Anon|Shmem):/ { own += $2; seen++ }
+          # "-" when the kernel has no split, so none is recorded.
+          END { if (pss != "") print pss, (seen == 2 ? own : "-") }' "$dir/smaps_rollup" 2>/dev/null) || continue
         name=$(cat "$dir/comm" 2>/dev/null) || continue
         args=$(tr '\0' ' ' <"$dir/cmdline" 2>/dev/null) || continue
         type=$(grep -o -- '--type=[^ ]*' <<<"$args" | head -1 | cut -d= -f2) || true
@@ -112,11 +137,11 @@ let
           app=$(grep -oE -m1 'slack|codium|vscode' <<<"$args" | head -1) || true
           type="$type''${app:+:$app}"
         fi
-        [ -n "$pss" ] && printf '%s\t%s\n' "$pss" "$name''${type:+[$type]}"
+        [ -n "$pss" ] && printf '%s\t%s\t%s\n' "$pss" "$own" "$name''${type:+[$type]}"
       done |
-        awk -F'\t' '{ sum[$2] += $1 } END { for (name in sum) printf "%d\t%s\n", sum[name], name }' |
+        awk -F'\t' '{ sum[$3] += $1; if ($2 == "-") unsplit[$3] = 1; else own[$3] += $2 } END { for (name in sum) printf "%d\t%s\t%s\n", sum[name], (name in unsplit ? "-" : own[name] + 0), name }' |
         sort -rn | head -25 |
-        jq -R -s 'split("\n") | map(select(length > 0) | split("\t") | { pssKib: (.[0] | tonumber), name: .[1] })'
+        jq -R -s 'split("\n") | map(select(length > 0) | split("\t") | { pssKib: (.[0] | tonumber), name: .[2] } + (if .[1] == "-" then {} else { ownKib: (.[1] | tonumber) } end))'
     '';
   };
 
