@@ -946,14 +946,16 @@ while root's camera check says a night has Frigate stopped and Frigate has
 no cgroup, with totals and an epoch of its own from when it opened. A
 night's results do publish the rest of the card's totals for each
 stretch, so readers can check that gate: with the cameras stopped they
-show little. A run never starts without the view: if the cameras start
-during a night, the view closes, the run under way fails (a new epoch, or
-no file), and the night stops before the next, saying why in its results
-(`night-stopped.txt`). A view that closes and opens again (gpu-usage
-restarting, or cameras that were off before the night stopped again)
-costs only the run under way, and the night goes on. Either way its
-missing runs show as short or never finished in the summary, which never
-publishes such a night; like every night, it is still released.
+show little. The view closes when the cameras start, when the night's
+heartbeat ends, or when gpu-usage stops, and opens with a new epoch. A run
+never starts without the view of the epoch the night began with: once it
+closes, the run under way, if any, fails (a new epoch, or no file), and the
+night stops before its next run, recording what crux showed then (the
+view, Frigate's cgroup, the cameras-off flag, the heartbeat's age) in its
+results (`night-stopped.txt`). A view that closed and opened again between
+runs stops the night too. Its missing runs show as short or never
+finished in the summary, which never publishes such a night; like every
+night, it is still released.
 
 crux skips its timed jobs (backups, the scrub and trims, Nix's garbage
 collection, the tree sync, the sandbox's clean-up) while the heartbeat is
@@ -968,15 +970,19 @@ crux's backups off): a daily job skipped in one night and due again in a
 night a day later runs in that one, which then isn't published. Nights
 are run two days apart or more.
 
-The night's runner has a quota on crux's `/build` (60G for the sandboxed
-runners' user, cprussin/dotfiles: `domicile-sandbox.nix`), where each
-boot's store image and disk go, and that dataset shares its pool with
-`/nix`. A disk that fills mid-boot can reach the guest as write errors
-rather than pausing it, so once every desktop is built, the night starts
-its runs only with 60G left of the smaller of the two: a boot holds its
-closure's store image (uncompressed) and a disk of up to 8G, ZFS frees the
-last boot's in the background so two can briefly overlap, and the night's
-results add a few GB. 60G is a margin over that, not a measured need.
+The night's runner has a quota on crux's `/build` (for the sandboxed
+runners' user, both runners' files counting, cprussin/dotfiles:
+`domicile-sandbox.nix`), where each boot's store image and disk go. The
+dataset's own room is the smaller of its quota's (crux's trusted trees
+under it count) and its pool's free space, which `/nix` shares. A disk
+that fills mid-boot can reach the guest as write errors rather than
+pausing it, so once every desktop is built, the night starts its runs only
+with enough left of the smaller of the user's and the dataset's room: a
+boot holds its closure's store image (uncompressed) and a disk of up to
+8G, and ZFS frees the last boot's in the background so two can briefly
+overlap, so it needs twice the largest closure plus 8G, plus 4G for the
+results. The room before the night and after each run goes in the
+results (`room.txt`), and a run whose guest logged a disk error fails.
 Through the night nothing else on crux builds or writes much there: every
 other runner is held, and its timed jobs wait.
 
@@ -992,8 +998,8 @@ virgl, motion found and recorded on its CPU). The recorder stops for a
 night: within a minute of the heartbeat crux stops it, and starts it again
 once the heartbeat goes stale (`benchmark-quiet.nix`). The night waits for
 it to stop with its timed jobs, and if it starts again (a deploy or a
-hand) the run under way fails and the night stops while it runs, as its
-GPU readings go (above), and isn't published. The results' `camerasRunning` check stays as a second
+hand) the run under way, if any, fails and the night stops before its
+next run, as its GPU readings go (above), and isn't published. The results' `camerasRunning` check stays as a second
 guard. So a stray
 job can't keep the cameras off, crux stops them for at most 24 hours and
 not within 20 hours of their last start or of a boot: a night dispatched

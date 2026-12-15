@@ -869,6 +869,9 @@ def host_load_since(start, end=None):
         # runners to a sandboxed one (2026-12), so a claim across nights
         # can tell them apart.
         "ownUnit": end["ownUnit"],
+        # The GPU readings' epoch (the night view's, on crux): a night's runs
+        # can be checked to share one.
+        "gpuEpoch": end["epoch"],
         "ownCpuSeconds": (end["ownCpuUsec"] - start["ownCpuUsec"]) / 1e6,
         "userCpuSeconds": (end["userCpuUsec"] - start["userCpuUsec"]) / 1e6,
         # Services that weren't there at both ends (a timer's job that ran
@@ -1994,6 +1997,13 @@ try:
             "top": top,
             "workload": WORKLOAD,
         }
+        # A disk that filled on the host reaches the guest as write errors
+        # rather than pausing it: a run whose guest saw one isn't a run.
+        disk_errors = machine.succeed(
+            "dmesg | grep -E 'I/O error, dev vd|Buffer I/O error on dev vd|EXT4-fs error|BTRFS error|EROFS.*error' | head -5 || true"
+        ).strip()
+        if disk_errors:
+            raise RuntimeError(f"the guest's disk failed writes during the run: {disk_errors}")
         with open(RESULT, "w") as file:
             json.dump(result, file, indent=2)
         # The run in the job's log too, readable without the artifact; not

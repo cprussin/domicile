@@ -395,38 +395,76 @@ jobs:
           # every run's start in the live log.
           nix build --print-build-logs .#benchmarks.run -o bench-run
           # Room for the boots, read only now, after every build above: this
-          # runner's user has a quota on /build (60G, cprussin/dotfiles:
-          # domicile-sandbox.nix), and /build's dataset shares its pool with
-          # /nix, so its `available` is the pool's free space. A write past
-          # either can reach the guest as disk errors rather than pausing
-          # it. A boot holds its closure's store image (uncompressed) and a
-          # disk of up to 8G; ZFS frees the last boot's in the background, so
-          # two can briefly overlap; the night's results add a few GB. 60G
-          # left of the smaller of the two is a margin over that, not a
-          # measured need. Through the night nothing else on crux builds or
-          # writes much there (every other runner is held, its timed jobs
-          # wait; its own logs and services write little). Less fails the
-          # night before any run. VM files a killed run left go first.
+          # runner's user has a quota on /build (cprussin/dotfiles:
+          # domicile-sandbox.nix; both sandboxed runners' files count), and
+          # its dataset's `available` is the smaller of its own quota's room
+          # (the trusted trees under it count) and the pool's free space,
+          # which /nix shares. A write past either can reach the guest as
+          # disk errors rather than pausing it (each run fails on any it
+          # saw). A boot holds its closure's store image (uncompressed) and
+          # a disk of up to 8G; ZFS frees the last boot's in the background,
+          # so two can briefly overlap; the night's results add a few GB. So
+          # the night needs twice the largest closure plus 8G, plus 4G, left
+          # of the smaller of the two, and fails before any run with less.
+          # Through the night nothing else on crux builds or writes much
+          # there (every other runner is held, its timed jobs wait), and the
+          # room left after each run goes in the results (room.txt). VM
+          # files a killed run left go first.
           rm -rf "${RUNNER_TEMP:?}"/.m.* || true
           # -v: the dataset's own name, not a bind mount's root beside it.
           dataset=$(findmnt -nv -o SOURCE -T "$RUNNER_TEMP") || dataset=
-          value() {
-            /run/current-system/sw/bin/zfs get -Hp -o value "$1" "$dataset"
+          left() {
+            local quota used available left
+            value() {
+              /run/current-system/sw/bin/zfs get -Hp -o value "$1" "$dataset"
+            }
+            quota=$(value "userquota@$(id -un)") used=$(value "userused@$(id -un)") available=$(value available)
+            [[ "$quota" =~ ^[0-9]+$ && "$used" =~ ^[0-9]+$ && "$available" =~ ^[0-9]+$ ]] || return 1
+            left=$available
+            if [ "$quota" != 0 ] && [ $(( quota - used )) -lt "$left" ]; then
+              left=$(( quota - used ))
+            fi
+            echo "$left quota=$quota used=$used available=$available"
           }
-          quota=$(value "userquota@$(id -un)") used=$(value "userused@$(id -un)") available=$(value available)
-          if ! [[ "$quota" =~ ^[0-9]+$ && "$used" =~ ^[0-9]+$ && "$available" =~ ^[0-9]+$ ]]; then
+          largest=0
+          for desktop in "${desktops[@]}"; do
+            size=$(nix path-info -S "./driver-$desktop" | awk '{ print $2 }')
+            [[ "$size" =~ ^[0-9]+$ ]] || { echo "can't size $desktop's closure" >&2; exit 1; }
+            [ "$size" -le "$largest" ] || largest=$size
+          done
+          gib=$(( 1024 * 1024 * 1024 ))
+          need=$(( 2 * (largest + 8 * gib) + 4 * gib ))
+          if ! room=$(left); then
             echo "can't read this runner's room on /build ($dataset)" >&2
             exit 1
           fi
-          left=$available
-          if [ "$quota" != 0 ] && [ $(( quota - used )) -lt "$left" ]; then
-            left=$(( quota - used ))
-          fi
-          echo "$(( left / 1024 / 1024 / 1024 ))G left on /build for this runner"
-          if [ "$left" -lt $(( 60 * 1024 * 1024 * 1024 )) ]; then
-            echo "under 60G left on /build for this runner: free some before the night" >&2
+          echo "room on /build: $room; needed: $need (largest closure $largest)"
+          if [ "${room%% *}" -lt "$need" ]; then
+            echo "not enough room on /build for the night: free some before it" >&2
             exit 1
           fi
+          mkdir -p results
+          echo "before the night: $room; needed $need" >results/room.txt
+          # The GPU night view's epoch as the night begins: a view that closed
+          # and opened again between runs (the cameras run and stopped, or
+          # gpu-usage restarted) has another, and stops the night too.
+          epoch=$(jq -r .epoch /run/gpu-usage-night/units.json 2>/dev/null) || epoch=
+          view() {
+            local now
+            now=$(jq -r .epoch /run/gpu-usage-night/units.json 2>/dev/null) || now=
+            if [ -n "$now" ] && [ "$now" = "$epoch" ]; then
+              return 0
+            fi
+            local why="crux's GPU night view was ${now:+of another epoch}${now:-gone} $1"
+            why+="; Frigate's cgroup $( [ -e /sys/fs/cgroup/system.slice/frigate.service ] && echo present || echo absent)"
+            why+=", the cameras-off flag $( [ -e /run/benchmark-night/cameras-off ] && echo present || echo absent)"
+            local beat
+            beat=$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -user "$(stat -c %u /build/locks)" -printf '%T@\n' 2>/dev/null | head -n 1)
+            why+=", the beat ${beat:+$(( $(date +%s) - ${beat%.*} ))s old}${beat:-absent}: the night stopped there"
+            failed+=("(the host: $why)")
+            echo "$why" >results/night-stopped.txt
+            return 1
+          }
           # A failed run's tail and its `failed:` line (each masked) wait
           # here until every run has ended: printed as they came, GitHub's
           # timestamps would show how long the desktops before it ran.
@@ -439,24 +477,25 @@ jobs:
               # map to it): with GitHub's timestamps, each desktop's run
               # lengths would show before the night is out.
               if [ "$offset" = 0 ]; then echo "=== round $run"; fi
-              # A run never starts without the GPU night view, which goes
-              # while the cameras run: the night stops there, with why in
-              # its results (signed and released with them), and isn't
-              # published. (A view that closes and opens again, as
-              # gpu-usage restarts, costs the run under way, which fails on
-              # the new epoch, and the night goes on, short.)
-              if [ ! -f /run/gpu-usage-night/units.json ]; then
-                why="crux's GPU night view was gone before round $run's run of $desktop (the cameras running): the night stopped there"
-                failed+=("(the host: $why)")
-                mkdir -p results && echo "$why" >results/night-stopped.txt
+              # A run never starts without the GPU night view of the
+              # night's first epoch, which goes while the cameras run or the
+              # night's beat has ended, and starts over as gpu-usage
+              # restarts: the night stops there, with what was seen in its
+              # results (signed and released with them), and isn't
+              # published.
+              if ! view "before round $run's run of $desktop"; then
                 break 2
               fi
               if ! warm "$desktop" 2>>"$held" ||
                 ! ./bench-run/bin/benchmark "$desktop" "./driver-$desktop" "results/$desktop" "$RUNS" "$run" 2>>"$held"; then
                 failed+=("$desktop run $run")
               fi
+              # Desktops unnamed, in run order: the job's log shows none.
+              echo "after round $run, run $((offset + 1)): $(left || echo unreadable)" >>results/room.txt
             done
           done
+          # The view gone during the last run: said too.
+          [ -f results/night-stopped.txt ] || view "after the last run" || true
           cat "$held" >&2
           if [ "${#failed[@]}" -gt 0 ]; then
             echo "failed: ${failed[*]}" >&2
