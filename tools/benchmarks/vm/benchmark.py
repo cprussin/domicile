@@ -1391,7 +1391,7 @@ BINARIES = (
     " ps -u alice -o args=; } 2>/dev/null"
     " | grep -oE '/nix/store/[a-z0-9]{32}-[^/ ]+' | sed 's,^/nix/store/[a-z0-9]*-,,'"
     " | grep -E '^(domicile|manganese|chromium|slack|vscodium|electron|sway|hyprland|gnome-shell|mutter"
-    "|kwin|plasma-workspace|xwayland|waybar|mako|bun-)' | sort -u || true"
+    "|kwin|plasma-workspace|xwayland|waybar-[0-9]|mako-[0-9]|bun-)' | sort -u || true"
 )
 
 

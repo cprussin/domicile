@@ -339,7 +339,7 @@ const MEASURES: Readonly<
     // Two of its leans (the API-key requests, the dictionaries) can't be
     // taken out: counted apart.
     byDesign: true,
-    note: `Bytes eth0 received and sent over the window, per 300 seconds: the apps' background traffic and the desktop's own (manganese's wallpaper photo at login and the like). ${DOMICILE_LEANS}`,
+    note: `Bytes eth0 received and sent over the window, per 300 seconds: the apps' background traffic and the desktop's own in the window (manganese's wallpaper photos are downloaded at login, before it). ${DOMICILE_LEANS}`,
     title: "Network traffic over the window",
     unit: " MiB",
   },

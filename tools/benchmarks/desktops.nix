@@ -687,7 +687,7 @@ let
   # each line), from one read of the clock; and mako started.
   swayConfig = default: let
     seconds = "    status_command while date +'%Y-%m-%d %X'; do sleep 1; done";
-    minutes = pkgs.writeText "sway-bar-clock" "    status_command while t=$(date +'%-S %Y-%m-%d %H:%M'); do echo \"\${t#* }\"; sleep $((60 - \${t%% *})); done\n";
+    minutes = pkgs.writeText "sway-bar-clock" "    status_command while t=$(date +'%-S %Y-%m-%d %H:%M'); do echo \${t#* }; sleep $((60 - \${t%% *})); done\n";
   in pkgs.runCommand "sway-config" { } ''
     grep -qxF ${lib.escapeShellArg seconds} ${default} \
       || { echo "sway's default bar clock changed: update swayConfig" >&2; exit 1; }
@@ -704,8 +704,8 @@ let
   '';
 
   # mako for sway and Hyprland: its defaults, but that a notification goes
-  # after 5 seconds, as GNOME's and Plasma's popups do (mako's default keeps
-  # it until dismissed).
+  # after 5 seconds, as Plasma's popups do (GNOME's go after 4, Domicile's
+  # after 6; mako's default keeps it until dismissed).
   makoConfig = pkgs.writeText "mako-config" "default-timeout=5000\n";
 
   # Hyprland's bar (see `hyprland` below).
@@ -895,8 +895,8 @@ let
       module.imports = [
         { programs.sway.enable = true; }
         # pixman: the CPU renderer, for a card with no 3D. Sway's own
-        # config, but for its bar's clock: to the minute, as every clock
-        # here is, where sway's prints the time each second.
+        # config, but for its bar's clock (to the minute, as every clock
+        # here is, where sway's prints the time each second) and mako.
         ({ config, ... }: ttyLogin ''
           mkdir -p ~/.config/sway
           cp ${swayConfig config.environment.etc."sway/config".source} ~/.config/sway/config
@@ -1117,6 +1117,15 @@ let
     # answered frame callbacks as fast as it drew. The newest kernel on
     # every desktop, so each is paced by the same timer, as by a display.
     boot.kernelPackages = pkgs.linuxPackages_latest;
+    # The same default font families on every desktop (NixOS's own, which
+    # every module but Plasma's keeps; Plasma's makes them Noto and Hack),
+    # so a page's `sans-serif`, `serif` and `monospace` draw the same fonts.
+    fonts.fontconfig.defaultFonts = lib.mkForce {
+      emoji = [ "Noto Color Emoji" ];
+      monospace = [ "DejaVu Sans Mono" ];
+      sansSerif = [ "DejaVu Sans" ];
+      serif = [ "DejaVu Serif" ];
+    };
     # The test VM forwards the journal to its serial console, a slow port
     # every write to which stops the VM: GNOME and Plasma log their
     # sessions there, the others to a file. Off, so no desktop pays for it.

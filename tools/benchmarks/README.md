@@ -33,8 +33,10 @@ suggests) with its workspaces and a clock to the minute; Domicile's
 clock, which shows seconds by default, shows none. Every wallpaper stays
 still: Domicile's changes every minute by default, to a photo it
 downloads each time. No desktop runs an updater: Plasma's fwupd, which
-NixOS turns on with it (and with it Discover's notifier), is off.
-Domicile's config changes six of its defaults.
+NixOS turns on with it (and with it Discover's notifier), is off. No
+desktop indexes the home directory: GNOME's LocalSearch, Plasma's Baloo
+and Domicile's file index (`files.omit`) are off, as sway and Hyprland
+have none. Domicile's config changes seven of its defaults.
 Slack and VSCodium run on its engine
 (`electron.apps`), which a Domicile user turns on with that one config
 line: by default they would run on their own Electron, as elsewhere. Its
@@ -253,8 +255,8 @@ still differs, and which way it leans:
 
 - **Settings the run changes**, so that every desktop has the same
   features on (see "Desktops" above): sway's bar clock to the minute,
-  and mako (its notifications going after 5 seconds, as GNOME's and
-  Plasma's do); Hyprland's waybar and mako, and its example config without
+  and mako (its notifications going after 5 seconds, as Plasma's do;
+  GNOME's go after 4, Domicile's after 6); Hyprland's waybar and mako, and its example config without
   the line that marks it written; Domicile's light theme, engine-run Slack
   and VSCodium, browser protections and lists, clock without seconds, still
   wallpaper and night light off; GNOME's and Plasma's idle dimming,
@@ -264,17 +266,24 @@ still differs, and which way it leans:
   gives every other desktop (`services.graphical-desktop`: PipeWire with
   its Pulse and ALSA servers, speech-dispatcher's socket, the graphics
   drivers' directory); the first-run screens (GNOME's setup and tour,
-  Plasma's welcome) are left out; and the browsers' flags and policies
-  (see "Browser protections").
-- **Features that still differ**, which no setting evens out without
-  taking a desktop's own design away: sway draws no animations, shadows,
+  Plasma's welcome) are left out; the same default font families
+  (DejaVu, NixOS's own) on every desktop, where Plasma's module would make
+  them Noto and Hack; and the browsers' flags and policies (see "Browser
+  protections").
+- **Features that still differ**, kept because evening them out would take
+  a desktop's own look or design away: sway draws no animations, shadows,
   rounded corners or blur, where Hyprland's example config has all of them
-  and GNOME, Plasma and Domicile animate windows opening and closing (inside
-  the launch clocks) and draw shadows. Hyprland, GNOME and Plasma start
+  and GNOME, Plasma and Domicile animate windows opening and closing and
+  draw shadows. Turning those off on four desktops to match sway would
+  take away how each looks; they lean toward sway, in launch times (the
+  opening animations run inside the launch clocks) and in each frame's
+  compositing (Hyprland's blur and shadows most). Hyprland, GNOME and Plasma start
   Xwayland at login, and sway once an app connects (in every app workload
   here), a few tens of MiB each; Domicile has none by design: that leans
-  toward Domicile. GNOME keeps its Evolution Data Server (calendars and
-  contacts), which its clock's calendar needs and NixOS turns on with it.
+  toward Domicile. GNOME keeps its Evolution Data Server (three processes
+  from login, for calendars and contacts), which its clock's calendar reads
+  events from and NixOS's GNOME module turns on unconditionally, where
+  Plasma's KDE PIM is optional and off here: that leans against GNOME.
   Domicile's, GNOME's and Plasma's sound controls keep PipeWire running
   from login, where on sway and Hyprland, whose bars have none, it starts
   only with an app that plays or records: that leans against those three
@@ -285,7 +294,8 @@ still differs, and which way it leans:
 - **Wallpapers**: Domicile's still wallpaper is a photo from Wikimedia
   Commons (one per theme, both downloaded), picked and downloaded at login
   on each run, and Hyprland's
-  default is one of three, at random; the others' are fixed.
+  default is one of three, at random; the others' are fixed. A random
+  photo adds variance between Domicile's runs, not a lean.
 - **Domicile's engine is already running** when an app starts, so its launch
   times are a window opening in a running engine, against a cold Chromium or
   Electron start elsewhere. That is the design being measured, but the
@@ -435,9 +445,11 @@ still differs, and which way it leans:
   (Domicile's engine ties it to the power profile; GNOME's and Plasma's
   VMs run power-profiles-daemon, the others none; no VM has a battery, so
   it should be off on all).
-- **Fonts**: each desktop's NixOS module brings its own fonts on top of
-  NixOS's defaults (GNOME's and Plasma's bring more), so a page may fall
-  back to another font for a character its own fonts lack. The pages are
+- **Fonts**: every desktop has the same default families (see above), but
+  each desktop's NixOS module brings its own fonts on top of NixOS's
+  (GNOME's and Plasma's bring more), so a page that names a font only one
+  VM has (GitHub's stack names Noto Sans, which only Plasma's has) or
+  needs a character its own fonts lack draws another font there. The pages are
   the same; what a fallback costs isn't measured.
 - **App environment**: on the other desktops every app starts with the
   compositor's own starting environment (KWin's itself, not its
@@ -573,7 +585,8 @@ still differs, and which way it leans:
   other desktops (one an app's command that hands off and exits doesn't
   keep), none on Domicile, where every command hands off and exits. A few
   MiB each in the whole-VM memory, counted against the other desktops.
-- **Domicile's NixOS module** starts avahi (for Miracast), rtkit, UPower and
+- **Domicile's NixOS module** starts avahi (for Miracast; GNOME's runs it
+  too, with bluetoothd), rtkit, UPower and
   the accessibility bus, as a Domicile install does; GNOME and Plasma bring
   their own (GNOME's NetworkManager and Evolution Data Server and others),
   each as its NixOS module does. Those count as each desktop's cost.
@@ -734,7 +747,8 @@ still differs, and which way it leans:
   every crux night from main since then shows it (≠, the same way), and
   only while every one of those nights ran the same benchmark (the same
   `tools/benchmarks` tree, workflow and `flake.lock`, so the same versions
-  of every desktop): any change to the benchmark ends
+  of every desktop, and the editor's project,
+  `shells/manganese/window-management`): any change to the benchmark ends
   every claim, as a change to what was measured; the
   claim reports every one of those nights, whatever they showed and
   however they ended (the releases and the `crux-night-<n>.txt` entries
