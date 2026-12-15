@@ -262,7 +262,7 @@ EOF
     platform/core/engine/src/components/domicile/engine/domicile_engine.h \
     platform/core/engine/src/components/domicile/engine/domicile_engine_spike.h \
     platform/core/engine/tests/vm/touchscreen-on-a-tty.nix \
-    platform/core/engine/scripts/apply.sh \
+    platform/core/engine/build/apply.sh \
     platform/core/engine/package.json \
     distro/nix/package.nix \
     shells/manganese/shell/package.json \
