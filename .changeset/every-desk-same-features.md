@@ -2,4 +2,4 @@
 "@domicile-desktop/benchmarks": patch
 ---
 
-Every desktop runs with the same features on rather than each on its own defaults: every clock ticks once a minute (Domicile's shows no seconds, sway's bar prints the minute), Domicile's wallpaper stays still, Hyprland gets waybar and sway and Hyprland get mako, Plasma runs without fwupd, Discover's notifier or KDE PIM, and Domicile's VM gets the PipeWire, fonts and other services NixOS gives every other desktop.
+Every desktop runs with the same features on rather than each on its own defaults: every clock ticks once a minute (Domicile's shows no seconds, sway's bar prints the minute), Domicile's wallpaper stays still, Hyprland gets waybar and sway and Hyprland get mako, no desktop indexes the home directory, Plasma runs without fwupd, Discover's notifier or KDE PIM, and Domicile's VM gets the PipeWire and other services NixOS gives every other desktop.

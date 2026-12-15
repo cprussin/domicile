@@ -390,7 +390,8 @@ let
   # Hyprland's default dwindle layout gives the first window half the screen
   # and stacks the rest, where the other desktops give each app an equal
   # column: this floats each window into the equal column its default
-  # gaps and borders would give it tiled (the example config's gaps_out 20,
+  # gaps and borders would give it tiled below the bar's reserved strip
+  # (the example config's gaps_out 20,
   # gaps_in 5, border_size 2: 20 px from the screen's edges, 10 between
   # columns, a 2 px border drawn around each window), through Hyprland's
   # Lua API (`hl.dsp.window.*`, 0.55 and on), then answers each window's
@@ -699,15 +700,20 @@ let
     done <${default} >$out
     # A notification server, as GNOME, Plasma and Domicile have their own
     # (and the run gives Hyprland mako too).
-    echo "exec ${pkgs.mako}/bin/mako" >>$out
+    echo "exec ${pkgs.mako}/bin/mako --config ${makoConfig}" >>$out
   '';
+
+  # mako for sway and Hyprland: its defaults, but that a notification goes
+  # after 5 seconds, as GNOME's and Plasma's popups do (mako's default keeps
+  # it until dismissed).
+  makoConfig = pkgs.writeText "mako-config" "default-timeout=5000\n";
 
   # Hyprland's bar (see `hyprland` below).
   hyprlandBar = pkgs.writeText "hyprland-bar.lua" ''
 
     hl.on("hyprland.start", function ()
       hl.exec_cmd("${pkgs.waybar}/bin/waybar")
-      hl.exec_cmd("${pkgs.mako}/bin/mako")
+      hl.exec_cmd("${pkgs.mako}/bin/mako --config ${makoConfig}")
     end)
   '';
   waybarConfig = pkgs.writeText "waybar.jsonc" (builtins.toJSON {
@@ -802,8 +808,9 @@ let
           imports = [ self.nixosModules.domicile ];
           programs.domicile.enable = true;
           # What NixOS gives every other desktop here (their modules turn it
-          # on): PipeWire with its Pulse and ALSA servers, speech-dispatcher,
-          # default fonts, XDG menus, icons and autostart.
+          # on): PipeWire with its Pulse and ALSA servers, speech-dispatcher's
+          # socket, the graphics drivers in /run/opengl-driver and the X11
+          # keyboard config.
           services.graphical-desktop.enable = true;
           xdg.portal.enable = true;
           users.users.alice.extraGroups = [ "domicile" ];
@@ -812,6 +819,10 @@ let
           let
             config = pkgs.writeText "domicile.json" (builtins.toJSON {
               electron.apps = [ "slack.desktop" "codium.desktop" ];
+              # No file index, as GNOME's and Plasma's are off here and sway
+              # and Hyprland have none: on a fresh boot each would walk the
+              # whole home during the window.
+              files.omit = [ "**" ];
               # Light, as every other desktop here is by default: Domicile's
               # default is dark, which pages follow (prefers-color-scheme),
               # and a dark page is other CSS and images than a light one.
@@ -948,6 +959,10 @@ let
         services.desktopManager.gnome.enable = true;
         # First-run screens a user dismisses once.
         services.gnome.gnome-initial-setup.enable = false;
+        # No file index (LocalSearch, once Tracker), as on Plasma and
+        # Domicile here (sway and Hyprland have none): on a fresh boot it
+        # would walk the whole home during the window.
+        services.gnome.localsearch.enable = false;
         environment.gnome.excludePackages = [ pkgs.gnome-tour ];
         # Never blank or lock the idle screen mid-run: the other desktops
         # here don't, and a lock screen would be what we measure.
@@ -985,10 +1000,17 @@ let
         # firmware metadata on each fresh boot. A VM has no firmware to
         # update.
         services.fwupd.enable = false;
-        # No mail and groupware suite, as no other desktop here runs one:
-        # NixOS turns on KDE PIM (Akonadi, its MariaDB and mail agents) for
-        # Plasma.
+        # No mail and groupware suite: NixOS turns on KDE PIM (Akonadi, its
+        # MariaDB and mail agents) for Plasma, which no other desktop here
+        # runs. (GNOME's Evolution Data Server stays: its clock's calendar
+        # needs it. See the README.)
         programs.kde-pim.enable = false;
+        # No file index, as on GNOME and Domicile here (sway and Hyprland
+        # have none): on a fresh boot Baloo would walk the whole home
+        # during the window.
+        environment.etc."xdg/baloofilerc".text = lib.generators.toINI { } {
+          "Basic Settings" = { Indexing-Enabled = false; };
+        };
         # Never dim, blank or lock the idle screen mid-run: the other
         # desktops here don't, and a lock screen would be what we measure.
         environment.etc."xdg/kscreenlockerrc".text = lib.generators.toINI { } {
