@@ -976,6 +976,9 @@ describe("Electron host warnings", () => {
     };
     const rows = summarize([fast]);
     expect(unpublishable(rows).join("\n")).not.toContain("81.7 /s");
+    expect(unpublishable(rows).join("\n")).not.toContain(
+      "faster than its output refreshes",
+    );
     const table = markdown(rows);
     expect(table).toContain(
       "Callbacks ran faster than the output refreshes (sway chat-and-web: run 1: 81.7 /s at 75 Hz)",

@@ -701,7 +701,9 @@ let
         browser = [ ([ "bench-domicile-open-pages" ] ++ lib.reverseList pages) ];
         browserDevtoolsPort = 9222;
         # Through the compositor, as the editor below, from its desktop
-        # entry; then the link, to the running app.
+        # entry. Then the link, which the compositor hands a second,
+        # short-lived host in a scope of its own, which passes it to the
+        # running app.
         slack = [ "domicile" "exec" "domicile" "open" "--electron" "slack.desktop" ];
         slackLink = [ "domicile" "open" "@LINK@" ];
         # Slack's Electron host, which the hand-off must leave alone.

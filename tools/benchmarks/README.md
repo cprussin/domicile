@@ -503,8 +503,9 @@ still differs, and which way it leans:
   by the desktop, each in a scope of its own (`app-domicile-*.scope`, under
   `app.slice`), as every app the desktop starts is: each when `domicile
   exec` hands the compositor `domicile open --electron`. Slack's sign-in
-  link then goes to it with `domicile open` of the link, outside the
-  compositor, through a second, short-lived host (untimed). Leaning toward Domicile: its engine,
+  link then goes to it with `domicile open` of the link, which the
+  compositor hands a second, short-lived host in a scope of its own
+  (untimed). Leaning toward Domicile: its engine,
   which renders every app's pages, runs in the tty login's session scope,
   outside user@1000.service, so under full CPU load (launches) its
   renderers get that scope's share apart from the apps' scopes, where
@@ -828,10 +829,13 @@ still differs, and which way it leans:
   second Electron host on Domicile (`domicile open` of the link). The run
   waits for the client's load. Then, within 30 seconds of that load, the
   first Slack's main process must be the only one, with no Slack process the
-  hand-off started outside it, nothing left in the hand-off's own scope
-  (whatever it started, however far forked) and no first-run screen, or the
-  run fails; and the client must still be the page whose load was read when
-  the 30 seconds are up. The
+  hand-off started (any process in a control group made since the hand-off
+  began that is the hand-off's own scope or names Slack: on Domicile the
+  compositor's scope for the second host, elsewhere the second Slack's) and
+  no first-run screen, or the run fails. When the 30 seconds are up, those
+  checks must still pass and the client must still be the page whose load
+  was read; those two reads, on every desktop, are the only lag of the
+  browser's start past the 30 seconds. The
   browser starts at those 30 seconds whenever the checks passed, so a desktop
   that cleans up after the hand-off sooner or later gives Slack no more or
   less time to go quiet before the browser is timed (when they passed is
