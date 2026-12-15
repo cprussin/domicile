@@ -963,6 +963,21 @@ let
         # Domicile here (sway and Hyprland have none): on a fresh boot it
         # would walk the whole home during the window.
         services.gnome.localsearch.enable = false;
+        # Services NixOS turns on with GNOME that no other desktop here has
+        # and that a VM gives nothing to: online accounts, a modem manager,
+        # Bluetooth, color management, Thunderbolt, location, and media,
+        # file and screen sharing (Rygel, dLeyna, remote desktop, user
+        # share).
+        services.gnome.gnome-online-accounts.enable = lib.mkForce false;
+        networking.modemmanager.enable = lib.mkForce false;
+        hardware.bluetooth.enable = lib.mkForce false;
+        services.colord.enable = lib.mkForce false;
+        services.hardware.bolt.enable = lib.mkForce false;
+        services.geoclue2.enable = lib.mkForce false;
+        services.gnome.rygel.enable = lib.mkForce false;
+        services.dleyna.enable = lib.mkForce false;
+        services.gnome.gnome-remote-desktop.enable = lib.mkForce false;
+        services.gnome.gnome-user-share.enable = lib.mkForce false;
         environment.gnome.excludePackages = [ pkgs.gnome-tour ];
         # Never blank or lock the idle screen mid-run: the other desktops
         # here don't, and a lock screen would be what we measure.
@@ -1005,6 +1020,9 @@ let
         # runs. (GNOME's Evolution Data Server stays: its clock's calendar
         # needs it. See the README.)
         programs.kde-pim.enable = false;
+        # No location service, as no other desktop here has one (GNOME's is
+        # off here too).
+        services.geoclue2.enable = lib.mkForce false;
         # No file index, as on GNOME and Domicile here (sway and Hyprland
         # have none): on a fresh boot Baloo would walk the whole home
         # during the window.

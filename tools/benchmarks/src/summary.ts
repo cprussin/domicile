@@ -231,7 +231,7 @@ const KEY_LAG =
 
 /** Said under the whole-VM CPU and memory tables. */
 const INDEXERS =
-  "Every run is a fresh boot, as on a first login. No desktop indexes the home directory here (GNOME's LocalSearch, Plasma's Baloo and Domicile's file index are off).";
+  "Every run is a fresh boot, as on a first login. No desktop indexes the home directory here (GNOME's LocalSearch and Plasma's Baloo are off, and Domicile's file index walks nothing).";
 
 /** Said under the whole-VM, session, network and page-work tables: what
  * leans toward Domicile there besides its design, as the README's "What
