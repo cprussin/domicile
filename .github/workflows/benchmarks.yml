@@ -316,37 +316,6 @@ jobs:
           echo "no NVIDIA render node under /sys/class/drm" >&2
           exit 1
 
-      # This runner's user has a quota on /build (60G, cprussin/dotfiles:
-      # domicile-sandbox.nix), where each boot's store image and disk go,
-      # beside the trusted builds' room on the same dataset. A write past
-      # either can reach the guest as disk errors rather than pausing it. A
-      # boot holds at most its closure's store image and an 8G disk and
-      # clears the last boot's first, and a night's results add a few GB:
-      # with 40G left of the smaller of the two at the start, nothing else
-      # writes there through the night (every other runner on crux is held,
-      # and its timed jobs wait), so it can't fill mid-night. Fewer fails
-      # the night before any run. VM files a killed run left go first.
-      - name: Check there's room on /build
-        run: |
-          set -euo pipefail
-          rm -rf "${RUNNER_TEMP:?}"/.m.* || true
-          # -v: the dataset's own name, not a bind mount's root beside it.
-          dataset=$(findmnt -nv -o SOURCE -T "$RUNNER_TEMP")
-          user=$(id -un)
-          value() {
-            /run/current-system/sw/bin/zfs get -Hp -o value "$1" "$dataset"
-          }
-          quota=$(value "userquota@$user") used=$(value "userused@$user") available=$(value available)
-          [[ "$quota" =~ ^[0-9]+$ && "$used" =~ ^[0-9]+$ && "$available" =~ ^[0-9]+$ ]] ||
-            { echo "can't read this runner's room on /build ($dataset)" >&2; exit 1; }
-          left=$available
-          if [ "$quota" != 0 ] && [ $(( quota - used )) -lt "$left" ]; then
-            left=$(( quota - used ))
-          fi
-          echo "$(( left / 1024 / 1024 / 1024 ))G left on /build for this runner"
-          [ "$left" -ge $(( 40 * 1024 * 1024 * 1024 )) ] ||
-            { echo "under 40G left on /build for this runner: free some before the night" >&2; exit 1; }
-
       # A failed desktop is reported at the end, so the others still run.
       - name: Run every desktop
         run: |
@@ -425,6 +394,39 @@ jobs:
           # each time, and Nix's warnings on each evaluation would stamp
           # every run's start in the live log.
           nix build --print-build-logs .#benchmarks.run -o bench-run
+          # Room for the boots, read only now, after every build above: this
+          # runner's user has a quota on /build (60G, cprussin/dotfiles:
+          # domicile-sandbox.nix), and /build's dataset shares its pool with
+          # /nix, so its `available` is the pool's free space. A write past
+          # either can reach the guest as disk errors rather than pausing
+          # it. A boot holds its closure's store image (uncompressed) and a
+          # disk of up to 8G; ZFS frees the last boot's in the background, so
+          # two can briefly overlap; the night's results add a few GB. 60G
+          # left of the smaller of the two is a margin over that, not a
+          # measured need. Through the night nothing else on crux builds or
+          # writes much there (every other runner is held, its timed jobs
+          # wait; its own logs and services write little). Less fails the
+          # night before any run. VM files a killed run left go first.
+          rm -rf "${RUNNER_TEMP:?}"/.m.* || true
+          # -v: the dataset's own name, not a bind mount's root beside it.
+          dataset=$(findmnt -nv -o SOURCE -T "$RUNNER_TEMP") || dataset=
+          value() {
+            /run/current-system/sw/bin/zfs get -Hp -o value "$1" "$dataset"
+          }
+          quota=$(value "userquota@$(id -un)") used=$(value "userused@$(id -un)") available=$(value available)
+          if ! [[ "$quota" =~ ^[0-9]+$ && "$used" =~ ^[0-9]+$ && "$available" =~ ^[0-9]+$ ]]; then
+            echo "can't read this runner's room on /build ($dataset)" >&2
+            exit 1
+          fi
+          left=$available
+          if [ "$quota" != 0 ] && [ $(( quota - used )) -lt "$left" ]; then
+            left=$(( quota - used ))
+          fi
+          echo "$(( left / 1024 / 1024 / 1024 ))G left on /build for this runner"
+          if [ "$left" -lt $(( 60 * 1024 * 1024 * 1024 )) ]; then
+            echo "under 60G left on /build for this runner: free some before the night" >&2
+            exit 1
+          fi
           # A failed run's tail and its `failed:` line (each masked) wait
           # here until every run has ended: printed as they came, GitHub's
           # timestamps would show how long the desktops before it ran.
@@ -437,11 +439,16 @@ jobs:
               # map to it): with GitHub's timestamps, each desktop's run
               # lengths would show before the night is out.
               if [ "$offset" = 0 ]; then echo "=== round $run"; fi
-              # The GPU night view goes when the cameras start again (or
-              # gpu-usage restarts), and every run from then on would fail:
-              # the night stops, its reason in the log, and isn't published.
+              # A run never starts without the GPU night view, which goes
+              # while the cameras run: the night stops there, with why in
+              # its results (signed and released with them), and isn't
+              # published. (A view that closes and opens again, as
+              # gpu-usage restarts, costs the run under way, which fails on
+              # the new epoch, and the night goes on, short.)
               if [ ! -f /run/gpu-usage-night/units.json ]; then
-                failed+=("(the host: crux's GPU night view closed, as the cameras started or gpu-usage restarted; the night stopped there)")
+                why="crux's GPU night view was gone before round $run's run of $desktop (the cameras running): the night stopped there"
+                failed+=("(the host: $why)")
+                mkdir -p results && echo "$why" >results/night-stopped.txt
                 break 2
               fi
               if ! warm "$desktop" 2>>"$held" ||
