@@ -783,7 +783,10 @@ still differs, and which way it leans:
 - **Order and network**: on crux every desktop's first run comes before
   any desktop's second, and each round's order is a row of a Williams
   design (a balanced Latin square), so no desktop always runs first or
-  last, and none always follows the same one: with 6 desktops, over 6
+  last within a round (though over 5 rounds the night's first run is
+  always the console's, straight after the builds, and its last always
+  Domicile's, the one lost if a night runs out of time), and none always
+  follows the same one: with 6 desktops, over 6
   rounds each follows every other once within a round (5 rounds come one
   short of that, so each desktop misses one place in the order, and each
   but Plasma (first in the round left out) one predecessor: with the fixed order, the round left out is the one where
@@ -797,8 +800,10 @@ still differs, and which way it leans:
   average places within a round differ, the same way every night: sway
   2.0, Domicile 2.2, Hyprland 2.4, console 2.6, GNOME 2.8 and Plasma 3.0
   (counting from 0), so Plasma's turn comes about one turn later in the
-  night than sway's on average (about 29 minutes), and Domicile's 0.8 of
-  a turn (about 22 minutes) earlier than Plasma's. A turn is one
+  night than sway's on average, and Domicile's 0.8 of a turn earlier than
+  Plasma's: in minutes, (4T + C) / 5 and (3T + C) / 5 for a desktop's
+  turn T and the console's C (about 29 and 22 minutes for turns of 33
+  minutes and a console turn of 11). A turn is one
   desktop's workloads, run in the same order for every desktop (rest,
   then chat-and-web, then chat-web-and-editor; the console has only
   rest).
@@ -817,9 +822,10 @@ still differs, and which way it leans:
   is recorded and checked as "On a GPU" says. Each boot packs a fresh store image
   from its desktop's closure (NixOS's test VM writes it to the runner's
   temporary directory on crux's disk), so a desktop with a bigger closure
-  (GNOME's, Plasma's) reads and writes more on the host as it starts, which
-  lands in the rest of crux's CPU, tabled, not in the desktop's own
-  measures. Just before each desktop's boots in a round, the night reads
+  (GNOME's, Plasma's) reads and writes more on the host as it starts:
+  packing the image runs in the runner's own unit, before the boot, and
+  the disk work it causes lands in ZFS's kernel threads, in the rest of
+  crux's CPU, tabled; neither is in the desktop's own measures. Just before each desktop's boots in a round, the night reads
   its closure through, so they read it from crux's cache as far as it
   keeps it, whichever desktop ran before. crux's ZFS cache is capped (8
   GiB, favoring metadata, cprussin/dotfiles `hardware.nix`), smaller than
@@ -886,10 +892,12 @@ every measure that reads time: CPU and GPU busy, launch times, key lag
 and frame pacing (a clock ramping up from idle). So these are what each
 desktop costs on crux as its own load drives the clocks, not at fixed
 clocks. These settings, and crux's software, are recorded at each run's
-start (before its boot) and end (`otherLoad.run.cpuPolicies`), and the
-summary refuses a night whose runs saw any of them change: each CPU
-policy's scaling driver, governor, energy/performance preference and
-frequency limits; the driver's status, turbo, performance limits and
+start (before its boot) and end (`otherLoad.run.cpuPolicies`), each by
+name (each CPU policy's and each CPU's own), and the summary refuses a
+night whose runs saw any of them change, and a GPU run that didn't record
+them; a file the kernel has that can't be read fails the run. They are:
+each CPU policy's scaling driver, governor, energy/performance
+preference and frequency limits; the driver's status, turbo, performance limits and
 dynamic boost; SMT; the idle governor; every CPU's energy/performance
 bias; the card's driver version, power limits, application clocks,
 persistence and compute modes (`nvidia-smi`, run only there, outside the
@@ -954,7 +962,11 @@ card at all (more than one sample's worth: crux's gpu-usage totals
 launch, the key test: a few seconds) the fixed parts of those allowances,
 and of the always-on services' below, shrink to 40%, to 0.2 s and 0.4 s,
 and the always-on services are held against their median over the
-night's timed steps, not its windows; nor where crux's always-on
+night's timed steps, not its windows (the whole run, boot and launches
+included, is held to the windows' allowances and median: services that
+follow a desktop's own traffic, such as DNS and the network tuner, run
+busier in launches, so a chattier desktop's night is the likelier to be
+refused, never published with more); nor where crux's always-on
 services, together, went more than 5% of a core, plus half a second, past
 their median over the night (a burst of theirs, such as an upload's thumbnails or a print
 job, that some desktops would get and others not). A service starting or stopping
@@ -993,7 +1005,10 @@ the night too: each run checks every reading it takes, from before its
 boot to its result, against the night's first epoch, and fails on another.
 The summary never publishes a night with `night-stopped.txt` (even one
 that stopped only after its last run), or whose runs' readings carry more
-than one epoch (`gpuEpoch`); like every night, it is still released.
+than one epoch (`gpuEpoch`), or a GPU run lacking any of the records
+these checks read (each stretch's `gpuEpoch`, `ownUnit` and `nfsdBytes`,
+and the whole run's stretch with its settings); like every night, it is
+still released.
 
 crux skips its timed jobs (backups, the scrub and trims, Nix's garbage
 collection, the tree sync, the sandbox's clean-up) while the heartbeat is
@@ -1064,10 +1079,12 @@ keep running through a night. Their steady load isn't gated: it is there for eve
 desktop alike, by design, and the Williams order spreads its ups and
 downs over the desktops; the ranges hold what remains. Their bursts past
 the night's median are gated, as above. crux's own kernel work outside
-any service (its NFS server's threads, say) isn't: it is only tabled,
-because those threads also write each VM's own disk, so they follow the
-desktop's own I/O, and a gate against the night would hold one desktop's
-own work against it. The
+any service isn't: it is only tabled, because ZFS's threads also write
+each VM's own disk, so they follow the desktop's own I/O, and a gate
+against the night would hold one desktop's own work against it. crux's
+NFS server, which also works in kernel threads but serves only other
+machines, is gated: a stretch in which it served over 8 MiB (read and
+written, `/proc/net/rpc/nfsd`'s `io`, as `nfsdBytes`) isn't published. The
 summary tables, under The rest of crux, each desktop's median and
 lowest-to-highest CPU outside its runner over the window (kernel threads,
 including those that write the VM's disk, the GPU sampler, those

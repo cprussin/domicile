@@ -675,12 +675,12 @@ def gpu_settings():
 
 
 def read_text(path, missing=None):
-    """A sysfs file's text; `missing` if it isn't there or readable (when
-    given)."""
+    """A sysfs file's text; `missing` if it isn't there (when given). One
+    that can't be read fails the run."""
     try:
         with open(path) as file:
             return file.read().strip()
-    except (FileNotFoundError, PermissionError):
+    except FileNotFoundError:
         if missing is None:
             raise
         return missing
@@ -747,19 +747,20 @@ def speed_settings():
     deployed system. The night's runs must share them. Not the speed each
     core ran at, which follows its load. Read only at a run's ends: the
     card's query runs nvidia-smi, kept out of the timed stretches."""
+    # Each by name, so a change to one CPU or policy shows even where
+    # another already had the value it changed to. A file a kernel has is
+    # read or the run fails.
     return sorted(
         {
-            "/".join(
-                read_text(f"{policy}/{name}", "-")
-                for name in (
-                    "scaling_driver",
-                    "scaling_governor",
-                    "energy_performance_preference",
-                    "scaling_min_freq",
-                    "scaling_max_freq",
-                )
-            )
+            f"{os.path.basename(policy)}/{name}={read_text(f'{policy}/{name}', '-')}"
             for policy in glob.glob("/sys/devices/system/cpu/cpufreq/policy*")
+            for name in (
+                "scaling_driver",
+                "scaling_governor",
+                "energy_performance_preference",
+                "scaling_min_freq",
+                "scaling_max_freq",
+            )
         }
         | {
             f"{name}={read_text(f'/sys/devices/system/cpu/{name}')}"
@@ -776,21 +777,30 @@ def speed_settings():
             if os.path.exists(f"/sys/devices/system/cpu/{name}")
         }
         | {
-            "energy_perf_bias="
-            + ",".join(
-                sorted(
-                    {
-                        read_text(path, "unreadable")
-                        for path in glob.glob("/sys/devices/system/cpu/cpu*/power/energy_perf_bias")
-                    }
-                )
-            )
+            f"{path.split('/')[5]}/energy_perf_bias={read_text(path)}"
+            for path in glob.glob("/sys/devices/system/cpu/cpu*/power/energy_perf_bias")
         }
         | {f"gpu={gpu_settings()}"}
         # The host's software: a deploy between two runs changes crux for
         # the desktops after it.
         | {f"system={os.readlink('/run/current-system')}"}
     )
+
+
+def nfsd_bytes():
+    """What crux's NFS server has served since it started, in bytes read
+    and written (its `io` line); 0 on a host serving none."""
+    try:
+        with open("/proc/net/rpc/nfsd") as file:
+            for line in file:
+                if line.startswith("io "):
+                    return sum(int(field) for field in line.split()[1:3])
+    except FileNotFoundError:
+        # No NFS server, which crux has: a GPU run there must see it.
+        if os.path.exists("/proc/fs/nfsd"):
+            raise
+        return 0
+    raise RuntimeError("no io line in /proc/net/rpc/nfsd")
 
 
 def host_load(settings=False):
@@ -864,6 +874,9 @@ def host_load(settings=False):
         machines_usec = 0
     return {
         "zfsBusy": zfs_busy,
+        # crux's NFS server works in kernel threads, in no service: what it
+        # has served so far, in bytes read and written.
+        "nfsdBytes": nfsd_bytes(),
         # crux stops its cameras for a night (dotfiles: benchmark-quiet.nix);
         # one running means a deploy or a hand started them again.
         "camerasRunning": os.path.isdir("/sys/fs/cgroup/system.slice/frigate.service"),
@@ -963,6 +976,9 @@ def host_load_since(start, end=None):
     return {
         # Any pool scrubbed, resilvered or trimmed at either end.
         "zfsBusy": sorted(set(start["zfsBusy"]) | set(end["zfsBusy"])),
+        # What crux's NFS server served in the stretch (all it has served
+        # since, if it restarted in between).
+        "nfsdBytes": end["nfsdBytes"] - start["nfsdBytes"] if end["nfsdBytes"] >= start["nfsdBytes"] else end["nfsdBytes"],
         "camerasRunning": start["camerasRunning"] or end["camerasRunning"],
         "seconds": end["seconds"] - start["seconds"],
         "gpuSamples": end["samples"] - start["samples"],
@@ -2124,7 +2140,7 @@ try:
             "{ dmesg; journalctl -k -b --no-pager -o cat; } 2>/dev/null | grep -iE 'I/O error, dev vd|Buffer I/O error on dev vd|EXT4-fs error|BTRFS error|erofs.*error' | head -5 || true"
         ).strip()
         if disk_errors:
-            raise RuntimeError(f"the guest's disk failed writes during the run: {disk_errors}")
+            raise RuntimeError(f"the guest's disks logged errors during the run: {disk_errors}")
         with open(RESULT, "w") as file:
             json.dump(result, file, indent=2)
         # The run in the job's log too, readable without the artifact; not

@@ -47,6 +47,8 @@ const loadSchema = z.object({
   gpuEpoch: z.number().optional(),
   gpuSamples: z.number(),
   hostBusySeconds: z.number(),
+  /** What crux's NFS server (kernel threads, in no service) served. */
+  nfsdBytes: z.number().optional(),
   /** Every other service but the always-on ones and the named units,
    * together, however little each used. */
   otherServicesCpuSeconds: z.number(),
@@ -971,6 +973,17 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
             (run.desktop.startsWith(DOMICILE) && run.engineBuild == null) ||
             (run.samples.some((sample) => sample.host !== undefined) &&
               (!run.otherLoad ||
+                // The whole run's stretch, with the speed settings and
+                // software at its ends, and every stretch's GPU epoch and
+                // runner: without them the night's checks of those
+                // couldn't be made.
+                run.otherLoad.run?.cpuPolicies === undefined ||
+                stretches(run).some(
+                  (load) =>
+                    load.gpuEpoch === undefined ||
+                    load.ownUnit === undefined ||
+                    load.nfsdBytes === undefined,
+                ) ||
                 run.raw?.gpuBusy === undefined ||
                 run.ref === undefined)) ||
             (workloadApps(run.workload).includes("editor") &&
@@ -1929,6 +1942,10 @@ const USER_CPU = 0.1;
  * a stretch, as a share of one core. */
 const ALWAYS_ON_EXTRA = 0.05;
 const USER_CPU_SECONDS = 1;
+/** What crux's NFS server may serve over a stretch: its threads work in
+ * no service, outside every other gate, and a machine in the house reading
+ * from it would load crux's CPU and disks for one desktop's run alone. */
+const NFSD_BYTES = 8 * 2 ** 20;
 /** How far past their night's median the rest of the card's busy shares
  * may go over a stretch, in percentage points, on top of one sample at
  * 100%: a burst there (a photo library's thumbnails, say) would land on
@@ -2000,6 +2017,13 @@ const otherLoad = (run: Run, night: Baseline): string[] =>
         ...(load.camerasRunning
           ? [
               `run ${String(run.run)}, ${stretch}: crux's cameras were running (a night stops them)`,
+            ]
+          : []),
+        ...((load.nfsdBytes ?? 0) > NFSD_BYTES
+          ? [
+              `run ${String(run.run)}, ${stretch}: crux's NFS server served ${(
+                (load.nfsdBytes ?? 0) / 2 ** 20
+              ).toFixed(1)} MiB`,
             ]
           : []),
         ...load.zfsBusy.map(
@@ -2408,6 +2432,11 @@ const unpublishable = (
     ...(short.length > 0
       ? [
           `Runs failed or are extra: ${short.map((row) => `${row.desktop} ${row.workload} has ${String(row.runs)} of ${String(expected)}`).join(", ")}. A failure can track the result, and an extra run isn't one asked for, so these aren't the whole comparison asked for.`,
+        ]
+      : []),
+    ...(jobResult === undefined && rows.some((row) => row.ownUnits.length > 0)
+      ? [
+          "How the job that measured the night on crux ended wasn't given, so a night canceled or timed out after its last result can't be told apart.",
         ]
       : []),
     ...(jobResult !== undefined && jobResult !== "success"

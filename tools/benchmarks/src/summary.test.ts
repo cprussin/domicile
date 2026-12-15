@@ -707,24 +707,48 @@ describe("Electron host warnings", () => {
   });
 
   test("calls 5 clean GPU runs publishable", () => {
-    const rows = summarize(
+    const clean = () =>
       Array.from({ length: 5 }, (_, index) => ({
         ...run("domicile", "rest", 4096),
         drawnOnCard: { "--type=gpu-process": true },
         hostTicksPerSecond: 100,
         otherLoad: {
+          run: {
+            alwaysOnCpuSeconds: 30,
+            camerasRunning: false,
+            changed: [],
+            comeAndGoneCpuSeconds: 0,
+            cpuPolicies: ["policy0/scaling_governor=powersave"],
+            gpuEpoch: 1,
+            gpuSamples: 1800,
+            hostBusySeconds: 240,
+            nfsdBytes: 0,
+            otherServicesCpuSeconds: 0,
+            othersSmPercentSum: 3600,
+            othersVideoPercentSum: 18_000,
+            ownCpuSeconds: 60,
+            ownUnit: "github-runner-domicile-pr.service",
+            seconds: 1800,
+            services: [],
+            units: {},
+            userCpuSeconds: 0,
+            zfsBusy: [],
+          },
           steps: {},
           window: {
             alwaysOnCpuSeconds: 5,
             camerasRunning: false,
             changed: [],
             comeAndGoneCpuSeconds: 0,
+            gpuEpoch: 1,
             gpuSamples: 300,
             hostBusySeconds: 40,
+            nfsdBytes: 0,
             otherServicesCpuSeconds: 0,
             othersSmPercentSum: 600,
             othersVideoPercentSum: 3000,
             ownCpuSeconds: 10,
+            ownUnit: "github-runner-domicile-pr.service",
             seconds: 300,
             services: [],
             units: {},
@@ -750,12 +774,32 @@ describe("Electron host warnings", () => {
             stealTicks: 0,
           },
         ],
-      })),
-    );
-    expect(unpublishable(rows)).toEqual([
+      }));
+    const rows = summarize(clean());
+    // A GPU run without its whole-run stretch couldn't be checked.
+    expect(
+      unpublishable(
+        summarize(
+          clean().map((run) => ({
+            ...run,
+            otherLoad: {
+              steps: run.otherLoad.steps,
+              window: run.otherLoad.window,
+            },
+          })),
+        ),
+        undefined,
+        undefined,
+        [],
+        "success",
+      ).join("\n"),
+    ).toContain("Some runs lack a record the checks here read");
+    expect(unpublishable(rows, undefined, undefined, [], "success")).toEqual([
       "The desktops asked for weren't given, so none can be shown missing.",
     ]);
-    expect(unpublishable(rows, 5, ["domicile"]).toSorted()).toEqual([
+    expect(
+      unpublishable(rows, 5, ["domicile"], [], "success").toSorted(),
+    ).toEqual([
       "No run finished for domicile chat-and-web, domicile chat-web-and-editor: a comparison without them is not the one asked for.",
       "Not asked for: console, sway, hyprland, gnome, plasma. A comparison without them is not the whole one.",
     ]);
@@ -765,6 +809,40 @@ describe("Electron host warnings", () => {
     expect(
       unpublishable(summarize([run("domicile", "rest", 4096)])).join("\n"),
     ).toContain("(steal) in a run of domicile rest");
+  });
+
+  test("calls a GPU night without its job's result unpublishable", () => {
+    const rows = summarize([
+      {
+        ...run("domicile", "rest", 4096),
+        otherLoad: {
+          steps: {},
+          window: {
+            alwaysOnCpuSeconds: 5,
+            camerasRunning: false,
+            changed: [],
+            comeAndGoneCpuSeconds: 0,
+            gpuEpoch: 1,
+            gpuSamples: 300,
+            hostBusySeconds: 40,
+            nfsdBytes: 0,
+            otherServicesCpuSeconds: 0,
+            othersSmPercentSum: 600,
+            othersVideoPercentSum: 3000,
+            ownCpuSeconds: 10,
+            ownUnit: "github-runner-domicile-pr.service",
+            seconds: 300,
+            services: [],
+            units: {},
+            userCpuSeconds: 0,
+            zfsBusy: [],
+          },
+        },
+      },
+    ]);
+    expect(unpublishable(rows).join("\n")).toContain(
+      "How the job that measured the night on crux ended wasn't given",
+    );
   });
 
   test("calls a run missing a gate's record unpublishable", () => {
@@ -1173,6 +1251,7 @@ describe("Electron host warnings", () => {
       gpuEpoch: number,
       ownUnit: string,
       cpuPolicies = ["amd-pstate-epp/powersave"],
+      nfsdBytes = 0,
     ) => ({
       alwaysOnCpuSeconds: 5,
       camerasRunning: false,
@@ -1182,6 +1261,7 @@ describe("Electron host warnings", () => {
       gpuEpoch,
       gpuSamples: 300,
       hostBusySeconds: 40,
+      nfsdBytes,
       otherServicesCpuSeconds: 0,
       othersSmPercentSum: 600,
       othersVideoPercentSum: 3000,
@@ -1229,6 +1309,21 @@ describe("Electron host warnings", () => {
       ]),
     ).join("\n");
     expect(policies).toContain("speed settings or software changed");
+    const served = unpublishable(
+      night([
+        window(1, "github-runner-domicile-pr.service"),
+        window(
+          1,
+          "github-runner-domicile-pr.service",
+          ["amd-pstate-epp/powersave"],
+          64 * 2 ** 20,
+        ),
+      ]),
+    ).join("\n");
+    expect(served).toContain(
+      "run 2, the window: crux's NFS server served 64.0 MiB",
+    );
+    expect(served).not.toContain("run 1, the window: crux's NFS");
     expect(
       unpublishable(alike, undefined, undefined, [], "cancelled").join("\n"),
     ).toContain('measured the night ended "cancelled"');
