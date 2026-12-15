@@ -14,6 +14,15 @@ import {
   HARMLESS_BUILTINS,
   NETWORK_BUILTINS,
 } from "./builtin-modules";
+import {
+  badDescriptor,
+  FILE_DESCRIPTORS,
+  fileCall,
+  filePinner,
+  HARMLESS_FS,
+  isPinned,
+  pinsFiles,
+} from "./files";
 import type { Allows, Use } from "./grants";
 import { COMPUTED, parseUrl } from "./grants";
 import {
@@ -752,6 +761,72 @@ export type Host = {
   readonly processRemovers: ReadonlySet<unknown>;
   /** Whether a use the policy doesn't grant is refused, not only reported. */
   readonly refuses: boolean;
+  /** `fs` and `fs/promises` as every compartment without `native` gets them (`fileModules`). */
+  readonly files: FileModules;
+};
+
+/** `fs` and `fs/promises`, as compartments get them. */
+export type FileModules = { readonly fs: object; readonly promises: object };
+
+/**
+ * `fs` and `fs/promises` as compartments get them, one each for all: each
+ * file a member reads or writes by name is pinned, and one under `/proc`,
+ * which holds the process's memory and every variable, is checked as
+ * `native` by `check`, for whoever's code makes the call. Members that reach
+ * no file's content by name are as they are, but those that take a
+ * descriptor refuse one a pin holds; any other is checked as `native`. The
+ * membrane hands these in place of the real modules, however a compartment
+ * reaches them (a stream's own `fs`).
+ */
+export const fileModules = (
+  real: { readonly fs: object; readonly promises: object },
+  check: Check,
+): FileModules => {
+  const pin = filePinner((path) => check({ kind: "native", name: path }));
+  const modules: { fs: object; promises: object } = { fs: {}, promises: {} };
+  const made = (name: string, module: object, promises: boolean): object => {
+    const seen: object = view(module, (key, value, raw) => {
+      if (typeof key === "symbol") {
+        return guarded(value, check, { kind: "native", name });
+      } else if (!Object.hasOwn(module, key)) {
+        // The language's own (`constructor`), as the membrane hands them.
+        return raw;
+      } else if (key === "promises") {
+        return modules.promises;
+      } else if (key === "default" && raw === module) {
+        return seen;
+      } else if (FILE_DESCRIPTORS.has(key) && typeof raw === "function") {
+        return view(value, (_key, inner) => inner, {
+          run: (args) => {
+            if (isPinned(args[0])) {
+              throw badDescriptor();
+            }
+            return Reflect.apply(raw as AnyFunction, undefined, args);
+          },
+        });
+      } else if (HARMLESS_FS.has(key)) {
+        return value;
+      } else if (pinsFiles(key) && typeof raw === "function") {
+        return view(value, (_key, inner) => inner, {
+          run: (args, newTarget) =>
+            fileCall(
+              pin,
+              key,
+              raw as AnyFunction,
+              modules.fs,
+              args,
+              promises,
+              newTarget,
+            ),
+        });
+      }
+      return guarded(value, check, { kind: "native", name: `${name}.${key}` });
+    });
+    return seen;
+  };
+  modules.fs = made("node:fs", real.fs, false);
+  modules.promises = made("node:fs/promises", real.promises, true);
+  return modules;
 };
 
 /**
@@ -1225,6 +1300,13 @@ export class Endowments {
     const bare = name.replace(/^node:/u, "");
     if (bare === "async_hooks" || bare === "diagnostics_channel") {
       return this.#broadcasts(bare, real);
+    } else if (
+      (bare === "fs" || bare === "fs/promises") &&
+      !this.#allows({ kind: "native", name: COMPUTED })
+    ) {
+      return bare === "fs" ? this.#host.files.fs : this.#host.files.promises;
+    } else if (bare === "tty") {
+      return ttyModule(real, check);
     } else if (HARMLESS_MODULES.has(bare)) {
       return real;
     } else if (bare === "process") {
@@ -1994,6 +2076,30 @@ export class Endowments {
 }
 
 /**
+ * `tty` as compartments get it: its streams are `native`. A stream keeps the
+ * descriptor it was given and closes it when destroyed, whatever file holds
+ * that number by then: a package could close the number itself, let a pin
+ * take it, then destroy the stream. Closed, a pin's number could go to a
+ * file a check refused (it opens one to look at it) before the call holding
+ * the pin's path opens it. `isatty` is as it is.
+ */
+export const ttyModule = (real: unknown, check: Check): object => {
+  const seen: object = view(real, (key, value, raw) => {
+    if (key === "default" && raw === real) {
+      return seen;
+    } else if (key === "default" && isObjectLike(raw)) {
+      // An ES namespace's `default`, the module object.
+      return ttyModule(raw, check);
+    } else if (key === "ReadStream" || key === "WriteStream") {
+      return guarded(value, check, { kind: "native", name: `node:tty.${key}` });
+    } else {
+      return value;
+    }
+  });
+  return seen;
+};
+
+/**
  * `real` as code sees it through its members: each read as `member` makes
  * it, once for each value it holds; a function member called on the view
  * called on `real` instead, since Bun's own check what they are called on;
@@ -2009,8 +2115,8 @@ export class Endowments {
 type Calls = {
   readonly onCall?: () => void;
   readonly rewrite?: (args: readonly unknown[]) => unknown[];
-  /** Runs a call or `new` in `real`'s place. */
-  readonly run?: (args: readonly unknown[]) => unknown;
+  /** Runs a call or `new` (with what `new` was called on) in `real`'s place. */
+  readonly run?: (args: readonly unknown[], newTarget?: unknown) => unknown;
 };
 
 /**
@@ -2120,17 +2226,19 @@ export const view = (
     return made.get(key)?.checked === true;
   };
   const callable = typeof real === "function";
-  const target: object = callable
-    ? // A function's own shell, so `typeof` and calls work; nothing calls it.
-      Object.assign(
-        function shell() {
-          return undefined;
-        },
-        {
-          prototype: (real as { prototype?: unknown }).prototype,
-        },
-      )
-    : {};
+  /** A function's own shell, so `typeof` and calls work; nothing calls it. */
+  const shell = function shell() {
+    return undefined;
+  };
+  let target: object = {};
+  if (callable && (real as { prototype?: unknown }).prototype !== undefined) {
+    target = Object.assign(shell, {
+      prototype: (real as { prototype?: unknown }).prototype,
+    });
+  } else if (callable) {
+    // Bound, so it has no `prototype` either, as `real` hasn't.
+    target = Reflect.apply(UNBOUND_BIND, shell, [undefined]) as object;
+  }
   const seen: object = new Proxy(
     target,
     fixedTraps({
@@ -2151,7 +2259,7 @@ export const view = (
         const args = listOf(given);
         calls.onCall?.();
         if (calls.run !== undefined) {
-          return calls.run(args) as object;
+          return calls.run(args, newTarget) as object;
         }
         return Reflect.construct(
           real as new (

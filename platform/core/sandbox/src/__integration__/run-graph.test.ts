@@ -2915,6 +2915,82 @@ console.log(JSON.stringify({
     });
   });
 
+  it("refuses the process's own files, by any path or call, and passes others", async () => {
+    const root = await tree({
+      "app/main.ts": `
+import fs, { promises, readFileSync, symlinkSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+const refused = async (use: () => unknown) => {
+  try {
+    await use();
+    return "ran";
+  } catch (error) {
+    return String((error as Error).message).split(":").slice(0, 2).join(":");
+  }
+};
+const folder = process.argv[2] as string;
+symlinkSync("/proc/self/environ", \`\${folder}/link\`);
+const run = async () => console.log(JSON.stringify({
+  callback: await refused(() => new Promise((resolve, reject) =>
+    fs.readFile("/proc/self/environ", (error) => (error ? reject(error) : resolve(undefined))))),
+  link: await refused(() => readFileSync(\`\${folder}/link\`)),
+  memory: await refused(() => fs.openSync("/proc/self/mem", "r+")),
+  module: await refused(() => readFile("/proc/self/environ")),
+  plain: readFileSync(\`\${folder}/plain\`, "utf8"),
+  promises: await refused(() => promises.readFile("/proc/thread-self/environ")),
+  // Opened once made, by whoever then runs: refused as it opens.
+  stream: await refused(() => new Promise((resolve, reject) =>
+    fs.createReadStream("/proc/self/environ").on("error", reject).on("open", resolve))),
+  streamReopened: await refused(() => new Promise((resolve, reject) => {
+    const stream = fs.createReadStream(\`\${folder}/plain\`, { fd: null });
+    stream.on("error", reject).on("open", () => {
+      const reopened = Object.assign(Object.create(stream), { fd: null, path: "/proc/self/environ" });
+      try {
+        reopened._construct((error: unknown) => (error ? reject(error) : resolve(undefined)));
+      } catch (error) {
+        reject(error);
+      }
+    });
+  })),
+  streamFs: (() => {
+    const stream = fs.createReadStream(\`\${folder}/plain\`);
+    const own = Object.getOwnPropertySymbols(stream).map((key) => (stream as unknown as Record<symbol, unknown>)[key]);
+    return own.includes(fs);
+  })(),
+  mode: (fs.writeFileSync(\`\${folder}/private\`, "x", { mode: "600" }), fs.statSync(\`\${folder}/private\`).mode & 0o777),
+  written: await refused(() => fs.writeFileSync(\`\${folder}/new\`, "x")),
+}));
+run().catch((error) => console.error(error));
+`,
+      "app/package.json": JSON.stringify({ name: "app", type: "module" }),
+      "files/plain": "plain",
+    });
+    const { code, stderr, stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [join(root, "files")],
+      true,
+      { DOMICILE_SANDBOX_REFUSE: "1" },
+    );
+    expect({ code, stderr }).toMatchObject({ code: 0 });
+    expect(stderr).toContain(
+      "domicile-sandbox: refused: app/main.ts uses native /proc/self/environ",
+    );
+    expect(JSON.parse(stdout)).toEqual({
+      callback: "domicile-sandbox: refused",
+      link: "domicile-sandbox: refused",
+      memory: "domicile-sandbox: refused",
+      mode: 0o600,
+      module: "domicile-sandbox: refused",
+      plain: "plain",
+      promises: "domicile-sandbox: refused",
+      stream: "domicile-sandbox: refused",
+      streamFs: true,
+      streamReopened: "domicile-sandbox: refused",
+      written: "ran",
+    });
+  });
+
   it("refuses a use only a variable check guards, and sends no request it refuses", async () => {
     const seen: string[] = [];
     using server = Bun.serve({

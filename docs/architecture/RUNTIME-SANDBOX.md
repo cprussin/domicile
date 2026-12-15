@@ -192,6 +192,38 @@ of what a policy names is checked against its grants:
   - `native`: a native addon, `bun:ffi` and the other native modules,
     `process.dlopen` and `binding`, and Bun's and `process`'s members no
     rule clears.
+    - A process file `fs` or `fs/promises` reads or writes by name: one
+      under `/proc` (any process filesystem), which holds every variable
+      (`environ`) and the process's memory (`mem`).
+      - Each file a member opens by name is checked once opened, by the
+        filesystem it's on, then the call is given a path to that very file
+        (`/proc/self/fd/<n>`, which an error then names), so no link or
+        rename swapped in after the check reaches it. A new file is made in
+        its checked folder, never through a link by its name.
+      - Its name is checked too, every link resolved: one into
+        `/proc/self/fd/<n>` reopens a file the host holds (a pipe, a deleted
+        file). Once opened, a file its own name doesn't reach, and a pipe,
+        socket or anonymous file, is refused: only such a link reaches one.
+        So `/dev/stdin` on a pipe is refused; `readFileSync(0)` isn't. A
+        file its name stops reaching is opened again a few times first,
+        since another program may just have replaced it.
+      - Through a link to a missing file, a write makes the file it names.
+      - A file handle (`fs/promises`) is given as its descriptor.
+      - Every compartment gets one checked `fs`, also wherever it would
+        reach the real one (a stream holds it): its streams open through it,
+        whatever path they're later given. A stream opening on its own (once
+        made) is checked as a file outside the graph's.
+      - Members that reach no file's content by name (`stat`, `rename`) are
+        as they are; those that take a descriptor refuse one a pin holds,
+        as a `FileHandle`'s methods do (`close` closes whatever its own
+        `kFd` says, so one that isn't plainly its own is refused too, none
+        takes another's, and its class makes none). Closed, a pin's number could go to a file
+        opened next. A package's handle is held until its own `close`
+        unregisters Bun's finalizer, which closes a collected one's number,
+        a pin's by then perhaps (`kUnref` leaves it registered).
+        `tty`'s streams, which close their number whatever holds it by
+        then, are `native`, as are `cp` (it follows links in the tree it
+        writes) and any member not reviewed. A Buffer path must be UTF-8.
   - `exposesHost`: `process.mainModule`.
   - `patchesShared`: a write to a shared host object (see the membrane).
 
@@ -253,10 +285,11 @@ SES can't run some code, so the build refuses it:
 
 Not covered here:
 
-- Files. Policies don't name them, so `fs` and `Bun.file` reach any file
-  the process can, `/proc/self/environ` (every variable) and
-  `/proc/self/mem` (native code) among them. The kernel backstop denies
-  those two.
+- Files. Policies don't name them, so `fs` reaches any file the process
+  can but those under `/proc` (see `native`), and `Bun.file` and
+  `Bun.write` reach every file, `/proc/self/environ` (every variable) and
+  `/proc/self/mem` (native code) among them. A program a compartment starts
+  reads whatever it likes.
 - A harmless module's class can lead to a checked one (`tty.ReadStream`
   extends `net.Socket`).
 - An object a call made and one compartment hands another: the second can

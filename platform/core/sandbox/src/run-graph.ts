@@ -27,9 +27,10 @@ import {
 } from "./bound";
 import { HARMLESS_BUILTINS } from "./builtin-modules";
 import { DATA_EXTENSIONS, parseData } from "./data";
-import type { Check, Host, HttpAgents } from "./endowments";
+import type { Check, FileModules, Host, HttpAgents } from "./endowments";
 import {
   Endowments,
+  fileModules,
   GLOBAL_OBJECT_NAMES,
   guardSubscriptions,
   sealClasses,
@@ -582,10 +583,18 @@ class Sandbox {
   readonly #graph: Graph;
   readonly #host: Omit<
     Host,
-    "asItIs" | "builtin" | "fromEngine" | "reads" | "rejected" | "shared"
+    | "asItIs"
+    | "builtin"
+    | "files"
+    | "fromEngine"
+    | "reads"
+    | "rejected"
+    | "shared"
   >;
   readonly #root: string;
   readonly #membrane: Membrane;
+  /** `fs` and `fs/promises` as compartments without `native` get them. */
+  readonly #files: FileModules;
   /** Each module's file, by the name its code's frames give it. */
   readonly #sourceFiles = new Map<string, Specifier>();
   /** The code the sandbox itself has a compartment evaluate now, named already. */
@@ -598,7 +607,13 @@ class Sandbox {
     root: string,
     host: Omit<
       Host,
-      "asItIs" | "builtin" | "fromEngine" | "reads" | "rejected" | "shared"
+      | "asItIs"
+      | "builtin"
+      | "files"
+      | "fromEngine"
+      | "reads"
+      | "rejected"
+      | "shared"
     >,
     entryFile: Specifier,
     report: Reporter,
@@ -608,6 +623,14 @@ class Sandbox {
       this.checkOnStack({ kind: "patchesShared", name });
     });
     formatsAndWrites(this.#membrane, host.globals);
+    const files = {
+      fs: nativeRequire("node:fs") as object,
+      promises: nativeRequire("node:fs/promises") as object,
+    };
+    this.#files = fileModules(files, (use) => this.checkOnStack(use));
+    // However a compartment reaches the real modules: a stream holds `fs`.
+    this.#membrane.replace(files.fs, this.#files.fs);
+    this.#membrane.replace(files.promises, this.#files.promises);
     this.#host = host;
     this.#entryFile = entryFile;
     this.#report = report;
@@ -780,6 +803,7 @@ class Sandbox {
     const endowments = new Endowments(check, allows, {
       asItIs: (value) => membrane.asItIs(value),
       builtin: (name) => this.#native(compartment, name),
+      files: this.#files,
       fromEngine: (value) => membrane.fromEngine(value),
       reads: (fn, options) => {
         membrane.reads(fn, options);

@@ -1,9 +1,16 @@
 import { describe, expect, it } from "bun:test";
-import { constants, Stats } from "node:fs";
-import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { closeSync, constants, fstatSync, openSync, Stats } from "node:fs";
+import { chmod, mkdir, mkdtemp, open, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Endowments, guarded, view, which } from "./endowments";
+import {
+  Endowments,
+  fileModules,
+  guarded,
+  ttyModule,
+  view,
+  which,
+} from "./endowments";
 import type { Use } from "./grants";
 
 /** A check that records each use, and the allows it answers with. */
@@ -73,6 +80,7 @@ const hostWith = (globals: Record<string, unknown>) => ({
   env:
     (globals.process as { env?: Record<string, string> } | undefined)?.env ??
     {},
+  files: { fs: { the: "fs" }, promises: { the: "fs/promises" } },
   fromEngine: (value: unknown) => value,
   globals,
   path: "/bin:/usr/bin",
@@ -319,6 +327,27 @@ describe("Endowments#builtin", () => {
     );
   });
 
+  it("gives fs as the host made it for all, and native code fs whole", () => {
+    const { allows, check } = recorder();
+    const host = hostWith({});
+    const real = { readFileSync: () => "read" };
+    const endowments = new Endowments(check, allows, host);
+    expect(endowments.builtin("node:fs", real, () => undefined)).toBe(
+      host.files.fs,
+    );
+    expect(endowments.builtin("fs/promises", real, () => undefined)).toBe(
+      host.files.promises,
+    );
+    const native = recorder((use) => use.kind === "native");
+    expect(
+      new Endowments(native.check, native.allows, host).builtin(
+        "node:fs",
+        real,
+        () => undefined,
+      ),
+    ).toBe(real);
+  });
+
   it("counts a child that may inherit every variable as reading each", () => {
     const { allows, check, uses } = recorder();
     const endowments = new Endowments(check, allows, hostWith({}));
@@ -447,6 +476,274 @@ describe("Endowments#builtin", () => {
         () => undefined,
       ),
     ).toBe(real);
+  });
+});
+
+describe("fileModules", () => {
+  /** The real modules, with a stream that tells what it was made with. */
+  const real = {
+    fs: {
+      closeSync: (fd: unknown) => fd,
+      cp: () => "copied",
+      promises: {},
+      ReadStream: class {
+        made: unknown[];
+        constructor(...args: unknown[]) {
+          this.made = args;
+        }
+      },
+      readFileSync: (path: unknown) => path,
+      statSync: (path: unknown) => path,
+    },
+    promises: { readFile: async (path: unknown) => path },
+  };
+
+  it("pins what a member reads by name, checks what it hasn't reviewed, and keeps pins' descriptors", async () => {
+    const { check, uses } = recorder();
+    const files = fileModules(real, check) as unknown as {
+      fs: typeof real.fs & { promises: typeof real.promises };
+      promises: typeof real.promises;
+    };
+    expect(files.fs.promises).toBe(files.promises);
+    expect(files.fs.statSync("/proc/self/environ")).toBe("/proc/self/environ");
+    const pinned = files.fs.readFileSync("/proc/self/environ") as string;
+    expect(pinned).toMatch(/^\/proc\/self\/fd\/\d+$/u);
+    expect(await files.promises.readFile("/proc/self/environ")).toMatch(
+      /^\/proc\/self\/fd\/\d+$/u,
+    );
+    expect(files.fs.cp()).toBe("copied");
+    expect(files.fs.closeSync(1)).toBe(1);
+    expect(uses).toEqual([
+      { kind: "native", name: "/proc/self/environ" },
+      { kind: "native", name: "/proc/self/environ" },
+      { kind: "native", name: "node:fs.cp" },
+    ]);
+  });
+
+  it("refuses a FileHandle method on a pin's descriptor, however the handle names it", async () => {
+    const { check } = recorder();
+    const folder = await mkdtemp(join(tmpdir(), "handle-"));
+    await writeFile(join(folder, "file"), "x");
+    const attempts: Record<string, unknown> = {};
+    type Handle = {
+      close: (this: unknown) => Promise<void>;
+      readFile: (encoding: string) => Promise<string>;
+    };
+    let handle: Handle | undefined;
+    const files = fileModules(
+      {
+        fs: {
+          readFileSync: (path: string) => {
+            const fd = Number(path.slice("/proc/self/fd/".length));
+            const own = handle as unknown as Record<symbol, unknown> & Handle;
+            const kFd = Object.getOwnPropertySymbols(own).find(
+              (key) => key.description === "kFd",
+            ) as symbol;
+            const { close } = own;
+            const tries: Record<string, () => unknown> = {
+              // An object of its own with the pin's.
+              forged: () => close.call({ emit: () => true, [kFd]: fd }),
+              // One that answers the check one descriptor and the call another.
+              getter: () => {
+                let reads = 0;
+                return close.call({
+                  emit: () => true,
+                  get [kFd]() {
+                    reads += 1;
+                    return reads === 1 ? -1 : fd;
+                  },
+                });
+              },
+              proxied: () =>
+                close.call(
+                  new Proxy(
+                    { emit: () => true },
+                    { get: (target, key) => (key === kFd ? fd : target.emit) },
+                  ),
+                ),
+              // Its own descriptor swapped for the pin's.
+              swapped: () => {
+                const was = own[kFd];
+                own[kFd] = fd;
+                try {
+                  return own.close();
+                } finally {
+                  own[kFd] = was;
+                }
+              },
+            };
+            for (const [name, attempt] of Object.entries(tries)) {
+              try {
+                attempt();
+                attempts[name] = "ran";
+              } catch (error) {
+                attempts[name] = (error as { code?: unknown }).code;
+              }
+            }
+            attempts.pinOpen = fstatSync(fd).isFile();
+            return path;
+          },
+        },
+        promises: { open },
+      },
+      check,
+    ) as unknown as {
+      fs: { readFileSync: (path: string) => string };
+      promises: { open: (path: string) => Promise<Handle> };
+    };
+    handle = await files.promises.open(join(folder, "file"));
+
+    files.fs.readFileSync(join(folder, "file"));
+
+    expect(attempts).toEqual({
+      forged: "EBADF",
+      getter: "EBADF",
+      pinOpen: true,
+      proxied: "EBADF",
+      swapped: "EBADF",
+    });
+    // Its own descriptor works as ever.
+    expect(await handle.readFile("utf8")).toBe("x");
+    await handle.close();
+  });
+
+  it("holds a package's FileHandle until closed, so its finalizer can't close a reused number, and refuses kDeserialize", async () => {
+    const { check } = recorder();
+    const folder = await mkdtemp(join(tmpdir(), "handle-"));
+    await writeFile(join(folder, "file"), "x");
+    const files = fileModules(
+      { fs: {}, promises: { open } },
+      check,
+    ) as unknown as {
+      promises: { open: (path: string) => Promise<{ fd: number }> };
+    };
+    const deserialize = async () => {
+      const handle = (await files.promises.open(
+        join(folder, "file"),
+      )) as unknown as Record<symbol, (value: unknown) => unknown> & {
+        close: () => Promise<void>;
+        fd: number;
+      };
+      const key = Object.getOwnPropertySymbols(
+        Object.getPrototypeOf(handle) as object,
+      ).find((symbol) => symbol.description === "kDeserialize") as symbol;
+      expect(() => handle[key]?.({ fd: 0, flag: "r" })).toThrow(
+        "a FileHandle can't take another descriptor",
+      );
+      // Nor can its class make one, nor a subclass.
+      const { constructor: made } = handle as unknown as {
+        constructor: new (fd: number, flag: string) => unknown;
+      };
+      expect(() => new made(handle.fd, "r")).toThrow("not a constructor");
+      expect(made).toThrow("a package can't make a FileHandle");
+      await handle.close();
+    };
+    await deserialize();
+    type Handle = Record<symbol, unknown> & {
+      close: () => Promise<void>;
+      stat: () => Promise<unknown>;
+    };
+    const key = (handle: object, name: string) =>
+      Object.getOwnPropertySymbols(handle).find(
+        (symbol) => symbol.description === name,
+      ) as symbol;
+    // Each open dropped, its descriptor closed and its number taken again:
+    // plainly, or after looking let go of.
+    const dropped = async (spoof: (handle: Handle, kFd: symbol) => unknown) => {
+      const handle = (await files.promises.open(
+        join(folder, "file"),
+      )) as unknown as Handle;
+      const kFd = key(handle, "kFd");
+      const fd = handle[kFd] as number;
+      await spoof(handle, kFd);
+      handle[kFd] = fd;
+      try {
+        closeSync(fd);
+      } catch {
+        // Closed already (`kUnref`).
+      }
+      return fd;
+    };
+    const numbers = [
+      await dropped(() => undefined),
+      // Its descriptor set to -1 for `close`.
+      await dropped(async (handle, kFd) => {
+        handle[kFd] = -1;
+        await handle.close();
+      }),
+      // Set to -1 while an async method runs.
+      await dropped(async (handle, kFd) => {
+        const stat = handle.stat();
+        handle[kFd] = -1;
+        await stat;
+      }),
+      // Closed by `kUnref`, which leaves the finalizer registered.
+      await dropped((handle) => {
+        handle[key(handle, "kRefs")] = 1;
+        (
+          handle[key(Object.getPrototypeOf(handle), "kUnref")] as () => void
+        ).call(handle);
+        // It closes once its own `close` runs.
+        return Bun.sleep(20);
+      }),
+    ];
+    // Lower free numbers taken first, as the next files opened would.
+    const taken: number[] = [];
+    while (
+      !numbers.every((number) => taken.includes(number)) &&
+      taken.length < 100
+    ) {
+      taken.push(openSync(join(folder, "file"), "r"));
+    }
+    expect(numbers.every((number) => taken.includes(number))).toBe(true);
+    // Garbage, until the dropped handles would surely be collected.
+    for (let round = 0; round < 30; round += 1) {
+      Array.from({ length: 200_000 }, (_, index) => ({ index }));
+      await Bun.sleep(20);
+    }
+    for (const fd of taken) {
+      expect(fstatSync(fd).isFile()).toBe(true);
+      closeSync(fd);
+    }
+  });
+
+  it("checks tty's streams as native, which close their descriptor whatever holds it by then", () => {
+    const { check, uses } = recorder();
+    class ReadStream {
+      constructor(readonly fd: number) {}
+    }
+    class WriteStream extends ReadStream {}
+    const module = {
+      isatty: (fd: number) => fd === 0,
+      ReadStream,
+      WriteStream,
+    };
+    const tty = ttyModule(
+      { ...module, default: module },
+      check,
+    ) as typeof module & {
+      default: typeof module;
+    };
+
+    new tty.ReadStream(5);
+    new tty.default.WriteStream(5);
+
+    expect(uses).toEqual([
+      { kind: "native", name: "node:tty.ReadStream" },
+      { kind: "native", name: "node:tty.WriteStream" },
+    ]);
+    expect(tty.isatty(0)).toBe(true);
+  });
+
+  it("makes a stream open through the checked fs, a subclass's too", () => {
+    const { check } = recorder();
+    const files = fileModules(real, check) as unknown as {
+      fs: typeof real.fs;
+    };
+    class Own extends files.fs.ReadStream {}
+    const stream = new Own("/a", { fd: null });
+    expect(stream).toBeInstanceOf(Own);
+    expect(stream.made).toEqual(["/a", { fd: null, fs: files.fs }]);
   });
 });
 
