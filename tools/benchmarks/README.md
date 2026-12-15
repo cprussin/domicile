@@ -653,7 +653,7 @@ still differs, and which way it leans:
   that failed (which never counts) adds the end of its log and a
   `failed:` line naming it, and a failed Slack sign-in its error, all
   masked, printed only once every run has ended, so their times give no
-  run's length away. Those files are readable on the machine as the night runs only by root and the sandboxed runners' user; the other sandboxed runner, which runs as that user too, is held for the night and can't reach this one's directories.
+  run's length away. Those files are readable on the machine as the night runs only by root (crux's owner among them) and the sandboxed runners' user; the other sandboxed runner, which runs as that user too, is held for the night and can't reach this one's directories.
   And no night can quietly go missing, even force-canceled (which skips
   the release) or with its workflow run deleted: before any measurement,
   every dispatch's `announce` job signs into Sigstore's append-only public
@@ -968,10 +968,18 @@ The night's runner has a quota on crux's `/build` (60G for the sandboxed
 runners' user, cprussin/dotfiles: `domicile-sandbox.nix`), where each
 boot's store image and disk go, beside the trusted builds' room on the
 same dataset. A disk that fills mid-boot can reach the guest as write
-errors rather than pausing it, so before each desktop's runs the night
-checks that at least 25G is left of the smaller of the two, and with less
-doesn't start that run: it counts as missing, and the summary lists it as
-the host's (`host-failures.txt`), never as the desktop's failure.
+errors rather than pausing it, so before each run of each desktop, every
+round, the night checks that at least 25G is left of the smaller of the
+two (read again for up to a minute and a half, as freed space shows a
+moment late; the night's own results count too). With less, the night
+stops there: the host's trouble, recorded in `host-failures.txt` and
+named first in the summary's reasons not to publish, never as a desktop's
+failure. 25G is a margin, not a measured need: a boot holds its closure's
+store image and a disk of up to 8G, and clears the last boot's first.
+
+Each run's `otherLoad.ownUnit` names the runner unit that measured it:
+from 2026-12 on, a sandboxed one (`github-runner-domicile-pr*`), before
+that one of crux's owner's.
 
 crux isn't only a CI machine. It also runs its owner's services, the
 busiest a camera recorder (Frigate: eight cameras decoded on the same
@@ -989,12 +997,13 @@ in that time waits for them, an hour, and fails (stop Frigate by hand to
 run it, and start it again by hand after: crux starts only what it
 stopped). The heartbeat holds its night's run id, so each `hold` job
 lets go when its own night ends, and `hold crux` marks it ended;
-a night queued behind another would wait two minutes past that before its
-own first beat, so crux's camera and timer checks see the first one end,
-but a night isn't queued behind another: `hold crux` waits for the night's
-job to start from a GitHub-hosted job, which gives up after under 6 hours,
-so a night queued longer gets no beat and fails, released and not
-published. Dispatch a night once the last has ended. The rest
+a night queued behind another waits two minutes past that before its own
+first beat, so crux's camera and timer checks see the first one end. One
+queued for over about 6 hours gets no beat and fails, released and not
+published: `hold crux` waits for the night's job to start from a
+GitHub-hosted job, which gives up then. Either way it falls within a day
+of the last night, so a daily timer skipped then may run in it, and it
+isn't published (above). Dispatch a night once the last has ended. The rest
 keep running through a night. Their steady load isn't gated: it is there for every
 desktop alike, by design, and the Williams order spreads its ups and
 downs over the desktops; the ranges hold what remains. Their bursts past

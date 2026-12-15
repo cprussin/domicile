@@ -32,17 +32,8 @@ if (desktops !== undefined && new Set(desktops).size !== desktops.length) {
   throw new Error(`a desktop is listed twice: ${String(listed)}`);
 }
 
-const runs = readdirSync(directory, { encoding: "utf8", recursive: true })
-  .filter((file) => file.endsWith(".run.json"))
-  .toSorted()
-  .map((file) => parseRun(readFileSync(join(directory, file), "utf8")));
-
-if (runs.length === 0) {
-  throw new Error(`no *.run.json under ${directory}`);
-}
-
-// Runs the host never started, for want of room on crux (the workflow's
-// `room`): named as the host's, not the desktop's.
+// Where the host stopped the night, for want of room on crux (the
+// workflow's `room`): the host's trouble, not any desktop's.
 const hostFailures = readdirSync(directory, {
   encoding: "utf8",
   recursive: true,
@@ -58,16 +49,27 @@ const hostFailures = readdirSync(directory, {
       .filter((line) => line !== ""),
   );
 
+const runs = readdirSync(directory, { encoding: "utf8", recursive: true })
+  .filter((file) => file.endsWith(".run.json"))
+  .toSorted()
+  .map((file) => parseRun(readFileSync(join(directory, file), "utf8")));
+
+if (runs.length === 0) {
+  throw new Error(
+    `no *.run.json under ${directory}${hostFailures.length > 0 ? `: ${hostFailures.join("; ")}` : ""}`,
+  );
+}
+
 const rows = summarize(runs);
 // Whether these are results to publish rides with them, not only in the
 // markdown: a reader of the JSON alone sees it too.
+const hostReason =
+  hostFailures.length > 0
+    ? `The host stopped the night before it ended (${hostFailures.join("; ")}): the runs counted short or missing here are missing for that, not for any desktop's failure.`
+    : undefined;
 const reasons = [
+  ...(hostReason === undefined ? [] : [hostReason]),
   ...unpublishable(rows, expected, desktops),
-  ...(hostFailures.length > 0
-    ? [
-        `Runs the host never started, which count as missing above but are no desktop's failure: ${hostFailures.join("; ")}.`,
-      ]
-    : []),
 ];
 // The overview trace measures nothing: summarizing it is a mistake, which
 // fails the job.
@@ -101,16 +103,14 @@ writeFileSync(
 console.log(
   `Asked for: ${desktops === undefined ? "desktops not given" : (desktops as string[]).join(", ")}; ${expected === undefined ? "runs not given" : `${String(expected)} runs each`}.\n`,
 );
+if (hostReason !== undefined) {
+  // biome-ignore lint/suspicious/noConsole: the summary is the output
+  console.log(`**${hostReason}**\n`);
+}
 // biome-ignore lint/suspicious/noConsole: the summary is the output
 console.log(markdown(rows, expected, desktops));
 if (overviewOnly) {
   throw new Error(
     "only the overview trace, which measures nothing: summarizing it is a mistake",
-  );
-}
-if (hostFailures.length > 0) {
-  // biome-ignore lint/suspicious/noConsole: the summary is the output
-  console.log(
-    `\nRuns the host never started (no desktop's failure): ${hostFailures.join("; ")}.`,
   );
 }

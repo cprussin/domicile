@@ -371,12 +371,15 @@ jobs:
           # beside the trusted builds' room on the same dataset. A write past
           # either fails as EDQUOT or ENOSPC, which QEMU may hand the guest as
           # a disk error rather than pausing: a run would go on with a failing
-          # disk. So before each desktop's runs (its workloads' boots, one
-          # after another, each up to its closure's store image and an 8G
-          # disk), under 25G left of the smaller of the two fails that run
-          # before it starts, recorded as the host's in host-failures.txt,
-          # never as the desktop's own. A run killed before its clean-up
-          # leaves VM files behind: they go first.
+          # disk. So before each run of each desktop, every round (its
+          # workloads' boots, one after another, each clearing the last's
+          # files, each up to its closure's store image and an 8G disk),
+          # under 25G left of the smaller of the two stops the night there:
+          # a host's trouble, recorded as such in host-failures.txt, never as
+          # a desktop's failure. The night's results count toward the quota
+          # too. Space a removal frees shows a moment later, so a low reading
+          # is read again for up to a minute and a half first. A run killed
+          # before its clean-up leaves VM files behind: they go first.
           room() {
             rm -rf "${RUNNER_TEMP:?}"/.m.* 2>/dev/null || true
             local dataset quota used available left
@@ -397,6 +400,15 @@ jobs:
               echo "under 25G left on /build for this runner ($(( left / 1024 / 1024 / 1024 ))G)"
               return 1
             fi
+          }
+          enough_room() {
+            local why
+            for try in 1 2 3 4; do
+              why=$(room) && return 0
+              [ "$try" = 4 ] || sleep 30
+            done
+            echo "$why"
+            return 1
           }
           # Every desktop's first run, then every desktop's second, and so
           # on: the night's hours and the network's moods fall on each
@@ -439,11 +451,11 @@ jobs:
               # map to it): with GitHub's timestamps, each desktop's run
               # lengths would show before the night is out.
               if [ "$offset" = 0 ]; then echo "=== round $run"; fi
-              if ! why=$(room); then
-                failed+=("$desktop run $run")
-                echo "round $run, before $desktop's run: $why" >>results/host-failures.txt
+              if ! why=$(enough_room); then
+                failed+=("(the host: $why; the night stopped there)")
+                echo "the night stopped in round $run, before $desktop's run: $why" >>results/host-failures.txt
                 echo "$why" >>"$held"
-                continue
+                break 2
               fi
               if ! warm "$desktop" 2>>"$held" ||
                 ! ./bench-run/bin/benchmark "$desktop" "./driver-$desktop" "results/$desktop" "$RUNS" "$run" 2>>"$held"; then
@@ -484,9 +496,10 @@ jobs:
           fi
           note="$DOMICILE_LOCK_NOTES/benchmark-measuring"
           echo ended >"$note.new" && mv -f "$note.new" "$note"
-          # Long enough for `hold crux`, reading once a minute, to see it:
-          # this ephemeral runner empties its notes as it starts again.
-          sleep 70
+          # Long enough for `hold crux`, reading about once a minute (up to
+          # two, past a slow call to GitHub), to see it: this ephemeral
+          # runner empties its notes as it starts again.
+          sleep 130
 
   # Occupy each of crux's other runners until `crux` ends, however it ends:
   # both `crux` ones, `crux-light` and the other sandboxed `crux-pr` one
