@@ -35,7 +35,7 @@ still: Domicile's changes every minute by default, to a photo it
 downloads each time. No desktop runs an updater: Plasma's fwupd, which
 NixOS turns on with it (and with it Discover's notifier), is off. No
 desktop indexes the home directory: GNOME's LocalSearch, Plasma's Baloo
-are off and Domicile's file index walks nothing (`files.omit`), as sway and Hyprland
+are off and Domicile's file index covers nothing (`files.omit`), as sway and Hyprland
 have none. Domicile's config changes seven of its defaults.
 Slack and VSCodium run on its engine
 (`electron.apps`), which a Domicile user turns on with that one config
@@ -291,9 +291,10 @@ still differs, and which way it leans:
   Plasma's `xembedsniproxy`, `gmenudbusmenuproxy` and `xsettingsd`);
   Domicile has none by design: that leans toward Domicile. GNOME keeps its Evolution Data Server (three processes
   from login, for calendars and contacts), which its clock's calendar reads
-  its events from: turning it off would leave that calendar with no event
-  source, where Plasma's KDE PIM is a separate suite, off here. That leans
-  against GNOME. GNOME's session also runs gvfs (its virtual file systems
+  its events from by default, a feature only GNOME has; Plasma's clock
+  shows no events by default (its events plugin is opt-in), so KDE PIM was
+  a separate suite feeding no default feature, and is off here. EDS is
+  kept as GNOME's design and leans against GNOME. GNOME's session also runs gvfs (its virtual file systems
   and volume monitors) and gnome-keyring with its SSH agent, Plasma's
   KUnifiedPush, and GNOME's NetworkManager (which its network settings
   need), as parts of each one's session that others lack, and their own
@@ -301,23 +302,26 @@ still differs, and which way it leans:
   Plasma's PowerDevil, KAccess, activity manager, polkit agent and DrKonqi;
   both run xdg-desktop-portal-gtk beside their own portal, and udisks2,
   accounts-daemon, power-profiles-daemon and a display manager), kept as
-  each one's design: they lean against GNOME and Plasma. Plasma's clock
-  calendar loses its event source with KDE PIM where GNOME's keeps EDS: a
-  separate mail and groupware suite goes, a session's own calendar
-  backend stays. GNOME runs IBus, its input-method framework, from login (about
+  each one's design: they lean against GNOME and Plasma. A few smaller
+  parts differ too, a few MiB each: the accessibility bus (Domicile, GNOME,
+  Plasma), rtkit (Domicile, Hyprland, GNOME), dconf (all but Domicile) and
+  UPower (Domicile, GNOME, Plasma). GNOME runs IBus, its input-method framework, from login (about
   50 MiB over six processes, ibus-x11 included), which the others have no counterpart of: that
   leans against GNOME. Domicile, GNOME and Plasma keep PipeWire and the
   desktop portal running from login (their sound controls, and their
   sessions), where on sway and Hyprland, whose bars have no sound control,
   both start once the apps connect to them at startup (in every app
-  workload here): that leans against those three in `rest`. Domicile's
-  bar has a tray and quick settings and checks for hardware every 10
-  seconds (audio, Bluetooth, backlight, battery), where swaybar and the
-  run's waybar show only workspaces and the clock: that leans against
-  Domicile beside sway and Hyprland (GNOME's and Plasma's panels have
-  both).
+  workload here): that leans against those three in `rest`. swaybar, the
+  run's waybar, Domicile's bar and Plasma's panel have a tray, so Slack's
+  icon is drawn there; GNOME's panel has none by design, a small lean
+  toward GNOME. Domicile's bar also has quick settings and checks for
+  hardware every 10 seconds (audio, Bluetooth, backlight, battery), where
+  swaybar and waybar show only workspaces, the tray and the clock: that
+  leans against Domicile beside sway and Hyprland (GNOME's and Plasma's
+  panels have quick settings too).
 - **Wallpapers**: Domicile's still wallpaper is a photo from Wikimedia
-  Commons (one per theme, both downloaded), picked and downloaded at login
+  Commons (one per theme, both downloaded and both kept in memory, a
+  lean against Domicile), picked and downloaded at login
   on each run, and Hyprland's
   default is one of three, at random; the others' are fixed. A random
   photo adds variance between Domicile's runs, not a lean.
@@ -473,7 +477,7 @@ still differs, and which way it leans:
   it should be off on all).
 - **Fonts**: every desktop has the same default families (see above), but
   each desktop's NixOS module brings its own fonts on top of NixOS's
-  (GNOME's and Plasma's bring more), so a page that names a font only one
+  (only GNOME's and Plasma's bring any), so a page that names a font only one
   VM has (GitHub's stack names Noto Sans, which only Plasma's has) or
   needs a character its own fonts lack draws another font there. A page or
   app that asks for `system-ui` (VSCodium's workbench does) gets each

@@ -720,7 +720,7 @@ let
     layer = "top";
     position = "top";
     modules-left = [ "hyprland/workspaces" ];
-    modules-right = [ "clock" ];
+    modules-right = [ "tray" "clock" ];
     clock = { interval = 60; format = "{:%Y-%m-%d %H:%M}"; tooltip = false; };
   });
 
@@ -927,7 +927,7 @@ let
         # other desktop here has a bar or panel with a clock, and (with
         # sway's, from the run) a notification server: the example config's
         # autostart suggests both, so the run starts waybar with its
-        # workspaces and a clock to the minute, as swaybar shows (waybar's
+        # workspaces, a tray and a clock to the minute, as swaybar shows (waybar's
         # own example config also polls CPU, memory and more every few
         # seconds), in waybar's own style, and mako.
         (ttyLogin ''
