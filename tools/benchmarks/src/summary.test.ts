@@ -723,6 +723,7 @@ describe("Electron host warnings", () => {
             gpuSamples: 1800,
             hostBusySeconds: 240,
             nfsdBytes: 0,
+            nfsdCalls: 0,
             otherServicesCpuSeconds: 0,
             othersSmPercentSum: 3600,
             othersVideoPercentSum: 18_000,
@@ -744,6 +745,7 @@ describe("Electron host warnings", () => {
             gpuSamples: 300,
             hostBusySeconds: 40,
             nfsdBytes: 0,
+            nfsdCalls: 0,
             otherServicesCpuSeconds: 0,
             othersSmPercentSum: 600,
             othersVideoPercentSum: 3000,
@@ -826,6 +828,7 @@ describe("Electron host warnings", () => {
             gpuSamples: 300,
             hostBusySeconds: 40,
             nfsdBytes: 0,
+            nfsdCalls: 0,
             otherServicesCpuSeconds: 0,
             othersSmPercentSum: 600,
             othersVideoPercentSum: 3000,
@@ -1252,6 +1255,7 @@ describe("Electron host warnings", () => {
       ownUnit: string,
       cpuPolicies = ["amd-pstate-epp/powersave"],
       nfsdBytes = 0,
+      nfsdCalls = 0,
     ) => ({
       alwaysOnCpuSeconds: 5,
       camerasRunning: false,
@@ -1262,6 +1266,7 @@ describe("Electron host warnings", () => {
       gpuSamples: 300,
       hostBusySeconds: 40,
       nfsdBytes,
+      nfsdCalls,
       otherServicesCpuSeconds: 0,
       othersSmPercentSum: 600,
       othersVideoPercentSum: 3000,
@@ -1324,6 +1329,19 @@ describe("Electron host warnings", () => {
       "run 2, the window: crux's NFS server served 64.0 MiB",
     );
     expect(served).not.toContain("run 1, the window: crux's NFS");
+    expect(
+      unpublishable(
+        night([
+          window(
+            1,
+            "github-runner-domicile-pr.service",
+            ["amd-pstate-epp/powersave"],
+            0,
+            5000,
+          ),
+        ]),
+      ).join("\n"),
+    ).toContain("run 1, the window: crux's NFS server answered 5000 calls");
     expect(
       unpublishable(alike, undefined, undefined, [], "cancelled").join("\n"),
     ).toContain('measured the night ended "cancelled"');

@@ -683,18 +683,21 @@ still differs, and which way it leans:
   publishable: the summary is given how the measuring job ended
   (`jobResult`) and refuses anything but success, even a night canceled
   or timed out after its last result was uploaded. So what a claim may cite is fixed. A claim is one cell's
-  difference: a measure, a workload and a desktop against Domicile. It
-  starts at the first crux night from main it cites and holds only while
-  every crux night from main since then shows it (≠, the same way); the
-  claim reports every one of those nights, whatever they showed and
-  however they ended (the releases and the `crux-night-<n>.txt` entries
-  list them all). A night that isn't publishable, for any reason (another
-  job on crux, a session's burst, a cancel), counts as one where it didn't
-  hold. Once a night doesn't show it, the claim is withdrawn; it may be
-  made again only as a new claim, from a later night on. Citing a night
-  for one claim moves no other claim's start. So neither waiting for a
-  night that happens to show a difference, nor spoiling a night that
-  doesn't, gains anything. Results are kept as artifacts for 90 days.
+  difference: a measure, a workload and a desktop against Domicile. Its
+  start isn't the claimant's to pick: every claim starts at the first
+  crux night from main after the benchmark itself last changed (a commit
+  to `tools/benchmarks/` or `.github/workflows/benchmarks.yml`, which
+  restarts every claim at once, visibly in the history). It holds only
+  while every crux night from main since that start shows it (≠, the
+  same way); the claim reports every one of those nights, whatever they
+  showed and however they ended (the releases and the
+  `crux-night-<n>.txt` entries list them all). A night that isn't
+  publishable, for any reason (another job on crux, a session's burst, a
+  cancel), counts as one where it didn't hold. Once a night doesn't show
+  it, the claim is withdrawn until the benchmark next changes. So
+  neither waiting for a night that happens to show a difference, nor
+  spoiling a night that doesn't, gains anything: the nights a claim
+  stands on are all the nights since a start fixed for every cell alike. Results are kept as artifacts for 90 days.
   Each night's artifacts (every run's JSON, screenshots, text screen
   dumps, traces and page dumps, and `summary.json`) go on a GitHub
   pre-release named `benchmarks-<run number>-1`, one per night (crux
@@ -824,8 +827,10 @@ still differs, and which way it leans:
   temporary directory on crux's disk), so a desktop with a bigger closure
   (GNOME's, Plasma's) reads and writes more on the host as it starts:
   packing the image runs in the runner's own unit, before the boot, and
-  the disk work it causes lands in ZFS's kernel threads, in the rest of
-  crux's CPU, tabled; neither is in the desktop's own measures. Just before each desktop's boots in a round, the night reads
+  the disk work it causes lands in ZFS's kernel threads. Both come
+  minutes before the window, so neither is in the desktop's own measures
+  or in the tabled rest of crux (a window figure); they show only in the
+  whole run's record (`otherLoad.run`). Just before each desktop's boots in a round, the night reads
   its closure through, so they read it from crux's cache as far as it
   keeps it, whichever desktop ran before. crux's ZFS cache is capped (8
   GiB, favoring metadata, cprussin/dotfiles `hardware.nix`), smaller than
@@ -1006,7 +1011,8 @@ boot to its result, against the night's first epoch, and fails on another.
 The summary never publishes a night with `night-stopped.txt` (even one
 that stopped only after its last run), or whose runs' readings carry more
 than one epoch (`gpuEpoch`), or a GPU run lacking any of the records
-these checks read (each stretch's `gpuEpoch`, `ownUnit` and `nfsdBytes`,
+these checks read (each stretch's `gpuEpoch`, `ownUnit`, `nfsdBytes` and
+`nfsdCalls`,
 and the whole run's stretch with its settings); like every night, it is
 still released.
 
@@ -1084,7 +1090,9 @@ each VM's own disk, so they follow the desktop's own I/O, and a gate
 against the night would hold one desktop's own work against it. crux's
 NFS server, which also works in kernel threads but serves only other
 machines, is gated: a stretch in which it served over 8 MiB (read and
-written, `/proc/net/rpc/nfsd`'s `io`, as `nfsdBytes`) isn't published. The
+written, `/proc/net/rpc/nfsd`'s `io`, as `nfsdBytes`) or answered over
+1,000 calls (its `rpc`, as `nfsdCalls`: metadata work moves few bytes)
+isn't published. The
 summary tables, under The rest of crux, each desktop's median and
 lowest-to-highest CPU outside its runner over the window (kernel threads,
 including those that write the VM's disk, the GPU sampler, those

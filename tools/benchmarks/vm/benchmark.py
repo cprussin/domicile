@@ -787,20 +787,22 @@ def speed_settings():
     )
 
 
-def nfsd_bytes():
-    """What crux's NFS server has served since it started, in bytes read
-    and written (its `io` line); 0 on a host serving none."""
+def nfsd_served():
+    """What crux's NFS server has served since it started: bytes read and
+    written (its `io` line) and calls answered (its `rpc` line), so
+    metadata work that moves few bytes counts too; 0, 0 on a host serving
+    none."""
     try:
         with open("/proc/net/rpc/nfsd") as file:
-            for line in file:
-                if line.startswith("io "):
-                    return sum(int(field) for field in line.split()[1:3])
+            lines = {line.split()[0]: line.split()[1:] for line in file if line.strip()}
     except FileNotFoundError:
         # No NFS server, which crux has: a GPU run there must see it.
         if os.path.exists("/proc/fs/nfsd"):
             raise
-        return 0
-    raise RuntimeError("no io line in /proc/net/rpc/nfsd")
+        return 0, 0
+    if "io" not in lines or "rpc" not in lines:
+        raise RuntimeError("no io or rpc line in /proc/net/rpc/nfsd")
+    return sum(int(field) for field in lines["io"][:2]), int(lines["rpc"][0])
 
 
 def host_load(settings=False):
@@ -875,8 +877,8 @@ def host_load(settings=False):
     return {
         "zfsBusy": zfs_busy,
         # crux's NFS server works in kernel threads, in no service: what it
-        # has served so far, in bytes read and written.
-        "nfsdBytes": nfsd_bytes(),
+        # has served so far, in bytes read and written and calls answered.
+        **dict(zip(("nfsdBytes", "nfsdCalls"), nfsd_served())),
         # crux stops its cameras for a night (dotfiles: benchmark-quiet.nix);
         # one running means a deploy or a hand started them again.
         "camerasRunning": os.path.isdir("/sys/fs/cgroup/system.slice/frigate.service"),
@@ -976,9 +978,12 @@ def host_load_since(start, end=None):
     return {
         # Any pool scrubbed, resilvered or trimmed at either end.
         "zfsBusy": sorted(set(start["zfsBusy"]) | set(end["zfsBusy"])),
-        # What crux's NFS server served in the stretch (all it has served
-        # since, if it restarted in between).
-        "nfsdBytes": end["nfsdBytes"] - start["nfsdBytes"] if end["nfsdBytes"] >= start["nfsdBytes"] else end["nfsdBytes"],
+        # What crux's NFS server served in the stretch, in bytes and calls
+        # (all since, if it restarted in between).
+        **{
+            key: end[key] - start[key] if end[key] >= start[key] else end[key]
+            for key in ("nfsdBytes", "nfsdCalls")
+        },
         "camerasRunning": start["camerasRunning"] or end["camerasRunning"],
         "seconds": end["seconds"] - start["seconds"],
         "gpuSamples": end["samples"] - start["samples"],

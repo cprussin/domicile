@@ -47,8 +47,10 @@ const loadSchema = z.object({
   gpuEpoch: z.number().optional(),
   gpuSamples: z.number(),
   hostBusySeconds: z.number(),
-  /** What crux's NFS server (kernel threads, in no service) served. */
+  /** What crux's NFS server (kernel threads, in no service) served: bytes
+   * read and written, and calls answered. */
   nfsdBytes: z.number().optional(),
+  nfsdCalls: z.number().optional(),
   /** Every other service but the always-on ones and the named units,
    * together, however little each used. */
   otherServicesCpuSeconds: z.number(),
@@ -982,7 +984,8 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
                   (load) =>
                     load.gpuEpoch === undefined ||
                     load.ownUnit === undefined ||
-                    load.nfsdBytes === undefined,
+                    load.nfsdBytes === undefined ||
+                    load.nfsdCalls === undefined,
                 ) ||
                 run.raw?.gpuBusy === undefined ||
                 run.ref === undefined)) ||
@@ -1946,6 +1949,10 @@ const USER_CPU_SECONDS = 1;
  * no service, outside every other gate, and a machine in the house reading
  * from it would load crux's CPU and disks for one desktop's run alone. */
 const NFSD_BYTES = 8 * 2 ** 20;
+/** And the calls it may answer: metadata work (lookups, directory
+ * listings) loads it with few bytes. A mounted, idle client renews its
+ * lease about once a minute. */
+const NFSD_CALLS = 1000;
 /** How far past their night's median the rest of the card's busy shares
  * may go over a stretch, in percentage points, on top of one sample at
  * 100%: a burst there (a photo library's thumbnails, say) would land on
@@ -2017,6 +2024,11 @@ const otherLoad = (run: Run, night: Baseline): string[] =>
         ...(load.camerasRunning
           ? [
               `run ${String(run.run)}, ${stretch}: crux's cameras were running (a night stops them)`,
+            ]
+          : []),
+        ...((load.nfsdCalls ?? 0) > NFSD_CALLS
+          ? [
+              `run ${String(run.run)}, ${stretch}: crux's NFS server answered ${String(load.nfsdCalls)} calls`,
             ]
           : []),
         ...((load.nfsdBytes ?? 0) > NFSD_BYTES
