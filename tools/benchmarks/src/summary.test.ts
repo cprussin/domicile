@@ -980,6 +980,12 @@ describe("Electron host warnings", () => {
     expect(reasons([on(undefined), on("7.3.7", "domicile")])).toContain(
       "unrecorded",
     );
+    expect(reasons([on(undefined), on(undefined, "domicile")])).toContain(
+      "The guests ran a kernel (unrecorded)",
+    );
+    expect(reasons([on("garbage"), on("garbage", "domicile")])).toContain(
+      "The guests ran a kernel (garbage)",
+    );
   });
 
   test("calls another desktop's animation callbacks faster than the refresh unpublishable", () => {

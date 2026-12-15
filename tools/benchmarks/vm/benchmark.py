@@ -627,10 +627,12 @@ def sign_in_slack():
         raise RuntimeError(f"Slack's client loaded more than {SIGNED_IN_SECONDS} s before it was read")
     left: list[list[str]] = [[]]
 
-    def cleaned_up(_):
-        # DevTools may take until the deadline to answer: a slow answer
-        # isn't a failure while there's time left.
-        left[0] = hand_off_left(before, max(1.0, deadline - float(machine.succeed("date +%s.%N"))))
+    def cleaned_up(last):
+        # DevTools may take until the deadline to answer: a slow or failed
+        # answer isn't a failure while there's time left, only on the last
+        # try.
+        within = max(0.2, deadline - float(machine.succeed("date +%s.%N")))
+        left[0] = hand_off_left(before, within, strict=last)
         return not left[0]
 
     try:
@@ -651,9 +653,10 @@ def sign_in_slack():
     # its start past the deadline by about the same on every desktop.
     if read_now(client, "performance.timeOrigin") != origin:
         raise RuntimeError(f"Slack's client navigated within {SIGNED_IN_SECONDS} s of its load")
-    again = hand_off_left(before, 10)
+    again = hand_off_left(before, 10, strict=True)
     if again:
         raise RuntimeError(masked(f"What the hand-off left came back by the deadline: {again}"))
+    record["rechecked"] = float(machine.succeed("date +%s.%N"))
     # Every other process in a control group made since the hand-off began,
     # which the checks above leave alone (a service the bus started for it,
     # say): recorded, so what one desktop kept running shows.
@@ -690,7 +693,7 @@ def slack_mains(processes):
     return sorted(pid for pid in matching if processes[pid][2] not in matching)
 
 
-def hand_off_left(before, answer_within):
+def hand_off_left(before, answer_within, strict):
     """What is wrong after the hand-off, as words with masked arguments
     (the hand-off's hold the link): another Slack main process; a process in a
     control group made since `before` (the cgroups alice's processes were
@@ -715,13 +718,18 @@ def hand_off_left(before, answer_within):
         # Masked by `alice_processes`.
         wrong.append(f"the hand-off's processes are still running: {strays}")
     # Without `cdp_targets`' empty fallback: a DevTools that doesn't answer
-    # fails the run rather than reading as no screen left.
+    # is something wrong (`strict`: fails the run), never no screen left.
     port = DESKTOP["slackDevtoolsPort"]
     # Masked: a failing command's output is logged, and a cut-off answer
     # holds pages' addresses.
-    targets = json.loads(
-        machine.succeed(f"curl -sf --max-time {answer_within:.1f} http://127.0.0.1:{port}/json/list | {MASK}")
-    )
+    listing = f"curl -sf --max-time {answer_within:.1f} http://127.0.0.1:{port}/json/list | {MASK}"
+    if strict:
+        answer = machine.succeed(listing)
+    else:
+        status, answer = machine.execute(listing)
+        if status != 0:
+            return wrong + [f"DevTools didn't answer (exit {status})"]
+    targets = json.loads(answer)
     screens = [
         target for target in targets
         if not target.get("type", "").endswith("worker") and first_screen(target.get("url", ""))

@@ -235,7 +235,8 @@ any desktop or workload is missing, among the other reasons it lists
 (`summary.json`'s `publishable` and `reasons`). A group with
 fewer runs than the others says so in each cell. Each run's JSON also
 records the VM's CPU model, when it finished, each app's page size
-(`viewports`) and the outputs' modes and refresh rates (`outputs`). Power
+(`viewports`), the outputs' modes and refresh rates (`outputs`) and the
+guest's kernel (`kernelRelease`). Power
 needs real hardware, not a VM.
 
 ## What differs, and why
