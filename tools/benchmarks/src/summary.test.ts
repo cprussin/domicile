@@ -1228,7 +1228,7 @@ describe("Electron host warnings", () => {
         ]),
       ]),
     ).join("\n");
-    expect(policies).toContain("CPU frequency policy changed");
+    expect(policies).toContain("CPU frequency settings changed");
   });
 
   test("calls desktops set up differently unpublishable", () => {

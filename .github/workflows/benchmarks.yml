@@ -111,14 +111,6 @@ jobs:
           retention-days: 90
           path: results
 
-  # Every desktop in one job, on one sandboxed crux runner, while the `hold`
-  # jobs keep each of crux's other four busy (cprussin/dotfiles:
-  # config/machines/crux/domicile-ci.nix): CI on any of them would share
-  # crux's CPU and GPU and land in the measurements. One job, as a runner
-  # freed between jobs could be taken by CI before the next desktop. Each
-  # run still records every other runner's and the Nix daemon's CPU and GPU
-  # over its window and timed steps, and the summary refuses a night where
-  # any of them worked.
   # A signed record that a crux night began, in Sigstore's public log before
   # any number exists: a night that is later canceled, or whose run is
   # deleted, still leaves it, so a night can't quietly go missing.
@@ -166,6 +158,14 @@ jobs:
             run-*.txt
             crux-night-*.txt
 
+  # Every desktop in one job, on one sandboxed crux runner, while the `hold`
+  # jobs keep each of crux's other four busy (cprussin/dotfiles:
+  # config/machines/crux/domicile-ci.nix): CI on any of them would share
+  # crux's CPU and GPU and land in the measurements. One job, as a runner
+  # freed between jobs could be taken by CI before the next desktop. Each
+  # run still records every other runner's and the Nix daemon's CPU and GPU
+  # over its window and timed steps, and the summary refuses a night where
+  # any of them worked.
   crux:
     needs: [announce]
     if: inputs.host == 'crux'
@@ -462,12 +462,18 @@ jobs:
             if [ -n "$now" ] && [ "$now" = "$epoch" ]; then
               return 0
             fi
-            local why="crux's GPU night view was ${now:+of another epoch ($now)}${now:-gone} $1"
+            local why="crux's GPU night view was gone $1"
+            [ -z "$now" ] || why="crux's GPU night view was of another epoch ($now, not $epoch) $1"
             why+="; Frigate's cgroup $( [ -e /sys/fs/cgroup/system.slice/frigate.service ] && echo present || echo absent)"
             why+=", the cameras-off flag $( [ -e /run/benchmark-night/cameras-off ] && echo present || echo absent)"
             local beat
             beat=$(find /build/locks -mindepth 2 -maxdepth 2 -name benchmark-night -type f -user "$(stat -c %u /build/locks)" -printf '%T@\n' 2>/dev/null | head -n 1)
-            why+=", the beat ${beat:+$(( $(date +%s) - ${beat%.*} ))s old}${beat:-absent}: the night stopped there"
+            if [ -n "$beat" ]; then
+              why+=", the beat $(( $(date +%s) - ${beat%.*} ))s old"
+            else
+              why+=", the beat absent"
+            fi
+            why+=": the night stopped there"
             failed+=("(the host: $why)")
             echo "$why" >results/night-stopped.txt
             return 1

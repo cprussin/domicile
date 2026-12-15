@@ -656,9 +656,15 @@ GPU_USAGE = "/run/gpu-usage-night/units.json"
 GPU_EPOCH = os.environ.get("BENCH_GPU_EPOCH")
 
 
-def read_text(path):
-    with open(path) as file:
-        return file.read().strip()
+def read_text(path, missing=None):
+    """A sysfs file's text; `missing` if it isn't there (when given)."""
+    try:
+        with open(path) as file:
+            return file.read().strip()
+    except FileNotFoundError:
+        if missing is None:
+            raise
+        return missing
 
 
 def own_unit():
@@ -688,7 +694,13 @@ def gpu_usage():
         raise RuntimeError(
             f"{GPU_USAGE} started over during the night (epoch {usage['epoch']}, not {GPU_EPOCH}): gpu-usage restarted, or its view closed as the cameras ran"
         )
-    return usage, usage["units"].get(own_unit())
+    own = own_unit()
+    # A night measures on a sandboxed runner only (cprussin/dotfiles:
+    # domicile-ci.nix): one on crux's owner's runners would run this
+    # unsigned code as its owner.
+    if not re.fullmatch(r"github-runner-domicile-pr(-two)?\.service", own):
+        raise RuntimeError(f"this runs on {own}, not one of crux's sandboxed runners")
+    return usage, usage["units"].get(own)
 
 
 CGROUPS = "/sys/fs/cgroup/system.slice"
@@ -730,13 +742,35 @@ def host_load():
             if re.search(pattern, status)
         }
     )
-    # crux's CPU frequency policy (its scaling driver and governor, for
-    # every CPU): it decides how fast a core runs for a given load, so the
-    # night's runs must share one.
+    # crux's CPU frequency settings: each policy's scaling driver,
+    # governor, energy/performance preference and frequency limits, and
+    # the driver's global turbo and performance limits. They decide how
+    # fast a core runs for a given load, so the night's runs must share
+    # them. Not the speed each core ran at, which follows its load.
     policies = sorted(
         {
-            f"{read_text(f'{policy}/scaling_driver')}/{read_text(f'{policy}/scaling_governor')}"
+            "/".join(
+                read_text(f"{policy}/{name}", "-")
+                for name in (
+                    "scaling_driver",
+                    "scaling_governor",
+                    "energy_performance_preference",
+                    "scaling_min_freq",
+                    "scaling_max_freq",
+                )
+            )
             for policy in glob.glob("/sys/devices/system/cpu/cpufreq/policy*")
+        }
+        | {
+            f"{name}={read_text(f'/sys/devices/system/cpu/{name}')}"
+            for name in (
+                "intel_pstate/status",
+                "intel_pstate/no_turbo",
+                "intel_pstate/min_perf_pct",
+                "intel_pstate/max_perf_pct",
+                "cpufreq/boost",
+            )
+            if os.path.exists(f"/sys/devices/system/cpu/{name}")
         }
     )
     # Every counter below in one tight pass, nothing slow between them: a
@@ -2029,10 +2063,11 @@ try:
         }
         # A disk that filled on the host reaches the guest as write errors
         # rather than pausing it: a run whose guest saw one isn't a run. Read
-        # from the guest's journal, which a desktop's busy kernel log can't
-        # roll an early error out of as it can the kernel's ring buffer.
+        # from the kernel's ring buffer and the guest's journal both: a busy
+        # kernel log can roll an early error out of the first, and the
+        # second may fail to keep lines written as its disk fails.
         disk_errors = machine.succeed(
-            "journalctl -k -b --no-pager -o cat | grep -iE 'I/O error, dev vd|Buffer I/O error on dev vd|EXT4-fs error|BTRFS error|erofs.*error' | head -5 || true"
+            "{ dmesg; journalctl -k -b --no-pager -o cat; } 2>/dev/null | grep -iE 'I/O error, dev vd|Buffer I/O error on dev vd|EXT4-fs error|BTRFS error|erofs.*error' | head -5 || true"
         ).strip()
         if disk_errors:
             raise RuntimeError(f"the guest's disk failed writes during the run: {disk_errors}")

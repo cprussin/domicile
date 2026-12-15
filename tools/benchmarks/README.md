@@ -789,7 +789,14 @@ still differs, and which way it leans:
   balanced). The square is built from the desktops in one fixed order
   (console, domicile, sway, hyprland, gnome, plasma), whatever order the
   dispatch listed them in, so which pairs go one short isn't anyone's
-  choice.
+  choice. Nor is which place each desktop misses, so over 5 rounds their
+  average places within a round differ, the same way every night: sway
+  2.0, Domicile 2.2, Hyprland 2.4, console 2.6, GNOME 2.8 and Plasma 3.0
+  (counting from 0), so Plasma's runs come about one run later in the
+  night than sway's on average, and Domicile's 0.8 earlier than Plasma's.
+  Anything that drifts one way through a night (each run's new Slack
+  session loading more history, `/build`'s room as results pile up)
+  leans that way too; nothing measures how much.
   A failed boot never leaves an earlier result behind. The sites are live, so
   network conditions still vary between runs. On
   GitHub each desktop runs on its own runner: the summary tables each
@@ -862,13 +869,18 @@ shader disk cache is off for the VM (`__GL_SHADER_DISK_CACHE=0`), so no
 run starts with shaders an earlier run or night compiled. crux's cores
 and the NVIDIA card pick their own clock speeds and power states as their
 load asks, as on any machine, and those aren't pinned or recorded over a
-window. That isn't noise the run order spreads: a lighter desktop can
-leave the card or a core at a lower clock, where the same work reads as a
-larger busy share, so CPU and GPU busy are time busy at the clocks each
-desktop's own load chose, and gaps between desktops read smaller than
-the same work at fixed clocks would. crux's CPU frequency policy (each
-core's scaling driver and governor) is recorded at each stretch's ends,
-and the summary refuses a night whose runs saw different ones.
+window. That isn't noise the run order spreads: each desktop's own load
+moves them. A lighter load can leave the card or a core at a lower clock,
+where the same work reads as a larger busy share; a heavier one keeps
+more of crux's cores busy, which can lower the clock each of them reaches.
+Which way that leans for any one desktop isn't measured. It can move
+every measure that reads time: CPU and GPU busy, launch times, key lag
+and frame pacing (a clock ramping up from idle). So these are what each
+desktop costs on crux as its own load drives the clocks, not at fixed
+clocks. What sets those speeds is recorded at each stretch's ends (each
+CPU policy's scaling driver, governor, energy/performance preference and
+frequency limits, and the driver's turbo and performance limits), and the
+summary refuses a night whose runs saw it change.
 
 The card's share comes from `/run/gpu-usage-night/units.json`, which a service on
 crux writes (cprussin/dotfiles: `config/machines/crux/gpu-usage.nix`) only
@@ -990,12 +1002,13 @@ boot holds its closure's store image (uncompressed) and a disk of up to
 overlap, so it needs twice (the largest closure plus 8G), plus 4G for
 the results. The room before the night and after each run goes in the
 results (`room.txt`), and a run whose guest's kernel logged a disk error
-fails.
-Through the night nothing else on crux builds or writes much there: every
-other runner is held, and its timed jobs wait.
+fails. Through the night every other runner is held and crux's timed jobs
+wait, so none of them builds there; what crux's own services write to the
+pool meanwhile isn't measured or checked, beyond what `room.txt` shows.
 
 Each run's `otherLoad.ownUnit` names the runner unit that measured it, a
-sandboxed one (`github-runner-domicile-pr*`); runs that lack it are from
+sandboxed one (`github-runner-domicile-pr*`; a GPU run on any other
+fails); runs that lack it are from
 before nights moved there, and ran on crux's owner's runners. The summary
 lists each row's (`ownUnits`), and refuses a night measured by more than
 one.

@@ -39,7 +39,9 @@ const loadSchema = z.object({
   changed: z.array(z.string()),
   /** Services that came and went in the stretch, together. */
   comeAndGoneCpuSeconds: z.number(),
-  /** crux's CPU frequency policies (scaling driver/governor) at its ends. */
+  /** crux's CPU frequency settings (each policy's driver, governor,
+   * preference and limits; the driver's turbo and performance limits) at
+   * its ends. */
   cpuPolicies: z.array(z.string()).optional(),
   /** The GPU readings' epoch at the stretch's end (on crux, the night
    * view's): a night's runs all share one. */
@@ -1949,15 +1951,16 @@ const otherFixed = (stretch: string): number =>
 const userFixed = (stretch: string): number =>
   USER_CPU_SECONDS * (stretch === "the window" ? 1 : STEP_FIXED);
 
-/** Each time in a run that crux did other work: a runner on the GPU; a
- * runner, the Nix daemon, any other service but crux's always-on ones
- * (benchmark.py's ALWAYS_ON), or those that came and went, over OTHER_CPU
- * of a core; sessions over USER_CPU; a pool's scrub, resilver or trim. */
 /** A run's window and timed steps' readings of the rest of crux. */
 const stretches = (run: Run): z.infer<typeof loadSchema>[] =>
   run.otherLoad
     ? [run.otherLoad.window, ...Object.values(run.otherLoad.steps)]
     : [];
+
+/** Each time in a run that crux did other work: a runner on the GPU; a
+ * runner, the Nix daemon, any other service but crux's always-on ones
+ * (benchmark.py's ALWAYS_ON), or those that came and went, over OTHER_CPU
+ * of a core; sessions over USER_CPU; a pool's scrub, resilver or trim. */
 
 const otherLoad = (run: Run, night: Baseline): string[] =>
   run.otherLoad
@@ -2398,7 +2401,7 @@ const unpublishable = (
       : []),
     ...(cpuPolicies.size > 1
       ? [
-          `crux's CPU frequency policy changed during the night (${[...cpuPolicies].map((policies) => policies || "none").join("; ")}): its cores ran the runs' loads at different speeds.`,
+          `crux's CPU frequency settings changed during the night (${[...cpuPolicies].map((policies) => policies || "none").join("; ")}): its cores may have run the same load at different speeds in different runs.`,
         ]
       : []),
     ...(ownUnits.size > 1
