@@ -898,7 +898,8 @@ Which way that leans for any one desktop isn't measured. It can move
 every measure that reads time: CPU and GPU busy, launch times, key lag
 and frame pacing (a clock ramping up from idle). So these are what each
 desktop costs on crux as its own load drives the clocks, not at fixed
-clocks. These settings, and crux's software, are recorded at each run's
+clocks. The settings that bound those speeds (not the speeds
+themselves), and crux's software, are recorded at each run's
 start (before its boot) and end (`otherLoad.run.cpuPolicies`), each by
 name (each CPU policy's and each CPU's own), and the summary refuses a
 night whose runs saw any of them change, and a GPU run that didn't record
@@ -910,7 +911,10 @@ bias; the card's driver version, power limits, application clocks,
 persistence and compute modes (`nvidia-smi`, run only there, outside the
 timed stretches); and the deployed system (`/run/current-system`), so a
 deploy to crux between two runs refuses the night. Nothing else that
-sets a speed is recorded.
+sets a speed is recorded: whether huge pages back each VM's memory, for
+one, depends on how broken up crux's free memory is as it boots, so it
+can differ between runs (a small effect with crux's 62G and 8G cache
+cap).
 
 The card's share comes from `/run/gpu-usage-night/units.json`, which a service on
 crux writes (cprussin/dotfiles: `config/machines/crux/gpu-usage.nix`) only
@@ -937,7 +941,7 @@ pauses crux's timers and stops its cameras. The trusted holds check
 nothing out and run no Nix: only the workflow's own steps, with the
 runner's curl and jq. The holds end within a minute or
 two of the night's last step, which says it has ended, or about 5 minutes
-after its last word if that step never ran, however the night ends. A hold lasts at most 1430 minutes (no job on crux may run a day, or its build pool's clean-up takes its files for a dead job's). `hold crux` starts only once the night's job has, so it outlasts the night's 1380 (its end ends the night's quiet). Another hold that started long before the night could end before it: whatever then ran on its runner during a run shows in that run's record of other work below (between two runs, nowhere). The Nix daemon builds for every runner, outside their services. So
+after its last word if that step never ran, however the night ends. A hold lasts at most 1430 minutes (no job on crux may run a day, or its build pool's clean-up takes its files for a dead job's). `hold crux` starts only once the night's job has, so it outlasts the night's 1380 (its end ends the night's quiet). Another hold that started long before the night could end before it: whatever then ran on its runner during a run shows in that run's record of other work below, and before each run the night's job asks GitHub whether all four holds still run: if one has ended (or GitHub can't say, after three tries), the night stops there and isn't published. The Nix daemon builds for every runner, outside their services. So
 each run also records, over its window, each timed step and the whole run
 from before its boot to its result (`otherLoad`, the last as `run`), so
 work that fell only in a boot or a settle counts too:
@@ -960,7 +964,10 @@ stretch, another runner used the GPU or more than 2% of a core plus half
 a second of CPU; nor where the Nix daemon, every service but the
 always-on ones (crux's timers' jobs among them: its backups every 15
 minutes, ZFS snapshots, Nix's weekly garbage collection, the sandbox's
-clean-ups, the Chromium tree's daily sync, and anything added later),
+clean-ups, the Chromium tree's daily sync, and anything added later,
+though `ALWAYS_ON` matches a name's start, so a later job named like an
+always-on service, such as a `postgresqlBackup-*` or a `podman-prune`,
+would count as one: none runs on crux today),
 however little each used, and the services that came and went in
 between, all added together, did; nor where sessions on crux
 used more than 10% of a core plus a second; nor where a session used the
@@ -1030,8 +1037,9 @@ anyway after 23.5 hours (so a job keeping the heartbeat fresh can't hold
 crux's backups off): a daily job skipped in one night and due again in a
 night a day later runs in that one: during a run (boot to result) it
 shows in that run's record of other work and the night isn't published;
-in the minutes between two runs it shows nowhere. Nights are run two
-days apart or more.
+in the minutes between two runs it shows nowhere. So dispatch each
+night at least 26 hours after the last one ended (two days apart is the
+habit): nothing enforces it.
 
 The night's runner has a quota on crux's `/build` (for the sandboxed
 runners' user, both runners' files counting, cprussin/dotfiles:
@@ -1044,10 +1052,17 @@ with enough left of the smaller of the user's and the dataset's room: a
 boot holds its closure's store image (uncompressed) and a disk of up to
 8G, and ZFS frees the last boot's in the background so two can briefly
 overlap, so it needs twice (the largest closure plus 8G), plus 4G for
-the results. The room before the night and after each run goes in the
-results (`room.txt`), and a run whose guest's kernel logged a disk error
-fails. Through the night every other runner is held (but for a hold that
-ends early, above) and crux's timed jobs wait; what crux's own services
+the results. That is room in bytes, not how full the pool is: ZFS writes
+slow as a pool nears full, and a night's results add to it, which no
+gate bounds. ZFS's background frees of the last boot's image and disk
+also land in the next run's boot and launches, and how much depends on
+which desktop ran before (GNOME's and Plasma's images are larger): the
+Williams order gives each desktop each predecessor but one within a
+round, not across a round's start, so this is spread, not removed. The
+room before the night and after each run goes in the results
+(`room.txt`), and a run whose guest's kernel logged a disk error
+fails. Through the night every other runner is held (a hold that ends
+early stops the night, above) and crux's timed jobs wait; what crux's own services
 write to the pool meanwhile isn't measured or checked, beyond what
 `room.txt` shows.
 
@@ -1086,8 +1101,13 @@ dispatch a night when the pull request queue is quiet. Either way it falls withi
 of the last night, so a daily timer skipped then may run in it (above). Dispatch a night once the last has ended. The rest
 keep running through a night. Their steady load isn't gated: it is there for every
 desktop alike, by design, and the Williams order spreads its ups and
-downs over the desktops; the ranges hold what remains. Their bursts past
-the night's median are gated, as above. crux's own kernel work outside
+downs over the desktops; the ranges hold what remains. Their CPU bursts
+past the night's median are gated, as above; the disk reads they cause
+(served by ZFS's kernel threads, below), the cache those reads evict
+(the closure the night warmed) and the bandwidth they share with the
+VM's page loads are not, so a low-CPU burst (a video streamed from the
+library, a phone's photo backup over WireGuard) can fall in one
+desktop's boot or launches and not another's, unseen. crux's own kernel work outside
 any service isn't: it is only tabled, because ZFS's threads also write
 each VM's own disk, so they follow the desktop's own I/O, and a gate
 against the night would hold one desktop's own work against it. crux's
