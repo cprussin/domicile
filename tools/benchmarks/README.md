@@ -154,8 +154,8 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   in the browser's launch, Chromium has all three pages almost at once,
   so each look attaches to up to three loading pages, where on Domicile
   it attaches to none until the last one opens, which leans a little
-  against the other desktops): Slack to its signed-in client page's
-  load event, the browser to Hacker News's first paint and to every page's
+  against the other desktops): Slack, started with no link, to its
+  first-run screen's load event, the browser to Hacker News's first paint and to every page's
   load event, the editor to VSCodium's own `code/didStartWorkbench` mark (its
   workbench laid out and restored). Each of those times is read off its
   page, then each page's document is checked at that page's own deadline,
@@ -178,8 +178,8 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   unless a page is read again: then its step runs to that read, the wait
   inside it. Hacker News's first-paint read, after the check, is outside
   the browser's step. The wait delays the next app's start, by the same
-  rule on every desktop, except after a retried Slack launch (untimed, so
-  unchecked), which the summary already flags.
+  rule on every desktop. Slack's sign-in comes after its step, untimed (see
+  "Slack's sign-in").
 - **Smoothness and input lag** (chat-and-web, before the window): on the
   browser page that shows with the keyboard, a box animates for 10 seconds;
   the rate of its animation frame callbacks and its late ones (1.5 or more
@@ -188,7 +188,9 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   `requestAnimationFrame` times. QEMU's virtio card has no real vblank, so
   these measure each compositor's own frame pacing, not a display's; a
   rate past the output's refresh rate (by over 2%) would read as smoother
-  while showing no more frames, so a night with one isn't published. Then QEMU presses the letters a to t, one each (a letter: Shift
+  while showing no more frames. On Domicile that would flatter it, so a
+  night with one isn't published; on another desktop it can only narrow a
+  lead of Domicile's, so its runs are listed under the table instead. Then QEMU presses the letters a to t, one each (a letter: Shift
   pressed five times turns on sticky keys on some desktops), and each
   is timed from the kernel's stamp, read with `evtest` on QEMU's virtio
   keyboard, to its own answer, to the end of the
@@ -227,7 +229,7 @@ and the desktops asked for, it calls the results not ones to publish when
 any desktop or workload is missing, among the other reasons it lists
 (`summary.json`'s `publishable` and `reasons`). A group with
 fewer runs than the others says so in each cell, and every retry a run made
-(Slack's sign-in link given a second time) is listed. Each run's JSON also
+is listed. Each run's JSON also
 records the VM's CPU model, when it finished, each app's page size
 (`viewports`) and the outputs' modes and refresh rates (`outputs`). Power
 needs real hardware, not a VM.
@@ -306,8 +308,8 @@ still differs, and which way it leans:
   a DevTools port to Chromium, Slack and VSCodium, `--no-first-run` and
   `--no-default-browser-check` to Chromium, `--disable-workspace-trust`
   to VSCodium on every desktop (Domicile's too), and `-s` to Slack (as nixpkgs'
-  `slack.desktop` gives it, which is what Domicile's `domicile open` of
-  the link runs, so Slack gets it everywhere), and nixpkgs' wrappers add
+  `slack.desktop` gives it, which is what Domicile's `domicile open
+  --electron slack.desktop` runs, so Slack gets it everywhere), and nixpkgs' wrappers add
   their Wayland flags, among them the Wayland input method
   (`--enable-wayland-ime`, and text-input v3 for VSCodium), and GNOME's
   module turns IBus on; no text field has the keyboard in the window, so
@@ -811,14 +813,16 @@ still differs, and which way it leans:
   a desktop's closure, so a boot still reads some files from disk, a
   bigger closure more: that cost lands in a desktop's boot and launches,
   and isn't recorded.
-- **Retries**: when Slack opens no client page within 90 seconds of its
-  sign-in link (it can lose the link to its first-run screen), the run gives
-  it a new link, but that launch isn't timed: the summary lists the retry,
-  and the cell says how many runs its median stands on. So does any cell
-  with fewer runs than were asked for. A retried run started Slack twice,
-  so the summary calls results with any retry not ones to publish. A client
-  page that is still loading is a slow launch, timed as it is, never
-  retried.
+- **Slack's sign-in**: a sign-in link given to Slack as it starts can be
+  lost to its first-run screen, which then never opens a client page (about
+  1 launch in 10, on every desktop, in the 2026-12-14 night); given to the
+  running app, it signs in. So every desktop starts Slack with no link, times
+  it to that screen's load, then hands the running Slack the link, untimed
+  and outside the launch step: on the other desktops that is a second Slack
+  process passing it to the first, on Domicile `domicile open` of the link.
+  The sign-in itself waits on Slack's servers. A screen still loading is a
+  slow launch, timed as it is; a sign-in that never opens a client fails
+  the run.
 - **GPU tracing**: on a GPU run a tracepoint filter on virtio-gpu's command
   queue (keeping only context creation) runs on every command each
   desktop submits, so it costs a desktop that submits more a little more.

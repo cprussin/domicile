@@ -616,7 +616,10 @@ let
   };
 
   # What every desktop's apps are run with when Domicile isn't the desktop.
-  ownApps = let apps = {
+  ownApps = let
+  slackCommand = [ "slack" "-s" "--password-store=basic" "--user-data-dir=/home/alice/.local/share/bench/slack"
+                   "--remote-debugging-port=9223" ];
+  apps = {
     # Each app gets its own profile: Slack refuses to launch with
     # --remote-debugging-port on its default profile, and Chromium-based apps
     # are moving the same way, so none of them rely on the default.
@@ -641,8 +644,10 @@ let
     # `-s` as nixpkgs' slack.desktop gives it, which is what Domicile runs
     # (its `domicile open` of the link runs that entry's command), so Slack
     # gets the same flags of its own on every desktop.
-    slack = [ "slack" "-s" "--password-store=basic" "--user-data-dir=/home/alice/.local/share/bench/slack"
-              "--remote-debugging-port=9223" "@LINK@" ];
+    slack = slackCommand;
+    # The sign-in link, handed to the running Slack (see benchmark.py's
+    # start_slack): a second Slack process passes it to the first.
+    slackLink = slackCommand ++ [ "@LINK@" ];
     slackDevtoolsPort = 9223;
     editor = [ "codium" "--disable-workspace-trust" "--password-store=basic"
                "--user-data-dir=/home/alice/.local/share/bench/codium"
@@ -693,7 +698,10 @@ let
         # News, the page every desktop shows, last.
         browser = [ ([ "bench-domicile-open-pages" ] ++ lib.reverseList pages) ];
         browserDevtoolsPort = 9222;
-        slack = [ "domicile" "open" "@LINK@" ];
+        # Through the compositor, as the editor below, from its desktop
+        # entry; then the link, to the running app.
+        slack = [ "domicile" "exec" "domicile" "open" "--electron" "slack.desktop" ];
+        slackLink = [ "domicile" "open" "@LINK@" ];
         slackDevtoolsPort = 9222;
         # Through the compositor, as its launcher starts an app: with the
         # environment it gives its clients (without the engine's libraries,

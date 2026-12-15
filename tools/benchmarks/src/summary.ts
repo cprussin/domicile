@@ -346,7 +346,7 @@ const MEASURES: Readonly<
   slackLaunchSeconds: {
     byDesign: true,
     note: WARM_ENGINE,
-    title: "Slack: start to its signed-in client page loaded",
+    title: "Slack: start to its first-run screen loaded",
     unit: " s",
   },
   storeMib: {
@@ -1527,7 +1527,7 @@ const measureTables = (
           title,
           (row) => row.measures[name],
           unit,
-          note,
+          name === "frameRate" ? withFastFrames(rows, note) : note,
           expected,
           tally,
           undefined,
@@ -2254,10 +2254,15 @@ const unpublishable = (
           `Runs from a workflow run on something other than main (${[...new Set(rows.flatMap((row) => row.otherRefs))].join(", ")}): only main's nights count, and only they are released.`,
         ]
       : []),
-    ...(rows.some((row) => row.fastFrames.length > 0)
+    ...(rows.some(
+      (row) => row.desktop.startsWith(DOMICILE) && row.fastFrames.length > 0,
+    )
       ? [
-          `A page's animation callbacks ran faster than its output refreshes (${rows
-            .filter((row) => row.fastFrames.length > 0)
+          `Domicile's page's animation callbacks ran faster than its output refreshes (${rows
+            .filter(
+              (row) =>
+                row.desktop.startsWith(DOMICILE) && row.fastFrames.length > 0,
+            )
             .map(
               (row) =>
                 `${row.desktop} ${row.workload}: ${row.fastFrames.join(", ")}`,
@@ -2420,6 +2425,24 @@ const unpublishable = (
         ]
       : []),
   ];
+};
+
+/**
+ * The frame rate's note, and the other desktops' runs whose callbacks ran
+ * faster than their output refreshes. Those read smoother than what they
+ * showed, which can only narrow a lead of Domicile's, never make one: a run
+ * of Domicile's that did is a reason not to publish instead.
+ */
+const withFastFrames = (
+  rows: readonly Row[],
+  note: string | undefined,
+): string | undefined => {
+  const fast = rows.filter(
+    (row) => !row.desktop.startsWith(DOMICILE) && row.fastFrames.length > 0,
+  );
+  return fast.length === 0
+    ? note
+    : `${note === undefined ? "" : `${note} `}Callbacks ran faster than the output refreshes (${fast.map((row) => `${row.desktop} ${row.workload}: ${row.fastFrames.join(", ")}`).join("; ")}): a compositor that answers frame callbacks faster than it shows frames reads as smoother, so those cells lean away from Domicile.`;
 };
 
 /** The reasons not to publish, in bold, and the multiple-comparisons caveat. */

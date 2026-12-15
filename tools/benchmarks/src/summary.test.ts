@@ -1004,6 +1004,19 @@ describe("Electron host warnings", () => {
     );
   });
 
+  test("notes another desktop's callbacks faster than the refresh, without holding the night back", () => {
+    const fast = {
+      ...run("sway", "chat-and-web", 4096),
+      measures: { frameRate: 81.7 },
+      raw: { refreshHz: 75 },
+    };
+    const rows = summarize([fast]);
+    expect(unpublishable(rows).join("\n")).not.toContain("81.7 /s");
+    expect(markdown(rows)).toContain(
+      "Callbacks ran faster than the output refreshes (sway chat-and-web: run 1: 81.7 /s at 75 Hz)",
+    );
+  });
+
   test("calls a night with no sample of QEMU's share of the card unpublishable", () => {
     const blind = {
       ...run("domicile", "rest", 4096),

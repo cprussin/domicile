@@ -517,35 +517,35 @@ def slack_clients():
     return sorted(shown, key=lambda target: not loaded(target, "document.visibilityState === 'visible'"))
 
 
+def slack_first_screens():
+    """Slack's first-run screen, loaded: what a Slack with no workspace
+    shows first."""
+    screens = pages(DESKTOP["slackDevtoolsPort"], lambda url: url.startswith("https://app.slack.com/ssb/first"))
+    return [target for target in screens if loaded(target)]
+
+
 def start_slack():
-    # The link is fetched before the step (see the launch loop), so the
-    # host's sign-in work isn't in its steal.
+    """Starts Slack with no link, timed to its first screen. A link given to
+    Slack as it starts can be lost to that screen, which then never opens a
+    client page; given to the running app, it signs in. So every desktop
+    hands it the link once that screen has loaded (`sign_in_slack`), outside
+    the timed step: the sign-in waits on Slack's servers, and on the other
+    desktops the hand-off is a second Slack process that passes the link to
+    the first, which a launch doesn't make."""
     started = in_the_session(DESKTOP["slack"], "/tmp/slack.log")
-    try:
-        # Any client page, loaded or not: one that is still loading is a slow
-        # launch, timed as it is, never retried.
-        retry(
-            lambda _: pages(DESKTOP["slackDevtoolsPort"], lambda url: "app.slack.com/client" in url),
-            timeout=dt.timedelta(seconds=90),
-        )
-    except Exception:
-        # A link given to Slack as it starts can be lost to its first-run
-        # screen, which then never opens a client page; given to the running
-        # app, it signs in. That isn't a launch, so it isn't timed.
-        print(masked(f"Slack isn't signed in yet: {cdp_urls()}; giving it a new link"))
-        RETRIED.append("slack")
-        fresh_slack_link()
-        started = in_the_session(DESKTOP["slack"], "/tmp/slack-again.log")
-    # Then until it has loaded, however long that takes: a slow launch is
-    # timed as it is.
+    # Until it has loaded, however long that takes: a slow launch is timed
+    # as it is.
+    retry(lambda _: slack_first_screens(), timeout=WAIT)
+    [screen, *_] = slack_first_screens()
+    ended = on_page(screen, LOAD_ENDED)
+    RAW["slackLaunch"] = {"started": started, "loadEnded": ended}
+    MEASURED["slackLaunchSeconds"] = round(ended - started, 2)
+
+
+def sign_in_slack():
+    """Hands the running Slack the sign-in link and waits for its client."""
+    in_the_session(DESKTOP["slackLink"], "/tmp/slack-link.log")
     retry(lambda _: slack_clients(), timeout=WAIT)
-    [client, *_] = slack_clients()
-    # A second link goes to a Slack already running: not a launch, so not
-    # timed. The summary lists the retry and medians the other runs.
-    if "slack" not in RETRIED:
-        ended = on_page(client, LOAD_ENDED)
-        RAW["slackLaunch"] = {"started": started, "loadEnded": ended}
-        MEASURED["slackLaunchSeconds"] = round(ended - started, 2)
 
 
 def browser_pages():
@@ -1849,9 +1849,12 @@ try:
         overview_trace()
     else:
         for app in WORKLOADS[WORKLOAD]:
-            if app == "slack":
-                fresh_slack_link()
             timed_step(f"launch {app}", STARTS[app])
+            if app == "slack":
+                # Fetched right before it's used: the links expire within
+                # minutes.
+                fresh_slack_link()
+                sign_in_slack()
         if WORKLOADS[WORKLOAD] and DESKTOP["arrange"] is not None:
             # Side by side, as the tiling desktops lay them out.
             arrange()
