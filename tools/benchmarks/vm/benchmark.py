@@ -359,27 +359,49 @@ BROWSERS: dict[str, str] = {}
 # Each app's shown page's running CSS and Web Animations, which redraw it.
 ANIMATIONS: dict[str, int] = {}
 # What asked each app's shown page to draw again over the window, counted
-# from just before it to its end: its calls to requestAnimationFrame (a
-# script that kept its own reference from before isn't counted), CSS
-# animations and transitions that started, and those running at the end.
-# A compositor that answers frame callbacks faster than it refreshes draws
-# all of them more often. The counter asks for no frame itself.
+# from just before it to its end. A compositor that answers frame callbacks
+# faster than it refreshes draws more often whatever keeps asking: a frame
+# callback that asks for the next (a loop: `frameLoops`, of all the calls
+# to requestAnimationFrame, `frameRequests`, which a one-off call isn't, as
+# it draws once however fast frames come), an animation (CSS animations
+# and transitions started, `element.animate()` calls, and those running as
+# the counter starts and at the end) or an SVG animation element. Not
+# counted: a script that kept its own reference to requestAnimationFrame
+# from before, animations inside shadow roots (their events don't leave
+# them), workers' frame callbacks, iframes and video. The counter asks for
+# no frame itself.
 MOTION: dict[str, dict[str, int]] = {}
-WATCH_MOTION = """(() => {
-  const motion = { frameRequests: 0, started: 0 };
+RUNNING = 'document.getAnimations().filter((a) => a.playState === "running").length'
+SMIL = 'document.querySelectorAll("animate, animateTransform, animateMotion, set").length'
+WATCH_MOTION = f"""(() => {{
+  const motion = {{ frameRequests: 0, frameLoops: 0, started: 0, runningBefore: {RUNNING}, smilBefore: {SMIL} }};
   window.benchMotion = motion;
-  const ask = window.requestAnimationFrame;
-  window.requestAnimationFrame = (callback) => {
-    motion.frameRequests += 1;
-    return ask.call(window, callback);
-  };
-  for (const type of ["animationstart", "transitionrun"]) {
-    document.addEventListener(type, () => { motion.started += 1; }, true);
-  }
+  let inFrame = false;
+  for (const name of ["requestAnimationFrame", "webkitRequestAnimationFrame"]) {{
+    const ask = window[name];
+    if (typeof ask !== "function") continue;
+    window[name] = (callback) => {{
+      motion.frameRequests += 1;
+      if (inFrame) motion.frameLoops += 1;
+      return ask.call(window, (time) => {{
+        inFrame = true;
+        try {{ return callback(time); }} finally {{ inFrame = false; }}
+      }});
+    }};
+  }}
+  const animate = Element.prototype.animate;
+  Element.prototype.animate = function (...args) {{
+    motion.started += 1;
+    return animate.apply(this, args);
+  }};
+  for (const type of ["animationstart", "transitionrun"]) {{
+    document.addEventListener(type, () => {{ motion.started += 1; }}, true);
+  }}
   return true;
-})()"""
-MOTION_SEEN = """[window.benchMotion.frameRequests, window.benchMotion.started,
-  document.getAnimations().filter((a) => a.playState === "running").length]"""
+}})()"""
+# Null if the page navigated over the window, losing its count.
+MOTION_SEEN = f"""window.benchMotion === undefined ? null : {{
+  ...window.benchMotion, running: {RUNNING}, smil: {SMIL} }}"""
 # Whether each app's shown page is drawn dark (prefers-color-scheme): a dark
 # page is other CSS and images than a light one.
 DARK: dict[str, bool] = {}
@@ -1937,8 +1959,10 @@ def measure():
         unscaled[app] = {"seconds": seconds, **read}
     for app, target in targets.items():
         assert target is not None
-        requests, started, running = evaluate(target, MOTION_SEEN)
-        MOTION[app] = {"frameRequests": requests, "started": started, "running": running}
+        seen = evaluate(target, MOTION_SEEN)
+        if seen is None:
+            raise RuntimeError(f"{app}'s page navigated over the window, so its count of what asked it to draw was lost")
+        MOTION[app] = seen
     print(f"what asked the pages to draw over the window: {MOTION}")
     FOCUS["after"] = focused()
     print(f"focus: {FOCUS}")

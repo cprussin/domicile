@@ -199,13 +199,17 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   out ahead. Such a desktop would also draw a shown page more often
   whenever the page asks to draw again over the window, in every workload,
   raising its CPU and GPU (toward Domicile). So each shown page counts,
-  from just before the window to its end, its calls to
-  `requestAnimationFrame`, the CSS animations and transitions that start,
-  and those running (`getAnimations()`) before and at the end; a night where
+  from just before the window to its end, what keeps asking it to draw:
+  frame callbacks that ask for the next (`requestAnimationFrame` and its
+  `webkit` name; a one-off request draws once however fast frames come, so
+  it doesn't count), CSS animations and transitions that start,
+  `element.animate()` calls, animations running (`getAnimations()`) as the
+  counter starts and at the end, and SVG animation elements. A night where
   such a desktop's page counted any isn't published. The counter asks for
   no frame itself. What it misses leans toward Domicile: a script that kept
   its own reference to `requestAnimationFrame` from before the counter,
-  frames inside the page's iframes, and video. Then QEMU presses the letters a to t, one each (a letter: Shift
+  animations inside shadow roots (their events don't leave them), workers'
+  frame callbacks, frames inside the page's iframes, and video. Then QEMU presses the letters a to t, one each (a letter: Shift
   pressed five times turns on sticky keys on some desktops), and each
   is timed from the kernel's stamp, read with `evtest` on QEMU's virtio
   keyboard, to its own answer, to the end of the

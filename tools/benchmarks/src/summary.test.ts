@@ -11,6 +11,8 @@ const sample = (busyTicks: number, totalTicks: number, usedKib: number) => ({
   usedKib,
 });
 
+const DOMICILE_NAME = "domicile";
+
 const run = (desktop: string, workload: string, usedKib: number) => ({
   animations: {},
   attempt: 1,
@@ -1053,21 +1055,54 @@ describe("Electron host warnings", () => {
         summarize([domicile({ browser: 1 }), fast({ browser: 1 })]),
       ).join("\n"),
     ).toContain(
-      "had a shown page asked to draw again just before or over the window (sway chat-and-web)",
+      "had a shown page that kept asking to draw again just before or over the window (sway chat-and-web)",
     );
-    // A page that only asked for frames over the window.
-    expect(
+    const still = {
+      frameLoops: 0,
+      frameRequests: 0,
+      running: 0,
+      runningBefore: 0,
+      smil: 0,
+      smilBefore: 0,
+      started: 0,
+    };
+    const moved = (motion: Partial<typeof still>, desktop = "sway") =>
       unpublishable(
         summarize([
-          domicile({ browser: 0 }),
-          {
-            ...fast({ browser: 0 }),
-            motion: { browser: { frameRequests: 3, running: 0, started: 0 } },
-          },
+          desktop === DOMICILE_NAME
+            ? {
+                ...domicile({ browser: 0 }),
+                motion: { browser: { ...still, ...motion } },
+              }
+            : domicile({ browser: 0 }),
+          desktop === DOMICILE_NAME
+            ? fast({ browser: 0 })
+            : {
+                ...fast({ browser: 0 }),
+                motion: { browser: { ...still, ...motion } },
+              },
         ]),
-      ).join("\n"),
-    ).toContain(
-      "(sway chat-and-web (run 1 browser: 3 frame requests, 0 animations started, 0 running at the end))",
+      ).join("\n");
+    // A frame callback asking for the next: a loop.
+    expect(moved({ frameLoops: 2, frameRequests: 3 })).toContain(
+      "(sway chat-and-web (run 1 browser: 2 of 3 frame requests from a frame callback, 0 animations started, 0 running before and 0 at the end, 0 SVG animation elements))",
+    );
+    // One-off requests draw once however fast frames come.
+    expect(moved({ frameRequests: 3 })).not.toContain(
+      "kept asking to draw again",
+    );
+    for (const one of [
+      { started: 1 },
+      { runningBefore: 1 },
+      { running: 1 },
+      { smilBefore: 1 },
+      { smil: 1 },
+    ]) {
+      expect(moved(one)).toContain("kept asking to draw again");
+    }
+    // Domicile's own page's motion isn't the fast desktop's.
+    expect(moved({ frameLoops: 5 }, DOMICILE_NAME)).not.toContain(
+      "kept asking to draw again",
     );
     // Timed in chat-and-web, but the same compositor in the other workload.
     expect(
@@ -1086,7 +1121,7 @@ describe("Electron host warnings", () => {
       unpublishable(
         summarize([domicile({ browser: 0 }), fast({ browser: 0 })]),
       ).join("\n"),
-    ).not.toContain("asked to draw again");
+    ).not.toContain("kept asking to draw again");
   });
 
   test("calls no late-frame gap where Domicile's own callbacks ran fast either", () => {

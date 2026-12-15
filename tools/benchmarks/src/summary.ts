@@ -125,8 +125,12 @@ const runSchema = z.object({
     .record(
       z.string(),
       z.object({
+        frameLoops: z.number().int().nonnegative(),
         frameRequests: z.number().int().nonnegative(),
         running: z.number().int().nonnegative(),
+        runningBefore: z.number().int().nonnegative(),
+        smil: z.number().int().nonnegative(),
+        smilBefore: z.number().int().nonnegative(),
         started: z.number().int().nonnegative(),
       }),
     )
@@ -422,8 +426,10 @@ export type Row = {
   browsers: Record<string, string>;
   /** Each app's most running animations in any run. */
   animations: Record<string, number>;
-  /** The runs and apps whose shown page was asked to draw again over the
-   * window (frame requests, animations started or running). */
+  /** The runs and apps whose shown page kept asking to draw again over the
+   * window (frame callback loops, animations started or running, SVG
+   * animation elements): one-off frame requests don't count, as they draw
+   * once however fast frames come. */
   windowMotion: string[];
   /** Each app whose shown page was drawn dark, or whose scheme wasn't
    * recorded, in any run. */
@@ -1090,11 +1096,16 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
           Object.entries(run.motion ?? {})
             .filter(
               ([, seen]) =>
-                seen.frameRequests > 0 || seen.started > 0 || seen.running > 0,
+                seen.frameLoops > 0 ||
+                seen.started > 0 ||
+                seen.runningBefore > 0 ||
+                seen.running > 0 ||
+                seen.smilBefore > 0 ||
+                seen.smil > 0,
             )
             .map(
               ([app, seen]) =>
-                `run ${String(run.run)} ${app}: ${String(seen.frameRequests)} frame requests, ${String(seen.started)} animations started, ${String(seen.running)} running at the end`,
+                `run ${String(run.run)} ${app}: ${String(seen.frameLoops)} of ${String(seen.frameRequests)} frame requests from a frame callback, ${String(seen.started)} animations started, ${String(seen.runningBefore)} running before and ${String(seen.running)} at the end, ${String(Math.max(seen.smilBefore, seen.smil))} SVG animation elements`,
             ),
         ),
         ...restOfHostFields(group),
@@ -2385,7 +2396,7 @@ const unpublishable = (
       : []),
     ...(fastAnimated.length > 0
       ? [
-          `A desktop whose animation callbacks ran faster than its output refreshes had a shown page asked to draw again just before or over the window (${fastAnimated.map((row) => `${row.desktop} ${row.workload}${row.windowMotion.length > 0 ? ` (${row.windowMotion.join("; ")})` : ""}`).join(", ")}): it would draw more often there too, so its CPU and GPU would read higher than Domicile's for the same pages.`,
+          `A desktop whose animation callbacks ran faster than its output refreshes had a shown page that kept asking to draw again just before or over the window (${fastAnimated.map((row) => `${row.desktop} ${row.workload}${row.windowMotion.length > 0 ? ` (${row.windowMotion.join("; ")})` : ""}`).join(", ")}): it would draw more often there too, so its CPU and GPU would read higher than Domicile's for the same pages.`,
         ]
       : []),
     ...(services.size > 1
@@ -2506,7 +2517,7 @@ const withFastFrames = (
   );
   return fast.length === 0
     ? note
-    : `${note === undefined ? "" : `${note} `}Callbacks ran faster than the output refreshes (${fast.map((row) => `${row.desktop} ${row.workload}: ${row.fastFrames.join(", ")}`).join("; ")}): a compositor that answers frame callbacks faster than it shows frames reads as smoother, so those runs' frame rate leans away from Domicile. Their late frames and key lag can lean either way, so any gap beside them there isn't called (‡). A shown page asked to draw again over the window would draw more often there too and read as more CPU and GPU than Domicile's (toward Domicile): a night with any isn't published.`;
+    : `${note === undefined ? "" : `${note} `}Callbacks ran faster than the output refreshes (${fast.map((row) => `${row.desktop} ${row.workload}: ${row.fastFrames.join(", ")}`).join("; ")}): a compositor that answers frame callbacks faster than it shows frames reads as smoother, so those runs' frame rate leans away from Domicile. Their late frames and key lag can lean either way, so any gap beside them there isn't called (‡). A shown page that kept asking to draw again over the window would draw more often there too and read as more CPU and GPU than Domicile's (toward Domicile): a night with any counted isn't published. Not counted, so leaning that way unseen: a script's own saved reference to requestAnimationFrame, animations inside shadow roots, workers' frame callbacks, iframes and video.`;
 };
 
 /** The reasons not to publish, in bold, and the multiple-comparisons caveat. */
