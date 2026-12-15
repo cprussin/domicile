@@ -343,7 +343,7 @@ const MEASURES: Readonly<
   },
   slackFirstScreenSeconds: {
     byDesign: true,
-    note: `${WARM_ENGINE} The first-run screen is light, so this is mostly start-up, which the warm engine shortens most. On Domicile the clock also holds the hand-off through \`domicile exec\`. The sign-in comes after, untimed.`,
+    note: `${WARM_ENGINE} The first-run screen is light, so this is mostly start-up, which the warm engine shortens most, plus that screen's fetch from Slack's servers. On Domicile the clock also holds the hand-off through \`domicile exec\`. The sign-in comes after, untimed.`,
     title: "Slack: start to its first-run screen loaded",
     unit: " s",
   },
@@ -1306,7 +1306,10 @@ const table = (
         ratio < 1 - SMALLER_PAGE &&
         (higherIsBetter ? scaled <= behindMedian : scaled >= behindMedian);
       const muddled =
-        unpaced && differs && !smaller && row.fastFrames.length > 0;
+        unpaced &&
+        differs &&
+        !smaller &&
+        (row.fastFrames.length > 0 || domicile.fastFrames.length > 0);
       smallerMarked ||= smaller;
       unpacedMarked ||= muddled;
       same = " ≈";
@@ -1362,7 +1365,7 @@ const table = (
     ...(unpacedMarked
       ? [
           "",
-          "‡: the ranges differ, but in at least one of that desktop's runs the page's animation callbacks ran faster than the output refreshes (see the frame-rate table). Evenly paced, such callbacks come sooner after a key and are seldom late; in bursts, they wait longer and are often late. Either way the gap may come from the pacing rather than what was shown, so no difference is called, whichever desktop came out ahead.",
+          "‡: the ranges differ, but in at least one run of that desktop's or Domicile's the page's animation callbacks ran faster than the output refreshes (see the frame-rate table and, for Domicile's, the reasons not to publish). Evenly paced, such callbacks come sooner after a key and are seldom late; in bursts, they wait longer and are often late. Either way the gap may come from the pacing rather than what was shown, so no difference is called, whichever desktop came out ahead.",
         ]
       : []),
   ].join("\n");
@@ -2168,6 +2171,15 @@ const unpublishable = (
               `${row.desktop} ${row.workload} ${app}: ${String(count)} against Domicile's ${String(domicile.animations[app] ?? 0)}`,
           );
   });
+  // A desktop that answers frame callbacks faster than it refreshes also
+  // runs a page's animations faster over the window, which would read as
+  // more CPU and GPU work than Domicile's: only harmless with none running.
+  const fastAnimated = rows.filter(
+    (row) =>
+      !row.desktop.startsWith(DOMICILE) &&
+      row.fastFrames.length > 0 &&
+      Object.values(row.animations).some((count) => count > 0),
+  );
   const services = new Set(
     rows
       .filter((row) => row.workload === "chat-web-and-editor")
@@ -2333,6 +2345,11 @@ const unpublishable = (
     ...(animated.length > 0
       ? [
           `A shown page ran a different number of animations than Domicile's (${animated.join("; ")}): different work every frame.`,
+        ]
+      : []),
+    ...(fastAnimated.length > 0
+      ? [
+          `A desktop whose animation callbacks ran faster than its output refreshes also ran animations on a shown page over the window (${fastAnimated.map((row) => `${row.desktop} ${row.workload}`).join(", ")}): they'd run faster there too, so its CPU and GPU would read higher than Domicile's for the same pages.`,
         ]
       : []),
     ...(services.size > 1

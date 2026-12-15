@@ -540,7 +540,7 @@ def one_first_screen():
 
 # The scope the sign-in's hand-off runs in: everything it starts, however
 # far forked, stays in it, and it ends once they all have.
-HAND_OFF_SCOPE = "bench-slack-link"
+HAND_OFF_SCOPE = "bench-slack-link"  # desktops.nix `slackLinkScopes` names it too
 # How long after the signed-in client's load event the next app starts, the
 # same on every desktop: the hand-off's checks must pass within it, so how
 # long a desktop takes to clean up after the hand-off doesn't give Slack
@@ -569,9 +569,15 @@ def start_slack():
     ended = on_page(screen, LOAD_ENDED)
     RAW["slackLaunch"] = {"started": started, "loadEnded": ended}
     MEASURED["slackFirstScreenSeconds"] = round(ended - started, 2)
-    mains = slack_mains(alice_processes())
+    processes = alice_processes()
+    mains = slack_mains(processes)
     if len(mains) != 1:
         raise RuntimeError(f"{len(mains)} Slack main processes after its launch, not one")
+    # Where the hand-off's check looks for its host depends on it (see
+    # `slackLinkScopes`).
+    want = DESKTOP["slackMain"]["cgroup"]
+    if want is not None and not re.search(want, processes[mains[0]][0]):
+        raise RuntimeError(f"Slack's main process is in {processes[mains[0]][0]}, not a scope matching {want}")
     SLACK_MAIN[:] = mains
 
 
@@ -583,12 +589,18 @@ def sign_in_slack():
     first Slack its one main process and the first-run screen gone."""
     before = {cgroup for cgroup, _ in alice_processes().values()}
     handed = in_the_session(DESKTOP["slackLink"], "/tmp/slack-link.log", HAND_OFF_SCOPE)
+    clients: list[list[Any]] = [[]]
+
+    def signed_in(_):
+        clients[0] = slack_clients()
+        return bool(clients[0])
+
     try:
-        retry(lambda _: slack_clients(), timeout=WAIT)
+        retry(signed_in, timeout=WAIT)
     except Exception:
         print(masked(f"Slack didn't sign in: {cdp_urls()}"))
         raise
-    [client, *_] = slack_clients()
+    client = clients[0][0]
     # On the VM's wall clock, as the other stamps are; read again if the
     # client navigates as it's read. Not `read_time`: this isn't a timed
     # step's read.
@@ -625,8 +637,8 @@ def sign_in_slack():
     # The time above holds only if the client is still the page it was read
     # on: one that reloaded since would still be loading as the browser is
     # timed. And what the hand-off left must not have come back. These two
-    # reads, the same on every desktop, are the browser's start's only lag
-    # past the deadline.
+    # reads, like the rest of what comes before the browser's command, lag
+    # its start past the deadline by about the same on every desktop.
     if read_now(client, "performance.timeOrigin") != origin:
         raise RuntimeError(f"Slack's client navigated within {SIGNED_IN_SECONDS} s of its load")
     again = hand_off_left(before)
@@ -662,24 +674,30 @@ def hand_off_left(before):
     hand-off's hold the link): another Slack main process; a process in a
     control group made since `before` (the cgroups alice's processes were
     in before the hand-off) that is the hand-off's scope or names Slack; or
-    a first-run screen still open. By control group, not by parent: on
-    Domicile the compositor starts the hand-off's second host in a scope of
-    its own, outside the hand-off's, and elsewhere a process the first
-    Slack starts and that forks away stays in the first Slack's scope."""
+    a first-run screen still open. A new control group is the hand-off's
+    if it matches `slackLinkScopes` (the hand-off's own scope, and on
+    Domicile the compositor's scope for its second host), and every process
+    in it counts, whatever it is; one in any other new group counts if it
+    names Slack. By control group, not by parent: a process the first Slack
+    starts and that forks away stays in the first Slack's scope."""
     processes = alice_processes()
     wrong = []
     if slack_mains(processes) != SLACK_MAIN:
         wrong.append(f"Slack main processes {slack_mains(processes)}, not {SLACK_MAIN}")
     strays = [
-        pid for pid, (cgroup, args) in processes.items()
-        if cgroup not in before and (cgroup.endswith(f"/{HAND_OFF_SCOPE}.scope") or "slack" in args.lower())
+        f"{pid} {args[:160]}" for pid, (cgroup, args) in processes.items()
+        if cgroup not in before
+        and (any(re.search(scope, cgroup) for scope in DESKTOP["slackLinkScopes"]) or "slack" in args.lower())
     ]
     if strays:
-        wrong.append(f"the hand-off's processes {strays} are still running")
+        # Masked by `alice_processes`.
+        wrong.append(f"the hand-off's processes are still running: {strays}")
     # Without `cdp_targets`' empty fallback: a DevTools that doesn't answer
     # fails the run rather than reading as no screen left.
     port = DESKTOP["slackDevtoolsPort"]
-    targets = json.loads(machine.succeed(f"curl -sf --max-time 5 http://127.0.0.1:{port}/json/list"))
+    # Masked: a failing command's output is logged, and a cut-off answer
+    # holds pages' addresses.
+    targets = json.loads(machine.succeed(f"curl -sf --max-time 5 http://127.0.0.1:{port}/json/list | {MASK}"))
     screens = [
         target for target in targets
         if not target.get("type", "").endswith("worker") and first_screen(target.get("url", ""))

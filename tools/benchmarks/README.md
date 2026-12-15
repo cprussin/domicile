@@ -191,12 +191,14 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   rate past the output's refresh rate (by over 2%) would read as smoother
   while showing no more frames. On Domicile that would flatter it, so a
   night with one isn't published. On another desktop it can only raise that
-  desktop's rate, which narrows a lead of Domicile's, so its runs are listed
+  desktop's rate, which leans away from Domicile, so its runs are listed
   under the frame-rate table instead. Its late frames and key lag can lean
   either way (evenly paced, fast callbacks come sooner after a key and are
   seldom late; in bursts, they wait longer and are often late), so no gap
   between it and Domicile is called in those tables (‡), whichever came
-  out ahead. Then QEMU presses the letters a to t, one each (a letter: Shift
+  out ahead. Such a desktop would also run any animation on a shown page
+  faster over the window, raising its CPU and GPU, so a night where one
+  ran animations there isn't published. Then QEMU presses the letters a to t, one each (a letter: Shift
   pressed five times turns on sticky keys on some desktops), and each
   is timed from the kernel's stamp, read with `evtest` on QEMU's virtio
   keyboard, to its own answer, to the end of the
@@ -829,19 +831,29 @@ still differs, and which way it leans:
   second Electron host on Domicile (`domicile open` of the link). The run
   waits for the client's load. Then, within 30 seconds of that load, the
   first Slack's main process must be the only one, with no Slack process the
-  hand-off started (any process in a control group made since the hand-off
-  began that is the hand-off's own scope or names Slack: on Domicile the
-  compositor's scope for the second host, elsewhere the second Slack's) and
-  no first-run screen, or the run fails. When the 30 seconds are up, those
-  checks must still pass and the client must still be the page whose load
-  was read; those two reads, on every desktop, are the only lag of the
-  browser's start past the 30 seconds. The
-  browser starts at those 30 seconds whenever the checks passed, so a desktop
-  that cleans up after the hand-off sooner or later gives Slack no more or
-  less time to go quiet before the browser is timed (when they passed is
-  recorded). The sign-in itself waits on Slack's servers. The first-run
-  screen is light, so the launch is mostly start-up, which Domicile's warm
-  engine shortens most. A screen still loading is a slow launch, timed as it
+  hand-off started and no first-run screen, or the run fails. A process the
+  hand-off started is any process, whatever it is, in a control group made
+  since the hand-off began that is the hand-off's: its own scope, which
+  holds the second Slack and all it forks, and on Domicile also the scope
+  the compositor makes for the second host (the run checks the first host
+  is in such a scope, so the second gets one too); or a process naming
+  Slack in any other new group. On Domicile the second host also talks to
+  the engine, which runs in the session's scope before the host and goes
+  on after it: anything it left there isn't checked, where elsewhere the
+  second Slack's own helper processes are. When the 30 seconds are up,
+  those checks must still pass and the client must still be the page whose
+  load was read; those reads, like the rest of what comes before the
+  browser's command, lag its start past the 30 seconds by about the same on
+  every desktop. The browser starts at those 30 seconds whenever the checks
+  passed, so a desktop that cleans up after the hand-off sooner or later
+  gives Slack no more or less time to go quiet before the browser is timed
+  (when they passed is recorded). On GNOME the hand-off, like every command
+  the run starts there, asks GNOME Shell for a launch token, which the second
+  instance never uses as it maps no window: GNOME then keeps waiting on a
+  launch that never shows, inside those 30 seconds. The sign-in itself waits
+  on Slack's servers. The first-run screen is light, so the launch is mostly
+  start-up plus that screen's fetch from Slack's servers, and the start-up
+  is what Domicile's warm engine shortens most. A screen still loading is a slow launch, timed as it
   is; a sign-in that never opens a client fails the run.
 - **GPU tracing**: on a GPU run a tracepoint filter on virtio-gpu's command
   queue (keeping only context creation) runs on every command each

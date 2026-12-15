@@ -1036,6 +1036,48 @@ describe("Electron host warnings", () => {
     expect(note).not.toContain("domicile rest");
   });
 
+  test("calls a fast desktop's animations over the window unpublishable", () => {
+    const fast = (animations: Record<string, number>) => ({
+      ...run("sway", "chat-and-web", 4096),
+      animations,
+      measures: { frameRate: 81.7 },
+      raw: { refreshHz: 75 },
+    });
+    const domicile = (animations: Record<string, number>) => ({
+      ...run("domicile", "chat-and-web", 4096),
+      animations,
+    });
+    expect(
+      unpublishable(
+        summarize([domicile({ browser: 1 }), fast({ browser: 1 })]),
+      ).join("\n"),
+    ).toContain(
+      "also ran animations on a shown page over the window (sway chat-and-web)",
+    );
+    expect(
+      unpublishable(
+        summarize([domicile({ browser: 0 }), fast({ browser: 0 })]),
+      ).join("\n"),
+    ).not.toContain("also ran animations");
+  });
+
+  test("calls no late-frame gap where Domicile's own callbacks ran fast either", () => {
+    const paced = (desktop: string, rate: number, late: readonly number[]) =>
+      [1, 2, 3, 4, 5].map((index) => ({
+        ...run(desktop, "rest", 4096),
+        measures: { frameRate: rate, longFrames: late[index - 1] ?? 0 },
+        raw: { refreshHz: 75 },
+        run: index,
+      }));
+    const table = markdown(
+      summarize([
+        ...paced("domicile", 90, [0, 0, 1, 0, 0]),
+        ...paced("sway", 75, [40, 41, 40, 40, 40]),
+      ]),
+    );
+    expect(table).toContain("| sway | 40 (40–41) ≈‡ |");
+  });
+
   test("calls a night with no sample of QEMU's share of the card unpublishable", () => {
     const blind = {
       ...run("domicile", "rest", 4096),
