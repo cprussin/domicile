@@ -296,8 +296,15 @@ still differs, and which way it leans:
   against GNOME. GNOME's session also runs gvfs (its virtual file systems
   and volume monitors) and gnome-keyring with its SSH agent, Plasma's
   KUnifiedPush, and GNOME's NetworkManager (which its network settings
-  need), as parts of each one's session that others lack: they lean against GNOME and
-  Plasma. GNOME runs IBus, its input-method framework, from login (about
+  need), as parts of each one's session that others lack, and their own
+  daemons besides (GNOME's settings-daemon plugins and calendar server;
+  Plasma's PowerDevil, KAccess, activity manager, polkit agent and DrKonqi;
+  both run xdg-desktop-portal-gtk beside their own portal, and udisks2,
+  accounts-daemon, power-profiles-daemon and a display manager), kept as
+  each one's design: they lean against GNOME and Plasma. Plasma's clock
+  calendar loses its event source with KDE PIM where GNOME's keeps EDS: a
+  separate mail and groupware suite goes, a session's own calendar
+  backend stays. GNOME runs IBus, its input-method framework, from login (about
   50 MiB over six processes, ibus-x11 included), which the others have no counterpart of: that
   leans against GNOME. Domicile, GNOME and Plasma keep PipeWire and the
   desktop portal running from login (their sound controls, and their
@@ -609,12 +616,12 @@ still differs, and which way it leans:
   keep), none on Domicile, where every command hands off and exits. A few
   MiB each in the whole-VM memory, counted against the other desktops.
 - **Domicile's NixOS module** starts avahi (for Miracast; GNOME's module
-  turns it on too, and Bluetooth, whose daemon doesn't start in a VM with
-  no adapter), rtkit, UPower and
+  turns it on too; kept on both as each one's own design, leaning against
+  them), rtkit, UPower and
   the accessibility bus, as a Domicile install does; GNOME and Plasma bring
-  their own session services, each as its NixOS module does (those that
-  no other desktop has are listed under "Features that still differ" or
-  turned off, above). Those count as each desktop's cost.
+  their own session services, each as its NixOS module does (see
+  "Features that still differ" for the ones the run keeps). Those count
+  as each desktop's cost.
 - **virgl's host memory**: on a GPU run, what virgl and the NVIDIA driver
   allocate in QEMU's process on the host for a desktop's GL work isn't in
   the memory tables, which count the guest's memory. The card's own memory

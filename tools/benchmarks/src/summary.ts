@@ -245,7 +245,7 @@ const PEAK =
 
 /** Said under the session memory table. */
 const SESSION =
-  "The user's processes only: system services a desktop runs as other users (GNOME's gdm and accounts-daemon, Plasma's sddm) aren't in it. The whole-VM tables count them.";
+  "The user's processes only: system services a desktop runs as other users (GNOME's gdm, Plasma's sddm, and the accounts-daemon both run) aren't in it. The whole-VM tables count them.";
 
 /**
  * Each once-per-run measure's table title, unit and a note under it, in
