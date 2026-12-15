@@ -396,7 +396,6 @@ FOCUS: dict[str, list[str]] = {}
 # The editor's extensions that failed to activate.
 EXTENSION_FAILURES: list[str] = []
 OUTPUTS: list[str] = []
-RETRIED: list[str] = []
 # The VSCodium extensions its extension host activated: the same on every
 # desktop, or one desktop's editor did less.
 EXTENSIONS: list[str] = []
@@ -539,13 +538,38 @@ def start_slack():
     [screen, *_] = slack_first_screens()
     ended = on_page(screen, LOAD_ENDED)
     RAW["slackLaunch"] = {"started": started, "loadEnded": ended}
-    MEASURED["slackLaunchSeconds"] = round(ended - started, 2)
+    MEASURED["slackFirstScreenSeconds"] = round(ended - started, 2)
 
 
 def sign_in_slack():
-    """Hands the running Slack the sign-in link and waits for its client."""
+    """Hands the running Slack the sign-in link and waits for its client to
+    load, then as long as a launch's check waits, so the next app starts
+    as it did after a timed launch. The hand-off is a second instance on
+    every desktop, which must pass the link on and leave one Slack."""
     in_the_session(DESKTOP["slackLink"], "/tmp/slack-link.log")
-    retry(lambda _: slack_clients(), timeout=WAIT)
+    try:
+        retry(lambda _: slack_clients(), timeout=WAIT)
+    except Exception:
+        print(masked(f"Slack didn't sign in: {cdp_urls()}"))
+        raise
+    [client, *_] = slack_clients()
+    evaluate(client, LOAD_ENDED)
+    retry(lambda _: len(slack_mains()) == 1, timeout=dt.timedelta(seconds=60))
+    machine.sleep(dt.timedelta(seconds=SETTLED_SECONDS))
+
+
+def slack_mains():
+    """alice's Slack main processes, each by its arguments: its host on
+    Domicile, Slack itself elsewhere (`slackMain` names what they hold and
+    lack)."""
+    want = DESKTOP["slackMain"]
+    lines = machine.succeed("ps -u alice -o args=").splitlines()
+    mains = [
+        line for line in lines
+        if all(part in line for part in want["has"]) and not any(part in line for part in want["lacks"])
+    ]
+    print(f"Slack main processes: {len(mains)}")
+    return mains
 
 
 def browser_pages():
@@ -1952,7 +1976,6 @@ try:
             "renderers": RENDERERS,
             "gpuFeatures": FEATURES,
             **({"drawnOnCard": ON_CARD, "gpuContexts": CONTEXTS} if DESKTOP["gpu"] else {}),
-            "retried": RETRIED,
             "reread": REREAD,
             "upTicks": UP_TICKS,
             "stepTicks": STEP_TICKS,

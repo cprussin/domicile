@@ -154,8 +154,6 @@ const runSchema = z.object({
   renderers: z.record(z.string(), z.string()).optional(),
   /** The pages it read again because they navigated while or after a read. */
   reread: z.array(z.string()).optional(),
-  /** What the run had to try twice, such as Slack's sign-in link. */
-  retried: z.array(z.string()).optional(),
   run: z.number().int(),
   /** The workflow's run number, one more each dispatch. */
   runNumber: z.number().int().positive().optional(),
@@ -343,9 +341,9 @@ const MEASURES: Readonly<
     title: "Network traffic over the window",
     unit: " MiB",
   },
-  slackLaunchSeconds: {
+  slackFirstScreenSeconds: {
     byDesign: true,
-    note: WARM_ENGINE,
+    note: `${WARM_ENGINE} The first-run screen is light, so this is mostly start-up, which the warm engine shortens most. The sign-in comes after, untimed.`,
     title: "Slack: start to its first-run screen loaded",
     unit: " s",
   },
@@ -379,8 +377,6 @@ export type Row = {
   peakMib: Spread;
   /** The pages any run read again on a later document, by run. */
   reread: string[];
-  /** What any run had to try twice, by run. */
-  retried: string[];
   runs: number;
   sessionPssMib: Spread;
   /** The CPU models its runs ran on. */
@@ -732,11 +728,7 @@ const programMedians = (group: readonly Run[]): Row["programs"] =>
     .toSorted((a, b) => b.mib - a.mib)
     .slice(0, BIGGEST);
 
-/**
- * Each once-per-run measure across a group's runs, which all took it but a
- * run that retried what it times (`slack` for `slackLaunchSeconds`): a
- * retried launch isn't a launch, so it isn't timed.
- */
+/** Each once-per-run measure across a group's runs, which all took it. */
 const measureSpreads = (
   group: readonly Run[],
   name: string,
@@ -748,9 +740,6 @@ const measureSpreads = (
         const value = new Map(Object.entries(run.measures)).get(measure);
         if (value !== undefined) {
           return [value];
-        }
-        if ((run.retried ?? []).some((what) => measure.startsWith(what))) {
-          return [];
         }
         throw new Error(`${name} took ${measure} on some runs only`);
       });
@@ -944,7 +933,6 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
             run.outputs === undefined ||
             run.gpuFeatures === undefined ||
             run.raw?.framesInASecond === undefined ||
-            run.retried === undefined ||
             run.extensionFailures === undefined ||
             run.cpu === undefined ||
             // Domicile's engine build, which a GPU run must show official.
@@ -1015,9 +1003,6 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
         repeatedRuns: new Set(group.map((run) => run.run)).size < group.length,
         reread: group.flatMap((run) =>
           (run.reread ?? []).map((page) => `run ${String(run.run)}: ${page}`),
-        ),
-        retried: group.flatMap((run) =>
-          (run.retried ?? []).map((what) => `run ${String(run.run)}: ${what}`),
         ),
         runs: measured.length,
         sessionPssMib: spread(measured.map((m) => m.sessionPssMib)),
@@ -1422,7 +1407,7 @@ const harnessCost = (rows: readonly Row[]): string[] => {
             ? []
             : [
                 "",
-                "Its CPU over each timed step (each app's launch, the smoothness and key tests), medians: mostly its polling DevTools clients, which look more often at a launch that takes longer. It runs in the VM beside the app, so it is in each launch time. Each launch step ends at the last time read off its pages (a retried Slack launch, untimed, at its end; the browser's split on Domicile is inside its clock; the editor's split comes after the step, on Domicile only); the smoothness and key step ends when its test does.",
+                "Its CPU over each timed step (each app's launch, the smoothness and key tests), medians: mostly its polling DevTools clients, which look more often at a launch that takes longer. It runs in the VM beside the app, so it is in each launch time. Each launch step ends at the last time read off its pages (the browser's split on Domicile is inside its clock; the editor's split comes after the step, on Domicile only); the smoothness and key step ends when its test does.",
                 "",
                 "| Desktop | Workload | Step | CPU (% of one core) |",
                 "| --- | --- | --- | --- |",
@@ -2067,7 +2052,7 @@ export /**
  * Why these results aren't fit to publish, if they aren't: a desktop or
  * workload asked for with no finished run, drawn in software, on a checked
  * engine, too few runs to call a difference, editors that activated
- * different extensions, a retried Slack launch, or an app on Domicile that
+ * different extensions, or an app on Domicile that
  * reached for something its Electron host lacks; also a group with runs
  * that failed, runs from more than one attempt, a key press a page missed,
  * an extension that failed, and groups set up differently (keyboard focus,
@@ -2101,7 +2086,6 @@ const unpublishable = (
   const extensionSets = new Set(
     rows.flatMap((row) => row.extensionSets.map((set) => set.join(" "))),
   );
-  const retried = rows.filter((row) => row.retried.length > 0);
   const short =
     expected === undefined ? [] : rows.filter((row) => row.runs !== expected);
   const attempts = new Set(rows.flatMap((row) => row.attempts));
@@ -2414,11 +2398,6 @@ const unpublishable = (
           "VSCodium activated different extensions on different runs, so the editor did different work. See Editor extensions differ.",
         ]
       : []),
-    ...(retried.length > 0
-      ? [
-          `Slack's launch was retried (${retried.map((row) => `${row.desktop} ${row.workload}`).join(", ")}): those runs' memory and CPU include a second launch the others didn't make. See Retried.`,
-        ]
-      : []),
     ...(warned.length > 0
       ? [
           `Domicile's Electron host warned that an app reached for something it lacks or failed (${warned.map((row) => `${row.desktop} ${row.workload}`).join(", ")}): the app may have skipped work the others did. See Electron host warnings.`,
@@ -2442,7 +2421,7 @@ const withFastFrames = (
   );
   return fast.length === 0
     ? note
-    : `${note === undefined ? "" : `${note} `}Callbacks ran faster than the output refreshes (${fast.map((row) => `${row.desktop} ${row.workload}: ${row.fastFrames.join(", ")}`).join("; ")}): a compositor that answers frame callbacks faster than it shows frames reads as smoother, so those cells lean away from Domicile.`;
+    : `${note === undefined ? "" : `${note} `}Callbacks ran faster than the output refreshes (${fast.map((row) => `${row.desktop} ${row.workload}: ${row.fastFrames.join(", ")}`).join("; ")}): a compositor that answers frame callbacks faster than it shows frames reads as smoother, so those cells, and those runs' late frames and key lag, lean away from Domicile.`;
 };
 
 /** The reasons not to publish, in bold, and the multiple-comparisons caveat. */
@@ -2511,24 +2490,6 @@ const rereads = (rows: readonly Row[]): string[] => {
           "### Read again",
           "",
           "These pages started a new document while their launch time was read, or within 5 seconds of it, so each was read again on the new document: the launch is timed to the document that held, by the same rule on every desktop. Each is listed by its address before, once per read again.",
-          "",
-          ...made,
-        ].join("\n"),
-      ];
-};
-
-/** Every retry any run made, so none is hidden in a median. */
-const retries = (rows: readonly Row[]): string[] => {
-  const made = rows.flatMap((row) =>
-    row.retried.map((what) => `- ${row.desktop}, ${row.workload}, ${what}`),
-  );
-  return made.length === 0
-    ? []
-    : [
-        [
-          "### Retried",
-          "",
-          "Slack opened no client page within 90 seconds of its sign-in link, so the run gave it a new one. That launch isn't timed: its cell says how many runs its median stands on.",
           "",
           ...made,
         ].join("\n"),
@@ -2665,7 +2626,6 @@ export const markdown = (
     ...restOfHost(rows),
     ...hostWarnings(rows),
     ...gpuContexts(rows),
-    ...retries(rows),
     ...rereads(rows),
     ...editorExtensions(rows),
     ...editorProcesses(rows),

@@ -33,7 +33,6 @@ const run = (desktop: string, workload: string, usedKib: number) => ({
   outputs: [] as string[],
   raw: { framesInASecond: {} },
   reread: [] as string[],
-  retried: [] as string[],
   run: 1,
   samples: [sample(0, 1000, usedKib), sample(250, 2000, usedKib)],
   settings: { intervalSeconds: 10, settleSeconds: 120, windowSeconds: 300 },
@@ -176,21 +175,6 @@ describe("fewer runs", () => {
   });
 });
 
-describe("retries", () => {
-  test("lists every run that tried something twice", () => {
-    const table = markdown(
-      summarize([{ ...run("sway", "chat-and-web", 4096), retried: ["slack"] }]),
-    );
-    expect(table).toContain("- sway, chat-and-web, run 1: slack");
-  });
-
-  test("says nothing when no run retried", () => {
-    expect(markdown(summarize([run("sway", "rest", 4096)]))).not.toContain(
-      "### Retried",
-    );
-  });
-});
-
 describe("rereads", () => {
   test("lists every page a run read again", () => {
     const table = markdown(
@@ -330,26 +314,6 @@ describe("measures", () => {
   test("throws on a group where some runs lack one", () => {
     expect(() =>
       summarize([measured({ frameRate: 50 }), measured({})]),
-    ).toThrow();
-  });
-
-  test("leaves a retried launch out of its median, and says so", () => {
-    const table = markdown(
-      summarize([
-        measured({ slackLaunchSeconds: 4 }),
-        measured({ slackLaunchSeconds: 6 }),
-        { ...measured({}), retried: ["slack"] },
-      ]),
-    );
-    expect(table).toContain("| sway | 5 s (4–6) [2 of 3 runs] |");
-  });
-
-  test("throws on a run that lacks one it never retried", () => {
-    expect(() =>
-      summarize([
-        measured({ slackLaunchSeconds: 4 }),
-        { ...measured({}), retried: ["editor"] },
-      ]),
     ).toThrow();
   });
 
@@ -1398,14 +1362,5 @@ describe("Electron host warnings", () => {
       },
     ]);
     expect(unpublishable(rows).join("\n")).toContain("in a run of sway rest");
-  });
-
-  test("calls a retried Slack launch unpublishable", () => {
-    const rows = summarize([
-      { ...run("sway", "chat-and-web", 4096), retried: ["slack"] },
-    ]);
-    expect(unpublishable(rows).join("\n")).toContain(
-      "Slack's launch was retried (sway chat-and-web)",
-    );
   });
 });

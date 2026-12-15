@@ -179,7 +179,8 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   inside it. Hacker News's first-paint read, after the check, is outside
   the browser's step. The wait delays the next app's start, by the same
   rule on every desktop. Slack's sign-in comes after its step, untimed (see
-  "Slack's sign-in").
+  "Slack's sign-in"), and the browser starts 5 seconds after Slack's client
+  has loaded.
 - **Smoothness and input lag** (chat-and-web, before the window): on the
   browser page that shows with the keyboard, a box animates for 10 seconds;
   the rate of its animation frame callbacks and its late ones (1.5 or more
@@ -190,7 +191,8 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   rate past the output's refresh rate (by over 2%) would read as smoother
   while showing no more frames. On Domicile that would flatter it, so a
   night with one isn't published; on another desktop it can only narrow a
-  lead of Domicile's, so its runs are listed under the table instead. Then QEMU presses the letters a to t, one each (a letter: Shift
+  lead of Domicile's (its late frames and key lag lean the same way), so its
+  runs are listed under the table instead. Then QEMU presses the letters a to t, one each (a letter: Shift
   pressed five times turns on sticky keys on some desktops), and each
   is timed from the kernel's stamp, read with `evtest` on QEMU's virtio
   keyboard, to its own answer, to the end of the
@@ -228,8 +230,7 @@ range. Given the runs
 and the desktops asked for, it calls the results not ones to publish when
 any desktop or workload is missing, among the other reasons it lists
 (`summary.json`'s `publishable` and `reasons`). A group with
-fewer runs than the others says so in each cell, and every retry a run made
-is listed. Each run's JSON also
+fewer runs than the others says so in each cell. Each run's JSON also
 records the VM's CPU model, when it finished, each app's page size
 (`viewports`) and the outputs' modes and refresh rates (`outputs`). Power
 needs real hardware, not a VM.
@@ -818,11 +819,14 @@ still differs, and which way it leans:
   1 launch in 10, on every desktop, in the 2026-12-14 night); given to the
   running app, it signs in. So every desktop starts Slack with no link, times
   it to that screen's load, then hands the running Slack the link, untimed
-  and outside the launch step: on the other desktops that is a second Slack
-  process passing it to the first, on Domicile `domicile open` of the link.
-  The sign-in itself waits on Slack's servers. A screen still loading is a
-  slow launch, timed as it is; a sign-in that never opens a client fails
-  the run.
+  and outside the launch step. On every desktop that is a second instance
+  passing the link to the first: a second Slack process on the others, a
+  second Electron host on Domicile (`domicile open` of the link). The run
+  waits for the client's load, then for one Slack main process to be left,
+  and fails if not. The sign-in itself waits on Slack's servers. The first-run
+  screen is light, so the launch is mostly start-up, which Domicile's warm
+  engine shortens most. A screen still loading is a slow launch, timed as it
+  is; a sign-in that never opens a client fails the run.
 - **GPU tracing**: on a GPU run a tracepoint filter on virtio-gpu's command
   queue (keeping only context creation) runs on every command each
   desktop submits, so it costs a desktop that submits more a little more.

@@ -642,12 +642,14 @@ let
     ];
     browserDevtoolsPort = 9222;
     # `-s` as nixpkgs' slack.desktop gives it, which is what Domicile runs
-    # (its `domicile open` of the link runs that entry's command), so Slack
-    # gets the same flags of its own on every desktop.
+    # (its `domicile open --electron slack.desktop` runs that entry's
+    # command), so Slack gets the same flags of its own on every desktop.
     slack = slackCommand;
-    # The sign-in link, handed to the running Slack (see benchmark.py's
-    # start_slack): a second Slack process passes it to the first.
+    # The sign-in link, handed to the running Slack (benchmark.py's
+    # sign_in_slack): a second Slack process passes it to the first.
     slackLink = slackCommand ++ [ "@LINK@" ];
+    # Slack's main process, which the hand-off must leave alone.
+    slackMain = { has = [ "--user-data-dir=/home/alice/.local/share/bench/slack" ]; lacks = [ "--type=" ]; };
     slackDevtoolsPort = 9223;
     editor = [ "codium" "--disable-workspace-trust" "--password-store=basic"
                "--user-data-dir=/home/alice/.local/share/bench/codium"
@@ -702,6 +704,8 @@ let
         # entry; then the link, to the running app.
         slack = [ "domicile" "exec" "domicile" "open" "--electron" "slack.desktop" ];
         slackLink = [ "domicile" "open" "@LINK@" ];
+        # Slack's Electron host, which the hand-off must leave alone.
+        slackMain = { has = [ "electron/src/main.ts" "/lib/slack/resources" ]; lacks = [ ]; };
         slackDevtoolsPort = 9222;
         # Through the compositor, as its launcher starts an app: with the
         # environment it gives its clients (without the engine's libraries,
