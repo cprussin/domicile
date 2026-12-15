@@ -982,6 +982,50 @@ describe("Electron host warnings", () => {
     );
   });
 
+  test("calls no late-frame or key-lag gap beside callbacks faster than the refresh, either way", () => {
+    const paced = (
+      desktop: string,
+      rate: number,
+      late: readonly number[],
+      lag: readonly number[],
+    ) =>
+      [1, 2, 3, 4, 5].map((index) => ({
+        ...run(desktop, "rest", 4096),
+        measures: {
+          frameRate: rate,
+          inputLagMs: lag[index - 1] ?? 0,
+          longFrames: late[index - 1] ?? 0,
+        },
+        raw: { refreshHz: 75 },
+        run: index,
+      }));
+    // Sway's bursty callbacks: faster than the refresh on average, yet late
+    // more often and slower after a key than Domicile's.
+    const worse = markdown(
+      summarize([
+        ...paced("domicile", 75, [0, 0, 1, 0, 0], [3, 3, 3, 3, 3]),
+        ...paced("sway", 82, [40, 41, 40, 40, 40], [9, 9, 9, 10, 9]),
+      ]),
+    );
+    expect(worse).toContain("| sway | 40 (40–41) ≈‡ |");
+    expect(worse).toContain("| sway | 9 ms (9–10) ≈‡ |");
+    expect(worse).toContain("‡: the ranges differ");
+    expect(worse).toContain(
+      "2 cells' ranges differ but that desktop's callbacks ran faster than its output refreshes",
+    );
+    // Evenly paced: sooner and seldom late, which isn't called either.
+    const better = markdown(
+      summarize([
+        ...paced("domicile", 75, [40, 41, 40, 40, 40], [9, 9, 9, 10, 9]),
+        ...paced("sway", 82, [0, 0, 1, 0, 0], [3, 3, 3, 3, 3]),
+      ]),
+    );
+    expect(better).toContain("| sway | 0 (0–1) ≈‡ |");
+    expect(better).toContain("| sway | 3 ms (3–3) ≈‡ |");
+    // The frame rate itself is still called: fast callbacks only raise it.
+    expect(better).toContain("| sway | 82 /s (82–82) ≠ |");
+  });
+
   test("calls a night with no sample of QEMU's share of the card unpublishable", () => {
     const blind = {
       ...run("domicile", "rest", 4096),

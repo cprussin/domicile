@@ -1185,6 +1185,8 @@ type Tally = {
   virglDiffered: number;
   /** Cells whose gap the smaller page explains (≈†). */
   smallerMarked: number;
+  /** Cells whose gap the other desktop's unpaced callbacks may explain (≈‡). */
+  unpacedMarked: number;
 };
 
 /** Which count a table's cells go in. */
@@ -1198,6 +1200,9 @@ const apartCounts = (tally: Tally): string =>
       : "",
     tally.smallerMarked > 0
       ? ` ${String(tally.smallerMarked)} cells' ranges differ but the smaller page may explain the gap (≈†): neither called nor counted as differing.`
+      : "",
+    tally.unpacedMarked > 0
+      ? ` ${String(tally.unpacedMarked)} cells' ranges differ but that desktop's callbacks ran faster than its output refreshes, which can move late frames and key lag either way (≈‡): neither called nor counted as differing.`
       : "",
   ].join("");
 
@@ -1239,9 +1244,15 @@ const table = (
   // smaller page explain a gap (†). `true` for all the pages together, an
   // app's name for that app's page alone.
   areaScaled: boolean | string = true,
+  // Whether callbacks faster than the output refreshes can move the measure
+  // either way: evenly paced, they come sooner after a key and are seldom
+  // late; in bursts, they wait longer and are often late. A gap beside such
+  // a run isn't called, whichever desktop came out ahead.
+  unpaced = false,
 ): string => {
   const desktops = [...new Set(rows.map((row) => row.desktop))];
   let smallerMarked = false;
+  let unpacedMarked = false;
   const workloads = [...new Set(rows.map((row) => row.workload))];
   const most = expected ?? Math.max(...rows.map((row) => row.runs));
   const find = (desktop: string, workload: string) =>
@@ -1294,16 +1305,22 @@ const table = (
         differs &&
         ratio < 1 - SMALLER_PAGE &&
         (higherIsBetter ? scaled <= behindMedian : scaled >= behindMedian);
+      const muddled =
+        unpaced && differs && !smaller && row.fastFrames.length > 0;
       smallerMarked ||= smaller;
+      unpacedMarked ||= muddled;
       same = " ≈";
       if (smaller) {
         same = " ≈†";
+      } else if (muddled) {
+        same = " ≈‡";
       } else if (differs) {
         same = " ≠";
       }
       if (tally !== undefined) {
-        const called = differs && !smaller ? 1 : 0;
+        const called = differs && !smaller && !muddled ? 1 : 0;
         tally.smallerMarked += smaller ? 1 : 0;
+        tally.unpacedMarked += muddled ? 1 : 0;
         if (apart === "byDesign") {
           tally.byDesignMade += 1;
           tally.byDesignDiffered += called;
@@ -1340,6 +1357,12 @@ const table = (
       ? [
           "",
           `†: the ranges differ, but the desktop that came out ahead had a smaller page (by more than ${String(SMALLER_PAGE * 100)}%, its median area over the runs) in that workload, and its median scaled to the other's area is no longer ahead: the smaller page may explain the gap, so no difference is called.`,
+        ]
+      : []),
+    ...(unpacedMarked
+      ? [
+          "",
+          "‡: the ranges differ, but in at least one of that desktop's runs the page's animation callbacks ran faster than the output refreshes (see the frame-rate table). Evenly paced, such callbacks come sooner after a key and are seldom late; in bursts, they wait longer and are often late. Either way the gap may come from the pacing rather than what was shown, so no difference is called, whichever desktop came out ahead.",
         ]
       : []),
   ].join("\n");
@@ -1510,7 +1533,7 @@ const measureTables = (
           title,
           (row) => row.measures[name],
           unit,
-          FAST_FRAMES_LEAN.has(name) ? withFastFrames(rows, note) : note,
+          name === "frameRate" ? withFastFrames(rows, note) : note,
           expected,
           tally,
           undefined,
@@ -1518,6 +1541,7 @@ const measureTables = (
           higherIsBetter ?? false,
           apartOf(byDesign, virgl),
           areaScaled ?? false,
+          FAST_FRAMES_UNPACED.has(name),
         ),
     );
 };
@@ -2404,19 +2428,21 @@ const unpublishable = (
   ];
 };
 
-/** The measures a run's callbacks faster than its refresh lean. */
-const FAST_FRAMES_LEAN = new Set([
-  "frameRate",
+/**
+ * The measures callbacks faster than the output refreshes can move either
+ * way (see `table`'s `unpaced`). The frame rate they can only raise.
+ */
+const FAST_FRAMES_UNPACED = new Set([
   "longFrames",
   "inputLagMs",
   "inputLagP95Ms",
 ]);
 
 /**
- * The note of a measure fast callbacks lean, and the other desktops' runs whose callbacks ran
- * faster than their output refreshes. Those read smoother than what they
- * showed, which can only narrow a lead of Domicile's, never make one: a run
- * of Domicile's that did is a reason not to publish instead.
+ * The frame rate's note, and the other desktops' runs whose callbacks ran
+ * faster than their output refreshes. Those runs' frame rate reads higher
+ * than what they showed, which can only narrow a lead of Domicile's, never
+ * make one: a run of Domicile's that did is a reason not to publish instead.
  */
 const withFastFrames = (
   rows: readonly Row[],
@@ -2427,7 +2453,7 @@ const withFastFrames = (
   );
   return fast.length === 0
     ? note
-    : `${note === undefined ? "" : `${note} `}Callbacks ran faster than the output refreshes (${fast.map((row) => `${row.desktop} ${row.workload}: ${row.fastFrames.join(", ")}`).join("; ")}): a compositor that answers frame callbacks faster than it shows frames reads as smoother, so those runs' frame rate, late frames and key lag lean away from Domicile.`;
+    : `${note === undefined ? "" : `${note} `}Callbacks ran faster than the output refreshes (${fast.map((row) => `${row.desktop} ${row.workload}: ${row.fastFrames.join(", ")}`).join("; ")}): a compositor that answers frame callbacks faster than it shows frames reads as smoother, so those runs' frame rate leans away from Domicile. Their late frames and key lag can lean either way, so no gap beside them is called there (‡).`;
 };
 
 /** The reasons not to publish, in bold, and the multiple-comparisons caveat. */
@@ -2540,6 +2566,7 @@ export const markdown = (
     differed: 0,
     made: 0,
     smallerMarked: 0,
+    unpacedMarked: 0,
     virglDiffered: 0,
     virglMade: 0,
   };

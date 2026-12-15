@@ -179,8 +179,8 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   inside it. Hacker News's first-paint read, after the check, is outside
   the browser's step. The wait delays the next app's start, by the same
   rule on every desktop. Slack's sign-in comes after its step, untimed (see
-  "Slack's sign-in"), and the browser starts 5 seconds after that sign-in's
-  checks pass.
+  "Slack's sign-in"), and the browser starts 30 seconds after the
+  signed-in client's load event.
 - **Smoothness and input lag** (chat-and-web, before the window): on the
   browser page that shows with the keyboard, a box animates for 10 seconds;
   the rate of its animation frame callbacks and its late ones (1.5 or more
@@ -190,9 +190,13 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   these measure each compositor's own frame pacing, not a display's; a
   rate past the output's refresh rate (by over 2%) would read as smoother
   while showing no more frames. On Domicile that would flatter it, so a
-  night with one isn't published; on another desktop it can only narrow a
-  lead of Domicile's (its late frames and key lag lean the same way), so its
-  runs are listed under the table instead. Then QEMU presses the letters a to t, one each (a letter: Shift
+  night with one isn't published. On another desktop it can only raise that
+  desktop's rate, which narrows a lead of Domicile's, so its runs are listed
+  under the frame-rate table instead. Its late frames and key lag can lean
+  either way (evenly paced, fast callbacks come sooner after a key and are
+  seldom late; in bursts, they wait longer and are often late), so no gap
+  between it and Domicile is called in those tables (‡), whichever came
+  out ahead. Then QEMU presses the letters a to t, one each (a letter: Shift
   pressed five times turns on sticky keys on some desktops), and each
   is timed from the kernel's stamp, read with `evtest` on QEMU's virtio
   keyboard, to its own answer, to the end of the
@@ -823,9 +827,13 @@ still differs, and which way it leans:
   and outside the launch step. On every desktop that is a second instance
   passing the link to the first: a second Slack process on the others, a
   second Electron host on Domicile (`domicile open` of the link). The run
-  waits for the client's load, then, for up to a minute, for the first
-  Slack's main process to be the only one, no Slack process the hand-off
-  started outside it, and no first-run screen, and fails if not. The sign-in itself waits on Slack's servers. The first-run
+  waits for the client's load. Then, within 30 seconds of that load, the
+  first Slack's main process must be the only one, with no Slack process the
+  hand-off started outside it and no first-run screen, or the run fails; the
+  browser starts at those 30 seconds whenever the checks passed, so a desktop
+  that cleans up after the hand-off sooner or later gives Slack no more or
+  less time to go quiet before the browser is timed (when they passed is
+  recorded). The sign-in itself waits on Slack's servers. The first-run
   screen is light, so the launch is mostly start-up, which Domicile's warm
   engine shortens most. A screen still loading is a slow launch, timed as it
   is; a sign-in that never opens a client fails the run.
