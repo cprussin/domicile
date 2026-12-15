@@ -18,6 +18,7 @@ import { engineFootprintFindings } from "./engine-footprint";
 import { enginePinFindings, PIN, VERSION } from "./engine-pin";
 import { fileModes } from "./file-modes";
 import type { Finding, Findings } from "./finding";
+import { generatedFindings } from "./generated";
 import { hiddenTextFindings } from "./hidden-text";
 import { inPackage, packageOf } from "./package-of";
 import { packageRoots, uncountedPackagesAt } from "./package-uses";
@@ -107,6 +108,7 @@ export const findingsBetween = async (
       files.filter((file) => SERIES.match(file.path)),
     ),
   );
+  const patchCode = patchCodeFindings(series);
   return {
     held: [
       ...sensitivePathFindings(files),
@@ -156,7 +158,7 @@ export const findingsBetween = async (
       ...enginePinFindings(
         await changedContents(from, to, [{ path: PIN }, { path: VERSION }]),
       ),
-      ...patchCodeFindings(series),
+      ...patchCode.filter(({ rule }) => rule !== "hidden-text"),
       ...engineFootprintFindings(
         series,
         footprint.parse(
@@ -175,6 +177,8 @@ export const findingsBetween = async (
       ),
     ],
     refused: [
+      // Hidden text an encoded engine patch adds: as refused as written text.
+      ...patchCode.filter(({ rule }) => rule === "hidden-text"),
       ...content.filter(
         ({ path, rule }) =>
           !HELD_CONTENT.has(rule) && !(PINNABLE.has(rule) && pinned.has(path)),
@@ -193,6 +197,13 @@ export const findingsBetween = async (
         policy,
       ),
       ...endpointFindings(added, roots, endpointsIn(policy)),
+      ...(await generatedFindings(
+        to,
+        files.flatMap(({ oldPath, path }) =>
+          oldPath === undefined ? [path] : [path, oldPath],
+        ),
+        trusted,
+      )),
     ],
   };
 };

@@ -49,6 +49,14 @@ describe(usesInFileOf, () => {
         path: "pkg/src/a.ts",
         text: "Bun.spawn([",
       },
+      {
+        at: 33,
+        entry: "{}",
+        key: "env",
+        line: 3,
+        path: "pkg/src/a.ts",
+        text: "Bun.spawn([",
+      },
     ]);
   });
 
@@ -57,6 +65,15 @@ describe(usesInFileOf, () => {
     for (const path of ["pkg/src/a.test.ts", "pkg/tests/b.ts", "site/a.ts"]) {
       expect(usesInFile(path, text).map(({ key }) => key)).toEqual(["eval"]);
     }
+  });
+
+  it("reads a file named like a standard library header as C++ and as a script", () => {
+    const keys = (path: string, text: string) =>
+      usesInFile(path, text).map(({ key }) => key);
+    expect(
+      keys("engine/src/vector", 'int f() { return system("x"); }\n'),
+    ).toEqual(["programs"]);
+    expect(keys("engine/src/string", "fetch(url);\n")).toEqual(["network"]);
   });
 
   it("reads a file with no or an unknown extension as a script", () => {

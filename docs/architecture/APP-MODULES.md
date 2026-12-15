@@ -53,7 +53,9 @@ With React, `mount(App)` from `@domicile-desktop/sdk-react/mount` is a `main`;
   is its own, and two copies of an app in different directories do not share
   it.
 - `domicile://shell/` and `domicile://home/` keep their meaning. Any other
-  host is refused.
+  host is refused. `domicile open` runs `domicile://settings/` and
+  `domicile://history/` as Domicile's own apps
+  ([Own addresses](#own-addresses)).
 
 ### Windows
 
@@ -74,6 +76,31 @@ With React, `mount(App)` from `@domicile-desktop/sdk-react/mount` is a `main`;
   open any directory as an app.
 - Links out of the app and its new windows behave as in any app window
   ([WEB-APPS.md](WEB-APPS.md#design)).
+
+### Own addresses
+
+Domicile's own apps have fixed addresses, as Chrome's pages have
+`chrome://settings`:
+
+| Address | Opens |
+|---|---|
+| `domicile://settings/` | Settings |
+| `domicile://settings/<page>` | Settings on `<page>`, its name in kebab case: `privacy`, `site-data` |
+| `domicile://history/` | History |
+
+- `domicile open` and `domicile open --app` run the app on the address's page,
+  as `domicile-settings <page>` does: `run_app` with `fragment: "<page>"`.
+  So does `xdg-open`, which runs `domicile open`.
+- The names are a fixed list in `domicile_launch::open`, each the app's
+  directory under `app-modules`. No address runs a directory Domicile did not
+  install.
+- The scheme and name are not case-sensitive. A query and fragment are
+  dropped.
+- A page is refused unless it is letters and `-`, one path segment; History
+  takes none.
+- A shell cannot claim `domicile:` links.
+- The engine serves neither host, so a page, `target="_blank"` and an
+  extension's `tabs.update` cannot reach them ([Windows](#windows)).
 
 ### The host
 
@@ -102,6 +129,35 @@ The engine builds it with the SDK's layer over a `DomicileAppHost`, which has
 - The lock refuses an app's calls as it does the shell's
   ([SHELL-SYSTEM-ACCESS.md](/docs/SHELL-SYSTEM-ACCESS.md#security)).
 - An app's processes, watches and matches end when its document closes.
+
+### `<webview>`
+
+An app may show pages in a `<webview>`, as the shell does
+([SHELL-BROWSER-WINDOWS.md](/docs/SHELL-BROWSER-WINDOWS.md)). It may not use
+`<app>` or `canvas.embedExternalSurface()`: embedding a client's window is the
+window manager's.
+
+- `DomicileApp` turns on `DomicileWebView` and never
+  `DomicileExternalSurface` (patch `0333`), so `<app>` is an
+  `HTMLUnknownElement` in an app.
+- The browser binds a guest for an app's own document in its own window, as it
+  binds the app's channel (`IsAppsOwnDocument`).
+- The guest is a page of the app's own. `window` (a browser window),
+  `extensionpopup` and `profile` are refused: the browser windows, the
+  extension tray and the browser profiles are the shell's.
+- Its storage is the app's own, never the user's: no cookies, logins or site
+  data are shared with the browser or another app. With no `partition` it is
+  `persist:app-<id>`, and `persist:<name>` becomes `persist:app-<id>-<name>`
+  (any other name, in memory, likewise). Its visits stay out of the history,
+  as the app window's do. Site permissions are the profile's, as in any
+  `<webview>`.
+- A window its page opens on a click, or a link it opens in a new window, is
+  an ordinary browser window, with no opener and the profile's own storage,
+  as a link a native program opens is. One opened without a click, and its
+  history in a new window, are refused.
+- The app answers its guests' requests (permissions, dialogs, pickers) on the
+  element, as the shell does. One it leaves unclaimed gets the default answer.
+- A site in an app's `<webview>` has neither element, as in the shell's.
 
 ### Domicile's own state
 
@@ -161,7 +217,9 @@ An app reaches Domicile's own state through programs it spawns. Each inherits
   code.
 - **No window-manager controls.** A Wayland client cannot read other windows'
   titles or keys, inject input, or drive the lock, so an app cannot either.
-  Those stay with the shell.
+  Those stay with the shell, and so does `<app>`.
+- **`<webview>` but not `<app>`.** A native program may show web pages, so an
+  app may. Embedding another client's window is a window-manager control.
 - **Domicile's state through a spawned host over new `DomicileAppHost`
   members.** A member is an engine release per feature
   ([CONTROL-CHANNEL.md](/platform/core/engine/docs/CONTROL-CHANNEL.md#control-channel));
@@ -169,6 +227,12 @@ An app reaches Domicile's own state through programs it spawns. Each inherits
   grants an app nothing a binary lacks.
 - **The engine keeps the id-to-root map.** It serves the files, and the
   supervisor already hands it paths (`load_shell`).
+- **`domicile://<name>/<page>` over a new scheme.** `domicile:` is already
+  Domicile's, its hosts are already reserved, and `chrome://settings/<page>`
+  has the same shape. The page is the path, so the address reads as Chrome's.
+- **The own apps' names in the supervisor over the engine.** The supervisor
+  already finds own apps (`app_module`, `DOMICILE_APP_MODULES`) and hands the
+  engine paths.
 
 ## Plan
 
@@ -180,6 +244,8 @@ An app reaches Domicile's own state through programs it spawns. Each inherits
 - [x] guard: `run_app` runs `main`, an app's system call crosses, and a
   `<webview>` not opened for the app cannot open its URL
   (`guard-app-module.sh`)
+- [x] engine: `<webview>` in an app, never `<app>`; guard: the app has one and
+  not the other, and its page nests neither (`guard-app-module.sh`)
 - [x] Settings as an app: `settings.js`, engine `extensions` and
   `set_extension_enabled`
 - [x] History as an app: `history.js`, engine `history`, `visits`,
@@ -187,6 +253,20 @@ An app reaches Domicile's own state through programs it spawns. Each inherits
 - [x] remove apps as extensions: `--apps`, `DOMICILE_APPS`, the native
   messaging manifest, `domicile_launch::apps`; update HISTORY.md, SETTINGS.md
   and WEB-APPS.md
+- [x] supervisor: `domicile open domicile://settings/<page>` and
+  `domicile://history`; a shell cannot claim `domicile:`
+- [ ] engine: serve an own app at its name's host (`domicile://settings/`),
+  the supervisor handing the engine `app-modules`' roots; the app's document
+  for any path that is no file, so `/privacy` loads
+- [x] Settings: read the page from `location.pathname` as well as the hash
+- [ ] engine and SDK: a typed-address navigation from the shell, the only way
+  a guest shows an own address in place, which pins the guest to it until it
+  leaves; `MayShowInWebView` refuses it from anything else
+- [ ] manganese: the address bar and launcher send typed own addresses that
+  way, and complete them
+- [ ] guard: a page's link, `target="_blank"` and `tabs.update` to
+  `domicile://settings/` are refused (`guard-app-module.sh`)
+- [ ] the address bar shows `domicile://settings/<page>` on Settings' window
 
 ## Open questions
 

@@ -79,6 +79,7 @@ const hostWith = (globals: Record<string, unknown>) => ({
   path: "/bin:/usr/bin",
   processRemovers: new Set<unknown>(),
   reads: <T>(fn: T) => fn,
+  refuses: false,
   rejected: (value: unknown) => value,
   shared: (value: unknown) => value,
 });

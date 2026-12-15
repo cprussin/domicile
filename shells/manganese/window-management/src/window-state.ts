@@ -30,6 +30,7 @@ import { readingOrder } from "./screens/reading-order";
 import type { PlacedScreen } from "./screens/screen-toward";
 import { screenToward } from "./screens/screen-toward";
 import { Beside } from "./tree/drop";
+import type { HeldTabs } from "./tree/frames";
 import type { Layout } from "./tree/node";
 import { windowsIn } from "./tree/node";
 import type { NodeRef } from "./tree/path";
@@ -339,6 +340,43 @@ export const workspacesOn = (
   screen: string,
 ): readonly string[] => WORKSPACES.filter((name) => homes[name] === screen);
 
+/** A window's title, as a workspace's card in the bar lists it. */
+export type ListedTitle = {
+  /** The window's id. */
+  id: string;
+  /**
+   * Whether it is a private browser window's, which an agent's screenshot
+   * blacks out.
+   */
+  isPrivate: boolean;
+  title: string;
+};
+
+/**
+ * The titles of each workspace's windows, by workspace name: the tiled ones,
+ * then the floating ones, as {@link windowsOn} orders them. A workspace's
+ * card in the bar lists them.
+ */
+export const titlesByWorkspace = (
+  state: Pick<WindowState, "windows" | "workspaces">,
+): Readonly<Partial<Record<string, readonly ListedTitle[]>>> =>
+  Object.fromEntries(
+    state.workspaces.map((workspace) => [
+      workspace.name,
+      windowsOn(workspace).flatMap((id) => {
+        const window = state.windows.find((found) => found.id === id);
+        return window === undefined ? [] : [listedTitle(window)];
+      }),
+    ]),
+  );
+
+/** `window`'s title, as a workspace's card lists it. */
+const listedTitle = (window: ShellWindow): ListedTitle => ({
+  id: window.id,
+  isPrivate: window.kind === WindowKind.Browser && window.isPrivate,
+  title: window.title,
+});
+
 /** The workspace called `name`. Throws for an unknown name. */
 export const workspaceNamed = (
   state: Pick<WindowState, "workspaces">,
@@ -509,6 +547,7 @@ export enum WindowActionKind {
   MediaKeyPressed,
   ModeSet,
   ModeSwapped,
+  NewTabRun,
   NewTabPressed,
   NightLightToggled,
   NotificationsCleared,
@@ -535,6 +574,7 @@ export enum WindowActionKind {
   ShortcutsInhibitorSwitched,
   SplitToggled,
   TabDropped,
+  TabStripLeft,
   TabSubgrouped,
   TerminalOpened,
   VirtualMonitorAdded,
@@ -851,10 +891,13 @@ export const WindowAction = {
 
   /**
    * The user closed group `group` from its tab, which closes every window in
-   * it. A request only, as {@link WindowAction.WindowClosed} is.
+   * it. A request only, as {@link WindowAction.WindowClosed} is. `held` is the
+   * tab strip the close holds the tab widths of, if any (see
+   * `heldOnGroupClose`).
    */
-  GroupClosed: (group: NodeRef) => ({
+  GroupClosed: (group: NodeRef, held: HeldTabs | undefined) => ({
     group,
+    held,
     kind: WindowActionKind.GroupClosed as const,
   }),
 
@@ -972,14 +1015,25 @@ export const WindowAction = {
   /** `focus mode_toggle`: switch focus between floating and tiled windows. */
   ModeSwapped: () => ({ kind: WindowActionKind.ModeSwapped as const }),
 
+  NewTabPressed: (id: string) => ({
+    id,
+    kind: WindowActionKind.NewTabPressed as const,
+  }),
+
   /**
    * The new-tab button at the end of the strip that holds tab `id`. Focuses
    * the strip's open tab, so the window launched opens beside it, and opens
    * the launcher.
    */
-  NewTabPressed: (id: string) => ({
+  /**
+   * A control on the strip that holds tab `id` ran `domicile <args>`, such as
+   * `open <url>`. Focuses the strip's open tab, so a window the command opens
+   * joins the strip beside it. `useWindows` runs it.
+   */
+  NewTabRun: (id: string, args: readonly string[]) => ({
+    args,
     id,
-    kind: WindowActionKind.NewTabPressed as const,
+    kind: WindowActionKind.NewTabRun as const,
   }),
 
   /** `night-light`. The shell turns the night light on or off. */
@@ -1151,6 +1205,12 @@ export const WindowAction = {
     url,
   }),
 
+  /**
+   * The pointer left the tab strip a close held the tab widths of (see
+   * `useHeldTabs`), so its tabs share it out again.
+   */
+  TabStripLeft: () => ({ kind: WindowActionKind.TabStripLeft as const }),
+
   /** `group`: turns the focused tab into a group of its own. */
   TabSubgrouped: () => ({ kind: WindowActionKind.TabSubgrouped as const }),
 
@@ -1188,8 +1248,12 @@ export const WindowAction = {
     kind: WindowActionKind.WindowBarPressed as const,
   }),
 
-  /** The user closed a window from its title bar. */
-  WindowClosed: (id: string) => ({
+  /**
+   * The user closed a window from its title bar. `held` is the tab strip the
+   * close holds the tab widths of, if any (see `heldOnClose`).
+   */
+  WindowClosed: (id: string, held: HeldTabs | undefined) => ({
+    held,
     id,
     kind: WindowActionKind.WindowClosed as const,
   }),
@@ -1711,7 +1775,10 @@ const reduceAction = (
     }
     // A request only, but for a background app's windows; see `WindowClosed`.
     case WindowActionKind.GroupClosed: {
-      return hideBackground(state, windowsInGroup(state, action.group));
+      return hideBackground(
+        tabsHeld(state, action.group.id, action.held),
+        windowsInGroup(state, action.group),
+      );
     }
     case WindowActionKind.GroupDroppedOn: {
       return dropNode(
@@ -1777,6 +1844,12 @@ const reduceAction = (
         ...state,
         launcherOpen: false,
         newTabAt: { edge: action.edge, target: action.target },
+      };
+    }
+    case WindowActionKind.NewTabRun: {
+      return {
+        ...reachWindow(state, openTabBeside(state, action.id)),
+        launcherOpen: false,
       };
     }
     case WindowActionKind.NewTabPressed: {
@@ -1877,6 +1950,9 @@ const reduceAction = (
     case WindowActionKind.SplitToggled: {
       return onCurrent(state, splitFlipped);
     }
+    case WindowActionKind.TabStripLeft: {
+      return heldTabsLetGo(state);
+    }
     case WindowActionKind.TabSubgrouped: {
       return onCurrent(state, tabSubgrouped);
     }
@@ -1936,7 +2012,9 @@ const reduceAction = (
     // A request only: `useWindows` asks the window to close, and the host's
     // or engine's report removes it. A background app's window hides now.
     case WindowActionKind.WindowClosed: {
-      return hideBackground(state, [action.id]);
+      return hideBackground(tabsHeld(state, action.id, action.held), [
+        action.id,
+      ]);
     }
     case WindowActionKind.WindowDropped: {
       return { ...state, draggingId: undefined };
@@ -2512,6 +2590,32 @@ const showBackground = (state: WindowState, id: string): WindowState =>
   state.background.includes(id) && workspaceHolding(state, id) === undefined
     ? onCurrent(state, (workspace) => opened(workspace, id))
     : state;
+
+// Holds the tab widths of strip `held`, on the workspace holding window `id`,
+// until the pointer leaves it, in place of any older hold, since `useHeldTabs`
+// watches one strip. See `HeldTabs`.
+const tabsHeld = (
+  state: WindowState,
+  id: string,
+  held: HeldTabs | undefined,
+): WindowState =>
+  held === undefined
+    ? state
+    : onWorkspaceWith(heldTabsLetGo(state), id, (workspace) => ({
+        ...workspace,
+        heldTabs: held,
+      }));
+
+// Lets go of every held tab strip, so its tabs share it out again. See
+// `HeldTabs`.
+const heldTabsLetGo = (state: WindowState): WindowState => ({
+  ...state,
+  workspaces: state.workspaces.map((workspace) =>
+    workspace.heldTabs === undefined
+      ? workspace
+      : { ...workspace, heldTabs: undefined },
+  ),
+});
 
 // Takes each background window of `ids` off its workspace, keeping it, so its
 // page keeps running. Other windows close when the host or engine says so.

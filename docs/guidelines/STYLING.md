@@ -322,6 +322,82 @@ words, and pass the service's message as its `detail`.
 | `fonts.mono` | Domicile preset. |
 | Keyframes (`pulse`, etc.) | Defined in `pandacss-preset.ts`. Reference by name: `animationName: "pulse"`. **Never** define keyframes inline. |
 
+## Theming
+
+A shell can override its tokens at run time, so a person can restyle it
+without rebuilding its CSS. Manganese takes overrides as `runManganese`'s
+`theme` and as `shell_options.theme` in the config; another shell declares an
+`option.theme` (`@domicile-desktop/sdk/options`) and applies the value with
+`applyThemeOverrides` (`@domicile-desktop/sdk-component-library/appearance`).
+
+```ts
+runManganese({ theme: { colors: { background: "#000000", foreground: "#ffffff" } } });
+```
+
+```json
+{ "shell_options": { "theme": { "colors": { "background": "#000000", "foreground": "#ffffff" } } } }
+```
+
+### Shape
+
+- Overrides go by category, then by the rest of the token's path:
+  `{ colors: { background: …, "neutral.950": … }, radii: { md: "0" }, spacing: { "0.5": "1px" } }`.
+- A string sets every condition. An object sets one per condition:
+  `base` (dark), `_light`, `_contrastHigh`, and `_light: { base, _contrastHigh }`.
+  `_light: "…"` is `_light: { base: "…" }`.
+- A value can name another token as `{colors.neutral.950}`, as in a preset.
+- `runManganese`'s `theme` is typed from manganese's generated token types, so
+  a misspelled token fails `tsc`, and `runManganese` throws on one when the
+  config is built. A config override with no token is dropped and logged, and
+  the rest apply.
+- Every token, with its value in each condition:
+  [TOKENS.md](/shells/manganese/shell/docs/TOKENS.md).
+
+### How it applies
+
+`applyThemeOverrides` writes one unlayered stylesheet, replaced on each call.
+Each value is set on its token's hashed custom property through the CSSOM, so a
+value cannot add a rule. Pass it the shell's own generated `token`: Panda
+hashes custom property names, and only the shell's `token` knows its presets'
+tokens, such as `chrome`.
+
+| Condition | Selector |
+|---|---|
+| `base` | `:root:not([data-theme=light])` and `[data-tone=overPhoto]` |
+| `_light` | `[data-theme=light]` |
+| `_contrastHigh` | `:root[data-contrast=high]:not([data-theme=light])` and `[data-contrast=high] [data-tone=overPhoto]` |
+| `_light._contrastHigh` | `[data-theme=light][data-contrast=high]` |
+
+- Panda's tokens are in `@layer tokens`, so any override wins over the preset.
+- A mode's override also holds under high contrast unless `_contrastHigh` is
+  given: the preset's contrast value is layered, so it loses.
+- A panel over the wallpaper is dark in either theme, so it takes the `base`
+  value.
+- Derived tokens (`border`, `muted`, `card`, `chrome`, …) mix `foreground` and
+  `background` where they are declared, so they follow an override of either.
+
+### Precedence
+
+From strongest:
+
+1. The config's `theme.accent_color`, for `accent`: an inline style on
+   `<html>` (see `applyAppearance`). A panel over the wallpaper declares
+   `accent` again, so there a `theme` accent wins.
+2. The config's `shell_options.theme`, token by token and condition by
+   condition.
+3. `runManganese`'s `theme`.
+4. The presets.
+
+### The theming contract
+
+- Domicile's role tokens (the semantic colors above, `shadows.lifted`,
+  `shadows.modal`, the radii and spacing scales) and manganese's `chrome` and
+  `tabRail` are a stable contract. Renaming or removing one is a breaking
+  change.
+- Palette steps and Panda's default scales can change with Panda.
+- Breakpoints, conditions and keyframes cannot be overridden: they are fixed
+  when the CSS is built.
+
 ## css vs cva vs sva
 
 **All `css(...)` calls live after the component/function definition**,

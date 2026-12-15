@@ -22,6 +22,7 @@ import {
   screenHolding,
   screenOfApp,
   shutIdsOf,
+  titlesByWorkspace,
   WindowAction,
   windowActedOn,
   windowNamed,
@@ -588,7 +589,10 @@ describe("the apps that run in the background", () => {
 
   it("hides the window again when it is closed", () => {
     const shown = reduce(running(), WindowAction.FocusRequested(BROWSER("1")));
-    const state = reduce(shown, WindowAction.WindowClosed(BROWSER("1")));
+    const state = reduce(
+      shown,
+      WindowAction.WindowClosed(BROWSER("1"), undefined),
+    );
 
     expect(state.windows.map(({ id }) => id)).toContain(BROWSER("1"));
     expect(windowsOn(workspaceHere(state))).toEqual([APP("kitty")]);
@@ -608,7 +612,10 @@ describe("the apps that run in the background", () => {
   it("counts the window closed only while it is off every workspace and the scratchpad", () => {
     const shown = reduce(running(), WindowAction.FocusRequested(BROWSER("1")));
     const stashed = reduce(shown, WindowAction.WindowSentToScratchpad());
-    const closed = reduce(shown, WindowAction.WindowClosed(BROWSER("1")));
+    const closed = reduce(
+      shown,
+      WindowAction.WindowClosed(BROWSER("1"), undefined),
+    );
 
     expect(closedBrowsersOf(running())).toEqual(["1"]);
     expect(closedBrowsersOf(shown)).toEqual([]);
@@ -1402,6 +1409,32 @@ describe("an agent that chose no workspace", () => {
     );
 
     expect(windowsOn(workspaceNamed(state, "7"))).toEqual([APP("browser")]);
+  });
+});
+
+describe("titlesByWorkspace", () => {
+  it("lists each workspace's window titles, in its windows' order", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.WorkspaceSelected("2"),
+      WindowAction.AppAppeared("mail", "Inbox"),
+    );
+
+    const titles = titlesByWorkspace(state);
+
+    // Each client is titled with its app id here.
+    expect(titles["1"]).toEqual(
+      windowsOn(workspaceNamed(state, "1")).map((id) => ({
+        id,
+        isPrivate: false,
+        title: id === APP("kitty") ? "kitty" : "editor",
+      })),
+    );
+    expect(titles["1"]).toHaveLength(2);
+    expect(titles["2"]).toEqual([
+      { id: APP("mail"), isPrivate: false, title: "Inbox" },
+    ]);
+    expect(titles["3"]).toEqual([]);
   });
 });
 
@@ -2400,6 +2433,75 @@ describe("the buttons on a tab group's strip", () => {
   });
 });
 
+describe("a tab closed from its strip", () => {
+  /** The strip the close holds the tab widths of. See `heldOnClose`. */
+  const HELD = {
+    box: { height: TITLE_BAR, width: 1000, x: 0, y: 0 },
+    tabs: 2,
+    widened: 116,
+    width: 116,
+  };
+
+  it("holds the strip's tab widths, leaving the window to its app", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.WindowClosed(APP("kitty"), HELD),
+    );
+
+    expect(workspaceHere(state).heldTabs).toEqual(HELD);
+    // A request only: the window goes when its app says it closed.
+    expect(windowsOn(workspaceHere(state))).toEqual([
+      APP("kitty"),
+      APP("editor"),
+    ]);
+  });
+
+  // A group's tab, closed with its close button. The group here is the
+  // workspace's root group, not a nested tab in a tabbed strip: the reducer
+  // only finds the workspace by the window naming the group and the group's
+  // windows. `heldOnGroupClose` builds `held`.
+  it("holds the strip's tab widths for a group closed from its tab", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.GroupClosed({ id: APP("kitty"), up: 1 }, HELD),
+    );
+
+    expect(workspaceHere(state).heldTabs).toEqual(HELD);
+    // A request only, as for a window's tab.
+    expect(windowsOn(workspaceHere(state))).toEqual([
+      APP("kitty"),
+      APP("editor"),
+    ]);
+  });
+
+  // `useHeldTabs` watches one strip, so a close elsewhere ends the old hold.
+  it("holds only the strip closed from last", () => {
+    const elsewhere = { ...HELD, box: { ...HELD.box, x: 1000 } };
+    const state = reduce(
+      desktop("kitty", "editor", "foot", "mpv"),
+      WindowAction.WindowMovedToWorkspace(APP("foot"), "2"),
+      WindowAction.WindowMovedToWorkspace(APP("mpv"), "2"),
+      WindowAction.WindowClosed(APP("kitty"), HELD),
+      WindowAction.WindowClosed(APP("foot"), elsewhere),
+    );
+
+    expect(workspaceNamed(state, "1").heldTabs).toBeUndefined();
+    expect(workspaceNamed(state, "2").heldTabs).toEqual(elsewhere);
+  });
+
+  it("lets go of the strip once the pointer leaves it", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.WindowClosed(APP("kitty"), HELD),
+      WindowAction.TabStripLeft(),
+    );
+
+    expect(state.workspaces.map(({ heldTabs }) => heldTabs)).toEqual(
+      state.workspaces.map(() => undefined),
+    );
+  });
+});
+
 describe("a page's text, link or image dropped on a tab strip", () => {
   it("opens its tab where the drop aimed, and only that one", () => {
     const state = reduce(
@@ -2856,6 +2958,23 @@ describe("the launcher", () => {
     );
 
     expect(state.launcherOpen).toBe(true);
+    expect(activeIdOf(state)).toBe(APP("editor"));
+  });
+
+  it("stays shut when a tab strip's control runs a command, on the strip's open tab", () => {
+    // What the command opens opens beside the focused window, so it joins the
+    // strip.
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.LayoutSet(Layout.SplitH),
+      WindowAction.ContainerSplit(Axis.Vertical),
+      WindowAction.AppAppeared("mail", "mail"),
+      WindowAction.FocusStepped(Direction.Left),
+      WindowAction.FocusStepped(Direction.Left),
+      WindowAction.NewTabRun(APP("mail"), ["open", "https://example.com/"]),
+    );
+
+    expect(state.launcherOpen).toBe(false);
     expect(activeIdOf(state)).toBe(APP("editor"));
   });
 

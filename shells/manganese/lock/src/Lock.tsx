@@ -403,7 +403,7 @@ const formStyles = cva({
   base: hstack.raw({
     _before: {
       background:
-        "linear-gradient(90deg, transparent, color-mix(in oklab, {colors.foreground} 45%, transparent), transparent)",
+        "linear-gradient(90deg, transparent, {colors.glassSheen}, transparent)",
       blockSize: "1px",
       content: '""',
       insetBlockStart: 0,
@@ -420,9 +420,8 @@ const formStyles = cva({
     animationDuration: "{durations.slowest}",
     animationTimingFunction: "{easings.out}",
     backdropFilter: "blur({spacing.6}) saturate(180%)",
-    backgroundColor: "color-mix(in oklab, {colors.card} 55%, transparent)",
-    border:
-      "1px solid color-mix(in oklab, {colors.foreground} 14%, transparent)",
+    backgroundColor: "glass",
+    border: "1px solid {colors.glassEdge}",
     borderRadius: "full",
     boxShadow: "modal",
     gap: 2,

@@ -2,14 +2,28 @@ name: Nix build
 
 # Build everything the flake produces.
 #
-# No `paths:` filter. engine.yml ignores changes to
-# `platform/core/engine/engine-release.nix`, because a repin cannot change
-# what it builds. This job covers a repin instead: `nix build .#manganese
-# .#simple` fetches the url and hash in that file, so a deleted tag or bad hash
-# fails here in minutes. `tools/testing/ci-workflows/tests/test-engine-path-filter.sh` fails if this job
-# gains a `paths:` filter.
+# On a pull request, every change but the engine's patch series (`patches/`,
+# and `src/` but the ABI headers the compositor is built against). Nothing
+# here builds the series: the desktops fetch the published engine that
+# `platform/core/engine/engine-release.nix` names, so a series-only head tests
+# the old engine again. Its write-back commit repins, and that head runs this.
+#
+# The repin is why the filter excludes no pin file. engine.yml ignores
+# `engine-release.nix`, because a repin cannot change what it builds; this
+# job covers it instead: `nix build .#manganese .#simple` fetches the url and
+# hash in that file, so a deleted tag or bad hash fails here in minutes.
+#
+# Every push to main runs, unfiltered: the backstop for a pull request over
+# GitHub's 300-file filter limit.
+# `tools/testing/ci-workflows/tests/test-engine-path-filter.sh` asserts all
+# of this.
 on:
   pull_request:
+    paths:
+      - "**"
+      - "!platform/core/engine/patches/**"
+      - "!platform/core/engine/src/**"
+      - platform/core/engine/src/components/domicile/engine/**
   push:
     branches: [main]
 
@@ -75,6 +89,15 @@ jobs:
       - name: Build the desktops
         run: nix build -L --no-link .#manganese .#simple
       - run: bun run turbo run test:nix
+      # The job's output keeps only each failed check's last lines, and a VM
+      # test's own dump of what led to its failure comes before them.
+      - name: Keep the failed checks' whole logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-logs
+          path: ${{ runner.temp }}/domicile-check-logs
+          retention-days: 14
 
   # Adds main's build to Domicile's Nix cache, so a pull request that leaves
   # the Rust alone substitutes the compositor's release build here and in
