@@ -68,9 +68,9 @@ export const HostShell = (_root, desktop) => {
     );
   });
   // What reached the page, for the failure message only: the verdict never
-  // reads these. Capture-phase on the window, so they hear an event before
-  // anything can stop it, and change nothing the <app> does with it.
-  // Each type is named where it is heard, so the gate reads `target` as an
+  // reads these. Capture-phase on the document, so they hear an event before
+  // anything below it can stop it, and change nothing the <app> does with it.
+  // On the document, not the window, so the gate reads `target` as an
   // element's rather than the window's.
   const saw = (event) => {
     console.log(
@@ -78,10 +78,10 @@ export const HostShell = (_root, desktop) => {
     );
   };
   const early = { capture: true, passive: true };
-  window.addEventListener("pointerdown", saw, early);
-  window.addEventListener("pointerup", saw, early);
-  window.addEventListener("mousedown", saw, early);
-  window.addEventListener("wheel", saw, early);
+  document.addEventListener("pointerdown", saw, early);
+  document.addEventListener("pointerup", saw, early);
+  document.addEventListener("mousedown", saw, early);
+  document.addEventListener("wheel", saw, early);
   if (KIND === "div") {
     document.addEventListener("pointerdown", (event) => {
       console.log(`GUARD pressed ${event.target.localName}`);

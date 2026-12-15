@@ -12,17 +12,19 @@ Bun processes the distro starts: the builder, and the Electron app host with
 its file chooser, safe-storage and utility-process children.
 
 - **Build time** (`distro/stage.sh`): `platform/core/sandbox/src/compile.ts`
-  walks each entry's imports and writes `sandbox-graph.json` at the workspace
-  root: every module, compiled (TypeScript by Bun's transpiler, then a
-  `ModuleSource` or CommonJS wrapper), its package, and how each import
-  resolves; and each package's grants.
+  walks each entry's imports and writes its graph to
+  `sandbox-graphs/<entry>.json` at the workspace root: every module the entry
+  reaches, compiled (TypeScript by Bun's transpiler, then a `ModuleSource` or
+  CommonJS wrapper), its package, and how each import resolves; and each
+  package's grants. A graph per entry keeps each process to its own modules:
+  an Electron app's processes don't hold the builder's Vite.
 - **Run time**: the distro wrappers start Bun with
   `--preload=…/platform/core/sandbox/src/loader.ts`, kept in `BUN_OPTIONS` so
   children inherit it. The loader locks down the intrinsics and runs the entry
-  from the graph, in its compartments. Bun's own load of the entry is
+  from its graph, in its compartments. Bun's own load of the entry is
   left empty.
-- A process whose entry isn't in the graph (an Electron app's own Bun
-  scripts, `bun -e`) runs as Bun runs it.
+- A process whose entry has no graph (an Electron app's own Bun scripts,
+  `bun -e`) runs as Bun runs it.
 
 ## Compartments
 
@@ -75,6 +77,10 @@ all compartments share, so identity and `instanceof` hold across files.
 - Arrays, and for native code plain objects too, reach the host as copies
   (functions and the like in them wrapped): native code reads them without a
   proxy's traps. A getter or setter keeps an object from being copied.
+- What structured-clones its first argument (`structuredClone`, `postMessage`,
+  `v8.serialize`, a child's `send`) gets it as the data a clone reads, made
+  again, with wrappers and stand-ins in it as what they stand for: a clone
+  refuses a proxy.
 - What only formats what it's given (the console, `util.inspect`,
   `util.format`, `Bun.inspect`) gets a compartment's objects as they are, so
   it shows them; `util.inspect` and what it and Bun's formatter hand an object's
@@ -85,21 +91,33 @@ all compartments share, so identity and `instanceof` hold across files.
   making one (`new Channel` takes its name's place), are `eval`: they hand a
   listener every compartment's objects. A channel is a shared host object.
 - Setting `Buffer.poolSize`, which lockdown would freeze (VSCodium's main sets
-  it), is `patchesShared`: every compartment shares it. A file run outside the graph,
-  its loading already `loadsCode`, sets it unreported with its own code, not
-  through native code that could be running a compartment's function. A
-  function of its a package calls (`.then(main.setPool)`) runs with its
-  authority too.
+  it), is `patchesShared`: every compartment shares it. A file run outside
+  the graph, its loading already `loadsCode`, sets it unreported with its
+  own code, not through native code that could be running a compartment's
+  function. That file's own function runs with its authority even when a
+  package calls it (`.then(main.setPool)`).
 - A use the stack names no module for runs as whoever's code is innermost: a
   function with no frame of its own (native code, a proxy, the sandbox's
   traps, lockdown's setters) bound (`Reflect.set.bind(…)`) as the file that
   bound it, or handed to the host (a listener, a timer's) as the file that
   handed it (so the host holds one function for each file handing it:
-  removing a listener removes each), and a module's frames by its path
+  a native remover (`EventTarget`'s, `process`'s own) removes each, whichever
+  file removes it, so one call removes each file's copy where plain Bun
+  removes one; a JavaScript one (an emitter's, a stream's, a port's) removes
+  only the remover's own, since it hands what it removes on, where another
+  file's would run as that file; `process.listeners()` lists each as added),
+  and a module's frames by its path
   (never one only awaiting what runs), read from the engine's call sites,
   never a stack's text. Tail calls keep their callers' frames
   (`BUN_JSC_useTailCalls=0`, set by the wrappers): the loader refuses to
   start without it.
+- Code a compartment evaluates (`eval`, `Function`, and what any
+  compartment it makes evaluates or loads as a module) is named as one of
+  that compartment's files: a transform appends the file's `//# sourceURL`,
+  and a stack takes the last one, so code can't name itself as another
+  module. `evaluate`'s `__moduleShimLexicals__`, with which SES skips the
+  transforms, is refused, and a CommonJS module runs only in its own
+  compartment, never one another names it in (`{ source: file }`).
 
 A compartment gets the real `Date` and `Math`, behind frozen intrinsics, and
 the host's globals Bun adds: those that reach nothing a policy names as they
@@ -198,6 +216,23 @@ The Electron host's and the builder's integration tests fail on any report.
 
 Not loaded through a compartment: built-in modules, native addons, and
 modules missing from the graph (Bun's own `import`/`require`).
+
+### Refuse mode
+
+With `DOMICILE_SANDBOX_REFUSE=1` (read once, before any package runs), a use
+its grants don't cover is reported as above, `refused` in place of `report`,
+then refused where the code makes it:
+
+- A check throws `domicile-sandbox: refused: <who> uses <kind> <name>`, before
+  the call, the start or the write it guards: a write to a shared host object
+  doesn't land.
+- A variable not granted reads as unset: `undefined`, not `in`, not listed.
+  Setting or deleting one throws, and so does any other use that reads
+  variables (`process.report`, `Bun.SQL`, `$.env`). A child's environment and
+  `/proc/self/environ` still hold them (see Limits).
+- A request refused for its head is destroyed unsent.
+
+Report mode stays the default until every entry's tests pass refusing.
 
 ## Limits
 

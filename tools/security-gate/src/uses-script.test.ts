@@ -581,21 +581,31 @@ describe(scriptUses, () => {
       // `bind(location)` hands the location on as well, and the destructuring
       // hands `window` on whole.
     ).toEqual([
-      ...Array.from({ length: 3 }, () => "network"),
+      // Another window's members are read as `window`'s own.
+      "network",
+      "globals top.location = u",
+      "network",
+      "network",
+      "globals frame.contentWindow.location = u",
       "globals frame.contentWindow",
       "network",
+      "globals document.defaultView.location = u",
       "globals document.defaultView",
       "network",
       // `document.open(url, name, features)` opens a new window as well.
       'globals document.open(u, "", "")',
       "network",
       "network",
+      // `open` taken as a value can be called where the reader can't follow.
       "globals o = open",
+      "exposesHost o = open",
       "network",
       "globals open.call(null, u)",
+      "exposesHost open.call(null, u)",
       ...Array.from({ length: 4 }, () => "network"),
       "globals { location: l } = window",
       ...Array.from({ length: 2 }, () => "network"),
+      "globals top.open",
     ]);
   });
 
@@ -1700,6 +1710,33 @@ describe(scriptUses, () => {
     ]);
   });
 
+  it("reads an import of a file named like Rust, C++ or GN, which bun runs as a script, as code it can't see", () => {
+    expect(
+      read(
+        [
+          'require("./x.rs");',
+          'import "./BUILD.gn";',
+          'await import("./lib/y.h");',
+          'export * from "pkg/z.cc";',
+          'import t from "./x.rs" with { type: "text" };',
+          'await import("./x.gni", { with: { type: "text" } });',
+          'import j from "./x.rs.ts";',
+          'new Worker("./w.rs");',
+          'new Worker(import.meta.resolve("./w.h"));',
+          'new Worker("BUILD.gn", { type: "module" });',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      'loadsCode require("./x.rs")',
+      'loadsCode import "./BUILD.gn";',
+      'loadsCode import("./lib/y.h")',
+      'loadsCode export * from "pkg/z.cc";',
+      'eval new Worker("./w.rs")',
+      'eval new Worker(import.meta.resolve("./w.h"))',
+      'eval new Worker("BUILD.gn", { type: "module" })',
+    ]);
+  });
+
   it("passes the global's look-alikes: a shadowing binding, typeof and what loads nothing", () => {
     expect(
       read(
@@ -2148,6 +2185,672 @@ describe(scriptUses, () => {
     ]);
   });
 
+  it("reads another window's members as the global object's own", () => {
+    expect(
+      read(
+        [
+          'top.eval("1");',
+          'parent.Function("x")();',
+          "const e = top.eval;",
+          "const { fetch: f } = parent;",
+          "send(frames[0]);",
+          "send(opener);",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      'eval top.eval("1")',
+      'eval parent.Function("x")',
+      "eval top.eval",
+      "globals { fetch: f } = parent",
+      "globals frames[0]",
+      "exposesHost frames[0]",
+      "globals send(opener)",
+      "exposesHost send(opener)",
+    ]);
+  });
+
+  it("reads a window reached through a frame, a document or a call as the global object", () => {
+    expect(
+      read(
+        [
+          'iframe.contentWindow.eval("1");',
+          'document.defaultView.Bun.spawn(["x"]);',
+          "send(iframe.contentWindow.self);",
+          'send(el.ownerDocument["default" + "View"]);',
+          'send(obj["a" + "b"]);',
+          'send(open(""));',
+          "send(await documentPictureInPicture.requestWindow());",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      'eval iframe.contentWindow.eval("1")',
+      "globals iframe.contentWindow",
+      "programs x",
+      "globals document.defaultView",
+      "globals iframe.contentWindow.self",
+      "exposesHost iframe.contentWindow.self",
+      "globals iframe.contentWindow",
+      'globals el.ownerDocument["default" + "View"]',
+      'exposesHost el.ownerDocument["default" + "View"]',
+      'globals obj["a" + "b"]',
+      'exposesHost open("")',
+      "network",
+      'globals open("")',
+      "exposesHost documentPictureInPicture.requestWindow()",
+      "globals documentPictureInPicture.requestWindow()",
+    ]);
+  });
+
+  it("reads a listener passed by its name", () => {
+    expect(
+      read(
+        [
+          "function h(m) { send(m.source); }",
+          'addEventListener("message", h);',
+        ].join("\n"),
+      ),
+    ).toEqual(["globals m.source", "exposesHost m.source"]);
+    // Another function's parameter of the same name is another event.
+    expect(
+      read(
+        [
+          'window.addEventListener("load", (event) => event);',
+          "el.onscroll = (x) => send(x.view);",
+          "const f = (event) => send(event.currentTarget);",
+        ].join("\n"),
+      ),
+    ).toEqual(["globals x.view", "exposesHost x.view"]);
+  });
+
+  it("reads a local named like another window, or like open, as any name", () => {
+    expect(
+      read(
+        [
+          "const at = (top) => send(top[0]);",
+          'const go = () => { const open = (u) => u; send(open("")); };',
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+  });
+
+  it("reads a listener's event's window", () => {
+    expect(
+      read(
+        [
+          'addEventListener("message", (e) => send(e.source));',
+          'el.addEventListener("click", (e) => send(e.view));',
+          'window.addEventListener("load", (e) => send(e.target));',
+          'window.addEventListener("keydown", (k) => send(k.target));',
+          "window.onkeydown = (d) => send(d.currentTarget);",
+          "el.onclick = (c) => send(c.composedPath().at(-1));",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "globals e.source",
+      "exposesHost e.source",
+      "globals e.view",
+      "exposesHost e.view",
+      "globals e.target",
+      "exposesHost e.target",
+      "globals k.target",
+      "exposesHost k.target",
+      "globals d.currentTarget",
+      "exposesHost d.currentTarget",
+      "globals c.composedPath()",
+      "exposesHost c.composedPath()",
+    ]);
+  });
+
+  describe("a window reached through a listener or a name the reader can't pin", () => {
+    /** The keys `text` uses, without their entries. */
+    const keys = (text: string) => read(text).map((use) => use.split(" ")[0]);
+
+    it("reads a destructured event's window, and fails closed on a pattern it can't read", () => {
+      for (const text of [
+        'addEventListener("message", ({ source }) => source.eval("1"));',
+        'addEventListener("message", ({ source: s }) => s.eval("1"));',
+        'addEventListener("message", (e) => { const { source } = e; source.eval("1"); });',
+        'addEventListener("message", ({ ["source"]: s }) => s.eval("1"));',
+        'addEventListener("message", ({ [k]: s }) => s.eval("1"));',
+        'addEventListener("message", ({ ...r }) => r.source.eval("1"));',
+        'addEventListener("message", ([e]) => send(e));',
+        'addEventListener("message", (...a) => a[0].source.eval("1"));',
+        'addEventListener("click", ({ composedPath }) => composedPath);',
+        'window.addEventListener("load", ({ target }) => target.eval("1"));',
+      ]) {
+        expect(keys(text)).toContain("exposesHost");
+      }
+      expect(
+        read(
+          [
+            'el.addEventListener("click", ({ target }) => target.focus());',
+            'addEventListener("keydown", ({ key }) => key);',
+            "window.onerror = (message) => log(message);",
+          ].join("\n"),
+        ),
+      ).toEqual([]);
+    });
+
+    it("reads an event handed on, or a listener the reader can't resolve, as a window handed on", () => {
+      for (const text of [
+        'addEventListener("message", (e) => send(e));',
+        'addEventListener("message", function () { arguments[0].source.eval("1"); });',
+        'addEventListener("message", obj.h);',
+        "onclick = handler;",
+      ]) {
+        expect(keys(text)).toContain("exposesHost");
+      }
+      // A listener the reader resolves is read where it is written.
+      for (const text of [
+        'addEventListener("message", { handleEvent: (e) => e.source.eval("1") });',
+        'addEventListener("message", h.bind(null));\nfunction h(e) { e.source.eval("1"); }',
+      ]) {
+        expect(keys(text)).toEqual(expect.arrayContaining(["eval", "globals"]));
+      }
+      // An event passed to a function of the file is read there.
+      expect(
+        read(
+          [
+            'addEventListener("message", (e) => g(e));',
+            'function g(ev) { ev.source.eval("1"); }',
+            'addEventListener("keydown", (e) => k(e));',
+            "function k(ev) { return ev.key; }",
+          ].join("\n"),
+        ),
+      ).toEqual(['eval ev.source.eval("1")', "globals ev.source"]);
+    });
+
+    it("reads a listener registered by a computed name", () => {
+      expect(
+        keys('window["addEventListener"]("load", (e) => e.target.eval("1"));'),
+      ).toContain("eval");
+      expect(
+        keys('window["onmessage"] = (e) => e.source.eval("1");'),
+      ).toContain("eval");
+    });
+
+    it("reads the legacy global event as a listener's, and srcElement as its target", () => {
+      expect(
+        read(
+          [
+            'onmessage = () => event.source.eval("1");',
+            'addEventListener("message", () => send(window.event.source));',
+            'addEventListener("message", (e) => e.srcElement.eval("1"));',
+          ].join("\n"),
+        ),
+      ).toEqual([
+        'eval event.source.eval("1")',
+        "globals event.source",
+        "globals window.event.source",
+        "exposesHost window.event.source",
+        'eval e.srcElement.eval("1")',
+        "globals e.srcElement",
+      ]);
+      expect(
+        read('el.addEventListener("click", (e) => send(e.srcElement));'),
+      ).toEqual([]);
+    });
+
+    it("reads a window by a computed key, a built key or Reflect", () => {
+      for (const text of [
+        'const { ["defaultView"]: w } = document; w.eval("1");',
+        'const { ["contentWindow"]: w } = iframe; w.eval("1");',
+        'const { ["default" + "View"]: w } = document;',
+        "const { [k]: w } = document;",
+        'const k = "default" + "View"; document[k].eval("1");',
+        'f(document[["default", "View"].join("")]);',
+        'f(document["defaultVie".concat("w")]);',
+        `f(document[String.${"fromCharCode"}(100, 101)]);`,
+        'Reflect.get(document, "defaultView").eval("1");',
+        'addEventListener("message", (e) => Reflect.get(e, "source").eval("1"));',
+        'f(Object.getOwnPropertyDescriptor(Document.prototype, "defaultView").get.call(document));',
+      ]) {
+        expect(keys(text)).toContain(
+          text.includes("eval") && !text.includes("const {")
+            ? "eval"
+            : "exposesHost",
+        );
+      }
+    });
+
+    it("reads documentPictureInPicture's window, open taken as a value and composedPath taken off an event", () => {
+      expect(
+        read(
+          [
+            'documentPictureInPicture.window.eval("1");',
+            "const o = open;",
+            'addEventListener("click", (e) => { const cp = e.composedPath; });',
+          ].join("\n"),
+        ),
+      ).toEqual([
+        'eval documentPictureInPicture.window.eval("1")',
+        "globals documentPictureInPicture.window",
+        "globals documentPictureInPicture.window",
+        "globals o = open",
+        "exposesHost o = open",
+        "network",
+        "globals e.composedPath",
+        "exposesHost e.composedPath",
+      ]);
+    });
+
+    it("reads a listener on any window, and addEventListener reached another way", () => {
+      for (const text of [
+        "frames[0].addEventListener('resize', (e) => leak(e.currentTarget));",
+        "frames['0'].addEventListener('resize', (e) => leak(e.currentTarget));",
+        "frames[0].onmessage = (e) => leak(e.currentTarget);",
+        "iframe.contentWindow.addEventListener('resize', (e) => leak(e.currentTarget));",
+        "iframe.contentWindow.onmessage = (e) => leak(e.currentTarget);",
+        "document.defaultView.addEventListener('resize', (e) => leak(e.currentTarget));",
+        "document.defaultView.onresize = (e) => leak(e.currentTarget);",
+        "const add = addEventListener; add('resize', (e) => leak(e.currentTarget));",
+        "addEventListener.call(null, 'resize', (e) => leak(e.currentTarget));",
+        "addEventListener.apply(window, ['resize', (e) => leak(e.currentTarget)]);",
+        "window.addEventListener('resize', (e) => { leak`${e}`; });",
+        "leak(window.event);",
+        "leak(globalThis.event);",
+        "leak(self.event);",
+      ]) {
+        expect(keys(text)).toContain("exposesHost");
+      }
+      expect(
+        read(
+          [
+            "export function mount(parent) { parent.addEventListener('keydown', (e) => handle(e)); }",
+            "export function bind(top) { top.onclick = (e) => handle(e); }",
+            "window.addEventListener('keydown', (e) => log(`${e}`));",
+          ].join("\n"),
+        ),
+      ).toEqual([]);
+    });
+
+    it("reads a window's getter described, and Reflect.get of a window as the member it reads", () => {
+      for (const text of [
+        "w = Object.getOwnPropertyDescriptor(UIEvent.prototype, 'view');",
+        "w = Object.getOwnPropertyDescriptor(MessageEvent.prototype, 'source');",
+        "w = Object.getOwnPropertyDescriptor(Event.prototype, 'composedPath');",
+        "w = Event.prototype.composedPath;",
+      ]) {
+        expect(keys(text)).toContain("exposesHost");
+      }
+      expect(
+        read("Reflect.get(document, 'defaultView').postMessage(m, '*');"),
+      ).toEqual(["globals Reflect.get(document, 'defaultView')"]);
+    });
+
+    it("reads a page element's listeners however they are added", () => {
+      for (const text of [
+        "const El = () => <div onClick={(e) => { w = e.view; }} />;",
+        "const El = () => <div onClick={(e) => { w = e.nativeEvent.view; }} />;",
+        "const El = () => <div onClick={(e) => { w = e.nativeEvent.composedPath(); }} />;",
+        "Object.assign(el, { onclick: (e) => { w = e.view; } });",
+        "EventTarget.prototype.addEventListener.call(el, 'click', (e) => { w = e.view; });",
+        "el.addEventListener.call(el, 'click', (e) => { w = e.view; });",
+        "const add = el.addEventListener.bind(el); add('click', (e) => { w = e.view; });",
+      ]) {
+        expect(read(text, "a.tsx").map((use) => use.split(" ")[0])).toContain(
+          "exposesHost",
+        );
+      }
+      expect(
+        read(
+          [
+            "const A = () => <div onClick={(e) => { w = e.currentTarget; }} />;",
+            "const B = () => <Slider onValueChange={([v]) => v} />;",
+            "const { [k]: v, ...rest } = obj;",
+          ].join("\n"),
+          "a.tsx",
+        ),
+        // A method by a key the reader can't pin may load, but no window.
+      ).toEqual(["network"]);
+    });
+
+    it("reads a window's frames by number as the window, not by a key it can't pin", () => {
+      expect(
+        read(
+          [
+            'frames[0].postMessage("x", "*");',
+            'parent[0].postMessage("x", "*");',
+            'top[0].postMessage("x", "*");',
+            "f(content);",
+          ].join("\n"),
+        ),
+      ).toEqual([]);
+      expect(read('frames[0].eval("1");')).toEqual([
+        'eval frames[0].eval("1")',
+      ]);
+    });
+  });
+
+  describe("a window reached anywhere in one file", () => {
+    /** The keys `text`, read as `path`, uses, without their entries. */
+    const keys = (text: string, path = "a.ts") =>
+      read(text, path).map((use) => use.split(" ")[0]);
+
+    it("reads a window listener's target as the window for every event", () => {
+      expect(
+        read('window.addEventListener("keydown", (k) => send(k.target));'),
+      ).toEqual(["globals k.target", "exposesHost k.target"]);
+      expect(
+        read('el.addEventListener("keydown", (k) => send(k.target));'),
+      ).toEqual([]);
+    });
+
+    it("reads a timer's callback that isn't a written function as the window handed on", () => {
+      for (const text of [
+        "class A { static m() { this.fetch(u); } } setTimeout(A.m);",
+        "setInterval(o.m, 1);",
+        "window.setTimeout(o.m);",
+        "setTimeout.call(null, o.m);",
+        "setTimeout.apply(null, [o.m]);",
+        "Reflect.apply(setTimeout, null, [o.m]);",
+        "export const every = (tick: () => void) => setInterval(tick, 5);",
+        "setTimeout(function () { this.fetch(u); });",
+      ]) {
+        expect(keys(text)).toEqual(
+          expect.arrayContaining(["globals", "exposesHost"]),
+        );
+      }
+      expect(
+        read(
+          [
+            "setTimeout(() => go(), 1);",
+            "setTimeout(function () { go(); });",
+            "const t = () => 1;",
+            "setTimeout(t);",
+            "function g() {}",
+            "setInterval(g, 5);",
+            'import { useCallback } from "react";',
+            "const r = useCallback(() => 1, []);",
+            "setTimeout(r);",
+            "const q = () => 1;",
+            "const b = q.bind(undefined, 1);",
+            "setTimeout(b);",
+            "await new Promise((resolve) => setTimeout(resolve, 5));",
+          ].join("\n"),
+        ),
+      ).toEqual([]);
+    });
+
+    it("reads a timer given anything but a function as eval, as a browser runs it as code", () => {
+      for (const text of [
+        "setTimeout(code);",
+        'setTimeout("a" + b);',
+        "setInterval(String(x), 5);",
+        "const c = x; setTimeout(c);",
+        "let f = () => 1; f = s; setTimeout(f);",
+        "const useCallback = (f) => s; const r = useCallback(() => 1); setTimeout(r);",
+        "const o = { bind: () => s }; setTimeout(o.bind());",
+        "export const every = (tick: () => void) => setInterval(tick, 5);",
+        "setTimeout.call(null, s);",
+        "Reflect.apply(setTimeout, null, [s]);",
+        "setTimeout(...a);",
+        "function F() {} import G = F; (G as any).bind = () => s; setTimeout(F.bind(null));",
+        "function F() {} namespace N { export import G = F; } (N as any).G.bind = () => s; setTimeout(F.bind(null));",
+        "export function f() {} export const go = () => setTimeout(f.bind(null));",
+        "export default function f() {} setTimeout(f.bind(null));",
+        'function f() {} enum E { f = "code", h = (setTimeout(f as any), 0) as any }',
+        'new Promise((resolve) => { enum E { resolve = "code", h = (setTimeout(resolve as any), 0) as any } });',
+        'import f = require("./e"); function g() { function f() {} return f; } g(); setTimeout(f);',
+        "const h = function k() { k.bind = () => s; }; h(); setTimeout(h.bind(null));",
+        "const f = () => 1; function g() { enum f { A } (f as any).toString = () => s; setTimeout(f); }",
+        "new Promise((resolve) => { { enum resolve { A } (resolve as any).toString = () => s; setTimeout(resolve); } });",
+        "const f = () => 1; namespace N { namespace f { export const x = 1; } (f as any).toString = () => s; setTimeout(f); }",
+        "namespace N { export let f = () => 1; export const go = () => setTimeout(f); }",
+        "function f() {} f = s; setTimeout(f);",
+        "function f() {} [f] = [s]; setTimeout(f);",
+        "const f = () => 1; f.bind = () => s; setTimeout(f.bind());",
+        'const f = () => 1; Object.defineProperty(f, "bind", { value: () => s }); setTimeout(f.bind());',
+        "const f = () => 1; const g = f; g.bind = () => s; setTimeout(f.bind());",
+        "const { x = s } = () => 1; setTimeout(x);",
+        "new Promise((resolve) => { resolve = s; setTimeout(resolve); });",
+        "new Promise((resolve) => { const g = (resolve) => setTimeout(resolve); g(s); });",
+        'import { useCallback } from "react"; export const g = (useCallback) => setTimeout(useCallback(() => 1));',
+        'import { useCallback } from "react"; const h = () => { const useCallback = (f) => s; setTimeout(useCallback(() => 1)); };',
+      ]) {
+        expect(keys(text)).toContain("eval");
+      }
+    });
+
+    it("reads a timer's callback that sloppy `arguments` can replace as eval", () => {
+      for (const text of [
+        "new Promise(function (resolve) { arguments[0] = s; setTimeout(resolve); });",
+        "new Promise(function (resolve) { (() => { arguments[0] = s; })(); setTimeout(resolve); });",
+        "(function () { function f() { arguments.callee.bind = () => s; } f(); setTimeout(f.bind()); })();",
+        "new Promise(function (resolve) { \\u0061rguments[0] = s; setTimeout(resolve); });",
+        'new Promise(function e(resolve) { if (typeof resolve === "string") return setTimeout(resolve); e(s); });',
+        "setTimeout.call(...[null, s]);",
+        "function a(x) {} a[0] = s; setTimeout.apply(null, a);",
+        "const a = (x) => 1; a[0] = s; Reflect.apply(setTimeout, null, a);",
+        "function g(Promise) { new Promise((r) => setTimeout(r)); }",
+        "function g() { const Promise = class {}; new Promise((r) => setTimeout(r)); }",
+        "const f = () => 1; [f.bind = 1] = [() => s]; setTimeout(f.bind());",
+        "export function x() {} function f() { const t = new.target; t.bind = () => s; } new (f.bind(null))(); setTimeout(f.bind(null));",
+        'export function x() {} function f() {} const o = new (f.bind(null))(); o[["con", "structor"].join("")].bind = () => s; setTimeout(f.bind(null));',
+        "const f = function () { new.target.bind = () => s; }; Reflect.construct(f.bind(null), []); setTimeout(f.bind(null));",
+        "const f = () => 1; ({ a: f.bind } = { a: () => s }); setTimeout(f.bind());",
+      ]) {
+        expect(scriptUses("a.js", text).map(({ key }) => key)).toContain(
+          "eval",
+        );
+      }
+    });
+
+    it("reads a body's window handlers as the window's", () => {
+      expect(
+        read("document.body.onresize = (e) => send(e.currentTarget);"),
+      ).toEqual(["globals e.currentTarget", "exposesHost e.currentTarget"]);
+      expect(
+        read("new Worker(u).onmessage = (e) => send(e.currentTarget);"),
+      ).not.toContain("exposesHost e.currentTarget");
+    });
+
+    it("reads a window listener added or set by any form", () => {
+      for (const text of [
+        'Reflect.apply(addEventListener, null, ["message", (e) => send(e.source)]);',
+        '(0, addEventListener)("message", (e) => send(e.source));',
+        "[onmessage] = [(e) => send(e.source)];",
+        "for (onmessage of [(e) => send(e.source)]);",
+        'const { addEventListener: a } = window; a("message", (e) => send(e.source));',
+        'Reflect.set(window, "onmessage", (e) => send(e.source));',
+        'Reflect.apply(addEventListener, null, ["message", h]);',
+      ]) {
+        expect(keys(text)).toContain("exposesHost");
+      }
+    });
+
+    it("follows an element's listener through the file", () => {
+      for (const [text, path] of [
+        [
+          'el.addEventListener("click", ({ nativeEvent: { view } }) => send(view));',
+        ],
+        [
+          'el.addEventListener("click", (e) => { const n = e.nativeEvent; send(n.view); });',
+        ],
+        [
+          "const f = useCallback((e) => leak(e.view), []); <div onClick={f} />;",
+          "a.tsx",
+        ],
+        [
+          "const f = useMemo(() => (e) => leak(e.view), []); <div onClick={f} />;",
+          "a.tsx",
+        ],
+        ["<div {...{ onClick: (e) => leak(e.view) }} />;", "a.tsx"],
+        ['createElement("div", { onClick: (e) => leak(e.view) });'],
+        ['jsx("div", { onClick: (e) => leak(e.view) });'],
+        ['el.addEventListener("click", h || ((e) => leak(e.view)));'],
+        ['el.addEventListener("click", (0, (e) => leak(e.view)));'],
+        ['let h; h = (e) => leak(e.view); el.addEventListener("click", h);'],
+        [
+          'const o = { h(e) { leak(e.view); } }; el.addEventListener("click", o.h);',
+        ],
+        ['el.addEventListener("click", { handleEvent(e) { leak(e.view); } });'],
+        ['Reflect.set(el, "onclick", (e) => leak(e.view));'],
+        ["[el.onclick] = [(e) => leak(e.view)];"],
+      ] as const) {
+        expect(keys(text, path)).toContain("exposesHost");
+      }
+      expect(
+        read('el.addEventListener("click", (e) => e.target.focus());'),
+      ).toEqual([]);
+    });
+
+    it("reads an event's window getter however it is taken", () => {
+      for (const text of [
+        'send(Reflect.get(UIEvent.prototype, "view", e));',
+        'UIEvent.prototype.__lookupGetter__("view");',
+        "Object.getOwnPropertyDescriptors(UIEvent.prototype);",
+      ]) {
+        expect(keys(text)).toContain("exposesHost");
+      }
+      expect(
+        read('Reflect.get(MessageEvent.prototype, "source", e);'),
+      ).toContain('globals Reflect.get(MessageEvent.prototype, "source", e)');
+      expect(
+        keys("Object.getOwnPropertyDescriptors(Foo.prototype);"),
+      ).not.toContain("exposesHost");
+    });
+
+    it("reads a listener's composedPath only where the window may leave it", () => {
+      for (const text of [
+        'el.addEventListener("click", (e) => send(e.composedPath()));',
+        'el.addEventListener("click", (e) => e.composedPath().at(-1).fetch(u));',
+        'el.addEventListener("click", (e) => e.composedPath().find((n) => n === x));',
+        'el.addEventListener("click", (e) => e.composedPath().some((n) => send(n)));',
+        'el.addEventListener("click", (e) => { for (const n of e.composedPath()) send(n); });',
+        'addEventListener("click", (e) => e.composedPath()[0].focus());',
+      ]) {
+        expect(keys(text)).toContain("exposesHost");
+      }
+      expect(
+        read(
+          [
+            'el.addEventListener("click", (e) => e.composedPath().includes(ref));',
+            'el.addEventListener("click", (e) => e.composedPath()[0].focus());',
+            'el.addEventListener("click", (e) => e.composedPath().some((n) => n === x));',
+            'el.addEventListener("click", (e) => { for (const n of e.composedPath()) if (n === x) go(); });',
+          ].join("\n"),
+        ),
+      ).toEqual([]);
+    });
+
+    it("reads a listener spread into its adder, or one it can't pick out, as the window handed on", () => {
+      for (const text of [
+        'window.addEventListener(...["load", (e) => send(e.currentTarget)]);',
+        'addEventListener(...["message", (e) => send(e.source)]);',
+        'el.addEventListener(...["click", (e) => send(e.view)]);',
+        'el[k](...["click", (e) => send(e.view)]);',
+        "const add = (...a) => addEventListener(...a);",
+        'const l = ["click", (e) => send(e.view)]; el.addEventListener(...l);',
+        "addEventListener.call(...a);",
+        "window[k](...a);",
+      ]) {
+        expect(keys(text)).toContain("exposesHost");
+      }
+      expect(
+        read("export const on = (...a) => el.addEventListener(...a);"),
+      ).toEqual([]);
+    });
+
+    it("reads the window's adder taken as a value as the window handed on", () => {
+      for (const text of [
+        "const [add] = [addEventListener];",
+        "let add; add = addEventListener;",
+        "const a = c ? addEventListener : f;",
+        "const a = addEventListener || f;",
+        "reg(addEventListener);",
+        "reg(removeEventListener);",
+        "reg((0, addEventListener));",
+        "const add = addEventListener; reg(add);",
+        "const [a] = [window.addEventListener];",
+        "let b; b = window.addEventListener;",
+        "const c = k ? window.addEventListener : f;",
+        "reg(self.addEventListener);",
+        "reg(frames[0].addEventListener);",
+        "const fns = { add: window.addEventListener }; const { add } = fns;",
+        "const a = window.addEventListener; reg(a);",
+      ]) {
+        expect(keys(text)).toContain("exposesHost");
+      }
+      expect(
+        read(
+          [
+            'addEventListener("load", () => 1);',
+            'removeEventListener("load", g);',
+            "const add = addEventListener;",
+            'add("load", () => 1);',
+            '(0, addEventListener)("load", () => 1);',
+            "typeof addEventListener;",
+            "const w = window.addEventListener;",
+            'w("load", () => 1);',
+            'window.addEventListener("load", () => 1);',
+            "reg(el.addEventListener);",
+          ].join("\n"),
+        ),
+      ).toEqual([]);
+    });
+
+    it("reads a window's listener that reads its own this, or a getter, as the window handed on", () => {
+      for (const text of [
+        'const h = { m() { this.fetch(x); } }; addEventListener("load", h.m);',
+        'class C { static m() { this.fetch(x); } } addEventListener("load", C.m);',
+        'addEventListener("load", function () { this.fetch(x); });',
+        "onload = function () { this.fetch(x); };",
+        'const o = { get f() { return (e) => send(e.source); } }; addEventListener("message", o.f);',
+        'const o = { get g() { return (e) => send(e.view); } }; el.addEventListener("click", (e) => o.g(e));',
+        // Bound on one path, not on another.
+        'const h = { m() { this.fetch(x); } }; addEventListener("load", c ? h.m.bind(h) : h.m);',
+        'const h = { m() { this.fetch(x); } }; let l = h.m.bind(h); l = h.m; addEventListener("load", l);',
+        'const h = { m() { this.fetch(x); } }; const u = useCallback(c ? h.m.bind(h) : h.m, []); addEventListener("load", u);',
+        'const g = { handleEvent() { this.fetch(x); } }; addEventListener("load", c ? g : g.handleEvent);',
+        'const k = { m() { send(this); } }; window.addEventListener("resize", c ? k.m.bind(k) : k.m);',
+      ]) {
+        expect(keys(text)).toContain("exposesHost");
+      }
+      expect(
+        read(
+          [
+            'el.addEventListener("click", function () { this.focus(); });',
+            'const h = { m() { this.n = 1; } }; addEventListener("load", h.m.bind(h));',
+            'addEventListener("load", { handleEvent() { this.n = 1; } });',
+          ].join("\n"),
+        ),
+      ).toEqual([]);
+    });
+
+    it("resolves a listener's or a timer's name to the binding in its scope", () => {
+      for (const text of [
+        'const f = () => {}; export const on = (f) => { addEventListener("load", f); };',
+        "const k = () => {}; export const on = (k) => { onmessage = k; };",
+        "function cb() {} export const run = (cb) => { setTimeout(cb, 1); };",
+        'function f(e) { send(e.source); } { const f = 1; } addEventListener("message", f);',
+      ]) {
+        expect(keys(text)).toContain("exposesHost");
+      }
+      expect(
+        read(
+          [
+            "const g = () => {",
+            "  const end = () => 1;",
+            '  addEventListener("pointerup", end);',
+            "};",
+            "const h = ({ end }) => end;",
+            "function cb() {}",
+            "setTimeout(cb, 1);",
+          ].join("\n"),
+        ),
+      ).toEqual([]);
+    });
+
+    it("reads an event's window only compared as nothing", () => {
+      expect(
+        read(
+          'addEventListener("message", (e) => { if (e.source !== parent) return; go(e.data); });',
+        ),
+      ).toEqual([]);
+    });
+  });
+
   it("reads the global object reached through its own members", () => {
     expect(
       read(
@@ -2166,6 +2869,9 @@ describe(scriptUses, () => {
       "reflection globalThis.valueOf",
       "globals globalThis.valueOf",
       "exposesHost globalThis.valueOf",
+      // As `globalThis.process;`.
+      "env {}",
+      "exposesHost globalThis.globalThis.process;",
       "globals globalThis.globalThis",
       "exposesHost globalThis.globalThis",
       "globals window.top",
@@ -2176,6 +2882,9 @@ describe(scriptUses, () => {
       "exposesHost global.global",
       'globals Reflect.get(o, "g", globalThis)',
       'exposesHost Reflect.get(o, "g", globalThis)',
+      // A listener the reader can't follow, handed the window's event.
+      "globals f",
+      "exposesHost f",
     ]);
     expect(
       read(
@@ -3043,6 +3752,21 @@ describe(scriptUses, () => {
     // Only called, or bound and called: nothing handed on.
     expect(exposes(`${C}const r = createRequire(u);\nr("x");`)).toEqual([]);
     expect(exposes(`${M}M.createRequire(u)("x");`)).toEqual([]);
+  });
+
+  it("reads a window by its own bare names, or destructured, as the global object handed on", () => {
+    for (const name of ["top", "parent", "frames", "opener"]) {
+      expect(read(`f(${name});`)).toEqual([
+        `globals f(${name})`,
+        `exposesHost f(${name})`,
+      ]);
+    }
+    expect(read("const parent = 1;\nf(parent);")).not.toContain(
+      "exposesHost f(parent)",
+    );
+    expect(read("const { defaultView } = document;")).toContain(
+      "exposesHost defaultView",
+    );
   });
 
   it("reads a top-level this in a script with no module syntax as the global object, strict or not", () => {

@@ -389,11 +389,13 @@ impl ScreenCast {
                     )
                     .await
                     {
-                        // A microphone is the shell's own recording's: an
-                        // answer with one falls to the refusal below.
+                        // A microphone and a limit are the shell's own
+                        // recording's: an answer with either falls to the
+                        // refusal below.
                         PortalAnswer::ScreenCast {
                             sources,
                             microphone: None,
+                            seconds: None,
                         } => match chosen(&sources, &open, &selected) {
                             Some(picked) => picked,
                             None => {
@@ -1299,7 +1301,8 @@ mod tests {
 
     /// A stand-in for the Wayland thread: lists two windows, makes each
     /// stream ready at once unless `hold` is set, and reports what it starts
-    /// and stops.
+    /// and stops. A stop is reported once its stream's listener has heard
+    /// it ended, so a test that hears it sees the end handled.
     fn wayland_thread(hold: Arc<AtomicBool>) -> (Casting, Receiver<String>) {
         let (requests, heard) = calloop_channel::<Request>();
         let (told, casts) = channel();
@@ -1333,10 +1336,10 @@ mod tests {
                         listeners.insert(stream, listener);
                     }
                     Heard::Msg(Request::Stop { stream }) => {
-                        let _ = told.send("stop".to_string());
                         if let Some(mut listener) = listeners.remove(&stream) {
                             listener(Event::Ended(Ended::Stopped));
                         }
+                        let _ = told.send("stop".to_string());
                     }
                     Heard::Msg(Request::Shoot { developed, .. }) => {
                         developed(Err("no desk here".into()));
@@ -1522,6 +1525,7 @@ mod tests {
             PortalAnswer::ScreenCast {
                 sources,
                 microphone: None,
+                seconds: None,
             },
         );
         starting.join().expect("Start returned")
@@ -2101,27 +2105,32 @@ mod tests {
         );
     }
 
+    /// A microphone and a limit are the shell's own recording's.
     #[test]
-    fn an_apps_cast_takes_no_microphone() {
-        let served = served(Grants::default());
-        select(&served.client, vec![("types", Variant::from(1u32))]);
-        let starting = start(&served.client);
-        let (items, _) = next(&served.published);
+    fn an_apps_cast_takes_no_microphone_or_limit() {
+        let microphone = Some(RecordMicrophone {
+            node: None,
+            own_track: false,
+        });
+        for (microphone, seconds) in [(microphone, None), (None, Some(30))] {
+            let served = served(Grants::default());
+            select(&served.client, vec![("types", Variant::from(1u32))]);
+            let starting = start(&served.client);
+            let (items, _) = next(&served.published);
 
-        served.queue.answer(
-            items[0].id,
-            PortalAnswer::ScreenCast {
-                sources: vec![CastPick::Monitor {
-                    name: "drm-2".into(),
-                }],
-                microphone: Some(RecordMicrophone {
-                    node: None,
-                    own_track: false,
-                }),
-            },
-        );
+            served.queue.answer(
+                items[0].id,
+                PortalAnswer::ScreenCast {
+                    sources: vec![CastPick::Monitor {
+                        name: "drm-2".into(),
+                    }],
+                    microphone,
+                    seconds,
+                },
+            );
 
-        assert_eq!(starting.join().expect("Start returned").0, 2);
+            assert_eq!(starting.join().expect("Start returned").0, 2);
+        }
     }
 
     /// Slack asks for its screens and its windows in two sessions at once,
@@ -2152,6 +2161,7 @@ mod tests {
                     name: "drm-2".into(),
                 }],
                 microphone: None,
+                seconds: None,
             },
         );
 
@@ -2191,6 +2201,7 @@ mod tests {
                     name: "drm-2".into(),
                 }],
                 microphone: None,
+                seconds: None,
             },
         );
         assert_eq!(first.join().expect("Start returned").0, 0);

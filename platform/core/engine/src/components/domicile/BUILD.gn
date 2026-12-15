@@ -40,6 +40,9 @@ source_set("browser") {
     # Public for the same reason: //content binds a page to the broker only if
     # it is the shell.
     ":shell_origin",
+    # Public for the same reason: //content gives a page an image dragged
+    # from another page under the same view.
+    ":dropped_image",
     # Public for the same reason: //content gives the shell's restriction
     # targets the id captures of the desk leave out.
     "//components/viz/service/display/domicile:hidden_from_captures_id",
@@ -409,6 +412,16 @@ source_set("warp_landing") {
   public_deps = [ "//ui/gfx/geometry" ]
 }
 
+# Whether a drop gives the target page the dragged image. Its own target for
+# :web_view_url's reason: the rule needs no browser, so its tests need none
+# either.
+source_set("dropped_image") {
+  sources = [
+    "browser/dropped_image.cc",
+    "browser/dropped_image.h",
+  ]
+}
+
 # Whether an origin is the shell's or an app's. Its own target for
 # :web_view_url's reason: the check needs no browser, so its tests need none
 # either.
@@ -682,6 +695,17 @@ source_set("download_list") {
   ]
 }
 
+# Says when a finished download's file leaves its path. Its own target for
+# its tests, which need no browser.
+source_set("download_file_watch") {
+  sources = [
+    "browser/download_file_watch.cc",
+    "browser/download_file_watch.h",
+  ]
+
+  public_deps = [ "//base" ]
+}
+
 # The desk's downloads, kept after their window closes, for the shell's
 # Downloads pipe.
 source_set("desk_downloads") {
@@ -691,6 +715,7 @@ source_set("desk_downloads") {
   ]
 
   public_deps = [
+    ":download_file_watch",
     "//base",
     "//components/domicile/mojom",
     "//components/download/public/common:public",
@@ -2069,6 +2094,7 @@ source_set("unit_tests") {
     "browser/display_capture_target_unittest.cc",
     "browser/display_capture_unittest.cc",
     "browser/display_list_unittest.cc",
+    "browser/download_file_watch_unittest.cc",
     "browser/download_list_unittest.cc",
     "browser/electron_app_unittest.cc",
     "browser/electron_page_call_unittest.cc",
@@ -2116,6 +2142,7 @@ source_set("unit_tests") {
     "browser/shell_source_unittest.cc",
     "browser/shell_url_loader_factory_unittest.cc",
     "browser/shell_fetch_unittest.cc",
+    "browser/dropped_image_unittest.cc",
     "browser/shell_origin_unittest.cc",
     "browser/shell_death_unittest.cc",
     "browser/shell_dev_server_unittest.cc",
@@ -2184,8 +2211,10 @@ source_set("unit_tests") {
     ":device_choices",
     ":display_capture_target",
     ":display_transform",
+    ":download_file_watch",
     ":download_list",
     ":electron_app",
+    ":electron_downloads",
     ":electron_input",
     ":electron_protocol",
     ":electron_schemes",
@@ -2226,6 +2255,7 @@ source_set("unit_tests") {
     ":render_process",
     ":screen_capture",
     ":shell_fetch",
+    ":dropped_image",
     ":shell_origin",
     ":shell_death",
     ":shell_scheme",
@@ -2268,6 +2298,8 @@ source_set("unit_tests") {
     "//components/permissions",
     # Global Privacy Control's pref, in the protections' tests.
     "//components/universal_optout",
+    # MockDownloadItem, an Electron app's download in its tests.
+    "//components/download/public/common:test_support",
     "//components/sync_preferences:test_support",
     "//components/prefs:test_support",
     "//components/translate/core/browser:translate_pref_names",

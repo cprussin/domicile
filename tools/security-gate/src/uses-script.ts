@@ -23,7 +23,15 @@ import {
 import { HOST_EXPOSER_CALLERS } from "./host-exposers";
 import { isUncounted } from "./package-of";
 import type { CodeList, Use } from "./use";
-import { COMPUTED, collapsed, namesEnviron } from "./use";
+import {
+  COMPUTED,
+  CPP,
+  collapsed,
+  GN,
+  namesEnviron,
+  RUST,
+  SCRIPT,
+} from "./use";
 
 /** A syntax tree node, as oxc gives it. */
 type Node = {
@@ -379,6 +387,9 @@ const optionsReadData = (options: Node | undefined): boolean =>
       );
     }));
 
+/** Modules whose `useCallback` hands back the function it is given. */
+const REACT = new Set(["preact/compat", "preact/hooks", "react"]);
+
 /** Calls that load a module by its name, as `require` does. */
 const LOADERS = new Set([
   "import.meta.require",
@@ -466,6 +477,21 @@ const LEAVES = /(?:^|\/)node_modules(?:\/|$)|^[^.].*?\/\.\.?(?:\/|$)/u;
  */
 const SCRIPT_PATH =
   /^(?:\.\/)?(?:[\w@+-][\w@+-]*(?:\.[\w@+-]+)*\/)*[\w@+-]+(?:\.[\w@+-]+)*\.[cm]?[jt]sx?$/u;
+/**
+ * Whether `module`, imported from the file at `path`, names a file the gate
+ * reads only as Rust, C++ or GN (./uses `readerOf`), which bun, loading it,
+ * runs as a script: `require("./x.rs")`.
+ */
+const readAsOtherCode = (path: string, module: string): boolean => {
+  const target = /^\.\.?(?:\/|$)/u.test(module)
+    ? posix.join(posix.dirname(path), module)
+    : module;
+  return (
+    !SCRIPT.test(target) &&
+    (RUST.test(target) || CPP.test(target) || GN.test(target))
+  );
+};
+
 /**
  * A specifier or path as the file it may name, compared without case: no
  * query or hash, trailing `/`, folder's `index` or script extension, each
@@ -598,8 +624,22 @@ const DESCRIBES = new Set([
  * (`a.host`) or a refresh (`meta.httpEquiv`), which nothing pins.
  */
 type Loads = "address" | "html" | "part";
+/** The members by which a frame or a document reaches its window. */
+const WINDOW_MEMBERS = ["contentWindow", "defaultView"];
+/**
+ * A window's names for itself or another, read as the global object where
+ * the file binds none of them: a local `top` or `parent` is common, and is
+ * read as any other name.
+ */
+const WINDOW_SELVES = new Set(["frames", "opener", "parent", "top"]);
 /** What a global object is called. */
-const GLOBAL_OBJECTS = new Set(["global", "globalThis", "self", "window"]);
+const GLOBAL_OBJECTS = new Set([
+  "global",
+  "globalThis",
+  "self",
+  "window",
+  ...WINDOW_SELVES,
+]);
 /**
  * Whether `module` runs code no reader sees: one of `NATIVE`, a `.node`
  * addon, or any `bun:` module but `bun:test` (`bun:jsc` hands out the global
@@ -1683,6 +1723,80 @@ export const scriptUses = (
     }
   };
 
+  /** The text a string built only from literals spells: `"brow" + "ser"`. */
+  const pinnedText = (
+    node: Node | undefined,
+    depth = 0,
+  ): string | undefined => {
+    const bare = depth > 8 ? undefined : unwrap(node);
+    if (bare?.type === "BinaryExpression" && bare.operator === "+") {
+      const left = pinnedText(child(bare, "left"), depth + 1);
+      const right = pinnedText(child(bare, "right"), depth + 1);
+      return left === undefined || right === undefined
+        ? undefined
+        : left + right;
+    }
+    return stringOf(bare);
+  };
+
+  /** The literal text in a string built from parts: `["de", "View"]` in `"de" + x + "View"`. */
+  const literalParts = (node: Node | undefined, depth = 0): string[] => {
+    const bare = depth > 8 ? undefined : unwrap(node);
+    switch (bare?.type) {
+      case "TemplateLiteral":
+        return children(bare, "quasis").map((quasi) => cooked(quasi) ?? "");
+      case "BinaryExpression":
+        return [
+          ...literalParts(child(bare, "left"), depth + 1),
+          ...literalParts(child(bare, "right"), depth + 1),
+        ];
+      default:
+        return [stringOf(bare) ?? ""];
+    }
+  };
+
+  /**
+   * Whether a string built at run time, `node`, may spell a member that
+   * reaches a window: `"default" + "View"`, `["default", "View"].join("")`
+   * or `"defaultVie".concat("w")`, also bound to a `const`, whose literal
+   * text spells part of one; or any of `String`'s `fromCharCode(…)`, whose text no
+   * reader sees.
+   */
+  const buildsWindowName = (node: Node | undefined, depth = 0): boolean => {
+    const bare = depth > 8 ? undefined : unwrap(node);
+    if (bare?.type === "Identifier") {
+      return buildsWindowName(file.constant(nameOf(bare)), depth + 1);
+    } else if (bare?.type === "CallExpression") {
+      const callee = unwrap(child(bare, "callee"));
+      const method =
+        callee?.type === "MemberExpression" ? memberName(callee) : undefined;
+      const object = unwrap(child(callee, "object"));
+      const [first, ...rest] = children(bare, "arguments");
+      switch (method) {
+        case "fromCharCode":
+        case "fromCodePoint":
+          return pathOf(object)?.join(".") === "String" && global("String");
+        case "join":
+          return (
+            object?.type === "ArrayExpression" &&
+            spellsWindowName([
+              ...children(object, "elements").map(
+                (element) => stringOf(element) ?? "",
+              ),
+              first === undefined ? "," : (stringOf(first) ?? ""),
+            ])
+          );
+        case "concat":
+          return spellsWindowName(
+            [object, first, ...rest].map((part) => stringOf(part) ?? ""),
+          );
+        default:
+          return false;
+      }
+    }
+    return builtString(bare) && spellsWindowName(literalParts(bare));
+  };
+
   /** The text a string built from parts starts with, `"s"` in `"s" + x`. */
   const leadingText = (node: Node | undefined, depth = 0): string => {
     const bare = depth > 8 ? undefined : unwrap(node);
@@ -1787,9 +1901,18 @@ export const scriptUses = (
   /** What `node` names as a dotted path, `process.env`, if it is one. */
   const pathOf = (node: Node | undefined): string[] | undefined => {
     const bare = unwrap(node);
+    if (isWindowRoot(bare)) {
+      // `frame.contentWindow.eval`: as `globalThis.eval`.
+      return ["globalThis"];
+    }
     switch (bare?.type) {
       case "Identifier":
-        return [nameOf(bare)];
+        // A local `top` is no window: a name no global object has.
+        return [
+          WINDOW_SELVES.has(nameOf(bare)) && isLocal(bare)
+            ? `${nameOf(bare)} (local)`
+            : nameOf(bare),
+        ];
       case "MetaProperty":
         return [
           `${nameOf(child(bare, "meta"))}.${nameOf(child(bare, "property"))}`,
@@ -1814,6 +1937,122 @@ export const scriptUses = (
     node.computed === true
       ? stringOf(child(node, "property"))
       : stringField(child(node, "property"), "name");
+
+  /**
+   * Whether `target` is provably no `<body>` or `<frameset>`, the elements
+   * that forward window handlers such as `onresize` to their window: a
+   * constructed object, a made element of another tag, or a member of one.
+   */
+  const isNoBody = (target: Node | undefined, depth = 0): boolean => {
+    const bare = unwrap(target);
+    if (bare === undefined || depth > 8) {
+      return false;
+    }
+    if (bare.type === "NewExpression") {
+      return true;
+    }
+    if (bare.type === "CallExpression") {
+      const callee = unwrap(child(bare, "callee"));
+      const made =
+        callee?.type === "MemberExpression"
+          ? memberName(callee)
+          : stringField(callee, "name");
+      const tag = stringOf(children(bare, "arguments")[0]);
+      return (
+        made === "createElement" &&
+        tag !== undefined &&
+        !/^(body|frameset)$/i.test(tag)
+      );
+    }
+    if (bare.type === "MemberExpression") {
+      return isNoBody(child(bare, "object"), depth + 1);
+    }
+    if (bare.type === "Identifier" && isLocal(bare)) {
+      return isNoBody(file.constant(nameOf(bare)), depth + 1);
+    }
+    return false;
+  };
+
+  const listenersRead: { value?: Listeners; reading: boolean } = {
+    reading: false,
+  };
+  /**
+   * The file's listeners, read at their first use. While they are read none
+   * is known, so a window reached through a listener's event is no other
+   * listener's target.
+   */
+  const listenerEvents = (): Listeners => {
+    if (listenersRead.value === undefined && !listenersRead.reading) {
+      listenersRead.reading = true;
+      listenersRead.value = listenerEventNames(program, {
+        isLocal,
+        isNoBody,
+        isWindow: (target) =>
+          target === undefined ||
+          (target.type === "Literal" && target.value === null) ||
+          (target.type === "Identifier" &&
+            nameOf(target) === "undefined" &&
+            !isLocal(target)) ||
+          isGlobalObject(target),
+        memberName,
+      });
+      listenersRead.reading = false;
+    }
+    return listenersRead.value ?? NO_LISTENERS;
+  };
+
+  /**
+   * Whether `node` is an event heard as `kind`: a listener's, or the legacy
+   * global `event` (also `window.event`), the one being dispatched.
+   */
+  const isEvent = (
+    node: Node | undefined,
+    kind: "any" | "current" | "target",
+  ): boolean => {
+    const bare = unwrap(node);
+    return (
+      isHeard(listenerEvents()[kind], bare) ||
+      (bare?.type === "Identifier" &&
+        nameOf(bare) === "event" &&
+        global("event") &&
+        !isLocal(bare)) ||
+      (bare?.type === "MemberExpression" &&
+        memberName(bare) === "event" &&
+        isGlobalObject(unwrap(child(bare, "object")))) ||
+      // A React event's own: the same event's, with the same windows.
+      (bare?.type === "MemberExpression" &&
+        memberName(bare) === "nativeEvent" &&
+        isEvent(child(bare, "object"), kind))
+    );
+  };
+
+  /**
+   * Whether `event`'s member `name` is a window: its `source` or `view`, or
+   * its `currentTarget`, `target` or `srcElement` where it is the window's,
+   * or any by a key the reader can't pin.
+   */
+  const isEventWindow = (name: string | undefined, event: Node | undefined) =>
+    isEvent(event, "any") &&
+    (name === undefined ||
+      (name !== "composedPath" &&
+        isEventWindowKey(name, {
+          current: isEvent(event, "current"),
+          target: isEvent(event, "target"),
+        })));
+
+  /** Whether a member's key is a number: `frames[0]`. */
+  const numericKey = (member: Node): boolean => {
+    const key = unwrap(child(member, "property"));
+    return (
+      member.computed === true &&
+      ((key?.type === "Literal" && typeof key.value === "number") ||
+        /^\d+$/u.test(stringOf(key) ?? ""))
+    );
+  };
+
+  /** Whether `key` names a member that reaches a window: `"defaultView"`, or one built to. */
+  const isWindowKey = (key: Node | undefined): boolean =>
+    WINDOW_MEMBERS.includes(stringOf(key) ?? "") || buildsWindowName(key);
 
   /** Whether `node` is a prototype: `X.prototype`, `x.__proto__`, `Object.getPrototypeOf(x)`. */
   const isPrototype = (node: Node | undefined): boolean => {
@@ -2088,6 +2327,15 @@ export const scriptUses = (
   const call = (node: Node) => {
     const callee = unwrap(child(node, "callee"));
     const [first] = children(node, "arguments");
+    const timed = timerCallback(node);
+    if (timed !== undefined && !plainCallback(timed)) {
+      // `setTimeout(o.m)`: a timer calls it with the window as `this`, so
+      // a method, or a function the reader can't see, is handed the window.
+      uses.push(
+        { at: timed.start, entry: source(timed), key: "globals" },
+        { at: timed.start, entry: source(timed), key: "exposesHost" },
+      );
+    }
     const path = pathOf(callee) ?? [];
     const named = globalNamed(path);
     const from = importOf(callee);
@@ -2202,13 +2450,10 @@ export const scriptUses = (
       if (!isFileScript(first, ROOTED_SCRIPT)) {
         uses.push({ at: node.start, entry: source(node), key: "eval" });
       }
-    } else if (
-      (named === "setTimeout" || named === "setInterval") &&
-      global(named) &&
-      (unwrap(first)?.type === "TemplateLiteral" ||
-        (unwrap(first)?.type === "Literal" &&
-          typeof unwrap(first)?.value === "string"))
-    ) {
+    } else if (timed !== undefined && !isFunction(timed)) {
+      // A browser's timer runs a string as code, and anything but a
+      // function is made one (`setTimeout(code)`, `setTimeout(o)` whose
+      // `toString` gives code).
       uses.push({ at: node.start, entry: source(node), key: "eval" });
     } else if (
       REFLECTS.has(named) &&
@@ -2298,6 +2543,17 @@ export const scriptUses = (
       // uses but eval no policy counts.
       uses.push({ at: node.start, entry: source(node), key: "loadsCode" });
     }
+    const options = child(node, "options");
+    const attributes = children(node, "attributes");
+    const asData =
+      node.type === "ImportExpression"
+        ? options !== undefined && optionsReadData(options)
+        : attributes.length > 0 && attributesReadData(attributes);
+    if (!asData && readAsOtherCode(own, module)) {
+      // Bun runs a file of any name as a script, but the gate reads one
+      // named like Rust, C++ or GN only as that.
+      uses.push({ at: node.start, entry: source(node), key: "loadsCode" });
+    }
     if (!PLAIN_SPECIFIER.test(module) || LEAVES.test(module)) {
       // Code from a place no reader follows: a URL, data, or a file anywhere.
       uses.push({ at: node.start, entry: source(node), key: "loadsCode" });
@@ -2350,6 +2606,467 @@ export const scriptUses = (
   };
 
   /**
+   * Whether `Object.getOwnPropertyDescriptors(node)` holds a getter of a
+   * window: of an event's, a document's, a frame's or a window's prototype,
+   * one the reader can't name, or the global object's own.
+   */
+  const describesWindow = (node: Node | undefined): boolean => {
+    const bare = unwrap(node);
+    if (isGlobalObject(bare)) {
+      return true;
+    }
+    if (!isPrototype(bare)) {
+      return false;
+    }
+    const owner =
+      bare?.type === "MemberExpression" && memberName(bare) === "prototype"
+        ? pathOf(unwrap(child(bare, "object")))?.at(-1)
+        : undefined;
+    return owner === undefined || /Event|Document|Window|Frame/u.test(owner);
+  };
+
+  /** A name bound over a stretch of the file: `n` in `(n) => …`. */
+  type Bound = {
+    readonly name: string;
+    readonly start: number;
+    readonly end: number;
+  };
+
+  const pathsFound: {
+    value?: { kept: Set<Node>; elements: Bound[] };
+    reading: boolean;
+  } = { reading: false };
+  /**
+   * A listener's `event.composedPath()` calls, read at their first use:
+   * those kept, whose array or an element that may be the window is handed
+   * on, and the names that bind an element (`(n) => …` given to `some`,
+   * `for (const n of …)`), read as windows themselves. Asking whether the
+   * array holds a thing (`includes`, `indexOf`, `length`) keeps none, nor
+   * does an element listener's own element (`[0]`).
+   */
+  const pathsRead = (): { kept: Set<Node>; elements: Bound[] } => {
+    if (pathsFound.value !== undefined || pathsFound.reading) {
+      return pathsFound.value ?? { elements: [], kept: new Set() };
+    }
+    pathsFound.reading = true;
+    const kept = new Set<Node>();
+    const elements: Bound[] = [];
+    /** Binds the element each call of `callback` is given, or fails. */
+    const binds = (callback: Node | undefined): boolean => {
+      const bare = unwrap(callback);
+      if (
+        bare?.type !== "ArrowFunctionExpression" &&
+        bare?.type !== "FunctionExpression"
+      ) {
+        return false;
+      }
+      const [element, ...rest] = children(bare, "params");
+      if (
+        rest.length > 0 ||
+        (element !== undefined && element.type !== "Identifier")
+      ) {
+        return false;
+      }
+      if (element !== undefined) {
+        elements.push({
+          end: bare.end,
+          name: nameOf(element),
+          start: bare.start,
+        });
+      }
+      return true;
+    };
+    const keeps = (node: Node, { grand, key, parent }: Place): boolean => {
+      if (parent?.type === "ExpressionStatement") {
+        return false;
+      }
+      if (parent?.type === "ForOfStatement" && key === "right") {
+        const left = child(parent, "left");
+        const [declared, ...more] = children(left, "declarations");
+        const id = unwrap(child(declared, "id"));
+        if (more.length === 0 && id?.type === "Identifier") {
+          elements.push({
+            end: parent.end,
+            name: nameOf(id),
+            start: parent.start,
+          });
+          return false;
+        }
+        return true;
+      }
+      if (parent?.type !== "MemberExpression" || key !== "object") {
+        return true;
+      }
+      const name = memberName(parent);
+      const called =
+        grand?.type === "CallExpression" && child(grand, "callee") === parent;
+      if (name === "length" && !called) {
+        return false;
+      }
+      if (
+        called &&
+        (name === "includes" || name === "indexOf" || name === "lastIndexOf")
+      ) {
+        return false;
+      }
+      const index = unwrap(child(parent, "property"));
+      if (
+        parent.computed === true &&
+        index?.type === "Literal" &&
+        index.value === 0 &&
+        !isEvent(unwrap(child(child(node, "callee"), "object")), "current")
+      ) {
+        return false;
+      }
+      return !(
+        called &&
+        ELEMENT_READERS.has(name ?? "") &&
+        children(grand, "arguments").length === 1 &&
+        binds(children(grand, "arguments")[0])
+      );
+    };
+    const visit = (node: Node, place: Place) => {
+      if (node.type === "CallExpression") {
+        const callee = unwrap(child(node, "callee"));
+        if (
+          memberName(callee ?? node) === "composedPath" &&
+          isEvent(unwrap(child(callee, "object")), "any") &&
+          keeps(node, place)
+        ) {
+          kept.add(node);
+        }
+      }
+      walkChildren(node, place, visit);
+    };
+    visit(program, { key: "", parent: undefined });
+    pathsFound.value = { elements, kept };
+    pathsFound.reading = false;
+    return pathsFound.value;
+  };
+
+  /** Whether `node` names an element of a listener's `composedPath()`: see `pathsRead`. */
+  const isPathElement = (node: Node): boolean =>
+    isLocal(node) &&
+    pathsRead().elements.some(
+      ({ end, name, start }) =>
+        name === nameOf(node) && start <= node.start && node.end <= end,
+    );
+
+  /**
+   * The callback a timer is given at `node`: `setTimeout(f)`,
+   * `window.setInterval(f)`, `setTimeout.call(t, f)`, `.apply(t, [f])`,
+   * `Reflect.apply(setTimeout, t, [f])`. The array itself, where the reader
+   * can't pick the callback out of it.
+   */
+  const timerCallback = (node: Node): Node | undefined => {
+    const callee = unwrap(child(node, "callee"));
+    const args = children(node, "arguments");
+    const isTimer = (value: Node | undefined) => {
+      const path = pathOf(unwrap(value)) ?? [];
+      return (
+        TIMERS.has(globalNamed(path)) &&
+        global(path[0] ?? "") &&
+        !isLocal(rootOf(unwrap(value)))
+      );
+    };
+    // A list it can't pick the callback out of (a name, a function whose
+    // `[0]` is set) is the call itself, never surely a function.
+    const first = (list: Node | undefined) => {
+      const bare = unwrap(list);
+      return bare?.type === "ArrayExpression" &&
+        children(bare, "elements")[0]?.type !== "SpreadElement"
+        ? children(bare, "elements")[0]
+        : node;
+    };
+    if (isTimer(callee)) {
+      return args[0];
+    }
+    const method =
+      callee?.type === "MemberExpression" ? memberName(callee) : undefined;
+    if (
+      callee?.type === "MemberExpression" &&
+      isTimer(child(callee, "object"))
+    ) {
+      if (method === "call") {
+        // A spread before it (`setTimeout.call(...[t, code])`) hides it.
+        return (
+          args.slice(0, 2).find((arg) => arg?.type === "SpreadElement") ??
+          args[1]
+        );
+      }
+      return method === "apply" ? first(args[1]) : undefined;
+    }
+    const path = pathOf(callee) ?? [];
+    return globalNamed(path) === "Reflect.apply" &&
+      global(path[0] ?? "") &&
+      isTimer(args[0])
+      ? first(args[2])
+      : undefined;
+  };
+
+  /**
+   * Whether a timer's `callback` runs with nothing of the window: a written
+   * arrow, or a function that never reads `this` (a timer calls it with the
+   * window as `this`), a bound function, or a name bound to one, or a
+   * promise's own `resolve`.
+   */
+  const plainCallback = (callback: Node | undefined): boolean => {
+    const bare = unwrap(callback);
+    return (
+      bare === undefined ||
+      // Code as text is read as `eval`.
+      bare.type === "Literal" ||
+      bare.type === "TemplateLiteral" ||
+      callbackIs(bare, (written) =>
+        written.type === "FunctionExpression"
+          ? !/\bthis\b/u.test(source(written))
+          : true,
+      )
+    );
+  };
+
+  /**
+   * Whether `value` is surely a function: one written out, a function bound
+   * from one (`f.bind(t)`), React's `useCallback` of one, a name bound once
+   * to one, or a promise's own `resolve`.
+   */
+  const isFunction = (value: Node | undefined): boolean =>
+    callbackIs(unwrap(value), () => true);
+
+  /**
+   * Whether `value` is surely a function written out that `written` accepts,
+   * or one made from it: bound (`f.bind(t)`, where nothing can replace `f`'s
+   * `bind`), React's `useCallback` or `useEffectEvent` of one, a name bound
+   * once to one and never written again, or a promise's own `resolve`.
+   */
+  const callbackIs = (
+    value: Node | undefined,
+    written: (fn: Node) => boolean,
+    depth = 0,
+  ): boolean => {
+    const bare = unwrap(value);
+    if (bare === undefined || depth > 8) {
+      return false;
+    }
+    const again = (next: Node | undefined) =>
+      callbackIs(next, written, depth + 1);
+    switch (bare.type) {
+      case "ArrowFunctionExpression":
+      case "FunctionExpression":
+        return written(bare);
+      case "CallExpression": {
+        const callee = unwrap(child(bare, "callee"));
+        if (callee?.type === "MemberExpression") {
+          const fn = unwrap(child(callee, "object"));
+          return (
+            memberName(callee) === "bind" &&
+            callee.computed !== true &&
+            (fn?.type === "ArrowFunctionExpression" ||
+              fn?.type === "FunctionExpression" ||
+              (fn?.type === "Identifier" &&
+                file.onlyCalled(nameOf(fn)) &&
+                // Only arrows: `new` on a bound `function` hands its code
+                // the function itself (`new.target`, `.constructor`), which
+                // can then replace its `bind`.
+                file.sourcesOf(nameOf(fn)).length > 0 &&
+                file
+                  .sourcesOf(nameOf(fn))
+                  .every(
+                    (value) =>
+                      unwrap(value)?.type === "ArrowFunctionExpression",
+                  ) &&
+                callbackIs(fn, () => true, depth + 1)))
+          );
+        }
+        const from = importOf(callee);
+        return (
+          callee?.type === "Identifier" &&
+          from !== undefined &&
+          // The import itself, no other binding of the same name.
+          file.boundOnce(nameOf(callee)) &&
+          REACT.has(from.source) &&
+          (from.name === "useCallback" || from.name === "useEffectEvent") &&
+          again(children(bare, "arguments")[0])
+        );
+      }
+      case "Identifier": {
+        const name = nameOf(bare);
+        return (
+          isLocal(bare) &&
+          !file.reassigned.has(name) &&
+          ((file.boundOnce(name) &&
+            !file.destructured.has(name) &&
+            (file.functions.has(name) ||
+              (file.sourcesOf(name).length > 0 &&
+                file.sourcesOf(name).every(again)))) ||
+            // A promise's `resolve`, which nothing in its executor binds
+            // again.
+            resolversRead().some(
+              ({ end, name: resolver, start }) =>
+                resolver === name &&
+                start <= bare.start &&
+                bare.end <= end &&
+                trustedResolvers.has(`${start}:${end}:${name}`),
+            ))
+        );
+      }
+      default:
+        return false;
+    }
+  };
+
+  const sitesFound: { value?: Map<string, number[]> } = {};
+  /**
+   * Where each name is bound in the file (a declaration, a function's or
+   * class's name, a parameter, a catch), and, under `arguments`, where
+   * `arguments` is read: each in source order, in one pass.
+   */
+  const sitesRead = (): Map<string, number[]> => {
+    if (sitesFound.value !== undefined) {
+      return sitesFound.value;
+    }
+    const sites = new Map<string, number[]>();
+    const add = (name: string, at: number) => {
+      const list = sites.get(name);
+      if (list === undefined) {
+        sites.set(name, [at]);
+      } else {
+        list.push(at);
+      }
+    };
+    const visit = (node: Node, place: Place) => {
+      if (node.type === "Identifier" && nameOf(node) === "arguments") {
+        add("arguments", node.start);
+      }
+      if (node.type === "VariableDeclarator") {
+        for (const name of patternNames(child(node, "id"))) {
+          add(name, node.start);
+        }
+      } else if (
+        node.type === "FunctionDeclaration" ||
+        node.type === "FunctionExpression" ||
+        node.type === "ClassDeclaration" ||
+        node.type === "ClassExpression"
+      ) {
+        const name = stringField(child(node, "id"), "name");
+        if (name !== undefined) {
+          add(name, node.start);
+        }
+      } else if (node.type === "CatchClause") {
+        for (const name of patternNames(child(node, "param"))) {
+          add(name, node.start);
+        }
+      } else if (
+        node.type === "TSEnumDeclaration" ||
+        node.type === "TSModuleDeclaration" ||
+        node.type === "TSImportEqualsDeclaration"
+      ) {
+        const name = stringField(child(node, "id"), "name");
+        if (name !== undefined) {
+          add(name, node.start);
+        }
+      } else if (node.type === "TSEnumMember") {
+        const id = child(node, "id");
+        add(
+          stringField(id, "name") ?? stringField(id, "value") ?? "",
+          node.start,
+        );
+      }
+      if (
+        node.type === "FunctionDeclaration" ||
+        node.type === "FunctionExpression" ||
+        node.type === "ArrowFunctionExpression"
+      ) {
+        for (const param of children(node, "params")) {
+          for (const name of param === undefined ? [] : patternNames(param)) {
+            add(name, param?.start ?? node.start);
+          }
+        }
+      }
+      walkChildren(node, place, visit);
+    };
+    visit(program, { key: "", parent: undefined });
+    for (const list of sites.values()) {
+      list.sort((x, y) => x - y);
+    }
+    sitesFound.value = sites;
+    return sites;
+  };
+
+  /** How many sites of `name` (see `sitesRead`) lie from `start` to `end`. */
+  const sitesIn = (name: string, start: number, end: number): number => {
+    const list = sitesRead().get(name) ?? [];
+    const firstAt = (at: number) => {
+      let low = 0;
+      let high = list.length;
+      while (low < high) {
+        const middle = (low + high) >> 1;
+        if ((list[middle] ?? 0) < at) {
+          low = middle + 1;
+        } else {
+          high = middle;
+        }
+      }
+      return low;
+    };
+    return firstAt(end) - firstAt(start);
+  };
+
+  /**
+   * Each executor's `resolve` and `reject` nothing can replace: bound once
+   * in it, and in a `function` executor never reached through `arguments`
+   * (`arguments[0] = code` rewrites it in sloppy code), by where it is bound.
+   */
+  const trustedResolvers = new Set<string>();
+
+  const resolversFound: { value?: Bound[] } = {};
+  /** Each promise executor's `resolve` and `reject`: `new Promise((resolve) => …)`. */
+  const resolversRead = (): Bound[] => {
+    if (resolversFound.value !== undefined) {
+      return resolversFound.value;
+    }
+    const found: Bound[] = [];
+    const visit = (node: Node, place: Place) => {
+      const callee = unwrap(child(node, "callee"));
+      const executor = unwrap(children(node, "arguments")[0]);
+      if (
+        node.type === "NewExpression" &&
+        callee?.type === "Identifier" &&
+        nameOf(callee) === "Promise" &&
+        global("Promise") &&
+        !isLocal(callee) &&
+        (executor?.type === "ArrowFunctionExpression" ||
+          executor?.type === "FunctionExpression")
+      ) {
+        for (const param of children(executor, "params")) {
+          if (param?.type === "Identifier") {
+            found.push({
+              end: executor.end,
+              name: nameOf(param),
+              start: executor.start,
+            });
+            if (
+              (executor.type === "ArrowFunctionExpression" ||
+                // A named one can call itself with any `resolve`.
+                (child(executor, "id") === undefined &&
+                  sitesIn("arguments", executor.start, executor.end) === 0)) &&
+              sitesIn(nameOf(param), executor.start, executor.end) === 1
+            ) {
+              trustedResolvers.add(
+                `${executor.start}:${executor.end}:${nameOf(param)}`,
+              );
+            }
+          }
+        }
+      }
+      walkChildren(node, place, visit);
+    };
+    visit(program, { key: "", parent: undefined });
+    resolversFound.value = found;
+    return found;
+  };
+
+  /**
    * Whether `node`, at `place`, is only compared or asked about: `x === window`,
    * `"a" in window`. Only strict comparisons: `==`, `!=` and `instanceof` call
    * the value's own `valueOf`, `Symbol.toPrimitive` or `Symbol.hasInstance`,
@@ -2371,7 +3088,105 @@ export const scriptUses = (
       GLOBAL_OBJECTS.has(nameOf(node)) &&
       global(nameOf(node)) &&
       !file.locals.has(node)) ||
-      (node.type === "ThisExpression" && file.globalThis.has(node)));
+      (node.type === "ThisExpression" && file.globalThis.has(node)) ||
+      isWindowRoot(node));
+
+  /**
+   * Whether `node` is a window reached other than by a global name: a
+   * frame's `contentWindow`, a document's `defaultView` (also by a name built
+   * to spell it, or through `Reflect.get`), a window's own names for itself or
+   * another (`w.self`, `w.top`, `w[0]`), `documentPictureInPicture.window`,
+   * what `open(…)` or `documentPictureInPicture.requestWindow()` returns,
+   * and a listener's event's window (see `isEventWindow`).
+   */
+  const isWindowRoot = (node: Node | undefined): boolean => {
+    const bare = unwrap(node);
+    if (bare?.type === "Identifier") {
+      return isPathElement(bare);
+    }
+    if (bare?.type === "MemberExpression") {
+      const name = memberName(bare);
+      const object = unwrap(child(bare, "object"));
+      if (
+        WINDOW_MEMBERS.includes(name ?? "") ||
+        (bare.computed === true &&
+          name === undefined &&
+          buildsWindowName(child(bare, "property")))
+      ) {
+        return true;
+      }
+      if (isGlobalObject(object)) {
+        return GLOBAL_OBJECTS.has(name ?? "") || numericKey(bare);
+      }
+      const objectPath = pathOf(object) ?? [];
+      return (
+        (name === "window" &&
+          globalNamed(objectPath) === "documentPictureInPicture" &&
+          global(objectPath[0] ?? "") &&
+          !isLocal(object)) ||
+        isEventWindow(name, object)
+      );
+    }
+    if (bare?.type === "AwaitExpression") {
+      return isWindowRoot(child(bare, "argument"));
+    }
+    if (bare?.type === "CallExpression") {
+      const callee = unwrap(child(bare, "callee"));
+      const path = pathOf(callee) ?? [];
+      const [target, key] = children(bare, "arguments");
+      if (globalNamed(path) === "Reflect.get" && global("Reflect")) {
+        // `Reflect.get(document, "defaultView")`, as the member it reads:
+        // by a key the reader can't pin, as `x[k]` is.
+        const name = stringOf(key);
+        const receiver = children(bare, "arguments")[2];
+        return (
+          isWindowKey(key) ||
+          (name !== undefined &&
+            (isEventWindow(name, target) ||
+              // `Reflect.get(UIEvent.prototype, "view", e)`: the getter run
+              // on the event.
+              (name !== "composedPath" &&
+                (isEventWindow(name, receiver) ||
+                  (isPrototype(target) &&
+                    isEventWindowKey(name, {
+                      current: true,
+                      target: true,
+                    })))) ||
+              (isGlobalObject(unwrap(target)) &&
+                (GLOBAL_OBJECTS.has(name) || /^\d+$/u.test(name)))))
+        );
+      }
+      return (
+        (globalNamed(path) === "open" &&
+          global(path[0] ?? "") &&
+          !isLocal(callee)) ||
+        memberName(callee ?? bare) === "requestWindow"
+      );
+    }
+    return false;
+  };
+
+  /**
+   * A window reached at `node` (see `isWindowRoot`): counted as `globals`
+   * once if it `counts`, and as `exposesHost` when handed on, as
+   * `f(document.defaultView)` is `f(window)`.
+   */
+  const windowRoot = (node: Node, place: Place, counts: boolean) => {
+    if (
+      counts &&
+      !uses.some(
+        (use) =>
+          use.at === node.start &&
+          use.key === "globals" &&
+          use.entry === source(node),
+      )
+    ) {
+      uses.push({ at: node.start, entry: source(node), key: "globals" });
+    }
+    if (passedOn(place)) {
+      uses.push({ at: node.start, entry: source(node), key: "exposesHost" });
+    }
+  };
 
   /**
    * Uses a prototype at `node` makes where it reaches more than a member read:
@@ -2412,8 +3227,117 @@ export const scriptUses = (
     }
   };
 
+  /** Whether what sits at `place` is called by itself: `f()`, not `f.call()`. */
+  const calledDirectly = ({ key, parent }: Place): boolean =>
+    parent?.type === "CallExpression" && key === "callee";
+
+  /**
+   * Whether a listener's `event`, sitting at `place` (through any wrapper),
+   * is handed on: passed on other than to a function of the file that reads
+   * it, destructured (read by its keys), tested, or returned by the listener
+   * itself.
+   */
+  const eventHandedOn = (event: Node, place: Place): boolean => {
+    const { key, parent } = place;
+    return (
+      passedOn(place) &&
+      !WRAPPERS.has(parent?.type ?? "") &&
+      !listenerEvents().followed.has(event) &&
+      parent?.type !== "BinaryExpression" &&
+      parent?.type !== "UnaryExpression" &&
+      // A template's text, not a tag's argument: `f\`${e}\`` hands it on.
+      !(
+        parent?.type === "TemplateLiteral" &&
+        place.grand?.type !== "TaggedTemplateExpression"
+      ) &&
+      key !== "test" &&
+      !(
+        parent?.type === "VariableDeclarator" &&
+        unwrap(child(parent, "id"))?.type === "ObjectPattern"
+      ) &&
+      !(
+        parent?.type === "AssignmentExpression" &&
+        key === "right" &&
+        unwrap(child(parent, "left"))?.type === "ObjectPattern"
+      ) &&
+      !(
+        parent !== undefined &&
+        key === "body" &&
+        listenerEvents().registered.has(parent)
+      )
+    );
+  };
+
   /** Each member's object, through any wrapper: `globalThis` in `(globalThis as Shape).x`. */
   const objects = new Set<Node | undefined>();
+
+  /**
+   * Whether `node` is a window's own `addEventListener` or
+   * `removeEventListener`: the global, or a member of a window
+   * (`window.addEventListener`, `frames[0].addEventListener`).
+   */
+  const isWindowAdder = (value: Node | undefined): boolean => {
+    const bare = unwrap(value);
+    if (bare?.type === "Identifier") {
+      return ADDERS.has(nameOf(bare)) && global(nameOf(bare)) && !isLocal(bare);
+    }
+    const object = unwrap(child(bare, "object"));
+    return (
+      bare?.type === "MemberExpression" &&
+      ADDERS.has(memberName(bare) ?? "") &&
+      (isWindow(object) || isGlobalObject(object))
+    );
+  };
+
+  /**
+   * Whether `node`, at `place`, is the global `addEventListener` or
+   * `removeEventListener`, or a name bound to one, taken as a value where
+   * the listener reading can't follow it: anything but called, a name bound
+   * to the global itself, its `call`, `apply` or `bind`, or what
+   * `Reflect.apply` calls.
+   */
+  const adderValue = (node: Node, place: Place): boolean => {
+    const { grand, key, parent } = place;
+    if (
+      node.type === "Identifier" &&
+      !isWindowAdder(node) &&
+      !(isLocal(node) && file.sourcesOf(nameOf(node)).some(isWindowAdder))
+    ) {
+      return false;
+    }
+    const method =
+      parent?.type === "MemberExpression" && key === "object"
+        ? memberName(parent)
+        : undefined;
+    const reflected =
+      parent?.type === "CallExpression" &&
+      unwrap(children(parent, "arguments")[0]) === node &&
+      globalNamed(pathOf(unwrap(child(parent, "callee"))) ?? []) ===
+        "Reflect.apply";
+    const declared =
+      parent?.type === "VariableDeclarator" &&
+      key === "init" &&
+      unwrap(child(parent, "id"))?.type === "Identifier" &&
+      isWindowAdder(node);
+    // `(0, addEventListener)(…)`: the parentheses, then the call's.
+    const sequenced =
+      parent?.type === "SequenceExpression" &&
+      children(parent, "expressions").at(-1) === node &&
+      ((grand?.type === "CallExpression" &&
+        unwrap(child(grand, "callee")) === parent) ||
+        (grand?.type === "ParenthesizedExpression" &&
+          /^\s*\(/u.test(text.slice(grand.end))));
+    return (
+      !calledDirectly(place) &&
+      method !== "call" &&
+      method !== "apply" &&
+      method !== "bind" &&
+      !reflected &&
+      !declared &&
+      !sequenced &&
+      passedOn(place)
+    );
+  };
 
   /** Uses an identifier in code (not a key, a type or a declaration) makes. */
   const reference = (node: Node, place: Place) => {
@@ -2435,6 +3359,51 @@ export const scriptUses = (
         entry: listedAs(node, place),
         key: "globals",
       });
+      if (
+        name === "open"
+          ? !calledDirectly(place) && !onlyTypeOf(place) && !onlyCompared(place)
+          : passedOn(place)
+      ) {
+        // `const o = open`: a maker of windows, called where the reader
+        // can't follow.
+        uses.push({
+          at: node.start,
+          entry: listedAs(node, place),
+          key: "exposesHost",
+        });
+      }
+    }
+    if (adderValue(node, place)) {
+      // `reg(addEventListener)`: called where the reader can't follow, with
+      // no `this`, it adds to the window.
+      uses.push(
+        { at: node.start, entry: listedAs(node, place), key: "globals" },
+        { at: node.start, entry: listedAs(node, place), key: "exposesHost" },
+      );
+    }
+    if (
+      (name === "arguments" &&
+        !isLocal(node) &&
+        listenerEvents().functions.some(
+          ({ end, start }) => start <= node.start && node.end <= end,
+        )) ||
+      (isEvent(node, "current") && eventHandedOn(node, place)) ||
+      (isPathElement(node) && passedOn(place))
+    ) {
+      // A listener's event, with its windows, handed to code the reader
+      // can't follow.
+      uses.push(
+        {
+          at: node.start,
+          entry: source(place.parent ?? node),
+          key: "globals",
+        },
+        {
+          at: node.start,
+          entry: source(place.parent ?? node),
+          key: "exposesHost",
+        },
+      );
     }
     if (file.wrapperArguments.has(node) && !file.locals.has(node)) {
       // `arguments[1]` is CommonJS's `require`.
@@ -4152,6 +5121,13 @@ export const scriptUses = (
       // under a name no rule follows.
       uses.push({ at: node.start, entry: source(node), key: "reflection" });
     }
+    if (isWindowAdder(node) && adderValue(node, place)) {
+      // `reg(window.addEventListener)`: as the global, handed on.
+      uses.push(
+        { at: node.start, entry: listedAs(node, place), key: "globals" },
+        { at: node.start, entry: listedAs(node, place), key: "exposesHost" },
+      );
+    }
     const processFrom = importOf(object);
     if (
       (named === "process" && isGlobal(object, objectPath, "process")) ||
@@ -4202,9 +5178,14 @@ export const scriptUses = (
     ) {
       // `globalThis.self`, `globalThis.valueOf()`: the global object itself,
       // under a name the reader doesn't follow. (`open` and
-      // `documentPictureInPicture` make a new window, not this one.)
+      // `documentPictureInPicture` make a new window, not this one, which
+      // is handed on with them.)
       uses.push({ at: node.start, entry: source(node), key: "globals" });
-      if (property !== "open" && property !== "documentPictureInPicture") {
+      if (
+        property === "open"
+          ? !calledDirectly(place)
+          : property !== "documentPictureInPicture" || passedOn(place)
+      ) {
         uses.push({ at: node.start, entry: source(node), key: "exposesHost" });
       }
     } else if (isGlobalObject(object) && isChanged(place) && !inert(place)) {
@@ -4215,13 +5196,29 @@ export const scriptUses = (
         entry: source(place.parent ?? node),
         key: "globals",
       });
-    } else if (property === "defaultView" || property === "contentWindow") {
-      // A document's or a frame's window: a global object.
-      uses.push({ at: node.start, entry: source(node), key: "globals" });
-      if (passedOn(place)) {
-        // `f(document.defaultView)`: as `f(window)`.
-        uses.push({ at: node.start, entry: source(node), key: "exposesHost" });
-      }
+    } else if (
+      isWindowRoot(node) &&
+      !(isEvent(object, "any") && onlyCompared(place))
+    ) {
+      // A document's or a frame's window, an event's: a global object. A
+      // window's frame by its number (`frames[0]`) reads as its bare name.
+      // An event's only compared (`e.source !== parent`) reaches nothing.
+      windowRoot(
+        node,
+        place,
+        !(numericKey(node) && isGlobalObject(object) && !passedOn(place)),
+      );
+    } else if (
+      property === "composedPath" &&
+      ((isEvent(object, "any") && !calledDirectly(place)) ||
+        isPrototype(object))
+    ) {
+      // `const cp = e.composedPath`, `Event.prototype.composedPath`: the
+      // path, with the window last, read where the reader can't follow.
+      uses.push(
+        { at: node.start, entry: source(node), key: "globals" },
+        { at: node.start, entry: source(node), key: "exposesHost" },
+      );
     } else if (property !== undefined && spellsPrototype(property)) {
       if (property === "prototype" || property === "getPrototypeOf") {
         if (
@@ -4475,7 +5472,9 @@ export const scriptUses = (
     const address = resolved ? literal : stringOf(bare);
     return (
       address !== undefined &&
-      (RELATIVE_SCRIPT.test(address) || alsoRooted?.test(address) === true)
+      (RELATIVE_SCRIPT.test(address) || alsoRooted?.test(address) === true) &&
+      // One named like Rust, C++ or GN runs, but the gate reads it as that.
+      !readAsOtherCode(own, address.startsWith(".") ? address : `./${address}`)
     );
   };
 
@@ -5108,6 +6107,111 @@ export const scriptUses = (
     }
   };
 
+  /**
+   * Uses a call that returns a window makes: `open(…)` and
+   * `documentPictureInPicture.requestWindow()` handed on, as `f(window)`, and
+   * a listener's `event.composedPath()`, whose last element is the window,
+   * kept at all.
+   */
+  const windowMade = (node: Node, place: Place) => {
+    const callee = unwrap(child(node, "callee"));
+    const object = unwrap(child(callee, "object"));
+    const named = globalNamed(pathOf(callee) ?? []);
+    if (
+      (memberName(callee ?? node) === "composedPath" &&
+        isEvent(object, "any") &&
+        pathsRead().kept.has(node)) ||
+      // `UIEvent.prototype.__lookupGetter__("view")`: the same getter.
+      (memberName(callee ?? node) === "__lookupGetter__" &&
+        (isWindowKey(children(node, "arguments")[0]) ||
+          isEventWindowKey(stringOf(children(node, "arguments")[0]) ?? "", {
+            current: true,
+            target: true,
+          }))) ||
+      // `Object.getOwnPropertyDescriptors(UIEvent.prototype)`: all of them.
+      (named === "Object.getOwnPropertyDescriptors" &&
+        global("Object") &&
+        describesWindow(children(node, "arguments")[0])) ||
+      // `Object.getOwnPropertyDescriptor(Document.prototype, "defaultView")`,
+      // `(UIEvent.prototype, "view")`: its `get` reads the window off any
+      // document or event.
+      ((named === "Object.getOwnPropertyDescriptor" ||
+        named === "Reflect.getOwnPropertyDescriptor") &&
+        global(named.split(".")[0] ?? "") &&
+        (isWindowKey(children(node, "arguments")[1]) ||
+          isEventWindowKey(stringOf(children(node, "arguments")[1]) ?? "", {
+            current: true,
+            target: true,
+          })))
+    ) {
+      uses.push({ at: node.start, entry: source(node), key: "globals" });
+      uses.push({ at: node.start, entry: source(node), key: "exposesHost" });
+    } else if (isWindowRoot(node)) {
+      // `Reflect.get(document, "defaultView")`: as `document.defaultView`.
+      windowRoot(node, place, named === "Reflect.get");
+    }
+  };
+
+  /**
+   * Whether a destructured `property`, of a pattern that sits in `holder`,
+   * takes a window: `{ defaultView }`, or one by a computed key that spells
+   * one, or that the reader can't pin off a document or a frame (an
+   * event's are read in `eventBound`).
+   */
+  const destructuresWindow = (
+    property: Node,
+    holder: Node | undefined,
+  ): boolean => {
+    const key =
+      property.computed === true
+        ? pinnedText(child(property, "key"))
+        : keyName(property);
+    const value =
+      holder?.type === "VariableDeclarator"
+        ? child(holder, "init")
+        : child(holder, "right");
+    const last = pathOf(value)?.at(-1) ?? "";
+    return (
+      (property.computed === true &&
+        key === undefined &&
+        (DOCUMENTS.has(last) ||
+          /frame/iu.test(last) ||
+          isGlobalObject(unwrap(value)))) ||
+      WINDOW_MEMBERS.includes(key ?? "")
+    );
+  };
+
+  /**
+   * Uses binding a listener's event to a pattern makes: each key that takes
+   * a window from it (`({ source }) => …`, `const { source } = e`), and any
+   * part the reader can't read by its key (`{ ...rest }`, `[e]`, `...a`,
+   * `{ [k]: v }`).
+   */
+  const eventBound = (pattern: Node, hearing: Hearing) => {
+    const parts =
+      pattern.type === "ObjectPattern"
+        ? children(pattern, "properties").filter(
+            (property) =>
+              property !== undefined &&
+              (property.type !== "Property" ||
+                eventKeyWindow(
+                  property.computed === true
+                    ? pinnedText(child(property, "key"))
+                    : keyName(property),
+                  hearing,
+                )),
+          )
+        : [pattern];
+    for (const part of parts) {
+      if (part !== undefined) {
+        uses.push(
+          { at: part.start, entry: source(part), key: "globals" },
+          { at: part.start, entry: source(part), key: "exposesHost" },
+        );
+      }
+    }
+  };
+
   const visit = (node: Node, place: Place): void => {
     if (
       node.type === "Identifier" ||
@@ -5126,6 +6230,44 @@ export const scriptUses = (
       node.type === "MemberExpression"
     ) {
       loaderValueHandedOn(node, place);
+    }
+    if (node.type === "CallExpression") {
+      windowMade(node, place);
+    }
+    const bare = unwrap(node);
+    if (
+      (WRAPPERS.has(node.type) || node.type === "MemberExpression") &&
+      bare !== undefined &&
+      isEvent(bare, "current") &&
+      eventHandedOn(bare, place)
+    ) {
+      // `f(e as MessageEvent)`, `f(window.event)`: as `f(e)`.
+      uses.push(
+        { at: node.start, entry: source(place.parent ?? node), key: "globals" },
+        {
+          at: node.start,
+          entry: source(place.parent ?? node),
+          key: "exposesHost",
+        },
+      );
+    }
+    if (
+      node.type === "VariableDeclarator" ||
+      node.type === "AssignmentExpression"
+    ) {
+      const pattern = unwrap(
+        child(node, node.type === "VariableDeclarator" ? "id" : "left"),
+      );
+      const value = child(
+        node,
+        node.type === "VariableDeclarator" ? "init" : "right",
+      );
+      if (pattern?.type === "ObjectPattern" && isEvent(value, "any")) {
+        eventBound(pattern, {
+          current: isEvent(value, "current"),
+          target: isEvent(value, "target"),
+        });
+      }
     }
     switch (node.type) {
       case "ImportDeclaration":
@@ -5485,6 +6627,18 @@ export const scriptUses = (
         ) {
           setup(node, child(node, "value"));
         }
+        if (
+          place.parent?.type === "ObjectPattern" &&
+          destructuresWindow(node, place.grand)
+        ) {
+          // `const { defaultView } = document`: a window, as `g = window`,
+          // also by a computed key that spells one or that the reader can't
+          // pin.
+          uses.push(
+            { at: node.start, entry: source(node), key: "globals" },
+            { at: node.start, entry: source(node), key: "exposesHost" },
+          );
+        }
         // `const { processes } = …`: the power to start programs, handed on.
         if (
           place.parent?.type === "ObjectPattern" &&
@@ -5561,6 +6715,16 @@ export const scriptUses = (
     // Until no new name is bound to a prototype.
   }
   visit(program, { key: "", parent: undefined });
+  for (const { hearing, node } of listenerEvents().patterns) {
+    eventBound(node, hearing);
+  }
+  for (const listener of listenerEvents().unresolved) {
+    // A listener the reader can't follow, handed the event and its windows.
+    uses.push(
+      { at: listener.start, entry: source(listener), key: "globals" },
+      { at: listener.start, entry: source(listener), key: "exposesHost" },
+    );
+  }
   // A hand-on two rules read (`node:module`'s default import, a built-in
   // module and a loader) is one use of host power.
   const exposed = new Set<string>();
@@ -6131,6 +7295,13 @@ type FileFacts = {
    * `for…in`/`for…of` or `++`.
    */
   readonly reassigned: ReadonlySet<string>;
+  /** Names a destructuring declaration binds (`const { x = s } = f`). */
+  readonly destructured: ReadonlySet<string>;
+  /**
+   * Whether `name` is never exported, shared or written a member of, and
+   * only ever called or has `bind`, `call` or `apply` called on it.
+   */
+  readonly onlyCalled: (name: string) => boolean;
   /**
    * Each `this` in a method of a class that extends nothing: its own plain
    * instance, never an element.
@@ -6197,6 +7368,36 @@ const readFile = (program: Node, path: string): FileFacts => {
   const functions = new Set<string>();
   const classNames = new Set<string>();
   const reassigned = new Set<string>();
+  const destructured = new Set<string>();
+  const called = new Map<string, boolean>();
+  const membersWritten = new Set<string>();
+  // Each name whose member a write target (`f.bind = …`, `[f.x] = …`,
+  // `delete f.x`) reaches.
+  const writesMembers = (target: Node | undefined): void => {
+    const bare = unwrap(target);
+    if (bare?.type === "MemberExpression") {
+      const root = rootOf(bare);
+      if (root?.type === "Identifier") {
+        membersWritten.add(nameOf(root));
+      }
+    } else if (bare?.type === "ArrayPattern") {
+      for (const element of children(bare, "elements")) {
+        writesMembers(element);
+      }
+    } else if (bare?.type === "ObjectPattern") {
+      for (const property of children(bare, "properties")) {
+        writesMembers(
+          property?.type === "RestElement"
+            ? property
+            : child(property, "value"),
+        );
+      }
+    } else if (bare?.type === "AssignmentPattern") {
+      writesMembers(child(bare, "left"));
+    } else if (bare?.type === "RestElement") {
+      writesMembers(child(bare, "argument"));
+    }
+  };
 
   const bind = (name: string) => {
     bindings.set(name, (bindings.get(name) ?? 0) + 1);
@@ -6266,6 +7467,38 @@ const readFile = (program: Node, path: string): FileFacts => {
   }
 
   const collect = (node: Node, place: Place): void => {
+    if (node.type === "TSModuleBlock") {
+      // A namespace's exported variable is `N.f` once compiled, which any
+      // code can write.
+      for (const statement of children(node, "body")) {
+        const declaration = child(statement, "declaration");
+        if (
+          statement?.type === "ExportNamedDeclaration" &&
+          declaration?.type === "VariableDeclaration"
+        ) {
+          for (const declarator of children(declaration, "declarations")) {
+            for (const name of patternNames(child(declarator, "id"))) {
+              reassigned.add(name);
+            }
+          }
+        }
+      }
+    }
+    if (node.type === "AssignmentExpression") {
+      writesMembers(child(node, "left"));
+    } else if (
+      node.type === "ForInStatement" ||
+      node.type === "ForOfStatement"
+    ) {
+      writesMembers(child(node, "left"));
+    } else if (node.type === "UpdateExpression") {
+      writesMembers(child(node, "argument"));
+    } else if (
+      node.type === "UnaryExpression" &&
+      stringField(node, "operator") === "delete"
+    ) {
+      writesMembers(child(node, "argument"));
+    }
     if (node.type === "AssignmentExpression") {
       for (const name of patternNames(unwrap(child(node, "left")))) {
         reassigned.add(name);
@@ -6288,6 +7521,9 @@ const readFile = (program: Node, path: string): FileFacts => {
       const kind = stringField(place.parent, "kind");
       for (const name of patternNames(id)) {
         bind(name);
+        if (unwrap(id)?.type !== "Identifier") {
+          destructured.add(name);
+        }
       }
       assigns(id, child(node, "init"));
       if (id?.type === "Identifier" && kind === "const") {
@@ -6326,6 +7562,30 @@ const readFile = (program: Node, path: string): FileFacts => {
         bind(name);
       }
     } else if (
+      node.type === "TSEnumDeclaration" ||
+      node.type === "TSModuleDeclaration" ||
+      node.type === "TSImportEqualsDeclaration"
+    ) {
+      // An object of its own, by the name (`enum f {}` shadows `f`).
+      const name = stringField(child(node, "id"), "name");
+      if (name !== undefined) {
+        bind(name);
+      }
+    }
+    if (node.type === "TSImportEqualsDeclaration") {
+      // `import G = F` is `var G = F` once compiled: another name for F,
+      // which the walk never reads as a reference.
+      const root = rootOf(child(node, "moduleReference"));
+      if (root?.type === "Identifier") {
+        membersWritten.add(nameOf(root));
+      }
+    }
+    if (node.type === "TSEnumMember") {
+      // A member is a name in its enum's body (`enum E { f = "code", h =
+      // setTimeout(f) }`).
+      const id = child(node, "id");
+      bind(stringField(id, "name") ?? stringField(id, "value") ?? "");
+    } else if (
       node.type === "ImportSpecifier" ||
       node.type === "ImportDefaultSpecifier" ||
       node.type === "ImportNamespaceSpecifier"
@@ -6338,8 +7598,21 @@ const readFile = (program: Node, path: string): FileFacts => {
     if (node.type === "ExportSpecifier") {
       exported.add(stringField(child(node, "local"), "name") ?? "");
     } else if (node.type === "ExportDefaultDeclaration") {
+      const declaration = unwrap(child(node, "declaration"));
       exported.add(
-        stringField(unwrap(child(node, "declaration")), "name") ?? "",
+        stringField(declaration, "name") ??
+          // `export default function f() {}`: `f` is the export.
+          stringField(child(declaration, "id"), "name") ??
+          "",
+      );
+    } else if (
+      node.type === "ExportNamedDeclaration" &&
+      child(node, "declaration") !== undefined &&
+      child(node, "declaration")?.type !== "VariableDeclaration"
+    ) {
+      // `export function f() {}`, `export class C {}`, `export enum E {}`.
+      exported.add(
+        stringField(child(child(node, "declaration"), "id"), "name") ?? "",
       );
     } else if (
       node.type === "ExportNamedDeclaration" &&
@@ -6379,6 +7652,32 @@ const readFile = (program: Node, path: string): FileFacts => {
     classes: new Set(
       [...classNames].filter((name) => bindings.get(name) === 1),
     ),
+    destructured,
+    onlyCalled: (name) => {
+      const known = called.get(name);
+      if (known !== undefined) {
+        return known;
+      }
+      const only =
+        // `arguments.callee` is a sloppy function itself, whose members it
+        // can write.
+        !references.has("arguments") &&
+        !exported.has(name) &&
+        !(classic && topLevel.has(name)) &&
+        !membersWritten.has(name) &&
+        (references.get(name) ?? []).every(
+          ({ place: { key, parent } }) =>
+            (parent?.type === "CallExpression" && key === "callee") ||
+            (parent?.type === "MemberExpression" &&
+              key === "object" &&
+              parent.computed !== true &&
+              ["apply", "bind", "call"].includes(
+                stringField(child(parent, "property"), "name") ?? "",
+              )),
+        );
+      called.set(name, only);
+      return only;
+    },
     onlyMembers: (name) =>
       !exported.has(name) &&
       (references.get(name) ?? []).every(
@@ -7124,6 +8423,920 @@ const calledNames = (program: Node): ReadonlySet<string> => {
   visit(program, { key: "", parent: undefined });
   return names;
 };
+
+/**
+ * Whether the literal text of a string built from `parts`, at least four
+ * letters of it, all comes from one member that reaches a window.
+ */
+const spellsWindowName = (parts: readonly string[]): boolean => {
+  const text = parts.filter((part) => part !== "");
+  return (
+    text.join("").length >= 4 &&
+    WINDOW_MEMBERS.some((name) => text.every((part) => name.includes(part)))
+  );
+};
+
+/** A listener's event: the name its function binds it to, and where. */
+type Heard = {
+  readonly name: string;
+  readonly start: number;
+  readonly end: number;
+};
+
+/** Whether a listener's event's `currentTarget`, and its `target`, are the window. */
+type Hearing = { readonly current: boolean; readonly target: boolean };
+
+/** The listeners in a file, and their events. */
+type Listeners = {
+  /**
+   * Each event bound to a name: `current` holds those whose `currentTarget`
+   * is the window, `target` those whose `target` is.
+   */
+  readonly any: Heard[];
+  readonly current: Heard[];
+  readonly target: Heard[];
+  /** Each event bound to a pattern (`({ source }) => …`), or gathered by a rest parameter. */
+  readonly patterns: { readonly node: Node; readonly hearing: Hearing }[];
+  /** Each function that hears an event, whose `arguments` holds it. */
+  readonly functions: Node[];
+  /** The functions registered as listeners, not reached through a call. */
+  readonly registered: Set<Node>;
+  /** Each listener the reader can't resolve to a function: the window, handed to code it can't follow. */
+  readonly unresolved: Node[];
+  /** Each event passed to a function of the file, or bound to a name there, read as that name. */
+  readonly followed: Set<Node>;
+};
+
+/** No listeners: what a file holds while its listeners are read. */
+const NO_LISTENERS: Listeners = {
+  any: [],
+  current: [],
+  followed: new Set(),
+  functions: [],
+  patterns: [],
+  registered: new Set(),
+  target: [],
+  unresolved: [],
+};
+
+/** Whether an event's member by `name`, `undefined` for one the reader can't pin, may be a window. */
+const eventKeyWindow = (name: string | undefined, hearing: Hearing) =>
+  name === undefined || isEventWindowKey(name, hearing);
+
+/**
+ * Whether the function `node` reads its own `this`: anywhere in it but a
+ * function within that has its own. An arrow has none.
+ */
+const readsThis = (node: Node): boolean => {
+  if (node.type === "ArrowFunctionExpression") {
+    return false;
+  }
+  let reads = false;
+  const visit = (each: Node, place: Place) => {
+    if (each.type === "ThisExpression") {
+      reads = true;
+    } else if (
+      each.type !== "FunctionExpression" &&
+      each.type !== "FunctionDeclaration" &&
+      each.type !== "ClassDeclaration" &&
+      each.type !== "ClassExpression"
+    ) {
+      walkChildren(each, place, visit);
+    }
+  };
+  walkChildren(node, { key: "", parent: undefined }, visit);
+  return reads;
+};
+
+/** Whether `node` is a function written out. */
+const isFunction = (node: Node | undefined): boolean =>
+  node?.type === "FunctionDeclaration" ||
+  node?.type === "ArrowFunctionExpression" ||
+  node?.type === "FunctionExpression";
+
+/** Whether `node` could be a listener: anything but a literal or `undefined`. */
+const mayListen = (node: Node | undefined): boolean => {
+  const bare = unwrap(node);
+  return (
+    bare !== undefined &&
+    bare.type !== "Literal" &&
+    bare.type !== "TemplateLiteral" &&
+    !(bare.type === "Identifier" && nameOf(bare) === "undefined")
+  );
+};
+
+/** The window's own adders of listeners, which run on it when called with no `this`. */
+const ADDERS = new Set(["addEventListener", "removeEventListener"]);
+
+/** The timers, which call their callback with the window as `this`. */
+const TIMERS = new Set(["setInterval", "setTimeout"]);
+
+/**
+ * Array methods that call their callback with each element and keep none
+ * of them in what they return.
+ */
+const ELEMENT_READERS = new Set([
+  "every",
+  "findIndex",
+  "findLastIndex",
+  "flatMap",
+  "forEach",
+  "map",
+  "some",
+]);
+
+/** Whether the member `name` of an event heard as `hearing` is a window, or the function that lists one. */
+const isEventWindowKey = (name: string, hearing: Hearing): boolean => {
+  switch (name) {
+    case "composedPath":
+    case "source":
+    case "view":
+      return true;
+    case "currentTarget":
+      return hearing.current;
+    case "srcElement":
+    case "target":
+      return hearing.target;
+    default:
+      return false;
+  }
+};
+
+/**
+ * The window's handlers a page's `<body>` and `<frameset>` forward to it, so
+ * `document.body.onresize = f` is the window's `onresize`.
+ */
+const WINDOW_HANDLERS = new Set([
+  "onafterprint",
+  "onbeforeprint",
+  "onbeforeunload",
+  "onblur",
+  "onerror",
+  "onfocus",
+  "onhashchange",
+  "onlanguagechange",
+  "onload",
+  "onmessage",
+  "onmessageerror",
+  "onoffline",
+  "ononline",
+  "onpagehide",
+  "onpagereveal",
+  "onpageshow",
+  "onpageswap",
+  "onpopstate",
+  "onrejectionhandled",
+  "onresize",
+  "onscroll",
+  "onstorage",
+  "onunhandledrejection",
+  "onunload",
+]);
+
+/**
+ * What a listener on the window or not hears: on the window, its event's
+ * `currentTarget` is the window, and so may its `target` be, since any event
+ * can be dispatched at it.
+ */
+const hearingOf = (onWindow: boolean): Hearing => ({
+  current: onWindow,
+  target: onWindow,
+});
+
+/** What a file tells the listener reader. */
+type ListenerReading = {
+  /** Whether a name is one of the file's own bindings. */
+  readonly isLocal: (name: Node) => boolean;
+  /** Whether a listener's target is a window: `undefined` for none written. */
+  readonly isWindow: (target: Node | undefined) => boolean;
+  /** Whether a target is surely no `<body>` or `<frameset>`: `new Worker(u)`, `createElement("img")`. */
+  readonly isNoBody: (target: Node | undefined) => boolean;
+  readonly memberName: (member: Node) => string | undefined;
+};
+
+/**
+ * The listeners in `program`, however they are added: `addEventListener`
+ * (aliased, bound, destructured, or called with `call`, `apply` or
+ * `Reflect.apply`), an `on…` member (assigned, destructured onto,
+ * `Object.assign`ed or `Reflect.set`), a JSX element's `on…` prop, or a key
+ * the reader can't pin. Each listener the reader can resolve to a function
+ * of the file has its first parameter as its event, and each function of the
+ * file the event is passed to, or name it is bound to, hears it too. One the
+ * reader can't resolve is counted: on a window always, on an element when it
+ * comes from the file itself rather than from another file. A listener on a
+ * window has the window as its event's `currentTarget` and maybe `target`.
+ */
+const listenerEventNames = (
+  program: Node,
+  { isLocal, isNoBody, isWindow, memberName }: ListenerReading,
+): Listeners => {
+  const found: Listeners = {
+    any: [],
+    current: [],
+    followed: new Set(),
+    functions: [],
+    patterns: [],
+    registered: new Set(),
+    target: [],
+    unresolved: [],
+  };
+  // Each binding of a name in the file, in the scope it holds in, with what
+  // it is bound to (declared, assigned or a class), so a listener passed by
+  // its name is read too. A parameter, a pattern's name, a catch's or an
+  // import is bound to nothing the reader knows (`values` undefined).
+  type Binding = {
+    readonly name: string;
+    readonly scope: Node;
+    readonly values: Node[] | undefined;
+  };
+  const bindings: Binding[] = [];
+  /** The binding a reference to `name` at `at` reaches: the innermost holding there. */
+  const bindingAt = (name: string, at: number): Binding | undefined => {
+    let best: Binding | undefined;
+    for (const binding of bindings) {
+      if (
+        binding.name === name &&
+        binding.scope.start <= at &&
+        at < binding.scope.end &&
+        (best === undefined ||
+          binding.scope.end - binding.scope.start <
+            best.scope.end - best.scope.start)
+      ) {
+        best = binding;
+      }
+    }
+    return best;
+  };
+  const SCOPES = new Set([
+    "ArrowFunctionExpression",
+    "BlockStatement",
+    "CatchClause",
+    "ForInStatement",
+    "ForOfStatement",
+    "ForStatement",
+    "FunctionDeclaration",
+    "FunctionExpression",
+    "Program",
+    "StaticBlock",
+  ]);
+  const FUNCTIONS = new Set([
+    "ArrowFunctionExpression",
+    "FunctionDeclaration",
+    "FunctionExpression",
+    "Program",
+  ]);
+  const scopes: Node[] = [];
+  /** The scope a declaration at the top of `scopes` binds in: a `var`'s function's. */
+  const scopeFor = (functionWide: boolean): Node =>
+    (functionWide
+      ? scopes.findLast((scope) => FUNCTIONS.has(scope.type))
+      : scopes.at(-1)) ?? program;
+  const declare = (
+    name: string,
+    scope: Node,
+    value: Node | undefined,
+    known: boolean,
+  ) => {
+    bindings.push({
+      name,
+      scope,
+      values: known ? [value].filter((each) => each !== undefined) : undefined,
+    });
+  };
+  const collect = (node: Node, place: Place) => {
+    const id = unwrap(child(node, "id"));
+    if (
+      (node.type === "FunctionDeclaration" ||
+        node.type === "ClassDeclaration") &&
+      id !== undefined
+    ) {
+      declare(nameOf(id), scopeFor(false), node, true);
+    } else if (node.type === "VariableDeclarator") {
+      const functionWide = stringField(place.parent, "kind") === "var";
+      if (id?.type === "Identifier") {
+        declare(nameOf(id), scopeFor(functionWide), child(node, "init"), true);
+      } else {
+        for (const name of patternNames(id)) {
+          declare(name, scopeFor(functionWide), undefined, false);
+        }
+      }
+    } else if (node.type === "ImportDeclaration") {
+      for (const specifier of children(node, "specifiers")) {
+        declare(nameOf(child(specifier, "local")), program, undefined, false);
+      }
+    }
+    const scoped = SCOPES.has(node.type);
+    if (scoped) {
+      scopes.push(node);
+      const params =
+        node.type === "CatchClause"
+          ? [child(node, "param")]
+          : children(node, "params");
+      for (const parameter of params) {
+        for (const name of patternNames(parameter)) {
+          declare(name, node, undefined, false);
+        }
+      }
+      // A function expression's own name, inside it.
+      if (node.type === "FunctionExpression" && id !== undefined) {
+        declare(nameOf(id), node, node, true);
+      }
+    }
+    walkChildren(node, place, collect);
+    if (scoped) {
+      scopes.pop();
+    }
+  };
+  collect(program, { key: "", parent: undefined });
+  // Then what each binding is assigned (`h = f`), once every binding is
+  // known; one the file never declares is the global object's, read as a
+  // binding of the whole file.
+  const assign = (node: Node, place: Place) => {
+    const left = unwrap(child(node, "left"));
+    if (node.type === "AssignmentExpression" && left?.type === "Identifier") {
+      const right = child(node, "right");
+      const binding = bindingAt(nameOf(left), left.start);
+      if (binding === undefined) {
+        declare(nameOf(left), program, right, true);
+      } else if (right !== undefined) {
+        binding.values?.push(right);
+      }
+    }
+    walkChildren(node, place, assign);
+  };
+  assign(program, { key: "", parent: undefined });
+  /**
+   * The members of an object or class `node` holds by `name`: a getter or a
+   * setter as itself, which no reading resolves to a function.
+   */
+  const membersOf = (node: Node | undefined, name: string): Node[] => {
+    const bare = unwrap(node);
+    const body =
+      bare?.type === "ClassDeclaration" || bare?.type === "ClassExpression"
+        ? children(child(bare, "body"), "body")
+        : children(bare, "properties");
+    return body
+      .filter(
+        (member) =>
+          member !== undefined &&
+          member.computed !== true &&
+          (stringField(child(member, "key"), "name") ??
+            stringField(child(member, "key"), "value")) === name,
+      )
+      .map((member) =>
+        member?.kind === "get" || member?.kind === "set"
+          ? member
+          : child(member, "value"),
+      )
+      .filter((value): value is Node => value !== undefined);
+  };
+  /** The values a name or a member of a name is bound to in the file. */
+  const valuesOf = (node: Node | undefined): Node[] => {
+    const bare = unwrap(node);
+    if (bare?.type === "Identifier") {
+      return bindingAt(nameOf(bare), bare.start)?.values ?? [];
+    } else if (bare?.type === "MemberExpression") {
+      const name = memberName(bare);
+      return name === undefined
+        ? []
+        : valuesOf(child(bare, "object")).flatMap((value) =>
+            membersOf(value, name),
+          );
+    }
+    return [];
+  };
+  /** Each of `nodes` as functions, or undefined if any may be anything else. */
+  const allFunctions = (
+    nodes: (Node | undefined)[],
+    depth: number,
+    bound: boolean,
+  ): Node[] | undefined => {
+    const each = nodes
+      .filter(mayListen)
+      .map((one) => functionsOf(one, depth, bound));
+    return each.length > 0 && each.every((named) => named !== undefined)
+      ? each.flat()
+      : undefined;
+  };
+  /**
+   * The functions the last `functionsOf` reached other than through a
+   * `bind` or as a `handleEvent`: those whose `this` may be the listener's
+   * target. One reached only those ways is given its `this`.
+   */
+  const thisOpen = new Set<Node>();
+  /**
+   * The functions `node` is: written out, named, a member of an object or
+   * class of the file (`o.h`, `{ handleEvent }`), bound (`h.bind(x)`), kept
+   * by `useCallback` or `useMemo`, or either side of a conditional or a
+   * logical expression; undefined when it may be anything else.
+   */
+  const functionsOf = (
+    node: Node | undefined,
+    depth = 0,
+    bound = false,
+  ): Node[] | undefined => {
+    const bare = depth > 8 ? undefined : unwrap(node);
+    const callee = unwrap(child(bare, "callee"));
+    const called =
+      callee?.type === "MemberExpression"
+        ? memberName(callee)
+        : pathOfName(callee);
+    if (bare !== undefined && isFunction(bare)) {
+      if (!bound) {
+        thisOpen.add(bare);
+      }
+      return [bare];
+    }
+    switch (bare?.type) {
+      case "ConditionalExpression":
+        return allFunctions(
+          [child(bare, "consequent"), child(bare, "alternate")],
+          depth + 1,
+          bound,
+        );
+      case "LogicalExpression":
+        return allFunctions(
+          [child(bare, "left"), child(bare, "right")],
+          depth + 1,
+          bound,
+        );
+      case "SequenceExpression":
+        return functionsOf(
+          children(bare, "expressions").at(-1),
+          depth + 1,
+          bound,
+        );
+      case "ObjectExpression":
+        // Called as the object's method: its `this` is the object.
+        return allFunctions(membersOf(bare, "handleEvent"), depth + 1, true);
+      case "CallExpression": {
+        const [first] = children(bare, "arguments");
+        const kept = unwrap(first);
+        if (called === "bind" && callee?.type === "MemberExpression") {
+          // Bound: its `this` is what `bind` was given.
+          return functionsOf(child(callee, "object"), depth + 1, true);
+        } else if (called === "useCallback") {
+          return functionsOf(first, depth + 1, bound);
+        } else if (
+          called === "useMemo" &&
+          kept?.type === "ArrowFunctionExpression" &&
+          unwrap(child(kept, "body"))?.type !== "BlockStatement"
+        ) {
+          return functionsOf(child(kept, "body"), depth + 1, bound);
+        }
+        return undefined;
+      }
+      case "Identifier":
+      case "MemberExpression":
+        return allFunctions(valuesOf(bare), depth + 1, bound);
+      default:
+        return undefined;
+    }
+  };
+  /**
+   * Whether a listener comes from the file itself, rather than from a
+   * parameter or an import, another file's.
+   */
+  const ownListener = (node: Node | undefined): boolean => {
+    const bare = unwrap(node);
+    switch (bare?.type) {
+      case "Identifier":
+        return bindingAt(nameOf(bare), bare.start)?.values !== undefined;
+      case "MemberExpression":
+        return ownListener(child(bare, "object"));
+      case "CallExpression":
+        return ownListener(child(bare, "callee"));
+      default:
+        return true;
+    }
+  };
+  const listening: {
+    readonly heard: Heard;
+    readonly hearing: Hearing;
+    readonly listener: Node;
+  }[] = [];
+  const heardAt = new Set<string>();
+  /** Binds an event to `event`, a parameter or a name of `listener`'s. */
+  const bindEvent = (
+    event: Node | undefined,
+    listener: Node,
+    hearing: Hearing,
+  ) => {
+    const bare =
+      unwrap(event)?.type === "AssignmentPattern"
+        ? unwrap(child(unwrap(event), "left"))
+        : unwrap(event);
+    if (bare?.type === "Identifier") {
+      const heard = {
+        end: listener.end,
+        name: nameOf(bare),
+        start: listener.start,
+      };
+      found.any.push(heard);
+      if (hearing.current) {
+        found.current.push(heard);
+      }
+      if (hearing.target) {
+        found.target.push(heard);
+      }
+      listening.push({ heard, hearing, listener });
+    } else if (bare !== undefined) {
+      found.patterns.push({ hearing, node: bare });
+      // `({ nativeEvent: { view } })`: a React event's own is the same.
+      for (const property of children(bare, "properties")) {
+        if (keyName(property) === "nativeEvent") {
+          bindEvent(child(property, "value"), listener, hearing);
+        }
+      }
+    }
+  };
+  const hear = (listener: Node, hearing: Hearing, index: number) => {
+    const at = `${listener.start}:${index}:${hearing.current}:${hearing.target}`;
+    if (!heardAt.has(at)) {
+      heardAt.add(at);
+      found.functions.push(listener);
+      const params = children(listener, "params");
+      // A rest parameter before it gathers the event into an array.
+      bindEvent(
+        params
+          .slice(0, index + 1)
+          .find((each) => each?.type === "RestElement") ?? params[index],
+        listener,
+        hearing,
+      );
+    }
+  };
+  const register = (
+    listener: Node | undefined,
+    hearing: Hearing,
+    pinned: boolean,
+  ) => {
+    thisOpen.clear();
+    const named = functionsOf(listener);
+    if (named !== undefined) {
+      // Read now: hearing an event follows it through `functionsOf` again.
+      const open = new Set(thisOpen);
+      for (const each of named) {
+        found.registered.add(each);
+        hear(each, hearing, 0);
+      }
+      if (
+        hearing.current &&
+        listener !== undefined &&
+        named.some((each) => open.has(each) && readsThis(each))
+      ) {
+        // `addEventListener("load", o.m)`: called with the window as its
+        // `this`, by any path not through a `bind` or a `handleEvent`.
+        found.unresolved.push(listener);
+      }
+    } else if (
+      pinned &&
+      listener !== undefined &&
+      mayListen(listener) &&
+      (hearing.current || ownListener(listener))
+    ) {
+      // `h.bind(null)` of a parameter on the window, `makeHandler()` on an
+      // element: code the reader can't follow, handed the event.
+      found.unresolved.push(listener);
+    }
+  };
+  /** The name `node` reaches a target by, and whether the reader can pin it. */
+  const targetOf = (
+    node: Node | undefined,
+  ): { readonly name: string | undefined; readonly pinned: boolean } => {
+    if (node?.type === "Identifier") {
+      return { name: nameOf(node), pinned: true };
+    } else if (node?.type === "MemberExpression") {
+      const name = memberName(node);
+      return { name, pinned: name !== undefined };
+    }
+    return { name: undefined, pinned: true };
+  };
+  /**
+   * Whether an event handler named `name`, on a window or not, hears an
+   * event: its name is lowercase (`onclick`, not `onChange`), and the
+   * window's `onerror` is called with a message.
+   */
+  const handles = (name: string | undefined, onWindow: boolean) =>
+    /^on[a-z]+$/u.test(name ?? "") && !(name === "onerror" && onWindow);
+  /**
+   * Whether a handler named `name` set on `target` is a window's: on a
+   * window, or one a `<body>` forwards to it on anything that may be one.
+   */
+  const windowHandler = (target: Node | undefined, name: string | undefined) =>
+    isWindow(target) || (WINDOW_HANDLERS.has(name ?? "") && !isNoBody(target));
+  /** Registers `listener` as `target`'s handler `name`, unless it is no handler. */
+  const handler = (
+    target: Node | undefined,
+    {
+      name,
+      pinned,
+    }: { readonly name: string | undefined; readonly pinned: boolean },
+    listener: Node | undefined,
+  ) => {
+    const onWindow = windowHandler(target, name);
+    if (handles(name, onWindow) || !pinned) {
+      register(listener, hearingOf(onWindow), pinned);
+    }
+  };
+  /** The target a handler written at `left` is set on, and its name. */
+  const handlerOf = (left: Node | undefined) => {
+    const bare = unwrap(left);
+    const target =
+      bare?.type === "MemberExpression" ? unwrap(child(bare, "object")) : bare;
+    return {
+      target:
+        bare?.type === "Identifier" && !isLocal(bare) ? undefined : target,
+      written: targetOf(bare),
+    };
+  };
+  /**
+   * `node` as `addEventListener`, with the target it adds to (`undefined`
+   * for the global object's own): itself, a member of that name, a name
+   * bound to one, or one bound to a target (`el.addEventListener.bind(el)`).
+   */
+  const adderOf = (
+    node: Node | undefined,
+  ): { readonly target: Node | undefined } | undefined => {
+    const bare = unwrap(node);
+    if (bare?.type === "Identifier") {
+      return nameOf(bare) === "addEventListener" && !isLocal(bare)
+        ? { target: undefined }
+        : adders.get(nameOf(bare));
+    } else if (bare?.type === "MemberExpression") {
+      return memberName(bare) === "addEventListener"
+        ? { target: unwrap(child(bare, "object")) }
+        : undefined;
+    } else if (bare?.type === "SequenceExpression") {
+      // `(0, addEventListener)`: called with no `this`, the window's.
+      return adderOf(children(bare, "expressions").at(-1)) === undefined
+        ? undefined
+        : { target: undefined };
+    } else if (bare?.type === "CallExpression") {
+      const callee = unwrap(child(bare, "callee"));
+      return callee?.type === "MemberExpression" &&
+        memberName(callee) === "bind" &&
+        adderOf(child(callee, "object")) !== undefined
+        ? { target: unwrap(children(bare, "arguments")[0]) }
+        : undefined;
+    }
+    return undefined;
+  };
+  // Names bound to `addEventListener`: `const add = addEventListener`, and
+  // `const { addEventListener } = x`, called with no `this`, the window's.
+  const adders = new Map<string, { readonly target: Node | undefined }>();
+  const alias = (node: Node, place: Place) => {
+    const id = unwrap(child(node, "id"));
+    const adder =
+      node.type === "VariableDeclarator"
+        ? adderOf(child(node, "init"))
+        : undefined;
+    if (id?.type === "Identifier" && adder !== undefined) {
+      adders.set(nameOf(id), adder);
+    }
+    for (const property of children(id, "properties")) {
+      const value = unwrap(child(property, "value"));
+      if (
+        keyName(property) === "addEventListener" &&
+        value?.type === "Identifier"
+      ) {
+        adders.set(nameOf(value), { target: undefined });
+      }
+    }
+    walkChildren(node, place, alias);
+  };
+  alias(program, { key: "", parent: undefined });
+  /**
+   * A listener the reader can't pick out of a spread (`f(...a)`), on a window
+   * or one the reader can't tell, or one of the file's own on an element.
+   */
+  const spread = (node: Node, onWindow: boolean) => {
+    const argument = child(node, "argument") ?? node;
+    if (onWindow || ownListener(argument)) {
+      found.unresolved.push(node);
+    }
+  };
+  /**
+   * `list` with each array written out that is spread into it in its place
+   * (`...["load", f]`); another spread is left as it is.
+   */
+  const spreadOut = (list: (Node | undefined)[]): (Node | undefined)[] =>
+    list.flatMap((each) =>
+      each?.type === "SpreadElement" &&
+      listed(child(each, "argument")) !== undefined
+        ? spreadOut(listed(child(each, "argument")) ?? [])
+        : [each],
+    );
+  /** The first spread among the first `count` of `list`. */
+  const spreadIn = (list: (Node | undefined)[], count: number) =>
+    list.slice(0, count).find((each) => each?.type === "SpreadElement");
+  /** Registers each listener a call to `addEventListener` adds to `target`. */
+  const added = (target: Node | undefined, list: (Node | undefined)[]) => {
+    const each = spreadOut(list);
+    const hidden = spreadIn(each, 2);
+    if (hidden === undefined) {
+      register(each[1], hearingOf(isWindow(target)), true);
+    } else {
+      spread(hidden, isWindow(target));
+    }
+  };
+  /** The elements of an array written out at `node`, if it is one. */
+  const listed = (node: Node | undefined): (Node | undefined)[] | undefined => {
+    const bare = unwrap(node);
+    return bare?.type === "ArrayExpression"
+      ? children(bare, "elements")
+      : undefined;
+  };
+  /** Registers each `on…` prop of an element's props, written at `props`. */
+  const props = (node: Node | undefined) => {
+    for (const property of children(unwrap(node), "properties")) {
+      if (/^on[A-Z]/u.test(keyName(property) ?? "")) {
+        register(child(property, "value"), hearingOf(false), true);
+      }
+    }
+  };
+  const walk = (node: Node, place: Place) => {
+    if (node.type === "CallExpression") {
+      const callee = unwrap(child(node, "callee"));
+      const args = spreadOut(children(node, "arguments"));
+      const adder = adderOf(callee);
+      const method =
+        callee?.type === "MemberExpression" ? memberName(callee) : undefined;
+      const owner = pathOfName(child(callee, "object"));
+      const invoked =
+        callee?.type === "MemberExpression"
+          ? adderOf(child(callee, "object"))
+          : undefined;
+      const { pinned } = targetOf(callee);
+      if (adder !== undefined) {
+        added(adder.target, args);
+      } else if (
+        invoked !== undefined &&
+        (method === "call" || method === "apply") &&
+        spreadIn(args, method === "call" ? 3 : 2) !== undefined
+      ) {
+        // `addEventListener.call(...a)`: on a target the reader can't tell.
+        spread(spreadIn(args, 3) ?? node, true);
+      } else if (invoked !== undefined && method === "call") {
+        // `addEventListener.call(el, type, f)`: `el` is its target.
+        added(unwrap(args[0]), args.slice(1));
+      } else if (invoked !== undefined && method === "apply") {
+        added(unwrap(args[0]), listed(args[1]) ?? [undefined, args[1]]);
+      } else if (
+        owner === "Reflect" &&
+        method === "apply" &&
+        adderOf(args[0]) !== undefined
+      ) {
+        added(
+          spreadIn(args, 2) === undefined ? unwrap(args[1]) : undefined,
+          listed(args[2]) ?? [undefined, args[2]],
+        );
+      } else if (owner === "Reflect" && method === "set") {
+        // `Reflect.set(el, "onclick", f)`.
+        const name = stringField(unwrap(args[1]), "value");
+        handler(unwrap(args[0]), { name, pinned: name !== undefined }, args[2]);
+      } else if (!pinned && spreadIn(args, 2) !== undefined) {
+        // `x[k](...a)` may be `addEventListener` too.
+        spread(
+          spreadIn(args, 2) ?? node,
+          isWindow(unwrap(child(callee, "object"))),
+        );
+      } else if (!pinned) {
+        // `x[k](type, f)` may be `addEventListener`.
+        register(
+          args[1],
+          hearingOf(isWindow(unwrap(child(callee, "object")))),
+          false,
+        );
+      } else if (method === "assign" && owner === "Object") {
+        // `Object.assign(el, { onclick: f })`.
+        for (const source of args.slice(1)) {
+          for (const property of children(unwrap(source), "properties")) {
+            handler(
+              unwrap(args[0]),
+              { name: keyName(property), pinned: true },
+              child(property, "value"),
+            );
+          }
+        }
+      } else if (
+        ["createElement", "jsx", "jsxDEV", "jsxs"].includes(
+          method ?? pathOfName(callee) ?? "",
+        ) &&
+        /^[a-z]/u.test(stringField(unwrap(args[0]), "value") ?? "")
+      ) {
+        // `createElement("div", { onClick: f })`.
+        props(args[1]);
+      }
+    } else if (node.type === "AssignmentExpression") {
+      const left = unwrap(child(node, "left"));
+      if (left?.type === "ArrayPattern") {
+        // `[el.onclick] = [f]`.
+        const right = listed(child(node, "right"));
+        for (const [at, element] of children(left, "elements").entries()) {
+          const { target, written } = handlerOf(element);
+          handler(target, written, right?.[at] ?? element);
+        }
+      } else {
+        const { target, written } = handlerOf(left);
+        handler(target, written, child(node, "right"));
+      }
+    } else if (
+      node.type === "ForOfStatement" ||
+      node.type === "ForInStatement"
+    ) {
+      // `for (onmessage of [f]);`: a handler set to what the reader can't
+      // follow.
+      const { target, written } = handlerOf(child(node, "left"));
+      handler(target, written, child(node, "left"));
+    } else if (
+      node.type === "JSXOpeningElement" &&
+      /^[a-z]/u.test(stringField(child(node, "name"), "name") ?? "")
+    ) {
+      // `<div onClick={(e) => …} />`, `<div {...{ onClick: f }} />`: a page
+      // element's listener.
+      for (const attribute of children(node, "attributes")) {
+        const value = unwrap(child(attribute, "value"));
+        if (attribute?.type === "JSXSpreadAttribute") {
+          props(child(attribute, "argument"));
+        } else if (
+          /^on[A-Z]/u.test(
+            stringField(child(attribute, "name"), "name") ?? "",
+          ) &&
+          value?.type === "JSXExpressionContainer"
+        ) {
+          register(child(value, "expression"), hearingOf(false), true);
+        }
+      }
+    }
+    walkChildren(node, place, walk);
+  };
+  walk(program, { key: "", parent: undefined });
+  // An event passed to a function of the file, or bound to a name in its
+  // listener (`const n = e.nativeEvent`), is heard there too. `hear` and
+  // `bindEvent` add to `listening` as this runs, and the loop reaches each.
+  for (const each of listening) {
+    const isThis = (node: Node | undefined): boolean => {
+      const bare = unwrap(node);
+      return bare?.type === "MemberExpression" &&
+        memberName(bare) === "nativeEvent"
+        ? isThis(child(bare, "object"))
+        : bare?.type === "Identifier" && nameOf(bare) === each.heard.name;
+    };
+    const follow = (node: Node, place: Place) => {
+      const called =
+        node.type === "CallExpression"
+          ? functionsOf(child(node, "callee"))
+          : undefined;
+      for (const [at, argument] of children(node, "arguments").entries()) {
+        const bare = unwrap(argument);
+        if (called !== undefined && bare !== undefined && isThis(bare)) {
+          found.followed.add(bare);
+          for (const target of called) {
+            hear(target, each.hearing, at);
+          }
+        } else if (
+          bare !== undefined &&
+          isThis(bare) &&
+          !each.hearing.current &&
+          valuesOf(child(node, "callee")).length > 0
+        ) {
+          // `o.g(e)` where `o.g` is a getter of the file: code the reader
+          // can't follow, handed the event. (A window's is read where it is
+          // handed on.)
+          found.unresolved.push(bare);
+        }
+      }
+      const init = unwrap(child(node, "init"));
+      if (
+        node.type === "VariableDeclarator" &&
+        unwrap(child(node, "id"))?.type === "Identifier" &&
+        init !== undefined &&
+        isThis(init)
+      ) {
+        found.followed.add(init);
+        bindEvent(child(node, "id"), each.listener, each.hearing);
+      }
+      walkChildren(node, place, follow);
+    };
+    follow(each.listener, { key: "", parent: undefined });
+  }
+  return found;
+};
+
+/** The name `node` is, when it is a plain name. */
+const pathOfName = (node: Node | undefined): string | undefined => {
+  const bare = unwrap(node);
+  return bare?.type === "Identifier" ? nameOf(bare) : undefined;
+};
+
+/** Whether `node` names a listener's event among `heard`, inside its function. */
+const isHeard = (heard: readonly Heard[], node: Node | undefined): boolean =>
+  node?.type === "Identifier" &&
+  heard.some(
+    ({ end, name, start }) =>
+      name === nameOf(node) && start <= node.start && node.end <= end,
+  );
 
 const walkChildren = (
   node: Node,
