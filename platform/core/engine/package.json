@@ -320,6 +320,7 @@
         "scripts/guard-reopen-closed.js": 2,
         "scripts/guard-shell-local-network.js": 1,
         "scripts/guard-shell-pdf.js": 1,
+        "scripts/guard-shell-script-src.js": 1,
         "scripts/guard-shell-web-apis.js": 1,
         "scripts/guard-site-privacy.js": 2,
         "scripts/guard-webview-activate.js": 1,
@@ -337,7 +338,7 @@
         "scripts/guard-webview-crash.js": 2,
         "scripts/guard-webview-device-request.js": 1,
         "scripts/guard-webview-dialog.js": 1,
-        "scripts/guard-webview-discard.js": 4,
+        "scripts/guard-webview-discard.js": 3,
         "scripts/guard-webview-escape.js": 1,
         "scripts/guard-webview-external-app.js": 1,
         "scripts/guard-webview-file-chooser.js": 1,
@@ -362,7 +363,7 @@
         "scripts/guard-webview-popup-window-extension/window.js": 1,
         "scripts/guard-webview-popup-window.js": 2,
         "scripts/guard-webview-print.js": 1,
-        "scripts/guard-webview-private.js": 4,
+        "scripts/guard-webview-private.js": 3,
         "scripts/guard-webview-resend-form.js": 1,
         "scripts/guard-webview-reshown-tiles.js": 1,
         "scripts/guard-webview-routed-link.js": 1,
@@ -432,6 +433,20 @@
           "src/third_party/blink/renderer/modules/domicile/domicile_host.cc": 1
         },
         "why": "host.spawn(): the shell asks the compositor, over its control channel, to start a client program by its argv (a keybinding's or the launcher's command). The engine starts nothing itself."
+      }
+    },
+    "eval": {
+      "document.createElement(\"script\")": {
+        "files": {
+          "scripts/guard-shell-script-src.js": 2
+        },
+        "why": "Guard fixture only: the script-src guard adds an inline script and one from the shell root, to check the shell's CSP blocks the first and runs the second."
+      },
+      "{}": {
+        "files": {
+          "scripts/guard-shell-script-src.js": 1
+        },
+        "why": "Guard fixture only: the script-src guard sets markup with an onerror handler, to check the shell's CSP blocks inline handlers."
       }
     }
   },
