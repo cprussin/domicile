@@ -31,10 +31,10 @@ they were. Where a plane takes the format, nothing changes.
 takes, and planes without modifier lists.
 ---
 diff --git a/ui/ozone/platform/drm/BUILD.gn b/ui/ozone/platform/drm/BUILD.gn
-index c67d65de87..876d886e43 100644
+index 51451ce412..201135e121 100644
 --- a/ui/ozone/platform/drm/BUILD.gn
 +++ b/ui/ozone/platform/drm/BUILD.gn
-@@ -318,6 +318,7 @@ source_set("gbm_unittests") {
+@@ -303,6 +303,7 @@ source_set("gbm_unittests") {
      "domicile/drm_sleep_unittest.cc",
      "domicile/drm_vt_switcher_unittest.cc",
      "domicile/edid_name_unittest.cc",
