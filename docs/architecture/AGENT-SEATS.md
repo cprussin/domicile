@@ -28,11 +28,10 @@ windows listed in the bar pill.
   leaves or the window closes, but those the user took. Its `holds` is the one
   place that says a window is an agent's: the shell marks what it lists. The
   user's seat holds every other window. One seat holds a window at most: the
-  last to act there. The user keying or pressing in a native window it only
-  used takes it back unmarked; a browser window waits for the agent to leave,
-  since the engine reports the user's input only where a seat's pointer or
-  keyboard is. Driving rights stay narrow: `list-windows`' `held_by`, shell
-  commands and `--window` count only the window its pointer or keyboard is in.
+  last to act there. The user keying or pressing in a window it only used,
+  native or browser, takes it back unmarked. Driving rights stay narrow:
+  `list-windows`' `held_by`, shell commands and `--window` count only the
+  window its pointer or keyboard is in.
 
 ### One `wl_seat` per client
 
@@ -118,8 +117,9 @@ it does to a client. It asks the browser instead:
   until it does, so the agent's tool call answers with the real outcome.
 - The person wins here too. The browser watches the user's own presses and
   the keys a page gets (`WebViewGuest`'s `KeyDelivered`); one in a window an
-  agent holds is reported with `person_in_agents_window`, and the compositor
-  takes it from the agent, as it does for a client window. Their pointer
+  agent holds (the `seats` line's `holds`, which the browser reads too) is
+  reported with `person_in_agents_window`, and the compositor takes it from
+  the agent, as it does for a client window. Their pointer
   moving over it takes nothing (`TakenBy` in
   `components/domicile/browser/agent_seat_takeover.h`).
 
