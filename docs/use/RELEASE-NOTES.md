@@ -138,6 +138,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A bar panel you open right after clicking in a browser window no longer shuts as it opens.
 - Text files no app claims open in your text editor.
 - The desktop uses less CPU when no sound server is running.
+- If the browser crashes as the desktop starts, the desktop comes back instead of staying black.
 
 Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf) & [Lillecarl](https://github.com/Lillecarl)
 

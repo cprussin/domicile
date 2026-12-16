@@ -1284,6 +1284,9 @@ struct DomicileEngine {
 
   int fd() { return queue_.fd(); }
 
+  // Zero until connected, or when the kernel gave no credential.
+  int32_t browser_pid() const { return browser_pid_; }
+
   // Runs on the caller's thread.
   //
   // DISABLE_CFI_ICALL because the callbacks are Rust functions, which CFI in
@@ -2144,6 +2147,7 @@ struct DomicileEngine {
       *connected = false;
       return;
     }
+    browser_pid_ = domicile::ListenerOf(endpoint).value_or(0);
 
     // A real invitation rather than a mojo::IsolatedConnection, because the
     // broker forwards our CompositorFrameSink receiver to the viz process, and
@@ -2533,6 +2537,9 @@ struct DomicileEngine {
   base::flat_map<DomicileSurfaceId, std::unique_ptr<domicile::Surface>>
       surfaces_;
   DomicileSurfaceId next_surface_id_ = 1;
+  // See domicile_engine_browser_pid. Written on the engine's thread before
+  // `Connect` returns, and only read after.
+  int32_t browser_pid_ = 0;
   base::flat_map<DomicileCaptureId, std::unique_ptr<domicile::Capture>>
       captures_;
   DomicileCaptureId next_capture_id_ = 1;
@@ -2561,6 +2568,10 @@ void domicile_engine_destroy(DomicileEngine* engine) {
 
 int domicile_engine_reports_frames(void) {
   return 1;
+}
+
+int32_t domicile_engine_browser_pid(DomicileEngine* engine) {
+  return engine ? engine->browser_pid() : 0;
 }
 
 int domicile_engine_fd(DomicileEngine* engine) {
