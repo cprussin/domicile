@@ -113,7 +113,7 @@ it does to a client. It asks the browser instead:
   opened in a window laid out under the wallpaper showed on the user's
   screen. A shell marks such a page `<webview unseen>` (manganese: a covered
   tab, a hidden workspace's window, every window in the overview), and the
-  engine hides its popups (patch 0334). An agent's stays open, hidden, and
+  engine hides its popups (patch 0335). An agent's stays open, hidden, and
   shows again when the shell drops `unseen`; the user's own closes.
 - A drag that starts from an agent's press is carried page to page by the
   browser, never as a platform drag that would move the user's pointer

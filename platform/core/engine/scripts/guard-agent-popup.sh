@@ -26,7 +26,7 @@
 #               and its Return then picks "two"
 #
 # UNSEEN=1 checks instead that the list of a page nobody sees is not drawn
-# (patch 0334): the shell draws the browser window with `unseen`, as a shell
+# (patch 0335): the shell draws the browser window with `unseen`, as a shell
 # lays out a window on a workspace nobody is looking at under its wallpaper.
 # The user clicks where the agent's list opened, 36px into it, and it asserts:
 #
