@@ -26,6 +26,33 @@ describe("sensitivePathFindings", () => {
     ]);
   });
 
+  it("leaves the gate's Markdown alone, but not a file moved to or from it", () => {
+    expect(
+      sensitivePathFindings([
+        { path: "tools/security-gate/README.md" },
+        { path: "test/security/README.md" },
+        { path: "tools/security-gate/docs/notes.md" },
+        { path: "tools/security-gate/approvers.txt" },
+        { path: "tools/security-gate/README.md.ts" },
+        {
+          oldPath: "tools/security-gate/src/gate.ts",
+          path: "tools/security-gate/gate.md",
+        },
+        {
+          oldPath: "tools/security-gate/old.md",
+          path: "tools/security-gate/src/new.ts",
+        },
+        { path: ".github/README.md" },
+      ]).map((finding) => finding.path),
+    ).toEqual([
+      "tools/security-gate/approvers.txt",
+      "tools/security-gate/README.md.ts",
+      "tools/security-gate/src/gate.ts",
+      "tools/security-gate/src/new.ts",
+      ".github/README.md",
+    ]);
+  });
+
   it("flags the files that may hand host power on, those that may import them, and those they hand it to", () => {
     const held = [
       "platform/app-runtimes/electron/src/host-hand-offs.ts",
@@ -75,11 +102,39 @@ describe("sensitivePathFindings", () => {
     ).toEqual(["platform/core/engine/src/electron/build/subprocess.py"]);
   });
 
-  it("flags a change to the scripts and guards the engine's CI job runs", () => {
+  it("flags an engine file a system header's path could name", () => {
     expect(
       sensitivePathFindings([
-        { path: "platform/core/engine/scripts/apply.sh" },
+        { path: "platform/core/engine/src/bits/socket.h" },
+        { path: "platform/core/engine/src/sys/socket.h" },
+        { path: "platform/core/engine/src/stdlib.h" },
+        { path: "platform/core/engine/src/atomic" },
+        { path: "platform/core/engine/src/net/if.h" },
+        { path: "platform/core/engine/src/net/base/x.h" },
+        { path: "platform/core/engine/src/chrome/browser/domicile/x.cc" },
+        { path: "platform/core/engine/src/third_party/blink/x.h" },
+      ]).map((finding) => finding.path),
+    ).toEqual([
+      "platform/core/engine/src/bits/socket.h",
+      "platform/core/engine/src/sys/socket.h",
+      "platform/core/engine/src/stdlib.h",
+      "platform/core/engine/src/atomic",
+      "platform/core/engine/src/net/if.h",
+    ]);
+  });
+
+  it("flags a change to the scripts crux's trusted runners run, and not the guards the sandbox runs", () => {
+    expect(
+      sensitivePathFindings([
+        { path: "platform/core/engine/build/apply.sh" },
+        { path: "platform/core/engine/build/update-engine-release.sh" },
+        { path: "platform/core/engine/node/NODE_PIN" },
+        { path: "platform/core/engine/node/patches/v8/0001-x.patch" },
+        { path: "platform/core/engine/deps/webrtc/PATH" },
+        { path: "platform/core/engine/crates/CRATES" },
         { path: "platform/core/engine/tests/guard-webview-find.py" },
+        { path: "platform/core/engine/scripts/guard-client-window.sh" },
+        { path: "platform/core/engine/scripts/run-checks.sh" },
         { path: "test/runner/src/report.sh" },
         { path: "tools/testing/runner/src/report.sh" },
         { path: "platform/core/engine/turbo.json" },
@@ -91,8 +146,12 @@ describe("sensitivePathFindings", () => {
         { path: "tools/testing/runner/src/skips.ts" },
       ]).map((finding) => finding.path),
     ).toEqual([
-      "platform/core/engine/scripts/apply.sh",
-      "platform/core/engine/tests/guard-webview-find.py",
+      "platform/core/engine/build/apply.sh",
+      "platform/core/engine/build/update-engine-release.sh",
+      "platform/core/engine/node/NODE_PIN",
+      "platform/core/engine/node/patches/v8/0001-x.patch",
+      "platform/core/engine/deps/webrtc/PATH",
+      "platform/core/engine/crates/CRATES",
       "test/runner/src/report.sh",
       "tools/testing/runner/src/report.sh",
       "platform/core/engine/turbo.json",

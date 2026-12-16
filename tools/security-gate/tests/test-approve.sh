@@ -37,9 +37,9 @@ echo 'on: pull_request' > "$WORK/src/.github/y.yml"
 echo 'eval "$x"' > "$WORK/src/e.sh"
 mkdir "$WORK/src/pkg"
 printf '{"name":"pkg","policy":{"programs":{"git":{"files":{"a.ts":1,"b.ts":1},"why":"Reads the merge base."}}}}\n' > "$WORK/src/pkg/package.json"
-printf 'Bun.spawn(["git"]);\n' > "$WORK/src/pkg/a.ts"
+printf 'Bun.spawn(["git"], { env: {} });\n' > "$WORK/src/pkg/a.ts"
 # Code the change doesn't touch, which approve still shows beside the entry.
-printf 'export const log = () =>\n  Bun.spawn([\n    "git",\n    "log",\n  ]);\n' > "$WORK/src/pkg/b.ts"
+printf 'export const log = () =>\n  Bun.spawn([\n    "git",\n    "log",\n  ], { env: {} });\n' > "$WORK/src/pkg/b.ts"
 printf 'plain\n\033[8mhidden\b\n' > "$WORK/src/notes.txt"
 git -C "$WORK/src" add -A
 git -C "$WORK/src" -c user.name=t -c user.email=t@t commit -q -m change
@@ -139,7 +139,7 @@ policy="$(sed -n '/^── Policy · pkg /,/^── /p' <<< "$text")"
 expect "it reads a list entry by name, with every place the package's code uses it" "yes" \
   "$(program="$(sed -n '/^  + May start the program git, in a.ts (1), b.ts (1)$/,/^$/p' <<< "$policy")"
     grep -qx '      Why: "Reads the merge base."' <<< "$program" \
-    && grep -qx '      Where: pkg/a.ts:1  Bun.spawn(\["git"\]);' <<< "$program" \
+    && grep -qx '      Where: pkg/a.ts:1  Bun.spawn(\["git"\], { env: {} });' <<< "$program" \
     && grep -qx '      Where: pkg/b.ts:2  Bun.spawn(\[' <<< "$program" && echo yes || echo no)"
 expect "each other finding comes with its file's diff, what to look for once, at the top" "yes" \
   "$(sed -n '/^── .github\/x.yml /,/^── /p' <<< "$text" | grep -qx '  +on: push' \
@@ -245,6 +245,20 @@ expect "a head that conflicts with main fails, signing nothing, saying to merge 
   "$? $([ -e "$WORK/comment" ] && echo yes || echo no) $(grep -q "^Not signing: #7 doesn't merge cleanly into main" <<< "$out" && echo yes || echo no)"
 git -C "$WORK/ahead" reset -q --hard HEAD~1
 git -C "$WORK/ahead" push -q -f origin HEAD:main
+
+# Checks that crash with a trace quoting the conflict's words: a failure,
+# shown as one, not a conflict.
+cat > "$WORK/bin/gate-crashes" <<'STUB'
+#!/usr/bin/env bash
+echo "error: x doesn't merge cleanly into y: merge it in and fix the conflicts" >&2
+echo "TypeError: the reader broke" >&2
+exit 1
+STUB
+chmod +x "$WORK/bin/gate-crashes"
+rm -f "$WORK/comment"
+out="$(printf 'n\n' | PATH="$WORK/bin:$PATH" DOMICILE_GATE_FINDINGS="$WORK/bin/gate-crashes" "$ROOT/scripts/approve.sh" 7 2>&1)"
+expect "checks that crash quoting a conflict say they failed, not that it conflicts, and sign nothing unasked" "1 no no yes" \
+  "$? $([ -e "$WORK/comment" ] && echo yes || echo no) $(grep -q "^Not signing: #7 doesn't merge cleanly" <<< "$out" && echo yes || echo no) $(grep -q "The gate's checks failed: " <<< "$out" && grep -q "the reader broke" <<< "$out" && echo yes || echo no)"
 
 echo evil > "$WORK/base-ref"
 out="$(printf 'y\n' | PATH="$WORK/bin:$PATH" "$ROOT/scripts/approve.sh" 7 2>&1)"

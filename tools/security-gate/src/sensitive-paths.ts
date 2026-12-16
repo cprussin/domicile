@@ -41,8 +41,8 @@ export const KINDS: Readonly<
   },
   crux: {
     check:
-      "an engine guard or release check taken out or loosened; network calls; programs started; files written outside its own temporary directory; anything left running.",
-    risk: "It runs on crux, whose tree, build cache and later jobs persist, and it holds the engine's guards and release checks: a weaker one lets a bad engine through.",
+      "network calls; programs started; new sources, revisions or patches fetched or applied; files written outside its own temporary directory; anything left running.",
+    risk: "Crux's trusted runners run it, or build what it names, as you beside the trees main releases from: what it does there can reach every engine main ships.",
     title: "Runs on crux",
   },
   enforcement: {
@@ -91,9 +91,7 @@ export const sensitiveKindOf = (
 ): SensitiveKind | undefined => {
   const kinds = new Set(
     paths.flatMap((path) => [
-      ...SENSITIVE.filter(({ glob }) => glob.match(path)).map(
-        ({ kind }) => kind,
-      ),
+      ...sensitiveAt(path).map(({ kind }) => kind),
       ...(isPolicyFile(path) ? (["package"] as const) : []),
     ]),
   );
@@ -103,6 +101,8 @@ export const sensitiveKindOf = (
 const SENSITIVE: readonly {
   readonly glob: Bun.Glob;
   readonly kind: SensitiveKind;
+  /** Paths under `glob` it doesn't hold. */
+  readonly unless?: Bun.Glob;
   readonly why: string;
 }[] = [
   {
@@ -112,15 +112,30 @@ const SENSITIVE: readonly {
   },
   {
     glob: new Bun.Glob(
-      "{platform/core/engine/{scripts,tests}/**,{test,tools/testing}/runner/**/*.sh}",
+      "{platform/core/engine/{build,node,deps,crates}/**,{test,tools/testing}/runner/**/*.sh}",
     ),
     kind: "crux",
-    why: "The engine's CI job runs it on crux (applying the patch series, the guards and the release checks, and the test runner's shell its checks source), where the tree, its build cache and later jobs' secrets persist.",
+    why: "Crux's trusted runners, which run as you beside the trees main releases from, run it (applying the patch series), or build what it names (Node's revision and patches, patches to Chromium's deps such as WebRTC, the crates vendored in), none of which the gate reads; or the release job runs it with the builds token (pinning the release); or it is the test runner's shell, which CI's checks source.",
   },
   {
     glob: new Bun.Glob("{test/security,tools/security-gate}/**"),
     kind: "enforcement",
+    // Its Markdown: nothing runs or reads it but a test that it lists the
+    // rules, and its edits beside a held hunk voided signatures.
+    unless: new Bun.Glob("**/*.md"),
     why: "It is the security gate.",
+  },
+  {
+    // A Chromium top directory no system header shares, or one of `net/`'s
+    // subdirectories (`<net/if.h>` is libc's).
+    glob: new Bun.Glob(
+      "platform/core/engine/src/{!(ALLOWED),!(ALLOWED)/**,net/*}".replaceAll(
+        "ALLOWED",
+        "android_webview|apps|ash|base|build|buildtools|cc|chrome|chromeos|components|content|crypto|device|electron|extensions|gin|google_apis|gpu|headless|ipc|media|mojo|net|pdf|ppapi|printing|remoting|sandbox|services|skia|sql|storage|testing|third_party|tools|ui|url|v8",
+      ),
+    ),
+    kind: "build-config",
+    why: "A file in the engine's tree that a system header's path could name (`bits/socket.h`, `sys/x.h`, `stdlib.h`, `net/if.h`): Chromium's build searches its own tree before the system's, so it would stand in for libc's header, and for anything that header defines (`AF_UNIX`), in every file that includes it.",
   },
   {
     glob: new Bun.Glob("platform/core/engine/src/**/*.py"),
@@ -437,7 +452,7 @@ export const sensitivePathFindings = (
     [file.oldPath, file.path]
       .filter((path) => path !== undefined)
       .flatMap((path) =>
-        SENSITIVE.filter(({ glob }) => glob.match(path)).map(({ why }) => ({
+        sensitiveAt(path).map(({ why }) => ({
           path,
           rule: "sensitive-path",
           why,
@@ -446,3 +461,10 @@ export const sensitivePathFindings = (
       // One finding per file, even when it moved between two sensitive paths.
       .slice(0, 1),
   );
+
+/** The sensitive globs that hold `path`. */
+function sensitiveAt(path: string): typeof SENSITIVE {
+  return SENSITIVE.filter(
+    ({ glob, unless }) => glob.match(path) && !unless?.match(path),
+  );
+}

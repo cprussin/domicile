@@ -5,6 +5,7 @@ import {
   mailedPatch,
   patchCodeFindings,
   patchedFiles,
+  removesWrappers,
   seriesLayoutFindings,
 } from "./patch-code";
 
@@ -15,6 +16,10 @@ const edit = (file: string, ...added: readonly string[]) =>
 
 const created = (file: string, ...added: readonly string[]) =>
   `diff --git a/${file} b/${file}\nnew file mode 100644\nindex 0..1\n--- /dev/null\n+++ b/${file}\n@@ -0,0 +1,${added.length} @@\n${added.map((line) => `+${line}\n`).join("")}`;
+
+/** The findings but those for removed lines. */
+const read = (before: string | undefined, after: string) =>
+  held(before, after).filter((found) => !("removed" in found));
 
 const held = (before: string | undefined, after: string) =>
   patchCodeFindings([
@@ -108,35 +113,36 @@ describe("patchCodeFindings", () => {
     const include = '#include "net/base/net_errors.h"';
     // A context line's splice carries its `//` comment onto the `/*`.
     expect(
-      held(
+      read(
         "",
         `${head}@@ -1,3 +1,6 @@\n #include "a.h"\n // See C:\\\n+/*\n+${include}\n+// */\n int x;\n`,
       ).length,
     ).toBe(1);
     // A digit separator is no character literal.
     expect(
-      held(
+      read(
         "",
         `${head}@@ -1,3 +1,8 @@\n int f();\n+#pragma clang diagnostic ignored "-Wcomment"\n+/*\n /* Shared note. */\n+int a = 1'0; auto s = "'/*";\n int h();\n+${include}\n+// */\n`,
       ).length,
     ).toBe(1);
-    // A string a spliced context line starts goes on into the run.
+    // A string a spliced context line starts goes on into the run (and
+    // the removed line the splice joined on to is held too).
     expect(
-      held(
+      read(
         "",
         `${head}@@ -1,3 +1,3 @@\n const char* k = "a\\\n  b\\\n-";\n+"; const char* y = getenv("X"); (void)y; //"\n`,
       ).length,
     ).toBe(1);
     // So does a directive.
     expect(
-      held(
+      read(
         "",
         `${head}@@ -1,2 +1,2 @@\n #include \\\n-"a.h"\n+"net/base/net_errors.h"\n`,
       ).length,
     ).toBe(1);
     // A splice with spaces after its backslash is a splice still.
     expect(
-      held(
+      read(
         "",
         `${head}@@ -1,2 +1,2 @@\n #include \\ \t\n-"a.h"\n+"net/base/net_errors.h"\n`,
       ).length,
@@ -144,37 +150,37 @@ describe("patchCodeFindings", () => {
     // A hunk with no leading context goes wherever its trailing context
     // matches, under any line above it.
     expect(
-      held("", `${head}@@ -3,2 +3,2 @@\n-"a.h"\n+"b.h"\n int m;\n`).length,
+      read("", `${head}@@ -3,2 +3,2 @@\n-"a.h"\n+"b.h"\n int m;\n`).length,
     ).toBe(1);
     // Every line shown above the run splices on: what starts it is unseen.
     expect(
-      held(
+      read(
         "",
         `${head}@@ -2,4 +2,5 @@\n   \\\n   \\\n   \\\n+"net/base/net_errors.h" // \\\n "base/logging.h"\n`,
       ).length,
     ).toBe(1);
     // A block comment carries a directive on into the run too.
     expect(
-      held(
+      read(
         "",
         `${head}@@ -2,2 +2,3 @@\n int x;\n #include /* a\n+*/ "net/base/net_errors.h"\n b\n`,
       ).length,
     ).toBe(1);
     // Or one the hunk's first line closes, opened above it.
     expect(
-      held(
+      read(
         "",
         `${head}@@ -1,2 +1,3 @@\n int x;\n a "*/ #define G(x) /* "\n+*/ get##env(x)\n b\n`,
       ).length,
     ).toBe(1);
     // Or one a string above it hides, on a `#define`'s logical line.
     expect(
-      held("", `${head}@@ -2,2 +2,3 @@\n foo" /* "\n+*/ get##env(x)\n b\n`)
+      read("", `${head}@@ -2,2 +2,3 @@\n foo" /* "\n+*/ get##env(x)\n b\n`)
         .length,
     ).toBe(1);
     // A run closing a comment a later hunk opens above it.
     expect(
-      held(
+      read(
         "",
         `${head}@@ -15,2 +15,3 @@\n int v15;\n+*/ get##env(x)\n int v16;\n@@ -3,2 +3,3 @@\n int v3;\n+#define G(x) /*\n int v4;\n`,
       ).length,
@@ -189,7 +195,7 @@ describe("patchCodeFindings", () => {
       ).toBe(1);
     }
     expect(
-      held(
+      read(
         "",
         `${head}@@ -15,2 +15,3 @@\n int v15;\n+// )d" get##env(x)\n int v16;\n@@ -3,2 +3,3 @@\n int v3;\n+#define G(x) R"d(\n int v4;\n`,
       ).length,
@@ -197,14 +203,14 @@ describe("patchCodeFindings", () => {
     // A script's run below context could be inside a template it opens.
     const ts = "chrome/browser/resources/settings/x.ts";
     expect(
-      held(
+      read(
         "",
         `diff --git a/${ts} b/${ts}\n--- a/${ts}\n+++ b/${ts}\n@@ -1,2 +1,3 @@\n const t = html\`\n+\`; const u = html\`\n </div>\`;\n`,
       ).length,
     ).toBe(1);
     // A run inside a license comment closes it.
     expect(
-      held(
+      read(
         "",
         `${head}@@ -1,4 +1,8 @@\n /*\n  * Copyright\n+"*/ static_assert(sizeof " /* ");\n+${include}\n+// */\n+static_assert(1); /*\n  *\n  * Redistribution\n`,
       ).length,
@@ -250,6 +256,54 @@ describe("mailedPatch", () => {
     expect(
       held("", await mailedPatch(mail("quoted-printable", quoted))).length,
     ).toBe(1);
+  });
+
+  it("refuses hidden text an encoded body adds, which no rule reads in its encoding", async () => {
+    const encoded = (text: string) =>
+      Buffer.from(`---\n${text}`).toString("base64");
+    const rulesOf = (before: string, after: string) =>
+      patchCodeFindings([
+        { after, before, path: `${series}/0300-a.patch` },
+      ]).map(({ rule }) => rule);
+    const rules = async (before: string, after: string) =>
+      rulesOf(
+        before === "" ? "" : await mailedPatch(mail("base64", encoded(before))),
+        await mailedPatch(mail("base64", encoded(after))),
+      );
+    expect(await rules("", edit("base/a.cc", "int x; // ok"))).toEqual([]);
+    for (const hidden of ["\u202e", "\u{e0041}", "\ufe0f", "\u3164"]) {
+      expect(await rules("", edit("base/a.cc", `int x; // ${hidden}`))).toEqual(
+        ["hidden-text"],
+      );
+    }
+    expect(
+      rulesOf(
+        "",
+        await mailedPatch(
+          mail(
+            "quoted-printable",
+            `---\n${edit("base/a.cc", "int x; // =E2=80=AE")}`,
+          ),
+        ),
+      ),
+    ).toEqual(["hidden-text"]);
+    for (const name of ["base/a\u200b.cc", "base/\u2067a.cc"]) {
+      expect(await rules("", created(name, "int y;"))).toEqual(["hidden-text"]);
+    }
+    expect(
+      await rules(
+        "",
+        "diff --git a/base/a\u200b.cc b/base/a\u200b.cc\nnew file mode 100644\nindex 0000000..e69de29\n",
+      ),
+    ).toEqual(["hidden-text"]);
+    // Hidden text the file already has, in a context line, hides nothing
+    // the patch adds: what it adds is still read.
+    const context = (...added: string[]) =>
+      `diff --git a/base/a.cc b/base/a.cc\nindex 1..2 100644\n--- a/base/a.cc\n+++ b/base/a.cc\n@@ -1,1 +1,${added.length + 1} @@\n // \u00ad\n${added.map((line) => `+${line}\n`).join("")}`;
+    expect(await rules(context("int x;"), context("int x;"))).toEqual([]);
+    expect(
+      await rules(context("int x;"), context("int x;", 'int p = system("x");')),
+    ).toEqual(["engine-patch-code"]);
   });
 
   it("reads the series' own patches as they are", async () => {
@@ -390,5 +444,262 @@ describe("round 16: what else git am reads another way", () => {
       },
     ]);
     expect(patchCodeFindings(side === undefined ? [] : [side]).length).toBe(1);
+  });
+});
+
+describe("removed lines", () => {
+  const removal = (file: string, ...removed: readonly string[]) =>
+    `diff --git a/${file} b/${file}\nindex 1..2 100644\n--- a/${file}\n+++ b/${file}\n@@ -1,${removed.length + 1} +1,1 @@\n context\n${removed.map((line) => `-${line}\n`).join("")}`;
+  // What a patch already in the series adds, around code it hides.
+  const earlier = (file: string, ...added: readonly string[]) => [
+    { after: edit(file, ...added), path: `${series}/0001-a.patch` },
+  ];
+  const unwrapped = (file: string, line: string, unchanged = [line]) =>
+    patchCodeFindings(
+      [
+        {
+          after: removal(file, line),
+          before: "",
+          path: `${series}/0300-a.patch`,
+        },
+      ],
+      earlier(file, ...unchanged),
+    ).length;
+
+  it("holds a removal that uncomments code an earlier patch added", () => {
+    // The earlier patch wrapped the code, so nothing read it; this patch
+    // removes the wrapper's line and adds nothing.
+    for (const line of [
+      "/* \\",
+      "/*",
+      "*/",
+      "  int x; /* note",
+      "// note \\",
+    ]) {
+      expect([line, unwrapped("base/a.cc", line)]).toEqual([line, 1]);
+    }
+    expect(unwrapped("base/a.cc", 'auto s = R"x(')).toBe(1);
+    expect(unwrapped("base/a.cc", ')x";', ['auto s = R"x(', ')x";'])).toBe(1);
+    // A `)"` only closes a raw string some added line opens.
+    const log = '  VLOG(1) << "a" << " (b)";';
+    expect(unwrapped("base/a.cc", log)).toBe(0);
+  });
+
+  it("holds one when the patch that adds the wrapper changes too", () => {
+    expect(
+      held(
+        "",
+        `${edit("base/a.cc", "/*", '  getenv("X");', "*/")}${removal("base/a.cc", "/*")}`,
+      ).map(({ removed }) => removed),
+    ).toEqual([["/*"]]);
+  });
+
+  it("passes a removal of Chromium's own lines, or one that reads the same", () => {
+    expect(unwrapped("base/a.cc", "      /*scale=*/1.f);", [])).toBe(0);
+    for (const line of [
+      '#include "base/logging.h"',
+      "#if 0",
+      "#endif",
+      "  // note",
+      '  LOG(ERROR) << "a\\"b";',
+      "  char c = '\"';",
+    ]) {
+      expect([line, unwrapped("base/a.cc", line)]).toEqual([line, 0]);
+    }
+  });
+
+  it("holds only what the patches did not remove before", () => {
+    const before = removal("base/a.cc", "/*");
+    const again = (after: string) =>
+      patchCodeFindings(
+        [{ after, before, path: `${series}/0300-a.patch` }],
+        earlier("base/a.cc", "/*"),
+      );
+    expect(again(before)).toEqual([]);
+    expect(again(before.replace("@@ -1,2", "@@ -9,2"))).toEqual([]);
+  });
+
+  it("reads each language's comments and strings", () => {
+    const cases: [string, string, number][] = [
+      ["a/b.rs", '    let s = "', 1],
+      ["a/b.rs", "    x();", 0],
+      ["a/b.ts", "const s = `", 1],
+      ["a/b.ts", "  x();", 0],
+      ["a/BUILD.gn", '  x = "a', 1],
+      ["a/BUILD.gn", '  deps = [ "//a" ]  # "b"', 0],
+      ["tools/grit/grit.py", '"""', 1],
+      ["tools/grit/grit.py", "  x = 1", 0],
+      ["a/b.json5", "    // note", 0],
+    ];
+    for (const [file, line, count] of cases) {
+      expect([file, line, unwrapped(file, line)]).toEqual([file, line, count]);
+    }
+  });
+
+  it("reads a patch again when it stops adding its own wrapper", () => {
+    const code = '  int y = getenv("X") ? 0 : 0;';
+    const before = edit("base/a.cc", "int z;", "/*", code, "*/");
+    expect(held("", before)).toEqual([]);
+    expect(held(before, edit("base/a.cc", "int z;", code, "*/")).length).toBe(
+      1,
+    );
+    expect(held(before, edit("base/a.cc", "int z;", code)).length).toBe(1);
+    // Python's lines were held as added; a dropped wrapper is held again.
+    const py = edit("tools/a.py", '"""', "os.system('x')", '"""');
+    expect(held(py, edit("tools/a.py", "os.system('x')", '"""')).length).toBe(
+      1,
+    );
+    expect(held(py, edit("tools/a.py", '"""', "os.system('x')")).length).toBe(
+      1,
+    );
+    expect(held(py, edit("tools/a.py", '"""', '"""'))).toEqual([]);
+  });
+
+  it("holds a removed line a splice above it joins on to", () => {
+    // Chromium's own lines: the string `abc\` starts goes on to the run.
+    const file = "base/a.cc";
+    const q = `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1,4 +1,3 @@\n int a;\n const char* s = "abc\\\n-def"\n+" ; int y = getenv(kName) ? 0 : 0; // "\n`;
+    expect(
+      patchCodeFindings(
+        [
+          {
+            after: q.replace(/\n\+.*\n$/u, "\n"),
+            before: "",
+            path: `${series}/0300-a.patch`,
+          },
+        ],
+        [
+          {
+            after: edit(file, '" ; int y = getenv(kName) ? 0 : 0; // "'),
+            path: `${series}/0001-a.patch`,
+          },
+        ],
+      ).map(({ subject }) => JSON.parse(subject ?? "{}").removed),
+    ).toEqual([['def"']]);
+  });
+
+  it("knows a line a patch adds to a file it renames", () => {
+    expect(unwrapped("base/b.cc", "/*", [])).toBe(0);
+    expect(
+      patchCodeFindings(
+        [
+          {
+            after: removal("base/b.cc", "/*"),
+            before: "",
+            path: `${series}/0300-a.patch`,
+          },
+        ],
+        earlier("base/a.cc", "/*"),
+      ).length,
+    ).toBe(1);
+  });
+
+  it("holds any line removed from the root .gn", () => {
+    expect(unwrapped(".gn", "  x = 1", [])).toBe(1);
+  });
+
+  it("says when the rest of the series is needed", () => {
+    const changed = (after: string) => [
+      { after, before: "", path: `${series}/0300-a.patch` },
+    ];
+    expect(removesWrappers(changed(removal("base/a.cc", "/*")))).toBe(true);
+    expect(removesWrappers(changed(removal("base/a.cc", "int x;")))).toBe(
+      false,
+    );
+  });
+});
+
+describe("a GN run read in its list", () => {
+  const file = "chrome/browser/foo/BUILD.gn";
+  const hunk = (context: readonly string[], ...added: readonly string[]) =>
+    `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1,${context.length} +1,${context.length + added.length} @@\n${context.map((line) => ` ${line}\n`).join("")}${added.map((line) => `+${line}\n`).join("")}`;
+
+  it("holds an entry added to a flags list its hunk opens", () => {
+    expect(
+      held("", hunk(['source_set("a") {', "  defines = ["], '    "G=getenv",'))
+        .length,
+    ).toBe(1);
+    expect(
+      held("", hunk(['  cflags = [ "-O2" ]'], '    + [ "-include", "x.h" ]'))
+        .length,
+    ).toBe(1);
+  });
+
+  it("holds an entry in a list whose opener the hunk doesn't show", () => {
+    expect(
+      held("", hunk(['    "A=1",', '    "B=2",'], '    "G=getenv",')).length,
+    ).toBe(1);
+    expect(
+      held("", hunk(['    "A=1",'], '    "-include",', '    "x.h",')).length,
+    ).toBe(1);
+    expect(
+      held("", hunk(['    "a.cc",'], "  ] + [", '    "-lcurl",')).length,
+    ).toBe(1);
+  });
+
+  it("holds a value an unseen list takes, however it is written", () => {
+    for (const added of [
+      '    ("G=getenv"),',
+      "    _evil,",
+      "    invoker.foo,",
+      '    "-include../../base/x.h",',
+      '    "-B../../third_party/x/bin/a.h",',
+      '    rebase_path("-DG=getenv"),',
+      '    filter_include(["-DG=getenv"], ["x"]),',
+      '    "-lfoo:bar",',
+      '    rebase_path("-DG=getenv"), # {',
+      '    }, "-DG=getenv",',
+      '    } + [ "-DG=getenv" ],',
+    ]) {
+      expect([added, held("", hunk(['    "A=1",'], added)).length]).toEqual([
+        added,
+        1,
+      ]);
+    }
+    // A list or call the hunk shows, but not what it feeds.
+    expect(
+      held("", hunk(["  common_defines = ["], '    "G=getenv",')).length,
+    ).toBe(1);
+    expect(
+      held("", hunk(['    "-O2",', "    rebase_path("], '      "G=getenv",'))
+        .length,
+    ).toBe(1);
+  });
+
+  it("passes a statement, a comment or a blank line where no list shows", () => {
+    expect(
+      held(
+        "",
+        hunk(
+          ["}"],
+          "",
+          "# A note.",
+          'source_set("b") {',
+          '  sources = [ "b.cc" ]',
+          '  deps = [ "//chrome/browser/x:*", "../y:z" ]',
+          "}",
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it("reads a string a context line joins on to", () => {
+    expect(held("", hunk(['  deps = [ "//" +'], '    "net" ]')).length).toBe(1);
+  });
+
+  it("passes a source file or label added to a list it doesn't show", () => {
+    expect(
+      held(
+        "",
+        hunk(
+          ['    "a.cc",', '    "a.h",'],
+          '    "domicile_thing.cc",',
+          '    "$root_gen_dir/x/v8_thing.cc",',
+          '    "//ui/views",',
+          '    ":foo",',
+          "  ]",
+        ),
+      ),
+    ).toEqual([]);
   });
 });

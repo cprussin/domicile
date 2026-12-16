@@ -18,6 +18,7 @@ import { join } from "node:path";
 import type { ChangedContent } from "./changed-content";
 import type { ChangedFile } from "./changed-file";
 import type { Finding } from "./finding";
+import { HIDDEN } from "./hidden-text";
 import { runCommand } from "./run-command";
 import { CPP, GN, RUST, SCRIPT } from "./use";
 import { readerOf } from "./uses";
@@ -32,7 +33,7 @@ const PATCHES = "platform/core/engine/patches/";
 
 /**
  * Holds anything under `patches/` other than a top-level `.patch` file.
- * `scripts/apply.sh` hands `git am` whatever `find patches -name '*.patch'`
+ * `build/apply.sh` hands `git am` whatever `find patches -name '*.patch'`
  * lists, and `git am` reads a directory by that name as a Maildir
  * (`0300-x.patch/cur/1`), so a patch can hide below one.
  */
@@ -150,6 +151,13 @@ export type PatchedFile = {
   readonly target: string;
   /** Each line a hunk adds, without its `+`. */
   readonly added: readonly string[];
+  /** Each line a hunk removes, without its `-`. */
+  readonly removed: readonly string[];
+  /**
+   * Each removed line that a splice on the line above it (as the file was)
+   * joins on to: removing it joins that line to the next instead.
+   */
+  readonly spliced: readonly string[];
   /**
    * The added lines, in runs that are next to each other in the patched
    * file: a context line or another hunk ends a run, since git places each
@@ -212,6 +220,8 @@ export const patchedFiles = (text: string): PatchedFile[] => {
     paths: Set<string>;
     target?: string;
     added: string[];
+    removed: string[];
+    spliced: string[];
     runs: { before: string[]; lines: string[] }[];
     headers: string[];
     hunked: boolean;
@@ -225,7 +235,9 @@ export const patchedFiles = (text: string): PatchedFile[] => {
       headers: [],
       hunked: false,
       paths: new Set(),
+      removed: [],
       runs: [],
+      spliced: [],
     };
     files.push(current);
     return current;
@@ -317,6 +329,8 @@ export const patchedFiles = (text: string): PatchedFile[] => {
       let added = Number(hunk[3] ?? "1");
       let run: { before: string[]; lines: string[] } | undefined;
       const shown: string[] = [];
+      // The line above, as the file was: context or removed.
+      let above: string | undefined;
       index += 1;
       while (index < lines.length && (old > 0 || added > 0)) {
         // A backslash with only spaces or tabs after it still splices, in
@@ -332,6 +346,11 @@ export const patchedFiles = (text: string): PatchedFile[] => {
           shown.push(body.slice(1));
           added -= 1;
         } else if (body.startsWith("-")) {
+          file.removed.push(body.slice(1));
+          if (above !== undefined && /\\\s*$/u.test(above)) {
+            file.spliced.push(body.slice(1));
+          }
+          above = body.slice(1);
           old -= 1;
         } else if (body.startsWith("\\")) {
           // "\ No newline at end of file" joins the line before it to the
@@ -342,6 +361,7 @@ export const patchedFiles = (text: string): PatchedFile[] => {
           splitSplice(file.added);
           run = undefined;
           shown.push(body.slice(1));
+          above = body.slice(1);
           old -= 1;
           added -= 1;
         }
@@ -378,26 +398,32 @@ export const patchedFiles = (text: string): PatchedFile[] => {
     }
     index += 1;
   }
-  return files.flatMap(({ paths, target, added, runs, headers }) => {
-    if (target === undefined) {
-      return [];
-    }
-    // Two names without a rename or copy: git may edit either (an old name
-    // that is a prefix of the new one wins), so the section is held.
-    const renamed = headers.some((header) => /^(?:rename|copy) /u.test(header));
-    return [
-      {
-        added,
-        headers:
-          paths.size > 1 && !renamed
-            ? [...headers, `names ${[...paths].join(" ")}`]
-            : headers,
-        paths: [...paths],
-        runs,
-        target,
-      },
-    ];
-  });
+  return files.flatMap(
+    ({ paths, target, added, removed, spliced, runs, headers }) => {
+      if (target === undefined) {
+        return [];
+      }
+      // Two names without a rename or copy: git may edit either (an old name
+      // that is a prefix of the new one wins), so the section is held.
+      const renamed = headers.some((header) =>
+        /^(?:rename|copy) /u.test(header),
+      );
+      return [
+        {
+          added,
+          headers:
+            paths.size > 1 && !renamed
+              ? [...headers, `names ${[...paths].join(" ")}`]
+              : headers,
+          paths: [...paths],
+          removed,
+          runs,
+          spliced,
+          target,
+        },
+      ];
+    },
+  );
 };
 
 /**
@@ -497,6 +523,83 @@ const readFrom = (state: Lexed, lines: readonly string[]): string[] => {
 };
 
 /**
+ * A list entry that names a source file, a generated file or a label: what
+ * a `sources`, `deps` or `inputs` list holds. A label's network reach is
+ * read from its text alone. No entry starts with `-`: `-include<x>` is one.
+ */
+const GN_PLAIN_ENTRY =
+  /^(?:|#.*|[\])}],?|"(?!-)(?:\*|(?:\/\/|\.\.?\/)?[\w./+-]*:(?:[\w-]+|\*)|\/\/[\w./+-]*|(?:\$\{?(?:root|target)_(?:gen|out)_dir\}?\/)?[\w.][\w./+-]*\.(?:cc|cpp|c|h|hh|hpp|mm|m|rs|py|txt|gn|gni|mojom|idl|proto|grd|grdp|json|json5|html|css|js|ts|png|svg|xtb))",?)\s*(?:#.*)?$/u;
+
+/**
+ * A line that starts a GN statement, read with its strings blanked and its
+ * comment dropped: an assignment, a statement call, a target or template
+ * block, a block's end alone or before `else`. A value call (`rebase_path(`,
+ * `filter_include(`) is no statement: it may be a list's entry.
+ */
+const GN_STATEMENT =
+  /^(?:[A-Za-z_][\w.]*\s*[-+]?=(?!=)|(?:if|foreach|template|import|assert|print|forward_variables_from|set_defaults|declare_args|not_needed)\s*\(|[A-Za-z_]\w*\s*\(.*\)\s*\{$|\}$|\}?\s*else\b.*\{$|$)/u;
+
+/**
+ * A GN run's uses, read on its own and joined to the lines its hunk shows
+ * above it: a run inside a list or expression opened above (`defines = [`,
+ * `"//" +`) means what the opener makes it. A run line inside a list or
+ * call (seen or not: `_defines = [` feeds `defines` out of view) is held
+ * unless it names a source file or a label; one where the hunk shows no
+ * opener, unless it also starts a statement: it may be in a `defines`,
+ * `cflags`, `libs` or `ldflags` list opened above the hunk.
+ */
+const gnRunUses = (
+  read: NonNullable<ReturnType<typeof readerOf>>,
+  target: string,
+  run: Run,
+): string[] => {
+  const joined = minus(
+    usesOf(read, target, [...run.before, ...run.lines]),
+    usesOf(read, target, run.before),
+  );
+  // The brackets open at each point, innermost last: what isn't shown
+  // closing leaves the stack empty.
+  const open: string[] = [];
+  const unseen: string[] = [];
+  for (const [index, line] of [...run.before, ...run.lines].entries()) {
+    const trimmed = line.trim();
+    const inside = open.at(-1);
+    if (
+      index >= run.before.length &&
+      !GN_PLAIN_ENTRY.test(trimmed) &&
+      (inside === "[" ||
+        inside === "(" ||
+        // Strings blanked and comments dropped: a `# {` is no block.
+        !GN_STATEMENT.test(
+          trimmed
+            .replace(/"(?:[^"\\\n]|\\.)*"/gu, '""')
+            .replace(/#.*/u, "")
+            .trim(),
+        ))
+    ) {
+      unseen.push(trimmed);
+    }
+    const text = line
+      .replace(/"(?:[^"\\\n]|\\.)*"/gu, '""')
+      .replace(/#.*/u, "");
+    for (const char of text) {
+      if ("([{".includes(char)) {
+        open.push(char);
+      } else if (")]}".includes(char)) {
+        open.pop();
+      }
+    }
+  }
+  return [
+    ...usesOf(read, target, run.lines),
+    ...joined,
+    ...(unseen.length > 0
+      ? [`native: added inside a list or expression: ${unseen.join("\n")}`]
+      : []),
+  ];
+};
+
+/**
  * The uses a run of added lines has, read from each state the lines its hunk
  * shows before it can leave it in (see `startingStates`): hunks out of
  * order, two patches to one file, or context ending in a splice or inside a
@@ -508,6 +611,9 @@ const runUses = (
   target: string,
   run: Run,
 ): string[] => {
+  if (GN.test(target)) {
+    return gnRunUses(read, target, run);
+  }
   if (!CPP.test(target)) {
     // A script's or Rust's run below context could be inside a string or
     // template literal the file opens above it; no series patch has one.
@@ -631,6 +737,75 @@ const minus = (lines: readonly string[], less: readonly string[]): string[] => {
   });
 };
 
+/**
+ * Whether removing `line` from `target` can change how the lines after it
+ * read: it opens or closes a comment or a literal that runs on to another
+ * line, or ends in a splice. Code a patch adds inside a comment or a string
+ * is no use to a reader, and a later patch that removes only what wraps it
+ * adds nothing to read, so the code would compile unread. Removing a line
+ * from the root `.gn`, which sets what GN may run, is held whatever it is.
+ */
+const unwraps = (target: string, line: string, added?: string): boolean => {
+  if (target === ROOT_GN || /\\\s*$/u.test(line)) {
+    return true;
+  }
+  if (CPP.test(target)) {
+    return (
+      line.includes("*/") ||
+      // What would close a raw string, where the lines the series adds
+      // (unknown, any) open one by that delimiter.
+      [...line.matchAll(/\)([^()\\\s"]{0,16})"/gu)].some(
+        ([, delimiter]) =>
+          added === undefined || added.includes(`R"${delimiter}(`),
+      ) ||
+      lexedTo(`${line}\n`, { in: "code" }).in !== "code"
+    );
+  }
+  if (RUST.test(target)) {
+    // Rust's strings run on over lines, and its block comments nest.
+    return /\/\*|\*\/|"/u.test(line);
+  }
+  if (SCRIPT.test(target)) {
+    return /\/\*|\*\/|`/u.test(line);
+  }
+  if (GN.test(target)) {
+    // An odd count of quotes leaves a string open.
+    return (line.replace(/\\./gu, "").match(/"/gu) ?? []).length % 2 === 1;
+  }
+  // A file no reader reads: what opens or closes a comment or a string
+  // that runs on over lines in the languages Chromium's build reads.
+  return /\/\*|\*\/|"""|'''|<!--|-->|R"/u.test(line);
+};
+
+/** Why a removed line that `unwraps` is held. */
+const UNWRAPS =
+  "It removes a line that opens or closes a comment or string, or ends in a splice: code that line wrapped in Chromium would compile unread.";
+
+/** The lines the changed patches newly remove from `target` that `unwraps`. */
+const unwrappers = (
+  target: string,
+  after: { removed: readonly string[] },
+  was: { removed: readonly string[] } | undefined,
+  added?: string,
+): string[] =>
+  minus(after.removed, was?.removed ?? []).filter((line) =>
+    unwraps(target, line, added),
+  );
+
+/**
+ * Whether the changed patches newly remove a line that `unwraps`: only then
+ * does `patchCodeFindings` need the rest of the series, to see whether a
+ * patch adds that line.
+ */
+export const removesWrappers = (files: readonly ChangedContent[]): boolean => {
+  const series = files.filter(({ path }) => SERIES.match(path));
+  const before = byTarget(series, "before");
+  return [...byTarget(series, "after")].some(
+    ([target, after]) =>
+      unwrappers(target, after, before.get(target)).length > 0,
+  );
+};
+
 /** What the changed patches add to each Chromium file, before or after. */
 const byTarget = (
   files: readonly ChangedContent[],
@@ -639,6 +814,8 @@ const byTarget = (
   string,
   {
     added: string[];
+    removed: string[];
+    spliced: string[];
     runs: Run[];
     headers: string[];
     patches: Set<string>;
@@ -648,6 +825,8 @@ const byTarget = (
     string,
     {
       added: string[];
+      removed: string[];
+      spliced: string[];
       runs: Run[];
       headers: string[];
       patches: Set<string>;
@@ -659,9 +838,13 @@ const byTarget = (
         added: [],
         headers: [],
         patches: new Set<string>(),
+        removed: [],
         runs: [],
+        spliced: [],
       };
       entry.added.push(...edit.added);
+      entry.removed.push(...edit.removed);
+      entry.spliced.push(...edit.spliced);
       entry.runs.push(...edit.runs);
       entry.headers.push(...edit.headers);
       entry.patches.add(file.path);
@@ -688,72 +871,146 @@ const byTarget = (
  */
 export const patchCodeFindings = (
   files: readonly ChangedContent[],
+  unchanged: readonly ChangedContent[] = [],
 ): Finding[] => {
   const series = files.filter(({ path }) => SERIES.match(path));
   const before = byTarget(series, "before");
-  return [...byTarget(series, "after")].flatMap(([target, after]) => {
+  const targets = [...byTarget(series, "after")];
+  const rest = byTarget(
+    unchanged.filter(({ path }) => SERIES.match(path)),
+    "after",
+  );
+  // A removed line is read on its own: a patch that only removes adds
+  // nothing for the readers below. Every reading of a patch's added lines
+  // includes one from plain code, so only a comment, literal or splice the
+  // series' own added lines open can hide code from it: only a line some
+  // patch adds can unwrap any.
+  // What any patch adds to any file: a rename takes a patch's lines on to
+  // another name.
+  const sides = [
+    ...targets.map(([, after]) => after.added),
+    ...[...before.values(), ...rest.values()].map(({ added }) => added),
+  ];
+  const added = new Set(sides.flat());
+  // Each side's lines in order, splices joined, as a raw string's opener
+  // would be read.
+  const text = sides
+    .map((lines) => lines.join("\n").replace(/\\\n/gu, ""))
+    .join("\n");
+  const unwrapping = targets.flatMap(([target, after]): Finding[] => {
     const was = before.get(target);
-    const lines = minus(after.added, was?.added ?? []);
-    const headers = minus(after.headers, was?.headers ?? []);
-    if (lines.length === 0 && headers.length === 0) {
-      return [];
-    }
-    const path = [...after.patches].sort()[0] ?? "";
-    const held = (why: string, subject: unknown): Finding[] => [
-      {
-        path,
-        rule: "engine-patch-code",
-        subject: JSON.stringify(subject),
-        why,
-      },
-    ];
-    if (headers.length > 0) {
-      return held(
-        "It changes a Chromium file's mode, name or binary content, or names it two ways or in quotes.",
-        { headers, target },
-      );
-    }
-    // Only a language the gate parses: `readerOf` reads a repository file of
-    // any other name as a script bun could load, but a Chromium file such as
-    // DEPS, a Makefile or a shell script is no script, so its lines are held.
-    const read = KNOWN_LANGUAGE.some((language) => language.test(target))
-      ? readerOf(target)
-      : undefined;
-    if (read === undefined || target === ROOT_GN) {
-      return held(
-        "It adds lines to a Chromium file the gate can't read, which may run at build time on crux.",
-        { lines, target },
-      );
-    }
-    let uses: string[];
-    try {
-      // The added lines are read joined, as one file, and each run on its
-      // own, from every state the unseen lines before it can leave: hunks
-      // out of order, or two patches to one file, can put a `/*` the joined
-      // lines open before an include git places above it, and a context
-      // line can end in a splice or inside a comment.
-      const all = (edits: typeof after | undefined): string[] => {
-        if (edits === undefined) {
-          return [];
-        }
-        const joined = usesOf(read, target, edits.added);
-        const runs = edits.runs.flatMap((run) => runUses(read, target, run));
-        return [...joined, ...minus(runs, joined)];
-      };
-      uses = minus(all(after), all(was));
-    } catch {
-      return held("It adds code to a Chromium file the gate can't parse.", {
-        lines,
-        target,
-      });
-    }
-    return uses.length > 0
-      ? held(
-          "It adds code to Chromium that reads the environment, starts a program, runs code from a string or uses the network.",
-          { target, uses },
-        )
+    // A removed line a splice above it joins on to: removing it carries
+    // that splice, maybe into a string, on to the next line, whoever added
+    // either.
+    const spliced = CPP.test(target)
+      ? minus(after.spliced, was?.spliced ?? [])
       : [];
+    const removed = [
+      ...unwrappers(target, after, was, text).filter(
+        (line) => target === ROOT_GN || added.has(line),
+      ),
+      ...spliced,
+    ];
+    return removed.length === 0
+      ? []
+      : [
+          {
+            path: [...after.patches].sort()[0] ?? "",
+            rule: "engine-patch-code",
+            subject: JSON.stringify({ removed, target }),
+            why: UNWRAPS,
+          },
+        ];
   });
+  return [
+    ...unwrapping,
+    ...targets.flatMap(([target, after]) => {
+      const was = before.get(target);
+      const lines = minus(after.added, was?.added ?? []);
+      const headers = minus(after.headers, was?.headers ?? []);
+      if (
+        HIDDEN.test(target) ||
+        [...lines, ...headers].some((line) => HIDDEN.test(line))
+      ) {
+        // An encoded body (quoted-printable, base64) hides it, in a line or a
+        // file's name, from the rule that reads the added lines as they are
+        // written: refused as that is. An empty new file adds no line, but its
+        // name.
+        return [
+          {
+            path: [...after.patches].sort()[0] ?? "",
+            rule: "hidden-text",
+            why: "It adds a bidi control, an invisible character, or a carriage return or other line end besides a newline to a Chromium file, or to its name.",
+          },
+        ];
+      }
+      // A patch changed to stop adding a line (a comment's opener, say)
+      // can uncover code it still adds: its code is read again.
+      const dropped = minus(was?.added ?? [], after.added);
+      if (lines.length === 0 && headers.length === 0 && dropped.length === 0) {
+        return [];
+      }
+      const path = [...after.patches].sort()[0] ?? "";
+      const held = (why: string, subject: unknown): Finding[] => [
+        {
+          path,
+          rule: "engine-patch-code",
+          subject: JSON.stringify(subject),
+          why,
+        },
+      ];
+      if (headers.length > 0) {
+        return held(
+          "It changes a Chromium file's mode, name or binary content, or names it two ways or in quotes.",
+          { headers, target },
+        );
+      }
+      // Only a language the gate parses: `readerOf` reads a repository file of
+      // any other name as a script bun could load, but a Chromium file such as
+      // DEPS, a Makefile or a shell script is no script, so its lines are held.
+      const read = KNOWN_LANGUAGE.some((language) => language.test(target))
+        ? readerOf(target)
+        : undefined;
+      if (read === undefined || target === ROOT_GN) {
+        if (lines.length > 0) {
+          return held(
+            "It adds lines to a Chromium file the gate can't read, which may run at build time on crux.",
+            { lines, target },
+          );
+        }
+        const removed = dropped.filter((line) => unwraps(target, line));
+        return removed.length === 0 ? [] : held(UNWRAPS, { removed, target });
+      }
+      let uses: string[];
+      try {
+        // The added lines are read joined, as one file, and each run on its
+        // own, from every state the unseen lines before it can leave: hunks
+        // out of order, or two patches to one file, can put a `/*` the joined
+        // lines open before an include git places above it, and a context
+        // line can end in a splice or inside a comment.
+        const all = (edits: typeof after | undefined): string[] => {
+          if (edits === undefined) {
+            return [];
+          }
+          const joined = usesOf(read, target, edits.added);
+          const runs = edits.runs.flatMap((run) => runUses(read, target, run));
+          return [...joined, ...minus(runs, joined)];
+        };
+        uses = minus(all(after), all(was));
+      } catch {
+        return held("It adds code to a Chromium file the gate can't parse.", {
+          lines,
+          target,
+        });
+      }
+      return uses.length > 0
+        ? held(
+            "It adds code to Chromium that reads the environment, starts a program, runs code from a string or uses the network.",
+            { target, uses },
+          )
+        : [];
+    }),
+  ];
 };
 
 /** Each use `read` finds in `lines`, as its key, entry and line's text. */
