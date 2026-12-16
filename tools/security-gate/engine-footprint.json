@@ -57,6 +57,7 @@
     "components/input",
     "components/network_time",
     "components/omnibox/browser",
+    "components/page_load_metrics/browser",
     "components/permissions",
     "components/security_interstitials/content",
     "components/viz/common",
