@@ -12,6 +12,7 @@
 #include <variant>
 #include <vector>
 
+#include "base/containers/contains.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
 #include "base/logging.h"
@@ -302,6 +303,15 @@ class AgentSeatsInPages : public ui::EventObserver {
       return true;
     }
     return false;
+  }
+
+  // The windows each agent seat holds, as the compositor last said (`seats`):
+  // the user's press or key in one takes it back, even where the seat's
+  // pointer and keyboard are not, as in a window it used only by ref.
+  void Holds(AgentHolds holds, AgentInputTell tell) {
+    DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+    holds_ = std::move(holds);
+    tell_ = std::move(tell);
   }
 
   // The user's own key reached `page` (WebViewGuest's PersonKeyedCallback): a
@@ -938,35 +948,57 @@ class AgentSeatsInPages : public ui::EventObserver {
   }
 
   // The user's `input` reached browser window `window`, or none: each agent
-  // seat there loses what it takes (TakenBy).
+  // seat there, or holding it, loses what it takes (TakenBy).
   void PersonUsed(PersonInput input, const std::string& window) {
     if (window.empty() || !tell_) {
       return;
     }
-    for (auto& [id, seat] : seats_) {
+    std::set<std::string> ids;
+    for (const auto& [id, seat] : seats_) {
+      ids.insert(id);
+    }
+    for (const auto& [id, windows] : holds_) {
+      ids.insert(id);
+    }
+    for (const std::string& id : ids) {
+      auto seat = seats_.find(id);
+      const bool pointing =
+          seat != seats_.end() && seat->second.pointing == window;
+      const bool typing =
+          seat != seats_.end() && seat->second.typing_window == window;
+      auto held = holds_.find(id);
+      const bool holds =
+          held != holds_.end() && base::Contains(held->second, window);
       const std::optional<Takeover> taken =
-          TakenBy(input, seat.pointing == window, seat.typing_window == window);
+          TakenBy(input, pointing, typing, holds);
       if (taken) {
-        PersonIn(id, seat, window, taken->keyboard);
+        PersonIn(id, seat == seats_.end() ? nullptr : &seat->second, window,
+                 taken->keyboard);
       }
     }
   }
 
-  // The user's input reached `window`, which seat `id` holds: it lets go
-  // there now, and the compositor hears, which takes the window from it.
+  // The user's input reached `window`, which seat `id` holds: its pointer and
+  // keyboard, where `seat` has them there, let go now, and the compositor
+  // hears, which takes the window from it.
   void PersonIn(const std::string& id,
-                Seat& seat,
+                Seat* seat,
                 const std::string& window,
                 bool keyboard) {
     LOG(INFO) << "domicile: the user's "
               << (keyboard ? "keyboard" : "pointer") << " reached window "
               << window << ", which agent seat " << id << " holds";
-    LetGo(seat);
-    if (seat.pointing == window) {
-      Leave(seat);
+    const bool pointing = seat != nullptr && seat->pointing == window;
+    const bool typing =
+        keyboard && seat != nullptr && seat->typing_window == window;
+    if (pointing || typing) {
+      LetGo(*seat);
     }
-    if (keyboard && seat.typing_window == window) {
-      Blur(seat);
+    if (pointing) {
+      Leave(*seat);
+    }
+    if (typing) {
+      Blur(*seat);
     }
     tell_.Run(PersonInAgentsWindowMessage(id, window, keyboard));
   }
@@ -992,6 +1024,11 @@ void StartAgentInput() {
       content::GetUIThreadTaskRunner({}),
       base::BindRepeating([](AgentPageInput input, AgentInputTell tell) {
         AgentSeatsInPages::Get().Take(std::move(input), std::move(tell));
+      })));
+  SetAgentHoldsSink(base::BindPostTask(
+      content::GetUIThreadTaskRunner({}),
+      base::BindRepeating([](AgentHolds holds, AgentInputTell tell) {
+        AgentSeatsInPages::Get().Holds(std::move(holds), std::move(tell));
       })));
   content::SetDomicileDragTaker(base::BindRepeating(
       [](content::RenderWidgetHost* source, const content::DropData& data,

@@ -743,11 +743,13 @@ pub enum ChromeMessage {
     },
 
     /// The user's own input reached browser window `window`, which agent
-    /// seat `seat` points or types in: the person wins. With `keyboard`, the
-    /// user's keyboard went there, so the window is the user's until they
-    /// give it back; otherwise only their pointer, which moves the agent's
-    /// off it. The browser sends it once each time, as a Wayland client's
-    /// seat yields when the user's enters it.
+    /// seat `seat` holds: the person wins. Where the seat points or types,
+    /// with `keyboard` the user's keyboard went there, so the window is the
+    /// user's until they give it back; otherwise only their pointer, which
+    /// moves the agent's off it. A window the seat only used, by ref or
+    /// before, is the user's again, as a native window they use is. The
+    /// browser sends it once each time, as a Wayland client's seat yields
+    /// when the user's enters it.
     PersonInAgentsWindow {
         seat: String,
         window: String,
@@ -3589,12 +3591,10 @@ pub struct AgentSeat {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focused: Option<String>,
 
-    /// The windows the seat holds: the one its keyboard is in and the one
-    /// its pointer is in. A window appears in one seat's `holds` at most.
-    // Every other window it used this session is held too, but those in
-    // `taken`: see `docs/architecture/AGENT-SEATS.md`. Said here, not above,
-    // so the engine's generated copy of this doc stays as it is until the
-    // engine series next changes.
+    /// The windows the seat holds: the one its keyboard is in, the one its
+    /// pointer is in, and every other window it used this session, but those
+    /// in `taken`. A window appears in one seat's `holds` at most. See
+    /// `docs/architecture/AGENT-SEATS.md`.
     pub holds: Vec<String>,
 
     /// The windows the user took from this agent, which it can't drive
