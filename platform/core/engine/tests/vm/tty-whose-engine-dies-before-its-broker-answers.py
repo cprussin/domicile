@@ -81,6 +81,9 @@ except Exception:
         "| head -12 | cut -c1-260 || true",
         "grep -E ' (WARN|ERROR) ' /tmp/domicile.log | tail -8 | cut -c1-220 || true",
         "tail -3 /tmp/foot.log | cut -c1-160",
+        "for t in /proc/$(pgrep -u alice -x domicile-compos || pgrep -u alice -f domicile-compositor | head -1)/task/*; do echo $t $(cat $t/comm) $(cat $t/wchan) $(cat $t/stat | cut -d' ' -f3); done",
+        "pgrep -a -u alice | cut -c1-200",
+        "grep -v '^\\[' /tmp/domicile.log | cut -c1-300",
     ]:
         print(f"$ {command}")
         print(machine.execute(f"{command} 2>&1")[1])
