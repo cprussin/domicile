@@ -61,6 +61,7 @@ Every pull request passes a security gate that refuses code using more than its 
 #### Browser windows and extensions
 
 - Reopen a closed browser window, with its history, using `browser.restoreClosed(id)`.
+- `<webview unseen>` marks a page you draw where nobody sees it, such as for an agent on a hidden workspace: the engine draws none of its popups over the desk. [Browser windows](SHELL-BROWSER-WINDOWS.md#the-engine-owns-browser-windows)
 - The engine includes Widevine, so DRM-protected media such as Spotify and Netflix plays.
 - `--use-mobile-user-agent` asks sites for their mobile pages, for Linux phones.
 - Extensions get `chrome.commands`, context menu items, tab groups and `chrome.debugger` on desk tabs, enough for Claude in Chrome to work. [Extensions](SHELL-EXTENSIONS.md)

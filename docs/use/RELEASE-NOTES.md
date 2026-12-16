@@ -120,6 +120,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - App popups that resize, such as Chrome's address bar suggestions, no longer look stretched.
 - A tab drag the system cancels puts the tab back, and tab groups stay solid while merging.
 - A program asking for a password on the console can no longer freeze the desktop.
+- A menu an agent opens in a window you can't see, such as a dropdown on another workspace, no longer shows on your screen.
 
 #### Sharing and recording
 

@@ -25,6 +25,21 @@
 #               list's highlight, which a closed <select> takes as a change,
 #               and its Return then picks "two"
 #
+# UNSEEN=1 checks instead that the list of a page nobody sees is not drawn
+# (patch 0334): the shell draws the browser window with `unseen`, as a shell
+# lays out a window on a workspace nobody is looking at under its wallpaper.
+# The user clicks where the agent's list opened, 36px into it, and it asserts:
+#
+#   undrawn     the engine said the list's page is unseen
+#   through     the click reached the page under the list (a second
+#               `guest-mousedown`, after the agent's) and picked nothing from
+#               it: no `guest-select`
+#
+# Its control, NEGATIVE=1 with UNSEEN=1, draws the window without `unseen`:
+# the same click must pick a later option from the list, and never reach the
+# page, so the positive run's click went through a list that is not drawn,
+# not past one that opened elsewhere.
+#
 # Control: NEGATIVE=1 clicks in the agent's page instead, away from the
 # <select>. The probe's click must reach that page (a second
 # `guest-mousedown`, after the agent's), and the browser must say the user
@@ -56,8 +71,11 @@ fi
 
 # NEGATIVE=1 runs the control; see the header.
 NEGATIVE="${NEGATIVE:-0}"
+# UNSEEN=1 checks the list of a page nobody sees; see the header.
+UNSEEN="${UNSEEN:-0}"
 WHICH=""
-[ "$NEGATIVE" = "1" ] && WHICH="-negative"
+[ "$UNSEEN" = "1" ] && WHICH="-unseen"
+[ "$NEGATIVE" = "1" ] && WHICH="$WHICH-negative"
 
 OUT="${OUT:-out/Domicile}"
 # Not any other guard's paths: CI runs the guards in one job.
@@ -82,8 +100,17 @@ STRIP_HEIGHT="${STRIP_HEIGHT:-64}"
 SELECT_X=40
 SELECT_Y=$((STRIP_HEIGHT + 25))
 # Where the user clicks: their field, or in the control the agent's page, far
-# from the <select> and its list.
-if [ "$NEGATIVE" = "1" ]; then
+# from the <select> and its list. With UNSEEN=1, 36px into the list, which
+# opens under the <select> (40px into the page): a later option than the
+# picked one, whose rows are at least 20px tall.
+SHELL_QUERY="strip=$STRIP_HEIGHT"
+USER_KEY=(--key=30)
+if [ "$UNSEEN" = "1" ]; then
+  USER_X=40
+  USER_Y=$((STRIP_HEIGHT + 40 + 36))
+  USER_KEY=()
+  [ "$NEGATIVE" = "1" ] || SHELL_QUERY="$SHELL_QUERY&unseen"
+elif [ "$NEGATIVE" = "1" ]; then
   USER_X=700
   USER_Y=$((STRIP_HEIGHT + 500))
 else
@@ -91,9 +118,9 @@ else
   USER_Y=$((STRIP_HEIGHT / 2))
 fi
 SEAT="agent-guard"
-# evdev codes, from linux/input-event-codes.h.
+# evdev codes, from linux/input-event-codes.h. The user's key, KEY_A (30), is
+# in USER_KEY above.
 BTN_LEFT=272
-KEY_A=30
 KEY_DOWN=108
 KEY_ENTER=28
 
@@ -192,7 +219,7 @@ wait_for_line 240 "driving on" "$SOCKET_LOG" || {
   --ozone-override-screen-size="$WIDTH,$HEIGHT" \
   --start-fullscreen \
   --disable-gpu \
-  --app="domicile://shell/?strip=$STRIP_HEIGHT" \
+  --app="domicile://shell/?$SHELL_QUERY" \
   --domicile-shell-root="$SCRIPTS" \
   --domicile-shell-module="guard-agent-input-keeps-focus.js" \
   --domicile-command-socket="$COMMAND" \
@@ -221,7 +248,7 @@ done
   ./domicile_desk_probe \
   --domicile-broker-socket="$BROKER" \
   --desk="${WIDTH}x$HEIGHT" \
-  --click-at="$USER_X,$USER_Y" --key="$KEY_A" \
+  --click-at="$USER_X,$USER_Y" "${USER_KEY[@]}" \
   --click-when="$CLICK_NOW" \
   --for-seconds="$((FOR_SECONDS * 3))") >"$PROBE_LOG" 2>&1 &
 PROBE=$!
@@ -257,13 +284,23 @@ wait "$PROBE"
 PROBE_STATUS=$?
 sleep 2
 
+# What the user's click picked from the list, if anything, before the agent's
+# keys below can pick.
+USER_PICKED="$(sed -n 's/.*GUARD guest-select value=\([^" ]*\).*/\1/p' "$ENGINE_LOG" | head -1)"
+
 # 8. The agent's list: Down moves its highlight, and Return picks it. A
-# closed <select> takes Down as a change at once.
-DOWN="$(agent_key "$KEY_DOWN")"
-sleep 2
-CHANGED_ON_DOWN=$(grep -qF "GUARD guest-select" "$ENGINE_LOG" && echo 1 || echo 0)
-RETURN="$(agent_key "$KEY_ENTER")"
-wait_for_line 20 "GUARD guest-select value=two" "$ENGINE_LOG"
+# closed <select> takes Down as a change at once. With UNSEEN=1 the user's
+# click closed or picked from the list, so there is nothing to drive.
+DOWN="not sent"
+RETURN="not sent"
+CHANGED_ON_DOWN=0
+if [ "$UNSEEN" != "1" ]; then
+  DOWN="$(agent_key "$KEY_DOWN")"
+  sleep 2
+  CHANGED_ON_DOWN=$(grep -qF "GUARD guest-select" "$ENGINE_LOG" && echo 1 || echo 0)
+  RETURN="$(agent_key "$KEY_ENTER")"
+  wait_for_line 20 "GUARD guest-select value=two" "$ENGINE_LOG"
+fi
 
 # The shell's last activeElement, as its module reports it.
 ACTIVE="$(sed -n 's/.*GUARD active=\([^" ]*\).*/\1/p' "$ENGINE_LOG" | tail -1)"
@@ -279,6 +316,8 @@ SAW_USER_PRESS=$(saw "GUARD user-pressed")
 SAW_USER_INPUT=$(saw "GUARD user-input")
 SAW_REACHED=$(saw "GUARD window-reached")
 SAW_PICKED=$(saw "GUARD guest-select value=two")
+SAW_UNSEEN=$(saw "GUARD unseen id=")
+UNDRAWN=$(saw "is unseen; its popup is not drawn")
 CLAIMED=$(grep -qF "person_in_agents_window" "$SOCKET_LOG" && echo 1 || echo 0)
 case "$ACTIVE" in
 user) KEPT=1 ;;
@@ -293,6 +332,7 @@ echo "agent's keys: down $DOWN, return $RETURN"
 echo "shell's activeElement: ${ACTIVE:0:200}"
 echo "user: pressed=$SAW_USER_PRESS typed=$SAW_USER_INPUT; window-reached=$SAW_REACHED kept=$KEPT claimed=$CLAIMED"
 echo "agent's <select>: changed-on-down=$CHANGED_ON_DOWN picked=$SAW_PICKED"
+echo "unseen: shell drew it unseen=$SAW_UNSEEN, engine left its list undrawn=$UNDRAWN, user's click picked '$USER_PICKED', page presses $PAGE_PRESSES"
 grep -F "GUARD guest-select" "$ENGINE_LOG" | tail -3
 
 FAILURE=""
@@ -307,6 +347,24 @@ elif [ "$OPENED_LIST" != "1" ]; then
   FAILURE="the agent's press never opened the <select>'s list as an agent's popup: no \"an agent's popup opened\" line"
 elif [ "$PROBE_STATUS" != "0" ]; then
   FAILURE="domicile_desk_probe could not click as the user (exit $PROBE_STATUS)"
+elif [ "$UNSEEN" = "1" ] && [ "$NEGATIVE" = "1" ]; then
+  if [ "$SAW_UNSEEN" = "1" ] || [ "$UNDRAWN" = "1" ]; then
+    FAILURE="the control's window was drawn unseen (shell said so=$SAW_UNSEEN, engine said so=$UNDRAWN), so it shows nothing about a drawn list"
+  elif [ -n "$USER_PICKED" ] && [ "$USER_PICKED" != "one" ] && [ "$PAGE_PRESSES" = "1" ]; then
+    PASSED="the control is sharp: the user's click where the list opened picked '$USER_PICKED' from the drawn list, so the positive run's click went through a list that is not drawn"
+  else
+    FAILURE="the user's click where the list opened picked '$USER_PICKED' and the page saw $PAGE_PRESSES presses (the agent's alone makes 1): the list is not where the guard clicks, so the positive run cannot tell an undrawn list from one elsewhere"
+  fi
+elif [ "$UNSEEN" = "1" ]; then
+  if [ "$SAW_UNSEEN" != "1" ]; then
+    FAILURE="the shell never drew the window with \`unseen\`"
+  elif [ -n "$USER_PICKED" ] || [ "$PAGE_PRESSES" -lt 2 ]; then
+    FAILURE="THE LIST OF A PAGE NOBODY SEES WAS DRAWN: the user's click where it opened picked '$USER_PICKED', and the page under it saw $PAGE_PRESSES presses (the agent's and the user's make 2)"
+  elif [ "$UNDRAWN" != "1" ]; then
+    FAILURE="the user's click went through the list, but the engine never said it left the list of an unseen page undrawn"
+  else
+    PASSED="the list an agent opened in a page drawn unseen was not drawn: the user's click where it opened reached the page under it and picked nothing"
+  fi
 elif [ "$NEGATIVE" = "1" ]; then
   if [ "$CLAIMED" = "1" ] && [ "$PAGE_PRESSES" -ge 2 ]; then
     PASSED="the control is sharp: the user's click in the agent's page reached it and the browser said so, so the positive run's input is real"
