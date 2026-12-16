@@ -9,8 +9,12 @@ import { mergeConfig } from "vite";
 export const storybookConfig = (
   extra: Partial<StorybookConfig> = {},
 ): StorybookConfig => ({
+  // The docgen server and react-docgen-typescript need the TypeScript
+  // compiler API, which TypeScript 7 lacks; react-docgen reads the props.
+  features: { docgenServer: false },
   framework: "@storybook/react-vite",
   stories: ["../src/**/*.stories.tsx"],
+  typescript: { reactDocgen: "react-docgen" },
   viteFinal: (config) =>
     mergeConfig(config, {
       // Rolldown's lazy barrel optimization drops the `reselect` import from

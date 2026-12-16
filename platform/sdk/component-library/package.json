@@ -25,6 +25,7 @@
     "http-server": "catalog:",
     "postcss": "catalog:",
     "react": "catalog:",
+    "react-docgen": "catalog:",
     "react-dom": "catalog:",
     "storybook": "catalog:",
     "typescript": "catalog:",
