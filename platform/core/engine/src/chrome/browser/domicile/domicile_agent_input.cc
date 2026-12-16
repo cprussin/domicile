@@ -1003,6 +1003,17 @@ void StartAgentInput() {
         WebViewGuest* guest = WebViewGuest::FromWebContents(page);
         return guest != nullptr && guest->agent_drove_last();
       }));
+  // A shell lays a page an agent works in out where nobody sees it, and the
+  // page's popups would be drawn over the whole desk.
+  content::SetDomicileUnseenPageTest(
+      base::BindRepeating([](content::WebContents* page) {
+        WebViewGuest* guest = WebViewGuest::FromWebContents(page);
+        return guest != nullptr && guest->unseen();
+      }));
+  WebViewGuest::SetUnseenChanged(
+      base::BindRepeating([](content::WebContents& page, bool unseen) {
+        content::DomicileDrawPopups(&page, !unseen);
+      }));
   content::SetDomicileClipboardChooser(
       base::BindRepeating([](content::RenderFrameHost& frame) {
         return AgentSeatsInPages::Get().ClipboardFor(frame);

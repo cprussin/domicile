@@ -110,6 +110,12 @@ it does to a client. It asks the browser instead:
   The agent's keys still reach it through its page. Upstream still closes
   it when the user presses in its page, when its page loses a focus the
   user gave it, or when another popup opens over the same shell.
+- A popup is drawn over the whole desk, whatever covers its page, so a list
+  opened in a window laid out under the wallpaper showed on the user's
+  screen. A shell marks such a page `<webview unseen>` (manganese: a covered
+  tab, a hidden workspace's window, every window in the overview), and the
+  engine hides its popups (patch 0334). An agent's stays open, hidden, and
+  shows again when the shell drops `unseen`; the user's own closes.
 - A drag that starts from an agent's press is carried page to page by the
   browser, never as a platform drag that would move the user's pointer
   (patch 0277).
