@@ -131,6 +131,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 #### Desktop
 
+- Intel Haswell graphics, such as a Surface Pro 3, show the desk instead of a black screen.
 - Notifications clear when you switch to the window they came from.
 - The lock screen's passphrase field keeps focus.
 - Switching workspaces right after login sticks.
