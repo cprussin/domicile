@@ -631,7 +631,7 @@ const DESCRIBES = new Set([
  * What setting a member loads: an address, HTML, or a part of an address
  * (`a.host`) or a refresh (`meta.httpEquiv`), which nothing pins.
  */
-type Loads = "address" | "html" | "part";
+type Loads = "address" | "code" | "html" | "part";
 /** The members by which a frame or a document reaches its window. */
 const WINDOW_MEMBERS = ["contentWindow", "defaultView"];
 /**
@@ -1166,18 +1166,75 @@ const attributeValue = (raw: string): string | undefined => {
 };
 
 /**
- * Whether the HTML `html` loads nothing off the page once parsed: no
- * `http-equiv` (a refresh navigates), each attribute's value but those of
- * `INERT_ATTRIBUTE` an address that stays, and a `srcdoc` HTML that does the
- * same. It reads every `<` that starts a tag, even in a comment or in another
- * attribute's value, so it reads at least each tag the parser does.
+ * Whether a call of the method `name` with `args` makes a script element:
+ * `createElement` or `createElementNS` of `script`, in any case or namespace
+ * prefix, or of a tag the reader can't pin.
  */
-const htmlStays = (html: string, depth = 0): boolean => {
-  if (depth > 4) {
+const makesScript = (
+  name: string | undefined,
+  tagOf: (index: number) => string | undefined,
+): boolean => {
+  if (name !== "createElement" && name !== "createElementNS") {
     return false;
   }
+  const tag = tagOf(name === "createElement" ? 0 : 1);
+  return (
+    tag === undefined || tag.toLowerCase().replace(/^.*:/u, "") === "script"
+  );
+};
+
+/**
+ * Methods that set HTML or an attribute: handed on (`.call`, `Reflect.apply`,
+ * an alias), what they are called with can be a handler or a script.
+ */
+const HANDS_ON_CODE = new Set([
+  "createAttribute",
+  "createAttributeNS",
+  "createContextualFragment",
+  "execCommand",
+  "insertAdjacentHTML",
+  "parseHTML",
+  "parseHTMLUnsafe",
+  "setAttribute",
+  "setAttributeNS",
+  "setAttributeNode",
+  "setAttributeNodeNS",
+  "setHTMLUnsafe",
+  "setNamedItem",
+  "setNamedItemNS",
+  "write",
+  "writeln",
+]);
+
+/** Methods that load code by a name the reader reads only where called. */
+const LOADS_CODE = new Set(["addModule", "createElement", "createElementNS"]);
+
+/**
+ * What the HTML `html` does once parsed: whether it loads nothing off the
+ * page (`stays`: no `http-equiv`, which a refresh navigates, each attribute's
+ * value but those of `INERT_ATTRIBUTE` an address that stays, and a `srcdoc`
+ * HTML that does the same), and whether it can run code the reader never
+ * reads (`code`: a `<script>`, an `on…` handler, a `javascript:` address, or
+ * a value or tag it can't read). It reads every `<` that starts a tag, even in
+ * a comment or in another attribute's value, so it reads at least each tag
+ * the parser does.
+ */
+const readHtml = (
+  html: string,
+  depth = 0,
+): { readonly code: boolean; readonly stays: boolean } => {
+  if (depth > 4) {
+    return { code: true, stays: false };
+  }
+  let code = false;
+  let stays = true;
   const space = /[\t\n\f\r ]/u;
   for (const tag of html.matchAll(/<[A-Za-z][^\t\n\f\r />]*/gu)) {
+    if (/^<script$/iu.test(tag[0])) {
+      // `<script>…</script>`, also SVG's: its text is code.
+      code = true;
+      stays = false;
+    }
     let at = tag.index + tag[0].length;
     for (;;) {
       while (at < html.length && /[\t\n\f\r /]/u.test(html[at] ?? "")) {
@@ -1205,7 +1262,7 @@ const htmlStays = (html: string, depth = 0): boolean => {
         if (quote === '"' || quote === "'") {
           const end = html.indexOf(quote, at + 1);
           if (end === -1) {
-            return false;
+            return { code: true, stays: false };
           }
           raw = html.slice(at + 1, end);
           at = end + 1;
@@ -1217,26 +1274,52 @@ const htmlStays = (html: string, depth = 0): boolean => {
           raw = html.slice(start, at);
         }
       }
-      if (!attributeStays(name, raw, depth)) {
-        return false;
-      }
+      const read = readAttribute(name, raw, depth);
+      code ||= read.code;
+      stays &&= read.stays;
     }
   }
-  return true;
+  return { code, stays };
 };
 
-/** Whether the attribute `name`, written `raw` in HTML, loads nothing off the page. */
-const attributeStays = (name: string, raw: string, depth: number): boolean => {
-  if (name === "http-equiv") {
-    return false;
+/** Whether the HTML `html` loads nothing off the page once parsed. */
+const htmlStays = (html: string): boolean => readHtml(html).stays;
+
+/**
+ * Whether the address `value` runs code: `javascript:`, read as a browser
+ * does, which drops tabs and newlines anywhere and spaces and controls
+ * before it.
+ */
+const runsAddress = (value: string): boolean => {
+  const address = value.replace(/[\t\n\r]/gu, "");
+  let at = 0;
+  while (at < address.length && address.charCodeAt(at) <= 32) {
+    at += 1;
+  }
+  return address.slice(at).toLowerCase().startsWith("javascript:");
+};
+
+/** What the attribute `name`, written `raw` in HTML, does: as `readHtml`. */
+const readAttribute = (
+  name: string,
+  raw: string,
+  depth: number,
+): { readonly code: boolean; readonly stays: boolean } => {
+  if (name.startsWith("on")) {
+    // `onerror="…"`: a handler, its value code.
+    return { code: true, stays: false };
+  } else if (name === "http-equiv") {
+    return { code: false, stays: false };
   } else if (INERT_ATTRIBUTE.test(name)) {
-    return true;
+    return { code: false, stays: true };
   }
   const value = attributeValue(raw);
   if (value === undefined) {
-    return false;
+    return { code: true, stays: false };
+  } else if (name === "srcdoc") {
+    return readHtml(value, depth + 1);
   }
-  return name === "srcdoc" ? htmlStays(value, depth + 1) : addressStays(value);
+  return { code: runsAddress(value), stays: addressStays(value) };
 };
 /** The parts of an address its own setters change: never pinned. */
 const ADDRESS_PARTS = new Set([
@@ -3393,6 +3476,24 @@ export const scriptUses = (
       if (!isFileScript(first, ROOTED_SCRIPT)) {
         uses.push({ at: node.start, entry: source(node), key: "eval" });
       }
+    } else if (
+      callee?.type === "MemberExpression" &&
+      memberName(callee) === "addModule"
+    ) {
+      // A worklet's module (`CSS.paintWorklet`, `audioWorklet`,
+      // `sharedStorage.worklet`), read as a worker's script is.
+      if (!isFileScript(first)) {
+        uses.push({ at: node.start, entry: source(node), key: "eval" });
+      }
+    } else if (
+      callee?.type === "MemberExpression" &&
+      makesScript(memberName(callee), (index) =>
+        stringOf(children(node, "arguments")[index]),
+      )
+    ) {
+      // `document.createElement("script")`: whatever text or `src` it is
+      // given runs, set out of the reader's view.
+      uses.push({ at: node.start, entry: source(node), key: "eval" });
     } else if (timed !== undefined && !isFunction(timed)) {
       // A browser's timer runs a string as code, and anything but a
       // function is made one (`setTimeout(code)`, `setTimeout(o)` whose
@@ -5358,7 +5459,7 @@ export const scriptUses = (
     value: Node | undefined,
     operator = "=",
   ): boolean => {
-    if (operator !== "=" || kind === "part") {
+    if (operator !== "=" || kind === "part" || kind === "code") {
       return false;
     } else if (isNumeric(value)) {
       return true;
@@ -5367,6 +5468,54 @@ export const scriptUses = (
       return html !== undefined && htmlStays(html);
     }
     return stays(value);
+  };
+
+  /**
+   * Whether `value`, set to load `kind`, can run code the reader never reads:
+   * an `on…` attribute's (`kind` `code`), HTML holding a script, a handler or
+   * a `javascript:` address, or HTML the reader can't pin, and a `javascript:`
+   * address written out.
+   */
+  const runsCode = (kind: Loads, value: Node | undefined): boolean => {
+    if (kind === "code") {
+      return true;
+    } else if (kind === "html") {
+      const html = stringOf(value);
+      return !isNumeric(value) && (html === undefined || readHtml(html).code);
+    }
+    const address = stringOf(value);
+    return kind === "address" && address !== undefined && runsAddress(address);
+  };
+
+  /**
+   * The node an object literal sets `__html` to (React's
+   * `dangerouslySetInnerHTML`); `null` when the reader can't tell.
+   */
+  const htmlProperty = (object: Node | undefined): Node | null | undefined => {
+    const bare = unwrap(object);
+    if (bare?.type !== "ObjectExpression") {
+      return null;
+    }
+    let found: Node | null | undefined;
+    for (const property of children(bare, "properties")) {
+      if (property?.type !== "Property" || property.computed === true) {
+        return null;
+      }
+      if (
+        (keyName(property) ?? stringOf(child(property, "key"))) === "__html"
+      ) {
+        found = property.kind === "init" ? child(property, "value") : null;
+      }
+    }
+    return found;
+  };
+
+  /** The uses loading `kind` by setting `value` makes, at `at`. */
+  const loads = (at: number, kind: Loads, value: Node | undefined) => {
+    uses.push({ at, key: "network" });
+    if (runsCode(kind, value)) {
+      uses.push({ at, entry: COMPUTED, key: "eval" });
+    }
   };
 
   /**
@@ -5550,7 +5699,11 @@ export const scriptUses = (
         )
       ) {
         // Counted already, whatever it stores.
-        uses.push({ at: node.start, key: "network" });
+        loads(
+          node.start,
+          kind,
+          direct && node.type === "AssignmentExpression" ? value : undefined,
+        );
       } else if (
         target?.type === "MemberExpression" &&
         ["=", "||=", "&&=", "??="].includes(operator)
@@ -5609,7 +5762,7 @@ export const scriptUses = (
         );
         const kind = loadsBy(target, name, key);
         if (kind !== undefined && !pinned(kind, stored(loadsWith))) {
-          network();
+          loads(node.start, kind, stored(loadsWith));
         }
       }
     };
@@ -5689,14 +5842,17 @@ export const scriptUses = (
         read,
       );
       if (kind !== undefined && !pinned(kind, value)) {
-        network();
+        loads(node.start, kind, value);
       }
     }
   };
 
   /** What setting the attribute `name` loads; a name not pinned could be any. */
   const attributeLoads = (name: string | undefined): Loads | undefined => {
-    if (name === undefined || ADDRESS_ATTRIBUTES.has(name)) {
+    if (name === undefined || name.startsWith("on")) {
+      // `setAttribute("onclick", …)`: a handler, its value code.
+      return "code";
+    } else if (ADDRESS_ATTRIBUTES.has(name)) {
       return "address";
     } else if (name === "http-equiv") {
       return "part";
@@ -5743,20 +5899,45 @@ export const scriptUses = (
       !args.every((arg) => pinned("html", arg))
     ) {
       network();
+      if (args.some((arg) => runsCode("html", arg))) {
+        uses.push({ at: node.start, entry: COMPUTED, key: "eval" });
+      }
     } else if (
       name !== undefined &&
       PARSES_HTML.has(name) &&
       !pinned("html", args[PARSES_HTML.get(name) ?? 0])
     ) {
-      network();
+      const html = args[PARSES_HTML.get(name) ?? 0];
+      if (name === "setHTML") {
+        // It drops scripts and handlers, whatever its options say.
+        network();
+      } else if (name === "parseFromString") {
+        // A `DOMParser`'s document is inert: nothing in it runs until it is
+        // moved into the page, so only HTML written out with code counts.
+        network();
+        const text = stringOf(html);
+        if (text !== undefined && readHtml(text).code) {
+          uses.push({ at: node.start, entry: COMPUTED, key: "eval" });
+        }
+      } else {
+        loads(node.start, "html", html);
+      }
     } else if (name === "setAttribute" || name === "setAttributeNS") {
       const attribute = stringOf(args.at(-2))
         ?.toLowerCase()
         .replace(/^xlink:/u, "");
       const value = args.at(-1);
       const kind = attributeLoads(attribute);
-      if (kind !== undefined && !pinned(kind, value)) {
-        network();
+      if (
+        attribute === undefined &&
+        stringOf(value) !== undefined &&
+        stays(value) &&
+        !/[()=`\\]/u.test(stringOf(value) ?? "(")
+      ) {
+        // `setAttribute(NAME, "2")`: by any name, a value that loads nothing
+        // and, as a handler, calls or sets nothing.
+      } else if (kind !== undefined && !pinned(kind, value)) {
+        loads(node.start, kind, value);
       }
     } else if (
       ((name !== undefined && BROWSER_OPENS.has(name) && isBrowser(object)) ||
@@ -5776,7 +5957,15 @@ export const scriptUses = (
         attribute === undefined ||
         attributeLoads(attribute) !== undefined
       ) {
-        network();
+        // Its value is set out of view, so a node that can be a handler's
+        // (`createAttribute("onclick")`, or any set) runs code.
+        loads(
+          node.start,
+          name.startsWith("set")
+            ? "code"
+            : (attributeLoads(attribute) ?? "code"),
+          undefined,
+        );
       }
     } else if (name === "execCommand") {
       // `document.execCommand("insertImage", false, u)` once `designMode`
@@ -5787,7 +5976,7 @@ export const scriptUses = (
         command === undefined ||
         (LOADING_COMMANDS.has(command) && !pinned(kind, args[2]))
       ) {
-        network();
+        loads(node.start, command === undefined ? "code" : kind, args[2]);
       }
     } else if (methodsIn(callee).length > 0) {
       // `host[k](u)`, `(0, host[k])(u)`, `(c ? host[k] : g)(u)`: a method by
@@ -7569,6 +7758,25 @@ export const scriptUses = (
         // Counted already where it's called another way.
         if (!flowed.has(node) && handsOnLoading(node, place)) {
           uses.push({ at: node.start, key: "network" });
+          if (HANDS_ON_CODE.has(memberName(node) ?? "")) {
+            // `el.insertAdjacentHTML.call(el, p, h)`,
+            // `Reflect.apply(el.setAttribute, el, ["onclick", c])`: what it
+            // is called with is out of view, so it can be code.
+            uses.push({ at: node.start, entry: source(node), key: "eval" });
+          }
+        }
+        if (
+          !(
+            place.parent?.type === "CallExpression" && place.key === "callee"
+          ) &&
+          (LOADS_CODE.has(memberName(node) ?? "") ||
+            (memberName(node) === "register" &&
+              pathOf(child(node, "object"))?.at(-1) === "serviceWorker"))
+        ) {
+          // `const r = navigator.serviceWorker.register`,
+          // `.register.call(sw, u)`, `document.createElement.bind(d)`: a
+          // loader handed on, its script never read.
+          uses.push({ at: node.start, entry: source(node), key: "eval" });
         }
         break;
       case "MetaProperty":
@@ -7607,9 +7815,41 @@ export const scriptUses = (
           }
         }
         break;
+      case "JSXAttribute": {
+        // `srcDoc={h}`, `dangerouslySetInnerHTML={{ __html: h }}`: HTML the
+        // reader can't pin can run code; `href="javascript:…"` does.
+        const named = stringField(child(node, "name"), "name")?.toLowerCase();
+        const value = child(node, "value");
+        const expression =
+          value?.type === "JSXExpressionContainer"
+            ? child(value, "expression")
+            : value;
+        const html =
+          named === "dangerouslysetinnerhtml"
+            ? htmlProperty(expression)
+            : expression;
+        if (
+          (named === "dangerouslysetinnerhtml" || named === "srcdoc") &&
+          (html === null || runsCode("html", html ?? undefined))
+        ) {
+          uses.push({ at: node.start, entry: source(node), key: "eval" });
+        } else if (runsCode("address", expression)) {
+          uses.push({ at: node.start, entry: source(node), key: "eval" });
+        }
+        break;
+      }
       case "Identifier":
       case "JSXIdentifier":
       case "JSXText":
+        if (
+          node.type === "JSXIdentifier" &&
+          place.parent?.type === "JSXOpeningElement" &&
+          nameOf(node).toLowerCase() === "script"
+        ) {
+          // `<script>{code}</script>`, `<script src={u} />`: React renders it,
+          // and runs it.
+          uses.push({ at: node.start, entry: COMPUTED, key: "eval" });
+        }
         if (node.type === "Identifier" && isReference(place)) {
           reference(node, place);
           if (handsOnLoading(node, place)) {
@@ -7678,6 +7918,19 @@ export const scriptUses = (
             { at: node.start, entry: source(node), key: "globals" },
             { at: node.start, entry: source(node), key: "exposesHost" },
           );
+        }
+        if (
+          place.parent?.type === "ObjectPattern" &&
+          (LOADS_CODE.has(keyName(node) ?? "") ||
+            (keyName(node) === "register" &&
+              pathOf(
+                place.grand?.type === "VariableDeclarator"
+                  ? child(place.grand, "init")
+                  : child(place.grand, "right"),
+              )?.at(-1) === "serviceWorker"))
+        ) {
+          // `const { register } = navigator.serviceWorker`: as handed on.
+          uses.push({ at: node.start, entry: source(node), key: "eval" });
         }
         // `const { processes } = …`: the power to start programs, handed on.
         if (
