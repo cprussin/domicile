@@ -1,0 +1,32 @@
+name: Diag tty fallback abort
+on:
+  push:
+    branches: [diag-tty-fallback-engine-abort]
+permissions:
+  contents: read
+jobs:
+  vm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [kill]
+        n: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            system-features = nixos-test benchmark big-parallel kvm
+            accept-flake-config = true
+            stalled-download-timeout = 30
+            download-attempts = 10
+            http2 = false
+      - run: git add -A && nix build -L --no-link --impure -f tools/testing/harnesses/e2e/lib/nix-test.nix --argstr root "$PWD" --argstr test "$PWD/diag/${{ matrix.test }}.nix"
