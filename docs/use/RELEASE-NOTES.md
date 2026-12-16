@@ -136,6 +136,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Bar panels stay on their own screen and resize smoothly.
 - Text files no app claims open in your text editor.
 - The desktop uses less CPU when no sound server is running.
+- `domicile logs` no longer fills with two harmless engine messages, one of them logged many times a second during video calls.
 
 Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf) & [Lillecarl](https://github.com/Lillecarl)
 
