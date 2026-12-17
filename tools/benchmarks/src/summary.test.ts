@@ -4,6 +4,7 @@ import { markdown, parseRun, summarize, unpublishable } from "./summary";
 
 const sample = (busyTicks: number, totalTicks: number, usedKib: number) => ({
   busyTicks,
+  harnessCgroup: "/system.slice/backdoor.service",
   harnessUsec: 0,
   load1: 0.5,
   pssKib: usedKib - 1024,
@@ -29,6 +30,7 @@ const run = (desktop: string, workload: string, usedKib: number) => ({
   focus: { after: [] as string[], before: [] as string[] },
   gpuFeatures: {},
   harness: { cpuPercent: 0, pssMib: 0 },
+  harnessProcesses: ["bash"],
   hostWarnings: [],
   kernelRelease: "7.3.7",
   measures: {},
@@ -823,7 +825,8 @@ describe("Electron host warnings", () => {
   test("takes the harness's own CPU out of the VM's", () => {
     const base = run("sway", "rest", 4096);
     // 250 of 1000 ticks busy over 4 cores is 100% of one core; the harness
-    // used 1 s of the 10 s the 1000 ticks (at 100 a second) span.
+    // used 1 s of the 10 CPU-seconds (2.5 s on each of 4 cores) the 1000
+    // ticks, at 100 a second, span.
     const first = { ...sample(0, 1000, 4096), harnessUsec: 5_000_000 };
     const second = { ...sample(250, 2000, 4096), harnessUsec: 6_000_000 };
     const [row] = summarize([{ ...base, samples: [first, second] }]);
@@ -832,6 +835,52 @@ describe("Electron host warnings", () => {
     expect(
       summarize([{ ...base, samples: [first, older] }])[0]?.incomplete,
     ).toBe(1);
+    const backwards = { ...second, harnessUsec: 1 };
+    expect(() => summarize([{ ...base, samples: [first, backwards] }])).toThrow(
+      "went backwards",
+    );
+    // Most of the busy time, and more by the exact count: none, not less.
+    const most = { ...second, harnessUsec: 5_000_000 + 11_000_000 };
+    expect(
+      summarize([{ ...base, samples: [first, most] }])[0]?.cpuPercent.median,
+    ).toBe(0);
+  });
+
+  test("compares CPU past the harness only for runs that keep it", () => {
+    const at = (
+      desktop: string,
+      busy: number,
+      harness: number,
+      read: boolean,
+    ) => {
+      const base = run(desktop, "rest", 4096);
+      const samples = [sample(0, 1000, 4096), sample(busy, 2000, 4096)];
+      return Array.from({ length: 5 }, (_, index) => ({
+        ...base,
+        harness: { cpuPercent: harness, pssMib: 0 },
+        run: index + 1,
+        samples: read
+          ? samples
+          : samples.map(({ harnessUsec: _, ...older }) => older),
+      }));
+    };
+    const cpuCell = (rows: ReturnType<typeof summarize>) => {
+      const text = markdown(rows);
+      const table = text.slice(text.indexOf("CPU, less the harness's own"));
+      return table.split("\n").find((line) => line.startsWith("| sway |"));
+    };
+    // 2.5% of one core apart; the harness 3 apart: called only once it's
+    // taken out.
+    const taken = summarize([
+      ...at("domicile", 10, 4, true),
+      ...at("sway", 9.375, 1, true),
+    ]);
+    const kept = summarize([
+      ...at("domicile", 10, 4, false),
+      ...at("sway", 9.375, 1, false),
+    ]);
+    expect(cpuCell(taken)).toContain("≠");
+    expect(cpuCell(kept)).not.toContain("≠");
   });
 
   test("counts a run without its page work as incomplete", () => {

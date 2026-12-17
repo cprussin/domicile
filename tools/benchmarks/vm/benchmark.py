@@ -351,10 +351,12 @@ PAGE_STATE = """[document.visibilityState, window.benchFrozen === true,
 # skipped background work on one desktop shows it.
 PAGE_WORK: dict[str, dict[str, float]] = {}
 # The test harness's own cost over the window, which every whole-VM figure
-# holds: the test driver's root shell's cgroup (the sampler, the page-work
+# holds but the guest's CPU (the summary takes it out of that, from each
+# sample's own read of it): the test driver's root shell's cgroup (the sampler, the page-work
 # readers, the root `runuser` parents of the apps' commands; the thread
 # walks are outside the window), its CPU as % of one core and its processes' PSS at the end.
 HARNESS: dict[str, float] = {}
+HARNESS_PROCESSES: list[str] = []
 # How long the window took on the guest's clock.
 WINDOW: dict[str, float] = {}
 # Each app's browser, as its DevTools says it: the Chromium it runs on.
@@ -2147,6 +2149,11 @@ def measure():
         / 1024,
         1,
     )
+    # What was in it as the window ended: the summary takes all of its CPU
+    # out of the desktop's, so this says what that was.
+    HARNESS_PROCESSES.extend(
+        sorted(set(machine.succeed(f"for pid in $(cat {harness}/cgroup.procs); do cat /proc/$pid/comm 2>/dev/null || true; done").split()))
+    )
     machine.succeed("touch /tmp/work-stop")
     WINDOW["guestSeconds"] = round(elapsed, 1)
     # Per WINDOW_SECONDS of the guest's time: the samples' own reads make
@@ -2469,6 +2476,7 @@ try:
             "raw": RAW,
             "window": WINDOW,
             "harness": HARNESS,
+            "harnessProcesses": HARNESS_PROCESSES,
             "browsers": BROWSERS,
             "animations": ANIMATIONS,
             "dark": DARK,

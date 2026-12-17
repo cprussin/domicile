@@ -53,7 +53,8 @@ let
       # the apps' root parents), so the summary takes the harness's cost,
       # this walk's included, out of the VM's. The walk below costs more
       # with more processes, and a desktop mustn't be charged for it.
-      harness=$(awk '$1 == "usage_usec" { print $2 }' "/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/cpu.stat")
+      harnessCgroup=$(cut -d: -f3 /proc/self/cgroup)
+      harness=$(awk '$1 == "usage_usec" { print $2 }' "/sys/fs/cgroup$harnessCgroup/cpu.stat")
       if [ -z "$harness" ]; then
         echo "bench-sample: read no CPU for the harness's cgroup" >&2
         exit 1
@@ -114,8 +115,8 @@ let
         echo "bench-sample: read no process's memory" >&2
         exit 1
       fi
-      printf '{"busyTicks":%d,"harnessUsec":%d,"stealTicks":%d,"totalTicks":%d,"usedKib":%d,"load1":%s,"pssKib":%d,"sessionPssKib":%d,"pssSplitKib":{"anon":%d,"file":%d,"shmem":%d},"sessionPssSplitKib":{"anon":%d,"file":%d,"shmem":%d},"meminfoKib":{%s}}\n' \
-        "$busy" "$harness" "$steal" "$total" "$used" "$load" "$all" "$mine" "$allAnon" "$allFile" "$allShmem" "$mineAnon" "$mineFile" "$mineShmem" "$meminfo"
+      printf '{"busyTicks":%d,"harnessCgroup":"%s","harnessUsec":%d,"stealTicks":%d,"totalTicks":%d,"usedKib":%d,"load1":%s,"pssKib":%d,"sessionPssKib":%d,"pssSplitKib":{"anon":%d,"file":%d,"shmem":%d},"sessionPssSplitKib":{"anon":%d,"file":%d,"shmem":%d},"meminfoKib":{%s}}\n' \
+        "$busy" "$harnessCgroup" "$harness" "$steal" "$total" "$used" "$load" "$all" "$mine" "$allAnon" "$allFile" "$allShmem" "$mineAnon" "$mineFile" "$mineShmem" "$meminfo"
     '';
   };
 

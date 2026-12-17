@@ -22,6 +22,8 @@ const pssSplitSchema = z.object({
 /** One reading the VM takes every few seconds of the measured window. */
 const sampleSchema = z.object({
   busyTicks: z.number(),
+  /** The cgroup `harnessUsec` is read from: the same in every sample. */
+  harnessCgroup: z.string().optional(),
   /** The harness's own cgroup's CPU so far (µs), read with `busyTicks`;
    * read since 2026-12-17. */
   harnessUsec: z.number().optional(),
@@ -156,6 +158,9 @@ const runSchema = z.object({
     .optional(),
   /** The test harness's own CPU (% of one core) and PSS over the window. */
   harness: z.object({ cpuPercent: z.number(), pssMib: z.number() }).optional(),
+  /** The programs in the harness's cgroup as the window ended: all of
+   * their CPU is taken out of the desktop's. */
+  harnessProcesses: z.array(z.string()).optional(),
   hostTicksPerSecond: z.number().positive().optional(),
   /** What Domicile's Electron host warned an app reached for, or failed at. */
   hostWarnings: z.array(z.string()).optional(),
@@ -497,6 +502,11 @@ export type Row = {
   reducedMotionPages: string[];
   /** The test harness's own CPU (% of one core) and PSS, medians. */
   harness?: { cpuPercent: number; pssMib: number };
+  /** Whether a run's CPU still holds the harness's (one read before each
+   * sample recorded it): the CPU table then allows for it. */
+  cpuHoldsHarness: boolean;
+  /** The programs in the harness's cgroup as any run's window ended. */
+  harnessProcesses: string[];
   /** The test harness's own CPU (% of one core) over each timed step,
    * medians: its polling while an app starts. */
   stepHarness: Record<string, number>;
@@ -603,8 +613,14 @@ const spread = (values: readonly number[]): Spread => ({
 /** KiB as whole MiB. */
 const mib = (kib: number): number => Math.round(kib / 1024);
 
-/** /proc/stat's ticks a second (USER_HZ, 100 on every Linux). */
+/** /proc/stat's ticks a second: USER_HZ, which the kernel's ABI fixes at
+ * 100 on x86 whatever its own tick rate (CONFIG_HZ). */
 const USER_HZ = 100;
+
+/** Whether every sample of a run read the harness's CPU, from one cgroup. */
+const harnessRead = (run: Run): boolean =>
+  run.samples.every((sample) => sample.harnessUsec !== undefined) &&
+  new Set(run.samples.map((sample) => sample.harnessCgroup)).size === 1;
 
 /** Cores kept busy over the window, less the harness's own CPU (its
  * sampler's walk of every process costs more on a desktop with more of
@@ -615,16 +631,30 @@ const cpuPercent = (run: Run): number => {
   if (first === undefined || last === undefined) {
     throw new Error(`${run.desktop}/${run.workload} has no samples`);
   }
-  const totalSeconds = (last.totalTicks - first.totalTicks) / USER_HZ;
-  // Unrecorded (older runs): the harness stays in, and the run counts as
-  // incomplete.
-  const harness =
-    first.harnessUsec === undefined || last.harnessUsec === undefined
-      ? 0
-      : (last.harnessUsec - first.harnessUsec) / 1e6 / totalSeconds;
-  const busy =
+  // CPU-seconds over all cores (the ticks sum every CPU), not wall time.
+  const cpuSeconds = (last.totalTicks - first.totalTicks) / USER_HZ;
+  let harness = 0;
+  // Unrecorded (older runs): the harness stays in, the run counts as
+  // incomplete, and the CPU table allows for it.
+  if (
+    harnessRead(run) &&
+    first.harnessUsec !== undefined &&
+    last.harnessUsec !== undefined
+  ) {
+    if (last.harnessUsec < first.harnessUsec) {
+      throw new Error(
+        `${run.desktop}/${run.workload}: the harness's CPU went backwards`,
+      );
+    }
+    harness = (last.harnessUsec - first.harnessUsec) / 1e6 / cpuSeconds;
+  }
+  // Ticks sample, the cgroup counts exactly: where the harness is most of
+  // the little the VM does (the console), the two can cross below 0.
+  const busy = Math.max(
+    0,
     (last.busyTicks - first.busyTicks) / (last.totalTicks - first.totalTicks) -
-    harness;
+      harness,
+  );
   // To a tenth: at rest the whole VM keeps a few percent of a core busy.
   return Math.round(busy * run.cores * 1000) / 10;
 };
@@ -985,6 +1015,7 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
             }
           : {}),
         clockSyscalls: group.filter((run) => run.clockSyscalls !== 0).length,
+        cpuHoldsHarness: group.some((run) => !harnessRead(run)),
         darkPages: [
           ...new Set(
             group.flatMap((run) =>
@@ -1038,6 +1069,9 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
         gpuContexts: [
           ...new Set(group.flatMap((run) => run.gpuContexts ?? [])),
         ].toSorted(),
+        harnessProcesses: [
+          ...new Set(group.flatMap((run) => run.harnessProcesses ?? [])),
+        ].toSorted(),
         hostWarnings: [
           ...new Set(group.flatMap((run) => run.hostWarnings ?? [])),
         ],
@@ -1053,7 +1087,8 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
             run.viewports === undefined ||
             run.focus === undefined ||
             run.harness === undefined ||
-            run.samples.some((sample) => sample.harnessUsec === undefined) ||
+            !harnessRead(run) ||
+            run.harnessProcesses === undefined ||
             run.outputs === undefined ||
             run.gpuFeatures === undefined ||
             run.raw?.framesInASecond === undefined ||
@@ -1571,14 +1606,15 @@ const restOfHost = (rows: readonly Row[]): string[] => {
       ];
 };
 
-/** The test harness's own cost on each desktop, which every whole-VM figure
- * holds and a difference is only called past. */
+/** The test harness's own cost on each desktop: taken out of the guest's
+ * CPU, and in every other whole-VM figure, where a difference is only
+ * called past it. */
 const harnessCost = (rows: readonly Row[]): string[] => {
   const lines = rows.flatMap((row) =>
     row.harness === undefined
       ? []
       : [
-          `| ${row.desktop} | ${row.workload} | ${String(row.harness.cpuPercent)}% | ${String(row.harness.pssMib)} MiB |`,
+          `| ${row.desktop} | ${row.workload} | ${String(row.harness.cpuPercent)}% | ${String(row.harness.pssMib)} MiB | ${row.harnessProcesses.join(", ")} |`,
         ],
   );
   const steps = rows.flatMap((row) =>
@@ -1593,10 +1629,10 @@ const harnessCost = (rows: readonly Row[]): string[] => {
         [
           "### The test harness's own cost",
           "",
-          "The sampler, the page-work readers and the root parents of the apps' commands, over the window (medians). Taken out of the guest's CPU table run by run; in every other whole-VM figure, where a difference is only called past the two desktops' difference here.",
+          "The sampler, the page-work readers and the root parents of the apps' commands, over the window (medians). Its CPU as each sample read it is taken out of the guest's CPU table run by run (the CPU here is read over the window's ends, so it differs slightly); what it slows in the processes it reads stays in theirs. It stays in every other whole-VM figure, where a difference is only called past the two desktops' difference here.",
           "",
-          "| Desktop | Workload | CPU (% of one core) | Memory (PSS) |",
-          "| --- | --- | --- | --- |",
+          "| Desktop | Workload | CPU (% of one core) | Memory (PSS) | Programs in its cgroup |",
+          "| --- | --- | --- | --- | --- |",
           ...lines,
           ...(steps.length === 0
             ? []
@@ -2498,7 +2534,7 @@ const unpublishable = (
       : []),
     ...(rows.some((row) => row.incomplete > 0)
       ? [
-          "Some runs lack a record the checks here read (steal over the launches, what pages showed, their states, animations, stalls or host warnings, whether a launch was timed on its page's last document, its pages' work, or the Slack dialogs closed): those checks couldn't be made.",
+          "Some runs lack a record the checks here read (steal over the launches, what pages showed, their states, animations, stalls or host warnings, whether a launch was timed on its page's last document, its pages' work, the Slack dialogs closed, or the harness's CPU with each sample and what ran in its cgroup): those checks couldn't be made.",
         ]
       : []),
     ...(rows.some((row) => row.unattributed > 0)
@@ -2909,7 +2945,8 @@ export const markdown = (
       "CPU, less the harness's own (% of one core)",
       (row) => row.cpuPercent,
       "%",
-      `${INDEXERS} The guest's CPU only: on a GPU run, virgl's translation of each desktop's GL on the host is in QEMU's CPU on the host, below. The harness's own cgroup's CPU (its sampler, page-work readers and the apps' root parents) is taken out run by run. ${DOMICILE_LEANS}`,
+      `${INDEXERS} The guest's CPU only: on a GPU run, virgl's translation of each desktop's GL on the host is in QEMU's CPU on the host, below. The harness's own cgroup's CPU (its sampler, page-work readers and the apps' root parents) is taken out run by run; what the sampler slows in the processes it reads stays in theirs. A run that didn't record it keeps it, and its row is compared past the harness's difference instead. ${DOMICILE_LEANS}`,
+      (row) => (row.cpuHoldsHarness ? row.harness?.cpuPercent : 0),
     ),
     tabled(
       "Load average (1 min)",

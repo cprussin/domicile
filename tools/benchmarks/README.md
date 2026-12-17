@@ -134,7 +134,9 @@ editor side by side. The log prints the resulting `get-tree`.
   how a desktop's wakeups fall against the tick: a bias no table here
   removes, though over a 300-second window at the guest's tick rate it is
   small against the gaps the noise rule calls. The harness's own cost is
-  read from its cgroup's `cpu.stat`, which counts exactly.
+  read from its cgroup's `cpu.stat`, which counts exactly; taking an
+  exact count out of a ticked one adds a little noise, small over 300
+  seconds.
 - The apps load live pages, so the network adds variance, and Slack's
   workspace is live too: each run signs in a new session, so later runs
   may load a little more history or notices than earlier ones. The bytes eth0
@@ -759,8 +761,10 @@ still differs, and which way it leans:
   are further apart than the wider of the two ranges plus that step (more
   than the measure's own run-to-run spread) and by more than 1% of the
   larger median; in tables
-  of the whole VM (but memory growth, below), by more than the wider range plus the two desktops'
-  difference in the harness's own cost (below). Every other cell is marked ≈, no difference called,
+  of the whole VM's memory (but its growth, below) and QEMU's host CPU, by more than the wider range plus the two desktops'
+  difference in the harness's own cost (below). The guest's CPU table has
+  the harness's CPU taken out instead (but for runs that didn't record
+  it). Every other cell is marked ≈, no difference called,
   whichever median is lower. With n runs each, two alike desktops' ranges
   miss each other 2 / C(2n, n) of the time: 1 in 10 at 3 runs (so 3 runs
   can never show a difference), 1 in 126 at 5. With dozens of cells a gap
@@ -902,10 +906,13 @@ still differs, and which way it leans:
   window: a desktop with more processes pays a little more CPU for it
   (about 0.1% of a core more on Domicile at rest). Each sample reads the
   harness's own cgroup's CPU with the VM's ticks, and the CPU table takes
-  it out run by run, so no desktop is charged for it.
+  it out run by run, so almost none of it is charged to a desktop: what
+  the walk slows in the processes it reads stays in theirs.
   The page-work readers, one small Python process per app holding a
   DevTools session, stay up through the window in the app workloads, on
-  every desktop, and count in its memory and CPU. So do
+  every desktop, and count in its memory and QEMU's host CPU, and are
+  taken out of the guest's CPU (the page work their DevTools calls cause
+  stays in, the same on every desktop). So do
   the root `runuser` parents of the apps' commands (up to three on the
   other desktops, none on Domicile). The run measures all of it: the test
   driver's own cgroup's CPU over the window and its processes' memory,
