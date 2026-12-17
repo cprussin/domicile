@@ -1826,7 +1826,7 @@ const workloadApps = (workload: string): readonly string[] =>
 
 /**
  * How far apart (seconds of task time over the window) one app's page may
- * be across a group's runs: on nights 70, 74 and 76 every app's spread was
+ * be across a group's runs: on nights 70–76 every app's spread was
  * at most 0.1 s; on the 12-17 night Slack's, with its server's upsell
  * dialog open in some runs, 92–103 s. Seconds of the window, as the page
  * work is scaled.
@@ -2347,24 +2347,30 @@ const unpublishable = (
   const slackRows = rows.filter((row) =>
     workloadApps(row.workload).includes("slack"),
   );
-  const dialogSets = new Set(
-    slackRows.map((row) => Object.keys(row.slackDialogsClosed).join(", ")),
-  );
+  // By workload: a dialog the server sends at a time can reach a turn's
+  // later workload and not its earlier one.
+  const dialogSets = new Map<string, Set<string>>();
+  for (const row of slackRows) {
+    const sets = dialogSets.get(row.workload) ?? new Set<string>();
+    sets.add(Object.keys(row.slackDialogsClosed).join(", "));
+    dialogSets.set(row.workload, sets);
+  }
   const unevenDialogs =
-    dialogSets.size > 1 ||
+    [...dialogSets.values()].some((sets) => sets.size > 1) ||
     slackRows.some((row) =>
       Object.values(row.slackDialogsClosed).some((count) => count !== row.runs),
     )
-      ? slackRows
-          .filter((row) => Object.keys(row.slackDialogsClosed).length > 0)
-          .map(
-            (row) =>
-              `${row.desktop} ${row.workload}: ${Object.entries(
-                row.slackDialogsClosed,
-              )
-                .map(([label, count]) => `${label} ×${String(count)}`)
-                .join(", ")}`,
-          )
+      ? slackRows.map(
+          (row) =>
+            `${row.desktop} ${row.workload}: ${
+              Object.entries(row.slackDialogsClosed)
+                .map(
+                  ([label, count]) =>
+                    `${label} ×${String(count)} of ${String(row.runs)}`,
+                )
+                .join(", ") || "none"
+            }`,
+        )
       : [];
   const extensionFailures = rows.flatMap((row) =>
     row.extensionFailures.map(

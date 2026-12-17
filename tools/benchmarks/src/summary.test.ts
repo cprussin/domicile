@@ -809,7 +809,7 @@ describe("Electron host warnings", () => {
       run: index + 1,
     });
     // 5 s apart passes; more doesn't.
-    const even = [0.1, 5.1, 0.1].map((task, index) => withSlack(index, task));
+    const even = [0, 5, 0].map((task, index) => withSlack(index, task));
     const uneven = [0.1, 0.1, 88].map((task, index) => withSlack(index, task));
     expect(unpublishable(summarize(even)).join("\n")).not.toContain(
       "task time differed",
@@ -840,7 +840,14 @@ describe("Electron host warnings", () => {
       "dialogs were closed",
     );
     expect(unpublishable(summarize(differing)).join("\n")).toContain(
-      "sway chat-and-web: Upsell ×1",
+      "sway chat-and-web: Upsell ×1 of 1; gnome chat-and-web: none",
+    );
+    const someRuns = [
+      { ...closing("sway", ["Upsell"]), run: 1 },
+      { ...closing("sway", []), run: 2 },
+    ];
+    expect(unpublishable(summarize(someRuns)).join("\n")).toContain(
+      "sway chat-and-web: Upsell ×1 of 2",
     );
   });
 

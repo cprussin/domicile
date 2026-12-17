@@ -2359,6 +2359,8 @@ try:
             # One opened since: the smoothness test or what shows saw it.
             late = slack_dialogs(the_slack_client())
             if late:
+                # With its picture.
+                screenshot(f"{DESKTOP['name']}-{WORKLOAD}-{RUN}-late")
                 raise RuntimeError(f"Slack opened a dialog after the settle: {late}")
         # Before the window: a run whose apps lost a flag stops here.
         command_lines_now = command_lines()
@@ -2369,11 +2371,20 @@ try:
         samples, threads = measure()
         # Read before the end screenshot and the top, but failed after
         # them, so the run keeps its picture of the dialog.
-        opened = slack_dialogs(the_slack_client()) if "slack" in WORKLOADS[WORKLOAD] else []
+        opened: list[str] = []
+        lost: Exception | None = None
+        if "slack" in WORKLOADS[WORKLOAD]:
+            try:
+                opened = slack_dialogs(the_slack_client())
+            except RuntimeError as error:
+                # Slack gone or reloading: raised after the pictures too.
+                lost = error
         # The biggest programs as the window ended, before the end
         # screenshot's own work.
         top = json.loads(machine.succeed("bench-top"))
         screenshot(f"{DESKTOP['name']}-{WORKLOAD}-{RUN}-end")
+        if lost is not None:
+            raise lost
         if opened:
             # One that opened during the window was measured with it.
             raise RuntimeError(f"Slack opened a dialog during the window: {opened}")
