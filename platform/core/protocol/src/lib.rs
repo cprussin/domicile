@@ -2799,6 +2799,13 @@ pub enum SystemRequest {
     /// Report changes to a file or to a directory's entries. Answered with
     /// [`SystemReply::Started`], then a [`SystemEvent::Changed`] per change.
     Watch { path: String },
+    /// Report the kernel's changes to the devices of these subsystems, as
+    /// `/sys/class` names them (`sound`, `power_supply`): one added, removed
+    /// or changed, and for `net` a link going up or down too. A change under
+    /// `/sys` that a [`SystemRequest::Watch`] can't hear. Answered with
+    /// [`SystemReply::Started`], then a [`SystemEvent::DeviceChanged`] per
+    /// change.
+    WatchDevices { subsystems: Vec<String> },
     /// End the watch or D-Bus match with this id. It ends with
     /// [`SystemEnd::Stopped`].
     Unwatch,
@@ -3383,6 +3390,8 @@ pub enum SystemEvent {
     /// The watched file, or an entry of the watched directory, changed.
     /// `path` is absolute.
     Changed { path: String },
+    /// A device of the watched `subsystem` was added, removed or changed.
+    DeviceChanged { subsystem: String },
     /// A command sent with [`SystemRequest::SendShell`], numbered `sent` for
     /// [`SystemRequest::AnswerShellCommand`]. With `window`, it acts on that
     /// window, by its app id or a browser window's engine id, not the
