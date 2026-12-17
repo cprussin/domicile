@@ -1007,6 +1007,8 @@ class AgentSeatsInPages : public ui::EventObserver {
   // Each agent seat's clipboard, until the seat goes.
   AgentClipboards clipboards_;
   std::optional<uint64_t> last_serial_;
+  // The windows each agent seat holds, as the compositor last said.
+  AgentHolds holds_;
   // Sends on the channel that last carried an agent's input.
   AgentInputTell tell_;
   // Where the user's pointer last was, in the shell page's CSS pixels.
