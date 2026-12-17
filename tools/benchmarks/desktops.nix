@@ -54,6 +54,9 @@ let
       # this walk's included, out of the VM's. The walk below costs more
       # with more processes, and a desktop mustn't be charged for it.
       harnessCgroup=$(cut -d: -f3 /proc/self/cgroup)
+      # As a JSON string: systemd escapes unit names with backslashes.
+      harnessCgroupJson=''${harnessCgroup//\\/\\\\}
+      harnessCgroupJson=''${harnessCgroupJson//\"/\\\"}
       harness=$(awk '$1 == "usage_usec" { print $2 }' "/sys/fs/cgroup$harnessCgroup/cpu.stat")
       if [ -z "$harness" ]; then
         echo "bench-sample: read no CPU for the harness's cgroup" >&2
@@ -116,7 +119,7 @@ let
         exit 1
       fi
       printf '{"busyTicks":%d,"harnessCgroup":"%s","harnessUsec":%d,"stealTicks":%d,"totalTicks":%d,"usedKib":%d,"load1":%s,"pssKib":%d,"sessionPssKib":%d,"pssSplitKib":{"anon":%d,"file":%d,"shmem":%d},"sessionPssSplitKib":{"anon":%d,"file":%d,"shmem":%d},"meminfoKib":{%s}}\n' \
-        "$busy" "$harnessCgroup" "$harness" "$steal" "$total" "$used" "$load" "$all" "$mine" "$allAnon" "$allFile" "$allShmem" "$mineAnon" "$mineFile" "$mineShmem" "$meminfo"
+        "$busy" "$harnessCgroupJson" "$harness" "$steal" "$total" "$used" "$load" "$all" "$mine" "$allAnon" "$allFile" "$allShmem" "$mineAnon" "$mineFile" "$mineShmem" "$meminfo"
     '';
   };
 

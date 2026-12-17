@@ -619,8 +619,10 @@ const USER_HZ = 100;
 
 /** Whether every sample of a run read the harness's CPU, from one cgroup. */
 const harnessRead = (run: Run): boolean =>
-  run.samples.every((sample) => sample.harnessUsec !== undefined) &&
-  new Set(run.samples.map((sample) => sample.harnessCgroup)).size === 1;
+  run.samples.every(
+    (sample) =>
+      sample.harnessUsec !== undefined && sample.harnessCgroup !== undefined,
+  ) && new Set(run.samples.map((sample) => sample.harnessCgroup)).size === 1;
 
 /** Cores kept busy over the window, less the harness's own CPU (its
  * sampler's walk of every process costs more on a desktop with more of

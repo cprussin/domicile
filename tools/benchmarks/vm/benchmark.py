@@ -2152,7 +2152,7 @@ def measure():
     # What was in it as the window ended: the summary takes all of its CPU
     # out of the desktop's, so this says what that was.
     HARNESS_PROCESSES.extend(
-        sorted(set(machine.succeed(f"for pid in $(cat {harness}/cgroup.procs); do cat /proc/$pid/comm 2>/dev/null || true; done").split()))
+        sorted(set(machine.succeed(f"for pid in $(cat {harness}/cgroup.procs); do cat /proc/$pid/comm 2>/dev/null || true; done").splitlines()) - {""})
     )
     machine.succeed("touch /tmp/work-stop")
     WINDOW["guestSeconds"] = round(elapsed, 1)
