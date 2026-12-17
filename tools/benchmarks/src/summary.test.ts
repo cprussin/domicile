@@ -4,6 +4,7 @@ import { markdown, parseRun, summarize, unpublishable } from "./summary";
 
 const sample = (busyTicks: number, totalTicks: number, usedKib: number) => ({
   busyTicks,
+  harnessUsec: 0,
   load1: 0.5,
   pssKib: usedKib - 1024,
   sessionPssKib: usedKib - 2048,
@@ -817,6 +818,20 @@ describe("Electron host warnings", () => {
     expect(unpublishable(summarize(uneven)).join("\n")).toContain(
       "sway chat-and-web slack: 0.1–88.0 s",
     );
+  });
+
+  test("takes the harness's own CPU out of the VM's", () => {
+    const base = run("sway", "rest", 4096);
+    // 250 of 1000 ticks busy over 4 cores is 100% of one core; the harness
+    // used 1 s of the 10 s the 1000 ticks (at 100 a second) span.
+    const first = { ...sample(0, 1000, 4096), harnessUsec: 5_000_000 };
+    const second = { ...sample(250, 2000, 4096), harnessUsec: 6_000_000 };
+    const [row] = summarize([{ ...base, samples: [first, second] }]);
+    expect(row?.cpuPercent.median).toBe(60);
+    const { harnessUsec: _, ...older } = second;
+    expect(
+      summarize([{ ...base, samples: [first, older] }])[0]?.incomplete,
+    ).toBe(1);
   });
 
   test("counts a run without its page work as incomplete", () => {

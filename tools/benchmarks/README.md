@@ -899,7 +899,10 @@ still differs, and which way it leans:
   raster where Chromium's never-shown tabs hold none: that leans against
   Domicile's memory.
 - **The sampler** reads every process's memory every 10 seconds, inside the
-  window: a desktop with more processes pays a little more CPU for it.
+  window: a desktop with more processes pays a little more CPU for it
+  (about 0.1% of a core more on Domicile at rest). Each sample reads the
+  harness's own cgroup's CPU with the VM's ticks, and the CPU table takes
+  it out run by run, so no desktop is charged for it.
   The page-work readers, one small Python process per app holding a
   DevTools session, stay up through the window in the app workloads, on
   every desktop, and count in its memory and CPU. So do
@@ -907,7 +910,7 @@ still differs, and which way it leans:
   other desktops, none on Domicile). The run measures all of it: the test
   driver's own cgroup's CPU over the window and its processes' memory,
   tabled as the harness's own cost, and its CPU over each timed step
-  (each launch, the smoothness and key tests), tabled beside it. A whole-VM CPU or memory difference
+  (each launch, the smoothness and key tests), tabled beside it. A whole-VM memory difference
   (and QEMU's host CPU) is only called past the wider range plus the two
   desktops' difference in it. Memory growth over the window gets no such
   allowance: the harness's memory is there from start to end, so it

@@ -22,6 +22,9 @@ const pssSplitSchema = z.object({
 /** One reading the VM takes every few seconds of the measured window. */
 const sampleSchema = z.object({
   busyTicks: z.number(),
+  /** The harness's own cgroup's CPU so far (µs), read with `busyTicks`;
+   * read since 2026-12-17. */
+  harnessUsec: z.number().optional(),
   host: hostSampleSchema.optional(),
   load1: z.number(),
   /** Some of /proc/meminfo, to say where memory no process maps is. */
@@ -600,15 +603,28 @@ const spread = (values: readonly number[]): Spread => ({
 /** KiB as whole MiB. */
 const mib = (kib: number): number => Math.round(kib / 1024);
 
-/** Cores kept busy over the window, as a percentage of one core. */
+/** /proc/stat's ticks a second (USER_HZ, 100 on every Linux). */
+const USER_HZ = 100;
+
+/** Cores kept busy over the window, less the harness's own CPU (its
+ * sampler's walk of every process costs more on a desktop with more of
+ * them), as a percentage of one core. */
 const cpuPercent = (run: Run): number => {
   const first = run.samples[0];
   const last = run.samples.at(-1);
   if (first === undefined || last === undefined) {
     throw new Error(`${run.desktop}/${run.workload} has no samples`);
   }
+  const totalSeconds = (last.totalTicks - first.totalTicks) / USER_HZ;
+  // Unrecorded (older runs): the harness stays in, and the run counts as
+  // incomplete.
+  const harness =
+    first.harnessUsec === undefined || last.harnessUsec === undefined
+      ? 0
+      : (last.harnessUsec - first.harnessUsec) / 1e6 / totalSeconds;
   const busy =
-    (last.busyTicks - first.busyTicks) / (last.totalTicks - first.totalTicks);
+    (last.busyTicks - first.busyTicks) / (last.totalTicks - first.totalTicks) -
+    harness;
   // To a tenth: at rest the whole VM keeps a few percent of a core busy.
   return Math.round(busy * run.cores * 1000) / 10;
 };
@@ -1037,6 +1053,7 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
             run.viewports === undefined ||
             run.focus === undefined ||
             run.harness === undefined ||
+            run.samples.some((sample) => sample.harnessUsec === undefined) ||
             run.outputs === undefined ||
             run.gpuFeatures === undefined ||
             run.raw?.framesInASecond === undefined ||
@@ -1576,7 +1593,7 @@ const harnessCost = (rows: readonly Row[]): string[] => {
         [
           "### The test harness's own cost",
           "",
-          "In every whole-VM figure: the sampler, the page-work readers and the root parents of the apps' commands, over the window (medians). A whole-VM difference is only called past the two desktops' difference here.",
+          "The sampler, the page-work readers and the root parents of the apps' commands, over the window (medians). Taken out of the guest's CPU table run by run; in every other whole-VM figure, where a difference is only called past the two desktops' difference here.",
           "",
           "| Desktop | Workload | CPU (% of one core) | Memory (PSS) |",
           "| --- | --- | --- | --- |",
@@ -2889,11 +2906,10 @@ export const markdown = (
         ]
       : []),
     tabled(
-      "CPU (% of one core)",
+      "CPU, less the harness's own (% of one core)",
       (row) => row.cpuPercent,
       "%",
-      `${INDEXERS} The guest's CPU only: on a GPU run, virgl's translation of each desktop's GL on the host is in QEMU's CPU on the host, below. ${DOMICILE_LEANS}`,
-      (row) => row.harness?.cpuPercent,
+      `${INDEXERS} The guest's CPU only: on a GPU run, virgl's translation of each desktop's GL on the host is in QEMU's CPU on the host, below. The harness's own cgroup's CPU (its sampler, page-work readers and the apps' root parents) is taken out run by run. ${DOMICILE_LEANS}`,
     ),
     tabled(
       "Load average (1 min)",
@@ -2942,7 +2958,7 @@ export const markdown = (
     ...measureTables(rows, expected, tally),
   ];
   return [
-    "Each cell is the median run, then the lowest and highest run. ≠: the cell differs from Domicile's in the same workload by more than chance and noise: 5 runs or more each, ranges apart by more than a rounding step (the figures are rounded run by run), medians further apart than the wider range plus that step (in tables of the whole VM but memory growth, plus the two desktops' difference in the harness's own cost too) and by more than 1% of the larger. ≈: no difference called, whichever median is lower.",
+    "Each cell is the median run, then the lowest and highest run. ≠: the cell differs from Domicile's in the same workload by more than chance and noise: 5 runs or more each, ranges apart by more than a rounding step (the figures are rounded run by run), medians further apart than the wider range plus that step (in tables of the whole VM's memory but its growth, and of QEMU's host CPU, plus the two desktops' difference in the harness's own cost too; the guest's CPU table has the harness's CPU taken out instead) and by more than 1% of the larger. ≈: no difference called, whichever median is lower.",
     ...chance(rows, expected, desktops, stopped, jobResult),
     `${String(tally.differed)} of ${String(tally.made)} cells compared with Domicile's differ (≠). ${Math.min(...rows.map((row) => row.runs)) < ENOUGH_RUNS ? `With fewer than ${String(ENOUGH_RUNS)} runs, none can be called.` : `Alike desktops' ranges would miss each other in about ${(tally.made * chanceOfGap(Math.min(...rows.map((row) => row.runs)))).toFixed(1)} cells by chance alone at these run counts, before the noise rule: a single ≠ is weak evidence, a pattern across workloads strong.`}${tally.byDesignMade > 0 ? ` Not counted there: ${String(tally.byDesignDiffered)} of ${String(tally.byDesignMade)} launch, key lag, network and install size cells differ, measures that lean toward Domicile by design (its engine is already running; it reads the keyboard itself; other desktops' browsers fetch what its engine has built in; its apps share its engine), as their notes say.` : ""}${apartCounts(tally)}`,
     ...harnessCost(rows),
