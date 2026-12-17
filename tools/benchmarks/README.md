@@ -56,8 +56,19 @@ on some runs and not others, by the hour each falls in.
 ## Workloads
 
 - **rest**: the desktop alone.
+- **web**: a browser on the same three pages as chat-and-web, with no app
+  beside it: what a browser alone costs, without the Electron apps.
 - **chat-and-web**: Slack signed in, and a browser on three pages.
 - **chat-web-and-editor**: the same, plus VSCodium on a project.
+
+Slack's server can open a dialog of its own in the client (on the 12-17
+night, a "Your trial has ended" upsell whose gradient redrew about 60
+times a second, from the night's third run on, on every desktop). After
+signing in, and again before the window, the run closes any dialog Slack
+shows with its own close button, the same way on every desktop; one that
+won't close, or that opens during the window, fails the run. The summary
+also refuses a night where one app's page did more than 5 s more work in
+one run's window than in another's: work the page did, not the desktop.
 - **overview** (only on `domicile-overview`, a GPU driver for crux:
   `desktops: ["domicile-overview"]`): six local pages on workspaces 1–3, then a
   `domicile trace` while the overview opens and closes four times, its first
@@ -929,11 +940,11 @@ still differs, and which way it leans:
   (counting from 0), so Plasma's turn comes about one place later in the
   night than sway's on average, and Domicile's 0.8 of a place earlier
   than Plasma's: in minutes, (4T + C) / 5 and (3T + C) / 5 for a desktop's
-  turn T and the console's C (about 29 and 22 minutes for turns of 33
-  minutes and a console turn of 11). A turn is one
+  turn T and the console's C (about 39 and 29 minutes for turns of 45
+  minutes and a console turn of 9). A turn is one
   desktop's workloads, run in the same order for every desktop (rest,
-  then chat-and-web, then chat-web-and-editor; the console has only
-  rest).
+  then web, then chat-and-web, then chat-web-and-editor; the console has
+  only rest).
   Anything that drifts one way through a night (each run's new Slack
   session loading more history, `/build`'s room as results pile up)
   leans that way too; nothing measures how much.
@@ -1075,7 +1086,7 @@ deploy to crux between two runs refuses the night. Nothing else that
 sets a speed is recorded: whether huge pages back each VM's memory, for
 one, depends on how broken up crux's free memory is as it boots, which the
 last VM's freed memory shapes, so it can differ between runs and follow
-the VM before: for a turn's second and third workloads, the same
+the VM before: for a turn's second to fourth workloads, the same
 desktop's own, which the run order doesn't spread. Its effect isn't
 measured.
 

@@ -788,9 +788,25 @@ describe("Electron host warnings", () => {
     expect(
       unpublishable(rows, 5, ["domicile"], [], "success").toSorted(),
     ).toEqual([
-      "No run finished for domicile chat-and-web, domicile chat-web-and-editor: a comparison without them is not the one asked for.",
+      "No run finished for domicile web, domicile chat-and-web, domicile chat-web-and-editor: a comparison without them is not the one asked for.",
       "Not asked for: console, sway, hyprland, gnome, plasma. A comparison without them is not the whole one.",
     ]);
+  });
+
+  test("calls a page whose own work differs between runs unpublishable", () => {
+    const withSlack = (index: number, task: number) => ({
+      ...run("sway", "chat-and-web", 4096),
+      pageWork: { slack: { TaskDuration: task } },
+      run: index + 1,
+    });
+    const even = [0.1, 0.2, 0.1].map((task, index) => withSlack(index, task));
+    const uneven = [0.1, 0.1, 88].map((task, index) => withSlack(index, task));
+    expect(unpublishable(summarize(even)).join("\n")).not.toContain(
+      "own work differed",
+    );
+    expect(unpublishable(summarize(uneven)).join("\n")).toContain(
+      "sway chat-and-web slack: 0.1–88.0 s",
+    );
   });
 
   test("calls a run with no steal recorded unpublishable", () => {
@@ -1210,7 +1226,7 @@ describe("Electron host warnings", () => {
         why.startsWith("No run finished"),
       ),
     ).toEqual([
-      "No run finished for console rest, gnome rest, gnome chat-and-web, gnome chat-web-and-editor: a comparison without them is not the one asked for.",
+      "No run finished for console rest, gnome rest, gnome web, gnome chat-and-web, gnome chat-web-and-editor: a comparison without them is not the one asked for.",
     ]);
   });
 

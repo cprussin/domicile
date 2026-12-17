@@ -27,6 +27,9 @@ SCREENSHOT_SETTLE_SECONDS = 30
 # src/summary.ts's workloadApps names the same apps: keep the two alike.
 WORKLOADS = {
     "rest": [],
+    # The same pages as chat-and-web, with no app beside them: what a
+    # browser alone costs on each desktop.
+    "web": ["browser"],
     "chat-and-web": ["slack", "browser"],
     "chat-web-and-editor": ["slack", "browser", "editor"],
     # Domicile only: a trace of the overview opening and closing over six
@@ -665,6 +668,56 @@ def sign_in_slack():
         for pid, (cgroup, args, _) in alice_processes().items()
         if cgroup not in before
     ]
+    record["dialogsClosed"] = close_slack_dialogs(client)
+
+
+# Slack's dialogs on its client page, by their label or first words: a
+# dialog the workspace's server sends (the 12-17 night's "Your trial has
+# ended" upsell, whose gradient redrew ~60 times a second) is work the
+# page does in some runs and not others, by when the server sent it.
+SLACK_DIALOGS = (
+    "[...document.querySelectorAll('[role=\"dialog\"]')]"
+    ".filter(d => d.getClientRects().length > 0)"
+    ".map(d => (d.getAttribute('aria-label') || d.innerText || '').trim().slice(0, 80))"
+)
+# Closes each with its own close button, as a person would.
+CLOSE_SLACK_DIALOGS = (
+    "[...document.querySelectorAll('[role=\"dialog\"]')]"
+    ".filter(d => d.getClientRects().length > 0)"
+    ".map(d => d.querySelector('button[aria-label=\"Close\"], [data-qa=\"sk_close_modal_button\"]'))"
+    ".filter(b => b !== null).map(b => (b.click(), true)).length"
+)
+
+
+def the_slack_client():
+    """Slack's client page on screen: the run fails without one."""
+    clients = slack_clients()
+    if not clients:
+        raise RuntimeError("Slack's client page is gone")
+    return clients[0]
+
+
+def slack_dialogs(client):
+    """The dialogs open on Slack's client page, masked."""
+    open_now = read_now(client, SLACK_DIALOGS)
+    if open_now is None:
+        raise RuntimeError("Slack's client navigated as its dialogs were read")
+    return [masked(label) for label in open_now]
+
+
+def close_slack_dialogs(client):
+    """Closes whatever dialog Slack's client opened on its own after
+    signing in, the same way on every desktop, and fails the run if one
+    stays: the window would measure the dialog, not the desktop. Returns
+    what it closed."""
+    shown = slack_dialogs(client)
+    if shown:
+        read_now(client, CLOSE_SLACK_DIALOGS)
+        machine.sleep(dt.timedelta(seconds=2))
+        left = slack_dialogs(client)
+        if left:
+            raise RuntimeError(f"Slack's dialogs stayed open: {left}")
+    return shown
 
 
 def alice_processes():
@@ -2288,6 +2341,9 @@ try:
         if DESKTOP["split"] is not None:
             # Proof of the layout: each group and the windows in it.
             print(masked(machine.succeed(session_command(["domicile", "send-shell", "get-tree"]))))
+        if "slack" in WORKLOADS[WORKLOAD]:
+            # Any Slack opened on its own since it signed in, in the settle.
+            RAW["slackDialogsBeforeWindow"] = close_slack_dialogs(the_slack_client())
         # Before the window: a run whose apps lost a flag stops here.
         command_lines_now = command_lines()
         screenshot(f"{DESKTOP['name']}-{WORKLOAD}-{RUN}")
@@ -2295,6 +2351,11 @@ try:
         # it's Spectacle, a whole app.
         machine.sleep(dt.timedelta(seconds=SCREENSHOT_SETTLE_SECONDS))
         samples, threads = measure()
+        if "slack" in WORKLOADS[WORKLOAD]:
+            # One that opened during the window was measured with it.
+            opened = slack_dialogs(the_slack_client())
+            if opened:
+                raise RuntimeError(f"Slack opened a dialog during the window: {opened}")
         # The biggest programs as the window ended, before the end
         # screenshot's own work.
         top = json.loads(machine.succeed("bench-top"))

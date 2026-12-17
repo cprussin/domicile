@@ -506,6 +506,9 @@ export type Row = {
   gpuContexts: string[];
   /** Each app's page's work over the window, each metric's median. */
   pageWork: Record<string, Record<string, number>>;
+  /** Each app's page's task seconds over the window: its least and most
+   * over the runs. */
+  pageTaskSpread: Record<string, { min: number; max: number }>;
   /** What each app's page showed, and each browser page's state, in its
    * first run, as JSON: compared with Domicile's. */
   shown: Record<string, string>;
@@ -1069,6 +1072,16 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
           ),
         ].toSorted(),
         outputs: first.outputs ?? [],
+        pageTaskSpread: Object.fromEntries(
+          [
+            ...new Set(group.flatMap((run) => Object.keys(run.pageWork ?? {}))),
+          ].map((app) => {
+            const tasks = group.flatMap(
+              (run) => run.pageWork?.[app]?.TaskDuration ?? [],
+            );
+            return [app, { max: Math.max(...tasks), min: Math.min(...tasks) }];
+          }),
+        ),
         pageWork: Object.fromEntries(
           [
             ...new Set(group.flatMap((run) => Object.keys(run.pageWork ?? {}))),
@@ -1740,7 +1753,7 @@ export const workloadsOf = (desktop: string): readonly string[] => {
     case "domicile-overview":
       return ["overview"];
     default:
-      return ["rest", "chat-and-web", "chat-web-and-editor"];
+      return ["rest", "web", "chat-and-web", "chat-web-and-editor"];
   }
 };
 
@@ -1777,7 +1790,15 @@ const workloadApps = (workload: string): readonly string[] =>
   ({
     "chat-and-web": ["slack", "browser"],
     "chat-web-and-editor": ["slack", "browser", "editor"],
+    web: ["browser"],
   })[workload] ?? [];
+
+/**
+ * How far apart (seconds of task time over the window) one app's page may
+ * be across a group's runs: an idle page does about 0.1 s, the 12-17
+ * night's Slack with its server's upsell dialog open about 88 s.
+ */
+const PAGE_TASK_SPREAD_SECONDS = 5;
 
 /** The key presses the run makes: vm/benchmark.py's KEYS. */
 const KEYS = 20;
@@ -2280,6 +2301,14 @@ const unpublishable = (
       (row.measures.keysAnswered?.min ??
         (row.workload === "chat-and-web" ? 0 : KEYS)) < KEYS,
   );
+  const unevenPages = rows.flatMap((row) =>
+    Object.entries(row.pageTaskSpread)
+      .filter(([, { min, max }]) => max - min > PAGE_TASK_SPREAD_SECONDS)
+      .map(
+        ([app, { min, max }]) =>
+          `${row.desktop} ${row.workload} ${app}: ${min.toFixed(1)}–${max.toFixed(1)} s`,
+      ),
+  );
   const extensionFailures = rows.flatMap((row) =>
     row.extensionFailures.map(
       (failure) => `${row.desktop} ${row.workload} ${failure}`,
@@ -2564,6 +2593,11 @@ const unpublishable = (
             `Not asked for: ${ALL_DESKTOPS.filter((desktop) => !desktops.includes(desktop)).join(", ")}. A comparison without them is not the whole one.`,
           ]
         : []),
+    ...(unevenPages.length > 0
+      ? [
+          `A page's own work differed between runs by more than ${String(PAGE_TASK_SPREAD_SECONDS)} s of its window (${unevenPages.join(", ")}): the page did other work in some runs (a dialog or banner its server sent, say), so those runs measure the page, not the desktop.`,
+        ]
+      : []),
     ...(missedKeys.length > 0
       ? [
           `A page missed key presses (${missedKeys.map((row) => `${row.desktop} ${row.workload}`).join(", ")}): its lag stands on the presses it saw, which leaves its worst out.`,
