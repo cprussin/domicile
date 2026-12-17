@@ -875,9 +875,15 @@ class Sandbox {
     const compartment: Compartment = new Compartment({
       __options__: true,
       importHook: async (specifier: Specifier) => {
-        if (this.#moduleOf(specifier) === undefined && isAbsolute(specifier)) {
-          // Bun's own `import`, for a module the graph doesn't hold, such as
-          // one with top-level await: it runs outside every compartment.
+        if (
+          this.#moduleOf(specifier) === undefined &&
+          (isAbsolute(specifier) ||
+            // Node imports a module a `data:` URL holds, but can't require it.
+            (!ON_BUN && specifier.startsWith("data:")))
+        ) {
+          // The runtime's own `import`, for a module the graph doesn't hold,
+          // such as one with top-level await: it runs outside every
+          // compartment.
           check({ kind: "loadsCode", name: specifier });
           this.#outsideFiles.add(specifier);
           return {
@@ -1450,9 +1456,17 @@ type VirtualModuleSource = {
   readonly reexports: readonly string[];
 };
 
-/** A source whose exports are `namespace`'s members, and its default `namespace` itself unless it has its own. */
+/**
+ * A source whose exports are `namespace`'s members, and its default
+ * `namespace` itself unless it has its own. Node exports only a host
+ * module's enumerable members, so reads no getter it hides, such as
+ * `crypto.fips`, which warns.
+ */
 const namespaceSource = (namespace: unknown): VirtualModuleSource => {
-  const names = exportableNames(namespace);
+  const names = exportableNames(namespace).filter(
+    (name) =>
+      ON_BUN || Object.prototype.propertyIsEnumerable.call(namespace, name),
+  );
   return {
     execute: (exports) => {
       assignNamespace(exports, names, namespace);

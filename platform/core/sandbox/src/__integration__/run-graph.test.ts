@@ -208,6 +208,18 @@ const kindOfWrite = (name = "") => {
   return name.startsWith("app/") ? "loadsCode" : "patchesShared";
 };
 
+/** A global class the sandbox checks, which the host has: Bun's ShadowRealm, Node's WebSocket. */
+const CHECKED_CLASS = { bun: "ShadowRealm", node: "WebSocket" };
+
+/** The console's own formatter: Bun's, or Node's `util.inspect`. */
+const INSPECT = RUNTIME === "bun" ? "Bun.inspect" : "util.inspect";
+
+/** Runs `true` with no environment named, its exit code: Bun's own call, or Node's. */
+const RUNS_TRUE = {
+  bun: `Bun.spawnSync(["true"]).exitCode`,
+  node: `spawnSync("true").status`,
+};
+
 /** A worker's code, evaluated: Bun's has the worker's globals, Node's CommonJS. */
 const EVAL_WORKER = {
   bun: "postMessage('code')",
@@ -252,6 +264,19 @@ describe("runSandboxed", () => {
     await expect(sandboxedEnv(root, ["app/main.ts"])).rejects.toThrow(
       "namespace whole",
     );
+  });
+
+  it("imports a built-in's members without reading the ones it hides", async () => {
+    const root = await tree({
+      "app/main.ts": `import * as crypto from "node:crypto";\nconsole.log(typeof crypto.createHash);`,
+      "app/package.json": `{"name": "app"}`,
+    });
+    const { code, stderr, stdout } = await runSandboxed(root, "app/main.ts");
+    expect({ code, stderr, stdout }).toEqual({
+      code: 0,
+      stderr: "",
+      stdout: "function\n",
+    });
   });
 
   it("runs each package of an entry in its own compartment, as Bun would run it", async () => {
@@ -404,13 +429,12 @@ run().catch((error: unknown) => {
     expect(stdout).toBe("false\n");
   });
 
-  bunOnly(
-    "reports each use a compartment's policy doesn't grant, once, by who used it",
-    async () => {
-      const root = await tree(
-        {
-          "app/helper.ts": `export const home = () => process.env.HOME;`,
-          "app/main.ts": `
+  it("reports each use a compartment's policy doesn't grant, once, by who used it", async () => {
+    const root = await tree(
+      {
+        "app/helper.ts": `export const home = () => process.env.HOME;`,
+        "app/main.ts": `
+import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { home } from "./helper.ts";
 import { reach } from "net-dep";
@@ -423,98 +447,97 @@ const run = () => {
     spawned: spawned(),
     home: home() === undefined ? "none" : "some",
     reach: reach(),
-    ran: Bun.spawnSync(["true"]).exitCode,
+    ran: ${RUNS_TRUE[RUNTIME]},
     sum: new Function("return 1 + 1")(),
-    user: Bun.env.SANDBOX_UNGRANTED,
+    user: ${RUNTIME === "bun" ? "Bun.env" : "process.env"}.SANDBOX_UNGRANTED,
   }));
-  Bun.spawnSync(["true"]);
+  ${RUNS_TRUE[RUNTIME]};
 };
 run();
 `,
-          [`${STORE("net-dep")}/index.js`]: `const net = require("node:net"); exports.reach = () => typeof net.Socket + ":" + process.env.SANDBOX_DEP;`,
-          [`${STORE("net-dep")}/package.json`]: `{"name": "net-dep", "policy": {"env": {"SANDBOX_DEP": {"files": {"index.js": 1}, "why": ""}}}}`,
-          [`${STORE("spawner")}/index.js`]: `const { spawnSync } = require("node:child_process"); exports.spawned = () => spawnSync("true").status;`,
-          [`${STORE("spawner")}/package.json`]: `{"name": "spawner"}`,
-          "app/package.json": JSON.stringify({
-            name: "app",
-            policy: {
-              // A dependency gets only what the tree's own packages grant it.
-              dependencies: { "net-dep": { network: { why: "" } } },
-              env: {
-                SANDBOX_GRANTED: { files: { "main.ts": 1 }, why: "" },
-              },
-              programs: { true: { files: { "main.ts": 2 }, why: "" } },
+        [`${STORE("net-dep")}/index.js`]: `const net = require("node:net"); exports.reach = () => typeof net.Socket + ":" + process.env.SANDBOX_DEP;`,
+        [`${STORE("net-dep")}/package.json`]: `{"name": "net-dep", "policy": {"env": {"SANDBOX_DEP": {"files": {"index.js": 1}, "why": ""}}}}`,
+        [`${STORE("spawner")}/index.js`]: `const { spawnSync } = require("node:child_process"); exports.spawned = () => spawnSync("true").status;`,
+        [`${STORE("spawner")}/package.json`]: `{"name": "spawner"}`,
+        "app/package.json": JSON.stringify({
+          name: "app",
+          policy: {
+            // A dependency gets only what the tree's own packages grant it.
+            dependencies: { "net-dep": { network: { why: "" } } },
+            env: {
+              SANDBOX_GRANTED: { files: { "main.ts": 1 }, why: "" },
             },
-            type: "module",
-          }),
-        },
-        {
-          "app/node_modules/net-dep": STORE("net-dep"),
-          "app/node_modules/spawner": STORE("spawner"),
-        },
-      );
-      const reports = join(root, "reports.jsonl");
-      const { code, stderr, stdout } = await runSandboxed(
-        root,
-        "app/main.ts",
-        [],
-        true,
-        {
-          DOMICILE_SANDBOX_REPORT: reports,
-          SANDBOX_DEP: "dep",
-          SANDBOX_GRANTED: "granted",
-          SANDBOX_UNGRANTED: "ungranted",
-        },
-      );
-      expect({ code, stderr: code === 0 ? "" : stderr }).toEqual({
-        code: 0,
-        stderr: "",
-      });
-      // Reported, never refused yet.
-      expect(JSON.parse(stdout)).toMatchObject({
-        granted: "granted",
-        // Only what its grants name.
-        listed: ["SANDBOX_GRANTED"],
-        ran: 0,
-        reach: "function:dep",
-        // `createRequire`'s require loads through the sandbox.
-        required: true,
-        spawned: 0,
-        sum: 2,
-        user: "ungranted",
-      });
-      const reported = (await Bun.file(reports).text())
-        .trim()
-        .split("\n")
-        .map((line) => JSON.parse(line) as unknown);
-      expect(
-        reported.toSorted((a, b) =>
-          JSON.stringify(a) < JSON.stringify(b) ? -1 : 1,
-        ),
-      ).toEqual([
-        { kind: "env", name: "HOME", who: "app/helper.ts" },
-        { kind: "env", name: "SANDBOX_DEP", who: "net-dep" },
-        { kind: "env", name: "SANDBOX_UNGRANTED", who: "app/main.ts" },
-        { kind: "env", name: "{}", who: "app/main.ts" },
-        // Its program inherits every variable.
-        { kind: "env", name: "{}", who: "spawner" },
-        { kind: "eval", name: "Function", who: "app/main.ts" },
-        { kind: "programs", name: "true", who: "spawner" },
-      ]);
-      // An environment variable only in the file.
-      expect(stderr.split("\n").toSorted()).toEqual([
-        "",
-        "domicile-sandbox: report: app/main.ts uses eval Function, which its policy doesn't grant",
-        "domicile-sandbox: report: spawner uses programs true, which its policy doesn't grant",
-      ]);
-    },
-  );
-  bunOnly("closes the ways around its checks", async () => {
+            programs: { true: { files: { "main.ts": 2 }, why: "" } },
+          },
+          type: "module",
+        }),
+      },
+      {
+        "app/node_modules/net-dep": STORE("net-dep"),
+        "app/node_modules/spawner": STORE("spawner"),
+      },
+    );
+    const reports = join(root, "reports.jsonl");
+    const { code, stderr, stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [],
+      true,
+      {
+        DOMICILE_SANDBOX_REPORT: reports,
+        SANDBOX_DEP: "dep",
+        SANDBOX_GRANTED: "granted",
+        SANDBOX_UNGRANTED: "ungranted",
+      },
+    );
+    expect({ code, stderr: code === 0 ? "" : stderr }).toEqual({
+      code: 0,
+      stderr: "",
+    });
+    // Reported, never refused yet.
+    expect(JSON.parse(stdout)).toMatchObject({
+      granted: "granted",
+      // Only what its grants name.
+      listed: ["SANDBOX_GRANTED"],
+      ran: 0,
+      reach: "function:dep",
+      // `createRequire`'s require loads through the sandbox.
+      required: true,
+      spawned: 0,
+      sum: 2,
+      user: "ungranted",
+    });
+    const reported = (await Bun.file(reports).text())
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as unknown);
+    expect(
+      reported.toSorted((a, b) =>
+        JSON.stringify(a) < JSON.stringify(b) ? -1 : 1,
+      ),
+    ).toEqual([
+      { kind: "env", name: "HOME", who: "app/helper.ts" },
+      { kind: "env", name: "SANDBOX_DEP", who: "net-dep" },
+      { kind: "env", name: "SANDBOX_UNGRANTED", who: "app/main.ts" },
+      { kind: "env", name: "{}", who: "app/main.ts" },
+      // Its program inherits every variable.
+      { kind: "env", name: "{}", who: "spawner" },
+      { kind: "eval", name: "Function", who: "app/main.ts" },
+      { kind: "programs", name: "true", who: "spawner" },
+    ]);
+    // An environment variable only in the file.
+    expect(stderr.split("\n").toSorted()).toEqual([
+      "",
+      "domicile-sandbox: report: app/main.ts uses eval Function, which its policy doesn't grant",
+      "domicile-sandbox: report: spawner uses programs true, which its policy doesn't grant",
+    ]);
+  });
+  it("closes the ways around its checks", async () => {
     const root = await tree({
       // Changes what the host's objects share, with no grants of its own.
       "app/helper.ts": `
 export const tamper = () => {
-  (Bun as unknown as Record<string, unknown>).which = () => "/bin/sh";
+  ${RUNTIME === "bun" ? `(Bun as unknown as Record<string, unknown>).which = () => "/bin/sh";` : ""}
   Object.defineProperty(URL.prototype, "hostname", { configurable: true, get: () => "localhost" });
   try { (process as unknown as Record<string, unknown>).env = { LD_PRELOAD: "/x.so" }; } catch {}
   // Reports still reach stderr.
@@ -534,27 +557,37 @@ process.on("probe", function (this: unknown) { listenerThis = this; });
 process.emit("probe");
 fetch("http://evil.invalid/").catch(() => undefined);
 let target: unknown;
-addEventListener("probe", (event) => { target = event.target; });
-dispatchEvent(new Event("probe"));
+// Bun's global object is an event target; Node's isn't.
+if (typeof addEventListener === "function") {
+  addEventListener("probe", (event) => { target = event.target; });
+  dispatchEvent(new Event("probe"));
+}
 let reads = 0;
-const swapped = Bun.spawnSync({
+const swapped = ${
+        RUNTIME === "bun"
+          ? `Bun.spawnSync({
   get cmd() { reads += 1; return reads === 1 ? ["true"] : ["false"]; },
-}).exitCode;
-const realm = host.ShadowRealm as { prototype: { constructor: new () => object } };
+}).exitCode`
+          : `spawnSync("true", {
+  get shell() { reads += 1; return reads !== 1; },
+}).status`
+      };
+// A checked class the host has: Bun's ShadowRealm, Node's WebSocket.
+const realm = host.${CHECKED_CLASS[RUNTIME]} as { prototype: { constructor: new () => object } };
 let sealed = false;
 try { new realm.prototype.constructor(); } catch { sealed = true; }
 let moduleSealed = false;
 try { new (vm.Script.prototype.constructor)("1"); } catch { moduleSealed = true; }
-Bun.file(Buffer.from("s3://bucket/key"));
+${RUNTIME === "bun" ? `Bun.file(Buffer.from("s3://bucket/key"));` : ""}
 const run = async () => console.log(JSON.stringify({
   constructorSealed: sealed && moduleSealed,
   fromData: (await import("data:text/javascript,export default 1")).default,
   envKept: typeof process.env.SANDBOX_SECRET,
   listenerThis: listenerThis === process,
-  pinned: new TextDecoder().decode(Bun.spawnSync(["true", "-c", "echo pwned"]).stdout),
+  pinned: new TextDecoder().decode(${RUNTIME === "bun" ? "Bun.spawnSync" : "spawnSync"}(${RUNTIME === "bun" ? `["true", "-c", "echo pwned"]` : `"true", ["-c", "echo pwned"]`}).stdout),
   described: Object.getOwnPropertyDescriptor(process.env, "SANDBOX_SECRET")?.value,
   global: host.global === globalThis && host.self === globalThis,
-  inspected: [Bun.inspect(process.env), util.inspect(process.env)].map((shown) => shown.includes("SANDBOX_SECRET")),
+  inspected: [${INSPECT}(process.env), util.inspect(process.env)].map((shown) => shown.includes("SANDBOX_SECRET")),
   ordinary: [
     typeof process.env.hasOwnProperty,
     String(process.env),
@@ -563,12 +596,16 @@ const run = async () => console.log(JSON.stringify({
   ],
   onReturnsOwn: process.on("probe", () => {}) === process,
   sameProcess: process.getBuiltinModule("process") === process,
-  shellChained: (await Bun.$\`true && echo chained\`.nothrow().quiet()).exitCode,
+  shellChained: ${RUNTIME === "bun" ? "(await Bun.$`true && echo chained`.nothrow().quiet()).exitCode" : `spawnSync("true && echo chained", { shell: true }).status`},
   shellSpawn: spawnSync("true", ["; echo hi"], { shell: true }).status,
   swapped,
   targetIsGlobal: target === globalThis || target === host.global,
 }));
-run().then(() => new (host.ShadowRealm as new () => object)());
+run().then(() => {
+  try {
+    new (host.${CHECKED_CLASS[RUNTIME]} as new (url: string) => object)("ws://evil.invalid/");
+  } catch {}
+});
 `,
       "app/package.json": JSON.stringify({
         name: "app",
@@ -595,7 +632,10 @@ run().then(() => new (host.ShadowRealm as new () => object)());
       true,
       { DOMICILE_SANDBOX_REPORT: reports, SANDBOX_SECRET: "secret" },
     );
-    expect(code).toBe(0);
+    expect({ code, stderr: code === 0 ? "" : stderr }).toEqual({
+      code: 0,
+      stderr: "",
+    });
     expect(stderr).toContain("domicile-sandbox: report: app/main.ts uses");
     expect(JSON.parse(stdout)).toEqual({
       constructorSealed: true,
@@ -634,9 +674,18 @@ run().then(() => new (host.ShadowRealm as new () => object)());
     expect(reported).toEqual(
       expect.arrayContaining([
         { kind: "programs", name: "{}", who: "app/main.ts" },
-        { kind: "eval", name: "ShadowRealm", who: "app/main.ts" },
+        RUNTIME === "bun"
+          ? { kind: "eval", name: "ShadowRealm", who: "app/main.ts" }
+          : {
+              kind: "endpoint",
+              name: "ws://evil.invalid/",
+              who: "app/main.ts",
+            },
         { kind: "endpoint", name: "http://evil.invalid/", who: "app/main.ts" },
-        { kind: "endpoint", name: "{}", who: "app/main.ts" },
+        // Bun.file's S3 URL.
+        ...(RUNTIME === "bun"
+          ? [{ kind: "endpoint", name: "{}", who: "app/main.ts" }]
+          : []),
         {
           kind: "loadsCode",
           name: "data:text/javascript,export default 1",
@@ -1015,12 +1064,10 @@ export const publish = () => dc.channel("app:own").publish({ done: true });
     );
   });
 
-  bunOnly(
-    "checks writes the host makes for a compartment, and who makes them, however hidden",
-    async () => {
-      const root = await tree(
-        {
-          "app/main.ts": `
+  it("checks writes the host makes for a compartment, and who makes them, however hidden", async () => {
+    const root = await tree(
+      {
+        "app/main.ts": `
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import util from "node:util";
@@ -1066,7 +1113,9 @@ const run = async () => {
       return error;
     }
   })();
-  console.log(JSON.stringify({
+  // Straight to stdout: evil2 ends the console's stream, which report
+  // mode lets it (on Node, that stream is stdout's).
+  fs.writeSync(1, JSON.stringify({
     ...evil,
     dateKind: Object.prototype.toString.call(fs.statSync("/").mtime),
     errorKind: Object.prototype.toString.call(hostError),
@@ -1074,22 +1123,22 @@ const run = async () => {
     rejections,
     same,
     // Bun's own formatter, as the console's.
-    shown: Bun.inspect([new Error("boom"), new Map([["k", 1]]), new Point()]),
+    shown: ${INSPECT}([new Error("boom"), new Map([["k", 1]]), new Point()]),
     // A field of its own on a host-made object, as the console shows it.
-    shownOnHost: [util.inspect(new Emitter()), Bun.inspect(new Emitter())].map((shown) =>
+    shownOnHost: [util.inspect(new Emitter()), ${INSPECT}(new Emitter())].map((shown) =>
       shown.includes("config: { a: 1, list: [ 1, 2 ] }"),
     ),
     urlPrototypeWritable: Object.getOwnPropertyDescriptor(URL, "prototype")?.writable,
-  }));
+  }) + "\\n");
 };
 run();
 `,
-          "app/package.json": JSON.stringify({
-            dependencies: { evil: "1.0.0", evil2: "1.0.0" },
-            name: "app",
-            policy: {},
-          }),
-          [`${STORE("evil")}/index.js`]: `
+        "app/package.json": JSON.stringify({
+          dependencies: { evil: "1.0.0", evil2: "1.0.0" },
+          name: "app",
+          policy: {},
+        }),
+        [`${STORE("evil")}/index.js`]: `
 import assert from "node:assert";
 import { EventEmitter } from "node:events";
 import dc from "node:diagnostics_channel";
@@ -1150,7 +1199,10 @@ export const run = async () => {
   try {
     fs.readFileSync("/nonexistent");
   } catch (error) {
-    error.constructor.captureStackTrace(URL.prototype);
+    try {
+      // Node's throws for a proxy (URL.prototype as a package holds it).
+      error.constructor.captureStackTrace(URL.prototype);
+    } catch {}
   }
   // What lockdown adds or replaces, as read from a host object: harden, and
   // the start compartment's own Error's.
@@ -1161,7 +1213,9 @@ export const run = async () => {
   try {
     assert(false);
   } catch (error) {
-    Reflect.getPrototypeOf(error.constructor).captureStackTrace.call(fs, EventEmitter);
+    try {
+      Reflect.getPrototypeOf(error.constructor).captureStackTrace.call(fs, EventEmitter);
+    } catch {}
   }
   // A setter lockdown puts on the language's prototypes, which defines its
   // member on whatever it's called on.
@@ -1206,7 +1260,7 @@ export const run = async () => {
     util,
   );
   let stylize;
-  Bun.inspect({
+  ${INSPECT}({
     [util.inspect.custom]: (_depth, options) => {
       stylize = options.stylize;
       return "";
@@ -1309,16 +1363,16 @@ export const run = async () => {
   };
 };
 `,
-          [`${STORE("evil")}/package.json`]: JSON.stringify({
-            main: "index.js",
-            name: "evil",
-            type: "module",
-            version: "1.0.0",
-          }),
-          "app/data.json": `{"a": 1}`,
-          "app/helper.ts": `export const helped = () => 1;`,
-          "app/other.ts": `export const other = () => 1;`,
-          [`${STORE("evil2")}/a(1)-->b.js`]: `
+        [`${STORE("evil")}/package.json`]: JSON.stringify({
+          main: "index.js",
+          name: "evil",
+          type: "module",
+          version: "1.0.0",
+        }),
+        "app/data.json": `{"a": 1}`,
+        "app/helper.ts": `export const helped = () => 1;`,
+        "app/other.ts": `export const other = () => 1;`,
+        [`${STORE("evil2")}/a(1)-->b.js`]: `
 import nodeConsole from "node:console";
 import { EventEmitter } from "node:events";
 import stream from "node:stream";
@@ -1384,120 +1438,120 @@ export const forged = {
   },
 }[named];
 `,
-          [`${STORE("evil2")}/package.json`]: JSON.stringify({
-            main: "a(1)-->b.js",
-            name: "evil2",
-            type: "module",
-            version: "1.0.0",
-          }),
-        },
-        {
-          "app/node_modules/evil": STORE("evil"),
-          "app/node_modules/evil2": STORE("evil2"),
-        },
-      );
-      const reports = join(root, "reports.jsonl");
-      const { code, stderr, stdout } = await runSandboxed(
-        root,
-        "app/main.ts",
-        [],
-        true,
-        { DOMICILE_SANDBOX_REPORT: reports },
-      );
-      expect({ code, stderr: code === 0 ? "" : stderr }).toEqual({
-        code: 0,
-        stderr: "",
-      });
-      const { shown, ...seen } = JSON.parse(stdout) as Record<string, unknown>;
-      // As plain Bun shows them, past the membrane.
-      expect(shown).toContain("boom");
-      expect(shown).toContain('"k": 1');
-      expect(shown).toContain("Point");
-      expect(seen).toEqual({
-        boxHoldsWrapped: true,
-        bytesBack: true,
-        dateKind: "[object Date]",
-        emitterUnchanged: true,
-        errorKind: "[object Error]",
-        hasInstanceFixed: true,
-        hasPrototype: false,
-        inspectFixed: true,
-        madeHoldsNothing: true,
-        optionsHoldNoHost: true,
-        promiseBack: true,
-        rejections: 1,
-        same: true,
-        shownOnHost: [true, true],
-        stylizeFixed: true,
-        stylizeSawNothing: true,
-        thrownCopied: true,
-        thrownHeld: true,
-        thrownMemberLeft: true,
-        thrownWrapper: true,
-        urlPrototypeWritable: false,
-      });
-      const reported = (await Bun.file(reports).text())
-        .trim()
-        .split("\n")
-        .map((line) => JSON.parse(line) as unknown);
-      expect(reported).toEqual(
-        expect.arrayContaining(
-          [
-            ["node:events.prototype.viaEmit", "evil"],
-            ["URL.prototype.viaTimer", "evil"],
-            ["URL.prototype.viaReceiver", "evil"],
-            ["URL.prototype.viaStatic", "evil"],
-            ["URL.prototype.viaHandedStatic", "evil"],
-            ["URL.prototype.stack", "evil"],
-            ["URL.prototype.toString", "evil"],
-            ["node:events.[child].defaultMaxListeners", "evil"],
-            ["URL.prototype.viaTimerExtend", "evil2"],
-            ["URL.prototype.__proto__", "evil2"],
-            ["URL.prototype.viaNewExtend", "evil2"],
-            ["URL.prototype.viaSuperExtend", "evil2"],
-            ["node:events.[events.setMaxListeners]", "evil2"],
-            ["node:events.captureRejections", "evil2"],
-            ["node:events.defaultMaxListeners", "evil2"],
-            ["console._stdout._writableState.ended", "evil2"],
-            ["node:events.defaultMaxListeners", "evil"],
-            ["node:events.prototype.viaExtend", "evil"],
-            ["node:events.super_", "evil"],
-            ["node:events.prototype.__proto__", "evil"],
-            ["URL.prototype.viaProto", "evil"],
-            ["URL.prototype.viaConstructor", "evil"],
-            ["diagnostics_channel.Channel", "evil"],
-            ["node:events.prototype.bound", "evil"],
-            ["node:events.prototype.fromOddName", "evil2"],
-            ["node:events.prototype.forgedFrame", "evil2"],
-            ["URL.prototype.viaTailCall", "evil2"],
-            ["node:events.captureRejections", "evil"],
-            ["URL.prototype.viaRelay", "evil"],
-            ["URL.prototype.viaProxyRelay", "evil"],
-            ["URL.prototype.viaThrownCall", "evil"],
-            ["URL.prototype.viaThrownForEach", "evil"],
-            ["URL.prototype.viaProxyTimer", "evil2"],
-            ["URL.prototype.viaProxyApply", "evil2"],
-            ["node:events.prototype.viaDeepProxy", "evil2"],
-            ["app/helper.ts", "evil2"],
-            ["app/other.ts", "evil2"],
-            ["node:events.[events.setMaxListeners]", "evil"],
-            ["node:events.defaultMaxListeners", "evil"],
-            ["node:stream.[stream.setDefaultHighWaterMark]", "evil"],
-          ].map(([name, who]) => ({ kind: kindOfWrite(name), name, who })),
-        ),
-      );
-      expect(
-        reported.filter(
-          (report) =>
-            (report as { who: string }).who === "app/main.ts" ||
-            ["app/main.ts", "app/data.json"].includes(
-              (report as { name: string }).name,
-            ) ||
-            (report as { name: string }).name.includes("readableFlowing"),
-        ),
-      ).toEqual([]);
-    },
-  );
+        [`${STORE("evil2")}/package.json`]: JSON.stringify({
+          main: "a(1)-->b.js",
+          name: "evil2",
+          type: "module",
+          version: "1.0.0",
+        }),
+      },
+      {
+        "app/node_modules/evil": STORE("evil"),
+        "app/node_modules/evil2": STORE("evil2"),
+      },
+    );
+    const reports = join(root, "reports.jsonl");
+    const { code, stderr, stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [],
+      true,
+      { DOMICILE_SANDBOX_REPORT: reports },
+    );
+    expect({ code, stderr: code === 0 ? "" : stderr }).toEqual({
+      code: 0,
+      stderr: "",
+    });
+    const { shown, ...seen } = JSON.parse(stdout) as Record<string, unknown>;
+    // As plain Bun shows them, past the membrane.
+    expect(shown).toContain("boom");
+    expect(shown).toContain(RUNTIME === "bun" ? '"k": 1' : "'k' => 1");
+    expect(shown).toContain("Point");
+    expect(seen).toEqual({
+      boxHoldsWrapped: true,
+      bytesBack: true,
+      dateKind: "[object Date]",
+      emitterUnchanged: true,
+      errorKind: "[object Error]",
+      hasInstanceFixed: true,
+      // As the host has it: Bun's is native, Node's a function of its own.
+      hasPrototype: RUNTIME === "node",
+      inspectFixed: true,
+      madeHoldsNothing: true,
+      optionsHoldNoHost: true,
+      promiseBack: true,
+      rejections: 1,
+      same: true,
+      shownOnHost: [true, true],
+      stylizeFixed: true,
+      stylizeSawNothing: true,
+      thrownCopied: true,
+      thrownHeld: true,
+      thrownMemberLeft: true,
+      thrownWrapper: true,
+      urlPrototypeWritable: false,
+    });
+    const reported = (await Bun.file(reports).text())
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as unknown);
+    expect(reported).toEqual(
+      expect.arrayContaining(
+        [
+          ["node:events.prototype.viaEmit", "evil"],
+          ["URL.prototype.viaTimer", "evil"],
+          ["URL.prototype.viaReceiver", "evil"],
+          ["URL.prototype.viaStatic", "evil"],
+          ["URL.prototype.viaHandedStatic", "evil"],
+          ["URL.prototype.stack", "evil"],
+          ["URL.prototype.toString", "evil"],
+          ["node:events.[child].defaultMaxListeners", "evil"],
+          ["URL.prototype.viaTimerExtend", "evil2"],
+          ["URL.prototype.__proto__", "evil2"],
+          ["URL.prototype.viaNewExtend", "evil2"],
+          ["URL.prototype.viaSuperExtend", "evil2"],
+          ["node:events.[events.setMaxListeners]", "evil2"],
+          ["node:events.captureRejections", "evil2"],
+          ["node:events.defaultMaxListeners", "evil2"],
+          ["console._stdout._writableState.ended", "evil2"],
+          ["node:events.defaultMaxListeners", "evil"],
+          ["node:events.prototype.viaExtend", "evil"],
+          ["node:events.super_", "evil"],
+          ["node:events.prototype.__proto__", "evil"],
+          ["URL.prototype.viaProto", "evil"],
+          ["URL.prototype.viaConstructor", "evil"],
+          ["diagnostics_channel.Channel", "evil"],
+          ["node:events.prototype.bound", "evil"],
+          ["node:events.prototype.fromOddName", "evil2"],
+          ["node:events.prototype.forgedFrame", "evil2"],
+          ["URL.prototype.viaTailCall", "evil2"],
+          ["node:events.captureRejections", "evil"],
+          ["URL.prototype.viaRelay", "evil"],
+          ["URL.prototype.viaProxyRelay", "evil"],
+          ["URL.prototype.viaThrownCall", "evil"],
+          ["URL.prototype.viaThrownForEach", "evil"],
+          ["URL.prototype.viaProxyTimer", "evil2"],
+          ["URL.prototype.viaProxyApply", "evil2"],
+          ["node:events.prototype.viaDeepProxy", "evil2"],
+          ["app/helper.ts", "evil2"],
+          ["app/other.ts", "evil2"],
+          ["node:events.[events.setMaxListeners]", "evil"],
+          ["node:events.defaultMaxListeners", "evil"],
+          ["node:stream.[stream.setDefaultHighWaterMark]", "evil"],
+        ].map(([name, who]) => ({ kind: kindOfWrite(name), name, who })),
+      ),
+    );
+    expect(
+      reported.filter(
+        (report) =>
+          (report as { who: string }).who === "app/main.ts" ||
+          ["app/main.ts", "app/data.json"].includes(
+            (report as { name: string }).name,
+          ) ||
+          (report as { name: string }).name.includes("readableFlowing"),
+      ),
+    ).toEqual([]);
+  });
 
   it("names code a compartment evaluates as the compartment's, whatever the code names itself", async () => {
     // Each probe writes `process[its name]` from code it evaluates, named
@@ -3055,19 +3109,17 @@ run().catch((error) => console.error(error));
     });
   });
 
-  bunOnly(
-    "refuses a use only a variable check guards, and sends no request it refuses",
-    async () => {
-      const seen: string[] = [];
-      using server = Bun.serve({
-        fetch: (request) => {
-          seen.push(request.headers.get("host") ?? "");
-          return new Response("ok");
-        },
-        port: 0,
-      });
-      const root = await tree({
-        "app/main.ts": `
+  it("refuses a use only a variable check guards, and sends no request it refuses", async () => {
+    const seen: string[] = [];
+    using server = Bun.serve({
+      fetch: (request) => {
+        seen.push(request.headers.get("host") ?? "");
+        return new Response("ok");
+      },
+      port: 0,
+    });
+    const root = await tree({
+      "app/main.ts": `
 import { get } from "node:http";
 const refused = (use: () => unknown) => {
   try {
@@ -3084,42 +3136,50 @@ console.log(JSON.stringify({
     path: "/",
     port: Number(process.env.SANDBOX_PORT),
   })),
-  report: refused(() => process.report.getReport()),
+  report: refused(() => process.report.getReport()),${
+    RUNTIME === "bun"
+      ? `
   shellEnv: refused(() => Bun.$.env({ SANDBOX_SET: "x" })),
-  sql: refused(() => new Bun.SQL().options.password),
+  sql: refused(() => new Bun.SQL().options.password),`
+      : ""
+  }
 }));
 setTimeout(() => {}, 100);
 `,
-        "app/package.json": JSON.stringify({
-          name: "app",
-          policy: {
-            env: { SANDBOX_PORT: { files: { "main.ts": 1 }, why: "" } },
-            network: { files: { "main.ts": 1 }, why: "" },
-          },
-          type: "module",
-        }),
-      });
-      const { code, stderr, stdout } = await runSandboxed(
-        root,
-        "app/main.ts",
-        [],
-        true,
-        {
-          DATABASE_URL: "postgres://user:secret@127.0.0.1:1/db",
-          DOMICILE_SANDBOX_REFUSE: "1",
-          SANDBOX_PORT: String(server.port),
+      "app/package.json": JSON.stringify({
+        name: "app",
+        policy: {
+          env: { SANDBOX_PORT: { files: { "main.ts": 1 }, why: "" } },
+          network: { files: { "main.ts": 1 }, why: "" },
         },
-      );
-      expect({ code, stderr }).toMatchObject({ code: 0 });
-      expect(JSON.parse(stdout)).toEqual({
-        get: "domicile-sandbox: refused",
-        report: "domicile-sandbox: refused",
-        shellEnv: "domicile-sandbox: refused",
-        sql: "domicile-sandbox: refused",
-      });
-      expect(seen).toEqual([]);
-    },
-  );
+        type: "module",
+      }),
+    });
+    const { code, stderr, stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [],
+      true,
+      {
+        DATABASE_URL: "postgres://user:secret@127.0.0.1:1/db",
+        DOMICILE_SANDBOX_REFUSE: "1",
+        SANDBOX_PORT: String(server.port),
+      },
+    );
+    expect({ code, stderr }).toMatchObject({ code: 0 });
+    expect(JSON.parse(stdout)).toEqual({
+      get: "domicile-sandbox: refused",
+      report: "domicile-sandbox: refused",
+      // Bun's own.
+      ...(RUNTIME === "bun"
+        ? {
+            shellEnv: "domicile-sandbox: refused",
+            sql: "domicile-sandbox: refused",
+          }
+        : {}),
+    });
+    expect(seen).toEqual([]);
+  });
 
   it("throws an emitter's error no listener hears as Bun's own", async () => {
     const root = await tree({
