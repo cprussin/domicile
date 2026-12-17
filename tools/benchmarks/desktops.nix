@@ -386,7 +386,7 @@ let
 
   # Opens Domicile's browser pages, all from one command in the session, as
   # Chromium elsewhere gets all of its pages in one: the first, then, once
-  # its window has the keyboard, splits it out beside Slack (manganese
+  # its window has the keyboard, splits it out beside Slack if open (manganese
   # would tab it with Slack's window), then the rest, as tabs of its group.
   # Waits in the VM, polling tightly, so the browser's launch time holds
   # none of the test driver's round trips.

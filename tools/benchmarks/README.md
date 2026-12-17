@@ -57,18 +57,11 @@ on some runs and not others, by the hour each falls in.
 
 - **rest**: the desktop alone.
 - **web**: a browser on the same three pages as chat-and-web, with no app
-  beside it: what a browser alone costs, without the Electron apps.
+  beside it. The browser fills the screen here and is one column of two
+  in chat-and-web, which also runs the key test first: don't subtract
+  the two to get Slack's cost.
 - **chat-and-web**: Slack signed in, and a browser on three pages.
 - **chat-web-and-editor**: the same, plus VSCodium on a project.
-
-Slack's server can open a dialog of its own in the client (on the 12-17
-night, a "Your trial has ended" upsell whose gradient redrew about 60
-times a second, from the night's third run on, on every desktop). After
-signing in, and again before the window, the run closes any dialog Slack
-shows with its own close button, the same way on every desktop; one that
-won't close, or that opens during the window, fails the run. The summary
-also refuses a night where one app's page did more than 5 s more work in
-one run's window than in another's: work the page did, not the desktop.
 - **overview** (only on `domicile-overview`, a GPU driver for crux:
   `desktops: ["domicile-overview"]`): six local pages on workspaces 1–3, then a
   `domicile trace` while the overview opens and closes four times, its first
@@ -77,6 +70,19 @@ one run's window than in another's: work the page did, not the desktop.
   and `<run>.overview.json` with each action's time. Measures nothing: the
   workflow's summary job fails on runs of it alone, and beside other
   desktops it adds a reason not to publish.
+
+Slack's server can open a dialog of its own in the client (on the 12-17
+night, a "Your trial has ended" upsell whose gradient redrew about 60
+times a second, from the night's third run on, on every desktop). Within
+the sign-in's time budget, and again after the settle (before the key
+test), the run clicks each shown dialog's own close button from the
+page's script, the same way on every desktop, and records each by its
+label. One that won't close, or that opens later, fails the run (after
+the end screenshot). The summary refuses a night where:
+- Slack's closed dialogs differ between runs or desktops;
+- one app's page task time differs between a desktop's runs by more than
+  5 s of the window (at most 0.1 s on nights 70–76): the page or its host
+  did more in some runs.
 
 On Domicile, the pages are browser windows of its engine, and Slack and
 VSCodium run on the engine through `electron-host`. Elsewhere, Chromium,
@@ -155,7 +161,9 @@ editor side by side. The log prints the resulting `get-tree`.
   email address a page logs, and every address's query and fragment (any
   scheme, escaped in JSON too), as nothing needs
   them there; so is the display name in a Slack window's title
-  ("<channel> - <name> - Slack"; in `content` "<name> - Slack" too). Under virgl QEMU's
+  ("<channel> - <name> - Slack"; in `content` "<name> - Slack" too). Slack
+  dialogs are recorded by their `aria-label` or `data-qa` only, never their
+  text. Under virgl QEMU's
   `screendump` would read a surface the run's QEMU no longer fills (see
   "On a GPU"). GNOME runs an extension that turns on
   the Shell's unsafe mode, which lets the run take screenshots, start apps
@@ -363,7 +371,8 @@ still differs, and which way it leans:
   lands in the others' window and in Domicile's settle. Against Domicile: one command in the VM
   (`bench-domicile-open-pages`) opens each page with its own
   `domicile open`, waits (polling every 50 ms) for the first one's window
-  to have the keyboard and splits it beside Slack before opening the
+  to have the keyboard and splits it beside Slack (if open; alone, the
+  split does nothing) before opening the
   rest, and it opens Hacker News last; Chromium is given all three pages
   in one command. On Domicile the editor's launch clock starts before
   `domicile exec` hands it to the compositor. For Domicile: elsewhere
@@ -940,7 +949,7 @@ still differs, and which way it leans:
   (counting from 0), so Plasma's turn comes about one place later in the
   night than sway's on average, and Domicile's 0.8 of a place earlier
   than Plasma's: in minutes, (4T + C) / 5 and (3T + C) / 5 for a desktop's
-  turn T and the console's C (about 39 and 29 minutes for turns of 45
+  turn T and the console's C (about 38 and 29 minutes for turns of 45
   minutes and a console turn of 9). A turn is one
   desktop's workloads, run in the same order for every desktop (rest,
   then web, then chat-and-web, then chat-web-and-editor; the console has

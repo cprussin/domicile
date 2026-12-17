@@ -190,6 +190,12 @@ const runSchema = z.object({
         .optional(),
       /** The outputs' refresh rate when the frame rate was read. */
       refreshHz: z.number().optional(),
+      /** The Slack dialogs closed after the settle, by label. */
+      slackDialogsBeforeWindow: z.array(z.string()).optional(),
+      /** The Slack dialogs closed after it signed in, by label. */
+      slackSignIn: z
+        .object({ dialogsClosed: z.array(z.string()).optional() })
+        .optional(),
     })
     .optional(),
   /** Whether each app's shown page was asked for less motion. */
@@ -509,6 +515,8 @@ export type Row = {
   /** Each app's page's task seconds over the window: its least and most
    * over the runs. */
   pageTaskSpread: Record<string, { min: number; max: number }>;
+  /** The Slack dialogs the harness closed, by label: in how many runs. */
+  slackDialogsClosed: Record<string, number>;
   /** What each app's page showed, and each browser page's state, in its
    * first run, as JSON: compared with Domicile's. */
   shown: Record<string, string>;
@@ -1056,7 +1064,17 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
               (run.editorProcesses === undefined ||
                 run.extensions === undefined)) ||
             // Whether a launch was timed on its page's last document.
-            (workloadApps(run.workload).length > 0 && run.reread === undefined),
+            (workloadApps(run.workload).length > 0 &&
+              run.reread === undefined) ||
+            // Each app's page work: without it, the spread check can't be
+            // made.
+            workloadApps(run.workload).some(
+              (app) => run.pageWork?.[app]?.TaskDuration === undefined,
+            ) ||
+            // What Slack's dialogs were closed: without it, nor can that.
+            (workloadApps(run.workload).includes("slack") &&
+              (run.raw?.slackSignIn?.dialogsClosed === undefined ||
+                run.raw.slackDialogsBeforeWindow === undefined)),
         ).length,
         load1: spread(measured.map((m) => m.load1)),
         measures: measureSpreads(group, `${first.desktop}/${first.workload}`),
@@ -1073,13 +1091,14 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
         ].toSorted(),
         outputs: first.outputs ?? [],
         pageTaskSpread: Object.fromEntries(
-          [
-            ...new Set(group.flatMap((run) => Object.keys(run.pageWork ?? {}))),
-          ].map((app) => {
+          workloadApps(first.workload).flatMap((app) => {
+            // A run without it is counted incomplete above.
             const tasks = group.flatMap(
               (run) => run.pageWork?.[app]?.TaskDuration ?? [],
             );
-            return [app, { max: Math.max(...tasks), min: Math.min(...tasks) }];
+            return tasks.length === 0
+              ? []
+              : [[app, { max: Math.max(...tasks), min: Math.min(...tasks) }]];
           }),
         ),
         pageWork: Object.fromEntries(
@@ -1171,6 +1190,18 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
             JSON.stringify(state),
           ]),
         ]),
+        slackDialogsClosed: (() => {
+          const counts = new Map<string, number>();
+          for (const run of group) {
+            for (const label of new Set([
+              ...(run.raw?.slackSignIn?.dialogsClosed ?? []),
+              ...(run.raw?.slackDialogsBeforeWindow ?? []),
+            ])) {
+              counts.set(label, (counts.get(label) ?? 0) + 1);
+            }
+          }
+          return Object.fromEntries([...counts].toSorted());
+        })(),
         slowPages: [
           ...new Set(
             group.flatMap((run) =>
@@ -1795,8 +1826,10 @@ const workloadApps = (workload: string): readonly string[] =>
 
 /**
  * How far apart (seconds of task time over the window) one app's page may
- * be across a group's runs: an idle page does about 0.1 s, the 12-17
- * night's Slack with its server's upsell dialog open about 88 s.
+ * be across a group's runs: on nights 70, 74 and 76 every app's spread was
+ * at most 0.1 s; on the 12-17 night Slack's, with its server's upsell
+ * dialog open in some runs, 92–103 s. Seconds of the window, as the page
+ * work is scaled.
  */
 const PAGE_TASK_SPREAD_SECONDS = 5;
 
@@ -2309,6 +2342,30 @@ const unpublishable = (
           `${row.desktop} ${row.workload} ${app}: ${min.toFixed(1)}–${max.toFixed(1)} s`,
       ),
   );
+  // A dialog closed in some runs or desktops and not others: whatever Slack
+  // keeps doing after one closes is in some runs only.
+  const slackRows = rows.filter((row) =>
+    workloadApps(row.workload).includes("slack"),
+  );
+  const dialogSets = new Set(
+    slackRows.map((row) => Object.keys(row.slackDialogsClosed).join(", ")),
+  );
+  const unevenDialogs =
+    dialogSets.size > 1 ||
+    slackRows.some((row) =>
+      Object.values(row.slackDialogsClosed).some((count) => count !== row.runs),
+    )
+      ? slackRows
+          .filter((row) => Object.keys(row.slackDialogsClosed).length > 0)
+          .map(
+            (row) =>
+              `${row.desktop} ${row.workload}: ${Object.entries(
+                row.slackDialogsClosed,
+              )
+                .map(([label, count]) => `${label} ×${String(count)}`)
+                .join(", ")}`,
+          )
+      : [];
   const extensionFailures = rows.flatMap((row) =>
     row.extensionFailures.map(
       (failure) => `${row.desktop} ${row.workload} ${failure}`,
@@ -2418,7 +2475,7 @@ const unpublishable = (
       : []),
     ...(rows.some((row) => row.incomplete > 0)
       ? [
-          "Some runs lack a record the checks here read (steal over the launches, what pages showed, their states, animations, stalls or host warnings, or whether a launch was timed on its page's last document): those checks couldn't be made.",
+          "Some runs lack a record the checks here read (steal over the launches, what pages showed, their states, animations, stalls or host warnings, whether a launch was timed on its page's last document, its pages' work, or the Slack dialogs closed): those checks couldn't be made.",
         ]
       : []),
     ...(rows.some((row) => row.unattributed > 0)
@@ -2595,7 +2652,12 @@ const unpublishable = (
         : []),
     ...(unevenPages.length > 0
       ? [
-          `A page's own work differed between runs by more than ${String(PAGE_TASK_SPREAD_SECONDS)} s of its window (${unevenPages.join(", ")}): the page did other work in some runs (a dialog or banner its server sent, say), so those runs measure the page, not the desktop.`,
+          `A page's task time differed between runs by more than ${String(PAGE_TASK_SPREAD_SECONDS)} s of its window (${unevenPages.join(", ")}): the page or its host did more in some runs (a dialog or banner its server sent, say), so those runs aren't like for like.`,
+        ]
+      : []),
+    ...(unevenDialogs.length > 0
+      ? [
+          `Slack's dialogs were closed in some runs and not others (${unevenDialogs.join("; ")}): what Slack does after one closes is in those runs only.`,
         ]
       : []),
     ...(missedKeys.length > 0

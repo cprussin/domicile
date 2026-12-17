@@ -51,8 +51,10 @@ jobs:
     # The Slack bench account's cookie lives in the main-only environment,
     # out of reach of any branch's workflow.
     environment: publish
-    # 4 workloads x 5 boots x ~12 minutes, plus building the VM.
-    timeout-minutes: 330
+    # 4 workloads x 5 boots: ~9 minutes at rest, ~10 for web, ~12 with
+    # Slack (night 77's boots), ~215 minutes, plus building the VM; under
+    # GitHub's 360-minute cap.
+    timeout-minutes: 355
     strategy:
       fail-fast: false
       matrix:

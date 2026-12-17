@@ -643,10 +643,13 @@ def sign_in_slack():
     except Exception:
         print(masked(f"What the hand-off left {SIGNED_IN_SECONDS} s after the client loaded: {left[0]}"))
         raise
+    # Inside the budget, so the browser's start lags the deadline the same
+    # whether the server sent a dialog or not.
+    closed = close_slack_dialogs(client)
     checked = float(machine.succeed("date +%s.%N"))
     if checked > deadline:
         raise RuntimeError(f"the hand-off's checks passed {checked - deadline:.1f} s after the next app was due")
-    record: dict[str, object] = {"handedOff": handed, "loadEnded": loaded_at, "checked": checked}
+    record: dict[str, object] = {"handedOff": handed, "loadEnded": loaded_at, "checked": checked, "dialogsClosed": closed}
     RAW["slackSignIn"] = record
     machine.sleep(dt.timedelta(seconds=deadline - checked))
     # The time above holds only if the client is still the page it was read
@@ -668,24 +671,30 @@ def sign_in_slack():
         for pid, (cgroup, args, _) in alice_processes().items()
         if cgroup not in before
     ]
-    record["dialogsClosed"] = close_slack_dialogs(client)
 
 
-# Slack's dialogs on its client page, by their label or first words: a
+# Slack's dialogs on its client page, by their label (never their text,
+# which can hold names or messages): a
 # dialog the workspace's server sends (the 12-17 night's "Your trial has
 # ended" upsell, whose gradient redrew ~60 times a second) is work the
 # page does in some runs and not others, by when the server sent it.
-SLACK_DIALOGS = (
-    "[...document.querySelectorAll('[role=\"dialog\"]')]"
-    ".filter(d => d.getClientRects().length > 0)"
-    ".map(d => (d.getAttribute('aria-label') || d.innerText || '').trim().slice(0, 80))"
+# Shown: laid out, not hidden, not see-through.
+VISIBLE_SLACK_DIALOGS = (
+    "[...document.querySelectorAll('[role=\"dialog\"]')].filter(d => {"
+    " const s = getComputedStyle(d);"
+    " return d.getClientRects().length > 0 && s.visibility !== 'hidden' && Number(s.opacity) > 0; })"
 )
-# Closes each with its own close button, as a person would.
+SLACK_DIALOGS = (
+    f"{VISIBLE_SLACK_DIALOGS}"
+    ".map(d => (d.getAttribute('aria-label') || d.getAttribute('data-qa') || 'unlabeled').slice(0, 80))"
+)
+# Clicks each one's own close button (the last in the dialog, not one in a
+# part nested inside it), from the page's script: the same on every desktop.
 CLOSE_SLACK_DIALOGS = (
-    "[...document.querySelectorAll('[role=\"dialog\"]')]"
-    ".filter(d => d.getClientRects().length > 0)"
-    ".map(d => d.querySelector('button[aria-label=\"Close\"], [data-qa=\"sk_close_modal_button\"]'))"
-    ".filter(b => b !== null).map(b => (b.click(), true)).length"
+    f"{VISIBLE_SLACK_DIALOGS}"
+    ".map(d => [...d.querySelectorAll('button[aria-label=\"Close\"], [data-qa=\"sk_close_modal_button\"]')]"
+    ".filter(b => b.closest('[role=\"dialog\"]') === d).at(-1))"
+    ".filter(b => b !== undefined).map(b => (b.click(), true)).length"
 )
 
 
@@ -2322,6 +2331,11 @@ try:
             arrange()
         if WORKLOADS[WORKLOAD]:
             machine.sleep(dt.timedelta(seconds=SETTLE_SECONDS))
+        if "slack" in WORKLOADS[WORKLOAD]:
+            # Any Slack opened on its own in the settle: before the
+            # smoothness test and what shows are read, so both see the page
+            # the window measures.
+            RAW["slackDialogsBeforeWindow"] = close_slack_dialogs(the_slack_client())
         if WORKLOAD == "chat-and-web":
             # Before the window, so its work isn't measured.
             timed_step("smoothness and keys", smoothness)
@@ -2342,8 +2356,10 @@ try:
             # Proof of the layout: each group and the windows in it.
             print(masked(machine.succeed(session_command(["domicile", "send-shell", "get-tree"]))))
         if "slack" in WORKLOADS[WORKLOAD]:
-            # Any Slack opened on its own since it signed in, in the settle.
-            RAW["slackDialogsBeforeWindow"] = close_slack_dialogs(the_slack_client())
+            # One opened since: the smoothness test or what shows saw it.
+            late = slack_dialogs(the_slack_client())
+            if late:
+                raise RuntimeError(f"Slack opened a dialog after the settle: {late}")
         # Before the window: a run whose apps lost a flag stops here.
         command_lines_now = command_lines()
         screenshot(f"{DESKTOP['name']}-{WORKLOAD}-{RUN}")
@@ -2351,15 +2367,16 @@ try:
         # it's Spectacle, a whole app.
         machine.sleep(dt.timedelta(seconds=SCREENSHOT_SETTLE_SECONDS))
         samples, threads = measure()
-        if "slack" in WORKLOADS[WORKLOAD]:
-            # One that opened during the window was measured with it.
-            opened = slack_dialogs(the_slack_client())
-            if opened:
-                raise RuntimeError(f"Slack opened a dialog during the window: {opened}")
+        # Read before the end screenshot and the top, but failed after
+        # them, so the run keeps its picture of the dialog.
+        opened = slack_dialogs(the_slack_client()) if "slack" in WORKLOADS[WORKLOAD] else []
         # The biggest programs as the window ended, before the end
         # screenshot's own work.
         top = json.loads(machine.succeed("bench-top"))
         screenshot(f"{DESKTOP['name']}-{WORKLOAD}-{RUN}-end")
+        if opened:
+            # One that opened during the window was measured with it.
+            raise RuntimeError(f"Slack opened a dialog during the window: {opened}")
         if WORKLOAD == "rest":
             # Everything the VM has: the desktop and the same apps on each.
             # After the window: the scan fills the kernel's caches.

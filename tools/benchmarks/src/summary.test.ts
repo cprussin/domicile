@@ -32,7 +32,16 @@ const run = (desktop: string, workload: string, usedKib: number) => ({
   kernelRelease: "7.3.7",
   measures: {},
   outputs: [] as string[],
-  raw: { framesInASecond: {} },
+  pageWork: {
+    browser: { TaskDuration: 0.1 },
+    editor: { TaskDuration: 0.1 },
+    slack: { TaskDuration: 0.1 },
+  } as Record<string, Record<string, number>>,
+  raw: {
+    framesInASecond: {},
+    slackDialogsBeforeWindow: [] as string[],
+    slackSignIn: { dialogsClosed: [] as string[] },
+  },
   reread: [] as string[],
   run: 1,
   samples: [sample(0, 1000, usedKib), sample(250, 2000, usedKib)],
@@ -799,13 +808,39 @@ describe("Electron host warnings", () => {
       pageWork: { slack: { TaskDuration: task } },
       run: index + 1,
     });
-    const even = [0.1, 0.2, 0.1].map((task, index) => withSlack(index, task));
+    // 5 s apart passes; more doesn't.
+    const even = [0.1, 5.1, 0.1].map((task, index) => withSlack(index, task));
     const uneven = [0.1, 0.1, 88].map((task, index) => withSlack(index, task));
     expect(unpublishable(summarize(even)).join("\n")).not.toContain(
-      "own work differed",
+      "task time differed",
     );
     expect(unpublishable(summarize(uneven)).join("\n")).toContain(
       "sway chat-and-web slack: 0.1–88.0 s",
+    );
+  });
+
+  test("counts a run without its page work as incomplete", () => {
+    const { pageWork: _, ...older } = run("sway", "web", 4096);
+    const [row] = summarize([older]);
+    expect(row?.incomplete).toBe(1);
+    expect(row?.pageTaskSpread).toEqual({});
+  });
+
+  test("calls Slack dialogs closed in some runs only unpublishable", () => {
+    const closing = (desktop: string, labels: string[]) => {
+      const base = run(desktop, "chat-and-web", 4096);
+      return {
+        ...base,
+        raw: { ...base.raw, slackSignIn: { dialogsClosed: labels } },
+      };
+    };
+    const same = [closing("sway", ["Upsell"]), closing("gnome", ["Upsell"])];
+    const differing = [closing("sway", ["Upsell"]), closing("gnome", [])];
+    expect(unpublishable(summarize(same)).join("\n")).not.toContain(
+      "dialogs were closed",
+    );
+    expect(unpublishable(summarize(differing)).join("\n")).toContain(
+      "sway chat-and-web: Upsell ×1",
     );
   });
 
