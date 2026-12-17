@@ -572,7 +572,6 @@ const sealBuiltinClasses = () => {
   quietly(() => sealEachBuiltin(new Set(HARMLESS_BUILTINS)));
 };
 
-
 /** Seals the classes of each built-in module that isn't `harmless`. */
 const sealEachBuiltin = (harmless: ReadonlySet<string>) => {
   for (const name of builtinModules) {
