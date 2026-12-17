@@ -111,6 +111,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Password managers such as Bitwarden offer a site's logins as soon as you click its login field.
 - Hidden tabs no longer flash the old theme when you show them.
 - Wi-Fi sign-in pages, as at a hotel, open even on slow networks.
+- Sites that notify often, such as Google Messages, keep their permission to show notifications.
 
 #### Windows
 
