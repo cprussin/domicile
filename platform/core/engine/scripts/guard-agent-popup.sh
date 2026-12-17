@@ -36,9 +36,11 @@
 #               it: no `guest-select`
 #
 # Its control, NEGATIVE=1 with UNSEEN=1, draws the window without `unseen`:
-# the same click must pick a later option from the list, and never reach the
-# page, so the positive run's click went through a list that is not drawn,
-# not past one that opened elsewhere.
+# the same click must reach the agent's window (`person_in_agents_window`)
+# but never its page, so it landed in the drawn list, and the positive run's
+# click went through a list that is not drawn, not past one that opened
+# elsewhere. What it picks is not asserted: the user's press takes the window
+# back from the agent, which may close the list before the release.
 #
 # Control: NEGATIVE=1 clicks in the agent's page instead, away from the
 # <select>. The probe's click must reach that page (a second
@@ -350,10 +352,10 @@ elif [ "$PROBE_STATUS" != "0" ]; then
 elif [ "$UNSEEN" = "1" ] && [ "$NEGATIVE" = "1" ]; then
   if [ "$SAW_UNSEEN" = "1" ] || [ "$UNDRAWN" = "1" ]; then
     FAILURE="the control's window was drawn unseen (shell said so=$SAW_UNSEEN, engine said so=$UNDRAWN), so it shows nothing about a drawn list"
-  elif [ -n "$USER_PICKED" ] && [ "$USER_PICKED" != "one" ] && [ "$PAGE_PRESSES" = "1" ]; then
-    PASSED="the control is sharp: the user's click where the list opened picked '$USER_PICKED' from the drawn list, so the positive run's click went through a list that is not drawn"
+  elif [ "$CLAIMED" = "1" ] && [ "$PAGE_PRESSES" = "1" ]; then
+    PASSED="the control is sharp: the user's click where the list opened reached the agent's window but not its page, so it landed in the drawn list, and the positive run's click went through a list that is not drawn"
   else
-    FAILURE="the user's click where the list opened picked '$USER_PICKED' and the page saw $PAGE_PRESSES presses (the agent's alone makes 1): the list is not where the guard clicks, so the positive run cannot tell an undrawn list from one elsewhere"
+    FAILURE="the user's click where the list opened: claimed=$CLAIMED, and the page saw $PAGE_PRESSES presses (the agent's alone makes 1): it never landed in the drawn list, so the positive run cannot tell an undrawn list from one elsewhere"
   fi
 elif [ "$UNSEEN" = "1" ]; then
   if [ "$SAW_UNSEEN" != "1" ]; then
