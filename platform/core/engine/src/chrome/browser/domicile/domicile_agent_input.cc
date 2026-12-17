@@ -12,7 +12,6 @@
 #include <variant>
 #include <vector>
 
-#include "base/containers/contains.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
 #include "base/logging.h"
@@ -968,7 +967,8 @@ class AgentSeatsInPages : public ui::EventObserver {
           seat != seats_.end() && seat->second.typing_window == window;
       auto held = holds_.find(id);
       const bool holds =
-          held != holds_.end() && base::Contains(held->second, window);
+          held != holds_.end() &&
+          std::ranges::find(held->second, window) != held->second.end();
       const std::optional<Takeover> taken =
           TakenBy(input, pointing, typing, holds);
       if (taken) {
