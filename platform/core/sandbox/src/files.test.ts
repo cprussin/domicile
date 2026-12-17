@@ -42,6 +42,29 @@ describe("filePinner", () => {
     expect(named).toEqual(["/proc/self/environ", link, "/proc/self/mem"]);
   });
 
+  it("lets a package read the kernel's files about the system, but by the file opened", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "pin-"));
+    const link = join(folder, "link");
+    symlinkSync("/proc/version", link);
+    const { named, pin } = recording();
+    const pinned = pin("/proc/version", "read");
+    expect(readFileSync(pinned.path, "utf8")).toStartWith("Linux");
+    pinned.close();
+    pin(link, "read").close();
+    expect(named).toEqual([]);
+    pin("/proc/version", "change").close();
+    // A name checked as a system file that opens another process file.
+    const swapped: string[] = [];
+    filePinner(
+      (path) => swapped.push(path),
+      () => "/proc/version",
+    )("/proc/self/environ", "read").close();
+    expect([named, swapped]).toEqual([
+      ["/proc/version"],
+      ["/proc/self/environ"],
+    ]);
+  });
+
   it("names a link to a host descriptor, whatever that descriptor holds", async () => {
     const folder = await mkdtemp(join(tmpdir(), "pin-"));
     const held = join(folder, "held");

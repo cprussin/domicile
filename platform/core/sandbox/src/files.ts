@@ -48,6 +48,9 @@ export type Pin = (
 /** Opens what a path names without reading it: it only holds the file. */
 const O_PATH = 0o1000_0000;
 
+/** The `statfs` type of the kernel's process files. */
+const PROC_FILESYSTEM = 0x9f_a0;
+
 /**
  * The filesystems, as `statfs` names them, only the kernel's process files
  * reach: those themselves (`0x9fa0`, wherever mounted), and the pipes
@@ -55,7 +58,23 @@ const O_PATH = 0o1000_0000;
  * a link of theirs reopens. A pipe or socket made in a folder is its folder's.
  */
 const PROCESS_FILESYSTEMS = new Set([
-  0x9f_a0, 0x50_49_50_45, 0x53_4f_43_4b, 0x09_04_19_34,
+  PROC_FILESYSTEM,
+  0x50_49_50_45,
+  0x53_4f_43_4b,
+  0x09_04_19_34,
+]);
+
+/**
+ * The kernel's files under `/proc` about the system, not a process, that a
+ * package may read (`is-wsl` reads `version`): none holds a variable, memory
+ * or a descriptor.
+ */
+const SYSTEM_FILES = new Set([
+  "/proc/cpuinfo",
+  "/proc/loadavg",
+  "/proc/meminfo",
+  "/proc/uptime",
+  "/proc/version",
 ]);
 
 /** The most links a path's resolution follows, as the kernel's. */
@@ -193,7 +212,10 @@ export const filePinner =
     // Named once, whichever check finds it.
     const namesAFolder =
       absolute.endsWith("/") && (access === "write" || access === "new");
-    const byName = !namesAFolder && inProc(resolved(absolute));
+    const real = namesAFolder ? undefined : resolved(absolute);
+    // Read only, and checked again by the file it opens.
+    const systemFile = access === "read" && SYSTEM_FILES.has(real as string);
+    const byName = real !== undefined && inProc(real) && !systemFile;
     if (byName) {
       named(absolute);
     }
@@ -215,9 +237,15 @@ export const filePinner =
         let again = false;
         try {
           if (!byName) {
-            const processFile = PROCESS_FILESYSTEMS.has(
-              statfsSync(fdPath(pinned)).type,
-            );
+            const type = statfsSync(fdPath(pinned)).type;
+            // The very system file named, whatever link reached it.
+            const processFile =
+              PROCESS_FILESYSTEMS.has(type) &&
+              !(
+                systemFile &&
+                type === PROC_FILESYSTEM &&
+                readlinkSync(fdPath(pinned)) === real
+              );
             const reached = processFile || reachedByName(pinned);
             again = !reached && reopen !== undefined && tries < REOPENS;
             if (!again && (processFile || !reached)) {
