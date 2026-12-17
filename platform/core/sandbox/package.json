@@ -156,6 +156,12 @@
           "src/host-globals.ts": 1
         },
         "why": "Silences Node's warnings while the sandbox itself reads the host's globals and loads each built-in module to seal its classes, before any package runs (an experimental module's, Node 26's localStorage): the process's code never asked for them. Put back at once."
+      },
+      "{ compile, instantiate } = WebAssembly": {
+        "files": {
+          "src/host-globals.ts": 1
+        },
+        "why": "Reads the host's WebAssembly.compile and instantiate, before any package runs, so the streaming forms it puts in their place compile a response's bytes (below)."
       }
     },
     "files": {
@@ -830,7 +836,7 @@
         "files": {
           "src/endowments.ts": 1
         },
-        "why": "Makes each child process start once, before any package runs: an instance's spawn starts any program it is given, and the checked calls that make one (child_process.spawn, exec, execFile, fork) have already started it, so a second call throws. The wrapper calls the original spawn. After a start, a child with a channel's own `send` (the one function Bun gives each) is registered as cloning its argument, only when it is Bun's builtin `#send`, by its source, which no package can write, so a package's objects reach it as data."
+        "why": "Makes each child process start once, before any package runs: an instance's spawn starts any program it is given, and the checked calls that make one (child_process.spawn, exec, execFile, fork) have already started it, so a second call throws. The wrapper calls the original spawn. After a start, a child with a channel's own `send` (the one function Bun gives each) is registered as cloning its argument, only when it is the runtime's own: Bun's builtin `#send`, by its source, which no package can write; or, on Node, a `send` the child had no own one of before its start, with the source of Node's (`function(message, handle, options, callback)`), which only Node's start gives it. So a package's objects reach it as data."
       },
       "Object.getOwnPropertySymbols(owner)": {
         "files": {
@@ -849,6 +855,12 @@
           "src/host-globals.ts": 1
         },
         "why": "Silences Node's warnings while the sandbox itself reads the host's globals and loads each built-in module to seal its classes, before any package runs (an experimental module's, Node 26's localStorage): the process's code never asked for them. Put back at once."
+      },
+      "Object.defineProperties(WebAssembly, { compileStreaming: { value: async function compileStreaming( source: Response | PromiseLike<Response>, ) { return compile(await bytesOf(source)); }, }, instantiateStreaming: { value: async function instantiateStreaming( source: Response | PromiseLike<Response>, imports?: Parameters<typeof WebAssembly.instantiate>[1], ) { return instantiate(await bytesOf(source), imports); }, }, })": {
+        "files": {
+          "src/host-globals.ts": 1
+        },
+        "why": "Before any package runs, makes WebAssembly.compileStreaming and instantiateStreaming compile a response's bytes: V8 names WebAssembly compiled from a Response by its url, which a package can set to a file of the graph's, so the uses its imports make would be charged to that file. Compiled from bytes, it is named wasm://wasm/<hash>, no file."
       }
     },
     "reflection": {

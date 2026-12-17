@@ -57,3 +57,34 @@ export const quietly = <T>(run: () => T): T => {
     process.emitWarning = emitWarning;
   }
 };
+
+/**
+ * V8 names WebAssembly compiled from a `Response` by the response's `url`,
+ * which a package can make any file of the graph's: its frames would then
+ * read as that file's, and the uses its imports make (a checked
+ * `fs.readFileSync`) be charged to that file's compartment. So the
+ * streaming forms compile the response's bytes instead, which V8 names
+ * `wasm://wasm/<hash>`: no file.
+ */
+export const compileWebAssemblyFromBytes = () => {
+  const { compile, instantiate } = WebAssembly;
+  const bytesOf = async (source: Response | PromiseLike<Response>) =>
+    (await source).arrayBuffer();
+  Object.defineProperties(WebAssembly, {
+    compileStreaming: {
+      value: async function compileStreaming(
+        source: Response | PromiseLike<Response>,
+      ) {
+        return compile(await bytesOf(source));
+      },
+    },
+    instantiateStreaming: {
+      value: async function instantiateStreaming(
+        source: Response | PromiseLike<Response>,
+        imports?: Parameters<typeof WebAssembly.instantiate>[1],
+      ) {
+        return instantiate(await bytesOf(source), imports);
+      },
+    },
+  });
+};

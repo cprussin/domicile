@@ -46,6 +46,7 @@ import { graphFileOf, graphSchema } from "./graph.ts";
 import {
   captureHostGlobals,
   clockGlobals,
+  compileWebAssemblyFromBytes,
   ON_BUN,
   quietly,
 } from "./host-globals.ts";
@@ -88,6 +89,7 @@ export const runSandboxed = (
       );
     }
     leaveToTheSandbox(entryFile);
+    compileWebAssemblyFromBytes();
     // Node 26 warns as its `localStorage` is read without a file.
     const hostGlobals = quietly(captureHostGlobals);
     sealConstructors(hostGlobals);

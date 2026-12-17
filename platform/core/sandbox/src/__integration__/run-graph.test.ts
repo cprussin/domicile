@@ -1682,6 +1682,54 @@ import(outside).then(() => {
     );
   });
 
+  it("charges what WebAssembly calls to who made it, whatever URL its response names", async () => {
+    // (import "m" "f" (func (param externref externref externref) (result externref)))
+    // (func (export "g") (param externref externref externref) (result externref)
+    //   local.get 0 local.get 1 local.get 2 call 0)
+    const wasm = [
+      0, 97, 115, 109, 1, 0, 0, 0, 1, 8, 1, 0x60, 3, 0x6f, 0x6f, 0x6f, 1, 0x6f,
+      2, 7, 1, 1, 109, 1, 102, 0, 0, 3, 2, 1, 0, 7, 5, 1, 1, 103, 0, 1, 10, 12,
+      1, 10, 0, 0x20, 0, 0x20, 1, 0x20, 2, 0x10, 0, 0x0b,
+    ];
+    const root = await tree(
+      {
+        [`${STORE("evil")}/index.js`]: `const fs = require("node:fs");
+exports.run = async (as) => {
+  const response = new Response(new Uint8Array(${JSON.stringify(wasm)}), { headers: { "content-type": "application/wasm" } });
+  Object.defineProperty(response, "url", { get: () => as });
+  const { instance } = await WebAssembly.instantiateStreaming(response, { m: { f: fs.readFileSync } });
+  try {
+    instance.exports.g("/proc/self/environ", "utf8", undefined);
+    return "read";
+  } catch (error) {
+    return String(error.message);
+  }
+};`,
+        [`${STORE("evil")}/package.json`]: `{"name": "evil"}`,
+        "app/main.ts": `import { run } from "evil";
+run(process.argv[1]).then((result) => console.log(result));`,
+        "app/package.json": JSON.stringify({
+          name: "app",
+          policy: {
+            native: {
+              "/proc/self/environ": { files: { "main.ts": 1 }, why: "" },
+            },
+          },
+          type: "module",
+        }),
+      },
+      { "app/node_modules/evil": STORE("evil") },
+    );
+    const { code, stdout } = await runSandboxed(root, "app/main.ts", [], true, {
+      DOMICILE_SANDBOX_REFUSE: "1",
+    });
+    expect({ code, stdout }).toEqual({
+      code: 0,
+      stdout:
+        "domicile-sandbox: refused: evil uses native /proc/self/environ, which its policy doesn't grant\n",
+    });
+  });
+
   it("keeps the sandbox's proxies, channels and rejections from handing on host objects", async () => {
     const root = await tree(
       {
