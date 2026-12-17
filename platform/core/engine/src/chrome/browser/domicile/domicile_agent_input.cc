@@ -766,9 +766,12 @@ class AgentSeatsInPages : public ui::EventObserver {
     seat.pointing.clear();
   }
 
-  void Blur(Seat& seat) {
+  // The seat's keyboard leaves its page. With `unfocus`, so does the page's
+  // focus, which closes the page's open popups.
+  void Blur(Seat& seat, bool unfocus = true) {
     ReleaseKeys(seat);
-    if (content::WebContents* page = seat.typing.get()) {
+    content::WebContents* page = seat.typing.get();
+    if (unfocus && page != nullptr) {
       content::DomicileSetAgentPageFocus(page, false);
     }
     seat.shown.RunAndReset();
@@ -998,7 +1001,10 @@ class AgentSeatsInPages : public ui::EventObserver {
       Leave(*seat);
     }
     if (typing) {
-      Blur(*seat);
+      // The page keeps its focus: the user's press or key is giving it theirs,
+      // and taking it away first would close the list the agent opened before
+      // the user's click picks from it.
+      Blur(*seat, /*unfocus=*/false);
     }
     tell_.Run(PersonInAgentsWindowMessage(id, window, keyboard));
   }

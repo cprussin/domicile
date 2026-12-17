@@ -36,11 +36,11 @@
 #               it: no `guest-select`
 #
 # Its control, NEGATIVE=1 with UNSEEN=1, draws the window without `unseen`:
-# the same click must reach the agent's window (`person_in_agents_window`)
-# but never its page, so it landed in the drawn list, and the positive run's
-# click went through a list that is not drawn, not past one that opened
-# elsewhere. What it picks is not asserted: the user's press takes the window
-# back from the agent, which may close the list before the release.
+# the same click must take the agent's window back (`person_in_agents_window`)
+# and pick from the drawn list ("two", not the agent's "one"), never reaching
+# the page under it. So the positive run's click went through a list that is
+# not drawn, not past one that opened elsewhere; and the user's press taking
+# the window back leaves the agent's list open for their pick to land.
 #
 # Control: NEGATIVE=1 clicks in the agent's page instead, away from the
 # <select>. The probe's click must reach that page (a second
@@ -352,8 +352,10 @@ elif [ "$PROBE_STATUS" != "0" ]; then
 elif [ "$UNSEEN" = "1" ] && [ "$NEGATIVE" = "1" ]; then
   if [ "$SAW_UNSEEN" = "1" ] || [ "$UNDRAWN" = "1" ]; then
     FAILURE="the control's window was drawn unseen (shell said so=$SAW_UNSEEN, engine said so=$UNDRAWN), so it shows nothing about a drawn list"
+  elif [ "$CLAIMED" = "1" ] && [ "$PAGE_PRESSES" = "1" ] && [ "$USER_PICKED" = "two" ]; then
+    PASSED="the control is sharp: the user's click where the list opened took the agent's window back and picked 'two' from the drawn list, never reaching its page, and the positive run's click went through a list that is not drawn"
   elif [ "$CLAIMED" = "1" ] && [ "$PAGE_PRESSES" = "1" ]; then
-    PASSED="the control is sharp: the user's click where the list opened reached the agent's window but not its page, so it landed in the drawn list, and the positive run's click went through a list that is not drawn"
+    FAILURE="THE USER'S PICK WAS LOST: their click in the agent's drawn list took the window back but picked '$USER_PICKED', not 'two': taking it back closed the list before the click landed"
   else
     FAILURE="the user's click where the list opened: claimed=$CLAIMED, and the page saw $PAGE_PRESSES presses (the agent's alone makes 1): it never landed in the drawn list, so the positive run cannot tell an undrawn list from one elsewhere"
   fi
