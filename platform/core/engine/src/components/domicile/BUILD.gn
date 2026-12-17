@@ -1126,7 +1126,32 @@ source_set("page_matches") {
     "browser/page_matches.h",
   ]
 
-  public_deps = [ "//base" ]
+  public_deps = [
+    "//base",
+    "//content/public/common",
+  ]
+}
+
+# A frame's count of a selector's matches, in the renderer, answered once the
+# page changes it. See renderer/page_matches_agent.h.
+source_set("page_matches_agent") {
+  sources = [
+    "renderer/page_matches_agent.cc",
+    "renderer/page_matches_agent.h",
+  ]
+
+  public_deps = [
+    "//components/domicile/mojom",
+    "//content/public/renderer",
+    "//mojo/public/cpp/bindings",
+  ]
+
+  deps = [
+    ":page_matches",
+    "//base",
+    "//third_party/blink/public:blink",
+    "//third_party/blink/public/common",
+  ]
 }
 
 # A <webview>'s storage partition, named by its `partition` attribute. Its own
