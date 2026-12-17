@@ -2,8 +2,14 @@
   "compilerOptions": {
     "module": "esnext",
     "moduleResolution": "bundler",
-    "types": ["bun"]
+    "types": [
+      "bun"
+    ],
+    "allowImportingTsExtensions": true,
+    "noEmit": true
   },
   "extends": "@cprussin/tsconfig/base.json",
-  "include": ["src"]
+  "include": [
+    "src"
+  ]
 }

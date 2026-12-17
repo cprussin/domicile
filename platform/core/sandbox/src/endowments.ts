@@ -7,13 +7,13 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import { fileURLToPath, urlToHttpOptions } from "node:url";
-import { fixedTraps, listOf } from "./bound";
+import { fixedTraps, listOf } from "./bound.ts";
 import {
   builtinCodeList,
   bunMemberCodeList,
   HARMLESS_BUILTINS,
   NETWORK_BUILTINS,
-} from "./builtin-modules";
+} from "./builtin-modules.ts";
 import {
   badDescriptor,
   FILE_DESCRIPTORS,
@@ -22,15 +22,15 @@ import {
   HARMLESS_FS,
   isPinned,
   pinsFiles,
-} from "./files";
-import type { Allows, Use } from "./grants";
-import { COMPUTED, parseUrl } from "./grants";
+} from "./files.ts";
+import type { Allows, Use } from "./grants.ts";
+import { COMPUTED, parseUrl } from "./grants.ts";
 import {
   clonesAs,
   removesListeners,
   sealedPrototype,
   sourceOf,
-} from "./membrane";
+} from "./membrane.ts";
 
 /**
  * Checks `use`: one not granted is reported and, in refuse mode, refused,
@@ -501,7 +501,14 @@ const hostGlobalsOf = (
 ): ReadonlyMap<string, unknown> => {
   let named = hostGlobals.get(globals);
   if (named === undefined) {
-    const own = ["Bun", "fetch", "process", "WebSocket", ...EVENT_METHODS];
+    // `Bun` only where the host is Bun.
+    const own = [
+      "Bun",
+      "fetch",
+      "process",
+      "WebSocket",
+      ...EVENT_METHODS,
+    ].filter((name) => Object.hasOwn(globals, name));
     named = new Map([
       ...own.map((name): [string, unknown] => [name, globals[name]]),
       ...Object.entries(globals).filter(
@@ -537,14 +544,16 @@ export const globalsAsTheyAre = (
  * any package does.
  */
 export const sealConstructors = (globals: Record<string, unknown>) => {
-  const bun = globals.Bun as Record<string, unknown>;
+  const bun = globals.Bun as Record<string, unknown> | undefined;
   sealClasses([
     ...Object.entries(globals)
       .filter(([name]) => !HARMLESS_GLOBALS.has(name))
       .map(([, value]) => value),
-    ...Object.getOwnPropertyNames(bun)
-      .filter((name) => !BUN_HARMLESS.has(name))
-      .map((name) => Reflect.get(bun, name) as unknown),
+    ...(bun === undefined
+      ? []
+      : Object.getOwnPropertyNames(bun)
+          .filter((name) => !BUN_HARMLESS.has(name))
+          .map((name) => Reflect.get(bun, name) as unknown)),
   ]);
 };
 

@@ -41,6 +41,10 @@ const STORE = (name: string) =>
   `app/node_modules/.bun/${name}@1.0.0/node_modules/${name}`;
 
 /** Runs `entry`, a path under `root`, as a Domicile install's wrappers run one. */
+/** The runtime these tests run their processes on: Bun, or Node with `SANDBOX_TEST_RUNTIME=node`. */
+// biome-ignore lint/style/noProcessEnv: the test run's choice of runtime
+const RUNTIME = env.SANDBOX_TEST_RUNTIME === "node" ? "node" : "bun";
+
 const runSandboxed = async (
   root: string,
   entry: string | undefined,
@@ -49,12 +53,14 @@ const runSandboxed = async (
   extraEnv: Record<string, string> = {},
 ) => {
   const child = Bun.spawn(
-    ["bun", ...(entry === undefined ? [] : [join(root, entry)]), ...args],
+    [RUNTIME, ...(entry === undefined ? [] : [join(root, entry)]), ...args],
     {
       env: {
         ...env,
         ...extraEnv,
-        ...(sandboxed ? await sandboxedEnv(root, ["app/main.ts"]) : {}),
+        ...(sandboxed
+          ? await sandboxedEnv(root, ["app/main.ts"], RUNTIME)
+          : {}),
       },
       stderr: "pipe",
       stdout: "pipe",
@@ -314,7 +320,7 @@ run().catch((error: unknown) => {
     await mkdir(root);
     const sandboxed = await sandboxedEnv(root, []);
     const graphs = join(
-      dirname(sandboxed.BUN_OPTIONS.replace("--preload=", "")),
+      dirname(String(sandboxed.BUN_OPTIONS).replace("--preload=", "")),
       "graphs",
     );
     // A graph naming the entry as the tree would: `../out/loose.ts`.
@@ -341,7 +347,7 @@ run().catch((error: unknown) => {
     const root = await tree(APP);
     const sandboxed = await sandboxedEnv(root, ["app/main.ts"]);
     await rm(
-      join(dirname(sandboxed.BUN_OPTIONS.replace("--preload=", "")), "graphs"),
+      join(dirname(String(sandboxed.BUN_OPTIONS).replace("--preload=", "")), "graphs"),
       { recursive: true },
     );
 

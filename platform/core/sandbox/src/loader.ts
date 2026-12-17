@@ -4,8 +4,8 @@
 
 import { join } from "node:path";
 
-import { GRAPHS_DIRECTORY } from "./graph";
-import { runSandboxed } from "./run-graph";
+import { GRAPHS_DIRECTORY } from "./graph.ts";
+import { runSandboxed } from "./run-graph.ts";
 
 /** The workspace this package ships in, the graphs' root. */
 const ROOT = join(import.meta.dir, "../../../..");
