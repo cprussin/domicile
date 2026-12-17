@@ -39,3 +39,21 @@ export const clockGlobals = (): Record<string, unknown> =>
   Object.fromEntries(
     ["Date", "Math"].map((name) => [name, Reflect.get(globalThis, name)]),
   );
+
+/** Whether the host is Bun, rather than Node (the Electron host's). */
+export const ON_BUN = Object.hasOwn(globalThis, "Bun");
+
+/**
+ * `run`'s result, with no warning Node gives meanwhile: the sandbox's own
+ * reads and loads, before any package runs, which the process's code never
+ * asked for.
+ */
+export const quietly = <T>(run: () => T): T => {
+  const { emitWarning } = process;
+  process.emitWarning = () => undefined;
+  try {
+    return run();
+  } finally {
+    process.emitWarning = emitWarning;
+  }
+};

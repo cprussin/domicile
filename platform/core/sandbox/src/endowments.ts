@@ -572,7 +572,7 @@ export const sealClasses = (values: Iterable<unknown>) => {
       sealedPrototype(prototype, value);
       Object.defineProperty(prototype, "constructor", {
         configurable: false,
-        value: sealedAs(value.name),
+        value: withBrands(sealedAs(value.name), value),
         writable: false,
       });
     }
@@ -671,6 +671,9 @@ const isRequestHead = (
   );
 };
 
+/** How the source of Node's own `send`, which a child's start sets, starts. */
+const NODE_SEND = "function(message, handle, options, callback)";
+
 /**
  * Makes each child process start once: an instance's `spawn` starts any
  * program it is given, and the checked calls that make one have started it.
@@ -691,19 +694,23 @@ export const startOnce = (
           throw new Error("sandbox: a child process starts once");
         }
         started.add(this);
+        const before = Object.getOwnPropertyDescriptor(this, "send");
         const made: unknown = Reflect.apply(start, this, args);
         // A child with a channel gets its own `send` here: Bun's builtin
         // `#send` method, whose source no package can write (it calls
-        // `@`-named intrinsics). A package's own function of that name is
-        // never one the host calls through the membrane, so it changes
-        // nothing; a setter or a getter run while the child starts can
-        // leave no other host function here.
+        // `@`-named intrinsics), or Node's, which its start sets on a child
+        // that had none. A package's own function of that name is never one
+        // the host calls through the membrane, so it changes nothing; a
+        // setter or a getter run while the child starts can leave no other
+        // host function here.
         const send = Object.getOwnPropertyDescriptor(this, "send");
         if (
           send !== undefined &&
           "value" in send &&
           typeof send.value === "function" &&
-          sourceOf(send.value).startsWith("#send(")
+          (sourceOf(send.value).startsWith("#send(") ||
+            (before === undefined &&
+              sourceOf(send.value).startsWith(NODE_SEND)))
         ) {
           onSend(send.value);
         }
@@ -778,6 +785,38 @@ const sealedAs = (name: string) =>
     "name",
     { value: name },
   );
+
+/**
+ * `sealed`, with the symbol-keyed flags `real` has, its own or its parent
+ * classes': Node tells an event target by its constructor's
+ * (`instance.constructor[kIsEventTarget]`). Only plain values: no function
+ * or object of the class's reaches a compartment through them.
+ */
+const withBrands = (sealed: object, real: object) => {
+  for (
+    let owner: object | null = real;
+    owner !== null && owner !== Function.prototype;
+    owner = Object.getPrototypeOf(owner) as object | null
+  ) {
+    for (const key of Object.getOwnPropertySymbols(owner)) {
+      const descriptor = Object.getOwnPropertyDescriptor(owner, key);
+      if (
+        !Object.hasOwn(sealed, key) &&
+        descriptor !== undefined &&
+        "value" in descriptor &&
+        !isObjectLike(descriptor.value) &&
+        typeof descriptor.value !== "function"
+      ) {
+        Object.defineProperty(sealed, key, {
+          configurable: false,
+          value: descriptor.value,
+          writable: false,
+        });
+      }
+    }
+  }
+  return sealed;
+};
 
 /** What a compartment's endowments need from the sandbox. */
 export type Host = {

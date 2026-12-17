@@ -43,7 +43,12 @@ import type { Allows, Use } from "./grants.ts";
 import { allowsOf } from "./grants.ts";
 import type { CompiledModule, Graph, GraphModule } from "./graph.ts";
 import { graphFileOf, graphSchema } from "./graph.ts";
-import { captureHostGlobals, clockGlobals } from "./host-globals.ts";
+import {
+  captureHostGlobals,
+  clockGlobals,
+  ON_BUN,
+  quietly,
+} from "./host-globals.ts";
 import {
   addFrozen,
   clonesArguments,
@@ -71,14 +76,20 @@ export const runSandboxed = (
     entry !== undefined && existsSync(entry) ? realpathSync(entry) : undefined;
   const graph =
     entryFile === undefined ? undefined : entryGraph(graphs, root, entryFile);
-  if (entryFile !== undefined && graph !== undefined) {
+  // A worker thread starts with its process's arguments, the loader among
+  // them on Node: it runs outside the sandbox, as making one is `eval`.
+  const mainThread = (
+    nativeRequire("node:worker_threads") as { isMainThread: boolean }
+  ).isMainThread;
+  if (mainThread && entryFile !== undefined && graph !== undefined) {
     if (!keepsCallers()) {
       throw new Error(
         "the sandbox can't tell who makes a use: tail calls drop their callers' frames; run Bun with BUN_JSC_useTailCalls=0, as the wrappers do",
       );
     }
     leaveToTheSandbox(entryFile);
-    const hostGlobals = captureHostGlobals();
+    // Node 26 warns as its `localStorage` is read without a file.
+    const hostGlobals = quietly(captureHostGlobals);
     sealConstructors(hostGlobals);
     const agents = captureAgents();
     startOnce(
@@ -490,9 +501,6 @@ const keepEvaluationNamed = () => {
 /** What `@endo/module-source` starts the names it adds to a module with. */
 const HIDDEN = "$h\u034f_";
 
-/** Whether the host is Bun, rather than Node (the Electron host's). */
-const ON_BUN = Object.hasOwn(globalThis, "Bun");
-
 /** Leaves the runtime's own load of the entry empty, since the sandbox runs it. */
 const leaveToTheSandbox = (entryFile: string) => {
   if (!ON_BUN) {
@@ -560,17 +568,10 @@ const captureAgents = (): Record<string, HttpAgents> =>
  * instance or a prototype can't lead back to one unchecked.
  */
 const sealBuiltinClasses = () => {
-  const harmless = new Set(HARMLESS_BUILTINS);
-  // Quiet: Node warns as an experimental one (`wasi`) loads, which the
-  // process's own code never asked for.
-  const { emitWarning } = process;
-  process.emitWarning = () => undefined;
-  try {
-    sealEachBuiltin(harmless);
-  } finally {
-    process.emitWarning = emitWarning;
-  }
+  // Node warns as an experimental one (`wasi`) loads.
+  quietly(() => sealEachBuiltin(new Set(HARMLESS_BUILTINS)));
 };
+
 
 /** Seals the classes of each built-in module that isn't `harmless`. */
 const sealEachBuiltin = (harmless: ReadonlySet<string>) => {
