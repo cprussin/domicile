@@ -2357,7 +2357,12 @@ try:
             print(masked(machine.succeed(session_command(["domicile", "send-shell", "get-tree"]))))
         if "slack" in WORKLOADS[WORKLOAD]:
             # One opened since: the smoothness test or what shows saw it.
-            late = slack_dialogs(the_slack_client())
+            try:
+                late = slack_dialogs(the_slack_client())
+            except Exception:
+                # Slack gone or reloading: with its picture too.
+                screenshot(f"{DESKTOP['name']}-{WORKLOAD}-{RUN}-late")
+                raise
             if late:
                 # With its picture.
                 screenshot(f"{DESKTOP['name']}-{WORKLOAD}-{RUN}-late")
