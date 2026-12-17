@@ -96,6 +96,7 @@
     "gpu/ipc/client",
     "gpu/ipc/service",
     "ipc",
+    "media/audio/pulse",
     "mojo/public/cpp/bindings/lib",
     "out",
     "pdf",
