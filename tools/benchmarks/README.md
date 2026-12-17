@@ -77,8 +77,8 @@ times a second, from the night's third run on, on every desktop). Within
 the sign-in's time budget, and again after the settle (before the key
 test), the run clicks each shown dialog's own close button from the
 page's script, the same way on every desktop, and records each by its
-label. One that won't close, or that opens later, fails the run, with a
-screenshot of it. The summary refuses a night where:
+label. One that won't close, or that opens later, fails the run (one
+that opens later, with a screenshot of it). The summary refuses a night where:
 - Slack's closed dialogs differ between runs or desktops;
 - one app's page task time differs between a desktop's runs by more than
   5 s of the window (at most 0.1 s on nights 70–76): the page or its host

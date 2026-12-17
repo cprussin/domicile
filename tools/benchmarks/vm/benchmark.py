@@ -2376,7 +2376,7 @@ try:
         if "slack" in WORKLOADS[WORKLOAD]:
             try:
                 opened = slack_dialogs(the_slack_client())
-            except RuntimeError as error:
+            except Exception as error:
                 # Slack gone or reloading: raised after the pictures too.
                 lost = error
         # The biggest programs as the window ended, before the end
