@@ -73,6 +73,7 @@
 #include "components/viz/common/surfaces/surface_range.h"
 #include "mojo/core/embedder/embedder.h"
 #include "mojo/core/embedder/scoped_ipc_support.h"
+#include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "mojo/public/cpp/bindings/pending_receiver.h"
 #include "mojo/public/cpp/bindings/pending_remote.h"
 #include "mojo/public/cpp/bindings/receiver.h"
@@ -2044,12 +2045,14 @@ struct DomicileEngine {
     base::RunLoop loop(base::RunLoop::Type::kNestableTasksAllowed);
     bool ok = false;
     raw->Start(broker_.get(), std::move(ask),
-               base::BindOnce(
-                   [](base::RunLoop* loop, bool* ok, bool result) {
-                     *ok = result;
-                     loop->Quit();
-                   },
-                   &loop, &ok));
+               mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+                   base::BindOnce(
+                       [](base::RunLoop* loop, bool* ok, bool result) {
+                         *ok = result;
+                         loop->Quit();
+                       },
+                       &loop, &ok),
+                   false));
     loop.Run();
     if (!ok) {
       captures_.erase(id);
@@ -2206,15 +2209,22 @@ struct DomicileEngine {
 
     // Synchronous because the ABI is. Runs a nested loop because the reply
     // arrives on this thread; the caller waits in RunOnThreadAndWait.
+    //
+    // A browser that is gone never answers: mojo drops the reply instead, so
+    // a dropped reply is a refusal. Otherwise the compositor would wait here
+    // for good, its desk black, and never hear of the engine that replaced
+    // this one. The same holds for every reply waited on below.
     base::RunLoop loop(base::RunLoop::Type::kNestableTasksAllowed);
     bool ok = false;
     raw->Create(broker_.get(), app_id,
-                base::BindOnce(
-                    [](base::RunLoop* loop, bool* ok, bool result) {
-                      *ok = result;
-                      loop->Quit();
-                    },
-                    &loop, &ok));
+                mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+                    base::BindOnce(
+                        [](base::RunLoop* loop, bool* ok, bool result) {
+                          *ok = result;
+                          loop->Quit();
+                        },
+                        &loop, &ok),
+                    false));
     loop.Run();
     if (!ok) {
       surfaces_.erase(id);
@@ -2261,7 +2271,7 @@ struct DomicileEngine {
     broker_->ImportBuffer(
         raw->frame_sink_id(), std::move(handle), size, fourcc,
         color.color_space,
-        base::BindOnce(
+        mojo::WrapCallbackWithDefaultInvokeIfNotRun(base::BindOnce(
             [](base::RunLoop* loop, DomicileBufferId* imported,
                domicile::Surface* surface, bool has_alpha,
                gfx::HDRMetadata hdr_metadata, uint64_t id,
@@ -2276,7 +2286,8 @@ struct DomicileEngine {
               loop->Quit();
             },
             &loop, imported, raw, domicile::FourccHasAlpha(fourcc),
-            color.hdr_metadata));
+            color.hdr_metadata), uint64_t{0},
+            std::optional<gpu::ExportedSharedImage>()));
     loop.Run();
   }
 
