@@ -108,6 +108,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - Package repositories are signed with a new key. [Install](use/INSTALL.md)
 - `@domicile-desktop/sdk-react`'s `watchPresence` is gone: use `followDevices`, which rereads only when the kernel reports a change.
 - `@domicile-desktop/system-backlight`'s `watchBrightness` needs `files.watchDevices` instead of `processes.spawn`: it no longer runs `udevadm`.
+- `@domicile-desktop/system-network`'s `watchInterfaces` and `watchAddresses` no longer take an interval: they reread when the kernel reports a change.
 
 ### Fixes
 
