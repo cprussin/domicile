@@ -1,5 +1,28 @@
 # @domicile-desktop/manganese-inbox-google-messages
 
+## 0.2.1
+
+### Patch Changes
+
+- 56c09d7: The repository's packages are grouped by purpose (`platform/`, `shells/`,
+  `apps/`, `tools/`, `examples/`) instead of all sitting in `packages/`.
+  Package names are unchanged; each manifest's `repository.directory` follows.
+- Updated dependencies [e33f628]
+- Updated dependencies [bf4e447]
+- Updated dependencies [2285afe]
+- Updated dependencies [2ac436e]
+- Updated dependencies [27db304]
+- Updated dependencies [b2984a2]
+- Updated dependencies [56c09d7]
+- Updated dependencies [b9abd20]
+- Updated dependencies [d529513]
+- Updated dependencies [0966517]
+- Updated dependencies [59fc4d9]
+- Updated dependencies [71aa7cc]
+- Updated dependencies [6dd0c95]
+  - @domicile-desktop/manganese-bar-module-google-messages@1.1.0
+  - @domicile-desktop/manganese-notifications@3.0.0
+
 ## 0.2.0
 
 ### Minor Changes

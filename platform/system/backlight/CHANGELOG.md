@@ -1,5 +1,124 @@
 # @domicile-desktop/system-backlight
 
+## 2.0.0
+
+### Major Changes
+
+- 4f01589: The brightness watch hears the kernel's backlight uevents through
+  `files.watchDevices` instead of running `udevadm monitor`, so a locked desktop
+  no longer runs `udevadm`. `WatchHost` needs `files.watchDevices` instead of
+  `processes.spawn`.
+
+### Patch Changes
+
+- b2984a2: A window's own listeners pass on what their callbacks need rather than the event, the history app listens for keys on the document, and a timer is given a written arrow rather than a callback passed in, so the security gate can follow each.
+- 9e97085: `files.watchDevices(subsystems)` hears the kernel's device changes (netlink
+  uevents, and link changes for `net`). The hardware and network-interface
+  watches reread `/sys` only on a change instead of every 5-10 seconds.
+  `sdk-react`'s `watchPresence` is replaced by `followDevices`;
+  `watchInterfaces` no longer takes an interval.
+- f9a241c: `watchProperties` in `@domicile-desktop/sdk/desktop/dbus-properties` watches a D-Bus object's properties: what it read, then each change to them, read again after a compositor restart. The battery and the ambient light sensor watch theirs with it, and the sensor reports a level only when it changes.
+- 56c09d7: The repository's packages are grouped by purpose (`platform/`, `shells/`,
+  `apps/`, `tools/`, `examples/`) instead of all sitting in `packages/`.
+  Package names are unchanged; each manifest's `repository.directory` follows.
+- 4521f7e: The security gate counts a store onto an object another file can reach as the network when what it stores could be a method taken off an element, since that file can call it there. The code it flagged now keeps that state in private fields, closures or fresh copies instead, with no change in behavior, and the SDK's `WatchState` holds a watch's listening and whether it stopped.
+- 59fc4d9: `perDesktop` and the followed icon theme (`sharedIconTheme`, `followIconTheme`) are not React, so they move from `@domicile-desktop/sdk-react` to `@domicile-desktop/sdk`: import them from `@domicile-desktop/sdk/per-desktop` and `@domicile-desktop/sdk/followed-icon-theme`.
+- 71aa7cc: `@domicile-desktop/react` is `@domicile-desktop/sdk-react` and
+  `@domicile-desktop/component-library` is
+  `@domicile-desktop/sdk-component-library`: import and depend on them by those
+  names. The SDK's directory is `platform/sdk/core`, and `electron-host`'s package is
+  `@domicile-desktop/app-host-electron`.
+- Updated dependencies [d984e8c]
+- Updated dependencies [bf2bb87]
+- Updated dependencies [a5ed5c5]
+- Updated dependencies [90e1c93]
+- Updated dependencies [28da570]
+- Updated dependencies [7867395]
+- Updated dependencies [be671b8]
+- Updated dependencies [432551b]
+- Updated dependencies [cb357cb]
+- Updated dependencies [ec55770]
+- Updated dependencies [b166eff]
+- Updated dependencies [3cc9d3d]
+- Updated dependencies [2285afe]
+- Updated dependencies [2ac436e]
+- Updated dependencies [b2984a2]
+- Updated dependencies [a584760]
+- Updated dependencies [395b9ed]
+- Updated dependencies [0317ce5]
+- Updated dependencies [9e97085]
+- Updated dependencies [3e5a295]
+- Updated dependencies [f9a241c]
+- Updated dependencies [00a880a]
+- Updated dependencies [56c09d7]
+- Updated dependencies [c0d8052]
+- Updated dependencies [c0ef8aa]
+- Updated dependencies [b61deb5]
+- Updated dependencies [40a7dab]
+- Updated dependencies [962d6ae]
+- Updated dependencies [c9c4826]
+- Updated dependencies [4521f7e]
+- Updated dependencies [2a2328a]
+- Updated dependencies [2759ed8]
+- Updated dependencies [83d6c24]
+- Updated dependencies [c76af17]
+- Updated dependencies [c7b527c]
+- Updated dependencies [9e97085]
+- Updated dependencies [91fdd54]
+- Updated dependencies [68fe399]
+- Updated dependencies [e8f1f41]
+- Updated dependencies [e8f1f41]
+- Updated dependencies [ebfa98f]
+- Updated dependencies [fc566f5]
+- Updated dependencies [75e8028]
+- Updated dependencies [3838b39]
+- Updated dependencies [343876f]
+- Updated dependencies [a1ac5d9]
+- Updated dependencies [bd6ceb4]
+- Updated dependencies [78733ca]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [12b97e0]
+- Updated dependencies [4809bee]
+- Updated dependencies [7e55522]
+- Updated dependencies [aaea8da]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [90e1c93]
+- Updated dependencies [aecbd9d]
+- Updated dependencies [d529513]
+- Updated dependencies [c62c1b2]
+- Updated dependencies [96b06ae]
+- Updated dependencies [e011b27]
+- Updated dependencies [a600e5f]
+- Updated dependencies [ee26dd2]
+- Updated dependencies [089b085]
+- Updated dependencies [34f4903]
+- Updated dependencies [8de878a]
+- Updated dependencies [0e17f91]
+- Updated dependencies [c7b527c]
+- Updated dependencies [2c43780]
+- Updated dependencies [1726356]
+- Updated dependencies [55d3d53]
+- Updated dependencies [59fc4d9]
+- Updated dependencies [71aa7cc]
+- Updated dependencies [2243710]
+- Updated dependencies [7839ab1]
+- Updated dependencies [e1b32d7]
+- Updated dependencies [28da570]
+- Updated dependencies [836230d]
+- Updated dependencies [8635664]
+- Updated dependencies [330a48e]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [24f66a6]
+- Updated dependencies [3415e55]
+- Updated dependencies [abaae39]
+- Updated dependencies [cc0a855]
+- Updated dependencies [44f5935]
+- Updated dependencies [786360e]
+- Updated dependencies [082ddd7]
+- Updated dependencies [79d8d48]
+  - @domicile-desktop/sdk@4.0.0
+  - @domicile-desktop/sdk-react@1.0.0
+
 ## 1.1.3
 
 ### Patch Changes
