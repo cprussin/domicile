@@ -104,9 +104,8 @@ export const Shell = async (root, domicile) => {
   sends it again for the next compositor. Changes in between are not heard: a
   watch's or match's `items` stream `Listened.Missed()` once the next
   compositor starts it, and a reader reads again. `system-battery`,
-  `system-bluetooth`, `system-network`, the tray menu and the icon theme do.
-  `system-backlight` starts `udevadm` again and reads; `system-audio`
-  resubscribes.
+  `system-bluetooth`, `system-network`, `system-backlight`, the tray menu and
+  the icon theme do. `system-audio` resubscribes.
   See [ENGINE-FORK.md](architecture/ENGINE-FORK.md#a-compositor-restart).
 
 ## The browser's cookies
@@ -149,7 +148,7 @@ const inbox = await domicile.browser.fetch(
 | Package | Source |
 |---|---|
 | `@domicile-desktop/system-battery` | UPower over D-Bus |
-| `@domicile-desktop/system-backlight` | sysfs, `udevadm monitor`, logind `SetBrightness`; iio-sensor-proxy's ambient light over D-Bus |
+| `@domicile-desktop/system-backlight` | sysfs, `watch_devices`, logind `SetBrightness`; iio-sensor-proxy's ambient light over D-Bus |
 | `@domicile-desktop/system-audio` | `pactl` and `parec` |
 | `@domicile-desktop/system-network` | NetworkManager, iwd or wpa_supplicant over D-Bus; `iwctl` to join a new network on iwd |
 | `@domicile-desktop/system-bluetooth` | BlueZ over D-Bus |
@@ -180,7 +179,7 @@ recorded output.
 ## Wire
 
 - Page to compositor: `system_request { id, request }`. `request` starts a
-  call (`read_file`, `write_file`, `create_dir`, `read_dir`, `stat`, `apps`, `openers`, `default_apps`, `app_names`, `icons`, `desk_terminal`, `watch`, `spawn`,
+  call (`read_file`, `write_file`, `create_dir`, `read_dir`, `stat`, `apps`, `openers`, `default_apps`, `app_names`, `icons`, `desk_terminal`, `watch`, `watch_devices`, `spawn`,
   `dbus_call`, `dbus_match`, `screenshot`, `screen_record`, `preview_window`, `shell_commands`, `answer_shell_command`, `send_shell`,
   `idle_after`, `idle_before_blanking`, `idle_holds`, `unlock_refusals`, `set_window_states`, `window_requests`,
   `virtual_monitor`, `agent`, `agents`, `stop_agent`, `forget_agent`, `keymaps`, `select_keymap`, `set_color_temperature`)
