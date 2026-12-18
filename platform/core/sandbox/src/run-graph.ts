@@ -27,9 +27,10 @@ import {
 } from "./bound";
 import { HARMLESS_BUILTINS } from "./builtin-modules";
 import { DATA_EXTENSIONS, parseData } from "./data";
-import type { Check, Host, HttpAgents } from "./endowments";
+import type { Check, FileModules, Host, HttpAgents } from "./endowments";
 import {
   Endowments,
+  fileModules,
   GLOBAL_OBJECT_NAMES,
   GLOBALS_ALSO_MODULES,
   globalsAsTheyAre,
@@ -586,14 +587,16 @@ class Sandbox {
     Host,
     | "asItIs"
     | "builtin"
+    | "files"
     | "fromEngine"
-    | "ownFile"
     | "reads"
     | "rejected"
     | "shared"
   >;
   readonly #root: string;
   readonly #membrane: Membrane;
+  /** `fs` and `fs/promises` as compartments without `native` get them. */
+  readonly #files: FileModules;
   /** Each module's file, by the name its code's frames give it. */
   readonly #sourceFiles = new Map<string, Specifier>();
   /** The code the sandbox itself has a compartment evaluate now, named already. */
@@ -608,8 +611,8 @@ class Sandbox {
       Host,
       | "asItIs"
       | "builtin"
+      | "files"
       | "fromEngine"
-      | "ownFile"
       | "reads"
       | "rejected"
       | "shared"
@@ -622,6 +625,14 @@ class Sandbox {
       this.checkOnStack({ kind: "patchesShared", name });
     });
     formatsAndWrites(this.#membrane, host.globals);
+    const files = {
+      fs: nativeRequire("node:fs") as object,
+      promises: nativeRequire("node:fs/promises") as object,
+    };
+    this.#files = fileModules(files, (use) => this.checkOnStack(use));
+    // However a compartment reaches the real modules: a stream holds `fs`.
+    this.#membrane.replace(files.fs, this.#files.fs);
+    this.#membrane.replace(files.promises, this.#files.promises);
     // Named as the globals they are, whichever module reaches one first.
     for (const [name, value] of globalsAsTheyAre(host.globals)) {
       this.#membrane.shared(value, name);
@@ -763,7 +774,6 @@ class Sandbox {
           graphPackage.dependency,
           key,
           graphPackage.dependency ? graphPackage.name : key,
-          graphModule.package,
           allowsOf(
             graphPackage,
             relative(join(this.#root, graphModule.package), file),
@@ -774,15 +784,14 @@ class Sandbox {
   }
 
   /**
-   * A compartment, by `key`, for code of `graphPackage` that `who` names in a
-   * report. Code it evaluates is named as `file`'s.
+   * A compartment, by `key`, for code that `who` names in a report. Code it
+   * evaluates is named as `file`'s.
    */
   #makePlace(
     file: Specifier,
     dependency: boolean,
     key: string,
     who: string,
-    graphPackage: string,
     allows: Allows,
   ): Place {
     const report = this.#report;
@@ -800,8 +809,8 @@ class Sandbox {
     const endowments = new Endowments(check, allows, {
       asItIs: (value) => membrane.asItIs(value),
       builtin: (name) => this.#native(compartment, name),
+      files: this.#files,
       fromEngine: (value) => membrane.fromEngine(value),
-      ownFile: (path) => this.#moduleOf(path)?.package === graphPackage,
       reads: (fn, options) => {
         membrane.reads(fn, options);
         return fn;
