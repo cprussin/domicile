@@ -26,7 +26,7 @@
         "files": {
           "src/components/domicile/app/run_as_node.cc": 1
         },
-        "why": "Set and not empty: the engine's program runs as Node, as Electron's program does, for an Electron app's main and helper processes. Only whether it is set and not empty is used: it picks which main() runs."
+        "why": "Set and not empty: the engine's program runs as Node, as Electron's program does, for an Electron app's main and helper processes; then unset, so Node's children don't inherit it. Risk accepted: any local process can run the engine as a general Node (as with Electron's program), under the engine's AppArmor profile (userns). Node then reads its usual variables (NODE_OPTIONS etc.), and ICU's locale (LC_ALL, LC_MESSAGES, LANG)."
       },
       "Environment::Create": {
         "files": {
