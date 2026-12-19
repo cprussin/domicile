@@ -155,6 +155,12 @@ const PROMISIFY = Symbol.for("nodejs.util.promisify.custom");
 const LOADER_VARIABLE =
   /^(?:DOMICILE_SANDBOX_|LD_|DYLD_|BASH_FUNC_|BUN_|NODE_(?!ENV$)|PERL|PYTHON|RUBY|LUA_|GIT_|ELECTRON_|LESS|_?JAVA_|JDK_JAVA_)|^(?:GCONV_PATH|SHELLOPTS|BASHOPTS|PS4|BASH_ENV|ENV|IFS|CDPATH|GLOBIGNORE|PROMPT_COMMAND|ZDOTDIR|PAGER|MANPAGER|EDITOR|VISUAL|SSH_ASKPASS|SUDO_ASKPASS|TAR_OPTIONS|RSYNC_RSH|MAKEFLAGS|GTK_MODULES|GIO_EXTRA_MODULES)$/u;
 
+/**
+ * The variable a program sees for `key`: its environment ends a name at the
+ * first `=` (`BASH_ENV=$(…)` sets `BASH_ENV`), and a C string at a NUL.
+ */
+const seenName = (key: string) => key.split(/[=\0]/u, 1)[0] as string;
+
 /** Variables that send requests through a proxy, or around one. */
 const PROXY_VARIABLE = /^(?:https?|all|no)_proxy$/iu;
 
@@ -179,10 +185,10 @@ const checkedEnv = (
    * to a loader's runs any code in each program started after it.
    */
   const change = (key: string | symbol) => {
-    if (typeof key === "string" && PROXY_VARIABLE.test(key)) {
+    if (typeof key === "string" && PROXY_VARIABLE.test(seenName(key))) {
       check({ kind: "endpoint", name: COMPUTED });
     }
-    if (typeof key === "string" && LOADER_VARIABLE.test(key)) {
+    if (typeof key === "string" && LOADER_VARIABLE.test(seenName(key))) {
       check({ kind: "programs", name: COMPUTED });
     }
     if (use(key) || typeof key !== "string") {
@@ -1611,7 +1617,7 @@ export class Endowments {
       return env;
     }
     const copy: Record<string, unknown> = { ...env };
-    if (Object.keys(copy).some((key) => LOADER_VARIABLE.test(key))) {
+    if (Object.keys(copy).some((key) => LOADER_VARIABLE.test(seenName(key)))) {
       this.#check({ kind: "programs", name: COMPUTED });
     }
     return copy;
