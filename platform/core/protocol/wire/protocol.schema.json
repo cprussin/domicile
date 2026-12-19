@@ -6963,6 +6963,27 @@
           ]
         },
         {
+          "description": "The shot of a [`PortalKind::Screenshot`] the user marked up, as the\nshell drew it: a base64 PNG of the pick with the user's marks on it.\n`copy` as for [`PortalAnswer::Screenshot`].",
+          "type": "object",
+          "properties": {
+            "copy": {
+              "type": "boolean",
+              "default": false
+            },
+            "kind": {
+              "type": "string",
+              "const": "screenshot_marked_up"
+            },
+            "png": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "png"
+          ]
+        },
+        {
           "description": "The pixel of a [`PortalKind::PickColor`] the user picked.",
           "type": "object",
           "properties": {
