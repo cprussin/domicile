@@ -22,6 +22,9 @@ the detail, when there is one. Remove a gap when it's fixed.
   the fullscreen window back to its box.
 - **Extensions' media-key commands do nothing,** nor does an action's key when
   the action opens the extension's side panel.
+- **The config's `extensions.settings.<id>.commands` is checked but not
+  applied:** an extension's commands keep the keys Chrome gave them.
+  [EXTENSIONS.md](/docs/architecture/EXTENSIONS.md#settings).
 - **An extension installed from the Chrome Web Store starts off in every
   profile, and nothing asks where to turn it on.** Only a folder loaded in
   Settings asks. Turn it on from the tray's menu, or with **Choose profiles**
