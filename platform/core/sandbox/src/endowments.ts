@@ -145,12 +145,15 @@ const PROMISIFY = Symbol.for("nodejs.util.promisify.custom");
  * (`LD_PRELOAD`), a shell's (`BASH_FUNC_*`, `SHELLOPTS` with `PS4`,
  * `BASH_ENV`), a runtime's (`BUN_OPTIONS`, `NODE_OPTIONS`, `PERL5OPT`,
  * `PYTHONSTARTUP`, `JAVA_TOOL_OPTIONS`), git's (`GIT_SSH_COMMAND`) and
- * other tools' (`LESSOPEN`, `EDITOR`, `SSH_ASKPASS`, `TAR_OPTIONS`). One
+ * other tools' (`LESSOPEN`, `EDITOR`, `SSH_ASKPASS`, `TAR_OPTIONS`), and
+ * the sandbox's own (`DOMICILE_SANDBOX_REPORT_ONLY`, which turns refusing
+ * off in a program it starts). `NODE_ENV` runs nothing: Bun picks which
+ * `.env.*` file to read by it, and those set only variables. One
  * that leads a program to a config file that runs code (`HOME`) isn't
  * among them: see RUNTIME-SANDBOX.md's limits.
  */
 const LOADER_VARIABLE =
-  /^(?:LD_|DYLD_|BASH_FUNC_|BUN_|NODE_|PERL|PYTHON|RUBY|LUA_|GIT_|ELECTRON_|LESS|_?JAVA_|JDK_JAVA_)|^(?:GCONV_PATH|SHELLOPTS|BASHOPTS|PS4|BASH_ENV|ENV|IFS|CDPATH|GLOBIGNORE|PROMPT_COMMAND|ZDOTDIR|PAGER|MANPAGER|EDITOR|VISUAL|SSH_ASKPASS|SUDO_ASKPASS|TAR_OPTIONS|RSYNC_RSH|MAKEFLAGS|GTK_MODULES|GIO_EXTRA_MODULES)$/u;
+  /^(?:DOMICILE_SANDBOX_|LD_|DYLD_|BASH_FUNC_|BUN_|NODE_(?!ENV$)|PERL|PYTHON|RUBY|LUA_|GIT_|ELECTRON_|LESS|_?JAVA_|JDK_JAVA_)|^(?:GCONV_PATH|SHELLOPTS|BASHOPTS|PS4|BASH_ENV|ENV|IFS|CDPATH|GLOBIGNORE|PROMPT_COMMAND|ZDOTDIR|PAGER|MANPAGER|EDITOR|VISUAL|SSH_ASKPASS|SUDO_ASKPASS|TAR_OPTIONS|RSYNC_RSH|MAKEFLAGS|GTK_MODULES|GIO_EXTRA_MODULES)$/u;
 
 /** Variables that send requests through a proxy, or around one. */
 const PROXY_VARIABLE = /^(?:https?|all|no)_proxy$/iu;
@@ -210,8 +213,13 @@ const checkedEnv = (
         }
         return true;
       },
+      // A variable refused already reads as unset: deleting it changes
+      // nothing this compartment sees, so it does nothing (as `debug`
+      // deletes `DEBUG` when it is unset).
       deleteProperty: (_target, key) =>
-        !change(key) || Reflect.deleteProperty(env, key),
+        (typeof key === "string" && !use(key)) ||
+        !change(key) ||
+        Reflect.deleteProperty(env, key),
       get: (_target, key, receiver) => {
         if (ordinary(key)) {
           return Reflect.get(ORDINARY, key, receiver);

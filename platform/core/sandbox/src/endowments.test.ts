@@ -133,6 +133,23 @@ describe("Endowments", () => {
     ]);
   });
 
+  it("refusing, reads a variable not granted as unset, deletes it as nothing, and throws setting it", () => {
+    const { allows, check } = recorder(
+      (use) => use.kind === "env" && use.name === "A",
+    );
+    const seen = new Endowments(check, allows, {
+      ...host,
+      refuses: true,
+    }).env() as Record<string, string | undefined>;
+    expect(seen.B).toBeUndefined();
+    expect(delete seen.B).toBe(true);
+    expect(env.B).toBe("b");
+    expect(() => {
+      seen.B = "c";
+    }).toThrow("domicile-sandbox: refused: a change to B");
+    expect(env.B).toBe("b");
+  });
+
   it("counts a proxy variable set as reaching any address", () => {
     const { allows, check, uses } = recorder((use) => use.kind === "env");
     const seen = new Endowments(check, allows, host).env() as Record<

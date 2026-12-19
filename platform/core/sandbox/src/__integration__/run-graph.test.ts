@@ -67,6 +67,8 @@ const runSandboxed = async (
     {
       env: {
         ...env,
+        // Most of these tests read reports; those of refusing say "0".
+        DOMICILE_SANDBOX_REPORT_ONLY: "1",
         ...extraEnv,
         ...(sandboxed && !onNode
           ? await sandboxedEnv(root, ["app/main.ts"])
@@ -268,6 +270,38 @@ describe("runSandboxed", () => {
     await expect(sandboxedEnv(root, ["app/main.ts"])).rejects.toThrow(
       "namespace whole",
     );
+  });
+
+  it("refuses by default, and lets no package hand a program report-only mode", async () => {
+    const root = await tree({
+      "app/main.ts": `import { spawnSync } from "node:child_process";
+const secret = process.env.SANDBOX_SECRET;
+let started = "not refused";
+try {
+  spawnSync("true", { env: { DOMICILE_SANDBOX_REPORT_ONLY: "1" } });
+} catch (error) {
+  started = String(error.message);
+}
+console.log(JSON.stringify({ secret, started }));`,
+      "app/package.json": JSON.stringify({
+        name: "app",
+        policy: {
+          programs: { true: { files: { "main.ts": 1 }, why: "" } },
+        },
+      }),
+    });
+    const { code, stdout } = await runSandboxed(root, "app/main.ts", [], true, {
+      // As a process nobody asked for reports from.
+      DOMICILE_SANDBOX_REPORT_ONLY: "",
+      SANDBOX_SECRET: "secret",
+    });
+    expect({ code, result: JSON.parse(stdout) }).toEqual({
+      code: 0,
+      result: {
+        started:
+          "domicile-sandbox: refused: app/main.ts uses programs {}, which its policy doesn't grant",
+      },
+    });
   });
 
   it("promisifies a checked function more than once", async () => {
@@ -1783,7 +1817,7 @@ run(process.argv[1]).then((result) => console.log(result));`,
       { "app/node_modules/evil": STORE("evil") },
     );
     const { code, stdout } = await runSandboxed(root, "app/main.ts", [], true, {
-      DOMICILE_SANDBOX_REFUSE: "1",
+      DOMICILE_SANDBOX_REPORT_ONLY: "0",
     });
     expect({ code, stdout }).toEqual({
       code: 0,
@@ -2829,6 +2863,7 @@ child.on("message", (message: Record<string, any>) => {
         ...env,
         ...(await sandboxedEnv(root, ["app/main.ts", "app/child.ts"])),
         DOMICILE_SANDBOX_REPORT: join(root, "reports.jsonl"),
+        DOMICILE_SANDBOX_REPORT_ONLY: "1",
       },
       stderr: "pipe",
       stdout: "pipe",
@@ -3154,7 +3189,7 @@ console.log(JSON.stringify({
       [],
       true,
       {
-        DOMICILE_SANDBOX_REFUSE: "1",
+        DOMICILE_SANDBOX_REPORT_ONLY: "0",
         SANDBOX_GRANTED: "yes",
         SANDBOX_SECRET: "secret",
       },
@@ -3232,7 +3267,7 @@ run().catch((error) => console.error(error));
       "app/main.ts",
       [join(root, "files")],
       true,
-      { DOMICILE_SANDBOX_REFUSE: "1" },
+      { DOMICILE_SANDBOX_REPORT_ONLY: "0" },
     );
     expect({ code, stderr }).toMatchObject({ code: 0 });
     expect(stderr).toContain(
@@ -3306,7 +3341,7 @@ setTimeout(() => {}, 100);
       true,
       {
         DATABASE_URL: "postgres://user:secret@127.0.0.1:1/db",
-        DOMICILE_SANDBOX_REFUSE: "1",
+        DOMICILE_SANDBOX_REPORT_ONLY: "0",
         SANDBOX_PORT: String(server.port),
       },
     );

@@ -121,9 +121,13 @@ export const runSandboxed = (
     ]);
     // biome-ignore lint/style/noProcessEnv: read once, before any package runs, so a PATH one sets can't swap the programs another starts
     const hostPath = process.env.PATH;
+    // Refuses unless whoever started the process asked only for reports (a
+    // test, or someone finding what a policy lacks). Read once, before any
+    // package runs; a package can hand it to a program only with `programs
+    // {}` (see `LOADER_VARIABLE`).
     // biome-ignore lint/style/noProcessEnv: read once, before any package runs, so none can turn refusing off
-    // biome-ignore lint/suspicious/noUndeclaredEnvVars: no task's input: the wrappers and tests set it to refuse
-    const refuses = process.env.DOMICILE_SANDBOX_REFUSE === "1";
+    // biome-ignore lint/suspicious/noUndeclaredEnvVars: no task's input: tests set it to only report
+    const refuses = process.env.DOMICILE_SANDBOX_REPORT_ONLY !== "1";
     const report = makeReporter(
       // biome-ignore lint/style/noProcessEnv: read once, before lockdown, for tests and CI
       // biome-ignore lint/suspicious/noUndeclaredEnvVars: no task's input: tests and CI set it to collect reports
