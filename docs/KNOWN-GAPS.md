@@ -81,6 +81,9 @@ the detail, when there is one. Remove a gap when it's fixed.
   looking at: manganese lays the window out only once the agent's keyboard
   follows that click.
   [AGENT-SEATS.md](/docs/architecture/AGENT-SEATS.md).
+- **An agent can't read a page's console or requests, or run script in
+  it,** so it sees a page misbehave without seeing why.
+  [AGENT-INSPECT.md](/docs/architecture/AGENT-INSPECT.md).
 
 ## Drag and drop
 
