@@ -261,9 +261,9 @@ where the code makes it:
   the call, the start or the write it guards: a write to a shared host object
   doesn't land.
 - A variable not granted reads as unset: `undefined`, not `in`, not listed.
-  Deleting one does nothing. Setting one throws, and so does any other use that
-  reads variables (`process.report`, `Bun.SQL`, `$.env`, a child started with
-  no `env`). `/proc/self/environ` still holds them (see Limits).
+  Deleting one does nothing, and `process.report`, which holds them all, is
+  unset. Setting one throws, and so does any other use that reads variables
+  (`Bun.SQL`, `$.env`, a child started with no `env`). `/proc/self/environ` still holds them (see Limits).
 - A request refused for its head is destroyed unsent.
 
 ### Report mode

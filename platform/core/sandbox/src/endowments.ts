@@ -1210,9 +1210,17 @@ export class Endowments {
             check,
             { kind: "env", name: COMPUTED },
           );
-        case "report":
-          // Reports hold every variable.
-          return guarded(value, check, { kind: "env", name: COMPUTED });
+        case "report": {
+          // Reports hold every variable. Refused, it reads as unset, as a
+          // variable does: a native binding's loader then tells musl from
+          // glibc another way.
+          const every: Use = { kind: "env", name: COMPUTED };
+          if (this.#host.refuses && !this.#allows(every)) {
+            check(every, true);
+            return undefined;
+          }
+          return guarded(value, check, every);
+        }
         case "listeners":
         case "rawListeners":
           // As they were added (`addedListener`).

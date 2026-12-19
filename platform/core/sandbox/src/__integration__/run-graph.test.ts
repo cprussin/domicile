@@ -276,13 +276,15 @@ describe("runSandboxed", () => {
     const root = await tree({
       "app/main.ts": `import { spawnSync } from "node:child_process";
 const secret = process.env.SANDBOX_SECRET;
+// Holds every variable: unset, as a native binding's loader checks.
+const report = typeof process.report;
 let started = "not refused";
 try {
   spawnSync("true", { env: { DOMICILE_SANDBOX_REPORT_ONLY: "1" } });
 } catch (error) {
   started = String(error.message);
 }
-console.log(JSON.stringify({ secret, started }));`,
+console.log(JSON.stringify({ report, secret, started }));`,
       "app/package.json": JSON.stringify({
         name: "app",
         policy: {
@@ -298,6 +300,7 @@ console.log(JSON.stringify({ secret, started }));`,
     expect({ code, result: JSON.parse(stdout) }).toEqual({
       code: 0,
       result: {
+        report: "undefined",
         started:
           "domicile-sandbox: refused: app/main.ts uses programs {}, which its policy doesn't grant",
       },
@@ -3315,7 +3318,8 @@ console.log(JSON.stringify({
     path: "/",
     port: Number(process.env.SANDBOX_PORT),
   })),
-  report: refused(() => process.report.getReport()),${
+  // Unset, as a variable refused is.
+  report: refused(() => process.report === undefined),${
     RUNTIME === "bun"
       ? `
   shellEnv: refused(() => Bun.$.env({ SANDBOX_SET: "x" })),
@@ -3348,7 +3352,7 @@ setTimeout(() => {}, 100);
     expect({ code, stderr }).toMatchObject({ code: 0 });
     expect(JSON.parse(stdout)).toEqual({
       get: "domicile-sandbox: refused",
-      report: "domicile-sandbox: refused",
+      report: "ran",
       // Bun's own.
       ...(RUNTIME === "bun"
         ? {
