@@ -199,6 +199,9 @@ of what a policy names is checked against its grants:
     `blob:` specifier holds), which Bun loads outside every compartment,
     `module`'s loaders, Bun's bundler (`build`, `plugin`, `Transpiler`), and a
     tree file a dependency loads.
+    Once loaded, such a module holds whole authority, as does, on Node (the
+    Electron host's), each module it loads natively; on Bun, one of those is
+    checked as from outside the graph.
   - `native`: a native addon, `bun:ffi` and the other native modules,
     `process.dlopen` and `binding`, and Bun's and `process`'s members no
     rule clears.

@@ -130,7 +130,8 @@ run().catch((error: unknown) => {
   "app/package.json": `{"name": "app", "type": "module"}`,
   "app/source.mjs": `export function source() { return import.meta.resolve ? import("./x.js") : import.meta.url; }`,
   "loose.ts": `console.log(Object.isFrozen(Array.prototype));`,
-  "outside.mjs": `import { Buffer } from "node:buffer"; await new Promise((resolve) => setTimeout(resolve, 1)); Buffer.poolSize = 8 * 1024; export const outside = Object.isFrozen(Array.prototype) ? "frozen" : "loose";`,
+  "outside-dep.cjs": `require("node:diagnostics_channel").channel("outside:c").subscribe(() => {});`,
+  "outside.mjs": `import { Buffer } from "node:buffer"; import channels from "node:diagnostics_channel"; import { createRequire } from "node:module"; channels.subscribe("outside:a", () => {}); channels.channel("outside:b").subscribe(() => {}); createRequire(import.meta.url)("./outside-dep.cjs"); await new Promise((resolve) => setTimeout(resolve, 1)); Buffer.poolSize = 8 * 1024; export const outside = Object.isFrozen(Array.prototype) ? "frozen" : "loose";`,
 };
 
 /** Modules whose loading differs between Bun's ES modules and CommonJS. */
@@ -412,6 +413,14 @@ void Promise.all([
     );
     // Its own write, once it has awaited, is its authority's.
     expect(stderr).not.toContain("Buffer.poolSize");
+    // Nor its subscriptions, by `diagnostics_channel.subscribe` or a
+    // channel's own (which makes it active), nor, on Node (the Electron
+    // host's), a module's it loads natively.
+    expect(
+      ["outside:a", "outside:b", "outside:c"].filter((name) =>
+        stderr.includes(name),
+      ),
+    ).toEqual(RUNTIME === "node" ? [] : ["outside:c"]);
   });
 
   it("fails as Bun would when the entry fails", async () => {

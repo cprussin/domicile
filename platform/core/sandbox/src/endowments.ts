@@ -751,6 +751,29 @@ export const guardSubscriptions = (
     unsubscribe: (listener: AnyFunction) => void;
   };
   const listener = () => undefined;
+  /**
+   * The channel a call checked already runs for: an idle channel's method
+   * makes the channel active and calls the active one's, on the same channel.
+   */
+  let checking: unknown;
+  const once = (
+    name: string,
+    original: AnyFunction,
+    self: unknown,
+    args: unknown[],
+  ) => {
+    if (checking !== undefined && checking === self) {
+      return Reflect.apply(original, self, args);
+    }
+    onSubscribe(name);
+    const outer = checking;
+    checking = self;
+    try {
+      return Reflect.apply(original, self, args);
+    } finally {
+      checking = outer;
+    }
+  };
   const idle = Reflect.getPrototypeOf(probe);
   probe.subscribe(listener);
   const active = Reflect.getPrototypeOf(probe);
@@ -766,16 +789,20 @@ export const guardSubscriptions = (
         // Methods, as the originals.
         value: {
           bindStore(this: { name?: unknown }, ...args: unknown[]) {
-            onSubscribe(
+            return once(
               `diagnostics_channel.channel(${String(this.name)}).bindStore`,
+              original,
+              this,
+              args,
             );
-            return Reflect.apply(original, this, args);
           },
           subscribe(this: { name?: unknown }, ...args: unknown[]) {
-            onSubscribe(
+            return once(
               `diagnostics_channel.channel(${String(this.name)}).subscribe`,
+              original,
+              this,
+              args,
             );
-            return Reflect.apply(original, this, args);
           },
         }[key],
         writable: false,
