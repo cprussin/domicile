@@ -8428,7 +8428,6 @@ const PROCESS_MEMBERS = new Set([
   "getuid",
   "hrtime",
   "isMainFrame",
-  "kill",
   "listenerCount",
   "memoryUsage",
   "nextTick",

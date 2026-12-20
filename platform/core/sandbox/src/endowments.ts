@@ -1209,6 +1209,13 @@ export class Endowments {
             kind: "native",
             name: `process.${name}`,
           });
+        case "kill":
+          // Signals any process the user owns: stops or ends one, or
+          // opens a Node one's inspector (`SIGUSR1`).
+          return guarded(value, check, {
+            kind: "native",
+            name: `process.${name}`,
+          });
         case "mainModule":
           // A loader handed on.
           return guarded(value, check, {
