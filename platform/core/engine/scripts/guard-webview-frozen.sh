@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A frozen `<webview>`'s page is hidden while the element stays laid out, and
-# visible again once unfrozen (patch 0348).
+# visible again once unfrozen (patch 0350).
 #
 #   nix develop .#full --command \
 #     ./platform/core/engine/scripts/guard-webview-frozen.sh /build/chromium/src
@@ -21,7 +21,7 @@
 #   the page loaded               a window was opened and navigated
 #   the shell took every step     the <webview> reported its page, so it was
 #                                 attached, and freezing, thawing and done ran
-#   the element has `frozen`      or the engine lacks patch 0348
+#   the element has `frozen`      or the engine lacks patch 0350
 #   visible before freezing       the page's last state before the freezing
 #                                 step is `visible`
 #   hidden while frozen           its state at the thawing step is `hidden`
@@ -206,7 +206,7 @@ AttachWindowTo, ReportEverything)"
   ;;
 "frozen 1 1 1 0 "* | "control 1 1 1 0 "*)
   FAILURE="THE <webview> HAS NO frozen PROPERTY: the engine was built \
-without patch 0348's src/ side (html_web_view_element.idl)"
+without patch 0350's src/ side (html_web_view_element.idl)"
   ;;
 "frozen 1 1 1 1 visible "*" 0" | "control 1 1 1 1 visible "*" 0")
   FAILURE="the view's box was empty at the freezing step, so its page was \
