@@ -2397,36 +2397,6 @@ const unpublishable = (
           `${row.desktop} ${row.workload} ${app}: ${min.toFixed(1)}–${max.toFixed(1)} s`,
       ),
   );
-  // A dialog closed in some runs or desktops and not others: whatever Slack
-  // keeps doing after one closes is in some runs only.
-  const slackRows = rows.filter((row) =>
-    workloadApps(row.workload).includes("slack"),
-  );
-  // By workload: a dialog the server sends at a time can reach a turn's
-  // later workload and not its earlier one.
-  const dialogSets = new Map<string, Set<string>>();
-  for (const row of slackRows) {
-    const sets = dialogSets.get(row.workload) ?? new Set<string>();
-    sets.add(Object.keys(row.slackDialogsClosed).join(", "));
-    dialogSets.set(row.workload, sets);
-  }
-  const unevenDialogs =
-    [...dialogSets.values()].some((sets) => sets.size > 1) ||
-    slackRows.some((row) =>
-      Object.values(row.slackDialogsClosed).some((count) => count !== row.runs),
-    )
-      ? slackRows.map(
-          (row) =>
-            `${row.desktop} ${row.workload}: ${
-              Object.entries(row.slackDialogsClosed)
-                .map(
-                  ([label, count]) =>
-                    `${label} ×${String(count)} of ${String(row.runs)}`,
-                )
-                .join(", ") || "none"
-            }`,
-        )
-      : [];
   const extensionFailures = rows.flatMap((row) =>
     row.extensionFailures.map(
       (failure) => `${row.desktop} ${row.workload} ${failure}`,
@@ -2716,11 +2686,6 @@ const unpublishable = (
           `A page's task time differed between runs by more than ${String(PAGE_TASK_SPREAD_SECONDS)} s of its window (${unevenPages.join(", ")}): the page or its host did more in some runs (a dialog or banner its server sent, say), so those runs aren't like for like.`,
         ]
       : []),
-    ...(unevenDialogs.length > 0
-      ? [
-          `Slack's dialogs were closed in some runs and not others (${unevenDialogs.join("; ")}): what Slack does after one closes is in those runs only.`,
-        ]
-      : []),
     ...(missedKeys.length > 0
       ? [
           `A page missed key presses (${missedKeys.map((row) => `${row.desktop} ${row.workload}`).join(", ")}): its lag stands on the presses it saw, which leaves its worst out.`,
@@ -2839,6 +2804,30 @@ const gpuContexts = (rows: readonly Row[]): string[] => {
             (row) =>
               `| ${row.desktop} | ${row.workload} | ${row.gpuContexts.join(", ")} |`,
           ),
+        ].join("\n"),
+      ];
+};
+
+/** The Slack dialogs the runs closed before their windows. A note, not a
+ * reason not to publish: each closes before the window (one that opens in
+ * it fails the run), and what Slack does after one closes shows in its
+ * page's task time, which the summary refuses past 5 s apart. */
+const slackDialogs = (rows: readonly Row[]): string[] => {
+  const closed = rows.flatMap((row) =>
+    Object.entries(row.slackDialogsClosed).map(
+      ([label, count]) =>
+        `- ${row.desktop}, ${row.workload}: ${label} (${String(count)} of ${String(row.runs)} runs)`,
+    ),
+  );
+  return closed.length === 0
+    ? []
+    : [
+        [
+          "### Slack dialogs closed",
+          "",
+          "Dialogs Slack's server opened in the client on its own, which the run closed before the window, the same way on every desktop: a dialog left open would redraw through the window. What Slack does after one closes is in its page's task time (What each page did over the window).",
+          "",
+          ...closed,
         ].join("\n"),
       ];
 };
@@ -3005,6 +2994,7 @@ export const markdown = (
     ...hostWarnings(rows),
     ...gpuContexts(rows),
     ...rereads(rows),
+    ...slackDialogs(rows),
     ...editorExtensions(rows),
     ...editorProcesses(rows),
     ...stalls(rows),

@@ -78,11 +78,11 @@ the sign-in's time budget, and again after the settle (before the key
 test), the run clicks each shown dialog's own close button from the
 page's script, the same way on every desktop, and records each by its
 label. One that won't close, or that opens later, fails the run (one
-that opens later, with a screenshot of it). The summary refuses a night where:
-- Slack's closed dialogs differ between runs or desktops;
-- one app's page task time differs between a desktop's runs by more than
-  5 s of the window (at most 0.1 s on nights 70–76): the page or its host
-  did more in some runs.
+that opens later, with a screenshot of it). The summary lists the dialogs
+closed (the server sends them to some boots and not others), and refuses a
+night where one app's page task time differs between a desktop's runs by
+more than 5 s of the window (at most 0.1 s on nights 70–76): the page or
+its host did more in some runs, a closed dialog's aftermath included.
 
 On Domicile, the pages are browser windows of its engine, and Slack and
 VSCodium run on the engine through `electron-host`. Elsewhere, Chromium,
@@ -286,6 +286,15 @@ guest's kernel (`kernelRelease`). Power
 needs real hardware, not a VM.
 
 ## What differs, and why
+
+- **Focus in web.** Domicile hands a page the keyboard when its window
+  takes it, which a page opened as a lone window's tab doesn't get (in the
+  app workloads, the split beside Slack, and each launch, hand it over).
+  So in web the page-work reader's DevTools session emulates focus on the
+  browser's shown page (`Emulation.setFocusEmulationEnabled`) on every
+  desktop, through the window: each page behaves as if it had the keyboard
+  (focus, `:focus`, a caret), whatever the desktop's own focus did. It has
+  no keys to read there.
 
 Every desktop runs the same apps on the same pages in the same VM. What
 still differs, and which way it leans:

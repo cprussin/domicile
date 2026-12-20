@@ -890,7 +890,7 @@ describe("Electron host warnings", () => {
     expect(row?.pageTaskSpread).toEqual({});
   });
 
-  test("calls Slack dialogs closed in some runs only unpublishable", () => {
+  test("notes the Slack dialogs closed, without refusing the night", () => {
     const closing = (desktop: string, labels: string[]) => {
       const base = run(desktop, "chat-and-web", 4096);
       return {
@@ -898,20 +898,10 @@ describe("Electron host warnings", () => {
         raw: { ...base.raw, slackSignIn: { dialogsClosed: labels } },
       };
     };
-    const same = [closing("sway", ["Upsell"]), closing("gnome", ["Upsell"])];
-    const differing = [closing("sway", ["Upsell"]), closing("gnome", [])];
-    expect(unpublishable(summarize(same)).join("\n")).not.toContain(
-      "dialogs were closed",
-    );
-    expect(unpublishable(summarize(differing)).join("\n")).toContain(
-      "sway chat-and-web: Upsell ×1 of 1; gnome chat-and-web: none",
-    );
-    const someRuns = [
-      { ...closing("sway", ["Upsell"]), run: 1 },
-      { ...closing("sway", []), run: 2 },
-    ];
-    expect(unpublishable(summarize(someRuns)).join("\n")).toContain(
-      "sway chat-and-web: Upsell ×1 of 2",
+    const rows = summarize([closing("sway", ["Upsell"]), closing("gnome", [])]);
+    expect(unpublishable(rows).join("\n")).not.toContain("dialog");
+    expect(markdown(rows)).toContain(
+      "- sway, chat-and-web: Upsell (1 of 1 runs)",
     );
   });
 

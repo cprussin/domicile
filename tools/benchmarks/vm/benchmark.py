@@ -2091,7 +2091,6 @@ def focused():
 
 def measure():
     drawing("before")
-    FOCUS["before"] = focused()
     alive = survivors()
     documents = pages_now()
     print(f"before the window, running: {alive}; documents: {documents}")
@@ -2118,12 +2117,20 @@ def measure():
         assert target is not None
         readers[app] = machine.succeed(
             f"bench-eval {shlex.quote(target['webSocketDebuggerUrl'])} --work /tmp/work-stop"
+            # In web, the browser alone: its page acts as if it had the
+            # keyboard on every desktop. Domicile's own focus leaves a page
+            # opened as a lone tab without it, which the other workloads'
+            # split (and launch) hand over; here nothing would.
+            f"{' --focus' if WORKLOAD == 'web' else ''}"
             f" >/tmp/work-{app}.json 2>/tmp/work-{app}.err & echo $!"
         ).strip()
     # Each reader connected and enabled before the window, so their start
     # isn't in it.
     for reader in readers.values():
         machine.wait_until_succeeds(f"test -e /tmp/work-stop-ready-{reader}", timeout=dt.timedelta(seconds=60))
+    # Once the readers hold their sessions (in web, with the page's focus
+    # emulated): before the window, so its reads aren't in it.
+    FOCUS["before"] = focused()
     gpu_start = gpu_busy() if DESKTOP["gpu"] else None
     load_start = host_load() if DESKTOP["gpu"] else None
     network = int(machine.succeed(NETWORK_BYTES))
@@ -2154,6 +2161,8 @@ def measure():
     HARNESS_PROCESSES.extend(
         sorted(set(machine.succeed(f"for pid in $(cat {harness}/cgroup.procs); do cat /proc/$pid/comm 2>/dev/null || true; done").splitlines()) - {""})
     )
+    # While the readers still hold their sessions, as at the start.
+    FOCUS["after"] = focused()
     machine.succeed("touch /tmp/work-stop")
     WINDOW["guestSeconds"] = round(elapsed, 1)
     # Per WINDOW_SECONDS of the guest's time: the samples' own reads make
@@ -2180,7 +2189,6 @@ def measure():
         unscaled = RAW.setdefault("pageWork", {})
         assert isinstance(unscaled, dict)
         unscaled[app] = {"seconds": seconds, **read}
-    FOCUS["after"] = focused()
     print(f"focus: {FOCUS}")
     if "browser" in WORKLOADS[WORKLOAD]:
         for target in browser_pages():

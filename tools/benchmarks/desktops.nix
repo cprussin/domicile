@@ -533,10 +533,12 @@ let
     )
 
 
-    async def work(address, stop):
+    async def work(address, stop, focus):
         async with connect(address, max_size=None) as page:
-            async def call(number, method):
-                await page.send(json.dumps({"id": number, "method": method}))
+            async def call(number, method, params=None):
+                await page.send(json.dumps(
+                    {"id": number, "method": method, "params": params or {}}
+                ))
                 while True:
                     answer = json.loads(await page.recv())
                     if answer.get("id") == number:
@@ -549,6 +551,14 @@ let
                 return {m["name"]: m["value"] for m in result["metrics"]}
 
             await call(1, "Performance.enable")
+            if focus:
+                # The page behaves as if it had the keyboard (focus and
+                # blur, :focus, a caret) for as long as this session holds,
+                # the same on every desktop, whatever each desktop's own
+                # focus did with it.
+                await call(
+                    4, "Emulation.setFocusEmulationEnabled", {"enabled": True}
+                )
             before = read(await call(2, "Performance.getMetrics"))
             start = time.monotonic()
             # Ready: the run starts its window once every reader is.
@@ -570,7 +580,7 @@ let
             await profile(address, float(sys.argv[3]))
             return
         if expression == "--work":
-            await work(address, sys.argv[3])
+            await work(address, sys.argv[3], sys.argv[4:] == ["--focus"])
             return
         if expression == "--front":
             request = {"id": 1, "method": "Page.bringToFront"}
