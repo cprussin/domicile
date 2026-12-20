@@ -1089,6 +1089,30 @@ void Answer(const command_wire::CommandDevtools& command,
           std::move(reply)));
 }
 
+void Answer(const command_wire::CommandOpenDevtools& command,
+            const CommandActions& actions,
+            CommandReply reply) {
+  if (command.window.empty()) {
+    std::move(reply).Run(RefusedCommand(
+        "open_devtools needs a \"window\": the id of the browser window to "
+        "inspect, or \"shell\""));
+    return;
+  }
+  actions.open_devtools(
+      command.window,
+      base::BindOnce(
+          [](CommandReply reply,
+             base::expected<std::string, std::string> opened) {
+            if (!opened.has_value()) {
+              std::move(reply).Run(RefusedCommand(opened.error()));
+              return;
+            }
+            std::move(reply).Run(
+                Line(command_wire::ReplyOpened{.window = *std::move(opened)}));
+          },
+          std::move(reply)));
+}
+
 }  // namespace
 
 bool GivesUserActivation(std::string_view method,

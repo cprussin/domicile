@@ -3909,7 +3909,7 @@ pub struct ListedWindow {
     pub url: Option<String>,
     /// A browser window in the off-the-record profile.
     pub private: bool,
-    /// A browser window's id in the engine, which `domicile devtools` sends
+    /// A browser window's id in the engine, which `domicile agent-pipe` sends
     /// to.
     pub engine_id: Option<String>,
     /// The views a browser window holds and shows, bottom first: an Electron
@@ -3918,7 +3918,7 @@ pub struct ListedWindow {
     pub views: Vec<ListedView>,
 }
 
-/// The window name that means the shell's own page, to `domicile devtools`
+/// The window name that means the shell's own page, to `domicile agent-pipe`
 /// and an agent's browser tools.
 pub const SHELL_WINDOW: &str = "shell";
 
@@ -3947,7 +3947,7 @@ pub fn focused_window(
 }
 
 /// A view a [`ListedWindow`] holds: a page the app placed in the window's
-/// page, which `domicile devtools --view` drives.
+/// page, which `domicile agent-pipe --view` drives.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ListedView {
     /// Its id in the engine.

@@ -97,6 +97,7 @@ Every pull request passes a security gate that refuses code using more than its 
 #### The `domicile` command
 
 - Tab completion for bash, zsh, fish, nushell, elvish and PowerShell, including window ids and your shell's commands. [`domicile completions`](CLI.md#domicile-completions-bashzshfishnushellelvishpowershell)
+- `domicile devtools` opens Chrome DevTools on your shell's page or any browser window's, with no port open. [`domicile devtools`](CLI.md#domicile-devtools---window-id---view-view)
 - `domicile open` accepts `domicile://settings/<page>`, `domicile://history` and `--app <module>#<fragment>`. [The domicile command](CLI.md)
 - A display profile can name a virtual monitor (`virtual-<n>`) to place it, so a headless desk is laid out like real monitors, and `domicile configure-display` works there. [Profiles](DISPLAYS.md#profiles)
 - `idle.ignore_pointer_motion` keeps a drifting mouse from holding the desktop awake. [`idle`](SHELL-CONFIG.md#idle)
@@ -116,6 +117,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - `domicile.pointer.warp` requires an `onlyOver` list of boxes. [Writing a shell](WRITING-A-SHELL.md#focus-follows-the-mouse)
 - D-Bus names moved to `com.domicile_desktop.*`. [Casting to TVs](CASTING-TO-TVS.md)
 - `@domicile-desktop/system-audio`'s `Timing` requires `reopenMaxMs`.
+- The agents' DevTools command is `domicile agent-pipe`; `domicile devtools` opens the user's DevTools. [`domicile agent-pipe`](CLI.md#domicile-agent-pipe---agent-session---window-id---view-view-method-params)
 - `PortalAnswer.ScreenCast(sources, { microphone, seconds })` takes an options object. [Portals](PORTALS.md#screen-recording)
 - Package repositories are signed with a new key. [Install](use/INSTALL.md)
 - `@domicile-desktop/sdk-react`'s `watchPresence` is gone: use `followDevices`, which rereads only when the kernel reports a change.

@@ -29,6 +29,7 @@
 #include "base/timer/timer.h"
 #include "base/types/expected.h"
 #include "chrome/browser/domicile/domicile_browser_windows.h"
+#include "chrome/browser/domicile/domicile_devtools.h"
 #include "components/domicile/browser/file_choice.h"
 #include "components/domicile/browser/web_view_guest.h"
 #include "components/domicile/common/web_view_names.h"
@@ -336,6 +337,12 @@ void SendDevToolsNow(const std::string& window,
     std::move(answered).Run(base::unexpected(base::StrCat(
         {"browser window ", window,
          " is private, and agents do not drive private windows"})));
+    return;
+  }
+  if (ShowsDevTools(*page)) {
+    std::move(answered).Run(base::unexpected(base::StrCat(
+        {"browser window ", window,
+         " is the user's DevTools, and agents do not drive DevTools"})));
     return;
   }
   // Domicile's own methods: a page's file request, held for the agent whose
