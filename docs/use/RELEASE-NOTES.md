@@ -135,6 +135,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Starting a new share no longer hangs every dialog.
 - Sharing a background tab keeps a steady 60 frames a second without loading the computer.
 - Paused recordings keep everything after you resume, and the file plays to the end.
+- On NixOS, the browser decodes video on your graphics card, and can encode casts there where the card's driver supports it.
 
 #### Desktop
 
@@ -170,7 +171,7 @@ Slack, Element, Claude and other Electron apps run on the desktop's browser, wit
 
 ### Let agents use your desktop
 
-Claude Code, claude.ai, ChatGPT and other agents can use your desktop, all of it or only the windows you pick. One pill in the bar lists every agent at work, and you can stop any of them at any time. An agent can also leave on its own when it's done.
+Claude Code, claude.ai, ChatGPT and other agents can use your desktop: full control, which warns plainly that it hands the agent your computer, or only the windows you pick. One pill in the bar lists every agent at work, and you can stop any of them at any time. An agent can also leave on its own when it's done.
 
 [How to set it up](AGENTS.md)
 
