@@ -781,6 +781,8 @@ export enum PortalAnswerKind {
    * from the engine's capture of its page alone.
    */
   ScreenshotBrowserWindow,
+  /** The shot of a {@link PortalKind.Screenshot} the user marked up. */
+  ScreenshotMarkedUp,
   /** The pixel of a {@link PortalKind.PickColor} the user picked. */
   PickColor,
   /** What the user lets a {@link PortalKind.Agent} reach. */
@@ -891,6 +893,15 @@ export const PortalAnswer = {
     copy,
     id,
     kind: PortalAnswerKind.ScreenshotBrowserWindow as const,
+  }),
+  /**
+   * The shot the user marked up, as the shell drew it: a base64 PNG of the
+   * pick with the marks on it. `copy` as above.
+   */
+  ScreenshotMarkedUp: (png: string, copy: boolean) => ({
+    copy,
+    kind: PortalAnswerKind.ScreenshotMarkedUp as const,
+    png,
   }),
   /**
    * One of the request's windows, by {@link ShotWindow.id}; `copy` as above.

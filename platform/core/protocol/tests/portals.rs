@@ -1001,6 +1001,13 @@ fn the_screenshot_and_color_answers_the_sdk_sends_parse() {
             },
         ),
         (
+            r#"{"kind":"screenshot_marked_up","png":"iVBORw0KGgo=","copy":true}"#,
+            PortalAnswer::ScreenshotMarkedUp {
+                png: "iVBORw0KGgo=".into(),
+                copy: true,
+            },
+        ),
+        (
             r#"{"kind":"pick_color","x":5,"y":6}"#,
             PortalAnswer::PickColor { x: 5, y: 6 },
         ),
@@ -1053,6 +1060,14 @@ fn a_frozen_desk_takes_only_its_own_answer_inside_the_frame() {
     assert!(picker.accepts(&browser));
     assert!(!picking.accepts(&browser));
     assert_eq!(browser.response(), 0);
+    // The shell draws a marked-up shot from pixels it was shown.
+    let marked_up = PortalAnswer::ScreenshotMarkedUp {
+        png: "iVBORw0KGgo=".into(),
+        copy: false,
+    };
+    assert!(picker.accepts(&marked_up));
+    assert!(!picking.accepts(&marked_up));
+    assert_eq!(marked_up.response(), 0);
     assert!(picking.accepts(&PortalAnswer::PickColor { x: 299, y: 99 }));
     assert!(!picking.accepts(&PortalAnswer::PickColor { x: 300, y: 0 }));
     assert!(!picking.accepts(&area(0, 0, 1, 1)));
