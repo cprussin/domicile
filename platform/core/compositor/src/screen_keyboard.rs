@@ -318,7 +318,7 @@ impl Dispatch<ZwpInputMethodV2, ()> for StandIn {
             }
             zwp_input_method_v2::Event::Done => {
                 stand_in.serial = stand_in.serial.wrapping_add(1);
-                stand_in.heard.push(stand_in.pending.clone());
+                stand_in.heard.push(told_to_the_shell(&stand_in.pending));
             }
             zwp_input_method_v2::Event::Unavailable => {
                 tracing::warn!(
@@ -330,5 +330,57 @@ impl Dispatch<ZwpInputMethodV2, ()> for StandIn {
     }
 }
 
+/// `text-input-v3`'s `hidden_text` and `sensitive_data` content hints.
+const HIDDEN_HINTS: u32 = 0x40 | 0x80;
+/// `text-input-v3`'s `password` and `pin` content purposes.
+const SECRET_PURPOSES: [u32; 2] = [8, 9];
+
+/// The field as the shell hears it: a password, PIN or field marked
+/// sensitive keeps its text from the shell, which types into it blind.
+fn told_to_the_shell(field: &TextField) -> TextField {
+    let secret = field.hint & HIDDEN_HINTS != 0 || SECRET_PURPOSES.contains(&field.purpose);
+    TextField {
+        surrounding: if secret {
+            None
+        } else {
+            field.surrounding.clone()
+        },
+        ..field.clone()
+    }
+}
+
 wayland_client::delegate_noop!(StandIn: ignore wl_seat::WlSeat);
 wayland_client::delegate_noop!(StandIn: ignore ZwpInputMethodManagerV2);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn field(hint: u32, purpose: u32) -> TextField {
+        TextField {
+            enabled: true,
+            surrounding: Some(Surrounding {
+                text: "hunter2".into(),
+                cursor: 7,
+                anchor: 7,
+            }),
+            hint,
+            purpose,
+            cursor: None,
+        }
+    }
+
+    #[test]
+    fn a_plain_field_tells_its_text() {
+        assert!(told_to_the_shell(&field(0, 0)).surrounding.is_some());
+    }
+
+    #[test]
+    fn a_secret_field_keeps_its_text() {
+        for (hint, purpose) in [(0, 8), (0, 9), (0x40, 0), (0x80, 0)] {
+            let told = told_to_the_shell(&field(hint, purpose));
+            assert_eq!(told.surrounding, None, "hint {hint:#x} purpose {purpose}");
+            assert_eq!((told.hint, told.purpose), (hint, purpose));
+        }
+    }
+}
