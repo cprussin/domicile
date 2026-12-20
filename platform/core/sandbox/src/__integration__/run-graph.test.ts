@@ -308,15 +308,17 @@ console.log(JSON.stringify({ report, secret, started }));`,
     });
   });
 
-  it("refuses process.kill, which signals any process the user owns, unless granted", async () => {
+  it("refuses process.kill, _kill or any member no review cleared, unless granted", async () => {
     const root = await tree({
-      "app/main.ts": `let signalled = "not refused";
-try {
-  process.kill(process.pid, 0);
-} catch (error) {
-  signalled = String(error.message);
-}
-console.log(signalled);`,
+      "app/main.ts": `for (const name of ["kill", "_kill"]) {
+  let signalled = "not refused";
+  try {
+    process[name](process.pid, 0);
+  } catch (error) {
+    signalled = String(error.message);
+  }
+  console.log(signalled);
+}`,
       "app/package.json": `{"name": "app"}`,
     });
     const { code, stdout } = await runSandboxed(root, "app/main.ts", [], true, {
@@ -325,7 +327,8 @@ console.log(signalled);`,
     expect({ code, stdout }).toEqual({
       code: 0,
       stdout:
-        "domicile-sandbox: refused: app/main.ts uses native process.kill, which its policy doesn't grant\n",
+        "domicile-sandbox: refused: app/main.ts uses native process.kill, which its policy doesn't grant\n" +
+        "domicile-sandbox: refused: app/main.ts uses native process._kill, which its policy doesn't grant\n",
     });
   });
 
