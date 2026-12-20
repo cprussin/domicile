@@ -253,15 +253,16 @@ Only the methods an agent needs to read and drive a page go through:
 `DOM.focus`, `getBoxModel`, `getContentQuads` and `scrollIntoViewIfNeeded`;
 `Input.dispatchKeyEvent`, `dispatchMouseEvent`, `insertText`,
 `synthesizeTapGesture` and `synthesizeScrollGesture` (a tap or a swipe as a
-finger makes it); and `Page.captureScreenshot`, `getLayoutMetrics`,
+finger makes it); `Page.captureScreenshot`, `getLayoutMetrics`,
 `getNavigationHistory`, `navigate` (to http and https only),
-`navigateToHistoryEntry` and `reload`. The engine answers its own
+`navigateToHistoryEntry` and `reload`; and `Runtime.evaluate`, which runs
+script in the page, never with `userGesture`. The engine answers its own
 methods too: `Domicile.loading` answers `{"loading": true}` from a
 navigation's start until the page stops loading, `Domicile.close` closes the
 window as the shell's close does, and `Domicile.fileChooser` and
 `Domicile.chooseFiles` answer a file chooser an agent opened. Nothing reads cookies or
-storage or runs script: for that, use [`domicile devtools`](#domicile-devtools---window-id---view-view).
-A DevTools window is refused, as is an agent's input into one. Private windows and native windows are refused, and
+storage directly. A DevTools window is refused, as is an agent's input into
+one. Private windows and native windows are refused, and
 so is navigating or reloading the shell's page. A page
 that does not answer in 10 seconds is refused too.
 
@@ -813,6 +814,7 @@ Each tool runs a verb and answers what it printed, or its error:
 | `browser_navigate` | `devtools --window <window> Page.navigate`, then `Domicile.loading` until the page loads |
 | `browser_screenshot` | `devtools --window <window> [--view <view>] Page.captureScreenshot`, answered as a WebP. The engine refuses `shell` while it shows a private window |
 | `browser_choose_files` | `devtools --window <window> [--view <view>] Domicile.chooseFiles` with `paths` or `cancel`: answers the file chooser the agent's press or key opened, which never reaches the shell. `browser_click`, `browser_drag` and `browser_key` ask `Domicile.fileChooser` after and say when the page waits on one |
+| `browser_eval` | `devtools --window <window> [--view <view>] Runtime.evaluate` with `returnByValue` and `awaitPromise`, answered as the value's JSON, or what the script threw. Past 40,000 characters it is cut. With only some windows, only in those; `shell` only with the whole desktop, and refused there while a private window is open |
 | `app_snapshot` | `accessibility --window <window>` |
 | `app_click`, `app_focus`, `app_set_text` | `accessibility-act --window <window> <ref> click\|focus\|set-text <text>` |
 | `ask_for_window` | `ask-for-window --agent <window> <why>` |

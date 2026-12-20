@@ -1074,6 +1074,15 @@ void Answer(const command_wire::CommandDevtools& command,
       return;
     }
   }
+  // A gesture would let the script open a file chooser that no agent's
+  // press marked as its own, which would go to the user's shell.
+  if (command.method == "Runtime.evaluate" &&
+      params.FindBool("userGesture").value_or(false)) {
+    std::move(reply).Run(RefusedCommand(
+        "Runtime.evaluate runs without a user gesture: leave out "
+        "\"userGesture\""));
+    return;
+  }
   actions.send_devtools(
       command.window, command.agent, command.method, std::move(params),
       base::BindOnce(

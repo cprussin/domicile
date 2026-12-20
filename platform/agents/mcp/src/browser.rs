@@ -28,6 +28,7 @@ pub(super) enum Browser {
     Navigate,
     Screenshot,
     ChooseFiles,
+    Evaluate,
 }
 
 /// The window the browser tools name to reach the shell's own page: its
@@ -141,6 +142,11 @@ pub(super) fn described(tool: Browser) -> (&'static str, Value, Vec<&'static str
             json!({"window": window, "view": view}),
             vec![],
         ),
+        Browser::Evaluate => (
+            "Run JavaScript in a browser window's page or view, or in the shell's own page as window \"shell\" when you reach the whole desktop and no private window is open, and answer its value as JSON, once a promise it gives settles. Prefer the other browser tools: use this only for what they can't do, such as reading a page's state or calling its own functions. Answers what it changed in the window.",
+            json!({"window": window, "view": view, "expression": {"type": "string", "description": "The JavaScript to run, such as document.title. Its last expression's value is the answer."}}),
+            vec!["expression"],
+        ),
         Browser::ChooseFiles => (
             "Answer the file chooser your click or key opened in a browser window's page or view, such as an upload button's: give it `paths`, absolute, or `cancel`. The acts say when a page waits on one; the user never sees it. Answers what it changed in the window.",
             json!({
@@ -241,7 +247,8 @@ pub(super) fn acts(tool: Browser) -> bool {
         | Browser::Type
         | Browser::Key
         | Browser::Navigate
-        | Browser::ChooseFiles => true,
+        | Browser::ChooseFiles
+        | Browser::Evaluate => true,
     }
 }
 
@@ -1273,6 +1280,54 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
                 )),
             }
         }
+        Browser::Evaluate => {
+            let expression = match string(arguments, "expression") {
+                Ok(Some(expression)) => expression,
+                Ok(None) => return Ok(Err("browser_eval takes an expression".to_string())),
+                Err(why) => return Ok(Err(why)),
+            };
+            // The shell's page holds what it shows of private windows, which
+            // script would read past the marks the other tools keep.
+            if page.window == SHELL {
+                match page.listed()? {
+                    Ok(windows) if windows.iter().any(|window| window.private) => {
+                        return Ok(Err(
+                            "browser_eval in the shell is refused while a private window is open"
+                                .to_string(),
+                        ))
+                    }
+                    Ok(_) => {}
+                    Err(why) => return Ok(Err(why)),
+                }
+            }
+            let ran = sent!(
+                page,
+                "Runtime.evaluate",
+                json!({"expression": expression, "returnByValue": true, "awaitPromise": true})
+            );
+            if let Some(thrown) = ran.get("exceptionDetails") {
+                let exception = &thrown["exception"];
+                let why = match (exception["description"].as_str(), exception.get("value")) {
+                    (Some(description), _) => description.to_string(),
+                    // A thrown string or other value that is not an Error.
+                    (None, Some(value)) => value.to_string(),
+                    (None, None) => thrown["text"].as_str().unwrap_or("it threw").to_string(),
+                };
+                return Ok(Err(format!("The script threw: {why}")));
+            }
+            let result = &ran["result"];
+            let value = match result.get("value") {
+                Some(value) => value.to_string(),
+                // undefined, and what JSON can't hold, such as a function,
+                // come back described rather than as a value.
+                None => result["description"]
+                    .as_str()
+                    .or_else(|| result["type"].as_str())
+                    .unwrap_or("undefined")
+                    .to_string(),
+            };
+            Ok(Ok(said(true, cut_value(value))))
+        }
         Browser::Screenshot => {
             let shot = sent!(
                 page,
@@ -1287,6 +1342,17 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
                 "isError": false,
             })))
         }
+    }
+}
+
+/// `value` cut to [`MOST_ANSWER`] characters, saying so when it was.
+fn cut_value(value: String) -> String {
+    match value.char_indices().nth(MOST_ANSWER) {
+        None => value,
+        Some((end, _)) => format!(
+            "{}\n(cut at {MOST_ANSWER} characters: answer a smaller part of it)",
+            &value[..end]
+        ),
     }
 }
 

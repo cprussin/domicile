@@ -49,7 +49,9 @@ namespace {
 constexpr char kShellWindow[] = "shell";
 
 // What an agent may not send the shell's page: it reads and clicks the shell,
-// and never takes the desk away from it.
+// and never takes the desk away from it by accident. Runtime.evaluate could
+// still reload it; `domicile mcp` sends that to the shell only for an agent
+// the user gave the whole desk.
 constexpr std::string_view kShellKeeps[] = {
     "Page.navigate", "Page.navigateToHistoryEntry", "Page.reload"};
 
