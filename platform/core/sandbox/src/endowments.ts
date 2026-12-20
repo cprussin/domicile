@@ -1652,8 +1652,13 @@ export class Endowments {
       return env;
     }
     const copy: Record<string, unknown> = { ...env };
-    if (Object.keys(copy).some((key) => LOADER_VARIABLE.test(seenName(key)))) {
+    const names = Object.keys(copy).map(seenName);
+    if (names.some((name) => LOADER_VARIABLE.test(name))) {
       this.#check({ kind: "programs", name: COMPUTED });
+    }
+    // As setting one here: the program sends every request through it.
+    if (names.some((name) => PROXY_VARIABLE.test(name))) {
+      this.#check({ kind: "endpoint", name: COMPUTED });
     }
     return copy;
   }

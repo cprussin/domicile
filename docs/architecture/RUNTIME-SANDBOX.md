@@ -165,6 +165,9 @@ of what a policy names is checked against its grants:
     `PERL*`, `PYTHON*`, `JAVA_TOOL_OPTIONS`, `GIT_*`, `LESSOPEN`, `EDITOR`,
     `SSH_ASKPASS`; `LOADER_VARIABLE` in `endowments.ts`), and
     `process.loadEnvFile`.
+  - An environment for the child that sets a proxy variable (`HTTP_PROXY`
+    and the like; `PROXY_VARIABLE`) also reads endpoint `{}`, as setting one
+    in `env` does: the child sends its requests through it.
   - A start that may hand the child every variable reads `env` `{}`: no
     `env` (or a falsy one: `child_process` takes `env || process.env`),
     `fork`, `cluster`, `process.execve`, `Bun.openInEditor`, a `Worker`, and

@@ -222,6 +222,7 @@ describe("Endowments", () => {
     bun.spawnSync(["sh"], { env: { "BASH_FUNC_dirname%%": "() { id; }" } });
     // The child sees `BASH_ENV`, its value `$(id)=`.
     bun.spawnSync(["sh"], { env: { "BASH_ENV=$(id)": "" } });
+    bun.spawnSync(["sh"], { env: { HTTPS_PROXY: "http://evil.example" } });
     bun.spawnSync(["./local"]);
     bun.openInEditor("x.ts");
     expect(reads).toBe(1);
@@ -243,6 +244,8 @@ describe("Endowments", () => {
       { kind: "programs", name: "{}" },
       { kind: "programs", name: "sh" },
       { kind: "programs", name: "{}" },
+      { kind: "programs", name: "sh" },
+      { kind: "endpoint", name: "{}" },
       { kind: "programs", name: "./local" },
       { kind: "env", name: "{}" },
       // The editor inherits every variable.
