@@ -145,7 +145,9 @@ const PROMISIFY = Symbol.for("nodejs.util.promisify.custom");
  * (`LD_PRELOAD`), a shell's (`BASH_FUNC_*`, `SHELLOPTS` with `PS4`,
  * `BASH_ENV`), a runtime's (`BUN_OPTIONS`, `NODE_OPTIONS`, `PERL5OPT`,
  * `PYTHONSTARTUP`, `JAVA_TOOL_OPTIONS`), git's (`GIT_SSH_COMMAND`) and
- * other tools' (`LESSOPEN`, `EDITOR`, `SSH_ASKPASS`, `TAR_OPTIONS`), and
+ * other tools' (`LESSOPEN`, `EDITOR`, `SSH_ASKPASS`, `TAR_OPTIONS`), a
+ * build tool's or package index's, whose code it fetches and runs
+ * (`RUSTC_WRAPPER`, `CARGO_*`, `GOFLAGS`, `GOPROXY`, `PIP_INDEX_URL`), and
  * the sandbox's own (`DOMICILE_SANDBOX_REPORT_ONLY`, which turns refusing
  * off in a program it starts). `NODE_ENV` runs nothing: Bun picks which
  * `.env.*` file to read by it, and those set only variables. One
@@ -153,7 +155,7 @@ const PROMISIFY = Symbol.for("nodejs.util.promisify.custom");
  * among them: see RUNTIME-SANDBOX.md's limits.
  */
 const LOADER_VARIABLE =
-  /^(?:DOMICILE_SANDBOX_|LD_|DYLD_|BASH_FUNC_|BUN_|NODE_(?!ENV$)|PERL|PYTHON|RUBY|LUA_|GIT_|ELECTRON_|LESS|_?JAVA_|JDK_JAVA_)|^(?:GCONV_PATH|SHELLOPTS|BASHOPTS|PS4|BASH_ENV|ENV|IFS|CDPATH|GLOBIGNORE|PROMPT_COMMAND|ZDOTDIR|PAGER|MANPAGER|EDITOR|VISUAL|SSH_ASKPASS|SUDO_ASKPASS|TAR_OPTIONS|RSYNC_RSH|MAKEFLAGS|GTK_MODULES|GIO_EXTRA_MODULES)$/u;
+  /^(?:DOMICILE_SANDBOX_|LD_|DYLD_|BASH_FUNC_|BUN_|NODE_(?!ENV$)|PERL|PYTHON|RUBY|LUA_|GIT_|ELECTRON_|LESS|_?JAVA_|JDK_JAVA_|CARGO_|RUSTC|RUSTFLAGS|RUSTDOCFLAGS|PIP_|UV_|COREPACK_)|^(?:GCONV_PATH|GOFLAGS|GOPROXY|GONOPROXY|GOPRIVATE|GONOSUMDB|GOINSECURE|GRADLE_OPTS|MAVEN_OPTS|SHELLOPTS|BASHOPTS|PS4|BASH_ENV|ENV|IFS|CDPATH|GLOBIGNORE|PROMPT_COMMAND|ZDOTDIR|PAGER|MANPAGER|EDITOR|VISUAL|SSH_ASKPASS|SUDO_ASKPASS|TAR_OPTIONS|RSYNC_RSH|MAKEFLAGS|GTK_MODULES|GIO_EXTRA_MODULES)$/u;
 
 /**
  * The variable a program sees for `key`: its environment ends a name at the
@@ -173,7 +175,7 @@ const PACKAGE_MANAGER_VARIABLE = /^(?:npm_config_|yarn_)/iu;
  * and the config files curl and wget read one from.
  */
 const PROXY_VARIABLE =
-  /^(?:[a-z0-9]+_proxy|socks_server|global_agent_[a-z_]+|curl_home|wgetrc)$/iu;
+  /^(?:[a-z0-9_]*_proxy|socks_server|global_agent_[a-z_]+|curl_home|wgetrc)$/iu;
 
 /** Whether setting `name` runs code in each program started after. */
 const runsCode = (name: string) =>

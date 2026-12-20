@@ -162,13 +162,20 @@ describe("Endowments", () => {
     seen.ftp_proxy = "http://evil.example";
     seen.CURL_HOME = "/tmp/evil";
     seen.npm_config_https_proxy = "http://evil.example";
+    seen.CARGO_HTTP_PROXY = "http://evil.example";
+    seen.GOPROXY = "http://evil.example";
     expect(uses).toEqual([
       { kind: "endpoint", name: "{}" },
       { kind: "endpoint", name: "{}" },
       { kind: "endpoint", name: "{}" },
       { kind: "endpoint", name: "{}" },
       { kind: "endpoint", name: "{}" },
+      { kind: "endpoint", name: "{}" },
       // npm's settings can run code too (`npm_config_node_options`).
+      { kind: "programs", name: "{}" },
+      { kind: "endpoint", name: "{}" },
+      { kind: "programs", name: "{}" },
+      // A module proxy's code runs at build time.
       { kind: "programs", name: "{}" },
     ]);
   });

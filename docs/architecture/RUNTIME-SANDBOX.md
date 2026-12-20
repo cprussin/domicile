@@ -163,8 +163,10 @@ of what a policy names is checked against its grants:
     (`LD_*`, `DYLD_*`, `GCONV_PATH`), a shell's (`BASH_FUNC_*`, `SHELLOPTS`,
     `PS4`, `BASH_ENV`, `ENV`), a runtime's or tool's (`BUN_*`, `NODE_*`,
     `PERL*`, `PYTHON*`, `JAVA_TOOL_OPTIONS`, `GIT_*`, `LESSOPEN`, `EDITOR`,
-    `SSH_ASKPASS`; `LOADER_VARIABLE` in `endowments.ts`), a package
-    manager's settings (`npm_config_*`, `YARN_*`, any case), and
+    `SSH_ASKPASS`; `LOADER_VARIABLE` in `endowments.ts`), a build tool's
+    or package index's (`CARGO_*`, `RUSTC_WRAPPER`, `GOFLAGS`, `GOPROXY`,
+    `PIP_*`, `UV_*`), a package manager's settings (`npm_config_*`,
+    `YARN_*`, any case), and
     `process.loadEnvFile`.
   - An environment for the child that sets a proxy (any scheme's `*_proxy`,
     `SOCKS_SERVER`, `GLOBAL_AGENT_*`, curl's and wget's config file:
