@@ -311,13 +311,13 @@ console.log(JSON.stringify({ report, secret, started }));`,
   it("refuses process.kill, _kill or any member no review cleared, unless granted", async () => {
     const root = await tree({
       "app/main.ts": `for (const name of ["kill", "_kill"]) {
-  let signalled = "not refused";
+  let outcome = "not refused";
   try {
     process[name](process.pid, 0);
   } catch (error) {
-    signalled = String(error.message);
+    outcome = String(error.message);
   }
-  console.log(signalled);
+  console.log(outcome);
 }`,
       "app/package.json": `{"name": "app"}`,
     });
