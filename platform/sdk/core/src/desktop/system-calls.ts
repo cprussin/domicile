@@ -1306,12 +1306,6 @@ const signalName = (signal: Signal): string => {
 };
 
 const toBase64 = (data: Uint8Array | string): string =>
-  btoa(
-    Array.from(
-      typeof data === "string" ? new TextEncoder().encode(data) : data,
-      (byte) => String.fromCharCode(byte),
-    ).join(""),
-  );
+  (typeof data === "string" ? new TextEncoder().encode(data) : data).toBase64();
 
-const fromBase64 = (data: string): Uint8Array =>
-  Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
+const fromBase64 = (data: string): Uint8Array => Uint8Array.fromBase64(data);
