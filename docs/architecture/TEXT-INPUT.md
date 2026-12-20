@@ -24,7 +24,7 @@ input method ──────────┤ input-method-v2  ◀──relay�
 |---|---|---|
 | Relay | Smithay `text_input`, `input_method`, `virtual_keyboard` | Text-input focus follows keyboard focus. Preedit, commit and delete-surrounding go to the focused, enabled text input, then `done` |
 | Domicile's rules | `domicile-compositor` (`text_input.rs`) | One input method per seat: a second hears `unavailable` and nothing else. While locked, an input method's text and a virtual keyboard's presses reach no editor. The input method and virtual keyboard managers are privileged globals; any client may be an editor |
-| Candidate list | `domicile-compositor` (`text_input.rs`, `Candidates`) | The input method's popup surface is announced to the shell as a popup of the editor's window (`HostMessage::PopupPlaced`) once it draws, under the editor's text cursor rectangle, and moved when the rectangle moves. It closes when it draws nothing, when the editor loses the keyboard and when the input method goes |
+| Candidate list | `domicile-compositor` (`text_input.rs`, `Candidates`) | The input method's popup surface is announced to the shell as a popup of the editor's window (`HostMessage::PopupPlaced`) once it draws, under the editor's text cursor rectangle, and moved when the rectangle moves. It closes when it draws nothing, when the editor loses the keyboard and when the input method goes. Over the browser's field it only goes on the display under the browser's text cursor, kept from the display's edges, and is not announced |
 | Keys | `seat.rs` `inject_key` | A key the engine passes to a native window goes through the seat. An input method that grabbed the keyboard hears it in place of the window |
 | The browser's editor | `domicile-compositor` (`chrome_editor.rs`) | A stand-in Wayland client inside the compositor, connected on the first field the browser sends. Its surface has no role and is never drawn; it holds the seat's keyboard while the browser does, so Smithay's relay activates and deactivates it as it does any editor. Its `text-input-v3` carries the browser's field, and what the input method sends it goes back to the browser |
 | Over the control channel | `ChromeMessage::TextInput`, `KeyForInputMethod`; `HostMessage::InputMethod`, `Composition`, `KeyPassed` | The browser's alone, never relayed to the page. The browser sends its focused field and, while the input method composes, each key. The compositor says whether it composes, and sends what it composed and the keys it passed back, each with a serial |
@@ -79,5 +79,10 @@ input method ──────────┤ input-method-v2  ◀──relay�
   delete-surrounding come back to the engine's input method context; socket
   tests and engine unit tests
   ([#1989](https://github.com/cprussin/domicile/issues/1989))
+- [x] Put the candidate list for a page or the shell on the display under
+  the browser's text cursor, kept from the display's edges, so the input
+  method draws it at that display's scale; unit tests and a socket test
 - [ ] Show the candidate list for a page or the shell. The stand-in's surface
-  is no window, so the list has nothing to be a popup of yet
+  is no window, so the list has nothing to be a popup of yet: the compositor
+  needs a message that places it on the desk rather than in a window, and the
+  engine and shells need to draw it above the page

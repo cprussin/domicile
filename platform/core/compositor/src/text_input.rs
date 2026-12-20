@@ -68,6 +68,10 @@ pub struct TextInput {
 /// editor's text cursor rectangle (above it when below would leave the
 /// screen), and closed when it draws nothing, when the editor loses the
 /// keyboard and when the input method goes.
+///
+/// Over the browser's stand-in editor it goes on the display under the
+/// browser's text cursor, so the input method draws it at that display's
+/// scale, but is not announced: the stand-in is no window to be a popup of.
 pub struct Candidates {
     popup: PopupSurface,
     /// The app id it was announced as, while it shows.
@@ -167,7 +171,9 @@ impl DomicileCompositor {
             return;
         }
         let Some((parent, position, bounds)) = self.where_the_candidates_go() else {
-            return;
+            // Over the browser's field, which is no window: the shell has
+            // nothing to show it in yet, so it only goes on its display.
+            return self.put_the_candidates_on_their_display();
         };
         let placed = self
             .hub
@@ -229,9 +235,37 @@ impl DomicileCompositor {
         let Some(candidates) = &self.text_input.candidates else {
             return;
         };
-        if let Some((_, _, bounds)) = self.where_the_candidates_go() {
+        let bounds = self
+            .where_the_candidates_go()
+            .map(|(_, _, bounds)| bounds)
+            .or_else(|| self.where_the_browsers_candidates_go().map(Some));
+        if let Some(bounds) = bounds {
             self.place_window(candidates.popup.wl_surface(), bounds);
         }
+    }
+
+    /// Where the candidate list goes on the desk when it is over the
+    /// browser's stand-in editor: under the browser's text cursor, kept on
+    /// the display holding it. `None` while it is over another editor, or
+    /// while the browser's field has no text cursor.
+    fn where_the_browsers_candidates_go(&self) -> Option<domicile_scene::Bounds> {
+        let candidates = self.text_input.candidates.as_ref()?;
+        let editor = candidates.popup.get_parent()?.surface.clone();
+        let browser = self.browser_ime.editor.as_ref()?;
+        if editor != browser.surface(&self.display_handle)? {
+            return None;
+        }
+        // The browser's field, not the list's `text_input_rectangle`: a field
+        // with no cursor sets no rectangle, and Smithay keeps the last
+        // editor's, in that editor's surface coordinates.
+        let [x, y, width, height] = browser.cursor()?;
+        let cursor = Rectangle::new((x, y).into(), (width, height).into());
+        let pixels = the_cursors_pixels(cursor);
+        let list = on_the_desk(cursor, candidates.size, self.screens.screen_of(pixels));
+        // Until it first draws the list has no size, and a box of no area is
+        // on no display, so it would draw for the densest. The cursor's own
+        // pixels are on the display it will show on.
+        Some(if list.is_empty() { pixels } else { list })
     }
 
     /// The editor's app id, where the candidate list goes relative to its
@@ -359,6 +393,46 @@ fn under_the_cursor(
         .min(screen.max.x - window.min.x - size.0)
         .max(screen.min.x - window.min.x);
     (x, y)
+}
+
+/// Where a candidate list of `size` goes on the desk for the browser's field:
+/// under its text cursor `cursor`, which the browser gives in desk logical
+/// pixels, and kept on `screen`, the display holding the cursor.
+///
+/// The desk is the list's window here, with its corner at the desk's origin,
+/// so [`under_the_cursor`] places it as it does over a native window.
+fn on_the_desk(
+    cursor: Rectangle<i32, Logical>,
+    size: (f64, f64),
+    screen: Option<domicile_scene::Bounds>,
+) -> domicile_scene::Bounds {
+    let corner = domicile_scene::Point { x: 0.0, y: 0.0 };
+    let desk = domicile_scene::Bounds {
+        min: corner,
+        max: corner,
+    };
+    let (x, y) = under_the_cursor(cursor, (0, 0), size, screen.map(|screen| (desk, screen)));
+    domicile_scene::Bounds {
+        min: domicile_scene::Point { x, y },
+        max: domicile_scene::Point {
+            x: x + size.0,
+            y: y + size.1,
+        },
+    }
+}
+
+/// The text cursor `cursor` as desk bounds at least a pixel across, so a
+/// display holds some of it when it is a bare line.
+fn the_cursors_pixels(cursor: Rectangle<i32, Logical>) -> domicile_scene::Bounds {
+    let x = f64::from(cursor.loc.x);
+    let y = f64::from(cursor.loc.y);
+    domicile_scene::Bounds {
+        min: domicile_scene::Point { x, y },
+        max: domicile_scene::Point {
+            x: x + f64::from(cursor.size.w.max(1)),
+            y: y + f64::from(cursor.size.h.max(1)),
+        },
+    }
 }
 
 delegate_text_input_manager!(DomicileCompositor);
@@ -595,7 +669,7 @@ mod tests {
     use domicile_scene::{Bounds, Point};
     use smithay::utils::Rectangle;
 
-    use super::under_the_cursor;
+    use super::{on_the_desk, the_cursors_pixels, under_the_cursor};
 
     fn bounds(min: (f64, f64), max: (f64, f64)) -> Bounds {
         Bounds {
@@ -674,5 +748,34 @@ mod tests {
             (50.0, 48.0),
             "its left edge stops at the screen's"
         );
+    }
+
+    #[test]
+    fn a_pages_list_goes_under_its_text_cursor_on_the_desk() {
+        assert_eq!(
+            on_the_desk(a_cursor(400, 300), (120.0, 30.0), Some(a_screen())),
+            bounds((400.0, 318.0), (520.0, 348.0))
+        );
+    }
+
+    #[test]
+    fn a_pages_list_stays_on_the_display_holding_its_cursor() {
+        let right = bounds((1920.0, 0.0), (3840.0, 1080.0));
+        assert_eq!(
+            on_the_desk(a_cursor(3800, 500), (120.0, 30.0), Some(right)),
+            bounds((3720.0, 518.0), (3840.0, 548.0)),
+            "its right edge stops at the right display's"
+        );
+        assert_eq!(
+            on_the_desk(a_cursor(2000, 1060), (120.0, 30.0), Some(right)),
+            bounds((2000.0, 1030.0), (2120.0, 1060.0)),
+            "under the cursor its bottom would be at 1108"
+        );
+    }
+
+    #[test]
+    fn a_bare_line_of_a_cursor_is_a_pixel_wide() {
+        let line = Rectangle::new((10, 20).into(), (0, 18).into());
+        assert_eq!(the_cursors_pixels(line), bounds((10.0, 20.0), (11.0, 38.0)));
     }
 }

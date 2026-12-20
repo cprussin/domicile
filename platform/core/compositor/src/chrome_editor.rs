@@ -174,6 +174,12 @@ impl ChromeEditor {
         self.stand_in.entered && self.stand_in.field.enabled
     }
 
+    /// The browser's text cursor, `[x, y, width, height]` in desk logical
+    /// pixels, while its field has one.
+    pub fn cursor(&self) -> Option<[i32; 4]> {
+        self.stand_in.field.cursor
+    }
+
     /// The stand-in's surface, once the display has it.
     pub fn surface(&self, display: &DisplayHandle) -> Option<ServerSurface> {
         let surface = self.stand_in.surface.as_ref()?;
