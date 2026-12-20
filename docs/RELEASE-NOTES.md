@@ -81,6 +81,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - A cast can leave the sound out: `casting(domicile).start(backend, target, mode, { silent: true })` sends the picture alone, for a room that hears the desk on its own speaker. [Casting to TVs](CASTING-TO-TVS.md#ux)
 - `engineCast(domicile.googleCast, mode)` takes the mode an extended desk casts at, such as 720p30 for a host that encodes in software. [Casting to TVs](CASTING-TO-TVS.md#google-cast-in-the-engine)
 - `domicile.apps` lists apps, what opens each file type, icons and the terminal, so shells no longer parse desktop entries or icon themes. [Shells reaching the system](SHELL-SYSTEM-ACCESS.md)
+- Draw an on-screen keyboard for a touch desk: `keyboard.screen()` hears the focused editor's purpose and text, `keyboard.typeOnScreen()` types into it, and `keyboard.tapOnScreen()` taps a named key. [Text input](architecture/TEXT-INPUT.md#on-screen-keyboard)
 - Query the current pointer position with `domicile.pointer.position()`. [Writing a shell](WRITING-A-SHELL.md#focus-follows-the-mouse)
 - `@domicile-desktop/sdk-react` adds hooks including `useShellOptions`, `useRequests` and `useNamedIcons`. [With React](WRITING-A-SHELL.md#with-react)
 - Shells that grab their own gestures can parse and match bindings with `@domicile-desktop/sdk/gesture-binding`. [Gestures](architecture/GESTURES.md#bindings)
@@ -132,6 +133,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - A desktop on a second tty hands the session back to the compositor on the first when it exits.
 - A shell that connects while the desktop's state changes no longer misses the change.
 - Keybindings fire from every key that produces their keysym, such as a headset's play button.
+- `domicile type` types characters behind AltGr or a dead key, such as `@` and `~` on a Swedish keymap, holding Left Shift and Right Alt as a hand does.
 - Popovers now fit within the available screen space and animate height changes correctly.
 - Pages get `pagehide` and `unload` at logout, so apps can save their work.
 - Electron apps' `webContents.focus()` and logind sleep and shutdown signals work. [Electron apps](architecture/ELECTRON-APPS.md)
