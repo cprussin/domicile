@@ -96,7 +96,7 @@ rec {
     dontFixup = true;
     outputHashMode = "recursive";
     outputHashAlgo = "sha256";
-    outputHash = "sha256-GgW6WZkggMBcSsq632w2eewIMgrdUia66NEYzTwlyuU=";
+    outputHash = "sha256-34+3cE3CHJ9OZlzWD/DFmii0g4YbELiNxkTOv4fbwn0=";
   };
 
   # The production modules the shell builder runs with, from
