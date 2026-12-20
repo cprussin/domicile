@@ -1923,11 +1923,37 @@ TEST(CommandProtocolTest, SendsDomicilesOwnMethodsToABrowserWindow) {
   }
 }
 
-// An agent drives pages, but reads no cookies and runs no script of its own.
+// An agent runs script in a page: `domicile mcp` sends it only for a window
+// the agent reaches.
+TEST(CommandProtocolTest, SendsAnAgentsScriptToABrowserWindow) {
+  Told told;
+  EXPECT_EQ(TypeOf(Answer(R"({"type":"devtools","version":1,"window":"w1",)"
+                          R"("method":"Runtime.evaluate",)"
+                          R"("params":{"expression":"document.title"}})",
+                          &told)),
+            "devtools");
+  EXPECT_EQ(told.devtools_method, "Runtime.evaluate");
+}
+
+// A gesture would open a file chooser no agent's press marked as its own.
+TEST(CommandProtocolTest, RefusesAnAgentsScriptWithAUserGesture) {
+  Told told;
+  const std::string refused =
+      Answer(R"({"type":"devtools","version":1,"window":"w1",)"
+             R"("method":"Runtime.evaluate",)"
+             R"("params":{"expression":"1","userGesture":true}})",
+             &told);
+  EXPECT_EQ(TypeOf(refused), "refused");
+  EXPECT_THAT(WhyOf(refused), HasSubstr("userGesture"));
+  EXPECT_TRUE(told.devtools_method.empty());
+}
+
+// An agent drives pages and runs script in them, but reads no cookies or
+// storage and opens or closes nothing behind the page's back.
 TEST(CommandProtocolTest, RefusesADevToolsMethodAgentsDoNotGet) {
   Told told;
   for (const char* method :
-       {"Runtime.evaluate", "Network.getCookies", "Storage.getCookies",
+       {"Network.getCookies", "Storage.getCookies",
         "Target.createTarget", "Browser.close", "page.reload"}) {
     const std::string refused =
         Answer(base::StrCat({R"({"type":"devtools","version":1,)",

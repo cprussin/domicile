@@ -239,6 +239,7 @@ fn tools_list_describes_each_tool() {
             "browser_navigate",
             "browser_screenshot",
             "browser_choose_files",
+            "browser_eval",
             "app_snapshot",
             "app_click",
             "app_focus",
@@ -796,7 +797,7 @@ fn arguments_that_are_not_an_object_are_a_tool_error() {
 
 /// The DevTools methods the engine sends for `domicile devtools`, as
 /// `kDevToolsMethods` in the engine's `command_protocol.h` lists them.
-const AGENTS_METHODS: [&str; 21] = [
+const AGENTS_METHODS: [&str; 22] = [
     "Accessibility.getFullAXTree",
     "Accessibility.getPartialAXTree",
     "Accessibility.queryAXTree",
@@ -818,6 +819,7 @@ const AGENTS_METHODS: [&str; 21] = [
     "Page.navigate",
     "Page.navigateToHistoryEntry",
     "Page.reload",
+    "Runtime.evaluate",
 ];
 
 /// `domicile devtools` arguments without the agent session, which every input
@@ -1856,6 +1858,97 @@ fn browser_navigate_goes_to_the_address() {
 }
 
 #[test]
+fn browser_eval_runs_the_script_and_answers_its_value() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[call(
+            "browser_eval",
+            json!({"window": "w1", "expression": "document.title"}),
+        )],
+        page(
+            &[(
+                "Runtime.evaluate",
+                json!({"result": {"type": "string", "value": "Inbox"}}),
+            )],
+            &mut ran,
+        ),
+    );
+    assert_eq!(replies[0]["result"]["isError"], false);
+    let text = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.starts_with("\"Inbox\""), "{text}");
+    assert_eq!(
+        ran[0],
+        (
+            "Runtime.evaluate".to_string(),
+            json!({"expression": "document.title", "returnByValue": true, "awaitPromise": true})
+        )
+    );
+}
+
+#[test]
+fn browser_eval_in_the_shell_is_refused_while_a_private_window_is_open() {
+    let replies = served(
+        &[call(
+            "browser_eval",
+            json!({"window": "shell", "expression": "document.title"}),
+        )],
+        |args: &[String]| match args[0].as_str() {
+            "list-windows" => printed(
+                r#"[{"id": "w9", "kind": "browser", "title": "Secret", "app": null, "pid": null, "size": null, "focused": false, "urgent": false, "url": null, "private": true, "engine_id": "9", "views": []}]"#,
+            ),
+            other => panic!("ran {other}"),
+        },
+    );
+    assert_eq!(replies[0]["result"]["isError"], true);
+    let text = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("private window"), "{text}");
+}
+
+#[test]
+fn browser_eval_says_what_the_script_threw() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[call(
+            "browser_eval",
+            json!({"window": "w1", "expression": "nope()"}),
+        )],
+        page(
+            &[(
+                "Runtime.evaluate",
+                json!({"result": {"type": "object"}, "exceptionDetails": {"text": "Uncaught", "exception": {"description": "ReferenceError: nope is not defined"}}}),
+            )],
+            &mut ran,
+        ),
+    );
+    assert_eq!(replies[0]["result"]["isError"], true);
+    let text = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("ReferenceError: nope is not defined"),
+        "{text}"
+    );
+}
+
+#[test]
+fn browser_eval_says_what_value_the_script_threw() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[call(
+            "browser_eval",
+            json!({"window": "w1", "expression": "throw 'boom'"}),
+        )],
+        page(
+            &[(
+                "Runtime.evaluate",
+                json!({"result": {"type": "string"}, "exceptionDetails": {"text": "Uncaught", "exception": {"type": "string", "value": "boom"}}}),
+            )],
+            &mut ran,
+        ),
+    );
+    let text = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("\"boom\""), "{text}");
+}
+
+#[test]
 fn a_browser_screenshot_is_a_small_webp_of_the_page() {
     let mut ran = Vec::new();
     let replies = served(
@@ -2552,6 +2645,11 @@ fn with_only_some_windows_the_desk_wide_tools_are_refused() {
 fn with_only_some_windows_a_window_not_shared_is_refused() {
     for (name, arguments) in [
         ("browser_snapshot", json!({"window": "w2"})),
+        ("browser_eval", json!({"window": "w2", "expression": "1"})),
+        (
+            "browser_eval",
+            json!({"window": "shell", "expression": "1"}),
+        ),
         ("app_snapshot", json!({"window": "n2"})),
         ("close_window", json!({"window": "n2"})),
     ] {
@@ -4178,7 +4276,7 @@ fn a_browser_snapshot_says_which_fields_are_invalid() {
 /// window `w1` with. A browser or app tool `tools/list` lists that is in
 /// neither this nor [`READS`] fails
 /// [`every_act_on_a_window_holds_it_before_it_acts`]: say which it is.
-const ACTS: [(&str, &str); 10] = [
+const ACTS: [(&str, &str); 11] = [
     ("browser_click", r#"{"ref": 12}"#),
     ("browser_drag", r#"{"from": [0, 0], "to": [160, 80]}"#),
     ("browser_scroll", r#"{"at": [100, 100], "by": [0, 240]}"#),
@@ -4186,6 +4284,7 @@ const ACTS: [(&str, &str); 10] = [
     ("browser_key", r#"{"key": "Enter"}"#),
     ("browser_navigate", r#"{"url": "https://example.com/"}"#),
     ("browser_choose_files", r#"{"cancel": true}"#),
+    ("browser_eval", r#"{"expression": "document.title"}"#),
     ("app_click", r#"{"ref": ":1.7/w/1"}"#),
     ("app_focus", r#"{"ref": ":1.7/w/1"}"#),
     ("app_set_text", r#"{"ref": ":1.7/w/1", "text": "hi"}"#),

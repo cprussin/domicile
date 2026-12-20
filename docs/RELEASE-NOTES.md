@@ -25,7 +25,7 @@ Keep working while an AI agent uses your desktop. Each agent gets its own pointe
 For shells, `domicile.seats` lists each agent's seat and the windows it holds, hands windows over, and answers an agent that asks for one.
 
 - Every command and MCP tool that acts on a window takes `--window <id>` or `window`, and input commands take `--agent <session>` to act as that agent.
-- New MCP tools: `browser_text`, `browser_find`, `browser_choose_files`, `ask_for_window` and `batch`. Browser tools now wait for pages to load and can hold modifier keys.
+- New MCP tools: `browser_text`, `browser_find`, `browser_choose_files`, `browser_eval`, `ask_for_window` and `batch`. `browser_eval` runs JavaScript in a window the agent reaches, and in the shell with the whole desktop. Browser tools now wait for pages to load and can hold modifier keys.
 - `domicile mcp` finds the desktop without `DOMICILE_SOCK`, so agent apps need no setup, and reconnects when the desktop restarts.
 
 [Agents](AGENTS.md) · [Writing a shell](WRITING-A-SHELL.md#agents-beside-the-user) · [Agent seats](architecture/AGENT-SEATS.md)

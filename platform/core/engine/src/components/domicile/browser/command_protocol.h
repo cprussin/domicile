@@ -506,6 +506,9 @@ inline constexpr char kCloseMethod[] = "Domicile.close";
 
 // The methods `devtools` sends: Chrome DevTools Protocol methods and
 // Domicile's own. Page.navigate goes only to http and https addresses.
+// Runtime.evaluate runs an agent's script in the page: `domicile mcp` sends
+// it only for a window the user let the agent reach, the shell's page only
+// with the whole desk, which runs any program anyway.
 inline constexpr std::string_view kDevToolsMethods[] = {
     kChooseFilesMethod,
     kCloseMethod,
@@ -528,6 +531,7 @@ inline constexpr std::string_view kDevToolsMethods[] = {
     "Page.navigate",
     "Page.navigateToHistoryEntry",
     "Page.reload",
+    "Runtime.evaluate",
 };
 
 // Runs once with a `devtools` method's result, or why there is none: no such
