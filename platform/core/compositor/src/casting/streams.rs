@@ -2409,8 +2409,8 @@ mod tests {
     use smithay::utils::Transform;
 
     use super::{
-        compose, cut, damage_in_view, density, heard, view, Cast, Committed, EnginePointer,
-        Remapped, Shot, Shows, Streams,
+        compose, cut, damage_in_view, density, heard, most_framerate, view, Cast, Committed,
+        EnginePointer, Layout, Remapped, Shot, Shows, Streams,
     };
     use crate::buffer_transform::Sampled;
     use crate::casting::captures::Capturer;
@@ -2499,7 +2499,7 @@ mod tests {
 
     #[test]
     fn a_layout_whose_monitor_left_takes_the_most_framerate() {
-        let piece = |display| crate::casting::region::Piece {
+        let piece = |display| region::Piece {
             display,
             from: (0, 0, 1, 1),
             to: (0, 0, 1, 1),
