@@ -248,32 +248,25 @@ impl DomicileCompositor {
     }
 }
 
-impl Dispatch<wl_registry::WlRegistry, ()> for StandIn {
-    fn event(
-        stand_in: &mut Self,
-        registry: &wl_registry::WlRegistry,
-        event: wl_registry::Event,
-        (): &(),
-        _: &Connection,
-        handle: &QueueHandle<Self>,
-    ) {
-        let wl_registry::Event::Global {
-            name,
-            interface,
-            version,
-        } = event
-        else {
-            return;
-        };
-        match interface.as_str() {
-            "wl_seat" if stand_in.seat.is_none() => {
-                stand_in.seat = Some(registry.bind(name, version.min(5), handle, ()));
-            }
-            "zwp_input_method_manager_v2" => {
-                stand_in.manager = Some(registry.bind(name, 1, handle, ()));
-            }
-            _ => {}
+crate::chrome_editor::binds_globals!(StandIn, bind);
+
+/// Binds the globals the stand-in input method uses.
+fn bind(
+    stand_in: &mut StandIn,
+    registry: &wl_registry::WlRegistry,
+    handle: &QueueHandle<StandIn>,
+    name: u32,
+    interface: &str,
+    version: u32,
+) {
+    match interface {
+        "wl_seat" if stand_in.seat.is_none() => {
+            stand_in.seat = Some(registry.bind(name, version.min(5), handle, ()));
         }
+        "zwp_input_method_manager_v2" => {
+            stand_in.manager = Some(registry.bind(name, 1, handle, ()));
+        }
+        _ => {}
     }
 }
 

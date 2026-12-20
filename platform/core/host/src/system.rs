@@ -488,15 +488,11 @@ pub fn locked_out(id: u32, request: &SystemRequest) -> Option<HostMessage> {
         | SystemRequest::ScreenKeyboard
         | SystemRequest::ScreenKeyboardInput { .. }
         | SystemRequest::ScreenKeyboardKey { .. }
-        | SystemRequest::ShortcutsInhibitor { .. } => Some(HostMessage::SystemReply {
+        | SystemRequest::ShortcutsInhibitor { .. } => Some(refusal(
             id,
-            reply: SystemReply::Failed {
-                error: SystemError {
-                    kind: SystemErrorKind::Locked,
-                    message: "the desktop is locked".into(),
-                },
-            },
-        }),
+            SystemErrorKind::Locked,
+            "the desktop is locked",
+        )),
         SystemRequest::Unwatch
         | SystemRequest::Stdin { .. }
         | SystemRequest::CloseStdin
@@ -527,8 +523,12 @@ pub fn refused_to_an_app(id: u32, request: &SystemRequest) -> Option<HostMessage
         | SystemRequest::Kill { .. }
         | SystemRequest::DbusCall { .. }
         | SystemRequest::DbusMatch { .. } => None,
+        // The on-screen keyboard is a shell's, which an app is not.
+        SystemRequest::ScreenKeyboard
+        | SystemRequest::ScreenKeyboardInput { .. }
+        | SystemRequest::ScreenKeyboardKey { .. }
         // The desk's applications are the launcher's, which an app is not.
-        SystemRequest::Apps
+        | SystemRequest::Apps
         | SystemRequest::Openers { .. }
         | SystemRequest::DefaultApps { .. }
         | SystemRequest::AppNames { .. }
@@ -562,18 +562,11 @@ pub fn refused_to_an_app(id: u32, request: &SystemRequest) -> Option<HostMessage
         | SystemRequest::ForgetAgent { .. }
         | SystemRequest::Keymaps
         | SystemRequest::SelectKeymap { .. }
-        | SystemRequest::ScreenKeyboard
-        | SystemRequest::ScreenKeyboardInput { .. }
-        | SystemRequest::ScreenKeyboardKey { .. }
-        | SystemRequest::ShortcutsInhibitor { .. } => Some(HostMessage::SystemReply {
+        | SystemRequest::ShortcutsInhibitor { .. } => Some(refusal(
             id,
-            reply: SystemReply::Failed {
-                error: SystemError {
-                    kind: SystemErrorKind::PermissionDenied,
-                    message: "an app may use files, processes and D-Bus only".into(),
-                },
-            },
-        }),
+            SystemErrorKind::PermissionDenied,
+            "an app may use files, processes and D-Bus only",
+        )),
     }
 }
 
@@ -2167,6 +2160,18 @@ fn number(signal: Signal) -> libc::c_int {
         Signal::Kill => libc::SIGKILL,
         Signal::Usr1 => libc::SIGUSR1,
         Signal::Usr2 => libc::SIGUSR2,
+    }
+}
+
+/// The reply refusing call `id` before it runs, for `locked_out` and
+/// `refused_to_an_app`.
+fn refusal(id: u32, kind: SystemErrorKind, message: &str) -> HostMessage {
+    HostMessage::SystemReply {
+        id,
+        reply: failed(SystemError {
+            kind,
+            message: message.into(),
+        }),
     }
 }
 

@@ -261,14 +261,19 @@ mod tests {
         }
     }
 
-    #[test]
-    fn streams_of_one_display_share_its_capture() {
+    /// `FIRST` and `SECOND` both shown display 1, at 60 frames a second.
+    fn two_streams_of_display_1() -> (Captures, FakeCapturer) {
         let (mut captures, mut engine) = (Captures::default(), FakeCapturer::default());
-
         captures.show(FIRST, &[(1, SIZE, 60)], &mut engine).unwrap();
         captures
             .show(SECOND, &[(1, SIZE, 60)], &mut engine)
             .unwrap();
+        (captures, engine)
+    }
+
+    #[test]
+    fn streams_of_one_display_share_its_capture() {
+        let (mut captures, mut engine) = two_streams_of_display_1();
 
         assert_eq!(engine.asked, [Asked::Start(1, SIZE)]);
         assert_eq!(captures.display_of(1), Some(1));
@@ -279,11 +284,7 @@ mod tests {
 
     #[test]
     fn a_capture_stops_with_its_last_stream() {
-        let (mut captures, mut engine) = (Captures::default(), FakeCapturer::default());
-        captures.show(FIRST, &[(1, SIZE, 60)], &mut engine).unwrap();
-        captures
-            .show(SECOND, &[(1, SIZE, 60)], &mut engine)
-            .unwrap();
+        let (mut captures, mut engine) = two_streams_of_display_1();
 
         captures.forget(FIRST, &mut engine);
         assert_eq!(engine.asked.len(), 1);
@@ -312,11 +313,7 @@ mod tests {
 
     #[test]
     fn a_new_refresh_restarts_the_capture_for_every_stream_of_it() {
-        let (mut captures, mut engine) = (Captures::default(), FakeCapturer::default());
-        captures.show(FIRST, &[(1, SIZE, 60)], &mut engine).unwrap();
-        captures
-            .show(SECOND, &[(1, SIZE, 60)], &mut engine)
-            .unwrap();
+        let (mut captures, mut engine) = two_streams_of_display_1();
 
         captures.show(FIRST, &[(1, SIZE, 15)], &mut engine).unwrap();
 
