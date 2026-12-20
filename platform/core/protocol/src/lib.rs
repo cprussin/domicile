@@ -1669,6 +1669,9 @@ impl PortalKind {
             // The engine owns the browser window list, and refuses an id no
             // window has.
             (PortalKind::Screenshot(_), PortalAnswer::ScreenshotBrowserWindow { .. }) => true,
+            // Drawn by the shell from the desk and window frames it was
+            // shown; a PNG that does not decode fails the screenshot.
+            (PortalKind::Screenshot(_), PortalAnswer::ScreenshotMarkedUp { .. }) => true,
             (PortalKind::PickColor(desk), PortalAnswer::PickColor { x, y }) => {
                 *x < desk.width && *y < desk.height
             }
@@ -1678,33 +1681,10 @@ impl PortalKind {
                 AgentReach::Desk => true,
                 AgentReach::Windows { windows } => !windows.is_empty() && !remember,
             },
-            // A stop, pause, resume or discard answers a running session and
-            // a press or release a bound shortcut, never a request.
-            (
-                _,
-                PortalAnswer::Access
-                | PortalAnswer::AppChooser { .. }
-                | PortalAnswer::FileChooser(_)
-                | PortalAnswer::RemoteDesktop { .. }
-                | PortalAnswer::InputCapture
-                | PortalAnswer::GlobalShortcuts { .. }
-                | PortalAnswer::DynamicLauncher { .. }
-                | PortalAnswer::ScreenCast { .. }
-                | PortalAnswer::Print { .. }
-                | PortalAnswer::SaveToPdf { .. }
-                | PortalAnswer::Screenshot { .. }
-                | PortalAnswer::ScreenshotWindow { .. }
-                | PortalAnswer::ScreenshotBrowserWindow { .. }
-                | PortalAnswer::PickColor { .. }
-                | PortalAnswer::Agent { .. }
-                | PortalAnswer::Stop
-                | PortalAnswer::Change
-                | PortalAnswer::Pause
-                | PortalAnswer::Resume
-                | PortalAnswer::Discard
-                | PortalAnswer::Pressed
-                | PortalAnswer::Released,
-            ) => false,
+            // Any other answer is another kind's, or a stop, pause, resume or
+            // discard of a running session or a press or release of a bound
+            // shortcut, never an answer to this request.
+            _ => false,
         }
     }
 }
@@ -2615,6 +2595,14 @@ pub enum PortalAnswer {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         area: Option<ShotRect>,
     },
+    /// The shot of a [`PortalKind::Screenshot`] the user marked up, as the
+    /// shell drew it: a base64 PNG of the pick with the user's marks on it.
+    /// `copy` as for [`PortalAnswer::Screenshot`].
+    ScreenshotMarkedUp {
+        png: String,
+        #[serde(default)]
+        copy: bool,
+    },
     /// The pixel of a [`PortalKind::PickColor`] the user picked.
     PickColor { x: u32, y: u32 },
     /// What the user lets a [`PortalKind::Agent`] reach. Windows must be
@@ -2666,6 +2654,7 @@ impl PortalAnswer {
             | PortalAnswer::Screenshot { .. }
             | PortalAnswer::ScreenshotWindow { .. }
             | PortalAnswer::ScreenshotBrowserWindow { .. }
+            | PortalAnswer::ScreenshotMarkedUp { .. }
             | PortalAnswer::PickColor { .. }
             | PortalAnswer::Agent { .. }
             | PortalAnswer::Stop => 0,

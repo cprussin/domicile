@@ -1265,6 +1265,11 @@ export const portalAnswerSchema = z.union([
     kind: z.literal("screenshot_browser_window"),
   }),
   z.object({
+    copy: z.boolean().prefault(false),
+    kind: z.literal("screenshot_marked_up"),
+    png: z.string(),
+  }),
+  z.object({
     kind: z.literal("pick_color"),
     x: z.number().int().min(0).max(4_294_967_295),
     y: z.number().int().min(0).max(4_294_967_295),

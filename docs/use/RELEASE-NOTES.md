@@ -76,6 +76,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 #### Screen recording
 
+- Mark up a screenshot before saving or copying it: draw, highlight, add arrows, boxes, circles and text, or cover what's private. On screen, the tools sit beside your area. [Screenshots and recordings](SCREENSHOTS.md#screenshots)
 - Recordings can include your microphone, mixed in or on a separate track. [Screenshots and recordings](SCREENSHOTS.md#recordings)
 - Monitors up to 5K record at full size and full frame rate when your graphics card encodes video.
 - You can screenshot or share a window on another workspace.
