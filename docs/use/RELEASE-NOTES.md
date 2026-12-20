@@ -154,6 +154,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - The desktop uses less CPU when no sound server is running.
 - If the browser crashes as the desktop starts, the desktop comes back instead of staying black.
 - `domicile logs` no longer fills with two harmless engine messages, one of them logged many times a second during video calls.
+- `domicile logs` no longer shows a few more harmless engine messages, such as a site whose secure connection failed.
 
 Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf) & [Lillecarl](https://github.com/Lillecarl)
 
