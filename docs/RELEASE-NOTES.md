@@ -51,6 +51,7 @@ Each browser profile's `protections` block ads, trackers, cookie banners and pop
 - Chrome's on-device model service and Gemini extensions no longer run, saving over 100 MB of memory.
 - Electron apps' host runs on the engine's own Node instead of Bun, as Electron's main process does, opening an app's first window about 0.5 s sooner and using less memory. [Electron apps](architecture/ELECTRON-APPS.md)
 - `fonts/inter.css` loads Inter as one face, so text in a new weight or size sets up one font, not seven.
+- File reads and writes and process input and output encode and decode base64 natively instead of one byte at a time, so moving megabytes no longer stalls a shell's main thread.
 
 ### Package permissions and runtime isolation
 
