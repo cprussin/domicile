@@ -8,7 +8,9 @@
 //! user again.
 //!
 //! An agent the user let reach the whole desk and asked to remember is let
-//! in without asking, until forgotten. Remembered agents are kept in
+//! in without asking, until forgotten. On a desk started with
+//! `domicile --agents-full-control`, every agent is, since nobody may be
+//! there to answer. Remembered agents are kept in
 //! `$XDG_STATE_HOME/domicile/agents.json`.
 //!
 //! Domicile's own, not a portal's: no application asks over D-Bus. See
@@ -76,6 +78,9 @@ pub struct Door {
     /// Agents the user stopped since they last answered its dialog: each
     /// asks next time, remembered or not, so a stop holds until they say.
     stopped: Mutex<HashSet<String>>,
+    /// `domicile --agents-full-control`: every agent not stopped is let reach
+    /// the whole desk without the dialog, until the user stops any agent.
+    full_control: FullControl,
     accessibility: Accessibility,
     /// Whether the door turned accessibility on, to turn it off once the
     /// last agent goes. Left alone if the user had it on.
@@ -102,10 +107,26 @@ impl Door {
             remembered: Mutex::new(Remembered::load(path)),
             connected: Mutex::new(Vec::new()),
             stopped: Mutex::new(HashSet::new()),
+            full_control: FullControl::default(),
             accessibility,
             turned_on: Mutex::new(false),
             gone: OnceLock::new(),
         })
+    }
+
+    /// Lets every agent that asks reach the whole desk without the dialog,
+    /// as remembered ones are, though none is remembered for it. The first
+    /// stop of any agent ends it, telling `ended`: an agent can name itself
+    /// anything, so a stop that held only against its name would not hold.
+    /// Set once, at startup, from the command line that started the desk:
+    /// nothing an agent or a request sends turns it on.
+    pub fn give_full_control(&self, ended: impl Fn() + Send + Sync + 'static) {
+        self.full_control.give(ended);
+    }
+
+    /// Whether agents have full control: given it, and no agent stopped since.
+    pub fn has_full_control(&self) -> bool {
+        self.full_control.has()
     }
 
     /// Tells `gone` each agent session that ends. Set once, at startup.
@@ -126,8 +147,12 @@ impl Door {
     ) -> Result<LetIn, SystemError> {
         let stopped = self.stopped.lock().unwrap().contains(&agent);
         let remembered = !stopped && self.remembered.lock().unwrap().has(&agent);
+        let full_control = !stopped && self.full_control.has();
         let (reach, remember) = if remembered {
             (AgentReach::Desk, true)
+        } else if full_control {
+            warn!(%agent, "an agent was given full control without asking (--agents-full-control)");
+            (AgentReach::Desk, false)
         } else {
             let offered = offered(windows());
             let kind = PortalKind::Agent(AgentDialog {
@@ -321,6 +346,9 @@ impl Controls {
             PortalAnswer::Stop => {
                 if let Some(door) = self.door.upgrade() {
                     door.stopped.lock().unwrap().insert(self.agent.clone());
+                    if door.full_control.end() {
+                        warn!(agent = %self.agent, "an agent was stopped, so agents no longer have full control: each asks again");
+                    }
                 }
                 if let Some(stopped) = self.stopped.lock().unwrap().take() {
                     stopped();
@@ -333,6 +361,38 @@ impl Controls {
             }
             answer => unreachable!("the queue gives an agent's session no {answer:?}"),
         }
+    }
+}
+
+/// `domicile --agents-full-control`, until the first stop of an agent.
+#[derive(Default)]
+struct FullControl {
+    on: AtomicBool,
+    /// Told once when a stop ends it.
+    ended: OnceLock<Box<dyn Fn() + Send + Sync>>,
+}
+
+impl FullControl {
+    fn give(&self, ended: impl Fn() + Send + Sync + 'static) {
+        if self.ended.set(Box::new(ended)).is_err() {
+            panic!("agents are given full control once");
+        }
+        self.on.store(true, Ordering::SeqCst);
+    }
+
+    fn has(&self) -> bool {
+        self.on.load(Ordering::SeqCst)
+    }
+
+    /// Ends it, telling `ended`. Whether it was on.
+    fn end(&self) -> bool {
+        let was = self.on.swap(false, Ordering::SeqCst);
+        if was {
+            if let Some(ended) = self.ended.get() {
+                ended();
+            }
+        }
+        was
     }
 }
 
@@ -917,6 +977,54 @@ mod tests {
         desk.door
             .let_in("Claude Code".into(), Arc::new(Vec::new), told_it)
             .expect("a remembered agent is let in without asking");
+    }
+
+    #[test]
+    fn full_control_lets_every_agent_in_without_asking_or_remembering() {
+        // No dialog is answered: one asked would be refused at once.
+        let desk = desk(None, Duration::from_millis(50));
+        desk.door.give_full_control(|| {});
+        for agent in ["Claude Code", "Codex"] {
+            let (told_it, _) = told();
+            let let_in = desk
+                .door
+                .let_in(agent.into(), Arc::new(Vec::new), told_it)
+                .expect("full control lets it in");
+            assert_eq!(let_in.reach, AgentReach::Desk);
+            drop(let_in);
+        }
+        assert!(desk.door.known().remembered.is_empty());
+    }
+
+    #[test]
+    fn a_stop_ends_full_control_so_every_agent_asks_again() {
+        let desk = desk(None, Duration::from_millis(50));
+        let (end, ended) = channel();
+        desk.door
+            .give_full_control(move || end.send(()).expect("the test listens"));
+        let (told_it, heard) = told();
+        let let_in = desk
+            .door
+            .let_in("Claude Code".into(), Arc::new(Vec::new), told_it)
+            .expect("full control lets it in");
+        let session = desk.door.known().connected[0].session;
+        desk.door.stop(session).expect("it is in");
+        assert_eq!(heard.stopped.try_recv(), Ok(()));
+        assert_eq!(ended.try_recv(), Ok(()));
+        assert!(!desk.door.has_full_control());
+        drop(let_in);
+
+        // Under its own name or another: it could name itself anything.
+        for agent in ["Claude Code", "Claude Code 2"] {
+            let (told_it, _) = told();
+            assert_eq!(
+                desk.door
+                    .let_in(agent.into(), Arc::new(Vec::new), told_it)
+                    .err()
+                    .map(|error| error.kind),
+                Some(SystemErrorKind::Canceled)
+            );
+        }
     }
 
     #[test]
