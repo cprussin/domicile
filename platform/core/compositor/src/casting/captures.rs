@@ -273,7 +273,7 @@ mod tests {
 
     #[test]
     fn streams_of_one_display_share_its_capture() {
-        let (mut captures, mut engine) = two_streams_of_display_1();
+        let (captures, engine) = two_streams_of_display_1();
 
         assert_eq!(engine.asked, [Asked::Start(1, SIZE)]);
         assert_eq!(captures.display_of(1), Some(1));
