@@ -146,6 +146,7 @@ Headless.
 | `guard-display-capture.sh` | a display capture through the C ABI reads back the shell's color, before and after a resize |
 | `guard-headless-desk.sh` | with `--domicile-headless-desk`, two virtual displays come on `virtual-1` and `virtual-2`, and a capture of each shows its own slice of the one shell page; a click and the A key sent with `domicile_input_inject` reach the shell, and the B key still does after every display went off and on again |
 | `guard-shell-crash.sh` | a crashed shell ends the engine with a FATAL line saying the shell's renderer died and that this is a bug in Domicile (patch 0124) |
+| `guard-shell-oom-score.sh` | the shell's renderer has the browser's own `oom_score_adj` and every page's keeps Chrome's 300, so under low memory the kernel kills pages first; killing the renderer at the browser's score ends the engine with the shell's FATAL line (patch 0341). Killing every renderer at 300 leaves the engine running (the control) |
 
 ## Browser windows (`<webview>`)
 

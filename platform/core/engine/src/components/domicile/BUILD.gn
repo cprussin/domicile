@@ -506,6 +506,23 @@ source_set("shell_death") {
   ]
 }
 
+# Gives the shell's renderer the browser's oom_score_adj, so under low memory
+# the kernel kills pages first. Chrome's SadTabHelper calls it (patch 0341).
+# Needs no //content, so its tests need no browser.
+source_set("shell_oom_score") {
+  sources = [
+    "browser/shell_oom_score.cc",
+    "browser/shell_oom_score.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//url",
+  ]
+
+  deps = [ ":shell_death" ]
+}
+
 # Which shell the browser is serving, for the life of the process.
 #
 # Its own target beside :shell_scheme rather than part of it, because it is the
@@ -2195,6 +2212,7 @@ source_set("unit_tests") {
     "browser/dropped_image_unittest.cc",
     "browser/shell_origin_unittest.cc",
     "browser/shell_death_unittest.cc",
+    "browser/shell_oom_score_unittest.cc",
     "browser/shell_dev_server_unittest.cc",
     "browser/shell_swap_unittest.cc",
     "browser/shell_window_wait_unittest.cc",
@@ -2308,6 +2326,7 @@ source_set("unit_tests") {
     ":dropped_image",
     ":shell_origin",
     ":shell_death",
+    ":shell_oom_score",
     ":shell_scheme",
     ":shell_source",
     ":shell_swap",
