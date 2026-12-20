@@ -94,6 +94,7 @@ struct Told {
   // Whether the recording `disable_while_typing` has the pads rest.
   bool typing_rests = true;
   std::string devtools_window;
+  std::string inspected_window;
   std::optional<std::string> devtools_agent;
   std::string devtools_method;
   std::optional<base::DictValue> devtools_params;
@@ -471,6 +472,16 @@ std::string Answer(std::string_view line,
     result.Set("sent", method);
     std::move(answered).Run(base::ok(std::move(result)));
   };
+  // DevTools opens in window "d1".
+  auto open_devtools = [told, has_window](const std::string& window,
+                                          DevToolsOpened opened) {
+    told->inspected_window = window;
+    if (!has_window) {
+      std::move(opened).Run(base::unexpected("no browser window " + window));
+      return;
+    }
+    std::move(opened).Run(base::ok(std::string("d1")));
+  };
   auto set_log_levels = [told](int min_level, const std::string& vmodule) {
     told->min_log_level = min_level;
     told->vmodule = vmodule;
@@ -522,6 +533,7 @@ std::string Answer(std::string_view line,
                  .clear_site_data = clear_site_data,
                  .disable_while_typing = disable_while_typing,
                  .send_devtools = send_devtools,
+                 .open_devtools = open_devtools,
                  .set_log_levels = set_log_levels,
                  .list_browser_windows = list_browser_windows,
                  .find_private_areas = find_private_areas},
@@ -1983,6 +1995,41 @@ TEST(CommandProtocolTest, RefusesADevToolsRequestMissingAField) {
     EXPECT_EQ(TypeOf(Answer(line, &told)), "refused") << line;
   }
   EXPECT_TRUE(told.devtools_method.empty());
+}
+
+// The user's own DevTools takes any page, the shell's too: it is no agent's,
+// so no method list applies.
+TEST(CommandProtocolTest, OpensDevToolsOnAPageAndNamesItsWindow) {
+  for (const char* window : {"w1", "shell"}) {
+    Told told;
+    EXPECT_EQ(
+        base::JSONReader::ReadDict(
+            Answer(base::StrCat({R"({"type":"open_devtools","version":1,)",
+                                 R"("window":")", window, R"("})"}),
+                   &told),
+            base::JSON_PARSE_RFC),
+        base::JSONReader::ReadDict(R"({"type":"opened","window":"d1"})",
+                                   base::JSON_PARSE_RFC))
+        << window;
+    EXPECT_EQ(told.inspected_window, window);
+  }
+}
+
+TEST(CommandProtocolTest, RefusesToOpenDevToolsOnNothingSayingWhy) {
+  Told told;
+  EXPECT_EQ(TypeOf(Answer(R"({"type":"open_devtools","version":1})", &told)),
+            "refused");
+  const std::string empty =
+      Answer(R"({"type":"open_devtools","version":1,"window":""})", &told);
+  EXPECT_EQ(TypeOf(empty), "refused");
+  EXPECT_THAT(WhyOf(empty), HasSubstr("window"));
+  EXPECT_TRUE(told.inspected_window.empty());
+
+  const std::string gone =
+      Answer(R"({"type":"open_devtools","version":1,"window":"w9"})", &told,
+             /*has_window=*/false);
+  EXPECT_EQ(TypeOf(gone), "refused");
+  EXPECT_THAT(WhyOf(gone), HasSubstr("no browser window w9"));
 }
 
 }  // namespace
