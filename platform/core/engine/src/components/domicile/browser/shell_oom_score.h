@@ -28,7 +28,7 @@ using SetOomScore = void (*)(base::ProcessHandle renderer, int score);
 // and an unprivileged process can't go below the score it started at. Never
 // below 0, which Chrome's setters refuse. Runs on a pool thread, since it
 // reads and writes /proc. SadTabHelper calls it for each committed page
-// (patch 0341).
+// (patch 0346).
 void KeepTheShellAliveUnderLowMemory(const GURL& page,
                                      const base::Process& renderer,
                                      SetOomScore set);

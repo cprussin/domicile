@@ -507,7 +507,7 @@ source_set("shell_death") {
 }
 
 # Gives the shell's renderer the browser's oom_score_adj, so under low memory
-# the kernel kills pages first. Chrome's SadTabHelper calls it (patch 0341).
+# the kernel kills pages first. Chrome's SadTabHelper calls it (patch 0346).
 # Needs no //content, so its tests need no browser.
 source_set("shell_oom_score") {
   sources = [

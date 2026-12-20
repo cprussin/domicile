@@ -14,7 +14,7 @@
 #
 # Why: Chrome launches every renderer at 300. The shell's is usually the
 # biggest, so the kernel's OOM killer (or earlyoom) picked it first, and a dead
-# shell ends the engine. Patch 0341 has SadTabHelper hand each committed page
+# shell ends the engine. Patch 0346 has SadTabHelper hand each committed page
 # to `domicile::KeepTheShellAliveUnderLowMemory`.
 #
 # Asserted:
@@ -235,7 +235,7 @@ below $PAGE_SCORE"
   else
     FAILURE="NO RENDERER, OR MORE THAN ONE, HAD THE BROWSER'S SCORE \
 ($BROWSER_SCORE): SadTabHelper did not hand the shell's page to \
-KeepTheShellAliveUnderLowMemory (patch 0341), or the write failed (the \
+KeepTheShellAliveUnderLowMemory (patch 0346), or the write failed (the \
 engine log says why), or a page's renderer was raised too"
   fi
   ;;

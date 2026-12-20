@@ -239,7 +239,7 @@ class DomicileWindowController::Tab : public content::WebContentsObserver {
   // An agent's input gives a page focus of its own beside the user's
   // (patch 0276), and leaves the user's focused page where it was: that is no
   // tab the user chose. The user's focus reaching such a page still calls this
-  // (patch 0341).
+  // (patch 0342).
   void OnWebContentsFocused(
       content::RenderWidgetHost* render_widget_host) override {
     if (web_contents()->ContainsOrIsFocusedWebContents()) {
