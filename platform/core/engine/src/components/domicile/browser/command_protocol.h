@@ -569,7 +569,7 @@ using DevToolsOpened =
 // browser window of its own, on browser window `window`'s page, or the
 // shell's page for "shell". Focuses that DevTools window instead when
 // one is open for the page. Runs `opened` once, possibly after returning.
-using OpenDevTools =
+using OpenDevToolsFor =
     base::FunctionRef<void(const std::string& window, DevToolsOpened opened)>;
 
 // A browser window as the user has it now, for `browser_windows`.
@@ -630,7 +630,7 @@ struct CommandActions {
   ClearSiteData clear_site_data;
   DisableWhileTyping disable_while_typing;
   SendDevTools send_devtools;
-  OpenDevTools open_devtools;
+  OpenDevToolsFor open_devtools;
   SetLogLevels set_log_levels;
   ListBrowserWindowLayouts list_browser_windows;
   FindPrivateAreas find_private_areas;
