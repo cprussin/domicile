@@ -100,6 +100,7 @@
     "ipc",
     "media/audio/pulse",
     "mojo/public/cpp/bindings/lib",
+    "net/socket",
     "out",
     "pdf",
     "sandbox/policy/linux",
