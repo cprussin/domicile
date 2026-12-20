@@ -22,7 +22,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 
 # Every suite in the filter, counted rather than estimated: FrameSinkBroker 59,
 # WindowDiff 7, EngineEventQueue 9, ShortcutRegistry 17, ShellURLLoaderFactory
-# 16, ShellDocument 13, ShellSource 6, CursorShape 3, CommandProtocol 87,
+# 16, ShellDocument 13, ShellSource 6, CursorShape 3, CommandProtocol 89,
 # DomicileDisplayList 13, DomicileKeyboardLayout 3, ShellWindows 10,
 # ShellWindowPlaces 8, LineFramer 4, DesktopPrefs 1, SurfaceCrop 3,
 # SurfaceTransform 3, SurfaceAlpha 2, BufferColor 4, ExtensionInstaller 4,
@@ -58,6 +58,8 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # BeginFrameTime 7, WindowFrame 2, FenceWaits 4, Starvation 4, DroppedImage 4,
 # DownloadFileWatch 4, GivenCaptures 8, ShellOomScore 2.
 #
+# 1272, and it was 1270 — `devtools` sending a tap and a swipe, and which
+# input gives a page user activation, are two CommandProtocol cases. Before that
 # 1270, and it was 1268 — the shell's renderer taking the browser's
 # oom_score_adj is the ShellOomScore suite. Before that
 # 1268, and it was 1267 — a file page is given no capture, one more
@@ -458,7 +460,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=1270
+FLOOR=1272
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.
