@@ -119,7 +119,7 @@ expect "and names unfreezing" "yes" \
 expect "no frozen property is a failure" "fail" \
   "$(verdict "frozen 1 1 1 0 visible visible visible 1")"
 expect "and names the patch" "yes" \
-  "$(says "frozen 1 1 1 0 visible visible visible 1" "0348")"
+  "$(says "frozen 1 1 1 0 visible visible visible 1" "0350")"
 expect "an empty box is a failure" "fail" \
   "$(verdict "frozen 1 1 1 1 visible hidden visible 0")"
 expect "and says the page was out of the viewport" "yes" \
