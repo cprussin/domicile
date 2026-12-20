@@ -46,6 +46,7 @@ Each browser profile's `protections` block ads, trackers, cookie banners and pop
 
 - Each frame takes less GPU time: tty scanout uses tiled buffers, shared-memory windows upload only what changed, and nothing hidden behind an opaque window is drawn.
 - Pages and windows stop drawing while all screens are off.
+- An Extend cast captures its monitor on the GPU, not through the ScreenCast portal, so its frames are no longer copied on the CPU. [Casting to TVs](CASTING-TO-TVS.md#google-cast-in-the-engine)
 - Hidden pages unload when memory runs low; see `isDiscarded` and `browser.discard(id)`.
 - Pages animate at the display's full refresh rate on GPUs without vblank interrupts, such as in VMs.
 - Chrome's on-device model service and Gemini extensions no longer run, saving over 100 MB of memory.
@@ -74,6 +75,7 @@ Every pull request passes a security gate that refuses code using more than its 
 
 #### Shell building blocks
 
+- A cast can leave the sound out: `casting(domicile).start(backend, target, mode, { silent: true })` sends the picture alone, for a room that hears the desk on its own speaker. [Casting to TVs](CASTING-TO-TVS.md#ux)
 - `engineCast(domicile.googleCast, mode)` takes the mode an extended desk casts at, such as 720p30 for a host that encodes in software. [Casting to TVs](CASTING-TO-TVS.md#google-cast-in-the-engine)
 - `domicile.apps` lists apps, what opens each file type, icons and the terminal, so shells no longer parse desktop entries or icon themes. [Shells reaching the system](SHELL-SYSTEM-ACCESS.md)
 - Query the current pointer position with `domicile.pointer.position()`. [Writing a shell](WRITING-A-SHELL.md#focus-follows-the-mouse)
