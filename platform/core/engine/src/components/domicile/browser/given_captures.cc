@@ -5,8 +5,8 @@
 
 #include <optional>
 
+#include "components/domicile/common/domicile_scheme.h"
 #include "third_party/blink/public/common/mediastream/media_stream_request.h"
-#include "url/url_constants.h"
 
 namespace domicile {
 
@@ -17,9 +17,10 @@ void GivenCaptures::Answered(uint64_t page,
                              const url::Origin& origin,
                              const blink::mojom::StreamDevicesSet& devices,
                              blink::mojom::MediaStreamRequestResult result) {
-  const bool is_site = origin.scheme() == url::kHttpScheme ||
-                       origin.scheme() == url::kHttpsScheme;
-  if (page != page_ || is_site ||
+  // Only an app module's page: a site, a file or an opaque origin keeps
+  // asking as Chrome would.
+  const bool is_app_page = origin.scheme() == kDomicileScheme;
+  if (page != page_ || !is_app_page ||
       result != blink::mojom::MediaStreamRequestResult::OK) {
     return;
   }

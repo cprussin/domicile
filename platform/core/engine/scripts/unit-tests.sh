@@ -56,8 +56,10 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # LinkTracking 4, DeviceDetails 4, AdBlockerScriptlets 5, AdBlockerDecide 7,
 # AdBlockerCsp 2, AdBlockerListExpiry 2, AdBlockerIncludes 5, PrivateAreas 3,
 # BeginFrameTime 7, WindowFrame 2, FenceWaits 4, Starvation 4, DroppedImage 4,
-# DownloadFileWatch 4, GivenCaptures 7.
+# DownloadFileWatch 4, GivenCaptures 8.
 #
+# 1268, and it was 1267 — a file page is given no capture, one more
+# GivenCaptures case. Before that
 # 1267, and it was 1260 — the cameras and microphones the shell let a page
 # capture are the GivenCaptures suite. Before that
 # 1255, and it was 1251 — a finished download leaving the list once its file
@@ -454,7 +456,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=1267
+FLOOR=1268
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.

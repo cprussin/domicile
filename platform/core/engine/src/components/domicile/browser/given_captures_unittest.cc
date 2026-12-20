@@ -103,6 +103,15 @@ TEST_F(GivenCapturesTest, ASiteIsGivenNothing) {
   EXPECT_FALSE(given.Gave(Site(), MediaStreamType::DEVICE_VIDEO_CAPTURE));
 }
 
+TEST_F(GivenCapturesTest, AFilePageIsGivenNothing) {
+  const url::Origin file = url::Origin::Create(GURL("file:///home/notes.html"));
+  GivenCaptures given;
+  given.Answered(given.page(), file, *FrontCamera(/*heard=*/true),
+                 MediaStreamRequestResult::OK);
+
+  EXPECT_FALSE(given.Gave(file, MediaStreamType::DEVICE_VIDEO_CAPTURE));
+}
+
 TEST_F(GivenCapturesTest, ANewPageKeepsNothing) {
   GivenCaptures given;
   given.Answered(given.page(), Camera(), *FrontCamera(/*heard=*/true),

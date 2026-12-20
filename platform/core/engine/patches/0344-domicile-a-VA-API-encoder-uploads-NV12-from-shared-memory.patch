@@ -10,7 +10,7 @@ converted I420. An NV12 frame in shared memory failed every upload:
   Unsupported pixel format: PIXEL_FORMAT_NV12
   Calling NotifyErrorStatus(13), message=Failed to upload frame
 
-Patch 0341 sends a Cast mirroring encoder NV12 in shared memory on a
+Patch 0343 sends a Cast mirroring encoder NV12 in shared memory on a
 host that cannot allocate NV12 GPU buffers (stock Mesa crocus), which is
 how a Surface Pro 3 hit this. The VA image is NV12, so the planes now
 copy as they are.

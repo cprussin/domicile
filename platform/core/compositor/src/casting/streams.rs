@@ -2044,20 +2044,21 @@ fn page_size(content: Rect) -> (u32, u32) {
 }
 
 /// The most frames a second `layout` takes: the fastest refresh among the
-/// monitors it draws from.
+/// monitors it draws from. A cast whose monitor was just unplugged still
+/// holds its layout until PipeWire ends it, so a monitor no longer listed
+/// counts for nothing, and a layout left with none takes `MAX_FRAMERATE`.
 fn most_framerate(layout: &Layout, screens: &[Screen]) -> u32 {
     layout
         .pieces
         .iter()
-        .map(|piece| {
+        .filter_map(|piece| {
             screens
                 .iter()
                 .find(|screen| screen.display == piece.display)
-                .expect("a layout is cut from the listed screens")
-                .framerate
+                .map(|screen| screen.framerate)
         })
         .max()
-        .expect("a layout draws from at least one screen")
+        .unwrap_or(MAX_FRAMERATE)
 }
 
 /// The most frames a second a cast of `shows` takes. A window paces itself.
@@ -2494,6 +2495,24 @@ mod tests {
                 framerate: 60,
             },
         ]
+    }
+
+    #[test]
+    fn a_layout_whose_monitor_left_takes_the_most_framerate() {
+        let piece = |display| crate::casting::region::Piece {
+            display,
+            from: (0, 0, 1, 1),
+            to: (0, 0, 1, 1),
+        };
+        let layout = |pieces| Layout {
+            size: (1, 1),
+            pieces,
+        };
+        let mut listed = screens();
+        listed[1].framerate = 144;
+        assert_eq!(most_framerate(&layout(vec![piece(1), piece(2)]), &listed), 144);
+        assert_eq!(most_framerate(&layout(vec![piece(1), piece(9)]), &listed), 60);
+        assert_eq!(most_framerate(&layout(vec![piece(9)]), &listed), MAX_FRAMERATE);
     }
 
     /// A shared memory frame of `size`, every pixel `[blue, 0, 0, 255]`.

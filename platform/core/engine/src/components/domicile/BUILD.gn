@@ -974,6 +974,7 @@ source_set("given_captures") {
   ]
 
   public_deps = [
+    ":common",
     "//third_party/blink/public/common",
     "//third_party/blink/public/mojom:mojom_platform",
     "//url",

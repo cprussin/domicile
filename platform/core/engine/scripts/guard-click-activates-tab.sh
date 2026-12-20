@@ -20,7 +20,7 @@
 # An agent's input gives a page focus of its own (patch 0276). When the
 # person's press then gives that page theirs, its page focus does not change,
 # so the browser used to tell nobody, and the tab waited on the shell again.
-# Patch 0341 tells the page's observers whenever it becomes the person's
+# Patch 0342 tells the page's observers whenever it becomes the person's
 # focused page.
 #
 # Headless, with guard-extension-installer.sh's stand-in for the compositor
@@ -300,7 +300,7 @@ the shell's renderer was busy"
   FAILURE="THE PAGE AN AGENT HAD FOCUSED WAS NOT THE ACTIVE TAB when the \
 person's press focused its field (active=$PRESS_ACTIVE, pressed $AGENT_TAB): \
 its page focus did not change, so the browser told no one it became the \
-person's (patch 0341). Bitwarden offers the page before's logins"
+person's (patch 0342). Bitwarden offers the page before's logins"
   ;;
 "1 1 2 1 1 1 1 1 1 1 0")
   FAILURE="THE PRESSED PAGE WAS NOT THE ACTIVE TAB when its field's focus \
