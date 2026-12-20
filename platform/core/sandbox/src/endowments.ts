@@ -161,8 +161,23 @@ const LOADER_VARIABLE =
  */
 const seenName = (key: string) => key.split(/[=\0]/u, 1)[0] as string;
 
-/** Variables that send requests through a proxy, or around one. */
-const PROXY_VARIABLE = /^(?:https?|all|no)_proxy$/iu;
+/**
+ * Variables a package manager reads its settings from, in any case: some
+ * run code (`npm_config_node_options`, `script_shell`, `YARN_YARN_PATH`).
+ */
+const PACKAGE_MANAGER_VARIABLE = /^(?:npm_config_|yarn_)/iu;
+
+/**
+ * Variables that send requests through a proxy, or around one: any scheme's
+ * (`ftp_proxy`, Chromium's `auto_proxy`), `SOCKS_SERVER`, global-agent's,
+ * and the config files curl and wget read one from.
+ */
+const PROXY_VARIABLE =
+  /^(?:[a-z0-9]+_proxy|socks_server|global_agent_[a-z_]+|curl_home|wgetrc)$/iu;
+
+/** Whether setting `name` runs code in each program started after. */
+const runsCode = (name: string) =>
+  LOADER_VARIABLE.test(name) || PACKAGE_MANAGER_VARIABLE.test(name);
 
 const checkedEnv = (
   env: Record<string, string | undefined>,
@@ -188,7 +203,7 @@ const checkedEnv = (
     if (typeof key === "string" && PROXY_VARIABLE.test(seenName(key))) {
       check({ kind: "endpoint", name: COMPUTED });
     }
-    if (typeof key === "string" && LOADER_VARIABLE.test(seenName(key))) {
+    if (typeof key === "string" && runsCode(seenName(key))) {
       check({ kind: "programs", name: COMPUTED });
     }
     if (use(key) || typeof key !== "string") {
@@ -1637,7 +1652,8 @@ export class Endowments {
 
   /**
    * A child's environment, copied; one that makes the program run code it
-   * names or holds (`LOADER_VARIABLE`) runs any code, so it is `{}`. None
+   * names or holds (`runsCode`) runs any code, so it is `{}`, and one that
+   * sets a proxy (`PROXY_VARIABLE`) reaches any address. None
    * given, the child inherits every variable, so it reads each: `env` `{}`.
    * A copy of the compartment's own `process.env` holds only those it may
    * read.
@@ -1653,7 +1669,7 @@ export class Endowments {
     }
     const copy: Record<string, unknown> = { ...env };
     const names = Object.keys(copy).map(seenName);
-    if (names.some((name) => LOADER_VARIABLE.test(name))) {
+    if (names.some(runsCode)) {
       this.#check({ kind: "programs", name: COMPUTED });
     }
     // As setting one here: the program sends every request through it.
