@@ -2044,7 +2044,7 @@ export const listedDisplaySchema = z.object({
 
 /**
  * A view a [`ListedWindow`] holds: a page the app placed in the window's
- * page, which `domicile devtools --view` drives.
+ * page, which `domicile agent-pipe --view` drives.
  */
 export const listedViewSchema = z.object({
   id: z.string(),
