@@ -179,6 +179,11 @@ export type PortalAnswer =
       kind: "screenshot_browser_window";
     }
   | {
+      copy?: boolean | undefined;
+      kind: "screenshot_marked_up";
+      png: string;
+    }
+  | {
       kind: "pick_color";
       x: number;
       y: number;

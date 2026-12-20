@@ -697,6 +697,12 @@ const wireAnswer = (answer: PortalAnswer): WireAnswer => {
         id: answer.id,
         kind: "screenshot_browser_window",
       };
+    case PortalAnswerKind.ScreenshotMarkedUp:
+      return {
+        copy: answer.copy,
+        kind: "screenshot_marked_up",
+        png: answer.png,
+      };
     case PortalAnswerKind.PickColor:
       return { kind: "pick_color", x: answer.at.x, y: answer.at.y };
     case PortalAnswerKind.Agent:
