@@ -139,6 +139,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Sharing a background tab keeps a steady 60 frames a second without loading the computer.
 - Sharing a monitor sends no more frames a second than the monitor refreshes.
 - Paused recordings keep everything after you resume, and the file plays to the end.
+- Casting to a TV with the engine flag `--enable-native-gpu-memory-buffers` no longer restarts every 16 seconds.
 
 #### Desktop
 
