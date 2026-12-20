@@ -913,7 +913,7 @@ let
             # (its experiments), and nixpkgs' Chromium leaves it out, so
             # the engine runs here with none of its studies, as Chromium does.
             # No component updates, as stock Chromium gets too.
-            export DOMICILE_ENGINE_ARGS="--remote-debugging-port=9222 --disable-field-trial-config --disable-component-update"
+            export DOMICILE_ENGINE_ARGS="--remote-debugging-port=9222 --disable-field-trial-config --disable-component-update --log-level=0 --vmodule=*/domicile/*=1"
             exec ${self.packages.${system}.manganese}/bin/manganese >/tmp/desktop.log 2>&1
           ''))
       ];

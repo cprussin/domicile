@@ -846,6 +846,7 @@ def start_browser():
     if painted is None:
         raise RuntimeError(f"{masked(shown['url'])[:112]} has not drawn")
     MEASURED["browserFirstPaintSeconds"] = round(painted / 1000 - started, 2)
+    print(f"DIAG focus right after the pages loaded: {focused()}")
     RAW["browserLaunch"] = {"started": started, "loadEnded": ends, "firstPaint": painted / 1000}
 
 
@@ -2182,6 +2183,8 @@ def measure():
         unscaled[app] = {"seconds": seconds, **read}
     FOCUS["after"] = focused()
     print(f"focus: {FOCUS}")
+    print("DIAG engine focus lines:")
+    print(machine.execute("grep -aE 'SetFocused|guest took focus|focus|activat' /tmp/desktop.log | tail -150 | cut -c1-260")[1])
     if "browser" in WORKLOADS[WORKLOAD]:
         for target in browser_pages():
             # A frozen page may not answer: that is its state too.
