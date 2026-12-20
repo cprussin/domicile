@@ -110,8 +110,8 @@ window ([LAUNCHER.md](LAUNCHER.md#opening-files)).
   Electron app on the desktop's engine instead of the Electron it ships:
   `domicile open --electron slack.desktop`. `<entry>` is a desktop entry id;
   `<path>` is the app's install or its program. `<command>` is the app's own
-  command line, which runs it on its own Electron, with a notification, if a
-  page needs what the engine doesn't do yet
+  command line, whose wrappers set what the app runs with. An app the engine
+  can't run doesn't open, and a notification says why
   ([ELECTRON-APPS.md](architecture/ELECTRON-APPS.md)).
 - Apps on the desktop run it for `xdg-open` and `$BROWSER`.
 
@@ -608,7 +608,8 @@ notification.
 ## `domicile inhibit-idle -- <command>...`
 
 Run a command and keep the screens on, and the desktop unlocked, until it
-exits, like `systemd-inhibit --what=idle`. It exits as the command does.
+exits, like `systemd-inhibit --what=idle`. It exits as the command does, and
+the command gets SIGTERM if `inhibit-idle` is killed first.
 
 ```
 domicile inhibit-idle -- rsync -a ~/photos backup:photos

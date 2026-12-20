@@ -96,6 +96,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 #### Electron apps
 
+- An app the desktop's browser can't run doesn't open, and a notification says why, instead of quietly starting on its own Chromium. A crash says so too.
 - Claude, Slack and other apps put the keyboard back where you were typing, and their shortcuts follow your keyboard layout.
 - Spelling suggestions, Cut, Copy and Paste, find, and zoom work.
 - Downloads keep their file names, and sharing an app's window in a call shows its content.
@@ -137,8 +138,10 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 #### Desktop
 
+- `domicile inhibit-idle` stops its command when it's stopped, instead of leaving the command running.
 - Intel Haswell graphics, such as a Surface Pro 3, show the desk instead of a black screen.
 - Notifications clear when you switch to the window they came from.
+- Clearing the last downloads closes the downloads panel smoothly instead of blinking it away.
 - The lock screen's passphrase field keeps focus, also after you close the lid or switch monitors.
 - Switching workspaces right after login sticks.
 - The overview opens without a hitch the first time, also with an empty bar.
