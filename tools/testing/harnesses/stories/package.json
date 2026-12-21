@@ -6,6 +6,7 @@
     "@storybook/react-vite": "catalog:",
     "@types/bun": "catalog:",
     "playwright": "catalog:",
+    "react-docgen": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:"
   },
