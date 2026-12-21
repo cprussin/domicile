@@ -59,21 +59,21 @@ describe("view", () => {
     const seen = view(real, (name, value) =>
       name === "secret" ? "checked" : value,
     ) as typeof real & { leak: unknown };
-    const thises: unknown[] = [];
+    const onView: boolean[] = [];
     Object.defineProperty(seen, "leak", {
       configurable: true,
       get() {
-        thises.push(this);
+        onView.push(this === seen);
         return 1;
       },
       set(_value: unknown) {
-        thises.push(this);
+        onView.push(this === seen);
       },
     });
     seen.leak = 2;
     expect(seen.leak).toBe(1);
-    expect(thises.length).toBeGreaterThan(1);
-    expect(thises.every((self) => self === seen)).toBe(true);
+    expect(onView.length).toBeGreaterThan(1);
+    expect(onView.every(Boolean)).toBe(true);
   });
 });
 

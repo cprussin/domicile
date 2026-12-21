@@ -2540,9 +2540,10 @@ export const view = (
     }),
   );
   /**
-   * `descriptor`, its getter and setter called on the view where `real` is
-   * their `this`: a read or write reaches one through `real`, so one of the
-   * compartment's own would be handed the raw object, unchecked.
+   * `descriptor`, its getter and setter called on the
+   * view where `real` is their `this`: a read or write reaches one through
+   * `real`, so one of the compartment's own would be handed the raw object,
+   * unchecked.
    */
   const ownAccessors = (descriptor: PropertyDescriptor): PropertyDescriptor => {
     const { get, set } = descriptor;
@@ -2555,8 +2556,8 @@ export const view = (
         },
       }),
       ...(typeof set === "function" && {
-        set(this: unknown, value: unknown) {
-          Reflect.apply(set, on(this), [value]);
+        set(this: unknown, given: unknown) {
+          Reflect.apply(set, on(this), [given]);
         },
       }),
     };
