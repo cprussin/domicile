@@ -2501,7 +2501,7 @@ export const view = (
       defineProperty: (_target, key, descriptor) =>
         checks(key)
           ? "value" in descriptor && descriptor.value === read(key)
-          : Reflect.defineProperty(real, key, descriptor),
+          : Reflect.defineProperty(real, key, ownAccessors(descriptor)),
       deleteProperty: (_target, key) =>
         !checks(key) && Reflect.deleteProperty(real, key),
       get: (_target, key) => read(key),
@@ -2539,6 +2539,28 @@ export const view = (
         checks(key) ? value === read(key) : Reflect.set(real, key, value),
     }),
   );
+  /**
+   * `descriptor`, its getter and setter called on the view where `real` is
+   * their `this`: a read or write reaches one through `real`, so one of the
+   * compartment's own would be handed the raw object, unchecked.
+   */
+  const ownAccessors = (descriptor: PropertyDescriptor): PropertyDescriptor => {
+    const { get, set } = descriptor;
+    const on = (self: unknown) => (self === real ? seen : self);
+    return {
+      ...descriptor,
+      ...(typeof get === "function" && {
+        get(this: unknown) {
+          return Reflect.apply(get, on(this), []);
+        },
+      }),
+      ...(typeof set === "function" && {
+        set(this: unknown, value: unknown) {
+          Reflect.apply(set, on(this), [value]);
+        },
+      }),
+    };
+  };
   realOfView.set(seen, real);
   return seen;
 };

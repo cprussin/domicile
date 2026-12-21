@@ -53,6 +53,28 @@ describe("view", () => {
     expect((seen.who as unknown as { extra: number }).extra).toBe(1);
     expect(seen.who).toBe(seen.who);
   });
+
+  it("calls an accessor defined through it on itself, never on the real object", () => {
+    const real = { secret: "raw" };
+    const seen = view(real, (name, value) =>
+      name === "secret" ? "checked" : value,
+    ) as typeof real & { leak: unknown };
+    const thises: unknown[] = [];
+    Object.defineProperty(seen, "leak", {
+      configurable: true,
+      get() {
+        thises.push(this);
+        return 1;
+      },
+      set(_value: unknown) {
+        thises.push(this);
+      },
+    });
+    seen.leak = 2;
+    expect(seen.leak).toBe(1);
+    expect(thises.length).toBeGreaterThan(1);
+    expect(thises.every((self) => self === seen)).toBe(true);
+  });
 });
 
 describe("guarded", () => {
