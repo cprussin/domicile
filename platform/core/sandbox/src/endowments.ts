@@ -1475,8 +1475,8 @@ export class Endowments {
       !this.#allows({ kind: "native", name: COMPUTED })
     ) {
       return bare === "fs" ? this.#host.files.fs : this.#host.files.promises;
-    } else if (bare === "tty") {
-      return ttyModule(real, check);
+    } else if (NATIVE_MEMBERS.has(bare)) {
+      return nativeMembers(bare, real, check);
     } else if (HARMLESS_MODULES.has(bare)) {
       return real;
     } else if (bare === "process") {
@@ -2273,22 +2273,42 @@ export class Endowments {
 }
 
 /**
- * `tty` as compartments get it: its streams are `native`. A stream keeps the
- * descriptor it was given and closes it when destroyed, whatever file holds
- * that number by then: a package could close the number itself, let a pin
- * take it, then destroy the stream. Closed, a pin's number could go to a
- * file a check refused (it opens one to look at it) before the call holding
- * the pin's path opens it. `isatty` is as it is.
+ * A harmless module's members that are `native` all the same:
+ *
+ * - `tty`'s streams. A stream keeps the descriptor it was given and closes
+ *   it when destroyed, whatever file holds that number by then: a package
+ *   could close the number itself, let a pin take it, then destroy the
+ *   stream. Closed, a pin's number could go to a file a check refused (it
+ *   opens one to look at it) before the call holding the pin's path opens
+ *   it.
+ * - `os.setPriority`, which lowers any process the user owns.
  */
-export const ttyModule = (real: unknown, check: Check): object => {
+const NATIVE_MEMBERS = new Map<string, ReadonlySet<string>>([
+  ["os", new Set(["setPriority"])],
+  ["tty", new Set(["ReadStream", "WriteStream"])],
+]);
+
+/**
+ * The built-in module `module` (a key of `NATIVE_MEMBERS`) as compartments
+ * get it: those members `native`, the rest as they are.
+ */
+export const nativeMembers = (
+  module: string,
+  real: unknown,
+  check: Check,
+): object => {
+  const native = NATIVE_MEMBERS.get(module) ?? new Set();
   const seen: object = view(real, (key, value, raw) => {
     if (key === "default" && raw === real) {
       return seen;
     } else if (key === "default" && isObjectLike(raw)) {
       // An ES namespace's `default`, the module object.
-      return ttyModule(raw, check);
-    } else if (key === "ReadStream" || key === "WriteStream") {
-      return guarded(value, check, { kind: "native", name: `node:tty.${key}` });
+      return nativeMembers(module, raw, check);
+    } else if (typeof key === "string" && native.has(key)) {
+      return guarded(value, check, {
+        kind: "native",
+        name: `node:${module}.${key}`,
+      });
     } else {
       return value;
     }

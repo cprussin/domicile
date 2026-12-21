@@ -7,7 +7,7 @@ import {
   Endowments,
   fileModules,
   guarded,
-  ttyModule,
+  nativeMembers,
   view,
   which,
 } from "./endowments";
@@ -823,7 +823,8 @@ describe("fileModules", () => {
       ReadStream,
       WriteStream,
     };
-    const tty = ttyModule(
+    const tty = nativeMembers(
+      "tty",
       { ...module, default: module },
       check,
     ) as typeof module & {
@@ -838,6 +839,28 @@ describe("fileModules", () => {
       { kind: "native", name: "node:tty.WriteStream" },
     ]);
     expect(tty.isatty(0)).toBe(true);
+  });
+
+  it("checks os.setPriority as native, which lowers any process the user owns", () => {
+    const { check, uses } = recorder();
+    const module = {
+      platform: () => "linux",
+      setPriority: (_pid: number, _priority: number) => undefined,
+    };
+    const os = nativeMembers(
+      "os",
+      { ...module, default: module },
+      check,
+    ) as typeof module & { default: typeof module };
+
+    os.setPriority(1, 19);
+    os.default.setPriority(1, 19);
+
+    expect(uses).toEqual([
+      { kind: "native", name: "node:os.setPriority" },
+      { kind: "native", name: "node:os.setPriority" },
+    ]);
+    expect(os.platform()).toBe("linux");
   });
 
   it("makes a stream open through the checked fs, a subclass's too", () => {
