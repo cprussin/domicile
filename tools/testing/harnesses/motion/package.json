@@ -20,6 +20,7 @@
     "@types/react-dom": "catalog:",
     "playwright": "catalog:",
     "postcss": "catalog:",
+    "react-docgen": "catalog:",
     "storybook": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
