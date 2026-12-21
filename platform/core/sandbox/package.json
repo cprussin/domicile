@@ -8,6 +8,8 @@
     "@babel/parser": "catalog:",
     "@cprussin/tsconfig": "catalog:",
     "@endo/module-source": "catalog:",
+    "@types/babel__generator": "catalog:",
+    "@types/babel__traverse": "catalog:",
     "@types/bun": "catalog:",
     "typescript": "catalog:"
   },
