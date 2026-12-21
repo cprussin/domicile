@@ -23,6 +23,9 @@ WATCH = """(() => {
         ms: Math.round(f.duration),
         blocking: Math.round(f.blockingDuration),
         styleAndLayout: Math.round(end - (f.styleAndLayoutStart || end)),
+        render: Math.round(end - (f.renderStart || end)),
+        allScripts: [f.scripts.length,
+          Math.round(f.scripts.reduce((sum, s) => sum + s.duration, 0))],
         scripts: f.scripts
           .filter((s) => s.duration >= 20)
           .map((s) => [Math.round(s.duration), s.invoker,
@@ -33,6 +36,42 @@ WATCH = """(() => {
       if (long.length > 100) long.shift();
     }
   }).observe({ type: "long-animation-frame", buffered: true });
+  // Each time the shell takes a page out of its document or puts one in:
+  // a move is both, and can reattach the page.
+  const moves = (globalThis.__pageMoves = []);
+  const pages = (nodes) => [...nodes].filter((n) => n.nodeType === 1)
+    .reduce((count, n) => count + (n.localName === "webview")
+      + n.querySelectorAll("webview").length, 0);
+  new MutationObserver((records) => {
+    for (const r of records) {
+      const out = pages(r.removedNodes), into = pages(r.addedNodes);
+      if (out + into > 0) {
+        moves.push([new Date().toISOString().slice(11, 23), out, into,
+          r.target.localName + "." + (r.target.className || "").slice(0, 20)]);
+      }
+      if (moves.length > 200) moves.shift();
+    }
+  }).observe(document.body, { childList: true, subtree: true });
+  // How long each focus and blur takes: the shell moves the keyboard
+  // between pages with them.
+  const calls = (globalThis.__focusCalls = { slow: [], count: {} });
+  for (const name of ["focus", "blur"]) {
+    const original = HTMLElement.prototype[name];
+    HTMLElement.prototype[name] = function (...args) {
+      const start = performance.now();
+      try {
+        return original.apply(this, args);
+      } finally {
+        const ms = Math.round(performance.now() - start);
+        const key = `${name} ${this.localName}`;
+        calls.count[key] = (calls.count[key] ?? 0) + 1;
+        if (ms >= 10) {
+          calls.slow.push([new Date().toISOString().slice(11, 23), key, ms]);
+          if (calls.slow.length > 200) calls.slow.shift();
+        }
+      }
+    };
+  }
   return "watching";
 })()"""
 
@@ -52,12 +91,14 @@ STATE = """(async () => JSON.stringify({
         document.activeElement === view];
     }),
   long: globalThis.__longFrames ?? "not watched",
+  pageMoves: globalThis.__pageMoves ?? "not watched",
+  focusCalls: globalThis.__focusCalls ?? "not watched",
 }, null, 1))()"""
 
 
 async def main():
     targets = json.load(urllib.request.urlopen("http://127.0.0.1:9222/json"))
-    shell = next(t for t in targets if t["url"].startswith("domicile://shell"))
+    shell = next(t for t in targets if t["url"] == "domicile://shell/")
     async with connect(shell["webSocketDebuggerUrl"], max_size=None) as page:
         await page.send(json.dumps({
             "id": 1,

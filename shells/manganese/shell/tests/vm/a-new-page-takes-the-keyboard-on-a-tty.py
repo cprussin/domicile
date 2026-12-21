@@ -100,10 +100,21 @@ try:
     # The engine answers once it has started, a while after the desk.
     machine.wait_until_succeeds(in_the_desk("domicile list-windows"), timeout=WAIT)
     desk("domicile set-log-level debug shell windows input")
-    time.sleep(SETTLE)
     # Notes the shell's long frames from here on, read after a miss. Its
     # DevTools attach only for this, before any page opens.
+    # Tracing off: the trace service alone took more CPU than the shell.
+    time.sleep(SETTLE)
     machine.succeed("shell-windows --watch")
+    # The CPUs' time so far, to see after a miss how much the host took.
+    machine.succeed("head -1 /proc/stat > /tmp/stat-before")
+    # Each engine process's main thread: time on a CPU and time waiting
+    # for one (ns), to tell a starved shell from a blocked one.
+    machine.succeed(
+        "for p in $(pgrep -u alice -f chrome-unwrapped); do"
+        " echo $p $(cat /proc/$p/schedstat) $(tr '\\0' ' ' </proc/$p/cmdline"
+        " | grep -o -- '--[a-z-]*type=[A-Za-z.-]*' | tr '\\n' ' '); done"
+        " > /tmp/sched-before"
+    )
     # As the benchmark opens its pages (`bench-domicile-open-pages`): one
     # on an empty workspace, then, once its window is focused, `split h`
     # and two more as tabs of its group, back to back. Whether the last
@@ -123,6 +134,7 @@ try:
     # And keeps it: the benchmark reads the page's focus after its settle.
     time.sleep(60)
     takes_the_keyboard(f"{ROUNDS}-third")
+    raise AssertionError("EXPERIMENT: print the shell's long frames on a pass")
 except Exception:
     # Read while the desk runs, printed last: the build log keeps only the
     # end of a failing test.
@@ -136,6 +148,15 @@ except Exception:
         (command, machine.execute(f"{command} 2>&1")[1])
         for command in [
             "timeout 15 shell-windows",
+            # user nice system idle iowait irq softirq steal, since the
+            # pages started opening, then now.
+            "cat /tmp/stat-before; head -1 /proc/stat; cat /proc/loadavg",
+            "for p in $(pgrep -u alice -f chrome-unwrapped); do"
+            " echo $p $(cat /proc/$p/schedstat); done > /tmp/sched-after;"
+            " awk 'NR==FNR{a[$1]=$2\" \"$3; t[$1]=$5\" \"$6; next}"
+            " $1 in a{split(a[$1],b,\" \"); printf \"ran %dms waited %dms: %s %s\\n\","
+            " ($2-b[1])/1e6, ($3-b[2])/1e6, $1, t[$1]}' /tmp/sched-before /tmp/sched-after"
+            " | sort -k2 -n -r | head -8",
             "ps -u alice -o pid,pcpu,rss,stat,wchan:20,args --sort=-pcpu | head -12 | cut -c1-200",
             # Each renderer's busiest threads and where they wait.
             "ps -u alice -L -o pid,tid,pcpu,stat,wchan:24,comm --sort=-pcpu | head -16",
@@ -155,4 +176,5 @@ except Exception:
         print(f"$ {command}")
         print(output)
     print("\n".join(TIMELINE))
+    print(machine.execute("cat /tmp/shell-trace.txt; journalctl -u shell-trace | tail -5")[1])
     raise

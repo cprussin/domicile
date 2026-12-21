@@ -12,6 +12,10 @@ let
   shellWindows = pkgs.writers.writePython3Bin "shell-windows" {
     libraries = [ pkgs.python3Packages.websockets ];
   } (builtins.readFile ./shell-windows.py);
+  # The engine's long tasks, for the log of a miss.
+  shellTrace = pkgs.writers.writePython3Bin "shell-trace" {
+    libraries = [ pkgs.python3Packages.websockets ];
+  } (builtins.readFile ./shell-trace.py);
 in
 ttyDesktopTest {
   name = "a-new-page-takes-the-keyboard-on-a-tty";
@@ -23,7 +27,7 @@ ttyDesktopTest {
     RUST_LOG = "domicile_compositor=debug";
   };
   qemuOptions = [ "-vga none" "-device virtio-gpu-pci,id=video0,xres=1280,yres=800" ];
-  machine.environment.systemPackages = [ shellWindows ];
+  machine.environment.systemPackages = [ shellWindows shellTrace ];
   machine.systemd.services.test-page = {
     wantedBy = [ "multi-user.target" ];
     serviceConfig.ExecStart =
