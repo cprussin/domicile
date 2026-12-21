@@ -121,6 +121,7 @@ TOGETHER=(
   guard-webview-external-app
   guard-webview-active-tab
   guard-click-activates-tab
+  guard-extension-focus-names-desk
   guard-profile-routing
   guard-reopen-closed
   guard-app-module
