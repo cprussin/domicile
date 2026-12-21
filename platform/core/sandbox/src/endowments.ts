@@ -2413,8 +2413,18 @@ export const view = (
       readonly raw: unknown;
     }
   >();
+  /**
+   * What `key`'s getter or setter is called on: `real` for its own (the
+   * runtime's need it), the view for one it inherits. A prototype it inherits
+   * from is reached raw (`getPrototypeOf`), so one may hold a compartment's
+   * accessor, which would be handed the raw object, unchecked; those the
+   * runtime's prototypes hold (`EventEmitter.defaultMaxListeners`) don't
+   * read their `this`.
+   */
+  const receiverOf = (key: string | symbol) =>
+    Reflect.getOwnPropertyDescriptor(real, key) === undefined ? seen : real;
   const read = (key: string | symbol) => {
-    const raw = Reflect.get(real, key);
+    const raw = Reflect.get(real, key, receiverOf(key));
     if (raw === real || (isObjectLike(raw) && realOfView.get(raw) === real)) {
       // Itself, as `util.promisify` leaves a function's custom form.
       return seen;
@@ -2545,7 +2555,9 @@ export const view = (
         ]),
       ],
       set: (_target, key, value) =>
-        checks(key) ? value === read(key) : Reflect.set(real, key, value),
+        checks(key)
+          ? value === read(key)
+          : Reflect.set(real, key, value, receiverOf(key)),
     }),
   );
   /**

@@ -75,6 +75,31 @@ describe("view", () => {
     expect(onView.length).toBeGreaterThan(1);
     expect(onView.every(Boolean)).toBe(true);
   });
+
+  it("calls an accessor it inherits on itself, never on the real object", () => {
+    const parent = {};
+    const real = Object.create(parent) as { own: number };
+    real.own = 1;
+    const seen = view(real, (_name, value) => value) as typeof real & {
+      inherited: unknown;
+    };
+    const onView: boolean[] = [];
+    Object.defineProperty(parent, "inherited", {
+      configurable: true,
+      get() {
+        onView.push(this === seen);
+        return 1;
+      },
+      set(_value: unknown) {
+        onView.push(this === seen);
+      },
+    });
+    seen.inherited = 2;
+    expect(seen.inherited).toBe(1);
+    expect(seen.own).toBe(1);
+    expect(onView.length).toBeGreaterThan(1);
+    expect(onView.every(Boolean)).toBe(true);
+  });
 });
 
 describe("guarded", () => {
