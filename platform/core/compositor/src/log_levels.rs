@@ -137,6 +137,7 @@ const MODULES: [(Subsystem, &[&str]); 13] = [
     (
         Subsystem::Shell,
         &[
+            "app_logins",
             "chrome_connection",
             "chrome_hub",
             "protocol_trace",

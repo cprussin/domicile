@@ -173,7 +173,7 @@ export const Shell = runManganese({
 - A web address, other than a Commons photo's, loads only from an origin the
   `package.json` beside your config names ([Network](../SHELL-PACKAGING.md#network)):
 
-  ```json
+  ```jsonc
   { "domicile": { "origins": ["https://example.com"] } }
   ```
 
