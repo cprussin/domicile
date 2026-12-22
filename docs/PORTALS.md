@@ -437,6 +437,8 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   cast holds `domicile-sound-desk`, which links every app's. Apps keep
   playing where they were. A node outlives its last cast and consumer by 5
   s, so a page capture that restores its pick in a new session finds it.
+  The engine leaves these nodes out of a page's microphones (patch `0372`): a
+  call may switch to a microphone that arrives, which mutes the person sharing.
   The ScreenCast interface has no audio, so only the engine reads the node,
   by the name `Pick` gives, through PipeWire's PulseAudio server. An app in its own PID namespace, as Flatpak's are, may report a
   pid the compositor does not know, and is then not heard. The code is
