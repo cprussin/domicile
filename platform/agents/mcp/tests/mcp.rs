@@ -232,6 +232,7 @@ fn tools_list_describes_each_tool() {
             "browser_text",
             "browser_find",
             "browser_click",
+            "browser_hover",
             "browser_drag",
             "browser_scroll",
             "browser_type",
@@ -4193,7 +4194,7 @@ fn browser_find_with_no_words_is_refused() {
     assert_eq!(replies[0]["result"]["isError"], true);
     assert_eq!(
         texts(&replies[0]),
-        "browser_find takes the words to find in `query`\n"
+        "browser_find takes the words to find in `query`, or a `role`\n"
     );
 }
 
@@ -4301,8 +4302,9 @@ fn a_browser_snapshot_says_which_fields_are_invalid() {
 /// window `w1` with. A browser or app tool `tools/list` lists that is in
 /// neither this nor [`READS`] fails
 /// [`every_act_on_a_window_holds_it_before_it_acts`]: say which it is.
-const ACTS: [(&str, &str); 11] = [
+const ACTS: [(&str, &str); 12] = [
     ("browser_click", r#"{"ref": 12}"#),
+    ("browser_hover", r#"{"ref": 12}"#),
     ("browser_drag", r#"{"from": [0, 0], "to": [160, 80]}"#),
     ("browser_scroll", r#"{"at": [100, 100], "by": [0, 240]}"#),
     ("browser_type", r#"{"ref": 21, "text": "hi"}"#),
@@ -4522,4 +4524,592 @@ fn with_only_some_windows_an_act_by_ref_runs_without_holding() {
         ran.iter().any(|run| run[0] == "accessibility-act"),
         "{ran:?}"
     );
+}
+
+/// A page of a list "Folders" holding link "Sent" and an empty field
+/// "Search", then a paragraph, a focusable part with no role and a button.
+fn folders() -> Value {
+    json!({"nodes": [
+        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "name": {"value": "Inbox"},
+         "properties": [{"name": "focusable", "value": {"value": true}}], "childIds": ["2", "6", "8", "9"], "backendDOMNodeId": 1},
+        {"nodeId": "2", "ignored": false, "role": {"value": "list"}, "name": {"value": "Folders"}, "childIds": ["3", "5"], "backendDOMNodeId": 2},
+        {"nodeId": "3", "ignored": false, "role": {"value": "link"}, "name": {"value": "Sent"}, "childIds": ["4"], "backendDOMNodeId": 3},
+        {"nodeId": "4", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "Sent"}, "childIds": [], "backendDOMNodeId": 4},
+        {"nodeId": "5", "ignored": false, "role": {"value": "searchbox"}, "name": {"value": "Search"}, "childIds": [], "backendDOMNodeId": 5},
+        {"nodeId": "6", "ignored": false, "role": {"value": "paragraph"}, "childIds": ["7"], "backendDOMNodeId": 6},
+        {"nodeId": "7", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "Sent today"}, "childIds": [], "backendDOMNodeId": 7},
+        {"nodeId": "8", "ignored": false, "role": {"value": "generic"}, "name": {"value": "Card"},
+         "properties": [{"name": "focusable", "value": {"value": true}}], "childIds": [], "backendDOMNodeId": 8},
+        {"nodeId": "9", "ignored": false, "role": {"value": "button"}, "name": {"value": "Compose"}, "childIds": [], "backendDOMNodeId": 9}
+    ]})
+}
+
+/// What each of `calls` answers on a page whose tree is `tree`.
+fn read_of(tree: Value, calls: &[Value]) -> Vec<Value> {
+    served(
+        calls,
+        page(&[("Accessibility.getFullAXTree", tree)], &mut Vec::new()),
+    )
+}
+
+#[test]
+fn a_browser_snapshot_of_interactive_elements_lists_only_what_takes_input() {
+    let replies = read_of(
+        folders(),
+        &[call(
+            "browser_snapshot",
+            json!({"window": "w1", "interactive": true}),
+        )],
+    );
+    assert_eq!(
+        texts(&replies[0]),
+        "- link \"Sent\" [ref=3]\n\
+         - searchbox \"Search\" [ref=5]\n\
+         - generic \"Card\" [ref=8]\n\
+         - button \"Compose\" [ref=9]\n\n"
+    );
+}
+
+/// A part that takes the focus says what it holds when nothing names it: an
+/// editor its value, a card its words less those of the button in it.
+#[test]
+fn a_browser_snapshot_of_interactive_elements_lists_unnamed_ones() {
+    let focusable = json!([{"name": "focusable", "value": {"value": true}}]);
+    let tree = json!({"nodes": [
+        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "name": {"value": "Inbox"}, "childIds": ["2", "4", "9"], "backendDOMNodeId": 1},
+        {"nodeId": "2", "ignored": false, "role": {"value": "generic"}, "name": {"value": ""}, "value": {"value": "Draft text"},
+         "properties": focusable, "childIds": ["3"], "backendDOMNodeId": 2},
+        {"nodeId": "3", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "Draft text"}, "childIds": [], "backendDOMNodeId": 3},
+        {"nodeId": "4", "ignored": false, "role": {"value": "generic"}, "name": {"value": ""},
+         "properties": focusable, "childIds": ["5", "7", "8"], "backendDOMNodeId": 4},
+        {"nodeId": "5", "ignored": false, "role": {"value": "paragraph"}, "childIds": ["6"], "backendDOMNodeId": 5},
+        {"nodeId": "6", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "Click me "}, "childIds": [], "backendDOMNodeId": 6},
+        {"nodeId": "7", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "card"}, "childIds": [], "backendDOMNodeId": 7},
+        {"nodeId": "8", "ignored": false, "role": {"value": "button"}, "name": {"value": "Buy"}, "childIds": [], "backendDOMNodeId": 8},
+        {"nodeId": "9", "ignored": false, "role": {"value": "generic"}, "name": {"value": ""},
+         "properties": focusable, "childIds": [], "backendDOMNodeId": 9}
+    ]});
+    let replies = read_of(
+        tree,
+        &[call(
+            "browser_snapshot",
+            json!({"window": "w1", "interactive": true}),
+        )],
+    );
+    assert_eq!(
+        texts(&replies[0]),
+        "- generic [ref=2] value=\"Draft text\"\n\
+         - generic \"Click me card\" [ref=4]\n  \
+         - button \"Buy\" [ref=8]\n\
+         - generic [ref=9]\n\n"
+    );
+}
+
+/// The words an unnamed part of the shell holds are said as any name is:
+/// none of a private window's.
+#[test]
+fn a_browser_snapshot_of_interactive_elements_names_none_by_a_private_window() {
+    let focusable = json!([{"name": "focusable", "value": {"value": true}}]);
+    let shell = json!({"nodes": [
+        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "name": {"value": "Desk"}, "childIds": ["2", "5"], "backendDOMNodeId": 1},
+        {"nodeId": "2", "ignored": false, "role": {"value": "generic"}, "name": {"value": ""},
+         "properties": focusable, "childIds": ["3", "4"], "backendDOMNodeId": 2},
+        {"nodeId": "3", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "Open"}, "childIds": [], "backendDOMNodeId": 3},
+        {"nodeId": "4", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "Marked"}, "childIds": [], "backendDOMNodeId": 4},
+        {"nodeId": "5", "ignored": false, "role": {"value": "generic"}, "name": {"value": ""},
+         "properties": focusable, "childIds": ["6", "7"], "backendDOMNodeId": 5},
+        {"nodeId": "6", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "Secret "}, "childIds": [], "backendDOMNodeId": 6},
+        {"nodeId": "7", "ignored": false, "role": {"value": "StaticText"}, "name": {"value": "Diary"}, "childIds": [], "backendDOMNodeId": 7}
+    ]});
+    let dom = json!({
+        "strings": ["data-domicile-private", ""],
+        "documents": [{"nodes": {"parentIndex": [-1, 0], "backendNodeId": [1, 4], "attributes": [[], [0, 1]]}}]
+    });
+    let replies = served(
+        &[call(
+            "browser_snapshot",
+            json!({"window": "shell", "interactive": true}),
+        )],
+        |args| {
+            if args[0] == "list-windows" {
+                return printed(
+                    r#"[{"id": "w9", "kind": "browser", "title": "Secret Diary", "app": null, "pid": null, "size": null, "focused": false, "urgent": false, "url": null, "private": true, "engine_id": "9", "views": []}]"#,
+                );
+            }
+            let answer = match method_of(args) {
+                "Accessibility.getFullAXTree" => shell.clone(),
+                "DOMSnapshot.captureSnapshot" => dom.clone(),
+                method => unasked(method),
+            };
+            printed(&format!("{answer}\n"))
+        },
+    );
+    assert_eq!(
+        texts(&replies[0]),
+        "- generic \"Open\" [ref=2]\n  \
+         - (hidden: private window)\n\
+         - generic \"(hidden: private window)\" [ref=5]\n\n"
+    );
+}
+
+#[test]
+fn a_browser_snapshot_to_a_depth_marks_what_holds_more() {
+    let replies = read_of(
+        folders(),
+        &[
+            call("browser_snapshot", json!({"window": "w1", "depth": 2})),
+            call(
+                "browser_snapshot",
+                json!({"window": "w1", "depth": 1, "ref": "2"}),
+            ),
+        ],
+    );
+    assert_eq!(
+        texts(&replies[0]),
+        "- RootWebArea \"Inbox\" [ref=1]\n  \
+         - list \"Folders\" [ref=2] …\n  \
+         - paragraph [ref=6] …\n  \
+         - generic \"Card\" [ref=8]\n  \
+         - button \"Compose\" [ref=9]\n\n"
+    );
+    assert_eq!(texts(&replies[1]), "- list \"Folders\" [ref=2] …\n\n");
+}
+
+#[test]
+fn a_browser_snapshot_to_a_limit_is_cut_there_and_says_how_to_read_on() {
+    let replies = read_of(
+        buttons(3000),
+        &[
+            call("browser_snapshot", json!({"window": "w1", "limit": 2})),
+            call(
+                "browser_snapshot",
+                json!({"window": "w1", "limit": 1, "from": 2500, "interactive": true}),
+            ),
+        ],
+    );
+    assert_eq!(
+        texts(&replies[0]),
+        "- RootWebArea \"Inbox\" [ref=1]\n  \
+         - button \"b\" [ref=100]\n\
+         … cut after 2 elements: read on with browser_snapshot's from 2, its other arguments the same\n\n"
+    );
+    assert_eq!(
+        texts(&replies[1]),
+        "- button \"b\" [ref=2600]\n\
+         … cut after 1 elements: read on with browser_snapshot's from 2501, its other arguments the same\n\n"
+    );
+}
+
+#[test]
+fn a_browser_snapshot_that_filters_reads_each_view_too() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[call(
+            "browser_snapshot",
+            json!({"window": "w1", "interactive": true}),
+        )],
+        electron_window(
+            &[("Accessibility.getFullAXTree", one_button("Send"))],
+            &mut ran,
+        ),
+    );
+    assert_eq!(
+        texts(&replies[0]),
+        "- view 9, at 200,40, 600x560\n  - button \"Send\" [ref=9:12]\n\n"
+    );
+}
+
+#[test]
+fn a_browser_snapshot_that_filters_is_no_outline_to_tell_changes_from() {
+    let replies = served(
+        &[
+            call("browser_snapshot", json!({"window": "w1"})),
+            call(
+                "browser_snapshot",
+                json!({"window": "w1", "interactive": true}),
+            ),
+            call("browser_key", json!({"window": "w1", "key": "Tab"})),
+        ],
+        changing_page(vec![one_button("Send")]),
+    );
+    assert_eq!(
+        texts(&replies[2]),
+        "pressed Tab\nNothing in the window changed.\n\n"
+    );
+}
+
+#[test]
+fn a_browser_snapshot_refuses_a_filter_it_cant_read() {
+    for arguments in [
+        json!({"window": "w1", "interactive": "yes"}),
+        json!({"window": "w1", "depth": 0}),
+        json!({"window": "w1", "limit": 0}),
+        json!({"window": "w1", "limit": MOST + 1}),
+    ] {
+        let replies = served(&[call("browser_snapshot", arguments.clone())], never_run);
+        assert_eq!(replies[0]["result"]["isError"], true, "{arguments}");
+    }
+}
+
+#[test]
+fn a_browser_snapshot_to_a_depth_shows_nothing_below_it_of_a_private_window() {
+    let shell = json!({"nodes": [
+        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "name": {"value": "Desk"}, "childIds": ["2"], "backendDOMNodeId": 1},
+        {"nodeId": "2", "ignored": false, "role": {"value": "button"}, "name": {"value": "Secret"}, "childIds": [], "backendDOMNodeId": 2}
+    ]});
+    let dom = json!({
+        "strings": ["data-domicile-private", ""],
+        "documents": [{"nodes": {"parentIndex": [-1, 0], "backendNodeId": [1, 2], "attributes": [[], [0, 1]]}}]
+    });
+    let replies = served(
+        &[
+            call("browser_snapshot", json!({"window": "shell", "depth": 1})),
+            call(
+                "browser_snapshot",
+                json!({"window": "shell", "interactive": true}),
+            ),
+            call("browser_find", json!({"window": "shell", "role": "button"})),
+        ],
+        |args| {
+            if args[0] == "list-windows" {
+                return printed("[]");
+            }
+            let answer = match method_of(args) {
+                "Accessibility.getFullAXTree" => shell.clone(),
+                "DOMSnapshot.captureSnapshot" => dom.clone(),
+                method => unasked(method),
+            };
+            printed(&format!("{answer}\n"))
+        },
+    );
+    assert_eq!(texts(&replies[0]), "- RootWebArea \"Desk\" [ref=1] …\n\n");
+    assert_eq!(texts(&replies[1]), "- (hidden: private window)\n\n");
+    assert_eq!(texts(&replies[2]), "The page has no button.\n\n");
+}
+
+#[test]
+fn browser_find_finds_by_role_with_or_without_words() {
+    let replies = read_of(
+        folders(),
+        &[
+            call("browser_find", json!({"window": "w1", "query": "sent"})),
+            call(
+                "browser_find",
+                json!({"window": "w1", "query": "sent", "role": "Link"}),
+            ),
+            call("browser_find", json!({"window": "w1", "role": "button"})),
+            call(
+                "browser_find",
+                json!({"window": "w1", "query": "sent", "role": "button"}),
+            ),
+            call("browser_find", json!({"window": "w1"})),
+        ],
+    );
+    assert_eq!(
+        texts(&replies[0]),
+        "- link \"Sent\" [ref=3]\n- paragraph \"Sent today\" [ref=6]\n\n"
+    );
+    assert_eq!(texts(&replies[1]), "- link \"Sent\" [ref=3]\n\n");
+    assert_eq!(texts(&replies[2]), "- button \"Compose\" [ref=9]\n\n");
+    assert_eq!(
+        texts(&replies[3]),
+        "No button on the page holds any of the words of \"sent\".\n\n"
+    );
+    assert_eq!(replies[4]["result"]["isError"], true);
+}
+
+#[test]
+fn browser_find_by_role_finds_an_element_with_no_words() {
+    let tree = json!({"nodes": [
+        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "name": {"value": "Inbox"}, "childIds": ["2"], "backendDOMNodeId": 1},
+        {"nodeId": "2", "ignored": false, "role": {"value": "textbox"}, "name": {"value": ""}, "childIds": [], "backendDOMNodeId": 2}
+    ]});
+    let replies = read_of(
+        tree,
+        &[call(
+            "browser_find",
+            json!({"window": "w1", "role": "textbox"}),
+        )],
+    );
+    assert_eq!(texts(&replies[0]), "- textbox [ref=2]\n\n");
+}
+
+#[test]
+fn browser_find_by_role_finds_words_in_what_an_element_holds() {
+    let replies = read_of(
+        folders(),
+        &[call(
+            "browser_find",
+            json!({"window": "w1", "query": "sent", "role": "list"}),
+        )],
+    );
+    assert_eq!(texts(&replies[0]), "- list \"Sent\" [ref=2]\n\n");
+}
+
+#[test]
+fn a_browser_snapshot_of_interactive_elements_says_when_there_are_none() {
+    let tree = paragraphs(&["words".to_string()]);
+    let replies = read_of(
+        tree,
+        &[
+            call(
+                "browser_snapshot",
+                json!({"window": "w1", "interactive": true}),
+            ),
+            call(
+                "browser_snapshot",
+                json!({"window": "w1", "interactive": true, "ref": "1000"}),
+            ),
+        ],
+    );
+    assert_eq!(
+        texts(&replies[0]),
+        "… the page holds no link, button, field or other element that takes the focus\n\n"
+    );
+    assert_eq!(
+        texts(&replies[1]),
+        "… element 1000 holds no link, button, field or other element that takes the focus\n\n"
+    );
+    let replies = served(
+        &[call(
+            "browser_snapshot",
+            json!({"window": "w1", "interactive": true}),
+        )],
+        electron_window(
+            &[(
+                "Accessibility.getFullAXTree",
+                paragraphs(&["words".to_string()]),
+            )],
+            &mut Vec::new(),
+        ),
+    );
+    assert_eq!(
+        texts(&replies[0]),
+        "- view 9, at 200,40, 600x560\n\
+         … view 9 holds no link, button, field or other element that takes the focus\n\n"
+    );
+}
+
+#[test]
+fn browser_text_of_a_ref_reads_only_what_it_holds() {
+    let long: Vec<String> = ["first".to_string(), "x".repeat(39_990), "last".repeat(9)].into();
+    let replies = read_of(
+        paragraphs(&long),
+        &[
+            call("browser_text", json!({"window": "w1", "ref": "1000"})),
+            call("browser_text", json!({"window": "w1", "ref": "99"})),
+            call("browser_text", json!({"window": "w1", "ref": "1"})),
+        ],
+    );
+    assert_eq!(texts(&replies[0]), "first\n\n");
+    assert_eq!(replies[1]["result"]["isError"], true);
+    assert_eq!(
+        texts(&replies[1]),
+        "there is no element 99 now: read it again with browser_snapshot\n"
+    );
+    assert!(
+        texts(&replies[2])
+            .ends_with("read on with browser_text's from 39997, its other arguments the same\n\n"),
+        "{}",
+        texts(&replies[2])
+    );
+}
+
+#[test]
+fn browser_text_of_a_ref_in_a_view_names_the_view_when_it_is_gone() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[call("browser_text", json!({"window": "w1", "ref": "9:99"}))],
+        electron_window(
+            &[("Accessibility.getFullAXTree", one_button("Send"))],
+            &mut ran,
+        ),
+    );
+    assert_eq!(
+        texts(&replies[0]),
+        "there is no element 9:99 now: read it again with browser_snapshot\n"
+    );
+}
+
+#[test]
+fn a_browser_hover_moves_to_the_elements_middle_or_a_point_and_presses_nothing() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[
+            call("browser_hover", json!({"window": "w1", "ref": 12})),
+            call("browser_hover", json!({"window": "w1", "at": [200, 100]})),
+            call("browser_hover", json!({"window": "w1"})),
+        ],
+        page(&[quads(), at_two_x()], &mut ran),
+    );
+    let moves: Vec<_> = ran
+        .iter()
+        .filter(|(method, _)| method.starts_with("Input."))
+        .map(|(_, params)| params.clone())
+        .collect();
+    assert_eq!(
+        moves,
+        [
+            json!({"type": "mouseMoved", "x": 60.0, "y": 30.0}),
+            json!({"type": "mouseMoved", "x": 100.0, "y": 50.0}),
+        ]
+    );
+    assert_eq!(
+        ran[0],
+        (
+            "DOM.scrollIntoViewIfNeeded".to_string(),
+            json!({"backendNodeId": 12})
+        )
+    );
+    assert!(
+        texts(&replies[0]).starts_with("hovering over element 12\n"),
+        "{replies:?}"
+    );
+    assert_eq!(replies[2]["result"]["isError"], true);
+}
+
+/// Page.getNavigationHistory's answer for a page at `at` of three.
+fn history(at: i64) -> (&'static str, Value) {
+    (
+        "Page.getNavigationHistory",
+        json!({"currentIndex": at, "entries": [
+            {"id": 4, "url": "https://example.com/first"},
+            {"id": 7, "url": "https://example.com/second"},
+            {"id": 9, "url": "https://example.com/third"}
+        ]}),
+    )
+}
+
+#[test]
+fn browser_navigate_goes_back_and_forward_through_the_pages_history() {
+    for (go, entry, did) in [
+        ("back", 4, "went back to https://example.com/first\n"),
+        ("forward", 9, "went forward to https://example.com/third\n"),
+    ] {
+        let mut ran = Vec::new();
+        let replies = served(
+            &[call("browser_navigate", json!({"window": "w1", "go": go}))],
+            page(&[history(1)], &mut ran),
+        );
+        assert_eq!(
+            ran[..3],
+            [
+                ("Page.getNavigationHistory".to_string(), json!({})),
+                (
+                    "Page.navigateToHistoryEntry".to_string(),
+                    json!({"entryId": entry})
+                ),
+                ("Domicile.loading".to_string(), json!({})),
+            ]
+        );
+        assert!(texts(&replies[0]).starts_with(did), "{replies:?}");
+    }
+}
+
+#[test]
+fn browser_navigate_says_when_there_is_no_page_to_go_to() {
+    for (go, at) in [("back", 0), ("forward", 2)] {
+        let mut ran = Vec::new();
+        let replies = served(
+            &[call("browser_navigate", json!({"window": "w1", "go": go}))],
+            page(&[history(at)], &mut ran),
+        );
+        assert_eq!(replies[0]["result"]["isError"], true);
+        assert_eq!(
+            texts(&replies[0]),
+            format!("there is no page to go {go} to\n")
+        );
+    }
+}
+
+#[test]
+fn browser_navigate_reloads_the_page() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[call(
+            "browser_navigate",
+            json!({"window": "w1", "go": "reload"}),
+        )],
+        page(&[], &mut ran),
+    );
+    assert_eq!(
+        ran[..2],
+        [
+            ("Page.reload".to_string(), json!({})),
+            ("Domicile.loading".to_string(), json!({})),
+        ]
+    );
+    assert!(texts(&replies[0]).starts_with("reloaded\n"), "{replies:?}");
+}
+
+#[test]
+fn browser_navigate_takes_an_address_or_a_way_to_go() {
+    for arguments in [
+        json!({"window": "w1"}),
+        json!({"window": "w1", "url": "https://example.com/", "go": "back"}),
+        json!({"window": "w1", "go": "up"}),
+    ] {
+        let mut sent = 0;
+        let replies = served(&[call("browser_navigate", arguments.clone())], |args| {
+            sent += usize::from(args[0] == "agent-pipe");
+            printed("{}\n")
+        });
+        assert_eq!(replies[0]["result"]["isError"], true, "{arguments}");
+        assert_eq!(sent, 0, "{arguments}");
+    }
+}
+
+#[test]
+fn a_browser_screenshot_of_an_area_clips_to_it_where_the_page_is_scrolled() {
+    let (method, mut metrics) = at_two_x();
+    metrics["cssVisualViewport"]["pageX"] = json!(5);
+    metrics["cssVisualViewport"]["pageY"] = json!(1000);
+    let mut ran = Vec::new();
+    served(
+        &[call(
+            "browser_screenshot",
+            json!({"window": "w1", "area": [200, 100, 400, 300]}),
+        )],
+        page(
+            &[
+                (method, metrics),
+                ("Page.captureScreenshot", json!({"data": "UklGRg=="})),
+            ],
+            &mut ran,
+        ),
+    );
+    assert_eq!(
+        ran[1],
+        (
+            "Page.captureScreenshot".to_string(),
+            json!({"format": "webp", "quality": 70,
+                   "clip": {"x": 105.0, "y": 1050.0, "width": 200.0, "height": 150.0, "scale": 1}})
+        )
+    );
+}
+
+#[test]
+fn a_browser_screenshot_refuses_an_area_outside_the_page() {
+    for area in [
+        json!([0, 0, 100]),
+        json!([0, 0, 0, 100]),
+        json!([-1, 0, 100, 100]),
+        json!([2500, 0, 100, 100]),
+        json!("all"),
+    ] {
+        let mut ran = Vec::new();
+        let replies = served(
+            &[call(
+                "browser_screenshot",
+                json!({"window": "w1", "area": area}),
+            )],
+            page(&[at_two_x()], &mut ran),
+        );
+        assert_eq!(replies[0]["result"]["isError"], true, "{area}");
+        assert!(
+            ran.iter()
+                .all(|(method, _)| method != "Page.captureScreenshot"),
+            "{area}"
+        );
+    }
 }
