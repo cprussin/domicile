@@ -567,6 +567,7 @@ export enum WindowActionKind {
   GroupFloated,
   GroupFullscreened,
   GroupGrabbed,
+  HintsToggled,
   IdleInhibitorToggled,
   KeymapSelected,
   KeyPressed,
@@ -1014,6 +1015,15 @@ export const WindowAction = {
   GroupGrabbed: (group: NodeRef) => ({
     group,
     kind: WindowActionKind.GroupGrabbed as const,
+  }),
+
+  /**
+   * `hints`, or `hints window` with `newWindow`. The shell labels what can be
+   * pressed, or takes the labels down.
+   */
+  HintsToggled: (newWindow: boolean) => ({
+    kind: WindowActionKind.HintsToggled as const,
+    newWindow,
   }),
 
   /** `idle-inhibitor`. The shell holds or lets go of the screens. */
@@ -2140,6 +2150,7 @@ const reduceAction = (
     case WindowActionKind.MediaKeyPressed:
     case WindowActionKind.NotificationsToggled:
     case WindowActionKind.NotificationsCleared:
+    case WindowActionKind.HintsToggled:
     case WindowActionKind.IdleInhibitorToggled:
     case WindowActionKind.LoginFillToggled:
     case WindowActionKind.NightLightToggled:

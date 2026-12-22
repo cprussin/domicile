@@ -75,6 +75,7 @@ import {
   onElement,
   patchElements,
 } from "@domicile-desktop/test-support/patch-elements";
+import { drawAt } from "@domicile-desktop/test-support/popup-layout";
 import { restOn } from "@domicile-desktop/test-support/rest-on";
 import { EnvelopeSimpleIcon } from "@phosphor-icons/react/dist/ssr/EnvelopeSimple";
 import {
@@ -468,6 +469,7 @@ const MANGANESE_KEYS: ShellKeybindings = {
     line("d", false, "send-shell launcher"),
     line("n", false, "send-shell notifications"),
     line("n", true, "send-shell notifications clear"),
+    line("c", false, "send-shell hints"),
     line("i", false, "send-shell idle-inhibitor"),
     line("t", true, "send-shell night-light"),
     line("m", false, "send-shell virtual-monitor add 2560x1440"),
@@ -1864,6 +1866,78 @@ describe("Shell", () => {
       expect(
         await screen.findByText("The desktop uses this chord"),
       ).toBeInTheDocument();
+    });
+  });
+
+  describe("the labels to press from the keyboard", () => {
+    const hints = () => [...document.querySelectorAll("[data-hint]")];
+
+    /** Two windows, the first one's title drawn where a press reaches it. */
+    const twoWindows = async () => {
+      const { container } = await renderShell();
+      clientAppears("one");
+      clientAppears("two");
+      const title = barFor(container, "app:one");
+      drawAt(title, { height: 30, width: 200, x: 0, y: 40 });
+      document.elementsFromPoint = () => [title];
+      Object.defineProperty(navigator, "keyboard", {
+        configurable: true,
+        value: {
+          getLayoutMap: () => Promise.resolve(new Map([["KeyA", "a"]])),
+        },
+      });
+      return container;
+    };
+
+    it("goes to the window whose label is typed", async () => {
+      const container = await twoWindows();
+      press("c");
+      await waitFor(() => {
+        expect(hints()).toHaveLength(1);
+      });
+
+      fireEvent.keyDown(document.body, { key: "a" });
+      fireEvent.keyUp(document.body, { key: "a" });
+
+      expect(barFor(container, "app:one").dataset.focus).toBe("focused");
+      expect(hints()).toEqual([]);
+    });
+
+    it("takes the labels down on a second `hints`", async () => {
+      await twoWindows();
+      press("c");
+      await waitFor(() => {
+        expect(hints()).toHaveLength(1);
+      });
+
+      press("c");
+
+      expect(hints()).toEqual([]);
+    });
+
+    it("takes them down for good when the overview opens", async () => {
+      await twoWindows();
+      press("c");
+      await waitFor(() => {
+        expect(hints()).toHaveLength(1);
+      });
+
+      press("o");
+      press("o");
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+      expect(hints()).toEqual([]);
+    });
+
+    it("labels nothing while the overview is open", async () => {
+      await twoWindows();
+      press("o");
+      press("c");
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+      press("o");
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+      expect(hints()).toEqual([]);
     });
   });
 
