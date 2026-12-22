@@ -199,6 +199,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - The desktop uses less CPU when no sound server is running.
 - After an update from your package manager, a desktop with its own config runs the new manganese at the next start, instead of keeping the old one until you edit the config.
 - After you edit a stylesheet, font or image that your config's CSS names, the desktop runs your change at the next start, instead of keeping the old build.
+- Red buttons in dark mode, the default profile's name and warnings in light mode are easier to read, and the buttons at the end of a tab strip are easier to press.
 - If the browser crashes as the desktop starts, the desktop comes back instead of staying black.
 - If the browser crashes and its restart fails too, the desktop starts the browser again instead of restarting itself and closing your apps.
 - After you pick a date or time on a page, typing goes to the page again.

@@ -181,14 +181,14 @@ const iconOnlyStyles = css({
 // One line: the button's height is fixed, so a second would run out of it.
 const labelStyles = css({ paddingInline: "0.25em", whiteSpace: "nowrap" });
 
-const tinted = (color: ColorToken, text: ColorToken = "background") => ({
+const tinted = (color: ColorToken) => ({
   backgroundColor: {
     _activeEnabled: `color-mix(in oklab, {colors.${color}} 80%, {colors.background})`,
     _hoverEnabled: `color-mix(in oklab, {colors.${color}} 70%, {colors.foreground})`,
     base: color,
   },
   borderColor: "transparent",
-  color: text,
+  color: "background",
 });
 
 const ghost = {
@@ -232,7 +232,18 @@ const styles = cva({
     },
     variant: {
       accent: tinted("accent"),
-      danger: tinted("danger", "onDanger"),
+      // Darker under the pointer in both themes, since its text is white.
+      danger: {
+        backgroundColor: {
+          _activeEnabled:
+            "color-mix(in oklab, {colors.dangerFill} 75%, {colors.black})",
+          _hoverEnabled:
+            "color-mix(in oklab, {colors.dangerFill} 85%, {colors.black})",
+          base: "dangerFill",
+        },
+        borderColor: "transparent",
+        color: "onDanger",
+      },
       // Red text with no fill, for a destructive action that sits among
       // others, such as a row's remove button.
       dangerGhost: {

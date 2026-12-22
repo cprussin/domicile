@@ -97,7 +97,7 @@ export const browserConfigSchema = z.strictObject({
   order: z.array(z.string()).prefault([]),
   profiles: z.record(z.string(), browserProfileSchema).prefault({
     default: {
-      color: "#0d9488",
+      color: "#0f766e",
       extensions: null,
       name: "Default",
       private: false,
@@ -620,7 +620,7 @@ export const configSchema = z.strictObject({
     order: [],
     profiles: {
       default: {
-        color: "#0d9488",
+        color: "#0f766e",
         extensions: null,
         name: "Default",
         private: false,
