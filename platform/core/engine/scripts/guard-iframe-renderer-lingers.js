@@ -12,10 +12,10 @@ export const HostShell = (root) => {
   const view = document.createElement("webview");
   view.src = src;
   Object.assign(view.style, {
-    position: "fixed",
-    inset: "0",
-    inlineSize: "100%",
     blockSize: "100%",
+    inlineSize: "100%",
+    inset: "0",
+    position: "fixed",
   });
   root.append(view);
   console.log("GUARD shell-loaded");
