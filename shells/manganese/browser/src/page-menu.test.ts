@@ -187,7 +187,7 @@ describe("pageMenuFor", () => {
         PageMenuCommand.Reload,
       ],
       [PageMenuCommand.ZoomIn, PageMenuCommand.ZoomOut],
-      [PageMenuCommand.Inspect],
+      [PageMenuCommand.PickElements, PageMenuCommand.Inspect],
     ]);
   });
 
@@ -227,7 +227,7 @@ describe("pageMenuFor", () => {
         PageMenuCommand.SaveLinkAs,
         PageMenuCommand.CopyLinkAddress,
       ],
-      [PageMenuCommand.Inspect],
+      [PageMenuCommand.PickElements, PageMenuCommand.Inspect],
     ]);
   });
 
@@ -247,7 +247,7 @@ describe("pageMenuFor", () => {
         PageMenuCommand.CopyImage,
         PageMenuCommand.CopyMediaAddress,
       ],
-      [PageMenuCommand.Inspect],
+      [PageMenuCommand.PickElements, PageMenuCommand.Inspect],
     ]);
   });
 
@@ -352,7 +352,7 @@ describe("pageMenuFor", () => {
         `(${PageMenuCommand.Delete})`,
         PageMenuCommand.SelectAll,
       ],
-      [PageMenuCommand.Inspect],
+      [PageMenuCommand.PickElements, PageMenuCommand.Inspect],
     ]);
   });
 
@@ -424,13 +424,26 @@ describe("pageMenuFor", () => {
     expect(selected?.[1]?.label).toBe(`Search for “${"a".repeat(40)}…”`);
   });
 
-  it("names DevTools' chord beside Inspect", () => {
-    const inspect = pageMenuFor(plain(), page).at(-1)?.[0];
-    expect(inspect?.shortcut).toBe("Ctrl+Shift+I");
+  it("names the chords beside Pick elements and Inspect", () => {
+    const shortcuts = pageMenuFor(plain(), page)
+      .at(-1)
+      ?.map(({ shortcut }) => shortcut);
+    expect(shortcuts).toEqual(["Ctrl+Shift+C", "Ctrl+Shift+I"]);
   });
 });
 
 describe("choosePageCommand", () => {
+  it("starts the window's pick mode", () => {
+    const browsed: BrowserCommand[] = [];
+    choosePageCommand({ command: PageMenuCommand.PickElements }, plain(), {
+      browse: (command) => {
+        browsed.push(command);
+      },
+      openWindow: () => undefined,
+    });
+    expect(browsed).toEqual([BrowserCommand.Pick]);
+  });
+
   it("zooms the way the window's chords do", () => {
     const browsed: BrowserCommand[] = [];
     const window = {

@@ -317,6 +317,7 @@ describe("COMMAND_HELP", () => {
       "layout tabbed",
       "layout toggle split",
       "group",
+      "browser pick",
       "fullscreen toggle global",
       "floating toggle",
       "scratchpad show",

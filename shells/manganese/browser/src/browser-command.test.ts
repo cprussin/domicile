@@ -117,6 +117,15 @@ describe("browserCommandFor", () => {
     expect(browserCommandFor(press("p", { ctrlKey: true }))).toBeUndefined();
   });
 
+  // Chrome's chord for picking an element in DevTools. Ctrl+C alone is the
+  // page's copy.
+  it("picks on Ctrl+Shift+C, and not on Ctrl+C", () => {
+    expect(
+      browserCommandFor(press("C", { ctrlKey: true, shiftKey: true })),
+    ).toBe(BrowserCommand.Pick);
+    expect(browserCommandFor(press("c", { ctrlKey: true }))).toBeUndefined();
+  });
+
   // Chrome's focus-location keys. Ctrl+Shift+L is an extension's, such as
   // Bitwarden's.
   it("focuses the address on Ctrl+L and Alt+D, and not on Ctrl+Shift+L", () => {

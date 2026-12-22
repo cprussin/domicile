@@ -87,6 +87,7 @@ import type { ShellWindow } from "./window";
 import { browserIdOf, WindowKind, windowIconOf } from "./window";
 import type { WindowMotion } from "./window-motion";
 import { barMotion } from "./window-motion";
+import type { PickAsk } from "./window-state";
 import {
   clippedTo,
   screenClipStyles,
@@ -185,6 +186,8 @@ type Props = {
    * `undefined` outside it.
    */
   overview: OverviewSight | undefined;
+  /** See `WindowState.pickAsk`. */
+  pickAsk: PickAsk | undefined;
   /** Client popups, drawn over their parent windows. */
   popups: readonly Popup[];
   /** Each screen's box. See `ScreenBoxesContext`. */
@@ -258,6 +261,7 @@ export const Stage = memo(
     onSelect,
     onStretch,
     overview,
+    pickAsk,
     popups,
     scratchpad,
     screenBoxes,
@@ -607,6 +611,9 @@ export const Stage = memo(
                     onPlayedOut={onPlayedOut}
                     onSearchPages={onSearchPages}
                     onSelect={selected}
+                    pickAsk={
+                      pickAsk?.id === window.id ? pickAsk.count : undefined
+                    }
                     placement={placement}
                     popups={
                       window.kind === WindowKind.App
@@ -1137,6 +1144,8 @@ type WindowContentsProps = {
   onSearchPages: () => void;
   onPlayedOut: WindowMotions["onPlayedOut"];
   onSelect: (id: string) => void;
+  /** See `BrowserWindow`. */
+  pickAsk: number | undefined;
   placement: Placement | undefined;
   /** Its client's popups. See `AppWindow`. */
   popups: readonly WindowPopup[];
@@ -1183,6 +1192,7 @@ const WindowContents = memo(
     onSearchPages,
     onPlayedOut,
     onSelect,
+    pickAsk,
     placement,
     popups,
     resizing,
@@ -1308,6 +1318,7 @@ const WindowContents = memo(
               onPageFullscreen={pageFilled}
               onReach={reached}
               onSearchPages={onSearchPages}
+              pickAsk={pickAsk}
               popupWindow={window.popupWindow}
               rect={contents?.rect}
               resizing={unheld}

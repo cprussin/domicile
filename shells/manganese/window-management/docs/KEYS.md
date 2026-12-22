@@ -84,6 +84,7 @@ Manganese-only commands:
 | `overview` | Toggle the overview: each screen's workspaces with windows, and the shown one, at once. Closes the launcher and clipboard. While it is open, `focus <way>` moves between its workspaces and `move <way>` swaps them; no other key's command runs but `lock`, `screenshot`, `dictation stop`, the volume and brightness commands, `launcher`, `clipboard`, `layer` and `overview` itself. |
 | `overview show` / `overview hide` | Open / close the overview. |
 | `layer up` / `layer down` | Step from the scratchpad to the desk to the overview: up runs `scratchpad hide` while a scratchpad window is out, else `overview show`; down runs `overview hide` while the overview is open, else `scratchpad bring`. Both run while the overview is open. |
+| `browser pick` | Pick elements of the browser window's page to copy, or stop picking, as Ctrl+Shift+C there does. Nothing in a native window. Unbound by default. |
 | `clipboard` | Toggle the clipboard history. |
 | `screenshot` | Take a screenshot, as Print does. |
 | `dictation start\|stop` | Turn the microphone on to dictate into the focused window, or off to type what was said. Bind both to one chord with `dictation()`, which holds it. |

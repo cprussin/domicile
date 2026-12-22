@@ -4135,6 +4135,39 @@ describe("a command on a named window", () => {
   });
 });
 
+describe("`browser pick`", () => {
+  const pages = reduce(
+    NO_WINDOWS,
+    WindowAction.BrowserWindowsListed([
+      listed("1", "https://example.com/"),
+      listed("2", "https://example.org/"),
+    ]),
+    WindowAction.WindowSelected(BROWSER("1")),
+  );
+
+  it("asks the focused browser window, anew each time", () => {
+    const once = reduce(pages, WindowAction.PagePickToggled());
+    const twice = reduce(once, WindowAction.PagePickToggled());
+
+    expect(once.pickAsk?.id).toBe(BROWSER("1"));
+    expect(twice.pickAsk?.id).toBe(BROWSER("1"));
+    expect(twice.pickAsk?.count).not.toBe(once.pickAsk?.count);
+  });
+
+  it("asks the window it names", () => {
+    expect(
+      reduce(pages, windowActedOn(BROWSER("2"), WindowAction.PagePickToggled()))
+        .pickAsk?.id,
+    ).toBe(BROWSER("2"));
+  });
+
+  it("does nothing on a native window", () => {
+    expect(
+      reduce(desktop("kitty"), WindowAction.PagePickToggled()).pickAsk,
+    ).toBeUndefined();
+  });
+});
+
 describe("the windows closed lately", () => {
   const PAGE = "https://example.com/";
 

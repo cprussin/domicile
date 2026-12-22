@@ -67,6 +67,7 @@ or Super key).
 | Ctrl+Plus / Ctrl+Minus / Ctrl+0 | Zoom in / out / reset |
 | Two-finger pinch | Magnify the page around your fingers |
 | Ctrl+Shift+P | Print |
+| Ctrl+Shift+C | [Pick parts of the page](BROWSER.md#point-at-parts-of-a-page) to copy, or stop picking |
 | Ctrl+Shift+I | Developer tools |
 
 ## Add your own

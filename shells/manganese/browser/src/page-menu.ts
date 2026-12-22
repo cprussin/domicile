@@ -52,6 +52,7 @@ export enum PageMenuCommand {
   Delete = "Delete",
   SelectAll = "SelectAll",
   Search = "Search",
+  PickElements = "PickElements",
   Inspect = "Inspect",
 }
 
@@ -181,7 +182,7 @@ export const pageContextOf = (
 /**
  * The menu for `context`, in groups a line goes between: what is under the
  * click — a link, an image, a field, a selection — or the page's history and
- * zoom when there is nothing, and DevTools last, always.
+ * zoom when there is nothing, and picking elements and DevTools last, always.
  */
 export const pageMenuFor = (
   context: PageContext,
@@ -197,12 +198,13 @@ export const pageMenuFor = (
       ? [historyGroup(page), zoomGroup(page.zoom)]
       : groups),
     [
-      {
-        command: PageMenuCommand.Inspect,
-        disabled: false,
-        label: "Inspect",
-        shortcut: "Ctrl+Shift+I",
-      },
+      item(
+        PageMenuCommand.PickElements,
+        "Pick elements…",
+        false,
+        "Ctrl+Shift+C",
+      ),
+      item(PageMenuCommand.Inspect, "Inspect", false, "Ctrl+Shift+I"),
     ],
   ];
 };
@@ -254,6 +256,10 @@ export const choosePageCommand = (
     }
     case PageMenuCommand.ZoomReset: {
       window.browse(BrowserCommand.ZoomReset);
+      break;
+    }
+    case PageMenuCommand.PickElements: {
+      window.browse(BrowserCommand.Pick);
       break;
     }
     case PageMenuCommand.OpenLink: {

@@ -107,6 +107,8 @@ export const layout = (as: "stacking" | "tabbed" | "toggle split") =>
   command("layout", ...as.split(" "));
 /** Turn the focused tab into a group of its own, nested in its slot. */
 export const group = () => command("group");
+/** Pick elements of the focused browser window's page, or stop picking. */
+export const browserPick = () => command("browser", "pick");
 /** Toggle fullscreen, across every screen with `global`. */
 export const fullscreen = (global = false) =>
   global

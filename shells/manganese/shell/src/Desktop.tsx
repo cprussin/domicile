@@ -1088,6 +1088,7 @@ export const Desktop = ({
             modifiers={modifiers}
             {...stageActions}
             overview={sight}
+            pickAsk={windows.pickAsk}
             popups={windows.popups}
             scratchpad={windows.scratchpad}
             screenBoxes={screenBoxes}
