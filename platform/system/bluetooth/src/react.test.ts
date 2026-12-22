@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 
 import { deskBluetooth, deskBluetoothHardware } from "./react";
 
 describe("the desk's Bluetooth watches", () => {
   it("are one per desktop", () => {
-    const { domicile } = new FakeDomicileHost();
+    const { domicile } = new FakeDesktop();
 
     expect(deskBluetooth(domicile)).toBe(deskBluetooth(domicile));
     expect(deskBluetoothHardware(domicile)).toBe(
