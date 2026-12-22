@@ -1,3 +1,6 @@
+import type { Dispatch, SetStateAction } from "react";
+
+import type { Drafts } from "../CodeEditor";
 import type { Report } from "../config-editor";
 import type { SettingsFiles, SettingsHost, Target } from "../host";
 import { Page } from "../Page";
@@ -11,12 +14,17 @@ type Props = {
   host: SettingsHost;
   onWrite: (file: Target, text: string) => Promise<void>;
   report: Report;
+  /** The unsaved edits, held above the pages so leaving this one keeps them. */
+  drafts: Drafts;
+  onDrafts: Dispatch<SetStateAction<Drafts>>;
 };
 
 /** Logs for a bug report, and the config and the shell as code. */
 export const AdvancedPage = ({
+  drafts,
   files,
   host,
+  onDrafts,
   onWrite,
   report,
   title,
@@ -24,7 +32,13 @@ export const AdvancedPage = ({
   <Page title={title}>
     <LogsGroup host={host} report={report} />
     {files !== undefined && (
-      <CodeGroup files={files} onWrite={onWrite} report={report} />
+      <CodeGroup
+        drafts={drafts}
+        files={files}
+        onDrafts={onDrafts}
+        onWrite={onWrite}
+        report={report}
+      />
     )}
   </Page>
 );

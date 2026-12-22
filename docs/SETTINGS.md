@@ -74,7 +74,8 @@ not in the Extensions page or any extension list.
   addresses and window titles are hidden unless that switch is off
   ([LOGGING.md](LOGGING.md#reading-them)).
 - **Advanced, Edit as code:** the config file and the shell's source in a plain text editor
-  (line numbers, Tab indents, Enter keeps indentation, Ctrl+S saves).
+  (line numbers, Tab indents, Enter keeps indentation, Ctrl+S saves). Unsaved
+  text stays while the window is open, whichever page is shown.
 - Source and design: [`apps/settings`](/apps/settings/README.md).
 
 ## What can be changed
