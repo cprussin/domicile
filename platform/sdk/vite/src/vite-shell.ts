@@ -22,6 +22,7 @@ import { z } from "zod";
 
 import type { Link } from "./module-policies";
 import { policiesFile } from "./module-policies";
+import { sharedStyling } from "./shared-styling";
 
 /** Vite's name for the one stylesheet it extracts from the whole build. */
 const EXTRACTED = "style.css";
@@ -201,6 +202,7 @@ export const shellBuild = ({
     sourcemap: true,
   },
   plugins: [
+    sharedStyling(),
     cssInTheModule(),
     policiesFile(readManifest, readLinks, workspaces),
     originsFile(),

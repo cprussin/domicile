@@ -34,6 +34,8 @@ export default defineConfig({
 - `policies.json` beside the module lists each bundled module's package and
   what that package may use. See
   [PACKAGE-POLICY.md](/docs/PACKAGE-POLICY.md#at-run-time).
+- Packages styled with the same Panda preset share one copy of its generated
+  `styled-system`. A package whose config changes a module keeps its own.
 
 ## Test
 

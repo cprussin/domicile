@@ -31,6 +31,10 @@ Ask the developer before adding a runtime dependency.
 changing `pandacss-preset.ts` or anything else that changes tokens or
 recipes. Turbo runs it before `build`, `test:types` and `test:unit`.
 
+The preset's `spacing-tokens.ts` plugin keeps the spacing scale's thousands of
+steps out of the generated `tokens/index.js`, where every package that calls
+`token` would bundle them. `token("spacing.1.5")` works the step out instead.
+
 ## Required checks before merging
 
 Lint and type checks must pass.

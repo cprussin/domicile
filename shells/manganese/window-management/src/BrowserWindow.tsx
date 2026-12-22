@@ -105,8 +105,9 @@ import {
 } from "@domicile-desktop/sdk/webview-element";
 import { FilePicker } from "@domicile-desktop/sdk-component-library/FilePicker";
 import { desktopFolders } from "@domicile-desktop/sdk-component-library/folders";
-import type { FocusEvent } from "react";
+import type { ComponentProps, FocusEvent } from "react";
 import {
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -387,11 +388,6 @@ export const BrowserWindow = ({
   const shown = useShownPage(view);
   const address = addressOf(shown.url, sent);
   const pageProfile = useBrowserProfile(domicile, window);
-  const pinned = usePinnedSite(domicile, address);
-  const profileExtensions = useProfileExtensions(
-    domicile,
-    pageProfile?.profile,
-  );
   usePageIcon(view, window, onIcon);
   usePageDescription(view, window, onDescription);
   const { canGoBack, canGoForward } = useHistoryAvailability(view);
@@ -441,12 +437,6 @@ export const BrowserWindow = ({
   const sitePermissions = useSitePermissions(view);
   // What the page blocks, for the address bar's protections button.
   const privacy = useSitePrivacy(view);
-  // The camera and microphone a page that names none gets, picked in the
-  // same panel.
-  const mediaDevices = useMemo(
-    () => (view === null ? undefined : mediaDeviceChoiceFor(view)),
-    [view],
-  );
   const permissionRequest = usePermissionRequest(view);
   // The address bar's panel while it asks that request. It leaves the keyboard
   // where the user types, and is focused only as the window gets it.
@@ -624,11 +614,20 @@ export const BrowserWindow = ({
     }
   }, [onFocusRequest, view]);
 
+  // Zooms the page to `next` of its zoom at press time, not render state,
+  // because zoom is per site and another window may have changed it.
+  const zoomBy = useCallback(
+    (next: (zoom: number) => number) => {
+      driverOf(view)((loaded) => {
+        loaded.setZoom(next(loaded.zoom));
+        showPopup();
+      });
+    },
+    [showPopup, view],
+  );
+
   // Runs a browser command from a chord in the address bar, a chord the page
   // did not handle, or a button.
-  //
-  // Zoom steps from `view.zoom` at press time, not render state, because zoom
-  // is per site and another window may have changed it.
   const run = useCallback(
     (command: BrowserCommand) => {
       if (view === null) {
@@ -687,24 +686,21 @@ export const BrowserWindow = ({
             break;
           }
           case BrowserCommand.ZoomIn: {
-            view.setZoom(zoomedIn(view.zoom));
-            showPopup();
+            zoomBy(zoomedIn);
             break;
           }
           case BrowserCommand.ZoomOut: {
-            view.setZoom(zoomedOut(view.zoom));
-            showPopup();
+            zoomBy(zoomedOut);
             break;
           }
           case BrowserCommand.ZoomReset: {
-            view.setZoom(1);
-            showPopup();
+            zoomBy(unzoomed);
             break;
           }
         }
       }
     },
-    [addressBox, findBox, focusOwn, onSearchPages, showPopup, view],
+    [addressBox, findBox, focusOwn, onSearchPages, view, zoomBy],
   );
 
   // An Electron app's menu bar, the menu open on it, and whether Alt showed a
@@ -786,10 +782,10 @@ export const BrowserWindow = ({
         }
       };
       const zoomIn = () => {
-        run(BrowserCommand.ZoomIn);
+        zoomBy(zoomedIn);
       };
       const zoomOut = () => {
-        run(BrowserCommand.ZoomOut);
+        zoomBy(zoomedOut);
       };
       page.addEventListener(WEBVIEW_GUEST_KEYDOWN_EVENT, pressed);
       page.addEventListener(WEBVIEW_GUEST_KEYUP_EVENT, released);
@@ -802,7 +798,7 @@ export const BrowserWindow = ({
         view.removeEventListener(WEBVIEW_ZOOM_OUT_REQUEST_EVENT, zoomOut);
       };
     }
-  }, [chooseMenuEntry, menuBar, page, run, view]);
+  }, [chooseMenuEntry, menuBar, page, run, view, zoomBy]);
 
   // Gives the keyboard to the focused window's page.
   //
@@ -904,15 +900,7 @@ export const BrowserWindow = ({
     focusOwn,
   );
 
-  // The view is attached before any control can be pressed, so a missing view
-  // is a bug.
-  const withView = (command: (view: HTMLWebViewElement) => void): void => {
-    if (view === null) {
-      throw new Error("browser window: no view to drive");
-    } else {
-      command(view);
-    }
-  };
+  const withView = driverOf(view);
 
   // Opens a link from the page in another browser window: in this one's
   // profile when it is private, so the link stays private, and otherwise in
@@ -1002,17 +990,6 @@ export const BrowserWindow = ({
     onClose: dismissMenu,
   });
 
-  const navigate = (url: string) => {
-    withView((loaded) => {
-      // The attribute works without engine support; on a browser without
-      // `<webview>` the property would not update the DOM.
-      loaded.setAttribute("src", url);
-      setSent(url);
-      // As Chrome's address bar does, so the next key is the page's.
-      focusOwn(loaded);
-    });
-  };
-
   return (
     // biome-ignore lint/a11y/noNoninteractiveElementInteractions: a window is not a control; focus raises the window, and keydown runs browser chords pressed in its chrome
     <section
@@ -1087,141 +1064,28 @@ export const BrowserWindow = ({
         {...{ [UPRIGHT]: "" }}
       >
         {hasAddressBar && (
-          <AddressBar
+          <PageAddressBar
             address={address}
             canGoBack={canGoBack}
             canGoForward={canGoForward}
-            // Cheap, so read each render rather than memoized with the view.
-            history={view === null ? undefined : pageHistoryFor(view)}
+            domicile={domicile}
+            focusOwn={focusOwn}
             holdZoom={zoomShown}
             isPrivate={isPrivate}
             loading={loading}
             loadProgress={loadProgress}
-            mediaDevices={mediaDevices}
-            onBack={drive((loaded) => {
-              loaded.goBack();
-            })}
-            onBackInNewWindow={drive((loaded) => {
-              loaded.goBackInNewWindow();
-            })}
-            onForward={drive((loaded) => {
-              loaded.goForward();
-            })}
-            onForwardInNewWindow={drive((loaded) => {
-              loaded.goForwardInNewWindow();
-            })}
-            onLeave={drive((loaded) => {
-              focusOwn(loaded);
-            })}
-            onNavigate={navigate}
-            onOpenBlockedPopup={(id) => {
-              withView((loaded) => {
-                loaded.openBlockedPopup(id);
-              });
-            }}
-            onOpenPrivacySettings={() => {
-              domicile.processes.launch(["domicile-settings", "privacy"]);
-            }}
-            onReload={drive((loaded) => {
-              loaded.reload();
-            })}
-            onSetAdBlocking={(mode, scope) => {
-              withView((loaded) => {
-                try {
-                  loaded.setBlockAdsAndTrackers(mode, scope);
-                } catch (error: unknown) {
-                  log.error(
-                    `Couldn't set ad blocking to ${mode ?? "the default"} for this ${scope}`,
-                    error,
-                  );
-                }
-              });
-            }}
-            onSetPrivacyProtection={(protection, on, scope) => {
-              withView((loaded) => {
-                try {
-                  loaded.setPrivacyProtection(protection, on, scope);
-                } catch (error: unknown) {
-                  log.error(
-                    `Couldn't set ${protection} to ${String(on)} for this ${scope}`,
-                    error,
-                  );
-                }
-              });
-            }}
-            onSetSitePermission={(permission, setting) => {
-              withView((loaded) => {
-                loaded.setSitePermission(permission, setting);
-              });
-            }}
-            onShowAllHistory={() => {
-              domicile.processes.launch(["domicile-history"]);
-            }}
-            onShowHidden={() => {
-              withView((loaded) => {
-                for (const { selector } of privacy?.hidden ?? []) {
-                  loaded.showElement(selector);
-                }
-              });
-            }}
-            onStop={drive((loaded) => {
-              loaded.stop();
-            })}
-            onZoomIn={() => {
-              run(BrowserCommand.ZoomIn);
-            }}
-            onZoomOut={() => {
-              run(BrowserCommand.ZoomOut);
-            }}
-            onZoomReset={() => {
-              run(BrowserCommand.ZoomReset);
-            }}
+            onSend={setSent}
             permissionRequest={permissionRequest}
             permissionRequestRef={setPermissionBox}
             privacy={privacy}
-            profile={
-              pageProfile === undefined
-                ? undefined
-                : {
-                    ...pageProfile,
-                    extensions: profileExtensions,
-                    onMove: (id) => {
-                      domicile.browser.reopen(window, id);
-                    },
-                    onOpenInNew: (id) => {
-                      domicile.browser.open(address, { profile: id });
-                    },
-                    onPin: (id) => {
-                      if (pinned !== undefined) {
-                        domicile.browser
-                          .pin(pinned.site, id)
-                          .catch((error: unknown) => {
-                            log.error(
-                              `Couldn't pin ${pinned.site} to profile ${id}`,
-                              error,
-                            );
-                          });
-                      }
-                    },
-                    onSwitchExtension: (id, on) => {
-                      const { profile } = pageProfile;
-                      domicile.browser
-                        .setExtensionEnabled(profile.id, id, on)
-                        .catch((error: unknown) => {
-                          log.error(
-                            `Couldn't switch ${id} ${on ? "on" : "off"} in profile ${profile.id}`,
-                            error,
-                          );
-                        });
-                    },
-                    pinned,
-                  }
-            }
             ref={setAddressBox}
             security={shown.security}
             sitePermissions={sitePermissions}
+            view={view}
             visited={shown.visited}
+            window={window}
             zoom={zoom}
+            zoomBy={zoomBy}
           />
         )}
         {shownMenuBar !== undefined && (
@@ -1345,13 +1209,13 @@ export const BrowserWindow = ({
           >
             <ZoomPanel
               onZoomIn={() => {
-                run(BrowserCommand.ZoomIn);
+                zoomBy(zoomedIn);
               }}
               onZoomOut={() => {
-                run(BrowserCommand.ZoomOut);
+                zoomBy(zoomedOut);
               }}
               onZoomReset={() => {
-                run(BrowserCommand.ZoomReset);
+                zoomBy(unzoomed);
               }}
               zoom={zoom}
             />
@@ -1482,6 +1346,223 @@ export const BrowserWindow = ({
     </section>
   );
 };
+
+type PageAddressBarProps = Pick<
+  ComponentProps<typeof AddressBar>,
+  | "address"
+  | "canGoBack"
+  | "canGoForward"
+  | "holdZoom"
+  | "isPrivate"
+  | "loading"
+  | "loadProgress"
+  | "permissionRequest"
+  | "permissionRequestRef"
+  | "privacy"
+  | "ref"
+  | "security"
+  | "sitePermissions"
+  | "visited"
+  | "zoom"
+> & {
+  domicile: Domicile;
+  /** Focuses an element in the window; see `BrowserWindow`. */
+  focusOwn: (target: HTMLElement) => void;
+  /** Called with each address the user sends the page to. */
+  onSend: (url: string) => void;
+  view: HTMLWebViewElement | null;
+  /** The engine's browser window id. */
+  window: string;
+  /** Zooms the page to what `next` makes of its zoom. */
+  zoomBy: (next: (zoom: number) => number) => void;
+};
+
+/**
+ * A browser window's address bar, driving its page.
+ *
+ * Memoized, and takes only what stays the same while the page does: it is most
+ * of a window's elements, and every window on the desk renders at each
+ * workspace switch, as its motion changes.
+ */
+const PageAddressBar = memo(
+  ({
+    address,
+    domicile,
+    focusOwn,
+    onSend,
+    view,
+    window,
+    zoomBy,
+    ...page
+  }: PageAddressBarProps) => {
+    const profile = useBrowserProfile(domicile, window);
+    const pinned = usePinnedSite(domicile, address);
+    const extensions = useProfileExtensions(domicile, profile?.profile);
+    // The camera and microphone a page that names none gets, picked in the
+    // site permissions panel.
+    const mediaDevices = useMemo(
+      () => (view === null ? undefined : mediaDeviceChoiceFor(view)),
+      [view],
+    );
+    const withView = driverOf(view);
+    const drive = (command: (view: HTMLWebViewElement) => void) => () => {
+      withView(command);
+    };
+
+    const navigate = (url: string) => {
+      withView((loaded) => {
+        // The attribute works without engine support; on a browser without
+        // `<webview>` the property would not update the DOM.
+        loaded.setAttribute("src", url);
+        onSend(url);
+        // As Chrome's address bar does, so the next key is the page's.
+        focusOwn(loaded);
+      });
+    };
+
+    return (
+      <AddressBar
+        {...page}
+        address={address}
+        // Cheap, so read each render rather than memoized with the view.
+        history={view === null ? undefined : pageHistoryFor(view)}
+        mediaDevices={mediaDevices}
+        onBack={drive((loaded) => {
+          loaded.goBack();
+        })}
+        onBackInNewWindow={drive((loaded) => {
+          loaded.goBackInNewWindow();
+        })}
+        onForward={drive((loaded) => {
+          loaded.goForward();
+        })}
+        onForwardInNewWindow={drive((loaded) => {
+          loaded.goForwardInNewWindow();
+        })}
+        onLeave={drive((loaded) => {
+          focusOwn(loaded);
+        })}
+        onNavigate={navigate}
+        onOpenBlockedPopup={(id) => {
+          withView((loaded) => {
+            loaded.openBlockedPopup(id);
+          });
+        }}
+        onOpenPrivacySettings={() => {
+          domicile.processes.launch(["domicile-settings", "privacy"]);
+        }}
+        onReload={drive((loaded) => {
+          loaded.reload();
+        })}
+        onSetAdBlocking={(mode, scope) => {
+          withView((loaded) => {
+            try {
+              loaded.setBlockAdsAndTrackers(mode, scope);
+            } catch (error: unknown) {
+              log.error(
+                `Couldn't set ad blocking to ${mode ?? "the default"} for this ${scope}`,
+                error,
+              );
+            }
+          });
+        }}
+        onSetPrivacyProtection={(protection, on, scope) => {
+          withView((loaded) => {
+            try {
+              loaded.setPrivacyProtection(protection, on, scope);
+            } catch (error: unknown) {
+              log.error(
+                `Couldn't set ${protection} to ${String(on)} for this ${scope}`,
+                error,
+              );
+            }
+          });
+        }}
+        onSetSitePermission={(permission, setting) => {
+          withView((loaded) => {
+            loaded.setSitePermission(permission, setting);
+          });
+        }}
+        onShowAllHistory={() => {
+          domicile.processes.launch(["domicile-history"]);
+        }}
+        onShowHidden={() => {
+          withView((loaded) => {
+            for (const { selector } of page.privacy?.hidden ?? []) {
+              loaded.showElement(selector);
+            }
+          });
+        }}
+        onStop={drive((loaded) => {
+          loaded.stop();
+        })}
+        onZoomIn={() => {
+          zoomBy(zoomedIn);
+        }}
+        onZoomOut={() => {
+          zoomBy(zoomedOut);
+        }}
+        onZoomReset={() => {
+          zoomBy(unzoomed);
+        }}
+        profile={
+          profile === undefined
+            ? undefined
+            : {
+                ...profile,
+                extensions,
+                onMove: (id) => {
+                  domicile.browser.reopen(window, id);
+                },
+                onOpenInNew: (id) => {
+                  domicile.browser.open(address, { profile: id });
+                },
+                onPin: (id) => {
+                  if (pinned !== undefined) {
+                    domicile.browser
+                      .pin(pinned.site, id)
+                      .catch((error: unknown) => {
+                        log.error(
+                          `Couldn't pin ${pinned.site} to profile ${id}`,
+                          error,
+                        );
+                      });
+                  }
+                },
+                onSwitchExtension: (id, on) => {
+                  domicile.browser
+                    .setExtensionEnabled(profile.profile.id, id, on)
+                    .catch((error: unknown) => {
+                      log.error(
+                        `Couldn't switch ${id} ${on ? "on" : "off"} in profile ${profile.profile.id}`,
+                        error,
+                      );
+                    });
+                },
+                pinned,
+              }
+        }
+      />
+    );
+  },
+);
+
+/** The zoom a page is reset to. */
+const unzoomed = (): number => 1;
+
+/**
+ * Runs commands on `view`. It is attached before any control can be pressed,
+ * so a missing view is a bug.
+ */
+const driverOf =
+  (view: HTMLWebViewElement | null) =>
+  (command: (view: HTMLWebViewElement) => void): void => {
+    if (view === null) {
+      throw new Error("browser window: no view to drive");
+    } else {
+      command(view);
+    }
+  };
 
 /** Whether a focus event's target is a page: the window's or a view's. */
 const isWebView = (target: EventTarget | null): target is HTMLWebViewElement =>

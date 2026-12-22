@@ -61,7 +61,8 @@ The new Scanner app finds each page or photo on the glass, straightens it and sh
 ### Faster and lighter
 
 - When memory runs low, tabs and windows you can't see unload, and reload where you left off when you return.
-- Switching workspaces stays smooth with busy pages open.
+- The desktop starts faster and takes less memory.
+- Switching workspaces stays smooth with busy pages open, and does less work the more browser windows you have.
 - A virtual monitor, such as one you extend onto a TV, draws at its own refresh rate instead of 60 frames a second.
 - Electron apps such as VSCodium start faster.
 - Electron apps take about 10 MB less memory for each process they run.

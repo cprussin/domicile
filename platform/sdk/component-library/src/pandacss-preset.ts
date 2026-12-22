@@ -5,7 +5,8 @@ import pandaPreset from "@pandacss/preset-panda";
 import { iconKeyframes } from "./_icon/icon-keyframes";
 import type { Size } from "./control-sizes";
 import { CONTROL_HEIGHT, CONTROL_PADDING_INLINE } from "./control-sizes";
-import { SPACING_STEP_REM } from "./spacing";
+import { MAX_SPACING_STEP, SPACING_STEPS_PER_UNIT, spacing } from "./spacing";
+import { spacingTokens } from "./spacing-tokens";
 import { SPRINGS, springEasing } from "./springs";
 
 // The two packages' Preset types differ but are compatible at runtime. The
@@ -13,17 +14,14 @@ import { SPRINGS, springEasing } from "./springs";
 // @ts-expect-error preset shape mismatch between @pandacss/preset-panda and @pandacss/dev
 const presetPanda: Preset = pandaPreset;
 
-// Adds every quarter step up to `MAX_SPACING_STEP` to the spacing scale. The
-// bound is high because numeric size props use this scale, and a missing step
-// silently emits no style. Only referenced steps produce CSS.
-const MAX_SPACING_STEP = 1000;
-const SPACING_STEP_KEY_INCREMENT = 0.25;
+// Every step of the spacing scale. `spacingTokens` keeps them out of the
+// generated `token`.
 const quarterStepSpacing = Object.fromEntries(
   Array.from(
-    { length: MAX_SPACING_STEP / SPACING_STEP_KEY_INCREMENT + 1 },
+    { length: MAX_SPACING_STEP * SPACING_STEPS_PER_UNIT + 1 },
     (_, i) => {
-      const step = i * SPACING_STEP_KEY_INCREMENT;
-      return [step.toString(), { value: `${step * SPACING_STEP_REM}rem` }];
+      const step = i / SPACING_STEPS_PER_UNIT;
+      return [step.toString(), { value: spacing(step) }];
     },
   ),
 );
@@ -236,6 +234,7 @@ export const domicilePreset = definePreset({
     },
   },
   name: "domicile",
+  plugins: [spacingTokens],
   presets: [presetBase, presetPanda],
   theme: {
     extend: {
