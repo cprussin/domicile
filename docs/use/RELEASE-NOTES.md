@@ -193,6 +193,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Switching workspaces right after login sticks.
 - The overview opens without a hitch the first time, also with an empty bar.
 - An app's tray "Show" item always raises its window, and a headset's play button plays and pauses.
+- Settings keeps your changes on a desktop with no config file: the first one creates it. [Configure](CONFIGURE.md#the-settings-app)
 - The launcher finds files you just saved, and previews sites signed in to the row's profile.
 - Bar panels stay on their own screen and resize smoothly.
 - The launcher, clipboard and dialogs stay on the monitor they opened on, instead of jumping between monitors with your pointer, and your other monitors stay usable. The screenshot picker covers every monitor. [Windows](WINDOWS.md#tiling)

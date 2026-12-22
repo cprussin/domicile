@@ -423,7 +423,8 @@ pub enum ThemeChange {
 /// The files the Settings app edits, as the desktop found them at startup.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsFiles {
-    /// The config file, or none when the desktop runs the defaults.
+    /// The config file, which is missing until Settings creates it when the
+    /// desktop found none. None when there is nowhere to create one.
     pub config: Option<PathBuf>,
     /// The JSON a module config evaluated to, which the compositor reads.
     pub evaluated: Option<PathBuf>,

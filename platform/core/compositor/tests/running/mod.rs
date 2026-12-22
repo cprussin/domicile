@@ -87,23 +87,23 @@ impl Compositor {
         home: Option<&std::path::Path>,
         env: &[(&str, &str)],
     ) -> Compositor {
-        Compositor::started(config, home, env, true, None, None)
+        Compositor::started(Some(config), home, env, true, None, None)
     }
 
     /// The same, on a machine that declares no PAM service.
     pub fn started_where_pam_declares_nothing(config: &str) -> Compositor {
-        Compositor::started(config, None, &[], false, None, None)
+        Compositor::started(Some(config), None, &[], false, None, None)
     }
 
     /// The same, able to open only `open_files` files until it raises its own
     /// limit.
     pub fn started_with_open_files(config: &str, open_files: libc::rlim_t) -> Compositor {
-        Compositor::started(config, None, &[], true, Some(open_files), None)
+        Compositor::started(Some(config), None, &[], true, Some(open_files), None)
     }
 
     /// The same, started by a launcher that keeps the lock through a crash.
     pub fn started_by_a_launcher(config: &str, kept_lock: &mut KeptLock) -> Compositor {
-        Compositor::started(config, None, &[], true, None, Some(kept_lock))
+        Compositor::started(Some(config), None, &[], true, None, Some(kept_lock))
     }
 
     /// The same, on a machine that lost its PAM service.
@@ -111,7 +111,13 @@ impl Compositor {
         config: &str,
         kept_lock: &mut KeptLock,
     ) -> Compositor {
-        Compositor::started(config, None, &[], false, None, Some(kept_lock))
+        Compositor::started(Some(config), None, &[], false, None, Some(kept_lock))
+    }
+
+    /// The same, on a config that isn't there yet, as when Settings has yet to
+    /// create it. [`Compositor::reconfigure`] creates it.
+    pub fn started_before_its_config() -> Compositor {
+        Compositor::started(None, None, &[], true, None, None)
     }
 
     /// Kill the compositor, as a crash would.
@@ -123,7 +129,7 @@ impl Compositor {
     /// runner's `/etc/pam.d`. When `declared`, it holds a `domicile` service
     /// that takes [`THE_PASSPHRASE`].
     fn started(
-        config: &str,
+        config: Option<&str>,
         home: Option<&std::path::Path>,
         env: &[(&str, &str)],
         declared: bool,
@@ -137,7 +143,9 @@ impl Compositor {
             declare_the_service(directory.path(), &pam_confdir);
         }
         let config_file = directory.path().join("config.json");
-        std::fs::write(&config_file, config).expect("the config is written");
+        if let Some(config) = config {
+            std::fs::write(&config_file, config).expect("the config is written");
+        }
         let session_file = directory.path().join("session.json");
         let chrome_socket = directory.path().join("chrome.sock");
         let empty_home = directory.path().join("home");
@@ -159,6 +167,8 @@ impl Compositor {
             .arg(&session_file)
             .arg("--config")
             .arg(&config_file)
+            .arg("--config-may-come-later")
+            .arg(if config.is_some() { "no" } else { "yes" })
             .arg("--pam-confdir")
             .arg(&pam_confdir)
             // Its own, so its displays cannot collide with the runner's.

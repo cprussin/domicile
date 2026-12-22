@@ -107,8 +107,9 @@ use domicile_launch::shell_path::{Shell, ShellFiles};
 use domicile_launch::shell_source::{shell_source, ShellSource};
 use domicile_launch::software_compositing::{self, on_the_cpu};
 use domicile_launch::spawn::{
-    composite_on_the_cpu, compositor, engine, give_agents_full_control, let_the_engine_open_links,
-    let_the_engine_take_input, send_frames_in_memory, the_engine_takes_input, Runtime,
+    composite_on_the_cpu, compositor, engine, give_agents_full_control, let_the_config_come_later,
+    let_the_engine_open_links, let_the_engine_take_input, send_frames_in_memory,
+    the_engine_takes_input, Runtime,
 };
 use domicile_launch::splash::{lay_out, tell, the_page_ends, Progress, ENDED};
 use domicile_launch::startup::{self, at_home, built_in, done, heading, row, up_line, Chosen};
@@ -2171,11 +2172,30 @@ fn desktop(
         launcher_log::warn(FULL_CONTROL_WARNING);
     }
 
+    // With no config, the one Settings creates on the first change. The
+    // compositor watches its directory, so that is made now.
+    let to_create = match config.to_create() {
+        Some(path) => match std::fs::create_dir_all(beside(&path)) {
+            Ok(()) => Some(path),
+            Err(why) => {
+                launcher_log::error(&format!(
+                    "cannot make {}, so Settings cannot save: {why}",
+                    beside(&path).display()
+                ));
+                None
+            }
+        },
+        None => None,
+    };
+
     // What the Settings app edits. A module config is evaluated to
     // `config.json` in the runtime directory, below. The shell's options are
     // beside the module served when the app asks.
     let files = SettingsFiles {
-        config: config.path().map(Path::to_path_buf),
+        config: config
+            .path()
+            .map(Path::to_path_buf)
+            .or_else(|| to_create.clone()),
         evaluated: config
             .path()
             .is_some_and(is_module)
@@ -2323,7 +2343,8 @@ fn desktop(
     let desktop = Desktop {
         browser: &browser,
         components: &components,
-        config: compositor_config.as_deref(),
+        config: compositor_config.as_deref().or(to_create.as_deref()),
+        config_may_come_later: to_create.is_some(),
         env: &env,
         places: &places,
         platform: &platform,
@@ -2394,6 +2415,8 @@ struct Desktop<'a> {
     browser: &'a Path,
     components: &'a Components,
     config: Option<&'a Path>,
+    /// Whether `config` is where Settings creates one, so may be missing.
+    config_may_come_later: bool,
     env: &'a dyn Fn(&str) -> Option<String>,
     places: &'a Runtime,
     platform: &'a str,
@@ -2595,6 +2618,9 @@ fn start_a_compositor(
         desktop.said.scope_clients,
         desktop.env,
     );
+    if desktop.config_may_come_later {
+        let_the_config_come_later(&mut spawn);
+    }
     if desktop.on_the_cpu {
         send_frames_in_memory(&mut spawn);
     }

@@ -58,6 +58,20 @@ fn a_table_of_keys_is_a_sentence_that_names_it() {
     );
 }
 
+/// Only a config Settings has yet to create may be missing.
+#[test]
+fn a_missing_config_is_fatal() {
+    let directory = tempfile::tempdir().expect("a directory");
+    let config = directory.path().join("domicile.json");
+
+    let said = refusal(&config);
+
+    assert!(
+        said.contains("domicile.json"),
+        "it should name the file: {said}"
+    );
+}
+
 /// Runs the compositor on `config` and returns its stderr.
 ///
 /// The config is read before any socket is bound, so the process exits on
