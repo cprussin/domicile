@@ -34,6 +34,11 @@
       "additionalProperties": false,
       "description": "Agents that drive the desktop, such as Claude Code. See\n`docs/AGENTS.md`.",
       "properties": {
+        "debugging": {
+          "default": false,
+          "description": "Whether a script, such as a Playwright one, can drive the desktop's\nbrowser windows over the DevTools Protocol, through `domicile\ndebug-pipe`. It asks as an agent does, but reads more than one: the\ncookies of every site you are signed in to. Off by default. See\n`docs/PLAYWRIGHT.md`.",
+          "type": "boolean"
+        },
         "web": {
           "default": false,
           "description": "Whether agents on the web, such as claude.ai, can reach the desktop\nthrough Domicile's relay: while it is set, the compositor runs\n`domicile mcp --relay`. Each agent still signs in only once the user\nallows it on the desktop, and asks before it uses anything. Off by\ndefault. See\n`docs/AGENTS.md#agents-on-the-web`.",
@@ -1193,6 +1198,7 @@
     "agents": {
       "$ref": "#/$defs/AgentsConfig",
       "default": {
+        "debugging": false,
         "web": false
       }
     },

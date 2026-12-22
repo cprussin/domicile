@@ -26,6 +26,7 @@ export const adBlockingSchema = z.enum(["standard", "strict", "off"]);
  * `docs/AGENTS.md`.
  */
 export const agentsConfigSchema = z.strictObject({
+  debugging: z.boolean().prefault(false),
   web: z.boolean().prefault(false),
 });
 
@@ -599,7 +600,7 @@ export const configSchema = z.strictObject({
     .string()
     .nullish()
     .transform((value) => value ?? undefined),
-  agents: agentsConfigSchema.prefault({ web: false }),
+  agents: agentsConfigSchema.prefault({ debugging: false, web: false }),
   browser: browserConfigSchema.prefault({
     block_in_electron_apps: false,
     block_lists: [

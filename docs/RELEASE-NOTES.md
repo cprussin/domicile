@@ -31,8 +31,9 @@ For shells, `domicile.seats` lists each agent's seat and the windows it holds, h
 - An agent that signs in, such as one on the web, goes by the name it signed in with and its site: "Claude (claude.ai)". Remember holds for that sign-in, so one you remembered before asks once more.
 - `domicile mcp` finds the desktop without `DOMICILE_SOCK`, so agent apps need no setup, and reconnects when the desktop restarts.
 - `domicile agent-pipe` sends `Input.synthesizeTapGesture` and `Input.synthesizeScrollGesture`, so an agent or a test can tap and swipe a page made for fingers.
+- `domicile debug-pipe` lets a script drive your browser windows over the DevTools Protocol, as Playwright does. It's off until you set `agents.debugging` in the config, and it asks for full control first.
 
-[Agents](AGENTS.md) · [Writing a shell](WRITING-A-SHELL.md#agents-beside-the-user) · [Agent seats](architecture/AGENT-SEATS.md)
+[Agents](AGENTS.md) · [Scripting with Playwright](PLAYWRIGHT.md) · [Writing a shell](WRITING-A-SHELL.md#agents-beside-the-user) · [Agent seats](architecture/AGENT-SEATS.md)
 
 ### Privacy and ad blocking
 

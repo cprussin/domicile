@@ -207,12 +207,13 @@ pub fn ask(
 }
 
 /// [`ask`], keeping the connection open after the response, as a
-/// [`Request::VirtualMonitor`] needs. Closing it ends what it holds.
+/// [`Request::VirtualMonitor`] needs. Closing it ends what it holds. Its
+/// reader keeps whatever the desktop sent after the response.
 pub fn hold(
     path: &Path,
     request: &Request,
     patience: Option<Duration>,
-) -> Result<(Response, UnixStream), AskError> {
+) -> Result<(Response, BufReader<UnixStream>), AskError> {
     exchanged(path, request, patience, false)
 }
 
@@ -264,7 +265,7 @@ fn exchanged(
     request: &Request,
     patience: Option<Duration>,
     finished: bool,
-) -> Result<(Response, UnixStream), AskError> {
+) -> Result<(Response, BufReader<UnixStream>), AskError> {
     let mut stream = connected(path)?;
     stream
         .set_read_timeout(patience)
@@ -280,10 +281,9 @@ fn exchanged(
             .shutdown(std::net::Shutdown::Write)
             .map_err(|why| unreachable_desktop(path, &why))?;
     }
-    // Nothing follows the response but a hang-up, so the reader buffers
-    // nothing the caller misses.
     let mut said = String::new();
-    BufReader::new(&stream)
+    let mut stream = BufReader::new(stream);
+    stream
         .read_line(&mut said)
         .map_err(|why| unreachable_desktop(path, &why))?;
     match said.trim() {

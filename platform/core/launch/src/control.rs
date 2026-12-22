@@ -535,6 +535,19 @@ pub struct Admission {
     pub client: std::os::unix::net::UnixStream,
 }
 
+/// A [`Request::DebugPipe`] and the connection it came on, which
+/// [`crate::control_socket::serve_one`] lends to
+/// [`crate::debug_lending::drive`].
+pub struct Driving {
+    pub agent: String,
+    /// Whether it drives the shell's page too.
+    pub shell: bool,
+    /// The client's DevTools Protocol messages, after the request.
+    pub lines: std::io::BufReader<std::os::unix::net::UnixStream>,
+    /// Where the client hears back.
+    pub client: std::os::unix::net::UnixStream,
+}
+
 /// A [`Request::Subscribe`] and the connection it came on, which
 /// [`crate::control_socket::serve_one`] lends to
 /// [`crate::subscription::follow`].
@@ -992,6 +1005,12 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
         Ok(Request::Agent { .. }) => to_line(&Response::Refused {
             why: "an agent is let in for as long as its connection lasts, which this \
                   desktop was not lent"
+                .to_string(),
+        }),
+        // Lent the connection by `serve_one` too.
+        Ok(Request::DebugPipe { .. }) => to_line(&Response::Refused {
+            why: "a script drives pages for as long as its connection lasts, which \
+                  this desktop was not lent"
                 .to_string(),
         }),
         Ok(Request::AgentDid { .. }) => to_line(&Response::Refused {

@@ -384,6 +384,17 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sign_in: Option<String>,
     },
+    /// Let the script `agent` in as [`Request::Agent`] does, to drive the
+    /// desktop's browser windows. Answered with [`Response::Agent`]; every
+    /// later line, both ways, is a DevTools Protocol message. `shell` adds
+    /// the shell's page. Refused unless the config's `agents.debugging` is on
+    /// and the user lets it reach the whole desk; the desktop hangs up once
+    /// either stops being so. See `domicile debug-pipe`.
+    DebugPipe {
+        agent: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        shell: bool,
+    },
     /// Note what the agent this connection holds did, for the shell to list.
     /// Not answered.
     AgentDid { said: String },

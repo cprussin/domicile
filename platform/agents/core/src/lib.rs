@@ -94,6 +94,11 @@ pub struct Door {
     unasked: Mutex<HashSet<u32>>,
     /// Apps' accessibility trees, on while any agent is in.
     accessibility: Switch,
+    /// Whether scripts come in to drive pages over DevTools: the config's
+    /// `agents.debugging`.
+    debugging: AtomicBool,
+    /// Each session in to do so. A subset of `connected`.
+    scripts: Mutex<HashSet<u32>>,
     /// Told each session that ends, so its seat goes with it.
     gone: OnceLock<Box<dyn Fn(u32) + Send + Sync>>,
 }
@@ -122,6 +127,8 @@ impl Door {
             full_control: FullControl::default(),
             unasked: Mutex::new(HashSet::new()),
             accessibility: Switch::new(accessibility, mark),
+            debugging: AtomicBool::new(false),
+            scripts: Mutex::new(HashSet::new()),
             gone: OnceLock::new(),
         })
     }
@@ -148,16 +155,34 @@ impl Door {
         }
     }
 
+    /// Lets scripts in to drive pages over DevTools when `on`, and stops
+    /// those in when not. Off until told.
+    pub fn allow_debugging(&self, on: bool) {
+        self.debugging.store(on, Ordering::SeqCst);
+        if !on {
+            // Copied out of the lock: each stop drops a lease, which takes it.
+            let scripts: Vec<u32> = self.scripts.lock().unwrap().iter().copied().collect();
+            for session in scripts {
+                self.queue.answer(session, PortalAnswer::Stop);
+            }
+        }
+    }
+
     /// Lets `agent` in: at once when it is remembered, by its sign-in too if
     /// it has one, else when the user
     /// allows it, offering `windows` but private browser windows. Blocks
-    /// until the user answers, or the patience passes.
+    /// until the user answers, or the patience passes. One `debugging` is
+    /// refused unasked unless [`Door::allow_debugging`] allows it.
     pub fn let_in(
         self: &Arc<Self>,
         agent: AskingAgent,
+        debugging: bool,
         windows: OpenWindows,
         told: AgentTold,
     ) -> Result<LetIn, SystemError> {
+        if debugging && !self.debugging.load(Ordering::SeqCst) {
+            return Err(no_debugging());
+        }
         let stopped = self.stopped.lock().unwrap().contains(&agent);
         let remembered = !stopped && self.remembered.lock().unwrap().has(&agent);
         let full_control = !stopped && self.full_control.has();
@@ -241,7 +266,7 @@ impl Door {
         }
         // The agent's first read needs the trees.
         on.recv().expect("the switch answers each ask");
-        Ok(LetIn {
+        let let_in = LetIn {
             reach,
             session: id,
             lease: Box::new(Lease {
@@ -249,7 +274,16 @@ impl Door {
                 door: Arc::clone(self),
                 session,
             }),
-        })
+        };
+        if debugging {
+            self.scripts.lock().unwrap().insert(id);
+            // It may have been turned off while the user decided, before
+            // `scripts` listed this one.
+            if !self.debugging.load(Ordering::SeqCst) {
+                return Err(no_debugging());
+            }
+        }
+        Ok(let_in)
     }
 
     /// The agents in now, and those remembered.
@@ -502,6 +536,15 @@ fn offered_only(reach: AgentReach, offered: &[AgentWindow]) -> Result<AgentReach
     }
 }
 
+/// Why a script is refused while the config doesn't let one in.
+fn no_debugging() -> SystemError {
+    SystemError {
+        kind: SystemErrorKind::Other,
+        message: "agents.debugging is off in the config, so no script drives this desktop's pages"
+            .into(),
+    }
+}
+
 fn canceled(why: &str) -> SystemError {
     SystemError {
         kind: SystemErrorKind::Canceled,
@@ -540,6 +583,7 @@ impl Drop for Lease {
         let mut connected = self.door.connected.lock().unwrap();
         connected.retain(|(id, _)| *id != self.id);
         self.door.unasked.lock().unwrap().remove(&self.id);
+        self.door.scripts.lock().unwrap().remove(&self.id);
         if connected.is_empty() {
             self.door.accessibility.off();
         }
@@ -819,10 +863,25 @@ mod tests {
         open: Vec<ListedWindow>,
         answer: impl FnOnce(&PortalRequest) -> PortalAnswer,
     ) -> (Result<LetIn, SystemError>, Heard) {
+        let_in_as(desk, false, open, answer)
+    }
+
+    /// [`let_in_answering`], `debugging` or not.
+    fn let_in_as(
+        desk: &Desk,
+        debugging: bool,
+        open: Vec<ListedWindow>,
+        answer: impl FnOnce(&PortalRequest) -> PortalAnswer,
+    ) -> (Result<LetIn, SystemError>, Heard) {
         let (told, heard) = told();
         let door = Arc::clone(&desk.door);
         let letting = thread::spawn(move || {
-            door.let_in("Claude Code".into(), Arc::new(move || open.clone()), told)
+            door.let_in(
+                "Claude Code".into(),
+                debugging,
+                Arc::new(move || open.clone()),
+                told,
+            )
         });
         let request = next_dialog(desk);
         desk.queue.answer(request.id, answer(&request));
@@ -1038,6 +1097,61 @@ mod tests {
     }
 
     #[test]
+    fn a_script_is_refused_unasked_until_debugging_is_allowed() {
+        let desk = desk(None, PATIENCE);
+        let (told, _) = told();
+        let refused = desk
+            .door
+            .let_in("Playwright".into(), true, Arc::new(Vec::new), told)
+            .err()
+            .expect("the config lets no script in");
+        assert!(refused.message.contains("agents.debugging"), "{refused:?}");
+        assert!(desk.published.try_iter().all(|(items, _)| items.is_empty()));
+
+        desk.door.allow_debugging(true);
+        let (let_in, _) = let_in_as(&desk, true, vec![], |_| allow(AgentReach::Desk));
+        assert!(let_in.is_ok());
+    }
+
+    #[test]
+    fn full_control_lets_no_script_in_while_debugging_is_off() {
+        let desk = desk(None, PATIENCE);
+        desk.door.give_full_control(|| {});
+        let (told, _) = told();
+        let refused = desk
+            .door
+            .let_in("Playwright".into(), true, Arc::new(Vec::new), told);
+        assert!(refused.is_err());
+        assert_eq!(desk.door.known().connected, vec![]);
+    }
+
+    #[test]
+    fn turning_debugging_off_stops_scripts_and_no_other_agent() {
+        let desk = desk(None, PATIENCE);
+        desk.door.allow_debugging(true);
+        let (script, script_heard) = let_in_as(&desk, true, vec![], |_| allow(AgentReach::Desk));
+        let (agent, agent_heard) = let_in_answering(&desk, vec![], |_| allow(AgentReach::Desk));
+        let (_script, _agent) = (script.expect("it is in"), agent.expect("it is in"));
+
+        desk.door.allow_debugging(false);
+
+        assert_eq!(script_heard.stopped.try_recv(), Ok(()));
+        assert!(agent_heard.stopped.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_script_let_in_after_debugging_turned_off_is_refused() {
+        let desk = desk(None, PATIENCE);
+        desk.door.allow_debugging(true);
+        let (let_in, _) = let_in_as(&desk, true, vec![], |_| {
+            desk.door.allow_debugging(false);
+            allow(AgentReach::Desk)
+        });
+        assert!(let_in.is_err());
+        assert_eq!(desk.door.known().connected, vec![]);
+    }
+
+    #[test]
     fn a_window_the_dialog_did_not_offer_is_refused() {
         let desk = desk(None, PATIENCE);
         let (let_in, _) = let_in_answering(&desk, vec![window("a", false)], |_| {
@@ -1065,7 +1179,7 @@ mod tests {
             },
         );
         let (told_it, _) = told();
-        let unasked = door.let_in("Claude Code".into(), Arc::new(Vec::new), told_it);
+        let unasked = door.let_in("Claude Code".into(), false, Arc::new(Vec::new), told_it);
         assert_eq!(
             unasked.err().map(|error| error.kind),
             Some(SystemErrorKind::Other)
@@ -1078,7 +1192,7 @@ mod tests {
         let (told_it, _) = told();
         let refused = desk
             .door
-            .let_in("Claude Code".into(), Arc::new(Vec::new), told_it);
+            .let_in("Claude Code".into(), false, Arc::new(Vec::new), told_it);
         assert_eq!(
             refused.err().map(|error| error.kind),
             Some(SystemErrorKind::Canceled)
@@ -1115,7 +1229,7 @@ mod tests {
         let (told_it, _) = told();
         let let_in = desk
             .door
-            .let_in("Claude Code".into(), Arc::new(Vec::new), told_it)
+            .let_in("Claude Code".into(), false, Arc::new(Vec::new), told_it)
             .expect("a remembered agent is let in");
         assert_eq!(let_in.reach, AgentReach::Desk);
         drop(let_in);
@@ -1126,7 +1240,7 @@ mod tests {
         let (told_it, _) = told();
         let asked = desk
             .door
-            .let_in("Claude Code".into(), Arc::new(Vec::new), told_it);
+            .let_in("Claude Code".into(), false, Arc::new(Vec::new), told_it);
         assert_eq!(
             asked.err().map(|error| error.kind),
             Some(SystemErrorKind::Canceled),
@@ -1159,7 +1273,7 @@ mod tests {
         let let_in = |agent: AskingAgent| {
             let (told_it, _) = told();
             desk.door
-                .let_in(agent, Arc::new(Vec::new), told_it)
+                .let_in(agent, false, Arc::new(Vec::new), told_it)
                 .map(|let_in| let_in.reach)
                 .map_err(|error| error.kind)
         };
@@ -1214,7 +1328,7 @@ mod tests {
         // Once they let it in, it is remembered as before.
         let (told_it, _) = told();
         desk.door
-            .let_in("Claude Code".into(), Arc::new(Vec::new), told_it)
+            .let_in("Claude Code".into(), false, Arc::new(Vec::new), told_it)
             .expect("a remembered agent is let in without asking");
     }
 
@@ -1227,7 +1341,7 @@ mod tests {
             let (told_it, _) = told();
             let let_in = desk
                 .door
-                .let_in(agent.into(), Arc::new(Vec::new), told_it)
+                .let_in(agent.into(), false, Arc::new(Vec::new), told_it)
                 .expect("full control lets it in");
             assert_eq!(let_in.reach, AgentReach::Desk);
             drop(let_in);
@@ -1242,12 +1356,12 @@ mod tests {
         let (first_told, first_heard) = told();
         let _first = desk
             .door
-            .let_in("Claude Code".into(), Arc::new(Vec::new), first_told)
+            .let_in("Claude Code".into(), false, Arc::new(Vec::new), first_told)
             .expect("full control lets it in");
         let (second_told, second_heard) = told();
         let _second = desk
             .door
-            .let_in("Codex".into(), Arc::new(Vec::new), second_told)
+            .let_in("Codex".into(), false, Arc::new(Vec::new), second_told)
             .expect("full control lets it in");
         let first = desk.door.known().connected[0].session;
         desk.door.stop(first).expect("it is in");
@@ -1264,7 +1378,7 @@ mod tests {
         let (told_it, heard) = told();
         let let_in = desk
             .door
-            .let_in("Claude Code".into(), Arc::new(Vec::new), told_it)
+            .let_in("Claude Code".into(), false, Arc::new(Vec::new), told_it)
             .expect("full control lets it in");
         let session = desk.door.known().connected[0].session;
         desk.door.stop(session).expect("it is in");
@@ -1278,7 +1392,7 @@ mod tests {
             let (told_it, _) = told();
             assert_eq!(
                 desk.door
-                    .let_in(agent.into(), Arc::new(Vec::new), told_it)
+                    .let_in(agent.into(), false, Arc::new(Vec::new), told_it)
                     .err()
                     .map(|error| error.kind),
                 Some(SystemErrorKind::Canceled)

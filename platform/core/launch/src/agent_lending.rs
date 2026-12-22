@@ -38,7 +38,7 @@ pub fn admit(admission: Admission, chrome: &Path, patience: Duration) {
         lines,
         client,
     } = admission;
-    let held = agent(chrome, &name, sign_in, Some(patience));
+    let held = agent(chrome, &name, sign_in, false, Some(patience));
     match &held {
         Ok(_) | Err(CompositorError::Refused { .. }) => {}
         Err(why) => {
