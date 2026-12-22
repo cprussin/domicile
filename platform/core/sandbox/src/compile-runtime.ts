@@ -39,15 +39,10 @@ const loadedBy = (node: SyntaxNode): SyntaxNode[] => {
 };
 
 /** The node a declaration or `import(…)` loads a module by. */
-const loadedNode = (node: SyntaxNode): SyntaxNode | null | undefined => {
-  if (DECLARATIONS.has(node.type)) {
-    return node.source;
-  } else if (node.type === "CallExpression" && node.callee?.type === "Import") {
-    return node.arguments?.[0];
-  } else {
-    return undefined;
-  }
-};
+const loadedNode = (node: SyntaxNode): SyntaxNode | null | undefined =>
+  DECLARATIONS.has(node.type) || node.type === "ImportExpression"
+    ? node.source
+    : undefined;
 
 /** A specifier of one of the runtime's own files: `./name.ts`. */
 const OWN_FILE = /^\.\/[\w.-]+\.ts$/u;
