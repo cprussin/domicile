@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a frame already navigating takes no inner page
+
+Upstream prepares a frame for an inner page as the frame is made, so no
+navigation can be under way there. A <webview> asks for its guest later,
+after its page could navigate the frame. The attach is then refused, as it
+is when beforeunload stops it, rather than NOTREACHED().
+---
+ content/browser/renderer_host/render_frame_host_manager.cc | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletions(-)
+
+diff --git a/content/browser/renderer_host/render_frame_host_manager.cc b/content/browser/renderer_host/render_frame_host_manager.cc
+index a5c4c68..e9d10c3 100644
+--- a/content/browser/renderer_host/render_frame_host_manager.cc
++++ b/content/browser/renderer_host/render_frame_host_manager.cc
+@@ -6623,7 +6623,11 @@
+   if (current_frame_host()->HasPendingCommitNavigation() ||
+       frame_tree_node_->navigation_request() ||
+       speculative_render_frame_host_) {
+-    NOTREACHED();
++    // Domicile's engine fork: a <webview> asks for its guest after its frame's
++    // creation, so a page can navigate the frame first. The navigation goes on
++    // and nothing is attached.
++    NotifyPrepareForInnerDelegateAttachComplete(false /* success */);
++    return;
+   }
+   // Reset the loading state. Even though there should be no navigations in the
+   // injected frame, it might not have received a DidStopLoading call.

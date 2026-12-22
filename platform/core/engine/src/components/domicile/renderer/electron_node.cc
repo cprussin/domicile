@@ -11,7 +11,6 @@
 #include <memory>
 #include <set>
 #include <string>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -110,6 +109,12 @@ constexpr char kNodeInit[] = R"JS(
     world.reportError(error);
   };
   process.on('uncaughtException', uncaught);
+
+  // Node ends with the document, too late for script. The page hears of its
+  // end while script still runs, so process's 'exit' does too.
+  world.addEventListener('pagehide', (event) => {
+    if (!event.persisted) process.emit('exit', process.exitCode ?? 0);
+  });
 
   if (options.integration && !options.contextIsolated) {
     // The page's own world gets Node's module globals, its file's directory
@@ -396,9 +401,9 @@ ElectronNodeEnvironment::~ElectronNodeEnvironment() {
     v8::HandleScope handle_scope(isolate_);
     v8::Local<v8::Context> context = context_.Get(isolate_);
     v8::Context::Scope context_scope(context);
-    // Freeing it runs its loop's last callbacks, which enter Node.
+    // Freeing it runs its loop's last callbacks, which enter Node. None run
+    // script, which Blink forbids as a frame goes: kNodeInit emits 'exit'.
     ExplicitMicrotasks microtasks(context->GetMicrotaskQueue());
-    std::ignore = node::EmitProcessExit(environment_);
     node::FreeEnvironment(environment_.ExtractAsDangling());
     node::FreeIsolateData(isolate_data_.ExtractAsDangling());
   }

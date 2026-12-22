@@ -373,6 +373,10 @@ void ControlChannel::OnHungUp() {
         Line(wire::WriteLine(wire::HostLineAppClosed{.app_id = app_id})),
         /*from_compositor=*/false);
   }
+  // Every agent's seat went with it.
+  if (!AgentHoldsSlot().is_null()) {
+    AgentHoldsSlot().Run(AgentHolds(), AgentInputTell());
+  }
 
   LOG(WARNING) << "domicile: the compositor on " << socket_path_
                << " hung up; waiting " << kReachFor.InSeconds()
@@ -970,49 +974,49 @@ void ControlChannel::FlushQueue() {
   if (!connected_ || writing_ || pending_.empty()) {
     return;
   }
-  WriteNext();
+  Write();
 }
 
-void ControlChannel::WriteNext() {
-  if (pending_.empty()) {
-    writing_ = false;
-    return;
-  }
-  writing_ = true;
-  write_buffer_ = pending_.front() + "\n";
-  pending_.erase(pending_.begin());
-  write_offset_ = 0;
-  OnWrite(net::OK);
+void ControlChannel::Write() {
+  int result;
+  do {
+    if (!writing_) {
+      write_buffer_ = pending_.front() + "\n";
+      pending_.erase(pending_.begin());
+      write_offset_ = 0;
+      writing_ = true;
+    }
+    auto remaining = base::MakeRefCounted<net::StringIOBuffer>(
+        write_buffer_.substr(write_offset_));
+    result = socket_->Write(
+        remaining.get(), remaining->size(),
+        base::BindOnce(&ControlChannel::OnWrite, weak_factory_.GetWeakPtr()),
+        MISSING_TRAFFIC_ANNOTATION);
+  } while (result != net::ERR_IO_PENDING && Wrote(result));
 }
 
 void ControlChannel::OnWrite(int result) {
+  if (Wrote(result)) {
+    Write();
+  }
+}
+
+bool ControlChannel::Wrote(int result) {
   if (result < 0) {
     // The compositor is gone, and its hang-up is read next. The line goes to
     // the next one whole -- see OnHungUp.
     LOG(WARNING) << "domicile: control channel write failed: "
                  << net::ErrorToString(result);
     RequeueTheLineInFlight();
-    return;
+    return false;
   }
   write_offset_ += static_cast<size_t>(result);
-  if (write_offset_ >= write_buffer_.size()) {
-    WriteNext();
-    return;
-  }
-
-  auto remaining = base::MakeRefCounted<net::StringIOBuffer>(
-      write_buffer_.substr(write_offset_));
-  const int written = socket_->Write(
-      remaining.get(), remaining->size(),
-      base::BindOnce(&ControlChannel::OnWrite, weak_factory_.GetWeakPtr()),
-      MISSING_TRAFFIC_ANNOTATION);
-  if (written != net::ERR_IO_PENDING) {
-    OnWrite(written);
-  }
+  writing_ = write_offset_ < write_buffer_.size();
+  return writing_ || !pending_.empty();
 }
 
 // A line the old compositor never finished reading goes to the next one whole:
-// none of it reached that one. Without its newline, which WriteNext adds.
+// none of it reached that one. Without its newline, which Write adds.
 void ControlChannel::RequeueTheLineInFlight() {
   pending_.insert(pending_.begin(),
                   write_buffer_.substr(0, write_buffer_.size() - 1));
@@ -1146,20 +1150,26 @@ void ControlChannel::SendKeyForInputMethod(uint32_t evdev_code, bool pressed) {
 }
 
 void ControlChannel::ReadLoop() {
-  const int result = socket_->Read(
-      read_buffer_.get(), kReadBufferSize,
-      base::BindOnce(&ControlChannel::OnRead, weak_factory_.GetWeakPtr()));
-  if (result != net::ERR_IO_PENDING) {
-    OnRead(result);
-  }
+  int result;
+  do {
+    result = socket_->Read(
+        read_buffer_.get(), kReadBufferSize,
+        base::BindOnce(&ControlChannel::OnRead, weak_factory_.GetWeakPtr()));
+  } while (result != net::ERR_IO_PENDING && TakeIn(result));
 }
 
 void ControlChannel::OnRead(int result) {
+  if (TakeIn(result)) {
+    ReadLoop();
+  }
+}
+
+bool ControlChannel::TakeIn(int result) {
   if (result <= 0) {
     // Zero is the compositor closing the socket, which on this desktop means
     // it went away. Either way there is nothing more to read from this one.
     OnHungUp();
-    return;
+    return false;
   }
 
   for (const std::string& line : framer_->Take(std::string_view(
@@ -1167,7 +1177,7 @@ void ControlChannel::OnRead(int result) {
     DispatchLine(line, /*from_compositor=*/true);
   }
 
-  ReadLoop();
+  return true;
 }
 
 void ControlChannel::Track(const wire::HostLine& line) {

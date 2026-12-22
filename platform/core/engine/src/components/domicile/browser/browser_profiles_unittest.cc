@@ -469,13 +469,55 @@ TEST(BrowserProfilesTest, AProfileGetsTheExtensionsTheUserInstalledInAnother) {
 TEST(BrowserProfilesTest, AnExtensionInstalledAgainIsSwitchedAsAtFirst) {
   TestingPrefServiceSimple prefs;
   RegisterExtensionRecordPrefs(prefs.registry());
-  EXPECT_TRUE(RecordSwitch(prefs, "rabby"));
-  EXPECT_TRUE(RecordSwitch(prefs, "ublock"));
-  EXPECT_FALSE(RecordSwitch(prefs, "rabby"));
+  EXPECT_TRUE(RecordSwitch(prefs, "rabby", /*reinstalls=*/0));
+  EXPECT_TRUE(RecordSwitch(prefs, "ublock", /*reinstalls=*/0));
+  EXPECT_FALSE(RecordSwitch(prefs, "rabby", /*reinstalls=*/0));
 
   ForgetSwitch(prefs, "rabby");
-  EXPECT_TRUE(RecordSwitch(prefs, "rabby"));
-  EXPECT_FALSE(RecordSwitch(prefs, "ublock"));
+  EXPECT_TRUE(RecordSwitch(prefs, "rabby", /*reinstalls=*/0));
+  EXPECT_FALSE(RecordSwitch(prefs, "ublock", /*reinstalls=*/0));
+}
+
+// A private profile that was not loaded meanwhile still has the old copy, and
+// its switch.
+TEST(BrowserProfilesTest, AReinstallOutdatesTheSwitchOfAProfileThatMissedIt) {
+  TestingPrefServiceSimple shell;
+  RegisterExtensionRecordPrefs(shell.registry());
+  TestingPrefServiceSimple incognito;
+  RegisterExtensionRecordPrefs(incognito.registry());
+  RecordSwitch(incognito, "rabby", Reinstalls(shell, "rabby"));
+  RecordSwitch(incognito, "ublock", Reinstalls(shell, "ublock"));
+
+  RememberUninstall(shell, "rabby");
+  ForgetUninstall(shell, "rabby");
+  EXPECT_TRUE(HasSwitchFromBeforeReinstall(incognito, "rabby",
+                                           Reinstalls(shell, "rabby")));
+  EXPECT_FALSE(HasSwitchFromBeforeReinstall(incognito, "ublock",
+                                            Reinstalls(shell, "ublock")));
+
+  // Switched once for the reinstall, then the user's again.
+  EXPECT_TRUE(RecordSwitch(incognito, "rabby", Reinstalls(shell, "rabby")));
+  EXPECT_FALSE(HasSwitchFromBeforeReinstall(incognito, "rabby",
+                                            Reinstalls(shell, "rabby")));
+  EXPECT_FALSE(RecordSwitch(incognito, "rabby", Reinstalls(shell, "rabby")));
+}
+
+// ForgetUninstall hears every install, a first one or another profile's too.
+TEST(BrowserProfilesTest, OnlyAnInstallAfterAnUninstallIsAReinstall) {
+  TestingPrefServiceSimple shell;
+  RegisterExtensionRecordPrefs(shell.registry());
+  ForgetUninstall(shell, "rabby");
+  EXPECT_EQ(Reinstalls(shell, "rabby"), 0);
+
+  RememberUninstall(shell, "rabby");
+  EXPECT_EQ(Reinstalls(shell, "rabby"), 0);
+  ForgetUninstall(shell, "rabby");
+  ForgetUninstall(shell, "rabby");
+  EXPECT_EQ(Reinstalls(shell, "rabby"), 1);
+
+  RememberUninstall(shell, "rabby");
+  ForgetUninstall(shell, "rabby");
+  EXPECT_EQ(Reinstalls(shell, "rabby"), 2);
 }
 
 // A private profile loads with its first page, long after the uninstall.

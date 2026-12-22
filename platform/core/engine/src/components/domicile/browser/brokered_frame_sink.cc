@@ -3,6 +3,7 @@
 
 #include "components/domicile/browser/brokered_frame_sink.h"
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <ostream>
@@ -89,8 +90,10 @@ size_t FdsOf(const gfx::GpuMemoryBufferHandle& handle) {
 
 }  // namespace
 
+KeptFds::KeptFds(size_t max_fds) : most_(std::min(max_fds / 4, kMost)) {}
+
 bool KeptFds::Take(size_t fds) {
-  if (fds > kMost - kept_) {
+  if (fds > most_ - kept_) {
     return false;
   }
   kept_ += fds;

@@ -88,6 +88,9 @@ constexpr uint32_t kArgb8888 = 0x34325241;
 constexpr gfx::Size kBufferSize(64, 48);
 // Rows of kBufferSize in ARGB8888 with 16 bytes of padding after each.
 constexpr uint32_t kPaddedStride = 4 * 64 + 16;
+// How many files the broker is told the browser may open: its quarter fills
+// two sinks.
+constexpr size_t kMaxFds = 4 * 2 * KeptFds::kMostOfASink;
 
 // The browser's SharedImageInterface, recording the tokens it is told to wait
 // for.
@@ -662,7 +665,8 @@ class FrameSinkBrokerTest : public testing::Test {
                             base::Unretained(this)),
         FrameSinkBroker::DmabufCaptureChecker(),
         base::BindRepeating(&FrameSinkBrokerTest::SignalSyncToken,
-                            base::Unretained(this)));
+                            base::Unretained(this)),
+        kMaxFds);
     page_ = broker_->NewEmbedRequester();
   }
 
@@ -2293,13 +2297,44 @@ TEST_F(FrameSinkBrokerTest, AWindowsBuffersPastItsShareAreNotImportedAgain) {
 
 // Every window's count together too, since a client can open many.
 TEST_F(FrameSinkBrokerTest, EveryWindowsKeptHandlesAreCountedTogether) {
-  KeptFds kept;
+  KeptFds kept(/*max_fds=*/524288);
   EXPECT_TRUE(kept.Take(KeptFds::kMost - 4));
   EXPECT_FALSE(kept.Take(5));
   EXPECT_TRUE(kept.Take(4));
   EXPECT_FALSE(kept.Take(1));
   kept.GiveBack(4);
   EXPECT_TRUE(kept.Take(1));
+}
+
+// The browser needs most of its files for the rest of itself.
+TEST_F(FrameSinkBrokerTest, KeptHandlesAreAQuarterOfALowLimit) {
+  KeptFds kept(/*max_fds=*/1024);
+  EXPECT_TRUE(kept.Take(256));
+  EXPECT_FALSE(kept.Take(1));
+}
+
+// A window that closed leaves room for the next one's buffers.
+TEST_F(FrameSinkBrokerTest, ADestroyedSinkGivesItsKeptHandlesBack) {
+  UseTheGpu();
+  mojo::Remote<mojom::FrameSinkBroker> remote;
+  broker()->Bind(remote.BindNewPipeAndPassReceiver());
+  const viz::FrameSinkId closed =
+      BrokerABrowserHeldSink(remote, mojo::NullRemote());
+  const viz::FrameSinkId open =
+      BrokerABrowserHeldSink(remote, mojo::NullRemote());
+  const viz::FrameSinkId next =
+      BrokerABrowserHeldSink(remote, mojo::NullRemote());
+  for (size_t i = 0; i < KeptFds::kMostOfASink; ++i) {
+    ImportABuffer(remote, closed);
+    ImportABuffer(remote, open);
+  }
+  const uint64_t past = ImportABuffer(remote, next).first;
+  EXPECT_FALSE(Reimport(remote, next, past));
+
+  remote->DestroyFrameSink(closed);
+
+  const uint64_t kept = ImportABuffer(remote, next).first;
+  EXPECT_TRUE(Reimport(remote, next, kept));
 }
 
 // The GPU process fell back to software after it crashed too often: it draws

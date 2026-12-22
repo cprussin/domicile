@@ -126,8 +126,9 @@ struct BrowserWindow {
   bool menu_bar_auto_hide;
   // The message box an Electron app asks over this window, for the shell to
   // show over its page, as JSON (see ElectronShowMessageBox in
-  // electron_protocol.h); empty for none. One at a time: the next is listed
-  // once this one is answered with BrowserWindows.AnswerMessageBox.
+  // electron_protocol.h, and `id`, which names it among the window's boxes);
+  // empty for none. One at a time: the next is listed once this one is
+  // answered with BrowserWindows.AnswerMessageBox.
   string message_box;
   // The popup menu an Electron app shows over this window (Menu.popup), for
   // the shell to draw over its page, as JSON: {"menu": its entries, as
@@ -255,12 +256,14 @@ interface BrowserWindows {
   // closed meanwhile, does nothing.
   SetWindowState(string id, bool maximized, bool minimized, bool fullscreen);
 
-  // The user answered the message box window `id` shows with button
-  // `response`, leaving its checkbox checked or not; its app hears the
-  // answer and the window lists its next box, if any. A window that closed
-  // meanwhile, or shows none, is an answer that raced it and does nothing. A
-  // `response` the box has no button for is a bad message.
-  AnswerMessageBox(string id, int32 response, bool checkbox_checked);
+  // The user answered message box `box` of window `id`, by the `id` it was
+  // listed with, with button `response`, leaving its checkbox checked or not;
+  // its app hears the answer and the window lists its next box, if any. A
+  // `box` of 0 is whichever the window shows. A window that closed meanwhile,
+  // shows another box or none, or whose box has no such button, is an answer
+  // that raced it and does nothing. A negative `box` or `response` is a bad
+  // message.
+  AnswerMessageBox(string id, int32 box, int32 response, bool checkbox_checked);
 
   // Moves window `id`'s page to browser profile `profile`: a new page under
   // the same id, given the old one's back and forward list as addresses and

@@ -29,6 +29,16 @@ constexpr char kSwitchedPref[] =
 constexpr char kUninstalledPref[] =
     "domicile.browser_profiles.uninstalled_extensions";
 
+// How many times each extension was installed again after an uninstall, in
+// the shell's profile.
+constexpr char kReinstallsPref[] =
+    "domicile.browser_profiles.extension_reinstalls";
+
+// What Reinstalls was when a Chrome profile last recorded each extension's
+// switch. None is 0.
+constexpr char kSwitchedAtPref[] =
+    "domicile.browser_profiles.switched_at_reinstalls";
+
 bool IsProfileId(std::string_view id) {
   return !id.empty() && std::ranges::all_of(id, [](char c) {
     return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
@@ -324,18 +334,34 @@ bool DefaultSwitch(const BrowserProfile& profile) {
 void RegisterExtensionRecordPrefs(PrefRegistrySimple* registry) {
   registry->RegisterListPref(kSwitchedPref);
   registry->RegisterListPref(kUninstalledPref);
+  registry->RegisterDictionaryPref(kReinstallsPref);
+  registry->RegisterDictionaryPref(kSwitchedAtPref);
 }
 
-bool RecordSwitch(PrefService& prefs, std::string_view id) {
-  if (prefs.GetList(kSwitchedPref).contains(id)) {
+bool RecordSwitch(PrefService& prefs, std::string_view id, int reinstalls) {
+  const bool switched = prefs.GetList(kSwitchedPref).contains(id);
+  if (switched && !HasSwitchFromBeforeReinstall(prefs, id, reinstalls)) {
     return false;
   }
-  ScopedListPrefUpdate(prefs, kSwitchedPref)->Append(id);
+  if (!switched) {
+    ScopedListPrefUpdate(prefs, kSwitchedPref)->Append(id);
+  }
+  if (reinstalls > 0) {
+    ScopedDictPrefUpdate(prefs, kSwitchedAtPref)->Set(id, reinstalls);
+  }
   return true;
+}
+
+bool HasSwitchFromBeforeReinstall(const PrefService& prefs,
+                                  std::string_view id,
+                                  int reinstalls) {
+  return prefs.GetList(kSwitchedPref).contains(id) &&
+         prefs.GetDict(kSwitchedAtPref).FindInt(id).value_or(0) < reinstalls;
 }
 
 void ForgetSwitch(PrefService& prefs, std::string_view id) {
   ScopedListPrefUpdate(prefs, kSwitchedPref)->EraseValue(base::Value(id));
+  ScopedDictPrefUpdate(prefs, kSwitchedAtPref)->Remove(id);
 }
 
 void RememberUninstall(PrefService& prefs, std::string_view id) {
@@ -345,7 +371,16 @@ void RememberUninstall(PrefService& prefs, std::string_view id) {
 }
 
 void ForgetUninstall(PrefService& prefs, std::string_view id) {
+  if (!prefs.GetList(kUninstalledPref).contains(id)) {
+    return;
+  }
   ScopedListPrefUpdate(prefs, kUninstalledPref)->EraseValue(base::Value(id));
+  ScopedDictPrefUpdate(prefs, kReinstallsPref)
+      ->Set(id, Reinstalls(prefs, id) + 1);
+}
+
+int Reinstalls(const PrefService& prefs, std::string_view id) {
+  return prefs.GetDict(kReinstallsPref).FindInt(id).value_or(0);
 }
 
 std::vector<std::string> RememberedUninstalls(const PrefService& prefs) {

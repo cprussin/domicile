@@ -83,7 +83,31 @@ class EndsWithProfile final
 
 WEB_CONTENTS_USER_DATA_KEY_IMPL(EndsWithProfile);
 
-void Attach(content::WebContents& guest, bool records_history) {
+// Marks an Electron app's page. See IsHiddenFromExtensions.
+class HiddenFromExtensions final
+    : public content::WebContentsUserData<HiddenFromExtensions> {
+ public:
+  ~HiddenFromExtensions() override = default;
+
+ private:
+  friend class content::WebContentsUserData<HiddenFromExtensions>;
+
+  explicit HiddenFromExtensions(content::WebContents* guest)
+      : content::WebContentsUserData<HiddenFromExtensions>(*guest) {}
+
+  WEB_CONTENTS_USER_DATA_KEY_DECL();
+};
+
+WEB_CONTENTS_USER_DATA_KEY_IMPL(HiddenFromExtensions);
+
+enum class PageOf {
+  kBrowser,
+  // An app window's page, or an app module's own <webview>'s.
+  kApp,
+  kElectron,
+};
+
+void Attach(content::WebContents& guest, PageOf page_of) {
   // As Chrome's TabFeatures does. Without it a page's renderer preferences
   // are not its own profile's: a profile's Global Privacy Control and WebRTC
   // IP policy never reach its pages, nor do later changes to them.
@@ -120,16 +144,18 @@ void Attach(content::WebContents& guest, bool records_history) {
     return;
   }
 
-  // Use Chrome's factory because it also makes ExtensionWebContentsObserver
-  // track the tab's window id. The SessionService it attaches records nothing
-  // for guests (SessionServiceBase::ShouldTrackChangesToWindow), nor for a
-  // private page's off-the-record profile, which has none.
-  CreateSessionServiceTabHelper(&guest);
+  if (page_of != PageOf::kElectron) {
+    // Use Chrome's factory because it also makes ExtensionWebContentsObserver
+    // track the tab's window id. The SessionService it attaches records nothing
+    // for guests (SessionServiceBase::ShouldTrackChangesToWindow), nor for a
+    // private page's off-the-record profile, which has none.
+    CreateSessionServiceTabHelper(&guest);
+  }
 
   // Visits and their favicons go into the profile's history, which the
   // History app reads, except an app window's. A private page keeps none.
   if (!guest.GetBrowserContext()->IsOffTheRecord()) {
-    if (records_history) {
+    if (page_of == PageOf::kBrowser) {
       HistoryTabHelper::GetOrCreateForWebContents(&guest)->set_desk_tab();
     }
     favicon::CreateContentFaviconDriverForWebContents(&guest);
@@ -142,14 +168,18 @@ void Attach(content::WebContents& guest, bool records_history) {
       extensions::mojom::ViewType::kInvalid) {
     extensions::SetViewType(&guest, extensions::mojom::ViewType::kTabContents);
   }
-  // As Chrome's TabFeatures does. Without it no frame has a navigation state,
-  // so webNavigation sends no events and getAllFrames lists nothing, and
-  // extensions that fill through it, such as 1Password, find no page.
-  extensions::WebNavigationTabObserver::CreateForWebContents(&guest);
-  extensions::TabHelper::CreateForWebContents(&guest);
+  if (page_of == PageOf::kElectron) {
+    HiddenFromExtensions::CreateForWebContents(&guest);
+  } else {
+    // As Chrome's TabFeatures does. Without it no frame has a navigation state,
+    // so webNavigation sends no events and getAllFrames lists nothing, and
+    // extensions that fill through it, such as 1Password, find no page.
+    extensions::WebNavigationTabObserver::CreateForWebContents(&guest);
+    extensions::TabHelper::CreateForWebContents(&guest);
 
-  // Needs the tab id assigned above.
-  AddToDesk(guest);
+    // Needs the tab id assigned above.
+    AddToDesk(guest);
+  }
 
   // So this guest can become a DevTools window.
   WatchForDevTools(guest);
@@ -158,11 +188,21 @@ void Attach(content::WebContents& guest, bool records_history) {
 }  // namespace
 
 void AttachTabHelpers(content::WebContents& guest) {
-  Attach(guest, /*records_history=*/true);
+  Attach(guest, PageOf::kBrowser);
 }
 
 void AttachAppTabHelpers(content::WebContents& guest) {
-  Attach(guest, /*records_history=*/false);
+  Attach(guest, PageOf::kApp);
+}
+
+void AttachElectronTabHelpers(content::WebContents& guest) {
+  Attach(guest, PageOf::kElectron);
+}
+
+bool IsHiddenFromExtensions(content::RenderFrameHost* frame) {
+  content::WebContents* page = content::WebContents::FromRenderFrameHost(frame);
+  return page != nullptr &&
+         HiddenFromExtensions::FromWebContents(page) != nullptr;
 }
 
 }  // namespace domicile

@@ -69,6 +69,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - Reopen a closed browser window, with its history, using `browser.restoreClosed(id)`.
 - A `<webview>`'s `frozen` stops its page drawing while the view keeps its last frame, so an overview or workspace slide animates windows without waking their pages. [Browser windows](SHELL-BROWSER-WINDOWS.md#the-engine-owns-browser-windows)
 - `<webview unseen>` marks a page you draw where nobody sees it, such as for an agent on a hidden workspace: the engine draws none of its popups over the desk. [Browser windows](SHELL-BROWSER-WINDOWS.md#the-engine-owns-browser-windows)
+- An Electron app's message box has an `id`. Give it to `browser.answerMessageBox(id, button, checked, box)`, so a double click can't answer the app's next box. [Message boxes](SHELL-BROWSER-WINDOWS.md#message-boxes)
 - The engine includes Widevine, so DRM-protected media such as Spotify and Netflix plays.
 - `--use-mobile-user-agent` asks sites for their mobile pages, for Linux phones.
 - Extensions get `chrome.commands`, context menu items, tab groups and `chrome.debugger` on desk tabs, enough for Claude in Chrome to work. [Extensions](SHELL-EXTENSIONS.md)
@@ -134,6 +135,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - A cast that extends the desk onto a Google Cast TV keeps running: the SDK answers the second ScreenCast request Chrome's mirroring makes, whose refusal ended every such cast two seconds in. [Casting to TVs](CASTING-TO-TVS.md#google-cast-in-the-engine)
 - Screen capture works from the first login: OBS and other apps that ask for a cursor mode no longer get "Unavailable cursor mode" when the portal frontend started before the desktop. [Portals](PORTALS.md#key-decisions)
 - On a desktop that composites on the CPU, windows in XRGB, such as Qt apps and software-rendered GL, show their real colors instead of red and blue swapped. [Window compositing](architecture/WINDOW-COMPOSITING.md#wl_shm-clients-on-the-cpu)
+- An `async` `Shell` that fails says why on the screen instead of leaving it blank, and `on("typo", …)` names the events there are. [Writing a shell](WRITING-A-SHELL.md#the-connection)
 - Presses and drags with Meta held always reach your shell's page, never a `<webview>`. [Elements](/platform/sdk/core/docs/ELEMENTS.md)
 - Processes the compositor starts run in their own session, so one prompting on the tty can no longer stop the desktop. [Shells reaching the system](SHELL-SYSTEM-ACCESS.md#page-api)
 - OBS and `wf-recorder` can record the screen, and window screenshots include subsurfaces, such as Firefox's content.
@@ -146,7 +148,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - Keybindings fire from every key that produces their keysym, such as a headset's play button.
 - `domicile type` types characters behind AltGr or a dead key, such as `@` and `~` on a Swedish keymap, holding Left Shift and Right Alt as a hand does.
 - Popovers now fit within the available screen space and animate height changes correctly.
-- Pages get `pagehide` and `unload` at logout, so apps can save their work.
+- Pages get `pagehide` and `unload` at logout, poweroff and reboot, so apps can save their work.
 - Electron apps' `webContents.focus()` and logind sleep and shutdown signals work. [Electron apps](architecture/ELECTRON-APPS.md)
 - An app module's page that the shell lets use a camera or microphone sees each device's id and name in `enumerateDevices()`, so it can switch cameras.
 - A monitor unplugged on a tty leaves the display list before any other change, so your shell never sees a monitor with no name in its place.

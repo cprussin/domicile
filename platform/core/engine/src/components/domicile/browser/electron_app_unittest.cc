@@ -1358,6 +1358,44 @@ TEST_F(ElectronAppTest, AnInvokeFromAClosedWindowFails) {
   EXPECT_TRUE(sent_.empty());
 }
 
+TEST_F(ElectronAppTest, APageThatGoesFailsItsInvokesAndNoOthers) {
+  Hello();
+  app_->Take(R"({"type":"open_window","window":2,"url":"https://a.test/"})");
+  app_->Take(R"({"type":"open_window","window":3,"url":"https://a.test/"})");
+  Answer going;
+  Answer staying;
+  desk_.pages.at("10").invoked.Run("get", base::ListValue(), Into(going));
+  desk_.pages.at("11").invoked.Run("get", base::ListValue(), Into(staying));
+  sent_.clear();
+
+  desk_.pages.at("10").gone.Run();
+
+  EXPECT_EQ(going, base::unexpected("the page is gone"));
+  EXPECT_FALSE(staying.has_value());
+
+  // The app's handlers settle late: electron-host exits on a refusal.
+  app_->Take(R"({"type":"ipc_reply","invoke":1,"result":1})");
+  app_->Take(R"({"type":"ipc_reply","invoke":2,"error":"no handler"})");
+
+  EXPECT_EQ(sent_, Lines{R"({"type":"page_gone","window":2})"
+                         "\n"});
+  EXPECT_EQ(staying, base::unexpected("no handler"));
+}
+
+TEST_F(ElectronAppTest, AWindowThatClosesFailsItsPagesInvokes) {
+  Hello();
+  app_->Take(R"({"type":"open_window","window":2,"url":"https://a.test/"})");
+  Answer invoke;
+  Answer sync;
+  desk_.pages.at("10").invoked.Run("get", base::ListValue(), Into(invoke));
+  desk_.pages.at("10").sent_sync.Run("get", base::ListValue(), Into(sync));
+
+  app_->Listed({});
+
+  EXPECT_EQ(invoke, base::unexpected("the window is closed"));
+  EXPECT_EQ(sync, base::unexpected("the window is closed"));
+}
+
 TEST_F(ElectronAppTest, TheAppsSendReachesItsWindowsPage) {
   Hello();
   app_->Take(R"({"type":"open_window","window":2,"url":"https://a.test/"})");
@@ -2624,6 +2662,44 @@ TEST_F(ElectronAppTest, AnAppThatGoesCancelsItsSignInsAndRefusesCertificates) {
             (ElectronLoginAnswer{.action = ElectronLoginAction::kCancel}));
   EXPECT_EQ(allowed, false);
   EXPECT_EQ(chosen, std::optional<std::optional<int>>(std::in_place, std::nullopt));
+}
+
+TEST_F(ElectronAppTest, AWindowThatClosesDropsItsPagesQuestions) {
+  Hello();
+  app_->Take(kOpenOwn);
+  ElectronSession& session = *desk_.sessions.at("10");
+  std::optional<bool> granted;
+  std::optional<ElectronLoginAnswer> login;
+  std::optional<bool> allowed;
+  std::optional<std::optional<int>> chosen;
+  // A sign-in of no window's page, which the app may still answer.
+  std::optional<ElectronLoginAnswer> background;
+  session.AskPermission(
+      "10", {.permission = "media", .requesting_url = GURL("https://a.test/")},
+      Into(granted));
+  session.AskToSignIn("10", {.url = GURL("https://a.test/")}, IntoAny(login));
+  session.AskAboutCertificateError("10", {.url = GURL("https://a.test/")},
+                                   IntoAny(allowed));
+  session.AskForClientCertificate("10", {.host_and_port = "a.test:443"},
+                                  IntoAny(chosen));
+  session.AskToSignIn(std::nullopt, {.url = GURL("https://a.test/")},
+                      IntoAny(background));
+  app_->Listed({});
+  sent_.clear();
+
+  app_->Take(R"({"type":"permission_answer","ask":1,"granted":true})");
+  app_->Take(R"({"type":"login_answer","ask":1,"action":"cancel"})");
+  app_->Take(R"({"type":"certificate_answer","ask":2,"allow":true})");
+  app_->Take(R"({"type":"client_certificate_answer","ask":3})");
+  app_->Take(R"({"type":"login_answer","ask":4,"action":"cancel"})");
+
+  EXPECT_TRUE(sent_.empty());
+  EXPECT_EQ(granted, std::nullopt);
+  EXPECT_EQ(login, std::nullopt);
+  EXPECT_EQ(allowed, std::nullopt);
+  EXPECT_EQ(chosen, std::nullopt);
+  EXPECT_EQ(background,
+            (ElectronLoginAnswer{.action = ElectronLoginAction::kCancel}));
 }
 
 TEST_F(ElectronAppTest, ANetworkSessionCallIsTheDesksToAnswer) {

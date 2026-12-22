@@ -46,6 +46,7 @@
 #include "components/domicile/browser/app_roots.h"
 #include "components/domicile/browser/browser_profiles.h"
 #include "components/domicile/browser/command_protocol.h"
+#include "components/domicile/browser/command_server.h"
 #include "components/domicile/browser/shell_source.h"
 #include "components/domicile/browser/shell_swap.h"
 #include "components/domicile/browser/shell_window_wait.h"
@@ -66,11 +67,9 @@
 #include "content/public/browser/site_instance.h"
 #include "content/public/browser/web_contents.h"
 #include "extensions/browser/extension_registry.h"
-#include "net/base/io_buffer.h"
 #include "net/base/net_errors.h"
 #include "net/socket/stream_socket.h"
 #include "net/socket/unix_domain_server_socket_posix.h"
-#include "net/traffic_annotation/network_traffic_annotation.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/ozone/public/ozone_platform.h"
 #include "url/gurl.h"
@@ -79,15 +78,9 @@
 namespace domicile {
 namespace {
 
-// Commands are served one at a time. The backlog lets a concurrent
-// `domicile load-shell` wait instead of being refused by the kernel.
+// Lets a client wait for the server to accept it instead of being refused by
+// the kernel.
 constexpr int kBacklog = 4;
-
-constexpr int kReadBufferSize = 4 * 1024;
-
-// Caps a request line so a peer that never sends a newline cannot grow the
-// heap.
-constexpr size_t kMaxRequestSize = 64 * 1024;
 
 // Accepts only peers running as this user. The socket's directory already
 // limits access; this is a second check.
@@ -819,15 +812,11 @@ void SetEngineLogLevels(int min_level, const std::string& vmodule) {
 // One request line, answered from the UI thread.
 //
 // Runs on the UI thread because `ShellSource` is unlocked and UI-thread only,
-// and loading a shell navigates a window. `reply` is bound to the IO thread,
-// so it may be called from any thread, and later for `load_shell`, `run_app`,
+// and loading a shell navigates a window. `reply` may be called from any
+// thread, and later for `load_shell`, `run_app`,
 // `open_url`, `load_unpacked`, the History app's commands, site data,
 // `devtools` and `private_areas`.
-// Gives the reply line, and what `debug_pipe` asked its connection to become.
-using SocketReply =
-    base::OnceCallback<void(std::optional<DebugPipe> pipe, std::string line)>;
-
-void AnswerOnUIThread(const std::string& line, SocketReply reply) {
+void AnswerOnUIThread(const std::string& line, ServerReply reply) {
   CHECK_CURRENTLY_ON(content::BrowserThread::UI);
   // Shared with the reply, which most commands give after this returns.
   auto asked = base::MakeRefCounted<
@@ -870,24 +859,38 @@ void AnswerOnUIThread(const std::string& line, SocketReply reply) {
                     [](scoped_refptr<
                            base::RefCountedData<std::optional<DebugPipe>>>
                            asked,
-                       SocketReply reply, std::string line) {
-                      std::move(reply).Run(std::move(asked->data),
-                                           std::move(line));
+                       ServerReply reply, std::string line) {
+                      TakeOver take_over;
+                      if (asked->data.has_value()) {
+                        // The connection is the script's then, for as long as
+                        // it runs.
+                        take_over = base::BindOnce(
+                            [](const DebugPipe& pipe,
+                               std::unique_ptr<net::StreamSocket> connection) {
+                              ServeDebugPipe(std::move(connection), pipe);
+                            },
+                            *asked->data);
+                      }
+                      std::move(reply).Run(std::move(line),
+                                           std::move(take_over));
                     },
                     asked, std::move(reply)));
 }
 
-// The socket the supervisor dials, on the browser's IO thread.
-//
-// Serves one connection at a time; each connection carries one request. Lives
-// for the life of the browser.
+// The socket the supervisor dials, on the browser's IO thread. Lives for the
+// life of the browser.
 class CommandSocket {
  public:
   CommandSocket()
       : listener_(base::BindRepeating(&ConnectedByUs),
                   /*use_abstract_namespace=*/false),
-        read_buffer_(
-            base::MakeRefCounted<net::IOBufferWithSize>(kReadBufferSize)) {}
+        server_(listener_,
+                base::BindRepeating([](const std::string& line,
+                                       ServerReply reply) {
+                  content::GetUIThreadTaskRunner({})->PostTask(
+                      FROM_HERE, base::BindOnce(&AnswerOnUIThread, line,
+                                                std::move(reply)));
+                })) {}
 
   CommandSocket(const CommandSocket&) = delete;
   CommandSocket& operator=(const CommandSocket&) = delete;
@@ -904,129 +907,12 @@ class CommandSocket {
         << "domicile: could not listen on " << path << ": "
         << net::ErrorToString(result);
     LOG(INFO) << "domicile: taking commands on " << path;
-    Accept();
+    server_.Start();
   }
 
  private:
-  void Accept() {
-    const int result = listener_.Accept(
-        &connection_,
-        base::BindOnce(&CommandSocket::OnAccept, base::Unretained(this)));
-    if (result != net::ERR_IO_PENDING) {
-      OnAccept(result);
-    }
-  }
-
-  void OnAccept(int result) {
-    if (result != net::OK) {
-      // No retry: `Accept` fails only when the listener is broken, and a
-      // synchronous error would spin this thread forever.
-      LOG(ERROR) << "domicile: the command socket stopped accepting: "
-                 << net::ErrorToString(result)
-                 << ". This desktop will not take further commands.";
-      return;
-    }
-    request_.clear();
-    Read();
-  }
-
-  void Read() {
-    const int result = connection_->Read(
-        read_buffer_.get(), kReadBufferSize,
-        base::BindOnce(&CommandSocket::OnRead, base::Unretained(this)));
-    if (result != net::ERR_IO_PENDING) {
-      OnRead(result);
-    }
-  }
-
-  void OnRead(int result) {
-    if (result <= 0) {
-      // The peer closed or failed before sending a full line.
-      Close();
-      return;
-    }
-
-    request_.append(read_buffer_->data(), static_cast<size_t>(result));
-
-    const size_t newline = request_.find('\n');
-    if (newline == std::string::npos) {
-      if (request_.size() > kMaxRequestSize) {
-        Reply(std::nullopt,
-              RefusedCommand(
-                  "a request is one line of JSON, and this one has not ended"));
-        return;
-      }
-      Read();
-      return;
-    }
-
-    // One request per connection: anything after the first newline is
-    // dropped.
-    content::GetUIThreadTaskRunner({})->PostTask(
-        FROM_HERE,
-        base::BindOnce(
-            &AnswerOnUIThread, request_.substr(0, newline),
-            base::BindPostTask(content::GetIOThreadTaskRunner({}),
-                               base::BindOnce(&CommandSocket::Reply,
-                                              base::Unretained(this)))));
-  }
-
-  void Reply(std::optional<DebugPipe> pipe, std::string line) {
-    pipe_ = std::move(pipe);
-    write_buffer_ = std::move(line);
-    write_offset_ = 0;
-    OnWrite(net::OK);
-  }
-
-  void OnWrite(int result) {
-    if (result < 0) {
-      LOG(ERROR) << "domicile: could not answer a command: "
-                 << net::ErrorToString(result);
-      Close();
-      return;
-    }
-    write_offset_ += static_cast<size_t>(result);
-    if (write_offset_ >= write_buffer_.size()) {
-      if (pipe_.has_value()) {
-        // The connection is the script's now, for as long as it runs. This
-        // one goes on to the next command.
-        ServeDebugPipe(std::move(connection_), *pipe_);
-      }
-      Close();
-      return;
-    }
-
-    auto remaining = base::MakeRefCounted<net::StringIOBuffer>(
-        write_buffer_.substr(write_offset_));
-    const int written = connection_->Write(
-        remaining.get(), remaining->size(),
-        base::BindOnce(&CommandSocket::OnWrite, base::Unretained(this)),
-        MISSING_TRAFFIC_ANNOTATION);
-    if (written != net::ERR_IO_PENDING) {
-      OnWrite(written);
-    }
-  }
-
-  // Closing ends the reply: the supervisor reads until end of stream.
-  void Close() {
-    connection_.reset();
-    pipe_.reset();
-    request_.clear();
-    write_buffer_.clear();
-    Accept();
-  }
-
   net::UnixDomainServerSocket listener_;
-  std::unique_ptr<net::StreamSocket> connection_;
-
-  scoped_refptr<net::IOBufferWithSize> read_buffer_;
-  std::string request_;
-
-  // What the connection becomes once its reply is written, if anything.
-  std::optional<DebugPipe> pipe_;
-
-  std::string write_buffer_;
-  size_t write_offset_ = 0;
+  CommandServer server_;
 };
 
 void ListenOnIOThread(const std::string& path) {

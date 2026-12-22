@@ -777,16 +777,18 @@ void ElectronPage::ReadyToCommitNavigation(
   if (!navigation->IsInPrimaryMainFrame() || navigation->IsSameDocument()) {
     return;
   }
-  // The document going took its ports and listeners: the app forgets them
-  // before the new one's can arrive.
-  if (frame_.is_bound() && HasPreload()) {
+  const bool replaces_a_page = frame_.is_bound() && HasPreload();
+  frame_.reset();
+  receiver_.reset();
+  // The document going takes its ports and listeners: the app forgets them
+  // before the new one's can arrive. After the reset, so its unanswered
+  // invokes, which fail here, don't reject in a page that is leaving.
+  if (replaces_a_page) {
     calls_.gone.Run();
   }
   // Associated with the frame's channel, as the commit is, so the preload
   // arrives first and the next Deliver or script after. Every document gets
   // one, for the app's scripts; only one the preload runs in hears IPC.
-  frame_.reset();
-  receiver_.reset();
   navigation->GetRenderFrameHost()
       ->GetRemoteAssociatedInterfaces()
       ->GetInterface(&frame_);

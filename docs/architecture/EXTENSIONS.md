@@ -4,8 +4,8 @@
   profile that browser windows use.
 - Each extension's action appears in the shell's tray. Its popup opens in a
   `<webview>`.
-- To `chrome.tabs`, every `<webview>` is a tab, and the desktop is one
-  `chrome.windows` window. Extensions can also open `popup` windows, which the
+- To `chrome.tabs`, every `<webview>` is a tab except an Electron app's window,
+  and the desktop is one `chrome.windows` window. Extensions can also open `popup` windows, which the
   shell draws.
 - Shell API: [SHELL-EXTENSIONS.md](/docs/SHELL-EXTENSIONS.md).
 
@@ -375,8 +375,8 @@ its menu and popup panel in `shells/manganese/bar-modules/tray/src/`.
 
 | Chrome | On a desk |
 |---|---|
-| Tab | A `WebViewGuest` with view type `kTabContents` |
-| Window | One `DomicileWindowController : extensions::WindowController` in `WindowControllerList`. Its tabs are the live guests in creation order. |
+| Tab | A `WebViewGuest` with view type `kTabContents`, except an [Electron app's window](#electron-apps-windows) |
+| Window | One `DomicileWindowController : extensions::WindowController` in `WindowControllerList`. Its tabs are the live tab guests in creation order. |
 | Active tab | The guest that last took the user's focus. The browser's own focus change makes it the active tab, which a press does before the page sees it, so a content script that asks for the active tab on focus gets its own page; its element taking focus does too. An agent's input never does: it gives a page focus of its own and leaves the user's where it is. Extension pages (popup windows, action popups) never become the active tab. |
 
 Patch 0056 attaches helpers to every tab guest on creation:
@@ -389,6 +389,24 @@ Patch 0056 attaches helpers to every tab guest on creation:
 - `HistoryTabHelper` and the favicon driver: visits for `chrome.history`. See
   [HISTORY.md](/docs/HISTORY.md).
 
+#### Electron apps' windows
+
+No extension sees or reaches an Electron app's window, as no Chrome extension
+does on Electron:
+
+- Its pages get no `SessionTabHelper`, `extensions::TabHelper` or
+  `WebNavigationTabObserver`, and join no desk
+  (`AttachElectronTabHelpers`). So they are in no `chrome.tabs`,
+  `chrome.scripting`, `chrome.webNavigation` or `chrome.debugger` answer, and
+  their menus and keys run no extension.
+- `webRequest` and `declarativeNetRequest` skip their frames' requests
+  (patch 0385).
+- Content scripts don't run in any `<webview partition>`; see
+  [Key decisions](#key-decisions).
+- An app's DevTools windows are browser windows, so those are tabs.
+- App modules' windows are tabs. An extension can't script or debug one, since
+  its page is on `domicile:`.
+
 The browser gets no focus notification for an inner `WebContents`, so the
 element reports it (`WebViewGuest.Focused`).
 
@@ -400,7 +418,7 @@ call to each of these, declared in
 |---|---|
 | `ExtensionTabUtil::GetTabById` | the guest, the desk's controller, its index |
 | `ExtensionTabUtil::CreateTabObject` | its index and `active` |
-| `ExtensionTabUtil::ForEachTab` | every guest too |
+| `ExtensionTabUtil::ForEachTab` | every tab guest too |
 | `ChromeExtensionFunctionDetails::GetCurrentWindowController` | the last focused desk the extension may see, since the shell's own window is not a desk window (patch 0206) |
 | `SendExecuteMimeTypeHandlerEvent` (patch 0154) | no tab id for a stream outside a guest, so the PDF viewer in the shell asks `chrome.tabs` nothing |
 
@@ -417,7 +435,7 @@ Mutations:
 
 | Call | Handled by |
 |---|---|
-| `tabs.create({url})` | The browser opens a browser window (`domicile_browser_windows.h`) in the profile's own storage, never the active tab's partition, which is an app's when an app has the focus. Resolves with the next new tab. |
+| `tabs.create({url})` | The browser opens a browser window (`domicile_browser_windows.h`) in the profile's own storage, never the active tab's partition, which is an app's when an app has the focus. Resolves with the next new tab. With no tab open, an Electron app's window makes the request, and with none of those either it fails. |
 | `tabs.update(id, {url})`, `{muted}` | The guest |
 | `tabs.update(id, {active: true})`, `windows.update(id, {focused: true})` | The shell, as `domicile-focus-request` on that element |
 | `tabs.remove(id)` | The browser closes that browser window. A shell's own `<webview src>` gets `domicile-close`. Resolves once every tab is gone, as in Chrome, so a `tabs.query` after it no longer lists them. |
@@ -530,8 +548,8 @@ relative to the source window and passes `NaN` without them.
   GUEST SiteInstance*), so content scripts and network rules see the pages the
   user browses.
   A `<webview partition>` page has a guest SiteInstance in its own
-  StoragePartition. Content scripts still run in it, but an extension page
-  opened there gets no extension APIs.
+  StoragePartition. Chrome sends no content scripts to a guest process, and an
+  extension page opened there gets no extension APIs.
 - **One window for all `<webview>`s.** Extensions expect many tabs and one
   active tab per window.
 - **Refuse unsupported calls.** A no-op `tabs.move` that reports success is a

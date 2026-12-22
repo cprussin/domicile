@@ -14,7 +14,6 @@
 #include <vector>
 
 #include "base/byte_size.h"
-#include "base/containers/circular_deque.h"
 #include "base/containers/span.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
@@ -28,6 +27,7 @@
 #include "chrome/browser/domicile/domicile_electron_web_request.h"
 #include "components/domicile/browser/electron_app.h"
 #include "components/domicile/browser/electron_protocol.h"
+#include "components/domicile/browser/waiting_bytes.h"
 #include "components/domicile/browser/web_view_guest.h"
 #include "content/public/browser/file_url_loader.h"
 #include "content/public/browser/render_frame_host.h"
@@ -64,6 +64,12 @@ namespace {
 // sends it in base64 on one line, which the app's JavaScript reads as one
 // string: V8's hold half a gigabyte.
 constexpr size_t kMostRequestBody = 256 * 1024 * 1024;
+
+// The most of a response's body that waits for the page to read it. The app
+// sends pieces as fast as its handler makes them, and nothing in the protocol
+// asks it to slow down, so a page that stops reading, as a paused video does,
+// leaves the rest here.
+constexpr size_t kMostUnreadResponse = 1024 * 1024 * 1024;
 
 // A header value as a page's Headers reads it: bytes, each a character.
 // Header values need not be UTF-8, and the app reads them as JavaScript
@@ -156,6 +162,11 @@ class ElectronURLLoader final : public network::mojom::URLLoader,
   void OnDataAvailable(base::span<const uint8_t> data) override;
   void OnDataComplete() override;
 
+  // Adds `bytes` to the response's body. False once more than
+  // kMostUnreadResponse waits for the page, which fails the load and deletes
+  // this.
+  [[nodiscard]] bool Queue(std::string bytes);
+
   // Writes the next waiting piece of the body, or completes once it ended.
   void WriteNext();
   void Wrote(MojoResult result);
@@ -174,7 +185,7 @@ class ElectronURLLoader final : public network::mojom::URLLoader,
 
   // The response's body: pieces waiting to be written, the writer, and how
   // it ended once it has.
-  base::circular_deque<std::string> waiting_;
+  WaitingBytes waiting_{kMostUnreadResponse};
   std::unique_ptr<mojo::DataPipeProducer> producer_;
   bool writing_ = false;
   std::optional<int> ended_;
@@ -394,8 +405,9 @@ void ElectronURLLoader::Respond(ElectronResponse response) {
   client_->OnReceiveResponse(std::move(head), std::move(consumer),
                              std::nullopt);
   if (auto* whole = std::get_if<std::string>(&response.body)) {
-    Data(std::move(*whole));
-    End(std::nullopt);
+    if (Queue(std::move(*whole))) {
+      End(std::nullopt);
+    }
   }
 }
 
@@ -408,10 +420,23 @@ void ElectronURLLoader::Fail(const std::string& why) {
 void ElectronURLLoader::Data(std::string bytes) {
   // ElectronApp sends pieces only after a streamed response.
   CHECK(producer_);
-  if (!bytes.empty()) {
-    waiting_.push_back(std::move(bytes));
-    WriteNext();
+  std::ignore = Queue(std::move(bytes));
+}
+
+bool ElectronURLLoader::Queue(std::string bytes) {
+  if (bytes.empty()) {
+    return true;
   }
+  if (!waiting_.Push(std::move(bytes))) {
+    LOG(ERROR) << "domicile: an Electron protocol handler answers faster than "
+                  "its page reads, and over "
+               << kMostUnreadResponse << " bytes wait; "
+               << request_.url.possibly_invalid_spec() << " fails.";
+    Complete(net::ERR_INSUFFICIENT_RESOURCES);
+    return false;
+  }
+  WriteNext();
+  return true;
 }
 
 void ElectronURLLoader::End(const std::optional<std::string>& error) {
@@ -439,8 +464,7 @@ void ElectronURLLoader::WriteNext() {
     return;
   }
   writing_ = true;
-  const std::string piece = std::move(waiting_.front());
-  waiting_.pop_front();
+  const std::string piece = waiting_.Pop();
   body_length_ += piece.size();
   // Copied, as another thread reads it, for a moment after this loader goes
   // too.

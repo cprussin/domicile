@@ -256,12 +256,14 @@ export type Browser = {
   /**
    * The user answered the message box window `id` shows (its `messageBox`)
    * with button `response`, an index into its `buttons`, leaving its checkbox
-   * `checkboxChecked`; its Electron app hears the answer.
+   * `checkboxChecked`; its Electron app hears the answer. Give the box's own
+   * `id` as `box`, so a second press does not answer the app's next box.
    */
   answerMessageBox: (
     id: string,
     response: number,
     checkboxChecked: boolean,
+    box?: number,
   ) => void;
   /**
    * Fetch `url` from the browser process with a browser profile's cookies.
@@ -318,8 +320,8 @@ export const browser = (
     list?.filter(({ parent }) => parent !== null).map(defined),
   );
   return {
-    answerMessageBox: (id, response, checkboxChecked) => {
-      host.answerBrowserWindowMessageBox(id, response, checkboxChecked);
+    answerMessageBox: (id, response, checkboxChecked, box) => {
+      host.answerBrowserWindowMessageBox(id, response, checkboxChecked, box);
     },
     answerPopupMenu: (id, command) => {
       host.answerBrowserWindowPopupMenu(id, command);

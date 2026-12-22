@@ -193,8 +193,8 @@ ElectronApp::~ElectronApp() {
         .Run(ElectronWebRequestAnswer{.ask = number, .cancel = true});
   }
   // Nor is a permission the handler never answered granted.
-  for (auto& [number, answered] : std::exchange(permission_asks_, {})) {
-    std::move(answered).Run(false);
+  for (auto& [number, ask] : std::exchange(permission_asks_, {})) {
+    std::move(ask.answered).Run(false);
   }
   // Nor is a download the app never placed saved anywhere.
   for (auto& [number, download] : std::exchange(downloads_, {})) {
@@ -439,6 +439,12 @@ void ElectronApp::Listed(const std::vector<ListedBrowserWindow>& listing) {
   }
   for (ElectronWindow number : closed) {
     windows_.erase(number);
+    FailInvokes(number, "the window is closed");
+    // Dropped rather than denied: Chrome remembers a denial for the site.
+    std::erase_if(permission_asks_, [number](const auto& entry) {
+      return entry.second.window == number;
+    });
+    sign_ins_.Drop(number);
     send_.Run(ElectronWindowClosed(number));
   }
 }
@@ -858,15 +864,30 @@ void ElectronApp::SessionCallDone(
 }
 
 void ElectronApp::Reply(ElectronReply reply) {
-  auto waiting = invokes_.find(reply.invoke);
-  if (waiting == invokes_.end()) {
+  if (reply.invoke < 1 || reply.invoke >= next_invoke_) {
     send_.Run(ElectronRefused(base::StrCat(
         {"no invoke ", base::NumberToString(reply.invoke), " is waiting"})));
     return;
   }
-  ElectronAnswer answer = std::move(waiting->second);
+  auto waiting = invokes_.find(reply.invoke);
+  // The page went before its handler settled.
+  if (waiting == invokes_.end()) {
+    return;
+  }
+  ElectronAnswer answer = std::move(waiting->second.answer);
   invokes_.erase(waiting);
   std::move(answer).Run(std::move(reply.answer));
+}
+
+void ElectronApp::FailInvokes(ElectronWindow number, const std::string& why) {
+  for (auto waiting = invokes_.begin(); waiting != invokes_.end();) {
+    if (waiting->second.window == number) {
+      std::move(waiting->second.answer).Run(base::unexpected(why));
+      waiting = invokes_.erase(waiting);
+    } else {
+      ++waiting;
+    }
+  }
 }
 
 void ElectronApp::PageSent(ElectronWindow number,
@@ -888,7 +909,8 @@ void ElectronApp::PageInvoked(ElectronWindow number,
     return;
   }
   const int invoke = next_invoke_++;
-  invokes_.emplace(invoke, std::move(answer));
+  invokes_.emplace(invoke,
+                   Invoke{.window = number, .answer = std::move(answer)});
   send_.Run(sync ? ElectronIpcSendSync(number, invoke, channel, args)
                  : ElectronIpcInvoke(number, invoke, channel, args));
 }
@@ -918,6 +940,7 @@ void ElectronApp::PagePortClosed(ElectronWindow number, std::string port) {
 
 void ElectronApp::PageGone(ElectronWindow number) {
   if (windows_.contains(number)) {
+    FailInvokes(number, "the page is gone");
     send_.Run(ElectronPageGone(number));
   }
 }
@@ -1309,20 +1332,26 @@ void ElectronApp::StartPermissionAsk(
     const ElectronPermissionDetails& details,
     base::OnceCallback<void(bool granted)> answered) {
   const int number = next_permission_ask_++;
-  permission_asks_.emplace(number, std::move(answered));
-  send_.Run(
-      ElectronPermissionRequest(number, NumberOf(window), session, details));
+  const std::optional<ElectronWindow> asker = NumberOf(window);
+  permission_asks_.emplace(
+      number, PermissionAsk{.window = asker, .answered = std::move(answered)});
+  send_.Run(ElectronPermissionRequest(number, asker, session, details));
 }
 
 void ElectronApp::AnswerPermission(const ElectronPermissionAnswer& answer) {
-  auto found = permission_asks_.find(answer.ask);
-  if (found == permission_asks_.end()) {
+  if (answer.ask < 1 || answer.ask >= next_permission_ask_) {
     send_.Run(ElectronRefused(
         base::StrCat({"no permission request is waiting for answer ",
                       base::NumberToString(answer.ask)})));
     return;
   }
-  base::OnceCallback<void(bool granted)> answered = std::move(found->second);
+  auto found = permission_asks_.find(answer.ask);
+  // The window closed before the handler answered.
+  if (found == permission_asks_.end()) {
+    return;
+  }
+  base::OnceCallback<void(bool granted)> answered =
+      std::move(found->second.answered);
   permission_asks_.erase(found);
   std::move(answered).Run(answer.granted);
 }

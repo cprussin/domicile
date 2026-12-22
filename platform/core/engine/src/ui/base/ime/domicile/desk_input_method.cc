@@ -35,39 +35,22 @@ DeskInputMethod::~DeskInputMethod() = default;
 
 DeskInputMethod::ChannelId DeskInputMethod::AddChannel(FieldSent field,
                                                        KeySent key) {
-  std::optional<DeskTextField> resend;
-  ChannelId id;
-  {
-    base::AutoLock hold(lock_);
-    id = next_id_++;
-    if (channels_.empty()) {
-      resend = field_;
-    }
-    channels_.push_back(Channel{id, field, std::move(key)});
-  }
-  if (resend) {
-    field.Run(*resend);
+  base::AutoLock hold(lock_);
+  const ChannelId id = next_id_++;
+  channels_.push_back(Channel{id, std::move(field), std::move(key)});
+  if (channels_.size() == 1 && field_) {
+    channels_.front().field.Run(*field_);
   }
   return id;
 }
 
 void DeskInputMethod::RemoveChannel(ChannelId channel) {
-  std::optional<DeskTextField> resend;
-  FieldSent next;
-  {
-    base::AutoLock hold(lock_);
-    const bool was_first =
-        !channels_.empty() && channels_.front().id == channel;
-    std::erase_if(channels_, [channel](const Channel& each) {
-      return each.id == channel;
-    });
-    if (was_first && !channels_.empty()) {
-      resend = field_;
-      next = channels_.front().field;
-    }
-  }
-  if (resend) {
-    next.Run(*resend);
+  base::AutoLock hold(lock_);
+  const bool was_first = !channels_.empty() && channels_.front().id == channel;
+  std::erase_if(channels_,
+                [channel](const Channel& each) { return each.id == channel; });
+  if (was_first && !channels_.empty() && field_) {
+    channels_.front().field.Run(*field_);
   }
 }
 
@@ -131,19 +114,14 @@ void DeskInputMethod::SetEditor(Editor editor) {
 }
 
 void DeskInputMethod::SendField(DeskTextField field) {
-  FieldSent send;
-  {
-    base::AutoLock hold(lock_);
-    if (field_ == field) {
-      return;
-    }
-    field_ = field;
-    if (channels_.empty()) {
-      return;
-    }
-    send = channels_.front().field;
+  base::AutoLock hold(lock_);
+  if (field_ == field) {
+    return;
   }
-  send.Run(field);
+  field_ = std::move(field);
+  if (!channels_.empty()) {
+    channels_.front().field.Run(*field_);
+  }
 }
 
 bool DeskInputMethod::SendKey(uint32_t evdev_code, bool pressed) {

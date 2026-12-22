@@ -510,6 +510,11 @@ void HTMLAppElement::CancelPinch() {
   pinch_app_id_ = String();
 }
 
+bool HTMLAppElement::InAPage() const {
+  // An element in a document made by script is connected, with no frame.
+  return isConnected() && GetDocument().GetFrame();
+}
+
 void HTMLAppElement::ForwardInput(AppInputClient& client,
                                   const String& app_id,
                                   const Event& event) {
@@ -561,6 +566,9 @@ void HTMLAppElement::ForwardInput(AppInputClient& client,
     // keyboard follows it unless the shell says otherwise. Then where the
     // press is, then the press.
     client.AppPressed(*this, app_id);
+    if (!InAPage()) {
+      return;
+    }
     ForwardMotion(client, app_id, *pointer);
     if (const std::optional<uint32_t> button = LinuxButton(pointer->button())) {
       client.AppPointerButton(app_id, *button, true);
@@ -620,6 +628,9 @@ void HTMLAppElement::ForwardTouch(AppInputClient& client,
       // The first finger down is the user reaching for this window, as a
       // click is.
       client.AppPressed(*this, app_id);
+      if (!InAPage()) {
+        return;
+      }
     }
     touches_.push_back(id);
     touch_app_id_ = app_id;

@@ -55,7 +55,9 @@
 #include "components/domicile/browser/browser_window_capture_target.h"
 #include "components/domicile/browser/browser_window_listing.h"
 #include "components/domicile/browser/context_menu.h"
+#include "components/domicile/browser/message_boxes.h"
 #include "components/domicile/browser/notification_window.h"
+#include "components/domicile/browser/paced_report.h"
 #include "components/domicile/browser/private_areas.h"
 #include "components/domicile/browser/take_matching.h"
 #include "components/domicile/browser/web_view_guest.h"
@@ -484,7 +486,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
     const std::string id = guest->window_id();
     auto watch = std::make_unique<Watch>(
         guest->contents(), id,
-        base::BindRepeating(&DeskWindows::Changed, base::Unretained(this)));
+        base::BindRepeating(&DeskWindows::PageChanged,
+                            base::Unretained(this)));
     windows_.push_back(Window{.id = id,
                               .guest = std::move(guest),
                               .watch = std::move(watch),
@@ -512,7 +515,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
     }
     CHECK(!window->view) << "browser window " << id << " is a view";
     window->app_title = title;
-    Changed();
+    // Paced, as a page's title is.
+    PageChanged();
   }
 
   // Whether Electron window `id` is hidden, as SetTitle.
@@ -703,10 +707,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
     }
     CHECK(!window->view) << "browser window " << id
                          << " was asked to show a message box and is a view";
-    window->message_boxes.push_back(
-        {.box = std::move(box), .answered = std::move(answered)});
     // The shell lists only the first; later ones wait their turn.
-    if (window->message_boxes.size() == 1) {
+    if (window->message_boxes.Ask(std::move(box), std::move(answered))) {
       Changed();
     }
   }
@@ -759,28 +761,30 @@ class DeskWindows final : public base::SupportsUserData::Data,
     std::move(closed).Run(command);
   }
 
-  // The user answered the message box window `id` shows with button
-  // `response`. A window that closed meanwhile, or shows none, is an answer
-  // that raced it. Returns false for a button the box doesn't have.
-  bool AnswerMessageBox(const std::string& id,
+  // The user answered message box `box` of window `id`, or whichever it shows
+  // for 0, with button `response`. A window that closed meanwhile, or a box
+  // that doesn't take the answer, is an answer that raced another.
+  void AnswerMessageBox(const std::string& id,
+                        int box,
                         int response,
                         bool checkbox_checked) {
     auto window = std::ranges::find(windows_, id, &Window::id);
-    if (window == windows_.end() || window->message_boxes.empty()) {
+    if (window == windows_.end()) {
       LOG(WARNING) << "domicile: an answer to a message box over browser "
                       "window "
-                   << id << ", which shows none.";
-      return true;
+                   << id << ", which is not open.";
+      return;
     }
-    AskedMessageBox& shown = window->message_boxes.front();
-    if (response < 0 || response >= shown.box.buttons) {
-      return false;
+    base::expected<MessageBoxes::Answered, std::string> answered =
+        window->message_boxes.Answer(box, response);
+    if (!answered.has_value()) {
+      LOG(WARNING) << "domicile: dropped an answer to a message box over "
+                      "browser window "
+                   << id << ": " << answered.error() << ".";
+      return;
     }
-    base::OnceCallback<void(int, bool)> answered = std::move(shown.answered);
-    window->message_boxes.pop_front();
     Changed();
-    std::move(answered).Run(response, checkbox_checked);
-    return true;
+    std::move(*answered).Run(response, checkbox_checked);
   }
 
   // Opens an app window at an app module's `url`, pinned to `app_host`. See
@@ -796,14 +800,16 @@ class DeskWindows final : public base::SupportsUserData::Data,
   // Makes the page of a window a page opened, for content to hold until
   // Adopt. A page in a guest implies a shell to own it.
   std::unique_ptr<content::WebContents> MakeOpened(
-      const content::WebContents::CreateParams& params) {
+      const content::WebContents::CreateParams& params,
+      bool electron) {
     content::WebContents* shell = ShellContentsIn(profile_);
     CHECK(shell);
     // Taken now, so an unshown window content drops leaves a gap. Ids are
     // still never reused.
     return WebViewGuest::MakeOpenedWindow(
         *shell, base::NumberToString(next_id_++), params,
-        base::BindRepeating(&AttachTabHelpers));
+        base::BindRepeating(electron ? &AttachElectronTabHelpers
+                                     : &AttachTabHelpers));
   }
 
   // Lists a window MakeOpened made, at the `size` its page asked for.
@@ -818,7 +824,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
     const std::string id = guest->window_id();
     auto watch = std::make_unique<Watch>(
         guest->contents(), id,
-        base::BindRepeating(&DeskWindows::Changed, base::Unretained(this)));
+        base::BindRepeating(&DeskWindows::PageChanged,
+                            base::Unretained(this)));
     windows_.push_back(Window{.id = id,
                               .guest = std::move(guest),
                               .watch = std::move(watch),
@@ -863,7 +870,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
     KeepClosed(*found);
     // Its message boxes answer with their cancel buttons, as the app waits on
     // each.
-    std::deque<AskedMessageBox> boxes = std::move(found->message_boxes);
+    MessageBoxes boxes = std::move(found->message_boxes);
     std::optional<ShownPopup> popup = std::move(found->popup_menu);
     ReapIn(kLinger, std::move(found->guest));
     windows_.erase(found);
@@ -876,9 +883,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
     }
     LOG(INFO) << "domicile: closed browser window " << id << ".";
     Changed();
-    for (AskedMessageBox& box : boxes) {
-      std::move(box.answered).Run(box.box.cancel_id, false);
-    }
+    boxes.Cancel();
     if (popup.has_value()) {
       std::move(popup->closed).Run(0);
     }
@@ -985,7 +990,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
     WatchProfileOf(*guest);
     auto watch = std::make_unique<Watch>(
         guest->contents(), id,
-        base::BindRepeating(&DeskWindows::Changed, base::Unretained(this)));
+        base::BindRepeating(&DeskWindows::PageChanged,
+                            base::Unretained(this)));
     guest->MoveHistoryFrom(old, move);
     std::unique_ptr<WebViewGuest> replaced =
         std::exchange(found->guest, std::move(guest));
@@ -1210,12 +1216,6 @@ class DeskWindows final : public base::SupportsUserData::Data,
     bool discarded_ = false;
   };
 
-  // A message box a window asks, and where its answer goes.
-  struct AskedMessageBox {
-    ElectronDeskMessageBox box;
-    base::OnceCallback<void(int, bool)> answered;
-  };
-
   // A popup menu a window shows: as the shell lists it, and where the
   // entry chosen goes.
   struct ShownPopup {
@@ -1258,7 +1258,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
     // An Electron app window's menu bar, which the shell draws under its tab.
     ElectronDeskMenuBar menu_bar;
     // The message boxes its Electron app asks over it, first shown first.
-    std::deque<AskedMessageBox> message_boxes;
+    MessageBoxes message_boxes;
     // The popup menu its Electron app shows over it, if any.
     std::optional<ShownPopup> popup_menu;
     // The state its Electron app asks for it.
@@ -1328,9 +1328,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
         window.watch->discarded(), window.parent, window.x, window.y,
         window.hidden, window.menu_bar.menu, window.menu_bar.visible,
         window.menu_bar.auto_hide,
-        window.message_boxes.empty()
-            ? std::string()
-            : window.message_boxes.front().box.message_box,
+        window.message_boxes.Shown(),
         window.popup_menu.has_value() ? window.popup_menu->listed
                                       : std::string(),
         window.wanted_state.maximized, window.wanted_state.minimized,
@@ -1363,14 +1361,19 @@ class DeskWindows final : public base::SupportsUserData::Data,
       return nullptr;
     }
     const std::string id = base::NumberToString(next_id_++);
+    // Only an Electron app's window is an app's and in a partition.
+    const bool electron = app && partition.has_value();
     std::unique_ptr<WebViewGuest> guest = WebViewGuest::MakeWindow(
         *shell, id, popup_window, private_browsing, profile, partition,
-        base::BindRepeating(app ? &AttachAppTabHelpers : &AttachTabHelpers));
+        base::BindRepeating(electron ? &AttachElectronTabHelpers
+                            : app    ? &AttachAppTabHelpers
+                                     : &AttachTabHelpers));
     WatchProfileOf(*guest);
     // `windows_` owns `guest` and the watch from here.
     auto watch = std::make_unique<Watch>(
         guest->contents(), id,
-        base::BindRepeating(&DeskWindows::Changed, base::Unretained(this)));
+        base::BindRepeating(&DeskWindows::PageChanged,
+                            base::Unretained(this)));
     if (!app_host.empty()) {
       guest->PinToApp(app_host);
     }
@@ -1492,7 +1495,13 @@ class DeskWindows final : public base::SupportsUserData::Data,
     }
   }
 
-  void Changed() {
+  // The desk changed its windows, which lists them now.
+  void Changed() { list_report_.ReportNow(); }
+
+  // A window's page changed what the list says of it.
+  void PageChanged() { list_report_.Changed(); }
+
+  void ReportList() {
     for (Observer& observer : observers_) {
       observer.OnWindowsChanged();
     }
@@ -1572,7 +1581,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
     WatchProfileOf(*guest);
     auto watch = std::make_unique<Watch>(
         guest->contents(), window.id,
-        base::BindRepeating(&DeskWindows::Changed, base::Unretained(this)));
+        base::BindRepeating(&DeskWindows::PageChanged,
+                            base::Unretained(this)));
     guest->contents().GetController().CopyStateFrom(&page.GetController(),
                                                     /*needs_reload=*/true);
     watch->SetDiscarded();
@@ -1649,10 +1659,16 @@ class DeskWindows final : public base::SupportsUserData::Data,
       const std::vector<Window> windows = std::exchange(windows_, {});
       const std::vector<Closing> closing = std::exchange(closing_, {});
     }
+    list_report_.Stop();
     ListBrowserWindows(this, {});
   }
 
   const raw_ptr<Profile> profile_;
+
+  // Lists the windows to the shell and to capture tools. Unretained: it is a
+  // member.
+  PacedReport list_report_{base::BindRepeating(&DeskWindows::ReportList,
+                                               base::Unretained(this))};
 
   // In open order, which is the order sent to the shell.
   std::vector<Window> windows_;
@@ -1726,8 +1742,9 @@ class Host final : public BrowserWindowHost {
   }
 
   std::unique_ptr<content::WebContents> MakeOpenedWindow(
-      const content::WebContents::CreateParams& params) override {
-    return Windows(*params.browser_context).MakeOpened(params);
+      const content::WebContents::CreateParams& params,
+      bool electron) override {
+    return Windows(*params.browser_context).MakeOpened(params, electron);
   }
 
   void AdoptOpenedWindow(std::unique_ptr<content::WebContents> contents,
@@ -2018,13 +2035,16 @@ class BrowserWindowsService final
   }
 
   void AnswerMessageBox(const std::string& id,
+                        int32_t box,
                         int32_t response,
                         bool checkbox_checked) override {
-    if (!windows_->AnswerMessageBox(id, response, checkbox_checked)) {
+    if (box < 0 || response < 0) {
       ReportBadMessageAndDeleteThis(
-          "domicile: a message box was answered with a button it doesn't "
-          "have.");
+          "domicile: a message box was answered with a negative box or "
+          "button.");
+      return;
     }
+    windows_->AnswerMessageBox(id, box, response, checkbox_checked);
   }
 
   void Reopen(const std::string& id, const std::string& profile) override {
@@ -2475,6 +2495,20 @@ base::ScopedClosureRunner CaptureBrowserWindow(const std::string& id) {
   DeskWindows* windows = ShellDeskWindows();
   return windows == nullptr ? base::ScopedClosureRunner()
                             : windows->Capture(id);
+}
+
+content::WebContents* AnElectronWindowIn(content::BrowserContext& context) {
+  DeskWindows* windows = ShellDeskWindows();
+  if (windows == nullptr) {
+    return nullptr;
+  }
+  for (const auto& [id, page] : windows->Pages()) {
+    if (ElectronPage::FromWebContents(page) != nullptr &&
+        page->GetBrowserContext() == &context) {
+      return page;
+    }
+  }
+  return nullptr;
 }
 
 std::string BrowserWindowOfPage(content::WebContents* page) {

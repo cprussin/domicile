@@ -38,6 +38,8 @@
 #               once the preload ran, though a listener of the preload's for
 #               process's "loaded" threw, which ends no page
 #   unnoded     the control: window 4 has no Node
+#   reloaded    window 1's page reloads itself, and its preload runs on Node
+#               again: ending the old document's Node leaves the renderer up
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -208,7 +210,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 pending = b""
 
@@ -236,13 +238,18 @@ page_3 = said(3, "page")
 send({"type": "open_window", "window": 4, "url": page})
 control = hear_until(lambda e: e.get("type") == "title_changed" and
                      e.get("window") == 4 and e.get("title") == "no node")
+# Last, and forgetting what window 1's first document said.
+heard[:] = [e for e in heard if not message(1, "preload")(e)]
+send({"type": "execute_javascript", "window": 1, "call": 1,
+      "code": "location.reload()", "user_gesture": False})
+reloaded = said(1, "preload", 30)
 
 print("preload 1: %s" % json.dumps(preload_1), flush=True)
 print("page 1: %s" % json.dumps(page_1), flush=True)
 print("preload 2: %s" % json.dumps(preload_2), flush=True)
 print("page 2: %s" % json.dumps(page_2), flush=True)
 print("page 3: %s" % json.dumps(page_3), flush=True)
-print("measured: %d %d %d %d %d %d %d" % (
+print("measured: %d %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     preload_1 == {"chrome": "string", "electron": "45.2.1", "env": "yes",
                   "helper": 42, "isolated": False, "node": "string",
@@ -255,7 +262,8 @@ print("measured: %d %d %d %d %d %d %d" % (
     page_2 == {"process": "undefined", "require": "undefined"},
     page_3 == {"buffer": "undefined", "process": "undefined",
                "require": "undefined"},
-    control is not None), flush=True)
+    control is not None,
+    reloaded is not None and reloaded == preload_1), flush=True)
 PY
 
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
@@ -275,11 +283,11 @@ elif ! grep -q "starts for an Electron page with Node.js" "$ENGINE_LOG"; then
 fi
 echo
 echo "measured: $MEASURED (Node renderers: $(echo $NODE_IDS); sandboxed: $(echo $SANDBOXED_IDS); $RENDERERS)"
-echo "  (ready preloaded integrated looped isolated stripped unnoded)"
+echo "  (ready preloaded integrated looped isolated stripped unnoded reloaded)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-node-guard.sh`
 # runs this block directly. MEASURED is "<ready> <preloaded> <integrated>
-# <looped> <isolated> <stripped> <unnoded>"; RENDERERS, ok when left out,
+# <looped> <isolated> <stripped> <unnoded> <reloaded>"; RENDERERS, ok when left out,
 # says whether each Node page had a renderer of its own.
 FAILURE=""
 PASSED=""
@@ -287,11 +295,12 @@ if [ "${MEASURED%% *}" = "1" ] && [ "${RENDERERS:-ok}" != ok ]; then
   MEASURED="own-renderers-missing"
 fi
 case "$MEASURED" in
-"1 1 1 1 1 1 1")
+"1 1 1 1 1 1 1 1")
   PASSED="each Electron window that isn't sandboxed got a renderer started \
 for its page, its preload ran on Node with the app's environment, modules and \
 electron, Node's loop called back, the page's own world had Node only with \
-nodeIntegration and no context isolation, and a sandboxed window had none"
+nodeIntegration and no context isolation, a sandboxed window had none, and a \
+reloaded page got Node again"
   ;;
 "own-renderers-missing")
   FAILURE="A NODE PAGE SHARED A RENDERER, or ran in one not started for it: \
@@ -332,9 +341,14 @@ what contextBridge exposed"
 kNodeInit removes process, Buffer and the rest from the page's world once the \
 preload ran, as Electron does"
   ;;
-"1 1 1 1 1 1 0")
+"1 1 1 1 1 1 0 "*)
   FAILURE="A SANDBOXED WINDOW GOT NODE, or its page never loaded: only a \
 window opened with \"node\" gets Node"
+  ;;
+"1 1 1 1 1 1 1 0")
+  FAILURE="A PAGE WITH NODE DID NOT COME BACK FROM A RELOAD: \
+~ElectronNodeEnvironment ends the old document's Node while Blink forbids \
+script, so it may run none -- the engine's log has the renderer's last words"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED)"

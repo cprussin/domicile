@@ -333,6 +333,8 @@ The shell's renderer:
 - The supervisor then restarts the engine as for any engine failure. A shell
   that kills its renderer on every start hits the restart limit and the
   desktop stops, saying why.
+- An engine that is already exiting ends cleanly instead: a logout signals the
+  shell's renderer too.
 - Script errors are not this: a shell catches its own with `try`/`catch`,
   `window.onerror` and `unhandledrejection`.
 - A `<webview>` page that dies is normal. It reports `renderProcessGone` and

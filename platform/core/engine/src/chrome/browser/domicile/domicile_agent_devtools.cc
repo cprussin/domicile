@@ -62,8 +62,7 @@ constexpr char kCaptureScreenshot[] = "Page.captureScreenshot";
 // The id of the one method a client sends.
 constexpr int kMethodId = 1;
 
-// How long a page has to answer. The command socket serves one request at a
-// time, so a page that never answers must not hold it.
+// How long a page has to answer. One that hangs never does.
 constexpr base::TimeDelta kPatience = base::Seconds(10);
 
 // A DevTools client that sends one method, answers with its result, then

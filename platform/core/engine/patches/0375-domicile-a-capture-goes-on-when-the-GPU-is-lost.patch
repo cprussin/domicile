@@ -1,0 +1,66 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a capture goes on when the GPU is lost
+
+A capturer whose GPU process died asks the next one for the same
+buffers. When that one has fallen back to software compositing, GL is
+disabled and there is no context to make GPU buffers with, so a capture
+into them ended the process at a CHECK. The capture asked again each
+time, until no fallback was left and the browser exited.
+
+Viz now has no context provider with GL disabled, and an ARGB capture
+then goes into shared memory. The browser also asks for shared memory
+once it hears of the fallback, which can be after the capturer asks.
+
+Verified: both files type-check. Not built or run.
+---
+ .../frame_sinks/video_capture/frame_sink_video_capturer_impl.cc  | 7 +++++++
+ .../viz/service/main/viz_compositor_thread_runner_impl.cc        | 9 +++++++--
+ 2 files changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/components/viz/service/frame_sinks/video_capture/frame_sink_video_capturer_impl.cc b/components/viz/service/frame_sinks/video_capture/frame_sink_video_capturer_impl.cc
+index 65ada03..622b6dc 100644
+--- a/components/viz/service/frame_sinks/video_capture/frame_sink_video_capturer_impl.cc
++++ b/components/viz/service/frame_sinks/video_capture/frame_sink_video_capturer_impl.cc
+@@ -450,6 +450,13 @@ void FrameSinkVideoCapturerImpl::Start(
+   }
+ 
+   buffer_format_preference_ = buffer_format_preference;
++  // Domicile's engine fork: a capture outlives a GPU process that falls back
++  // to software compositing, and may ask the new one for GPU buffers before it
++  // hears. It gets shared memory instead.
++  if (pixel_format_ == media::PIXEL_FORMAT_ARGB &&
++      !gmb_video_frame_pool_context_provider_) {
++    buffer_format_preference_ = mojom::BufferFormatPreference::kDefault;
++  }
+ 
+   TRACE_EVENT_INSTANT("gpu.capture", "Start", "buffer_format_preference",
+                       buffer_format_preference);
+diff --git a/components/viz/service/main/viz_compositor_thread_runner_impl.cc b/components/viz/service/main/viz_compositor_thread_runner_impl.cc
+index 5a36ed6..b512e60 100644
+--- a/components/viz/service/main/viz_compositor_thread_runner_impl.cc
++++ b/components/viz/service/main/viz_compositor_thread_runner_impl.cc
+@@ -35,6 +35,7 @@
+ #include "gpu/config/gpu_switches.h"
+ #include "mojo/public/cpp/bindings/interface_endpoint_client.h"
+ #include "ui/gfx/switches.h"
++#include "ui/gl/gl_implementation.h"
+ 
+ #if BUILDFLAG(IS_OZONE)
+ #include "ui/ozone/public/ozone_platform.h"
+@@ -250,8 +251,12 @@ void VizCompositorThreadRunnerImpl::CreateFrameSinkManagerOnCompositorThread(
+ 
+     // Create video frame pool context provider that will enable the frame sink
+     // manager to create video frames backed by mappable SharedImages.
+-    gmb_video_frame_pool_context_provider_ =
+-        std::make_unique<GmbVideoFramePoolContextProviderImpl>(gpu_service);
++    // Domicile's engine fork: not with GL disabled, since there is then no
++    // context to provide.
++    if (gl::GetGLImplementation() != gl::kGLImplementationDisabled) {
++      gmb_video_frame_pool_context_provider_ =
++          std::make_unique<GmbVideoFramePoolContextProviderImpl>(gpu_service);
++    }
+   } else {
+     // Create OutputSurfaceProvider usable for software compositing only.
+     output_surface_provider_ =

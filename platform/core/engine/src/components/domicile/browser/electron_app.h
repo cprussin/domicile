@@ -44,7 +44,8 @@ class ElectronHeldPage {
 struct ElectronPageCalls {
   // ipcRenderer.send.
   base::RepeatingCallback<void(std::string channel, base::ListValue args)> sent;
-  // ipcRenderer.invoke. The answer may come after the page is gone.
+  // ipcRenderer.invoke. `answer` runs once, with a failure when the page goes
+  // or its window closes first, or is dropped when the app goes.
   base::RepeatingCallback<
       void(std::string channel, base::ListValue args, ElectronAnswer answer)>
       invoked;
@@ -250,7 +251,8 @@ class ElectronSession {
   bool HandlesPermissions() const { return handles_permissions_; }
   // Asks the app's handler about `details`, a request desk window `window`'s
   // page made. `answered` runs once, with the handler's answer or, when the
-  // app goes first, with a denial.
+  // app goes first, with a denial. It is dropped when the window closes first,
+  // as are the sign-in and certificate questions below.
   void AskPermission(const std::string& window,
                      ElectronPermissionDetails details,
                      base::OnceCallback<void(bool granted)> answered);
@@ -662,6 +664,8 @@ class ElectronApp {
                          std::unique_ptr<ElectronHeldPage> held);
   void AnswerWindowOpen(ElectronWindowOpenAnswer answer);
   void Reply(ElectronReply reply);
+  // Fails window `number`'s page's invokes the app has not answered, for `why`.
+  void FailInvokes(ElectronWindow number, const std::string& why);
   void PageSent(ElectronWindow number,
                 std::string channel,
                 base::ListValue args);
@@ -761,8 +765,12 @@ class ElectronApp {
   std::map<ElectronWindow, Window> windows_;
   // The popup menu each window shows, by the app's number for it.
   std::map<ElectronWindow, int> popups_;
-  // The pages' invokes waiting on the app's handlers, by number.
-  std::map<int, ElectronAnswer> invokes_;
+  // The pages' invokes and sendSyncs waiting on the app's handlers, by number.
+  struct Invoke {
+    ElectronWindow window;
+    ElectronAnswer answer;
+  };
+  std::map<int, Invoke> invokes_;
   int next_invoke_ = 1;
   // The app's sessions, by Electron partition, "" its own.
   std::map<std::string, std::unique_ptr<ElectronSession>> sessions_;
@@ -775,7 +783,12 @@ class ElectronApp {
   std::map<int, Ask> asks_;
   int next_ask_ = 1;
   // The pages' permission requests waiting on the app's handlers, by ask.
-  std::map<int, base::OnceCallback<void(bool granted)>> permission_asks_;
+  struct PermissionAsk {
+    // Nothing when no window of the app's made it.
+    std::optional<ElectronWindow> window;
+    base::OnceCallback<void(bool granted)> answered;
+  };
+  std::map<int, PermissionAsk> permission_asks_;
   int next_permission_ask_ = 1;
   // The pages' downloads the app has not heard are done, by the numbers it
   // knows them by.

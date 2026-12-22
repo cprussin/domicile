@@ -5,22 +5,32 @@
 #include <xf86drmMode.h>
 
 #include <memory>
+#include <utility>
+#include <vector>
 
+#include "base/functional/callback_helpers.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/test/task_environment.h"
 #include "base/time/time.h"
 #include "testing/gtest/include/gtest/gtest.h"
+#include "ui/display/types/display_constants.h"
+#include "ui/gfx/geometry/point.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/rect_f.h"
 #include "ui/gfx/geometry/size.h"
 #include "ui/gfx/linux/gbm_buffer.h"
 #include "ui/gfx/linux/test/mock_gbm_device.h"
+#include "ui/gfx/native_ui_types.h"
+#include "ui/ozone/platform/drm/gpu/drm_device_generator.h"
+#include "ui/ozone/platform/drm/gpu/drm_device_manager.h"
 #include "ui/ozone/platform/drm/gpu/drm_framebuffer.h"
 #include "ui/ozone/platform/drm/gpu/drm_gpu_util.h"
 #include "ui/ozone/platform/drm/gpu/drm_overlay_plane.h"
+#include "ui/ozone/platform/drm/gpu/drm_window.h"
 #include "ui/ozone/platform/drm/gpu/fake_drm_device.h"
 #include "ui/ozone/platform/drm/gpu/hardware_display_plane_manager.h"
 #include "ui/ozone/platform/drm/gpu/page_flip_request.h"
+#include "ui/ozone/platform/drm/gpu/screen_manager.h"
 
 namespace ui {
 namespace {
@@ -90,13 +100,15 @@ class DamageClipsCrtc {
                      rect->y2 - rect->y1);
   }
 
- private:
   scoped_refptr<DrmFramebuffer> Buffer() {
     std::unique_ptr<GbmBuffer> buffer = drm_->gbm_device()->CreateBuffer(
         DRM_FORMAT_XRGB8888, kBufferSize, GBM_BO_USE_SCANOUT);
     return DrmFramebuffer::AddFramebuffer(drm_, buffer.get(), kBufferSize);
   }
 
+  const scoped_refptr<FakeDrmDevice>& drm() const { return drm_; }
+
+ private:
   scoped_refptr<FakeDrmDevice> drm_;
   uint32_t crtc_id_ = 0;
   uint32_t plane_id_ = 0;
@@ -163,6 +175,53 @@ TEST(DrmDamageClipsTest, APlaneThatIsNotTheWholeBufferSendsNoClip) {
   crtc.Flip(gfx::Rect(0, 0, 4, 4), gfx::Rect(0, 0, 4, 4),
             gfx::RectF(0, 0, 0.5, 0.5));
   EXPECT_EQ(crtc.ClipBlob(), 0u);
+}
+
+// A modeset shows the window's last frame again. Another console can have
+// drawn over the rest of it, so it has no clip.
+TEST(DrmDamageClipsTest, AModesetSendsNoClip) {
+  // A DrmDevice is deleted on the sequence it was made on.
+  base::test::SingleThreadTaskEnvironment task_environment;
+  DamageClipsCrtc crtc;
+  const scoped_refptr<FakeDrmDevice>& drm = crtc.drm();
+  const uint32_t crtc_id = drm->crtc_property(0).id;
+  const uint32_t connector_id = drm->connector_property(0).id;
+  ScreenManager screen_manager;
+  screen_manager.AddDisplayController(drm, crtc_id, connector_id);
+  auto modeset = [&] {
+    constexpr drmModeModeInfo kMode = {.hdisplay = 4, .vdisplay = 4};
+    std::vector<ControllerConfigParams> controllers;
+    controllers.emplace_back(/*display_id=*/1, drm, crtc_id, connector_id,
+                             gfx::Point(),
+                             std::make_unique<drmModeModeInfo>(kMode));
+    return screen_manager.ConfigureDisplayControllers(
+        controllers, {display::ModesetFlag::kTestModeset,
+                      display::ModesetFlag::kCommitModeset});
+  };
+  ASSERT_TRUE(modeset());
+
+  DrmDeviceManager device_manager(/*drm_device_generator=*/nullptr);
+  constexpr gfx::AcceleratedWidget kWidget = 1;
+  auto window =
+      std::make_unique<DrmWindow>(kWidget, &device_manager, &screen_manager);
+  window->Initialize();
+  window->SetBounds(gfx::Rect(kBufferSize));
+  screen_manager.AddWindow(kWidget, std::move(window));
+  // A window new to its display drops its first frame, asking for buffers.
+  for (int frame = 0; frame < 2; ++frame) {
+    DrmOverlayPlaneList planes;
+    planes.push_back(DrmOverlayPlane::TestPlane(crtc.Buffer()));
+    planes.back().damage_rect = gfx::Rect(1, 1, 1, 1);
+    screen_manager.GetWindow(kWidget)->SchedulePageFlip(
+        std::move(planes), base::DoNothing(), base::DoNothing());
+    drm->RunCallbacks();
+  }
+  ASSERT_EQ(crtc.Clip(), gfx::Rect(1, 1, 1, 1));
+
+  ASSERT_TRUE(modeset());
+  EXPECT_EQ(crtc.ClipBlob(), 0u);
+
+  screen_manager.RemoveWindow(kWidget)->Shutdown();
 }
 
 }  // namespace

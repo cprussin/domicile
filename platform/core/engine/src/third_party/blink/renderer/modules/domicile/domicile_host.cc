@@ -2985,6 +2985,7 @@ void DomicileHost::answerBrowserWindowMessageBox(
     const String& id,
     int32_t response,
     bool checkbox_checked,
+    int32_t box,
     ExceptionState& exception_state) {
   if (id.empty()) {
     exception_state.ThrowTypeError("id must be a browser window's id");
@@ -2993,9 +2994,13 @@ void DomicileHost::answerBrowserWindowMessageBox(
     exception_state.ThrowTypeError(
         "response must be a button's index, a whole number from 0");
     return;
+  } else if (box < 0) {
+    exception_state.ThrowTypeError(
+        "box must be a message box's id, or 0 for the one that shows");
+    return;
   }
   if (Ready(exception_state)) {
-    windows_->AnswerMessageBox(id, response, checkbox_checked);
+    windows_->AnswerMessageBox(id, box, response, checkbox_checked);
   }
 }
 

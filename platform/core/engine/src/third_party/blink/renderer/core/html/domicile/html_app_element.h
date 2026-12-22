@@ -224,6 +224,10 @@ class CORE_EXPORT HTMLAppElement final
   // Embed the frame AtFrame() names now, holding the page's frame for it.
   void ShowFrame();
 
+  // Whether this is still in a document a page shows. Asked after AppPressed,
+  // whose event the shell's page may answer by moving this out of it.
+  bool InAPage() const;
+
   // Send `event` to the client `app_id` names, through `client`.
   void ForwardInput(AppInputClient& client,
                     const String& app_id,

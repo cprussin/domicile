@@ -28,8 +28,16 @@ export const on =
       [K in keyof L]: (listener: L[K]) => Unsubscribe;
     },
   ): On<L> =>
-  (type, listener) =>
-    subscribers[type](listener);
+  (type, listener) => {
+    // A shell in plain JavaScript has no compiler to catch a misspelling.
+    if (Object.hasOwn(subscribers, type)) {
+      return subscribers[type](listener);
+    } else {
+      throw new TypeError(
+        `no event ${String(type)} here; there is ${Object.keys(subscribers).join(", ")}`,
+      );
+    }
+  };
 
 /** `listener` on each `type` event of `host`, until unsubscribed. */
 export const hostEvent = <T extends keyof DomicileHostEventMap>(

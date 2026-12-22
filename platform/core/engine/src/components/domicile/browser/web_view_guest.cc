@@ -43,6 +43,7 @@
 #include "components/domicile/browser/desk_downloads.h"
 #include "components/domicile/browser/desk_faults.h"
 #include "components/domicile/browser/extension_tray_entry.h"
+#include "components/domicile/browser/favicon_bitmap.h"
 #include "components/domicile/browser/file_choice.h"
 #include "components/domicile/browser/frame_edits.h"
 #include "components/domicile/browser/history_menu.h"
@@ -70,6 +71,7 @@
 #include "components/security_state/core/security_state.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/desktop_media_id.h"
+#include "content/public/browser/desktop_streams_registry.h"
 #include "content/public/browser/document_service.h"
 #include "components/download/public/common/download_item.h"
 #include "content/public/browser/download_item_utils.h"
@@ -1278,6 +1280,21 @@ void WebViewGuest::NoteAgentInput(std::optional<std::string> seat) {
 void WebViewGuest::NotePersonInput() {
   agent_drove_last_ = false;
   agent_seat_driving_.reset();
+  DropAgentFileRequest();
+}
+
+void WebViewGuest::DropAgentFileRequest() {
+  if (!agent_file_request_.has_value()) {
+    return;
+  }
+  LOG(INFO) << "domicile: canceled browser window " << window_id_
+            << "'s file chooser, which its agent did not answer.";
+  agent_file_request_.reset();
+  // Posted: canceling calls into the page, which may be handling the input
+  // that brought this.
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE,
+      base::BindOnce(std::move(agent_files_answered_), std::nullopt));
 }
 
 std::optional<WebViewGuest::AgentFileRequest>
@@ -2764,6 +2781,18 @@ void WebViewGuest::DomicileMouseEventTo(content::WebContents* source,
   tooltip_.clear();
 }
 
+namespace {
+
+// The most of a page's description or tooltip that is sent to the shell, about
+// as much as content keeps of a title.
+constexpr size_t kMostTextBytes = 4096;
+
+std::string CutToSend(std::string_view text) {
+  return std::string(base::TruncateUTF8ToByteSize(text, kMostTextBytes));
+}
+
+}  // namespace
+
 bool WebViewGuest::DomicileTooltip(content::WebContents* source,
                                    content::RenderWidgetHost* widget,
                                    const std::u16string& text) {
@@ -2771,7 +2800,7 @@ bool WebViewGuest::DomicileTooltip(content::WebContents* source,
   if (widget != PointerWidget()) {
     return true;
   }
-  tooltip_ = base::UTF16ToUTF8(text);
+  tooltip_ = CutToSend(base::UTF16ToUTF8(text.substr(0, kMostTextBytes)));
   ReportTooltip();
   return true;
 }
@@ -2923,11 +2952,32 @@ void WebViewGuest::RendererUnresponsive(
           weak_factory_.GetWeakPtr(), render_widget_host->GetProcess()->GetID(),
           std::move(hang_monitor_restarter)));
   unresponsive_prompt_ = id;
+  unresponsive_widget_ = {render_widget_host->GetProcess()->GetDeprecatedID(),
+                          render_widget_host->GetRoutingID()};
 }
 
 void WebViewGuest::RendererResponsive(
     content::WebContents* source,
     content::RenderWidgetHost* render_widget_host) {
+  WithdrawUnresponsivePrompt();
+}
+
+void WebViewGuest::RenderFrameDeleted(
+    content::RenderFrameHost* render_frame_host) {
+  if (unresponsive_prompt_ == 0) {
+    return;
+  }
+  // A widget that is gone never responds.
+  content::RenderWidgetHost* widget = render_frame_host->GetRenderWidgetHost();
+  if (unresponsive_widget_ ==
+      std::pair(widget->GetProcess()->GetDeprecatedID(),
+                widget->GetRoutingID())) {
+    WithdrawUnresponsivePrompt();
+  }
+}
+
+void WebViewGuest::WithdrawUnresponsivePrompt() {
+  // Cleared first, so the prompt's answer does not restart the hang monitor.
   const int id = unresponsive_prompt_;
   unresponsive_prompt_ = 0;
   WithdrawPrompt(id);
@@ -3056,12 +3106,13 @@ void WebViewGuest::DidUpdateFaviconURL(
   const GURL icon = BestFavicon(candidates);
   if (icon != linked_favicon_) {
     linked_favicon_ = icon;
-    ReportFaviconAt(icon);
+    favicon_reports_.Changed();
   }
 }
 
-void WebViewGuest::ReportFaviconAt(const GURL& icon) {
+void WebViewGuest::ReportLinkedFavicon() {
   CHECK(guest_contents_);
+  const GURL& icon = linked_favicon_;
   favicon_reads_.InvalidateWeakPtrs();
   if (icon.is_empty() || icon.SchemeIsHTTPOrHTTPS()) {
     ReportFavicon(icon);
@@ -3069,8 +3120,9 @@ void WebViewGuest::ReportFaviconAt(const GURL& icon) {
     // The guest's page loads its own extension's resources, which the shell
     // may load only when the extension lists them as web accessible.
     guest_contents_->DownloadImage(
-        icon, /*is_favicon=*/true, /*preferred_size=*/gfx::Size(),
-        /*max_bitmap_size=*/0, /*bypass_cache=*/false,
+        icon, /*is_favicon=*/true,
+        /*preferred_size=*/gfx::Size(kFaviconPixels, kFaviconPixels),
+        /*max_bitmap_size=*/kFaviconPixels, /*bypass_cache=*/false,
         base::BindOnce(&WebViewGuest::FaviconRead,
                        favicon_reads_.GetWeakPtr()));
   }
@@ -3081,9 +3133,8 @@ void WebViewGuest::FaviconRead(int id,
                                const GURL& image_url,
                                const std::vector<SkBitmap>& bitmaps,
                                const std::vector<gfx::Size>& sizes) {
-  const auto largest = std::ranges::max_element(
-      bitmaps, {}, [](const SkBitmap& bitmap) { return bitmap.width(); });
-  if (largest == bitmaps.end()) {
+  const SkBitmap* largest = LargestFavicon(bitmaps);
+  if (largest == nullptr) {
     ReportFavicon(GURL());
   } else {
     scoped_refptr<base::RefCountedMemory> png =
@@ -3102,14 +3153,14 @@ void WebViewGuest::ReportFavicon(const GURL& icon) {
 void WebViewGuest::DOMContentLoaded(
     content::RenderFrameHost* render_frame_host) {
   if (render_frame_host == guest_contents_->GetPrimaryMainFrame()) {
-    ReadDescription(*render_frame_host);
+    description_reads_.Changed();
   }
 }
 
 void WebViewGuest::TitleWasSetForMainFrame(
     content::RenderFrameHost* render_frame_host) {
   if (render_frame_host == guest_contents_->GetPrimaryMainFrame()) {
-    ReadDescription(*render_frame_host);
+    description_reads_.Changed();
   }
 }
 
@@ -3218,6 +3269,7 @@ void WebViewGuest::PrimaryPageChanged(content::Page& page) {
   }
   EnableAutoResize();
   EndFind();
+  WithdrawUnresponsivePrompt();
   favicon_reads_.InvalidateWeakPtrs();
   // A page left for the back/forward cache is frozen, not gone, so its asks
   // would wait until it is evicted. Each hears null, and asks the new page.
@@ -3239,14 +3291,16 @@ namespace {
 constexpr base::TimeDelta kLeavesFullscreenWithin = base::Seconds(2);
 
 // A page's description: its first `<meta name="description">`, with the name
-// matched without case.
+// matched without case, no longer than kMostTextBytes characters.
 constexpr char16_t kReadDescription[] =
     u"document.querySelector('meta[name=\"description\" i]')"
-    u"?.content.trim() ?? ''";
+    u"?.content.trim().slice(0, 4096) ?? ''";
 
 }  // namespace
 
-void WebViewGuest::ReadDescription(content::RenderFrameHost& frame) {
+void WebViewGuest::ReadDescription() {
+  CHECK(guest_contents_);
+  content::RenderFrameHost& frame = *guest_contents_->GetPrimaryMainFrame();
   frame.ExecuteJavaScriptInIsolatedWorld(
       kReadDescription,
       base::BindOnce(&WebViewGuest::DescriptionRead,
@@ -3258,8 +3312,9 @@ void WebViewGuest::DescriptionRead(content::WeakDocumentPtr document,
                                    base::Value description) {
   if (document.AsRenderFrameHostIfValid() ==
       guest_contents_->GetPrimaryMainFrame()) {
-    ReportDescription(description.is_string() ? description.GetString()
-                                              : std::string());
+    ReportDescription(description.is_string()
+                          ? CutToSend(description.GetString())
+                          : std::string());
   }
 }
 
@@ -3415,6 +3470,27 @@ void WebViewGuest::ReportRenderProcess() {
   client_->RenderProcessChanged(state, exit_code);
 }
 
+namespace {
+
+// Whether `request` names a source the user picked for an extension
+// (chrome.desktopCapture), which is good for one request. The stream is the
+// main frame's, as in Chrome's DesktopCaptureAccessHandler.
+bool PickedByExtension(content::WebContents& page,
+                       const content::MediaStreamRequest& request) {
+  if (request.requested_video_device_ids.empty()) {
+    return false;
+  }
+  content::RenderFrameHost& frame = *page.GetPrimaryMainFrame();
+  return content::DesktopStreamsRegistry::GetInstance()
+             ->RequestMediaForStreamId(
+                 request.requested_video_device_ids[0],
+                 frame.GetProcess()->GetDeprecatedID(), frame.GetRoutingID(),
+                 request.url_origin, content::kRegistryStreamTypeDesktop)
+             .type != content::DesktopMediaID::TYPE_NONE;
+}
+
+}  // namespace
+
 void WebViewGuest::RequestMediaAccessPermission(
     content::WebContents* web_contents,
     const content::MediaStreamRequest& request,
@@ -3439,6 +3515,18 @@ void WebViewGuest::RequestMediaAccessPermission(
     return;
   }
   if (IsScreenCapture(request.video_type)) {
+    if (!MayAskForScreen(
+            request.video_type,
+            /*is_electron_app=*/!window_source_finding_.is_null(),
+            [&] { return PickedByExtension(*web_contents, request); })) {
+      LOG(WARNING) << "domicile: a <webview>'s page asked to capture the "
+                      "screen as only an Electron app may; it is refused.";
+      std::move(callback).Run(
+          blink::mojom::StreamDevicesSet(),
+          blink::mojom::MediaStreamRequestResult::PERMISSION_DENIED,
+          /*ui=*/nullptr);
+      return;
+    }
     const int choice = next_screen_choice_++;
     const bool audio = WantsScreenSound(request.audio_type);
     // Unretained: the guest owns the choice, which answers only while alive.
@@ -3730,7 +3818,8 @@ content::WebContents* WebViewGuest::CreateCustomWebContents(
 
 std::unique_ptr<content::WebContents> WebViewGuest::CreateNewGuestWindow(
     const content::WebContents::CreateParams& create_params) {
-  return Host().MakeOpenedWindow(create_params);
+  return Host().MakeOpenedWindow(create_params,
+                                 /*electron=*/!window_opening_.is_null());
 }
 
 namespace {
@@ -4238,6 +4327,8 @@ void WebViewGuest::WebContentsDestroyed() {
   zoom_observation_.Reset();
   settings_observation_.Reset();
   download_manager_observation_.Reset();
+  favicon_reports_.Stop();
+  description_reads_.Stop();
   guest_contents_ = nullptr;
   if (private_context_) {
     // The host ends the profile on a later task, not under this page.

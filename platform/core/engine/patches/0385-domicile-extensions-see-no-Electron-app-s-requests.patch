@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: extensions see no Electron app's requests
+
+A page of an Electron app's window isn't a tab, and Electron shows its
+pages to no browser extension. Requests, WebSockets and WebTransports of
+its frames skip the webRequest proxy, which declarativeNetRequest shares.
+---
+ chrome/browser/chrome_content_browser_client.cc | 14 +++++++++++---
+ 1 file changed, 11 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 396c436..7a2256c 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -10,6 +10,7 @@
+ #include "chrome/browser/domicile/domicile_electron_page.h"
+ #include "chrome/browser/domicile/domicile_identity_dialog.h"
+ #include "chrome/browser/domicile/domicile_picture_in_picture.h"
++#include "chrome/browser/domicile/domicile_tab_helpers.h"
+ #include "components/domicile/browser/force_dark.h"
+ #include "components/domicile/browser/popup_blocking.h"
+ #include "components/domicile/browser/shell_origin.h"
+@@ -7454,7 +7455,9 @@
+ 
+   // NOTE: Some unit test environments do not initialize
+   // BrowserContextKeyedAPI factories for e.g. WebRequest.
+-  if (web_request_api) {
++  //
++  // Domicile's engine fork: extensions don't see an Electron app's requests.
++  if (web_request_api && !domicile::IsHiddenFromExtensions(frame)) {
+     bool use_proxy_for_web_request =
+         web_request_api->MaybeProxyURLLoaderFactory(
+             browser_context, frame, render_process_id, type,
+@@ -7624,7 +7627,8 @@
+     content::RenderFrameHost* frame,
+     content::BrowserContext* browser_context) {
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+-  if (!frame) {
++  // Domicile's engine fork: extensions don't see an Electron app's requests.
++  if (!frame || domicile::IsHiddenFromExtensions(frame)) {
+     return false;
+   }
+   const auto* web_request_api =
+@@ -7706,7 +7710,11 @@
+           browser_context);
+   // NOTE: Some unit test environments do not initialize BrowserContextKeyedAPI
+   // factories like WebRequestAPI.
+-  if (!web_request_api) {
++  //
++  // Domicile's engine fork: extensions don't see an Electron app's requests.
++  if (!web_request_api ||
++      domicile::IsHiddenFromExtensions(
++          content::RenderFrameHost::FromID(process_id, frame_routing_id))) {
+     std::move(callback).Run(std::move(handshake_client), std::nullopt);
+     return;
+   }

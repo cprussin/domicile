@@ -196,6 +196,9 @@ void LoadBrowserWindow(const std::string& id, const GURL& url);
 // window.
 content::WebContents* BrowserWindowContents(const std::string& id);
 
+// The page of an Electron app's window in `context`, or null with none open.
+content::WebContents* AnElectronWindowIn(content::BrowserContext& context);
+
 // Lists browser window `id` as captured until the returned runner runs, as a
 // capture of its page alone does, so the shell keeps it laid out wherever it
 // is: a page with no layout box draws nothing to take a picture of. Counts

@@ -3,6 +3,8 @@
 
 #include "components/domicile/browser/app_channel.h"
 
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
@@ -12,6 +14,7 @@
 #include "base/functional/bind.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/run_loop.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/test/repeating_test_future.h"
 #include "base/test/task_environment.h"
 #include "base/test/test_future.h"
@@ -68,6 +71,23 @@ class AppChannelTest : public testing::Test {
         net::OK);
   }
 
+  // Replaces the channel with one whose compositor is not listening yet, until
+  // Listen().
+  void ListenLater() {
+    channel_.reset();
+    base::RunLoop().RunUntilIdle();
+    new AppChannel(late_path(), channel_.BindNewPipeAndPassReceiver());
+  }
+
+  void Listen() {
+    ASSERT_EQ(late_server_.BindAndListen(late_path(), /*backlog=*/1), net::OK);
+    base::test::TestFuture<int> accepted;
+    ASSERT_EQ(
+        Settle(late_server_.Accept(&compositor_, accepted.GetCallback()),
+               accepted),
+        net::OK);
+  }
+
   void TearDown() override {
     channel_.reset();
     base::RunLoop().RunUntilIdle();
@@ -106,13 +126,21 @@ class AppChannelTest : public testing::Test {
     return line;
   }
 
+  std::string late_path() const {
+    return dir_.GetPath().Append("late").value();
+  }
+
+  static bool AcceptAnyone(const net::UnixDomainServerSocket::Credentials&) {
+    return true;
+  }
+
   base::test::SingleThreadTaskEnvironment task_environment_{
       base::test::TaskEnvironment::MainThreadType::IO};
   base::ScopedTempDir dir_;
-  net::UnixDomainServerSocket server_{
-      base::BindRepeating(
-          [](const net::UnixDomainServerSocket::Credentials&) { return true; }),
-      /*use_abstract_namespace=*/false};
+  net::UnixDomainServerSocket server_{base::BindRepeating(&AcceptAnyone),
+                                      /*use_abstract_namespace=*/false};
+  net::UnixDomainServerSocket late_server_{base::BindRepeating(&AcceptAnyone),
+                                           /*use_abstract_namespace=*/false};
   std::unique_ptr<net::StreamSocket> compositor_;
   mojo::Remote<mojom::AppChannel> channel_;
   LineFramer framer_;
@@ -171,6 +199,54 @@ TEST_F(AppChannelTest, ACompositorThatHangsUpEndsItsCallsAndIsReplaced) {
   EXPECT_EQ(Heard(),
             R"({"id":5,"request":{"call":"watch","path":"/tmp"},)"
             R"("type":"system_request"})");
+}
+
+// Calls made before a compositor listens reach it in order, once it does.
+TEST_F(AppChannelTest, QueuedCallsReachTheCompositorInOrder) {
+  constexpr int kCalls = 2000;
+  ListenLater();
+  for (int id = 0; id < kCalls; ++id) {
+    channel_->CallSystem(id, R"({"call":"stat"})");
+  }
+  channel_.FlushForTesting();
+  Listen();
+
+  EXPECT_EQ(Heard(), R"({"protocol_version":1,"type":"app_hello"})");
+  for (int id = 0; id < kCalls; ++id) {
+    ASSERT_EQ(Heard(), "{\"id\":" + base::NumberToString(id) +
+                           R"(,"request":{"call":"stat"},)"
+                           R"("type":"system_request"})");
+  }
+}
+
+// Calls no compositor reads are ended rather than kept without limit.
+TEST_F(AppChannelTest, EndsTheCallsWhenTooMuchIsQueued) {
+  constexpr size_t kCallSize = 1024 * 1024;
+  constexpr uint32_t kCalls = AppChannel::kMaxPendingBytes / kCallSize;
+  ListenLater();
+  channel_->SetClient(client_.BindRemote());
+  const std::string call =
+      R"({"call":")" + std::string(kCallSize, 'x') + R"("})";
+  // As many as fit, and one more.
+  for (uint32_t id = 0; id <= kCalls; ++id) {
+    channel_->CallSystem(id, call);
+  }
+  for (uint32_t id = 0; id <= kCalls; ++id) {
+    ASSERT_EQ(client_.heard_.Take(),
+              "{\"id\":" + base::NumberToString(id) +
+                  R"(,"reply":{"error":{"kind":"compositor_gone",)"
+                  R"("message":"the compositor exited"},"kind":"failed"},)"
+                  R"("type":"system_reply"})");
+  }
+
+  // The channel still works, and the ended calls are not sent.
+  channel_->CallSystem(kCalls + 1, R"({"call":"stat"})");
+  channel_.FlushForTesting();
+  Listen();
+  EXPECT_EQ(Heard(), R"({"protocol_version":1,"type":"app_hello"})");
+  EXPECT_EQ(Heard(), "{\"id\":" + base::NumberToString(kCalls + 1) +
+                         R"(,"request":{"call":"stat"},)"
+                         R"("type":"system_request"})");
 }
 
 }  // namespace

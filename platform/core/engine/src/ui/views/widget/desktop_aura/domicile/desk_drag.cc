@@ -7,9 +7,49 @@
 
 #include "base/check.h"
 #include "ui/base/dragdrop/drag_drop_types.h"
+#include "ui/events/event.h"
+#include "ui/events/event_constants.h"
+#include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/platform_window/wm/wm_drop_handler.h"
 
 namespace views {
+
+DeskDragStep DeskDragStepFor(const ui::Event& event,
+                             std::optional<ui::PointerId> finger) {
+  if (event.type() == ui::EventType::kKeyPressed) {
+    return event.AsKeyEvent()->key_code() == ui::VKEY_ESCAPE
+               ? DeskDragStep::kCancel
+               : DeskDragStep::kNone;
+  }
+  if (finger) {
+    if (!event.IsTouchEvent() ||
+        event.AsTouchEvent()->pointer_details().id != *finger) {
+      return DeskDragStep::kNone;
+    }
+    switch (event.type()) {
+      case ui::EventType::kTouchMoved:
+        return DeskDragStep::kMove;
+      case ui::EventType::kTouchReleased:
+        return DeskDragStep::kRelease;
+      case ui::EventType::kTouchCancelled:
+        return DeskDragStep::kCancel;
+      default:
+        return DeskDragStep::kNone;
+    }
+  }
+  switch (event.type()) {
+    case ui::EventType::kMouseMoved:
+    case ui::EventType::kMouseDragged:
+      return DeskDragStep::kMove;
+    case ui::EventType::kMouseReleased:
+      return event.AsMouseEvent()->changed_button_flags() &
+                     ui::EF_LEFT_MOUSE_BUTTON
+                 ? DeskDragStep::kRelease
+                 : DeskDragStep::kNone;
+    default:
+      return DeskDragStep::kNone;
+  }
+}
 
 DeskDrag::DeskDrag(ui::WmDropHandler& target,
                    const ui::OSExchangeData& data,

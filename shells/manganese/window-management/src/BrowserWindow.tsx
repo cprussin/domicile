@@ -1270,7 +1270,7 @@ export const BrowserWindow = ({
               box={appBox.box}
               // A new box per box the app asks, so each starts with its
               // own checkbox.
-              key={appBox.key}
+              key={appBox.box.id}
               onAnswer={appBox.answer}
               ref={setAppBoxButton}
             />

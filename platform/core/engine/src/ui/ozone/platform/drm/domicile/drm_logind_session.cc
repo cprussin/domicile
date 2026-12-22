@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/location.h"
 #include "base/logging.h"
 #include "base/posix/eintr_wrapper.h"
@@ -130,6 +131,10 @@ DrmLogindSession::DrmLogindSession() {
   dbus::Bus::Options options;
   options.bus_type = dbus::Bus::SYSTEM;
   options.connection_type = dbus::Bus::PRIVATE;
+  // Chrome's shared system bus goes with this one and ends the browser cleanly
+  // (`ChromeBrowserMainPartsLinux`). Without a callback this one would crash it
+  // first.
+  options.disconnected_callback = base::DoNothing();
   // A thread of its own, not a thread-pool worker. The constructor runs in
   // `InitializeUI` and blocks the UI thread on this thread's answers. A pool
   // task posted here never ran, and the browser hung before its first log

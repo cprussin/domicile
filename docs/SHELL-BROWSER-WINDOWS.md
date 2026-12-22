@@ -342,9 +342,9 @@ stale state.
 | `url`, `security` | `domicile-page-change` | The address the page is at, and its connection security |
 | `zoom` | `domicile-zoom-change` | Zoom factor; 1 is 100% |
 | `favicon` | `domicile-favicon-change` | Icon URL, or `""` |
-| `description` | `domicile-description-change` | The page's `<meta name="description">`, trimmed, or `""` |
+| `description` | `domicile-description-change` | The page's `<meta name="description">`, trimmed and cut to 4096 bytes, or `""` |
 | `targetUrl` | `domicile-target-url-change` | The link under the pointer, or `""`. The engine draws no status bubble; manganese's is `shells/manganese/browser/src/LinkTarget.tsx` |
-| `tooltip`, `tooltipX`, `tooltipY` | `domicile-tooltip-change` | The tooltip under the pointer, such as a `title`, or `""`, and where the pointer was when it appeared, in the element's CSS pixels. A new one appears after Chrome's 500 ms delay. The engine draws no tooltip; manganese's is `shells/manganese/browser/src/PageTooltip.tsx` |
+| `tooltip`, `tooltipX`, `tooltipY` | `domicile-tooltip-change` | The tooltip under the pointer, such as a `title`, cut to 4096 bytes, or `""`, and where the pointer was when it appeared, in the element's CSS pixels. A new one appears after Chrome's 500 ms delay. The engine draws no tooltip; manganese's is `shells/manganese/browser/src/PageTooltip.tsx` |
 | `findMatches`, `findActiveMatch` | `domicile-find-change` | Find-in-page results |
 | `contentWidth`, `contentHeight` | `domicile-content-size-change` | The size an `extensionpopup` view's page sized itself to |
 | `pageFullscreen` | `domicile-page-fullscreen-change` | Whether the page is fullscreen; see [Fullscreen](#fullscreen) |
@@ -700,14 +700,17 @@ shell draws over the window's page, as it draws a page's
 [dialogs](#dialogs).
 
 - **`messageBox`** is the box the window shows as JSON, or `undefined` for
-  none: its `type` (`none`, `info`, `error`, `question` or `warning`),
+  none: its `id` (a number no other box of the window has), `type` (`none`, `info`, `error`, `question` or `warning`),
   `title`, `message`, `detail`, `buttons` (labels, in the app's order),
   `defaultId` (the button Enter presses, or -1 for none), `cancelId` (the
   button Escape presses), `checkboxLabel` (empty for no checkbox) and
   `checkboxChecked`.
 - **Answer it** with `domicile.browser.answerMessageBox(id, button,
-  checkboxChecked)`, `button` an index into `buttons`. The app hears the
-  answer, and the window lists its next box, if it asked another.
+  checkboxChecked, box)`, `button` an index into `buttons` and `box` the box's
+  `id`. The app hears the answer, and the window lists its next box, if it
+  asked another. An answer to a box the window no longer shows does nothing, so
+  a double click can't answer the next one. Without `box`, the answer is to
+  whichever box shows.
 - A window that closes under a box answers it with `cancelId`.
 - **`@domicile-desktop/sdk/message-box`**'s `messageBox` reads the JSON into
   what to draw, with no default or checkbox as `undefined`.
@@ -715,8 +718,9 @@ shell draws over the window's page, as it draws a page's
 ```js
 for (const window of domicile.browser.windows ?? []) {
   if (window.messageBox !== undefined) {
-    drawMessageBox(window.id, JSON.parse(window.messageBox), (button, checked) => {
-      domicile.browser.answerMessageBox(window.id, button, checked);
+    const box = JSON.parse(window.messageBox);
+    drawMessageBox(window.id, box, (button, checked) => {
+      domicile.browser.answerMessageBox(window.id, button, checked, box.id);
     });
   }
 }
@@ -1076,7 +1080,9 @@ frame.addEventListener(WEBVIEW_PERMISSION_REQUEST_EVENT, (event) => {
   picker, where the page's own browser window is listed with the rest.
   A `getUserMedia()` with `chromeMediaSource: "desktop"`, as Electron apps
   capture a `desktopCapturer` source, opens it too, whatever source it
-  names.
+  names. Only an Electron app's page may ask that way, or a page whose
+  extension had the user pick a source (`chrome.desktopCapture`), as in
+  Chrome.
   - The promise waits for the pick. Canceling the picker rejects it with
     `NotAllowedError`.
   - The pick opens two portal sessions: the picker's, then the capture's,

@@ -5,6 +5,7 @@
 #define CHROME_BROWSER_DOMICILE_DOMICILE_TAB_HELPERS_H_
 
 namespace content {
+class RenderFrameHost;
 class WebContents;
 }  // namespace content
 
@@ -48,6 +49,17 @@ void AttachTabHelpers(content::WebContents& guest);
 // HistoryTabHelper: an app's pages are not browsing, so its visits stay out of
 // the history.
 void AttachAppTabHelpers(content::WebContents& guest);
+
+// AttachAppTabHelpers for an Electron app's page, without the tab: extensions
+// belong to the user's browser. It has no tab id and is on no desk, so
+// chrome.tabs, scripting, webNavigation and debugger never find it.
+void AttachElectronTabHelpers(content::WebContents& guest);
+
+// Whether `frame`, which may be null, is in an Electron app's page. Its
+// requests skip extensions' webRequest and declarativeNetRequest. Content
+// scripts need no check: the page is in its app's partition, and Chrome sends
+// them to no partition's renderers.
+bool IsHiddenFromExtensions(content::RenderFrameHost* frame);
 
 }  // namespace domicile
 

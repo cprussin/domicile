@@ -71,6 +71,7 @@ class FakeCapturer : public viz::mojom::FrameSinkVideoCapturer {
     consumer_.reset();
     consumer_.Bind(std::move(consumer));
     preference_ = preference;
+    ++starts_;
   }
   void Stop() override {}
   void RequestRefreshFrame() override {}
@@ -87,6 +88,7 @@ class FakeCapturer : public viz::mojom::FrameSinkVideoCapturer {
   bool fixed_aspect_ = false;
   std::optional<viz::VideoCaptureTarget> target_;
   std::optional<viz::mojom::BufferFormatPreference> preference_;
+  int starts_ = 0;
   mojo::Remote<viz::mojom::FrameSinkVideoConsumer> consumer_;
 
  private:
@@ -212,6 +214,29 @@ TEST_F(DisplayCaptureTest, AGpuBrowserAsksForDmabufs) {
   EXPECT_EQ(capturer_.preference_,
             viz::mojom::BufferFormatPreference::
                 kPreferSharedImageWithNativeHandle);
+}
+
+// As when the GPU process comes back compositing in software.
+TEST_F(DisplayCaptureTest, ADmabufCaptureGoesOnInSharedMemory) {
+  Start(/*gpu=*/true);
+
+  capture_->UseSharedMemory();
+  base::RunLoop().RunUntilIdle();
+
+  EXPECT_EQ(capturer_.preference_, viz::mojom::BufferFormatPreference::kDefault);
+  EXPECT_FALSE(ended_);
+  SendShmFrame(media::PIXEL_FORMAT_ARGB, std::nullopt);
+  ASSERT_EQ(observer_.frames_.size(), 1u);
+  EXPECT_TRUE(observer_.frames_[0]->pixels->is_shm());
+}
+
+TEST_F(DisplayCaptureTest, ASharedMemoryCaptureIsNotStartedAgain) {
+  Start(/*gpu=*/false);
+
+  capture_->UseSharedMemory();
+  base::RunLoop().RunUntilIdle();
+
+  EXPECT_EQ(capturer_.starts_, 1);
 }
 
 TEST_F(DisplayCaptureTest, AFrameReachesTheProducerWithItsLayoutAndDamage) {

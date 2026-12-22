@@ -121,7 +121,8 @@ The engine builds it with the SDK's layer over a `DomicileAppHost`, which has
 - The engine dials the compositor's socket once per app document and says
   `app_hello` in place of `hello`. After a compositor restart it ends the
   app's calls with `compositor_gone` and dials the new one
-  ([ENGINE-FORK.md](ENGINE-FORK.md#a-compositor-restart)).
+  ([ENGINE-FORK.md](ENGINE-FORK.md#a-compositor-restart)). It does the same
+  when more than 64 MiB of calls wait for a compositor that is not reading.
 - The compositor answers an app connection's allowed `system_request`s with a
   `domicile_host::system` executor of its own and fails the rest with
   `permission_denied` (`domicile_host::system::refused_to_an_app`). It drops

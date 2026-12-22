@@ -86,7 +86,9 @@ struct COMPONENT_EXPORT(DESK_INPUT_METHOD) DeskComposition {
 //   with a page per monitor applies each once.
 //
 // Callers wrap callbacks with `base::BindPostTask`: they run on the caller's
-// thread, never under the lock.
+// thread. A channel's `FieldSent` runs under the lock, so that fields arrive
+// in the order they were set, and must not call back into this. The rest run
+// outside it.
 class COMPONENT_EXPORT(DESK_INPUT_METHOD) DeskInputMethod {
  public:
   // Handle for removing a channel. Never zero.

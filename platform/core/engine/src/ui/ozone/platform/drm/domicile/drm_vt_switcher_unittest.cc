@@ -321,6 +321,24 @@ TEST(DrmVtSwitcherTest, ANewGpuProcessLightsTheScreensOnlyInFront) {
   EXPECT_EQ(away.state, VtState::kBackground);
 }
 
+// The process before it can die with a take, which then fails. In front with no
+// display nothing else would ask again, so the new process does, whether or not
+// that failure has been heard.
+TEST(DrmVtSwitcherTest, ANewGpuProcessInFrontWithoutTheDisplayTakesIt) {
+  const VtStep heard = StepVtSwitch(VtState::kForegroundWithoutDisplay,
+                                    VtEvent::kGpuProcessReady, false);
+  EXPECT_EQ(heard.action, VtAction::kTakeDisplay);
+  EXPECT_EQ(heard.state, VtState::kTaking);
+
+  VtStep step =
+      StepVtSwitch(VtState::kTaking, VtEvent::kGpuProcessReady, false);
+  EXPECT_EQ(step.action, VtAction::kTakeDisplay);
+  step = StepVtSwitch(step.state, VtEvent::kTakeFinished, false);
+  step = StepVtSwitch(step.state, VtEvent::kTakeFinished, true);
+  EXPECT_EQ(step.action, VtAction::kRelightDisplay);
+  EXPECT_EQ(step.state, VtState::kForeground);
+}
+
 // A `PropertiesChanged` without `Active` rereads it, so repeats must be no-ops.
 TEST(DrmVtSwitcherTest, BeingToldTheSameThingTwiceAsksForNothing) {
   const VtStep again = StepVtSwitch(VtState::kRelinquishing,

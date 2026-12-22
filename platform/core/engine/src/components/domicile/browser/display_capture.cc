@@ -92,12 +92,24 @@ DisplayCapture::DisplayCapture(
   capturer_.SetAutoThrottlingEnabled(false);
   capturer_.ChangeTarget(viz::VideoCaptureTarget(target),
                          /*sub_capture_target_version=*/0);
-  capturer_.Start(this, gpu ? viz::mojom::BufferFormatPreference::
-                                  kPreferSharedImageWithNativeHandle
-                            : viz::mojom::BufferFormatPreference::kDefault);
+  StartCapturer();
 }
 
 DisplayCapture::~DisplayCapture() = default;
+
+void DisplayCapture::UseSharedMemory() {
+  if (!gpu_) {
+    return;
+  }
+  gpu_ = false;
+  StartCapturer();
+}
+
+void DisplayCapture::StartCapturer() {
+  capturer_.Start(this, gpu_ ? viz::mojom::BufferFormatPreference::
+                                   kPreferSharedImageWithNativeHandle
+                             : viz::mojom::BufferFormatPreference::kDefault);
+}
 
 void DisplayCapture::Resize(const gfx::Size& size) {
   if (size.IsEmpty()) {

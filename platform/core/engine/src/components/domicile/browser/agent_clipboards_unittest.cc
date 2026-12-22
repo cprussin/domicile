@@ -84,6 +84,16 @@ TEST_F(AgentClipboardsTest, AnAgentsCopiesGoWithIt) {
   EXPECT_EQ(TextOn(*agents_.For("agent-1")), u"");
 }
 
+TEST_F(AgentClipboardsTest, EveryAgentsCopiesGoTogether) {
+  for (const char* seat : {"agent-1", "agent-2"}) {
+    const ui::ScopedClipboardRedirect redirect(agents_.For(seat));
+    Copy(u"the agent's");
+  }
+  agents_.AllGone();
+  EXPECT_EQ(TextOn(*agents_.For("agent-1")), u"");
+  EXPECT_EQ(TextOn(*agents_.For("agent-2")), u"");
+}
+
 TEST_F(AgentClipboardsTest, APageNoAgentDroveUsesTheDesktops) {
   EXPECT_EQ(agents_.ForPage(std::nullopt), nullptr);
 }

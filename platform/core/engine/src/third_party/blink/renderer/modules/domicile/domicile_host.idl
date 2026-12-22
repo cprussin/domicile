@@ -687,11 +687,14 @@
 
   // The user answered the message box window `id` shows
   // (DomicileBrowserWindow.messageBox) with button `response`, an index into
-  // its `buttons`, leaving its checkbox `checkboxChecked`. Throws a TypeError
-  // for a negative `response`. A window that closed meanwhile, or shows no
-  // box, does nothing.
+  // its `buttons`, leaving its checkbox `checkboxChecked`. `box` is the `id`
+  // of the box the user answered, so a second press does not answer the next
+  // box; 0 is whichever the window shows. Throws a TypeError for a negative
+  // `response` or `box`. A window that closed meanwhile, or shows another box
+  // or none, does nothing.
   [CallWith=ScriptState, RaisesException] undefined answerBrowserWindowMessageBox(
-      DOMString id, long response, boolean checkboxChecked);
+      DOMString id, long response, boolean checkboxChecked,
+      optional long box = 0);
 
   // The TVs the desktop can cast to: the Google Cast receivers the browser
   // finds, by name. Null until the browser lists them, which it does as soon

@@ -161,7 +161,10 @@ names it to apps in `DOMICILE_ELECTRON_SOCK`.
   (`connectEngineWhenUp`); the engine binds it anyway after 60 s without a
   shell, and logs why.
 - A request the engine needs answered (a protocol request, `sendSync`)
-  carries an id; the host replies with that id.
+  carries an id; the host replies with that id. A reply that comes after its
+  page has gone does nothing.
+- The engine closes the connection of an app that stops reading once over
+  1 GiB waits for it, which ends the app.
 
 ### Windows
 
@@ -497,7 +500,7 @@ The host carries out the webContents members that act on the page with
   no `require` beyond `electron`.
   The host sends the preload's source with `open_window`; the browser hands
   it to the window's main frame before each navigation commits, and the
-  renderer runs it at document start, ahead of extensions' content scripts
+  renderer runs it at document start, ahead of the page's own scripts
   ([`electron_preload.h`](../../platform/core/engine/src/components/domicile/renderer/electron_preload.h)).
 - **Node in the page:** a window that isn't sandboxed (`sandbox: false`, or
   `nodeIntegration` without `sandbox: true`, as Electron decides) has Node.js
@@ -516,9 +519,11 @@ The host carries out the webContents members that act on the page with
   ([`electron_node.h`](../../platform/core/engine/src/components/domicile/renderer/electron_node.h)).
   With `nodeIntegration` and no context isolation the page gets `require`,
   `module`, `__filename` and `__dirname`; without either, Node's globals
-  leave the page's world once the preload ran. The engine exports Node's
-  symbols (patch 0340), but a preload's `require` of a native module is
-  untested: the renderer's sandbox may refuse to load the file.
+  leave the page's world once the preload ran. `process` emits `exit` on the
+  page's `pagehide`, as no script runs once Blink detaches the frame. The
+  engine exports Node's symbols (patch 0340), but a preload's `require` of a
+  native module is untested: the renderer's sandbox may refuse to load the
+  file.
 - **`contextBridge.exposeInMainWorld`** copies the API into the page:
   objects, arrays, dates, errors and bytes are copied, functions and promises
   are wrapped so they run and settle in their own world
@@ -596,6 +601,8 @@ The host carries out the webContents members that act on the page with
   An app's first run with a new scheme falls back. Known apps' schemes, as
   their own runs recorded them, register from the first start (`KNOWN` in
   `platform/core/launch/src/electron_schemes.rs`) to spare them that.
+- **A streamed body** has no back-pressure: what the page has not read waits
+  in the browser process, and past 1 GiB the load fails.
 - **Not yet:** a handler's redirect (the load fails loudly), a request body
   that is a file, a stream or over 256 MB, and requests from an Electron
   page's workers, which go to the network.
@@ -721,7 +728,8 @@ The host carries out the webContents members that act on the page with
 - **Not yet:** `setSSLConfig` (the profile's SSL settings reach each
   partition's network), extensions (they belong to a Chrome profile, and an
   app's sessions are partitions of the shell's, which holds the user's own:
-  one an app loaded would reach the user's browsing), the device choosers'
+  one an app loaded would reach the user's browsing, and the user's
+  [don't reach an app's windows](EXTENSIONS.md#electron-apps-windows)), the device choosers'
   `select-hid-device`, `select-serial-port` and `select-usb-device` (the
   shell's chooser answers), `file-system-access-restricted`, a utility
   process's `login`, `setClientCertRequestPasswordHandler`, a service
@@ -773,7 +781,9 @@ title, message, detail, buttons, default_id, cancel_id, checkbox_label,
 checkbox_checked}`, with 1 to 16 buttons. The engine checks the box and lists
 it with the window (`DomicileBrowserWindow.messageBox`), one box at a time: a
 window that asks another while one shows lists it once the first is answered.
-The shell draws it over the window's page and answers through
+Each is listed with an `id` of the engine's own, which the shell gives back
+with the answer, so a second press can't answer the next box. The shell draws
+it over the window's page and answers through
 `answerBrowserWindowMessageBox`, which reaches the app as
 `message_box_answered {window, box, response, checkbox_checked}`. A window
 that closes under its boxes answers each with its `cancel_id`, as the app

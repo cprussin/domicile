@@ -17,11 +17,13 @@
 #include "base/strings/utf_string_conversions.h"
 #include "base/types/expected.h"
 #include "base/values.h"
+#include "chrome/browser/domicile/domicile_browser_windows.h"
 #include "chrome/browser/domicile/domicile_extension_tray.h"
 #include "chrome/browser/domicile/domicile_window_controller.h"
 #include "chrome/browser/extensions/api/side_panel/side_panel_service.h"
 #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
 #include "chrome/browser/extensions/extension_tab_util.h"
+#include "chrome/browser/profiles/profile.h"
 #include "chrome/common/extensions/api/side_panel.h"
 #include "chrome/common/extensions/api/tab_groups.h"
 #include "chrome/common/extensions/api/tabs.h"
@@ -70,7 +72,7 @@ constexpr char kGroupParamsError[] =
 constexpr char kGroupInPopupError[] =
     "Tabs can only be grouped in normal windows.";
 
-// Returned when the desk has no tab to ask the shell through.
+// Returned when the desk has no window to ask the shell through.
 constexpr char kNoWindowToAskError[] =
     "No browser window on this Domicile desk to ask the shell through.";
 
@@ -208,6 +210,14 @@ std::vector<int> IdsOf(const TabIds& ids) {
     return {*ids.as_integer};
   }
   return ids.as_integers.value_or(std::vector<int>());
+}
+
+// The page to open a window on `desk` through, which gives it its profile: the
+// active tab, or with no tab an Electron app's window, which is none. Null with
+// neither.
+content::WebContents* AskerOn(DomicileWindowController& desk) {
+  content::WebContents* active = desk.GetActiveTab();
+  return active == nullptr ? AnElectronWindowIn(*desk.profile()) : active;
 }
 
 WebViewGuest& GuestOf(content::WebContents& tab) {
@@ -475,8 +485,7 @@ class DeskTabsCreateFunction : public ExtensionFunction {
       desk = DeskOf(*this);
     }
 
-    content::WebContents* asker =
-        desk == nullptr ? nullptr : desk->GetActiveTab();
+    content::WebContents* asker = desk == nullptr ? nullptr : AskerOn(*desk);
     if (asker == nullptr) {
       return RespondNow(Error(kNoWindowToAskError));
     }
@@ -1045,8 +1054,7 @@ class DeskWindowsCreateFunction : public DeskWindowReadFunction {
     }
 
     DomicileWindowController* desk = DeskOf(*this);
-    content::WebContents* asker =
-        desk == nullptr ? nullptr : desk->GetActiveTab();
+    content::WebContents* asker = desk == nullptr ? nullptr : AskerOn(*desk);
     if (asker == nullptr) {
       return RespondNow(Error(kNoWindowToAskError));
     }
@@ -1267,7 +1275,7 @@ class DeskSidePanelOpenFunction : public ExtensionFunction {
       GuestOf(*open->GetActiveTab()).RequestFocus();
       return RespondNow(NoArguments());
     }
-    content::WebContents* asker = desk->GetActiveTab();
+    content::WebContents* asker = AskerOn(*desk);
     if (asker == nullptr) {
       return RespondNow(Error(kNoWindowToAskError));
     }

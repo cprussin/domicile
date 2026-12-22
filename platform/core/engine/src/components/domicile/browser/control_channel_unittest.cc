@@ -1089,6 +1089,28 @@ TEST_F(ControlChannelTest, AnAgentsSeatReachesThePage) {
   SetAgentHoldsSink(AgentHoldsSink());
 }
 
+// A compositor that exits takes its agents' seats with it, which the browser
+// hears as no holds and nobody to tell.
+TEST_F(ControlChannelTest, ACompositorThatHangsUpEndsItsAgentsSeats) {
+  base::test::TestFuture<AgentHolds, AgentInputTell> holds;
+  SetAgentHoldsSink(holds.GetRepeatingCallback());
+  control_->SetClient(client_.BindRemote());
+  control_.FlushForTesting();
+  Say("{\"type\":\"seats\",\"seats\":["
+      "{\"id\":\"agent-3\",\"name\":\"Claude Code\",\"holds\":[\"app-2\"],"
+      "\"taken\":[]}]}\n");
+  EXPECT_FALSE(std::get<AgentInputTell>(holds.Take()).is_null());
+
+  compositor_.reset();
+  AcceptTheNextCompositor();
+
+  const auto [held, tell] = holds.Take();
+  EXPECT_TRUE(held.empty());
+  EXPECT_TRUE(tell.is_null());
+  EXPECT_FALSE(holds.IsReady());
+  SetAgentHoldsSink(AgentHoldsSink());
+}
+
 // Taking a window from an agent, and giving it back, reach the compositor.
 TEST_F(ControlChannelTest, TakingAWindowFromAnAgentReachesTheCompositor) {
   control_->SetClient(client_.BindRemote());

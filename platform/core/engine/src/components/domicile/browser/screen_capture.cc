@@ -19,6 +19,13 @@ bool IsScreenCapture(blink::mojom::MediaStreamType video) {
          video == blink::mojom::MediaStreamType::GUM_DESKTOP_VIDEO_CAPTURE;
 }
 
+bool MayAskForScreen(blink::mojom::MediaStreamType video,
+                     bool is_electron_app,
+                     base::FunctionRef<bool()> picked_by_extension) {
+  return video != blink::mojom::MediaStreamType::GUM_DESKTOP_VIDEO_CAPTURE ||
+         is_electron_app || picked_by_extension();
+}
+
 bool WantsScreenSound(blink::mojom::MediaStreamType audio) {
   return audio == blink::mojom::MediaStreamType::DISPLAY_AUDIO_CAPTURE ||
          audio == blink::mojom::MediaStreamType::GUM_DESKTOP_AUDIO_CAPTURE;

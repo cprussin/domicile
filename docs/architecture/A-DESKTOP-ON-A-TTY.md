@@ -191,9 +191,12 @@ and upstream answers a drag without one with `kNone` before it starts.
   `ui/views/widget/desktop_aura/domicile/desk_drag_handler.h`) is the handler
   of any desk window whose platform has none: DRM and headless.
 - While a drag runs, an `aura::Env` pre-target handler takes every pointer,
-  touch and key event. Moves and the release go to the window's drop handler
-  (`DesktopDragDropClientOzone`) through `DeskDrag`.
-- Escape or a touch cancel cancels.
+  touch and key event. Moves and the release of the pointer that started the
+  drag go to the window's drop handler (`DesktopDragDropClientOzone`) through
+  `DeskDrag`. Other fingers and mouse buttons do nothing.
+- A touch drag cancels its finger on the page it started on, which hears no
+  release.
+- Escape or a cancel of the dragging touch cancels.
 - The drag image is a layer at the top of the root window.
 - A drop on another monitor finds the desk page with `aura::DeskWindowAt`.
 

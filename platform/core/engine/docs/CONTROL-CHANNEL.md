@@ -385,6 +385,10 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
 
 - Without the switch, the engine binds nothing. Every desktop `domicile`
   starts passes one under the run's directory.
+- Requests are served side by side, up to 32 at once; further clients wait
+  their turn. A client has 10 seconds to send its line and 10 to read the
+  reply. A command that has not answered in 2 minutes is refused, and may
+  still be carried out. See `components/domicile/browser/command_server.h`.
 - `load_shell`, `run_app` and `open_url` that arrive while the shell window's
   first page is loading wait up to 3 seconds for it to commit, then refuse.
   With no shell window at all, they refuse at once. The 3 seconds is under the

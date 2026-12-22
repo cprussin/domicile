@@ -519,8 +519,7 @@ fn exchange(socket: &Path, line: &str, patience: Duration) -> Result<String, Com
         .read_line(&mut said)
         .map_err(|why| unreachable_engine(socket, &why))?;
     match said.trim().is_empty() {
-        // The engine closed without replying, as `CommandSocket::Close`
-        // does for a peer it gave up on.
+        // The engine closed without replying, as it does when it exits.
         true => Err(CommandError::NoAnswer {
             path: socket.display().to_string(),
         }),

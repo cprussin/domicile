@@ -4,6 +4,7 @@
 #include "chrome/browser/domicile/domicile_browser_profiles.h"
 
 #include <algorithm>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -16,6 +17,7 @@
 #include "base/logging.h"
 #include "base/no_destructor.h"
 #include "base/one_shot_event.h"
+#include "base/scoped_observation.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
@@ -27,6 +29,7 @@
 #include "chrome/browser/domicile/domicile_extension_installer.h"
 #include "chrome/browser/domicile/domicile_extension_settings.h"
 #include "chrome/browser/extensions/extension_service.h"
+#include "chrome/browser/extensions/install_tracker_factory.h"
 #include "chrome/browser/profiles/keep_alive/profile_keep_alive_types.h"
 #include "chrome/browser/profiles/keep_alive/scoped_profile_keep_alive.h"
 #include "chrome/browser/profiles/profile_destroyer.h"
@@ -46,6 +49,8 @@
 #include "extensions/browser/extension_prefs.h"
 #include "extensions/browser/extension_registrar.h"
 #include "extensions/browser/extension_system.h"
+#include "extensions/browser/install_observer.h"
+#include "extensions/browser/install_tracker.h"
 #include "extensions/browser/pending_extension_manager.h"
 #include "extensions/browser/uninstall_reason.h"
 #include "extensions/common/extension.h"
@@ -113,6 +118,47 @@ std::optional<UserExtension> AsUserExtension(
 }
 
 }  // namespace
+
+// A Web Store extension's install in one profile, no longer wanted. Chrome
+// can't stop one it has begun to unpack, so this says whether the next to
+// land there is still that one.
+class LateInstall final : public extensions::InstallObserver {
+ public:
+  LateInstall(Profile& profile, const std::string& id) : id_(id) {
+    observation_.Observe(
+        extensions::InstallTrackerFactory::GetForBrowserContext(&profile));
+  }
+
+  // False once it ended, or once another began: that one the user asked for.
+  bool may_land() const { return observation_.IsObserving(); }
+
+ private:
+  // extensions::InstallObserver:
+  void OnBeginCrxInstall(content::BrowserContext* context,
+                         const std::string& extension_id) override {
+    StopFor(extension_id);
+  }
+  // After the registry's OnExtensionInstalled.
+  void OnFinishCrxInstall(content::BrowserContext* context,
+                          const base::FilePath& source_file,
+                          const std::string& extension_id,
+                          const extensions::Extension* extension,
+                          bool success) override {
+    StopFor(extension_id);
+  }
+  void OnShutdown() override { observation_.Reset(); }
+
+  void StopFor(const std::string& extension_id) {
+    if (extension_id == id_) {
+      observation_.Reset();
+    }
+  }
+
+  const std::string id_;
+  base::ScopedObservation<extensions::InstallTracker,
+                          extensions::InstallObserver>
+      observation_{this};
+};
 
 BrowserProfileRegistry::Loaded::Loaded() = default;
 BrowserProfileRegistry::Loaded::Loaded(Loaded&&) = default;
@@ -574,6 +620,11 @@ void BrowserProfileRegistry::SwitchExtensions(base::WeakPtr<Profile> profile) {
     for (const scoped_refptr<const extensions::Extension>& extension :
          registry->GenerateInstalledExtensionsSet()) {
       TakeUpTheShellsSettings(*profile, *extension);
+      if (HasSwitchFromBeforeReinstall(*profile->GetPrefs(), extension->id(),
+                                       ReinstallsOf(extension->id()))) {
+        SwitchExtension(*profile, *as, extension->id(),
+                        /*installed_now=*/true);
+      }
     }
   }
   for (const std::string& id : ConfigExtensionIds()) {
@@ -608,7 +659,8 @@ void BrowserProfileRegistry::SwitchExtension(Profile& profile,
   // the config does not set is the user's, which Chrome keeps; one the
   // config stops setting stays where the config left it. One installed
   // before switches existed keeps the switch the user gave it.
-  const bool first = RecordSwitch(*profile.GetPrefs(), id);
+  const bool first =
+      RecordSwitch(*profile.GetPrefs(), id, ReinstallsOf(id));
   const std::optional<bool> configured =
       std::ranges::contains(ConfigExtensionIds(), id) ? ConfigSwitch(as, id)
                                                       : std::nullopt;
@@ -646,6 +698,11 @@ void BrowserProfileRegistry::SwitchExtension(Profile& profile,
     registrar->DisableExtension(
         id, {extensions::disable_reason::DISABLE_USER_ACTION});
   }
+}
+
+int BrowserProfileRegistry::ReinstallsOf(const std::string& id) const {
+  // No shell profile means shutdown.
+  return shell_ == nullptr ? 0 : Reinstalls(*shell_->GetPrefs(), id);
 }
 
 std::vector<Profile*> BrowserProfileRegistry::ReadyExtensionProfiles() {
@@ -773,8 +830,8 @@ void BrowserProfileRegistry::UninstallAbandoned(base::WeakPtr<Profile> profile,
                id, extensions::UNINSTALL_REASON_ORPHANED_EXTERNAL_EXTENSION,
                &error)) {
     LOG(ERROR) << "domicile: extension " << id
-               << " would not uninstall from a browser profile it loaded "
-                  "into after the user uninstalled it: "
+               << " would not uninstall from a browser profile it installed "
+                  "in after the user uninstalled it: "
                << base::UTF16ToUTF8(error);
   }
 }
@@ -821,9 +878,17 @@ void BrowserProfileRegistry::ReloadUnpackedElsewhere(Profile& from,
 void BrowserProfileRegistry::UninstallEverywhere(const Profile* from,
                                                  const std::string& id) {
   for (Profile* profile : ReadyExtensionProfiles()) {
-    if (profile == from ||
-        extensions::ExtensionRegistry::Get(profile)->GetInstalledExtension(
+    if (profile == from) {
+      continue;
+    }
+    if (extensions::ExtensionRegistry::Get(profile)->GetInstalledExtension(
             id) == nullptr) {
+      // Chrome installs a pending one at its next update check.
+      if (extensions::PendingExtensionManager::Get(profile)->Remove(id)) {
+        late_installs_.insert_or_assign(
+            std::pair(profile->GetPath(), id),
+            std::make_unique<LateInstall>(*profile, id));
+      }
       continue;
     }
     const BrowserProfile* as = AsBrowserProfile(*profile);
@@ -976,25 +1041,33 @@ void BrowserProfileRegistry::OnExtensionInstalled(
   const std::optional<UserExtension> user_extension =
       AsUserExtension(*extension);
   const bool user = user_extension.has_value();
-  // A copy MirrorUserExtensions was still loading when the user uninstalled
-  // the extension everywhere else: it leaves too, rather than going back
-  // into the others.
-  if (!is_update && user && !user_extension->unpacked.empty() &&
-      loading_unpacked_.contains(
-          {profile->GetPath(), user_extension->unpacked}) &&
+  const auto late = late_installs_.find({profile->GetPath(), extension->id()});
+  // A copy MirrorUserExtensions was still installing when the user
+  // uninstalled the extension everywhere else: it leaves too, rather than
+  // going back into the others.
+  if (!is_update && user &&
+      (user_extension->unpacked.empty()
+           ? late != late_installs_.end() && late->second->may_land()
+           : loading_unpacked_.contains(
+                 {profile->GetPath(), user_extension->unpacked})) &&
       std::ranges::none_of(ReadyExtensionProfiles(), [&](Profile* other) {
         return other != profile &&
                extensions::ExtensionRegistry::Get(other)->GetInstalledExtension(
                    extension->id()) != nullptr;
       })) {
     LOG(INFO) << "domicile: extension " << extension->id()
-              << " finished loading in a browser profile after the user "
+              << " finished installing in a browser profile after the user "
                  "uninstalled it, so it leaves that one too.";
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE, base::BindOnce(&BrowserProfileRegistry::UninstallAbandoned,
                                   weak_factory_.GetWeakPtr(),
                                   profile->GetWeakPtr(), extension->id()));
     return;
+  }
+  if (!is_update && shell_ != nullptr) {
+    // Installed again, however it was, so no profile drops it. Before its
+    // switch is recorded, which is from after this install.
+    ForgetUninstall(*shell_->GetPrefs(), extension->id());
   }
   // An update may ask for more; the config consents to that too.
   if (as != nullptr && (configured || (user && !is_update))) {
@@ -1011,10 +1084,6 @@ void BrowserProfileRegistry::OnExtensionInstalled(
         base::BindOnce(&BrowserProfileRegistry::TakeUpTheShellsSettingsIn,
                        weak_factory_.GetWeakPtr(), profile->GetWeakPtr(),
                        extension->id()));
-  }
-  if (!is_update && shell_ != nullptr) {
-    // Installed again, however it was, so no profile drops it.
-    ForgetUninstall(*shell_->GetPrefs(), extension->id());
   }
   if (!is_update) {
     // One the user installed here goes into every other profile.

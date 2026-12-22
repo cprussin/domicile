@@ -140,7 +140,8 @@ void SetAgentInputSink(AgentInputSink sink);
 // How the windows each agent seat holds (`seats`' `holds`, by seat id) reach
 // //chrome, so the user's own press or key in a browser window an agent only
 // used, by ref or before, takes it back as in a native window. `tell` is
-// AgentInputSink's. Process-wide as AgentInputSink: //chrome sets it once with
+// AgentInputSink's, null when the compositor hung up: then no seat is left.
+// Process-wide as AgentInputSink: //chrome sets it once with
 // SetAgentHoldsSink, before any channel; a test sets one and gives it back
 // with a null sink. See chrome/browser/domicile/domicile_agent_input.h.
 using AgentHolds = std::map<std::string, std::vector<std::string>>;
@@ -295,8 +296,11 @@ class ControlChannel : public mojom::ControlChannel {
   void SendMessage(base::DictValue message);
   void Send(const std::string& json_line);
   void FlushQueue();
-  void WriteNext();
+  // Writes until the socket is full or nothing is queued.
+  void Write();
   void OnWrite(int result);
+  // Takes in one write's result. Returns whether there is more to write.
+  bool Wrote(int result);
   // Puts the line being written back at the front of the queue.
   void RequeueTheLineInFlight();
   // Answers each of the page's config changes no compositor will answer, in
@@ -340,6 +344,8 @@ class ControlChannel : public mojom::ControlChannel {
 
   void ReadLoop();
   void OnRead(int result);
+  // Takes in one read's result. Returns whether to read on.
+  bool TakeIn(int result);
   // One complete line off the socket. Anything unparseable is dropped with a
   // log rather than closing the channel: a message this build does not know
   // about is a compositor newer than it, not a broken stream.
@@ -411,6 +417,7 @@ class ControlChannel : public mojom::ControlChannel {
   // these too, and dropping them instead would lose exactly the messages a
   // shell sends at startup.
   std::vector<std::string> pending_;
+  // Whether `write_buffer_` holds a line not wholly written.
   bool writing_ = false;
   std::string write_buffer_;
   size_t write_offset_ = 0;

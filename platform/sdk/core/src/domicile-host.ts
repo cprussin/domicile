@@ -428,11 +428,12 @@ export type DomicileBrowserWindow = {
   readonly menuBarAutoHide: boolean;
   /**
    * The message box an Electron app asks over this window, as JSON, null for
-   * none: `type` (none, info, error, question or warning), `title`,
-   * `message`, `detail`, `buttons` (1 to 16 labels, in the app's order),
-   * `defaultId` (the button Enter presses, -1 for none), `cancelId` (the
-   * button Escape presses), `checkboxLabel` (empty for no checkbox) and
-   * `checkboxChecked`. Show it over the window's page, and answer it with
+   * none: `id` (a number from 1 that no other box of the window has), `type`
+   * (none, info, error, question or warning), `title`, `message`, `detail`,
+   * `buttons` (1 to 16 labels, in the app's order), `defaultId` (the button
+   * Enter presses, -1 for none), `cancelId` (the button Escape presses),
+   * `checkboxLabel` (empty for no checkbox) and `checkboxChecked`. Show it over
+   * the window's page, and answer it with
    * DomicileHost.answerBrowserWindowMessageBox; the window then lists its
    * next box, if its app asked more.
    */
@@ -1448,14 +1449,17 @@ export type DomicileHost = {
   /**
    * The user answered the message box window `id` shows
    * (DomicileBrowserWindow.messageBox) with button `response`, an index into
-   * its `buttons`, leaving its checkbox `checkboxChecked`. Throws a TypeError
-   * for a negative `response`. A window that closed meanwhile, or shows no
-   * box, does nothing.
+   * its `buttons`, leaving its checkbox `checkboxChecked`. `box` is the `id`
+   * of the box the user answered, so a second press does not answer the next
+   * box; 0 is whichever the window shows. Throws a TypeError for a negative
+   * `response` or `box`. A window that closed meanwhile, or shows another box
+   * or none, does nothing.
    */
   answerBrowserWindowMessageBox(
     id: string,
     response: number,
     checkboxChecked: boolean,
+    box?: number,
   ): void;
   /**
    * Casts the desktop to TV `id`: its picture is what the desktop's ScreenCast

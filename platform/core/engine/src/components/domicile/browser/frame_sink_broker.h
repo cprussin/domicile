@@ -5,6 +5,7 @@
 #define COMPONENTS_DOMICILE_BROWSER_FRAME_SINK_BROKER_H_
 
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <string>
@@ -16,6 +17,7 @@
 #include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/process/process_metrics.h"
 #include "base/unguessable_token.h"
 #include "components/domicile/browser/brokered_frame_sink.h"
 #include "components/domicile/browser/browser_window_capture_target.h"
@@ -132,6 +134,9 @@ class FrameSinkBroker : public mojom::FrameSinkBroker {
   // `get_software_shared_image_interface` makes windows in shared memory into
   // software images. It returns null while the browser composites on the GPU,
   // where viz draws none.
+  //
+  // `max_fds` is how many files the browser may open. The browser raises its
+  // limit as it starts, before it makes the broker.
   FrameSinkBroker(
       viz::HostFrameSinkManager* host_frame_sink_manager,
       FrameSinkIdAllocator allocate_frame_sink_id,
@@ -153,7 +158,8 @@ class FrameSinkBroker : public mojom::FrameSinkBroker {
       DisplayRedrawer redraw_display = DisplayRedrawer(),
       ColorMatrixSetter set_color_matrix = ColorMatrixSetter(),
       DmabufCaptureChecker can_capture_into_dmabufs = DmabufCaptureChecker(),
-      SyncTokenSignaler signal_sync_token = SyncTokenSignaler());
+      SyncTokenSignaler signal_sync_token = SyncTokenSignaler(),
+      size_t max_fds = base::GetMaxFds());
 
   FrameSinkBroker(const FrameSinkBroker&) = delete;
   FrameSinkBroker& operator=(const FrameSinkBroker&) = delete;

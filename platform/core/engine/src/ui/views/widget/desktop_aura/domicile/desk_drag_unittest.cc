@@ -9,9 +9,15 @@
 #include <vector>
 
 #include "base/strings/utf_string_conversions.h"
+#include "base/time/time.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "ui/base/dragdrop/drag_drop_types.h"
 #include "ui/base/dragdrop/os_exchange_data.h"
+#include "ui/events/event.h"
+#include "ui/events/event_constants.h"
+#include "ui/events/keycodes/keyboard_codes.h"
+#include "ui/events/types/event_type.h"
+#include "ui/gfx/geometry/point_f.h"
 #include "ui/platform_window/wm/wm_drop_handler.h"
 
 namespace views {
@@ -53,6 +59,67 @@ std::unique_ptr<ui::OSExchangeData> Text(const char* text) {
   auto data = std::make_unique<ui::OSExchangeData>();
   data->SetString(base::ASCIIToUTF16(text));
   return data;
+}
+
+constexpr ui::PointerId kFinger = 1;
+constexpr ui::PointerId kOtherFinger = 2;
+
+ui::TouchEvent Touch(ui::EventType type, ui::PointerId id) {
+  return ui::TouchEvent(type, gfx::PointF(), gfx::PointF(), base::TimeTicks(),
+                        ui::PointerDetails(ui::EventPointerType::kTouch, id));
+}
+
+ui::MouseEvent Mouse(ui::EventType type, int changed_button) {
+  return ui::MouseEvent(type, gfx::PointF(), gfx::PointF(), base::TimeTicks(),
+                        ui::EF_LEFT_MOUSE_BUTTON | changed_button,
+                        changed_button);
+}
+
+TEST(DeskDragTest, OnlyTheFingerThatStartedATouchDragMovesOrEndsIt) {
+  using enum ui::EventType;
+  EXPECT_EQ(DeskDragStepFor(Touch(kTouchMoved, kFinger), kFinger),
+            DeskDragStep::kMove);
+  EXPECT_EQ(DeskDragStepFor(Touch(kTouchReleased, kFinger), kFinger),
+            DeskDragStep::kRelease);
+  EXPECT_EQ(DeskDragStepFor(Touch(kTouchCancelled, kFinger), kFinger),
+            DeskDragStep::kCancel);
+  for (const ui::EventType type :
+       {kTouchPressed, kTouchMoved, kTouchReleased, kTouchCancelled}) {
+    EXPECT_EQ(DeskDragStepFor(Touch(type, kOtherFinger), kFinger),
+              DeskDragStep::kNone);
+  }
+  EXPECT_EQ(DeskDragStepFor(Mouse(kMouseMoved, 0), kFinger),
+            DeskDragStep::kNone);
+  EXPECT_EQ(
+      DeskDragStepFor(Mouse(kMouseReleased, ui::EF_LEFT_MOUSE_BUTTON), kFinger),
+      DeskDragStep::kNone);
+}
+
+TEST(DeskDragTest, OnlyTheLeftButtonEndsAMouseDrag) {
+  using enum ui::EventType;
+  EXPECT_EQ(DeskDragStepFor(Mouse(kMouseDragged, 0), std::nullopt),
+            DeskDragStep::kMove);
+  EXPECT_EQ(DeskDragStepFor(Mouse(kMouseReleased, ui::EF_RIGHT_MOUSE_BUTTON),
+                            std::nullopt),
+            DeskDragStep::kNone);
+  EXPECT_EQ(DeskDragStepFor(Mouse(kMouseReleased, ui::EF_LEFT_MOUSE_BUTTON),
+                            std::nullopt),
+            DeskDragStep::kRelease);
+  for (const ui::EventType type :
+       {kTouchPressed, kTouchMoved, kTouchReleased, kTouchCancelled}) {
+    EXPECT_EQ(DeskDragStepFor(Touch(type, kFinger), std::nullopt),
+              DeskDragStep::kNone);
+  }
+}
+
+TEST(DeskDragTest, EscapeCancelsEitherDrag) {
+  const ui::KeyEvent escape(ui::EventType::kKeyPressed, ui::VKEY_ESCAPE, 0);
+  const ui::KeyEvent letter(ui::EventType::kKeyPressed, ui::VKEY_A, 0);
+  for (const std::optional<ui::PointerId> finger :
+       {std::optional<ui::PointerId>(), std::optional(kFinger)}) {
+    EXPECT_EQ(DeskDragStepFor(escape, finger), DeskDragStep::kCancel);
+    EXPECT_EQ(DeskDragStepFor(letter, finger), DeskDragStep::kNone);
+  }
 }
 
 TEST(DeskDragTest, TheFirstMoveEntersWithTheData) {

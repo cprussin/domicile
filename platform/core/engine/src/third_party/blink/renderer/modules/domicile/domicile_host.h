@@ -622,6 +622,7 @@ class MODULES_EXPORT DomicileHost final
                                      const String& id,
                                      int32_t response,
                                      bool checkbox_checked,
+                                     int32_t box,
                                      ExceptionState&);
 
   // The TVs, or null until the browser has listed them.

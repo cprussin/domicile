@@ -113,7 +113,7 @@ describe("browser", () => {
     browser.openApp("https://d.example/");
     browser.close("1");
     browser.clickMenu("2", 7);
-    browser.answerMessageBox("2", 1, true);
+    browser.answerMessageBox("2", 1, true, 3);
     browser.answerPopupMenu("2", 3);
     browser.setWindowState("2", {
       fullscreen: true,
@@ -128,7 +128,7 @@ describe("browser", () => {
       ["openAppWindow", "https://d.example/", "", "new", ""],
       ["closeBrowserWindow", "1"],
       ["clickBrowserWindowMenu", "2", 7],
-      ["answerBrowserWindowMessageBox", "2", 1, true],
+      ["answerBrowserWindowMessageBox", "2", 1, true, 3],
       ["answerBrowserWindowPopupMenu", "2", 3],
       ["setBrowserWindowState", "2", false, false, true],
     ]);

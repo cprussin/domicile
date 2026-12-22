@@ -320,11 +320,20 @@ class AgentSeatsInPages : public ui::EventObserver {
 
   // The windows each agent seat holds, as the compositor last said (`seats`):
   // the user's press or key in one takes it back, even where the seat's
-  // pointer and keyboard are not, as in a window it used only by ref.
+  // pointer and keyboard are not, as in a window it used only by ref. With no
+  // `tell`, the compositor hung up, and every seat went with it.
   void Holds(AgentHolds holds, AgentInputTell tell) {
     DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
     holds_ = std::move(holds);
     tell_ = std::move(tell);
+    if (!tell_) {
+      for (auto& [id, seat] : seats_) {
+        LetGoOfAll(seat);
+        DropFileRequestsOf(id);
+      }
+      seats_.clear();
+      clipboards_.AllGone();
+    }
   }
 
   // The user's own key reached `page` (WebViewGuest's PersonKeyedCallback): a
@@ -367,14 +376,24 @@ class AgentSeatsInPages : public ui::EventObserver {
         LetGo(seat);
         return {};
       case Kind::kGone:
-        LetGo(seat);
-        Leave(seat);
-        Blur(seat);
+        LetGoOfAll(seat);
         seats_.erase(input.seat);
         clipboards_.Gone(input.seat);
+        DropFileRequestsOf(input.seat);
         return {};
     }
     NOTREACHED();
+  }
+
+  // Cancels the file requests held for seat `id`, which nobody answers now.
+  static void DropFileRequestsOf(const std::string& id) {
+    for (const BrowserWindowState& window : BrowserWindowStates()) {
+      WebViewGuest* guest =
+          WebViewGuest::FromWebContents(BrowserWindowContents(window.id));
+      if (guest->agent_seat_driving() == id) {
+        guest->DropAgentFileRequest();
+      }
+    }
   }
 
   // What `at` lands on, for an event that must not reach `barred` windows.
@@ -830,6 +849,13 @@ class AgentSeatsInPages : public ui::EventObserver {
     seat.pressed.reset();
   }
 
+  // The seat goes: its buttons and keys come up, and it leaves its pages.
+  void LetGoOfAll(Seat& seat) {
+    LetGo(seat);
+    Leave(seat);
+    Blur(seat);
+  }
+
   // The seat's drag goes over what is under its pointer.
   Reached DragOver(Seat& seat, int modifiers) {
     Seat::Drag& drag = *seat.drag;
@@ -948,6 +974,8 @@ class AgentSeatsInPages : public ui::EventObserver {
         // back from any agent, whether or not an agent seat is here now.
         content::WebContents* page = UsersPointerPage();
         NoteInputIn(page, std::nullopt);
+        // A drag that starts there from now on is theirs.
+        ForgetPressesIn(page);
         PersonUsed(PersonInput::kPressed, BrowserWindowOfPage(page));
         return;
       }
@@ -969,6 +997,21 @@ class AgentSeatsInPages : public ui::EventObserver {
       }
       default:
         NOTREACHED() << "observed only the events above";
+    }
+  }
+
+  // No agent's earlier press in `page`, or null, claims a drag any more.
+  void ForgetPressesIn(content::WebContents* page) {
+    if (page == nullptr) {
+      return;
+    }
+    content::WebContents* shell = DeskShellContents();
+    for (auto& [id, seat] : seats_) {
+      content::RenderWidgetHost* widget =
+          seat.last_pressed ? seat.last_pressed->Get() : nullptr;
+      if (widget != nullptr && WindowPageOf(widget, shell) == page) {
+        seat.last_pressed.reset();
+      }
     }
   }
 
