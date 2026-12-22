@@ -964,7 +964,7 @@ impl Default for BrowserConfig {
             profiles: BTreeMap::from([
                 (
                     "default".to_string(),
-                    profile("Default", [0x0d, 0x94, 0x88], false),
+                    profile("Default", [0x0f, 0x76, 0x6e], false),
                 ),
                 (
                     "private".to_string(),
