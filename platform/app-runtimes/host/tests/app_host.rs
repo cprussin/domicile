@@ -9,6 +9,7 @@ use domicile_config::AdBlocking;
 use domicile_control::browser_profiles::{
     BrowserProfileList, ListedBrowserProfile, ListedBrowserSite, ProfileExtension,
 };
+use domicile_control::engine_flags::{EngineFlag, EngineFlags, FlagChoice};
 use domicile_control::extensions::{
     ExtensionSettings, InstalledExtension, SiteAccess, SiteAccessMode,
 };
@@ -929,6 +930,12 @@ impl Fake {
                             }],
                         },
                         Request::ClearSiteData { .. } => Response::Cleared,
+                        Request::EngineFlags => Response::EngineFlags(EngineFlags {
+                            flags: vec![a_flag()],
+                            left_out: false,
+                        }),
+                        Request::SetEngineFlag(_) | Request::ResetEngineFlags => Response::Stored,
+                        Request::RestartEngine => Response::Done,
                         Request::Monitors => Response::Monitors {
                             monitors: vec![MonitorInfo {
                                 names: vec![
@@ -1084,4 +1091,70 @@ fn the_downloads_folder_is_the_one_xdg_names() {
         Some(PathBuf::from("/data/dl"))
     );
     assert_eq!(downloads(&none, None, None), None);
+}
+
+/// A flag set to a value other than the one the engine started with.
+fn a_flag() -> EngineFlag {
+    EngineFlag {
+        id: "overlay-scrollbars".to_string(),
+        name: "Overlay Scrollbars".to_string(),
+        description: "Scrollbars over the page.".to_string(),
+        options: vec!["Default".to_string(), "Enabled".to_string()],
+        chosen: 1,
+        running: 0,
+        on: Some(false),
+        text: None,
+        running_text: None,
+        unavailable: None,
+    }
+}
+
+#[test]
+fn the_engine_s_flags_are_listed_set_and_reset_and_the_engine_restarted() {
+    let host = a_host(FILES.clone());
+    assert_eq!(
+        host.answer(&json!({"id": 1, "type": "engine_flags"})),
+        json!({
+            "id": 1,
+            "type": "engine_flags",
+            "left_out": false,
+            "flags": [{
+                "id": "overlay-scrollbars",
+                "name": "Overlay Scrollbars",
+                "description": "Scrollbars over the page.",
+                "options": ["Default", "Enabled"],
+                "chosen": 1,
+                "running": 0,
+                "on": false,
+            }],
+        })
+    );
+    assert_eq!(
+        host.answer(
+            &json!({"id": 2, "type": "set_engine_flag", "flag": "overlay-scrollbars", "option": 1})
+        ),
+        json!({"id": 2, "type": "stored"})
+    );
+    assert_eq!(
+        host.answer(&json!({"id": 3, "type": "reset_engine_flags"})),
+        json!({"id": 3, "type": "stored"})
+    );
+    assert_eq!(
+        host.answer(&json!({"id": 4, "type": "restart_engine"})),
+        json!({"id": 4, "type": "done"})
+    );
+    let asked = host.asked.take();
+    assert_eq!(
+        asked[asked.len() - 4..],
+        [
+            Request::EngineFlags,
+            Request::SetEngineFlag(FlagChoice {
+                flag: "overlay-scrollbars".to_string(),
+                option: 1,
+                text: None,
+            }),
+            Request::ResetEngineFlags,
+            Request::RestartEngine,
+        ]
+    );
 }

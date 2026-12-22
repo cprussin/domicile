@@ -75,6 +75,15 @@
 //! {"type":"clear_site_data","version":1,"host":"mail.example"}
 //! {"type":"cleared"}   |   {"type":"refused","why":"…"}
 //!
+//! {"type":"engine_flags","version":1}
+//! {"type":"engine_flags","flags":[{"id":"overlay-scrollbars","name":"…","description":"…","options":["Default","Enabled","Disabled"],"chosen":1,"running":0,"on":false}],"left_out":false}
+//!
+//! {"type":"set_engine_flag","version":1,"flag":"overlay-scrollbars","option":1}
+//! {"type":"set"}   |   {"type":"refused","why":"…"}
+//!
+//! {"type":"reset_engine_flags","version":1}
+//! {"type":"set"}
+//!
 //! {"type":"set_log_levels","version":1,"min_level":0,"vmodule":"*/domicile/*=1"}
 //! {"type":"set"}   |   {"type":"refused","why":"…"}
 //!
@@ -110,6 +119,7 @@ use crate::shell_path::{Shell, ShellFiles};
 use domicile_control::shell_origin::ShellOrigin;
 use domicile_control::{
     browser_profiles::BrowserProfileList,
+    engine_flags::{EngineFlags, FlagChoice},
     extensions::{ExtensionSettings, InstalledExtension},
     history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit},
     media_devices::{MediaDevices, MediaKind},
@@ -152,7 +162,7 @@ pub enum Reply {
     /// Every browser profile's sites with their own ad blocking.
     SitePrivacy { sites: Vec<SitePrivacy> },
     /// The engine stored a site's setting, a preferred media device, whether
-    /// an extension is enabled or an extension's settings.
+    /// an extension is enabled, an extension's settings or a flag.
     Set,
     /// The engine loaded an unpacked extension, which has this id.
     LoadedUnpacked { id: String },
@@ -179,6 +189,8 @@ pub enum Reply {
     Cleared,
     /// Every host that stores data.
     SiteData { sites: Vec<SiteData> },
+    /// Every one of Chromium's flags the engine was built with.
+    EngineFlags(EngineFlags),
     /// Whether the touchpads rest while a keyboard types.
     DisableWhileTyping { enabled: bool },
     /// A DevTools Protocol method's result.
@@ -472,6 +484,26 @@ pub fn clear_site_data_line(host: &str) -> String {
     })
 }
 
+/// The request for every one of Chromium's flags.
+pub fn engine_flags_line() -> String {
+    line(&Command::EngineFlags { version: VERSION })
+}
+
+/// The request to set one of Chromium's flags.
+pub fn set_engine_flag_line(choice: &FlagChoice) -> String {
+    line(&Command::SetEngineFlag {
+        version: VERSION,
+        flag: &choice.flag,
+        option: choice.option,
+        text: choice.text.as_deref(),
+    })
+}
+
+/// The request to set every flag to its default.
+pub fn reset_engine_flags_line() -> String {
+    line(&Command::ResetEngineFlags { version: VERSION })
+}
+
 /// The request to set whether the touchpads rest while a keyboard types, or,
 /// with no `enabled`, to ask.
 pub fn disable_while_typing_line(enabled: Option<bool>) -> String {
@@ -719,6 +751,20 @@ enum Command<'a> {
     ClearSiteData {
         version: u32,
         host: &'a str,
+    },
+    EngineFlags {
+        version: u32,
+    },
+    SetEngineFlag {
+        version: u32,
+        flag: &'a str,
+        option: u32,
+        // Left out for a flag that takes none.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<&'a str>,
+    },
+    ResetEngineFlags {
+        version: u32,
     },
     SetLogLevels {
         version: u32,

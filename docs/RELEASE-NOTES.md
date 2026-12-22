@@ -40,7 +40,7 @@ Each browser profile's `protections` block ads, trackers, cookie banners and pop
 
 ### Theming
 
-`option.theme(label)` declares token overrides as a shell option, and `applyThemeOverrides` applies them at run time. The component library and manganese's tabs now take every color, corner and gap from tokens, so a theme changes all of them.
+`option.theme(label)` declares token overrides as a shell option, and `applyThemeOverrides` applies them at run time. The component library and manganese's tabs now take every color, corner and gap from tokens, so a theme changes all of them. `page` and `raised` color an app window's ground and the row groups on it, which `RowGroup` draws.
 
 [Theming](guidelines/STYLING.md#theming) · [Tab face tokens](/shells/manganese/window-management/docs/WINDOW-MANAGEMENT.md#tab-face-tokens)
 
@@ -108,6 +108,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - `domicile devtools` opens Chrome DevTools on your shell's page or any browser window's, with no port open. [`domicile devtools`](CLI.md#domicile-devtools---window-id---view-view)
 - `domicile list-windows` prints the renderer process of browser and app windows, and a shell reads it as a browser window's `pid`. [Browser windows](SHELL-BROWSER-WINDOWS.md#basics)
 - `domicile focus-window <id>` focuses browser windows too. [`domicile focus-window`](CLI.md#domicile-focus-window---agent-session-id)
+- The control socket lists, sets and resets Chromium's flags (`engine_flags`, `set_engine_flag`, `reset_engine_flags`) and restarts the engine (`restart_engine`). [Settings](SETTINGS.md#flags)
 - `domicile open` accepts `domicile://settings/<page>`, `domicile://history` and `--app <module>#<fragment>`. [The domicile command](CLI.md)
 - A display profile can name a virtual monitor (`virtual-<n>`) to place it, so a headless desk is laid out like real monitors, and `domicile configure-display` works there. [Profiles](DISPLAYS.md#profiles)
 - `idle.ignore_pointer_motion` keeps a drifting mouse from holding the desktop awake. [`idle`](SHELL-CONFIG.md#idle)

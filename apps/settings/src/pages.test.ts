@@ -1,66 +1,88 @@
 import { describe, expect, it } from "bun:test";
 
-import { PAGES, PageId, pageAddressed, pageName, pageNamed } from "./pages";
+import {
+  PAGE_IDS,
+  PageId,
+  pageName,
+  placeAddressed,
+  placeNamed,
+} from "./pages";
 
-describe(pageNamed, () => {
+describe(placeNamed, () => {
   it("finds a page by its name in the address", () => {
-    expect(pageNamed("#privacy")).toBe(PageId.Privacy);
-    expect(pageNamed("#site-data")).toBe(PageId.SiteData);
-    expect(pageNamed("#Privacy")).toBe(PageId.Privacy);
+    expect(placeNamed("#privacy")).toEqual({ page: PageId.Privacy });
+    expect(placeNamed("#site-data")).toEqual({ page: PageId.SiteData });
+    expect(placeNamed("#Privacy")).toEqual({ page: PageId.Privacy });
   });
 
   it("finds none for no name or one no page has", () => {
-    expect(pageNamed("")).toBeUndefined();
-    expect(pageNamed("#")).toBeUndefined();
-    expect(pageNamed("#nowhere")).toBeUndefined();
+    expect(placeNamed("")).toBeUndefined();
+    expect(placeNamed("#")).toBeUndefined();
+    expect(placeNamed("#nowhere")).toBeUndefined();
+  });
+
+  it("finds a flag on the Flags page", () => {
+    expect(placeNamed("#flags/overlay-scrollbars")).toEqual({
+      flag: "overlay-scrollbars",
+      page: PageId.Flags,
+    });
+    expect(placeNamed("#flags/")).toBeUndefined();
+    expect(placeNamed("#privacy/overlay-scrollbars")).toBeUndefined();
   });
 
   it("finds none, not throwing, for a hash with a bad escape", () => {
-    expect(pageNamed("#%")).toBeUndefined();
-    expect(pageNamed("#%E0%A4%A")).toBeUndefined();
+    expect(placeNamed("#%")).toBeUndefined();
+    expect(placeNamed("#%E0%A4%A")).toBeUndefined();
   });
 
   it("finds every page by its own name", () => {
-    for (const page of PAGES) {
-      expect(pageNamed(`#${pageName(page.id)}`)).toBe(page.id);
+    for (const page of PAGE_IDS) {
+      expect(placeNamed(`#${pageName(page)}`)).toEqual({ page });
     }
+  });
+
+  it("finds the page that holds what a page of its own once did", () => {
+    expect(placeNamed("#launcher")).toEqual({ page: PageId.Apps });
+    expect(placeNamed("#startup")).toEqual({ page: PageId.Apps });
+    expect(placeNamed("#code")).toEqual({ page: PageId.Advanced });
+    expect(placeNamed("#troubleshooting")).toEqual({ page: PageId.Advanced });
   });
 });
 
-describe(pageAddressed, () => {
+describe(placeAddressed, () => {
   it("finds a page by the address's hash", () => {
-    expect(pageAddressed({ hash: "#privacy", pathname: "/" })).toBe(
-      PageId.Privacy,
-    );
+    expect(placeAddressed({ hash: "#privacy", pathname: "/" })).toEqual({
+      page: PageId.Privacy,
+    });
   });
 
   it("finds a page by the address's path when the hash names none", () => {
-    expect(pageAddressed({ hash: "", pathname: "/privacy" })).toBe(
-      PageId.Privacy,
-    );
-    expect(pageAddressed({ hash: "", pathname: "/Site-Data/" })).toBe(
-      PageId.SiteData,
-    );
-    expect(pageAddressed({ hash: "#nowhere", pathname: "/privacy" })).toBe(
-      PageId.Privacy,
-    );
+    expect(placeAddressed({ hash: "", pathname: "/privacy" })).toEqual({
+      page: PageId.Privacy,
+    });
+    expect(placeAddressed({ hash: "", pathname: "/Site-Data/" })).toEqual({
+      page: PageId.SiteData,
+    });
+    expect(placeAddressed({ hash: "#nowhere", pathname: "/privacy" })).toEqual({
+      page: PageId.Privacy,
+    });
   });
 
   it("goes by the hash over the path", () => {
-    expect(pageAddressed({ hash: "#site-data", pathname: "/privacy" })).toBe(
-      PageId.SiteData,
-    );
+    expect(
+      placeAddressed({ hash: "#site-data", pathname: "/privacy" }),
+    ).toEqual({ page: PageId.SiteData });
   });
 
   it("finds none for an address that names no page", () => {
-    expect(pageAddressed({ hash: "", pathname: "/" })).toBeUndefined();
+    expect(placeAddressed({ hash: "", pathname: "/" })).toBeUndefined();
     expect(
-      pageAddressed({ hash: "", pathname: "/privacy/more" }),
+      placeAddressed({ hash: "", pathname: "/privacy/more" }),
     ).toBeUndefined();
   });
 
   it("finds none, not throwing, for a path with a bad escape", () => {
-    expect(pageAddressed({ hash: "", pathname: "/%" })).toBeUndefined();
-    expect(pageAddressed({ hash: "", pathname: "/%E0%A4%A" })).toBeUndefined();
+    expect(placeAddressed({ hash: "", pathname: "/%" })).toBeUndefined();
+    expect(placeAddressed({ hash: "", pathname: "/%E0%A4%A" })).toBeUndefined();
   });
 });

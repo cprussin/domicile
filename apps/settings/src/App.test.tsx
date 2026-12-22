@@ -18,6 +18,7 @@ import type { FakeHostState } from "./fake-host";
 import { fakeHost } from "./fake-host";
 import type {
   BrowserProfiles,
+  EngineFlags,
   InstalledExtension,
   KnownAgents,
   Monitor,
@@ -25,6 +26,8 @@ import type {
   SitePrivacy,
   WebAgents,
 } from "./host";
+import { PAGES, pageName } from "./pages";
+import { SETTINGS } from "./search";
 
 const CONFIG_PATH = "/home/me/.config/domicile/domicile.json";
 const SHELL_PATH = "/home/me/.config/domicile/shell.ts";
@@ -119,6 +122,64 @@ const INSTALLED: InstalledExtension[] = [
 const ublock = async () =>
   within(await screen.findByRole("group", { name: "uBlock Origin Lite" }));
 
+/** Four of Chromium's flags: two to change, one locked and one for Windows. */
+const FLAGS: EngineFlags = {
+  flags: [
+    {
+      chosen: 0,
+      description: "Scrollbars that take no room.",
+      id: "overlay-scrollbars",
+      name: "Overlay Scrollbars",
+      on: false,
+      options: ["Default", "Enabled", "Disabled"],
+      running: 0,
+      running_text: undefined,
+      text: undefined,
+      unavailable: undefined,
+    },
+    {
+      chosen: 1,
+      description: "Gives these sites a process of their own.",
+      id: "isolate-origins",
+      name: "Isolate additional origins",
+      on: undefined,
+      options: ["Default", "Enabled"],
+      running: 1,
+      running_text: "https://a.example",
+      text: "https://a.example",
+      unavailable: undefined,
+    },
+    {
+      chosen: 0,
+      description: "Trusts sites without a certificate.",
+      id: "unsafely-treat-insecure-origin-as-secure",
+      name: "Insecure origins treated as secure",
+      on: undefined,
+      options: ["Default", "Enabled"],
+      running: 0,
+      running_text: undefined,
+      text: undefined,
+      unavailable: {
+        detail: "a site without encryption would be trusted as if it had it",
+        reason: "protection",
+      },
+    },
+    {
+      chosen: 0,
+      description: "Draws with a newer version.",
+      id: "angle-d3d11on12",
+      name: "D3D11on12",
+      on: false,
+      options: ["Default", "Enabled", "Disabled"],
+      running: 0,
+      running_text: undefined,
+      text: undefined,
+      unavailable: { detail: "Windows", reason: "platform" },
+    },
+  ],
+  left_out: false,
+};
+
 /** The app over a fake host with `config`, opened on `page`. */
 const renderApp = async (
   page: string,
@@ -127,6 +188,7 @@ const renderApp = async (
     chosen = "/home/me/src/my-extension",
     config = {},
     configExtensions = [],
+    flags,
     monitors,
     options,
     profiles,
@@ -147,6 +209,8 @@ const renderApp = async (
     chosen?: string | null;
     config?: Record<string, unknown>;
     configExtensions?: string[];
+    /** Chromium's flags; none by default. */
+    flags?: EngineFlags;
     /** The lit monitors; none by default. */
     monitors?: Monitor[];
     /** What the shell declares; none by default. */
@@ -160,6 +224,7 @@ const renderApp = async (
     chosen: chosen ?? undefined,
     configExtensions,
     files: files(config, writable, options),
+    flags: structuredClone(flags),
     installed: structuredClone(INSTALLED),
     media: structuredClone(MEDIA),
     monitors,
@@ -178,9 +243,21 @@ const renderApp = async (
       host={host.host}
     />,
   );
+  const under = PARENTS[page];
+  if (under !== undefined) {
+    await user.click(await screen.findByRole("button", { name: under }));
+  }
   await user.click(await screen.findByRole("button", { name: page }));
   await screen.findByRole("heading", { level: 1, name: page });
   return { host, user };
+};
+
+/** The page each page not in the sidebar opens from. */
+const PARENTS: Readonly<Record<string, string>> = {
+  "Chromium flags": "Advanced",
+  "Desktop options": "Appearance",
+  "Site data": "Privacy",
+  "Site permissions": "Privacy",
 };
 
 /** The config the app last wrote. */
@@ -300,6 +377,129 @@ describe(App, () => {
       } finally {
         location.hash = "";
       }
+    });
+  });
+
+  describe("the sidebar", () => {
+    it("lists the desktop's pages, the browser's, then the rest", async () => {
+      await renderApp("Appearance");
+      const lists = within(
+        screen.getByRole("navigation", { name: "Settings" }),
+      ).getAllByRole("list");
+      expect(
+        lists.map((list) =>
+          within(list)
+            .getAllByRole("button")
+            .map((button) => button.textContent),
+        ),
+      ).toEqual([
+        ["Appearance", "Displays", "Keyboard", "Power & lock", "Apps"],
+        ["Profiles", "Privacy", "Extensions"],
+        ["Agents", "Advanced"],
+      ]);
+    });
+
+    it("marks Privacy while a page it opens is shown, and goes back to it", async () => {
+      const { user } = await renderApp("Site data");
+      expect(screen.getByRole("button", { name: "Privacy" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      await user.click(screen.getByRole("button", { name: "Back" }));
+      expect(
+        await screen.findByRole("heading", { level: 1, name: "Privacy" }),
+      ).toBeVisible();
+    });
+  });
+
+  describe("search", () => {
+    const search = async (
+      text: string,
+      options?: Parameters<typeof renderApp>[1],
+    ) => {
+      const rendered = await renderApp("Agents", options);
+      await rendered.user.keyboard("/");
+      await rendered.user.keyboard(text);
+      return rendered;
+    };
+
+    it("opens a setting on its page and marks its row", async () => {
+      const { user } = await search("caps lock blank");
+      expect(screen.getByText(/No setting matches/u)).toBeVisible();
+      await user.clear(
+        screen.getByRole("searchbox", { name: "Search settings" }),
+      );
+      await user.keyboard("screens off");
+      await user.click(
+        screen.getByRole("button", { name: /Blank the screens after/u }),
+      );
+      expect(
+        await screen.findByRole("heading", { level: 1, name: "Power & lock" }),
+      ).toBeVisible();
+      expect(
+        screen.getByText("Blank the screens after").closest("[data-found]"),
+      ).not.toBeNull();
+      expect(document.querySelectorAll("[data-found]")).toHaveLength(1);
+      expect(
+        screen.getByRole("searchbox", { name: "Search settings" }),
+      ).toHaveValue("");
+    });
+
+    it("finds a page by its name", async () => {
+      const { user } = await search("site data");
+      await user.click(
+        within(screen.getByRole("main")).getByRole("button", {
+          name: /^Site data/u,
+        }),
+      );
+      expect(
+        await screen.findByRole("heading", { level: 1, name: "Site data" }),
+      ).toBeVisible();
+    });
+
+    it("finds an option the shell declares", async () => {
+      const { user } = await search("seconds", {
+        options: defineOptions({
+          clock: { seconds: option.toggle("Show seconds", true) },
+        }),
+      });
+      await user.click(screen.getByRole("button", { name: /Show seconds/u }));
+      expect(
+        await screen.findByRole("switch", { name: "Show seconds" }),
+      ).toBeVisible();
+    });
+
+    it("clears on Escape, going back to the page", async () => {
+      const { user } = await search("contrast");
+      await user.keyboard("{Escape}");
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Agents" }),
+      ).toBeVisible();
+    });
+
+    it("lists only settings that are on their pages", async () => {
+      await renderApp("Appearance");
+      const missing: string[] = [];
+      for (const { page, title } of SETTINGS) {
+        location.hash = `#${pageName(page)}`;
+        act(() => {
+          dispatchEvent(new HashChangeEvent("hashchange"));
+        });
+        await screen.findByRole("heading", {
+          level: 1,
+          name: PAGES[page].title,
+        });
+        await waitFor(() => {
+          expect(
+            document.querySelector("main [data-row], main h2"),
+          ).not.toBeNull();
+        });
+        if (screen.queryAllByText(title).length === 0) {
+          missing.push(title);
+        }
+      }
+      location.hash = "";
+      expect(missing).toEqual([]);
     });
   });
 
@@ -609,21 +809,36 @@ describe(App, () => {
       });
     });
 
-    it("asks apps not to use the camera", async () => {
-      const { host, user } = await renderApp("Privacy");
-      await user.click(
-        screen.getByRole("switch", { name: "Ask apps not to use the camera" }),
-      );
+    it("asks apps not to use the camera once it is switched off", async () => {
+      const { host, user } = await renderApp("Apps");
+      const camera = screen.getByRole("switch", { name: "Use the camera" });
+      expect(camera).toBeChecked();
+      await user.click(camera);
       await waitFor(() => {
-        expect(written(host.writes).lockdown).toEqual({ disable_camera: true });
+        expect(written(host.writes)).toEqual({
+          lockdown: { disable_camera: true },
+        });
       });
+    });
+
+    it("says startup commands change only in a config Settings can't write", async () => {
+      await renderApp("Apps", { writable: false });
+      expect(
+        screen.queryByRole("textbox", { name: "Add a command" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByText(/so they change only in your config/u),
+      ).toBeVisible();
+      expect(
+        screen.getByRole("textbox", { name: "Add a pattern" }),
+      ).toBeVisible();
     });
 
     it("stops asking sites not to sell your data in the default profile", async () => {
       const { host, user } = await renderApp("Privacy");
       const protections = await profileCard("Website protections");
       expect(
-        protections.getByRole("combobox", { name: "Profile" }),
+        screen.getByRole("combobox", { name: "Profile" }),
       ).toHaveTextContent("Default");
       await user.click(
         protections.getByRole("switch", {
@@ -867,7 +1082,7 @@ describe(App, () => {
     });
 
     it("lists what the file search leaves out, starting from the default", async () => {
-      const { host, user } = await renderApp("Launcher");
+      const { host, user } = await renderApp("Apps");
       await user.type(
         screen.getByRole("textbox", { name: "Add a pattern" }),
         "Downloads",
@@ -879,7 +1094,7 @@ describe(App, () => {
     });
 
     it("edits a startup command as one line", async () => {
-      const { host, user } = await renderApp("Startup", {
+      const { host, user } = await renderApp("Apps", {
         config: { startup: { commands: [["emacs", "--daemon"]] } },
       });
       const command = screen.getByRole("textbox", { name: "Command 1" });
@@ -1089,7 +1304,7 @@ describe(App, () => {
     });
 
     it("shows each option the shell declares and writes a change under shell_options", async () => {
-      const { host, user } = await renderApp("Shell", {
+      const { host, user } = await renderApp("Desktop options", {
         config: { shell_options: { wallpaper: { minutes: 5 } } },
         options: OPTIONS,
       });
@@ -1106,7 +1321,7 @@ describe(App, () => {
     });
 
     it("titles a group's card in words", async () => {
-      await renderApp("Shell", {
+      await renderApp("Desktop options", {
         options: defineOptions({
           nightLight: { warmth: option.number("Warmth", 50) },
         }),
@@ -1115,7 +1330,7 @@ describe(App, () => {
     });
 
     it("removes an option set back to its default", async () => {
-      const { host, user } = await renderApp("Shell", {
+      const { host, user } = await renderApp("Desktop options", {
         config: { shell_options: { clock: { seconds: false } } },
         options: OPTIONS,
       });
@@ -1126,7 +1341,9 @@ describe(App, () => {
     });
 
     it("refuses a number outside the option's limits", async () => {
-      const { host, user } = await renderApp("Shell", { options: OPTIONS });
+      const { host, user } = await renderApp("Desktop options", {
+        options: OPTIONS,
+      });
       const minutes = screen.getByRole("textbox", {
         name: "Minutes per photo",
       });
@@ -1139,7 +1356,7 @@ describe(App, () => {
     });
 
     it("shows a theme option as set in the config file", async () => {
-      await renderApp("Shell", {
+      await renderApp("Desktop options", {
         options: defineOptions({ theme: option.theme("Theme") }),
       });
       expect(screen.getByText("Theme")).toBeVisible();
@@ -1147,8 +1364,10 @@ describe(App, () => {
     });
 
     it("says when the shell declares no options", async () => {
-      await renderApp("Shell");
-      expect(screen.getByText("This shell declares no options.")).toBeVisible();
+      await renderApp("Desktop options");
+      expect(
+        screen.getByText("This desktop has no options of its own."),
+      ).toBeVisible();
     });
   });
 
@@ -1569,7 +1788,10 @@ describe(App, () => {
       );
       expect(screen.getByText("notes.example")).toBeInTheDocument();
       expect(screen.queryByText("mail.example")).not.toBeInTheDocument();
-      await user.type(screen.getByRole("searchbox"), "zzz");
+      await user.type(
+        screen.getByRole("searchbox", { name: "Search sites" }),
+        "zzz",
+      );
       expect(screen.getByText("No site matches")).toBeInTheDocument();
     });
 
@@ -1588,6 +1810,148 @@ describe(App, () => {
       await waitFor(() => {
         expect(screen.queryByText("mail.example")).not.toBeInTheDocument();
       });
+    });
+  });
+
+  describe("Chromium flags", () => {
+    it("finds a flag by its name, description or id", async () => {
+      const { user } = await renderApp("Chromium flags", { flags: FLAGS });
+      const search = await screen.findByRole("searchbox", {
+        name: "Search flags",
+      });
+      await user.type(search, "room scroll");
+      expect(screen.getByText("#overlay-scrollbars")).toBeInTheDocument();
+      expect(screen.queryByText("#isolate-origins")).not.toBeInTheDocument();
+      await user.clear(search);
+      await user.type(search, "isolate-origins");
+      expect(screen.getByText("#isolate-origins")).toBeInTheDocument();
+      await user.type(search, "zzz");
+      expect(screen.getByText("No flag matches")).toBeInTheDocument();
+    });
+
+    it("lists the flags that can't be changed with why", async () => {
+      const { user } = await renderApp("Chromium flags", { flags: FLAGS });
+      await user.click(
+        await screen.findByRole("button", { name: "Unavailable (2)" }),
+      );
+      expect(screen.getByText("Only for Windows.")).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "Locked to keep you safe: a site without encryption would be trusted as if it had it.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    });
+
+    it("changes a flag, then restarts the browser once told to", async () => {
+      const { host, user } = await renderApp("Chromium flags", {
+        flags: FLAGS,
+      });
+      await screen.findByRole("combobox", { name: "Overlay Scrollbars" });
+      expect(screen.getByText("Default (off)")).toBeInTheDocument();
+      await choose(user, "Overlay Scrollbars", "Enabled");
+      expect(
+        await screen.findByText("1 change waits for the browser to restart."),
+      ).toBeInTheDocument();
+      expect(host.state.flags?.flags[0]?.chosen).toBe(1);
+      await user.click(screen.getByRole("button", { name: "Restart browser" }));
+      expect(host.restarted.times).toBe(0);
+      const dialog = await screen.findByRole("dialog");
+      await user.click(within(dialog).getByRole("button", { name: "Restart" }));
+      expect(host.restarted.times).toBe(1);
+    });
+
+    it("changes a flag's text once the field is left", async () => {
+      const { host, user } = await renderApp("Chromium flags", {
+        flags: FLAGS,
+      });
+      const text = await screen.findByRole("textbox", {
+        name: "Text for Isolate additional origins",
+      });
+      await user.type(text, ",https://b.example");
+      expect(host.state.flags?.flags[1]?.text).toBe("https://a.example");
+      await user.tab();
+      await waitFor(() => {
+        expect(host.state.flags?.flags[1]?.text).toBe(
+          "https://a.example,https://b.example",
+        );
+      });
+      expect(
+        await screen.findByText("Changes when the browser restarts"),
+      ).toBeInTheDocument();
+    });
+
+    it("lists the changed flags and resets them all", async () => {
+      const { host, user } = await renderApp("Chromium flags", {
+        flags: FLAGS,
+      });
+      await user.click(
+        await screen.findByRole("button", { name: "Changed (1)" }),
+      );
+      expect(screen.getByText("#isolate-origins")).toBeInTheDocument();
+      expect(screen.queryByText("#overlay-scrollbars")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Reset all" }));
+      expect(
+        await screen.findByText("Every flag is at its default"),
+      ).toBeInTheDocument();
+      expect(host.state.flags?.flags[1]?.chosen).toBe(0);
+    });
+
+    it("resets a flag that has since been locked", async () => {
+      const { host, user } = await renderApp("Chromium flags", {
+        flags: {
+          ...FLAGS,
+          flags: FLAGS.flags.map((flag) =>
+            flag.id === "angle-d3d11on12" ? { ...flag, chosen: 1 } : flag,
+          ),
+        },
+      });
+      await user.click(
+        await screen.findByRole("button", { name: "Unavailable (2)" }),
+      );
+      await user.click(screen.getByRole("button", { name: "Reset D3D11on12" }));
+      await waitFor(() => {
+        expect(host.state.flags?.flags[3]?.chosen).toBe(0);
+      });
+    });
+
+    it("says when the browser started without them", async () => {
+      await renderApp("Chromium flags", {
+        flags: {
+          flags: FLAGS.flags.map((flag) => ({
+            ...flag,
+            running: 0,
+            running_text: undefined,
+          })),
+          left_out: true,
+        },
+      });
+      expect(
+        await screen.findByText(/^The browser started without your flags/),
+      ).toBeInTheDocument();
+    });
+
+    it("opens on the flag its address names", async () => {
+      location.hash = "#flags/unsafely-treat-insecure-origin-as-secure";
+      const { host } = fakeHost({
+        chosen: undefined,
+        configExtensions: [],
+        files: files({}),
+        flags: structuredClone(FLAGS),
+        installed: [],
+        media: structuredClone(MEDIA),
+        siteData: [],
+        sites: structuredClone(SITES),
+      });
+      try {
+        render(<App extensions={hostExtensions(host)} host={host} />);
+        expect(
+          await screen.findByText("Insecure origins treated as secure"),
+        ).toBeInTheDocument();
+        expect(screen.queryByText("D3D11on12")).not.toBeInTheDocument();
+      } finally {
+        location.hash = "";
+      }
     });
   });
 
@@ -1642,7 +2006,7 @@ describe(App, () => {
 
   describe("troubleshooting", () => {
     it("turns detailed logging on", async () => {
-      const { host, user } = await renderApp("Troubleshooting");
+      const { host, user } = await renderApp("Advanced");
       const detailed = await screen.findByRole("switch", {
         name: "Detailed logging",
       });
@@ -1657,7 +2021,7 @@ describe(App, () => {
     });
 
     it("saves the logs hidden, then opens Downloads", async () => {
-      const { host, user } = await renderApp("Troubleshooting");
+      const { host, user } = await renderApp("Advanced");
       await user.click(screen.getByRole("button", { name: "Save logs" }));
       expect(
         await screen.findByText(/Saved domicile-logs-2026-11-27-091203.txt/u),
@@ -1668,7 +2032,7 @@ describe(App, () => {
     });
 
     it("saves everything once hiding is off", async () => {
-      const { host, user } = await renderApp("Troubleshooting");
+      const { host, user } = await renderApp("Advanced");
       await user.click(
         screen.getByRole("switch", {
           name: "Hide web addresses and window titles",
@@ -2017,7 +2381,7 @@ describe(App, () => {
 
   describe("code", () => {
     it("saves an edit to the shell", async () => {
-      const { host, user } = await renderApp("Code");
+      const { host, user } = await renderApp("Advanced");
       await user.click(screen.getByRole("tab", { name: "Shell" }));
       const editor = await screen.findByRole("textbox", { name: SHELL_PATH });
       await user.type(editor, "// mine");
@@ -2031,7 +2395,7 @@ describe(App, () => {
     });
 
     it("cannot edit a read-only file", async () => {
-      await renderApp("Code", { writable: false });
+      await renderApp("Advanced", { writable: false });
       expect(
         screen.getByRole("textbox", { name: CONFIG_PATH }),
       ).toHaveAttribute("readonly");

@@ -371,6 +371,13 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
 {"type":"clear_site_data","version":1,"host":"mail.example"}
 {"type":"cleared"}   |   {"type":"refused","why":"…"}
 
+{"type":"engine_flags","version":1}
+{"type":"engine_flags","left_out":false,"flags":[{"id":"overlay-scrollbars","name":"…","description":"…","options":["Default","Enabled","Disabled"],"chosen":1,"running":0,…}]}   |   {"type":"refused","why":"…"}
+
+{"type":"set_engine_flag","version":1,"flag":"overlay-scrollbars","option":1}
+{"type":"reset_engine_flags","version":1}
+{"type":"set"}   |   {"type":"refused","why":"…"}
+
 {"type":"disable_while_typing","version":1,"enabled":false}
 {"type":"disable_while_typing","enabled":false}   |   {"type":"refused","why":"…"}
 
@@ -520,6 +527,14 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
     data is left out.
   - `clear_site_data` removes everything one host stores, and replies once
     it is gone.
+- `engine_flags`, `set_engine_flag` and `reset_engine_flags` are the Settings
+  app's ([SETTINGS.md](/docs/SETTINGS.md#flags)), over Chromium's
+  `about_flags` and the `Local State` it keeps.
+  - `chosen` is the saved option and `running` the one the engine started
+    with. Option 0 is the default. `left_out` is true under
+    `--no-experiments`.
+  - A flag with `unavailable` says why it is locked, and `set_engine_flag`
+    refuses it, except back to option 0.
 - `set_log_levels` is `domicile set-log-level`: Chromium's minimum severity
   (0 `INFO` to 3 `FATAL`) and `--vmodule`, in every engine process and those
   started later, until the engine exits. The supervisor makes them from the

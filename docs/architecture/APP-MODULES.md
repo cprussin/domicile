@@ -86,6 +86,7 @@ Domicile's own apps have fixed addresses, as Chrome's pages have
 |---|---|
 | `domicile://settings/` | Settings |
 | `domicile://settings/<page>` | Settings on `<page>`, its name in kebab case: `privacy`, `site-data` |
+| `domicile://settings/flags/<id>` | Settings on one Chromium flag |
 | `domicile://history/` | History |
 
 - `domicile open` and `domicile open --app` run the app on the address's page,

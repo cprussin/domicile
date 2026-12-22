@@ -4,6 +4,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use domicile_config::AdBlocking;
+use domicile_control::engine_flags::{
+    EngineFlag, EngineFlags, FlagChoice, FlagReason, FlagUnavailable,
+};
 use domicile_control::extensions::{
     ExtensionSettings, InstalledExtension, SiteAccess, SiteAccessMode,
 };
@@ -19,10 +22,11 @@ use domicile_control::AppReuse;
 use domicile_launch::command::{
     browser_profiles_line, browser_windows_line, clear_browsing_data_line, clear_site_data_line,
     config_extensions_line, configure_extension_line, debug_pipe_line, delete_history_line,
-    devtools_line, disable_while_typing_line, extensions_line, history_line, import_visits_line,
-    load_shell_line, load_unpacked_line, media_devices_line, open_app_line, open_devtools_line,
-    open_url_line, pin_browser_site_line, private_areas_line, remove_imported_visits_line, reply,
-    run_app_line, set_extension_enabled_line, set_log_levels_line, set_media_device_line,
+    devtools_line, disable_while_typing_line, engine_flags_line, extensions_line, history_line,
+    import_visits_line, load_shell_line, load_unpacked_line, media_devices_line, open_app_line,
+    open_devtools_line, open_url_line, pin_browser_site_line, private_areas_line,
+    remove_imported_visits_line, reply, reset_engine_flags_line, run_app_line,
+    set_engine_flag_line, set_extension_enabled_line, set_log_levels_line, set_media_device_line,
     set_site_permission_line, set_site_privacy_line, site_data_line, site_permissions_line,
     site_privacy_line, uninstall_extension_line, visits_line, Reply,
 };
@@ -734,5 +738,62 @@ fn private_areas_names_the_version_it_is_written_in() {
     assert_eq!(
         private_areas_line(),
         "{\"type\":\"private_areas\",\"version\":1}\n"
+    );
+}
+
+#[test]
+fn chromium_s_flags_are_listed() {
+    assert_eq!(
+        engine_flags_line(),
+        "{\"type\":\"engine_flags\",\"version\":1}\n"
+    );
+    assert_eq!(
+        reply(
+            "{\"type\":\"engine_flags\",\"left_out\":true,\"flags\":[{\"id\":\"a\",\"name\":\"A\",\
+             \"description\":\"\",\"options\":[\"Default\",\"Enabled\"],\"chosen\":1,\"running\":0,\
+             \"unavailable\":{\"reason\":\"missing_part\",\"detail\":\"\"}}]}"
+        )
+        .expect("the engine answered"),
+        Reply::EngineFlags(EngineFlags {
+            left_out: true,
+            flags: vec![EngineFlag {
+                id: "a".to_string(),
+                name: "A".to_string(),
+                description: String::new(),
+                options: vec!["Default".to_string(), "Enabled".to_string()],
+                chosen: 1,
+                running: 0,
+                on: None,
+                text: None,
+                running_text: None,
+                unavailable: Some(FlagUnavailable {
+                    reason: FlagReason::MissingPart,
+                    detail: String::new(),
+                }),
+            }],
+        })
+    );
+}
+
+#[test]
+fn a_flag_is_set_by_its_option_and_text() {
+    let mut choice = FlagChoice {
+        flag: "isolate-origins".to_string(),
+        option: 1,
+        text: None,
+    };
+    assert_eq!(
+        set_engine_flag_line(&choice),
+        "{\"type\":\"set_engine_flag\",\"version\":1,\"flag\":\"isolate-origins\",\"option\":1}\n"
+    );
+    choice.text = Some("https://a.example".to_string());
+    assert_eq!(
+        set_engine_flag_line(&choice),
+        "{\"type\":\"set_engine_flag\",\"version\":1,\"flag\":\"isolate-origins\",\"option\":1,\
+         \"text\":\"https://a.example\"}\n"
+    );
+    assert_eq!(
+        reset_engine_flags_line(),
+        "{\"type\":\"reset_engine_flags\",\"version\":1}\n"
     );
 }

@@ -28,6 +28,16 @@ your config file.
 | Code | The config file, in a text editor |
 | Troubleshooting | [Logs to send with a bug report](TROUBLESHOOTING.md#still-stuck) |
 
+### Chromium flags
+
+Settings › Advanced › Chromium flags lists the browser's experiments. Search
+for one, choose an option, then press **Restart browser**. Your apps stay open.
+
+- Flags that would weaken a protection, or that do nothing here, are locked and
+  say why.
+- If a flag stops the browser from starting, the desktop starts without your
+  flags, and Settings says so. Reset the one at fault there.
+
 ## The config file
 
 `~/.config/domicile/domicile.json`. The desktop reloads it when you save;
@@ -64,7 +74,7 @@ export const Shell = runManganese({
 ```
 
 - Each export other than `Shell` is a section of the JSON.
-- Settings shows what it evaluates to, and its **Code** page edits it. Other
+- Settings shows what it evaluates to, and its **Advanced** page edits it. Other
   pages' changes last until the desktop restarts.
 
 ### Home-manager
@@ -120,7 +130,7 @@ Click it to pick another.
 
 <!-- tab: Settings app -->
 
-Open **Settings**, then **Startup**, and **Add a command**.
+Open **Settings**, then **Apps**, and **Add a command** under **Open at startup**.
 
 <!-- tab: Config file -->
 

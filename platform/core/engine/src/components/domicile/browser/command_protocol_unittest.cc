@@ -94,6 +94,10 @@ struct Told {
   std::optional<BrowsingDataClearing> clearing;
   bool listed_site_data = false;
   std::string cleared_host;
+  std::string set_flag;
+  std::optional<uint32_t> set_flag_option;
+  std::optional<std::string> set_flag_text;
+  bool reset_flags = false;
   // Whether the recording `disable_while_typing` has the pads rest.
   bool typing_rests = true;
   std::string devtools_window;
@@ -469,6 +473,28 @@ std::string Answer(std::string_view line,
     }
     std::move(done).Run(base::ok());
   };
+  auto list_flags = [] {
+    command_wire::EngineFlags list;
+    list.flags = {{.chosen = 1,
+                   .description = "Scrollbars that take no room.",
+                   .id = "overlay-scrollbars",
+                   .name = "Overlay Scrollbars",
+                   .on = false,
+                   .options = {"Default", "Enabled"}}};
+    return list;
+  };
+  auto set_flag = [told, has_window](const std::string& flag, uint32_t option,
+                                     const std::optional<std::string>& text)
+      -> base::expected<void, std::string> {
+    if (!has_window) {
+      return base::unexpected("no flag " + flag);
+    }
+    told->set_flag = flag;
+    told->set_flag_option = option;
+    told->set_flag_text = text;
+    return base::ok();
+  };
+  auto reset_flags = [told] { told->reset_flags = true; };
   auto disable_while_typing = [told, has_window](std::optional<bool> enabled)
       -> base::expected<bool, std::string> {
     if (!has_window) {
@@ -562,6 +588,9 @@ std::string Answer(std::string_view line,
                  .clear_browsing_data = clear_browsing_data,
                  .list_site_data = list_site_data,
                  .clear_site_data = clear_site_data,
+                 .list_flags = list_flags,
+                 .set_flag = set_flag,
+                 .reset_flags = reset_flags,
                  .disable_while_typing = disable_while_typing,
                  .send_devtools = send_devtools,
                  .start_debug_pipe = start_debug_pipe,
@@ -1958,6 +1987,54 @@ TEST(CommandProtocolTest, ListsEachSitesStoredData) {
              /*has_window=*/false);
   EXPECT_EQ(TypeOf(refused), "refused");
   EXPECT_THAT(WhyOf(refused), HasSubstr("no shell"));
+}
+
+TEST(CommandProtocolTest, ListsChromiumsFlags) {
+  Told told;
+  EXPECT_EQ(
+      base::JSONReader::ReadDict(
+          Answer(R"({"type":"engine_flags","version":1})", &told),
+          base::JSON_PARSE_RFC),
+      base::JSONReader::ReadDict(
+          R"({"type":"engine_flags","left_out":false,"flags":[)"
+          R"({"id":"overlay-scrollbars","name":"Overlay Scrollbars",)"
+          R"("description":"Scrollbars that take no room.",)"
+          R"("options":["Default","Enabled"],"chosen":1,"running":0,)"
+          R"("on":false}]})",
+          base::JSON_PARSE_RFC));
+}
+
+TEST(CommandProtocolTest, SetsAFlagsOptionAndText) {
+  Told told;
+  EXPECT_EQ(TypeOf(Answer(R"({"type":"set_engine_flag","version":1,)"
+                          R"("flag":"isolate-origins","option":1,)"
+                          R"("text":"https://a.example"})",
+                          &told)),
+            "set");
+  EXPECT_EQ(told.set_flag, "isolate-origins");
+  EXPECT_EQ(told.set_flag_option, 1u);
+  EXPECT_EQ(told.set_flag_text, "https://a.example");
+
+  EXPECT_EQ(TypeOf(Answer(R"({"type":"set_engine_flag","version":1,)"
+                          R"("flag":"overlay-scrollbars","option":0})",
+                          &told)),
+            "set");
+  EXPECT_EQ(told.set_flag_text, std::nullopt);
+
+  const std::string refused =
+      Answer(R"({"type":"set_engine_flag","version":1,)"
+             R"("flag":"nowhere","option":1})",
+             &told, /*has_window=*/false);
+  EXPECT_EQ(TypeOf(refused), "refused");
+  EXPECT_EQ(WhyOf(refused), "no flag nowhere");
+}
+
+TEST(CommandProtocolTest, ResetsEveryFlag) {
+  Told told;
+  EXPECT_EQ(TypeOf(Answer(R"({"type":"reset_engine_flags","version":1})",
+                          &told)),
+            "set");
+  EXPECT_TRUE(told.reset_flags);
 }
 
 TEST(CommandProtocolTest, ClearsTheSiteDataOfTheHostARequestNames) {

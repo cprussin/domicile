@@ -13,6 +13,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use domicile_control::engine_flags::{EngineFlags, FlagChoice};
 use domicile_control::{
     to_line, AppReuse, ExportTo, Request, Response, SettingsFiles, Switch, ThemeChange,
 };
@@ -234,6 +235,28 @@ pub type ListSiteData<'a> = &'a dyn Fn() -> Result<Vec<SiteData>, String>;
 /// [`crate::command_socket::clear_site_data`] in a desktop; a closure in tests.
 pub type ClearSiteData<'a> = &'a dyn Fn(&str) -> Result<(), String>;
 
+/// Asks the engine for every one of Chromium's flags.
+///
+/// [`crate::command_socket::engine_flags`] in a desktop; a closure in tests.
+pub type ListEngineFlags<'a> = &'a dyn Fn() -> Result<EngineFlags, String>;
+
+/// Tells the engine to set one of Chromium's flags.
+///
+/// [`crate::command_socket::set_engine_flag`] in a desktop; a closure in tests.
+pub type SetEngineFlag<'a> = &'a dyn Fn(&FlagChoice) -> Result<(), String>;
+
+/// Tells the engine to set every flag to its default.
+///
+/// [`crate::command_socket::reset_engine_flags`] in a desktop; a closure in
+/// tests.
+pub type ResetEngineFlags<'a> = &'a dyn Fn() -> Result<(), String>;
+
+/// Has the supervisor start the engine again.
+///
+/// [`crate::engine_starts::EngineStarts::restart`] in a desktop; a closure in
+/// tests.
+pub type RestartEngine<'a> = &'a dyn Fn() -> Result<(), String>;
+
 /// Tells the engine whether the touchpads rest while a keyboard types, or with
 /// none only asks, and returns whether they do.
 ///
@@ -446,6 +469,10 @@ pub struct Desktop<'a> {
     pub clear_browsing_data: ClearBrowsingData<'a>,
     pub site_data: ListSiteData<'a>,
     pub clear_site_data: ClearSiteData<'a>,
+    pub engine_flags: ListEngineFlags<'a>,
+    pub set_engine_flag: SetEngineFlag<'a>,
+    pub reset_engine_flags: ResetEngineFlags<'a>,
+    pub restart_engine: RestartEngine<'a>,
     pub disable_while_typing: DisableWhileTyping<'a>,
     pub theme: Theming<'a>,
     pub power_displays: PowerDisplays<'a>,
@@ -738,6 +765,22 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
         }
         Ok(Request::SiteData) => to_line(&match (desktop.site_data)() {
             Ok(sites) => Response::SiteData { sites },
+            Err(why) => Response::Refused { why },
+        }),
+        Ok(Request::EngineFlags) => to_line(&match (desktop.engine_flags)() {
+            Ok(flags) => Response::EngineFlags(flags),
+            Err(why) => Response::Refused { why },
+        }),
+        Ok(Request::SetEngineFlag(choice)) => to_line(&match (desktop.set_engine_flag)(&choice) {
+            Ok(()) => Response::Stored,
+            Err(why) => Response::Refused { why },
+        }),
+        Ok(Request::ResetEngineFlags) => to_line(&match (desktop.reset_engine_flags)() {
+            Ok(()) => Response::Stored,
+            Err(why) => Response::Refused { why },
+        }),
+        Ok(Request::RestartEngine) => to_line(&match (desktop.restart_engine)() {
+            Ok(()) => Response::Done,
             Err(why) => Response::Refused { why },
         }),
         Ok(Request::ClearSiteData { host }) => to_line(&match (desktop.clear_site_data)(&host) {

@@ -332,6 +332,30 @@ struct CommandClearSiteData {
                          const CommandClearSiteData&) = default;
 };
 
+struct CommandEngineFlags {
+  uint32_t version = 0;
+
+  friend bool operator==(const CommandEngineFlags&,
+                         const CommandEngineFlags&) = default;
+};
+
+struct CommandSetEngineFlag {
+  std::string flag;
+  uint32_t option = 0;
+  std::optional<std::string> text;
+  uint32_t version = 0;
+
+  friend bool operator==(const CommandSetEngineFlag&,
+                         const CommandSetEngineFlag&) = default;
+};
+
+struct CommandResetEngineFlags {
+  uint32_t version = 0;
+
+  friend bool operator==(const CommandResetEngineFlags&,
+                         const CommandResetEngineFlags&) = default;
+};
+
 struct CommandSetLogLevels {
   int32_t min_level = 0;
   uint32_t version = 0;
@@ -422,6 +446,9 @@ using Command = std::variant<
     CommandClearBrowsingData,
     CommandSiteData,
     CommandClearSiteData,
+    CommandEngineFlags,
+    CommandSetEngineFlag,
+    CommandResetEngineFlags,
     CommandSetLogLevels,
     CommandDisableWhileTyping,
     CommandDevtools,
@@ -525,6 +552,15 @@ inline constexpr std::string_view kTypeOf<CommandSiteData> =
 template <>
 inline constexpr std::string_view kTypeOf<CommandClearSiteData> =
     "clear_site_data";
+template <>
+inline constexpr std::string_view kTypeOf<CommandEngineFlags> =
+    "engine_flags";
+template <>
+inline constexpr std::string_view kTypeOf<CommandSetEngineFlag> =
+    "set_engine_flag";
+template <>
+inline constexpr std::string_view kTypeOf<CommandResetEngineFlags> =
+    "reset_engine_flags";
 template <>
 inline constexpr std::string_view kTypeOf<CommandSetLogLevels> =
     "set_log_levels";

@@ -96,6 +96,8 @@ source_set("domicile") {
     "domicile_external_apps.h",
     "domicile_file_dialogs.cc",
     "domicile_file_dialogs.h",
+    "domicile_flags.cc",
+    "domicile_flags.h",
     "domicile_history.cc",
     "domicile_history.h",
     "domicile_identity_dialog.cc",
@@ -180,6 +182,13 @@ source_set("domicile") {
 
     # Which pages are the shell's own, for the same pipe.
     "//components/domicile:shell_origin",
+
+    # Chromium's flags, for the Settings app, and which of them it changes.
+    "//components/domicile:command_replies",
+    "//components/domicile:engine_flags",
+    "//components/webui/flags",
+    "//components/webui/flags:switches",
+
     # An Electron window's context menus, as its app hears them.
     "//components/domicile:context_menu",
     # Marks the renderer an Electron page with Node.js starts.

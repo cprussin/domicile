@@ -21,6 +21,7 @@
 #include "components/domicile/browser/extension_settings.h"
 #include "components/domicile/browser/shell_source.h"
 #include "components/domicile/browser/site_privacy.h"
+#include "components/domicile/common/command_replies.h"
 #include "components/domicile/mojom/browser_windows.mojom-shared.h"
 #include "components/domicile/mojom/web_view_guest.mojom-shared.h"
 #include "components/domicile/mojom/web_view_names.mojom-shared.h"
@@ -506,6 +507,19 @@ using ListSiteData = base::FunctionRef<void(SiteDataFound found)>;
 using ClearSiteData =
     base::FunctionRef<void(const std::string& host, CommandDone done)>;
 
+// Carries out `engine_flags`: Chromium's flags as the engine has them.
+using ListFlags = base::FunctionRef<command_wire::EngineFlags()>;
+
+// Carries out `set_engine_flag`: sets `flag` to its option at index `option`,
+// with `text` if it takes some, from the engine's next start.
+using SetFlag = base::FunctionRef<base::expected<void, std::string>(
+    const std::string& flag,
+    uint32_t option,
+    const std::optional<std::string>& text)>;
+
+// Carries out `reset_engine_flags`, from the engine's next start.
+using ResetFlags = base::FunctionRef<void()>;
+
 // Carries out `disable_while_typing`: sets whether the touchpads rest while a
 // keyboard types when `enabled` has a value, and returns whether they do. Says
 // why not where the engine reads no touchpad.
@@ -678,6 +692,9 @@ struct CommandActions {
   ClearBrowsingData clear_browsing_data;
   ListSiteData list_site_data;
   ClearSiteData clear_site_data;
+  ListFlags list_flags;
+  SetFlag set_flag;
+  ResetFlags reset_flags;
   DisableWhileTyping disable_while_typing;
   SendDevTools send_devtools;
   StartDebugPipe start_debug_pipe;

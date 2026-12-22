@@ -134,7 +134,7 @@ struct ReplySitePrivacy {
 };
 
 // The engine stored a site's setting, a preferred media device, whether
-// an extension is enabled or an extension's settings.
+// an extension is enabled, an extension's settings or a flag.
 struct ReplySet {
 
   friend bool operator==(const ReplySet&, const ReplySet&) = default;
@@ -337,6 +337,69 @@ struct ReplySiteData {
   friend bool operator==(const ReplySiteData&, const ReplySiteData&) = default;
 };
 
+// The kinds of reason a flag can't be changed.
+enum class FlagReason {
+  kPlatform,
+  kMissingPart,
+  kProtection,
+  kUnchecked,
+  kCommandLine,
+};
+
+// Why a flag can't be changed.
+struct FlagUnavailable {
+  // What it is about: the platforms a flag is for, what a site or an
+  // extension could do, or the switch that sets the flag. Empty when the
+  // reason says it all.
+  std::string detail;
+  FlagReason reason;
+
+  friend bool operator==(const FlagUnavailable&,
+                         const FlagUnavailable&) = default;
+};
+
+// One of Chromium's flags.
+struct EngineFlag {
+  // The option it is set to, an index into `options`.
+  uint32_t chosen = 0;
+  std::string description;
+  // Its name in `chrome://flags/#<id>`, such as `overlay-scrollbars`.
+  std::string id;
+  std::string name;
+  // Whether its feature is on in the running engine. Absent for a flag that
+  // is a command-line switch.
+  std::optional<bool> on;
+  // What it can be set to. The first is its default.
+  std::vector<std::string> options;
+  // The option the engine started with, an index into `options`.
+  uint32_t running = 0;
+  // The text the engine started with.
+  std::optional<std::string> running_text;
+  // The text of a flag that takes some, such as a list of sites.
+  std::optional<std::string> text;
+  // Why it can't be changed. Absent for one that can.
+  std::optional<FlagUnavailable> unavailable;
+
+  friend bool operator==(const EngineFlag&, const EngineFlag&) = default;
+};
+
+// Every flag the engine was built with.
+struct EngineFlags {
+  std::vector<EngineFlag> flags;
+  // The engine started without the chosen flags, because it kept failing
+  // with them or was told to.
+  bool left_out = false;
+
+  friend bool operator==(const EngineFlags&, const EngineFlags&) = default;
+};
+
+// Every one of Chromium's flags the engine was built with.
+struct ReplyEngineFlags : EngineFlags {
+
+  friend bool operator==(const ReplyEngineFlags&,
+                         const ReplyEngineFlags&) = default;
+};
+
 // Whether the touchpads rest while a keyboard types.
 struct ReplyDisableWhileTyping {
   bool enabled = false;
@@ -413,6 +476,9 @@ struct ReplyRefused {
   friend bool operator==(const ReplyRefused&, const ReplyRefused&) = default;
 };
 
+// Each enum's value by its name on the wire.
+std::string_view NameOf(FlagReason value);
+
 // Each line as its reader reads it, tag and all.
 base::DictValue WriteLine(const ReplyLoaded& line);
 base::DictValue WriteLine(const ReplyOpened& line);
@@ -431,6 +497,7 @@ base::DictValue WriteLine(const ReplyDeleted& line);
 base::DictValue WriteLine(const ReplyImportedVisits& line);
 base::DictValue WriteLine(const ReplyCleared& line);
 base::DictValue WriteLine(const ReplySiteData& line);
+base::DictValue WriteLine(const ReplyEngineFlags& line);
 base::DictValue WriteLine(const ReplyDisableWhileTyping& line);
 base::DictValue WriteLine(const ReplyDevtools& line);
 base::DictValue WriteLine(const ReplyDebugPipe& line);

@@ -1,117 +1,134 @@
-// The app's pages, in the order the sidebar lists them.
+// The app's pages: what each is called, where the sidebar lists it, and the
+// address that opens it.
+
+import type { ConfigPath } from "./config-document";
 
 export enum PageId {
   Appearance,
-  Keyboard,
   Displays,
+  Keyboard,
   Power,
-  Privacy,
-  Launcher,
-  Startup,
-  Shell,
-  Extensions,
+  Apps,
   Profiles,
+  Privacy,
+  Extensions,
   Agents,
+  Advanced,
+  Shell,
   Permissions,
   SiteData,
-  Code,
-  Troubleshooting,
+  Flags,
 }
 
-/**
- * Each page's name, what it holds, and the config sections it changes, whose
- * temporary changes it shows.
- */
-export const PAGES = [
-  {
-    description: "Theme, accent color, contrast, motion and icons.",
-    id: PageId.Appearance,
+type PageInfo = {
+  title: string;
+  /** Other words a person might search for it by. */
+  words: string;
+  /** The config sections it changes, whose temporary changes it shows. */
+  sections: readonly ConfigPath[];
+  /** The page a row opens it from, if it isn't in the sidebar. */
+  parent?: PageId;
+};
+
+export const PAGES: Readonly<Record<PageId, PageInfo>> = {
+  [PageId.Appearance]: {
     sections: [["theme"]],
     title: "Appearance",
+    words: "look theme style",
   },
-  {
-    description:
-      "The keyboard layout, as xkb names it, or the keymaps to switch between.",
-    id: PageId.Keyboard,
-    sections: [["input"]],
-    title: "Keyboard",
-  },
-  {
-    description: "Where each monitor goes, and how large things are on it.",
-    id: PageId.Displays,
+  [PageId.Displays]: {
     sections: [["output"]],
     title: "Displays",
+    words: "monitor screen arrangement resolution",
   },
-  {
-    description: "When the screens go dark, and how the desktop unlocks.",
-    id: PageId.Power,
+  [PageId.Keyboard]: {
+    sections: [["input"]],
+    title: "Keyboard",
+    words: "keymap xkb typing",
+  },
+  [PageId.Power]: {
     sections: [["idle"], ["lock"]],
     title: "Power & lock",
+    words: "sleep idle password",
   },
-  {
-    description:
-      "What sites can learn about you in browser windows, and what apps are asked not to do.",
-    id: PageId.Privacy,
-    sections: [["browser", "profiles"], ["lockdown"]],
-    title: "Privacy",
+  [PageId.Apps]: {
+    sections: [["files"], ["lockdown"]],
+    title: "Apps",
+    words: "launcher startup autostart",
   },
-  {
-    description: "What the launcher's file search leaves out.",
-    id: PageId.Launcher,
-    sections: [["files"]],
-    title: "Launcher",
-  },
-  {
-    description: "Commands run once when the desktop starts.",
-    id: PageId.Startup,
-    title: "Startup",
-  },
-  {
-    description: "The options the shell declares.",
-    id: PageId.Shell,
-    sections: [["shell_options"]],
-    title: "Shell",
-  },
-  {
-    description:
-      "Chrome extensions in browser windows, installed in every profile. Turn each on in the profiles you choose.",
-    id: PageId.Extensions,
-    title: "Extensions",
-  },
-  {
-    description:
-      "Each profile keeps its own sign-ins, saved data and extensions. Pages from every profile share your windows.",
-    id: PageId.Profiles,
+  [PageId.Profiles]: {
+    sections: [],
     title: "Profiles",
+    words: "browser private work sites accounts",
   },
-  {
-    description:
-      "Apps like Claude Code that can see and use your desktop. Each asks before it starts.",
-    id: PageId.Agents,
+  [PageId.Privacy]: {
+    sections: [["browser", "profiles"]],
+    title: "Privacy",
+    words: "browser protections tracking",
+  },
+  [PageId.Extensions]: {
+    sections: [],
+    title: "Extensions",
+    words: "browser add-ons chrome",
+  },
+  [PageId.Agents]: {
     sections: [["agents"]],
     title: "Agents",
+    words: "ai claude code mcp",
   },
-  {
-    description: "What each site may use: the camera, your location and more.",
-    id: PageId.Permissions,
+  [PageId.Advanced]: {
+    sections: [],
+    title: "Advanced",
+    words: "config file code logs troubleshooting debug",
+  },
+  [PageId.Shell]: {
+    parent: PageId.Appearance,
+    sections: [["shell_options"]],
+    title: "Desktop options",
+    words: "shell bar clock wallpaper",
+  },
+  [PageId.Permissions]: {
+    parent: PageId.Privacy,
+    sections: [],
     title: "Site permissions",
+    words: "camera microphone location notifications allow block",
   },
-  {
-    description: "What each site stores on this computer: cookies and more.",
-    id: PageId.SiteData,
+  [PageId.SiteData]: {
+    parent: PageId.Privacy,
+    sections: [],
     title: "Site data",
+    words: "cookies storage clear",
   },
-  {
-    description: "The config file and the shell, as code.",
-    id: PageId.Code,
-    title: "Code",
+  [PageId.Flags]: {
+    parent: PageId.Advanced,
+    sections: [],
+    title: "Chromium flags",
+    words: "browser experiments chrome features",
   },
-  {
-    description: "Logs to send along when something goes wrong.",
-    id: PageId.Troubleshooting,
-    title: "Troubleshooting",
-  },
-] as const;
+};
+
+export const PAGE_IDS: readonly PageId[] = Object.keys(PAGES).map(Number);
+
+/** The sidebar's groups: the desktop, the browser, then the rest. */
+export const SIDEBAR: readonly (readonly PageId[])[] = [
+  [
+    PageId.Appearance,
+    PageId.Displays,
+    PageId.Keyboard,
+    PageId.Power,
+    PageId.Apps,
+  ],
+  [PageId.Profiles, PageId.Privacy, PageId.Extensions],
+  [PageId.Agents, PageId.Advanced],
+];
+
+/** Names that open the page holding what they name. */
+const ALIASES: ReadonlyMap<string, PageId> = new Map([
+  ["code", PageId.Advanced],
+  ["launcher", PageId.Apps],
+  ["startup", PageId.Apps],
+  ["troubleshooting", PageId.Advanced],
+]);
 
 /**
  * The name a page goes by in Settings' address, `#privacy` or `#site-data`:
@@ -120,28 +137,43 @@ export const PAGES = [
 export const pageName = (page: PageId): string =>
   PageId[page].replaceAll(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
 
-/**
- * The page `hash`, an address's `#<name>`, names, if it names one. It is
- * matched as it stands, not percent-decoded: a page's name is only `a-z` and
- * `-`, which no address escapes, so a malformed escape names no page rather
- * than throwing.
- */
-export const pageNamed = (hash: string): PageId | undefined =>
-  pageCalled(hash.replace(/^#/, ""));
+/** A place in Settings: a page, and on Flags the flag it opens on. */
+export type Place = {
+  page: PageId;
+  flag?: string | undefined;
+};
 
 /**
- * The page an address names: its hash's, as `domicile-settings privacy` opens
+ * The place `hash`, an address's `#<name>` or `#flags/<id>`, names, if it
+ * names one. It is matched as it stands, not percent-decoded: a page's name
+ * and a flag's id hold nothing an address escapes, so a malformed escape names
+ * no place rather than throwing.
+ */
+export const placeNamed = (hash: string): Place | undefined =>
+  placeCalled(hash.replace(/^#/, ""));
+
+/**
+ * The place an address names: its hash's, as `domicile-settings privacy` opens
  * it, or else its path's, `domicile://settings/privacy`, each matched as it
  * stands.
  */
-export const pageAddressed = ({
+export const placeAddressed = ({
   hash,
   pathname,
-}: Pick<Location, "hash" | "pathname">): PageId | undefined =>
-  pageNamed(hash) ?? pageCalled(pathname.replaceAll(/^\/+|\/+$/g, ""));
+}: Pick<Location, "hash" | "pathname">): Place | undefined =>
+  placeNamed(hash) ?? placeCalled(pathname.replaceAll(/^\/+|\/+$/g, ""));
 
-/** The page `name` names, in any case. */
-const pageCalled = (name: string): PageId | undefined => {
+/** The place `name` names, in any case. */
+const placeCalled = (name: string): Place | undefined => {
   const lower = name.toLowerCase();
-  return PAGES.find((page) => pageName(page.id) === lower)?.id;
+  const flag = /^flags\/([\w-]+)$/.exec(lower)?.[1];
+  const page =
+    PAGE_IDS.find((each) => pageName(each) === lower) ?? ALIASES.get(lower);
+  if (flag !== undefined) {
+    return { flag, page: PageId.Flags };
+  } else if (page === undefined) {
+    return undefined;
+  } else {
+    return { page };
+  }
 };

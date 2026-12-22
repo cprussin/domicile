@@ -2,13 +2,21 @@
 
 Every desktop has a Settings app. `domicile-settings`, or **Settings** in the
 launcher, opens it in an app window. `domicile-settings <page>` opens it on a
-page, by its name in kebab case: `privacy`, `site-data`, `troubleshooting`. So
+page, by its name in kebab case: `privacy`, `site-data`, `advanced`. So
 does `domicile open domicile://settings/<page>`. It is an app module
 ([APP-MODULES.md](architecture/APP-MODULES.md)), not an extension, so it is
 not in the Extensions page or any extension list.
 
-- **Config pages:** Appearance, Keyboard, Displays, Power & lock, Privacy,
-  Launcher, Startup and Shell cover every key of the config
+- **Pages:** the sidebar groups the desktop's (Appearance, Displays, Keyboard,
+  Power & lock, Apps), the browser's (Profiles, Privacy, Extensions), then
+  Agents and Advanced. Appearance opens Desktop options, and Privacy opens Site
+  permissions and Site data. In a narrow window the list and the page take
+  turns.
+- **Search:** `/` or Ctrl+F finds a page, a setting or an option the shell
+  declares, by its name or a related word, and opens it with its row marked.
+  Each setting is listed in `apps/settings/src/search.ts`.
+- **Config pages:** Appearance, Displays, Keyboard, Power & lock, Apps, Privacy
+  and Desktop options change the config
   ([SHELL-CONFIG.md](SHELL-CONFIG.md)). A change is written to the file as soon
   as it is made, and the desktop reloads it. A config Settings cannot write
   takes [temporary changes](#temporary-changes).
@@ -56,14 +64,19 @@ not in the Extensions page or any extension list.
   site gets when it does not ask for a particular one. A site that names a
   device still gets that device. Manganese's address bar site permissions panel picks
   the same device.
-- **Troubleshooting:** **Detailed logging**, which is
+- **Apps:** the commands run at startup, what the launcher's file search leaves
+  out, and what apps are asked not to do (`lockdown`), where a switch that is
+  off asks them not to.
+- **Advanced, Help with a problem:** **Detailed logging**, which is
   `domicile set-log-level debug` until it is turned off or the desktop
   restarts, and **Save logs**, which is `domicile export-logs` into the
   Downloads folder (`xdg-user-dir DOWNLOAD`), with **Open Downloads**. Web
   addresses and window titles are hidden unless that switch is off
   ([LOGGING.md](LOGGING.md#reading-them)).
-- **Code:** the config file and the shell's source in a plain text editor
+- **Advanced, Edit as code:** the config file and the shell's source in a plain text editor
   (line numbers, Tab indents, Enter keeps indentation, Ctrl+S saves).
+- **Advanced, Browser experiments:** opens Chromium flags
+  ([Flags](#flags)).
 - Source and design: [`apps/settings`](/apps/settings/README.md).
 
 ## What can be changed
@@ -77,16 +90,46 @@ not in the Extensions page or any extension list.
 | Shell that is a file | | edit, or show if read-only |
 | Shell that is a package | | nothing to show |
 
-- A read-only page says why above its settings. Startup is read-only but for
-  a writable JSON config: its commands run only as the desktop starts.
+- A read-only page says why above its settings. Startup commands are read-only
+  but for a writable JSON config: they run only as the desktop starts.
 - The host refuses a JSON config the compositor would refuse, with the
   compositor's reason. The file is not written.
 - An edit made elsewhere shows at once: the host watches both files.
 - `startup` is read only at startup.
-- **Shell:** a control for each option the shell declares
+- **Desktop options:** a control for each option the shell declares
   ([WRITING-A-SHELL.md](WRITING-A-SHELL.md#options)), a card per group. The
   host refuses a `shell_options` value the declaration refuses, naming it. A
   value already bad in the file does not block other edits.
+
+## Flags
+
+Settings lists every flag of Chromium's `chrome://flags`, in place of that
+page. `domicile://settings/flags/<id>` opens it on one flag.
+
+- **Saved and running:** a choice is saved in the engine's `Local State`, as
+  `chrome://flags` saves it, and applies at the engine's next start. A flag
+  that is saved but not running yet says so, and **Restart browser** restarts
+  only the engine: apps stay open, and the shell and its web pages load again.
+- **Locked flags** say why, and the engine refuses to set them. Resetting one
+  is always allowed:
+
+  | Reason | Locked because |
+  |---|---|
+  | `platform` | it is for other operating systems |
+  | `missing_part` | it is for a part of Chrome that Domicile doesn't have |
+  | `protection` | it would weaken a protection |
+  | `unchecked` | nobody has checked it yet |
+  | `command_line` | the engine's command line sets it, such as `DOMICILE_ENGINE_ARGS`, which wins |
+
+- **A new flag is locked.** The lists are in the engine's `engine_flags.cc`,
+  and only a flag in `kReviewed` can be changed. A Chromium roll that adds a
+  flag leaves it `unchecked` until someone adds it to a list.
+- **Recovery:** an engine that fails twice in a row soon after starting, or
+  cannot draw, starts next with `--no-experiments`, which leaves every flag
+  out and keeps what is saved. Settings then says so, to reset the one at
+  fault. `DOMICILE_ENGINE_ARGS=--no-experiments` does the same by hand.
+- **Who can change them:** the Settings app and programs on this computer that
+  reach the control socket. Web pages cannot.
 
 ## Temporary changes
 
@@ -144,6 +187,7 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
                                                                      extensions,                    load_unpacked,
                                                                      media_devices,                 uninstall_extension,
                                                                      site_data,                     config_extensions,
+                                                                     engine_flags,
                                                                      monitors
                                                                                                     extensions,
                                                                                                     set_extension_enabled,
@@ -155,7 +199,10 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
                                                                                                     media_devices,
                                                                                                     set_media_device,
                                                                                                     site_data,
-                                                                                                    clear_site_data
+                                                                                                    clear_site_data,
+                                                                                                    engine_flags,
+                                                                                                    set_engine_flag,
+                                                                                                    reset_engine_flags
 
                                                     domicile ─ chrome socket ─▶ compositor
                                                                                 which_monitors
@@ -176,6 +223,7 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
 | Site permissions | The engine's `site_permissions` and `set_site_permission` commands ([CONTROL-CHANNEL.md](/platform/core/engine/docs/CONTROL-CHANNEL.md#command-socket)). They read and write the shell profile's content settings as the address bar's panel does. |
 | Sites you changed | The engine's `site_privacy` and `set_site_privacy` commands, for the Privacy page. They read and clear each browser profile's sites with their own ad blocking or protections, which the shield in a browser window sets ([AD-BLOCKING.md](architecture/AD-BLOCKING.md)). |
 | Site data | The engine's `site_data` and `clear_site_data` commands. They read and remove the shell profile's data through Chrome's `BrowsingDataModel`, as `chrome://settings/content/all` does. |
+| Flags | The engine's `engine_flags`, `set_engine_flag` and `reset_engine_flags` commands, on Chromium's `about_flags`. The control socket's `restart_engine` restarts the engine. |
 | Camera and microphone | The engine's `media_devices` and `set_media_device` commands. They read and write Chrome's device ranking in the shell profile's prefs, which Chrome uses for a site that names no device. |
 | HDR per monitor | The host's `monitors` asks the compositor `which_monitors`: each lit monitor's names (output name, connector, and its EDID name with either maker spelling) and HDR state. A profile monitor whose `display` names a plugged-in monitor that can't show HDR says "Not supported" in place of its switch. A monitor that isn't plugged in keeps its switch. |
 | Opening it | `domicile-settings` runs `domicile open --app` on `settings.js`, and `domicile-settings privacy` on `settings.js#privacy`. `domicile open domicile://settings/privacy` does the same. The app opens on the page its address's fragment names, or else the one its path names (`/privacy`), and turns to the one a later `hashchange` names. |
@@ -193,7 +241,7 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
 - **The form edits the JSON, not a model of it.** Each change sets one key and
   keeps every other, so keys the app does not know survive. Setting a value
   back to its default removes the key.
-- **A module config is read-only in the form.** Its settings are code. The Code
+- **A module config is read-only in the form.** Its settings are code. The Advanced
   page edits it.
 - **Writing the config is trusting the page.** The config can run commands at
   startup. Any app can spawn the host, as it can any program; only the shell

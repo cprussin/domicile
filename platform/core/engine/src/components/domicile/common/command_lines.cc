@@ -152,6 +152,9 @@ bool ReadFields(const base::DictValue& dict, CommandRemoveImportedVisits& out, P
 bool ReadFields(const base::DictValue& dict, CommandClearBrowsingData& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandSiteData& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandClearSiteData& out, Path& at);
+bool ReadFields(const base::DictValue& dict, CommandEngineFlags& out, Path& at);
+bool ReadFields(const base::DictValue& dict, CommandSetEngineFlag& out, Path& at);
+bool ReadFields(const base::DictValue& dict, CommandResetEngineFlags& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandSetLogLevels& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandDisableWhileTyping& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandDevtools& out, Path& at);
@@ -724,6 +727,21 @@ bool ReadFields(const base::DictValue& dict, CommandClearSiteData& out, Path& at
          Required(dict, "version", out.version, at);
 }
 
+bool ReadFields(const base::DictValue& dict, CommandEngineFlags& out, Path& at) {
+  return Required(dict, "version", out.version, at);
+}
+
+bool ReadFields(const base::DictValue& dict, CommandSetEngineFlag& out, Path& at) {
+  return Required(dict, "flag", out.flag, at) &&
+         Required(dict, "option", out.option, at) &&
+         Optional(dict, "text", out.text, at) &&
+         Required(dict, "version", out.version, at);
+}
+
+bool ReadFields(const base::DictValue& dict, CommandResetEngineFlags& out, Path& at) {
+  return Required(dict, "version", out.version, at);
+}
+
 bool ReadFields(const base::DictValue& dict, CommandSetLogLevels& out, Path& at) {
   return Required(dict, "min_level", out.min_level, at) &&
          Required(dict, "version", out.version, at) &&
@@ -841,6 +859,15 @@ bool ReadFields(const base::DictValue& dict, Command& out, Path& at) {
   }
   if (*tag == "clear_site_data") {
     return ReadFields(dict, out.emplace<CommandClearSiteData>(), at);
+  }
+  if (*tag == "engine_flags") {
+    return ReadFields(dict, out.emplace<CommandEngineFlags>(), at);
+  }
+  if (*tag == "set_engine_flag") {
+    return ReadFields(dict, out.emplace<CommandSetEngineFlag>(), at);
+  }
+  if (*tag == "reset_engine_flags") {
+    return ReadFields(dict, out.emplace<CommandResetEngineFlags>(), at);
   }
   if (*tag == "set_log_levels") {
     return ReadFields(dict, out.emplace<CommandSetLogLevels>(), at);
@@ -987,6 +1014,9 @@ bool ReadsCommand(std::string_view type) {
          type == "clear_browsing_data" ||
          type == "site_data" ||
          type == "clear_site_data" ||
+         type == "engine_flags" ||
+         type == "set_engine_flag" ||
+         type == "reset_engine_flags" ||
          type == "set_log_levels" ||
          type == "disable_while_typing" ||
          type == "devtools" ||

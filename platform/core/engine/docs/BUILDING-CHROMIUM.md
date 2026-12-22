@@ -89,6 +89,9 @@ minutes:
 
 - A repin is a pull request. The engine workflows sync the checkout (see
   [Moving the pin](BUILD-MACHINE.md#moving-the-pin)).
+- **Review new flags after a roll.** A Chromium flag that `engine_flags.cc`
+  doesn't list is locked in Settings as unchecked. Add each to the list that
+  fits ([SETTINGS.md](/docs/SETTINGS.md#flags)).
 - **Check `src/` after a roll.** `src/` is a copy, so `git am` never rejects
   it. A signature change that reaches a file there fails at compile time.
 

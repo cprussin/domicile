@@ -32,6 +32,7 @@
 #include "chrome/browser/domicile/domicile_devtools.h"
 #include "chrome/browser/domicile/domicile_extension_installer.h"
 #include "chrome/browser/domicile/domicile_extension_settings.h"
+#include "chrome/browser/domicile/domicile_flags.h"
 #include "chrome/browser/domicile/domicile_history.h"
 #include "chrome/browser/domicile/domicile_media_devices.h"
 #include "chrome/browser/domicile/domicile_site_data.h"
@@ -876,6 +877,9 @@ void AnswerOnUIThread(const std::string& line, ServerReply reply) {
                  .clear_browsing_data = &ClearShellBrowsingData,
                  .list_site_data = &ListShellSiteData,
                  .clear_site_data = &ClearShellSiteData,
+                 .list_flags = &ListEngineFlags,
+                 .set_flag = &SetEngineFlag,
+                 .reset_flags = &ResetEngineFlags,
                  .disable_while_typing = &DisableTouchpadsWhileTyping,
                  .send_devtools = &SendDevToolsToBrowserWindow,
                  .start_debug_pipe =
@@ -959,6 +963,9 @@ void StartCommandSocket() {
   if (!command_line.HasSwitch(kDomicileCommandSocketSwitch)) {
     return;
   }
+
+  // Before the first command can change them.
+  NoteRunningEngineFlags();
 
   // What the shell's page says of its module reaches the swap waiting on it.
   // Heard on the IO thread, where its control channel is read.

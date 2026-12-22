@@ -152,6 +152,9 @@ pub enum PartAttempt {
     Ended,
     /// `part` stopped unexpectedly after running for `lived`.
     Failed { part: Started, lived: Duration },
+    /// A part stopped because a restart was asked for, so the next attempt
+    /// starts it again at once and nothing counts as a failure.
+    Asked,
     /// The engine could not draw. See [`renderer_unavailable`].
     RendererUnavailable,
 }
@@ -229,6 +232,11 @@ pub fn keep_the_parts_up(
     loop {
         match attempt() {
             PartAttempt::Ended => return Ending::Over,
+            PartAttempt::Asked => {
+                if stopped() {
+                    return Ending::Stopped;
+                }
+            }
             PartAttempt::RendererUnavailable => return Ending::RendererUnavailable,
             PartAttempt::Failed { part, lived } => {
                 if stopped() {
