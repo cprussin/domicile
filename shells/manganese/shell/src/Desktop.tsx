@@ -65,6 +65,8 @@ import type { FloatingRules } from "@domicile-desktop/manganese-window-managemen
 import { answerQuery } from "@domicile-desktop/manganese-window-management/keyboard/query";
 import { useKeybindings } from "@domicile-desktop/manganese-window-management/keyboard/useKeybindings";
 import { useModifiers } from "@domicile-desktop/manganese-window-management/keyboard/useModifiers";
+import { listedIdsOf } from "@domicile-desktop/manganese-window-management/listed-ids";
+import { openTree } from "@domicile-desktop/manganese-window-management/load-tree";
 import { OverviewBackdrop } from "@domicile-desktop/manganese-window-management/overview/OverviewBackdrop";
 import { OverviewPicker } from "@domicile-desktop/manganese-window-management/overview/OverviewPicker";
 import { screenOverviewsOf } from "@domicile-desktop/manganese-window-management/overview/overview";
@@ -933,9 +935,13 @@ export const Desktop = ({
     domicile.extensions.reserveKeys(BROWSER_KEYS);
   }, [domicile]);
 
+  // Read when a command asks, since these change apart from the desk's state.
+  const listedIds = () =>
+    listedIdsOf(domicile.windows.list, domicile.browser.windows ?? []);
+
   // The binding mode is desk-wide.
   useKeybindings({
-    answer: (query) => answerQuery(query, windows),
+    answer: (query) => answerQuery(query, windows, listedIds()),
     domicile,
     keybindings,
     launcherOpen: windows.launcherOpen,
@@ -944,6 +950,7 @@ export const Desktop = ({
     onModeChanged: (mode) => {
       act(WindowAction.ModeSet(mode));
     },
+    openTree: (tree) => openTree(windows, listedIds(), tree),
     overviewOpen: windows.overviewOpen,
     windowNamed: (name) => windowNamed(windows, name),
   });
