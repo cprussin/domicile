@@ -71,25 +71,4 @@ const spinnerStyles = css({
   inlineSize: 5,
 });
 
-const endStyles = css({
-  _after: {
-    backgroundImage: "linear-gradient(to left, transparent, {colors.border})",
-    blockSize: "1px",
-    content: '""',
-    flexGrow: 1,
-  },
-  _before: {
-    backgroundImage: "linear-gradient(to right, transparent, {colors.border})",
-    blockSize: "1px",
-    content: '""',
-    flexGrow: 1,
-  },
-  alignItems: "center",
-  color: "muted",
-  display: "flex",
-  fontSize: "xs",
-  gap: 4,
-  inlineSize: "100%",
-  letterSpacing: "wide",
-  textTransform: "uppercase",
-});
+const endStyles = css({ color: "muted", fontSize: "ui" });

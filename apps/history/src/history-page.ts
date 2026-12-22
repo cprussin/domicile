@@ -2,6 +2,7 @@
 // row per page per day.
 
 import { startOfDay } from "./day";
+import { domain } from "./domain";
 import { appendEntries } from "./entries";
 
 /**
@@ -51,6 +52,8 @@ export type PageQuery = {
   /** Only visits before this time. */
   endTime: number;
   maxResults: number;
+  /** Only this site's pages, as `domain` names it; every site's if absent. */
+  site?: string | undefined;
   text: string;
 };
 
@@ -70,9 +73,15 @@ export type Page = {
  */
 export const loadPage = async (
   source: HistorySource,
-  { endTime, maxResults, text }: PageQuery,
+  { endTime, maxResults, site, text }: PageQuery,
 ): Promise<Page> => {
-  const items = await source.search({ endTime, maxResults, text });
+  // A page can name another site in its title or URL, so the search only
+  // narrows to `site`, and its other pages are dropped below.
+  const items = await source.search({
+    endTime,
+    maxResults,
+    text: [site, text].filter((words) => words).join(" "),
+  });
   const visited = await Promise.all(
     items.map(async (item) => ({
       item,
@@ -90,7 +99,11 @@ export const loadPage = async (
   const cutoff = next ?? Number.NEGATIVE_INFINITY;
   return {
     entries: visited
-      .filter(({ item }) => !hidden(item.url))
+      .filter(
+        ({ item }) =>
+          !hidden(item.url) &&
+          (site === undefined || domain(item.url) === site),
+      )
       .flatMap(({ item, visits }) =>
         byDay(
           item,

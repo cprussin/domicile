@@ -3,7 +3,7 @@ import type { KeyboardEvent } from "react";
 import { useId } from "react";
 
 import { css } from "../styled-system/css";
-import { flex, hstack } from "../styled-system/patterns";
+import { flex } from "../styled-system/patterns";
 import { dayLabel } from "./day";
 import type { Day } from "./entries";
 import { HistoryRow } from "./HistoryRow";
@@ -24,7 +24,7 @@ type Props = {
 };
 
 /**
- * The rows under sticky day headers.
+ * The rows under their days.
  *
  * Up and Down (or K and J) move between rows, Home and End to the ends, and
  * Space checks the row with focus.
@@ -58,20 +58,18 @@ const DaySection = ({
   const { date, relative } = dayLabel(day.day, now);
   return (
     <section aria-labelledby={headingId} className={sectionStyles}>
-      <header className={headerStyles}>
-        <h2 className={headingStyles} id={headingId}>
-          {relative !== undefined && (
-            <>
-              <span className={relativeStyles}>{relative}</span>
-              <span className={separatorStyles}> - </span>
-            </>
-          )}
-          <span>{date}</span>
-        </h2>
-        <span aria-hidden className={countStyles}>
-          {day.entries.length}
-        </span>
-      </header>
+      <h2
+        className={headingStyles}
+        data-relative={relative === undefined ? undefined : ""}
+        id={headingId}
+      >
+        {relative !== undefined && (
+          <>
+            {relative} <span className={separatorStyles}>- </span>
+          </>
+        )}
+        <span className={dateStyles}>{date}</span>
+      </h2>
       <ul className={cardStyles}>
         {day.entries.map((entry, index) => (
           <HistoryRow
@@ -92,70 +90,37 @@ const DaySection = ({
 
 const listStyles = flex({
   direction: "column",
-  gap: 6,
+  gap: 7,
 });
 
 const sectionStyles = css({
   animation: "rise {durations.slower} {easings.outQuart} backwards",
 });
 
-// A frosted pill that sticks over the rows as they pass under it.
-const headerStyles = hstack({
-  backdropFilter: "blur({spacing.3}) saturate(160%)",
-  backgroundColor: "color-mix(in oklab, {colors.card} 88%, transparent)",
-  border: "1px solid color-mix(in oklab, {colors.foreground} 9%, transparent)",
-  borderRadius: "full",
-  boxShadow: "{shadows.lifted}",
-  gap: 3,
-  inlineSize: "fit-content",
-  insetBlockStart: 3,
-  marginBlockEnd: 3,
-  marginInlineStart: 2,
-  paddingBlock: 1.5,
-  paddingInlineEnd: 1.5,
-  paddingInlineStart: 4,
-  position: "sticky",
-  zIndex: 1,
-});
-
 const headingStyles = css({
-  color: "muted",
-  fontSize: "sm",
-  fontWeight: "medium",
+  color: "foreground",
+  fontSize: "md",
+  fontWeight: "semibold",
   letterSpacing: "tight",
   margin: 0,
+  marginBlockEnd: 2.5,
 });
 
-const relativeStyles = css({
-  color: "foreground",
-  fontWeight: "semibold",
+const dateStyles = css({
+  "[data-relative] > &": {
+    color: "muted",
+    fontSize: "ui",
+    fontWeight: "normal",
+    letterSpacing: "normal",
+  },
 });
 
-const separatorStyles = css({
-  color: "color-mix(in oklab, {colors.foreground} 30%, {colors.background})",
-});
-
-const countStyles = css({
-  backgroundColor: "color-mix(in oklab, {colors.foreground} 7%, transparent)",
-  borderRadius: "full",
-  color: "muted",
-  fontSize: "xs",
-  fontVariantNumeric: "tabular-nums",
-  fontWeight: "medium",
-  paddingBlock: 0.5,
-  paddingInline: 2,
-});
+const separatorStyles = css({ srOnly: true });
 
 const cardStyles = css({
-  _light: {
-    backgroundColor:
-      "color-mix(in oklab, {colors.background} 82%, transparent)",
-  },
-  backgroundColor: "color-mix(in oklab, {colors.card} 70%, transparent)",
-  border: "1px solid color-mix(in oklab, {colors.foreground} 8%, transparent)",
-  borderRadius: "2xl",
-  boxShadow:
-    "0 1px 0 color-mix(in oklab, {colors.foreground} 5%, transparent) inset, {shadows.lifted}",
+  backgroundColor: "raised",
+  border: "1px solid {colors.divider}",
+  borderRadius: "xl",
   display: "flex",
   flexDirection: "column",
   listStyle: "none",
