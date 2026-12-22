@@ -191,6 +191,21 @@ describe("FakeDomicileHost", () => {
     ]);
   });
 
+  it("lists a browser window as shared until its share is stopped", () => {
+    const fake = new FakeDomicileHost();
+    fake.host.openBrowserWindow("https://example.com");
+
+    fake.shareBrowser("1");
+    expect(fake.host.browserWindows).toMatchObject([
+      { id: "1", isCaptured: true, isShared: true },
+    ]);
+
+    fake.host.stopSharingBrowserWindow("1");
+    expect(fake.host.browserWindows).toMatchObject([
+      { id: "1", isCaptured: false, isShared: false },
+    ]);
+  });
+
   it("lists a browser window as unloaded until its page loads", () => {
     const fake = new FakeDomicileHost();
     fake.host.openBrowserWindow("https://example.com");

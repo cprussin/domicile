@@ -20,6 +20,7 @@ export const WorkspaceSwitcher = () => {
     homes,
     overviewOpen,
     select,
+    shared,
     titles,
     toggleOverview,
   } = useWorkspaces();
@@ -36,6 +37,7 @@ export const WorkspaceSwitcher = () => {
         focused={focused === screen}
         onSelect={select}
         overviewOpen={overviewOpen}
+        shared={shared}
         titles={titles}
         workspaces={workspaces}
       />

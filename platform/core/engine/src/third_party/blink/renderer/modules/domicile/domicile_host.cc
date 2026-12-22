@@ -2858,6 +2858,18 @@ void DomicileHost::discardBrowserWindow(ScriptState*,
   }
 }
 
+void DomicileHost::stopSharingBrowserWindow(ScriptState*,
+                                            const String& id,
+                                            ExceptionState& exception_state) {
+  if (id.empty()) {
+    exception_state.ThrowTypeError("id must be a browser window's id");
+    return;
+  }
+  if (Ready(exception_state)) {
+    windows_->StopSharing(id);
+  }
+}
+
 namespace {
 
 // The browser's answer to browserProfileFor().
@@ -3475,7 +3487,8 @@ void DomicileHost::ListBrowserWindows() {
         window->width, window->height, window->private_browsing,
         window->partition,
         window->profile.empty() ? String() : String(window->profile),
-        window->app, window->app_id, window->captured, window->discarded,
+        window->app, window->app_id, window->captured, window->shared,
+        window->discarded,
         toplevel_id == browser_toplevel_ids_.end() ? String()
                                                    : toplevel_id->value,
         window->parent.empty() ? String() : String(window->parent), window->x,

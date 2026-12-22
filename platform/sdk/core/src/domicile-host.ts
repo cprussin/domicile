@@ -442,6 +442,13 @@ export type DomicileBrowserWindow = {
    */
   readonly isCaptured: boolean;
   /**
+   * Whether a page shares this window's page, as on a call: getDisplayMedia()
+   * of it, until the share ends. stopSharingBrowserWindow() ends it. A share
+   * the desktop casts itself, such as a native app's, is among the portals'
+   * captures instead.
+   */
+  readonly isShared: boolean;
+  /**
    * Whether the page is unloaded to free its memory, by discardBrowserWindow()
    * or by the engine while memory is short. It loads when a <webview> shows
    * the window.
@@ -1453,6 +1460,12 @@ export type DomicileHost = {
    * window, and an app module's or Electron app's do nothing.
    */
   discardBrowserWindow(id: string): void;
+  /**
+   * Ends every share of window `id`'s page, as its isShared says; the pages
+   * sharing it hear their tracks end. Throws TypeError for an empty id. A
+   * window nothing shares, or an unknown one, does nothing.
+   */
+  stopSharingBrowserWindow(id: string): void;
   /**
    * Moves window `id`'s page to browser profile `profile`, one of
    * `browserProfiles`, as a new page under the same id: the window keeps its

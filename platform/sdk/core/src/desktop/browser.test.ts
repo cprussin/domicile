@@ -26,6 +26,7 @@ describe("browser", () => {
         isDiscarded: false,
         isHidden: false,
         isPrivate: false,
+        isShared: false,
         menu: undefined,
         menuBarAutoHide: false,
         menuBarVisible: true,
@@ -141,6 +142,13 @@ describe("browser", () => {
     expect(fake.calls).toStrictEqual([["discardBrowserWindow", "1"]]);
   });
 
+  it("ends the shares of a window's page", () => {
+    const fake = new FakeDomicileHost();
+    desktop(fake.host).browser.stopSharing("1");
+
+    expect(fake.calls).toStrictEqual([["stopSharingBrowserWindow", "1"]]);
+  });
+
   it("reopens a closed window as a new one, in its profile", async () => {
     const fake = new FakeDomicileHost();
     const { browser } = desktop(fake.host);
@@ -200,6 +208,7 @@ describe("browser", () => {
       isDefault: true,
       isDefaultPrivate: false,
       isPrivate: false,
+      isShared: false,
       lockedExtensions: [],
       name: "Work",
       pinnedSites: [],
@@ -241,6 +250,7 @@ describe("browser", () => {
       isDefault,
       isDefaultPrivate: false,
       isPrivate: false,
+      isShared: false,
       lockedExtensions: [],
       name: id,
       pinnedSites: [],

@@ -20,6 +20,9 @@
 # - Then the window is shown, and the share must go on. Hidden again, it is
 #   shared twice more while each share before is live, as lyra's engine
 #   crashed doing.
+# - The Shared tag on the window's edge: its Stop ends the share, and the page
+#   hears its track end. So it does for a browser window the page shares, which
+#   the engine captures itself, with no cast.
 # - The pick: the radio for the window and Share, in the shell's picker,
 #   clicked through `domicile agent-pipe --window shell`.
 set -u
@@ -188,6 +191,9 @@ const share = () =>
       for (;;) {
         const { value, done } = await frames.read();
         if (done) {
+          if (before === track) {
+            document.title = "ended by the desk";
+          }
           return;
         }
         if (counted === 0) {
@@ -207,6 +213,7 @@ share();
 document.querySelector("button").addEventListener("click", share);
 </script>
 EOF
+echo '<!doctype html><title>Notes</title>' >"$WORK/site/notes.html"
 PORT=8737
 "$PYTHON" -m http.server --bind 127.0.0.1 --directory "$WORK/site" "$PORT" \
   >"$WORK/sharer-server.log" 2>&1 &
@@ -337,15 +344,15 @@ click() { # x y
     "{\"type\":\"mouseReleased\",\"x\":$1,\"y\":$2,\"button\":\"left\",\"buttons\":0,\"clickCount\":1}" >/dev/null
 }
 
-# Picks the hidden window in the share picker that is up or coming.
-pick() {
+# Picks the window titled `$1` in the share picker that is up or coming.
+pick() { # title
   local at="" share=""
   for _ in $(seq 1 120); do
     refused="$(titled refused)" && fail "FAIL: the sharer's getDisplayMedia() was $refused"
-    at="$(spot radio Hidden)" && [ -n "$at" ] && break
+    at="$(spot radio "$1")" && [ -n "$at" ] && break
     sleep 0.5
   done
-  [ -n "$at" ] || fail "FAIL: the share picker never offered the hidden window" \
+  [ -n "$at" ] || fail "FAIL: the share picker never offered the window titled $1" \
     "  The shell's radios: $("$D" agent-pipe --window shell Accessibility.getFullAXTree '{}' 2>/dev/null |
       "$JQ" -c '[.nodes[] | select(.role.value == "radio") | .name.value]')"
   # shellcheck disable=SC2086 # "x y"
@@ -360,26 +367,27 @@ pick() {
   # Gone before the next pick: a picker animating out still lists its radios,
   # and a pick that clicked those would leave the next picker unanswered.
   for _ in $(seq 1 60); do
-    picker_gone && return
+    picker_gone "$1" && return
     sleep 0.5
   done
   fail "FAIL: the share picker stayed up after Share"
 }
-# Whether the shell lists no picker's choice of the hidden window. Fails the
-# check when the shell's tree cannot be read, rather than taking that for gone.
-picker_gone() {
+# Whether the shell lists no picker's choice of the window titled `$1`. Fails
+# the check when the shell's tree cannot be read, rather than taking that for
+# gone.
+picker_gone() { # title
   local tree
   tree="$("$D" agent-pipe --window shell Accessibility.getFullAXTree '{}')" ||
     fail "FAIL: the shell's accessibility tree could not be read"
-  "$JQ" -e 'all(.nodes[]; .ignored == true or .role.value != "radio" or
-    ((.name.value // "") | contains("Hidden") | not))' <<<"$tree" >/dev/null
+  "$JQ" -e --arg title "$1" 'all(.nodes[]; .ignored == true or .role.value != "radio" or
+    ((.name.value // "") | contains($title) | not))' <<<"$tree" >/dev/null
 }
 # The sharer's tab arrives over the front one, and the shell redraws the
 # tabs: the window must be hidden when the share starts.
 wait_for_title shar 60 || fail "FAIL: the sharer's page never opened. Windows: $(titles | tr '\n' '|')"
 wait_until_hidden "$HIDDEN_APP" 30 ||
   fail "FAIL: the page draws the window since the sharer's tab arrived"
-pick
+pick Hidden
 passed "picked the hidden window in the share picker"
 
 wait_for_title "shared \|refused" 60 ||
@@ -433,20 +441,46 @@ goes_on 10 shown
 # Hidden again, then shared anew twice, each while the share before is live.
 "$D" focus-window "$(id_of Front)" || fail "FAIL: the front window would not be shown"
 SHARER="$(id_of shared)"
-for number in 2 3; do
+# Shares the window titled `$2` anew, the page's share number `$1`.
+share_again() { # number title
   # The page's button is below its 200 px top.
   for type in mousePressed mouseReleased; do
     "$D" agent-pipe --window "$SHARER" Input.dispatchMouseEvent \
       "{\"type\":\"$type\",\"x\":10,\"y\":210,\"button\":\"left\",\"clickCount\":1}" >/dev/null ||
       fail "FAIL: the click on the sharer's Share again did not go through"
   done
-  pick
+  pick "$2"
   for _ in $(seq 1 60); do
-    [ "$(share_number)" = "$number" ] && break
+    [ "$(share_number)" = "$1" ] && break
     sleep 0.5
   done
-  [ "$(share_number)" = "$number" ] ||
-    fail "FAIL: share $number of the hidden window never showed a frame: $(titled shared)"
+  [ "$(share_number)" = "$1" ] ||
+    fail "FAIL: share $1, of the window titled $2, never showed a frame: $(titled shared)"
+}
+for number in 2 3; do
+  share_again "$number" Hidden
 done
 goes_on 20 "hidden, shared again,"
-every_check_ran 7
+
+# Ends the share from the tag on the shared window, which is on screen.
+stop_from_its_tag() { # what
+  local stop=""
+  for _ in $(seq 1 40); do
+    stop="$(spot button "Stop sharing")" && [ -n "$stop" ] && break
+    sleep 0.5
+  done
+  [ -n "$stop" ] || fail "FAIL: a shared $1 window has no Shared tag with a Stop"
+  # shellcheck disable=SC2086 # "x y"
+  click $stop || fail "FAIL: the click on the tag's Stop did not go through"
+  wait_for_title "ended by the desk" 30 ||
+    fail "FAIL: the tag's Stop left the page sharing a $1 window: $(titled shared)"
+  passed "the Shared tag's Stop ends the share of a $1 window"
+}
+"$D" focus-window "$(id_of Hidden)" || fail "FAIL: the shared window would not be shown"
+stop_from_its_tag native
+
+"$D" open "http://127.0.0.1:$PORT/notes.html" || fail "FAIL: the second page would not open"
+wait_for_title Notes 60 || fail "FAIL: the second page never opened"
+share_again 4 Notes
+stop_from_its_tag browser
+every_check_ran 9

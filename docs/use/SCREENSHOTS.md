@@ -40,4 +40,9 @@ When an app or a site asks to share your screen, you pick what to share in
 the same picker. While it shares, a red pill in the [top bar](TOP-BAR.md)
 says so; click it to stop.
 
+A window you share on its own also has a red outline and a **Shared** tag, whose
+**Stop** ends the share. While you can't see it, its tab has a red icon and its
+workspace's number in the bar a red dot. People on the call see neither the
+outline nor the tag.
+
 Neither works while the screen is locked.

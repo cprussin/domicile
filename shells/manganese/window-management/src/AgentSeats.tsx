@@ -4,28 +4,16 @@ import { PauseIcon } from "@phosphor-icons/react/dist/ssr/Pause";
 import { RobotIcon } from "@phosphor-icons/react/dist/ssr/Robot";
 import { StopIcon } from "@phosphor-icons/react/dist/ssr/Stop";
 import type { ReactNode } from "react";
-import { useEffect, useRef } from "react";
 
 import { css } from "../styled-system/css";
 import { flex, hstack } from "../styled-system/patterns";
+import type { HoldableWindow } from "./holdable-windows";
 import { AGENT_POINTER, raised } from "./placement";
 import type { Rect } from "./rect";
 import { TITLE_BAR } from "./rect";
+import { useLeftAnyway } from "./useLeftAnyway";
 import { useLingering } from "./useLingering";
 import { placedAt } from "./window-styles";
-
-/** A window on screen, which an agent can hold or the user take. */
-export type HoldableWindow = {
-  /**
-   * The id seats name it by: its client's app id, or the engine's id for a
-   * browser window.
-   */
-  appId: string;
-  /** Its `z-index`. */
-  depth: number;
-  /** Its title bar and contents. */
-  frame: Rect;
-};
 
 type Props = {
   /**
@@ -44,22 +32,21 @@ type Props = {
 };
 
 /**
- * What agents beside the user are doing, drawn over their windows:
+ * What agents beside the user are doing, drawn over their windows, which
+ * `WindowMarks` rings and tags:
  *
- * - a violet ring and the agent's name around each window it uses,
- * - an amber ring, "Paused" on its name, and a banner under the title bar on
- *   each window the user took from it, which gives it back or stops the
- *   agent,
- * - "Asking" on its name, and a violet banner in place of the amber one, on
- *   a window it asks the user for, which hands it over or says not now,
- * - and its pointer, named, while over one of them; gray where it is paused.
+ * - an amber banner under the title bar on each window the user took from an
+ *   agent, which gives it back or stops the agent,
+ * - a violet one in its place on a window an agent asks the user for, which
+ *   hands it over or says not now,
+ * - and each agent's pointer, named, while over a window it uses; gray where
+ *   it is paused.
  *
- * Each ring and banner sits at its window's raised depth, so it covers its
- * window and the windows stacked above stay above. The pointers go over
- * everything, as the user's own does.
+ * Each banner sits at its window's raised depth, so it covers its window and
+ * the windows stacked above stay above. The pointers go over everything, as
+ * the user's own does.
  *
- * Rings fade in and out and turn amber in place; banners slide down from
- * under the title bar and back up.
+ * Banners slide down from under the title bar and back up.
  */
 export const AgentSeats = ({
   onAnswer,
@@ -70,27 +57,6 @@ export const AgentSeats = ({
 }: Props) => {
   const byApp = new Map(windows.map((window) => [window.appId, window]));
   const onScreen = (appId: string): boolean => byApp.has(appId);
-
-  const marks = useLingering(
-    seats.flatMap((seat) =>
-      [
-        ...new Set([
-          ...seat.holds,
-          ...seat.taken,
-          ...(seat.asking === undefined ? [] : [seat.asking.window]),
-        ]),
-      ]
-        .filter((appId) => onScreen(appId))
-        .map((appId) => ({
-          appId,
-          asking: seat.asking?.window === appId,
-          key: `${seat.id}:${appId}`,
-          name: seat.name,
-          paused: seat.taken.includes(appId),
-        })),
-    ),
-    keyOf,
-  );
 
   const banners = useLingering(
     seats.flatMap((seat) =>
@@ -125,24 +91,6 @@ export const AgentSeats = ({
 
   return (
     <>
-      {marks.shown.map(({ item, leaving }) => {
-        const window = byApp.get(item.appId);
-        return (
-          window !== undefined && (
-            <Ring
-              asking={item.asking}
-              key={item.key}
-              leaving={leaving}
-              name={item.name}
-              onLeft={() => {
-                marks.left(item.key);
-              }}
-              paused={item.paused}
-              window={window}
-            />
-          )
-        );
-      })}
       {banners.shown.map(({ item, leaving }) => {
         const window = byApp.get(item.appId);
         return (
@@ -257,29 +205,6 @@ export const AgentSeats = ({
 
 const keyOf = ({ key }: { key: string }): string => key;
 
-/** How long a leaving ring or banner may take before it goes regardless. */
-const LEAVE_MS = 1000;
-
-/**
- * Calls `onLeft` once `leaving` has lasted {@link LEAVE_MS}, in case its
- * transition never ends, such as on a window that stopped being drawn.
- */
-const useLeftAnyway = (leaving: boolean, onLeft: () => void) => {
-  const latest = useRef(onLeft);
-  latest.current = onLeft;
-  useEffect(() => {
-    if (!leaving) {
-      return undefined;
-    }
-    const timer = setTimeout(() => {
-      latest.current();
-    }, LEAVE_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [leaving]);
-};
-
 /** A spot in the page's CSS pixels, which are the desk's. */
 type Spot = { readonly x: number; readonly y: number };
 
@@ -289,68 +214,6 @@ const contains = (rect: Rect, spot: Spot): boolean =>
   spot.x < rect.x + rect.width &&
   spot.y >= rect.y &&
   spot.y < rect.y + rect.height;
-
-/**
- * A ring around a window an agent uses, with the agent's name on its edge:
- * violet while the agent drives it, amber while the user has taken it. Its
- * name says "Asking", in violet, while the agent asks for the window.
- */
-const Ring = ({
-  asking,
-  leaving,
-  name,
-  onLeft,
-  paused,
-  window,
-}: {
-  asking: boolean;
-  leaving: boolean;
-  name: string;
-  onLeft: () => void;
-  paused: boolean;
-  window: HoldableWindow;
-}) => {
-  useLeftAnyway(leaving, onLeft);
-  return (
-    <div
-      className={ringStyles}
-      data-agent-ring={window.appId}
-      data-asking={asking ? "" : undefined}
-      data-leaving={leaving ? "" : undefined}
-      data-paused={paused ? "" : undefined}
-      onTransitionEnd={(event) => {
-        if (
-          leaving &&
-          event.target === event.currentTarget &&
-          event.propertyName === "opacity"
-        ) {
-          onLeft();
-        }
-      }}
-      style={placedAt(window.frame, raised(window.depth))}
-    >
-      <span className={tagStyles}>
-        {paused && !asking ? (
-          <PauseIcon aria-hidden size={13} weight="fill" />
-        ) : (
-          <RobotIcon aria-hidden size={13} weight="bold" />
-        )}
-        {tagOf(name, asking, paused)}
-      </span>
-    </div>
-  );
-};
-
-/** A ring's name tag: the agent's name, and whether it asks or is paused. */
-const tagOf = (name: string, asking: boolean, paused: boolean): string => {
-  if (asking) {
-    return `${name} · Asking`;
-  } else if (paused) {
-    return `${name} · Paused`;
-  } else {
-    return name;
-  }
-};
 
 /**
  * Under the title bar of a window, sliding down from under it: a soft amber
@@ -441,67 +304,6 @@ const Pointer = ({
     <span className={nameStyles}>{name}</span>
   </div>
 );
-
-// Outer rings only, which leave the client's pixels alone, like the focus
-// glow. Violet and amber each on its own layer, crossfading by opacity, so
-// turning amber stays on the compositor. The violet is brighter in the dark
-// theme, where the fill's violet is too deep to read on a dark wallpaper.
-const ringStyles = css({
-  _starting: { opacity: 0 },
-  "&::after": {
-    borderRadius: "lg",
-    boxShadow: "0 0 0 {spacing.0.5} {colors.agentPaused}",
-    content: '""',
-    inset: 0,
-    opacity: 0,
-    position: "absolute",
-    transition: "opacity {durations.normal} {easings.out}",
-  },
-  "&::before": {
-    borderRadius: "lg",
-    boxShadow: {
-      _light: "0 0 0 {spacing.0.5} {colors.agent}",
-      base: "0 0 0 {spacing.0.5} color-mix(in oklab, {colors.agent} 70%, white)",
-    },
-    content: '""',
-    inset: 0,
-    position: "absolute",
-    transition: "opacity {durations.normal} {easings.out}",
-  },
-  "&[data-leaving]": {
-    opacity: 0,
-    transition: "opacity {durations.fast} {easings.in}",
-  },
-  "&[data-paused]::after": { opacity: 1 },
-  "&[data-paused]::before": { opacity: 0 },
-  opacity: 1,
-  pointerEvents: "none",
-  transition: "opacity {durations.normal} {easings.out}",
-});
-
-// Straddling the ring's top edge, in its middle, clear of the title and the
-// buttons at the bar's ends. It pops in, and turns amber with its ring.
-const tagStyles = hstack({
-  _starting: { scale: "0.8" },
-  "[data-paused]:not([data-asking]) > &": { backgroundColor: "agentPaused" },
-  backgroundColor: "agent",
-  blockSize: 5,
-  borderRadius: "full",
-  color: "onAgent",
-  fontSize: "xs",
-  fontWeight: "semibold",
-  gap: 1,
-  insetBlockStart: 0,
-  insetInlineStart: "50%",
-  paddingInline: 2,
-  position: "absolute",
-  scale: "1",
-  transform: "translate(-50%, -50%)",
-  transition:
-    "background-color {durations.normal} {easings.default}, scale {durations.springs.bouncy} {easings.springs.bouncy}",
-  whiteSpace: "nowrap",
-  zIndex: 1,
-});
 
 // The window under its title bar, passing the pointer through but for the
 // banner.

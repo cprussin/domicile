@@ -97,9 +97,15 @@ Workspaces belong to the desktop, and screens show them, as in sway:
   or typing in any window, pressing a title bar or tab inside the group, or
   the pointer coming back from another screen ends the selection, leaving
   that window selected.
-- **Agents' windows stand out too** (`AgentSeats.tsx`). A client window an
-  agent's seat holds gets a violet ring and the agent's name on its top edge;
-  its pointer, named, shows while it is over one of them. A window the user
+- **Shared windows stand out** (`WindowMarks.tsx`). A window an application
+  casts alone, or a page shares (`shared-windows.ts`), gets a red ring and a
+  "Shared" tag on its top edge, whose **Stop** ends every share of it. While
+  its tab is hidden, the tab has a red icon.
+- **Agents' windows stand out too** (`WindowMarks.tsx`, `AgentSeats.tsx`). A
+  window an agent's seat holds gets a violet ring and the agent's name on its
+  top edge, with **Take over** (`seats.takeOver`) and **Stop**; its pointer,
+  named, shows while it is over one of them. A shared one has both rings, red
+  inside, and both tags. A window the user
   took from an agent gets an amber ring and a "You're using this window"
   banner under its title bar, whose **Give back** calls `seats.giveBack`.
   A window an agent asks for gets a violet banner there instead, with the
@@ -109,7 +115,9 @@ Workspaces belong to the desktop, and screens show them, as in sway:
   the page, until the user presses in it, the focus moves, or the agent
   goes.
   Each sits at its window's raised depth; the pointer at `AGENT_POINTER`. Only windows at rest and shown are
-  marked (`holdable-windows.ts`), and none in the overview. See
+  marked (`holdable-windows.ts`), and none in the overview. A window that fills
+  its screen is marked inside its edges, and a narrow one's tags drop their
+  names. See
   [AGENT-SEATS.md](../../../../docs/architecture/AGENT-SEATS.md).
 - **`xdg-activation` requests are granted.** The compositor forwards them as
   `focus_requested`. Manganese switches to that window's workspace, shows its

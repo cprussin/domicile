@@ -112,4 +112,18 @@ blink::mojom::StreamDevicesSetPtr TabCapture(
   return OneStream(std::move(sound), std::move(device));
 }
 
+std::optional<content::WebContentsMediaCaptureId> CapturedTab(
+    const blink::mojom::StreamDevicesSet& answer) {
+  if (answer.stream_devices.empty() ||
+      !answer.stream_devices[0]->video_device.has_value()) {
+    return std::nullopt;
+  }
+  const content::DesktopMediaID source = content::DesktopMediaID::Parse(
+      answer.stream_devices[0]->video_device->id);
+  if (source.type != content::DesktopMediaID::TYPE_WEB_CONTENTS) {
+    return std::nullopt;
+  }
+  return source.web_contents_id;
+}
+
 }  // namespace domicile

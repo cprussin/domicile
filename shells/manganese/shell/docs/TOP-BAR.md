@@ -138,6 +138,8 @@ export const Shell = runManganese({
   screens (sway's `focused_workspace` / `active_workspace`).
 - On a switch the fill slides to the new workspace with a small bounce, and
   each number turns black as the fill passes under it.
+- Dots in a number's corner mark what is on the workspace, seen or not: violet
+  while an agent works there, red while a window there is shared.
 - Resting the pointer on a number opens the workspace's card, a bar tooltip
   (`Tooltip`, `tone="overPhoto"`), as a tab's card opens over its tab:
   - `Workspace 3`, then the title of each of its windows on one line each,
@@ -451,7 +453,7 @@ export const Shell = runManganese({
 ## Sharing
 
 - Shown while an application records the desktop through the ScreenCast
-  portal: a red pill saying what is shared ("Sharing screen", "Sharing 2
+  portal, or a web page shares a browser window: a red pill saying what is shared ("Sharing screen", "Sharing 2
   windows"). Hovering it names who.
 - Click lists each recording application, by its desktop entry's name and
   icon, and each source it records:
@@ -461,7 +463,8 @@ export const Shell = runManganese({
     region covering one whole screen shows as that screen.
   - **All screens:** a region covering every screen.
   - **Part of a screen:** a region, with its size.
-- Each application has a **Stop sharing** button that ends its session.
+- Each application has a **Stop sharing** button that ends its session. A
+  page's share is listed as "A web page", the window it shares and the button.
 - While the bar has this item, the portal dialogs' indicator leaves screen
   casts out, so each shows once. Without it, the indicator lists them.
 - See [PORTALS.md](../../../../docs/PORTALS.md).

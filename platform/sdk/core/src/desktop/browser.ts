@@ -276,6 +276,12 @@ export type Browser = {
    */
   discard: (id: string) => void;
   /**
+   * End every share of window `id`'s page (its `isShared`), such as a call's.
+   * The pages sharing it hear their tracks end. A share the desktop casts
+   * itself is ended with {@link Portals.stopCapturing}.
+   */
+  stopSharing: (id: string) => void;
+  /**
    * The user clicked entry `command` (its `id`) of window `id`'s menu bar;
    * its Electron app runs the entry.
    */
@@ -341,6 +347,7 @@ export type BrowserHost = Pick<
   | "restoreClosedBrowserWindow"
   | "setBrowserProfileExtensionEnabled"
   | "setBrowserWindowState"
+  | "stopSharingBrowserWindow"
 >;
 
 /** What the shell made a window, as `setWindowState` reports it. */
@@ -457,6 +464,9 @@ export const browser = (
     siteFor: async (url) => {
       const site = await host.browserSiteFor(url);
       return site === "" ? undefined : site;
+    },
+    stopSharing: (id) => {
+      host.stopSharingBrowserWindow(id);
     },
     get views() {
       return viewsOf(host.browserWindows);

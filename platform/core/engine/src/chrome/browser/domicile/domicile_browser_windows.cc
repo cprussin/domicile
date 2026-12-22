@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -1163,6 +1164,38 @@ class DeskWindows final : public base::SupportsUserData::Data,
         &DeskWindows::Uncapture, weak_factory_.GetWeakPtr(), id));
   }
 
+  // Lists the window whose page `page` is as shared until the returned runner
+  // runs. `stop` ends the share. Counts nothing for a page that is no window.
+  base::ScopedClosureRunner Share(const content::WebContents& page,
+                                  base::RepeatingClosure stop) {
+    auto found = std::ranges::find_if(windows_, [&page](const Window& window) {
+      return &window.guest->contents() == &page;
+    });
+    if (found == windows_.end()) {
+      return base::ScopedClosureRunner();
+    }
+    const int share = next_share_++;
+    found->shares.emplace(share, std::move(stop));
+    const std::string id = found->id;
+    Changed();
+    return base::ScopedClosureRunner(base::BindOnce(
+        &DeskWindows::Unshare, weak_factory_.GetWeakPtr(), id, share));
+  }
+
+  // Ends every share of window `id`'s page. Each is unlisted as its stream
+  // ends.
+  void StopSharing(const std::string& id) {
+    auto found = std::ranges::find(windows_, id, &Window::id);
+    if (found == windows_.end()) {
+      return;
+    }
+    // A copy, as a stop may end its share, and so change the map.
+    const std::map<int, base::RepeatingClosure> shares = found->shares;
+    for (const auto& [share, stop] : shares) {
+      stop.Run();
+    }
+  }
+
   void AddObserver(Observer* observer) { observers_.AddObserver(observer); }
   void RemoveObserver(Observer* observer) {
     observers_.RemoveObserver(observer);
@@ -1246,6 +1279,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
     GURL opened_at;
     // The captures of its page running; see Capture.
     int captures = 0;
+    // What ends each share of its page running, by number; see Share.
+    std::map<int, base::RepeatingClosure> shares;
     // An Electron app's WebContentsView page: listed only while a window
     // holds it, as `parent`, at `x`, `y`, `width` and `height` in its page,
     // `stack` from the bottom of its views, and `hidden` when the app hid it.
@@ -1329,7 +1364,9 @@ class DeskWindows final : public base::SupportsUserData::Data,
             : std::string(),
         partition.has_value() ? WebViewPartitionAttribute(*partition)
                               : std::string(),
-        window.app, window.app_id, window.captures > 0,
+        window.app, window.app_id,
+        // A share is a capture of the page alone.
+        window.captures > 0 || !window.shares.empty(), !window.shares.empty(),
         window.watch->discarded(), window.parent, window.x, window.y,
         window.hidden, window.menu_bar.menu, window.menu_bar.visible,
         window.menu_bar.auto_hide,
@@ -1496,6 +1533,14 @@ class DeskWindows final : public base::SupportsUserData::Data,
   void Uncapture(const std::string& id) {
     auto found = std::ranges::find(windows_, id, &Window::id);
     if (found != windows_.end() && --found->captures == 0) {
+      Changed();
+    }
+  }
+
+  // Share `share` of window `id` ended. The window may have closed first.
+  void Unshare(const std::string& id, int share) {
+    auto found = std::ranges::find(windows_, id, &Window::id);
+    if (found != windows_.end() && found->shares.erase(share) > 0) {
       Changed();
     }
   }
@@ -1678,6 +1723,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
   // In open order, which is the order sent to the shell.
   std::vector<Window> windows_;
   int next_id_ = 1;
+  // The next number Share gives.
+  int next_share_ = 1;
 
   // How many closed windows RestoreClosed can open again, as a browser keeps
   // its recently closed tabs.
@@ -1779,6 +1826,11 @@ class Host final : public BrowserWindowHost {
   WebViewGuest* Find(content::BrowserContext& context,
                      const std::string& id) override {
     return Windows(context).Find(id);
+  }
+
+  base::ScopedClosureRunner Share(content::WebContents& page,
+                                  base::RepeatingClosure stop) override {
+    return Windows(*page.GetBrowserContext()).Share(page, std::move(stop));
   }
 
   content::BrowserContext& ContextFor(content::BrowserContext& owner,
@@ -2045,6 +2097,10 @@ class BrowserWindowsService final
   void Close(const std::string& id) override { windows_->UserAskedToClose(id); }
 
   void Discard(const std::string& id) override { windows_->Discard(id); }
+
+  void StopSharing(const std::string& id) override {
+    windows_->StopSharing(id);
+  }
 
   void ClickMenu(const std::string& id, int32_t command) override {
     if (command < 1) {

@@ -185,6 +185,12 @@ class BrowserWindowHost {
   virtual WebViewGuest* Find(content::BrowserContext& context,
                              const std::string& id) = 0;
 
+  // Lists the window whose page `page` is as shared (BrowserWindow.shared)
+  // until the returned runner runs. `stop` ends the share, for
+  // mojom::BrowserWindows.StopSharing. A page that is no window lists nothing.
+  virtual base::ScopedClosureRunner Share(content::WebContents& page,
+                                          base::RepeatingClosure stop) = 0;
+
   // The browser profile window `guest`'s page moves to as the user takes it
   // from `from` to `to`, or nothing when it stays: never for a private page
   // or an app window. See RouteNavigation in browser_profiles.h.

@@ -69,6 +69,7 @@ const listed = (
   isDiscarded: false,
   isHidden: false,
   isPrivate: false,
+  isShared: false,
   menu: undefined,
   menuBarAutoHide: false,
   menuBarVisible: true,

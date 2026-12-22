@@ -51,6 +51,7 @@ import { SettleHandoffs } from "./SettleHandoffs";
 import type { StageScreen } from "./screens/stage-screens";
 import { useShared } from "./screens/useShared";
 import type { Point } from "./settle";
+import { stopSharing, useSharedWindows } from "./shared-windows";
 import { SlidingScreen } from "./sliding-screen";
 import { TabEdge } from "./TabEdge";
 import { TabStrip } from "./TabStrip";
@@ -78,6 +79,7 @@ import { useTravels } from "./useTravels";
 import type { DrawnWindow, WindowMotions } from "./useWindowMotion";
 import { useWindowMotion } from "./useWindowMotion";
 import { WindowFrame } from "./WindowFrame";
+import { WindowMarks } from "./WindowMarks";
 import { WindowTitleBar } from "./WindowTitleBar";
 import type { ShellWindow } from "./window";
 import { browserIdOf, WindowKind } from "./window";
@@ -379,6 +381,10 @@ export const Stage = memo(
     const seats = useSeats(domicile);
     const lending = useLentWindow(domicile, activeId, seats);
     const { reached } = lending;
+    const shared = useSharedWindows(domicile);
+    const stopAgent = (seatId: string) => {
+      domicile.portals.stopCapturing(sessionOfSeat(seatId));
+    };
     // The user's press in a window they lent an agent takes it back.
     const selected = useCallback(
       (id: string) => {
@@ -698,6 +704,7 @@ export const Stage = memo(
                     fullscreen={desk.fullscreen.get(window.id) === false}
                     icon={iconOf(window, clientIcons)}
                     isPrivate={isPrivateWindow(window)}
+                    isShared={shared.has(window.id)}
                     key={window.id}
                     motion={motion}
                     onAim={setAim}
@@ -919,6 +926,7 @@ export const Stage = memo(
                     fullscreen={desk.fullscreen.get(tab.id) === false}
                     icon={iconOf(tabbed, clientIcons)}
                     isPrivate={isPrivateWindow(tabbed)}
+                    isShared={tab.windows.some((id) => shared.has(id))}
                     key={tabKeyOf(tab)}
                     motion={motion}
                     on={screenNamed(desk, screen)}
@@ -978,12 +986,25 @@ export const Stage = memo(
           After every window and tab, each at its window's raised depth, so
           it covers its window and the windows above stay above.
         */}
+            <WindowMarks
+              fillsScreen={(id) => desk.fullscreen.has(id)}
+              onStop={stopAgent}
+              onStopSharing={(id) => {
+                stopSharing(domicile, id);
+              }}
+              onTakeOver={({ appId, id }) => {
+                domicile.seats.takeOver(appId);
+                // As their click in the window does.
+                selected(id);
+              }}
+              seats={seats ?? NO_SEATS}
+              shared={shared}
+              windows={holdable}
+            />
             <AgentSeats
               onAnswer={lending.answer}
               onGiveBack={domicile.seats.giveBack}
-              onStop={(seatId) => {
-                domicile.portals.stopCapturing(sessionOfSeat(seatId));
-              }}
+              onStop={stopAgent}
               seats={seats ?? NO_SEATS}
               windows={holdable}
             />
@@ -1295,6 +1316,8 @@ type WindowBarProps = {
   float: Float | undefined;
   /** Whether it is a private browser window. */
   isPrivate: boolean;
+  /** Whether the window is shared. See `TitleBar`. */
+  isShared: boolean;
   focused: boolean;
   fullscreen: boolean;
   icon: string | undefined;
@@ -1338,6 +1361,7 @@ const WindowBar = memo(
     float,
     focused,
     isPrivate,
+    isShared,
     fullscreen,
     icon,
     motion,
@@ -1446,6 +1470,7 @@ const WindowBar = memo(
           fullscreen={fullscreen}
           icon={icon}
           isPrivate={isPrivate}
+          isShared={isShared}
           mark={mark}
           motion={barMotion(motion)}
           onAim={onAim}
@@ -1477,6 +1502,8 @@ type ContainerTabProps = {
   description: string | undefined;
   /** Whether the window the tab is named after is a private one. */
   isPrivate: boolean;
+  /** Whether a window in the group is shared. See `TitleBar`. */
+  isShared: boolean;
   dragging: boolean;
   floating: boolean;
   focused: boolean;
@@ -1517,6 +1544,7 @@ const ContainerTab = memo(
     description,
     dragging,
     isPrivate,
+    isShared,
     floating,
     focused,
     fullscreen,
@@ -1596,6 +1624,7 @@ const ContainerTab = memo(
           group={{ layout: tab.group, windows: tab.windows }}
           icon={icon}
           isPrivate={isPrivate}
+          isShared={isShared}
           motion={motion}
           node={node}
           onAim={onAim}
