@@ -1,0 +1,68 @@
+{
+  "dependencies": {
+    "zod": "catalog:"
+  },
+  "description": "Drives a Domicile desktop with Playwright: browser windows as pages, and native apps through their accessibility trees.",
+  "devDependencies": {
+    "@cprussin/tsconfig": "catalog:",
+    "@playwright/test": "catalog:",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  },
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "exports": {
+    ".": {
+      "default": "./dist/desk.js",
+      "types": "./dist/desk.d.ts"
+    },
+    "./test": {
+      "default": "./dist/test.js",
+      "types": "./dist/test.d.ts"
+    }
+  },
+  "files": [
+    "dist/**"
+  ],
+  "license": "MIT",
+  "name": "@domicile-desktop/playwright",
+  "peerDependencies": {
+    "@playwright/test": "catalog:"
+  },
+  "policy": {
+    "env": {
+      "{}": {
+        "files": {
+          "src/domicile.ts": 1
+        },
+        "why": "Hands the domicile command the script's environment, which says where its desktop is. It reads none of it itself."
+      }
+    },
+    "layer": "sdk",
+    "programs": {
+      "domicile": {
+        "files": {
+          "src/domicile.ts": 1
+        },
+        "why": "Everything a script does to the desktop goes through the domicile command, which asks the user first."
+      }
+    }
+  },
+  "private": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "directory": "platform/sdk/playwright",
+    "type": "git",
+    "url": "git+https://github.com/cprussin/domicile.git"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test:types": "tsc --noEmit",
+    "test:unit": "bun test"
+  },
+  "type": "module",
+  "version": "0.0.0"
+}

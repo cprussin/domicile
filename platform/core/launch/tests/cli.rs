@@ -2110,13 +2110,15 @@ fn accessibility_reads_a_windows_tree_and_acts_on_its_elements() {
         Ok(Invocation::Accessibility {
             window: Some("kD3m".to_string()),
             agent: None,
+            json: false,
         })
     );
     assert_eq!(
-        run(&["accessibility", "--agent", "3"]),
+        run(&["accessibility", "--agent", "3", "--json"]),
         Ok(Invocation::Accessibility {
             window: None,
             agent: Some(3),
+            json: true,
         })
     );
     let act = |act| {

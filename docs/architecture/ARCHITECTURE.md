@@ -210,6 +210,8 @@ Web side:
 - `tools/builder`: builds a shell from a user's TS/JS entry.
 - `platform/sdk/vite`: the Vite config that builds a shell or app as the
   module Domicile loads.
+- `platform/sdk/playwright`: drives a running desktop from a Playwright script,
+  through the `domicile` command.
 - `shells/manganese/shell`: the reference desktop, composed from the
   `shells/manganese/*` libraries: the bar and one package per bar item,
   window management, the browser UI, the launcher, notifications, clipboard,

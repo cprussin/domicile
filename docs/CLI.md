@@ -213,7 +213,7 @@ never the user's, and a window `--window` names must be one the agent holds,
 its pointer or keyboard in it. `list-windows --json` says which seat holds a
 window (`held_by`) and whose keyboard is in it (`focused_by`).
 
-## `domicile accessibility [--agent <session>] [--window <id>]`
+## `domicile accessibility [--agent <session>] [--window <id>] [--json]`
 
 Print a native window's [AT-SPI](https://gitlab.gnome.org/GNOME/at-spi2-core)
 accessibility tree, one element a line: its role, name, ref, an editable
@@ -231,6 +231,10 @@ $ domicile accessibility --window kD3mQ7nW1zT5yB8vC2xF6hJ9pL4sR0gA
   support accessibility, or one sandboxed in another process, is refused.
 - Elements that are not visible are left out, with what is under them, and a
   password's text is never printed. Past 1,500 elements the outline is cut.
+- `--json` prints one JSON object instead, for scripts: `elements`, each with
+  its `ref`, `role`, `name`, `text`, `states` and `depth` in the tree, names
+  and texts whole; `unlisted`, each part the app would not list and `why`; and
+  `cut`, whether it stopped at 1,500.
 - It needs the accessibility bus, which at-spi2-core runs
   (`services.gnome.at-spi2-core.enable` on NixOS).
 

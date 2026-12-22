@@ -6,8 +6,8 @@ use std::os::unix::net::UnixStream;
 
 use bus::{at, states, Bus};
 use domicile_atspi::{
-    act_on, lists, outline, role, state, window, Accessible, Act, AtSpi, Described, Element,
-    Unreadable, MOST,
+    act_on, lists, outline, role, state, tree, window, Accessible, Act, AtSpi, Described, Element,
+    Listed, Unlisted, Unreadable, MOST,
 };
 
 /// A text editor, process 4242 on bus `:1.7`, with two windows, and another
@@ -90,6 +90,48 @@ fn an_outline_lists_what_shows_with_refs_and_hides_passwords() {
   - password text \"Password\" [ref=:1.7/w/1/password]
 "
         .to_string())
+    );
+}
+
+#[test]
+fn a_tree_lists_each_element_with_its_whole_text() {
+    let mut bus = editor();
+    let long = "a".repeat(500);
+    let text = at(":1.7", "/w/1/text");
+    bus.described.get_mut(&text).unwrap().text = Some(long.clone());
+
+    let tree = tree(&mut bus, &at(":1.7", "/w/1")).unwrap();
+
+    assert!(!tree.cut);
+    assert_eq!(tree.elements.len(), 4);
+    assert_eq!(
+        tree.elements[2],
+        Listed {
+            reference: ":1.7/w/1/text".to_string(),
+            role: "text".to_string(),
+            name: String::new(),
+            text: Some(long),
+            states: vec!["focused"],
+            depth: 1,
+        }
+    );
+    assert_eq!(tree.elements[3].text, None, "a password is never shown");
+}
+
+#[test]
+fn a_tree_says_where_children_cant_be_listed() {
+    let mut bus = editor();
+    let why = "70000 children exceed the maximum".to_string();
+    bus.unlisted
+        .insert(at(":1.7", "/w/1/save"), Unreadable::Element(why.clone()));
+    let tree = tree(&mut bus, &at(":1.7", "/w/1")).unwrap();
+    assert_eq!(
+        tree.unlisted,
+        [Unlisted {
+            after: 2,
+            depth: 2,
+            why
+        }]
     );
 }
 
