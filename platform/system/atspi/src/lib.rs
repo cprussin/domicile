@@ -56,6 +56,20 @@ pub mod state {
     pub const VISIBLE: u32 = 30;
 }
 
+/// AT-SPI's number for a password field's role.
+const PASSWORD_TEXT: u32 = 40;
+
+/// The role name of an element whose app gives it `number` and `name`. Apps
+/// choose the name: GTK 4 and Qt call a password field a text field, so only
+/// the number says that its text is secret.
+pub fn role(number: u32, name: String) -> String {
+    if number == PASSWORD_TEXT {
+        "password text".to_string()
+    } else {
+        name
+    }
+}
+
 impl Described {
     fn has(&self, state: u32) -> bool {
         self.states
@@ -378,7 +392,10 @@ impl Accessible for AtSpi {
     }
 
     fn describe(&mut self, element: &Element) -> Result<Described, String> {
-        let role: String = self.call(element, ACCESSIBLE, "GetRoleName", &())?;
+        let role = role(
+            self.call(element, ACCESSIBLE, "GetRole", &())?,
+            self.call(element, ACCESSIBLE, "GetRoleName", &())?,
+        );
         let name: String = self.property(element, ACCESSIBLE, "Name")?;
         let states: Vec<u32> = self.call(element, ACCESSIBLE, "GetState", &())?;
         let mut described = Described {
