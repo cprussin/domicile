@@ -187,11 +187,11 @@ jobs:
     # boot for ZFS's frees, at most 5 minutes) and the console's ~9 =
     # ~235 minutes a round: 5 rounds at most (~20 hours), plus builds.
     # With the longest waits besides (up to 3 hours for crux's other
-    # runners, up to 1 hour for its timed jobs; a scrub fails the night at
-    # once) that passes the 24 hours a job's tokens last (its artifact
-    # upload at the end needs them), so the job stops before then: a night
-    # that waited that long loses its last round but still uploads what it
-    # measured.
+    # runners, 30 minutes for the heartbeat, 1 hour for its timed jobs; a
+    # scrub fails the night at once) that passes the 24 hours a job's
+    # tokens last (its artifact upload at the end needs them), so the job
+    # stops before then: a night that runs out of time loses its last runs,
+    # still uploads the rest, and isn't published.
     timeout-minutes: 1380
     permissions:
       contents: read
@@ -636,8 +636,8 @@ jobs:
     # Another hold that started over 50 minutes before `crux` (its runner
     # busy) could end before the night: a job that then lands on its runner
     # while a run is under way (boot to result) is in that run's record of
-    # other work, and `crux` checks all four still run before each turn, so
-    # the night stops there and isn't published.
+    # other work, and `crux` checks all four still run before each turn
+    # and after the last, so the night stops there and isn't published.
     timeout-minutes: 1430
     permissions:
       contents: read
