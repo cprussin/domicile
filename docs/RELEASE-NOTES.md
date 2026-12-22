@@ -99,6 +99,7 @@ Every pull request passes a security gate that refuses code using more than its 
 
 - Tab completion for bash, zsh, fish, nushell, elvish and PowerShell, including window ids and your shell's commands. [`domicile completions`](CLI.md#domicile-completions-bashzshfishnushellelvishpowershell)
 - `domicile devtools` opens Chrome DevTools on your shell's page or any browser window's, with no port open. [`domicile devtools`](CLI.md#domicile-devtools---window-id---view-view)
+- `domicile list-windows` prints the renderer process of browser and app windows, and a shell reads it as a browser window's `pid`. [Browser windows](SHELL-BROWSER-WINDOWS.md#basics)
 - `domicile focus-window <id>` focuses browser windows too. [`domicile focus-window`](CLI.md#domicile-focus-window---agent-session-id)
 - `domicile open` accepts `domicile://settings/<page>`, `domicile://history` and `--app <module>#<fragment>`. [The domicile command](CLI.md)
 - A display profile can name a virtual monitor (`virtual-<n>`) to place it, so a headless desk is laid out like real monitors, and `domicile configure-display` works there. [Profiles](DISPLAYS.md#profiles)

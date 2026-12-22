@@ -322,7 +322,8 @@ std::vector<BrowserWindowLayout> ListDeskBrowserWindows() {
     windows.push_back({.id = state.id,
                        .focused = state.focused,
                        .width = state.size.width(),
-                       .height = state.size.height()});
+                       .height = state.size.height(),
+                       .pid = state.pid});
   }
   return windows;
 }

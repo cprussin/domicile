@@ -3888,7 +3888,8 @@ pub struct ListedWindow {
     pub title: String,
     /// A native window's desktop entry id, or a browser window's app id.
     pub app: Option<String>,
-    /// A native window's process.
+    /// A native window's process, or a browser window's page's renderer.
+    /// The compositor doesn't know the renderer: the engine says it.
     pub pid: Option<i32>,
     /// A native window's size, logical, or a browser window's page's in CSS
     /// pixels while the shell draws it.

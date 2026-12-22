@@ -525,12 +525,14 @@ and app windows.
 ```
 ID                                KIND     APP    PID   SIZE     TITLE
 kD3mQ7nW1zT5yB8vC2xF6hJ9pL4sR0gA  native   emacs  4242  640x480   notes.org
-Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE  browser  mail   -     1280x720  Inbox (focused)
+Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE  browser  mail   5151  1280x720  Inbox (focused)
 ```
 
 - `ID` is the window's `ext-foreign-toplevel-list-v1` identifier, which
   capture tools see too.
 - `APP` is a native window's desktop entry id, or an app window's id.
+- `PID` is a native window's process, or the renderer a browser window's page
+  is in, `-` while it has none. Pages of one site can share a renderer.
 - `SIZE` is a native window's logical size, or a browser window's page in
   CSS pixels; `-` for a browser window the shell doesn't draw.
 - `focused` marks the window with the user's keyboard: a native window, or

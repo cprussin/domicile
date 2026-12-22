@@ -1138,8 +1138,8 @@ fn keyboard_reaches(desktop: &Desktop, window: &str) -> Result<(), String> {
     }
 }
 
-/// The compositor's windows, each browser window with the engine's focus
-/// and size for it. The shell's focused page has the user's keyboard only
+/// The compositor's windows, each browser window with the engine's focus,
+/// size and process for it. The shell's focused page has the user's keyboard only
 /// while no native window has it.
 fn laid_out_windows(desktop: &Desktop) -> Result<Vec<ListedWindow>, String> {
     let windows = (desktop.windows)()?;
@@ -1159,6 +1159,7 @@ fn laid_out_windows(desktop: &Desktop) -> Result<Vec<ListedWindow>, String> {
             };
             ListedWindow {
                 focused: layout.focused && !native_focused,
+                pid: layout.pid,
                 size: layout
                     .width
                     .zip(layout.height)

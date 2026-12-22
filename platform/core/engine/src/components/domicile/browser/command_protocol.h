@@ -586,6 +586,8 @@ struct BrowserWindowLayout {
   // shell doesn't draw it.
   int width = 0;
   int height = 0;
+  // The renderer process its page's main frame is in; 0 for none.
+  int pid = 0;
 };
 
 // Carries out `browser_windows`: every browser window, in open order.

@@ -485,6 +485,13 @@ export type DomicileBrowserWindow = {
    * Null for none. Who holds it from then on is the desk's seats'.
    */
   readonly agent: string | null;
+  /**
+   * The process id of the page's renderer, for a shell that shows what each
+   * window uses. Null for none, as for an unloaded or crashed page. Pages of
+   * one site can share a process, a page's cross-site frames have their own,
+   * and a page can change process as it navigates.
+   */
+  readonly pid: number | null;
 };
 
 /**

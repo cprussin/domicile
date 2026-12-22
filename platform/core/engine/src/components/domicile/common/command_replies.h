@@ -340,6 +340,9 @@ struct BrowserWindowLayout {
   std::optional<uint32_t> height;
   // Its id in the engine.
   std::string id;
+  // The renderer process its page is in, absent for none, as for an
+  // unloaded page.
+  std::optional<int32_t> pid;
   // Its page's size in CSS pixels, absent while the shell doesn't draw it.
   std::optional<uint32_t> width;
 

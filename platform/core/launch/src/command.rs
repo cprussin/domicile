@@ -191,6 +191,10 @@ pub struct BrowserWindowLayout {
     pub width: Option<u32>,
     #[serde(default)]
     pub height: Option<u32>,
+    /// The renderer process its page is in, absent for none, as for an
+    /// unloaded page.
+    #[serde(default)]
+    pub pid: Option<i32>,
 }
 
 /// A rectangle of the desk that shows a private page: the page itself, or

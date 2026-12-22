@@ -38,6 +38,8 @@
 //                                window (`domicile-focus-request`), which it
 //                                leaves alone.
 //                                guard-agent-load-and-close.sh reads it.
+//   GUARD pid id=… pid=…         a browser window's `pid` changed.
+//                                guard-agent-load-and-close.sh reads it.
 //   GUARD unseen id=…            a browser window was drawn with `unseen`,
 //                                as a shell draws one nobody sees, once the
 //                                shell's address has `?unseen`.
@@ -113,8 +115,13 @@ export const HostShell = (root, desktop) => {
   });
 
   const drawn = new Set();
+  const pids = new Map();
   desktop.addEventListener("browserwindowschanged", () => {
     for (const window of desktop.browserWindows ?? []) {
+      if (window.pid !== pids.get(window.id)) {
+        pids.set(window.id, window.pid);
+        say(`pid id=${window.id} pid=${window.pid}`);
+      }
       if (!drawn.has(window.id)) {
         drawn.add(window.id);
         // An explicit size: a replaced element with `auto` size takes its

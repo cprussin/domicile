@@ -153,4 +153,10 @@
   // `agent-<session>`, so the shell opens it without taking the user's focus.
   // Null for none. Who holds it from then on is the desk's seats'.
   readonly attribute DOMString? agent;
+
+  // The process id of the page's renderer, for a shell that shows what each
+  // window uses. Null for none, as for an unloaded or crashed page. Pages of
+  // one site can share a process, a page's cross-site frames have their own,
+  // and a page can change process as it navigates.
+  readonly attribute long? pid;
 };

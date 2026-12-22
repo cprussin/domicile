@@ -102,6 +102,15 @@
           "description": "Its id in the engine.",
           "type": "string"
         },
+        "pid": {
+          "description": "The renderer process its page is in, absent for none, as for an\nunloaded page.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "default": null
+        },
         "width": {
           "description": "Its page's size in CSS pixels, absent while the shell doesn't draw it.",
           "type": [

@@ -158,6 +158,10 @@ struct BrowserWindow {
   // `agent-<session>`; empty for none. The shell opens it without taking the
   // user's focus. The compositor's seats say who holds it from then on.
   string agent;
+  // The renderer process its page's main frame is in; 0 for none, as for an
+  // unloaded or crashed page. Pages of one site can share a process, and a
+  // page can change process as it navigates.
+  int32 pid;
 };
 
 // What OpenApp does when an app window with its `app_id` is already open.

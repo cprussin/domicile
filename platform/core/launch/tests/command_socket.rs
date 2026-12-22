@@ -95,12 +95,12 @@ fn the_engine_is_asked_where_private_pages_are_drawn() {
 }
 
 #[test]
-fn the_engine_is_asked_for_each_browser_windows_focus_and_size() {
+fn the_engine_is_asked_for_each_browser_windows_focus_size_and_process() {
     let (_scratch, path) = scratch();
     let heard = an_engine(
         &path,
         Some(
-            "{\"type\":\"browser_windows\",\"windows\":[{\"id\":\"3\",\"focused\":true,\"width\":1280,\"height\":720},{\"id\":\"7\",\"focused\":false}]}\n",
+            "{\"type\":\"browser_windows\",\"windows\":[{\"id\":\"3\",\"focused\":true,\"width\":1280,\"height\":720,\"pid\":4242},{\"id\":\"7\",\"focused\":false}]}\n",
         ),
     );
 
@@ -118,12 +118,14 @@ fn the_engine_is_asked_for_each_browser_windows_focus_and_size() {
                 focused: true,
                 width: Some(1280),
                 height: Some(720),
+                pid: Some(4242),
             },
             BrowserWindowLayout {
                 id: "7".to_string(),
                 focused: false,
                 width: None,
                 height: None,
+                pid: None,
             },
         ]
     );

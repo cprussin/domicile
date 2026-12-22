@@ -2067,7 +2067,7 @@ fn three_windows() -> Result<Vec<ListedWindow>, String> {
 }
 
 #[test]
-fn windows_lists_a_browser_windows_focus_and_size_from_the_engine() {
+fn windows_lists_a_browser_windows_focus_size_and_process_from_the_engine() {
     let Response::Windows { windows } = reply_to(
         "{\"type\":\"windows\"}",
         &Desktop {
@@ -2090,12 +2090,14 @@ fn windows_lists_a_browser_windows_focus_and_size_from_the_engine() {
                         focused: true,
                         width: Some(1280),
                         height: Some(720),
+                        pid: Some(5151),
                     },
                     BrowserWindowLayout {
                         id: "7".to_string(),
                         focused: false,
                         width: None,
                         height: None,
+                        pid: None,
                     },
                 ])
             },
@@ -2107,14 +2109,14 @@ fn windows_lists_a_browser_windows_focus_and_size_from_the_engine() {
 
     let listed: Vec<_> = windows
         .iter()
-        .map(|window| (window.focused, window.size))
+        .map(|window| (window.focused, window.size, window.pid))
         .collect();
     assert_eq!(
         listed,
         vec![
-            (false, Some([640.0, 480.0])),
-            (true, Some([1280.0, 720.0])),
-            (false, None),
+            (false, Some([640.0, 480.0]), Some(4242)),
+            (true, Some([1280.0, 720.0]), Some(5151)),
+            (false, None, None),
         ]
     );
 }
@@ -2133,6 +2135,7 @@ fn a_browser_window_is_not_focused_while_a_native_one_has_the_keyboard() {
                     focused: true,
                     width: Some(1280),
                     height: Some(720),
+                    pid: None,
                 }])
             },
             ..nothing_dialed()
@@ -2846,6 +2849,7 @@ fn input_into_a_named_browser_window_waits_for_the_keyboard() {
                 focused: true,
                 width: None,
                 height: None,
+                pid: None,
             }])
         },
         status: &|| status(false),

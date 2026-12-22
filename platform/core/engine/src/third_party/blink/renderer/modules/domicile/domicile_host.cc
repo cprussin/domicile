@@ -3397,7 +3397,8 @@ void DomicileHost::ListBrowserWindows() {
         window->wants_fullscreen, window->urgent, window->ignores_pointer,
         window->shape.empty() ? String() : window->shape,
         window->opener.empty() ? String() : window->opener,
-        window->agent.empty() ? String() : String(window->agent)));
+        window->agent.empty() ? String() : String(window->agent),
+        window->pid == 0 ? std::nullopt : std::optional<int32_t>(window->pid)));
   }
   browser_windows_ = MakeGarbageCollected<FrozenArray<DomicileBrowserWindow>>(
       std::move(listed));

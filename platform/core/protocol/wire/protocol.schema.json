@@ -6239,7 +6239,7 @@
           "$ref": "#/$defs/WindowKind"
         },
         "pid": {
-          "description": "A native window's process.",
+          "description": "A native window's process, or a browser window's page's renderer.\nThe compositor doesn't know the renderer: the engine says it.",
           "type": [
             "integer",
             "null"

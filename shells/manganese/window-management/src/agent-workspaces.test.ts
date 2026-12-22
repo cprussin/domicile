@@ -64,6 +64,7 @@ const browserListing = (id: string) => ({
   opener: undefined,
   parent: undefined,
   partition: "",
+  pid: undefined,
   popupMenu: undefined,
   popupWindow: undefined,
   profile: "default",
