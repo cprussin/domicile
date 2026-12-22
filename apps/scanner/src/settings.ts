@@ -60,6 +60,8 @@ export const settingsSchema = z.object({
   blackBelow: z.number(),
   bothSides: z.boolean(),
   brightness: z.number(),
+  /** What the scanner's own button scans. */
+  button: z.enum(["chosen", "document", "photos", "nothing"]).default("chosen"),
   colors: z.enum(["color", "gray", "black_and_white"]),
   contrast: z.number(),
   /** Keeps 16 bits a color. */
@@ -72,8 +74,7 @@ export const settingsSchema = z.object({
   evenFold: z.boolean(),
   /** Splits an open book's two pages. */
   facing: z.boolean(),
-  /** Whether a film scan is of a negative. */
-  film: z.enum(["negative", "slide"]),
+  film: z.enum(["negative", "gray_negative", "slide"]),
   fix: z.boolean(),
   grain: z.number(),
   hue: z.number(),
@@ -112,7 +113,8 @@ export const settingsSchema = z.object({
   straighten: z.boolean(),
   /** What is scanned, which says how its tones are fixed. */
   subject: z.enum(["paper", "picture"]),
-  turns: z.enum(["none", "right", "half", "left"]),
+  /** `text` turns each page so its text is upright. */
+  turns: z.enum(["none", "text", "right", "half", "left"]),
   units: z.enum(["inches", "millimeters", "pixels"]),
   whitenEdges: z.boolean(),
 });
@@ -156,6 +158,7 @@ export const DOCUMENT: Settings = {
   blackBelow: 55,
   bothSides: false,
   brightness: 0,
+  button: "chosen",
   colors: "color",
   contrast: 0,
   deep: false,

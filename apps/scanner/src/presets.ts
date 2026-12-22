@@ -21,27 +21,29 @@ export const DOCUMENT_PRESET: Preset = {
   settings: DOCUMENT,
 };
 
+export const PHOTOS_PRESET: Preset = {
+  hint: "600 dpi, each its own file",
+  id: "photo",
+  name: "Photos",
+  settings: {
+    ...DOCUMENT,
+    dpi: 600,
+    save: {
+      ...DOCUMENT.save,
+      format: "jpeg",
+      name: "{date} Photo",
+      oneFile: false,
+      quality: 92,
+      readText: false,
+    },
+    subject: "picture",
+  },
+};
+
 /** The app's own presets. The user's come after them. */
 export const PRESETS: readonly Preset[] = [
   DOCUMENT_PRESET,
-  {
-    hint: "600 dpi, each its own file",
-    id: "photo",
-    name: "Photos",
-    settings: {
-      ...DOCUMENT,
-      dpi: 600,
-      save: {
-        ...DOCUMENT.save,
-        format: "jpeg",
-        name: "{date} Photo",
-        oneFile: false,
-        quality: 92,
-        readText: false,
-      },
-      subject: "picture",
-    },
-  },
+  PHOTOS_PRESET,
   {
     hint: "Small black & white PDF",
     id: "receipt",

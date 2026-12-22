@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
 import type { User } from "./fake-app";
 import { press, renderApp } from "./fake-app";
+import { Scanned } from "./scanner-service";
 
 const preview = async (user: User) => {
   await press(user, "Preview");
@@ -154,6 +155,32 @@ describe(App, () => {
       expect(await screen.findByRole("alert")).toHaveTextContent("Can't scan");
       await press(user, "Dismiss");
       expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("asks for the stack to be turned over for both sides", async () => {
+      const page = { height: 200, path: "/pages/raw.png", width: 200 };
+      const sheets = [
+        Scanned.Page(page),
+        Scanned.FeederEmpty(),
+        Scanned.Page(page),
+        Scanned.FeederEmpty(),
+      ];
+      const { user } = renderApp({
+        scan: () => ({
+          cancel: mock(),
+          done: Promise.resolve(sheets.shift() ?? Scanned.FeederEmpty()),
+        }),
+      });
+      await user.click(await screen.findByRole("radio", { name: "Feeder" }));
+      await user.click(screen.getByRole("switch", { name: /^Both sides/ }));
+      await press(user, "Scan all");
+      expect(
+        await screen.findByText("Turn the whole stack over and put it back"),
+      ).toBeInTheDocument();
+      await press(user, "Scan backs");
+      expect(
+        await screen.findAllByRole("button", { name: /^Page \d/ }),
+      ).toHaveLength(2);
     });
 
     it("has no preview of the feeder", async () => {

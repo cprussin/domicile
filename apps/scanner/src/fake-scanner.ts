@@ -82,6 +82,7 @@ export const fakeService = (
     findThings: mock(async () => [
       { angle: 2, height: 0.5, width: 0.5, x: 0.1, y: 0.1 },
     ]),
+    findUpright: mock(async () => "none" as const),
     finish: mock(async () => undefined),
     open: mock(async () => options),
     prepare: mock(async () => ({
@@ -91,6 +92,7 @@ export const fakeService = (
       text: "read" as const,
     })),
     press: mock(async () => options),
+    refresh: mock(async () => options),
     remove: mock(async () => undefined),
     save: mock(async (files: readonly FileToSave[]) =>
       Saved.Saved(files.map(({ path }) => ({ bytes: 100_000, path }))),

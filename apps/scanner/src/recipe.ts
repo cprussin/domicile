@@ -13,7 +13,10 @@ export const recipeFor = (
   area,
   black_below: settings.blackBelow,
   brightness: settings.brightness,
-  colors: settings.colors,
+  colors:
+    isFilm(settings, "gray_negative") && settings.colors === "color"
+      ? "gray"
+      : settings.colors,
   contrast: settings.contrast,
   deep: settings.deep,
   dither: settings.dither,
@@ -28,12 +31,13 @@ export const recipeFor = (
   mirror: settings.mirror,
   negative:
     settings.invert !==
-    (settings.source === "film" && settings.film === "negative"),
+    (isFilm(settings, "negative") || isFilm(settings, "gray_negative")),
   saturation: settings.saturation,
   sharpen: settings.sharpen,
   soften: settings.soften,
   specks: settings.specks,
-  turns: settings.turns,
+  // The page is turned by its text once it is made.
+  turns: settings.turns === "text" ? "none" : settings.turns,
   whiten_edges: settings.whitenEdges,
 });
 
@@ -46,6 +50,9 @@ export const cutRecipe = (
   deep: boolean,
   { area, turns = "none" }: Pick<Recipe, "area" | "turns">,
 ): Recipe => ({ area, colors: "color", deep, dpi, fix: "off", turns });
+
+const isFilm = ({ film, source }: Settings, kind: Settings["film"]): boolean =>
+  source === "film" && film === kind;
 
 /** How fine each kind of print's dots are. */
 const DOTS_PER_INCH: Record<Settings["dots"], number> = {

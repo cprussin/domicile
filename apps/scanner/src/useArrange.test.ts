@@ -8,6 +8,7 @@ const scanned = (name: string) => ({
   dpi: 300,
   height: 10,
   path: `/pages/${name}.png`,
+  turned: 0 as const,
   width: 10,
 });
 

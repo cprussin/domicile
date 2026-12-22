@@ -210,6 +210,14 @@ export type ScannerRequest =
       type: "find_things";
     }
   | {
+      dpi: number;
+      from: string;
+      type: "find_upright";
+    }
+  | {
+      type: "refresh";
+    }
+  | {
       path: string;
       type: "add";
     }

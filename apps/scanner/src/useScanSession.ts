@@ -1,12 +1,13 @@
 // One scanner's settings, its preview and the scans made with it.
 
 import { useCallback, useMemo, useReducer, useRef, useState } from "react";
+import { scanBothSides } from "./both-sides";
 import type { Box } from "./boxes";
 import { boxForPaper } from "./boxes";
-import { glassOf } from "./driver";
+import { flipsStack, glassOf } from "./driver";
 import type { Preset } from "./presets";
 import { DOCUMENT_PRESET } from "./presets";
-import type { Follow, Preview, ScannedPage } from "./scan-job";
+import type { Follow, Preview, ScanJob, ScannedPage } from "./scan-job";
 import { findBoxes, scanPages, takePreview } from "./scan-job";
 import type { ScannerOption, ScannerService } from "./scanner-service";
 import type { Value } from "./scanner-wire-types";
@@ -19,6 +20,10 @@ export enum BusyKind {
   Idle,
   Previewing,
   Scanning,
+  /** Until the next page is scanned by itself. */
+  Waiting,
+  /** Until the user turns the stack over. */
+  Turning,
 }
 
 export const Busy = {
@@ -33,6 +38,11 @@ export const Busy = {
     /** The pages done. */
     pages,
     percent,
+  }),
+  Turning: () => ({ kind: BusyKind.Turning as const }),
+  Waiting: (seconds: number) => ({
+    kind: BusyKind.Waiting as const,
+    seconds,
   }),
 };
 
@@ -62,12 +72,21 @@ export type ScanSession = {
 
   busy: Busy;
   takePreview: () => Promise<void>;
-  /** Resolves with whether it made any page. */
-  scan: () => Promise<boolean>;
-  /** Stops the scan under way. */
+  /**
+   * Scans as set, or by `preset`. Resolves with whether it made any page,
+   * once no more are to come.
+   */
+  scan: (preset?: Preset) => Promise<boolean>;
+  /** Whether a scan waits for the user, or goes on until they stop it. */
+  needsUser: boolean;
+  /** Stops the scan under way, or the wait for the next. */
   cancel: () => void;
+  /** Scans the backs, once the stack is turned over. */
+  resume: () => void;
+  /** Reads the scanner's options again. */
+  refresh: () => Promise<readonly ScannerOption[]>;
   failure: Failure | undefined;
-  fail: (error: unknown, doing: string) => void;
+  fail: (error: unknown, doing: string, hint?: string) => void;
   dismiss: () => void;
 };
 
@@ -101,12 +120,15 @@ export const useScanSession = ({
   const [busy, setBusy] = useState<Busy>(Busy.Idle);
   const [failure, setFailure] = useState<Failure>();
   const cancel = useRef<(() => void) | undefined>(undefined);
+  // Kept past the end of what it stopped, for a press between two pages.
+  const stopped = useRef(false);
+  const resume = useRef<(() => void) | undefined>(undefined);
   // Kept here as well as in `busy`, so a second press before React renders
   // starts no second scan.
   const working = useRef(false);
 
-  const fail = useCallback((error: unknown, doing: string) => {
-    setFailure(failureOf(error, doing));
+  const fail = useCallback((error: unknown, doing: string, hint?: string) => {
+    setFailure(failureOf(error, doing, hint));
   }, []);
 
   const glass = useMemo(() => glassOf(options), [options]);
@@ -174,6 +196,7 @@ export const useScanSession = ({
         return undefined;
       } else {
         working.current = true;
+        stopped.current = false;
         setFailure(undefined);
         setBusy(start(undefined));
         try {
@@ -184,6 +207,9 @@ export const useScanSession = ({
             },
             onScanning: (stop) => {
               cancel.current = stop;
+              if (stopped.current) {
+                stop();
+              }
             },
           });
         } catch (error) {
@@ -216,31 +242,112 @@ export const useScanSession = ({
     }
   };
 
-  const scan = async () => {
+  /** Resolves with whether the time passed, rather than the user stopping. */
+  const passed = async (seconds: number): Promise<boolean> => {
+    for (let left = seconds; left > 0 && !stopped.current; left -= 1) {
+      setBusy(Busy.Waiting(Math.ceil(left)));
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const timer = setTimeout(() => {
+        resolve();
+      }, Math.min(left, 1) * 1000);
+      cancel.current = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      await promise;
+    }
+    return !stopped.current;
+  };
+
+  /** Resolves with whether the stack was turned over, rather than left. */
+  const turnedOver = async (): Promise<boolean> => {
+    if (stopped.current) {
+      return false;
+    }
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    cancel.current = () => {
+      resolve(false);
+    };
+    resume.current = () => {
+      resolve(true);
+    };
+    setBusy(Busy.Turning());
+    const turned = await promise;
+    resume.current = undefined;
+    return turned;
+  };
+
+  const scan = async (by?: Preset) => {
+    if (working.current) {
+      return false;
+    }
+    const wanted = by?.settings ?? settings;
+    if (by !== undefined) {
+      setPreset(by);
+      setSettings(by.settings);
+    }
     let pages = 0;
+    const run = (follow: Follow, take: ScanJob["onPage"], drawn = boxes) =>
+      scanPages({
+        boxes: by === undefined ? drawn : [],
+        follow,
+        onPage: (page, sheet) => {
+          pages += 1;
+          take(page, sheet);
+        },
+        options,
+        service,
+        settings: wanted,
+      });
     await work(
       (percent) => Busy.Scanning(percent, pages),
       "Can't scan",
-      (follow) =>
-        scanPages({
-          boxes,
-          follow,
-          onPage: (page) => {
-            pages += 1;
-            onPage(page);
-          },
-          options,
-          service,
-          settings,
-        }),
+      async (follow) => {
+        if (flipsStack(options, wanted)) {
+          await scanBothSides({
+            onUneven: (error) => {
+              fail(
+                error,
+                "The backs don't match the fronts",
+                `${error.message}. The backs are after the fronts: drag them into order, or undo and scan again.`,
+              );
+            },
+            put: onPage,
+            run: (take) => run(follow, take),
+            turnedOver,
+          });
+        } else {
+          let ran = await run(follow, onPage);
+          if (wanted.source === "feeder" && !ran.canceled && ran.sheets === 0) {
+            fail(
+              new Error("The scanner found no paper"),
+              "The feeder is empty",
+              "Put your pages in it, then scan again.",
+            );
+          }
+          const { nextAfter } = wanted;
+          if (nextAfter !== undefined && wanted.source !== "feeder") {
+            // The next page lies elsewhere on the glass, so it is found anew.
+            const next = wanted.paper === "custom" ? boxes : [];
+            while (!ran.canceled && (await passed(nextAfter))) {
+              ran = await run(follow, onPage, next);
+            }
+          }
+        }
+      },
     );
     if (pages > 0) {
-      // The next page lies elsewhere on the glass, so it is found anew.
       dropPreview(bed.preview);
-      changeBed(settings.paper === "custom" ? { preview: undefined } : EMPTY);
+      changeBed(wanted.paper === "custom" ? { preview: undefined } : EMPTY);
     }
     return pages > 0;
   };
+
+  const refresh = useCallback(async () => {
+    const read = await service.refresh();
+    setOptions(read);
+    return read;
+  }, [service]);
 
   const setOption = (
     option: ScannerOption,
@@ -255,6 +362,7 @@ export const useScanSession = ({
     boxes,
     busy,
     cancel: () => {
+      stopped.current = true;
       cancel.current?.();
     },
     change: (change) => {
@@ -278,12 +386,19 @@ export const useScanSession = ({
         refind(bed.preview, { ...settings, paper: "find" });
       }
     },
+    needsUser:
+      flipsStack(options, settings) ||
+      (settings.nextAfter !== undefined && settings.source !== "feeder"),
     options,
     preset,
     press: (option) => {
       setOption(option, () => service.press(option.option));
     },
     preview: bed.preview,
+    refresh,
+    resume: () => {
+      resume.current?.();
+    },
     scan,
     select: (selected) => {
       changeBed({ selected });

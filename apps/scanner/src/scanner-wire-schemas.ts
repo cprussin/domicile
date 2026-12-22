@@ -43,6 +43,9 @@ export const deviceSchema = z.object({
   vendor: z.string(),
 });
 
+/** Quarter turns clockwise. */
+export const turnsSchema = z.enum(["none", "right", "half", "left"]);
+
 /** How many pixels have each of the 256 values of each color. */
 export const histogramSchema = z.object({
   blue: z.array(z.number().int().min(0).max(4_294_967_295)),
@@ -195,6 +198,11 @@ export const scannerReplySchema = z.union([
   z.object({
     areas: z.array(areaSchema),
     type: z.literal("things"),
+  }),
+  z.object({
+    text: textReadSchema,
+    turns: turnsSchema,
+    type: z.literal("upright"),
   }),
   z.object({
     pages: z.array(addedPageSchema),
