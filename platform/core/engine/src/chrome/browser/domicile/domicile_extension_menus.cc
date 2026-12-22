@@ -361,6 +361,25 @@ void RunActionMenuItem(content::BrowserContext& context,
   RunItem(context, item, tab, /*frame=*/nullptr, content::ContextMenuParams());
 }
 
+std::vector<const ui::Command*> DeclaredCommandsOf(const Extension& extension) {
+  std::vector<const ui::Command*> declared;
+  for (const Command* action :
+       {extensions::CommandsInfo::GetActionCommand(&extension),
+        extensions::CommandsInfo::GetBrowserActionCommand(&extension),
+        extensions::CommandsInfo::GetPageActionCommand(&extension)}) {
+    if (action != nullptr) {
+      declared.push_back(action);
+    }
+  }
+  if (const ui::CommandMap* named =
+          extensions::CommandsInfo::GetNamedCommands(&extension)) {
+    for (const auto& [name, command] : *named) {
+      declared.push_back(&command);
+    }
+  }
+  return declared;
+}
+
 ExtensionCommands CommandsOf(content::BrowserContext& context,
                              const Extension& extension,
                              const std::string& profile) {
@@ -369,19 +388,9 @@ ExtensionCommands CommandsOf(content::BrowserContext& context,
   commands.id = extension.id();
   commands.name = extension.name();
   commands.profile = profile;
-  for (const Command* action :
-       {extensions::CommandsInfo::GetActionCommand(&extension),
-        extensions::CommandsInfo::GetBrowserActionCommand(&extension),
-        extensions::CommandsInfo::GetPageActionCommand(&extension)}) {
-    if (action != nullptr) {
-      commands.commands.push_back(CommandAsEntry(context, *service, extension, *action));
-    }
-  }
-  if (const ui::CommandMap* named =
-          extensions::CommandsInfo::GetNamedCommands(&extension)) {
-    for (const auto& [name, command] : *named) {
-      commands.commands.push_back(CommandAsEntry(context, *service, extension, command));
-    }
+  for (const ui::Command* command : DeclaredCommandsOf(extension)) {
+    commands.commands.push_back(
+        CommandAsEntry(context, *service, extension, *command));
   }
   return commands;
 }

@@ -108,6 +108,10 @@ base::DictValue FieldsOf(const MediaDevice& value);
 base::Value ValueOf(const MediaDevice& value);
 base::DictValue FieldsOf(const MediaDevices& value);
 base::DictValue FieldsOf(const ReplyMediaDevices& value);
+base::DictValue FieldsOf(const BlockedKeys& value);
+base::Value ValueOf(const BlockedKeys& value);
+base::DictValue FieldsOf(const ExtensionCommand& value);
+base::Value ValueOf(const ExtensionCommand& value);
 base::Value ValueOf(const SiteAccess& value);
 base::DictValue FieldsOf(const ExtensionSettings& value);
 base::Value ValueOf(const ExtensionSettings& value);
@@ -341,12 +345,41 @@ base::DictValue FieldsOf(const ReplyMediaDevices& value) {
   return dict;
 }
 
+base::DictValue FieldsOf(const BlockedKeys& value) {
+  base::DictValue dict;
+  dict.Set("holder", ValueOf(value.holder));
+  dict.Set("keys", ValueOf(value.keys));
+  return dict;
+}
+
+base::Value ValueOf(const BlockedKeys& value) {
+  return base::Value(FieldsOf(value));
+}
+
+base::DictValue FieldsOf(const ExtensionCommand& value) {
+  base::DictValue dict;
+  if (value.blocked) {
+    dict.Set("blocked", ValueOf(*value.blocked));
+  }
+  dict.Set("description", ValueOf(value.description));
+  dict.Set("keys", ValueOf(value.keys));
+  dict.Set("name", ValueOf(value.name));
+  return dict;
+}
+
+base::Value ValueOf(const ExtensionCommand& value) {
+  return base::Value(FieldsOf(value));
+}
+
 base::Value ValueOf(const SiteAccess& value) {
   return std::visit([](const auto& held) { return ValueOf(held); }, value);
 }
 
 base::DictValue FieldsOf(const ExtensionSettings& value) {
   base::DictValue dict;
+  if (value.commands) {
+    dict.Set("commands", ValueOf(*value.commands));
+  }
   if (value.file_access) {
     dict.Set("file_access", ValueOf(*value.file_access));
   }
@@ -365,6 +398,7 @@ base::Value ValueOf(const ExtensionSettings& value) {
 
 base::DictValue FieldsOf(const InstalledExtension& value) {
   base::DictValue dict;
+  dict.Set("commands", ValueOf(value.commands));
   dict.Set("description", ValueOf(value.description));
   dict.Set("enabled", ValueOf(value.enabled));
   if (value.icon_path) {

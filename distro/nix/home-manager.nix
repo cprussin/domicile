@@ -499,6 +499,17 @@ in {
                     type = lib.types.nullOr (lib.types.either (lib.types.enum ["on_click" "all_sites"]) (lib.types.listOf lib.types.str));
                     default = null;
                   };
+                  commands = lib.mkOption {
+                    description = ''
+                      Keys for its commands, by command name, as Chrome spells
+                      them, such as `"Ctrl+Shift+K"`; `""` for none. A command
+                      left out keeps the keys the extension suggests, or those
+                      you give it in the Settings app.
+                    '';
+                    type = lib.types.attrsOf lib.types.str;
+                    default = {};
+                    example = {lock_vault = "Ctrl+Shift+K";};
+                  };
                 };
               });
               default = {};

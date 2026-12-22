@@ -51,6 +51,23 @@
         }
       ]
     },
+    "BlockedKeys": {
+      "description": "Keys a command was given that something else holds.",
+      "type": "object",
+      "properties": {
+        "holder": {
+          "description": "Who holds them, such as `Bitwarden: Lock the vault`, or `the desktop`\nfor the shell's own keys.",
+          "type": "string"
+        },
+        "keys": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "keys",
+        "holder"
+      ]
+    },
     "BrowserProfileList": {
       "description": "Every browser profile, and where each listed site opens.",
       "type": "object",
@@ -893,10 +910,50 @@
         }
       ]
     },
-    "ExtensionSettings": {
-      "description": "One extension's chrome://extensions settings, in\n[`HostMessage::Extensions`]. Each is left as the user set it when absent.",
+    "ExtensionCommand": {
+      "description": "One of an extension's commands and its keys, which `settings.commands`\nchanges.",
       "type": "object",
       "properties": {
+        "blocked": {
+          "description": "Keys it was given and cannot have, since something else holds them.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BlockedKeys"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "description": {
+          "description": "What the extension says it does; empty for its action's own.",
+          "type": "string"
+        },
+        "keys": {
+          "description": "The keys that run it, such as `Ctrl+Shift+K`, or empty for none.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "keys"
+      ]
+    },
+    "ExtensionSettings": {
+      "description": "One extension's chrome://extensions settings, in\n[`HostMessage::Extensions`]. Each is left as the user set it when absent,\nas is a command `commands` leaves out.",
+      "type": "object",
+      "properties": {
+        "commands": {
+          "description": "Keys for its commands, by command name, as Chrome spells them, such as\n`\"Ctrl+Shift+K\"`; `\"\"` for none.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "file_access": {
           "description": "Runs on `file://` pages.",
           "type": [
@@ -951,6 +1008,14 @@
       "description": "One installed extension.",
       "type": "object",
       "properties": {
+        "commands": {
+          "description": "Its `chrome.commands`, its action's own (`_execute_action`) first.\nAn engine that lists none sends none.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ExtensionCommand"
+          }
+        },
         "description": {
           "type": "string"
         },

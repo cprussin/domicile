@@ -178,9 +178,15 @@ export type ConfigKey = number | string;
 
 /**
  * One extension's chrome://extensions settings, in
- * [`HostMessage::Extensions`]. Each is left as the user set it when absent.
+ * [`HostMessage::Extensions`]. Each is left as the user set it when absent,
+ * as is a command `commands` leaves out.
  */
 export type ExtensionSettings = {
+  /**
+   * Keys for its commands, by command name, as Chrome spells them, such as
+   * `"Ctrl+Shift+K"`; `""` for none.
+   */
+  commands?: Record<string, string> | undefined;
   /** Runs on `file://` pages. */
   file_access?: boolean | null | undefined;
   /** Which sites it runs on. */

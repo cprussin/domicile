@@ -29,6 +29,8 @@ export type FakeHostState = {
   configExtensions: string[];
   /** The extensions in the profile, which switches change. */
   installed: InstalledExtension[];
+  /** Who holds each of these keys, which no command can take. */
+  heldKeys?: Record<string, string> | undefined;
   sites: SiteSettings;
   /** The sites with their own ad blocking; none by default. */
   sitePrivacy?: SitePrivacy[] | undefined;
@@ -117,8 +119,27 @@ export const fakeHost = (initial: FakeHostState) => {
       if (found === undefined) {
         throw new Error(`No extension ${id}`);
       } else {
+        const { commands = {}, ...rest } = structuredClone(settings);
+        const taken = Object.values(commands).find(
+          (keys) => state.heldKeys?.[keys] !== undefined,
+        );
+        if (taken !== undefined) {
+          return Promise.reject(
+            new Error(`${taken} is taken by ${state.heldKeys?.[taken]}`),
+          );
+        }
+        for (const [index, command] of found.commands.entries()) {
+          const keys = commands[command.name];
+          if (keys !== undefined) {
+            found.commands.splice(index, 1, {
+              ...command,
+              blocked: undefined,
+              keys,
+            });
+          }
+        }
         configured.push({ id, settings: structuredClone(settings) });
-        found.settings = { ...found.settings, ...structuredClone(settings) };
+        found.settings = { ...found.settings, ...rest };
         return Promise.resolve();
       }
     },
@@ -148,6 +169,7 @@ export const fakeHost = (initial: FakeHostState) => {
       const id = "c".repeat(32);
       if (!state.installed.some((extension) => extension.id === id)) {
         state.installed.push({
+          commands: [],
           description: "",
           enabled: true,
           icon: undefined,

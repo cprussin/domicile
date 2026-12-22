@@ -104,6 +104,20 @@ const SITE_DATA = [
 
 const INSTALLED: InstalledExtension[] = [
   {
+    commands: [
+      {
+        blocked: undefined,
+        description: "",
+        keys: "",
+        name: "_execute_action",
+      },
+      {
+        blocked: undefined,
+        description: "Turn on for this site",
+        keys: "Ctrl+Shift+L",
+        name: "toggle",
+      },
+    ],
     description: "An efficient content blocker.",
     enabled: true,
     icon: undefined,
@@ -127,6 +141,8 @@ const renderApp = async (
     chosen = "/home/me/src/my-extension",
     config = {},
     configExtensions = [],
+    heldKeys,
+    installed = INSTALLED,
     monitors,
     options,
     profiles,
@@ -147,6 +163,10 @@ const renderApp = async (
     chosen?: string | null;
     config?: Record<string, unknown>;
     configExtensions?: string[];
+    /** Who holds each of these keys, which no command can take. */
+    heldKeys?: Record<string, string>;
+    /** The installed extensions; uBlock by default. */
+    installed?: InstalledExtension[];
     /** The lit monitors; none by default. */
     monitors?: Monitor[];
     /** What the shell declares; none by default. */
@@ -160,7 +180,8 @@ const renderApp = async (
     chosen: chosen ?? undefined,
     configExtensions,
     files: files(config, writable, options),
-    installed: structuredClone(INSTALLED),
+    heldKeys,
+    installed: structuredClone(installed),
     media: structuredClone(MEDIA),
     monitors,
     profiles: structuredClone(profiles),
@@ -1152,7 +1173,7 @@ describe(App, () => {
             globalThis.getComputedStyle(element);
           expect(style(body).getPropertyValue("gap")).toBe("0.75rem");
           const lines = [...body.children];
-          expect(lines).toHaveLength(4);
+          expect(lines).toHaveLength(6);
           for (const line of lines) {
             expect(style(line).getPropertyValue("border-block-start")).toBe("");
           }
@@ -1327,6 +1348,114 @@ describe(App, () => {
           name: "Allow on local files",
         }),
       ).not.toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("gives a command keys, and none when they are cleared", async () => {
+      const { host, user } = await renderApp("Extensions");
+      const row = await ublock();
+      const keys = row.getByRole("textbox", {
+        name: "Keys for Turn on for this site",
+      });
+      expect(keys).toHaveValue("Ctrl+Shift+L");
+      await user.clear(keys);
+      await user.type(keys, "Alt+Shift+T{Enter}");
+      await waitFor(() => {
+        expect(host.configured).toEqual([
+          { id: UBLOCK, settings: { commands: { toggle: "Alt+Shift+T" } } },
+        ]);
+      });
+      await user.clear(keys);
+      await user.tab();
+      await waitFor(() => {
+        expect(host.configured.at(-1)).toEqual({
+          id: UBLOCK,
+          settings: { commands: { toggle: "" } },
+        });
+      });
+      expect(host.writes).toEqual([]);
+    });
+
+    it("says in the row who holds keys a command can't have", async () => {
+      const { host, user } = await renderApp("Extensions", {
+        heldKeys: { "Ctrl+F": "the desktop" },
+      });
+      const row = await ublock();
+      await user.type(
+        row.getByRole("textbox", { name: "Keys for Activate the extension" }),
+        "Ctrl+F{Enter}",
+      );
+      expect(
+        await row.findByText("Ctrl+F is taken by the desktop"),
+      ).toBeVisible();
+      expect(host.configured).toEqual([]);
+    });
+
+    it("names who holds the keys the config gives a command", async () => {
+      const installed = structuredClone(INSTALLED);
+      for (const command of installed[0]?.commands ?? []) {
+        command.keys = "";
+        if (command.name === "toggle") {
+          command.blocked = {
+            holder: "Bitwarden: Fill in",
+            keys: "Alt+Shift+T",
+          };
+        }
+      }
+      await renderApp("Extensions", {
+        config: {
+          extensions: {
+            settings: { [UBLOCK]: { commands: { toggle: "Alt+Shift+T" } } },
+          },
+        },
+        installed,
+      });
+      expect(
+        (await ublock()).getByText(
+          "Alt+Shift+T is taken by Bitwarden: Fill in",
+        ),
+      ).toBeVisible();
+    });
+
+    it("changes keys the config gives in the config", async () => {
+      const { host, user } = await renderApp("Extensions", {
+        config: {
+          extensions: {
+            settings: { [UBLOCK]: { commands: { toggle: "Alt+Shift+T" } } },
+          },
+        },
+      });
+      const keys = (await ublock()).getByRole("textbox", {
+        name: "Keys for Turn on for this site",
+      });
+      expect(keys).toHaveValue("Alt+Shift+T");
+      await user.clear(keys);
+      await user.type(keys, "Alt+Shift+K{Enter}");
+      await waitFor(() => {
+        expect(written(host.writes)).toEqual({
+          extensions: {
+            settings: { [UBLOCK]: { commands: { toggle: "Alt+Shift+K" } } },
+          },
+        });
+      });
+      expect(host.configured).toEqual([]);
+    });
+
+    it("leaves keys a read-only config gives, and no others", async () => {
+      await renderApp("Extensions", {
+        config: {
+          extensions: { settings: { [UBLOCK]: { commands: { toggle: "" } } } },
+        },
+        writable: false,
+      });
+      const row = await ublock();
+      const locked = row.getByRole("textbox", {
+        name: "Keys for Turn on for this site",
+      });
+      expect(locked).toBeDisabled();
+      expect(locked).toHaveValue("");
+      expect(
+        row.getByRole("textbox", { name: "Keys for Activate the extension" }),
+      ).toBeEnabled();
     });
 
     it("runs an extension when it is clicked", async () => {

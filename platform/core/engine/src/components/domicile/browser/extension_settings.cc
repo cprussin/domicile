@@ -9,6 +9,7 @@
 #include <variant>
 #include <vector>
 
+#include "base/check.h"
 #include "base/notreached.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
@@ -22,6 +23,7 @@ constexpr char kInPrivate[] = "private";
 constexpr char kFileAccess[] = "file_access";
 constexpr char kUserScripts[] = "user_scripts";
 constexpr char kSiteAccess[] = "site_access";
+constexpr char kCommands[] = "commands";
 constexpr char kOnClick[] = "on_click";
 constexpr char kAllSites[] = "all_sites";
 
@@ -72,6 +74,24 @@ bool ReadSiteAccess(const base::DictValue& settings, ExtensionSettings& into) {
   return true;
 }
 
+// Reads `commands` into `into`. False if it is there and not keys by name.
+bool ReadCommands(const base::DictValue& settings, ExtensionSettings& into) {
+  const base::Value* value = settings.Find(kCommands);
+  if (value == nullptr) {
+    return true;
+  }
+  if (!value->is_dict()) {
+    return false;
+  }
+  for (const auto [name, keys] : value->GetDict()) {
+    if (!keys.is_string()) {
+      return false;
+    }
+    into.commands.emplace(name, keys.GetString());
+  }
+  return true;
+}
+
 // Whether `label` is letters, digits and hyphens, not at either end.
 bool IsLabel(std::string_view label) {
   return !label.empty() && label.size() <= 63 && label.front() != '-' &&
@@ -118,6 +138,9 @@ std::optional<ExtensionSettings> SettingsOf(const Line& line) {
   ExtensionSettings into;
   into.file_access = line.file_access;
   into.user_scripts = line.user_scripts;
+  if (line.commands.has_value()) {
+    into.commands.insert(line.commands->begin(), line.commands->end());
+  }
   if (!line.site_access.has_value()) {
     return into;
   }
@@ -158,7 +181,7 @@ std::optional<ExtensionSettings> ParseOneExtensionSettings(
     const base::DictValue& settings) {
   for (const auto [key, value] : settings) {
     if (key != kInPrivate && key != kFileAccess && key != kUserScripts &&
-        key != kSiteAccess) {
+        key != kSiteAccess && key != kCommands) {
       return std::nullopt;
     }
   }
@@ -166,7 +189,7 @@ std::optional<ExtensionSettings> ParseOneExtensionSettings(
   if (!ReadSwitch(settings, kInPrivate, read.in_private) ||
       !ReadSwitch(settings, kFileAccess, read.file_access) ||
       !ReadSwitch(settings, kUserScripts, read.user_scripts) ||
-      !ReadSiteAccess(settings, read)) {
+      !ReadSiteAccess(settings, read) || !ReadCommands(settings, read)) {
     return std::nullopt;
   }
   return read;
@@ -194,6 +217,16 @@ base::DictValue OneExtensionSettingsValue(const ExtensionSettings& settings) {
         break;
       }
     }
+  }
+  if (!settings.commands.empty()) {
+    base::DictValue commands;
+    for (const auto& [name, keys] : settings.commands) {
+      // The config names keys or none. Only ReconcileSettings asks for the
+      // suggested ones, and its changes are never written.
+      CHECK(keys.has_value());
+      commands.Set(name, *keys);
+    }
+    value.Set(kCommands, std::move(commands));
   }
   return value;
 }
@@ -276,6 +309,10 @@ ExtensionSettingsMap ReconcileSettings(const ExtensionSettingsMap& wanted,
     if (before.site_access.has_value() && !now.site_access.has_value()) {
       now.site_access = SiteAccess::kAllSites;
     }
+    for (const auto& [name, keys] : before.commands) {
+      // Left alone where `wanted` names it.
+      now.commands.emplace(name, std::nullopt);
+    }
   }
   return changes;
 }
@@ -293,6 +330,11 @@ std::optional<std::string> SetByConfig(const ExtensionSettings& wanted,
   }
   if (wanted.site_access.has_value() && configured.site_access.has_value()) {
     return "site_access";
+  }
+  for (const auto& [name, keys] : wanted.commands) {
+    if (configured.commands.contains(name)) {
+      return base::StrCat({kCommands, ".", name});
+    }
   }
   return std::nullopt;
 }

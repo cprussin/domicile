@@ -227,6 +227,19 @@ using UninstallExtension =
 using ListConfigExtensions =
     base::FunctionRef<std::optional<std::vector<std::string>>()>;
 
+// One of an extension's commands, as the Settings app lists it.
+struct ListedCommand {
+  std::string name;
+  // Empty for its action's own.
+  std::string description;
+  // The keys that run it, as ui::Command spells them, or empty for none.
+  std::string keys;
+  // Keys it was given that `holder` holds instead, or empty for none.
+  std::string blocked_keys;
+  // Another command, or the desktop. Set with `blocked_keys`.
+  std::string holder;
+};
+
 // An extension in the shell's profile, as the Settings app lists it.
 struct InstalledExtension {
   InstalledExtension();
@@ -242,8 +255,10 @@ struct InstalledExtension {
   // Its chrome://extensions settings, each unset where it cannot use it: in
   // private windows where its manifest keeps it out, file access and site
   // access where it asks for no sites, user scripts where it asks for no
-  // chrome.userScripts.
+  // chrome.userScripts. Its commands' keys are in `commands`.
   ExtensionSettings settings;
+  // Its action's own first.
+  std::vector<ListedCommand> commands;
   // Empty when the extension has no options page.
   GURL options_url;
   // The absolute path of its manifest icon closest to 128px, for a list to

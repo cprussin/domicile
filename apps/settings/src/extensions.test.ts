@@ -5,6 +5,7 @@ import { fakeHost } from "./fake-host";
 import type { InstalledExtension } from "./host";
 
 const UBLOCK: InstalledExtension = {
+  commands: [],
   description: "An efficient content blocker.",
   enabled: true,
   icon: undefined,

@@ -452,7 +452,8 @@ bool Read(const base::Value& value, ExtensionSettings& out, Path& at) {
 }
 
 bool ReadFields(const base::DictValue& dict, ExtensionSettings& out, Path& at) {
-  return Optional(dict, "file_access", out.file_access, at) &&
+  return Optional(dict, "commands", out.commands, at) &&
+         Optional(dict, "file_access", out.file_access, at) &&
          Optional(dict, "site_access", out.site_access, at) &&
          Optional(dict, "user_scripts", out.user_scripts, at);
 }

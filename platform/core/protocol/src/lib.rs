@@ -142,7 +142,8 @@ pub enum AdBlocking {
 }
 
 /// One extension's chrome://extensions settings, in
-/// [`HostMessage::Extensions`]. Each is left as the user set it when absent.
+/// [`HostMessage::Extensions`]. Each is left as the user set it when absent,
+/// as is a command `commands` leaves out.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ExtensionSettings {
     /// Runs on `file://` pages.
@@ -154,6 +155,10 @@ pub struct ExtensionSettings {
     /// Which sites it runs on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub site_access: Option<SiteAccess>,
+    /// Keys for its commands, by command name, as Chrome spells them, such as
+    /// `"Ctrl+Shift+K"`; `""` for none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub commands: BTreeMap<String, String>,
 }
 
 /// Which sites an extension runs on: a mode, or only the hosts listed (each

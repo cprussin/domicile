@@ -177,8 +177,36 @@ struct ReplyMediaDevices : MediaDevices {
                          const ReplyMediaDevices&) = default;
 };
 
+// Keys a command was given that something else holds.
+struct BlockedKeys {
+  // Who holds them, such as `Bitwarden: Lock the vault`, or `the desktop`
+  // for the shell's own keys.
+  std::string holder;
+  std::string keys;
+
+  friend bool operator==(const BlockedKeys&, const BlockedKeys&) = default;
+};
+
+// One of an extension's commands and its keys, which `settings.commands`
+// changes.
+struct ExtensionCommand {
+  // Keys it was given and cannot have, since something else holds them.
+  std::optional<BlockedKeys> blocked;
+  // What the extension says it does; empty for its action's own.
+  std::string description;
+  // The keys that run it, such as `Ctrl+Shift+K`, or empty for none.
+  std::string keys;
+  std::string name;
+
+  friend bool operator==(const ExtensionCommand&,
+                         const ExtensionCommand&) = default;
+};
+
 // One installed extension.
 struct InstalledExtension {
+  // Its `chrome.commands`, its action's own (`_execute_action`) first.
+  // An engine that lists none sends none.
+  std::vector<ExtensionCommand> commands = {};
   std::string description;
   bool enabled = false;
   // The file of its manifest icon closest to 128px, or none when its

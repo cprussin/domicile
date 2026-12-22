@@ -134,6 +134,13 @@ std::vector<InstalledExtension> InstalledExtensions() {
   dark.options_url =
       GURL("chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html");
   dark.icon_path = "/extensions/dark/icons/128.png";
+  dark.commands = {
+      {.name = "_execute_action", .keys = "Alt+Shift+D"},
+      {.name = "toggle",
+       .description = "Toggle this site",
+       .blocked_keys = "Ctrl+F",
+       .holder = "the desktop"},
+  };
   InstalledExtension quiet;
   quiet.id = "ponmlkjihgfedcbaponmlkjihgfedcba";
   quiet.name = "Quiet";
@@ -1340,10 +1347,14 @@ TEST(CommandProtocolTest, ListsTheProfilesExtensions) {
           R"("settings":{"file_access":true,"site_access":["github.com"]},)"
           R"("options_url":)"
           R"("chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html",)"
-          R"("icon_path":"/extensions/dark/icons/128.png"},)"
+          R"("icon_path":"/extensions/dark/icons/128.png",)"
+          R"("commands":[{"name":"_execute_action","description":"",)"
+          R"("keys":"Alt+Shift+D"},)"
+          R"({"name":"toggle","description":"Toggle this site","keys":"",)"
+          R"("blocked":{"keys":"Ctrl+F","holder":"the desktop"}}]},)"
           R"({"id":"ponmlkjihgfedcbaponmlkjihgfedcba","name":"Quiet",)"
           R"("description":"","version":"1.0","enabled":false,)"
-          R"("settings":{}}]})",
+          R"("settings":{},"commands":[]}]})",
           base::JSON_PARSE_RFC));
   EXPECT_EQ(TypeOf(Answer(R"({"type":"extensions","version":1})", &told,
                           /*has_window=*/false)),
@@ -1538,13 +1549,15 @@ TEST(CommandProtocolTest, ConfiguresAnExtension) {
   EXPECT_EQ(TypeOf(Answer(R"({"type":"configure_extension","version":1,)"
                           R"("id":"abcdefghijklmnopabcdefghijklmnop",)"
                           R"("settings":{"file_access":true,)"
-                          R"("site_access":"on_click"}})",
+                          R"("site_access":"on_click",)"
+                          R"("commands":{"lock":"Ctrl+Shift+K"}}})",
                           &told)),
             "set");
   EXPECT_EQ(told.configured, kExtensionId);
   ExtensionSettings wanted;
   wanted.file_access = true;
   wanted.site_access = SiteAccess::kOnClick;
+  wanted.commands = {{"lock", "Ctrl+Shift+K"}};
   EXPECT_EQ(told.settings, wanted);
   EXPECT_EQ(TypeOf(Answer(R"({"type":"configure_extension","version":1,)"
                           R"("id":"abcdefghijklmnopabcdefghijklmnop",)"

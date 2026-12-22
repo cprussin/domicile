@@ -17,6 +17,8 @@
 //   GUARD popup url=…          its action's own command asked for its popup
 //   GUARD reserved fill=…         (after the popup) its keys once the shell kept
 //                              Ctrl+Shift+L for itself
+//   GUARD row …                (with `?keys=1`, which runs nothing) its keys,
+//                              each time they arrive
 //   GUARD none                 (the control) its menu is empty
 //
 // Everything is inside `HostShell`, which the document Domicile writes calls once
@@ -38,6 +40,7 @@ export const HostShell = (_root, desktop) => {
   const params = new URLSearchParams(location.search);
   const expected = params.get("expect");
   const control = params.get("control") === "1";
+  const keysOnly = params.get("keys") === "1";
   if (expected === null) {
     throw new Error("guard-extension-commands: ?expect= is required");
   }
@@ -97,7 +100,7 @@ export const HostShell = (_root, desktop) => {
     const listed = JSON.parse(host.extensionCommands);
     say(`commands count=${listed.length}`);
     const row = listed.find(({ id }) => id === expected);
-    if (row !== undefined && (control || !started)) {
+    if (row !== undefined && (control || keysOnly || !started)) {
       const keys = (name) =>
         row.commands.find((command) => command.name === name)?.keys;
       say(`row fill=${keys("fill")} action=${keys("_execute_action")}`);
@@ -106,7 +109,7 @@ export const HostShell = (_root, desktop) => {
       const { keys } = row.commands.find(({ name }) => name === "fill");
       say(`reserved fill=${keys}.`);
     }
-    if (started) {
+    if (started || keysOnly) {
       return;
     } else if (control) {
       started = true;

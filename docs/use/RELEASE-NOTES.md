@@ -74,6 +74,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Ctrl+L and Alt+D jump to the address field, as in Chrome. [Keys](KEYS.md#in-a-browser-window)
 - Type a profile's tag, such as `!work`, in the launcher to open a site in that profile. [The launcher](LAUNCHER.md)
 - Extensions are turned on per profile, and their keyboard shortcuts and right-click menu items work. [Extensions](BROWSER.md#extensions)
+- Change or clear an extension's keyboard shortcuts in Settings › Extensions. [Extensions](BROWSER.md#extensions)
 - A finished download leaves the downloads list once you move, rename or delete its file. [Browsing](BROWSER.md)
 
 #### Screen recording
