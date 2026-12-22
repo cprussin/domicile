@@ -1338,13 +1338,14 @@ describe(App, () => {
         monitors: [
           {
             hdr: "unsupported",
+            mode: [3840, 2160],
             names: [
               "drm-1",
               "DEL DELL U3219Q 2ZLS413",
               "Dell Inc. DELL U3219Q 2ZLS413",
             ],
           },
-          { hdr: "off", names: ["drm-2"] },
+          { hdr: "off", mode: [1920, 1080], names: ["drm-2"] },
         ],
       });
       await screen.findByText("Not supported");
@@ -1427,6 +1428,105 @@ describe(App, () => {
         expect(written(host.writes).output.profiles).toEqual([
           { displays: [{ display: "drm-1" }], name: "laptop" },
         ]);
+      });
+    });
+
+    it("starts a new profile with the monitors plugged in", async () => {
+      const { host, user } = await renderApp("Displays", {
+        monitors: [
+          {
+            hdr: "off",
+            mode: [3840, 2160],
+            names: ["drm-1", "DEL DELL U3219Q 2ZLS413"],
+          },
+        ],
+      });
+      await user.type(
+        screen.getByRole("textbox", { name: "New profile name" }),
+        "desk",
+      );
+      await user.click(screen.getByRole("button", { name: "Add profile" }));
+      await waitFor(() => {
+        expect(written(host.writes).output.profiles).toEqual([
+          { displays: [{ display: "DEL DELL U3219Q 2ZLS413" }], name: "desk" },
+        ]);
+      });
+    });
+
+    describe("a profile's arrangement", () => {
+      const TWO = {
+        output: {
+          profiles: [
+            {
+              displays: [
+                { display: "drm-1", scale: 2 },
+                { display: "drm-9", enabled: false },
+                { display: "drm-2" },
+              ],
+              name: "desk",
+            },
+          ],
+        },
+      };
+      const monitors: Monitor[] = [
+        { hdr: "off", mode: [3840, 2160], names: ["drm-1"] },
+        { hdr: "off", mode: [1920, 1080], names: ["drm-2"] },
+      ];
+
+      const swapped = [
+        {
+          displays: [
+            { display: "drm-1", position: [1920, 0], scale: 2 },
+            { display: "drm-9", enabled: false },
+            { display: "drm-2", position: [0, 0] },
+          ],
+          name: "desk",
+        },
+      ];
+
+      it("moves a monitor over with an arrow key, and places the others", async () => {
+        const { host, user } = await renderApp("Displays", {
+          config: TWO,
+          monitors,
+        });
+        const map = within(
+          await screen.findByRole("group", { name: "desk arrangement" }),
+        );
+        expect(map.getAllByRole("button")).toHaveLength(2);
+        map.getByRole("button", { name: "drm-1" }).focus();
+        await user.keyboard("{ArrowRight}");
+        await waitFor(() => {
+          expect(written(host.writes).output.profiles).toEqual(swapped);
+        });
+      });
+
+      it("puts a dragged monitor against the other's far edge", async () => {
+        const { host } = await renderApp("Displays", { config: TWO, monitors });
+        const map = await screen.findByRole("group", {
+          name: "desk arrangement",
+        });
+        // The map shows 4800 logical pixels across, so one is ten.
+        map.getBoundingClientRect = () => new DOMRect(0, 0, 480, 200);
+        const monitor = within(map).getByRole("button", { name: "drm-1" });
+        monitor.setPointerCapture = () => undefined;
+        fireEvent.pointerDown(monitor, { button: 0, clientX: 90, clientY: 90 });
+        fireEvent.pointerMove(monitor, { clientX: 460, clientY: 95 });
+        fireEvent.pointerUp(monitor);
+        await waitFor(() => {
+          expect(written(host.writes).output.profiles).toEqual(swapped);
+        });
+      });
+
+      it("leaves a monitor that was only pressed", async () => {
+        const { host } = await renderApp("Displays", { config: TWO, monitors });
+        const map = await screen.findByRole("group", {
+          name: "desk arrangement",
+        });
+        const monitor = within(map).getByRole("button", { name: "drm-1" });
+        monitor.setPointerCapture = () => undefined;
+        fireEvent.pointerDown(monitor, { button: 0, clientX: 90, clientY: 90 });
+        fireEvent.pointerUp(monitor);
+        expect(host.writes).toEqual([]);
       });
     });
 
