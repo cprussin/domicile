@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "bun:test";
 import type { DomicileHostEventMap } from "@domicile-desktop/sdk/domicile-host";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import type { PointerConstraint } from "@domicile-desktop/sdk/pointer-constraint";
 import { PortalKind } from "@domicile-desktop/sdk/portal";
 import type {} from "@domicile-desktop/sdk/webview-element";
@@ -186,7 +186,7 @@ describe("what shell-simple answers", () => {
   });
 
   it("draws no browser window", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     render(
       <FakeDomicile fake={fake}>
         <Shell />
@@ -199,16 +199,12 @@ describe("what shell-simple answers", () => {
   });
 
   it("hears no window requests", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     render(
       <FakeDomicile fake={fake}>
         <Shell />
       </FakeDomicile>,
     );
-    expect(
-      fake.calls.filter((call) =>
-        JSON.stringify(call).includes("window_requests"),
-      ),
-    ).toStrictEqual([]);
+    expect(fake.calls.map(([name]) => name)).not.toContain("windows.requests");
   });
 });

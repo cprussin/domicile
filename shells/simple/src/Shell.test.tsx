@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { APP_TAG_NAME } from "@domicile-desktop/sdk/app-element";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { KeyAction } from "@domicile-desktop/sdk/key-action";
 import type { ShellKeybindings } from "@domicile-desktop/sdk/own-keybindings";
+import { PortalAnswer, PortalRequest } from "@domicile-desktop/sdk/portal";
 import { FakeDomicile } from "@domicile-desktop/sdk-react/fake-domicile";
 import {
   act,
@@ -20,13 +21,13 @@ const PRIMARY = 0;
 const SECONDARY = 2;
 
 /** A fake desktop whose changes are applied under React's `act`. */
-const acting = (fake: FakeDomicileHost) => ({
-  appear: (...args: Parameters<FakeDomicileHost["appear"]>) => {
+const acting = (fake: FakeDesktop) => ({
+  appear: (...args: Parameters<FakeDesktop["appear"]>) => {
     act(() => {
       fake.appear(...args);
     });
   },
-  change: (...args: Parameters<FakeDomicileHost["change"]>) => {
+  change: (...args: Parameters<FakeDesktop["change"]>) => {
     act(() => {
       fake.change(...args);
     });
@@ -36,21 +37,21 @@ const acting = (fake: FakeDomicileHost) => ({
       fake.close(appId);
     });
   },
-  focus: (appId: string | null) => {
+  focus: (appId: string | undefined) => {
     act(() => {
-      fake.set({ focusedWindow: appId });
+      fake.set({ windows: { focused: appId } });
     });
   },
   press: (chord: string) => {
     act(() => {
-      fake.dispatch("shortcut", { chord });
+      fake.press(chord);
     });
   },
 });
 
 /** Renders a shell over a fake host. */
 const shell = (keybindings?: ShellKeybindings) => {
-  const fake = new FakeDomicileHost();
+  const fake = new FakeDesktop();
   const reported: string[] = [];
   render(
     <FakeDomicile fake={fake}>
@@ -67,9 +68,9 @@ const shell = (keybindings?: ShellKeybindings) => {
   return {
     ...acting(fake),
     fake,
-    focused: called("focusApp"),
+    focused: called("windows.focus"),
     reported,
-    spawned: called("spawn"),
+    spawned: called("processes.launch"),
   };
 };
 
@@ -212,7 +213,7 @@ describe("Shell", () => {
       // The engine routes keys to the last clicked window, so without this a
       // terminal opened from a key gets no input.
       const host = shell();
-      host.focus(null);
+      host.focus(undefined);
       host.appear("term");
       expect(host.focused()).toStrictEqual(["term"]);
     });
@@ -230,7 +231,11 @@ describe("Shell", () => {
       const host = shell({
         keybindings: { "Meta+t": KeyAction.SendShell(["terminal"]) },
       });
-      expect(host.fake.calls).toContainEqual(["grabShortcut", "Meta+t"]);
+      expect(host.fake.calls).toContainEqual([
+        "keyboard.grab",
+        "Meta+t",
+        { whileInhibited: false },
+      ]);
       host.press("Meta+t");
       host.press("Alt+Return");
       expect(host.spawned()).toStrictEqual([["kitty"]]);
@@ -315,7 +320,7 @@ describe("Shell", () => {
       });
       host.focus("game");
       const confined = host.fake.calls
-        .filter(([name]) => name === "confinePointer")
+        .filter(([name]) => name === "pointer.confine")
         .map(([, boxes]) =>
           (boxes as readonly DOMRectReadOnly[]).map(
             ({ height, width, x, y }) => ({ height, width, x, y }),
@@ -329,13 +334,13 @@ describe("Shell", () => {
     it("asks for the passphrase while the desktop is locked, and offers it", () => {
       const host = shell();
       act(() => {
-        host.fake.set({ locked: true });
+        host.fake.set({ session: { locked: true } });
       });
       fireEvent.change(screen.getByLabelText("Passphrase"), {
         target: { value: "hunter2" },
       });
       fireEvent.submit(screen.getByLabelText("Passphrase"));
-      expect(host.fake.calls).toContainEqual(["unlock", "hunter2"]);
+      expect(host.fake.calls).toContainEqual(["session.unlock", "hunter2"]);
     });
 
     it("asks for nothing while the desktop is unlocked", () => {
@@ -362,56 +367,51 @@ describe("Shell", () => {
     it("is asked, and answered", () => {
       const host = shell();
       act(() => {
-        host.fake.dispatch("portalrequests", {
-          data: JSON.stringify({
-            capturing: [],
-            items: [
-              {
-                app_id: "org.example.App",
-                body: {
+        host.fake.set({
+          portals: {
+            requests: [
+              PortalRequest.Access(
+                { appId: "org.example.App", id: 1, parentAppId: undefined },
+                {
                   body: "",
+                  denyLabel: undefined,
                   destructive: false,
+                  grantLabel: undefined,
                   subtitle: "",
                   title: "Use the camera?",
                 },
-                id: 1,
-                kind: "access",
-              },
+              ),
             ],
-            type: "portal_requests",
-          }),
+          },
         });
       });
 
       fireEvent.click(screen.getByRole("button", { name: "Allow" }));
 
       expect(host.fake.calls).toContainEqual([
-        "answerPortalRequest",
+        "portals.answer",
         1,
-        '{"kind":"access"}',
+        PortalAnswer.Access(),
       ]);
     });
 
     it("flags a global shortcut that takes one of the shell's chords", () => {
       const host = shell();
       act(() => {
-        host.fake.dispatch("portalrequests", {
-          data: JSON.stringify({
-            items: [
-              {
-                app_id: "org.example.App",
-                body: {
+        host.fake.set({
+          portals: {
+            requests: [
+              PortalRequest.GlobalShortcuts(
+                { appId: "org.example.App", id: 2, parentAppId: undefined },
+                {
                   shortcuts: [
                     { description: "Talk", id: "talk", trigger: "Alt+Return" },
                   ],
                   taken: [],
                 },
-                id: 2,
-                kind: "global_shortcuts",
-              },
+              ),
             ],
-            type: "portal_requests",
-          }),
+          },
         });
       });
 
