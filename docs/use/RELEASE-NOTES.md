@@ -12,7 +12,8 @@ _Unreleased_
 The repositories are signed with a new key. Download it again before updating, or your package manager refuses the update:
 
 - Debian and Ubuntu: `sudo curl -fsSL -o /etc/apt/keyrings/domicile.asc https://packages.domicile-desktop.com/domicile.asc`
-- Fedora and openSUSE: `sudo rpm --import https://packages.domicile-desktop.com/domicile.asc`
+- Fedora: `sudo rpm --import https://packages.domicile-desktop.com/domicile.asc`, then answer yes when `sudo dnf upgrade` asks to import it
+- openSUSE: `sudo rpm --import https://packages.domicile-desktop.com/domicile.asc`
 - Arch: `curl -fsSL -o domicile.asc https://packages.domicile-desktop.com/domicile.asc`, then `sudo pacman-key --add domicile.asc` and `sudo pacman-key --lsign-key "$(gpg --show-keys --with-colons domicile.asc | awk -F: '/^fpr/ {print $10; exit}')"`
 
 Installs through Nix need nothing.
@@ -35,9 +36,9 @@ Keep working while an AI agent uses your desktop. Each agent gets its own pointe
 
 [Agents](AGENTS.md)
 
-### Ads, trackers and popups blocked
+### Privacy and ad blocking
 
-Browser windows now block ads, trackers, cookie banners and unwanted popups out of the box, using uBlock Origin's lists, so pages load faster and nothing needs installing. When a site breaks, the shield in the address field shows what was blocked and turns blocking off for that site. Choose how strict each profile is in Settings, under Privacy.
+Browser windows now block ads, trackers, cookie banners and unwanted popups out of the box, using uBlock Origin's lists, so pages load faster and nothing needs installing. Sites also can't follow you with other sites' cookies, tracking links or the details of your device. When a site breaks, the shield in the address field shows what was blocked and turns blocking off for that site. Choose how strict each profile is in Settings, under Privacy.
 
 [Privacy](BROWSER.md#privacy)
 
@@ -69,6 +70,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 #### Browser
 
+- Browser windows run Chromium 162, up from 160.
 - Spotify, Netflix and other DRM-protected media now play.
 - Meta+Shift+T reopens the last window you closed, where it was and with its history. Meta+T opens the launcher. [Keys](KEYS.md)
 - Ctrl+L and Alt+D jump to the address field, as in Chrome. [Keys](KEYS.md#in-a-browser-window)
@@ -96,6 +98,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Closing tabs one after another keeps the next close button under the pointer, as in Chrome.
 - Codex can connect as a local server, which answers about 40 times faster than a ChatGPT connector. [Agents](AGENTS.md#codex)
 - Agents can't see your private windows, even in screenshots.
+- Giving an agent the entire desktop is now called Full control, and warns you first. [Agents](AGENTS.md)
 
 ### Fixes
 
@@ -111,6 +114,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Clicking an app's tray icon, such as Element's, shows its window right away instead of after half a second.
 - Claude desktop 18.19841.1 and later open again.
 - VSCodium picks up your login shell's environment.
+- An app started from a terminal, such as `slack`, runs on the desktop's browser too, instead of as a second copy.
 - After a download from Claude, the next Save dialog opens in the folder you last saved to.
 
 #### Browser
@@ -124,6 +128,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Typing `@prussin.net` or `what is example.com` in the launcher or an address bar searches for it, instead of opening a site.
 - Password managers such as Bitwarden offer a site's logins as soon as you click its login field.
 - Hidden tabs no longer flash the old theme when you show them.
+- History shows the pages you visit while it's open.
 - Wi-Fi sign-in pages, as at a hotel, open even on slow networks.
 - A web app or extension window asks before a site uses your camera, microphone or location, instead of leaving the page waiting forever.
 - Sites that notify often, such as Google Messages, keep their permission to show notifications.
@@ -151,6 +156,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Casting to a TV from Intel Haswell graphics, such as a Surface Pro 3, shows video instead of a blank screen.
 - Starting a new share no longer hangs every dialog.
 - Closing a browser window while you pick what to share or screenshot no longer picks a different window.
+- Sharing part of a window shares the part you picked.
 - Sharing a background tab keeps a steady 60 frames a second without loading the computer.
 - Sharing a monitor sends no more frames a second than the monitor refreshes.
 - Paused recordings keep everything after you resume, and the file plays to the end.
@@ -164,8 +170,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 - `domicile inhibit-idle` stops its command when it's stopped, instead of leaving the command running.
 - Intel Haswell graphics, such as a Surface Pro 3, show the desk instead of a black screen.
-- Notifications clear when you switch to the window they came from.
-- Claude Desktop's notifications clear when you switch to its window.
+- Notifications clear when you switch to the window they came from, Claude Desktop's included.
+- Running out of memory closes a page, not the whole desktop.
 - Clearing the last downloads closes the downloads panel smoothly instead of blinking it away.
 - The lock screen's passphrase field keeps focus, also after you close the lid or switch monitors.
 - Switching workspaces right after login sticks.
@@ -189,14 +195,10 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - After you edit a stylesheet, font or image that your config's CSS names, the desktop runs your change at the next start, instead of keeping the old build.
 - If the browser crashes as the desktop starts, the desktop comes back instead of staying black.
 - If the browser crashes and its restart fails too, the desktop starts the browser again instead of restarting itself and closing your apps.
-- `domicile logs` no longer fills with two harmless engine messages, one of them logged many times a second during video calls.
-- `domicile logs` no longer shows a few more harmless engine messages, such as a site whose secure connection failed.
-- `domicile logs` no longer shows an error when you cancel a screenshot, or when your computer has no Wi-Fi Direct for casting.
 - Ads, players and other parts of a page that come from another site flash white less often as they change or close.
-- `domicile set-log-level debug` no longer floods `domicile logs` with Chromium's own debug lines, and a screenshot copied by a key binding no longer adds a line.
-- `domicile logs` no longer shows errors from a video call's connection dropping after a resume, or from a thread priority request for a thread that already ended.
+- `domicile logs` no longer fills with harmless messages, such as those from video calls and resumes, a canceled screenshot or a computer without Wi-Fi Direct, and `domicile set-log-level debug` no longer adds Chromium's own debug lines.
 
-Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf) & [Lillecarl](https://github.com/Lillecarl)
+Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf), [Lillecarl](https://github.com/Lillecarl) & [yanbab](https://github.com/yanbab)
 
 ## 1.3.0
 
