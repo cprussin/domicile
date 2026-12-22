@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { Option } from "@cprussin/option-result";
 import { None, Ok, Some } from "@cprussin/option-result";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import type { Listening, SystemError } from "@domicile-desktop/sdk/system";
 
 import { hostAmbientLight } from "./host-ambient-light";
@@ -37,7 +37,7 @@ describe("hostAmbientLight", () => {
 
     await new Promise<void>((done) => {
       hostAmbientLight(
-        new FakeDomicileHost().domicile,
+        new FakeDesktop().domicile,
         watch,
       )((lux) => {
         heard.push(lux);
@@ -54,7 +54,7 @@ describe("hostAmbientLight", () => {
     const { stops, watch } = sensor(30);
     const first = Promise.withResolvers<void>();
     const stop = hostAmbientLight(
-      new FakeDomicileHost().domicile,
+      new FakeDesktop().domicile,
       watch,
     )(() => {
       first.resolve();
@@ -69,7 +69,7 @@ describe("hostAmbientLight", () => {
 
   it("hears nothing on a machine without a sensor", async () => {
     const heard: number[] = [];
-    const stop = hostAmbientLight(new FakeDomicileHost().domicile, () =>
+    const stop = hostAmbientLight(new FakeDesktop().domicile, () =>
       Promise.resolve(Ok<Option<Listening<number>>, SystemError>(None())),
     )((lux) => {
       heard.push(lux);
