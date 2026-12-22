@@ -11,6 +11,7 @@ use domicile_config::AdBlocking;
 use domicile_control::browser_profiles::{
     BrowserProfileList, ListedBrowserProfile, ListedBrowserSite, ProfileExtension,
 };
+use domicile_control::desk_keys::{AppKey, DeskKeys, ShellKey};
 use domicile_control::engine_flags::{EngineFlag, EngineFlags, FlagChoice};
 use domicile_control::extensions::{
     ExtensionSettings, InstalledExtension, SiteAccess, SiteAccessMode,
@@ -336,6 +337,25 @@ fn the_monitors_are_the_desktops() {
             "id": 19,
             "type": "monitors",
             "monitors": [{"names": ["drm-1", "DEL DELL U3219Q 2ZLS413"], "hdr": "unsupported", "mode": [1920, 1080]}],
+        })
+    );
+}
+
+#[test]
+fn every_shortcut_is_the_desktops() {
+    let host = a_host(FILES.clone());
+    assert_eq!(
+        host.answer(&json!({"id": 25, "type": "desk_keys"})),
+        json!({
+            "id": 25,
+            "type": "desk_keys",
+            "shell": [{
+                "mode": "default",
+                "chord": "Meta+l",
+                "action": "send-shell lock",
+                "description": "Lock the desktop.",
+            }],
+            "apps": [{"app": "Zoom", "chord": "Ctrl+Alt+m", "description": "Mute"}],
         })
     );
 }
@@ -1114,6 +1134,19 @@ impl Fake {
                                 mode: [1920, 1080],
                             }],
                         },
+                        Request::DeskKeys => Response::DeskKeys(DeskKeys {
+                            shell: vec![ShellKey {
+                                mode: "default".to_string(),
+                                chord: "Meta+l".to_string(),
+                                action: "send-shell lock".to_string(),
+                                description: Some("Lock the desktop.".to_string()),
+                            }],
+                            apps: vec![AppKey {
+                                app: "Zoom".to_string(),
+                                chord: "Ctrl+Alt+m".to_string(),
+                                description: "Mute".to_string(),
+                            }],
+                        }),
                         Request::Agents => Response::Agents {
                             agents: domicile_protocol::KnownAgents {
                                 connected: vec![],

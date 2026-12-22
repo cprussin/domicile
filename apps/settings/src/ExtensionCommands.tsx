@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { extensionCommandTitle } from "./extension-command-title";
 import type { ExtensionCommand, ExtensionSettings } from "./host";
 import { SettingRow } from "./SettingRow";
 import { TextSetting } from "./TextSetting";
@@ -45,7 +46,7 @@ const CommandRow = ({ command, disabled, keys, onChange }: CommandRowProps) => {
   /** Why the keys typed last were refused. */
   const [refused, setRefused] = useState<string | undefined>(undefined);
   const { blocked } = command;
-  const title = titleOf(command);
+  const title = extensionCommandTitle(command);
   return (
     <SettingRow
       divided={false}
@@ -79,15 +80,4 @@ const CommandRow = ({ command, disabled, keys, onChange }: CommandRowProps) => {
       />
     </SettingRow>
   );
-};
-
-/** What a command does. An extension's action has no description of its own. */
-const titleOf = ({ description, name }: ExtensionCommand) => {
-  if (description !== "") {
-    return description;
-  } else if (name.startsWith("_execute_")) {
-    return "Activate the extension";
-  } else {
-    return name;
-  }
 };

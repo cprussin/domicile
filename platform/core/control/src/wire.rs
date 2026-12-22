@@ -13,6 +13,7 @@ use domicile_protocol::{
 use serde::{Deserialize, Serialize};
 
 use crate::browser_profiles::BrowserProfileList;
+use crate::desk_keys::DeskKeys;
 use crate::engine_flags::{EngineFlags, FlagChoice};
 use crate::extensions::{ExtensionSettings, InstalledExtension};
 use crate::history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit};
@@ -232,6 +233,9 @@ pub enum Request {
     CompleteShell { command: Vec<String> },
     /// Report the keys and gestures the shell binds, in each binding mode.
     ShellBindings,
+    /// Report every shortcut the shell and applications hold, each with what
+    /// it does. Asked by `domicile-app-host` for Settings › Keyboard.
+    DeskKeys,
     /// Report the keyboards, pointers and touch devices the engine reads.
     Inputs,
     /// Report how long nobody has used the desktop, in whole seconds. Asked
@@ -623,6 +627,9 @@ pub enum Response {
 
     /// Answers `shell_bindings`.
     ShellBindings { bindings: Vec<ShellBinding> },
+
+    /// Answers `desk_keys`.
+    DeskKeys(DeskKeys),
 
     /// Answers `inputs`.
     Inputs { inputs: Vec<ListedInput> },

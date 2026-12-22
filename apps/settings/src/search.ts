@@ -36,6 +36,11 @@ export const SETTINGS: readonly Setting[] = [
   { page: PageId.Keyboard, title: "Options", words: "caps lock escape xkb" },
   { page: PageId.Keyboard, title: "New keymap", words: "layout switch" },
   {
+    page: PageId.Keyboard,
+    title: "Shortcuts",
+    words: "keys bindings hotkeys gestures commands",
+  },
+  {
     page: PageId.Pointer,
     title: "Pointer speed",
     words: "touchpad trackpad acceleration",

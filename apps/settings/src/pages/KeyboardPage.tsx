@@ -3,6 +3,7 @@ import { RowGroup } from "@domicile-desktop/sdk-component-library/RowGroup";
 import { ArrowUpIcon } from "@phosphor-icons/react/dist/ssr/ArrowUp";
 import { KeyboardIcon } from "@phosphor-icons/react/dist/ssr/Keyboard";
 import { TrashIcon } from "@phosphor-icons/react/dist/ssr/Trash";
+import type { ReactNode } from "react";
 import { useId } from "react";
 import { z } from "zod";
 
@@ -49,15 +50,21 @@ const FIELDS = [
 /** How xkb compiles one keymap, as the page shows it. */
 type Xkb = Omit<Keymap, "name">;
 
+type Props = OptionsPageProps & {
+  /** Shown under the settings. */
+  children?: ReactNode;
+};
+
 /**
  * `input.keyboard`: the xkb layout, or the keymaps the desktop switches
  * between.
  */
 export const KeyboardPage = ({
+  children,
   editor,
   shellOptions,
   title,
-}: OptionsPageProps) => {
+}: Props) => {
   const { readOnly, report, set, settings } = editor;
   const { keyboard } = settings.input;
   const { keymaps } = keyboard;
@@ -127,6 +134,7 @@ export const KeyboardPage = ({
         </RowGroup>
       )}
       {shellOptions}
+      {children}
     </Page>
   );
 };

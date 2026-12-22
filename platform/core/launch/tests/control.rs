@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use domicile_config::AdBlocking;
+use domicile_control::desk_keys::{DeskKeys, ShellKey};
 use domicile_control::engine_flags::{EngineFlag, EngineFlags, FlagChoice};
 use domicile_control::extensions::{
     BlockedKeys, ExtensionCommand, ExtensionSettings, InstalledExtension, SiteAccess,
@@ -793,6 +794,25 @@ fn a_desktop_asked_its_displays_or_windows_asks_the_compositor() {
         Response::ShellBindings {
             bindings: vec![binding]
         }
+    );
+    let keys = DeskKeys {
+        shell: vec![ShellKey {
+            mode: "default".to_string(),
+            chord: "Meta+l".to_string(),
+            action: "send-shell lock".to_string(),
+            description: Some("Lock the desktop.".to_string()),
+        }],
+        apps: vec![],
+    };
+    assert_eq!(
+        reply_to(
+            "{\"type\":\"desk_keys\"}",
+            &Desktop {
+                desk_keys: &|| Ok(keys.clone()),
+                ..nothing_dialed()
+            },
+        ),
+        Response::DeskKeys(keys)
     );
     assert_eq!(
         reply_to(
@@ -1870,6 +1890,7 @@ fn nothing_dialed() -> Desktop<'static> {
         shell_commands: &|| panic!("only shell_commands lists the shell's commands"),
         complete_shell: &|_| panic!("only complete_shell asks the shell to complete"),
         shell_bindings: &|| panic!("only shell_bindings lists the shell's bindings"),
+        desk_keys: &|| panic!("only desk_keys lists every shortcut"),
         inputs: &|| panic!("only inputs lists the input devices"),
         idle_time: &|| panic!("only idle_time asks how long nobody has been here"),
         agents: &|| panic!("only agents lists the agents"),

@@ -18,6 +18,7 @@ import type { FakeHostState } from "./fake-host";
 import { fakeHost } from "./fake-host";
 import type {
   BrowserProfiles,
+  DeskKeys,
   EngineFlags,
   InstalledExtension,
   InstalledThemes,
@@ -203,6 +204,7 @@ const renderApp = async (
     chosen = "/home/me/src/my-extension",
     config = {},
     configExtensions = [],
+    deskKeys,
     flags,
     heldKeys,
     installed = INSTALLED,
@@ -229,6 +231,8 @@ const renderApp = async (
     chosen?: string | null;
     config?: Record<string, unknown>;
     configExtensions?: string[];
+    /** The shell's and apps' keys; none by default. */
+    deskKeys?: DeskKeys;
     /** Chromium's flags; none by default. */
     flags?: EngineFlags;
     /** Who holds each of these keys, which no command can take. */
@@ -247,6 +251,7 @@ const renderApp = async (
     agents: structuredClone(agents),
     chosen: chosen ?? undefined,
     configExtensions,
+    deskKeys: structuredClone(deskKeys),
     files: files(config, writable, options),
     flags: structuredClone(flags),
     heldKeys,
@@ -790,6 +795,105 @@ describe(App, () => {
         expect(written(host.writes).input.keyboard.xkb_options).toEqual([
           "caps:escape",
         ]);
+      });
+    });
+
+    describe("shortcuts", () => {
+      const KEYS: DeskKeys = {
+        apps: [{ app: "Zoom", chord: "Ctrl+Alt+m", description: "Mute" }],
+        shell: [
+          {
+            action: "send-shell focus left",
+            chord: "Meta+h",
+            description: "Move focus.",
+            mode: "default",
+          },
+          {
+            action: "exec foot",
+            chord: "Ctrl+Shift+l",
+            description: undefined,
+            mode: "default",
+          },
+          {
+            action: "mode default",
+            chord: "Escape",
+            description: undefined,
+            mode: "resize",
+          },
+        ],
+      };
+
+      /** The text of each holder's card. */
+      const card = async (name: string) =>
+        (await screen.findByRole("region", { name })).textContent;
+
+      it("lists every mode's, extensions' and apps', and flags a clash on both", async () => {
+        await renderApp("Keyboard", { deskKeys: KEYS });
+        expect(await card("Desktop")).toBe(
+          [
+            "Desktop",
+            "Move focus",
+            "focus left",
+            "Meta+H",
+            "Run foot",
+            "Keeps these keys from uBlock Origin Lite: Turn on for this site",
+            "Ctrl+Shift+L",
+          ].join(""),
+        );
+        expect(await card("Resize mode")).toBe(
+          "Resize modeBack to the usual keysEscape",
+        );
+        expect(await card("uBlock Origin Lite")).toBe(
+          [
+            "uBlock Origin Lite",
+            "Turn on for this site",
+            "Taken by the desktop: Run foot",
+            "Ctrl+Shift+L",
+          ].join(""),
+        );
+        expect(await card("Zoom")).toBe("ZoomMuteCtrl+Alt+M");
+      });
+
+      it("narrows to clashes, and to a search", async () => {
+        const { user } = await renderApp("Keyboard", { deskKeys: KEYS });
+        await user.click(
+          await screen.findByRole("button", { name: "Show them" }),
+        );
+        expect(screen.queryByRole("region", { name: "Zoom" })).toBeNull();
+        expect(await card("Desktop")).not.toContain("Move focus");
+
+        await user.click(screen.getByRole("button", { name: "Show all" }));
+        const search = screen.getByRole("searchbox", {
+          name: "Search shortcuts",
+        });
+        await user.type(search, "alt+m");
+        expect(await card("Zoom")).toContain("Mute");
+        expect(screen.queryByRole("region", { name: "Desktop" })).toBeNull();
+
+        await user.clear(search);
+        await user.type(search, "teleport");
+        expect(screen.getByText("No shortcut matches")).toBeVisible();
+      });
+
+      it("opens the page that changes extensions' keys", async () => {
+        const { user } = await renderApp("Keyboard", { deskKeys: KEYS });
+        await user.click(
+          await screen.findByRole("button", {
+            name: "Change extensions' shortcuts",
+          }),
+        );
+        expect(
+          await screen.findByRole("heading", { level: 1, name: "Extensions" }),
+        ).toBeVisible();
+      });
+
+      it("lists them when the config can't be read", async () => {
+        await renderApp("Keyboard", {
+          config: { input: "unreadable" },
+          deskKeys: KEYS,
+        });
+        expect(screen.queryByRole("textbox", { name: "Layout" })).toBeNull();
+        expect(await card("Zoom")).toContain("Mute");
       });
     });
 

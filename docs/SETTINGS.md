@@ -20,6 +20,10 @@ not in the Extensions page or any extension list.
   ([SHELL-CONFIG.md](SHELL-CONFIG.md)). A change is written to the file as soon
   as it is made, and the desktop reloads it. A config Settings cannot write
   takes [temporary changes](#temporary-changes).
+- **Shortcuts:** at the end of Keyboard, every key and gesture on the desktop:
+  the shell's in every mode, extensions' commands and the shortcuts apps bind
+  through the GlobalShortcuts portal. Search by words, or by keys in any order
+  (`shift+meta`). [Keys two things want](#shortcuts) are flagged on both.
 - **Extensions:** every installed extension, which is installed in every
   profile, with the profiles it is on in and **Choose profiles**, which opens
   the Profiles page. An extension is switched on or off only per profile.
@@ -183,6 +187,19 @@ A shell makes them through the SDK's `domicile.config` (`setOverride`,
 compositor answers each, in order, on that shell's channel, which the page
 hears as `configoverrides`.
 
+## Shortcuts
+
+| Same keys | Who gets them |
+|---|---|
+| The shell or an app, and an extension | The shell or the app, even for a key the shell binds only in another mode. |
+| The shell and an app | Both run. |
+| Two extensions | The one that had them first. A media key runs both. |
+| Keys the desktop reserves, such as `Ctrl+F` | The desktop: the extension's command has none. |
+
+- Extensions' keys change on the Extensions page, the shell's in its source.
+- Not listed: Electron apps' own keys, and an extension's that is off.
+- The list is read as the page opens, and again when an extension changes.
+
 ## How it works
 
 ```
@@ -194,7 +211,8 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
                                                                      media_devices,                 uninstall_extension,
                                                                      site_data,                     config_extensions,
                                                                      engine_flags,
-                                                                     monitors
+                                                                     monitors,
+                                                                     desk_keys
                                                                                                     extensions,
                                                                                                     set_extension_enabled,
                                                                                                     browser_profiles,
@@ -211,7 +229,10 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
                                                                                                     reset_engine_flags
 
                                                     domicile ─ chrome socket ─▶ compositor
-                                                                                which_monitors
+                                                                                which_monitors,
+                                                                                which_shell_bindings,
+                                                                                which_shell_commands,
+                                                                                which_global_shortcuts
 ```
 
 | Part | Where |
@@ -234,6 +255,7 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
 | Icon and pointer themes | The host's `themes` lists the themes under each XDG data directory's `icons` (`domicile_xdg::icon_theme::installed`): an icon theme lists `Directories`, a pointer theme has `cursors`. |
 | Arranging monitors | A profile's map (`apps/settings/src/arrangement.ts`) draws each monitor that is on at its mode, turned and scaled, or 1920x1080 if it isn't plugged in. A drop lands against the nearest free edge, and writes a position for every monitor on the map. |
 | Monitors | The host's `monitors` asks the compositor `which_monitors`: each lit monitor's names (output name, connector, and its EDID name with either maker spelling), HDR state and mode. A profile monitor whose `display` names a plugged-in monitor that can't show HDR says "Not supported" in place of its switch. A monitor that isn't plugged in keeps its switch. |
+| Shortcuts | The host's `desk_keys` asks `domicile`, which asks the compositor `which_shell_bindings`, `which_shell_commands` and `which_global_shortcuts`. It describes each binding by the shell command usage closest to it and names apps by their desktop entries (`domicile_launch::desk_keys`). The app adds the engine's `extensions` and finds the clashes (`desk-keys.ts`). |
 | Opening it | `domicile-settings` runs `domicile open --app` on `settings.js`, and `domicile-settings privacy` on `settings.js#privacy`. `domicile open domicile://settings/privacy` does the same. The app opens on the page its address's fragment names, or else the one its path names (`/privacy`), and turns to the one a later `hashchange` names. |
 
 ## Key decisions
