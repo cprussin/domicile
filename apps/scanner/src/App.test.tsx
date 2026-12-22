@@ -1,0 +1,252 @@
+import { describe, expect, it, mock } from "bun:test";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { App } from "./App";
+import type { User } from "./fake-app";
+import { press, renderApp } from "./fake-app";
+
+const preview = async (user: User) => {
+  await press(user, "Preview");
+  return screen.findByRole("button", { name: "Box 1" });
+};
+
+/** Presses a picker, which waits for the page's colors. */
+const pickTone = async (user: User, name: string) => {
+  const button = await screen.findByRole("button", { name });
+  await waitFor(() => {
+    expect(button).toBeEnabled();
+  });
+  await user.click(button);
+};
+
+/** Lays the glass out as 200 by 200, a pixel a millimeter. */
+const layOut = () => {
+  const glass = screen.getByTestId("glass");
+  glass.getBoundingClientRect = () => new DOMRect(0, 0, 200, 200);
+  glass.setPointerCapture = mock();
+  return glass;
+};
+
+const dragOver = (
+  target: Element,
+  glass: Element,
+  from: [number, number],
+  to: [number, number],
+) => {
+  fireEvent.pointerDown(target, {
+    clientX: from[0],
+    clientY: from[1],
+    pointerId: 1,
+  });
+  fireEvent.pointerMove(glass, {
+    clientX: to[0],
+    clientY: to[1],
+    pointerId: 1,
+  });
+  fireEvent.pointerUp(glass, { pointerId: 1 });
+};
+
+describe(App, () => {
+  describe("choosing a scanner", () => {
+    it("lists the scanners and opens the one pressed", async () => {
+      const { user } = renderApp({}, { fresh: true });
+      await press(user, /Epson ET-3760/);
+      expect(
+        await screen.findByRole("heading", { name: "Document" }),
+      ).toBeInTheDocument();
+    });
+
+    it("helps when there is none, and looks again", async () => {
+      const devices = mock(() => Promise.resolve([]));
+      const { user } = renderApp({ devices }, { fresh: true });
+      expect(await screen.findByText("No scanner found")).toBeInTheDocument();
+      await press(user, "Look again");
+      expect(devices).toHaveBeenCalledTimes(2);
+    });
+
+    it("opens a network scanner by its address", async () => {
+      const { service, user } = renderApp(
+        { devices: () => Promise.resolve([]) },
+        { fresh: true },
+      );
+      await press(user, "Add by address");
+      const field = screen.getByRole("textbox", { name: "Scanner's address" });
+      await user.type(field, "not an address{Enter}");
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "That isn't an address.",
+      );
+      await user.clear(field);
+      await user.type(field, "10.0.0.5{Enter}");
+      expect(service.open).toHaveBeenCalledWith(
+        "airscan:escl:10.0.0.5:http://10.0.0.5/eSCL/",
+      );
+    });
+
+    it("goes back to the list for another scanner", async () => {
+      const { user } = renderApp();
+      await user.click(
+        await screen.findByRole("combobox", { name: "Scanner" }),
+      );
+      await user.click(
+        await screen.findByRole("option", { name: "Other scanner…" }),
+      );
+      expect(
+        await screen.findByRole("heading", { name: "Choose a scanner" }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe("the glass", () => {
+    it("moves, sizes and removes a box", async () => {
+      const { user } = renderApp({
+        findThings: () =>
+          Promise.resolve([
+            { angle: 0, height: 0.5, width: 0.5, x: 0.1, y: 0.1 },
+          ]),
+      });
+      const box = await preview(user);
+      const glass = layOut();
+      expect(screen.getByRole("status")).toHaveTextContent("3.9 × 3.9 in");
+      dragOver(box, glass, [50, 50], [60, 55]);
+      expect(box.style.insetInlineStart).toBe("15%");
+      box.focus();
+      await user.keyboard("{Shift>}{ArrowLeft}{/Shift}{Delete}");
+      expect(screen.queryByRole("button", { name: "Box 1" })).toBeNull();
+    });
+
+    it("draws a second box", async () => {
+      const { user } = renderApp();
+      await preview(user);
+      const glass = layOut();
+      dragOver(glass, glass, [140, 140], [180, 190]);
+      expect(screen.getByRole("button", { name: "Box 2" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      expect(
+        screen.getByRole("button", { name: "Scan 2" }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe("scanning", () => {
+    it("scans, and says how many pages there are", async () => {
+      const { user } = renderApp();
+      await press(user, "Scan");
+      await press(user, "Scan settings");
+      expect(screen.getByText(/1 page scanned/)).toBeInTheDocument();
+      await press(user, "Scan next");
+      await press(user, "Scan settings");
+      expect(screen.getByText(/2 pages scanned/)).toBeInTheDocument();
+      await press(user, "Arrange and save");
+      expect(
+        screen.getByRole("heading", { name: "Arrange pages" }),
+      ).toBeInTheDocument();
+    });
+
+    it("says why it can't, until dismissed", async () => {
+      const { user } = renderApp({
+        scan: () => ({
+          cancel: mock(),
+          done: Promise.reject(new Error("no light")),
+        }),
+      });
+      await press(user, "Scan");
+      expect(await screen.findByRole("alert")).toHaveTextContent("Can't scan");
+      await press(user, "Dismiss");
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("has no preview of the feeder", async () => {
+      const { user } = renderApp();
+      await user.click(await screen.findByRole("radio", { name: "Feeder" }));
+      expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Scan all" })).toBeEnabled();
+    });
+  });
+
+  describe("settings", () => {
+    it("finds any option, down to the driver's own", async () => {
+      const { user } = renderApp();
+      await screen.findByRole("heading", { name: "Document" });
+      await user.keyboard("/hand-scanner");
+      await user.click(screen.getByRole("switch", { name: "hand-scanner" }));
+      expect(screen.queryByText("Brightness")).toBeNull();
+      await user.clear(screen.getByRole("textbox", { name: "Find an option" }));
+      expect(screen.getByText("Brightness")).toBeInTheDocument();
+    });
+
+    it("copies the driver's options as a command", async () => {
+      const { desk, user } = renderApp();
+      await press(user, /^Advanced/);
+      await press(user, "Copy as a command");
+      expect(desk.copyText).toHaveBeenCalledWith(
+        expect.stringContaining("scanimage -d test:0"),
+      );
+      expect(
+        await screen.findByRole("button", { name: "Copied" }),
+      ).toBeInTheDocument();
+    });
+
+    it("keeps changed settings as a preset, and deletes it", async () => {
+      const { store, user } = renderApp();
+      await user.click(await screen.findByRole("radio", { name: "Gray" }));
+      await press(user, "Save as preset");
+      await user.type(
+        screen.getByRole("textbox", { name: "Preset name" }),
+        "Bills{Enter}",
+      );
+      expect(
+        screen.getByRole("heading", { name: "Bills" }),
+      ).toBeInTheDocument();
+      expect(store.presets.read()).toMatchObject([
+        { name: "Bills", settings: { colors: "gray" } },
+      ]);
+      await press(user, "Delete the preset Bills");
+      expect(store.presets.read()).toEqual([]);
+      expect(
+        screen.getByRole("heading", { name: "Document" }),
+      ).toBeInTheDocument();
+    });
+
+    it("puts a preset back as it was", async () => {
+      const { user } = renderApp();
+      await user.click(await screen.findByRole("radio", { name: "Gray" }));
+      await press(user, "Reset");
+      expect(screen.getByRole("radio", { name: "Color" })).toBeChecked();
+    });
+
+    it("sets the levels from a spot on the page", async () => {
+      const { readColor, user } = renderApp();
+      await preview(user);
+      const glass = layOut();
+      await pickTone(user, "Pick white from the page");
+      fireEvent.pointerDown(glass, { clientX: 70, clientY: 70, pointerId: 1 });
+      await waitFor(() => {
+        expect(readColor).toHaveBeenCalledTimes(1);
+      });
+      await user.click(
+        within(screen.getByRole("group", { name: "Channel" })).getByRole(
+          "radio",
+          { name: "Red" },
+        ),
+      );
+      await waitFor(() => {
+        expect(
+          screen.getByRole("slider", { name: "White point" }),
+        ).toHaveAttribute("aria-valuenow", "179");
+      });
+    });
+
+    it("says when a spot can't be read", async () => {
+      const { unread, user } = renderApp();
+      await preview(user);
+      const glass = layOut();
+      await pickTone(user, "Pick black from the page");
+      unread();
+      fireEvent.pointerDown(glass, { clientX: 70, clientY: 70, pointerId: 1 });
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Can't read that spot",
+      );
+    });
+  });
+});

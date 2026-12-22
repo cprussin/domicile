@@ -1,0 +1,77 @@
+{
+  "dependencies": {
+    "@base-ui/react": "catalog:",
+    "@cprussin/option-result": "catalog:",
+    "@domicile-desktop/app-host-client": "workspace:*",
+    "@domicile-desktop/sdk": "workspace:*",
+    "@domicile-desktop/sdk-component-library": "workspace:*",
+    "@domicile-desktop/sdk-react": "workspace:*",
+    "@phosphor-icons/react": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "zod": "catalog:"
+  },
+  "description": "The Scanner app: an app module that scans pages, arranges them into documents and saves them.",
+  "devDependencies": {
+    "@cprussin/tsconfig": "catalog:",
+    "@domicile-desktop/sdk-vite": "workspace:*",
+    "@domicile-desktop/test-support": "workspace:*",
+    "@pandacss/dev": "catalog:",
+    "@pandacss/preset-panda": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@testing-library/user-event": "catalog:",
+    "@types/bun": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "postcss": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  },
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "license": "MIT",
+  "name": "@domicile-desktop/app-scanner",
+  "policy": {
+    "endpoints": {
+      "http://{}/eSCL": {
+        "files": {
+          "src/address.ts": 1
+        },
+        "kind": "not-fetched",
+        "why": "Part of a SANE device name, for a network scanner whose address the user types. The app never fetches it: SANE's driver talks to the scanner."
+      }
+    },
+    "layer": "app",
+    "programs": {
+      "domicile": {
+        "files": {
+          "src/desk.ts": 1
+        },
+        "why": "`domicile open` opens a saved file, or its folder, in the user's app for it."
+      },
+      "domicile-scanner": {
+        "files": {
+          "src/index.tsx": 1
+        },
+        "why": "Starts the scanner service, which reaches scanners through SANE, over stdin and stdout."
+      },
+      "sh": {
+        "files": {
+          "src/desk.ts": 1
+        },
+        "why": "Runs the command the user typed to run after saving, or to send a fax with, over the files they saved."
+      }
+    }
+  },
+  "private": true,
+  "scripts": {
+    "build:vite": "vite build",
+    "prepare": "panda codegen --log-level silent",
+    "test:types": "tsc --noEmit",
+    "test:unit": "bun test"
+  },
+  "type": "module",
+  "version": "0.0.0"
+}
