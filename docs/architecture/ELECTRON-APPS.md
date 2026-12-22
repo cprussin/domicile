@@ -593,30 +593,24 @@ The host carries out the webContents members that act on the page with
 - **`session.fromPath`** is the persistent session named by its path
   (`persist:<path>`); the engine keeps its storage in the app's profile.
 - **An app's own schemes** (`app://`, `cowork-artifact://`) are registered
-  when the engine starts, because Chromium registers schemes only as each
-  process starts. `ready` names the schemes the engine registered and the
-  privileges it granted each. When an app's `registerSchemesAsPrivileged`
-  names one the engine lacks, or a granted privilege it lacks, the host adds
-  it to `$XDG_STATE_HOME/domicile/electron-schemes.json` (each app's package
-  name, then its schemes and privileges) and gives up, so the app doesn't
-  open until the desktop restarts
+  as the app asks: the host sends `registerSchemesAsPrivileged`'s as
+  `register_schemes`
   ([`schemes.ts`](../../platform/app-runtimes/electron/src/electron/schemes.ts)).
-  At each engine start the supervisor passes every kept scheme as
-  `--domicile-electron-schemes=app:standard,secure;…`, with Electron's names
-  for the privileges, two apps' copies of a scheme getting what either asked
-  for ([`electron_schemes.rs`](../../platform/core/launch/src/electron_schemes.rs)).
-  The browser hands the switch to every child process. `standard`,
+  Chromium locks its lists of schemes as each process starts, so patch 0403
+  adds to the locked ones: in the browser and the network service, which run
+  already, and in each later child from
+  `--domicile-electron-schemes=app:standard,secure;…`, which the browser
+  writes ([`electron_app_schemes.h`](../../platform/core/engine/src/components/domicile/browser/electron_app_schemes.h)).
+  The app's next lines wait until the network service has them. Two apps'
+  copies of a scheme get what either asked for. `standard`,
   `secure`, `bypassCSP`, `corsEnabled` and `supportFetchAPI` are granted;
   `stream`, `codeCache` and `allowServiceWorkers` are not yet, and don't
-  hold an app back. A scheme the engine keeps for itself is refused without
-  being kept ([`electron_schemes.h`](../../platform/core/engine/src/components/domicile/common/electron_schemes.h)).
+  hold an app back. A scheme the engine keeps for itself is refused
+  ([`electron_schemes.h`](../../platform/core/engine/src/components/domicile/common/electron_schemes.h)).
   Local Network Access classes a page in one as loopback, as it does the
   shell: the app is installed on this machine, not a site. Left public, every
   request into the LAN or a VPN (Element's homeserver) asked a permission no
   one answers (patch 0238).
-  Known apps' schemes, as their own runs recorded them, register from the
-  first start (`KNOWN` in `platform/core/launch/src/electron_schemes.rs`), so
-  they open on their first run.
 - **A streamed body** has no back-pressure: what the page has not read waits
   in the browser process, and past 1 GiB the load fails.
 - **Not yet:** a handler's redirect (the load fails loudly), a request body
@@ -996,7 +990,7 @@ Inspected 2026-11-13: every `.node` file's imports and every window's
 - [x] engine: `sendSync`, message ports
 - [x] `electron-host`: `sendSync`, `postMessage`, `MessageChannelMain`
 - [x] engine: `protocol.handle`, `loadFile` and sessions
-- [x] engine: an app's own schemes, registered at start
+- [x] engine: an app's own schemes, registered as it asks
 - [x] engine: `webRequest`
 - [x] engine: cookies, storage clearing, `clearCache`, `setUserAgent`
 - [x] engine: permission handlers
@@ -1028,9 +1022,7 @@ Inspected 2026-11-13: every `.node` file's imports and every window's
 - [x] `electron-host`: `dialog.showMessageBox`
 - [x] `domicile open --electron`: the app from its entry or path, and a notification saying why when it can't open
 - [x] `electron.apps`: every start of a listed entry goes through `domicile open --electron`
-- [x] an app's own schemes kept for the next engine start
 - [x] the quirks table: known phase-2 apps are refused before their main runs
-- [x] known apps' schemes (Element, Claude, Slack, ChatGPT, from their own runs) register from the first engine start (`KNOWN` in `platform/core/launch/src/electron_schemes.rs`)
 - [x] VM test with a fixture app, and memory against the same app on its own Electron (`electron-app-on-a-tty` in `platform/app-runtimes/electron/tests/vm/`)
 - [x] every Electron API an app can call: what the host lacks gives up on the app with a reason, never a `TypeError` (`electron-apps-start-on-a-tty` in `platform/app-runtimes/electron/tests/vm/`)
 - [x] engine: a window's own title (`set_title`), hidden windows (`set_hidden`), and the user's close asking the app (`close_asked`); `ipcRenderer` is an EventEmitter (`emit` reaches the preload's own listeners, which Element's preload relies on)

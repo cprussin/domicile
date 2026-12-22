@@ -1,0 +1,346 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: an Electron app's schemes register while the engine runs
+
+Chromium locks its lists of URL schemes as each process starts, so an app that
+brought a new one could not open until the desktop started again.
+
+url::AddAppSchemes adds one to the locked lists: it copies them, adds to the
+copy and swaps it in, so a thread reading the old ones is left alone. The
+browser calls it as an app registers its schemes, and has the network service,
+which runs already, do the same. Each later child gets the schemes so far in
+the switch of patch 0222. A child forked off the zygote has the zygote's older
+lists, so it adds its own command line's.
+---
+ chrome/BUILD.gn                                    |  3 ++
+ chrome/app/chrome_main_delegate.cc                 |  7 +++
+ chrome/browser/BUILD.gn                            |  1 +
+ chrome/browser/chrome_content_browser_client.cc    | 21 ++++----
+ services/network/network_service.cc                | 15 ++++++
+ services/network/network_service.h                 |  2 +
+ .../network/public/mojom/network_service.mojom     | 13 +++++
+ url/url_util.cc                                    | 58 +++++++++++++++++++++-
+ url/url_util.h                                     | 20 ++++++++
+ 9 files changed, 128 insertions(+), 12 deletions(-)
+
+diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
+index 4eff810..e837d18 100644
+--- a/chrome/BUILD.gn
++++ b/chrome/BUILD.gn
+@@ -329,6 +329,9 @@ if (!is_android && !is_mac) {
+ 
+         # Domicile: the program runs as Node.js with ELECTRON_RUN_AS_NODE.
+         "//components/domicile:run_as_node",
++
++        # Domicile: each forked child registers Electron apps' schemes.
++        "//components/domicile:electron_schemes",
+         "//content/public/app",
+       ]
+ 
+diff --git a/chrome/app/chrome_main_delegate.cc b/chrome/app/chrome_main_delegate.cc
+index f0ad3d8..6a31401 100644
+--- a/chrome/app/chrome_main_delegate.cc
++++ b/chrome/app/chrome_main_delegate.cc
+@@ -68,6 +68,7 @@
+ #include "components/crash/core/app/crash_reporter_client.h"
+ #include "components/crash/core/common/crash_key.h"
+ #include "components/crash/core/common/crash_keys.h"
++#include "components/domicile/common/electron_schemes.h"
+ #include "components/memory_system/initializer.h"
+ #include "components/memory_system/parameters.h"
+ #include "components/metrics/persistent_histograms.h"
+@@ -1986,6 +1987,12 @@ void ChromeMainDelegate::ZygoteStarting(
+     std::vector<std::unique_ptr<content::ZygoteForkDelegate>>* delegates) {}
+ 
+ void ChromeMainDelegate::ZygoteForked() {
++  // Domicile's engine fork. The zygote registered the Electron apps' schemes
++  // there were as it started. This child's command line names those of the apps
++  // that started since too. Before anything here reads a URL.
++  domicile::AddElectronSchemes(
++      domicile::ElectronSchemesIn(*base::CommandLine::ForCurrentProcess()));
++
+   // Set up tracing for processes forked off a zygote.
+   SetupTracing();
+ 
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+index 74ede9b..af356a4 100644
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -2770,6 +2770,7 @@ source_set("browser") {
+     "//components/domicile:color_scheme",
+     "//components/domicile:control_channel",
+     "//components/domicile:desktop_prefs",
++    "//components/domicile:electron_app_schemes",
+     "//components/domicile:electron_schemes",
+     "//components/domicile:force_dark",
+     "//components/domicile:keyboard_layout",
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 9069844..5b9babd 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -11,6 +11,7 @@
+ #include "chrome/browser/domicile/domicile_identity_dialog.h"
+ #include "chrome/browser/domicile/domicile_picture_in_picture.h"
+ #include "chrome/browser/domicile/domicile_tab_helpers.h"
++#include "components/domicile/browser/electron_app_schemes.h"
+ #include "components/domicile/browser/force_dark.h"
+ #include "components/domicile/browser/login_page_interceptor.h"
+ #include "components/domicile/browser/popup_blocking.h"
+@@ -2506,10 +2507,7 @@ ChromeContentBrowserClient::DetermineAddressSpaceFromURL(const GURL& url) {
+   // chrome-extension:// is. Left kUnknown they read as public, and every
+   // request the app makes into the LAN or a VPN asks for local network access
+   // no one answers.
+-  static const base::NoDestructor<std::vector<domicile::ElectronScheme>>
+-      electron_schemes(
+-          domicile::ElectronSchemesIn(*base::CommandLine::ForCurrentProcess()));
+-  if (std::ranges::contains(*electron_schemes, url.scheme(),
++  if (std::ranges::contains(domicile::ElectronAppSchemes(), url.scheme(),
+                             &domicile::ElectronScheme::scheme)) {
+     return network::mojom::IPAddressSpace::kLoopback;
+   }
+@@ -3387,13 +3385,14 @@ void ChromeContentBrowserClient::AppendExtraCommandLineSwitches(
+ 
+   // Domicile's engine fork. Every process registers Electron apps' own
+   // schemes as it starts, the zygote and the network service as much as a
+-  // renderer: a URL must parse the same in each. See
+-  // components/domicile/common/electron_schemes.h.
+-  static const char* const kDomicileElectronSchemesSwitches[] = {
+-      domicile::kDomicileElectronSchemesSwitch,
+-  };
+-  command_line->CopySwitchesFrom(browser_command_line,
+-                                 kDomicileElectronSchemesSwitches);
++  // renderer: a URL must parse the same in each. These are the schemes of the
++  // apps so far. See components/domicile/browser/electron_app_schemes.h.
++  if (const std::string schemes =
++          domicile::ElectronSchemesValue(domicile::ElectronAppSchemes());
++      !schemes.empty()) {
++    command_line->AppendSwitchASCII(domicile::kDomicileElectronSchemesSwitch,
++                                    schemes);
++  }
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+   // On Chrome OS need to pass primary user homedir (in multi-profiles session).
+diff --git a/services/network/network_service.cc b/services/network/network_service.cc
+index a887f12..8e75a5b 100644
+--- a/services/network/network_service.cc
++++ b/services/network/network_service.cc
+@@ -99,6 +99,7 @@
+ #include "services/network/public/mojom/system_dns_resolution.mojom-forward.h"
+ #include "services/network/restricted_cookie_manager.h"
+ #include "services/network/url_loader.h"
++#include "url/url_util.h"
+ 
+ #if BUILDFLAG(IS_LINUX)
+ #include "services/network/network_change_notifier_passive_factory.h"
+@@ -1124,6 +1125,20 @@ void NetworkService::SetExplicitlyAllowedPorts(
+   net::SetExplicitlyAllowedPorts(ports);
+ }
+ 
++void NetworkService::AddAppSchemes(std::vector<mojom::AppSchemePtr> schemes,
++                                   AddAppSchemesCallback done) {
++  std::vector<url::AppScheme> added;
++  for (const mojom::AppSchemePtr& scheme : schemes) {
++    added.push_back({.scheme = scheme->scheme,
++                     .standard = scheme->standard,
++                     .secure = scheme->secure,
++                     .bypasses_csp = scheme->bypasses_csp,
++                     .cors_enabled = scheme->cors_enabled});
++  }
++  url::AddAppSchemes(added);
++  std::move(done).Run();
++}
++
+ #if BUILDFLAG(IS_LINUX)
+ void NetworkService::SetGssapiLibraryLoadObserver(
+     mojo::PendingRemote<mojom::GssapiLibraryLoadObserver>
+diff --git a/services/network/network_service.h b/services/network/network_service.h
+index 6de545f..111dc95 100644
+--- a/services/network/network_service.h
++++ b/services/network/network_service.h
+@@ -252,6 +252,8 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkService
+       mojo::PendingReceiver<mojom::NetworkServiceTest> receiver) override;
+ 
+   void SetExplicitlyAllowedPorts(const std::vector<uint16_t>& ports) override;
++  void AddAppSchemes(std::vector<mojom::AppSchemePtr> schemes,
++                     AddAppSchemesCallback done) override;
+ #if BUILDFLAG(IS_LINUX)
+   void SetGssapiLibraryLoadObserver(
+       mojo::PendingRemote<mojom::GssapiLibraryLoadObserver>
+diff --git a/services/network/public/mojom/network_service.mojom b/services/network/public/mojom/network_service.mojom
+index 7235cfe..e375f6e 100644
+--- a/services/network/public/mojom/network_service.mojom
++++ b/services/network/public/mojom/network_service.mojom
+@@ -205,6 +205,15 @@ interface DevToolsResponseRecordSink {
+                    DevToolsResponseRecord record);
+ };
+ 
++// Domicile's engine fork. See url::AppScheme.
++struct AppScheme {
++  string scheme;
++  bool standard;
++  bool secure;
++  bool bypasses_csp;
++  bool cors_enabled;
++};
++
+ // Implemented by the network service. The browser process sends messages to
+ // the network service over this interface.
+ //
+@@ -439,6 +448,10 @@ interface NetworkService {
+   // be restricted.
+   SetExplicitlyAllowedPorts(array<uint16> ports);
+ 
++  // Domicile's engine fork. Registers Electron apps' own schemes, answering
++  // once URLs in them parse as the browser's do. See url::AddAppSchemes.
++  AddAppSchemes(array<AppScheme> schemes) => ();
++
+   // Parses response headers and returns a structured version to the caller.
+   // This call originates from the browser process. Used for navigations when
+   // the URLLoader didn't provide ParsedHeader in the first place. This happens
+diff --git a/url/url_util.cc b/url/url_util.cc
+index cedfbaf..5ee045d 100644
+--- a/url/url_util.cc
++++ b/url/url_util.cc
+@@ -9,14 +9,17 @@
+ 
+ #include <algorithm>
+ #include <atomic>
++#include <memory>
+ #include <ostream>
+ #include <string_view>
+ 
+ #include "base/check_op.h"
+ #include "base/compiler_specific.h"
++#include "base/memory/raw_ptr.h"
+ #include "base/no_destructor.h"
+ #include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
++#include "base/synchronization/lock.h"
+ #include "url/url_canon_internal.h"
+ #include "url/url_constants.h"
+ #include "url/url_features.h"
+@@ -151,10 +154,19 @@ SchemeRegistry* GetSchemeRegistryWithoutLocking() {
+   return registry.get();
+ }
+ 
++// Domicile's engine fork. The registry with the schemes AddAppSchemes added,
++// or null before it adds any. Replaced whole, never changed: another thread may
++// be reading it.
++std::atomic<const SchemeRegistry*> g_registry_with_app_schemes{nullptr};
++
+ const SchemeRegistry& GetSchemeRegistry() {
+ #if DCHECK_IS_ON()
+   g_scheme_registries_used.store(true);
+ #endif
++  if (const SchemeRegistry* with_app_schemes =
++          g_registry_with_app_schemes.load(std::memory_order_acquire)) {
++    return *with_app_schemes;
++  }
+   return *GetSchemeRegistryWithoutLocking();
+ }
+ 
+@@ -559,18 +571,22 @@ class ScopedSchemeRegistryInternal {
+  public:
+   ScopedSchemeRegistryInternal()
+       : registry_(std::make_unique<SchemeRegistry>(
+-            *GetSchemeRegistryWithoutLocking())) {
++            *GetSchemeRegistryWithoutLocking())),
++        with_app_schemes_(g_registry_with_app_schemes.exchange(nullptr)) {
+     g_scheme_registries_used.store(false);
+     scheme_registries_locked = false;
+   }
+   ~ScopedSchemeRegistryInternal() {
+     *GetSchemeRegistryWithoutLocking() = *registry_;
++    g_registry_with_app_schemes.store(with_app_schemes_);
+     g_scheme_registries_used.store(true);
+     scheme_registries_locked = true;
+   }
+ 
+  private:
+   std::unique_ptr<SchemeRegistry> registry_;
++  // Never freed: see AddAppSchemes.
++  const raw_ptr<const SchemeRegistry> with_app_schemes_;
+ };
+ 
+ ScopedSchemeRegistryForTests::ScopedSchemeRegistryForTests()
+@@ -688,6 +704,46 @@ void LockSchemeRegistries() {
+   scheme_registries_locked = true;
+ }
+ 
++void AddAppSchemes(const std::vector<AppScheme>& schemes) {
++  static base::NoDestructor<base::Lock> adding;
++  base::AutoLock lock(*adding);
++  const SchemeRegistry& now = GetSchemeRegistry();
++  auto next = std::make_unique<SchemeRegistry>(now);
++  bool changed = false;
++  const auto add = [&changed](const std::string& scheme,
++                              std::vector<std::string>& list) {
++    if (!std::ranges::contains(list, scheme)) {
++      list.push_back(scheme);
++      changed = true;
++    }
++  };
++  for (const AppScheme& app : schemes) {
++    DCHECK(!app.scheme.empty());
++    DCHECK_EQ(base::ToLowerASCII(app.scheme), app.scheme);
++    if (app.standard &&
++        !std::ranges::contains(next->standard_schemes, app.scheme,
++                               &SchemeWithType::scheme)) {
++      next->standard_schemes.push_back({app.scheme, SCHEME_WITH_HOST});
++      changed = true;
++    }
++    if (app.secure) {
++      add(app.scheme, next->secure_schemes);
++    }
++    if (app.bypasses_csp) {
++      add(app.scheme, next->csp_bypassing_schemes);
++    }
++    if (app.cors_enabled) {
++      add(app.scheme, next->cors_enabled_schemes);
++    }
++  }
++  if (changed) {
++    // The one before is never freed, since a thread may be reading it: a few
++    // hundred bytes for each app that brings a scheme.
++    g_registry_with_app_schemes.store(next.release(),
++                                      std::memory_order_release);
++  }
++}
++
+ bool IsStandard(std::optional<std::string_view> scheme) {
+   SchemeType unused_scheme_type;
+   return DoIsStandard(scheme, &unused_scheme_type);
+diff --git a/url/url_util.h b/url/url_util.h
+index e407034..3297970 100644
+--- a/url/url_util.h
++++ b/url/url_util.h
+@@ -140,6 +140,26 @@ std::vector<std::pair<std::string, std::string>> GetPredefinedHandlerSchemes();
+ // overkill considering the normal usage is so simple.
+ COMPONENT_EXPORT(URL) void LockSchemeRegistries();
+ 
++// Domicile's engine fork. An Electron app's own scheme, and what it is, for
++// AddAppSchemes.
++struct AppScheme {
++  std::string scheme;
++  // As AddStandardScheme, with a host and no port.
++  bool standard = false;
++  // As AddSecureScheme.
++  bool secure = false;
++  // As AddCSPBypassingScheme.
++  bool bypasses_csp = false;
++  // As AddCorsEnabledScheme.
++  bool cors_enabled = false;
++};
++
++// Domicile's engine fork. Adds `schemes`, lowercase, to the lists each names,
++// also once they are locked: an Electron app starts long after its engine
++// did. Safe on any thread while others read the lists. A list a caller already
++// holds stays as it was.
++COMPONENT_EXPORT(URL) void AddAppSchemes(const std::vector<AppScheme>& schemes);
++
+ // Locates the scheme in the given string and places it into |found_scheme|,
+ // which may be NULL to indicate the caller does not care about the range.
+ //
+-- 
+2.43.0

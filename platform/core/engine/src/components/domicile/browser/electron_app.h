@@ -4,6 +4,7 @@
 #ifndef COMPONENTS_DOMICILE_BROWSER_ELECTRON_APP_H_
 #define COMPONENTS_DOMICILE_BROWSER_ELECTRON_APP_H_
 
+#include <deque>
 #include <map>
 #include <memory>
 #include <optional>
@@ -356,6 +357,10 @@ class ElectronDesk {
  public:
   virtual ~ElectronDesk() = default;
 
+  // Registers an app's own `schemes` in every process that will read its URLs,
+  // then runs `done`.
+  virtual void RegisterSchemes(std::vector<ElectronScheme> schemes,
+                               base::OnceClosure done) = 0;
   // Opens an app window at `url` that shows `page`, in `partition`. A `view`
   // is a WebContentsView's page, listed only while a window holds it. With a
   // `history`, the page opens with it, at its entry `url`, instead of loading
@@ -538,19 +543,16 @@ class ElectronApp {
  public:
   using Send = base::RepeatingCallback<void(std::string line)>;
 
-  // `engine` and `schemes`, the apps' own schemes the engine registered as it
-  // started, are what hello's answer names.
-  ElectronApp(ElectronDesk& desk,
-              Send send,
-              ElectronEngineInfo engine,
-              std::vector<ElectronScheme> schemes = {});
+  // `engine` is what hello's answer names.
+  ElectronApp(ElectronDesk& desk, Send send, ElectronEngineInfo engine);
   ElectronApp(const ElectronApp&) = delete;
   ElectronApp& operator=(const ElectronApp&) = delete;
   // Closes the app's windows: an app whose main process is gone cannot run
   // them.
   ~ElectronApp();
 
-  // Answers one request line.
+  // Answers one request line, or holds it until the schemes the app
+  // registered before it are.
   void Take(std::string_view line);
 
   // Reports the app's windows that closed or changed title, from the desk's
@@ -605,6 +607,9 @@ class ElectronApp {
 
   // Session `name`, made the first time the app names it.
   ElectronSession& SessionNamed(const std::string& name);
+  // Answers one request line, held no longer.
+  void AnswerLine(std::string_view line);
+  void SchemesRegistered();
   void HandleProtocol(const ElectronHandleProtocol& handle);
   void ListenForWebRequests(ElectronWebRequestListen listen);
   void SendWebRequest(const std::string& session,
@@ -767,7 +772,10 @@ class ElectronApp {
   const raw_ref<ElectronDesk> desk_;
   const Send send_;
   const ElectronEngineInfo engine_;
-  const std::vector<ElectronScheme> schemes_;
+  // Whether the desk is registering the app's schemes, and the lines the app
+  // sent meanwhile, which may name URLs in them.
+  bool registering_schemes_ = false;
+  std::deque<std::string> held_lines_;
   // app.userAgentFallback; empty leaves pages the engine's.
   std::string user_agent_fallback_;
   // Set by the app's hello.

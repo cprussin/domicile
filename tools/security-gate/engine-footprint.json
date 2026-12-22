@@ -124,7 +124,9 @@
     "sandbox/linux/syscall_broker",
     "sandbox/policy",
     "sandbox/policy/linux",
+    "services/network",
     "services/network/p2p",
+    "services/network/public/mojom",
     "services/video_capture",
     "services/video_capture/public/cpp",
     "services/video_capture/public/mojom",
@@ -197,6 +199,7 @@
     "ui/views",
     "ui/views/corewm",
     "ui/views/widget/desktop_aura",
-    "ui/wm/core"
+    "ui/wm/core",
+    "url"
   ]
 }

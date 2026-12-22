@@ -452,13 +452,8 @@ export const prepareApp = async ([
       protocol: {
         ...session.defaultSession.protocol,
         registerSchemesAsPrivileged: createSchemeRegistration({
-          app: pkg.name,
-          recordPath: join(
-            env.XDG_STATE_HOME ?? join(home, ".local/state"),
-            "domicile/electron-schemes.json",
-          ),
           refuse: fail,
-          registered: engine.schemes,
+          send: engine.send,
         }),
       },
       safeStorage: createSafeStorage({

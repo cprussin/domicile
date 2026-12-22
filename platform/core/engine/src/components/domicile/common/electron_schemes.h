@@ -13,12 +13,10 @@
 
 namespace domicile {
 
-// Electron apps' own schemes, registered as the engine starts, with the
-// privileges each app asked for (protocol.registerSchemesAsPrivileged).
-// Chromium registers schemes only as each process starts, so the supervisor
-// passes every scheme it knows of, from the quirks table and from apps'
-// earlier runs, and the browser hands the switch to every child process. See
-// "Requests" in docs/architecture/ELECTRON-APPS.md.
+// Electron apps' own schemes, with the privileges each app asked for
+// (protocol.registerSchemesAsPrivileged). The browser hands each child process
+// it starts those of the apps so far in this switch; electron_app_schemes.h
+// has how one joins them. See "Requests" in docs/architecture/ELECTRON-APPS.md.
 //
 //   --domicile-electron-schemes=app:standard,secure;cowork-artifact:standard
 //
@@ -49,18 +47,29 @@ struct ElectronScheme {
                          const ElectronScheme&) = default;
 };
 
+// `scheme` with `privileges`, by Electron's names, or why an app may not
+// register it: http, https, file, or one that is not an app's to handle.
+// Electron's stream, codeCache and allowServiceWorkers are known but not
+// granted yet.
+base::expected<ElectronScheme, std::string> MakeElectronScheme(
+    std::string_view scheme,
+    const std::vector<std::string>& privileges);
+
 // The schemes in a --domicile-electron-schemes value, or why it is wrong. A
-// scheme an app may not register (http, https, file, or one that is not an
-// app's to handle) is wrong, as is one named twice. Electron's stream,
-// codeCache and allowServiceWorkers are known but not granted yet.
+// scheme an app may not register is wrong, as is one named twice.
 base::expected<std::vector<ElectronScheme>, std::string> ParseElectronSchemes(
     std::string_view value);
 
-// The privileges the engine grants `scheme`, by Electron's names.
-std::vector<std::string> ElectronSchemePrivileges(const ElectronScheme& scheme);
+// The --domicile-electron-schemes value of `schemes`.
+std::string ElectronSchemesValue(const std::vector<ElectronScheme>& schemes);
+
+// Registers `schemes` in this process, also once others are locked: URLs in
+// one parse with its privileges from then on. Blink takes fetch() support
+// from the switch as a renderer starts.
+void AddElectronSchemes(const std::vector<ElectronScheme>& schemes);
 
 // The schemes `command_line` registers. A wrong value is logged and
-// registers none: the apps it names run on their own Electron instead.
+// registers none.
 std::vector<ElectronScheme> ElectronSchemesIn(
     const base::CommandLine& command_line);
 

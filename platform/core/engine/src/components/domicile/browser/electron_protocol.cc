@@ -702,6 +702,19 @@ Read Convert(electron_wire::RequestDestroyWindow line) {
   return ElectronDestroyWindow{.window = line.window};
 }
 
+Read Convert(electron_wire::RequestRegisterSchemes line) {
+  ElectronRegisterSchemes registered;
+  for (const electron_wire::Scheme& asked : line.schemes) {
+    base::expected<ElectronScheme, std::string> scheme =
+        MakeElectronScheme(asked.scheme, asked.privileges);
+    if (!scheme.has_value()) {
+      return Refuse(std::move(scheme.error()));
+    }
+    registered.schemes.push_back(std::move(*scheme));
+  }
+  return registered;
+}
+
 Read HandleProtocol(std::string session, std::string scheme, bool handle) {
   if (!IsElectronHandleableScheme(scheme)) {
     return Refuse(base::StrCat({"an app cannot handle ", scheme, ":"}));
@@ -1477,15 +1490,10 @@ std::string ElectronCookieChanged(std::string_view session,
                                         .session = std::string(session)});
 }
 
-std::string ElectronReady(const std::vector<ElectronScheme>& schemes,
-                          const ElectronEngineInfo& engine) {
-  electron_wire::EventReady ready{.chrome_version = engine.chrome_version,
-                                  .user_agent = engine.user_agent};
-  for (const ElectronScheme& scheme : schemes) {
-    ready.schemes.push_back({.privileges = ElectronSchemePrivileges(scheme),
-                             .scheme = scheme.scheme});
-  }
-  return LineOf(ready);
+std::string ElectronReady(const ElectronEngineInfo& engine) {
+  return LineOf(
+      electron_wire::EventReady{.chrome_version = engine.chrome_version,
+                                .user_agent = engine.user_agent});
 }
 
 std::string ElectronRefused(std::string_view why) {

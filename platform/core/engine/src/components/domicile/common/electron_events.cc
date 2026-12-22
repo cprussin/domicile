@@ -85,8 +85,6 @@ base::Value ValueOf(const std::array<T, N>& value);
 template <typename T>
 base::Value ValueOf(const base::flat_map<std::string, T>& value);
 
-base::DictValue FieldsOf(const Scheme& value);
-base::Value ValueOf(const Scheme& value);
 base::DictValue FieldsOf(const EventReady& value);
 base::DictValue FieldsOf(const EventRefused& value);
 base::DictValue FieldsOf(const EventWindowOpened& value);
@@ -216,21 +214,9 @@ base::Value ValueOf(const base::flat_map<std::string, T>& value) {
   return base::Value(std::move(dict));
 }
 
-base::DictValue FieldsOf(const Scheme& value) {
-  base::DictValue dict;
-  dict.Set("privileges", ValueOf(value.privileges));
-  dict.Set("scheme", ValueOf(value.scheme));
-  return dict;
-}
-
-base::Value ValueOf(const Scheme& value) {
-  return base::Value(FieldsOf(value));
-}
-
 base::DictValue FieldsOf(const EventReady& value) {
   base::DictValue dict;
   dict.Set("chrome_version", ValueOf(value.chrome_version));
-  dict.Set("schemes", ValueOf(value.schemes));
   dict.Set("user_agent", ValueOf(value.user_agent));
   return dict;
 }

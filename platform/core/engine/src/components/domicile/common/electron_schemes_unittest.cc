@@ -3,12 +3,16 @@
 
 #include "components/domicile/common/electron_schemes.h"
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
 #include "base/command_line.h"
 #include "base/types/expected.h"
 #include "testing/gtest/include/gtest/gtest.h"
+#include "url/gurl.h"
+#include "url/origin.h"
+#include "url/url_util.h"
 
 namespace domicile {
 namespace {
@@ -68,17 +72,47 @@ TEST(ElectronSchemesTest, RefusesWhatNoAppMayRegister) {
   }
 }
 
-TEST(ElectronSchemesTest, PrivilegesHaveElectronsNames) {
-  EXPECT_EQ(ElectronSchemePrivileges(ElectronScheme{.scheme = "app",
-                                                    .standard = true,
-                                                    .secure = true,
-                                                    .bypass_csp = true,
-                                                    .cors_enabled = true,
-                                                    .supports_fetch = true}),
-            (std::vector<std::string>{"standard", "secure", "bypassCSP",
-                                      "corsEnabled", "supportFetchAPI"}));
-  EXPECT_EQ(ElectronSchemePrivileges(ElectronScheme{.scheme = "app"}),
-            std::vector<std::string>{});
+TEST(ElectronSchemesTest, TheirValueReadsBack) {
+  const std::vector<ElectronScheme> schemes = {{.scheme = "app",
+                                                .standard = true,
+                                                .secure = true,
+                                                .bypass_csp = true,
+                                                .cors_enabled = true,
+                                                .supports_fetch = true},
+                                               {.scheme = "vector"}};
+  EXPECT_EQ(ElectronSchemesValue(schemes),
+            "app:standard,secure,bypassCSP,corsEnabled,supportFetchAPI;"
+            "vector:");
+  EXPECT_EQ(ParseElectronSchemes(ElectronSchemesValue(schemes)), schemes);
+  EXPECT_EQ(ElectronSchemesValue({}), "");
+}
+
+TEST(ElectronSchemesTest, OneAddedOnceTheListsAreLockedIsRegistered) {
+  url::ScopedSchemeRegistryForTests scoped_registry;
+  url::LockSchemeRegistries();
+  const GURL before("late-app://notes/page");
+  EXPECT_FALSE(before.IsStandard());
+  EXPECT_TRUE(url::Origin::Create(before).opaque());
+  const std::vector<std::string>& held = url::GetSecureSchemes();
+  const size_t secure = held.size();
+
+  AddElectronSchemes({{.scheme = "late-app",
+                       .standard = true,
+                       .secure = true,
+                       .cors_enabled = true}});
+
+  EXPECT_EQ(url::Origin::Create(GURL("late-app://notes/page")).Serialize(),
+            "late-app://notes");
+  EXPECT_TRUE(std::ranges::contains(url::GetSecureSchemes(), "late-app"));
+  EXPECT_TRUE(std::ranges::contains(url::GetCorsEnabledSchemes(), "late-app"));
+  EXPECT_FALSE(
+      std::ranges::contains(url::GetCSPBypassingSchemes(), "late-app"));
+  // A list somebody read before stays whole.
+  EXPECT_EQ(held.size(), secure);
+
+  // Again, as the app's next run asks: registered once.
+  AddElectronSchemes({{.scheme = "late-app", .secure = true}});
+  EXPECT_EQ(std::ranges::count(url::GetSecureSchemes(), "late-app"), 1);
 }
 
 TEST(ElectronSchemesTest, ReadsTheSwitch) {

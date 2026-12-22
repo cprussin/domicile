@@ -78,8 +78,6 @@ def starts(entry, open):
     # migrating its safeStorage did) never settles on lyra.
     for loop in ["Relaunching", "safeStorage migration"]:
         assert loop not in said, f"{entry} restarts itself: {loop}\n{said[-3000:]}"
-    # The schemes it registered, which the next start brings.
-    print(machine.execute("cat /home/alice/.local/state/domicile/electron-schemes.json 2>&1")[1])
     hosted = machine.execute(f"pgrep -u alice -f {HOST}")[0] == 0
     # CI keeps only the end of the log, so a failure carries
     # what the app said.
@@ -100,9 +98,9 @@ def starts(entry, open):
     gave_up = [line for line in said.splitlines() if "electron-host: gave up: " in line]
     assert not gave_up, f"{entry} couldn't open on the engine:\n" + "\n".join(gave_up)
     # Stopped, so the next app's single-instance lock is its own.
-    # Nothing of the engine's: each of its processes names
-    # `slack-webapp-dev` in its schemes switch, and killing one
-    # ends the engine as the next app connects to it.
+    # Nothing of the engine's: each process it starts later names
+    # an app's schemes in its switch, `slack-webapp-dev` say, and
+    # killing one ends the engine as the next app connects to it.
     machine.execute(
         f"pkill -u alice -f {HOST}; "
         "for p in $(pgrep -u alice -f -- '--type=renderer|element|slack'); do "

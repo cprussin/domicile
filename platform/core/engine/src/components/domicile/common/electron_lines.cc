@@ -163,6 +163,9 @@ bool ReadFields(const base::DictValue& dict, RequestPortPost& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestPortClose& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestExecuteJavascript& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestIpcReply& out, Path& at);
+bool ReadFields(const base::DictValue& dict, Scheme& out, Path& at);
+bool Read(const base::Value& value, Scheme& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestRegisterSchemes& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestHandleProtocol& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestUnhandleProtocol& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestProtocolResponse& out, Path& at);
@@ -939,6 +942,23 @@ bool ReadFields(const base::DictValue& dict, RequestIpcReply& out, Path& at) {
   return Optional(dict, "error", out.error, at) &&
          Required(dict, "invoke", out.invoke, at) &&
          Optional(dict, "result", out.result, at);
+}
+
+bool Read(const base::Value& value, Scheme& out, Path& at) {
+  const base::DictValue* dict = value.GetIfDict();
+  if (!dict) {
+    return at.Fail("is not an object");
+  }
+  return ReadFields(*dict, out, at);
+}
+
+bool ReadFields(const base::DictValue& dict, Scheme& out, Path& at) {
+  return Required(dict, "privileges", out.privileges, at) &&
+         Required(dict, "scheme", out.scheme, at);
+}
+
+bool ReadFields(const base::DictValue& dict, RequestRegisterSchemes& out, Path& at) {
+  return Required(dict, "schemes", out.schemes, at);
 }
 
 bool ReadFields(const base::DictValue& dict, RequestHandleProtocol& out, Path& at) {
@@ -2009,6 +2029,9 @@ bool ReadFields(const base::DictValue& dict, Request& out, Path& at) {
   if (*tag == "ipc_reply") {
     return ReadFields(dict, out.emplace<RequestIpcReply>(), at);
   }
+  if (*tag == "register_schemes") {
+    return ReadFields(dict, out.emplace<RequestRegisterSchemes>(), at);
+  }
   if (*tag == "handle_protocol") {
     return ReadFields(dict, out.emplace<RequestHandleProtocol>(), at);
   }
@@ -2398,6 +2421,7 @@ bool ReadsRequest(std::string_view type) {
          type == "port_close" ||
          type == "execute_javascript" ||
          type == "ipc_reply" ||
+         type == "register_schemes" ||
          type == "handle_protocol" ||
          type == "unhandle_protocol" ||
          type == "protocol_response" ||

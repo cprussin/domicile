@@ -25,21 +25,10 @@
 
 namespace domicile::electron_wire {
 
-// One of the app's own schemes the engine registered as it started.
-struct Scheme {
-  // protocol.registerSchemesAsPrivileged's privileges, by name.
-  std::vector<std::string> privileges;
-  std::string scheme;
-
-  friend bool operator==(const Scheme&, const Scheme&) = default;
-};
-
 // The engine's answer to hello.
 struct EventReady {
   // Chrome's full version.
   std::string chrome_version;
-  // The apps' own schemes the engine registered as it started.
-  std::vector<Scheme> schemes;
   // The engine's own user agent, which Electron's is made from.
   std::string user_agent;
 

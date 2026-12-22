@@ -60,40 +60,45 @@ says() { # $1 MEASURED, $2 what the sentence must contain
 }
 
 # MEASURED is "<ready> <origin> <secure> <fetched> <local> <preloaded>
-# <control>".
-echo "the claim — an app's own scheme is registered as the engine starts"
+# <later> <control>".
+echo "the claim — an app's own scheme is registered while the engine runs"
 expect "a standard, secure, fetchable scheme is the pass" \
-  "pass" "$(verdict "1 1 1 1 1 1 1")"
-expect "a ready that does not name the scheme is a failure" "fail" \
-  "$(verdict "0 1 1 1 1 1 1")"
-expect "and names where the switch is read" "yes" \
-  "$(says "0 1 1 1 1 1 1" "ElectronSchemesIn")"
+  "pass" "$(verdict "1 1 1 1 1 1 1 1")"
+expect "a hello the engine did not take is a failure" "fail" \
+  "$(verdict "0 1 1 1 1 1 1 1")"
+expect "and names the guard for the socket" "yes" \
+  "$(says "0 1 1 1 1 1 1 1" "guard-electron-socket.sh")"
 expect "a page with no origin in its scheme is a failure" "fail" \
-  "$(verdict "1 0 0 0 0 1 1")"
+  "$(verdict "1 0 0 0 0 1 1 1")"
 expect "and names the scheme registration and the child processes" "yes" \
-  "$(says "1 0 0 0 0 1 1" "AppendExtraCommandLineSwitches")"
+  "$(says "1 0 0 0 0 1 1 1" "AppendExtraCommandLineSwitches")"
 expect "a page that is not a secure context is a failure" "fail" \
-  "$(verdict "1 1 0 1 1 1 1")"
-expect "and names secure_schemes" "yes" "$(says "1 1 0 1 1 1 1" "secure_schemes")"
+  "$(verdict "1 1 0 1 1 1 1 1")"
+expect "and names secure_schemes" "yes" "$(says "1 1 0 1 1 1 1 1" "secure_schemes")"
 expect "a fetch() that read nothing is a failure" "fail" \
-  "$(verdict "1 1 1 0 1 1 1")"
+  "$(verdict "1 1 1 0 1 1 1 1")"
 expect "and names the renderer's registration" "yes" \
-  "$(says "1 1 1 0 1 1 1" "RenderThreadStarted")"
+  "$(says "1 1 1 0 1 1 1 1" "RenderThreadStarted")"
 expect "a picture from this machine that did not load is a failure" "fail" \
-  "$(verdict "1 1 1 1 0 1 1")"
+  "$(verdict "1 1 1 1 0 1 1 1")"
 expect "and names the address space" "yes" \
-  "$(says "1 1 1 1 0 1 1" "DetermineAddressSpaceFromURL")"
+  "$(says "1 1 1 1 0 1 1 1" "DetermineAddressSpaceFromURL")"
 
 expect "a preload that did not run in an insecure window is a failure" \
-  "fail" "$(verdict "1 1 1 1 1 0 1")"
+  "fail" "$(verdict "1 1 1 1 1 0 1 1")"
 expect "and names what a secure context alone has" "yes" \
-  "$(says "1 1 1 1 1 0 1" "crypto.randomUUID")"
+  "$(says "1 1 1 1 1 0 1 1" "crypto.randomUUID")"
+
+expect "a scheme registered later that has no origin is a failure" "fail" \
+  "$(verdict "1 1 1 1 1 1 0 1")"
+expect "and names what adds one" "yes" \
+  "$(says "1 1 1 1 1 1 0 1" "url::AddAppSchemes")"
 
 echo
 echo "the control — a scheme nobody registered"
-expect "one with an origin is a failure" "fail" "$(verdict "1 1 1 1 1 1 0")"
+expect "one with an origin is a failure" "fail" "$(verdict "1 1 1 1 1 1 1 0")"
 expect "and says the guard measures nothing" "yes" \
-  "$(says "1 1 1 1 1 1 0" "measures nothing")"
+  "$(says "1 1 1 1 1 1 1 0" "measures nothing")"
 expect "an empty measurement is a failure" "fail" "$(verdict "")"
 
 [ "$FAILED" -eq 0 ] && echo "all ok"

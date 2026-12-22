@@ -1,139 +1,67 @@
-import { afterEach, describe, expect, it } from "bun:test";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { describe, expect, it } from "bun:test";
 
-import type { RegisteredScheme } from "./schemes.ts";
+import type { EngineRequest } from "../engine.ts";
 import { createSchemeRegistration } from "./schemes.ts";
 
-const dirs: string[] = [];
-afterEach(() => {
-  for (const dir of dirs.splice(0)) {
-    rmSync(dir, { force: true, recursive: true });
-  }
-});
-
-class Refused extends Error {}
-
-const setUp = (registered: RegisteredScheme[] = []) => {
-  const dir = mkdtempSync(join(tmpdir(), "electron-schemes-"));
-  dirs.push(dir);
-  mkdirSync(join(dir, "state/domicile"), { recursive: true });
-  const recordPath = join(dir, "state/domicile/electron-schemes.json");
+const setUp = () => {
+  const sent: EngineRequest[] = [];
   const register = createSchemeRegistration({
-    app: "claude",
-    recordPath,
     refuse: (why) => {
-      throw new Refused(why);
+      throw new Error(why);
     },
-    registered,
+    send: (request) => {
+      sent.push(request);
+    },
   });
-  const kept = () => JSON.parse(readFileSync(recordPath, "utf8"));
-  return { kept, recordPath, register };
+  return { register, sent };
 };
 
 describe(createSchemeRegistration, () => {
-  it("takes schemes the engine registered with the privileges asked for", () => {
-    const { register } = setUp([
-      { privileges: ["standard", "secure", "supportFetchAPI"], scheme: "app" },
+  it("has the engine register each scheme with the privileges it grants", () => {
+    const { register, sent } = setUp();
+
+    register([
+      {
+        privileges: { corsEnabled: true, secure: true, standard: true },
+        scheme: "cowork-artifact",
+      },
+      // `stream` isn't granted yet, and a privilege may be turned down.
+      { privileges: { bypassCSP: false, stream: true }, scheme: "app" },
+      { scheme: "plain" },
     ]);
 
-    expect(() =>
-      register([
-        // `stream` isn't granted yet, so it holds nothing back.
-        {
-          privileges: { secure: true, standard: true, stream: true },
-          scheme: "app",
-        },
-        { privileges: { secure: true }, scheme: "https" },
-      ]),
-    ).not.toThrow();
+    expect(sent).toEqual([
+      {
+        schemes: [
+          {
+            privileges: ["standard", "secure", "corsEnabled"],
+            scheme: "cowork-artifact",
+          },
+          { privileges: [], scheme: "app" },
+          { privileges: [], scheme: "plain" },
+        ],
+        type: "register_schemes",
+      },
+    ]);
   });
 
   it("leaves a scheme the whole desk shares as it is, for YouTube Music", () => {
-    const { recordPath, register } = setUp();
+    const { register, sent } = setUp();
 
-    expect(() =>
-      register([{ privileges: { standard: true }, scheme: "mailto" }]),
-    ).not.toThrow();
-
-    expect(() => readFileSync(recordPath)).toThrow();
-  });
-
-  it("keeps a scheme the engine lacks for the next start, and refuses the app", () => {
-    const { kept, register } = setUp();
-
-    expect(() =>
-      register([
-        {
-          privileges: { corsEnabled: true, secure: true, standard: true },
-          scheme: "cowork-artifact",
-        },
-      ]),
-    ).toThrow("registers cowork-artifact:");
-    expect(kept()).toEqual({
-      claude: [
-        {
-          privileges: ["standard", "secure", "corsEnabled"],
-          scheme: "cowork-artifact",
-        },
-      ],
-    });
-  });
-
-  it("keeps a privilege the engine lacks, beside those kept before", () => {
-    const { kept, recordPath, register } = setUp([
-      { privileges: ["standard"], scheme: "app" },
+    register([
+      { privileges: { standard: true }, scheme: "mailto" },
+      { privileges: { secure: true }, scheme: "https" },
     ]);
-    writeFileSync(
-      recordPath,
-      JSON.stringify({ claude: [{ privileges: ["standard"], scheme: "app" }] }),
-    );
-    expect(() =>
-      register([
-        { privileges: { secure: true, standard: true }, scheme: "app" },
-      ]),
-    ).toThrow(Refused);
 
-    expect(kept()).toEqual({
-      claude: [{ privileges: ["standard", "secure"], scheme: "app" }],
-    });
+    expect(sent).toEqual([]);
   });
 
-  it("keeps other apps' schemes", () => {
-    const { kept, recordPath, register } = setUp();
-    expect(() => register([{ scheme: "app" }])).toThrow(Refused);
-    const other = createSchemeRegistration({
-      app: "element",
-      recordPath,
-      refuse: (why) => {
-        throw new Refused(why);
-      },
-      registered: [],
-    });
+  it("refuses a scheme the engine keeps for itself, registering none", () => {
+    const { register, sent } = setUp();
 
     expect(() =>
-      other([{ privileges: { standard: true }, scheme: "vector" }]),
-    ).toThrow(Refused);
-
-    expect(kept()).toEqual({
-      claude: [{ privileges: [], scheme: "app" }],
-      element: [{ privileges: ["standard"], scheme: "vector" }],
-    });
-  });
-
-  it("refuses a scheme the engine keeps for itself, without keeping it", () => {
-    const { recordPath, register } = setUp();
-
-    expect(() => register([{ scheme: "chrome-extension" }])).toThrow(
-      "keeps for itself",
-    );
-    expect(() => readFileSync(recordPath)).toThrow();
+      register([{ scheme: "app" }, { scheme: "chrome-extension" }]),
+    ).toThrow("registers chrome-extension:, which Domicile's engine keeps");
+    expect(sent).toEqual([]);
   });
 });

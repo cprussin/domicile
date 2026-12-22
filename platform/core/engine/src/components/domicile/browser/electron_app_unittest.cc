@@ -67,6 +67,11 @@ class FakeServiceWorkerWatch final : public ElectronServiceWorkerWatch {
 // A desk that numbers its windows from 10 and writes down each call.
 class FakeDesk final : public ElectronDesk {
  public:
+  void RegisterSchemes(std::vector<ElectronScheme> schemes,
+                       base::OnceClosure done) override {
+    registering = std::move(schemes);
+    registered = std::move(done);
+  }
   std::optional<std::string> Adopt(std::unique_ptr<ElectronHeldPage> held,
                                    ElectronWindowPage page) override {
     if (!has_shell) {
@@ -341,6 +346,9 @@ class FakeDesk final : public ElectronDesk {
   std::map<std::string, WebViewPartition> partitions;
   std::map<std::string, base::WeakPtr<ElectronSession>> sessions;
   int next_id = 10;
+  // The schemes an app asked for last, and what says they are registered.
+  std::vector<ElectronScheme> registering;
+  base::OnceClosure registered;
   std::vector<std::string> calls;
   // The views each window holds, by id, as SetViews last set them.
   std::map<std::string, std::vector<ElectronDeskView>> held;
@@ -405,25 +413,49 @@ TEST_F(ElectronAppTest, HelloIsAnsweredReady) {
   app_->Take(kHello);
 
   EXPECT_EQ(sent_, Lines{"{\"chrome_version\":\"160.0.8155.0\","
-                         "\"schemes\":[],\"type\":\"ready\",\"user_agent\":"
+                         "\"type\":\"ready\",\"user_agent\":"
                          "\"Mozilla/5.0 Chrome/160.0.0.0\"}\n"});
 }
 
-TEST_F(ElectronAppTest, ReadySaysWhichSchemesTheEngineRegistered) {
-  app_.emplace(desk_,
-               base::BindRepeating(
-                   [](std::vector<std::string>* sent, std::string line) {
-                     sent->push_back(std::move(line));
-                   },
-                   &sent_),
-               ElectronEngineInfo{},
-               std::vector<ElectronScheme>{{.scheme = "app", .secure = true}});
-
+TEST_F(ElectronAppTest, ItsLinesWaitUntilItsSchemesAreRegistered) {
   app_->Take(kHello);
 
-  EXPECT_EQ(sent_, Lines{"{\"chrome_version\":\"\",\"schemes\":[{"
-                         "\"privileges\":[\"secure\"],\"scheme\":\"app\"}],"
-                         "\"type\":\"ready\",\"user_agent\":\"\"}\n"});
+  app_->Take(
+      R"({"type":"register_schemes","schemes":[)"
+      R"({"scheme":"app","privileges":["standard","secure"]}]})");
+  app_->Take(R"({"type":"handle_protocol","session":"","scheme":"app"})");
+  app_->Take(R"({"type":"open_window","window":1,"url":"app://notes/"})");
+
+  EXPECT_EQ(desk_.registering, (std::vector<ElectronScheme>{
+                                   {.scheme = "app",
+                                    .standard = true,
+                                    .secure = true}}));
+  EXPECT_TRUE(desk_.calls.empty());
+
+  std::move(desk_.registered).Run();
+
+  EXPECT_FALSE(desk_.calls.empty());
+}
+
+TEST_F(ElectronAppTest, ALineHeldBehindOneRegistrationWaitsForTheNext) {
+  app_->Take(kHello);
+  app_->Take(
+      R"({"type":"register_schemes","schemes":[)"
+      R"({"scheme":"app","privileges":[]}]})");
+  app_->Take(
+      R"({"type":"register_schemes","schemes":[)"
+      R"({"scheme":"media","privileges":[]}]})");
+  app_->Take(R"({"type":"open_window","window":1,"url":"https://a.test/"})");
+
+  std::move(desk_.registered).Run();
+
+  EXPECT_EQ(desk_.registering,
+            std::vector<ElectronScheme>{{.scheme = "media"}});
+  EXPECT_TRUE(desk_.calls.empty());
+
+  std::move(desk_.registered).Run();
+
+  EXPECT_FALSE(desk_.calls.empty());
 }
 
 TEST_F(ElectronAppTest, NothingOpensBeforeHello) {

@@ -79,7 +79,6 @@ export const setUp = ({ refuse }: { refuse?: (why: string) => never } = {}) => {
     {
       browser: { chromeVersion: "160.0.8155.0", userAgent: "Chrome/160" },
       events,
-      schemes: [],
       send: (request) => sent.push(request),
     },
     app,

@@ -43,14 +43,11 @@ namespace domicile {
 //    "partition":"persist:electron-claude",
 //    "electron_version":"45.2.1",          (process.versions.electron in its
 //    "resources_path":"/abs"}               pages, and process.resourcesPath)
-//   -> {"type":"ready","schemes":[{"scheme":"app",
-//                                  "privileges":["standard","secure"]}],
+//   -> {"type":"ready",
 //       "user_agent":"Mozilla/5.0 ... Chrome/160.0.0.0 Safari/537.36",
 //       "chrome_version":"160.0.8155.0"}
-//        (the apps' own schemes the engine registered as it started; see
-//        components/domicile/common/electron_schemes.h. The engine's own
-//        user agent and Chrome version, which Electron's user agent is
-//        made from.)
+//        (the engine's own user agent and Chrome version, which Electron's
+//        user agent is made from.)
 //   -> {"type":"refused","why":"..."}
 //
 //   {"type":"open_window","window":1,"url":"https://claude.ai/",
@@ -172,6 +169,11 @@ namespace domicile {
 //   {"type":"port_post","window":1,"port":"r1","data":...}
 //                                          (a port's postMessage)
 //   {"type":"port_close","window":1,"port":"m1"}
+//   {"type":"register_schemes","schemes":[{"scheme":"app",
+//                               "privileges":["standard","secure"]}]}
+//                              (protocol.registerSchemesAsPrivileged; every
+//                               process knows them before the app's next line
+//                               is read. See electron_app_schemes.h)
 //   {"type":"handle_protocol","session":"","scheme":"app"}
 //   {"type":"unhandle_protocol","session":"","scheme":"app"}
 //                                          (protocol.handle and unhandle)
@@ -852,6 +854,12 @@ struct ElectronPortClose {
 // Headers as [name, value] pairs, in order.
 using ElectronHeaders = std::vector<std::pair<std::string, std::string>>;
 
+// protocol.registerSchemesAsPrivileged: the app's own schemes, which every
+// process registers before the app's next line is read.
+struct ElectronRegisterSchemes {
+  std::vector<ElectronScheme> schemes;
+};
+
 // protocol.handle, or unhandle when `handle` is false: session `session`'s
 // pages' requests for `scheme` go to the app.
 struct ElectronHandleProtocol {
@@ -1318,6 +1326,7 @@ using ElectronRequest = std::variant<ElectronHello,
                                      ElectronPortPost,
                                      ElectronPortClose,
                                      ElectronReply,
+                                     ElectronRegisterSchemes,
                                      ElectronHandleProtocol,
                                      ElectronProtocolResponse,
                                      ElectronProtocolData,
@@ -1386,9 +1395,7 @@ base::expected<ElectronRequest, ElectronRefusal> ParseElectronRequest(
     std::string_view line);
 
 // The lines the engine sends, each ending in a newline.
-// `schemes` are the apps' own schemes the engine registered as it started.
-std::string ElectronReady(const std::vector<ElectronScheme>& schemes,
-                          const ElectronEngineInfo& engine);
+std::string ElectronReady(const ElectronEngineInfo& engine);
 // The answer to window `window`'s executeJavaScript `call`: what the code
 // gave, or why it gave nothing.
 std::string ElectronJavaScriptResult(

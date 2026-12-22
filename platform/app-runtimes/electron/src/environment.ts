@@ -21,8 +21,6 @@ const schema = z.object({
   XDG_DATA_HOME: z.string().optional(),
   /** Where the compositor's socket is. */
   XDG_RUNTIME_DIR: z.string().optional(),
-  /** Where the apps' own schemes are kept for the desktop's next start. */
-  XDG_STATE_HOME: z.string().optional(),
 });
 
 export type Environment = z.infer<typeof schema>;
@@ -40,7 +38,6 @@ const processEnvironment = () => {
     XDG_CURRENT_DESKTOP,
     XDG_DATA_HOME,
     XDG_RUNTIME_DIR,
-    XDG_STATE_HOME,
     // biome-ignore lint/style/noProcessEnv: the one place the host reads its environment
   } = process.env;
   return {
@@ -54,7 +51,6 @@ const processEnvironment = () => {
     XDG_CURRENT_DESKTOP,
     XDG_DATA_HOME,
     XDG_RUNTIME_DIR,
-    XDG_STATE_HOME,
   };
 };
 

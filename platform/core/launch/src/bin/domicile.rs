@@ -66,7 +66,6 @@ use domicile_launch::control_socket::{serve_one, take, Control, Lenders};
 use domicile_launch::dev::{dev_socket, going_back, loading};
 use domicile_launch::electron_app::{app_icon, app_name, electron_app, journal_name};
 use domicile_launch::electron_host_run::{self, failure};
-use domicile_launch::electron_schemes::{self, schemes_switch, with_known};
 use domicile_launch::electron_wrapper::{record, through_wrappers, WrapperError, RECORD};
 use domicile_launch::engine_log::EngineLog;
 use domicile_launch::engine_log_levels::{engine_levels, starting_switches};
@@ -2747,9 +2746,6 @@ fn start_an_engine(desktop: &Desktop, running: &mut Running) -> Result<(), Down>
         desktop.places,
         desktop.env,
     );
-    if let Some(schemes) = electron_schemes(desktop.env) {
-        spawn.args.push(schemes.into());
-    }
     spawn.args.extend(
         starting_switches(&set_levels(desktop.levels))
             .into_iter()
@@ -2791,37 +2787,6 @@ fn start_an_engine(desktop: &Desktop, running: &mut Running) -> Result<(), Down>
         println!("{}", done(out(), "Engine up", None));
     }
     Ok(())
-}
-
-/// The engine switch registering the Electron apps' own schemes, read again
-/// at each engine start, so an app that brought a new scheme runs on the
-/// engine from the next one. See `domicile_launch::electron_schemes`.
-///
-/// Known apps' schemes always register. A record that can't be read
-/// registers only those, with an error in the log: the other apps don't
-/// open until it's fixed.
-fn electron_schemes(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
-    let Some(state) = domicile_state(env) else {
-        return schemes_switch(electron_schemes::KNOWN).expect("the known schemes register");
-    };
-    let path = state.join(electron_schemes::RECORD);
-    let record = match std::fs::read_to_string(&path) {
-        Ok(record) => record,
-        Err(why) if why.kind() == std::io::ErrorKind::NotFound => "{}".to_string(),
-        Err(why) => {
-            launcher_log::error(&format!("cannot read {}: {why}", path.display()));
-            "{}".to_string()
-        }
-    };
-    with_known(&record)
-        .and_then(|record| schemes_switch(&record))
-        .unwrap_or_else(|why| {
-            launcher_log::error(&format!(
-                "registering only known Electron apps' schemes, since {} is wrong: {why}",
-                path.display()
-            ));
-            schemes_switch(electron_schemes::KNOWN).expect("the known schemes register")
-        })
 }
 
 /// Sleeps for the backoff, returning early on a stop request.

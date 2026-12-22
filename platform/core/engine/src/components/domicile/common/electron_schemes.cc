@@ -16,6 +16,7 @@
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/types/expected.h"
+#include "url/url_util.h"
 
 namespace domicile {
 
@@ -49,21 +50,10 @@ base::expected<ElectronScheme, std::string> ParseScheme(
     return base::unexpected(
         base::StrCat({"\"", entry, "\" is not scheme:privileges"}));
   }
-  ElectronScheme scheme{.scheme = std::string(entry.substr(0, colon))};
-  if (!IsElectronHandleableScheme(scheme.scheme) || scheme.scheme == "http" ||
-      scheme.scheme == "https" || scheme.scheme == "file") {
-    return base::unexpected(
-        base::StrCat({"an app cannot register ", scheme.scheme, ":"}));
-  }
-  for (std::string_view privilege : base::SplitStringPiece(
-           entry.substr(colon + 1), ",", base::TRIM_WHITESPACE,
-           base::SPLIT_WANT_NONEMPTY)) {
-    if (base::expected<void, std::string> granted = Grant(privilege, scheme);
-        !granted.has_value()) {
-      return base::unexpected(std::move(granted.error()));
-    }
-  }
-  return scheme;
+  return MakeElectronScheme(
+      entry.substr(0, colon),
+      base::SplitString(entry.substr(colon + 1), ",", base::TRIM_WHITESPACE,
+                        base::SPLIT_WANT_NONEMPTY));
 }
 
 }  // namespace
@@ -101,6 +91,24 @@ bool IsElectronHandleableScheme(std::string_view scheme) {
          std::ranges::find(kReserved, scheme) == std::end(kReserved);
 }
 
+base::expected<ElectronScheme, std::string> MakeElectronScheme(
+    std::string_view name,
+    const std::vector<std::string>& privileges) {
+  if (!IsElectronHandleableScheme(name) || name == "http" || name == "https" ||
+      name == "file") {
+    return base::unexpected(
+        base::StrCat({"an app cannot register ", name, ":"}));
+  }
+  ElectronScheme scheme{.scheme = std::string(name)};
+  for (const std::string& privilege : privileges) {
+    if (base::expected<void, std::string> granted = Grant(privilege, scheme);
+        !granted.has_value()) {
+      return base::unexpected(std::move(granted.error()));
+    }
+  }
+  return scheme;
+}
+
 base::expected<std::vector<ElectronScheme>, std::string> ParseElectronSchemes(
     std::string_view value) {
   std::vector<ElectronScheme> schemes;
@@ -123,25 +131,41 @@ base::expected<std::vector<ElectronScheme>, std::string> ParseElectronSchemes(
   return schemes;
 }
 
-std::vector<std::string> ElectronSchemePrivileges(
-    const ElectronScheme& scheme) {
-  std::vector<std::string> privileges;
-  if (scheme.standard) {
-    privileges.push_back("standard");
+std::string ElectronSchemesValue(const std::vector<ElectronScheme>& schemes) {
+  std::vector<std::string> entries;
+  for (const ElectronScheme& scheme : schemes) {
+    std::vector<std::string_view> privileges;
+    if (scheme.standard) {
+      privileges.push_back("standard");
+    }
+    if (scheme.secure) {
+      privileges.push_back("secure");
+    }
+    if (scheme.bypass_csp) {
+      privileges.push_back("bypassCSP");
+    }
+    if (scheme.cors_enabled) {
+      privileges.push_back("corsEnabled");
+    }
+    if (scheme.supports_fetch) {
+      privileges.push_back("supportFetchAPI");
+    }
+    entries.push_back(
+        base::StrCat({scheme.scheme, ":", base::JoinString(privileges, ",")}));
   }
-  if (scheme.secure) {
-    privileges.push_back("secure");
+  return base::JoinString(entries, ";");
+}
+
+void AddElectronSchemes(const std::vector<ElectronScheme>& schemes) {
+  std::vector<url::AppScheme> added;
+  for (const ElectronScheme& scheme : schemes) {
+    added.push_back({.scheme = scheme.scheme,
+                     .standard = scheme.standard,
+                     .secure = scheme.secure,
+                     .bypasses_csp = scheme.bypass_csp,
+                     .cors_enabled = scheme.cors_enabled});
   }
-  if (scheme.bypass_csp) {
-    privileges.push_back("bypassCSP");
-  }
-  if (scheme.cors_enabled) {
-    privileges.push_back("corsEnabled");
-  }
-  if (scheme.supports_fetch) {
-    privileges.push_back("supportFetchAPI");
-  }
-  return privileges;
+  url::AddAppSchemes(added);
 }
 
 std::vector<ElectronScheme> ElectronSchemesIn(
@@ -150,8 +174,7 @@ std::vector<ElectronScheme> ElectronSchemesIn(
       ParseElectronSchemes(
           command_line.GetSwitchValueASCII(kDomicileElectronSchemesSwitch));
   if (!schemes.has_value()) {
-    // The supervisor wrote it, so this is the platform's bug. Each app that
-    // needs a scheme says so and runs on its own Electron.
+    // The browser wrote it, so this is the engine's bug.
     LOG(ERROR) << "--" << kDomicileElectronSchemesSwitch
                << " registers no schemes: " << schemes.error();
     return {};

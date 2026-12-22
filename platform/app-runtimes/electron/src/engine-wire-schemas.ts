@@ -90,12 +90,6 @@ export const editFlagsSchema = z.object({
   can_undo: z.boolean(),
 });
 
-/** One of the app's own schemes the engine registered as it started. */
-export const schemeSchema = z.object({
-  privileges: z.array(z.string()),
-  scheme: z.string(),
-});
-
 /** One entry of a page's history: an address and its title. */
 export const historyEntrySchema = z.object({
   title: z.string(),
@@ -232,7 +226,6 @@ export const runningServiceWorkerSchema = z.object({
 export const electronEventSchema = z.union([
   z.object({
     chrome_version: z.string(),
-    schemes: z.array(schemeSchema),
     type: z.literal("ready"),
     user_agent: z.string(),
   }),

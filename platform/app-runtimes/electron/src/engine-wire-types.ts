@@ -345,6 +345,10 @@ export type ElectronRequest =
       type: "ipc_reply";
     }
   | {
+      schemes: readonly Scheme[];
+      type: "register_schemes";
+    }
+  | {
       /** The scheme, without its colon. */
       scheme: string;
       /** The session, by its Electron partition: "" for the app's own. */
@@ -1065,6 +1069,13 @@ export type Rect = {
   width: number;
   x: number;
   y: number;
+};
+
+/** An app's own scheme. */
+export type Scheme = {
+  /** protocol.registerSchemesAsPrivileged's privileges, by name. */
+  privileges: readonly string[];
+  scheme: string;
 };
 
 /** resolveHost's secureDnsPolicy. */

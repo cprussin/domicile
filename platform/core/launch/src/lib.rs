@@ -60,7 +60,6 @@ pub mod desktop_entry;
 pub mod dev;
 pub mod electron_app;
 pub mod electron_host_run;
-pub mod electron_schemes;
 pub mod electron_wrapper;
 pub mod email;
 pub mod engine_log;

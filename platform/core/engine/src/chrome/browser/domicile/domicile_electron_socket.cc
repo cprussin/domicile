@@ -38,6 +38,7 @@
 #include "chrome/browser/domicile/domicile_spellcheck.h"
 #include "components/domicile/browser/browser_window_listing.h"
 #include "components/domicile/browser/electron_app.h"
+#include "components/domicile/browser/electron_app_schemes.h"
 #include "components/domicile/browser/electron_line_socket.h"
 #include "components/domicile/browser/electron_protocol.h"
 #include "components/domicile/browser/shell_window_wait.h"
@@ -49,9 +50,12 @@
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/gpu_data_manager.h"
 #include "content/public/browser/gpu_data_manager_observer.h"
+#include "content/public/browser/network_service_instance.h"
+#include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "net/base/net_errors.h"
 #include "net/socket/stream_socket.h"
 #include "net/socket/unix_domain_server_socket_posix.h"
+#include "services/network/public/mojom/network_service.mojom.h"
 #include "url/gurl.h"
 
 namespace domicile {
@@ -90,6 +94,23 @@ bool ConnectedByUs(const net::UnixDomainServerSocket::Credentials& peer) {
 // The desk as an Electron app sees it: the shell profile's browser windows.
 class ChromeElectronDesk final : public ElectronDesk {
  public:
+  void RegisterSchemes(std::vector<ElectronScheme> schemes,
+                       base::OnceClosure done) override {
+    // A process that starts from now on has them from its command line. An
+    // app's pages have no other: their partition is the app's own, for which
+    // content keeps no spare renderer. The network service runs already.
+    AddElectronAppSchemes(schemes);
+    std::vector<network::mojom::AppSchemePtr> added;
+    for (const ElectronScheme& scheme : schemes) {
+      added.push_back(network::mojom::AppScheme::New(
+          scheme.scheme, scheme.standard, scheme.secure, scheme.bypass_csp,
+          scheme.cors_enabled));
+    }
+    // One that crashes first starts again with them.
+    content::GetNetworkService()->AddAppSchemes(
+        std::move(added),
+        mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(done)));
+  }
   std::optional<std::string> Open(const GURL& url,
                                   const std::optional<ElectronHistory>& history,
                                   const WebViewPartition& partition,
@@ -312,8 +333,8 @@ class AppOnUIThread : public content::GpuDataManagerObserver {
              std::move(send),
              ElectronEngineInfo{
                  .user_agent = embedder_support::GetUserAgent(),
-                 .chrome_version = std::string(version_info::GetVersionNumber())},
-             ElectronSchemesIn(*base::CommandLine::ForCurrentProcess())),
+                 .chrome_version =
+                     std::string(version_info::GetVersionNumber())}),
         listing_(WatchBrowserWindowListing(
             base::BindRepeating(&AppOnUIThread::Listed,
                                 base::Unretained(this)))),

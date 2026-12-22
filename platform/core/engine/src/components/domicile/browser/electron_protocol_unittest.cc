@@ -499,20 +499,27 @@ TEST(ElectronProtocolTest, ALineThatIsNotAnObjectIsRefused) {
   EXPECT_EQ(WhyRefused("{}"), "a request must have a \"type\"");
 }
 
-TEST(ElectronProtocolTest, ReadySaysWhichSchemesTheEngineRegistered) {
-  EXPECT_EQ(ElectronReady({{.scheme = "app", .standard = true, .secure = true},
-                           {.scheme = "claude-media"}},
-                          {}),
-            "{\"chrome_version\":\"\",\"schemes\":[{\"privileges\":"
-            "[\"standard\",\"secure\"],\"scheme\":\"app\"},"
-            "{\"privileges\":[],\"scheme\":\"claude-media\"}],"
-            "\"type\":\"ready\",\"user_agent\":\"\"}\n");
+TEST(ElectronProtocolTest, RegisterSchemesCarriesEachWithItsPrivileges) {
+  const auto request = ParseElectronRequest(
+      R"({"type":"register_schemes","schemes":[)"
+      R"({"scheme":"app","privileges":["standard","secure"]},)"
+      R"({"scheme":"claude-media","privileges":[]}]})");
+  ASSERT_TRUE(request.has_value()) << request.error().why;
+  const auto* registered = std::get_if<ElectronRegisterSchemes>(&*request);
+  ASSERT_NE(registered, nullptr);
+  EXPECT_EQ(registered->schemes,
+            (std::vector<ElectronScheme>{
+                {.scheme = "app", .standard = true, .secure = true},
+                {.scheme = "claude-media"}}));
+  EXPECT_EQ(WhyRefused(R"({"type":"register_schemes","schemes":[)"
+                       R"({"scheme":"chrome","privileges":[]}]})"),
+            "an app cannot register chrome:");
 }
 
 TEST(ElectronProtocolTest, ReadySaysTheEnginesUserAgentAndChromeVersion) {
-  EXPECT_EQ(ElectronReady({}, {.user_agent = "Mozilla/5.0 Chrome/160.0.0.0",
-                               .chrome_version = "160.0.8155.0"}),
-            "{\"chrome_version\":\"160.0.8155.0\",\"schemes\":[],"
+  EXPECT_EQ(ElectronReady({.user_agent = "Mozilla/5.0 Chrome/160.0.0.0",
+                           .chrome_version = "160.0.8155.0"}),
+            "{\"chrome_version\":\"160.0.8155.0\","
             "\"type\":\"ready\",\"user_agent\":\"Mozilla/5.0 "
             "Chrome/160.0.0.0\"}\n");
 }
@@ -959,8 +966,8 @@ TEST(ElectronProtocolTest, ABadShowMessageBoxIsRefusedAsTheWindows) {
 }
 
 TEST(ElectronProtocolTest, EventsAreOneLineEach) {
-  EXPECT_EQ(ElectronReady({}, {}),
-            "{\"chrome_version\":\"\",\"schemes\":[],\"type\":\"ready\","
+  EXPECT_EQ(ElectronReady({}),
+            "{\"chrome_version\":\"\",\"type\":\"ready\","
             "\"user_agent\":\"\"}\n");
   EXPECT_EQ(ElectronRefused("no"), "{\"type\":\"refused\",\"why\":\"no\"}\n");
   EXPECT_EQ(ElectronWindowOpened(1),

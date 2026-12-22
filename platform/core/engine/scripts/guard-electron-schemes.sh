@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# Electron apps' own schemes, registered as the engine starts: started with
-# --domicile-electron-schemes naming guard: as standard, secure and
-# supporting fetch(), the engine says so in its answer to hello, and a page
-# the app serves at guard://app/ has the origin guard://app, is a secure
-# context, fetch()es its own files, and loads a picture from this machine with
-# no Local Network Access prompt. A scheme nobody registered has no origin.
+# Electron apps' own schemes, registered while the engine runs: an app that
+# registers guard: as standard, secure and supporting fetch(), and then opens a
+# page it serves at guard://app/, has the origin guard://app there, a secure
+# context, fetch() of its own files, and a picture from this machine with no
+# Local Network Access prompt. So does the next scheme it registers, with that
+# page open. A scheme nobody registered has no origin.
 # See "Requests" in docs/architecture/ELECTRON-APPS.md.
 #
 #   nix develop .#full --command \
 #     ./platform/core/engine/scripts/guard-electron-schemes.sh /build/chromium/src
 #
 # Set up as guard-electron-protocol.sh is. A python client plays
-# `electron-host`: it handles guard: in the app's own session, serves
-# guard-electron-schemes-app/ for guard://app/, and asserts:
+# `electron-host`: it registers guard: and handles it in the app's own session,
+# serves guard-electron-schemes-app/ for guard://app/, and asserts:
 #
-#   ready     the socket took the hello, naming guard: with its privileges
+#   ready     the socket took the hello
 #   origin    the page's origin is guard://app (standard)
 #   secure    the page is a secure context (secure)
 #   fetched   the page's fetch("data.txt") read what the app served
@@ -26,6 +26,8 @@
 #             guard-shell-local-network.sh's control shows LNA is live.
 #   preloaded a window at bare://app/, registered as standard alone and so
 #             not a secure context, still ran its preload
+#   later     that window's origin is bare://app, though bare: was registered
+#             once guard:'s page was up
 #   control   a URL in plain:, which nobody registered, has no origin
 set -u
 
@@ -107,7 +109,6 @@ rm -f "$ENGINE_LOG"
   --domicile-control-socket="$CONTROL" \
   --domicile-command-socket="$COMMAND" \
   --domicile-electron-socket="$ELECTRON" \
-  --domicile-electron-schemes="guard:standard,secure,supportFetchAPI;bare:standard" \
   --no-sandbox --password-store=basic --no-first-run --disable-component-update \
   --user-data-dir="$PROFILE" \
   --enable-logging=stderr --log-level=0 \
@@ -148,9 +149,9 @@ pictures = ThreadingHTTPServer(("127.0.0.1", 0), Picture)
 threading.Thread(target=pictures.serve_forever, daemon=True).start()
 picture = "http://127.0.0.1:%d/picture" % pictures.server_address[1]
 
-# Says whether it is a secure context, and what the preload exposed.
+# Says whether it is a secure context, what the preload exposed and its origin.
 BARE = ("<!doctype html><script>document.title = ['bare', isSecureContext, "
-        "typeof fromPreload].join('|');</script>")
+        "typeof fromPreload, location.origin].join('|');</script>")
 PRELOAD = ("require('electron').contextBridge.exposeInMainWorld("
            "'fromPreload', { ran: true });")
 
@@ -206,7 +207,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 reader = connection.makefile("r", encoding="utf-8")
 
@@ -214,6 +215,9 @@ send({"type": "hello", "version": 1, "app_id": "guard.electron.schemes",
       "partition": "persist:electron-guard-schemes",
       "electron_version": "45.2.1", "resources_path": "/opt/guard/resources"})
 ready = hear_until(lambda e: e["type"] in ("ready", "refused"))
+send({"type": "register_schemes", "schemes": [
+    {"scheme": "guard",
+     "privileges": ["standard", "secure", "supportFetchAPI"]}]})
 send({"type": "handle_protocol", "session": "", "scheme": "guard"})
 send({"type": "open_window", "window": 1,
       "url": "guard://app/index.html?picture=" + picture})
@@ -221,6 +225,8 @@ done = hear_until(lambda e: e.get("type") == "title_changed" and
                   e.get("window") == 1 and
                   e.get("title", "").startswith("done|"))
 
+send({"type": "register_schemes", "schemes": [
+    {"scheme": "bare", "privileges": ["standard"]}]})
 send({"type": "handle_protocol", "session": "", "scheme": "bare"})
 send({"type": "open_window", "window": 2, "url": "bare://app/index.html",
       "preload": PRELOAD})
@@ -231,17 +237,16 @@ bare = hear_until(lambda e: e.get("type") == "title_changed" and
 # "done|<origin>|<secure context>|<what fetch read>|<the picture>|
 #  <plain:'s origin>"
 words = (done or {}).get("title", "").split("|") + ["", "", "", "", ""]
-listed = (ready or {}).get("schemes") == [
-    {"scheme": "guard",
-     "privileges": ["standard", "secure", "supportFetchAPI"]},
-    {"scheme": "bare", "privileges": ["standard"]}]
-print("measured: %d %d %d %d %d %d %d" % (
-    ready is not None and ready["type"] == "ready" and listed,
+# "bare|<secure context>|<what the preload exposed>|<origin>"
+bare_words = (bare or {}).get("title", "").split("|") + ["", "", "", ""]
+print("measured: %d %d %d %d %d %d %d %d" % (
+    ready is not None and ready["type"] == "ready",
     words[1] == "guard://app",
     words[2] == "true",
     words[3] == "fetched",
     words[4] == "loaded",
-    (bare or {}).get("title") == "bare|false|object",
+    bare_words[1:3] == ["false", "object"],
+    bare_words[3] == "bare://app",
     done is not None and words[5] == "null"),
     flush=True)
 PY
@@ -249,39 +254,35 @@ PY
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
 echo
 echo "measured: $MEASURED"
-echo "  (ready origin secure fetched local preloaded control)"
+echo "  (ready origin secure fetched local preloaded later control)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-schemes-guard.sh`
 # runs this block directly. MEASURED is "<ready> <origin> <secure> <fetched>
-# <local> <preloaded> <control>".
+# <local> <preloaded> <later> <control>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1 1 1")
-  PASSED="the engine registered guard: as it started, said so to the app, \
-and the app's page at guard://app/ had that origin, was a secure context, \
-fetch()ed its own files and loaded a picture from this machine, and one at \
-bare://app/, no secure context, ran its preload, while plain:, which nobody registered, had no origin"
+"1 1 1 1 1 1 1 1")
+  PASSED="the engine registered guard: as the app asked, and the app's page \
+at guard://app/ had that origin, was a secure context, fetch()ed its own files \
+and loaded a picture from this machine, and one at bare://app/, registered \
+later and no secure context, had its origin and ran its preload, while plain:, \
+which nobody registered, had no origin"
   ;;
 "0 "*)
-  FAILURE="the Electron socket did not take the app's hello, or its ready \
-did not name guard: with standard, secure and supportFetchAPI, then bare: \
-with standard: \
-ElectronSchemesIn must read --domicile-electron-schemes \
-(components/domicile/common/electron_schemes.h) and ElectronReady must name \
-what it read -- guard-electron-socket.sh is the guard for the socket itself"
+  FAILURE="the Electron socket did not take the app's hello -- \
+guard-electron-socket.sh is the guard for the socket itself"
   ;;
 "1 0 "*)
   FAILURE="THE PAGE AT guard://app/ HAD NO guard://app ORIGIN: the scheme was \
-not registered as standard. ChromeContentClient::AddAdditionalSchemes must \
-add it (patch 0222), in this process and every child, which \
-AppendExtraCommandLineSwitches must hand the switch to -- or the page never \
-loaded (guard-electron-protocol.sh is the guard for that)"
+not registered as standard. ElectronDesk::RegisterSchemes must add it in this \
+process and the network service, and each child must take it from the switch \
+AppendExtraCommandLineSwitches writes (ChromeMainDelegate::ZygoteForked) -- or \
+the page never loaded (guard-electron-protocol.sh is the guard for that)"
   ;;
 "1 1 0 "*)
   FAILURE="the page at guard://app/ was not a secure context: \
-ChromeContentClient::AddAdditionalSchemes must add guard: to secure_schemes \
-(patch 0222)"
+url::AddAppSchemes must add guard: to secure_schemes in its renderer"
   ;;
 "1 1 1 0 "*)
   FAILURE="the page's fetch(\"data.txt\") read nothing: Blink refuses fetch() \
@@ -301,7 +302,12 @@ picture server was never asked; the app's log says which"
 registered as standard alone, has none of what a page gets only in a secure \
 context (crypto.randomUUID), so electron_preload.cc must use none of it"
   ;;
-"1 1 1 1 1 1 0")
+"1 1 1 1 1 1 0 "*)
+  FAILURE="THE PAGE AT bare://app/ HAD NO bare://app ORIGIN, though guard:'s \
+had its own: a scheme registered while an app's page is up must reach the \
+processes as the first does (url::AddAppSchemes, electron_app_schemes.h)"
+  ;;
+"1 1 1 1 1 1 1 0")
   FAILURE="PLAIN:, WHICH NOBODY REGISTERED, HAD AN ORIGIN: the engine \
 registers schemes nobody named, so this guard measures nothing"
   ;;

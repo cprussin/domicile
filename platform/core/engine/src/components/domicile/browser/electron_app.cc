@@ -183,12 +183,8 @@ std::optional<ElectronPermissionDetails> ElectronPermissionFor(
 
 ElectronApp::ElectronApp(ElectronDesk& desk,
                          Send send,
-                         ElectronEngineInfo engine,
-                         std::vector<ElectronScheme> schemes)
-    : desk_(desk),
-      send_(std::move(send)),
-      engine_(std::move(engine)),
-      schemes_(std::move(schemes)) {}
+                         ElectronEngineInfo engine)
+    : desk_(desk), send_(std::move(send)), engine_(std::move(engine)) {}
 
 ElectronApp::~ElectronApp() {
   for (const auto& [number, window] : windows_) {
@@ -224,6 +220,24 @@ ElectronApp::~ElectronApp() {
 }
 
 void ElectronApp::Take(std::string_view line) {
+  if (registering_schemes_) {
+    held_lines_.emplace_back(line);
+  } else {
+    AnswerLine(line);
+  }
+}
+
+void ElectronApp::SchemesRegistered() {
+  registering_schemes_ = false;
+  // Until one of them registers more.
+  while (!registering_schemes_ && !held_lines_.empty()) {
+    const std::string line = std::move(held_lines_.front());
+    held_lines_.pop_front();
+    AnswerLine(line);
+  }
+}
+
+void ElectronApp::AnswerLine(std::string_view line) {
   base::expected<ElectronRequest, ElectronRefusal> request =
       ParseElectronRequest(line);
   if (!request.has_value() && request.error().page_call.has_value()) {
@@ -245,7 +259,7 @@ void ElectronApp::Take(std::string_view line) {
       send_.Run(ElectronRefused("this app already said hello"));
     } else {
       hello_ = *hello;
-      send_.Run(ElectronReady(schemes_, engine_));
+      send_.Run(ElectronReady(engine_));
       for (const std::string& language : dictionaries_) {
         send_.Run(ElectronSpellcheckDictionaryInitialized(language));
       }
@@ -374,6 +388,12 @@ void ElectronApp::Take(std::string_view line) {
     }
   } else if (auto* reply = std::get_if<ElectronReply>(&*request)) {
     Reply(std::move(*reply));
+  } else if (auto* registered =
+                 std::get_if<ElectronRegisterSchemes>(&*request)) {
+    registering_schemes_ = true;
+    desk_->RegisterSchemes(std::move(registered->schemes),
+                           base::BindOnce(&ElectronApp::SchemesRegistered,
+                                          weak_factory_.GetWeakPtr()));
   } else if (auto* handle = std::get_if<ElectronHandleProtocol>(&*request)) {
     HandleProtocol(*handle);
   } else if (auto* response =

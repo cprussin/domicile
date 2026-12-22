@@ -264,13 +264,6 @@
               "description": "Chrome's full version.",
               "type": "string"
             },
-            "schemes": {
-              "description": "The apps' own schemes the engine registered as it started.",
-              "items": {
-                "$ref": "#/$defs/Scheme"
-              },
-              "type": "array"
-            },
             "type": {
               "const": "ready",
               "type": "string"
@@ -280,7 +273,7 @@
               "type": "string"
             }
           },
-          "required": ["type", "schemes", "user_agent", "chrome_version"],
+          "required": ["type", "user_agent", "chrome_version"],
           "type": "object"
         },
         {
@@ -3487,6 +3480,23 @@
           "type": "object"
         },
         {
+          "description": "protocol.registerSchemesAsPrivileged: the engine registers the app's own schemes, in every process, before it reads the app's next line.",
+          "properties": {
+            "schemes": {
+              "items": {
+                "$ref": "#/$defs/Scheme"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "register_schemes",
+              "type": "string"
+            }
+          },
+          "required": ["type", "schemes"],
+          "type": "object"
+        },
+        {
           "description": "protocol.handle: the session's pages' requests for a scheme go to the app as protocol_request.",
           "properties": {
             "scheme": {
@@ -5265,7 +5275,7 @@
       "type": "object"
     },
     "Scheme": {
-      "description": "One of the app's own schemes the engine registered as it started.",
+      "description": "An app's own scheme.",
       "properties": {
         "privileges": {
           "description": "protocol.registerSchemesAsPrivileged's privileges, by name.",

@@ -649,6 +649,24 @@ struct RequestIpcReply {
                          const RequestIpcReply&) = default;
 };
 
+// An app's own scheme.
+struct Scheme {
+  // protocol.registerSchemesAsPrivileged's privileges, by name.
+  std::vector<std::string> privileges;
+  std::string scheme;
+
+  friend bool operator==(const Scheme&, const Scheme&) = default;
+};
+
+// protocol.registerSchemesAsPrivileged: the engine registers the app's own
+// schemes, in every process, before it reads the app's next line.
+struct RequestRegisterSchemes {
+  std::vector<Scheme> schemes;
+
+  friend bool operator==(const RequestRegisterSchemes&,
+                         const RequestRegisterSchemes&) = default;
+};
+
 // protocol.handle: the session's pages' requests for a scheme go to the app as
 // protocol_request.
 struct RequestHandleProtocol {
@@ -1621,6 +1639,7 @@ using Request = std::variant<
     RequestPortClose,
     RequestExecuteJavascript,
     RequestIpcReply,
+    RequestRegisterSchemes,
     RequestHandleProtocol,
     RequestUnhandleProtocol,
     RequestProtocolResponse,
@@ -1784,6 +1803,9 @@ inline constexpr std::string_view kTypeOf<RequestExecuteJavascript> =
 template <>
 inline constexpr std::string_view kTypeOf<RequestIpcReply> =
     "ipc_reply";
+template <>
+inline constexpr std::string_view kTypeOf<RequestRegisterSchemes> =
+    "register_schemes";
 template <>
 inline constexpr std::string_view kTypeOf<RequestHandleProtocol> =
     "handle_protocol";

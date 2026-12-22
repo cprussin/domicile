@@ -205,6 +205,8 @@ source_set("domicile") {
     "//components/domicile:desk_downloads",
     # Electron apps' windows, for the Electron socket.
     "//components/domicile:electron_app",
+    # Electron apps' own schemes, as the apps register them.
+    "//components/domicile:electron_app_schemes",
     # Marks the downloads an Electron app's pages start as the app's.
     "//components/domicile:electron_downloads",
     # An Electron app's page's input, as its webContents hears it.
