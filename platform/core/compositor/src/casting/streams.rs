@@ -137,6 +137,8 @@ pub struct Streams {
     engine_pointer: EnginePointer,
     /// The monitors, for monitor and region streams.
     screens: Vec<Screen>,
+    /// Those asleep by name. See [`Streams::sleeping`].
+    asleep: Vec<String>,
     captures: Captures,
     /// Shots waiting for their monitors' frames.
     shooting: Vec<Shooting>,
@@ -319,6 +321,7 @@ impl Streams {
             pointer: None,
             engine_pointer: EnginePointer::default(),
             screens: Vec::new(),
+            asleep: Vec::new(),
             captures: Captures::default(),
             shooting: Vec::new(),
             browser_shots: Vec::new(),
@@ -849,7 +852,7 @@ impl Streams {
         desk: Rect,
         capturer: &mut (dyn Capturer + 'static),
     ) -> Result<(Rect, Layout), String> {
-        let layout = region::layout(desk, &self.screens, None).map_err(|why| why.to_string())?;
+        let layout = self.layout(desk, None)?;
         self.captures
             .show(stream, &self.capture_sizes(&layout), capturer)?;
         Ok((desk, layout))
@@ -996,8 +999,7 @@ impl Streams {
         most_pixels: Option<u64>,
         capturer: Option<&mut (dyn Capturer + 'static)>,
     ) -> Result<Shows, String> {
-        let layout =
-            region::layout(target, &self.screens, most_pixels).map_err(|why| why.to_string())?;
+        let layout = self.layout(target, most_pixels)?;
         let capturer = capturer.ok_or("no engine is connected to capture the desktop")?;
         self.captures
             .show(stream, &self.capture_sizes(&layout), capturer)?;
@@ -1022,6 +1024,40 @@ impl Streams {
                 Some((piece.display, capture_size(screen), screen.framerate))
             })
             .collect()
+    }
+
+    /// The monitors asleep by name, by `wl_output` name. Running streams keep
+    /// their captures until [`Streams::screens`]: a woken monitor can't be
+    /// captured until the engine has lit it, and a refused capture would end
+    /// them.
+    pub fn sleeping(&mut self, names: &[String]) {
+        self.asleep = names.to_vec();
+    }
+
+    /// The stream of `target`, its area on a sleeping monitor left blank: the
+    /// engine captures none. With no monitor of it awake it is whole, and the
+    /// engine refuses it.
+    fn layout(&self, target: Rect, most_pixels: Option<u64>) -> Result<Layout, String> {
+        let layout =
+            region::layout(target, &self.screens, most_pixels).map_err(|why| why.to_string())?;
+        let awake: Vec<_> = layout
+            .pieces
+            .iter()
+            .copied()
+            .filter(|piece| {
+                !self.screens.iter().any(|screen| {
+                    screen.display == piece.display && self.asleep.contains(&screen.name)
+                })
+            })
+            .collect();
+        Ok(if awake.is_empty() {
+            layout
+        } else {
+            Layout {
+                pieces: awake,
+                ..layout
+            }
+        })
     }
 
     /// The monitors changed. Monitor and region streams follow: a gone
@@ -3024,6 +3060,40 @@ mod tests {
         assert_eq!(desk.place, (0, 0, 2, 1));
         engine.stopped.sort_unstable();
         assert_eq!(engine.stopped, [1, 2]);
+    }
+
+    /// The engine refuses a capture of a monitor that is off.
+    #[test]
+    fn a_shot_leaves_a_sleeping_monitor_blank() {
+        let (mut streams, mut engine) = (streams(), Engine::default());
+        streams.sleeping(&["drm-2".into()]);
+        let heard = shoot(&mut streams, &mut engine, (0, 0, 2, 1));
+        assert_eq!(engine.started, [1]);
+        let shown = Ok(frame((1, 1), 10));
+        streams.captured(1, 1, shown, None, &mut engine, Instant::now());
+
+        let shot = heard.try_recv().expect("developed").expect("a desk").shot;
+        assert_eq!(
+            shot.bgra.iter().step_by(4).collect::<Vec<_>>(),
+            [&10, &10, &0, &0, &10, &10, &0, &0]
+        );
+    }
+
+    #[test]
+    fn a_shot_of_only_sleeping_monitors_is_left_to_the_engine_to_refuse() {
+        let (mut streams, mut engine) = (streams(), Engine::default());
+        streams.sleeping(&["drm-1".into(), "drm-2".into()]);
+
+        streams.shoot(
+            StreamId::numbered(9),
+            Ok((0, 0, 2, 1)),
+            Vec::new(),
+            Box::new(|_| {}),
+            None,
+            Some(&mut engine),
+        );
+
+        assert_eq!(engine.started, [1, 2]);
     }
 
     /// Takes a shot of `desk` from `engine`, heard once it develops.

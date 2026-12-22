@@ -544,9 +544,7 @@ impl DomicileCompositor {
             return;
         }
         debug!(buttons = ?self.pointer.held_buttons, "a press elsewhere -> releasing lost presses");
-        for button in std::mem::take(&mut self.pointer.held_buttons) {
-            self.pointer_button(button, ButtonState::Released);
-        }
+        self.release_held_buttons();
         // The grab kept the pointer on the holder, so enter the window the
         // press is over. The location is already local to it; see
         // `ClientRequest::PointerMotion`.
@@ -562,6 +560,13 @@ impl DomicileCompositor {
             },
         );
         pointer.frame(self);
+    }
+
+    /// Release every button a window holds. Its real release later is dropped.
+    pub fn release_held_buttons(&mut self) {
+        for button in std::mem::take(&mut self.pointer.held_buttons) {
+            self.pointer_button(button, ButtonState::Released);
+        }
     }
 
     /// Send one pointer button change to the seat.

@@ -6,6 +6,8 @@
 //! answer back into `file://` URIs. See `docs/PORTALS.md`.
 
 use std::collections::HashMap;
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -248,12 +250,7 @@ impl Asked {
             FileChooserMode::SaveFiles => chosen
                 .paths
                 .iter()
-                .flat_map(|folder| {
-                    let folder = folder.trim_end_matches('/').as_bytes();
-                    self.files
-                        .iter()
-                        .map(move |name| [folder, b"/", name].concat())
-                })
+                .flat_map(|folder| new_paths(folder.trim_end_matches('/'), &self.files))
                 .collect(),
             FileChooserMode::Open | FileChooserMode::Save => {
                 chosen.paths.into_iter().map(String::into_bytes).collect()
@@ -290,6 +287,36 @@ fn starting(initial: String, options: &[(String, String)]) -> String {
     } else {
         initial
     }
+}
+
+/// A path in `folder` for each of `names` that no file and no other name has:
+/// `image.png` is `image(1).png` when it is taken. The application writes to
+/// these without asking.
+fn new_paths(folder: &str, names: &[Vec<u8>]) -> Vec<Vec<u8>> {
+    let mut paths = Vec::new();
+    for name in names {
+        let path = std::iter::once(name.clone())
+            .chain((1u32..).map(|copy| numbered(name, copy)))
+            .map(|name| [folder.as_bytes(), b"/", &name].concat())
+            // Not `exists`, which a dangling link is not.
+            .find(|path| {
+                !paths.contains(path) && std::fs::symlink_metadata(OsStr::from_bytes(path)).is_err()
+            })
+            .expect("a folder holds fewer files than there are numbers");
+        paths.push(path);
+    }
+    paths
+}
+
+/// `name` with `(copy)` before its extension.
+fn numbered(name: &[u8], copy: u32) -> Vec<u8> {
+    let extension = name
+        .iter()
+        .rposition(|&byte| byte == b'.')
+        .filter(|&dot| dot > 0)
+        .unwrap_or(name.len());
+    let (stem, extension) = name.split_at(extension);
+    [stem, format!("({copy})").as_bytes(), extension].concat()
 }
 
 /// A portal byte-string path as text.
@@ -538,6 +565,40 @@ mod tests {
         assert_eq!(
             uris(&results),
             ["file:///tmp/out/a.txt", "file:///tmp/out/b.txt"]
+        );
+    }
+
+    #[test]
+    fn save_files_renames_what_would_replace_a_file() {
+        let folder =
+            std::env::temp_dir().join(format!("domicile-save-files-{}", std::process::id()));
+        std::fs::create_dir(&folder).expect("a new folder");
+        std::fs::write(folder.join("image.png"), "").expect("written");
+        std::os::unix::fs::symlink("nowhere", folder.join("notes")).expect("a dangling link");
+        let asked = Asked::new(
+            FileChooserMode::SaveFiles,
+            "Save".into(),
+            options(vec![(
+                "files",
+                Variant::from(vec![
+                    b"image.png\0".to_vec(),
+                    b"image.png\0".to_vec(),
+                    b"notes\0".to_vec(),
+                    b"new.txt\0".to_vec(),
+                ]),
+            )]),
+            &types(),
+            "/home/me",
+        );
+        let folder_path = folder.display().to_string();
+
+        let (_, results) = asked.respond(chosen(&[&folder_path]));
+
+        std::fs::remove_dir_all(&folder).expect("removed");
+        assert_eq!(
+            uris(&results),
+            ["image(1).png", "image(2).png", "notes(1)", "new.txt"]
+                .map(|name| file_uri(&format!("{folder_path}/{name}")))
         );
     }
 

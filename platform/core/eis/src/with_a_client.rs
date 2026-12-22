@@ -4,18 +4,19 @@
 //! it serves records what it was asked to inject, since `inject` is
 //! `handle_client_request` in the real one.
 
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
 use calloop::EventLoop;
 use domicile_scene::Point;
 use reis::ei;
-use reis::event::{Connection, Device};
+use reis::enumflags2::BitFlags;
+use reis::event::{Connection, Device, DeviceCapability};
 
 use super::barriers::{placed, Zone};
 use super::recorded::{a_client, a_receiver, Got, Recorded, Saw, KEYSYM_A};
 use super::Compositor;
-use super::{serve, Capabilities, Capture, Captured, Captures, DeskInput, Eis, Emulated};
+use super::{serve, Capabilities, Capture, Captured, Captures, DeskInput, Display, Eis, Emulated};
 use crate::{SeatInput, Seen};
 
 /// How long a test waits for the client or the server.
@@ -131,6 +132,114 @@ fn a_client_gets_a_device_for_each_granted_kind_and_absolute_ones_reach_the_disp
         Saw::Devices(vec![
             ("keyboard".into(), vec![]),
             ("absolute pointer".into(), vec![(0, 0, 1280, 800, 2.0)]),
+        ])
+    );
+}
+
+#[test]
+fn a_monitor_plugged_in_gives_absolute_devices_the_new_regions() {
+    let mut served = Served::new();
+    let (socket, _session) = served
+        .eis
+        .connect(Capabilities {
+            keyboard: true,
+            pointer_absolute: true,
+            ..Capabilities::default()
+        })
+        .unwrap();
+    let seen = a_client(socket, 2, |connection, devices| {
+        emulate(connection, devices, "absolute pointer", |pointer| {
+            pointer
+                .interface::<ei::Button>()
+                .unwrap()
+                .button(0x111, ei::button::ButtonState::Press);
+        });
+    });
+    served.until(|injected| !injected.is_empty());
+    assert!(matches!(served.heard(&seen), Saw::Devices(_)));
+
+    served.compositor.plugged.push(Display {
+        position: (-1920, 0),
+        logical: (1920, 1080),
+        scale: 1.0,
+    });
+    served.eis.displays_changed();
+
+    assert_eq!(
+        served.heard(&seen),
+        Saw::Devices(vec![
+            ("keyboard".into(), vec![]),
+            (
+                "absolute pointer".into(),
+                vec![(1920, 0, 1280, 800, 2.0), (0, 0, 1920, 1080, 1.0)]
+            ),
+        ])
+    );
+    assert_eq!(
+        served.compositor.injected.last(),
+        Some(&SeatInput::PointerButton {
+            button: 0x111,
+            pressed: false
+        }),
+        "what it held is let go of"
+    );
+}
+
+/// A client may give up its absolute devices and bind them again later.
+#[test]
+fn an_absolute_device_bound_after_a_monitor_was_plugged_in_has_its_region() {
+    let mut served = Served::new();
+    let (socket, _session) = served
+        .eis
+        .connect(Capabilities {
+            keyboard: true,
+            pointer_absolute: true,
+            ..Capabilities::default()
+        })
+        .unwrap();
+    let (plugged, bind_again) = channel();
+    let seen = a_client(socket, 2, move |connection, devices| {
+        let seat = devices[0].seat();
+        seat.bind_capabilities(DeviceCapability::Keyboard.into());
+        emulate(connection, devices, "keyboard", |keyboard| {
+            keyboard
+                .interface::<ei::Keyboard>()
+                .unwrap()
+                .key(30, ei::keyboard::KeyState::Press);
+        });
+        connection.flush().unwrap();
+        bind_again.recv().unwrap();
+        seat.bind_capabilities(BitFlags::all());
+    });
+    served.until(|injected| !injected.is_empty());
+    assert!(matches!(served.heard(&seen), Saw::Devices(_)));
+
+    served.compositor.plugged.push(Display {
+        position: (1280, 0),
+        logical: (1920, 1080),
+        scale: 1.0,
+    });
+    served.eis.displays_changed();
+    // Heard after the change, as orders come in turn.
+    served.eis.emulate().send(Emulated::Key {
+        keycode: 31,
+        pressed: true,
+    });
+    served.until(|injected| {
+        injected
+            .iter()
+            .any(|request| matches!(request, SeatInput::Key { keycode: 31, .. }))
+    });
+    plugged.send(()).unwrap();
+
+    assert_eq!(
+        served.heard(&seen),
+        Saw::Devices(vec![
+            ("keyboard".into(), vec![]),
+            (
+                "absolute pointer".into(),
+                vec![(0, 0, 1280, 800, 2.0), (1280, 0, 1920, 1080, 1.0)]
+            ),
         ])
     );
 }
