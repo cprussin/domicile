@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop, fakeListening } from "@domicile-desktop/sdk/fake-desktop";
+import type { Keymaps } from "@domicile-desktop/sdk/keymap-choice";
+import { KeymapChoice } from "@domicile-desktop/sdk/keymap-choice";
 import { DomicileProvider } from "@domicile-desktop/sdk-react/domicile-provider";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -9,7 +11,9 @@ import { KeymapOptionsContext } from "./keymap-options";
 
 /** The item on a desktop typing on `active` of dvp and us. */
 const onADesktopTyping = async (active: string, hideDefault: boolean) => {
-  const fake = new FakeDomicileHost();
+  const fake = new FakeDesktop();
+  const keymaps = fakeListening<Keymaps>();
+  fake.answer("keyboard.keymaps", keymaps.answer);
   render(
     <DomicileProvider domicile={fake.domicile}>
       <KeymapOptionsContext value={{ hideDefault }}>
@@ -17,19 +21,10 @@ const onADesktopTyping = async (active: string, hideDefault: boolean) => {
       </KeymapOptionsContext>
     </DomicileProvider>,
   );
-  const say = (message: object) => {
-    fake.dispatch("system", { data: JSON.stringify({ id: 1, ...message }) });
-  };
   await act(async () => {
-    say({ reply: { kind: "started" }, type: "system_reply" });
-    await new Promise((done) => setTimeout(done, 0));
-    say({
-      event: {
-        active,
-        keymaps: [{ name: "dvp" }, { name: "us" }],
-        kind: "keymaps",
-      },
-      type: "system_event",
+    keymaps.say({
+      active,
+      keymaps: ["dvp", "us"].map((name) => ({ description: undefined, name })),
     });
     await new Promise((done) => setTimeout(done, 0));
   });
@@ -56,13 +51,9 @@ describe("Keymap", () => {
     await user.click(screen.getByRole("button", { name: "Keymap: dvp" }));
     await user.click(await screen.findByRole("radio", { name: "us" }));
 
-    expect(
-      fake.calls
-        .filter(([method]) => method === "callSystem")
-        .map(([, , request]) => JSON.parse(String(request))),
-    ).toContainEqual({
-      call: "select_keymap",
-      keymap: { kind: "named", name: "us" },
-    });
+    expect(fake.calls).toContainEqual([
+      "keyboard.selectKeymap",
+      KeymapChoice.Named("us"),
+    ]);
   });
 });

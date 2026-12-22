@@ -4,7 +4,7 @@ import { Err, None, Ok, Some } from "@cprussin/option-result";
 import type { MenuEntry, watchMenu } from "@domicile-desktop/sdk/dbusmenu";
 import { MenuEntry as Entry, ToggleKind } from "@domicile-desktop/sdk/dbusmenu";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import type { TrayAction, TrayItem } from "@domicile-desktop/sdk/tray";
@@ -89,7 +89,7 @@ const clicked = (): {
     heard = resolve;
   });
   const domicile = {
-    session: new FakeDomicileHost().domicile.session,
+    session: new FakeDesktop().domicile.session,
     tray: {
       activate: (id: string, action: TrayAction) => {
         heard([id, action]);
@@ -101,7 +101,7 @@ const clicked = (): {
 
 /** A host for tests that ignore clicks. */
 const NO_DOMICILE = {
-  session: new FakeDomicileHost().domicile.session,
+  session: new FakeDesktop().domicile.session,
   tray: { activate: () => undefined },
 } as unknown as Domicile;
 

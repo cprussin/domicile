@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { Extension } from "@domicile-desktop/sdk/extension";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { act, renderHook } from "@testing-library/react";
 
 import { useOpenedPopup } from "./useOpenedPopup";
@@ -23,7 +23,7 @@ const wallet: Extension = {
 
 /** The hook over a fake host, on a desk whose focused screen is `DP-1`. */
 const opening = (extensions: readonly Extension[] = [wallet]) => {
-  const fake = new FakeDomicileHost();
+  const fake = new FakeDesktop();
   const hook = renderHook(
     ({ screens, shown }) =>
       useOpenedPopup(fake.domicile, shown, screens, "DP-1"),
@@ -79,8 +79,8 @@ describe("useOpenedPopup", () => {
     const { fake, hook } = opening();
 
     act(() => {
-      fake.dispatch("extensionpopuprequested", {
-        extensionId: ID,
+      fake.emit("extensions.popup", {
+        id: ID,
         popup: POPUP,
         profile: "default",
       });
@@ -102,8 +102,8 @@ describe("useOpenedPopup", () => {
       hook.result.current.clicked("HDMI-1", ID);
     });
     act(() => {
-      fake.dispatch("extensionpopuprequested", {
-        extensionId: ID,
+      fake.emit("extensions.popup", {
+        id: ID,
         popup: POPUP,
         profile: "default",
       });
@@ -119,8 +119,8 @@ describe("useOpenedPopup", () => {
       hook.result.current.clicked("HDMI-1", "ponmlkjihgfedcbaponmlkjihgfedcba");
     });
     act(() => {
-      fake.dispatch("extensionpopuprequested", {
-        extensionId: ID,
+      fake.emit("extensions.popup", {
+        id: ID,
         popup: POPUP,
         profile: "default",
       });
@@ -170,8 +170,8 @@ describe("useOpenedPopup", () => {
     hook.rerender({ screens: ["DP-1"], shown: [wallet] });
 
     act(() => {
-      fake.dispatch("extensionpopuprequested", {
-        extensionId: ID,
+      fake.emit("extensions.popup", {
+        id: ID,
         popup: POPUP,
         profile: "default",
       });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { Some } from "@cprussin/option-result";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 
 import { consentAddress, REDIRECT } from "./consent";
 import {
@@ -20,10 +20,7 @@ const STATE = "st4te";
  * A desk whose browser windows are `fake`'s and whose fetches answer from
  * `answers`.
  */
-const desk = (
-  fake: FakeDomicileHost,
-  answers: Parameters<typeof answering>[0],
-) => {
+const desk = (fake: FakeDesktop, answers: Parameters<typeof answering>[0]) => {
   const { browser } = fake.domicile;
   return {
     browser: {
@@ -39,17 +36,13 @@ const desk = (
 };
 
 /** Sends the consent window, the first one opened, to `address`. */
-const redirect = (fake: FakeDomicileHost, address: string) => {
-  fake.set({
-    browserWindows: (fake.host.browserWindows ?? []).map((window) =>
-      window.id === "1" ? { ...window, url: address } : window,
-    ),
-  });
+const redirect = (fake: FakeDesktop, address: string) => {
+  fake.changeBrowser("1", { url: address });
 };
 
 describe("signIn", () => {
   it("stores the refresh token Google's consent gets, and closes its window", async () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     const storage = heldStorage();
 
     const signedIn = signIn(
@@ -65,14 +58,14 @@ describe("signIn", () => {
     await signedIn;
 
     expect(fake.calls).toStrictEqual([
-      ["openBrowserWindow", consentAddress(CLIENT, EMAIL, STATE), "", ""],
-      ["closeBrowserWindow", "1"],
+      ["browser.open", consentAddress(CLIENT, EMAIL, STATE), {}],
+      ["browser.close", "1"],
     ]);
     expect(storedToken(EMAIL, storage)).toStrictEqual(Some("r"));
   });
 
   it("fails when Google's consent is refused", async () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
 
     const signedIn = signIn(
       desk(fake, {}),
@@ -88,7 +81,7 @@ describe("signIn", () => {
   });
 
   it("fails when Google gives no refresh token", async () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
 
     const signedIn = signIn(
       desk(fake, { [TOKEN]: [json(400, { error: "invalid_grant" })] }),

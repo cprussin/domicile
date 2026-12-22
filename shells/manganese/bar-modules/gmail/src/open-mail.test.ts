@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { AppReuse } from "@domicile-desktop/sdk/desktop/browser";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 
 import { gmailAppId, inboxAddress } from "./addresses";
 import { EMAIL } from "./held-google.fixture";
@@ -15,35 +16,31 @@ const INBOX = "https://mail.google.com/mail/u/0/#inbox";
 const ROW = 'tr [data-legacy-thread-id="a1"]';
 
 /** A host with the account's Gmail window open at `url`. */
-const withGmail = (url: string): FakeDomicileHost => {
-  const fake = new FakeDomicileHost();
+const withGmail = (url: string): FakeDesktop => {
+  const fake = new FakeDesktop();
   fake.openBrowser(url, { appId: gmailAppId(EMAIL), isApp: true });
   return fake;
 };
 
 /** Every window's page goes to `url`. */
-const load = (fake: FakeDomicileHost, url: string): void => {
-  fake.set({
-    browserWindows: (fake.host.browserWindows ?? []).map((window) => ({
-      ...window,
-      url,
-    })),
-  });
+const load = (fake: FakeDesktop, url: string): void => {
+  for (const { id } of fake.domicile.browser.windows ?? []) {
+    fake.changeBrowser(id, { url });
+  }
 };
 
-const navigations = (fake: FakeDomicileHost) =>
-  fake.calls
-    .filter(
-      ([method, , , reuse]) =>
-        method === "openAppWindow" && reuse === "navigate",
-    )
-    .map(([, url]) => url);
+const navigations = (fake: FakeDesktop) =>
+  fake.calls.flatMap((call) =>
+    call[0] === "browser.openApp" && call[2]?.reuse === AppReuse.Navigate
+      ? [call[1]]
+      : [],
+  );
 
 /**
  * `fake`'s browser, whose page has the row of thread `a1` once `rowShows`
  * says so. `clicks` gets each selector clicked.
  */
-const clicking = (fake: FakeDomicileHost, rowShows: () => boolean) => {
+const clicking = (fake: FakeDesktop, rowShows: () => boolean) => {
   const clicks: string[] = [];
   const browser: MailBrowser = {
     clickMatch: (_, selector) => {
@@ -175,7 +172,7 @@ describe("openMail", () => {
     openMail(browser, EMAIL, "a1", undefined, (message) => {
       warned.push(message);
     });
-    fake.set({ browserWindows: [] });
+    fake.set({ browser: { windows: [] } });
     await pass(WAIT_MS);
 
     expect(navigations(fake)).toStrictEqual([]);
@@ -230,7 +227,7 @@ describe("openMail", () => {
   });
 
   it("waits for a window the browser lists later", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     const { browser } = fake.domicile;
     const opened: string[] = [];
     const unlisted: MailBrowser = {
@@ -257,11 +254,11 @@ describe("openMail", () => {
   });
 
   it("forgets the mail when the window closes before Gmail starts, or once stopped", () => {
-    const closed = new FakeDomicileHost();
-    const stopped = new FakeDomicileHost();
+    const closed = new FakeDesktop();
+    const stopped = new FakeDesktop();
 
     openMail(closed.domicile.browser, EMAIL, undefined);
-    closed.set({ browserWindows: [] });
+    closed.set({ browser: { windows: [] } });
     closed.openBrowser("https://mail.google.com/mail/u/0/#label/x", {
       appId: gmailAppId(EMAIL),
       isApp: true,

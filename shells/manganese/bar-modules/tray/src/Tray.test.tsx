@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import type { Extension } from "@domicile-desktop/sdk/extension";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import type { TrayItem } from "@domicile-desktop/sdk/tray";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -50,7 +50,7 @@ const recordingDomicile = (clicked: string[]): Domicile =>
         clicked.push(id);
       },
     },
-    session: new FakeDomicileHost().domicile.session,
+    session: new FakeDesktop().domicile.session,
     tray: {
       activate: (id: string) => {
         clicked.push(id);
