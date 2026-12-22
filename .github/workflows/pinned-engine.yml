@@ -83,6 +83,10 @@ jobs:
           echo "the pin resolves to $ENGINE"
           echo "ENGINE=$ENGINE" >> "$GITHUB_ENV"
 
+      # Before anything runs cargo. See the script's header.
+      - name: Take cargo's dependencies from the store
+        run: .github/scripts/cargo-from-the-store.sh
+
       # The compositor from this tree, the other half of the pair.
       #
       # Under the render node lock as `noisy`, so engine.yml's latency guard

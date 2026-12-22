@@ -578,6 +578,11 @@ jobs:
             exit 1
           }
 
+      # Before anything runs cargo. See the script's header.
+      - name: Take cargo's dependencies from the store
+        if: ${{ env.CRUX_SANDBOX == 'true' }}
+        run: .github/scripts/cargo-from-the-store.sh
+
       # All of this job's checks, the engine package's `test:engine`, so a
       # person on `crux` can run the same suite. Stops at the first failure.
       # See platform/core/engine/docs/TESTING.md.
@@ -761,6 +766,10 @@ jobs:
             echo "::error::the binaries in this clone ($clone) are not the ones the build job linked ($SHA256)" >&2
             exit 1
           fi
+
+      # Before anything runs cargo. See the script's header.
+      - name: Take cargo's dependencies from the store
+        run: .github/scripts/cargo-from-the-store.sh
 
       # The engine job's step, for main. See there.
       - name: The engine's checks

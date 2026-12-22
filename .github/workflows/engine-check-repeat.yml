@@ -62,6 +62,10 @@ jobs:
           echo "the pin resolves to $ENGINE"
           echo "ENGINE=$ENGINE" >> "$GITHUB_ENV"
 
+      # Before anything runs cargo. See the script's header.
+      - name: Take cargo's dependencies from the store
+        run: .github/scripts/cargo-from-the-store.sh
+
       - name: Build the compositor and launcher this checkout carries
         run: .github/scripts/engine-render-node-lock.sh noisy "$CARD_OWNER" -- nix develop .#full --command cargo build -p domicile-compositor -p domicile-launch
 

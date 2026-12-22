@@ -204,6 +204,8 @@
         # hashes after a lockfile change.
         node-modules = workspace.nodeModules;
         shell-modules = workspace.shellModules;
+        # For CI's builds outside Nix: `.github/scripts/cargo-from-the-store.sh`.
+        cargo-config = import ./distro/nix/cargo-config.nix { inherit pkgs; };
         test-client = import ./platform/core/compositor/test-client.nix { inherit binaries; };
       };
 

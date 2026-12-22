@@ -318,6 +318,10 @@ jobs:
 
       # Unpacked under a directory of its own, as engine.yml checks its
       # release beside its tree.
+      # Before anything runs cargo. See the script's header.
+      - name: Take cargo's dependencies from the store
+        run: .github/scripts/cargo-from-the-store.sh
+
       - name: The packaged release passes the guard
         env:
           STAGE: ${{ env.DOMICILE_JOB_TMP }}/stage
