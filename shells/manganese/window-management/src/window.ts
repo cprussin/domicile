@@ -109,6 +109,8 @@ export const ShellWindow = {
    *   running, on no workspace until the app shows it again.
    * - `extensionWindow`: the `chrome.windows` id of the window an extension
    *   made that it is a tab of, or `undefined` for none.
+   * - `profile`: the id of the browser profile its page is in, or `undefined`
+   *   for a page in none, such as an Electron app's.
    */
   Browser: (
     windowId: string,
@@ -120,6 +122,7 @@ export const ShellWindow = {
     appId = "",
     isHidden = false,
     extensionWindow: number | undefined = undefined,
+    profile: string | undefined = undefined,
   ) => ({
     appId,
     /**
@@ -152,6 +155,7 @@ export const ShellWindow = {
     isPrivate,
     kind: WindowKind.Browser as const,
     popupWindow,
+    profile,
     title: pageTitle === "" ? untitledName(url) : pageTitle,
     url,
   }),
@@ -196,3 +200,24 @@ export const siteOf = (url: string): string => {
 /** The name of a page with no title: its site, or a blank page's name. */
 const untitledName = (url: string): string =>
   url === "" ? BLANK_PAGE : siteOf(url);
+
+/**
+ * The desktop entry id of the application `window` belongs to: a client's, or
+ * an app window's; `""` for none.
+ */
+export const applicationOf = (window: ShellWindow): string =>
+  window.kind === WindowKind.App ? window.desktopId : window.appId;
+
+/**
+ * A window's icon URL: a client's from its desktop entry, an app window's
+ * from its app's (an Electron app's, whose page icon isn't its own), else a
+ * browser window's page icon.
+ */
+export const windowIconOf = (
+  window: ShellWindow,
+  clientIcons: ReadonlyMap<string, string>,
+): string | undefined =>
+  window.kind === WindowKind.App
+    ? clientIcons.get(window.desktopId)
+    : ((window.appId === "" ? undefined : clientIcons.get(window.appId)) ??
+      window.icon);

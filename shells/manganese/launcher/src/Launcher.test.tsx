@@ -15,6 +15,7 @@ import { patchElements } from "@domicile-desktop/test-support/patch-elements";
 import { AppWindowIcon } from "@phosphor-icons/react/dist/ssr/AppWindow";
 import { BookmarkSimpleIcon } from "@phosphor-icons/react/dist/ssr/BookmarkSimple";
 import { GithubLogoIcon } from "@phosphor-icons/react/dist/ssr/GithubLogo";
+import { GlobeSimpleIcon } from "@phosphor-icons/react/dist/ssr/GlobeSimple";
 import { GoogleLogoIcon } from "@phosphor-icons/react/dist/ssr/GoogleLogo";
 import { YoutubeLogoIcon } from "@phosphor-icons/react/dist/ssr/YoutubeLogo";
 import {
@@ -37,6 +38,7 @@ import type { Bookmark, DesktopEntry } from "./found-apps";
 import { Launcher } from "./Launcher";
 import { Launch } from "./launch";
 import { learnedIcons, learnIcon } from "./learned-icons";
+import type { OpenWindow } from "./open-window";
 import { WikipediaLogoIcon } from "./WikipediaLogoIcon";
 
 const FILES = ["Notes/2026/april.org", "Notes/today.org", "src/", "todo.txt"];
@@ -211,6 +213,8 @@ const launcher = (
   glances: ReadonlyMap<string, AppGlance> = new Map(),
   settle: After = AT_ONCE,
   profiles: readonly BrowserProfile[] = [],
+  windows: readonly OpenWindow[] = [],
+  line = "",
 ) => {
   previewed.length = 0;
   const launched: Launch[] = [];
@@ -219,6 +223,7 @@ const launcher = (
     <Launcher
       fromPrivate={fromPrivate}
       glances={glances}
+      line={line}
       onClosed={() => undefined}
       onDismiss={() => {
         dismissed.push(true);
@@ -235,6 +240,7 @@ const launcher = (
       search={searching(files, indexing)}
       searchApps={searchingApps(apps, bookmarks)}
       settle={settle}
+      windows={windows}
     />
   );
   const { rerender, unmount } = render(element(true), {
@@ -719,6 +725,112 @@ describe("Launcher", () => {
     ]);
   });
 
+  describe("the open windows", () => {
+    const NEWS: OpenWindow = {
+      icon: undefined,
+      id: "browser:7",
+      isPage: true,
+      isPrivate: false,
+      profile: "default",
+      source: "news.example.com",
+      title: "Front page",
+      workspace: "2",
+    };
+    const BANK: OpenWindow = {
+      ...NEWS,
+      id: "browser:8",
+      isPrivate: true,
+      profile: "private",
+      source: "bank.example.com",
+      title: "Accounts",
+    };
+    const BLANK: OpenWindow = {
+      ...NEWS,
+      id: "browser:9",
+      source: undefined,
+      title: "about:blank",
+    };
+
+    /** A launcher over `windows`, its box starting with `line`. */
+    const over = (windows: readonly OpenWindow[], line = "") =>
+      launcher(
+        ["front.txt"],
+        false,
+        [],
+        [],
+        false,
+        new Map(),
+        AT_ONCE,
+        [],
+        windows,
+        line,
+      );
+
+    it("are switched to when chosen", async () => {
+      using panel = over([NEWS]);
+
+      await panel.user.type(panel.box(), "front");
+      expect((await panel.rows())[0]).toBe(
+        "Switch to Front page news.example.com · Workspace 2",
+      );
+      await panel.user.keyboard("{Enter}");
+
+      expect(panel.launched).toStrictEqual([Launch.Switched("browser:7")]);
+    });
+
+    it("are all it lists, and counts, when it starts with !t", async () => {
+      using panel = over([NEWS, BANK, BLANK], "!t ");
+
+      expect(panel.box()).toHaveValue("!t ");
+      expect(await panel.rows()).toStrictEqual([
+        "Front page news.example.com · Workspace 2",
+        "Accounts Private · bank.example.com · Workspace 2",
+        "about:blank Workspace 2",
+      ]);
+      expect(screen.getByText("3 matched")).toBeVisible();
+    });
+
+    it("draw their glyph in the row and preview when their icon doesn't load", async () => {
+      using _panel = over(
+        [{ ...NEWS, icon: "https://news.example.com/favicon.ico" }],
+        "!t ",
+      );
+      const [row] = await screen.findAllByRole("option");
+      const places = [
+        { glyph: <GlobeSimpleIcon />, place: row },
+        { glyph: <GlobeSimpleIcon weight="thin" />, place: previewPane() },
+      ];
+
+      for (const { glyph, place } of places) {
+        const icon = place?.querySelector("img");
+        if (icon === null || icon === undefined) {
+          throw new Error("no icon was drawn to fail");
+        } else {
+          fireEvent.error(icon);
+        }
+        expect(place?.querySelector("img")).toBeNull();
+        expect(place?.innerHTML).toContain(glyphOf(glyph));
+      }
+    });
+
+    it("are counted with the files", async () => {
+      using panel = over([NEWS]);
+
+      await panel.user.type(panel.box(), "front");
+
+      expect(await screen.findByText("2 matched")).toBeVisible();
+    });
+
+    it("hide a private one from an agent's screenshot, its preview too", async () => {
+      using _panel = over([BANK], "!t ");
+
+      for (const title of await screen.findAllByText("Accounts")) {
+        expect(title.closest("[data-domicile-private]")).not.toBeNull();
+      }
+      expect(await screen.findAllByText("Accounts")).toHaveLength(2);
+    });
+  });
+
   it("offers a tagged search on its engine above the rows the line gets", async () => {
     using panel = launcher();
 
@@ -762,12 +874,13 @@ describe("Launcher", () => {
 
       await panel.user.type(panel.box(), "!");
 
-      expect((await panel.rows()).slice(0, 7)).toStrictEqual([
+      expect((await panel.rows()).slice(0, 8)).toStrictEqual([
         "!g Search Google",
         "!gh Search GitHub",
         "!im Search Google Images",
         "!maps Search Google Maps",
         "!p Open in a private browser",
+        "!t Switch to an open page",
         "!wiki Search Wikipedia",
         "!yt Search YouTube",
       ]);
@@ -826,6 +939,23 @@ describe("Launcher", () => {
         ),
       ).toBeInTheDocument();
     });
+  });
+
+  it("starts with !p before its line when opened from a private browser", () => {
+    using panel = launcher(
+      [],
+      false,
+      [],
+      [],
+      true,
+      new Map(),
+      AT_ONCE,
+      [],
+      [],
+      "!t ",
+    );
+
+    expect(panel.box()).toHaveValue("!p !t ");
   });
 
   it("starts with !p when opened from a private browser", () => {

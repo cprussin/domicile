@@ -12,24 +12,42 @@ Every row is something Enter can do. Source: `src/`.
 2. A URL, if the line is one.
 3. Applications and bookmarks (the `applications` option), as one list by
    name.
-4. A path, if the line is spelled like one.
-5. Files from the compositor's index of the home directory.
-6. A Google search for the line as typed. Always present.
+4. Open windows whose title, site or application's name holds every word
+   typed, in any case; title matches first, then the last used. Enter shows the window's
+   workspace and tab and gives it the keyboard (`LauncherWindowPicked`), so
+   no second window opens, even when an agent's seat holds the window. The
+   shell lists them in the `windows` prop.
+5. A path, if the line is spelled like one.
+6. Files from the compositor's index of the home directory.
+7. A Google search for the line as typed. Always present.
 
-While the last word starts with `!`, the tags it could be (`!p` included) head
+While the last word starts with `!`, the tags it could be (`!p` and `!t`
+included) head
 the list, each with what it does. Enter, Tab or a click fills the tag in rather
 than launching.
 
-The site (2) and the search (6) each have a row beside them for every profile
+The site (2) and the search (7) each have a row beside them for every profile
 but the default one, in the desk's order, such as Private; until the desk lists
 its profiles, one that opens them in a private browser. `!p` anywhere in the line offers only the web rows (1, 2
-and 6), all private. `!g` offers only its Google search (1), so Enter
+and 7), all private. `!g` offers only its Google search (1), so Enter
 searches without the matches. Opened over a private browser window, the box starts
 with `!p `. A private browser's address bar is tinted the `private`
 color and says "Private"; its new windows are private too. See
 [private browsing](../../../../docs/SHELL-BROWSER-WINDOWS.md#private-browsing).
 
-The footer lists every tag, `!p` included, at its start.
+`!t` offers only the open browser pages (4) that hold the other words, or every
+page for none, and the box counts only them:
+
+- `!p`, or the private profile's tag, leaves only the private ones. Another
+  profile's tag leaves only that profile's. `!t` wins over the site tags.
+- The shell orders the windows (`shell/src/launcher-windows.ts`): the last used
+  first, then those never used, then the current one.
+- App windows and extension popups are not pages. They are found as windows
+  (4), by application name.
+- Ctrl+Shift+A in a browser window opens the launcher with `!t `, through the
+  `line` prop. A private window's keeps its `!p `.
+- A private window's row and preview are marked `data-domicile-private`, so an
+  agent's screenshot hides them.
 
 `@domicile-desktop/manganese-address/typed-address` decides whether a line is a site or a search.
 Browser address bars use the same rule.
@@ -93,6 +111,7 @@ settles, and keeps the last preview until then.
   count.
 - **Application**: the image named by `X-Domicile-Preview`, or else its
   description and the command Enter runs.
+- **Window**: its icon, title and workspace.
 
 ## Behavior
 

@@ -31,6 +31,8 @@ describe("parseCommand", () => {
     ["kill", WindowAction.WindowKilled()],
     ["lock", WindowAction.DeskLocked()],
     ["launcher", WindowAction.LauncherToggled()],
+    ["launcher !t", WindowAction.LauncherToggled("!t ")],
+    ["launcher !p !t", WindowAction.LauncherToggled("!p !t ")],
     ["overview", WindowAction.OverviewToggled()],
     ["clipboard", WindowAction.ClipboardToggled()],
     ["screenshot", WindowAction.ScreenshotTaken()],

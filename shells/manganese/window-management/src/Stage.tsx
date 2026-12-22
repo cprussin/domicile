@@ -84,7 +84,7 @@ import { WindowFrame } from "./WindowFrame";
 import { WindowMarks } from "./WindowMarks";
 import { WindowTitleBar } from "./WindowTitleBar";
 import type { ShellWindow } from "./window";
-import { browserIdOf, WindowKind } from "./window";
+import { browserIdOf, WindowKind, windowIconOf } from "./window";
 import type { WindowMotion } from "./window-motion";
 import { barMotion } from "./window-motion";
 import {
@@ -167,6 +167,8 @@ type Props = {
   onNewTabRun: (id: string, args: readonly string[]) => void;
   /** Browser window `id`'s page entered or left fullscreen. */
   onPageFullscreen: (id: string, fullscreen: boolean) => void;
+  /** Ctrl+Shift+A in a browser window. See `BrowserWindow`. */
+  onSearchPages: () => void;
   /** A page's text, link or image dropped on a tab strip. See `useTabDrop`. */
   onTabDrop: (target: NodeRef, edge: Direction, url: string) => void;
   /** A float resized to `box`, in the page's pixels, on the screen `on`. */
@@ -250,6 +252,7 @@ export const Stage = memo(
     onNewTab,
     onNewTabRun,
     onPageFullscreen,
+    onSearchPages,
     onResize,
     onTabDrop,
     onSelect,
@@ -602,6 +605,7 @@ export const Stage = memo(
                     }
                     onPageFullscreen={onPageFullscreen}
                     onPlayedOut={onPlayedOut}
+                    onSearchPages={onSearchPages}
                     onSelect={selected}
                     placement={placement}
                     popups={
@@ -712,7 +716,7 @@ export const Stage = memo(
                       float={desk.floats.get(window.id)}
                       focused={focused}
                       fullscreen={desk.fullscreen.get(window.id) === false}
-                      icon={iconOf(window, clientIcons)}
+                      icon={windowIconOf(window, clientIcons)}
                       isPrivate={isPrivateWindow(window)}
                       isShared={shared.has(window.id)}
                       key={window.id}
@@ -934,7 +938,7 @@ export const Stage = memo(
                       // Always false: a fullscreen workspace draws no tabs. See
                       // `placement.ts`.
                       fullscreen={desk.fullscreen.get(tab.id) === false}
-                      icon={iconOf(tabbed, clientIcons)}
+                      icon={windowIconOf(tabbed, clientIcons)}
                       isPrivate={isPrivateWindow(tabbed)}
                       isShared={tab.windows.some((id) => shared.has(id))}
                       key={tabKeyOf(tab)}
@@ -1130,6 +1134,7 @@ type WindowContentsProps = {
     | ((id: string, press: Press, resizes: boolean) => void)
     | undefined;
   onPageFullscreen: (id: string, fullscreen: boolean) => void;
+  onSearchPages: () => void;
   onPlayedOut: WindowMotions["onPlayedOut"];
   onSelect: (id: string) => void;
   placement: Placement | undefined;
@@ -1175,6 +1180,7 @@ const WindowContents = memo(
     onIcon,
     onModifierPress,
     onPageFullscreen,
+    onSearchPages,
     onPlayedOut,
     onSelect,
     placement,
@@ -1301,6 +1307,7 @@ const WindowContents = memo(
               onMotionEnded={ended}
               onPageFullscreen={pageFilled}
               onReach={reached}
+              onSearchPages={onSearchPages}
               popupWindow={window.popupWindow}
               rect={contents?.rect}
               resizing={unheld}
@@ -2000,20 +2007,6 @@ const windowNamed = (
     return window;
   }
 };
-
-/**
- * A window's icon URL: a client's from its desktop entry, an app window's
- * from its app's (an Electron app's, whose page icon isn't its own), else a
- * browser window's page icon.
- */
-const iconOf = (
-  window: ShellWindow,
-  clientIcons: ReadonlyMap<string, string>,
-): string | undefined =>
-  window.kind === WindowKind.App
-    ? clientIcons.get(window.desktopId)
-    : ((window.appId === "" ? undefined : clientIcons.get(window.appId)) ??
-      window.icon);
 
 /** A browser window's page description; a client's window has none. */
 const descriptionOf = (window: ShellWindow): string | undefined =>

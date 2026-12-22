@@ -192,6 +192,11 @@ export type WindowState = {
    */
   launcherOpen: boolean;
   /**
+   * What the launcher's box starts with, such as `!t ` to pick an open page,
+   * or `""`. Kept while it closes, so its box holds still.
+   */
+  launcherLine: string;
+  /**
    * Where the next browser window opens: beside the tab a page's text, link
    * or image was dropped on (`TabDropped`). `undefined` opens it beside the
    * focus.
@@ -251,6 +256,11 @@ export type WindowState = {
    * monitor tell new presses from ones it has handled.
    */
   pressed: number;
+  /**
+   * The open windows that have had the focus, latest first, over every
+   * workspace. The launcher lists windows in this order.
+   */
+  recent: readonly string[];
   /** The scratchpad windows, next to show first. */
   scratchpad: readonly string[];
   /**
@@ -284,6 +294,7 @@ export const NO_WINDOWS: WindowState = {
   focused: UNDESCRIBED_SCREEN,
   focusedId: undefined,
   homes: { "1": UNDESCRIBED_SCREEN },
+  launcherLine: "",
   launcherOpen: false,
   mode: "default",
   newTabAt: undefined,
@@ -293,6 +304,7 @@ export const NO_WINDOWS: WindowState = {
   popups: [],
   pressed: 0,
   previous: undefined,
+  recent: [],
   reopening: [],
   replayed: false,
   scratchpad: [],
@@ -549,6 +561,7 @@ export enum WindowActionKind {
   KeyPressed,
   LauncherDismissed,
   LauncherToggled,
+  LauncherWindowPicked,
   LayerLowered,
   LayerRaised,
   LayoutSet,
@@ -1000,9 +1013,23 @@ export const WindowAction = {
   }),
 
   /**
-   * `mod+space`, which opens and closes the launcher.
+   * `mod+space`, which opens and closes the launcher. `line` is what its box
+   * starts with; see {@link WindowState.launcherLine}.
    */
-  LauncherToggled: () => ({ kind: WindowActionKind.LauncherToggled as const }),
+  LauncherToggled: (line = "") => ({
+    kind: WindowActionKind.LauncherToggled as const,
+    line,
+  }),
+
+  /**
+   * A window picked in the launcher, which goes to it as a press in the
+   * overview does. The user chose it, so unlike `FocusRequested` it also goes
+   * to a window an agent's seat holds.
+   */
+  LauncherWindowPicked: (id: string) => ({
+    id,
+    kind: WindowActionKind.LauncherWindowPicked as const,
+  }),
 
   /** `layer down`: close the overview, or else bring the scratchpad. */
   LayerLowered: () => ({ kind: WindowActionKind.LayerLowered as const }),
@@ -1501,14 +1528,35 @@ export const reduceWindows = (
 ): WindowState =>
   isShutInOverview(state, action)
     ? state
-    : aimForgotten(
-        rehomed(
-          limited(
-            state,
-            regrouped(placedReopened(reduceAction(state, action))),
+    : focusRemembered(
+        aimForgotten(
+          rehomed(
+            limited(
+              state,
+              regrouped(placedReopened(reduceAction(state, action))),
+            ),
           ),
         ),
       );
+
+/**
+ * The state with its focused window first in {@link WindowState.recent}, and
+ * closed ones gone from it. The same object when neither changes.
+ */
+const focusRemembered = (state: WindowState): WindowState => {
+  const active = activeIdOf(state);
+  const isOpen = (id: string) => windowOf(state, id) !== undefined;
+  return (active === undefined || active === state.recent[0]) &&
+    state.recent.every(isOpen)
+    ? state
+    : {
+        ...state,
+        recent: [
+          ...(active === undefined ? [] : [active]),
+          ...state.recent.filter((id) => id !== active && isOpen(id)),
+        ],
+      };
+};
 
 /**
  * Whether `action` does nothing in `state`, the overview being open: the
@@ -1864,6 +1912,7 @@ const reduceAction = (
     case WindowActionKind.LauncherToggled: {
       return {
         ...state,
+        launcherLine: state.launcherOpen ? state.launcherLine : action.line,
         launcherOpen: !state.launcherOpen,
         overviewOpen: false,
       };
@@ -1896,6 +1945,7 @@ const reduceAction = (
     case WindowActionKind.NewTabPressed: {
       return {
         ...reachWindow(state, openTabBeside(state, action.id)),
+        launcherLine: "",
         launcherOpen: true,
       };
     }
@@ -1942,6 +1992,7 @@ const reduceAction = (
         overviewOpen: !state.overviewOpen,
       };
     }
+    case WindowActionKind.LauncherWindowPicked:
     case WindowActionKind.OverviewWindowPicked: {
       // Counted as a press, so the pointer moves to the window.
       return {
@@ -2663,6 +2714,7 @@ const browserOf = ({
   isHidden,
   isPrivate,
   popupWindow,
+  profile,
   title,
   url,
 }: ListedBrowserWindow): BrowserRecord =>
@@ -2676,6 +2728,7 @@ const browserOf = ({
     appId,
     isHidden,
     extensionWindow,
+    profile,
   );
 
 // Updates each browser window the shell has to its listed address and title,
