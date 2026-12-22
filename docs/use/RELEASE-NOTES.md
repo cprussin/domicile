@@ -90,6 +90,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Choose your own buttons on tabs and tab rails in your config, such as a **+** that opens a terminal. [Windows](WINDOWS.md#change-a-tabs-buttons)
 - Settings can change a config file it can't write, such as home-manager's, until the desktop restarts. [Configure](CONFIGURE.md)
 - The tray's menu groups icons into shown, hidden and turned off.
+- Enter in the launcher on a file no app opens asks which of your apps to open it with. [The launcher](LAUNCHER.md)
 - Closing tabs one after another keeps the next close button under the pointer, as in Chrome.
 - Codex can connect as a local server, which answers about 40 times faster than a ChatGPT connector. [Agents](AGENTS.md#codex)
 - Agents can't see your private windows, even in screenshots.
