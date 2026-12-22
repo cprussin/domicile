@@ -254,7 +254,7 @@ export const Shell: ShellModule = mount(Taskbar);
   context that must be set.
 - **Tests:** render under `<FakeDomicile fake={fake}>`
   (`@domicile-desktop/sdk-react/fake-domicile`) and drive `fake`, a
-  `FakeDomicileHost`.
+  [`FakeDesktop`](#tests).
 
 See [the package's README](/platform/sdk/react/README.md).
 
@@ -287,7 +287,7 @@ A shell can be Rust, or any language that compiles to WebAssembly.
 
 - `Domicile` (the type of the desktop `Shell` is handed) and `Shell`
 - `bindKeys`
-- `FakeDomicileHost` (`./fake-host`), a desktop for your tests
+- `FakeDesktop` (`./fake-desktop`), a desktop for your [tests](#tests)
 - types and event names for `<app>` and `<webview>`
 
 Each Domicile release publishes a semver version, under the `latest`
@@ -316,23 +316,40 @@ page never pans or zooms under a window. A shell can take a finger by
 canceling its pointer events, or bind a swipe in from a screen's edge
 (`edge:left`) with `bindKeys`, as it binds touchpad gestures.
 
-**Tests:** hand `FakeDomicileHost`'s `domicile` to your shell. `set` changes
-attributes and says they changed, `appear`, `change` and `close` edit the
-windows, `dispatch` fires a moment, and `calls` records every call the shell
-made of the host underneath. Calls that return a promise, such as
-`apps.installed()` and `files.readText()`, never settle on the fake. Give your
-shell answers of your own:
-
-```ts
-const fake = new FakeDomicileHost();
-const domicile = {
-  ...fake.domicile,
-  apps: { ...fake.domicile.apps, installed: async () => Ok([terminal]) },
-};
-```
-
 `@domicile-desktop/sdk-component-library` is the React and Panda CSS design
 system this repo's shells use. Shells do not need it.
+
+## Tests
+
+`FakeDesktop` is a desktop your tests drive, with every name as it is on
+`domicile`:
+
+```ts
+import { Ok } from "@cprussin/option-result";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
+
+const fake = new FakeDesktop();
+Shell(document.body, fake.domicile);
+
+fake.appear("term", { title: "Terminal" });
+fake.set({ windows: { focused: "term" } });
+fake.emit("windows.focusrequest", "term");
+fake.answer("files.readText", (path) => Ok(`the text of ${path}`));
+
+expect(fake.calls).toContainEqual(["windows.focus", "term"]);
+```
+
+- `set` changes attributes, by namespace, and fires their events. `appear`,
+  `change` and `close` edit `windows.list`; `openBrowser`, `changeBrowser` and
+  `closeBrowser` edit the browser windows.
+- `press("Meta+Return")` presses a chord, and `emit` fires any other event.
+- `answer` says what a call resolves, given its arguments; one that throws
+  rejects. A call waits until it is answered.
+- For a call that listens, such as `windows.bells()`, make a
+  `fakeListening()`, pass its `answer`, and `say` each item.
+- `calls` lists every call the shell made: its name, then its arguments.
+- `browser.open`, `browser.close` and the like act on the browser windows, as
+  the desk does. `answer` replaces what they do.
 
 ## The smallest shell
 

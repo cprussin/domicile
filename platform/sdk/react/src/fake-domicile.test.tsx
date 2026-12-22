@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { act, render, screen } from "@testing-library/react";
 
 import { FakeDomicile } from "./fake-domicile";
@@ -9,7 +9,7 @@ const Focused = () => <span>{useFocusedWindow() ?? "the shell"}</span>;
 
 describe("FakeDomicile", () => {
   it("hands the hooks below the desktop the test drives", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     render(
       <FakeDomicile fake={fake}>
         <Focused />
@@ -17,7 +17,7 @@ describe("FakeDomicile", () => {
     );
 
     act(() => {
-      fake.set({ focusedWindow: "term" });
+      fake.set({ windows: { focused: "term" } });
     });
 
     expect(screen.getByText("term")).toBeInTheDocument();
