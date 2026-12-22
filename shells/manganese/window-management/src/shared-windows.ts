@@ -48,19 +48,19 @@ export const useSharedWindows = (
 
 /** Ends every share of window `id`, whichever application or page made it. */
 export const stopSharing = (
-  { browser, portals }: Pick<Domicile, "browser" | "portals">,
+  domicile: Pick<Domicile, "browser" | "portals">,
   id: string,
 ): void => {
-  for (const session of portals.capturing ?? []) {
+  for (const session of domicile.portals.capturing ?? []) {
     if (windowsCast(session).includes(id)) {
-      portals.stopCapturing(session.id);
+      domicile.portals.stopCapturing(session.id);
     }
   }
-  const page = browser.windows?.find(
+  const page = domicile.browser.windows?.find(
     (window) => window.isShared && window.id === browserIdOf(id),
   );
   if (page !== undefined) {
-    browser.stopSharing(page.id);
+    domicile.browser.stopSharing(page.id);
   }
 };
 

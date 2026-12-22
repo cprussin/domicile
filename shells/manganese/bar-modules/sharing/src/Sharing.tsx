@@ -69,12 +69,13 @@ export const Sharing = ({ domicile }: Props) => {
   }, [domicile]);
 
   useEffect(() => {
-    const { browser } = domicile;
     const heard = () => {
-      setPages((browser.windows ?? []).filter(({ isShared }) => isShared));
+      setPages(
+        (domicile.browser.windows ?? []).filter(({ isShared }) => isShared),
+      );
     };
     heard();
-    return browser.on("change", heard);
+    return domicile.browser.on("change", heard);
   }, [domicile]);
 
   return capturing.length + pages.length > 0 ? (
