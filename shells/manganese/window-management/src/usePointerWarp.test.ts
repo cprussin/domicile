@@ -4,6 +4,7 @@ import { act, fireEvent, renderHook } from "@testing-library/react";
 
 import type { Focus, Shown, Spot } from "./pointer-warp";
 import type { Rect } from "./rect";
+import type { ScreenBoxes } from "./screens/desk-place";
 import { usePointerWarp } from "./usePointerWarp";
 
 // Without title bars, so each window's frame is its box.
@@ -43,8 +44,14 @@ const recordingDomicile = {
 /** One render's inputs: the focused window and the open windows. */
 type Desktop = {
   focus: Focus | undefined;
+  screens?: ScreenBoxes;
   shown: readonly Shown[];
   windows: readonly string[];
+};
+
+/** One screen, which each case is on. */
+const SCREENS: ScreenBoxes = {
+  laptop: { height: 1080, width: 1920, x: 0, y: 0 },
 };
 
 /** A desktop with nothing on it, which is what the chrome always mounts on. */
@@ -66,6 +73,7 @@ const warping = (desktop: Desktop) => {
         domicile: recordingDomicile,
         focus: current.focus,
         pressed,
+        screens: current.screens ?? SCREENS,
         shown: current.shown,
         windows: current.windows,
       }),
@@ -287,6 +295,25 @@ describe("usePointerWarp", () => {
     pointerAt(200, 300);
 
     expect(result.current.pointing([200, 300])).toBe(false);
+  });
+
+  // A display added above moves the pointer on the desk but not on the glass,
+  // and focus would leave the window a key moved it to.
+  it("reads the still pointer's new place on a shifted screen as no pointing", () => {
+    const desktop = desktopOf(RIGHT, BOTH);
+    const { rerender, result } = warping(desktop);
+    fireEvent.pointerMove(document, { clientX: 200, clientY: 300 });
+
+    rerender({
+      ...desktop,
+      screens: {
+        laptop: { height: 1080, width: 1920, x: 0, y: 1080 },
+        tv: { height: 1080, width: 1920, x: 0, y: 0 },
+      },
+    });
+
+    expect(result.current.pointing([200, 1380])).toBe(false);
+    expect(result.current.pointing([200, 300])).toBe(true);
   });
 
   it("reads one the pointer crossed into as pointing", () => {

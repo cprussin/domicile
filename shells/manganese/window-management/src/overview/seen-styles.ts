@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 import { cva } from "../../styled-system/css";
 import type { Rect } from "../rect";
 import type { Seen } from "./sight";
-import { matrixOf } from "./tiles";
+import { fromOrigin, matrixOf } from "./tiles";
 
 /**
  * The box inside each part of a window's wrapper that the overview moves: by
@@ -80,6 +80,9 @@ export const seenStyles = cva({
  * Inline style moving part of a window by `seen`, or none outside the
  * overview. While a pinch moves it, it keeps up rather than eases.
  *
+ * About its `screen`'s corner, so the move stays the same when a display that
+ * joins or leaves moves the screen on the desk, and nothing eases.
+ *
  * Clipped to its `screen` as well, so a float hanging off the edge stays in
  * its tile: this clip moves with the box, the wrapper's (see
  * {@link seenClip}) does not.
@@ -92,12 +95,13 @@ export const seenAt = (
     return {};
   } else {
     return {
-      "--overview-to": matrixOf(seen.view),
+      "--overview-to": matrixOf(fromOrigin(seen.view, screen)),
       clip: screenRectOf(screen),
       opacity: seen.fading ? 0 : 1,
       ...(seen.arriving === undefined
         ? {}
-        : { "--overview-from": matrixOf(seen.arriving) }),
+        : { "--overview-from": matrixOf(fromOrigin(seen.arriving, screen)) }),
+      transformOrigin: `${screen.x.toString()}px ${screen.y.toString()}px`,
       ...(seen.following === undefined ? {} : { transition: "none" }),
     };
   }

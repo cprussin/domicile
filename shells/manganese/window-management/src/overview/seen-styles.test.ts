@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { seenAt, seenClip, seenStyles } from "./seen-styles";
+import { viewOf } from "./tiles";
 
 const SCREEN = { height: 1080, width: 1920, x: 1920, y: 0 };
 const SEEN = {
@@ -15,11 +16,34 @@ describe("seenAt", () => {
     expect(seenAt(undefined, SCREEN)).toStrictEqual({});
   });
 
-  it("shrinks it into its tile", () => {
-    expect(seenAt(SEEN, SCREEN)["--overview-to"]).toBe(
-      "matrix(0.25, 0, 0, 0.25, 100, 50)",
-    );
+  it("shrinks it into its tile, about its screen's corner", () => {
+    expect(seenAt(SEEN, SCREEN)).toMatchObject({
+      "--overview-to": "matrix(0.25, 0, 0, 0.25, -1340, 50)",
+      transformOrigin: "1920px 0px",
+    });
     expect(seenStyles.raw({}).transform).toBe("var(--overview-to, none)");
+  });
+
+  // Otherwise its transition would sweep it across the screen.
+  it("keeps its move as its screen's place on the desk shifts", () => {
+    const lower = { ...SCREEN, y: 1080 };
+    const tile = { height: 270, width: 480, x: 2000, y: 100 };
+
+    expect(
+      seenAt(
+        {
+          ...SEEN,
+          view: viewOf(lower, { ...tile, y: tile.y + 1080 }),
+        },
+        lower,
+      )["--overview-to"],
+    ).toBe(
+      String(
+        seenAt({ ...SEEN, view: viewOf(SCREEN, tile) }, SCREEN)[
+          "--overview-to"
+        ],
+      ),
+    );
   });
 
   it("keeps its move from its window's parts, so setting it restyles the box alone", () => {
