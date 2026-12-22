@@ -1288,6 +1288,34 @@
         "typescript": "catalog:",
       },
     },
+    "shells/manganese/logins": {
+      "name": "@domicile-desktop/manganese-logins",
+      "version": "0.0.0",
+      "dependencies": {
+        "@cprussin/option-result": "catalog:",
+        "@domicile-desktop/manganese-bar": "workspace:*",
+        "@domicile-desktop/manganese-window-management": "workspace:*",
+        "@domicile-desktop/sdk": "workspace:*",
+        "@domicile-desktop/sdk-component-library": "workspace:*",
+        "@domicile-desktop/sdk-react": "workspace:*",
+        "@domicile-desktop/system-apps": "workspace:*",
+        "@pandacss/dev": "catalog:",
+        "@phosphor-icons/react": "catalog:",
+        "react": "catalog:",
+      },
+      "devDependencies": {
+        "@cprussin/tsconfig": "catalog:",
+        "@domicile-desktop/test-support": "workspace:*",
+        "@pandacss/preset-panda": "catalog:",
+        "@testing-library/react": "catalog:",
+        "@testing-library/user-event": "catalog:",
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "postcss": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "shells/manganese/notifications": {
       "name": "@domicile-desktop/manganese-notifications",
       "version": "2.1.0",
@@ -1767,6 +1795,7 @@
         "@domicile-desktop/manganese-inbox-google-messages": "workspace:*",
         "@domicile-desktop/manganese-launcher": "workspace:*",
         "@domicile-desktop/manganese-lock": "workspace:*",
+        "@domicile-desktop/manganese-logins": "workspace:*",
         "@domicile-desktop/manganese-notifications": "workspace:*",
         "@domicile-desktop/manganese-page-requests": "workspace:*",
         "@domicile-desktop/manganese-portal-dialog": "workspace:*",
@@ -2539,6 +2568,8 @@
     "@domicile-desktop/manganese-launcher": ["@domicile-desktop/manganese-launcher@workspace:shells/manganese/launcher"],
 
     "@domicile-desktop/manganese-lock": ["@domicile-desktop/manganese-lock@workspace:shells/manganese/lock"],
+
+    "@domicile-desktop/manganese-logins": ["@domicile-desktop/manganese-logins@workspace:shells/manganese/logins"],
 
     "@domicile-desktop/manganese-notifications": ["@domicile-desktop/manganese-notifications@workspace:shells/manganese/notifications"],
 

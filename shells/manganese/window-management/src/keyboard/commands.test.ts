@@ -9,6 +9,7 @@ import {
   DEFAULT_KEYBINDINGS,
   dictation,
   exec,
+  fillLogin,
   focus,
   idleInhibitor,
   keymap,
@@ -136,6 +137,14 @@ describe("manganese's default keys", () => {
       { args: ["mic", "mute"], kind: KeyActionKind.SendShell },
       { args: ["brightness", "down"], kind: KeyActionKind.SendShell },
     ]);
+  });
+
+  it("fill a login on Meta+p", () => {
+    expect(DEFAULT_KEYBINDINGS["Meta+p"]).toEqual(fillLogin());
+    expect(fillLogin()).toEqual({
+      args: ["fill-login"],
+      kind: KeyActionKind.SendShell,
+    });
   });
 
   it("search the clipboard on Meta+Shift+space", () => {

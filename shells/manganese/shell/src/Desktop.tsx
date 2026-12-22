@@ -44,6 +44,9 @@ import { useOpeningApps } from "@domicile-desktop/manganese-launcher/useOpeningA
 import { Lock } from "@domicile-desktop/manganese-lock/Lock";
 import { LockBar } from "@domicile-desktop/manganese-lock/LockBar";
 import { useLocked } from "@domicile-desktop/manganese-lock/useLocked";
+import { FillLogin } from "@domicile-desktop/manganese-logins/FillLogin";
+import { LoginNotices } from "@domicile-desktop/manganese-logins/LoginNotices";
+import { useLogins } from "@domicile-desktop/manganese-logins/useLogins";
 import type { Inbox } from "@domicile-desktop/manganese-notifications/inbox";
 import { MailPicker } from "@domicile-desktop/manganese-notifications/MailPicker";
 import { NotificationDrawer } from "@domicile-desktop/manganese-notifications/NotificationDrawer";
@@ -547,6 +550,12 @@ export const Desktop = ({
     { reducedMotion, switchedOn: shellOptions.effects.windows },
     pixelRatio,
   );
+  // Meta+P fills the focused window's login from the password manager.
+  const logins = useLogins(domicile, {
+    active: windows.windows.find(({ id }) => id === windows.activeId),
+    locked: lock.locked,
+  });
+  const { toggle: toggleLogin } = logins;
   // How many bar items' panels hold the keyboard; see `useKeepsKeyboard`.
   const [heldPanels, setHeldPanels] = useState(0);
   const holdKeyboard = useCallback(() => {
@@ -640,6 +649,10 @@ export const Desktop = ({
           dictation.release();
           break;
         }
+        case WindowActionKind.LoginFillToggled: {
+          toggleLogin();
+          break;
+        }
         case WindowActionKind.NightLightToggled: {
           deskNightLight(domicile).toggle();
           break;
@@ -715,6 +728,7 @@ export const Desktop = ({
       overviews,
       pointed,
       spendShift,
+      toggleLogin,
       volumeKeys,
       windows.clipboardOpen,
       windows.focused,
@@ -1288,6 +1302,30 @@ export const Desktop = ({
             )}
           </PinnedDialog>
         )}
+        <PinnedDialog
+          focused={windows.focused}
+          hold={overlays.hold}
+          open={logins.asking !== undefined}
+          visit={overlays.visit}
+        >
+          {(pinned) => (
+            <FillLogin
+              asking={logins.asking}
+              domicile={domicile}
+              onCancel={logins.cancel}
+              onLeftToUser={logins.leaveToUser}
+              onLogin={logins.fill}
+              profile={trayProfile?.id}
+              screen={pinned ?? windows.focused}
+            />
+          )}
+        </PinnedDialog>
+        {/* Like the toasts, and not on the lock screen. */}
+        <LoginNotices
+          manager={logins.notices}
+          screen={windows.focused}
+          shown={!lock.locked}
+        />
         {/*
         Last, over every panel, so the modal launcher and clipboard cannot take
         input on a locked desk.

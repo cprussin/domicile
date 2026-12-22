@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { Err, Ok } from "@cprussin/option-result";
+import { Err, None, Ok } from "@cprussin/option-result";
 import { useBar } from "@domicile-desktop/manganese-bar/bar-context";
 import type { BarLayout } from "@domicile-desktop/manganese-bar/bar-layout";
 import { useKeepsKeyboard } from "@domicile-desktop/manganese-bar/panel-keyboard";
@@ -478,6 +478,7 @@ const MANGANESE_KEYS: ShellKeybindings = {
       line(keysym, true, `send-shell move ${way}`),
     ),
     line("v", true, "send-shell clipboard"),
+    line("p", false, "send-shell fill-login"),
     line("o", false, "send-shell overview"),
     ["pinch:4:inward", KeyAction.SendShell(["overview", "show"])],
     ["pinch:4:outward", KeyAction.SendShell(["overview", "hide"])],
@@ -1496,6 +1497,23 @@ describe("Shell", () => {
       expect(screen.getByRole("alert").textContent).toMatch(
         /^Too many tries\. Try again in 2[01] s$/,
       );
+    });
+  });
+
+  describe("filling a login", () => {
+    it("asks the focused app for its form, and says when it has none", async () => {
+      await renderShell();
+      clientAppears("one", "Puzzle");
+
+      domicile.fake.answer("windows.loginForm", () => Ok(None()));
+
+      press("p");
+
+      expect(await screen.findByText("No login fields here")).toBeVisible();
+      expect(domicile.calls).toContainEqual(["windows.loginForm", "one"]);
+      expect(
+        screen.getByText("Puzzle doesn’t share its form with the desktop."),
+      ).toBeVisible();
     });
   });
 
