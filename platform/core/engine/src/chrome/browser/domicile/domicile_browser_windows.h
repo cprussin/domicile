@@ -92,49 +92,22 @@ bool OpenAppModuleWindow(const GURL& url, const std::string& app_host);
 // OpenElectronWindow needs.
 bool AShellCanOwnElectronWindows();
 
-// Opens an app window at `url` for an Electron app, with `app_id`, in its own
-// `partition`, whose pages run `preload` (none when empty) in a renderer told
-// `arguments`, as Electron's additionalArguments, and make `calls`.
-// A `node` page has Node.js, in a renderer of its own that isn't sandboxed.
-// A `view` is a WebContentsView's page, listed only while a window holds it.
-// A window shows `title` instead of its page's when it isn't empty, and opens
-// `hidden` when asked, and loads as `user_agent` when it isn't empty, over
-// `session`'s. Without `web_security` its page reads other origins' answers.
-// With a `history`, its page opens with it, at its entry `url`,
-// instead of loading `url`.
+// Opens an app window for an Electron app's page: see ElectronDesk::Open.
 // Returns the window's id. Nothing when there is no shell to own it. See
 // docs/architecture/ELECTRON-APPS.md.
 std::optional<std::string> OpenElectronWindow(
     const GURL& url,
     const std::optional<ElectronHistory>& history,
-    const std::string& app_id,
     const WebViewPartition& partition,
-    const std::string& preload,
-    const std::vector<std::string>& arguments,
-    const std::optional<ElectronNode>& node,
-    ElectronPageCalls calls,
-    base::WeakPtr<ElectronSession> session,
     bool view,
-    const std::string& title,
-    bool hidden,
-    const std::string& user_agent,
-    bool web_security);
+    ElectronWindowPage page);
 
-// Makes `page`, a page's new window its Electron app allowed, a window of app
-// `app_id`: see ElectronDesk::Adopt. Returns the window's id. Nothing when
-// there is no shell to own it.
+// Makes `held`, a page's new window its Electron app allowed, a window of the
+// app's: see ElectronDesk::Adopt. Returns the window's id. Nothing when there
+// is no shell to own it.
 std::optional<std::string> AdoptElectronWindow(
-    std::unique_ptr<ElectronHeldPage> page,
-    const std::string& app_id,
-    const std::string& preload,
-    const std::vector<std::string>& arguments,
-    const std::optional<ElectronNode>& node,
-    ElectronPageCalls calls,
-    base::WeakPtr<ElectronSession> session,
-    const std::string& title,
-    bool hidden,
-    const std::string& user_agent,
-    bool web_security);
+    std::unique_ptr<ElectronHeldPage> held,
+    ElectronWindowPage page);
 
 // Electron window `id`'s own title, listed with it over its page's.
 void SetElectronTitle(const std::string& id, const std::string& title);

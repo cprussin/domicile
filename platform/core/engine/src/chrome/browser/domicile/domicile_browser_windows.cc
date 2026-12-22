@@ -226,16 +226,29 @@ void UseUserAgent(content::WebContents& contents,
   }
 }
 
-// Makes `guest` an Electron app's page, which reports to its app with
-// `reported` and loads as `user_agent`, its own (webContents.setUserAgent),
-// when it has one. After its session's user agent, which its own is over.
-void HearTheApp(WebViewGuest& guest,
-                const std::string& user_agent,
-                ElectronPageEvents::Reported reported) {
-  if (!user_agent.empty()) {
-    UseUserAgent(guest.contents(), user_agent);
+// Makes `guest` an Electron app's page, as `page` says.
+void GiveToTheApp(WebViewGuest& guest, ElectronWindowPage page) {
+  // An app, not a page: Energy Saver leaves it at full rate.
+  guest.KeepFullFrameRate();
+  // Its new windows are the app's to decide on.
+  guest.DecideWindowsWith(AskTheApp(page.calls.window_opening));
+  // Its context menus are the app's to draw.
+  guest.TakeContextMenusWith(TellTheApp(page.calls.context_menu));
+  // It captures its app's windows by their getMediaSourceId.
+  guest.FindWindowSourcesWith(page.calls.window_source);
+  if (page.session && !page.session->user_agent().empty()) {
+    UseUserAgent(guest.contents(), page.session->user_agent());
   }
-  ElectronPageEvents::Attach(guest, std::move(reported));
+  // Its own (webContents.setUserAgent), which is over its session's.
+  if (!page.user_agent.empty()) {
+    UseUserAgent(guest.contents(), page.user_agent);
+  }
+  ElectronPageEvents::Attach(guest, page.calls.reported);
+  ElectronPage::Attach(guest.contents(), page.preload, page.arguments,
+                       page.node, std::move(page.calls),
+                       std::move(page.session), page.web_security);
+  // Its navigations and beforeunloads are the app's to decide on.
+  ElectronPage::FromWebContents(&guest.contents())->DecideFor(guest);
 }
 
 constexpr char kWindowsUserDataKey[] = "domicile_browser_windows";
@@ -407,45 +420,23 @@ class DeskWindows final : public base::SupportsUserData::Data,
     return made->window_id();
   }
 
-  // Opens an app window at `url` for an Electron app, with `app_id`, in its
-  // own `partition`, or with `history` at its entry `url`. Returns its id, or
-  // nothing when the profile has no shell to own it.
+  // Opens an app window for an Electron app's `page`: see ElectronDesk::Open.
+  // Returns its id, or nothing when the profile has no shell to own it.
   std::optional<std::string> OpenElectron(
       const GURL& url,
       const std::optional<ElectronHistory>& history,
-      const std::string& app_id,
       const WebViewPartition& partition,
-      const std::string& preload,
-      const std::vector<std::string>& arguments,
-      const std::optional<ElectronNode>& node,
-      ElectronPageCalls calls,
-      base::WeakPtr<ElectronSession> session,
       bool view,
-      const std::string& title,
-      bool hidden,
-      const std::string& user_agent,
-      bool web_security) {
+      ElectronWindowPage page) {
+    // Kept, as making the window takes `page`'s calls and session.
+    const std::string app_id = page.app_id;
+    const std::string title = page.title;
+    const bool hidden = page.hidden;
     WebViewGuest* made = Make(
         [&](WebViewGuest& guest) {
-          // An app, not a page: Energy Saver leaves it at full rate.
-          guest.KeepFullFrameRate();
-          // Its new windows are the app's to decide on.
-          guest.DecideWindowsWith(AskTheApp(calls.window_opening));
-          // Its context menus are the app's to draw.
-          guest.TakeContextMenusWith(TellTheApp(calls.context_menu));
-          // It captures its app's windows by their getMediaSourceId.
-          guest.FindWindowSourcesWith(calls.window_source);
           // Before the first navigation, which runs the preload and loads
           // through the session too.
-          if (session && !session->user_agent().empty()) {
-            UseUserAgent(guest.contents(), session->user_agent());
-          }
-          HearTheApp(guest, user_agent, calls.reported);
-          ElectronPage::Attach(guest.contents(), preload, arguments, node,
-                               std::move(calls), std::move(session),
-                               web_security);
-          // Its navigations and beforeunloads are the app's to decide on.
-          ElectronPage::FromWebContents(&guest.contents())->DecideFor(guest);
+          GiveToTheApp(guest, std::move(page));
           if (history.has_value()) {
             guest.RestoreHistory(HistoryEntries(*history), history->index);
           } else {
@@ -461,41 +452,21 @@ class DeskWindows final : public base::SupportsUserData::Data,
     return made->window_id();
   }
 
-  // Makes `contents`, a page's new window its Electron app allowed, a window
-  // of app `app_id`; see ElectronDesk::Adopt. Returns its id.
+  // Makes `contents`, a page's new window its Electron app allowed, the app's
+  // window for `page`; see ElectronDesk::Adopt. Returns its id.
   std::string AdoptElectron(std::unique_ptr<content::WebContents> contents,
-                            const std::string& app_id,
-                            const std::string& preload,
-                            const std::vector<std::string>& arguments,
-                            const std::optional<ElectronNode>& node,
-                            ElectronPageCalls calls,
-                            base::WeakPtr<ElectronSession> session,
-                            const std::string& title,
-                            bool hidden,
-                            const std::string& user_agent,
-                            bool web_security) {
+                            ElectronWindowPage page) {
     std::unique_ptr<WebViewGuest> guest =
         WebViewGuest::AdoptOpenedWindow(std::move(contents));
-    guest->KeepFullFrameRate();
-    guest->DecideWindowsWith(AskTheApp(calls.window_opening));
-    guest->TakeContextMenusWith(TellTheApp(calls.context_menu));
-    guest->FindWindowSourcesWith(calls.window_source);
+    const std::string app_id = page.app_id;
+    const std::string title = page.title;
+    const bool hidden = page.hidden;
     // Content started its first navigation before the app answered, so the
     // preload runs from the page's next document, and the session's user agent
     // from its next request.
-    if (session && !session->user_agent().empty()) {
-      UseUserAgent(guest->contents(), session->user_agent());
-    }
-    HearTheApp(*guest, user_agent, calls.reported);
-    ElectronPage::Attach(guest->contents(), preload, arguments, node,
-                         std::move(calls), std::move(session),
-                         web_security);
-    ElectronPage::FromWebContents(&guest->contents())->DecideFor(*guest);
+    GiveToTheApp(*guest, std::move(page));
     const std::string id = guest->window_id();
-    auto watch = std::make_unique<Watch>(
-        guest->contents(), id,
-        base::BindRepeating(&DeskWindows::PageChanged,
-                            base::Unretained(this)));
+    std::unique_ptr<Watch> watch = WatchOver(*guest, id);
     windows_.push_back(Window{.id = id,
                               .guest = std::move(guest),
                               .watch = std::move(watch),
@@ -830,10 +801,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
         WebViewGuest::AdoptOpenedWindow(std::move(contents));
     WatchProfileOf(*guest);
     const std::string id = guest->window_id();
-    auto watch = std::make_unique<Watch>(
-        guest->contents(), id,
-        base::BindRepeating(&DeskWindows::PageChanged,
-                            base::Unretained(this)));
+    std::unique_ptr<Watch> watch = WatchOver(*guest, id);
     windows_.push_back(Window{.id = id,
                               .guest = std::move(guest),
                               .watch = std::move(watch),
@@ -996,10 +964,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
         *shell, id, old.popup_window(), /*private_browsing=*/false, profile,
         old.partition(), base::BindRepeating(&AttachTabHelpers));
     WatchProfileOf(*guest);
-    auto watch = std::make_unique<Watch>(
-        guest->contents(), id,
-        base::BindRepeating(&DeskWindows::PageChanged,
-                            base::Unretained(this)));
+    std::unique_ptr<Watch> watch = WatchOver(*guest, id);
     guest->MoveHistoryFrom(old, move);
     std::unique_ptr<WebViewGuest> replaced =
         std::exchange(found->guest, std::move(guest));
@@ -1431,10 +1396,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
                                      : &AttachTabHelpers));
     WatchProfileOf(*guest);
     // `windows_` owns `guest` and the watch from here.
-    auto watch = std::make_unique<Watch>(
-        guest->contents(), id,
-        base::BindRepeating(&DeskWindows::PageChanged,
-                            base::Unretained(this)));
+    std::unique_ptr<Watch> watch = WatchOver(*guest, id);
     if (!app_host.empty()) {
       guest->PinToApp(app_host);
     }
@@ -1564,6 +1526,13 @@ class DeskWindows final : public base::SupportsUserData::Data,
     }
   }
 
+  // Reports what the list says of window `id`'s page `guest`.
+  std::unique_ptr<Watch> WatchOver(WebViewGuest& guest, const std::string& id) {
+    return std::make_unique<Watch>(
+        guest.contents(), id,
+        base::BindRepeating(&DeskWindows::PageChanged, base::Unretained(this)));
+  }
+
   // The desk changed its windows, which lists them now.
   void Changed() { list_report_.ReportNow(); }
 
@@ -1652,10 +1621,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
         base::BindRepeating(&AttachReplacementTabHelpers, !window.app,
                             ExtensionWindowOf(page)));
     WatchProfileOf(*guest);
-    auto watch = std::make_unique<Watch>(
-        guest->contents(), window.id,
-        base::BindRepeating(&DeskWindows::PageChanged,
-                            base::Unretained(this)));
+    std::unique_ptr<Watch> watch = WatchOver(*guest, window.id);
     guest->contents().GetController().CopyStateFrom(&page.GetController(),
                                                     /*needs_reload=*/true);
     watch->SetDiscarded();
@@ -2452,51 +2418,28 @@ bool AShellCanOwnElectronWindows() {
 }
 
 std::optional<std::string> AdoptElectronWindow(
-    std::unique_ptr<ElectronHeldPage> page,
-    const std::string& app_id,
-    const std::string& preload,
-    const std::vector<std::string>& arguments,
-    const std::optional<ElectronNode>& node,
-    ElectronPageCalls calls,
-    base::WeakPtr<ElectronSession> session,
-    const std::string& title,
-    bool hidden,
-    const std::string& user_agent,
-    bool web_security) {
+    std::unique_ptr<ElectronHeldPage> held,
+    ElectronWindowPage page) {
   DeskWindows* windows = ShellDeskWindows();
   if (windows == nullptr) {
     return std::nullopt;
   }
   // Every held page is one AskTheApp made.
-  return windows->AdoptElectron(static_cast<HeldPage&>(*page).Take(), app_id,
-                                preload, arguments, node, std::move(calls),
-                                std::move(session), title, hidden,
-                                user_agent, web_security);
+  return windows->AdoptElectron(static_cast<HeldPage&>(*held).Take(),
+                                std::move(page));
 }
 
 std::optional<std::string> OpenElectronWindow(
     const GURL& url,
     const std::optional<ElectronHistory>& history,
-    const std::string& app_id,
     const WebViewPartition& partition,
-    const std::string& preload,
-    const std::vector<std::string>& arguments,
-    const std::optional<ElectronNode>& node,
-    ElectronPageCalls calls,
-    base::WeakPtr<ElectronSession> session,
     bool view,
-    const std::string& title,
-    bool hidden,
-    const std::string& user_agent,
-    bool web_security) {
+    ElectronWindowPage page) {
   DeskWindows* windows = ShellDeskWindows();
   if (windows == nullptr) {
     return std::nullopt;
   }
-  return windows->OpenElectron(url, history, app_id, partition, preload,
-                               arguments, node, std::move(calls),
-                               std::move(session), view, title, hidden,
-                               user_agent, web_security);
+  return windows->OpenElectron(url, history, partition, view, std::move(page));
 }
 
 void SetElectronTitle(const std::string& id, const std::string& title) {

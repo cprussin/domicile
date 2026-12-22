@@ -327,53 +327,51 @@ class ElectronCookieWatch {
   virtual ~ElectronCookieWatch() = default;
 };
 
+// What an Electron app opens a window with, for its page and for itself.
+struct ElectronWindowPage {
+  std::string app_id;
+  // Runs before each of its pages' own scripts. None when empty.
+  std::string preload;
+  // What its renderer is told, as Electron's additionalArguments.
+  std::vector<std::string> arguments;
+  // Its pages have Node.js, in a renderer of their own that isn't sandboxed.
+  std::optional<ElectronNode> node;
+  // What its pages tell the app.
+  ElectronPageCalls calls;
+  // What its pages load through.
+  base::WeakPtr<ElectronSession> session;
+  // The window shows it instead of its page's, when it isn't empty.
+  std::string title;
+  // Listed for the shell to leave out of sight.
+  bool hidden = false;
+  // It loads as this, or as its session's when empty.
+  std::string user_agent;
+  // Without it, its pages read other origins' answers.
+  bool web_security = true;
+};
+
 // What an Electron app's windows are on the desk: app windows, named by the
 // desk's own window ids. //chrome implements it over its browser windows.
 class ElectronDesk {
  public:
   virtual ~ElectronDesk() = default;
 
-  // Opens an app window at `url` for app `app_id`, in `partition`, whose
-  // pages run `preload` (none when empty) in a renderer told `arguments`,
-  // make `calls` and load through
-  // `session`. A `view` is a WebContentsView's page, listed only while a
-  // window holds it. A window shows `title` instead of its page's when it
-  // isn't empty, and opens `hidden` when asked. It loads as `user_agent`,
-  // or as its session's when that is empty. Without `web_security` it reads
-  // other origins' answers. With a `history`, the page opens
-  // with it, at its entry `url`, instead of loading `url`. Returns its id, or
-  // nothing when there is no shell to open it in.
+  // Opens an app window at `url` that shows `page`, in `partition`. A `view`
+  // is a WebContentsView's page, listed only while a window holds it. With a
+  // `history`, the page opens with it, at its entry `url`, instead of loading
+  // `url`. Returns its id, or nothing when there is no shell to open it in.
   virtual std::optional<std::string> Open(
       const GURL& url,
       const std::optional<ElectronHistory>& history,
-      const std::string& app_id,
       const WebViewPartition& partition,
-      const std::string& preload,
-      const std::vector<std::string>& arguments,
-      const std::optional<ElectronNode>& node,
-      ElectronPageCalls calls,
-      base::WeakPtr<ElectronSession> session,
       bool view,
-      const std::string& title,
-      bool hidden,
-      const std::string& user_agent,
-      bool web_security) = 0;
-  // Makes `page`, a page's new window the app allowed, a window of app
-  // `app_id`, as Open does with the rest. It stays in its opener's partition
-  // and session. Returns its id, or nothing when there is no shell to show
-  // it in.
+      ElectronWindowPage page) = 0;
+  // Makes `held`, a page's new window the app allowed, a window that shows
+  // `page`. It stays in its opener's partition and session. Returns its id, or
+  // nothing when there is no shell to show it in.
   virtual std::optional<std::string> Adopt(
-      std::unique_ptr<ElectronHeldPage> page,
-      const std::string& app_id,
-      const std::string& preload,
-      const std::vector<std::string>& arguments,
-      const std::optional<ElectronNode>& node,
-      ElectronPageCalls calls,
-      base::WeakPtr<ElectronSession> session,
-      const std::string& title,
-      bool hidden,
-      const std::string& user_agent,
-      bool web_security) = 0;
+      std::unique_ptr<ElectronHeldPage> held,
+      ElectronWindowPage page) = 0;
   // Window `id` holds `views`, bottom first, and no others. A view another
   // window held moves here.
   virtual void SetViews(const std::string& id,
@@ -669,6 +667,8 @@ class ElectronApp {
   // take the keyboard back from the user's choice. xdg-activation drops a
   // native window's request from before the keyboard last moved the same way.
   void FocusWindow(const std::string& id, bool focused);
+  // What the window `open` asks for opens with.
+  ElectronWindowPage PageFor(const ElectronOpenWindow& open);
   // What window `number`'s page calls the app with.
   ElectronPageCalls CallsFor(ElectronWindow number);
   // Window `number`'s page asked for a window: the app's handler decides.

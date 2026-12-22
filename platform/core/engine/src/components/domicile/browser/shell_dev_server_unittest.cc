@@ -3,25 +3,19 @@
 
 #include "components/domicile/browser/shell_dev_server.h"
 
-#include <memory>
 #include <optional>
 #include <string>
-#include <utility>
 
 #include "base/files/scoped_temp_dir.h"
 #include "base/functional/bind.h"
-#include "base/memory/scoped_refptr.h"
 #include "base/test/task_environment.h"
-#include "base/test/test_future.h"
 #include "base/types/expected.h"
+#include "components/domicile/browser/socket_peer_unittest_util.h"
 #include "mojo/public/cpp/bindings/remote.h"
 #include "mojo/public/cpp/system/data_pipe_utils.h"
-#include "net/base/io_buffer.h"
 #include "net/base/net_errors.h"
 #include "net/http/http_request_headers.h"
-#include "net/socket/stream_socket.h"
 #include "net/socket/unix_domain_server_socket_posix.h"
-#include "net/traffic_annotation/network_traffic_annotation.h"
 #include "services/network/public/cpp/resource_request.h"
 #include "services/network/public/cpp/resource_request_body.h"
 #include "services/network/public/mojom/url_loader.mojom.h"
@@ -131,11 +125,6 @@ TEST(ShellDevServerTest, GivesUpOnAHeadThatNeverEnds) {
   EXPECT_THAT(parsed.error(), HasSubstr("still going"));
 }
 
-// The result of a net call that may finish now or later.
-int Settle(int result, base::test::TestFuture<int>& later) {
-  return result == net::ERR_IO_PENDING ? later.Get() : result;
-}
-
 // A dev server on a socket, driven by hand, and a page's request to it.
 class ShellDevServerLoadTest : public testing::Test {
  protected:
@@ -150,43 +139,27 @@ class ShellDevServerLoadTest : public testing::Test {
     LoadFromDevServer(socket_, Asking(url), kPolicy,
                       loader_.BindNewPipeAndPassReceiver(),
                       client_.CreateRemote());
-    base::test::TestFuture<int> accepted;
-    ASSERT_EQ(
-        Settle(server_.Accept(&connection_, accepted.GetCallback()), accepted),
-        net::OK);
+    server_end_.Accept(server_);
   }
 
   // The request the engine wrote, through its blank line.
   std::string Asked() {
     std::string asked;
     while (asked.find("\r\n\r\n") == std::string::npos) {
-      auto buffer = base::MakeRefCounted<net::IOBufferWithSize>(4096);
-      base::test::TestFuture<int> read;
-      const int got = Settle(
-          connection_->Read(buffer.get(), buffer->size(), read.GetCallback()),
-          read);
-      EXPECT_GT(got, 0);
-      if (got <= 0) {
+      const std::string bytes = server_end_.Read();
+      if (bytes.empty()) {
         return asked;
       }
-      asked.append(buffer->data(), static_cast<size_t>(got));
+      asked += bytes;
     }
     return asked;
   }
 
   // Writes `bytes` as the dev server.
-  void Answer(const std::string& bytes) {
-    auto buffer = base::MakeRefCounted<net::StringIOBuffer>(bytes);
-    base::test::TestFuture<int> written;
-    ASSERT_EQ(Settle(connection_->Write(buffer.get(), buffer->size(),
-                                        written.GetCallback(),
-                                        MISSING_TRAFFIC_ANNOTATION),
-                     written),
-              buffer->size());
-  }
+  void Answer(const std::string& bytes) { server_end_.Write(bytes); }
 
   // Ends the body, as the dev server does by closing.
-  void HangUp() { connection_.reset(); }
+  void HangUp() { server_end_.HangUp(); }
 
   // The body the page read, once the load completed.
   std::string Body() {
@@ -206,7 +179,7 @@ class ShellDevServerLoadTest : public testing::Test {
       base::BindRepeating(
           [](const net::UnixDomainServerSocket::Credentials&) { return true; }),
       /*use_abstract_namespace=*/false};
-  std::unique_ptr<net::StreamSocket> connection_;
+  SocketPeer server_end_;
   mojo::Remote<network::mojom::URLLoader> loader_;
   network::TestURLLoaderClient client_;
 };

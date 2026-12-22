@@ -521,12 +521,8 @@ void ElectronApp::Open(const ElectronOpenWindow& open) {
                                   })) {
     return;
   }
-  ElectronPageCalls calls = CallsFor(open.window);
-  const std::optional<std::string> id = desk_->Open(
-      open.url, open.history, hello_->app_id, *partition, open.preload,
-      open.arguments, open.node, std::move(calls),
-      SessionNamed(open.session).GetWeakPtr(), open.view, open.title,
-      open.hidden, open.user_agent, open.web_security);
+  const std::optional<std::string> id =
+      desk_->Open(open.url, open.history, *partition, open.view, PageFor(open));
   if (!id.has_value()) {
     send_.Run(
         ElectronWindowRefused(open.window, "there is no shell to open it in"));
@@ -540,6 +536,21 @@ void ElectronApp::Open(const ElectronOpenWindow& open) {
                                          .user_agent = open.user_agent});
     send_.Run(ElectronWindowOpened(open.window));
   }
+}
+
+ElectronWindowPage ElectronApp::PageFor(const ElectronOpenWindow& open) {
+  return ElectronWindowPage{
+      .app_id = hello_->app_id,
+      .preload = open.preload,
+      .arguments = open.arguments,
+      .node = open.node,
+      .calls = CallsFor(open.window),
+      .session = SessionNamed(open.session).GetWeakPtr(),
+      .title = open.title,
+      .hidden = open.hidden,
+      .user_agent = open.user_agent,
+      .web_security = open.web_security,
+  };
 }
 
 ElectronPageCalls ElectronApp::CallsFor(ElectronWindow number) {
@@ -739,10 +750,8 @@ void ElectronApp::AnswerWindowOpen(ElectronWindowOpenAnswer answer) {
                                    " is already open"})));
     return;
   }
-  const std::optional<std::string> id = desk_->Adopt(
-      std::move(asked.held), hello_->app_id, open.preload, open.arguments,
-      open.node, CallsFor(open.window), SessionNamed(open.session).GetWeakPtr(),
-      open.title, open.hidden, open.user_agent, open.web_security);
+  const std::optional<std::string> id =
+      desk_->Adopt(std::move(asked.held), PageFor(open));
   if (!id.has_value()) {
     send_.Run(
         ElectronWindowRefused(open.window, "there is no shell to show it in"));

@@ -67,67 +67,51 @@ class FakeServiceWorkerWatch final : public ElectronServiceWorkerWatch {
 // A desk that numbers its windows from 10 and writes down each call.
 class FakeDesk final : public ElectronDesk {
  public:
-  std::optional<std::string> Adopt(std::unique_ptr<ElectronHeldPage> page,
-                                   const std::string& app_id,
-                                   const std::string& preload,
-                                   const std::vector<std::string>& arguments,
-                                   const std::optional<ElectronNode>& node,
-                                   ElectronPageCalls page_calls,
-                                   base::WeakPtr<ElectronSession> session,
-                                   const std::string& title,
-                                   bool hidden,
-                                   const std::string& user_agent,
-                                  bool web_security) override {
+  std::optional<std::string> Adopt(std::unique_ptr<ElectronHeldPage> held,
+                                   ElectronWindowPage page) override {
     if (!has_shell) {
       return std::nullopt;
     }
     calls.push_back(
-        "adopt " + static_cast<FakeHeldPage&>(*page).name() + " as " + app_id +
-        (preload.empty() ? "" : " with " + preload) +
-        (title.empty() ? "" : " titled " + title) + (hidden ? " hidden" : "") +
-        (user_agent.empty() ? "" : " as agent " + user_agent) +
-        (web_security ? "" : " without web security"));
-    adopted.push_back(std::move(page));
+        "adopt " + static_cast<FakeHeldPage&>(*held).name() + " as " +
+        page.app_id + (page.preload.empty() ? "" : " with " + page.preload) +
+        (page.title.empty() ? "" : " titled " + page.title) +
+        (page.hidden ? " hidden" : "") +
+        (page.user_agent.empty() ? "" : " as agent " + page.user_agent) +
+        (page.web_security ? "" : " without web security"));
+    adopted.push_back(std::move(held));
     const std::string id = base::NumberToString(next_id++);
-    pages.emplace(id, std::move(page_calls));
-    sessions.emplace(id, std::move(session));
+    pages.emplace(id, std::move(page.calls));
+    sessions.emplace(id, std::move(page.session));
     return id;
   }
   std::optional<std::string> Open(const GURL& url,
                                   const std::optional<ElectronHistory>& history,
-                                  const std::string& app_id,
                                   const WebViewPartition& partition,
-                                  const std::string& preload,
-                                  const std::vector<std::string>& arguments,
-                                  const std::optional<ElectronNode>& node,
-                                  ElectronPageCalls page_calls,
-                                  base::WeakPtr<ElectronSession> session,
                                   bool view,
-                                  const std::string& title,
-                                  bool hidden,
-                                  const std::string& user_agent,
-                                  bool web_security) override {
+                                  ElectronWindowPage page) override {
     if (!has_shell) {
       return std::nullopt;
     }
     calls.push_back(
         std::string(view ? "open view " : "open ") + url.spec() + " as " +
-        app_id + (preload.empty() ? "" : " with " + preload) +
-        (arguments.empty()
+        page.app_id + (page.preload.empty() ? "" : " with " + page.preload) +
+        (page.arguments.empty()
              ? ""
-             : " with arguments " + base::JoinString(arguments, " ")) +
-        (node.has_value() ? " with node" : "") +
-        (title.empty() ? "" : " titled " + title) + (hidden ? " hidden" : "") +
+             : " with arguments " + base::JoinString(page.arguments, " ")) +
+        (page.node.has_value() ? " with node" : "") +
+        (page.title.empty() ? "" : " titled " + page.title) +
+        (page.hidden ? " hidden" : "") +
         (history.has_value()
              ? " restoring " + base::NumberToString(history->entries.size()) +
                    " entries at " + base::NumberToString(history->index)
              : "") +
-        (user_agent.empty() ? "" : " as agent " + user_agent) +
-        (web_security ? "" : " without web security"));
+        (page.user_agent.empty() ? "" : " as agent " + page.user_agent) +
+        (page.web_security ? "" : " without web security"));
     const std::string id = base::NumberToString(next_id++);
-    pages.emplace(id, std::move(page_calls));
+    pages.emplace(id, std::move(page.calls));
     partitions.emplace(id, partition);
-    sessions.emplace(id, std::move(session));
+    sessions.emplace(id, std::move(page.session));
     return id;
   }
   void Load(const std::string& id, const GURL& url) override {
