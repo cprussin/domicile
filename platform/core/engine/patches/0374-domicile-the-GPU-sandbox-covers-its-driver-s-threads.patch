@@ -1,0 +1,319 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: the GPU sandbox covers its driver's threads
+
+Mesa's drivers keep threads of their own from the moment GL starts, as AMD's
+does. InitializeSandbox() then skips the seccomp filter: "InitializeSandbox()
+called with multiple threads in process gpu-process".
+
+- In the GPU process, with threads still running and a kernel that supports
+  TSYNC, InitializeSandbox() goes on, as upstream does for on-device models,
+  and the kernel puts the filter on every thread at once.
+- The broker's check for a single thread goes: the GPU process forks it
+  beside the driver's threads.
+- The filter allows what those threads call: sched_setaffinity() on another
+  thread, flock(), and kcmp() on the process's own files.
+- The drivers that open later load before it: VA-API's, and on NixOS
+  Vulkan's, whose directory of JSON files the broker may read.
+- With NVIDIA's own driver loaded it stays off, as upstream: untested there.
+
+Verified: not built. This repository cannot build Chromium; the engine
+job builds it on `crux`. The published engine, with a preloaded library
+that forces the filter on, drew WebGL through Mesa's llvmpipe with it on all
+20 of the GPU process's threads.
+---
+ content/common/gpu_pre_sandbox_hook_linux.cc  | 67 +++++++++++++++++--
+ .../linux/syscall_broker/broker_process.cc    |  8 +--
+ sandbox/policy/linux/bpf_gpu_policy_linux.cc  | 22 +++++-
+ sandbox/policy/linux/sandbox_linux.cc         | 29 +++++++-
+ 4 files changed, 111 insertions(+), 15 deletions(-)
+
+diff --git a/content/common/gpu_pre_sandbox_hook_linux.cc b/content/common/gpu_pre_sandbox_hook_linux.cc
+index cedf46e..fb9dbd1 100644
+--- a/content/common/gpu_pre_sandbox_hook_linux.cc
++++ b/content/common/gpu_pre_sandbox_hook_linux.cc
+@@ -12,7 +12,9 @@
+ 
+ #include <algorithm>
+ #include <array>
++#include <iterator>
+ #include <memory>
++#include <optional>
+ #include <sstream>
+ #include <string>
+ #include <string_view>
+@@ -22,11 +24,14 @@
+ #include "base/base_paths.h"
+ #include "base/files/file_enumerator.h"
+ #include "base/files/file_path.h"
++#include "base/files/file_util.h"
+ #include "base/files/scoped_file.h"
+ #include "base/functional/bind.h"
++#include "base/json/json_reader.h"
+ #include "base/logging.h"
+ #include "base/path_service.h"
+ #include "base/strings/stringprintf.h"
++#include "base/values.h"
+ #include "build/build_config.h"
+ #include "build/buildflag.h"
+ #include "content/public/common/content_switches.h"
+@@ -458,13 +463,14 @@ void AddVulkanICDPermissions(std::vector<BrokerFilePermission>* permissions) {
+ // DOMICILE: where Mesa's GBM backends and DRI drivers are. The directory
+ // libgbm came from holds `gbm/`, `dri/` and the libraries they link on
+ // Debian, Fedora and Arch. NixOS puts the drivers under /run/opengl-driver.
+-// GBM_BACKENDS_PATH and LIBGL_DRIVERS_PATH move them.
++// GBM_BACKENDS_PATH, LIBGL_DRIVERS_PATH and LIBVA_DRIVERS_PATH move them.
+ struct DomicileMesaDirs {
+   // Each holds `gbm/` and `dri/`.
+   std::vector<std::string> libraries;
+   // From GBM_BACKENDS_PATH: each holds `*_gbm.so`.
+   std::vector<std::string> backends;
+-  // From LIBGL_DRIVERS_PATH: each holds `*_dri.so`.
++  // From LIBGL_DRIVERS_PATH and LIBVA_DRIVERS_PATH: each holds `*_dri.so` or
++  // `*_drv_video.so`.
+   std::vector<std::string> drivers;
+ };
+ 
+@@ -501,11 +507,49 @@ DomicileMesaDirs FindDomicileMesaDirs() {
+   }
+   dirs.backends = DomicilePathsIn("GBM_BACKENDS_PATH");
+   dirs.drivers = DomicilePathsIn("LIBGL_DRIVERS_PATH");
++  std::ranges::copy(DomicilePathsIn("LIBVA_DRIVERS_PATH"),
++                    std::back_inserter(dirs.drivers));
+   return dirs;
+ }
+ 
++// DOMICILE: where NixOS keeps the JSON file that names each Vulkan driver.
++constexpr char kDomicileVulkanDrivers[] =
++    "/run/opengl-driver/share/vulkan/icd.d";
++
++// DOMICILE: loads NixOS's Vulkan drivers before the sandbox is up, for WebGPU.
++// LoadVulkanLibraries has them by name on other distributions. Each is in a
++// Nix store path of its own, as are the libraries it links, and the sandbox
++// opens none of them. The loader asks for the same path later, which finds the
++// driver already loaded.
++void LoadDomicileVulkanDrivers() {
++  base::FileEnumerator files(base::FilePath(kDomicileVulkanDrivers),
++                             /*recursive=*/false, base::FileEnumerator::FILES,
++                             "*.json");
++  files.ForEach([](const base::FilePath& file) {
++    const std::string name = file.BaseName().value();
++    // The ones that drive a card a desk has: a software driver costs memory.
++    if (!name.starts_with("intel") && !name.starts_with("nouveau") &&
++        !name.starts_with("radeon") && !name.starts_with("virtio")) {
++      return;
++    }
++    std::string json;
++    std::optional<base::DictValue> driver;
++    if (base::ReadFileToString(file, &json)) {
++      driver = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
++    }
++    const std::string* library =
++        driver ? driver->FindStringByDottedPath("ICD.library_path") : nullptr;
++    if (!library ||
++        !dlopen(library->c_str(), RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE)) {
++      LOG(ERROR) << "domicile: cannot load the Vulkan driver " << file
++                 << " names before the GPU sandbox, so WebGPU "
++                    "on its card fails";
++    }
++  });
++}
++
+ // DOMICILE: loads every `*<suffix>` in `dir`, which may not exist. A file
+-// that does not load is an error: GBM on a card that needs it fails too.
++// that does not load is an error: what needs it fails too.
+ void LoadDomicileMesaDriversIn(const std::string& dir,
+                                std::string_view suffix) {
+   DIR* listing = opendir(dir.c_str());
+@@ -514,14 +558,15 @@ void LoadDomicileMesaDriversIn(const std::string& dir,
+   }
+   while (const dirent* entry = readdir(listing)) {
+     std::string_view name(entry->d_name);
+-    if (!name.ends_with(suffix)) {
++    // NVIDIA's VA-API driver starts CUDA as it loads.
++    if (!name.ends_with(suffix) || name == "nvidia_drv_video.so") {
+       continue;
+     }
+     std::string path = dir + entry->d_name;
+     if (!dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE)) {
+       LOG(ERROR) << "domicile: cannot load " << path
+-                 << " before the GPU sandbox, so GBM on a card that needs "
+-                    "it fails: "
++                 << " before the GPU sandbox, so GBM or video on a card that "
++                    "needs it fails: "
+                  << dlerror();
+     }
+   }
+@@ -539,12 +584,15 @@ void LoadDomicileMesaDrivers() {
+   for (const std::string& dir : dirs.libraries) {
+     LoadDomicileMesaDriversIn(dir + "gbm/", "_gbm.so");
+     LoadDomicileMesaDriversIn(dir + "dri/", "_dri.so");
++    // VA-API's, for video: libva unloads its driver between two videos.
++    LoadDomicileMesaDriversIn(dir + "dri/", "_drv_video.so");
+   }
+   for (const std::string& dir : dirs.backends) {
+     LoadDomicileMesaDriversIn(dir, "_gbm.so");
+   }
+   for (const std::string& dir : dirs.drivers) {
+     LoadDomicileMesaDriversIn(dir, "_dri.so");
++    LoadDomicileMesaDriversIn(dir, "_drv_video.so");
+   }
+ }
+ 
+@@ -582,6 +630,12 @@ void AddDomicileMesaGpuPermissions(
+     permissions->push_back(BrokerFilePermission::ReadOnlyRecursive(dir));
+   }
+ 
++  // Vulkan's loader lists NixOS's drivers here (LoadDomicileVulkanDrivers).
++  permissions->push_back(
++      BrokerFilePermission::ReadOnly(kDomicileVulkanDrivers));
++  permissions->push_back(BrokerFilePermission::ReadOnlyRecursive(
++      std::string(kDomicileVulkanDrivers) + "/"));
++
+   // libdrm's drmGetDevice2 reads the card's sysfs entry to name its driver.
+   for (const char* item : {"/sys/dev/char", "/sys/devices"}) {
+     std::string path(item);
+@@ -848,6 +902,7 @@ bool LoadLibrariesForGpu(
+       }
+     }
+     LoadDomicileMesaDrivers();
++    LoadDomicileVulkanDrivers();
+   }
+   if (options.use_nvidia_specific_policies)
+     return LoadNvidiaLibraries();
+diff --git a/sandbox/linux/syscall_broker/broker_process.cc b/sandbox/linux/syscall_broker/broker_process.cc
+index 9079697..05f8f09 100644
+--- a/sandbox/linux/syscall_broker/broker_process.cc
++++ b/sandbox/linux/syscall_broker/broker_process.cc
+@@ -21,7 +21,6 @@
+ #include "base/functional/callback.h"
+ #include "base/logging.h"
+ #include "base/posix/eintr_wrapper.h"
+-#include "base/process/process_metrics.h"
+ #include "build/build_config.h"
+ #include "sandbox/linux/syscall_broker/broker_channel.h"
+ #include "sandbox/linux/syscall_broker/broker_client.h"
+@@ -99,9 +98,10 @@ bool BrokerProcess::ForkSignalBasedBroker(
+ bool BrokerProcess::Fork(BrokerSideCallback broker_process_init_callback) {
+   CHECK(!initialized_);
+ 
+-#if !defined(THREAD_SANITIZER)
+-  DCHECK_EQ(1, base::GetNumberOfThreads(base::GetCurrentProcessHandle()));
+-#endif
++  // Domicile's engine fork: upstream checks that the process has one thread.
++  // The GPU process forks its broker beside its graphics driver's threads
++  // (SandboxLinux::InitializeSandbox). The broker allocates and logs, and
++  // the allocator takes its locks around fork().
+ 
+   return ForkSignalBasedBroker(std::move(broker_process_init_callback));
+ }
+diff --git a/sandbox/policy/linux/bpf_gpu_policy_linux.cc b/sandbox/policy/linux/bpf_gpu_policy_linux.cc
+index 6e37286..cf22d78 100644
+--- a/sandbox/policy/linux/bpf_gpu_policy_linux.cc
++++ b/sandbox/policy/linux/bpf_gpu_policy_linux.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <errno.h>
+ #include <fcntl.h>
++#include <linux/kcmp.h>
+ #include <sched.h>
+ #include <sys/socket.h>
+ #include <sys/types.h>
+@@ -50,8 +51,20 @@ ResultExpr GpuProcessPolicy::EvaluateSyscall(int sysno) const {
+   }
+ 
+   switch (sysno) {
+-    case __NR_kcmp:
+-      return Error(ENOSYS);
++    case __NR_kcmp: {
++      // Domicile's engine fork: Mesa asks whether two of its file descriptors
++      // are one open card, as upstream's AMD policy for ChromeOS lets it.
++      const Arg<int> pid1(0);
++      const Arg<int> pid2(1);
++      const Arg<int> type(2);
++      return If(AllOf(pid1 == GetPolicyPid(), pid2 == GetPolicyPid(),
++                      type == KCMP_FILE),
++                Allow())
++          .Else(Error(ENOSYS));
++    }
++    // Domicile's engine fork: Mesa locks its shader cache's files.
++    case __NR_flock:
++      return Allow();
+ #if !BUILDFLAG(IS_CHROMEOS)
+     case __NR_fallocate:
+       return Allow();
+@@ -106,8 +119,11 @@ ResultExpr GpuProcessPolicy::EvaluateSyscall(int sysno) const {
+     case __NR_sysinfo:
+     case __NR_uname:  // https://crbug.com/1075934
+       return Allow();
++    // Domicile's engine fork: Mesa moves its other threads to the cores that
++    // share a cache with the one that draws, on a CPU with several such
++    // groups. Upstream's AMD policy for ChromeOS allows it too.
+     case __NR_sched_setaffinity:
+-      return RestrictSchedTarget(GetPolicyPid(), sysno);
++      return Allow();
+     case __NR_sched_setscheduler: {
+       // Mesa drivers call pthread_setschedparam(SCHED_BATCH) on other threads
+       // (e.g. shader compiler threads created by util_queue during
+diff --git a/sandbox/policy/linux/sandbox_linux.cc b/sandbox/policy/linux/sandbox_linux.cc
+index 9f5a031..7f83a51 100644
+--- a/sandbox/policy/linux/sandbox_linux.cc
++++ b/sandbox/policy/linux/sandbox_linux.cc
+@@ -21,6 +21,8 @@
+ #include "base/byte_size.h"
+ #include "base/command_line.h"
+ #include "base/feature_list.h"
++#include "base/files/file_path.h"
++#include "base/files/file_util.h"
+ #include "base/files/scoped_file.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback.h"
+@@ -330,7 +332,8 @@ bool SandboxLinux::StartSeccompBPF(sandbox::mojom::Sandbox sandbox_type,
+ 
+ bool SandboxLinux::InitializeSandbox(sandbox::mojom::Sandbox sandbox_type,
+                                      SandboxLinux::PreSandboxHook hook,
+-                                     const Options& options) {
++                                     const Options& given_options) {
++  Options options = given_options;
+   DCHECK(!initialize_sandbox_ran_);
+   initialize_sandbox_ran_ = true;
+ 
+@@ -365,11 +368,33 @@ bool SandboxLinux::InitializeSandbox(sandbox::mojom::Sandbox sandbox_type,
+     }
+     LOG(INFO) << "domicile: waited " << base::TimeTicks::Now() - start
+               << " for the GPU process's other threads to leave /proc";
++
++    // Domicile's engine fork: Mesa's drivers, such as AMD's, keep threads of
++    // their own from the moment GL starts. Upstream then runs the GPU process
++    // with no seccomp filter; the kernel can give one to every thread at once
++    // (TSYNC), so ask for that. Off while NVIDIA's own driver is loaded,
++    // which no one has run under the filter on a desk.
++    if (has_threads && sandbox_type == sandbox::mojom::Sandbox::kGpu &&
++        !base::PathExists(base::FilePath("/proc/driver/nvidia/version"))) {
++      // The zygote the GPU process comes from has no sandbox to initialize.
++      if (!pre_initialized_) {
++        PreinitializeSandbox();
++      }
++      if (seccomp_bpf_with_tsync_supported()) {
++        options.allow_threads_during_sandbox_init = true;
++        // This checks the namespace sandbox, which the GPU process has none
++        // of, and a file one of the threads closes meanwhile fails it.
++        options.check_for_open_directories = false;
++        LOG(INFO) << "domicile: the GPU process's driver keeps threads; its "
++                     "seccomp filter covers them too";
++      }
++    }
+   }
+ 
+   // The `options.allow_threads_during_sandbox_init` option is only used for
+-  // the on-device model execution process.
++  // the on-device model execution process, and above for the GPU process.
+   DCHECK(sandbox_type == sandbox::mojom::Sandbox::kOnDeviceModelExecution ||
++         sandbox_type == sandbox::mojom::Sandbox::kGpu ||
+          !options.allow_threads_during_sandbox_init);
+   if (has_threads && !options.allow_threads_during_sandbox_init) {
+     std::string error_message =
+-- 
+2.51.0
+

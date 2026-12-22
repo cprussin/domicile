@@ -121,6 +121,7 @@
     "net/socket",
     "out",
     "pdf",
+    "sandbox/linux/syscall_broker",
     "sandbox/policy",
     "sandbox/policy/linux",
     "services/network/p2p",

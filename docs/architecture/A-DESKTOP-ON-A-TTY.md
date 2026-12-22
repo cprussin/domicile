@@ -286,7 +286,17 @@ vkms) gives the GPU process no GL. The desktop is composited on the CPU instead.
   card0 ...: EACCES`). Patch 0169 lets through, read-only, libgbm's directory
   (its `gbm/` backend, `dri/` drivers and their libraries),
   `/run/opengl-driver/lib`, `GBM_BACKENDS_PATH`, `LIBGL_DRIVERS_PATH`,
-  `/usr/share/drirc.d` and sysfs, plus the render nodes and readlink.
+  `/usr/share/drirc.d` and sysfs, plus the render nodes and readlink. Patch 0374
+  adds `LIBVA_DRIVERS_PATH` and NixOS's list of Vulkan drivers.
+- **The driver's threads:** Mesa's drivers, AMD's among them, keep threads
+  from the moment GL starts, and Chromium then runs the GPU process with no
+  seccomp filter. Patch 0374 has the kernel put the filter on every thread
+  at once. The drivers for video and Vulkan load before it, as it cannot open
+  what they link. Mesa cannot open its shader cache under it. The filter stays
+  off while NVIDIA's own driver is loaded, untested. To see:
+  `grep Seccomp: /proc/<gpu process>/task/*/status` is 2 on each. To rule the
+  filter out of a graphics bug, start with
+  `DOMICILE_ENGINE_ARGS=--disable-gpu-sandbox`.
 - **VMware:** patch 0170 drops the GPU blocklist's "VMware is buggy on Linux"
   entry, which put every VMware guest on the CPU. A guest with 3D on draws on
   the GPU, as GNOME does there.

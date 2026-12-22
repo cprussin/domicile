@@ -1,7 +1,8 @@
 # A tty desktop on a card with no 3D: 2D virtio-gpu, no virgl. The
 # launcher picks software compositing, the engine scans out dumb
 # buffers, a `wl_shm` client's window reaches the screen, and one GPU
-# process stays up under seccomp. See
+# process stays up under seccomp. A GPU process whose driver has threads
+# of its own has each of them under seccomp too. See
 # docs/architecture/A-DESKTOP-ON-A-TTY.md#software-output.
 #
 # Runs the pinned engine, so on a pull request that changes the fork it
@@ -10,6 +11,7 @@
 ttyDesktopTest {
   name = "tty-on-a-card-with-no-3d";
   script = ./tty-on-a-card-with-no-3d.py;
+  nix.webgl = ./tty-on-a-card-with-no-3d.webgl.js;
   extraPythonPackages = python: [ python.pillow ];
   desktop = "simple";
   environment = {
