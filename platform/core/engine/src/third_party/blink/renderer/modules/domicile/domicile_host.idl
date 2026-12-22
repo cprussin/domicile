@@ -604,6 +604,12 @@
   [CallWith=ScriptState, RaisesException] undefined discardBrowserWindow(
       DOMString id);
 
+  // Ends every share of window `id`'s page, as its isShared says; the pages
+  // sharing it hear their tracks end. Throws TypeError for an empty id. A
+  // window nothing shares, or an unknown one, does nothing.
+  [CallWith=ScriptState, RaisesException] undefined stopSharingBrowserWindow(
+      DOMString id);
+
   // Moves window `id`'s page to browser profile `profile`, one of
   // `browserProfiles`, as a new page under the same id: the window keeps its
   // place, its <webview> shows the new page, and its back and forward list

@@ -51,6 +51,7 @@
 #include "components/domicile/browser/portal_picker.h"
 #include "components/domicile/browser/render_process.h"
 #include "components/domicile/browser/screen_capture.h"
+#include "components/domicile/browser/tab_share.h"
 #include "components/domicile/browser/shortcut_registry.h"
 #include "components/domicile/browser/page_privacy.h"
 #include "components/domicile/browser/popup_blocking.h"
@@ -230,6 +231,32 @@ blink::mojom::StreamDevicesSetPtr PickedBrowserWindowTab(
     return nullptr;
   }
   return BrowserWindowTab(std::move(capturer), origin, audio, mute, window);
+}
+
+// Lists the browser window `devices` captures as a tab as shared, while the
+// capture runs. Null for a capture of anything else, which the desktop casts
+// and lists itself.
+std::unique_ptr<content::MediaStreamUI> ShareOf(
+    const blink::mojom::StreamDevicesSet& devices) {
+  const std::optional<content::WebContentsMediaCaptureId> tab =
+      CapturedTab(devices);
+  if (!tab.has_value()) {
+    return nullptr;
+  }
+  content::WebContents* page =
+      content::WebContents::FromRenderFrameHost(content::RenderFrameHost::FromID(
+          tab->render_process_id, tab->main_render_frame_id));
+  if (page == nullptr) {
+    // It closed as it was picked, so the capture fails.
+    return nullptr;
+  }
+  return std::make_unique<TabShare>(base::BindOnce(
+      [](base::WeakPtr<content::WebContents> page,
+         base::RepeatingClosure stop) {
+        return page ? Host().Share(*page, std::move(stop))
+                    : base::ScopedClosureRunner();
+      },
+      page->GetWeakPtr()));
 }
 
 // The context a guest's page is made in: `owner`, or BrowserWindowHost's
@@ -3424,9 +3451,10 @@ void WebViewGuest::RequestMediaAccessPermission(
         web_contents->GetWeakPtr(), request.url_origin, audio,
         request.suppress_local_audio_playback, *named);
     if (tab) {
+      std::unique_ptr<content::MediaStreamUI> share = ShareOf(*tab);
       std::move(callback).Run(
           *AsRequested(request.video_type, request.audio_type, std::move(tab)),
-          blink::mojom::MediaStreamRequestResult::OK, /*ui=*/nullptr);
+          blink::mojom::MediaStreamRequestResult::OK, std::move(share));
     } else {
       std::move(callback).Run(
           blink::mojom::StreamDevicesSet(),
@@ -3452,9 +3480,10 @@ void WebViewGuest::RequestMediaAccessPermission(
                blink::mojom::StreamDevicesSetPtr devices,
                blink::mojom::MediaStreamRequestResult result) {
               guest->screen_choices_.erase(choice);
+              std::unique_ptr<content::MediaStreamUI> share = ShareOf(*devices);
               std::move(callback).Run(
                   *AsRequested(video, audio, std::move(devices)), result,
-                  /*ui=*/nullptr);
+                  std::move(share));
             },
             base::Unretained(this), choice, request.video_type,
             request.audio_type, std::move(callback)));

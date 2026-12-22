@@ -99,6 +99,10 @@ struct BrowserWindow {
   // laid out, so a shell keeps a window it hides, such as behind a tab, laid
   // out while it is captured.
   bool captured;
+  // Whether a page shares this window's page, as `getDisplayMedia()` of it on
+  // a call does, until the share ends (StopSharing). A share the desktop casts
+  // itself, as a native app's, is the ScreenCast portal's to list.
+  bool shared;
   // Whether the page is unloaded (Discard). It loads when a <webview> shows
   // it, so a shell that would rather not draws something else.
   bool discarded;
@@ -234,6 +238,11 @@ interface BrowserWindows {
   // an extension's popup window, a DevTools window, and an app module's or
   // Electron app's do nothing, logged.
   Discard(string id);
+
+  // Ends every share of window `id`'s page (BrowserWindow.shared); each
+  // sharing page hears its tracks end. A window nothing shares, or an unknown
+  // one, does nothing.
+  StopSharing(string id);
 
   // The user clicked entry `command` of window `id`'s menu bar; its app runs
   // the entry. A window that closed meanwhile, or has no menu, is a click

@@ -261,6 +261,11 @@ export class FakeDomicileHost {
             calls.push([name, id]);
             this.discardBrowser(id);
           };
+        } else if (name === "stopSharingBrowserWindow") {
+          return (id: string) => {
+            calls.push([name, id]);
+            this.shareBrowser(id, false);
+          };
         } else if (name === "clearDownloads") {
           return () => {
             calls.push([name]);
@@ -393,6 +398,7 @@ export class FakeDomicileHost {
           isDiscarded: false,
           isHidden,
           isPrivate,
+          isShared: false,
           menu: null,
           menuBarAutoHide: false,
           menuBarVisible: true,
@@ -460,6 +466,21 @@ export class FakeDomicileHost {
     this.set({
       browserWindows: (this.#state.browserWindows ?? []).map((window) =>
         window.id === id ? { ...window, isCaptured: captured } : window,
+      ),
+    });
+  }
+
+  /**
+   * A page started sharing browser window `id`'s page, as on a call, or with
+   * `shared` false the share ended. A share is a capture of the page alone.
+   * `stopSharingBrowserWindow` calls this too.
+   */
+  shareBrowser(id: string, shared = true): void {
+    this.set({
+      browserWindows: (this.#state.browserWindows ?? []).map((window) =>
+        window.id === id
+          ? { ...window, isCaptured: shared, isShared: shared }
+          : window,
       ),
     });
   }

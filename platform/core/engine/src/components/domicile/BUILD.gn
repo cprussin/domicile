@@ -1028,6 +1028,8 @@ source_set("screen_capture") {
     "browser/screen_capture.h",
     "browser/screen_choice.cc",
     "browser/screen_choice.h",
+    "browser/tab_share.cc",
+    "browser/tab_share.h",
   ]
 
   public_deps = [
@@ -2226,6 +2228,7 @@ source_set("unit_tests") {
     "browser/portal_file_chooser_unittest.cc",
     "browser/screen_capture_unittest.cc",
     "browser/screen_choice_unittest.cc",
+    "browser/tab_share_unittest.cc",
     "browser/shell_source_unittest.cc",
     "browser/shell_url_loader_factory_unittest.cc",
     "browser/shell_fetch_unittest.cc",

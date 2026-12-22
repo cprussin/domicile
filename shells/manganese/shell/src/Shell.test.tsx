@@ -223,6 +223,13 @@ class Desk {
     });
   }
 
+  /** The engine lists browser window `id` as shared by a page. */
+  engineShares(id: string): void {
+    act(() => {
+      this.fake.shareBrowser(id);
+    });
+  }
+
   /** Closes one as the engine does: its page's window.close(), or an extension. */
   engineCloses(id: string): void {
     act(() => {
@@ -1547,6 +1554,68 @@ describe("Shell", () => {
           Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
     });
+  });
+
+  describe("a window shared on a call", () => {
+    it("is tagged on screen, dots its workspace, and stops from its tag", async () => {
+      const { container } = await renderShell();
+      domicile.engineOpens("https://example.com");
+      motionsPlayOut(container);
+
+      domicile.engineShares("1");
+      expect(
+        screen.getByRole("button", { name: /a window is shared here/ }),
+      ).toBeInTheDocument();
+      await userEvent.click(
+        within(screen.getByRole("group", { name: "Shared" })).getByRole(
+          "button",
+          { name: "Stop sharing" },
+        ),
+      );
+
+      expect(domicile.calls).toContainEqual(["stopSharingBrowserWindow", "1"]);
+    });
+
+    it("is marked on its tab while another tab hides it", async () => {
+      const { container } = await renderShell();
+      domicile.engineOpens("https://example.com");
+      domicile.engineOpens("https://example.org");
+      motionsPlayOut(container);
+
+      domicile.engineShares("1");
+
+      expect(screen.getByRole("img", { name: "Shared" })).toBeInTheDocument();
+    });
+  });
+
+  it("takes a window over from its agent", async () => {
+    const { container } = await renderShell();
+    clientAppears("one");
+    clientAppears("two");
+    motionsPlayOut(container);
+    domicile.set({
+      seats: [
+        {
+          askingFor: null,
+          askingWhy: null,
+          focused: "one",
+          holds: ["one"],
+          id: "agent-3",
+          name: "Claude Code",
+          pointerX: null,
+          pointerY: null,
+          taken: [],
+        },
+      ],
+    });
+    press("h");
+    motionsPlayOut(container);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Take over from Claude Code" }),
+    );
+
+    expect(domicile.calls).toContainEqual(["takeOver", "one"]);
   });
 
   describe("an application's dialog", () => {

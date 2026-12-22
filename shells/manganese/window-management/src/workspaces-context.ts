@@ -1,8 +1,11 @@
 // The workspaces, for the bar's switcher, its overview button and the binding
 // mode.
 
+import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import { useProvided } from "@domicile-desktop/sdk-react/use-provided";
 import { createContext } from "react";
+import { useShared } from "./screens/useShared";
+import { useSharedWindows, workspacesShared } from "./shared-windows";
 import type { ListedTitle, WindowState } from "./window-state";
 
 export type Workspaces = {
@@ -20,6 +23,8 @@ export type Workspaces = {
   overviewOpen: boolean;
   /** Show workspace `name`. */
   select: (name: string) => void;
+  /** The workspaces with a window shared, as on a call, by name. */
+  shared: readonly string[];
   /**
    * The titles of each workspace's windows, by workspace name, for its card
    * in the bar.
@@ -28,6 +33,16 @@ export type Workspaces = {
   /** Open or close the overview. */
   toggleOverview: () => void;
 };
+
+/**
+ * The names of the workspaces in `state` with a window shared, as on a call.
+ * Kept while they are the same ones, though `state` changes with every window.
+ */
+export const useSharedWorkspaces = (
+  domicile: Pick<Domicile, "browser" | "portals">,
+  state: Pick<WindowState, "workspaces">,
+): readonly string[] =>
+  useShared(workspacesShared(state, useSharedWindows(domicile)));
 
 export const WorkspacesContext = createContext<Workspaces | undefined>(
   undefined,

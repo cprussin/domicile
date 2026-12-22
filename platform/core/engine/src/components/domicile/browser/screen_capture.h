@@ -5,6 +5,7 @@
 #define COMPONENTS_DOMICILE_BROWSER_SCREEN_CAPTURE_H_
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "content/public/browser/desktop_media_id.h"
@@ -72,6 +73,11 @@ blink::mojom::StreamDevicesSetPtr TabCapture(
     const content::WebContentsMediaCaptureId& tab,
     media::mojom::CaptureHandlePtr handle,
     bool audio);
+
+// The tab `answer` captures, as TabCapture made it, or nothing for any other
+// answer.
+std::optional<content::WebContentsMediaCaptureId> CapturedTab(
+    const blink::mojom::StreamDevicesSet& answer);
 
 }  // namespace domicile
 

@@ -19,6 +19,7 @@ const browser = (
   isDiscarded: false,
   isHidden: false,
   isPrivate: false,
+  isShared: false,
   menu: null,
   menuBarAutoHide: false,
   menuBarVisible: true,

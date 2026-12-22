@@ -116,7 +116,10 @@ import {
   workspaceHolding,
 } from "@domicile-desktop/manganese-window-management/window-state";
 import type { Workspaces } from "@domicile-desktop/manganese-window-management/workspaces-context";
-import { WorkspacesContext } from "@domicile-desktop/manganese-window-management/workspaces-context";
+import {
+  useSharedWorkspaces,
+  WorkspacesContext,
+} from "@domicile-desktop/manganese-window-management/workspaces-context";
 import { previewFile } from "@domicile-desktop/sdk/file-preview";
 import { sharedIconTheme } from "@domicile-desktop/sdk/followed-icon-theme";
 import { DEFAULT_NOTIFICATION_ACTION } from "@domicile-desktop/sdk/notification";
@@ -825,6 +828,7 @@ export const Desktop = ({
   const agentWorkspaces = useShared(
     workspacesAgentsAreOn({ workspaces: windows.workspaces }, seats),
   );
+  const sharedWorkspaces = useSharedWorkspaces(domicile, windows);
   // Kept while no window comes, goes or is retitled, though `windows` changes
   // with every focus and move.
   const workspaceTitles = useShared(titlesByWorkspace(windows));
@@ -839,6 +843,7 @@ export const Desktop = ({
       select: (workspace: string) => {
         act(WindowAction.WorkspaceSelected(workspace));
       },
+      shared: sharedWorkspaces,
       titles: workspaceTitles,
       toggleOverview: () => {
         act(WindowAction.OverviewToggled());
@@ -848,6 +853,7 @@ export const Desktop = ({
       act,
       agentWorkspaces,
       current,
+      sharedWorkspaces,
       windows.focused,
       windows.homes,
       windows.mode,

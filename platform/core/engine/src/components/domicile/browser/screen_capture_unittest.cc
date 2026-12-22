@@ -118,5 +118,17 @@ TEST(ScreenCaptureTest, ABrowserWindowIsATabWithTheTabsSound) {
   EXPECT_EQ(devices.audio_device->id, tab.ToString());
 }
 
+TEST(ScreenCaptureTest, OnlyABrowserWindowsAnswerCapturesATab) {
+  const content::WebContentsMediaCaptureId tab(3, 4);
+
+  EXPECT_EQ(CapturedTab(*TabCapture(tab, /*handle=*/nullptr, /*audio=*/true)),
+            tab);
+  EXPECT_EQ(CapturedTab(*PortalScreenCapture(7, PortalPick{.source_type = 2},
+                                             /*audio=*/false)),
+            std::nullopt);
+  // A canceled pick's.
+  EXPECT_EQ(CapturedTab(blink::mojom::StreamDevicesSet()), std::nullopt);
+}
+
 }  // namespace
 }  // namespace domicile

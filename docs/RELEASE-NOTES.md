@@ -66,6 +66,7 @@ Every pull request passes a security gate that refuses code using more than its 
 #### Browser windows and extensions
 
 - Reopen a closed browser window, with its history, using `browser.restoreClosed(id)`.
+- `isShared` says a page shares a browser window, as on a call, and `browser.stopSharing(id)` ends it, so a shell can mark the window and offer to stop. [Browser windows](SHELL-BROWSER-WINDOWS.md#the-engine-owns-browser-windows)
 - A `<webview>`'s `frozen` stops its page drawing while the view keeps its last frame, so an overview or workspace slide animates windows without waking their pages. [Browser windows](SHELL-BROWSER-WINDOWS.md#the-engine-owns-browser-windows)
 - `<webview unseen>` marks a page you draw where nobody sees it, such as for an agent on a hidden workspace: the engine draws none of its popups over the desk. [Browser windows](SHELL-BROWSER-WINDOWS.md#the-engine-owns-browser-windows)
 - The engine includes Widevine, so DRM-protected media such as Spotify and Netflix plays.
@@ -106,7 +107,7 @@ Every pull request passes a security gate that refuses code using more than its 
 
 ### Breaking changes
 
-- `useWorkspaces()` returns `titles`; a shell that provides `WorkspacesContext` itself must fill it with `titlesByWorkspace`. [The top bar](/shells/manganese/shell/docs/TOP-BAR.md#workspaces)
+- `useWorkspaces()` returns `titles` and `shared`; a shell that provides `WorkspacesContext` itself must fill them with `titlesByWorkspace` and `useSharedWorkspaces`. [The top bar](/shells/manganese/shell/docs/TOP-BAR.md#workspaces)
 - SDK packages are renamed to `sdk-*`: `@domicile-desktop/sdk-react` and `@domicile-desktop/sdk-component-library`. [Writing a shell](WRITING-A-SHELL.md)
 - Moved: `shellBuild` to `@domicile-desktop/sdk-vite`, `PortalDialogs` to `@domicile-desktop/manganese-portal-dialogs`, manganese's browser UI to `@domicile-desktop/manganese-browser`, agents bar item to `@domicile-desktop/manganese-bar-module-agents`.
 - `@domicile-desktop/manganese-host` is gone: its helpers are in `@domicile-desktop/sdk-react`. [`@domicile-desktop/sdk-react`](/platform/sdk/react/README.md)

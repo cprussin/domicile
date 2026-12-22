@@ -279,6 +279,19 @@ describe("TitleBar's icon", () => {
     expect(icon(container).querySelector("[data-mark]")).toBeNull();
   });
 
+  it.each([
+    ["a hidden tab", { strip: MIDDLE_TAB }, 1],
+    // Its ring and tag say so there.
+    ["an open tab", { strip: { ...MIDDLE_TAB, open: true } }, 0],
+    ["a window's own bar", {}, 0],
+  ])("says a window is shared on %s, %#", (_name, props, marks) => {
+    render(<TitleBar {...barProps} {...props} isShared />);
+
+    expect(screen.queryAllByRole("img", { name: "Shared" })).toHaveLength(
+      marks,
+    );
+  });
+
   // Every bar has an icon, so titles line up.
   it("draws a stand-in for a window with no icon", () => {
     const { container } = render(<TitleBar {...barProps} icon={undefined} />);

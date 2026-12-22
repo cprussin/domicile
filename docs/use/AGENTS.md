@@ -69,9 +69,10 @@ see what each can reach and what it did last, **Change** to give it more or
 less, or **Stop** to end it. **Stop all** ends every session.
 
 A window the agent is using has a violet ring with the agent's name, and its
-pointer is violet with its name too. The pill's panel lists the windows it's
-using now: **Take over** makes one yours, and so does clicking, touching or
-typing in it. Moving the pointer over it, scrolling it, or switching windows
+pointer is violet with its name too. Beside the name, **Take over** makes the
+window yours, and **Stop** ends the agent. The pill's panel lists the windows
+it's using now, with **Take over** too. Clicking, touching or typing in a
+window also makes it yours. Moving the pointer over it, scrolling it, or switching windows
 past it with the keyboard leaves it with the agent.
 
 Agents usually work on a workspace you aren't on, so they stay out of your

@@ -31,7 +31,7 @@ Workspaces blur as they slide, the overview blurs your wallpaper, and windows an
 
 ![Claude opening a page in its own window and searching there with its own pointer while you type in yours, then you taking its window over and giving it back](../media/release-agents.png)
 
-Keep working while an AI agent uses your desktop. Each agent gets its own pointer, keyboard and clipboard, and usually works on a workspace you aren't on. A ring marks each window it's using: click or type in one to take it over, and hand it back, or stop the agent, from the banner when you're done. Several agents can work at once without interrupting each other or you, and an agent asks before using a window you're in.
+Keep working while an AI agent uses your desktop. Each agent gets its own pointer, keyboard and clipboard, and usually works on a workspace you aren't on. A ring marks each window it's using, with buttons to take the window over or stop the agent. Click or type in one to take it over too, and hand it back from the banner when you're done. Several agents can work at once without interrupting each other or you, and an agent asks before using a window you're in.
 
 [Agents](AGENTS.md)
 
@@ -81,6 +81,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Mark up a screenshot before saving or copying it: draw, highlight, add arrows, boxes, circles and text, or cover what's private. On screen, the tools sit beside your area. [Screenshots and recordings](SCREENSHOTS.md#screenshots)
 - Recordings can include your microphone, mixed in or on a separate track. [Screenshots and recordings](SCREENSHOTS.md#recordings)
 - Monitors up to 5K record at full size and full frame rate when your graphics card encodes video.
+- A window you share on a call has a red outline and a **Shared** tag with a **Stop** button. Its tab and workspace number are marked while you can't see it. [Sharing your screen](SCREENSHOTS.md#sharing-your-screen)
 - You can screenshot or share a window on another workspace.
 - `domicile screen-record` records a monitor, a window or an area without the picker. [Screenshots and recordings](SCREENSHOTS.md#recordings)
 

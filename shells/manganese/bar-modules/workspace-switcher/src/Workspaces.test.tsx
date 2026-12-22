@@ -42,6 +42,7 @@ const TITLES = {
 
 /** No workspace an agent works on. */
 const NO_AGENTS: readonly string[] = [];
+const NONE_SHARED: readonly string[] = [];
 
 /**
  * The switcher with four workspaces and `current` on screen. Includes the
@@ -52,6 +53,7 @@ const switcher = ({
   current = "2",
   focused = true,
   overviewOpen = false,
+  shared = NONE_SHARED,
 } = {}) => {
   const { asked, measureChip } = fakeLayout();
   const props = {
@@ -60,6 +62,7 @@ const switcher = ({
     measureChip,
     onSelect: () => undefined,
     overviewOpen,
+    shared,
     titles: TITLES,
     workspaces: ["1", "2", "3", "10"],
   };
@@ -165,6 +168,7 @@ describe("Workspaces", () => {
         focused: true,
         onSelect: () => undefined,
         overviewOpen: false,
+        shared: [],
         titles: {},
         workspaces: ["1", "2"],
       };
@@ -283,6 +287,25 @@ describe("Workspaces", () => {
       workspace("3, an agent is working here").querySelector("[data-agent]"),
     ).not.toBeNull();
     expect(workspace("1").querySelector("[data-agent]")).toBeNull();
+  });
+
+  it("dots each workspace with a shared window, and says so", () => {
+    const { workspace } = switcher({ shared: ["3"] });
+
+    expect(
+      workspace("3, a window is shared here").querySelector("[data-shared]"),
+    ).not.toBeNull();
+    expect(workspace("1").querySelector("[data-shared]")).toBeNull();
+  });
+
+  it("dots a workspace twice with an agent on it and a window shared", () => {
+    const { workspace } = switcher({ agents: ["3"], shared: ["3"] });
+
+    const chip = workspace(
+      "3, an agent is working here, a window is shared here",
+    );
+    expect(chip.querySelector("[data-agent]")).not.toBeNull();
+    expect(chip.querySelector("[data-shared]")).not.toBeNull();
   });
 
   it("dots the workspace under the highlight too", () => {
