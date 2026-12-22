@@ -28,6 +28,9 @@ import { Direction } from "../direction";
 import type { Grip } from "../floating/float";
 import { followPress } from "../follow-press";
 import type { Rect } from "../rect";
+import { sameRect } from "../rect";
+import type { ScreenBoxes } from "../screens/desk-place";
+import { shiftedBy } from "../screens/desk-place";
 import type { Offset, Shape } from "./pip-box";
 import {
   inPage,
@@ -49,20 +52,23 @@ type Props = {
   /** False while the desk is locked, so no video shows on the lock screen. */
   shown: boolean;
   /**
-   * The workspace a video of browser window `window` opens on: its screen's,
-   * or the focused screen's while the window is on none.
+   * The screen a video of browser window `window` opens on: its own, or the
+   * focused one while the window is on none.
    */
-  workspaceFor: (window: string) => Rect;
+  screenFor: (window: string) => string;
+  /** Each screen's workspace, by the screen's name. */
+  workspaces: ScreenBoxes;
 };
 
 /**
- * Where a video floats, the workspace it stays on, the size of the video it
- * was placed for, and how far from its box it grows out of its page, if it
- * does.
+ * Where a video floats, the screen and workspace it stays on, the size of the
+ * video it was placed for, and how far from its box it grows out of its page,
+ * if it does.
  */
 type Placed = {
   box: Rect;
   grownFrom: Offset | undefined;
+  screen: string;
   shape: Shape;
   workspace: Rect;
 };
@@ -73,12 +79,16 @@ type Placed = {
  * bottom-right corner; it is dragged to move it, and by an edge to resize it
  * in its shape. Its controls show under the pointer. It grows out of its
  * place in its page, and shrinks back into it on "Back to tab".
+ *
+ * It keeps its place on its screen as displays join and leave, and moves onto
+ * its window's screen when its own leaves.
  */
 export const PictureInPictureFloats = ({
   pageFor,
   pictureInPicture,
+  screenFor,
   shown,
-  workspaceFor,
+  workspaces,
 }: Props) => {
   const subscribe = useCallback(
     (changed: () => void) => pictureInPicture.on("change", changed),
@@ -92,7 +102,7 @@ export const PictureInPictureFloats = ({
   // grows out of the page in its shape, and a gone one's is dropped, so a
   // video listed again later opens in the corner again. A video whose size
   // changed takes its new shape.
-  const listed = placedFor(videos, placed, workspaceFor, pageFor);
+  const listed = placedFor(videos, placed, screenFor, workspaces, pageFor);
   if (listed !== placed) {
     setPlaced(listed);
   }
@@ -176,54 +186,87 @@ type Left = { at: Placed; video: DomicilePictureInPictureVideo };
 
 /**
  * `placed` for the `videos` with a size, or `placed` itself when no video
- * came, went or changed size.
+ * came, went, changed size or was moved with its screen.
  */
 const placedFor = (
-  listed: readonly DomicilePictureInPictureVideo[],
+  videos: readonly DomicilePictureInPictureVideo[],
   placed: ReadonlyMap<string, Placed>,
-  workspaceFor: (window: string) => Rect,
+  screenFor: (window: string) => string,
+  workspaces: ScreenBoxes,
   pageFor: (window: string) => Rect | undefined,
 ): ReadonlyMap<string, Placed> => {
-  const videos = listed.filter(({ height, width }) => height > 0 && width > 0);
-  const same =
-    videos.length === placed.size &&
-    videos.every((video) => {
-      const was = placed.get(video.id);
-      return was !== undefined && sameShape(was.shape, video);
-    });
-  return same
+  const next = new Map(
+    videos
+      .filter(({ height, width }) => height > 0 && width > 0)
+      .flatMap((video) => {
+        const was = placed.get(video.id);
+        const at =
+          was === undefined
+            ? openedAt(video, screenFor(video.window), workspaces, pageFor)
+            : keptOn(was, video, screenFor, workspaces);
+        return at === undefined ? [] : [[video.id, at] as const];
+      }),
+  );
+  return next.size === placed.size &&
+    [...next].every(([id, at]) => placed.get(id) === at)
     ? placed
-    : new Map(
-        videos.map((video) => {
-          const was = placed.get(video.id);
-          const shape = { height: video.height, width: video.width };
-          if (was === undefined) {
-            const workspace = workspaceFor(video.window);
-            const box = openingBox(workspace, shape);
-            const from = sourceOnDesktop(video, pageFor);
-            return [
-              video.id,
-              {
-                box,
-                grownFrom: from === undefined ? undefined : offsetTo(box, from),
-                shape,
-                workspace,
-              },
-            ] as const;
-          } else if (sameShape(was.shape, shape)) {
-            return [video.id, was] as const;
-          } else {
-            return [
-              video.id,
-              {
-                ...was,
-                box: reshapedBox(was.box, was.workspace, shape),
-                shape,
-              },
-            ] as const;
-          }
-        }),
-      );
+    : next;
+};
+
+/** Where `video` opens on `screen`, or `undefined` while that is off. */
+const openedAt = (
+  video: DomicilePictureInPictureVideo,
+  screen: string,
+  workspaces: ScreenBoxes,
+  pageFor: (window: string) => Rect | undefined,
+): Placed | undefined => {
+  const workspace = workspaces[screen];
+  if (workspace === undefined) {
+    return undefined;
+  } else {
+    const shape = { height: video.height, width: video.width };
+    const box = openingBox(workspace, shape);
+    const from = sourceOnDesktop(video, pageFor);
+    return {
+      box,
+      grownFrom: from === undefined ? undefined : offsetTo(box, from),
+      screen,
+      shape,
+      workspace,
+    };
+  }
+};
+
+/**
+ * `was` in `video`'s shape, at its place on its screen, or on its window's
+ * once its own left. `was` itself when neither changed, or while every screen
+ * is off.
+ */
+const keptOn = (
+  was: Placed,
+  video: DomicilePictureInPictureVideo,
+  screenFor: (window: string) => string,
+  workspaces: ScreenBoxes,
+): Placed => {
+  const screen =
+    workspaces[was.screen] === undefined ? screenFor(video.window) : was.screen;
+  const workspace = workspaces[screen] ?? was.workspace;
+  if (sameRect(workspace, was.workspace) && sameShape(was.shape, video)) {
+    return was;
+  } else {
+    const shape = { height: video.height, width: video.width };
+    const box = shiftedBy(was.box, {
+      x: workspace.x - was.workspace.x,
+      y: workspace.y - was.workspace.y,
+    });
+    return {
+      ...was,
+      box: reshapedBox(box, workspace, shape),
+      screen: workspaces[screen] === undefined ? was.screen : screen,
+      shape,
+      workspace,
+    };
+  }
 };
 
 const sameShape = (a: Shape, b: Shape): boolean =>

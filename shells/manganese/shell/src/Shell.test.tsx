@@ -51,7 +51,10 @@ import {
 } from "@domicile-desktop/system-backlight/fixture";
 import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error";
 import { loadEmittedStylesheet } from "@domicile-desktop/test-support/emitted-stylesheet";
-import { patchElements } from "@domicile-desktop/test-support/patch-elements";
+import {
+  onElement,
+  patchElements,
+} from "@domicile-desktop/test-support/patch-elements";
 import { restOn } from "@domicile-desktop/test-support/rest-on";
 import { EnvelopeSimpleIcon } from "@phosphor-icons/react/dist/ssr/EnvelopeSimple";
 import {
@@ -883,6 +886,23 @@ const extensionsInstalled = (popped = true): void => {
   });
 };
 
+/** Records what eases into a new place on the desk, until `unpatch`. */
+const recordingEases = () => {
+  const eased: unknown[] = [];
+  const unpatch = patchElements("animate", (original) => ({
+    value: onElement(
+      (element, keyframes: Keyframe[], timing: KeyframeAnimationOptions) => {
+        if (keyframes.some(({ translate }) => translate !== undefined)) {
+          eased.push(keyframes[0]);
+        }
+        const animate = original?.value as Element["animate"];
+        return animate.call(element, keyframes, timing);
+      },
+    ),
+  }));
+  return { eased, unpatch };
+};
+
 beforeEach(() => {
   document.documentElement.removeAttribute("data-theme");
 });
@@ -915,6 +935,71 @@ describe("Shell", () => {
 
       expect(marked("left")).toBe("1");
       expect(marked("right")).toBe("2");
+    });
+
+    describe("when a display comes or goes", () => {
+      // The place of the others on the desk shifts, but not on the glass.
+      const ABOVE = {
+        after: [
+          { ...LEFT, y: 1080 },
+          { ...LEFT, name: "tv" },
+        ],
+        side: "above",
+      };
+      const BESIDE = {
+        after: [
+          { ...LEFT, x: 1280 },
+          { ...RIGHT, name: "tv", x: 0 },
+        ],
+        side: "left of",
+      };
+
+      for (const { after, side } of [ABOVE, BESIDE]) {
+        it(`eases nothing as one joins ${side} the others, then leaves`, async () => {
+          const { container } = await renderShell([LEFT]);
+          // A tiled window, and a float of two tabs with its shadow.
+          clientAppears("one");
+          clientAppears("two");
+          press("Tab", true);
+          clientAppears("three");
+          motionsPlayOut(container);
+          const placeOf = () => {
+            const { insetBlockStart, insetInlineStart } = barFor(
+              container,
+              "app:two",
+            ).style;
+            return [insetBlockStart, insetInlineStart];
+          };
+          const was = placeOf();
+          const { eased, unpatch } = recordingEases();
+
+          domicile.describes(after);
+          expect(placeOf()).not.toStrictEqual(was);
+          domicile.describes([LEFT]);
+          unpatch();
+
+          expect(placeOf()).toStrictEqual(was);
+          expect(eased).toStrictEqual([]);
+        });
+      }
+
+      it("still eases a window sent to another display", async () => {
+        const { container } = await renderShell([LEFT, RIGHT]);
+        clientAppears("one");
+        motionsPlayOut(container);
+        domicile.describes([
+          { ...LEFT, y: 1080 },
+          { ...RIGHT, y: 1080 },
+          { ...LEFT, name: "tv" },
+        ]);
+        const { eased, unpatch } = recordingEases();
+
+        // Onto workspace 2, which the right display shows.
+        press("parenright", true);
+        unpatch();
+
+        expect(eased).not.toStrictEqual([]);
+      });
     });
 
     it("says so when the host describes a desktop with no screens", async () => {
