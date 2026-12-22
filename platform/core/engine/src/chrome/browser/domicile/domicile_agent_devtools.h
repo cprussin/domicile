@@ -6,9 +6,12 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
+#include "base/types/expected.h"
 #include "base/values.h"
 #include "components/domicile/browser/command_protocol.h"
+#include "ui/gfx/geometry/rect.h"
 
 namespace domicile {
 
@@ -23,6 +26,11 @@ void SendDevToolsToBrowserWindow(const std::string& window,
                                  const std::string& method,
                                  base::DictValue params,
                                  DevToolsAnswered answered);
+
+// Why the shell's page is not pictured while `areas`, as FindShellPrivateAreas
+// finds them, are private; nothing when none are.
+std::optional<std::string> ShellShowsPrivate(
+    const base::expected<std::vector<gfx::Rect>, std::string>& areas);
 
 }  // namespace domicile
 

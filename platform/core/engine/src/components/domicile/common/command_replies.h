@@ -332,6 +332,13 @@ struct ReplyDevtools {
   friend bool operator==(const ReplyDevtools&, const ReplyDevtools&) = default;
 };
 
+// The connection now carries DevTools Protocol messages.
+struct ReplyDebugPipe {
+
+  friend bool operator==(const ReplyDebugPipe&,
+                         const ReplyDebugPipe&) = default;
+};
+
 // A browser window as the user has it now, as `browser_windows` lists it.
 struct BrowserWindowLayout {
   // The shell's focused page is this window's. The user's keyboard is in
@@ -402,6 +409,7 @@ base::DictValue WriteLine(const ReplyCleared& line);
 base::DictValue WriteLine(const ReplySiteData& line);
 base::DictValue WriteLine(const ReplyDisableWhileTyping& line);
 base::DictValue WriteLine(const ReplyDevtools& line);
+base::DictValue WriteLine(const ReplyDebugPipe& line);
 base::DictValue WriteLine(const ReplyBrowserWindows& line);
 base::DictValue WriteLine(const ReplyPrivateAreas& line);
 base::DictValue WriteLine(const ReplyRefused& line);

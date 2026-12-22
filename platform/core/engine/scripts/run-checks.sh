@@ -182,6 +182,7 @@ TOGETHER=(
   guard-electron-web-request
   guard-agent-devtools-shell
   guard-agent-private-areas
+  guard-debug-pipe
   guard-display-capture
   guard-webview-chrome-sheets
   guard-desktop-geometry
@@ -219,6 +220,7 @@ ONCE=(
   native-modules-load-on-the-engine
   guard-agent-devtools-shell
   guard-agent-private-areas
+  guard-debug-pipe
   guard-asks-promise
   guard-browser-brand
   guard-click-activates-tab

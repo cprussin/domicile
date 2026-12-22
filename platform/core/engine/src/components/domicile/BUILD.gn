@@ -615,6 +615,23 @@ source_set("command_protocol") {
   ]
 }
 
+# What a script on `debug_pipe` may send, judged on strings: the pipe itself
+# is in //chrome/browser/domicile.
+source_set("debug_pipe_rules") {
+  sources = [
+    "browser/debug_pipe_rules.cc",
+    "browser/debug_pipe_rules.h",
+  ]
+
+  public_deps = [ "//base" ]
+
+  deps = [
+    # Which input gives a page user activation.
+    ":command_protocol",
+    "//url",
+  ]
+}
+
 # Waits for the shell window's first page before `load_shell` loads into it.
 #
 # Its own target so the waiting is tested without a window: the command socket
@@ -2163,6 +2180,7 @@ source_set("unit_tests") {
     "browser/context_menu_unittest.cc",
     "browser/control_channel_unittest.cc",
     "browser/cursor_display_unittest.cc",
+    "browser/debug_pipe_rules_unittest.cc",
     "browser/desk_activity_reporter_unittest.cc",
     "browser/desk_activity_unittest.cc",
     "browser/desk_faults_unittest.cc",
@@ -2285,6 +2303,7 @@ source_set("unit_tests") {
     ":control_channel",
     ":cursor_display",
     ":cursor_shape",
+    ":debug_pipe_rules",
     ":desk_activity",
     ":desk_activity_reporter",
     ":desk_faults",

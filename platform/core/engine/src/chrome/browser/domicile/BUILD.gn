@@ -46,6 +46,8 @@ source_set("domicile") {
     "domicile_command_socket.h",
     "domicile_cursor_display.cc",
     "domicile_cursor_display.h",
+    "domicile_debug_pipe.cc",
+    "domicile_debug_pipe.h",
     "domicile_desk.cc",
     "domicile_desk.h",
     "domicile_desk_activity.cc",
@@ -170,6 +172,8 @@ source_set("domicile") {
     # Where a shell marks what shows a private page.
     "//components/domicile:private_areas",
     "//components/domicile:command_protocol",
+    # What a script on `debug_pipe` may send.
+    "//components/domicile:debug_pipe_rules",
     # An Electron window's context menus, as its app hears them.
     "//components/domicile:context_menu",
     # Marks the renderer an Electron page with Node.js starts.

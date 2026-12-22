@@ -133,6 +133,7 @@ base::Value ValueOf(const SiteData& value);
 base::DictValue FieldsOf(const ReplySiteData& value);
 base::DictValue FieldsOf(const ReplyDisableWhileTyping& value);
 base::DictValue FieldsOf(const ReplyDevtools& value);
+base::DictValue FieldsOf(const ReplyDebugPipe& value);
 base::DictValue FieldsOf(const BrowserWindowLayout& value);
 base::Value ValueOf(const BrowserWindowLayout& value);
 base::DictValue FieldsOf(const ReplyBrowserWindows& value);
@@ -511,6 +512,12 @@ base::DictValue FieldsOf(const ReplyDevtools& value) {
   return dict;
 }
 
+base::DictValue FieldsOf(const ReplyDebugPipe& value) {
+  (void)value;
+  base::DictValue dict;
+  return dict;
+}
+
 base::DictValue FieldsOf(const BrowserWindowLayout& value) {
   base::DictValue dict;
   dict.Set("focused", ValueOf(value.focused));
@@ -666,6 +673,12 @@ base::DictValue WriteLine(const ReplyDisableWhileTyping& line) {
 base::DictValue WriteLine(const ReplyDevtools& line) {
   base::DictValue dict = FieldsOf(line);
   dict.Set("type", "devtools");
+  return dict;
+}
+
+base::DictValue WriteLine(const ReplyDebugPipe& line) {
+  base::DictValue dict = FieldsOf(line);
+  dict.Set("type", "debug_pipe");
   return dict;
 }
 

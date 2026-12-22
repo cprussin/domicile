@@ -1098,6 +1098,20 @@ void Answer(const command_wire::CommandDevtools& command,
           std::move(reply)));
 }
 
+void Answer(const command_wire::CommandDebugPipe& command,
+            const CommandActions& actions,
+            CommandReply reply) {
+  if (command.agent.empty()) {
+    std::move(reply).Run(RefusedCommand(
+        "debug_pipe needs an \"agent\": the agent seat its input is, such as "
+        "\"agent-3\""));
+    return;
+  }
+  actions.start_debug_pipe(
+      {.agent = command.agent, .shell = command.shell.value_or(false)});
+  std::move(reply).Run(Line(command_wire::ReplyDebugPipe()));
+}
+
 void Answer(const command_wire::CommandOpenDevtools& command,
             const CommandActions& actions,
             CommandReply reply) {
