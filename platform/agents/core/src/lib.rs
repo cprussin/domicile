@@ -205,7 +205,15 @@ impl Door {
         );
         listed.set(id).expect("a session is listed once");
         if full_control && !remembered {
-            self.unasked.lock().unwrap().insert(id);
+            // Checked again under the lock: a stop that ended full control
+            // since took `unasked` without this session, so it goes now.
+            let mut unasked = self.unasked.lock().unwrap();
+            if self.full_control.has() {
+                unasked.insert(id);
+            } else {
+                drop(unasked);
+                self.queue.answer(id, PortalAnswer::Stop);
+            }
         }
         let mut connected = self.connected.lock().unwrap();
         connected.push((id, Arc::clone(&session)));

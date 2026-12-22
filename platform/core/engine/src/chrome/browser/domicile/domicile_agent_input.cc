@@ -211,12 +211,6 @@ struct Landed {
   std::string window;
 };
 
-// Notes who last pressed or keyed in `page`, which is null for input that
-// reached none: agent seat `agent`, or a person for nullopt. A file request the
-// page makes next goes to the agent only if an agent did, and its copies and
-// pastes use that agent's clipboard. Takes a page because an Electron app's
-// view has its own guest but its window's id (BrowserWindowOfPage). See
-// WebViewGuest::NoteAgentInput.
 // The guest `page` is in, walking out of inner pages such as the PDF viewer.
 WebViewGuest* GuestAround(content::WebContents* page) {
   WebViewGuest* guest = nullptr;
@@ -227,6 +221,12 @@ WebViewGuest* GuestAround(content::WebContents* page) {
   return guest;
 }
 
+// Notes who last pressed or keyed in `page`, which is null for input that
+// reached none: agent seat `agent`, or a person for nullopt. A file request the
+// page makes next goes to the agent only if an agent did, and its copies and
+// pastes use that agent's clipboard. Takes a page because an Electron app's
+// view has its own guest but its window's id (BrowserWindowOfPage). See
+// WebViewGuest::NoteAgentInput.
 void NoteInputIn(content::WebContents* page, std::optional<std::string> agent) {
   WebViewGuest* guest = GuestAround(page);
   if (guest == nullptr) {
