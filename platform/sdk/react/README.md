@@ -73,12 +73,12 @@ export const Shell = mount(Focused);
   - The `system-*` packages' `/react` use these: `useBattery`,
     `useBluetooth`, `useNetwork`, `useAudio` and more.
 - `./fake-domicile`: `<FakeDomicile fake>` for tests. `fake` is a
-  `FakeDomicileHost` (`@domicile-desktop/sdk/fake-host`) the test drives;
+  `FakeDesktop` (`@domicile-desktop/sdk/fake-desktop`) the test drives;
   without it, a desktop no test drives.
 
 ## Dependencies
 
-- `@domicile-desktop/sdk` for the desktop's types and `FakeDomicileHost`.
+- `@domicile-desktop/sdk` for the desktop's types and `FakeDesktop`.
 - `@cprussin/option-result` for the `Result`s of `followDevices`,
   `useRequests` and `useNamedIcons`.
 - `react` and `react-dom` are peers: the shell's own copies.

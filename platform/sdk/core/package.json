@@ -186,6 +186,10 @@
       "types": "./dist/extension.d.ts",
       "default": "./dist/extension.js"
     },
+    "./fake-desktop": {
+      "types": "./dist/fake-desktop.d.ts",
+      "default": "./dist/fake-desktop.js"
+    },
     "./fake-host": {
       "types": "./dist/fake-host.d.ts",
       "default": "./dist/fake-host.js"

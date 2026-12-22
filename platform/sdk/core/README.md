@@ -68,7 +68,8 @@ See [docs/ELEMENTS.md](docs/ELEMENTS.md) for `<app>` input and focus, and the
 | `./app-element`, `./webview-element` | Types and event names for `<app>` and `<webview>`. |
 | `./bind-keys` | `bindKeys`: grab a shell's own chords by name and handle them by mode. `./key-action` and `./own-keybindings` are its parts. |
 | `./gesture-binding` | Gesture bindings in `bindKeys`' grammar (`swipe:4:left`, `edge:bottom`) for a shell that grabs its own: `parseGesture`, `grabOf` for what to grab, `gestureTracker` to follow the phases, and `bestGesture` to pick the binding a finished gesture fits. See [GESTURES.md](/docs/architecture/GESTURES.md#bindings). |
-| `./fake-host` | `FakeDomicileHost`: a desktop for a shell's tests. Hand its `domicile` to the shell. |
+| `./fake-desktop` | `FakeDesktop`: a desktop for a shell's tests, in `domicile`'s own names. Hand its `domicile` to the shell; see [Tests](/docs/WRITING-A-SHELL.md#tests). |
+| `./fake-host` | `FakeDomicileHost`: the engine's host under the desktop, for the SDK's own tests. |
 | `./file-preview` | `previewFile(domicile, path)`: a launcher's preview of a path, read through `domicile.files`: a directory's entries, a song's tags and cover, or the start of a text file. |
 | `./dbusmenu` | `watchMenu(domicile, { bus, path })`: a tray item's `com.canonical.dbusmenu` menu, read again on each change, with `click` and `aboutToShow`. Hidden entries are left out; labels lose their mnemonic underscore, and `mnemonic` says where it was. `icon-data` comes as a PNG `data:` URL. See [SYSTEM-TRAY.md](/docs/architecture/SYSTEM-TRAY.md). |
 | `./app-menu`, `./message-box` | `appMenu` and `messageBox`: an Electron app window's menu bar and message box, read from the browser window into what a shell draws. See [SHELL-BROWSER-WINDOWS.md](/docs/SHELL-BROWSER-WINDOWS.md). |
