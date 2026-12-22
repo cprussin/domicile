@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::os::unix::net::UnixStream;
 
 use domicile_atspi::{
-    act_on, lists, outline, state, window, Accessible, Act, AtSpi, Described, Element, Unreadable,
-    MOST,
+    act_on, lists, outline, role, state, window, Accessible, Act, AtSpi, Described, Element,
+    Unreadable, MOST,
 };
 
 /// An accessibility bus held in memory.
@@ -135,6 +135,13 @@ fn editor() -> Bus {
         &[],
     );
     bus
+}
+
+/// GTK 4 names a password field's role "text box", and Qt names it "text".
+#[test]
+fn a_password_field_is_one_whatever_its_app_calls_it() {
+    assert_eq!(role(40, "text box".to_string()), "password text");
+    assert_eq!(role(61, "text box".to_string()), "text box");
 }
 
 #[test]

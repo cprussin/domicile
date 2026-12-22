@@ -164,6 +164,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - A shell that connects while the desktop's state changes no longer misses the change.
 - `domicile-open-url`, which apps in the desktop run as `BROWSER`, says why and exits with an error when the desktop refuses an address, instead of exiting 0.
 - Keybindings fire from every key that produces their keysym, such as a headset's play button.
+- `domicile accessibility` and the `app_snapshot` MCP tool never show what's typed in a GTK 4 or Qt password field. [`domicile accessibility`](CLI.md)
 - `domicile type` types characters behind AltGr or a dead key, such as `@` and `~` on a Swedish keymap, holding Left Shift and Right Alt as a hand does.
 - Popovers now fit within the available screen space and animate height changes correctly.
 - A `Popover` takes its accessible name from its `title`, its new `label`, or its first `Panel`'s heading. `PanelHeader` no longer takes `titleId`.
