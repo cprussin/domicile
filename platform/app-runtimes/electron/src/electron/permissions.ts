@@ -88,7 +88,9 @@ export const createPermissions = (
     const callback = (granted: boolean) => {
       if (!answered) {
         answered = true;
-        send({ ask, granted, type: "permission_answer" });
+        // An app's JavaScript may give any value, which Electron reads as a
+        // boolean.
+        send({ ask, granted: Boolean(granted), type: "permission_answer" });
       }
     };
     if (handler === undefined) {

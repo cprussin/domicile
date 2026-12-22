@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
+import { json } from "node:stream/consumers";
 
 import { createNet } from "./net.ts";
 import { NETWORK } from "./network.fixture.ts";
@@ -39,6 +40,67 @@ const guarded = Bun.serve({
   port: 0,
 });
 afterAll(() => guarded.stop());
+
+/**
+ * `/hop` redirects to `/seen`, and `/loop` to itself, with the status their
+ * query gives; `/away` to `/seen` on another origin. `/seen` answers what
+ * reached it.
+ */
+const redirecting = Bun.serve({
+  fetch: async (request) => {
+    const { pathname, port, search } = new URL(request.url);
+    const locations: Readonly<Record<string, string>> = {
+      "/away": `http://127.0.0.1:${port}/seen`,
+      "/hop": "/seen",
+      "/loop": `/loop${search}`,
+    };
+    const location = locations[pathname];
+    return location === undefined
+      ? Response.json({
+          authorization: request.headers.get("authorization"),
+          body: await request.text(),
+          cookie: request.headers.get("cookie"),
+          kept: request.headers.get("x-app"),
+          method: request.method,
+        })
+      : new Response("moved", {
+          headers: { location },
+          status: Number(search.slice(1)),
+        });
+  },
+  port: 0,
+});
+afterAll(() => redirecting.stop());
+
+/** Requests `path` with redirects left to the app, whose `redirect` listener is `heard`. */
+const byHand = (
+  method: string,
+  path: string,
+  heard: (
+    request: ReturnType<typeof net.request>,
+    redirect: { status: number; method: string; url: string },
+  ) => void,
+) => {
+  const request = net.request({
+    headers: { authorization: "Bearer a", cookie: "a=1", "x-app": "slack" },
+    method,
+    redirect: "manual",
+    url: `http://localhost:${redirecting.port}${path}`,
+  });
+  request.on("redirect", (status, next, url) =>
+    heard(request, { method: next, status, url }),
+  );
+  return request;
+};
+
+/** What `/seen` saw of `request`, once followed there. */
+const seenOf = (request: ReturnType<typeof net.request>) =>
+  new Promise<unknown>((resolve, reject) => {
+    request.on("error", reject);
+    request.on("response", (response) => {
+      json(response).then(resolve, reject);
+    });
+  });
 
 const statusOf = (request: ReturnType<typeof net.request>) =>
   new Promise<number>((resolve) => {
@@ -167,5 +229,106 @@ describe("ClientRequest's login", () => {
     unheard.end();
 
     expect(await statuses).toEqual([401, 401]);
+  });
+});
+
+describe("ClientRequest's redirects, left to the app", () => {
+  it("goes on where the redirect points when the listener follows it", async () => {
+    const heard: unknown[] = [];
+    const request = byHand("POST", "/hop?307", (asked, redirect) => {
+      heard.push(redirect);
+      asked.followRedirect();
+    });
+    const seen = seenOf(request);
+    request.end("hello");
+
+    expect(await seen).toEqual({
+      authorization: "Bearer a",
+      body: "hello",
+      cookie: "a=1",
+      kept: "slack",
+      method: "POST",
+    });
+    expect(heard).toEqual([
+      {
+        method: "POST",
+        status: 307,
+        url: `http://localhost:${redirecting.port}/seen`,
+      },
+    ]);
+  });
+
+  it.each([
+    ["POST", 301, "GET"],
+    ["POST", 302, "GET"],
+    ["PUT", 302, "PUT"],
+    ["PUT", 303, "GET"],
+  ])(
+    "follows a %s's %d with a %s, as fetch does",
+    async (method, status, next) => {
+      const request = byHand(method, `/hop?${status}`, (asked) =>
+        asked.followRedirect(),
+      );
+      const seen = seenOf(request);
+      request.end("hello");
+
+      expect(await seen).toMatchObject({
+        body: next === "GET" ? "" : "hello",
+        method: next,
+      });
+    },
+  );
+
+  it("keeps the app's credentials from another origin", async () => {
+    const request = byHand("GET", "/away?302", (asked) =>
+      asked.followRedirect(),
+    );
+    const seen = seenOf(request);
+    request.end();
+
+    expect(await seen).toMatchObject({
+      authorization: null,
+      cookie: null,
+      kept: "slack",
+    });
+  });
+
+  it("fails with no response when the listener doesn't follow", async () => {
+    const request = byHand("GET", "/hop?302", () => undefined);
+    const seen = seenOf(request);
+    request.end();
+
+    await expect(seen).rejects.toThrow("Redirect was canceled");
+  });
+
+  it("says only that it was aborted when the listener aborts", async () => {
+    const heard: string[] = [];
+    const request = byHand("GET", "/hop?302", (asked) => {
+      asked.followRedirect();
+      asked.abort();
+    });
+    for (const event of ["abort", "error", "response"]) {
+      request.on(event, () => heard.push(event));
+    }
+    const closed = new Promise<void>((resolve) => {
+      request.on("close", () => resolve());
+    });
+    request.end();
+    await closed;
+
+    expect(heard).toEqual(["abort"]);
+  });
+
+  it("gives up after fetch's 20 redirects", async () => {
+    let redirects = 0;
+    const request = byHand("GET", "/loop?302", (asked) => {
+      redirects += 1;
+      asked.followRedirect();
+    });
+    const seen = seenOf(request);
+    request.end();
+
+    await expect(seen).rejects.toThrow("net::ERR_TOO_MANY_REDIRECTS");
+    expect(redirects).toBe(20);
   });
 });

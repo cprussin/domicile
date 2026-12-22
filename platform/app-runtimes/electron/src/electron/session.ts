@@ -9,6 +9,7 @@ import { EventEmitter } from "node:events";
 import { isAbsolute } from "node:path";
 
 import type { IncomingPreconnect } from "../engine.ts";
+import { Priority, say } from "../journal.ts";
 import type { DisplayMediaRequestHandler } from "./desktop-capturer.ts";
 import { setDisplayMediaRequestHandler } from "./desktop-capturer.ts";
 import { fetchWithFiles } from "./file-fetch.ts";
@@ -211,8 +212,18 @@ export class Session extends EventEmitter {
       }
     }
     const response = await fetchWithFiles(this.#network, request);
+    // Where a redirect led, when one did. A file's response has no URL.
+    const url = response.url || request.url;
     for (const line of response.headers.getSetCookie()) {
-      await this.cookies.set(cookieFrom(request.url, line));
+      try {
+        await this.cookies.set(cookieFrom(url, line));
+      } catch (error) {
+        // A browser drops a cookie it can't keep and goes on.
+        say(
+          Priority.Debug,
+          `electron-host: a cookie of ${new URL(url).origin} was dropped: ${String(error)}`,
+        );
+      }
     }
     return response;
   }

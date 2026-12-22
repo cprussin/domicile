@@ -15,7 +15,8 @@ electron-host /usr/lib/claude-desktop/resources [app arguments…]
 
 1. Mirrors the install's `resources/` under
    `$XDG_CACHE_HOME/domicile/electron/<key>/`: every `*.asar` extracted, the
-   rest linked (`src/mirror.ts`, `src/asar.ts`).
+   rest linked (`src/mirror.ts`, `src/asar.ts`). Once the app has started,
+   it deletes the mirrors no app has started from in 30 days.
 2. Reads the app's `package.json` (`src/app-package.ts`).
 3. Answers `require("electron")` with the stand-in (`src/electron/`) and
    sets `process.type`, `process.resourcesPath` and

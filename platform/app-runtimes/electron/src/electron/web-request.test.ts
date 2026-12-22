@@ -162,6 +162,30 @@ describe(createWebRequests, () => {
     expect(sent).toEqual([{ ask: 5, type: "web_request_answer" }]);
   });
 
+  it.each([
+    ["before_request", null, {}],
+    ["before_request", { cancel: null }, { cancel: false }],
+    ["before_request", { cancel: ["ads"] }, { cancel: true }],
+    ["before_request", { redirectURL: "" }, {}],
+    ["before_request", { redirectURL: null }, {}],
+    ["before_send_headers", { requestHeaders: null }, {}],
+    ["headers_received", { responseHeaders: null, statusLine: null }, {}],
+  ] as const)("answers %s's %j as Electron reads it", (event, says, answer) => {
+    const { sent, webRequests } = setUp();
+    const webRequest = webRequests.forSession("");
+    const listener = (_: unknown, callback: (says: never) => void) => {
+      callback(says as never);
+    };
+    webRequest.onBeforeRequest(listener);
+    webRequest.onBeforeSendHeaders(listener);
+    webRequest.onHeadersReceived(listener);
+    sent.length = 0;
+
+    webRequests.hear(incoming(event, { ask: 3 }));
+
+    expect(sent).toEqual([{ ask: 3, ...answer, type: "web_request_answer" }]);
+  });
+
   it("lets a request through that its listener's filter leaves out", () => {
     const { sent, webRequests } = setUp();
     const heard: string[] = [];

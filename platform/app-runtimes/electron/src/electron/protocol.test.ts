@@ -159,6 +159,36 @@ describe(createProtocols, () => {
     ]);
   });
 
+  it("fails the request when the handler answers with no response", async () => {
+    const { protocols, sent } = setUp();
+    protocols.forSession("").handle("app", () => undefined as never);
+    sent.length = 0;
+
+    await protocols.answer(get("app://localhost/unknown"));
+
+    expect(sent).toEqual([
+      { error: expect.any(String), request: 1, type: "protocol_response" },
+    ]);
+  });
+
+  it("finds no file in a source for a path that doesn't decode", async () => {
+    const { protocols, sent } = setUp();
+    protocols.forSession("").registerSource("app", {
+      routes: [{ source: { root: "/opt/app", type: "directory" } }],
+    });
+    sent.length = 0;
+
+    await protocols.answer(get("app://localhost/100%.png"));
+
+    expect(sent).toEqual([
+      {
+        error: "net::ERR_FILE_NOT_FOUND",
+        request: 1,
+        type: "protocol_response",
+      },
+    ]);
+  });
+
   it("handles a scheme once, until it is unhandled", () => {
     const { protocols, sent } = setUp();
     const protocol = protocols.forSession("");
