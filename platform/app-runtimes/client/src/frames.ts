@@ -1,5 +1,5 @@
-// The framing of `domicile-app-host`, the process app modules spawn, on its
-// stdin and stdout: each message is a 4-byte little-endian length, then that
+// The framing of the programs app modules spawn, such as
+// `domicile-app-host`, on their stdin and stdout: each message is a 4-byte little-endian length, then that
 // many bytes of UTF-8 JSON.
 
 /** The bytes of the length before each message. */
