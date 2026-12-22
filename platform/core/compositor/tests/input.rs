@@ -1002,6 +1002,16 @@ fn a_keymap_the_reload_cannot_compile_leaves_the_desktop_typing() {
         "English (Dvorak)",
         "the retained keymap is the last one that compiled, not xkb's own fallback"
     );
+
+    // The desktop outlives the bad edit, so the next one is taken up.
+    compositor.reconfigure(A_PLAIN_KEYBOARD);
+    let told = chrome
+        .wait_for(|message| matches!(message, HostMessage::Keymap { .. }))
+        .expect("the chrome is told the keymap of the edit that fixed the config");
+    let HostMessage::Keymap { keymap } = told else {
+        unreachable!("the wait matched on the variant");
+    };
+    assert_eq!(layout_name(&keymap), "English (US)");
 }
 
 /// A keymap the chrome was sent, compiled as the browser compiles it.

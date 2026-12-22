@@ -349,6 +349,10 @@ struct DomicileCompositor {
     /// A half-written save still parses. The watcher thread's coalescing
     /// handles that.
     config: ConfigStore,
+    /// The keymaps the desktop took up, as `domicile_host::keymaps` lists
+    /// them. The live config's, unless xkb refused those on a reload; see
+    /// [`take_up_the_keymaps`](DomicileCompositor::take_up_the_keymaps).
+    keymaps: Vec<domicile_config::Keymap>,
     /// The outputs' layout, and whether the config or the chrome controls it.
     screens: Screens,
     /// The engine's last report of the monitors. Empty until it sends one.
@@ -1291,6 +1295,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         seat,
         outputs,
         config: ConfigStore::new(written),
+        keymaps,
         engine_displays: Vec::new(),
         display_overrides: Vec::new(),
         virtual_displays: Vec::new(),

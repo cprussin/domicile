@@ -150,6 +150,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - Fixed engine crashes on an agent's fullscreen request, DevTools auto-attach, and extensions asking for a page's language.
 - On a tty, `--enable-native-gpu-memory-buffers` no longer hangs the GPU process until its watchdog kills it every 30 seconds. [GPU flags](RUNNING-A-DESKTOP.md#gpu-flags)
 - A compositor restarted right after a crash waits for the engine to listen again, instead of sometimes failing to start. [Engine fork](architecture/ENGINE-FORK.md#a-compositor-restart)
+- A config edit whose keyboard layout xkb can't compile no longer takes the desktop down: it keeps typing on the layout it had. [Shell config](SHELL-CONFIG.md)
 - Under low memory the kernel kills pages before your shell, so running out of memory no longer restarts the desktop. Pages keep Chrome's OOM score; `renderProcessGone` and `reload()` recover them.
 
 Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf), [Lillecarl](https://github.com/Lillecarl) & [yanbab](https://github.com/yanbab)
