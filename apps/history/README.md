@@ -12,7 +12,7 @@ domicile open --app .vite/app/history.js
   stdin and stdout.
 - Lists visits newest first under day headers, one row per page per day,
   150 pages at a time with infinite scroll.
-- Search (`/` or Ctrl+F), row menus, check boxes with Shift ranges, keyboard
+- Search (`/` or Ctrl+F), a calendar, a site filter, row menus, check boxes with Shift ranges, keyboard
   navigation, "Clear browsing data" and per-site cookie clearing.
 - Reloads the rows on screen when the window regains focus or is shown, and
   after its own removals. The host sends no events.
@@ -38,6 +38,7 @@ not loaded yet:
 | `src/history-page.ts` | Paging the host's `history` + `visits` into rows. |
 | `src/useHistory.ts` | Loads, pages, reloads and removes rows. |
 | `src/App.tsx` | The page and its dialogs. |
+| `src/Sidebar.tsx`, `src/Filters.tsx`, `src/Calendar.tsx` | The search, and the days and sites that narrow the list. |
 | `icons/` | The app icon and the launcher preview. |
 
 ## Build and test

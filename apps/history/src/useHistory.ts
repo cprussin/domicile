@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Browser } from "./browser";
-import { startOfDay } from "./day";
+import { shiftDay, startOfDay } from "./day";
 import { appendEntries } from "./entries";
 import { FailedTask, Failure } from "./failure";
 import type { Entry, Page, PageQuery } from "./history-page";
@@ -22,6 +22,10 @@ type Options = {
   browser: Browser;
   /** The search; empty for the whole history. */
   text: string;
+  /** Only this site's pages; every site's if absent. */
+  site?: string | undefined;
+  /** The newest day listed; the latest if absent. */
+  day?: number | undefined;
   now?: (() => number) | undefined;
   pageSize?: number | undefined;
 };
@@ -67,8 +71,10 @@ const LOADING: State = {
 /** The history's rows for `text`, newest first, a page at a time. */
 export const useHistory = ({
   browser,
+  day,
   now = Date.now,
   pageSize = PAGE_SIZE,
+  site,
   text,
 }: Options): History => {
   const [state, setState] = useState<State>(LOADING);
@@ -98,6 +104,7 @@ export const useHistory = ({
       loadPage({
         endTime,
         maxResults: pageSize,
+        site,
         text,
       }).then(
         (page) => {
@@ -133,7 +140,13 @@ export const useHistory = ({
         },
       );
     },
-    [pageSize, text],
+    [pageSize, site, text],
+  );
+
+  /** Where the list starts: now, or the end of `day`. */
+  const newest = useCallback(
+    () => (day === undefined ? now() : shiftDay(day, 1)),
+    [day, now],
   );
 
   const start = useCallback(() => {
@@ -141,11 +154,11 @@ export const useHistory = ({
     setState(LOADING);
     load(
       (query) => loadPage(browser, query),
-      now(),
+      newest(),
       replaceEntries,
       Failure.Load,
     );
-  }, [browser, load, now]);
+  }, [browser, load, newest]);
 
   useEffect(start, [start]);
 
@@ -159,12 +172,12 @@ export const useHistory = ({
     // Loading, so no page is asked for while this answer is due.
     setState((current) => ({ ...current, loading: true }));
     load(
-      (query) => loadSince(browser, oldest.current ?? now(), query),
-      now(),
+      (query) => loadSince(browser, oldest.current ?? newest(), query),
+      newest(),
       replaceEntries,
       Failure.Reload,
     );
-  }, [browser, load, now]);
+  }, [browser, load, newest]);
 
   useEffect(() => {
     const timer: { id: ReturnType<typeof setTimeout> | undefined } = {
