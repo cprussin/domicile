@@ -1,0 +1,142 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: Node keeps what Electron apps still use of older
+ Node
+
+Electron 45 runs Node 24. Node 25 removed buffer.SlowBuffer and
+fs.F_OK, R_OK, W_OK and X_OK, and Node 26 the _stream_* modules.
+buffer-equal-constant-time reads SlowBuffer.prototype as it loads, so
+an app that bundles it (Standard Notes does) didn't start.
+
+They are back as Node 24 had them, without its deprecation warnings.
+---
+ lib/_stream_duplex.js      |  5 +++++
+ lib/_stream_passthrough.js |  5 +++++
+ lib/_stream_readable.js    |  5 +++++
+ lib/_stream_transform.js   |  5 +++++
+ lib/_stream_writable.js    |  5 +++++
+ lib/buffer.js              | 10 ++++++++++
+ lib/fs.js                  | 21 +++++++++++++++++++++
+ 7 files changed, 56 insertions(+)
+ create mode 100644 lib/_stream_duplex.js
+ create mode 100644 lib/_stream_passthrough.js
+ create mode 100644 lib/_stream_readable.js
+ create mode 100644 lib/_stream_transform.js
+ create mode 100644 lib/_stream_writable.js
+
+diff --git a/lib/_stream_duplex.js b/lib/_stream_duplex.js
+new file mode 100644
+index 0000000..4fa4e04
+--- /dev/null
++++ b/lib/_stream_duplex.js
+@@ -0,0 +1,5 @@
++'use strict';
++
++// Node 26 removed this; Electron apps made for an older one still load it.
++
++module.exports = require('stream').Duplex;
+diff --git a/lib/_stream_passthrough.js b/lib/_stream_passthrough.js
+new file mode 100644
+index 0000000..f5f2f64
+--- /dev/null
++++ b/lib/_stream_passthrough.js
+@@ -0,0 +1,5 @@
++'use strict';
++
++// Node 26 removed this; Electron apps made for an older one still load it.
++
++module.exports = require('stream').PassThrough;
+diff --git a/lib/_stream_readable.js b/lib/_stream_readable.js
+new file mode 100644
+index 0000000..e1a2887
+--- /dev/null
++++ b/lib/_stream_readable.js
+@@ -0,0 +1,5 @@
++'use strict';
++
++// Node 26 removed this; Electron apps made for an older one still load it.
++
++module.exports = require('stream').Readable;
+diff --git a/lib/_stream_transform.js b/lib/_stream_transform.js
+new file mode 100644
+index 0000000..3b15d7c
+--- /dev/null
++++ b/lib/_stream_transform.js
+@@ -0,0 +1,5 @@
++'use strict';
++
++// Node 26 removed this; Electron apps made for an older one still load it.
++
++module.exports = require('stream').Transform;
+diff --git a/lib/_stream_writable.js b/lib/_stream_writable.js
+new file mode 100644
+index 0000000..8edcd7e
+--- /dev/null
++++ b/lib/_stream_writable.js
+@@ -0,0 +1,5 @@
++'use strict';
++
++// Node 26 removed this; Electron apps made for an older one still load it.
++
++module.exports = require('stream').Writable;
+diff --git a/lib/buffer.js b/lib/buffer.js
+index d9c64f2..1c6f3ee 100644
+--- a/lib/buffer.js
++++ b/lib/buffer.js
+@@ -502,6 +502,15 @@ Buffer.allocUnsafeSlow = function allocUnsafeSlow(size, alignment) {
+   return createUnsafeAlignedBuffer(size, alignment);
+ };
+ 
++// Node 25 removed this; Electron apps made for an older one still read it.
++function SlowBuffer(size) {
++  validateNumber(size, 'size', 0, kMaxLength);
++  return createUnsafeBuffer(size);
++}
++
++ObjectSetPrototypeOf(SlowBuffer.prototype, Uint8Array.prototype);
++ObjectSetPrototypeOf(SlowBuffer, Uint8Array);
++
+ function validateAlignment(size, alignment) {
+   validateInteger(alignment, 'alignment', 1, kMaxAlignment);
+   if ((alignment & (alignment - 1)) !== 0) {
+@@ -1538,6 +1547,7 @@ function stringLength(input, encoding = 'utf8') {
+ 
+ module.exports = {
+   Buffer,
++  SlowBuffer,
+   transcode,
+   isUtf8,
+   isAscii,
+diff --git a/lib/fs.js b/lib/fs.js
+index 2c1da67..55ed534 100644
+--- a/lib/fs.js
++++ b/lib/fs.js
+@@ -4103,6 +4103,27 @@ defineLazyProperties(
+ );
+ 
+ ObjectDefineProperties(fs, {
++  // Node 25 removed these; Electron apps made for an older one still read them.
++  F_OK: {
++    __proto__: null,
++    enumerable: false,
++    value: constants.F_OK,
++  },
++  R_OK: {
++    __proto__: null,
++    enumerable: false,
++    value: constants.R_OK,
++  },
++  W_OK: {
++    __proto__: null,
++    enumerable: false,
++    value: constants.W_OK,
++  },
++  X_OK: {
++    __proto__: null,
++    enumerable: false,
++    value: constants.X_OK,
++  },
+   constants: {
+     __proto__: null,
+     configurable: false,
