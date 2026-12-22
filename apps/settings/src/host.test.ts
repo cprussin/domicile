@@ -196,6 +196,24 @@ describe(spawnedHost, () => {
       expect(await asked).toEqual(monitors);
     });
 
+    it("lists the shell's and apps' keys", async () => {
+      const { asked, hosts } = await started((host) => host.deskKeys());
+      const keys = {
+        apps: [{ app: "Zoom", chord: "Ctrl+Alt+m", description: "Mute" }],
+        shell: [
+          {
+            action: "send-shell lock",
+            chord: "Meta+l",
+            description: "Lock the desktop.",
+            mode: "default",
+          },
+        ],
+      };
+      expect(hosts[0]?.sent.at(-1)).toEqual({ id: 1, type: "desk_keys" });
+      hosts[0]?.answer({ id: 1, ...keys, type: "desk_keys" });
+      expect(await asked).toEqual(keys);
+    });
+
     it("lists, stops and forgets agents", async () => {
       const { asked, host, hosts } = await started((host) => host.agents());
       expect(hosts[0]?.sent.at(-1)).toEqual({ id: 1, type: "agents" });

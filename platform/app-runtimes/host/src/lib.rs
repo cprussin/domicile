@@ -44,6 +44,7 @@ use domicile_config::is_module;
 use domicile_control::engine_flags::{EngineFlags, FlagChoice};
 use domicile_control::{
     browser_profiles::BrowserProfileList,
+    desk_keys::DeskKeys,
     extensions::{ExtensionSettings, InstalledExtension},
     history::{BrowsingData, HistoryItem, HistoryQuery},
     media_devices::{MediaDevices, MediaKind},
@@ -258,6 +259,7 @@ enum AppRequest {
     ResetEngineFlags,
     RestartEngine,
     Monitors,
+    DeskKeys,
     Agents,
     StopAgent {
         session: u32,
@@ -359,6 +361,9 @@ enum AppReply {
     Monitors {
         monitors: Vec<MonitorInfo>,
     },
+    /// Every shortcut the shell and apps hold; extensions' are the engine's
+    /// to list.
+    DeskKeys(DeskKeys),
     Agents {
         agents: KnownAgents,
     },
@@ -637,6 +642,10 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
         },
         AppRequest::Monitors => match (host.ask)(&Request::Monitors)? {
             Response::Monitors { monitors } => Ok(AppReply::Monitors { monitors }),
+            other => Err(refusal_or_surprise(other)),
+        },
+        AppRequest::DeskKeys => match (host.ask)(&Request::DeskKeys)? {
+            Response::DeskKeys(keys) => Ok(AppReply::DeskKeys(keys)),
             other => Err(refusal_or_surprise(other)),
         },
         AppRequest::Agents => match (host.ask)(&Request::Agents)? {

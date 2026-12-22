@@ -54,9 +54,10 @@ use domicile_launch::components::{
 };
 use domicile_launch::compositor_socket::{
     act_on_window, agents, ask_for_window, complete_shell, config_overrides, configure_display,
-    displays, emulate, forget_agent, idle_time, inputs, launch, lock, monitors, open_link,
-    power_displays, screen_record, screenshot, send_shell, set_log_levels, shell_bindings,
-    shell_commands, shoot_desk, status, stop_agent, theme, windows, CompositorError,
+    displays, emulate, forget_agent, global_shortcuts, idle_time, inputs, launch, lock, monitors,
+    open_link, power_displays, screen_record, screenshot, send_shell, set_log_levels,
+    shell_bindings, shell_commands, shoot_desk, status, stop_agent, theme, windows,
+    CompositorError,
 };
 use domicile_launch::config_check::check;
 use domicile_launch::config_path::{config_file, ConfigFile};
@@ -65,6 +66,7 @@ use domicile_launch::console_lock::GuardedConsole;
 use domicile_launch::control::{answer, AgentLetIn, Desktop as ControlDesktop};
 use domicile_launch::control_socket::{serve_one, take, Control, Lenders};
 use domicile_launch::debug_lending::{drive, Desk, Patience as ScriptPatience};
+use domicile_launch::desk_keys::desk_keys;
 use domicile_launch::dev::{dev_socket, going_back, loading};
 use domicile_launch::electron_app::{app_icon, app_name, electron_app, journal_name};
 use domicile_launch::electron_host_run::{self, failure};
@@ -1429,6 +1431,7 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
         | Response::EngineFlags(_)
         | Response::Monitors { .. }
         | Response::ConfigOverrides { .. }
+        | Response::DeskKeys(_)
         // `listed` asks for these.
         | Response::Displays { .. }
         | Response::Windows { .. }
@@ -3418,6 +3421,19 @@ fn answer_a_command(
                     },
                     shell_bindings: &|| {
                         shell_bindings(chrome, Some(ANSWER_WITHIN)).map_err(|why| why.to_string())
+                    },
+                    desk_keys: &|| {
+                        let asked = || {
+                            Ok::<_, CompositorError>(desk_keys(
+                                shell_bindings(chrome, Some(ANSWER_WITHIN))?,
+                                &shell_commands(chrome, Some(ANSWER_WITHIN))?,
+                                global_shortcuts(chrome, Some(ANSWER_WITHIN))?,
+                                &domicile_xdg::app_names::application_dirs(
+                                    &Places::of_this_process().data_dirs,
+                                ),
+                            ))
+                        };
+                        asked().map_err(|why| why.to_string())
                     },
                     inputs: &|| inputs(chrome, Some(ANSWER_WITHIN)).map_err(|why| why.to_string()),
                     idle_time: &|| {

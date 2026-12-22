@@ -2446,6 +2446,19 @@
           ]
         },
         {
+          "description": "Report the shortcuts applications hold through the GlobalShortcuts\nportal. Answered with [`HostMessage::GlobalShortcutList`] on this\nconnection only. Asked for Settings' list of every shortcut.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "which_global_shortcuts"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
           "description": "Report the keyboards, pointers and touch devices the engine reads.\nAnswered with [`HostMessage::InputList`] on this connection only. Sent\nby `domicile list-inputs`.",
           "type": "object",
           "properties": {
@@ -4289,6 +4302,28 @@
         "desk"
       ]
     },
+    "GlobalShortcut": {
+      "description": "A shortcut an application holds, as [`HostMessage::GlobalShortcutList`]\nlists it.",
+      "type": "object",
+      "properties": {
+        "app_id": {
+          "type": "string"
+        },
+        "chord": {
+          "description": "In the shell's chord syntax; see `docs/architecture/KEYBINDINGS.md`.",
+          "type": "string"
+        },
+        "description": {
+          "description": "What the application says it does, or its id when it says nothing.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "app_id",
+        "description",
+        "chord"
+      ]
+    },
     "HostMessage": {
       "description": "Messages sent from the host to the chrome (in-page client).",
       "oneOf": [
@@ -4966,6 +5001,26 @@
           "required": [
             "type",
             "bindings"
+          ]
+        },
+        {
+          "description": "Answers [`ChromeMessage::WhichGlobalShortcuts`] on the asking\nconnection only: every shortcut with a chord, by application.",
+          "type": "object",
+          "properties": {
+            "shortcuts": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/GlobalShortcut"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "global_shortcut_list"
+            }
+          },
+          "required": [
+            "type",
+            "shortcuts"
           ]
         },
         {

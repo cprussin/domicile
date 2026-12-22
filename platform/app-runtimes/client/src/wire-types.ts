@@ -150,6 +150,9 @@ export type AppRequest =
       type: "monitors";
     }
   | {
+      type: "desk_keys";
+    }
+  | {
       type: "agents";
     }
   | {

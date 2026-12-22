@@ -59,6 +59,7 @@ pub mod console_lock;
 pub mod control;
 pub mod control_socket;
 pub mod debug_lending;
+pub mod desk_keys;
 pub mod desktop_entry;
 pub mod dev;
 pub mod electron_app;

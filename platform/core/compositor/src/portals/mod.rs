@@ -31,8 +31,8 @@ use domicile_host::portal_notifications::Invoked;
 use domicile_host::system::Kept;
 use domicile_portal_print::cups::Cups;
 use domicile_protocol::{
-    BoundShortcut, Capturing, PortalAnswer, PortalRequest, PortalWallpaper, PreviewedWindow,
-    SystemError, Theme,
+    BoundShortcut, Capturing, GlobalShortcut, PortalAnswer, PortalRequest, PortalWallpaper,
+    PreviewedWindow, SystemError, Theme,
 };
 use domicile_xdg::app_names::application_dirs;
 use domicile_xdg::base_dirs::{domicile_state, home, process_env, BaseDir};
@@ -236,6 +236,11 @@ impl Portals {
         publish: impl Fn(Vec<BoundShortcut>) + Send + Sync + 'static,
     ) {
         self.backends.shortcuts.listen(publish);
+    }
+
+    /// The shortcuts applications hold now.
+    pub fn global_shortcuts(&self) -> Vec<GlobalShortcut> {
+        self.backends.shortcuts.described()
     }
 
     /// The shell's answer to dialog `id`, or a press or release of the
