@@ -9,7 +9,7 @@
 # visible to extensions. Its activation at startup reached
 # windows.onFocusChanged with its id. Bitwarden keeps that id and skips
 # tabs.onUpdated for any other window's tabs, so a page opened from the
-# launcher offered no logins until focus left it and came back. Patch 0353
+# launcher offered no logins until focus left it and came back. Patch 0356
 # hides every browser window from extensions on a desk.
 #
 # Headless. The engine installs the fixture and stops. It starts again on that
@@ -222,7 +222,7 @@ the fixture skipped the page's load"
 *" 1 1 1 "*)
   FAILURE="windows.onFocusChanged named a window windows.getAll does not \
 list, such as the shell's browser window: \
-BrowserExtensionWindowController::IsVisibleToTabsAPIForExtension (patch 0353)"
+BrowserExtensionWindowController::IsVisibleToTabsAPIForExtension (patch 0356)"
   ;;
 "claim 0 "* | "control 0 "*)
   FAILURE="the first start never badged the fixture, so it was never \

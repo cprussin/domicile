@@ -57,10 +57,10 @@ says() { # $1 MEASURED, $2 what the sentence must contain
 
 expect "a heard load passes" "pass" "$(verdict "claim 1 1 0 heard")"
 expect "a sharp control passes" "pass" "$(verdict "control 1 1 0 skipped")"
-expect "the shell's window named blames patch 0353" "yes" \
-  "$(says "claim 1 1 1 skipped" "patch 0353")"
-expect "a foreign window in the control blames patch 0353 too" "yes" \
-  "$(says "control 1 1 1 skipped" "patch 0353")"
+expect "the shell's window named blames patch 0356" "yes" \
+  "$(says "claim 1 1 1 skipped" "patch 0356")"
+expect "a foreign window in the control blames patch 0356 too" "yes" \
+  "$(says "control 1 1 1 skipped" "patch 0356")"
 expect "a foreign window that was not skipped still fails" "fail" \
   "$(verdict "claim 1 1 1 heard")"
 expect "no install blames the installer" "yes" \
