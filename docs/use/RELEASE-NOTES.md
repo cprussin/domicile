@@ -193,6 +193,9 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Bar panels stay on their own screen and resize smoothly.
 - The launcher, clipboard and dialogs stay on the monitor they opened on, instead of jumping between monitors with your pointer, and your other monitors stay usable. The screenshot picker covers every monitor. [Windows](WINDOWS.md#tiling)
 - A bar panel you open right after clicking in a browser window no longer shuts as it opens.
+- With a keyboard, focus follows you into a panel's details and back out, and a notification you can open shows when it has focus.
+- Screen readers and agents hear each bar panel's name, which window a title bar's buttons belong to, and which download or notification a button acts on.
+- Shift+Tab leaves the filter box when you pick several files.
 - Text files no app claims open in your text editor.
 - Printing some of an app's pages prints those pages, instead of the wrong ones or none, and a document with a very long title prints.
 - File dialogs keep an app's "All files (*.*)" filter, start its options at their first choice, and save files whose names aren't UTF-8 under their own names.

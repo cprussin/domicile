@@ -38,6 +38,7 @@ export const LevelToast = ({ changes, icon, label, level, muted }: Props) => (
     value={muted ? "Muted" : `${String(Math.round(level * 100))}%`}
   >
     <span
+      aria-label={label}
       aria-valuemax={100}
       aria-valuemin={0}
       aria-valuenow={Math.round(level * 100)}

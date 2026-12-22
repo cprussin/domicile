@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { css } from "../../styled-system/css";
 import { hstack } from "../../styled-system/patterns";
 import "../stylesheet";
@@ -24,6 +24,7 @@ type Props = {
  * ignores the pointer so it never blocks what is under it.
  */
 export const Notice = ({ children, icon, level, muted }: Props) => {
+  const labelId = useId();
   const [showing, setShowing] = useState(true);
 
   return showing ? (
@@ -34,9 +35,10 @@ export const Notice = ({ children, icon, level, muted }: Props) => {
       }}
     >
       {icon}
-      {children}
+      <span id={labelId}>{children}</span>
       {level === undefined ? undefined : (
         <span
+          aria-labelledby={labelId}
           aria-valuemax={100}
           aria-valuemin={0}
           aria-valuenow={Math.round(level * 100)}

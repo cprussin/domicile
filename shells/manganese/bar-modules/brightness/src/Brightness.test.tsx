@@ -206,7 +206,7 @@ describe("Brightness", () => {
 
     await opened(backlight);
 
-    expect(screen.getByRole("dialog")).toHaveAttribute(
+    expect(screen.getByRole("dialog", { name: "Brightness" })).toHaveAttribute(
       "data-tone",
       "overPhoto",
     );
