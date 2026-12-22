@@ -71,7 +71,9 @@ export const byPath =
  * given.
  */
 export const fakeBus = (
-  answer: (call: DbusCall) => Result<DbusBody, SystemError>,
+  answer: (
+    call: DbusCall,
+  ) => Result<DbusBody, SystemError> | Promise<Result<DbusBody, SystemError>>,
   refused?: SystemError,
 ) => {
   const calls: DbusCall[] = [];

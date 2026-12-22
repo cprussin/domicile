@@ -101,6 +101,7 @@ describe("Wi-Fi requests", () => {
 
   const network = {
     connected: false,
+    id: "ssid:Cafe",
     path: "/network",
     profile: "/profile",
     secured: true,

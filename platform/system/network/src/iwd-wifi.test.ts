@@ -147,6 +147,7 @@ const recorded = (powered: boolean): Replies =>
 
 const home: WifiNetwork = {
   connected: true,
+  id: HOME,
   path: HOME,
   profile: KNOWN_HOME,
   secured: true,
@@ -156,6 +157,7 @@ const home: WifiNetwork = {
 
 const cafe: WifiNetwork = {
   connected: false,
+  id: CAFE,
   path: CAFE,
   profile: undefined,
   secured: false,
@@ -250,6 +252,29 @@ describe("watchIwdWifi", () => {
         }),
       ),
     );
+  });
+
+  it("leaves out a network iwd ordered after it listed its objects", async () => {
+    const replies = recorded(true);
+    replies.set(
+      `${DEVICE} GetOrderedNetworks`,
+      Ok({
+        body: [
+          [
+            [HOME, -5600],
+            [`${DEVICE}/4e6577_psk`, -6000],
+            [CAFE, -7000],
+          ],
+        ],
+        signature: "a(on)",
+      }),
+    );
+    const bus = iwdBus(replies);
+    const seen = reports<Option<Wifi>>();
+
+    watchIwdWifi(bus.domicile, seen.on);
+
+    expect(await seen.next()).toStrictEqual(Ok(Some(CONNECTED)));
   });
 
   it("reads a device that is off, which has no station", async () => {

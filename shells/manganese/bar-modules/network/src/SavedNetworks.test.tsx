@@ -28,6 +28,7 @@ const NOW = new Date(2026, 10, 18, 16, 0);
 
 const network = (ssid: string, changes: Partial<WifiNetwork>): WifiNetwork => ({
   connected: false,
+  id: `/network/${ssid}`,
   path: `/network/${ssid}`,
   profile: `/known/${ssid}`,
   secured: true,

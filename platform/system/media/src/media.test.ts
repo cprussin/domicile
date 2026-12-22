@@ -296,6 +296,31 @@ describe(watchPlayers, () => {
     expect(titles(await heard.next())).toEqual(Ok(["One"]));
   });
 
+  it.each(["UnknownObject", "UnknownMethod", "UnknownInterface"])(
+    "leaves out a name with no player at it yet, which answers %s",
+    async (error) => {
+      const bus = fakeBus({
+        current: (call) => {
+          if (call.member === "ListNames") {
+            return Ok(names(MPV, SPOTIFY));
+          } else {
+            return call.destination === SPOTIFY
+              ? Err({
+                  kind: SystemErrorKind.Dbus,
+                  message: `org.freedesktop.DBus.Error.${error}: No such object`,
+                })
+              : mpvPlays("One")(call);
+          }
+        },
+      });
+      const heard = reports();
+
+      watchPlayers(bus.domicile, heard.on);
+
+      expect(titles(await heard.next())).toEqual(Ok(["One"]));
+    },
+  );
+
   it("reports a failed read of a player that is still there", async () => {
     const bus = fakeBus({
       current: (call) =>

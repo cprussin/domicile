@@ -109,7 +109,7 @@ const Controls = ({ actions, addresses, host, wifi }: ControlsProps) => {
   const scanning = wifi.scanning || requests.pending("scan");
   const join = (network: WifiNetwork, passphrase: string | undefined) => {
     setAsking(undefined);
-    requests.run(network.path, () =>
+    requests.run(network.id, () =>
       actions.connectWifi(host, wifi, network, passphrase),
     );
   };
@@ -209,21 +209,21 @@ const Controls = ({ actions, addresses, host, wifi }: ControlsProps) => {
               )}
               {others.map((network) => (
                 <NetworkRow
-                  asking={asking === network.path}
-                  failed={requests.failed(network.path)}
-                  key={network.path}
+                  asking={asking === network.id}
+                  failed={requests.failed(network.id)}
+                  key={network.id}
                   network={network}
                   onJoin={(passphrase) => {
                     join(network, passphrase);
                   }}
                   onPick={() => {
                     if (needsPassphrase(network)) {
-                      setAsking(network.path);
+                      setAsking(network.id);
                     } else {
                       join(network, undefined);
                     }
                   }}
-                  pending={requests.pending(network.path)}
+                  pending={requests.pending(network.id)}
                 />
               ))}
             </List>

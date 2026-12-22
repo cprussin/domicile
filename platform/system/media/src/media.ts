@@ -68,8 +68,8 @@ type CallDesktop = { readonly dbus: Pick<Dbus, "call"> };
 
 /**
  * The names on the bus now, and each player's properties, without players
- * that quit or never answer, such as a suspended one. `now` gives each
- * reading's `readAt`.
+ * that quit, aren't serving yet or never answer, such as a suspended one.
+ * `now` gives each reading's `readAt`.
  */
 export const readPlayers = async (
   domicile: CallDesktop,
@@ -94,7 +94,7 @@ export const readPlayers = async (
     const read = answers.filter((answer) => answer !== undefined);
     const [failure] = read.flatMap((player) =>
       player.match({
-        Err: (error) => (quit(error) ? [] : [error]),
+        Err: (error) => (absent(error) ? [] : [error]),
         Ok: () => [],
       }),
     );
@@ -138,15 +138,21 @@ const inTime = async <T>(read: Promise<T>): Promise<T | undefined> => {
   }
 };
 
-/** The errors of a call to a player that quit after the listing. */
-const QUIT: readonly string[] = [
+/**
+ * The errors of a call to a name with no player: one that quit after the
+ * listing, or that took its name before it serves the interfaces.
+ */
+const ABSENT: readonly string[] = [
   "org.freedesktop.DBus.Error.ServiceUnknown",
   "org.freedesktop.DBus.Error.NameHasNoOwner",
+  "org.freedesktop.DBus.Error.UnknownObject",
+  "org.freedesktop.DBus.Error.UnknownMethod",
+  "org.freedesktop.DBus.Error.UnknownInterface",
 ];
 
-const quit = (error: SystemError): boolean =>
+const absent = (error: SystemError): boolean =>
   error.kind === SystemErrorKind.Dbus &&
-  QUIT.some((name) => error.message.startsWith(name));
+  ABSENT.some((name) => error.message.startsWith(name));
 
 /**
  * Calls `onPlayers` with the players now and after each change, and returns a

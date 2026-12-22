@@ -107,6 +107,17 @@ describe(readInterfaces, () => {
     expect(await readInterfaces(system)).toEqual(Ok([]));
   });
 
+  it("leaves out the file the bonding module adds beside them", async () => {
+    const { domicile: system } = fakeSysfs({
+      bonding_masters: "\n",
+      enp0s31f6: ETHERNET,
+    });
+
+    expect(
+      okOf(await readInterfaces(system)).map(({ name }) => name),
+    ).toStrictEqual(["enp0s31f6"]);
+  });
+
   it("fails when the kernel cannot be read", async () => {
     const { domicile: system } = fakeSysfs(LAPTOP);
 
@@ -228,6 +239,30 @@ describe(readAddresses, () => {
       gateway: undefined,
       ipv4: [],
       ipv6: [],
+    });
+  });
+
+  it("reads the addresses beside a default route through no one device", async () => {
+    const routes = JSON.stringify([
+      {
+        dst: "default",
+        nexthops: [
+          { dev: "enp0s31f6", gateway: "192.168.1.1", weight: 1 },
+          { dev: "wlan0", gateway: "192.168.2.1", weight: 1 },
+        ],
+      },
+    ]);
+    const addresses = await readAddresses({
+      processes: {
+        run: (argv) =>
+          Promise.resolve(ran(argv.includes("route") ? routes : ADDRESSES)),
+      },
+    });
+
+    expect(okOf(addresses).get("enp0s31f6")).toEqual({
+      gateway: undefined,
+      ipv4: ["192.168.1.40/24"],
+      ipv6: ["fd00::1c2b:3aff:fe4d:5e6f/64"],
     });
   });
 

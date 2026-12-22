@@ -234,6 +234,7 @@ const recorded = (enabled: boolean, active: string): Replies =>
 
 const home: WifiNetwork = {
   connected: true,
+  id: "ssid:Home",
   path: HOME,
   profile: PROFILE,
   secured: true,
@@ -243,6 +244,7 @@ const home: WifiNetwork = {
 
 const cafe: WifiNetwork = {
   connected: false,
+  id: "ssid:Cafe",
   path: CAFE,
   profile: undefined,
   secured: false,
@@ -369,6 +371,75 @@ describe("watchNetworkManagerWifi", () => {
     expect(await seen.next()).toStrictEqual(Ok(None()));
   });
 
+  it.each([
+    [
+      "an access point",
+      `${HOME_FAR} GetAll ${NM}.AccessPoint`,
+      { networks: [home, cafe] },
+    ],
+    [
+      "a saved profile",
+      `${OFFICE_PROFILE} GetSettings`,
+      { saved: SAVED.filter(({ ssid }) => ssid !== "Office") },
+    ],
+    ["another device", `${WIRED} GetAll ${NM}.Device`, {}],
+    [
+      "the addresses",
+      `${IP4} GetAll ${NM}.IP4Config`,
+      { connection: { ...CONNECTION, ip: undefined } },
+    ],
+  ])("leaves out %s that went while it was read", async (_, key, changes) => {
+    const replies = recorded(true, HOME);
+    replies.set(
+      key,
+      Err({
+        kind: SystemErrorKind.Dbus,
+        message:
+          "org.freedesktop.DBus.Error.UnknownMethod: Object does not exist at path",
+      }),
+    );
+    const bus = fakeBus(byKey(replies));
+    const seen = reports<Option<Wifi>>();
+
+    watchNetworkManagerWifi(bus.domicile, seen.on);
+
+    expect(await seen.next()).toStrictEqual(
+      Ok(Some({ ...CONNECTED, ...changes })),
+    );
+  });
+
+  it("reports the error when an access point can't be read for another reason", async () => {
+    const replies = recorded(true, HOME);
+    replies.set(`${CAFE} GetAll ${NM}.AccessPoint`, Err(SERVICE_UNKNOWN));
+    const bus = fakeBus(byKey(replies));
+    const seen = reports<Option<Wifi>>();
+
+    watchNetworkManagerWifi(bus.domicile, seen.on);
+
+    expect(await seen.next()).toStrictEqual(Err(SERVICE_UNKNOWN));
+  });
+
+  it.each([
+    ["Enhanced Open", 0x8_88, false],
+    ["Enhanced Open's transition", 0x10_00, false],
+    ["WPA3", 0x4_88, true],
+    ["Enhanced Open beside WPA2", 0x9_88, true],
+  ])("reads whether %s asks for a password", async (_, rsn, secured) => {
+    const replies = recorded(true, HOME);
+    replies.set(
+      `${CAFE} GetAll ${NM}.AccessPoint`,
+      Ok(accessPoint("Cafe", 55, rsn)),
+    );
+    const bus = fakeBus(byKey(replies));
+    const seen = reports<Option<Wifi>>();
+
+    watchNetworkManagerWifi(bus.domicile, seen.on);
+
+    expect(await seen.next()).toStrictEqual(
+      Ok(Some({ ...CONNECTED, networks: [home, { ...cafe, secured }] })),
+    );
+  });
+
   it("reports the error when NetworkManager is not running", async () => {
     const replies = recorded(true, HOME);
     replies.set(`${ROOT} GetAll ${NM}`, Err(SERVICE_UNKNOWN));
@@ -407,6 +478,64 @@ describe("watchNetworkManagerWifi", () => {
         Ok(Some({ ...CONNECTED, enabled: false })),
       );
       expect(seen.pending).toBe(0);
+    });
+
+    it("keeps a network's id when another of its access points gets stronger", async () => {
+      const replies = recorded(true, HOME);
+      const bus = fakeBus(byKey(replies));
+      const seen = reports<Option<Wifi>>();
+      watchNetworkManagerWifi(bus.domicile, seen.on);
+      await seen.next();
+
+      replies.set(
+        `${HOME_FAR} GetAll ${NM}.AccessPoint`,
+        Ok(accessPoint("Home", 90, 0x1_88)),
+      );
+      await bus.send(
+        propertiesChanged(HOME_FAR, `${NM}.AccessPoint`, {
+          Strength: { signature: "y", value: 90 },
+        }),
+      );
+
+      expect(await seen.next()).toStrictEqual(
+        Ok(
+          Some({
+            ...CONNECTED,
+            networks: [{ ...home, path: HOME_FAR, strength: 0.9 }, cafe],
+          }),
+        ),
+      );
+    });
+
+    it("reads once more for all the changes heard during a read", async () => {
+      const answer = byKey(recorded(true, HOME));
+      const held = Promise.withResolvers<void>();
+      const asked = Promise.withResolvers<void>();
+      const bus = fakeBus(async (call) => {
+        if (call.member === "GetDevices") {
+          asked.resolve();
+          await held.promise;
+        }
+        return answer(call);
+      });
+      const seen = reports<Option<Wifi>>();
+      watchNetworkManagerWifi(bus.domicile, seen.on);
+      await asked.promise;
+
+      for (let count = 0; count < 20; count += 1) {
+        await bus.send(
+          propertiesChanged(HOME, `${NM}.AccessPoint`, {
+            Strength: { signature: "y", value: 72 },
+          }),
+        );
+      }
+      // The watch ends after every read the signals led to.
+      await bus.break(SERVICE_UNKNOWN);
+      held.resolve();
+
+      expect(await seen.next()).toStrictEqual(Ok(Some(CONNECTED)));
+      expect(await seen.next()).toStrictEqual(Ok(Some(CONNECTED)));
+      expect(await seen.next()).toStrictEqual(Err(SERVICE_UNKNOWN));
     });
 
     it("reads again when a saved profile comes, goes or changes", async () => {
@@ -628,7 +757,6 @@ describe("NetworkManager Wi-Fi requests", () => {
         request(ROOT, NM, "AddAndActivateConnection", "a{sa{sv}}oo", [
           {
             "802-11-wireless-security": {
-              "key-mgmt": { signature: "s", value: "wpa-psk" },
               psk: { signature: "s", value: "hunter22" },
             },
           },
