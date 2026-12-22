@@ -3,7 +3,8 @@ import {
   APP_FOCUS_REQUESTED_EVENT,
   APP_TAG_NAME,
 } from "@domicile-desktop/sdk/app-element";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
+import { WindowState } from "@domicile-desktop/sdk/window-state";
 import { loadEmittedStylesheet } from "@domicile-desktop/test-support/emitted-stylesheet";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 
@@ -14,27 +15,27 @@ import { CROSSING } from "./placement";
 import { recordedSettles } from "./recorded-settles.fixture";
 import { SlidingScreen } from "./sliding-screen";
 
-// Records `focusApp` calls. Pointer mapping is the engine's, checked by
+// Records `windows.focus` calls. Pointer mapping is the engine's, checked by
 // `guard-app-routes-input.sh`.
-const host = new FakeDomicileHost();
+const host = new FakeDesktop();
 
 /** The windows this case asked the host to focus. */
 const focused = (): unknown[] =>
-  host.calls.filter(([method]) => method === "focusApp").map(([, id]) => id);
+  host.calls
+    .filter(([method]) => method === "windows.focus")
+    .map(([, id]) => id);
 
 /** Where this case told the host each window is. */
 const placed = (): unknown[] =>
-  host.calls
-    .filter(([method]) => method === "setAppBounds")
-    .map(([, id, x, y, width, height]) => [id, { height, width, x, y }]);
+  host.calls.flatMap((call) =>
+    call[0] === "windows.setBounds" ? [[call[1], call[2]]] : [],
+  );
 
 /** The states this case asked the host to set on each window. */
 const statesSet = (): unknown[] =>
-  host.calls
-    .filter(([method]) => method === "callSystem")
-    .map(([, , request]) => JSON.parse(String(request)))
-    .filter(({ call }) => call === "set_window_states")
-    .map(({ app_id, states }) => [app_id, states]);
+  host.calls.flatMap((call) =>
+    call[0] === "windows.setStates" ? [[call[1], call[2]]] : [],
+  );
 
 /** An arbitrary on-screen box. */
 const ON_SCREEN = { height: 800, width: 1200, x: 0, y: 32 };
@@ -724,7 +725,15 @@ describe("AppWindow", () => {
       render(<AppWindow {...windowProps} focused={false} />);
 
       expect(statesSet()).toStrictEqual([
-        ["term", ["tiled_left", "tiled_right", "tiled_top", "tiled_bottom"]],
+        [
+          "term",
+          [
+            WindowState.TiledLeft,
+            WindowState.TiledRight,
+            WindowState.TiledTop,
+            WindowState.TiledBottom,
+          ],
+        ],
       ]);
     });
 
@@ -739,7 +748,7 @@ describe("AppWindow", () => {
         <AppWindow {...windowProps} floating focused={false} fullscreen />,
       );
 
-      expect(statesSet()).toStrictEqual([["term", ["fullscreen"]]]);
+      expect(statesSet()).toStrictEqual([["term", [WindowState.Fullscreen]]]);
     });
   });
 });
