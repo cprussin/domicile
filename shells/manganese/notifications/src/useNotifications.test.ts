@@ -51,6 +51,7 @@ const NOW = 1_000_000;
 const mounted = (
   uncounted: readonly string[] = [],
   replaced: readonly string[] = [],
+  clock = { now: NOW },
 ) => {
   const host = client();
   const shown = toasts();
@@ -60,7 +61,7 @@ const mounted = (
       shown.manager,
       uncounted,
       replaced,
-      () => NOW,
+      () => clock.now,
     ),
   );
   return { host, result, shown, unmount };
@@ -249,16 +250,23 @@ describe("useNotifications", () => {
       expect(result.current.pause).toBeUndefined();
     });
 
-    it("resumes by itself when a timed pause ends, and toasts again", () => {
+    it("resumes by itself when a timed pause ends, even in a sleep, and toasts again", () => {
       jest.useFakeTimers();
-      const { host, result, shown } = mounted();
+      const clock = { now: NOW };
+      const { host, result, shown } = mounted([], [], clock);
       host.says([]);
       act(() => {
         result.current.pauseFor(PauseLength.Hour);
       });
 
       act(() => {
-        jest.advanceTimersByTime(3_600_000);
+        jest.advanceTimersByTime(5000);
+      });
+      expect(result.current.pause).toBeDefined();
+      // A sleep moves the wall clock on and leaves the timers where they were.
+      clock.now = NOW + 3_600_000;
+      act(() => {
+        jest.advanceTimersByTime(5000);
       });
       host.says([notification({ id: 9 })]);
 

@@ -179,6 +179,7 @@ import { useShaderEffects } from "./shader-effects/useShaderEffects";
 import { showsSharing } from "./shows-sharing";
 import type { ManganeseTheme } from "./theme/shell-theme";
 import { applyShellTheme } from "./theme/shell-theme";
+import { useLauncherPicks } from "./useLauncherPicks";
 import { Overlay, useOverlays } from "./useOverlays";
 import { deskVirtualMonitors } from "./virtual-monitors";
 
@@ -290,9 +291,6 @@ export const Desktop = ({
   const opening = useOpeningApps(apps.opening, windows.launcherOpen);
   // The file the launcher asked what to open with, while that is asked.
   const [openingWith, setOpeningWith] = useState<string | undefined>();
-  // The launcher's pick, held until it has closed and the screen shows it
-  // gone, so nothing it opens sees it. A screenshot app would shoot it.
-  const [picked, setPicked] = useState<Launch | undefined>();
   // The bar button that opened the launcher, for it to spring from; none
   // from a key.
   const [launcherOrigin, setLauncherOrigin] = useState<Element | undefined>();
@@ -496,12 +494,18 @@ export const Desktop = ({
     windows: open,
   });
 
+  // Memoized so a change that moves no screen keeps the popup's listener.
+  const screenNames = useMemo(
+    () => windows.screens.map(({ name }) => name),
+    [windows.screens],
+  );
+
   // The open extension popup and the bar it belongs to.
   const {
     clicked: clickedExtension,
     open: openExtension,
     opened,
-  } = useOpenedPopup(domicile, extensions, windows.focused);
+  } = useOpenedPopup(domicile, extensions, screenNames, windows.focused);
 
   const volumeKeys = useVolumeKeys(deskSound(domicile));
   const audio = useAudio();
@@ -708,34 +712,43 @@ export const Desktop = ({
     [act, displays, follow, pointing],
   );
 
+  // A pick waits until the launcher has closed and the screen shows it gone,
+  // so nothing it opens sees it. A screenshot app would shoot it.
+  const { asks, launchPicks, picked } = useLauncherPicks(
+    windows.launcherOpen,
+    useCallback(
+      (pick: Launch) => {
+        if (pick.kind === LaunchKind.OpenedWith) {
+          // At once, so no window takes the keyboard before the dialog.
+          launch(pick, act, setOpeningWith);
+        } else {
+          afterAFramePainted(() => {
+            launch(pick, act, setOpeningWith);
+          });
+        }
+      },
+      [act],
+    ),
+  );
+
   // The panels' callbacks and the lock screen's bar, memoized so a panel
   // redraws only when what it shows changes.
   const launcherClosed = useCallback(() => {
     setLauncherOrigin(undefined);
-    if (picked !== undefined) {
-      setPicked(undefined);
-      if (picked.kind === LaunchKind.OpenedWith) {
-        // At once, so no window takes the keyboard before the dialog.
-        launch(picked, act, setOpeningWith);
-      } else {
-        afterAFramePainted(() => {
-          launch(picked, act, setOpeningWith);
-        });
-      }
-    }
-  }, [act, picked]);
+    launchPicks();
+  }, [launchPicks]);
   const launcherDismissed = useCallback(() => {
     resume();
     act(WindowAction.LauncherDismissed());
   }, [act, resume]);
   const launched = useCallback(
     (pick: Launch) => {
-      setPicked(pick);
+      picked(pick);
       // It opens on the launcher's screen.
       stay();
       act(WindowAction.LauncherDismissed());
     },
-    [act, stay],
+    [act, picked, stay],
   );
   const overviewAimed = useCallback(
     (workspace: string) => {
@@ -1006,7 +1019,7 @@ export const Desktop = ({
               windows.launcherOpen ||
               windows.overviewOpen ||
               windows.clipboardOpen ||
-              picked?.kind === LaunchKind.OpenedWith ||
+              asks ||
               openingWith !== undefined ||
               opened !== undefined ||
               notificationsOpen ||

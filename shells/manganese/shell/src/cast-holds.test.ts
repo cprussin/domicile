@@ -59,12 +59,36 @@ const inhibitor = (refused = false) => {
   };
 };
 
+/** Compositor restarts, which a test makes happen. */
+const restarts = () => {
+  const listeners = new Set<() => void>();
+  return {
+    listeners,
+    onReplaced: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    replaced: () => {
+      for (const listener of listeners) {
+        listener();
+      }
+    },
+  };
+};
+
 describe("holdWhileCasting", () => {
   it("holds off idle blanking while a cast runs, once", async () => {
     const tv = desk();
     const idle = inhibitor();
     const casting: boolean[] = [];
-    holdWhileCasting(tv.casts, idle.inhibit, (on) => casting.push(on));
+    holdWhileCasting(
+      tv.casts,
+      idle.inhibit,
+      (on) => casting.push(on),
+      restarts().onReplaced,
+    );
     tv.started();
     tv.started();
     tv.ended();
@@ -77,7 +101,12 @@ describe("holdWhileCasting", () => {
   it("lets go when it stops watching", async () => {
     const tv = desk();
     const idle = inhibitor();
-    const stop = holdWhileCasting(tv.casts, idle.inhibit, () => undefined);
+    const stop = holdWhileCasting(
+      tv.casts,
+      idle.inhibit,
+      () => undefined,
+      restarts().onReplaced,
+    );
     tv.started();
     stop();
     tv.ended();
@@ -90,12 +119,37 @@ describe("holdWhileCasting", () => {
     const tv = desk();
     const idle = inhibitor(true);
     const casting: boolean[] = [];
-    holdWhileCasting(tv.casts, idle.inhibit, (on) => casting.push(on));
+    holdWhileCasting(
+      tv.casts,
+      idle.inhibit,
+      (on) => casting.push(on),
+      restarts().onReplaced,
+    );
     tv.started();
     tv.ended();
     await settle();
 
     expect(casting).toEqual([false, true, false]);
     expect(idle.heard).toEqual(["held"]);
+  });
+
+  it("holds again under a new compositor only while a cast runs", async () => {
+    const tv = desk();
+    const idle = inhibitor();
+    const compositor = restarts();
+    const stop = holdWhileCasting(
+      tv.casts,
+      idle.inhibit,
+      () => undefined,
+      compositor.onReplaced,
+    );
+    compositor.replaced();
+    tv.started();
+    compositor.replaced();
+    stop();
+    await settle();
+
+    expect(idle.heard).toEqual(["held", "held", "released"]);
+    expect(compositor.listeners.size).toBe(0);
   });
 });

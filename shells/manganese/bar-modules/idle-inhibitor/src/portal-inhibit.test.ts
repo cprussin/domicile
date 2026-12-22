@@ -17,8 +17,11 @@ const REFUSED: SystemError = {
   message: "org.freedesktop.DBus.Error.ServiceUnknown",
 };
 
-/** The session bus as xdg-desktop-portal answers it, or failing `failure`. */
-const portal = (failure?: SystemError) => {
+/**
+ * The session bus as xdg-desktop-portal answers it, failing `failed`, or
+ * every call, with `failure`.
+ */
+const portal = (failure?: SystemError, failed?: string) => {
   const asked: DbusCall[] = [];
   return {
     asked,
@@ -29,7 +32,7 @@ const portal = (failure?: SystemError) => {
           ? { body: [HANDLE], signature: "o" }
           : { body: [], signature: "" };
       return Promise.resolve(
-        failure === undefined
+        failure === undefined || (failed ?? call.member) !== call.member
           ? Ok<DbusBody, SystemError>(body)
           : Err<DbusBody, SystemError>(failure),
       );
@@ -82,6 +85,33 @@ describe("inhibitIdle", () => {
       member: "Close",
       path: HANDLE,
     });
+  });
+
+  it.each([
+    {
+      kind: SystemErrorKind.Dbus,
+      message: "org.freedesktop.DBus.Error.UnknownMethod: No such object path",
+    },
+    {
+      kind: SystemErrorKind.Dbus,
+      message: "org.freedesktop.DBus.Error.UnknownObject: No such object path",
+    },
+    REFUSED,
+    { kind: SystemErrorKind.CompositorGone, message: "" },
+  ])("has let go of a request that is already gone: %o", async (gone) => {
+    const release = held(await inhibitIdle(portal(gone, "Close"), "Casting"));
+
+    expect(await release()).toStrictEqual(Ok("released"));
+  });
+
+  it("still holds a request the portal fails to close", async () => {
+    const failed: SystemError = {
+      kind: SystemErrorKind.Dbus,
+      message: "org.freedesktop.DBus.Error.NoReply",
+    };
+    const release = held(await inhibitIdle(portal(failed, "Close"), "Casting"));
+
+    expect(await release()).toStrictEqual(Err(failed));
   });
 
   it("fails as the portal call failed", async () => {

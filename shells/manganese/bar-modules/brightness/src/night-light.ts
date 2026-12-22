@@ -1,3 +1,5 @@
+import type { Result } from "@cprussin/option-result";
+import type { SystemError } from "@domicile-desktop/sdk/system";
 import type { SharedWatch } from "@domicile-desktop/sdk-react/shared-watch";
 import { colorTemperature } from "./color-temperature";
 import type { Every } from "./every";
@@ -24,16 +26,23 @@ export type NightLight = {
   toggle: () => void;
   /** Tints the screen by `settings` until the returned function stops it. */
   run: (settings: NightLightSettings) => () => void;
+  /**
+   * Tints the screen again if running. Call it when the compositor is
+   * replaced, as the next one starts neutral.
+   */
+  tintAgain: () => void;
 };
 
 /** What {@link nightLight} reads and changes. */
 export type NightLightDeps = {
   /** Sets the screen's color temperature in kelvin. */
-  tint: (kelvin: number) => void;
+  tint: (kelvin: number) => Promise<Result<"set", SystemError>>;
   now: () => Date;
   every: Every;
   stored: () => Override | undefined;
   store: (override: Override | undefined) => void;
+  /** Reports a tint that failed. */
+  log?: typeof logFailure;
 };
 
 /** How often the light follows its schedule: often enough to ease smoothly. */
@@ -42,6 +51,7 @@ const TICK_MS = 15_000;
 /** A night light that tints through `tint` while it runs. */
 export const nightLight = ({
   every,
+  log = logFailure,
   now,
   store,
   stored,
@@ -66,6 +76,24 @@ export const nightLight = ({
     store(override);
   };
 
+  const send = (kelvin: number) => {
+    state.sent = kelvin;
+    tint(kelvin)
+      .then((result) => {
+        result.match({
+          Err: (error) => {
+            // Forgotten, so the next tick sends it again.
+            if (state.sent === kelvin) {
+              state.sent = undefined;
+            }
+            log(error);
+          },
+          Ok: () => undefined,
+        });
+      })
+      .catch(log);
+  };
+
   const follow = () => {
     const at = now();
     if (
@@ -87,8 +115,7 @@ export const nightLight = ({
     if (state.settings !== undefined) {
       const kelvin = colorTemperature(state.settings.warmth, strength);
       if (kelvin !== state.sent) {
-        state.sent = kelvin;
-        tint(kelvin);
+        send(kelvin);
       }
     }
   };
@@ -113,6 +140,12 @@ export const nightLight = ({
         state.settings = undefined;
       };
     },
+    tintAgain: () => {
+      if (state.settings !== undefined) {
+        state.sent = undefined;
+        follow();
+      }
+    },
     toggle: () => {
       const at = now();
       const tonight = nights(at);
@@ -125,4 +158,9 @@ export const nightLight = ({
       follow();
     },
   };
+};
+
+const logFailure = (error: unknown): void => {
+  // biome-ignore lint/suspicious/noConsole: a background tint has no caller to tell
+  console.error("could not set the night light", error);
 };

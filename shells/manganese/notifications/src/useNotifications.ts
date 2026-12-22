@@ -154,10 +154,7 @@ export const useNotifications = (
     if (until === undefined) {
       return undefined;
     } else {
-      const timer = setTimeout(resume, until - clock());
-      return () => {
-        clearTimeout(timer);
-      };
+      return whenPast(until, clock, resume);
     }
   }, [clock, resume, until]);
 
@@ -195,6 +192,33 @@ export const useNotifications = (
       ({ appName, time }) =>
         time > (desk.readUpTo ?? 0) && !uncounted.includes(appName),
     ).length,
+  };
+};
+
+/**
+ * The longest a timed pause waits before it reads the clock. Timers stop while
+ * the machine sleeps, so one set for the pause's end would fire late.
+ */
+const RECHECK_MS = 5000;
+
+/** Runs `then` once `clock` reaches `until`. Returns what cancels it. */
+const whenPast = (
+  until: number,
+  clock: typeof wallClock,
+  then: () => void,
+): (() => void) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const check = () => {
+    const left = until - clock();
+    if (left <= 0) {
+      then();
+    } else {
+      timer = setTimeout(check, Math.min(left, RECHECK_MS));
+    }
+  };
+  check();
+  return () => {
+    clearTimeout(timer);
   };
 };
 
