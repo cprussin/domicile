@@ -1,10 +1,18 @@
 import type { RefObject } from "react";
-import { useLayoutEffect, useRef } from "react";
+import { useContext, useLayoutEffect, useRef } from "react";
 
 import { token } from "../styled-system/tokens";
 import type { Rect } from "./rect";
 import { overlaps, spanning } from "./rect";
+import type { Handoff } from "./SettleHandoffs";
 import { useHandoffs } from "./SettleHandoffs";
+import type { DeskPlace, ScreenBoxes } from "./screens/desk-place";
+import {
+  OnScreen,
+  ScreenBoxesContext,
+  shiftBetween,
+  shiftedBy,
+} from "./screens/desk-place";
 import type { Offset, Point } from "./settle";
 import { drawnAt, offsetFrom, partway, uprightAlong } from "./settle";
 
@@ -37,10 +45,15 @@ export type Settler = {
 export const UPRIGHT = "data-upright";
 
 /**
- * The box an element was given last, the origin it scaled about, and the row
- * it was a piece of.
+ * The box an element was given last, where on the desk that was, the origin it
+ * scaled about, and the row it was a piece of.
  */
-type Placed = { origin: Point; rect: Rect; row: Rect | undefined };
+type Placed = {
+  at: DeskPlace;
+  origin: Point;
+  rect: Rect;
+  row: Rect | undefined;
+};
 
 /** `T` with every field possibly missing, as for an element off screen. */
 type Unknown<T> = { [K in keyof T]: T[K] | undefined };
@@ -52,6 +65,11 @@ type Options = {
    */
   dragged?: boolean | undefined;
   element: RefObject<Element | null>;
+  /**
+   * Whether `rect` is measured in the element's strip rather than on the desk,
+   * so it stays the same when its screen moves on the desk.
+   */
+  inStrip?: boolean;
   /**
    * Called with the box the element is drawn at when a settle starts, and
    * with `undefined` when it ends or stops.
@@ -111,11 +129,16 @@ type Options = {
  * together: each edge moves linearly in the eased progress, whatever the
  * part's origin.
  *
+ * Eases by the element's move on its screen, not on the desk: a display that
+ * joins or leaves moves the others' boxes on the desk, but nothing on their
+ * glass.
+ *
  * Runs before paint, so no frame shows the new box without the offset.
  */
 export const useSettling = ({
   dragged = false,
   element,
+  inStrip = false,
   onSettling = IGNORED,
   origin,
   over,
@@ -132,6 +155,9 @@ export const useSettling = ({
   const { x: originX, y: originY } = origin ?? {};
   const { x: rowX, y: rowY, width: rowWidth, height: rowHeight } = row ?? {};
   const handoffs = useHandoffs();
+  const deskScreens = useContext(ScreenBoxesContext);
+  const screens = inStrip ? NO_SCREENS : deskScreens;
+  const on = useContext(OnScreen);
   const keys = shared.join("\n");
   const taken = [...shared, ...takesOver].join("\n");
   useLayoutEffect(() => {
@@ -140,6 +166,7 @@ export const useSettling = ({
     wasDragged.current = dragged;
     const shown = element.current;
     const now = placedOf(
+      { on, screens },
       { height, width, x, y },
       { x: originX, y: originY },
       rowOf({ height: rowHeight, width: rowWidth, x: rowX, y: rowY }),
@@ -147,7 +174,7 @@ export const useSettling = ({
     last.current = now;
     if (shown !== null && now !== undefined) {
       if (was === undefined) {
-        const from = takenOver(handoffs, taken, now.rect);
+        const from = takenOver(handoffs, taken, now);
         if (from !== undefined && !still) {
           settle(
             settler,
@@ -159,16 +186,21 @@ export const useSettling = ({
             false,
           );
         }
-      } else if (!sameBox(was.rect, now.rect)) {
-        settle(
-          settler,
-          shown,
-          now,
-          still ? undefined : offsetTo(shown, leftRow(was, now), now, settler),
-          over,
-          onSettling,
-          released,
-        );
+      } else {
+        const before = carriedTo(was, now);
+        if (!sameBox(before.rect, now.rect)) {
+          settle(
+            settler,
+            shown,
+            now,
+            still
+              ? undefined
+              : offsetTo(shown, leftRow(before, now), now, settler),
+            over,
+            onSettling,
+            released,
+          );
+        }
       }
     }
   }, [
@@ -177,6 +209,7 @@ export const useSettling = ({
     handoffs,
     onSettling,
     height,
+    on,
     originX,
     originY,
     over,
@@ -184,6 +217,7 @@ export const useSettling = ({
     rowWidth,
     rowX,
     rowY,
+    screens,
     settler,
     still,
     taken,
@@ -197,11 +231,10 @@ export const useSettling = ({
       const shown = element.current;
       const placed = last.current;
       if (handoffs !== undefined && shown !== null && placed !== undefined) {
-        const drawn = drawnAt(
-          placed.rect,
-          placed.origin,
-          settler.offset(shown),
-        );
+        const drawn = {
+          at: placed.at,
+          rect: drawnAt(placed.rect, placed.origin, settler.offset(shown)),
+        };
         for (const key of keysIn(keys)) {
           handoffs.set(key, drawn);
         }
@@ -212,6 +245,8 @@ export const useSettling = ({
 };
 
 const NO_KEYS: readonly string[] = [];
+
+const NO_SCREENS: ScreenBoxes = {};
 
 const IGNORED = () => undefined;
 
@@ -255,15 +290,15 @@ const keysIn = (keys: string): readonly string[] =>
 
 /**
  * Where the parts that shared one of `keys` were drawn, if any just went, for
- * a part placed at `rect` to ease from: the span of those under its box, as
+ * a part placed at `now` to ease from: the span of those under its box, as
  * when two groups merge and their strips become one, else the first.
  */
 const takenOver = (
-  handoffs: ReadonlyMap<string, Rect> | undefined,
+  handoffs: ReadonlyMap<string, Handoff> | undefined,
   keys: string,
-  rect: Rect,
+  { at, rect }: Placed,
 ): Rect | undefined => {
-  // A part leaves the same rect under each of its keys, so it counts once.
+  // A part leaves the same handoff under each of its keys, so it counts once.
   const drawn = [
     ...new Set(
       keysIn(keys).flatMap((key) => {
@@ -271,7 +306,7 @@ const takenOver = (
         return was === undefined ? [] : [was];
       }),
     ),
-  ];
+  ].map((was) => shiftedBy(was.rect, shiftBetween(was.at, at)));
   const [first, ...rest] = drawn.filter((was) => overlaps(was, rect));
   return first === undefined
     ? drawn[0]
@@ -287,6 +322,16 @@ const rowOf = ({ height, width, x, y }: Unknown<Rect>): Rect | undefined =>
     ? undefined
     : { height, width, x, y };
 
+/** `was`, moved with its screen to where that is on the desk at `now`. */
+const carriedTo = (was: Placed, now: Placed): Placed => {
+  const shift = shiftBetween(was.at, now.at);
+  return {
+    ...was,
+    rect: shiftedBy(was.rect, shift),
+    row: was.row === undefined ? undefined : shiftedBy(was.row, shift),
+  };
+};
+
 /**
  * Where the element was placed, as it eases to `now`: its whole row, if it
  * just left it.
@@ -298,6 +343,7 @@ const leftRow = (was: Placed, now: Placed): Placed =>
 
 /** The box and origin, or `undefined` for an element off screen. */
 const placedOf = (
+  at: DeskPlace,
   { height, width, x, y }: Unknown<Rect>,
   origin: Unknown<Point>,
   row: Rect | undefined,
@@ -313,6 +359,7 @@ const placedOf = (
     return undefined;
   } else {
     return {
+      at,
       origin: { x: origin.x, y: origin.y },
       rect: { height, width, x, y },
       row,

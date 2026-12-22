@@ -318,7 +318,7 @@ describe("WindowFrame", () => {
       });
 
       expect(moved?.getPropertyValue("--overview-to")).toBe(
-        "matrix(0.5, 0, 0, 0.5, 10, 20)",
+        "matrix(0.5, 0, 0, 0.5, 10, -30)",
       );
       expect(wrapper?.zIndex).toBe("2");
     });

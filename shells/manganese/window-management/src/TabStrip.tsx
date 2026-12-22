@@ -272,7 +272,14 @@ const AfterTabs = ({
   const element = useRef<HTMLSpanElement>(null);
   // A point: the controls keep their size.
   const point = { height: 1, width: 1, x: at.x, y: at.y };
-  useSettling({ element, origin: CORNER, rect: point, settler, still: false });
+  useSettling({
+    element,
+    inStrip: true,
+    origin: CORNER,
+    rect: point,
+    settler,
+    still: false,
+  });
   return (
     // A press here must not drag the group.
     <span

@@ -621,6 +621,12 @@ Rules:
   waits for a resized client to draw. Contents snap while a motion plays,
   since `scale` would scale the motion's travel. The ease takes
   `durations.fastest` under reduced motion, a drop's spring included.
+- A window eases by its move on its screen, not on the desk. A display that
+  joins above or left of the others, or leaves, moves their boxes on the desk
+  but nothing on their glass, so `useSettling` carries the old box along with
+  its screen (`screens/desk-place.ts`). So do picture-in-picture floats and
+  the pointer's last spot (`usePointerWarp`). A window that changes screens
+  still eases there.
 - The box clips what it holds, which keeps its own size about the box's top
   left corner (`UPRIGHT`): the `<app>`, or a browser window's address bar and
   page. Scaling it would stretch the client's pixels; the box crops it
