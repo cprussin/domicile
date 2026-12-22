@@ -1,4 +1,5 @@
-//! RemoteDesktop and its Clipboard, and Inhibit, over a real session bus.
+//! RemoteDesktop and its Clipboard, InputCapture and Inhibit, over a real
+//! session bus.
 //!
 //! A private `dbus-daemon` stands in for the session bus and the test for
 //! `xdg-desktop-portal`. The test chrome answers the dialog, a `reis` client
@@ -12,7 +13,10 @@ use std::io::{Read, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::process::Stdio;
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
 
+use domicile_eis::recorded::{a_client, a_receiver, Got, Saw};
 use domicile_protocol::{
     ChromeMessage, Devices, HostMessage, PortalAnswer, PortalKind, RemoteDesktopDialog,
 };
@@ -38,6 +42,7 @@ const ACCESS: &str = "org.freedesktop.impl.portal.Access";
 /// The Inhibit portal's logout flag.
 const LOGOUT: u32 = 1;
 const REMOTE_DESKTOP: &str = "org.freedesktop.impl.portal.RemoteDesktop";
+const INPUT_CAPTURE: &str = "org.freedesktop.impl.portal.InputCapture";
 const CLIPBOARD: &str = "org.freedesktop.impl.portal.Clipboard";
 const SESSION: &str = "/org/freedesktop/portal/desktop/session/1_9/remote";
 const TEXT: &str = "text/plain;charset=utf-8";
@@ -87,9 +92,15 @@ fn fd(message: zbus::message::Message) -> OwnedFd {
     fd.into()
 }
 
-/// A remote desktop session granted the keyboard and the clipboard: the
-/// application asks, and the chrome answers.
-fn granted(connection: &Connection, chrome: &mut test_chrome::Chrome) {
+const KEYBOARD_ONLY: Devices = Devices {
+    keyboard: true,
+    pointer: false,
+    touchscreen: false,
+};
+
+/// A remote desktop session granted `devices`, the keyboard or the pointer,
+/// and the clipboard: the application asks, and the chrome answers.
+fn granted(connection: &Connection, chrome: &mut test_chrome::Chrome, devices: Devices) {
     call(
         connection,
         REMOTE_DESKTOP,
@@ -101,12 +112,13 @@ fn granted(connection: &Connection, chrome: &mut test_chrome::Chrome) {
             Options::new(),
         ),
     );
-    let keyboard = HashMap::from([("types", Variant::from(1u32))]);
+    let types = u32::from(devices.keyboard) | u32::from(devices.pointer) << 1;
+    let asked = HashMap::from([("types", Variant::from(types))]);
     call(
         connection,
         REMOTE_DESKTOP,
         "SelectDevices",
-        &(path("/r/2"), path(SESSION), "org.example.Remote", keyboard),
+        &(path("/r/2"), path(SESSION), "org.example.Remote", asked),
     );
     call(
         connection,
@@ -142,14 +154,10 @@ fn granted(connection: &Connection, chrome: &mut test_chrome::Chrome) {
     let HostMessage::PortalRequests { items, .. } = asked else {
         unreachable!("the wait matched on this variant")
     };
-    let keyboard_only = Devices {
-        keyboard: true,
-        ..Devices::default()
-    };
     assert_eq!(
         items[0].kind,
         PortalKind::RemoteDesktop(RemoteDesktopDialog {
-            devices: keyboard_only,
+            devices,
             clipboard: true,
         })
     );
@@ -157,7 +165,7 @@ fn granted(connection: &Connection, chrome: &mut test_chrome::Chrome) {
         .say(&ChromeMessage::AnswerPortalRequest {
             id: items[0].id,
             answer: PortalAnswer::RemoteDesktop {
-                devices: keyboard_only,
+                devices,
                 clipboard: true,
             },
         })
@@ -233,7 +241,7 @@ fn write_each_paste(bus: &Bus, connection: &Connection, copy: &'static [u8]) {
 }
 
 /// Give the keyboard to the window with this title, and wait until it has it.
-fn focus(chrome: &mut test_chrome::Chrome, title: &str) {
+fn focus(chrome: &mut test_chrome::Chrome, title: &str) -> String {
     let named = chrome
         .wait_for(|message| {
             matches!(message, HostMessage::AppAppeared { title: Some(named), .. } if named == title)
@@ -252,6 +260,141 @@ fn focus(chrome: &mut test_chrome::Chrome, title: &str) {
             matches!(message, HostMessage::FocusChanged { app_id: Some(moved) } if *moved == app_id)
         })
         .expect("the keyboard moves to the window the chrome named");
+    app_id
+}
+
+/// An enabled InputCapture session with a barrier on the desk's left edge.
+/// Returns what its client gets.
+fn capturing_past_the_left_edge(
+    connection: &Connection,
+    chrome: &mut test_chrome::Chrome,
+) -> Receiver<Got> {
+    const APP: &str = "org.example.Kvm";
+    let creating = {
+        let connection = connection.clone();
+        std::thread::spawn(move || {
+            call(
+                &connection,
+                INPUT_CAPTURE,
+                "CreateSession",
+                &(path("/r/1"), path(SESSION), APP, "", Options::new()),
+            );
+        })
+    };
+    let asked = chrome
+        .wait_for(|message| {
+            matches!(message, HostMessage::PortalRequests { items, .. } if !items.is_empty())
+        })
+        .expect("the dialog reaches the chrome");
+    let HostMessage::PortalRequests { items, .. } = asked else {
+        unreachable!("the wait matched on this variant")
+    };
+    chrome
+        .say(&ChromeMessage::AnswerPortalRequest {
+            id: items[0].id,
+            answer: PortalAnswer::InputCapture,
+        })
+        .expect("the chrome socket takes an answer");
+    creating.join().expect("CreateSession returned");
+    let got = a_receiver(fd(call(
+        connection,
+        INPUT_CAPTURE,
+        "ConnectToEIS",
+        &(path(SESSION), APP, Options::new()),
+    )));
+    assert_eq!(
+        got.recv_timeout(Duration::from_secs(10)),
+        Ok(Got::Devices(2))
+    );
+    let zones = call(
+        connection,
+        INPUT_CAPTURE,
+        "GetZones",
+        &(path("/r/2"), path(SESSION), APP, Options::new()),
+    );
+    let (_, zones): (u32, Options) = zones.body().deserialize().expect("the zones");
+    let barrier = HashMap::from([
+        ("barrier_id", Variant::from(1u32)),
+        ("position", Variant::from((0i32, 0i32, 0i32, 1079i32))),
+    ]);
+    call(
+        connection,
+        INPUT_CAPTURE,
+        "SetPointerBarriers",
+        &(
+            path("/r/3"),
+            path(SESSION),
+            APP,
+            Options::new(),
+            vec![barrier],
+            u32::try_from(&zones["zone_set"]).expect("a serial"),
+        ),
+    );
+    call(
+        connection,
+        INPUT_CAPTURE,
+        "Enable",
+        &(path(SESSION), APP, Options::new()),
+    );
+    got
+}
+
+#[test]
+fn a_key_and_button_held_as_a_capture_starts_are_let_go_of_for_the_client() {
+    const BTN_LEFT: u32 = 0x110;
+    let bus = Bus::started();
+    let compositor = Compositor::started_on_a_bus(ONE_DISPLAY, &bus.address);
+    let mut chrome = compositor.chrome();
+    let mut held_in = compositor.client("held in");
+    let app_id = focus(&mut chrome, "held in");
+    let got = capturing_past_the_left_edge(&bus.client_once(BACKEND), &mut chrome);
+    let moved_to = |x| ChromeMessage::PointerMotion {
+        app_id: app_id.clone(),
+        x,
+        y: 10.0,
+        moved: true,
+    };
+    for said in [
+        ChromeMessage::SetAppBounds {
+            app_id: app_id.clone(),
+            position: [0.0, 0.0],
+            size: [100.0, 100.0],
+        },
+        moved_to(10.0),
+        ChromeMessage::Key {
+            app_id: app_id.clone(),
+            keycode: 30,
+            pressed: true,
+        },
+        ChromeMessage::PointerButton {
+            app_id: app_id.clone(),
+            button: BTN_LEFT,
+            pressed: true,
+        },
+    ] {
+        chrome.say(&said).expect("the chrome socket takes input");
+    }
+    assert!(held_in.wait_for_trace(", 30, 1)", 1), "the key is down");
+    assert!(
+        held_in.wait_for_trace(&format!(", {BTN_LEFT}, 1)"), 1),
+        "the button is down"
+    );
+
+    chrome
+        .say(&moved_to(0.0))
+        .expect("the chrome socket takes input");
+
+    assert_eq!(
+        got.recv_timeout(Duration::from_secs(10)),
+        Ok(Got::Emulating(1))
+    );
+    for released in [", 30, 0)".to_string(), format!(", {BTN_LEFT}, 0)")] {
+        assert!(
+            held_in.wait_for_trace(&released, 1),
+            "`{released}` never came; it traced:\n{}",
+            held_in.trace()
+        );
+    }
 }
 
 #[test]
@@ -262,7 +405,7 @@ fn a_remote_desktop_session_types_into_the_focused_window() {
     let mut typed_into = compositor.client("typed into");
     focus(&mut chrome, "typed into");
     let connection = bus.client_once(BACKEND);
-    granted(&connection, &mut chrome);
+    granted(&connection, &mut chrome, KEYBOARD_ONLY);
 
     let socket = fd(call(
         &connection,
@@ -281,12 +424,54 @@ fn a_remote_desktop_session_types_into_the_focused_window() {
 }
 
 #[test]
+fn a_remote_desktop_client_reaches_a_display_added_while_it_is_connected() {
+    let bus = Bus::started();
+    let compositor = Compositor::started_on_a_bus(ONE_DISPLAY, &bus.address);
+    let mut chrome = compositor.chrome();
+    let connection = bus.client_once(BACKEND);
+    let pointer_only = Devices {
+        pointer: true,
+        ..Devices::default()
+    };
+    granted(&connection, &mut chrome, pointer_only);
+    let seen = a_client(
+        fd(call(
+            &connection,
+            REMOTE_DESKTOP,
+            "ConnectToEIS",
+            &(path(SESSION), "org.example.Remote", Options::new()),
+        )),
+        2,
+        |_, _| {},
+    );
+    let displays_reached = || match seen.recv_timeout(Duration::from_secs(10)) {
+        Ok(Saw::Devices(devices)) => devices
+            .into_iter()
+            .find(|(name, _)| name == "absolute pointer")
+            .map(|(_, regions)| regions.len()),
+        other => panic!("no devices: {other:?}"),
+    };
+    assert_eq!(displays_reached(), Some(1));
+
+    compositor.reconfigure(
+        r#"
+{ "output": { "displays": [
+  { "name": "left", "size": [1920, 1080] },
+  { "name": "right", "position": [1920, 0], "size": [1280, 800] }
+] } }
+"#,
+    );
+
+    assert_eq!(displays_reached(), Some(2));
+}
+
+#[test]
 fn a_remote_desktop_session_shares_the_clipboard_both_ways() {
     let bus = Bus::started();
     let compositor = Compositor::started_on_a_bus(ONE_DISPLAY, &bus.address);
     let mut chrome = compositor.chrome();
     let connection = bus.client_once(BACKEND);
-    granted(&connection, &mut chrome);
+    granted(&connection, &mut chrome, KEYBOARD_ONLY);
 
     // The application's copy, read into the history, which the browser pastes
     // with, and pasted by `wl-paste`.
@@ -389,7 +574,7 @@ fn a_session_and_a_dialog_end_when_their_frontend_leaves_the_bus() {
     let mut chrome = compositor.chrome();
     let frontend = bus.client_once(BACKEND);
     zbus::block_on(frontend.request_name(FRONTEND)).expect("the name is free");
-    granted(&frontend, &mut chrome);
+    granted(&frontend, &mut chrome, KEYBOARD_ONLY);
     // Never answered, so sent without waiting.
     let access = zbus::Message::method_call(OBJECT_PATH, "AccessDialog")
         .destination(BACKEND)

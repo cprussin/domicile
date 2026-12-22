@@ -38,7 +38,7 @@ use zbus::object_server::ObjectServer;
 use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
 use domicile_casting::{Candidate, Casting, CursorMode, Event, Heard, Region, Source, StreamId};
-use domicile_portal::queue::{ask, Queue};
+use domicile_portal::queue::{ask_in_session, Queue};
 use domicile_portal::reply::{reply, Replier, Reply};
 use domicile_portal::session;
 use domicile_portal_screenshot::{frozen, Shoot};
@@ -105,10 +105,17 @@ pub struct ScreenCast {
     cut_short: CutShorts,
 }
 
-/// The `Start`s waiting on each connection's open picker, by the sender part
-/// of their session handles. A connection is in the map while its picker is
-/// up.
-type Asking = Arc<Mutex<HashMap<String, Vec<Replier<()>>>>>;
+/// Each connection's open picker, by the sender part of its session handles.
+/// A connection is in the map while its picker is up.
+type Asking = Arc<Mutex<HashMap<String, Asked>>>;
+
+/// An open picker.
+struct Asked {
+    /// The session it asks for.
+    session: OwnedObjectPath,
+    /// The `Start`s waiting on it to close.
+    waiting: Vec<Replier<()>>,
+}
 
 /// When each connection last answered a picker that asked for monitors alone,
 /// by the sender part of its session handles. See [`same_share`].
@@ -252,6 +259,7 @@ impl ScreenCast {
             queue: Arc::clone(&self.queue),
             casting: self.casting.clone(),
             sessions: Arc::clone(&self.sessions),
+            asking: Arc::clone(&self.asking),
             cut_short: Arc::clone(&self.cut_short),
             handle: session_handle.clone(),
         };
@@ -384,13 +392,14 @@ impl ScreenCast {
                     picker_up = Some(Picker {
                         asking: Arc::clone(&self.asking),
                         answered: (selected.types == MONITOR).then(|| Arc::clone(&self.answered)),
-                        sender: sender(&session_handle),
+                        session: session_handle.clone(),
                     });
                     let kind = dialog(&selected, &open, preview(&self.shoot).await);
-                    match ask(
+                    match ask_in_session(
                         &self.queue,
                         connection.object_server(),
                         &header,
+                        &session_handle,
                         handle,
                         app_id.clone(),
                         &parent_window,
@@ -421,7 +430,6 @@ impl ScreenCast {
         };
         let ending = Ending {
             queue: Arc::clone(&self.queue),
-            casting: self.casting.clone(),
             sessions: Arc::clone(&self.sessions),
             picks: Arc::clone(&self.picks),
             connection: connection.clone(),
@@ -455,6 +463,10 @@ impl ScreenCast {
             },
         );
         if !ending.captured(capture) {
+            // Ended perhaps before its pick was noted.
+            for (stream, _) in &streams {
+                ending.forget(*stream);
+            }
             return (2, HashMap::new());
         }
         let mut results = HashMap::from([(
@@ -507,13 +519,19 @@ impl ScreenCast {
     fn join(&self, session_handle: &OwnedObjectPath) -> Option<Reply<()>> {
         let mut asking = self.asking.lock().unwrap();
         match asking.get_mut(&sender(session_handle)) {
-            Some(waiting) => {
+            Some(asked) => {
                 let (replier, joined) = reply();
-                waiting.push(replier);
+                asked.waiting.push(replier);
                 Some(joined)
             }
             None => {
-                asking.insert(sender(session_handle), Vec::new());
+                asking.insert(
+                    sender(session_handle),
+                    Asked {
+                        session: session_handle.clone(),
+                        waiting: Vec::new(),
+                    },
+                );
                 None
             }
         }
@@ -596,6 +614,10 @@ impl ScreenCast {
                 } else {
                     self.casting.start(source, candidate.part, cursor, listen)
                 };
+                // After the start: a stop sent before it finds no stream.
+                if !ending.holds(stream) {
+                    self.casting.stop(stream);
+                }
                 (stream, node)
             })
             .collect();
@@ -702,11 +724,13 @@ impl Drop for Restoring {
 }
 
 /// Ends a session the application closed: its streams stop and its capture
-/// leaves the shell's list.
+/// leaves the shell's list. Its picker no longer holds up the connection's
+/// next `Start`.
 struct Closing {
     queue: Arc<Queue>,
     casting: Casting,
     sessions: Arc<Mutex<HashMap<OwnedObjectPath, CastSession>>>,
+    asking: Asking,
     cut_short: CutShorts,
     handle: OwnedObjectPath,
 }
@@ -716,6 +740,7 @@ impl Closing {
         let Some(session) = self.sessions.lock().unwrap().remove(&self.handle) else {
             return;
         };
+        take_down(&self.asking, &self.handle);
         if let Some(token) = session.restoring {
             self.cut_short.lock().unwrap().insert(
                 sender(&self.handle),
@@ -739,7 +764,6 @@ impl Closing {
 #[derive(Clone)]
 struct Ending {
     queue: Arc<Queue>,
-    casting: Casting,
     sessions: Arc<Mutex<HashMap<OwnedObjectPath, CastSession>>>,
     picks: Picks,
     connection: zbus::Connection,
@@ -747,13 +771,29 @@ struct Ending {
 }
 
 impl Ending {
-    /// `stream` is starting on the session. Stopped at once when the session
-    /// closed meanwhile.
+    /// `stream` is starting on the session, unless the session closed
+    /// meanwhile.
     fn started(&self, stream: StreamId) {
-        match self.sessions.lock().unwrap().get_mut(&self.handle) {
-            Some(session) => session.streams.push(stream),
-            None => self.casting.stop(stream),
+        if let Some(session) = self.sessions.lock().unwrap().get_mut(&self.handle) {
+            session.streams.push(stream);
         }
+    }
+
+    /// Whether the session has `stream`.
+    fn holds(&self, stream: StreamId) -> bool {
+        self.sessions
+            .lock()
+            .unwrap()
+            .get(&self.handle)
+            .is_some_and(|session| session.streams.contains(&stream))
+    }
+
+    /// `stream`'s node shows nothing any more.
+    fn forget(&self, stream: StreamId) {
+        self.picks
+            .lock()
+            .unwrap()
+            .retain(|_, pick| pick.stream != stream);
     }
 
     /// The session's streams are listed as `capture`. `false`, with the
@@ -775,10 +815,7 @@ impl Ending {
     /// `stream` ended. Runs on the Wayland or PipeWire thread, so the session
     /// is closed on the bus's executor.
     fn ended(&self, stream: StreamId) {
-        self.picks
-            .lock()
-            .unwrap()
-            .retain(|_, pick| pick.stream != stream);
+        self.forget(stream);
         let capture = {
             let mut sessions = self.sessions.lock().unwrap();
             let Some(session) = sessions.get_mut(&self.handle) else {
@@ -854,24 +891,39 @@ pub(crate) fn dialog(
 }
 
 /// A connection's picker while it is up. Dropped, it wakes the `Start`s
-/// waiting on it, and notes when a picker for monitors alone was answered.
+/// waiting on it, and notes when a picker for monitors alone was answered. It
+/// does nothing once the picker's session closed, which took it down.
 struct Picker {
     asking: Asking,
     /// Set when the picker asked for monitors alone.
     answered: Option<Answered>,
-    sender: String,
+    session: OwnedObjectPath,
 }
 
 impl Drop for Picker {
     fn drop(&mut self) {
-        self.asking.lock().unwrap().remove(&self.sender);
-        if let Some(answered) = &self.answered {
+        let up = take_down(&self.asking, &self.session);
+        if let Some(answered) = self.answered.as_ref().filter(|_| up) {
             answered
                 .lock()
                 .unwrap()
-                .insert(self.sender.clone(), Instant::now());
+                .insert(sender(&self.session), Instant::now());
         }
     }
+}
+
+/// Wakes the `Start`s waiting on `session`'s picker. `false` when its
+/// connection has none up, or another session's.
+fn take_down(asking: &Asking, session: &OwnedObjectPath) -> bool {
+    let mut asking = asking.lock().unwrap();
+    let sender = sender(session);
+    let up = asking
+        .get(&sender)
+        .is_some_and(|asked| asked.session == *session);
+    if up {
+        asking.remove(&sender);
+    }
+    up
 }
 
 /// Whether an ask for `types` with restore token `restore` is part of the
@@ -1243,7 +1295,7 @@ mod tests {
     use super::*;
     use domicile_portal::testing::options;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::mpsc::{channel, Receiver};
+    use std::sync::mpsc::{channel, Receiver, Sender};
     use std::thread;
     use std::time::Duration;
     use zbus::export::ordered_stream::OrderedStreamExt;
@@ -1273,8 +1325,13 @@ mod tests {
         casts: Receiver<String>,
         /// Set, the next stream started never gets ready.
         hold: Arc<AtomicBool>,
+        /// Set, the next listing says it was asked for, and waits.
+        gate: Gate,
         _server: zbus::Connection,
     }
+
+    /// Where a held listing says it was asked for, and what lets it go on.
+    type Gate = Arc<Mutex<Option<(Sender<()>, Receiver<()>)>>>;
 
     /// The backend, over windows `app-3` ("Notes", `org.gnome.TextEditor`)
     /// and `app-4` ("Todo"), with grants kept in `grants`, on a desk that
@@ -1295,7 +1352,8 @@ mod tests {
             |_| None,
         );
         let hold = Arc::new(AtomicBool::new(false));
-        let (casting, casts) = wayland_thread(Arc::clone(&hold));
+        let gate = Gate::default();
+        let (casting, casts) = wayland_thread(Arc::clone(&hold), Arc::clone(&gate));
         let backend = ScreenCast::new(Arc::clone(&queue), casting, grants, shoot);
         let picks = backend.picks();
         let (server, client) = connected(|builder| {
@@ -1309,15 +1367,17 @@ mod tests {
             published,
             casts,
             hold,
+            gate,
             _server: server,
         }
     }
 
     /// A stand-in for the Wayland thread: lists two windows, makes each
-    /// stream ready at once unless `hold` is set, and reports what it starts
+    /// stream ready at once unless `hold` is set, holds a listing at `gate`
+    /// if it is set, and reports what it starts
     /// and stops. A stop is reported once its stream's listener has heard
     /// it ended, so a test that hears it sees the end handled.
-    fn wayland_thread(hold: Arc<AtomicBool>) -> (Casting, Receiver<String>) {
+    fn wayland_thread(hold: Arc<AtomicBool>, gate: Gate) -> (Casting, Receiver<String>) {
         let (requests, heard) = calloop_channel::<Request>();
         let (told, casts) = channel();
         thread::spawn(move || {
@@ -1327,6 +1387,10 @@ mod tests {
                 .handle()
                 .insert_source(heard, move |event, _, open| match event {
                     Heard::Msg(Request::List { reply }) => {
+                        if let Some((asked, go)) = gate.lock().unwrap().take() {
+                            asked.send(()).expect("the test listens");
+                            go.recv().expect("the test lets it go");
+                        }
                         reply.send(windows().into_iter().chain(monitors()).collect())
                     }
                     Heard::Msg(Request::Start {
@@ -1600,9 +1664,13 @@ mod tests {
     }
 
     fn close(served: &Served) {
+        close_on(served, SESSION);
+    }
+
+    fn close_on(served: &Served, session: &str) {
         zbus::block_on(served.client.call_method(
             None::<&str>,
-            SESSION,
+            session,
             Some("org.freedesktop.impl.portal.Session"),
             "Close",
             &(),
@@ -1820,29 +1888,53 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_restore_token_shares_the_same_browser_window_without_asking() {
-        let served = served(Grants::default());
-        let windows = |restore: Option<OwnedVariant>| {
-            let mut options = vec![
-                ("types", Variant::from(2u32)),
-                ("persist_mode", Variant::from(1u32)),
-            ];
-            if let Some(restore) = restore {
-                options.push(("restore_data", Variant::from(restore)));
-            }
-            options
-        };
-        select(&served.client, windows(None));
-        let (_, results) = pick(&served, vec![meet()]);
-        heard(&served.casts);
+    /// Options for a share of `types` to be kept, or restored from `restore`.
+    fn kept(types: u32, restore: Option<OwnedVariant>) -> Vec<(&'static str, Variant<'static>)> {
+        let mut options = vec![
+            ("types", Variant::from(types)),
+            ("persist_mode", Variant::from(1u32)),
+        ];
+        if let Some(restore) = restore {
+            options.push(("restore_data", Variant::from(restore)));
+        }
+        options
+    }
+
+    /// Closes the session, and gives the token `results` keeps it by.
+    fn closed_with_its_token(
+        served: &Served,
+        results: &HashMap<String, OwnedVariant>,
+    ) -> OwnedVariant {
         let restore = results
             .get("restore_data")
             .expect("a token")
             .try_clone()
             .expect("cloned");
-        close(&served);
+        close(served);
         heard(&served.casts);
+        restore
+    }
+
+    /// Shares a window to be kept, closes it, and selects it by its token.
+    fn select_kept_notes(
+        served: &Served,
+        windows: &dyn Fn(Option<OwnedVariant>) -> Vec<(&'static str, Variant<'static>)>,
+    ) {
+        select(&served.client, windows(None));
+        let (_, results) = pick_notes(served);
+        heard(&served.casts);
+        let restore = closed_with_its_token(served, &results);
+        select(&served.client, windows(Some(restore)));
+    }
+
+    #[test]
+    fn a_restore_token_shares_the_same_browser_window_without_asking() {
+        let served = served(Grants::default());
+        let windows = |restore| kept(2, restore);
+        select(&served.client, windows(None));
+        let (_, results) = pick(&served, vec![meet()]);
+        heard(&served.casts);
+        let restore = closed_with_its_token(&served, &results);
 
         select(&served.client, windows(Some(restore)));
         let (response, _) = start(&served.client).join().expect("Start returned");
@@ -1864,27 +1956,8 @@ mod tests {
     #[test]
     fn a_restore_closed_before_it_answered_is_restored_by_the_next_ask() {
         let served = served(Grants::default());
-        let windows = |restore: Option<OwnedVariant>| {
-            let mut options = vec![
-                ("types", Variant::from(3u32)),
-                ("persist_mode", Variant::from(1u32)),
-            ];
-            if let Some(restore) = restore {
-                options.push(("restore_data", Variant::from(restore)));
-            }
-            options
-        };
-        select(&served.client, windows(None));
-        let (_, results) = pick_notes(&served);
-        heard(&served.casts);
-        let restore = results
-            .get("restore_data")
-            .expect("a token")
-            .try_clone()
-            .expect("cloned");
-        close(&served);
-        heard(&served.casts);
-        select(&served.client, windows(Some(restore)));
+        let windows = |restore| kept(3, restore);
+        select_kept_notes(&served, &windows);
 
         // Meet may restart twice; each restore is closed as it starts.
         for _ in 0..2 {
@@ -1917,27 +1990,8 @@ mod tests {
     #[test]
     fn a_restore_closed_before_it_started_does_not_carry_over() {
         let served = served(Grants::default());
-        let windows = |restore: Option<OwnedVariant>| {
-            let mut options = vec![
-                ("types", Variant::from(3u32)),
-                ("persist_mode", Variant::from(1u32)),
-            ];
-            if let Some(restore) = restore {
-                options.push(("restore_data", Variant::from(restore)));
-            }
-            options
-        };
-        select(&served.client, windows(None));
-        let (_, results) = pick_notes(&served);
-        heard(&served.casts);
-        let restore = results
-            .get("restore_data")
-            .expect("a token")
-            .try_clone()
-            .expect("cloned");
-        close(&served);
-        heard(&served.casts);
-        select(&served.client, windows(Some(restore)));
+        let windows = |restore| kept(3, restore);
+        select_kept_notes(&served, &windows);
         close(&served);
         select(&served.client, windows(None));
 
@@ -1991,16 +2045,7 @@ mod tests {
     #[test]
     fn a_restore_token_shares_the_same_part_of_a_window_without_asking() {
         // A page's capture restores the pick of its picker session this way.
-        let windows = |restore: Option<OwnedVariant>| {
-            let mut options = vec![
-                ("types", Variant::from(2u32)),
-                ("persist_mode", Variant::from(1u32)),
-            ];
-            if let Some(restore) = restore {
-                options.push(("restore_data", Variant::from(restore)));
-            }
-            options
-        };
+        let windows = |restore| kept(2, restore);
         for (part, cast) in [
             (
                 notes_part(),
@@ -2380,13 +2425,7 @@ mod tests {
         );
         heard(&served.casts);
         heard(&served.casts);
-        let restore = results
-            .get("restore_data")
-            .expect("a token")
-            .try_clone()
-            .expect("cloned");
-        close(&served);
-        heard(&served.casts);
+        let restore = closed_with_its_token(&served, &results);
         heard(&served.casts);
 
         select(&served.client, both(Some(restore)));
@@ -2454,6 +2493,53 @@ mod tests {
         assert_eq!(next(&served.published).1, []);
     }
 
+    /// Every page shares on the browser's one connection.
+    #[test]
+    fn closing_the_session_takes_its_picker_down_and_the_next_share_gets_one() {
+        const NEXT: &str = "/org/freedesktop/portal/desktop/session/1_7/next";
+        let served = served(Grants::default());
+        select(&served.client, vec![("types", Variant::from(1u32))]);
+        let first = start(&served.client);
+        assert_eq!(next(&served.published).0.len(), 1);
+
+        close(&served);
+
+        assert_eq!(next(&served.published).0, []);
+        select_on(&served.client, NEXT, vec![("types", Variant::from(3u32))]);
+        let second = start_on(
+            &served.client,
+            NEXT,
+            "/org/freedesktop/portal/desktop/request/1_7/d",
+        );
+        let (items, _) = next(&served.published);
+        assert_eq!(items.len(), 1, "a picker of its own");
+        served.queue.answer(items[0].id, PortalAnswer::Canceled);
+        assert_eq!(first.join().expect("Start returned").0, 2);
+        assert_eq!(second.join().expect("Start returned").0, 1);
+    }
+
+    #[test]
+    fn a_session_closed_before_its_streams_start_leaves_none_running() {
+        let served = served(Grants::default());
+        let windows = |restore| kept(2, restore);
+        select_kept_notes(&served, &windows);
+        let (asked, listing) = channel();
+        let (let_go, go) = channel();
+        *served.gate.lock().unwrap() = Some((asked, go));
+        let starting = start(&served.client);
+        listing
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the sources are being listed");
+
+        close(&served);
+        let_go.send(()).expect("the listing waits");
+
+        assert_eq!(starting.join().expect("Start returned").0, 2);
+        assert_eq!(heard(&served.casts), r#"start Window("app-3") Hidden"#);
+        assert_eq!(heard(&served.casts), "stop");
+        assert!(picked(&served).is_err(), "no node to share");
+    }
+
     #[test]
     fn the_shell_s_stop_ends_the_session() {
         let served = served(Grants::default());
@@ -2499,13 +2585,7 @@ mod tests {
                 .map(|mode| u32::try_from(mode.try_clone().expect("cloned"))),
             Some(Ok(2))
         );
-        let restore = results
-            .get("restore_data")
-            .expect("a token")
-            .try_clone()
-            .expect("cloned");
-        close(&served);
-        heard(&served.casts);
+        let restore = closed_with_its_token(&served, &results);
 
         select(
             &served.client,

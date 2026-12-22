@@ -38,12 +38,13 @@ use reis::calloop::{EisRequestSource, EisRequestSourceEvent};
 use reis::eis;
 use reis::eis::connection::DisconnectReason;
 use reis::eis::device::DeviceType;
-use reis::request::{Bind, Connection, Device, EisRequest};
+use reis::request::{Bind, Connection, Device, EisRequest, Seat};
 use tracing::{debug, error, warn};
 
 use self::barriers::Barrier;
 use self::capture::Capture as Capturing;
 pub use self::capture::Captured;
+use self::desk::Region;
 pub use self::desk::{Desk, Display, Window};
 pub use self::devices::Capabilities;
 use self::devices::{devices, Kind};
@@ -161,6 +162,8 @@ enum Order {
         keysym: u32,
         pressed: bool,
     },
+    /// See [`Eis::displays_changed`].
+    Displays,
 }
 
 /// One client the server is serving.
@@ -211,6 +214,11 @@ pub fn serve<D: Compositor + 'static>(
                             let_go(&mut input, compositor);
                         }
                         revoke(&loop_handle, &served, id, compositor);
+                    }
+                    Order::Displays => {
+                        for this in served.borrow_mut().values_mut() {
+                            this.displays_changed(compositor);
+                        }
                     }
                     Order::Emulate {
                         id,
@@ -332,6 +340,15 @@ impl Eis {
                 orders: self.orders.clone(),
             },
         ))
+    }
+}
+
+impl Eis {
+    /// The displays may have changed. Regions are fixed for a device's life,
+    /// so a client whose regions are stale gets new devices.
+    pub fn displays_changed(&self) {
+        // Fails only once the loop has stopped, and every client with it.
+        let _ = self.orders.send(Order::Displays);
     }
 }
 
@@ -470,6 +487,8 @@ fn open<D: Compositor + 'static>(
                     connection: None,
                     devices: Devices {
                         granted,
+                        seat: None,
+                        regions: Vec::new(),
                         held: Vec::new(),
                     },
                     input: Input::default(),
@@ -503,6 +522,21 @@ fn revoke<D: Compositor>(
 }
 
 impl Served {
+    /// Give the client new devices for those whose regions are stale, and let
+    /// go of what it held through them.
+    fn displays_changed(&mut self, compositor: &mut impl Compositor) {
+        let regions = compositor.desk().regions();
+        if self.devices.regions != regions && self.devices.have_regions() {
+            let_go(&mut self.input, compositor);
+            self.devices.replace(regions);
+            if let Some(connection) = &self.connection {
+                if let Err(err) = connection.flush() {
+                    debug!(%err, "could not give an EIS client new regions");
+                }
+            }
+        }
+    }
+
     fn heard(&mut self, request: EisRequest, compositor: &mut impl Compositor) -> PostAction {
         match request {
             EisRequest::Disconnect => PostAction::Remove,
@@ -525,6 +559,10 @@ impl Served {
 /// What a client was granted, and the devices it holds of it.
 struct Devices {
     granted: Capabilities,
+    /// The seat the client bound them on.
+    seat: Option<Seat>,
+    /// The displays the devices in `held` that have regions were given.
+    regions: Vec<Region>,
     /// A device for each granted kind the client bound.
     held: Vec<(Kind, Device)>,
 }
@@ -541,34 +579,63 @@ impl Devices {
             }
             keep
         });
+        // While it holds some with regions, a change since is
+        // `Order::Displays`'s, which replaces them all.
+        if !self.have_regions() {
+            self.regions = desk.regions();
+        }
         for kind in wanted {
             if !self.held.iter().any(|(had, _)| *had == kind) {
-                let regions = if kind.has_regions() {
-                    desk.regions()
-                } else {
-                    Vec::new()
-                };
-                let device = bind.seat.add_device(
-                    Some(kind.name()),
-                    DeviceType::Virtual,
-                    kind.capabilities(),
-                    |device| {
-                        for region in &regions {
-                            device.device().region(
-                                region.offset.0,
-                                region.offset.1,
-                                region.size.0,
-                                region.size.1,
-                                region.scale,
-                            );
-                        }
-                    },
-                );
-                device.resumed();
+                let device = device(&bind.seat, kind, &self.regions);
                 self.held.push((kind, device));
             }
         }
+        self.seat = Some(bind.seat);
     }
+
+    /// Whether any device carries the displays' regions.
+    fn have_regions(&self) -> bool {
+        self.held.iter().any(|(kind, _)| kind.has_regions())
+    }
+
+    /// Replace each device that carries regions with one that carries
+    /// `regions`.
+    fn replace(&mut self, regions: Vec<Region>) {
+        self.regions = regions;
+        let seat = self
+            .seat
+            .as_ref()
+            .expect("a client with devices bound a seat");
+        for (kind, held) in &mut self.held {
+            if kind.has_regions() {
+                held.remove();
+                *held = device(seat, *kind, &self.regions);
+            }
+        }
+    }
+}
+
+/// A device of `kind` on `seat`, ready to use, reaching `regions` if it
+/// addresses points on the displays.
+fn device(seat: &Seat, kind: Kind, regions: &[Region]) -> Device {
+    let device = seat.add_device(
+        Some(kind.name()),
+        DeviceType::Virtual,
+        kind.capabilities(),
+        |device| {
+            for region in regions.iter().filter(|_| kind.has_regions()) {
+                device.device().region(
+                    region.offset.0,
+                    region.offset.1,
+                    region.size.0,
+                    region.size.1,
+                    region.scale,
+                );
+            }
+        },
+    );
+    device.resumed();
+    device
 }
 
 /// The input in a request, if it is input.

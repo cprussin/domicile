@@ -196,7 +196,7 @@ mod tests {
         let (placed, _) = placed(&ZONES, &[(1, [3840, 0, 3840, 539])]);
         let right = placed[0];
 
-        assert!(right.reached(Point::new(3839.5, 100.0)));
+        assert!(right.reached(Point::new(3839.0, 100.0)));
         assert!(!right.reached(Point::new(3838.0, 100.0)), "short of it");
         assert!(!right.reached(Point::new(3839.5, 800.0)), "past its span");
     }

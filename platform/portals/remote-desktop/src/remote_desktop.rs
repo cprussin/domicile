@@ -17,7 +17,7 @@ use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
 use crate::{Remoting, Told};
 use domicile_eis::{self as eis, Capabilities, Emulated, Emulator};
-use domicile_portal::queue::{ask, Listed};
+use domicile_portal::queue::{ask_in_session, Listed};
 use domicile_portal::restore::Grant;
 use domicile_portal::session;
 
@@ -153,10 +153,11 @@ impl RemoteDesktop {
                     devices: asked,
                     clipboard: clipboard_asked,
                 });
-                match ask(
+                match ask_in_session(
                     &self.remoting.queue,
                     server,
                     &header,
+                    &session_handle,
                     handle,
                     app_id.clone(),
                     &parent_window,
@@ -675,6 +676,25 @@ mod tests {
             .is_err(),
             "the pointer was not asked for"
         );
+    }
+
+    #[test]
+    fn closing_a_session_takes_its_dialog_down() {
+        let served = served(Tokens::load(None));
+        let started = starting(&served, Results::new(), false);
+        assert_eq!(next(&served).0.len(), 1);
+
+        zbus::block_on(served.client.call_method(
+            None::<&str>,
+            SESSION,
+            Some("org.freedesktop.impl.portal.Session"),
+            "Close",
+            &(),
+        ))
+        .expect("Close answered");
+
+        assert_eq!(next(&served).0, []);
+        assert_eq!(started.join().expect("Start returned").0, 2);
     }
 
     #[test]

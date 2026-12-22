@@ -265,6 +265,9 @@ monitor off at once. `SystemRequest::SleepDisplays` carries both.
   list turns off any connector it leaves out.
 - **Nothing is shown on it.** It gets no presenter, and the pointer does not
   cross onto it.
+- **It is blank in screenshots of the desk,** and in casts of it that start
+  while it sleeps: the engine can't capture it. Waking it doesn't restart a
+  running cast's capture of it; the next display change does.
 - **It does not host the page.** A CRTC that is off sends no BeginFrames, so
   the fastest lit monitor hosts it. Sleeping the host moves the page's window
   to that monitor, as unplugging it does, and the shell keeps running.

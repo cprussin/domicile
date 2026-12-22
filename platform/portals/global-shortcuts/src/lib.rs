@@ -22,7 +22,7 @@ use zbus::message::Header;
 use zbus::object_server::{ObjectServer, SignalEmitter};
 use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
 
-use domicile_portal::queue::{ask, ask_noting, Queue};
+use domicile_portal::queue::{ask_in_session, ask_noting, Queue};
 use domicile_portal::{session, OBJECT_PATH};
 
 /// The `org.freedesktop.impl.portal.GlobalShortcuts` version implemented.
@@ -92,10 +92,11 @@ impl GlobalShortcuts {
             Ok(Binding::Restored(listed)) => (0, results(&listed)),
             Ok(Binding::Review { app_id, review }) => {
                 let kind = PortalKind::GlobalShortcuts(review);
-                let answer = ask(
+                let answer = ask_in_session(
                     &self.queue,
                     server,
                     &header,
+                    &session_handle,
                     handle,
                     app_id,
                     &parent_window,
@@ -564,6 +565,17 @@ mod tests {
         assert_eq!(response, 0);
     }
 
+    fn close(client: &Connection) {
+        zbus::block_on(client.call_method(
+            None::<&str>,
+            SESSION,
+            Some("org.freedesktop.impl.portal.Session"),
+            "Close",
+            &(),
+        ))
+        .expect("closed");
+    }
+
     /// Call `BindShortcuts` for one push-to-talk shortcut from another
     /// thread, returning its response and the triggers it reports.
     fn bind(client: &Connection) -> thread::JoinHandle<(u32, Vec<(String, String)>)> {
@@ -766,6 +778,30 @@ mod tests {
     }
 
     #[test]
+    fn closing_a_session_takes_its_reviews_down() {
+        let served = served(None);
+        create_session(&served.client);
+        let binding = bind(&served.client);
+        assert_eq!(next(&served.dialogs).len(), 1);
+        close(&served.client);
+        assert_eq!(next(&served.dialogs), []);
+        assert_eq!(binding.join().expect("answered"), (2, Vec::new()));
+
+        create_session(&served.client);
+        bind_through_the_dialog(&served);
+        call(
+            &served.client,
+            OBJECT_PATH,
+            "ConfigureShortcuts",
+            &(path(SESSION), "", no_options()),
+        );
+        assert_eq!(next(&served.dialogs).len(), 1);
+        close(&served.client);
+        // The answered review is withdrawn first, which changes nothing.
+        assert!((0..2).any(|_| next(&served.dialogs).is_empty()));
+    }
+
+    #[test]
     fn a_session_lists_its_shortcuts_and_closing_it_lets_go_of_them() {
         let served = served(None);
         create_session(&served.client);
@@ -792,14 +828,7 @@ mod tests {
             [("talk".to_string(), "Ctrl+Alt+t".to_string())]
         );
 
-        zbus::block_on(served.client.call_method(
-            None::<&str>,
-            SESSION,
-            Some("org.freedesktop.impl.portal.Session"),
-            "Close",
-            &(),
-        ))
-        .expect("closed");
+        close(&served.client);
         assert_eq!(next(&served.bound), []);
     }
 

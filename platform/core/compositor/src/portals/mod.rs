@@ -256,8 +256,12 @@ impl Portals {
         self.backends.remoting.selection_changed(mime_types, owner);
     }
 
-    /// The displays, as InputCapture zones, in desktop logical units.
+    /// The displays, as InputCapture zones, in desktop logical units. EIS
+    /// clients get them as regions.
     pub fn displays(&self, zones: Vec<Zone>) {
+        if let Some(eis) = self.backends.eis.get() {
+            eis.displays_changed();
+        }
         self.backends.input_capture.displays(zones);
     }
 
