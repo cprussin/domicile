@@ -20,9 +20,9 @@ use std::sync::{Arc, Mutex};
 
 use domicile_app_host::folder_chooser::{choose_folder, connected};
 use domicile_app_host::{
-    answer, edited, event_message, read_message, replace, takes_long, watched, write_message,
-    AppEvent, Host, Rereads,
+    answer, edited, event_message, replace, takes_long, watched, AppEvent, Host, Rereads,
 };
+use domicile_control::framed_json::{read_message, write_message};
 use domicile_control::history::CLEAR_WITHIN;
 use domicile_control::socket::{ask, listen, this_desktop, PATIENCE};
 use domicile_control::{Request, Response, EXPORT_WITHIN};

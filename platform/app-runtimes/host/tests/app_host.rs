@@ -6,9 +6,7 @@ use std::fs;
 use std::os::unix::fs::{symlink, MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
-use domicile_app_host::{
-    answer, downloads, edited, read_message, replace, watched, write_message, Host, Rereads,
-};
+use domicile_app_host::{answer, downloads, edited, replace, watched, Host, Rereads};
 use domicile_config::AdBlocking;
 use domicile_control::browser_profiles::{
     BrowserProfileList, ListedBrowserProfile, ListedBrowserSite, ProfileExtension,
@@ -26,32 +24,6 @@ use domicile_protocol::{
     DesktopStatus, DisplayHdr, HostMessage, LogLevel, LogLevels, MonitorInfo, Theme,
 };
 use serde_json::{json, Value};
-
-#[test]
-fn a_message_is_its_length_then_its_json() {
-    // A 32-bit length in native byte order, then that many bytes of UTF-8
-    // JSON.
-    let mut sent = Vec::new();
-    write_message(&mut sent, &json!({"type": "changed"})).expect("a Vec takes any write");
-
-    let mut expected = 18_u32.to_ne_bytes().to_vec();
-    expected.extend_from_slice(b"{\"type\":\"changed\"}");
-    assert_eq!(sent, expected);
-}
-
-#[test]
-fn a_message_reads_back_and_the_end_of_input_is_no_message() {
-    let mut framed = Vec::new();
-    write_message(&mut framed, &json!({"id": 1, "type": "read"})).expect("a Vec takes any write");
-    let mut reader = framed.as_slice();
-
-    assert_eq!(
-        read_message(&mut reader).expect("a whole message"),
-        Some(json!({"id": 1, "type": "read"}))
-    );
-    // The app closes stdin when it is done with the host.
-    assert_eq!(read_message(&mut reader).expect("a clean end"), None);
-}
 
 #[test]
 fn reading_gives_each_file_with_whether_it_can_be_written() {

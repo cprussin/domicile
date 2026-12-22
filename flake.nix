@@ -276,6 +276,8 @@
               # libpam for the lock screen, so tests use the same one as the
               # package instead of the host's.
               pkgs.pam
+              # libsane, which `domicile-scanner` loads.
+              pkgs.sane-backends
             ]}:${pkgs.lib.makeLibraryPath engineRuntimeLibs}";
           shellHook = ''
             echo "domicile dev shell (full: +wayland +drm +gl)"

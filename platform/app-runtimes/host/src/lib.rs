@@ -21,7 +21,7 @@
 pub mod folder_chooser;
 mod shell_options;
 
-use std::io::{Read, Write};
+use std::io::Write as _;
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
@@ -50,10 +50,6 @@ use domicile_protocol::{
     ConfigKey, ConfigOverride, HostMessage, KnownAgents, LogLevel, LogLevels, MonitorInfo,
 };
 use domicile_xdg::icon_theme::{installed, Installed, Named};
-
-/// The largest message the host reads or writes. A page's file, or a page of
-/// history with its icons, is far smaller.
-const MOST_A_MESSAGE_HOLDS: u32 = 16 * 1024 * 1024;
 
 /// What the host reaches outside itself, injected for tests.
 pub struct Host<'a> {
@@ -147,42 +143,6 @@ pub fn takes_long(message: &Value) -> bool {
 /// `event` as the message that tells the app.
 pub fn event_message(event: &AppEvent) -> Value {
     serde_json::to_value(event).expect("an event is JSON")
-}
-
-/// Reads one framed message, or `None` once the app closes the input.
-pub fn read_message(input: &mut impl Read) -> std::io::Result<Option<Value>> {
-    let mut length = [0_u8; 4];
-    match input.read_exact(&mut length) {
-        Err(why) if why.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
-        other => other?,
-    }
-    let length = u32::from_ne_bytes(length);
-    if length > MOST_A_MESSAGE_HOLDS {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            format!("a {length}-byte message is larger than any file the app edits"),
-        ));
-    }
-    let mut body = vec![0_u8; length as usize];
-    input.read_exact(&mut body)?;
-    serde_json::from_slice(&body)
-        .map(Some)
-        .map_err(|why| std::io::Error::new(std::io::ErrorKind::InvalidData, why))
-}
-
-/// Writes one framed message and flushes it.
-pub fn write_message(output: &mut impl Write, message: &Value) -> std::io::Result<()> {
-    let body = serde_json::to_vec(message).map_err(std::io::Error::other)?;
-    if body.len() > MOST_A_MESSAGE_HOLDS as usize {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            format!("a {}-byte reply is larger than an app takes", body.len()),
-        ));
-    }
-    let length = u32::try_from(body.len()).expect("checked against MOST_A_MESSAGE_HOLDS");
-    output.write_all(&length.to_ne_bytes())?;
-    output.write_all(&body)?;
-    output.flush()
 }
 
 /// An installed icon or cursor theme.

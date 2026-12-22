@@ -11,7 +11,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use domicile_app_host::{read_message, write_message};
+use domicile_control::framed_json::{read_message, write_message};
 use domicile_control::site_permissions::SiteSettings;
 use domicile_control::{to_line, Request, Response, SettingsFiles};
 use serde_json::{json, Value};
