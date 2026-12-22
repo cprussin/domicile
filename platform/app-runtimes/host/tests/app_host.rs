@@ -361,7 +361,7 @@ fn the_monitors_are_the_desktops() {
         json!({
             "id": 19,
             "type": "monitors",
-            "monitors": [{"names": ["drm-1", "DEL DELL U3219Q 2ZLS413"], "hdr": "unsupported"}],
+            "monitors": [{"names": ["drm-1", "DEL DELL U3219Q 2ZLS413"], "hdr": "unsupported", "mode": [1920, 1080]}],
         })
     );
 }
@@ -1125,6 +1125,7 @@ impl Fake {
                                     "DEL DELL U3219Q 2ZLS413".to_string(),
                                 ],
                                 hdr: DisplayHdr::Unsupported,
+                                mode: [1920, 1080],
                             }],
                         },
                         Request::Agents => Response::Agents {

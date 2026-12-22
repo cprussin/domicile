@@ -7,8 +7,9 @@ monitors are all there is used.
 
 <!-- tab: Settings app -->
 
-Open **Settings**, then **Displays**, and **Add profile**. Add each monitor
-to it by name, then set its scale, position and rotation, or switch it off.
+Open **Settings**, then **Displays**, and **Add profile**. It starts with the
+monitors plugged in now. Drag each to where it sits on your desk, or move it
+with the arrow keys, then set its scale and rotation, or switch it off.
 
 <!-- tab: Config file -->
 

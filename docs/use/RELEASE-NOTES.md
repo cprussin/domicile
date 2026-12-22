@@ -95,6 +95,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Settings has fewer pages, in groups, and a search: press / and type what you want to change. [Configure](CONFIGURE.md)
 - Settings has a Touchpad & mouse page: speed, scrolling, clicks and the pointer. [Touchpad and mouse](CONFIGURE.md#touchpad-and-mouse)
 - Settings lists the icon and pointer themes you have installed, and sets the fonts apps follow. [Appearance](APPEARANCE.md)
+- Drag your monitors into place in Settings, or move them with the arrow keys. [Monitors](MONITORS.md)
 - Settings can change a config file it can't write, such as home-manager's, until the desktop restarts. [Configure](CONFIGURE.md)
 - The tray's menu groups icons into shown, hidden and turned off.
 - Enter in the launcher on a file no app opens asks which of your apps to open it with. [The launcher](LAUNCHER.md)

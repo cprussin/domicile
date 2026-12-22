@@ -45,10 +45,12 @@ fn each_display_is_listed_with_every_name_it_answers_to_and_whether_it_is_lit() 
         MonitorInfo {
             names: vec!["drm-1".into(), "eDP-1".into(), "BOE NE135A1M-NY1".into()],
             hdr: DisplayHdr::Unsupported,
+            mode: [1920, 1080],
         },
         MonitorInfo {
             names: vec!["drm-2".into(), "DP-1".into()],
             hdr: DisplayHdr::Unsupported,
+            mode: [1920, 1080],
         },
     ]);
     host.desktop.describe_darkness(false, vec!["DP-1".into()]);
@@ -1642,6 +1644,7 @@ fn monitor(names: &[&str]) -> MonitorInfo {
     MonitorInfo {
         names: names.iter().map(|name| name.to_string()).collect(),
         hdr: DisplayHdr::Unsupported,
+        mode: [1920, 1080],
     }
 }
 

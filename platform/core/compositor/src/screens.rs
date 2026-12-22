@@ -136,6 +136,7 @@ impl Advertised {
         MonitorInfo {
             names,
             hdr: as_wire_hdr(self.hdr.state),
+            mode: [as_measure(self.mode.0), as_measure(self.mode.1)],
         }
     }
 

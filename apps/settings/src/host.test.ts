@@ -188,7 +188,9 @@ describe(spawnedHost, () => {
 
     it("lists the monitors", async () => {
       const { asked, hosts } = await started((host) => host.monitors());
-      const monitors = [{ hdr: "unsupported" as const, names: ["drm-1"] }];
+      const monitors = [
+        { hdr: "unsupported" as const, mode: [3840, 2160], names: ["drm-1"] },
+      ];
       expect(hosts[0]?.sent.at(-1)).toEqual({ id: 1, type: "monitors" });
       hosts[0]?.answer({ id: 1, monitors, type: "monitors" });
       expect(await asked).toEqual(monitors);

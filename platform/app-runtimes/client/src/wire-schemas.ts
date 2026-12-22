@@ -268,6 +268,7 @@ export const displayHdrSchema = z.enum(["unsupported", "off", "on"]);
  */
 export const monitorInfoSchema = z.object({
   hdr: displayHdrSchema,
+  mode: z.array(z.number().int().min(0).max(4_294_967_295)).min(2).max(2),
   names: z.array(z.string()),
 });
 
