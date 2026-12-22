@@ -30,7 +30,7 @@ fn main() -> ExitCode {
 fn run() -> std::io::Result<()> {
     let state = domicile_state(&process_env)
         .ok_or_else(|| Error::new(ErrorKind::NotFound, "HOME is not set to a folder"))?;
-    let folder = Folder::new(state.join("scanner"))?;
+    let folder = Folder::new(&state.join("scanner"))?;
 
     // Drivers print to stdout, which would break the messages, so that goes
     // to stderr and the messages keep the app's end.

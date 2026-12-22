@@ -63,6 +63,14 @@ pkgs.rustPlatform.buildRustPackage {
       pam
     ])}" "$out/bin/domicile-compositor"
     patchelf --add-rpath "${pkgs.lib.makeLibraryPath [ pkgs.sane-backends ]}" "$out/bin/domicile-scanner"
+    # Tesseract reads the text on scanned pages, and Poppler draws the pages of
+    # an added PDF. After PATH, so the user's own Tesseract, with more
+    # languages, comes first.
+    wrapProgram "$out/bin/domicile-scanner" \
+      --suffix PATH : "${pkgs.lib.makeBinPath [
+        (pkgs.tesseract.override { enableLanguages = [ "eng" "osd" ]; })
+        pkgs.poppler-utils
+      ]}"
     wrapProgram "$out/bin/domicile-compositor" \
       --prefix LD_LIBRARY_PATH : "/run/opengl-driver/lib" \
       --set-default DOMICILE_PNP_IDS "${pkgs.hwdata}/share/hwdata/pnp.ids" \

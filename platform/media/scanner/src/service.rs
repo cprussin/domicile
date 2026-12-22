@@ -9,11 +9,13 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 
 use thiserror::Error;
 
+use crate::adding::{self, BadFile};
 use crate::folder::{Folder, FolderError};
 use crate::picture::{develop, things, BadPicture, Picture};
 use crate::raster::{BadPage, Frame, Raster, Samples};
 use crate::sane::{device_name, Sane, SaneError, Scanner, Shape, Started};
-use crate::wire::{Page, ScannerEvent, ScannerReply, ScannerRequest, Trouble};
+use crate::saving::{SaveError, Saver};
+use crate::wire::{AddedPage, Page, ScannerEvent, ScannerReply, ScannerRequest, Trouble};
 
 /// Sends to the app.
 pub type Say<'a> = dyn FnMut(Said) -> std::io::Result<()> + 'a;
@@ -47,6 +49,7 @@ pub fn serve(asked: Receiver<Asked>, folder: Folder, say: &mut Say<'_>) -> std::
         folder,
         sane: None,
         scanner: None,
+        saver: Saver::default(),
     };
     while let Some(Asked { id, request }) = inbox.next() {
         let reply = match request {
@@ -81,6 +84,10 @@ enum ServiceError {
     Folder(#[from] FolderError),
     #[error(transparent)]
     Picture(#[from] BadPicture),
+    #[error(transparent)]
+    Added(#[from] BadFile),
+    #[error(transparent)]
+    Save(#[from] SaveError),
     #[error("the page could not be opened: {0}")]
     File(#[from] std::io::Error),
     #[error("the request could not be read: {0}")]
@@ -93,7 +100,9 @@ impl ServiceError {
     fn trouble(&self) -> Trouble {
         match self {
             Self::Sane(why) => why.trouble(),
+            Self::Save(why) => why.trouble(),
             Self::NoneOpen
+            | Self::Added(_)
             | Self::Page(_)
             | Self::Picture(_)
             | Self::File(_)
@@ -135,11 +144,13 @@ impl Inbox {
     }
 }
 
-/// SANE, once a request needs it, the open scanner and its pages.
+/// SANE, once a request needs it, the open scanner, its pages and the files
+/// being made of them.
 struct Service {
     folder: Folder,
     sane: Option<Rc<Sane>>,
     scanner: Option<Scanner>,
+    saver: Saver,
 }
 
 /// What a scan came to.
@@ -184,8 +195,13 @@ impl Service {
             }
             ScannerRequest::Remove { pages } => {
                 for page in &pages {
+                    self.saver.forget(page);
                     self.folder.remove(page)?;
                 }
+                Ok(ScannerReply::Done)
+            }
+            ScannerRequest::Tidy { keep } => {
+                self.folder.tidy(&keep)?;
                 Ok(ScannerReply::Done)
             }
             // The scan it names has ended: a running one reads it itself.
@@ -211,8 +227,45 @@ impl Service {
             ScannerRequest::FindThings { from, dpi } => Ok(ScannerReply::Things {
                 areas: things(&read(&from)?, dpi),
             }),
+            ScannerRequest::Add { path } => Ok(ScannerReply::Added {
+                pages: adding::read(&path)?
+                    .iter()
+                    .map(|added| self.kept(&added.picture, added.dpi))
+                    .collect::<Result<_, _>>()?,
+            }),
+            ScannerRequest::Blank { width, height, dpi } => {
+                let blank = Picture::blank(width as usize, height as usize);
+                Ok(ScannerReply::Added {
+                    pages: vec![self.kept(&blank, dpi)?],
+                })
+            }
+            ScannerRequest::Prepare { page, making } => Ok(self.saver.prepare(&page, &making)?),
+            ScannerRequest::Save {
+                mut files,
+                making,
+                clash,
+            } => {
+                for file in &mut files {
+                    file.path = self.folder.place(&file.path);
+                }
+                Ok(self.saver.save(&files, &making, clash)?)
+            }
             ScannerRequest::Scan => unreachable!("`serve` scans"),
         }
+    }
+
+    /// `picture` as a page of the app's.
+    fn kept(&self, picture: &Picture, dpi: f64) -> Result<AddedPage, ServiceError> {
+        Ok(AddedPage {
+            page: Page {
+                path: self
+                    .folder
+                    .add(|file| picture.write_png(file, picture.is_deep()))?,
+                width: picture.width(),
+                height: picture.height(),
+            },
+            dpi,
+        })
     }
 
     /// SANE, loaded on first use so that a computer without it is told so.

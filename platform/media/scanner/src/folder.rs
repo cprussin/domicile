@@ -1,18 +1,23 @@
-//! Where scanned pages are kept until the app is done with them:
-//! `scanner` in Domicile's state folder, so pages not yet saved are there
-//! after a crash.
+//! Where scanned pages are kept until the app is done with them, and files on
+//! their way to another app, such as a mail to attach them to: `scanner` in
+//! Domicile's state folder, so pages not yet saved are there after a crash.
 
 use std::fs::{DirBuilder, File};
 use std::io::BufWriter;
 use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use thiserror::Error;
 
 pub struct Folder {
-    path: PathBuf,
+    pages: PathBuf,
+    sent: PathBuf,
 }
+
+/// How long what no one asks to keep is kept: the app may be open twice, and
+/// a mail unsent.
+const KEPT: Duration = Duration::from_secs(3 * 24 * 60 * 60);
 
 #[derive(Debug, Error)]
 pub enum FolderError {
@@ -26,12 +31,40 @@ pub enum FolderError {
 
 impl Folder {
     /// The folder at `path`, made for this user alone if it is not there.
-    pub fn new(path: PathBuf) -> std::io::Result<Self> {
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&path)?;
-        Ok(Self { path })
+    pub fn new(path: &Path) -> std::io::Result<Self> {
+        let folder = Self {
+            pages: path.join("pages"),
+            sent: path.join("sent"),
+        };
+        for path in [&folder.pages, &folder.sent] {
+            DirBuilder::new().recursive(true).mode(0o700).create(path)?;
+        }
+        Ok(folder)
+    }
+
+    /// Where the file the app calls `path` goes: there, or among those sent
+    /// to another app if it is only a name.
+    pub fn place(&self, path: &Path) -> PathBuf {
+        if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            self.sent.join(path.file_name().unwrap_or_default())
+        }
+    }
+
+    /// Deletes the old pages that are not in `keep`, and the old files sent.
+    pub fn tidy(&self, keep: &[PathBuf]) -> Result<(), FolderError> {
+        for folder in [&self.pages, &self.sent] {
+            for entry in std::fs::read_dir(folder)? {
+                let entry = entry?;
+                // A file from the future is as good as new.
+                let age = entry.metadata()?.modified()?.elapsed().unwrap_or_default();
+                if age > KEPT && !keep.contains(&entry.path()) {
+                    std::fs::remove_file(entry.path())?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Writes a new page with `write`, and gives its path. One that fails
@@ -43,7 +76,7 @@ impl Folder {
         let made = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_nanos());
-        let path = self.path.join(format!("{made}.png"));
+        let path = self.pages.join(format!("{made}.png"));
         write(BufWriter::new(File::create_new(&path)?)).map_err(|why| {
             // The write's own failure is the one to tell.
             let _ = std::fs::remove_file(&path);
@@ -54,7 +87,7 @@ impl Folder {
 
     /// Deletes the page at `path`.
     pub fn remove(&self, path: &Path) -> Result<(), FolderError> {
-        if path.parent() == Some(&self.path) {
+        if path.parent() == Some(&self.pages) {
             Ok(std::fs::remove_file(path)?)
         } else {
             Err(FolderError::NotHere(path.to_path_buf()))
@@ -71,14 +104,14 @@ mod tests {
 
     fn folder() -> (tempfile::TempDir, Folder) {
         let home = tempfile::tempdir().expect("a temporary folder");
-        let folder = Folder::new(home.path().join("state/scanner")).expect("it is made");
+        let folder = Folder::new(&home.path().join("state/scanner")).expect("it is made");
         (home, folder)
     }
 
     #[test]
     fn it_is_for_this_user_alone() {
         let (_home, folder) = folder();
-        let mode = std::fs::metadata(&folder.path).expect("it is there");
+        let mode = std::fs::metadata(&folder.pages).expect("it is there");
         assert_eq!(mode.permissions().mode() & 0o777, 0o700);
     }
 
@@ -100,7 +133,7 @@ mod tests {
         let failed = folder.add(|_| Err(png::EncodingError::LimitsExceeded));
         assert!(matches!(failed, Err(FolderError::Png(_))));
         assert_eq!(
-            std::fs::read_dir(&folder.path)
+            std::fs::read_dir(&folder.pages)
                 .expect("it is there")
                 .count(),
             0
@@ -108,11 +141,31 @@ mod tests {
     }
 
     #[test]
+    fn old_pages_go_unless_the_app_keeps_them() {
+        let (_home, folder) = folder();
+        let add = || folder.add(|_| Ok(())).expect("added");
+        let (new, old, kept) = (add(), add(), add());
+        let sent = folder.place(Path::new("mail.pdf"));
+        std::fs::write(&sent, "mail").expect("written");
+        let before = SystemTime::now() - KEPT - Duration::from_secs(60);
+        for path in [&old, &kept, &sent] {
+            File::options()
+                .write(true)
+                .open(path)
+                .and_then(|file| file.set_modified(before))
+                .expect("it is this test's");
+        }
+        folder.tidy(std::slice::from_ref(&kept)).expect("tidied");
+        assert!(new.exists() && kept.exists());
+        assert!(!old.exists() && !sent.exists());
+    }
+
+    #[test]
     fn nothing_elsewhere_is_removed() {
         let (home, folder) = folder();
         let mine = home.path().join("mine.png");
         std::fs::write(&mine, "mine").expect("written");
-        for path in [mine.clone(), folder.path.join("../../mine.png")] {
+        for path in [mine.clone(), folder.pages.join("../../mine.png")] {
             assert!(matches!(folder.remove(&path), Err(FolderError::NotHere(_))));
         }
         assert!(mine.exists());

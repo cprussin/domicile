@@ -14,6 +14,24 @@
     }
   ],
   "$defs": {
+    "AddedPage": {
+      "description": "A page from a file the user has, or a blank one.",
+      "type": "object",
+      "properties": {
+        "dpi": {
+          "description": "The dots an inch it is on paper.",
+          "type": "number",
+          "format": "double"
+        },
+        "page": {
+          "$ref": "#/$defs/Page"
+        }
+      },
+      "required": [
+        "page",
+        "dpi"
+      ]
+    },
     "Area": {
       "description": "A box on a page, in shares of its width and height, turned about the\nbox's middle.",
       "type": "object",
@@ -48,12 +66,61 @@
         "angle"
       ]
     },
+    "Clash": {
+      "description": "What to do about a file that is there already.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "replace"
+          ]
+        },
+        {
+          "description": "Saves under the name with a number after it.",
+          "type": "string",
+          "const": "number"
+        },
+        {
+          "description": "Saves nothing and answers [`ScannerReply::NameTaken`].",
+          "type": "string",
+          "const": "ask"
+        }
+      ]
+    },
+    "ColorSpace": {
+      "type": "string",
+      "enum": [
+        "srgb",
+        "adobe_rgb",
+        "display_p3"
+      ]
+    },
     "Colors": {
       "type": "string",
       "enum": [
         "color",
         "gray",
         "black_and_white"
+      ]
+    },
+    "Compression": {
+      "description": "How pixels are packed where nothing is lost.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "none",
+            "zip",
+            "lzw",
+            "jbig2",
+            "fax"
+          ]
+        },
+        {
+          "description": "What makes the smallest file.",
+          "type": "string",
+          "const": "automatic"
+        }
       ]
     },
     "Device": {
@@ -92,6 +159,27 @@
         "blue"
       ]
     },
+    "FileToSave": {
+      "description": "One file to make.",
+      "type": "object",
+      "properties": {
+        "pages": {
+          "description": "One, for a format that holds no more.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PageToSave"
+          }
+        },
+        "path": {
+          "description": "Where to save it. Only a name makes a file to hand to another app, in\na folder the service keeps.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "pages"
+      ]
+    },
     "Fix": {
       "description": "Stretches faded tones, each color by itself.",
       "oneOf": [
@@ -107,6 +195,19 @@
           "type": "string",
           "const": "paper"
         }
+      ]
+    },
+    "Format": {
+      "type": "string",
+      "enum": [
+        "pdf",
+        "jpeg",
+        "png",
+        "tiff",
+        "webp",
+        "pnm",
+        "postscript",
+        "text"
       ]
     },
     "Histogram": {
@@ -280,6 +381,78 @@
         }
       ]
     },
+    "Making": {
+      "description": "How files are made.",
+      "type": "object",
+      "properties": {
+        "archive": {
+          "description": "Makes a PDF that programs far in the future can open: PDF/A.",
+          "type": "boolean"
+        },
+        "author": {
+          "type": "string"
+        },
+        "color_space": {
+          "$ref": "#/$defs/ColorSpace"
+        },
+        "compression": {
+          "$ref": "#/$defs/Compression"
+        },
+        "deep": {
+          "description": "Keeps 16 bits a sample, in a format that can.",
+          "type": "boolean"
+        },
+        "embed_profile": {
+          "description": "Whether the file says what its colors mean.",
+          "type": "boolean"
+        },
+        "format": {
+          "$ref": "#/$defs/Format"
+        },
+        "language": {
+          "description": "The language to read the text in, by Tesseract's name, or none to\nleave it unread.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "paper": {
+          "$ref": "#/$defs/Paper"
+        },
+        "password": {
+          "description": "What a PDF asks for before it opens. Empty for nothing.",
+          "type": "string"
+        },
+        "quality": {
+          "description": "From 1 to 100, for pictures that lose detail to be smaller.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "shrink": {
+          "$ref": "#/$defs/Shrink"
+        },
+        "title": {
+          "description": "The file's own name, if empty.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "format",
+        "quality",
+        "shrink",
+        "compression",
+        "deep",
+        "color_space",
+        "embed_profile",
+        "archive",
+        "paper",
+        "title",
+        "author",
+        "password"
+      ]
+    },
     "Page": {
       "description": "A page on disk.",
       "type": "object",
@@ -302,6 +475,44 @@
         "path",
         "width",
         "height"
+      ]
+    },
+    "PageToSave": {
+      "description": "A page to put in a file.",
+      "type": "object",
+      "properties": {
+        "dpi": {
+          "type": "number",
+          "format": "double"
+        },
+        "path": {
+          "type": "string"
+        },
+        "turns": {
+          "$ref": "#/$defs/Turns"
+        }
+      },
+      "required": [
+        "path",
+        "dpi",
+        "turns"
+      ]
+    },
+    "Paper": {
+      "description": "The size of a PDF's pages.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "letter",
+            "a4"
+          ]
+        },
+        {
+          "description": "Each page's own.",
+          "type": "string",
+          "const": "scan"
+        }
       ]
     },
     "Recipe": {
@@ -428,6 +639,24 @@
           "default": false
         }
       }
+    },
+    "SavedFile": {
+      "description": "A file made.",
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "bytes"
+      ]
     },
     "ScannerEvent": {
       "description": "A message the service sends unasked.",
@@ -677,6 +906,103 @@
           "required": [
             "type",
             "areas"
+          ]
+        },
+        {
+          "description": "The file's pages, in order, or the blank one.",
+          "type": "object",
+          "properties": {
+            "pages": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/AddedPage"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "added"
+            }
+          },
+          "required": [
+            "type",
+            "pages"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "bytes": {
+              "description": "What the page adds to its file.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "first_line": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "plain_bytes": {
+              "description": "What it would add as most scanner programs save it: a picture\nalone, hardly shrunk.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "text": {
+              "$ref": "#/$defs/TextRead"
+            },
+            "type": {
+              "type": "string",
+              "const": "prepared"
+            }
+          },
+          "required": [
+            "type",
+            "bytes",
+            "plain_bytes",
+            "text",
+            "first_line"
+          ]
+        },
+        {
+          "description": "The files, in the order asked for, under the names they got.",
+          "type": "object",
+          "properties": {
+            "files": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/SavedFile"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "saved"
+            }
+          },
+          "required": [
+            "type",
+            "files"
+          ]
+        },
+        {
+          "description": "Files are there already, and the app asked to hear of it. Nothing was\nsaved.",
+          "type": "object",
+          "properties": {
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "name_taken"
+            }
+          },
+          "required": [
+            "type",
+            "paths"
           ]
         },
         {
@@ -938,6 +1264,169 @@
             "from",
             "dpi"
           ]
+        },
+        {
+          "description": "Adds the pages of a picture or PDF the user has.",
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "add"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ]
+        },
+        {
+          "description": "Makes a page of blank paper, `width` by `height` pixels.",
+          "type": "object",
+          "properties": {
+            "dpi": {
+              "type": "number",
+              "format": "double"
+            },
+            "height": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "blank"
+            },
+            "width": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "width",
+            "height",
+            "dpi"
+          ]
+        },
+        {
+          "description": "Makes a page ready for the files `making` asks for, so that saving it\nis quick and its size is known.",
+          "type": "object",
+          "properties": {
+            "making": {
+              "$ref": "#/$defs/Making"
+            },
+            "page": {
+              "$ref": "#/$defs/PageToSave"
+            },
+            "type": {
+              "type": "string",
+              "const": "prepare"
+            }
+          },
+          "required": [
+            "type",
+            "page",
+            "making"
+          ]
+        },
+        {
+          "description": "Deletes pages and files made days ago, but for the pages in `keep`.",
+          "type": "object",
+          "properties": {
+            "keep": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "tidy"
+            }
+          },
+          "required": [
+            "type",
+            "keep"
+          ]
+        },
+        {
+          "description": "Makes files of pages.",
+          "type": "object",
+          "properties": {
+            "clash": {
+              "$ref": "#/$defs/Clash"
+            },
+            "files": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FileToSave"
+              }
+            },
+            "making": {
+              "$ref": "#/$defs/Making"
+            },
+            "type": {
+              "type": "string",
+              "const": "save"
+            }
+          },
+          "required": [
+            "type",
+            "files",
+            "making",
+            "clash"
+          ]
+        }
+      ]
+    },
+    "Shrink": {
+      "description": "How far pages are shrunk.",
+      "oneOf": [
+        {
+          "description": "Text at full detail over a softer background.",
+          "type": "string",
+          "const": "balanced"
+        },
+        {
+          "description": "As `Balanced`, with a background softer still.",
+          "type": "string",
+          "const": "smallest"
+        },
+        {
+          "description": "Every pixel as scanned.",
+          "type": "string",
+          "const": "lossless"
+        },
+        {
+          "description": "Hardly at all.",
+          "type": "string",
+          "const": "off"
+        }
+      ]
+    },
+    "TextRead": {
+      "description": "What came of reading a page's text.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "not_asked",
+            "read"
+          ]
+        },
+        {
+          "description": "Tesseract is not installed.",
+          "type": "string",
+          "const": "no_reader"
+        },
+        {
+          "description": "Tesseract has no data for the language.",
+          "type": "string",
+          "const": "no_language"
         }
       ]
     },
@@ -979,6 +1468,16 @@
           "description": "The scanner refuses the option's value, or a scan as set.",
           "type": "string",
           "const": "unsupported"
+        },
+        {
+          "description": "The disk has no room for the files.",
+          "type": "string",
+          "const": "disk_full"
+        },
+        {
+          "description": "This user may not save in the folder.",
+          "type": "string",
+          "const": "folder_closed"
         },
         {
           "description": "Anything else.",

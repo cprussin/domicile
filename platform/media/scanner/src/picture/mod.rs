@@ -10,7 +10,7 @@ use std::io::{BufRead, Seek, Write};
 
 use thiserror::Error;
 
-use crate::wire::{Area, Colors, Histogram, Recipe};
+use crate::wire::{Area, Colors, Histogram, Recipe, Turns};
 
 pub use edges::things;
 
@@ -30,8 +30,6 @@ pub enum BadPicture {
     Read(#[from] png::DecodingError),
     #[error("the picture is too large for this computer")]
     Large,
-    #[error("the picture has {0:?} pixels; gray and RGB are read")]
-    Colors(png::ColorType),
 }
 
 /// A page made as its recipe says.
@@ -74,18 +72,21 @@ pub fn develop(page: &Picture, recipe: &Recipe, longest: Option<u32>) -> Develop
 }
 
 impl Picture {
+    /// Reads a page this service made: gray or RGB.
     pub fn read_png(input: impl BufRead + Seek) -> Result<Self, BadPicture> {
+        Ok(Self::read_any_png(input)?.0)
+    }
+
+    /// Reads any PNG, see-through parts as on white paper. With it are its
+    /// dots a meter, if it has them.
+    pub fn read_any_png(input: impl BufRead + Seek) -> Result<(Self, Option<u32>), BadPicture> {
         let mut decoder = png::Decoder::new(input);
-        // 1-bit samples come as whole bytes.
+        // 1-bit samples come as whole bytes, and a palette's as its colors.
         decoder.set_transformations(png::Transformations::EXPAND);
         let mut reader = decoder.read_info()?;
         let mut bytes = vec![0; reader.output_buffer_size().ok_or(BadPicture::Large)?];
         let info = reader.next_frame(&mut bytes)?;
-        let channels = match info.color_type {
-            png::ColorType::Grayscale => Ok(1),
-            png::ColorType::Rgb => Ok(3),
-            other => Err(BadPicture::Colors(other)),
-        }?;
+        let channels = info.color_type.samples();
         let samples = match info.bit_depth {
             png::BitDepth::Sixteen => bytes
                 .as_chunks::<2>()
@@ -95,12 +96,53 @@ impl Picture {
                 .collect(),
             _ => bytes.iter().map(|sample| widened(*sample)).collect(),
         };
-        Ok(Self {
-            width: info.width as usize,
-            height: info.height as usize,
+        let dots = reader.info().pixel_dims.and_then(|dots| match dots.unit {
+            png::Unit::Meter => Some(dots.xppu),
+            png::Unit::Unspecified => None,
+        });
+        let picture =
+            Self::of_samples(info.width as usize, info.height as usize, channels, samples);
+        Ok((picture, dots))
+    }
+
+    /// A picture of gray or RGB samples. A sample of how solid each pixel is
+    /// may follow its colors, and what is see-through shows white paper.
+    pub fn of_samples(width: usize, height: usize, channels: usize, samples: Vec<u16>) -> Self {
+        assert_eq!(samples.len(), width * height * channels);
+        let (channels, samples) = match channels {
+            2 | 4 => (
+                channels - 1,
+                samples
+                    .chunks_exact(channels)
+                    .flat_map(|pixel| {
+                        let solid = u32::from(pixel[channels - 1]);
+                        let white = u32::from(u16::MAX);
+                        pixel[..channels - 1].iter().map(move |sample| {
+                            let over = u32::from(*sample) * solid / white + white - solid;
+                            u16::try_from(over).expect("at most white")
+                        })
+                    })
+                    .collect(),
+            ),
+            _ => (channels, samples),
+        };
+        Self {
+            width,
+            height,
             channels,
             samples,
-        })
+        }
+    }
+
+    /// As [`Picture::of_samples`], from 8-bit ones.
+    pub fn of_bytes(width: usize, height: usize, channels: usize, samples: &[u8]) -> Self {
+        let samples = samples.iter().map(|sample| widened(*sample)).collect();
+        Self::of_samples(width, height, channels, samples)
+    }
+
+    /// Blank white paper.
+    pub fn blank(width: usize, height: usize) -> Self {
+        Self::of_samples(width, height, 1, vec![u16::MAX; width * height])
     }
 
     /// Writes the picture as a PNG, compressed for speed. `deep` keeps 16
@@ -137,6 +179,89 @@ impl Picture {
 
     pub fn height(&self) -> u32 {
         u32::try_from(self.height).expect("a PNG's height")
+    }
+
+    /// Whether it is gray, and has one sample a pixel.
+    pub fn is_gray(&self) -> bool {
+        self.channels == 1
+    }
+
+    /// Its samples in 8 bits.
+    pub fn bytes(&self) -> Vec<u8> {
+        self.samples.iter().map(|v| narrowed(*v)).collect()
+    }
+
+    /// Its samples, from 0 to 65535.
+    pub fn samples(&self) -> &[u16] {
+        &self.samples
+    }
+
+    /// Whether 8 bits a sample would lose any of it.
+    pub fn is_deep(&self) -> bool {
+        self.samples.iter().any(|v| v % 257 != 0)
+    }
+
+    /// Whether it has only black and white.
+    pub fn is_black_and_white(&self) -> bool {
+        self.is_gray() && self.samples.iter().all(|v| matches!(*v, 0 | u16::MAX))
+    }
+
+    /// How bright each pixel is, in 8 bits.
+    pub fn brightnesses(&self) -> Vec<u8> {
+        self.samples
+            .chunks(self.channels)
+            .map(|pixel| narrowed(sample(brightness(pixel))))
+            .collect()
+    }
+
+    /// The picture after quarter turns.
+    pub fn turned(self, turns: Turns) -> Self {
+        geometry::turned(self, turns, false)
+    }
+
+    /// The picture with each RGB pixel changed. A gray one stays as it is.
+    pub fn recolored(self, change: impl Fn([u16; 3]) -> [u16; 3] + Sync) -> Self {
+        if self.is_gray() {
+            self
+        } else {
+            self.by_rows(|y, row| {
+                let from = &self.samples[y * self.row()..];
+                for (made, pixel) in row
+                    .as_chunks_mut::<3>()
+                    .0
+                    .iter_mut()
+                    .zip(from.as_chunks::<3>().0)
+                {
+                    *made = change(*pixel);
+                }
+            })
+        }
+    }
+
+    /// A color picture for a test, each pixel's 8-bit color by its place.
+    #[cfg(test)]
+    pub fn drawn(width: usize, height: usize, color: impl Fn(usize, usize) -> [u8; 3]) -> Self {
+        Self {
+            width,
+            height,
+            channels: 3,
+            samples: (0..width * height)
+                .flat_map(|at| color(at % width, at / width).map(widened))
+                .collect(),
+        }
+    }
+
+    /// As [`Picture::drawn`], in gray.
+    #[cfg(test)]
+    pub fn drawn_gray(width: usize, height: usize, value: impl Fn(usize, usize) -> u8) -> Self {
+        Self {
+            width,
+            height,
+            channels: 1,
+            samples: (0..width * height)
+                .map(|at| widened(value(at % width, at / width)))
+                .collect(),
+        }
     }
 
     fn row(&self) -> usize {
@@ -253,7 +378,7 @@ mod tests {
 
     /// A picture's samples in 8 bits.
     pub(super) fn bytes(picture: &Picture) -> Vec<u8> {
-        picture.samples.iter().map(|v| narrowed(*v)).collect()
+        picture.bytes()
     }
 
     #[test]

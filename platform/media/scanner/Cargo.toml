@@ -7,10 +7,19 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+# Locks a PDF that has a password, with `sha2` and `getrandom`.
+aes = "0.9"
 # The message framing and schema `domicile-app-host` uses too.
 domicile-control = { path = "../../core/control" }
 # Domicile's state folder, where scanned pages are kept.
 domicile-xdg = { path = "../../system/xdg" }
+# Packs black and white pages in TIFF and PostScript.
+fax = "0.3"
+# Packs pages where nothing is lost, with `weezl` for LZW.
+flate2 = "1.1.11"
+getrandom = "0.4.4"
+image-webp = "0.2"
+jpeg-encoder = "0.7"
 # Loads libsane at run time, so building needs no SANE and a computer without
 # it hears why.
 libloading = "0.9"
@@ -22,10 +31,14 @@ rustix = { version = "1", features = ["stdio"] }
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-thiserror.workspace = true
-
-[dev-dependencies]
+sha2 = "0.11.3"
+# Files are written beside where they go, then given their name.
 tempfile.workspace = true
+thiserror.workspace = true
+# Reads the pictures a user adds, with `zune-jpeg` and `image-webp`.
+tiff = "0.11.3"
+weezl = "0.2"
+zune-jpeg = "0.5.17"
 
 [lints]
 workspace = true

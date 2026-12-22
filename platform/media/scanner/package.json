@@ -6,6 +6,28 @@
   "license": "MIT",
   "name": "@domicile-desktop/scanner",
   "policy": {
+    "endpoints": {
+      "http://ns.adobe.com/pdf/1.3": {
+        "kind": "not-fetched",
+        "why": "Names a part of the description a PDF carries (XMP). Never fetched."
+      },
+      "http://ns.adobe.com/xap/1.0": {
+        "kind": "not-fetched",
+        "why": "Names a part of the description a PDF carries (XMP). Never fetched."
+      },
+      "http://purl.org/dc/elements/1.1": {
+        "kind": "not-fetched",
+        "why": "Names a part of the description a PDF carries (XMP). Never fetched."
+      },
+      "http://www.aiim.org/pdfa/ns/id": {
+        "kind": "not-fetched",
+        "why": "Names a part of the description a PDF carries (XMP). Never fetched."
+      },
+      "http://www.w3.org/1999/02/22-rdf-syntax-ns": {
+        "kind": "not-fetched",
+        "why": "Names a part of the description a PDF carries (XMP). Never fetched."
+      }
+    },
     "layer": "platform",
     "native": {
       "#[no_mangle] pthread_setcanceltype": {
@@ -19,6 +41,20 @@
           "src/sane/abi.rs": 1
         },
         "why": "Loads SANE, the system's scanner drivers, which reach scanners over USB and the network. A computer without it still runs the service."
+      }
+    },
+    "programs": {
+      "pdftoppm": {
+        "files": {
+          "src/adding.rs": 1
+        },
+        "why": "Poppler's program that draws the pages of a PDF the user adds to their scans."
+      },
+      "tesseract": {
+        "files": {
+          "src/saving/text.rs": 1
+        },
+        "why": "Reads the text on scanned pages, so documents can be searched and their text copied. It gets the page's picture and prints words with their places."
       }
     }
   },
