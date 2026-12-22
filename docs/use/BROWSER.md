@@ -307,7 +307,7 @@ menus. So:
   the desktop's print dialog.
 - **Manifest V3 extensions only.** uBlock Origin Lite works; uBlock Origin
   does not.
-- **Some extension features are missing,** such as moving tabs.
+- **Some extension features are missing,** such as reordering or pinning tabs.
 
 Sites are told the browser is Google Chrome, as some sign-ins require.
 

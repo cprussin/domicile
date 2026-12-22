@@ -333,7 +333,8 @@ export class FakeDomicileHost {
 
   /**
    * The engine opened a browser window at `url`, as for `domicile open`,
-   * `target="_blank"`, with `popupWindow` an extension's popup window, or with
+   * `target="_blank"`, with `popupWindow` an extension's popup window, with
+   * `extensionWindow` as a tab of a window an extension made, or with
    * `isApp` `domicile open --app`. `openBrowserWindow` calls this too, and
    * `openPrivateBrowserWindow` with `isPrivate`, and `openApp` with `isApp`
    * and `appId`. Ids count up from `"1"`; the asked-for size is 0 unless
@@ -350,6 +351,7 @@ export class FakeDomicileHost {
     {
       agent = null,
       appId = "",
+      extensionWindow = null,
       isApp = false,
       isHidden = false,
       isPrivate = false,
@@ -368,6 +370,7 @@ export class FakeDomicileHost {
         DomicileBrowserWindow,
         | "agent"
         | "appId"
+        | "extensionWindow"
         | "height"
         | "isApp"
         | "isHidden"
@@ -395,6 +398,7 @@ export class FakeDomicileHost {
         {
           agent,
           appId,
+          extensionWindow,
           height,
           id: this.#browsersOpened.toString(),
           ignoresPointer: false,
@@ -588,6 +592,18 @@ export class FakeDomicileHost {
     this.set({
       browserWindows: (this.#state.browserWindows ?? []).map((window) =>
         window.id === id ? { ...window, messageBox: box } : window,
+      ),
+    });
+  }
+
+  /**
+   * An extension moved browser window `id` to the window it made
+   * `extensionWindow`, or back to the desk's own for null.
+   */
+  moveToExtensionWindow(id: string, extensionWindow: number | null): void {
+    this.set({
+      browserWindows: (this.#state.browserWindows ?? []).map((window) =>
+        window.id === id ? { ...window, extensionWindow } : window,
       ),
     });
   }

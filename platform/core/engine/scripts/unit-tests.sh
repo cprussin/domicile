@@ -29,7 +29,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # AdBlocker 36, AdBlockRequestType 1, CosmeticStylesheet 3, LinkTracking 4,
 # DeviceDetails 6, SitePrivacy 11, SurfaceCrop 3, SurfaceTransform 3,
 # SurfaceAlpha 3, ExtensionInstaller 4, ExtensionMenu 4, ExtensionSettings
-# 9, ExtensionTrayEntry 3, DeskTabs 21, StalledPercent 3, DeskGeometry 40,
+# 9, ExtensionTrayEntry 3, DeskTabs 26, StalledPercent 3, DeskGeometry 40,
 # DomicileDisplayRegions 28, DomicileDeskTargeter 4, PlaceholderStage 3,
 # SystemCall 10, PortalRequest 5, FileChoice 15, DisplayCapture 11,
 # CapturedFourcc 1, DisplayCaptureTarget 4, HeldChords 6, ForwardedKeys 5,
@@ -62,6 +62,8 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # DownloadFileWatch 4, GivenCaptures 8, ShellOomScore 2, CssSelectors 14,
 # PageElements 10, NewestSender 3.
 #
+# 1662, and it was 1657 — a tab moved between windows, and the window an
+# extension opens for one, are five DeskTabs cases. Before that
 # 1657, and it was 1645 — what a shell's page may load is the
 # ShellContentSecurityPolicy suite, two CommandProtocol cases, two ShellSource
 # ones and one each of ShellDevServer, ShellSwap and ShellURLLoaderFactory.
@@ -527,7 +529,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=1657
+FLOOR=1662
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.

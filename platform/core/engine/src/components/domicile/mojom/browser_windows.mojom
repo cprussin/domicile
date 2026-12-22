@@ -73,7 +73,7 @@ struct BrowserWindow {
   // The page's title. Empty when the page has none.
   string title;
   // The chrome.windows id of the extension popup window (windows.create) whose
-  // one tab this is. 0 for a tab of the desk's own window.
+  // one tab this is. 0 for any other window.
   int32 popup_window;
   // The size the popup window, or the page's window.open(), asked for, in CSS
   // pixels. 0 on an axis it left unset. For a view, the size its app gave it.
@@ -169,6 +169,11 @@ struct BrowserWindow {
   // unloaded or crashed page. Pages of one site can share a process, and a
   // page can change process as it navigates.
   int32 pid;
+  // The chrome.windows id of the normal window an extension made
+  // (windows.create with a `tabId`) that this is a tab of. 0 for a tab of the
+  // desk's own window, and for a popup window's. Changes while the window is
+  // open, as an extension moves it (tabs.move).
+  int32 extension_window;
 };
 
 // What OpenApp does when an app window with its `app_id` is already open.

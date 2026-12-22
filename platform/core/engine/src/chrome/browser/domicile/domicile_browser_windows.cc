@@ -44,6 +44,7 @@
 #include "base/time/time.h"
 #include "base/types/expected.h"
 #include "chrome/browser/domicile/domicile_browser_profiles.h"
+#include "chrome/browser/domicile/domicile_desk.h"
 #include "chrome/browser/domicile/domicile_electron_page.h"
 #include "chrome/browser/domicile/domicile_electron_page_events.h"
 #include "chrome/browser/domicile/domicile_page_discarding.h"
@@ -1055,6 +1056,14 @@ class DeskWindows final : public base::SupportsUserData::Data,
     }
   }
 
+  // An extension moved `page` to another chrome.windows window. A page that
+  // is no browser window's is in no list.
+  void Moved(const content::WebContents& page) {
+    if (!IdOf(page).empty()) {
+      Changed();
+    }
+  }
+
   WebViewGuest* Find(const std::string& id) {
     auto found = std::ranges::find(windows_, id, &Window::id);
     return found == windows_.end() ? nullptr : found->guest.get();
@@ -1375,7 +1384,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
                                       : std::string(),
         window.wanted_state.maximized, window.wanted_state.minimized,
         window.wanted_state.fullscreen, window.urgent, window.ignores_pointer,
-        window.shape, window.opener, window.agent, RendererPidOf(contents));
+        window.shape, window.opener, window.agent, RendererPidOf(contents),
+        ExtensionWindowOf(contents).value_or(0));
   }
 
   // Makes a window and gives it its first page with `load`. Returns it, or
@@ -1626,8 +1636,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
         *shell, window.id, /*popup_window=*/std::nullopt,
         context.IsOffTheRecord(), BrowserProfileRegistry::Get().IdOf(context),
         old.partition(),
-        base::BindRepeating(window.app ? &AttachAppTabHelpers
-                                       : &AttachTabHelpers));
+        base::BindRepeating(&AttachReplacementTabHelpers, !window.app,
+                            ExtensionWindowOf(page)));
     WatchProfileOf(*guest);
     auto watch = std::make_unique<Watch>(
         guest->contents(), window.id,
@@ -2586,6 +2596,12 @@ content::WebContents* BrowserWindowContents(const std::string& id) {
   DeskWindows* windows = ShellDeskWindows();
   WebViewGuest* guest = windows == nullptr ? nullptr : windows->Find(id);
   return guest == nullptr ? nullptr : &guest->contents();
+}
+
+void ListMovedBrowserWindow(const content::WebContents& page) {
+  if (DeskWindows* windows = ShellDeskWindows()) {
+    windows->Moved(page);
+  }
 }
 
 base::ScopedClosureRunner CaptureBrowserWindow(const std::string& id) {

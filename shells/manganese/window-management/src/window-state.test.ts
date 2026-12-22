@@ -5,7 +5,13 @@ import type { ClosedWindow as Closed } from "./recently-closed";
 import { ClosedKind, ClosedWindow, Reopening } from "./recently-closed";
 import { SURFACE_TUCK, TITLE_BAR } from "./rect";
 import { Beside } from "./tree/drop";
-import { Layout, LayoutNode, NodeKind, windowsIn } from "./tree/node";
+import {
+  Layout,
+  LayoutNode,
+  NodeKind,
+  showsOneChild,
+  windowsIn,
+} from "./tree/node";
 import { RESIZE_STEP } from "./tree/resize";
 import { focusedNodeOf, shownOver, windowsOf } from "./tree/tiling";
 import { appWindowId, browserWindowId } from "./window";
@@ -32,6 +38,7 @@ import {
   workspaceOn,
   workspacesOn,
 } from "./window-state";
+import type { Workspace } from "./workspace";
 import { pointedOn, windowsOn } from "./workspace";
 
 const reduce = (
@@ -58,9 +65,11 @@ const listed = (
     popupWindow: 0,
     width: 0,
   },
+  extensionWindow: number | undefined = undefined,
 ) => ({
   agent: undefined,
   appId: "",
+  extensionWindow,
   height: popup.height,
   id,
   ignoresPointer: false,
@@ -756,6 +765,151 @@ describe("the windows an extension asks for", () => {
     expect(activeIdOf(state)).toBe(BROWSER("1"));
     expect(state.windows[1]).toMatchObject({ popupWindow: 7 });
     expect(workspaceHere(state).floats).toEqual([]);
+  });
+});
+
+// `chrome.windows.create({tabId})` and `chrome.tabs.move(id, {windowId})`: the
+// engine lists each browser window with the extension's window it is in.
+describe("the tabs an extension moves between windows", () => {
+  /** Browser window `id`, in the window an extension made, if `within` one. */
+  const tab = (id: string, within?: number) =>
+    listed(id, `https://example.com/${id}`, undefined, within);
+
+  /** Each tab group on `workspace`, as the windows in it. */
+  const groupsOn = ({ tiling }: Workspace) => {
+    const { root } = tiling;
+    return root === undefined
+      ? []
+      : root.kind === NodeKind.Container && !showsOneChild(root.layout)
+        ? root.children.map(windowsIn)
+        : [windowsIn(root)];
+  };
+
+  const three = WindowAction.BrowserWindowsListed([
+    tab("1"),
+    tab("2"),
+    tab("3"),
+  ]);
+
+  it("splits a tab moved to a new window out of its group", () => {
+    const state = reduce(
+      NO_WINDOWS,
+      three,
+      WindowAction.BrowserWindowsListed([tab("1"), tab("2"), tab("3", 9)]),
+    );
+
+    expect(groupsOn(workspaceHere(state))).toEqual([
+      [BROWSER("1"), BROWSER("2")],
+      [BROWSER("3")],
+    ]);
+    expect(activeIdOf(state)).toBe(BROWSER("3"));
+  });
+
+  it("leaves the focus on another tab", () => {
+    const state = reduce(
+      NO_WINDOWS,
+      three,
+      WindowAction.BrowserWindowsListed([tab("1", 9), tab("2"), tab("3")]),
+    );
+
+    expect(groupsOn(workspaceHere(state))).toEqual([
+      [BROWSER("2"), BROWSER("3")],
+      [BROWSER("1")],
+    ]);
+    expect(activeIdOf(state)).toBe(BROWSER("3"));
+  });
+
+  it("gathers the tabs moved to one window in its group, in order", () => {
+    const state = reduce(
+      NO_WINDOWS,
+      three,
+      WindowAction.BrowserWindowsListed([tab("1", 9), tab("2"), tab("3")]),
+      WindowAction.BrowserWindowsListed([
+        tab("1", 9),
+        tab("2", 9),
+        tab("3", 9),
+      ]),
+    );
+
+    expect(groupsOn(workspaceHere(state))).toEqual([
+      [BROWSER("1"), BROWSER("2"), BROWSER("3")],
+    ]);
+  });
+
+  it("puts two tabs listed as moved at once in one group", () => {
+    const state = reduce(
+      NO_WINDOWS,
+      three,
+      WindowAction.BrowserWindowsListed([tab("1", 9), tab("2", 9), tab("3")]),
+    );
+
+    expect(groupsOn(workspaceHere(state))).toEqual([
+      [BROWSER("3")],
+      [BROWSER("1"), BROWSER("2")],
+    ]);
+  });
+
+  it("puts a tab moved back in a group of the desk's own", () => {
+    const state = reduce(
+      NO_WINDOWS,
+      three,
+      WindowAction.BrowserWindowsListed([tab("1"), tab("2"), tab("3", 9)]),
+      three,
+    );
+
+    expect(groupsOn(workspaceHere(state))).toEqual([
+      [BROWSER("1"), BROWSER("2"), BROWSER("3")],
+    ]);
+  });
+
+  it("opens a new tab of an extension's window in its group", () => {
+    const state = reduce(
+      NO_WINDOWS,
+      three,
+      WindowAction.BrowserWindowsListed([tab("1", 9), tab("2"), tab("3")]),
+      WindowAction.BrowserWindowsListed([
+        tab("1", 9),
+        tab("2"),
+        tab("3"),
+        tab("4", 9),
+      ]),
+    );
+
+    expect(groupsOn(workspaceHere(state))).toEqual([
+      [BROWSER("2"), BROWSER("3")],
+      [BROWSER("1"), BROWSER("4")],
+    ]);
+  });
+
+  it("follows its window to a workspace out of sight, and keeps this one", () => {
+    const state = reduce(
+      NO_WINDOWS,
+      three,
+      WindowAction.BrowserWindowsListed([tab("1"), tab("2"), tab("3", 9)]),
+      WindowAction.WindowSentToWorkspace("5"),
+      WindowAction.BrowserWindowsListed([tab("1"), tab("2", 9), tab("3", 9)]),
+    );
+
+    expect(windowsOn(workspaceHere(state))).toEqual([BROWSER("1")]);
+    const away = state.workspaces.find(({ name }) => name === "5");
+    expect(away === undefined ? [] : groupsOn(away)).toEqual([
+      [BROWSER("3"), BROWSER("2")],
+    ]);
+  });
+
+  it("leaves a tab in the scratchpad there", () => {
+    const state = reduce(
+      NO_WINDOWS,
+      three,
+      WindowAction.WindowSentToScratchpad(),
+      WindowAction.BrowserWindowsListed([tab("1"), tab("2"), tab("3", 9)]),
+    );
+
+    expect(state.scratchpad).toEqual([BROWSER("3")]);
+    expect(windowsOn(workspaceHere(state))).toEqual([
+      BROWSER("1"),
+      BROWSER("2"),
+    ]);
   });
 });
 

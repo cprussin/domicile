@@ -4,6 +4,8 @@
 #ifndef CHROME_BROWSER_DOMICILE_DOMICILE_TAB_HELPERS_H_
 #define CHROME_BROWSER_DOMICILE_DOMICILE_TAB_HELPERS_H_
 
+#include <optional>
+
 namespace content {
 class RenderFrameHost;
 class WebContents;
@@ -60,6 +62,13 @@ void AttachElectronTabHelpers(content::WebContents& guest);
 // scripts need no check: the page is in its app's partition, and Chrome sends
 // them to no partition's renderers.
 bool IsHiddenFromExtensions(content::RenderFrameHost* frame);
+
+// AttachTabHelpers, or AttachAppTabHelpers without `records_history`, for the
+// page that takes the place of one in window `window_id` of its desk, or
+// nothing for the desk's own.
+void AttachReplacementTabHelpers(bool records_history,
+                                 std::optional<int> window_id,
+                                 content::WebContents& guest);
 
 }  // namespace domicile
 

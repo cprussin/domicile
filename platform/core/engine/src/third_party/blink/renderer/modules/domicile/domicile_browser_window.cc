@@ -38,7 +38,8 @@ DomicileBrowserWindow::DomicileBrowserWindow(
     const String& shape,
     const String& opener,
     const String& agent,
-    std::optional<int32_t> pid)
+    std::optional<int32_t> pid,
+    std::optional<int32_t> extension_window)
     : id_(id),
       url_(url),
       title_(title),
@@ -71,7 +72,8 @@ DomicileBrowserWindow::DomicileBrowserWindow(
       shape_(shape),
       opener_(opener),
       agent_(agent),
-      pid_(pid) {}
+      pid_(pid),
+      extension_window_(extension_window) {}
 
 DomicileBrowserWindow::~DomicileBrowserWindow() = default;
 

@@ -46,7 +46,9 @@ class DeskHooks final : public extensions::domicile_desk::Desk {
   extensions::WindowController* CurrentWindowFor(
       content::BrowserContext* context,
       bool include_private) override {
-    return DomicileWindowController::LastFocusedDesk(context, include_private);
+    DomicileWindowController* desk =
+        DomicileWindowController::LastFocusedDesk(context, include_private);
+    return desk == nullptr ? nullptr : &desk->CurrentWindow();
   }
 
   bool FindTab(int tab_id,
@@ -149,14 +151,16 @@ void StartDesk(Profile* profile) {
   DomicileWindowController::For(profile);
 }
 
-void AddToDesk(content::WebContents& guest) {
+void AddToDesk(content::WebContents& guest, std::optional<int> window_id) {
   DomicileWindowController& desk = DomicileWindowController::For(
       Profile::FromBrowserContext(guest.GetBrowserContext()));
   WebViewGuest* web_view = WebViewGuest::FromWebContents(&guest);
   CHECK(web_view);
   const std::optional<int> popup_window = web_view->popup_window();
   if (!popup_window.has_value()) {
-    desk.Add(guest);
+    DomicileWindowController* window =
+        window_id.has_value() ? desk.WindowWithId(*window_id) : nullptr;
+    (window == nullptr ? desk.NewTabWindow() : *window).Add(guest);
     return;
   }
   // A browser window opened as a popup window's tab. If the popup is no
@@ -185,7 +189,17 @@ content::WebContents* ActiveDeskTab(content::BrowserContext* context,
   if (focused == nullptr || hidden) {
     return nullptr;
   }
-  return focused->GetActiveTab();
+  return focused->CurrentWindow().GetActiveTab();
+}
+
+std::optional<int> ExtensionWindowOf(content::WebContents& tab) {
+  DomicileWindowController* desk =
+      DomicileWindowController::Find(tab.GetBrowserContext());
+  DomicileWindowController* window =
+      desk == nullptr ? nullptr : desk->WindowOf(tab);
+  return window == nullptr || window->IsDesk() || window->IsPopup()
+             ? std::nullopt
+             : std::optional(window->GetWindowId());
 }
 
 bool AddDeskObserver(content::BrowserContext* context, DeskObserver* observer) {

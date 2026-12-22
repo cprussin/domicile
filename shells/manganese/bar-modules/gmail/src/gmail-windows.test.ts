@@ -11,6 +11,7 @@ const browser = (
 ): DomicileBrowserWindow => ({
   agent: null,
   appId: "",
+  extensionWindow: null,
   height: 0,
   id,
   ignoresPointer: false,

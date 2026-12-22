@@ -49,6 +49,7 @@ describe("workspacesAgentsAreOn", () => {
 const browserListing = (id: string) => ({
   agent: undefined,
   appId: "",
+  extensionWindow: undefined,
   height: 0,
   id,
   ignoresPointer: false,

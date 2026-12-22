@@ -31,8 +31,8 @@ inline constexpr int kCurrentWindowId = -2;
 
 // The chrome.tabs calls a desk refuses, by ExtensionFunctionRegistry name.
 //
-// Moves, splits, duplicates and discards have no desktop meaning, and a
-// desk does not translate, so it detects no language.
+// Splits, duplicates and discards have no desktop meaning, and a desk does
+// not translate, so it detects no language.
 // Reporting success without acting would hide the failure from the extension.
 base::span<const char* const> RefusedOnDesk();
 bool IsRefusedOnDesk(std::string_view function_name);
@@ -66,17 +66,41 @@ struct DeskWindowCreate {
   bool set_self_as_opener = false;
 };
 
-// Whether a desk opens the window `create` asks for. Only a popup (`popup` or
-// the deprecated `panel`) with one address in the normal state, as extensions
-// use for their own pages such as Bitwarden's sign-in.
-//
-// Normal windows are refused because tabs.create covers them. Tab moves,
-// openers, multiple addresses and incognito are refused because the shell
-// cannot create them. Bounds are ignored; the shell decides size and position.
-bool DeskOpensWindow(const DeskWindowCreate& create);
+// What a window an extension opens on a desk is, as chrome.windows' `type`.
+enum class DeskWindowType {
+  // One browser window, at an address.
+  kPopup,
+  // The tabs an extension moves into it.
+  kNormal,
+};
 
-// The desk's tabs by SessionTabHelper id. Creation order gives the index;
-// focus order gives the active tab.
+// The window a desk opens for `create`, or nothing if refused:
+//
+// - A popup (`popup` or the deprecated `panel`) with one address in the
+//   normal state, as extensions use for their own pages such as Bitwarden's
+//   sign-in.
+// - A normal window for a tab that is already open, as Vimium's `W` and
+//   Detach Tab ask.
+//
+// A normal window at an address is refused because tabs.create covers it.
+// Openers, multiple addresses and private popups are refused because the
+// shell cannot create them. The shell decides size and position, so bounds are
+// ignored, and so is a normal window's `maximized`.
+std::optional<DeskWindowType> DeskOpensWindow(const DeskWindowCreate& create);
+
+// Puts `tab_id` at `index` of a window's tabs `order`, as Chrome's tabs.move
+// does, whether it is in them already or not: a negative index or one past the
+// end is the end. Returns where it went.
+int PlaceDeskTab(std::vector<int>& order, int tab_id, int index);
+
+// Whether `after`, a window's tabs once others have moved in, has the tabs in
+// `before` in the same order. A desk refuses a move for which it does not: the
+// shell orders its tabs.
+bool KeepsDeskTabOrder(const std::vector<int>& before,
+                       const std::vector<int>& after);
+
+// A window's tabs by SessionTabHelper id. The index is creation order, but for
+// the tabs an extension moved in; focus order gives the active tab.
 class DeskTabs {
  public:
   DeskTabs();
@@ -84,25 +108,27 @@ class DeskTabs {
   DeskTabs& operator=(const DeskTabs&) = delete;
   ~DeskTabs();
 
-  // A new tab is ordered behind every focused tab.
+  // A new tab goes last, and is ordered behind every focused tab.
   void Add(int tab_id);
+  // As Add, at `index`, which is at most the number of tabs.
+  void Insert(int tab_id, int index);
   void Remove(int tab_id);
   void Focus(int tab_id);
 
-  // The last focused tab, else the first created, else nothing.
+  // The last focused tab, else the first to join, else nothing.
   std::optional<int> Active() const;
 
   int IndexOf(int tab_id) const;
-  const std::vector<int>& InCreationOrder() const { return created_; }
+  const std::vector<int>& InOrder() const { return order_; }
 
  private:
-  std::vector<int> created_;
+  std::vector<int> order_;
   // Least recently focused first; the last is the active tab.
   std::vector<int> focused_;
 };
 
 // The tab fields a query compares. `active` and `index` are relative to the
-// tab's window: the desk, or an extension's popup window.
+// tab's window: the desk's own, or one an extension opened.
 struct DeskTabFacts {
   bool active = false;
   int index = -1;
@@ -110,7 +136,7 @@ struct DeskTabFacts {
   bool audible = false;
   bool muted = false;
   std::string status;
-  // `normal` for the desk's, `popup` for a popup window's.
+  // `popup` for a popup window's, `normal` for any other's.
   std::string window_type;
   // Whether the tab's window is the caller's current window, and the last
   // focused window.
