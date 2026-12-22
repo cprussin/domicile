@@ -35,6 +35,7 @@ import { DisplaysPage } from "./pages/DisplaysPage";
 import { ExtensionsPage } from "./pages/ExtensionsPage";
 import { KeyboardPage } from "./pages/KeyboardPage";
 import { PermissionsPage } from "./pages/PermissionsPage";
+import { PointerPage } from "./pages/PointerPage";
 import { PowerPage } from "./pages/PowerPage";
 import { PrivacyPage } from "./pages/PrivacyPage";
 import { ProfilesPage } from "./pages/ProfilesPage";
@@ -350,6 +351,8 @@ const PageContent = ({
       ));
     case PageId.Keyboard:
       return configPage(KeyboardPage);
+    case PageId.Pointer:
+      return configPage(PointerPage);
     case PageId.Displays:
       return configPageOf((ready) => (
         <DisplaysPage {...named} editor={ready} host={host} report={report} />

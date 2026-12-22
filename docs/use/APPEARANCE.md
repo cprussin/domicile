@@ -99,7 +99,8 @@ The config file's `theme` goes over the module's, color by color.
 
 ## Pointer and fonts
 
-These are in the config file only:
+**Pointer size** and **Hide the pointer while typing** are in Settings, under
+**Touchpad & mouse**. The rest are in the config file only:
 
 ```json
 {
