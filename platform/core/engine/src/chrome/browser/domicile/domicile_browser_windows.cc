@@ -58,6 +58,7 @@
 #include "components/domicile/browser/message_boxes.h"
 #include "components/domicile/browser/notification_window.h"
 #include "components/domicile/browser/paced_report.h"
+#include "components/domicile/browser/page_targets.h"
 #include "components/domicile/browser/private_areas.h"
 #include "components/domicile/browser/take_matching.h"
 #include "components/domicile/browser/web_view_guest.h"
@@ -2012,6 +2013,29 @@ class BrowserWindowsService final
       return;
     }
     guest->ElementAt(at, std::move(callback));
+  }
+
+  void HintTargets(const std::string& id,
+                   HintTargetsCallback callback) override {
+    WebViewGuest* guest = windows_->Find(id);
+    if (guest == nullptr) {
+      std::move(callback).Run(std::nullopt);
+      return;
+    }
+    ListTargets(*guest->contents().GetPrimaryMainFrame(), std::move(callback));
+  }
+
+  void PressTarget(const std::string& id,
+                   const std::string& ref,
+                   bool new_window,
+                   PressTargetCallback callback) override {
+    WebViewGuest* guest = windows_->Find(id);
+    if (guest == nullptr) {
+      std::move(callback).Run(std::nullopt);
+      return;
+    }
+    domicile::PressTarget(*guest->contents().GetPrimaryMainFrame(), ref,
+                          new_window, std::move(callback));
   }
 
   void Close(const std::string& id) override { windows_->UserAskedToClose(id); }

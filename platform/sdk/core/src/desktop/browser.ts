@@ -7,6 +7,7 @@ import type {
   DomicileBrowserWindow,
   DomicileFetchHeader,
   DomicileFetchResponse,
+  DomicileHintTarget,
   DomicileHost,
   DomicilePointedElement,
 } from "../domicile-host";
@@ -62,6 +63,15 @@ export type FetchInit = {
    * profile keeps none to send, and is refused.
    */
   profile?: string;
+};
+
+/** A link or control a window's page shows, for a shell to label. */
+export type HintTarget = DomicileHintTarget;
+
+/** How {@link Browser.pressTarget} presses. */
+export type PressOptions = {
+  /** Opens a link in a new window, as a Ctrl+click does. */
+  newWindow?: boolean;
 };
 
 /** What {@link Browser.openApp} does when an app window with its id is open. */
@@ -237,6 +247,23 @@ export type Browser = {
    * answer.
    */
   clickMatch: (id: string, selector: string) => Promise<boolean>;
+  /**
+   * The links and controls shown in window `id`'s page, for the shell to label
+   * for the keyboard: in its iframes and shadow trees too, but not what is
+   * scrolled out of view, covered or disabled. Rejects for an unknown window.
+   */
+  hintTargets: (id: string) => Promise<readonly HintTarget[]>;
+  /**
+   * Press the element `ref`, one of {@link Browser.hintTargets}', in window
+   * `id`'s page, as the user's own click does: the page hears trusted events.
+   * Resolves whether it was pressed: false once it went, moved out of view or
+   * was covered. Rejects for an unknown window.
+   */
+  pressTarget: (
+    id: string,
+    ref: string,
+    options?: PressOptions,
+  ) => Promise<boolean>;
   /** Close window `id`. Its page may ask to stay. */
   close: (id: string) => void;
   /**
@@ -295,6 +322,7 @@ export type BrowserHost = Pick<
   | "browserProfiles"
   | "browserSiteFor"
   | "browserWindowElementAt"
+  | "browserWindowHintTargets"
   | "browserWindows"
   | "clickBrowserWindowMatch"
   | "clickBrowserWindowMenu"
@@ -307,6 +335,7 @@ export type BrowserHost = Pick<
   | "openBrowserWindow"
   | "openPrivateBrowserWindow"
   | "pinBrowserSite"
+  | "pressBrowserWindowTarget"
   | "removeEventListener"
   | "reopenBrowserWindow"
   | "restoreClosedBrowserWindow"
@@ -373,6 +402,7 @@ export const browser = (
         sapisidHashOrigin ?? null,
         profile,
       ),
+    hintTargets: (id) => host.browserWindowHintTargets(id),
     nextMatchCount: (id, selector, count) =>
       host.nextBrowserWindowMatchCount(id, selector, count),
     on: on<BrowserListeners>({
@@ -395,6 +425,8 @@ export const browser = (
       host.openPrivateBrowserWindow(url);
     },
     pin: (site, profile) => host.pinBrowserSite(site, profile),
+    pressTarget: (id, ref, { newWindow = false } = {}) =>
+      host.pressBrowserWindowTarget(id, ref, newWindow),
     profileFor: (url) => host.browserProfileFor(url),
     get profiles() {
       return host.browserProfiles ?? undefined;

@@ -172,6 +172,25 @@ export type DomicileGestureEventInit = EventInit & {
 };
 
 /**
+ * A link or control a browser window's page shows, for a shell to label for
+ * the keyboard. See DomicileHost.browserWindowHintTargets().
+ */
+export type DomicileHintTarget = {
+  /**
+   * Names it to pressBrowserWindowTarget(). For an element outside an iframe
+   * it is the DevTools protocol's `backendNodeId`.
+   */
+  readonly ref: string;
+  /**
+   * Where it shows, in the page's CSS pixels from the top left of the
+   * <webview> that draws it: the first of its boxes, clipped to what shows.
+   */
+  readonly box: DOMRectReadOnly;
+  /** Whether it goes to an address, so it can open in a new window. */
+  readonly link: boolean;
+};
+
+/**
  * An image a shader effect samples as `uniform shader <name>`, which repeats
  * across the content: `width` by `height` pixels of unpremultiplied RGBA,
  * rows top first, at most 2048 on a side.
@@ -1400,6 +1419,26 @@ export type DomicileHost = {
     x: number,
     y: number,
   ): Promise<DomicilePointedElement | null>;
+  /**
+   * The links and controls shown in browser window `id`'s page, in its iframes
+   * too, for the shell to label for the keyboard. What is scrolled out of
+   * view, covered or disabled is left out. The page neither hears it nor can
+   * change the answer. Rejects with InvalidStateError for an unknown window.
+   */
+  browserWindowHintTargets(id: string): Promise<readonly DomicileHintTarget[]>;
+  /**
+   * Presses the element `ref`, one of browserWindowHintTargets()', in browser
+   * window `id`'s page with the mouse's main button, as the user's own click
+   * does: the page hears trusted events. `newWindow` holds Ctrl, which opens a
+   * link in a new window. Resolves whether it was pressed: false once the
+   * element went, moved out of view or was covered. Rejects with
+   * InvalidStateError for an unknown window.
+   */
+  pressBrowserWindowTarget(
+    id: string,
+    ref: string,
+    newWindow: boolean,
+  ): Promise<boolean>;
   /**
    * Closes window `id`; it leaves the next `browserwindowschanged`. A page
    * with a `beforeunload` handler may first ask to stay, as a `domicile-dialog`

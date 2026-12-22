@@ -1,0 +1,33 @@
+// Copyright 2026 Connor Prussin
+// SPDX-License-Identifier: MIT
+
+module domicile.mojom;
+
+import "ui/gfx/geometry/mojom/geometry.mojom";
+
+// A link or control in a frame's page.
+struct PageTarget {
+  // The element's DOMNodeId, which names it to PointOn.
+  int32 node;
+  // The first of its boxes that shows, clipped to what shows of it, in the CSS
+  // pixels of the frame's widget.
+  gfx.mojom.RectF box;
+  // Whether it goes to an address, so it can open in a new window.
+  bool link;
+};
+
+// The links and controls a frame shows, in the renderer, so a shell can label
+// them for the keyboard. Every frame has one; the browser asks each frame of a
+// browser window's page. The elements are read by the renderer itself, so the
+// page's script neither hears it nor can change the answer. See
+// components/domicile/renderer/page_targets_agent.h.
+interface PageTargets {
+  // What a press would reach now: not what is scrolled out of view, covered,
+  // disabled or inert.
+  List() => (array<PageTarget> targets);
+
+  // Where to press `node` for it to take the press, in the CSS pixels of the
+  // frame's widget. Null when no press reaches it any more, as when it went,
+  // moved out of view or was covered.
+  PointOn(int32 node) => (gfx.mojom.PointF? point);
+};

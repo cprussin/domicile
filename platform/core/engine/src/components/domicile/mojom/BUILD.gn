@@ -25,6 +25,7 @@ mojom("mojom") {
     "frame_sink_broker.mojom",
     "page_elements.mojom",
     "page_matches.mojom",
+    "page_targets.mojom",
     "picture_in_picture.mojom",
     "shader_effects.mojom",
     "shell_fetch.mojom",

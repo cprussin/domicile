@@ -157,6 +157,7 @@ const moreSpecific = (a: readonly number[], b: readonly number[]): boolean => {
 const ASKS = new Set([
   "browserProfileFor",
   "browserWindowElementAt",
+  "browserWindowHintTargets",
   "clickBrowserWindowMatch",
   "configureExtension",
   "confinePointer",
@@ -164,6 +165,7 @@ const ASKS = new Set([
   "fetchWithCookies",
   "nextBrowserWindowMatchCount",
   "pointerPosition",
+  "pressBrowserWindowTarget",
   "registerShaderEffect",
   "searchFiles",
   "setExtensionEnabled",

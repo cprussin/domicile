@@ -68,6 +68,7 @@ class DomicileExtensionSettings;
 class DomicileInstalledExtension;
 class DomicileWindow;
 class DomicileFileSearch;
+class DomicileHintTarget;
 class DomicileFetchHeader;
 class DomicileFetchResponse;
 struct DomicileWindowState;
@@ -586,6 +587,15 @@ class MODULES_EXPORT DomicileHost final
       double x,
       double y,
       ExceptionState&);
+  ScriptPromise<IDLSequence<DomicileHintTarget>> browserWindowHintTargets(
+      ScriptState*,
+      const String& id,
+      ExceptionState&);
+  ScriptPromise<IDLBoolean> pressBrowserWindowTarget(ScriptState*,
+                                                     const String& id,
+                                                     const String& ref,
+                                                     bool new_window,
+                                                     ExceptionState&);
   void closeBrowserWindow(ScriptState*, const String& id, ExceptionState&);
   void discardBrowserWindow(ScriptState*, const String& id, ExceptionState&);
   void reopenBrowserWindow(ScriptState*,

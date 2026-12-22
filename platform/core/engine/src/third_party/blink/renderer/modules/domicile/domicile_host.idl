@@ -599,6 +599,22 @@
       browserWindowElementAt(DOMString id, double x,
                              double y);
 
+  // The links and controls shown in browser window `id`'s page, in its iframes
+  // too, for the shell to label for the keyboard. What is scrolled out of
+  // view, covered or disabled is left out. The page neither hears it nor can
+  // change the answer. Rejects with InvalidStateError for an unknown window.
+  [CallWith=ScriptState, RaisesException] Promise<sequence<DomicileHintTarget>>
+      browserWindowHintTargets(DOMString id);
+
+  // Presses the element `ref`, one of browserWindowHintTargets()', in browser
+  // window `id`'s page with the mouse's main button, as the user's own click
+  // does: the page hears trusted events. `newWindow` holds Ctrl, which opens a
+  // link in a new window. Resolves whether it was pressed: false once the
+  // element went, moved out of view or was covered. Rejects with
+  // InvalidStateError for an unknown window.
+  [CallWith=ScriptState, RaisesException] Promise<boolean>
+      pressBrowserWindowTarget(DOMString id, DOMString ref, boolean newWindow);
+
   // Closes window `id`; it leaves the next `browserwindowschanged`. A page
   // with a `beforeunload` handler may first ask to stay, as a `domicile-dialog`
   // on its <webview>; Cancel keeps the window. An unknown id does nothing.
