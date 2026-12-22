@@ -17,13 +17,21 @@ fi
 
 PIN="$(grep -v '^#' "$SERIES/CHROMIUM_PIN" | tr -d '[:space:]')"
 
-rm -rf "$SERIES/patches"
-mkdir -p "$SERIES/patches"
+# Beside `patches/`, which is replaced only once every patch is written: a wrong
+# checkout must not cost the series.
+NEXT="$(mktemp -d "$SERIES/.patches.XXXXXX")" || exit 1
+trap 'rm -rf "$NEXT"' EXIT
+chmod 755 "$NEXT"
 git -C "$CHROMIUM" format-patch --no-signature --zero-commit --no-numbered \
-  -o "$SERIES/patches" "$PIN..HEAD" >/dev/null || {
+  -o "$NEXT" "$PIN..HEAD" >/dev/null || {
   echo "could not format patches against $PIN" >&2
   exit 1
 }
+[ -n "$(ls "$NEXT")" ] || {
+  echo "$CHROMIUM has no commits on top of $PIN; apply the series first" >&2
+  exit 1
+}
+rm -rf "$SERIES/patches" && mv "$NEXT" "$SERIES/patches" || exit 1
 
 echo "extracted $(find "$SERIES/patches" -name '*.patch' | wc -l) patch(es) to patches/"
 echo "new files in src/ are yours to copy by hand: this cannot tell a new"

@@ -30,6 +30,7 @@ FIRST=(
   guard-client-window
   guard-client-window-in-memory
   guard-client-window-after-a-gpu-restart
+  guard-client-window-in-memory-on-headless
   guard-two-windows
   guard-buffer-transform
   guard-buffer-formats
