@@ -538,6 +538,7 @@ bool ReadFields(const base::DictValue& dict, CommandSetSitePrivacy& out, Path& a
   return Unsettable(dict, "block_ads_and_trackers", out.block_ads_and_trackers, at) &&
          Required(dict, "profile", out.profile, at) &&
          Optional(dict, "protections", out.protections, at) &&
+         Optional(dict, "show", out.show, at) &&
          Required(dict, "site", out.site, at) &&
          Required(dict, "version", out.version, at);
 }

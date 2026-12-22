@@ -253,6 +253,7 @@ fn the_engine_is_asked_for_the_sites_ad_blocking_and_lists_them() {
             site: "nytimes.com".to_string(),
             block_ads_and_trackers: Some(AdBlocking::Off),
             protections: BTreeMap::from([(SiteProtection::HideDeviceDetails, false)]),
+            hidden: Vec::new(),
         }]
     );
     assert_eq!(

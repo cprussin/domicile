@@ -95,6 +95,8 @@ base::DictValue FieldsOf(const SitePermission& value);
 base::Value ValueOf(const SitePermission& value);
 base::DictValue FieldsOf(const SiteSettings& value);
 base::DictValue FieldsOf(const ReplySitePermissions& value);
+base::DictValue FieldsOf(const HiddenElement& value);
+base::Value ValueOf(const HiddenElement& value);
 base::DictValue FieldsOf(const SitePrivacyProtections& value);
 base::Value ValueOf(const SitePrivacyProtections& value);
 base::DictValue FieldsOf(const SitePrivacy& value);
@@ -252,6 +254,17 @@ base::DictValue FieldsOf(const ReplySitePermissions& value) {
   return dict;
 }
 
+base::DictValue FieldsOf(const HiddenElement& value) {
+  base::DictValue dict;
+  dict.Set("name", ValueOf(value.name));
+  dict.Set("selector", ValueOf(value.selector));
+  return dict;
+}
+
+base::Value ValueOf(const HiddenElement& value) {
+  return base::Value(FieldsOf(value));
+}
+
 base::DictValue FieldsOf(const SitePrivacyProtections& value) {
   base::DictValue dict;
   if (value.block_popups) {
@@ -278,6 +291,7 @@ base::DictValue FieldsOf(const SitePrivacy& value) {
   if (value.block_ads_and_trackers) {
     dict.Set("block_ads_and_trackers", ValueOf(*value.block_ads_and_trackers));
   }
+  dict.Set("hidden", ValueOf(value.hidden));
   dict.Set("profile", ValueOf(value.profile));
   dict.Set("protections", ValueOf(value.protections));
   dict.Set("site", ValueOf(value.site));

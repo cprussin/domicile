@@ -15,6 +15,26 @@
 
 namespace domicile {
 
+namespace {
+
+constexpr char kSelector[] = "selector";
+constexpr char kName[] = "name";
+
+// One site's list in kSiteHiddenElementsPref. Only HideOnSite writes one, so
+// an entry without both of its strings is a fault.
+std::vector<HiddenElement> HiddenIn(const base::ListValue& list) {
+  std::vector<HiddenElement> hidden;
+  for (const base::Value& entry : list) {
+    const std::string* selector = entry.GetDict().FindString(kSelector);
+    const std::string* name = entry.GetDict().FindString(kName);
+    CHECK(selector && name) << kSiteHiddenElementsPref << " has " << entry;
+    hidden.push_back({.selector = *selector, .name = *name});
+  }
+  return hidden;
+}
+
+}  // namespace
+
 void RegisterSitePrivacyPrefs(PrefRegistrySimple* registry) {
   registry->RegisterStringPref(
       kProfileAdBlockingPref,
@@ -25,6 +45,7 @@ void RegisterSitePrivacyPrefs(PrefRegistrySimple* registry) {
   registry->RegisterBooleanPref(kHideCookieBannersPref, true);
   registry->RegisterBooleanPref(kBlockPopupsPref, true);
   registry->RegisterDictionaryPref(kSiteProtectionsPref);
+  registry->RegisterDictionaryPref(kSiteHiddenElementsPref);
 }
 
 std::string_view AdBlockingModeName(AdBlockingMode mode) {
@@ -160,6 +181,48 @@ void SetSiteProtection(PrefService& prefs,
   }
 }
 
+std::vector<HiddenElement> HiddenOnSite(const PrefService& prefs,
+                                        std::string_view site) {
+  const base::ListValue* list =
+      prefs.GetDict(kSiteHiddenElementsPref).FindList(site);
+  return list == nullptr ? std::vector<HiddenElement>() : HiddenIn(*list);
+}
+
+void HideOnSite(PrefService& prefs,
+                std::string_view site,
+                const HiddenElement& element) {
+  CHECK(!site.empty());
+  CHECK(!element.selector.empty());
+  ScopedDictPrefUpdate update(&prefs, kSiteHiddenElementsPref);
+  base::ListValue* list = update->EnsureList(site);
+  for (base::Value& entry : *list) {
+    if (*entry.GetDict().FindString(kSelector) == element.selector) {
+      entry.GetDict().Set(kName, element.name);
+      return;
+    }
+  }
+  list->Append(base::DictValue()
+                   .Set(kSelector, element.selector)
+                   .Set(kName, element.name));
+}
+
+void ShowOnSite(PrefService& prefs,
+                std::string_view site,
+                std::string_view selector) {
+  if (prefs.GetDict(kSiteHiddenElementsPref).FindList(site) == nullptr) {
+    return;
+  }
+  ScopedDictPrefUpdate update(&prefs, kSiteHiddenElementsPref);
+  base::ListValue* list = update->FindList(site);
+  list->EraseIf([&](const base::Value& entry) {
+    return *entry.GetDict().FindString(kSelector) == selector;
+  });
+  // A site with nothing hidden isn't kept, so it isn't listed.
+  if (list->empty()) {
+    update->Remove(site);
+  }
+}
+
 SitePrivacySettings::SitePrivacySettings() = default;
 SitePrivacySettings::SitePrivacySettings(const SitePrivacySettings&) = default;
 SitePrivacySettings& SitePrivacySettings::operator=(
@@ -186,6 +249,11 @@ std::vector<std::pair<std::string, SitePrivacySettings>> SitesWithOwnPrivacy(
         sites[site].protections.emplace_back(protection, *on);
       }
     }
+  }
+  for (const auto [site, list] : prefs.GetDict(kSiteHiddenElementsPref)) {
+    CHECK(list.is_list()) << kSiteHiddenElementsPref << " has " << list
+                          << " for " << site;
+    sites[site].hidden = HiddenIn(list.GetList());
   }
   return {sites.begin(), sites.end()};
 }

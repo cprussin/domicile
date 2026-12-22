@@ -11,7 +11,9 @@ use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery};
 use domicile_control::media_devices::{MediaDevice, MediaDevices, MediaKind};
 use domicile_control::site_data::SiteData;
 use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
-use domicile_control::site_privacy::{SitePrivacy, SitePrivacyChange, SiteProtection};
+use domicile_control::site_privacy::{
+    HiddenElement, SitePrivacy, SitePrivacyChange, SiteProtection,
+};
 use domicile_control::AppReuse;
 use domicile_launch::command::{
     browser_profiles_line, browser_windows_line, clear_browsing_data_line, clear_site_data_line,
@@ -188,6 +190,7 @@ fn a_sites_ad_blocking_is_set_by_profile_and_site() {
             site: "nytimes.com".to_string(),
             block_ads_and_trackers: Some(Some(AdBlocking::Strict)),
             protections: BTreeMap::new(),
+            show: Vec::new(),
         }),
         "{\"type\":\"set_site_privacy\",\"version\":1,\"profile\":\"work\",\"site\":\"nytimes.com\",\"block_ads_and_trackers\":\"strict\"}\n"
     );
@@ -202,6 +205,7 @@ fn a_sites_ad_blocking_goes_back_to_the_profiles_with_null() {
             site: "nytimes.com".to_string(),
             block_ads_and_trackers: Some(None),
             protections: BTreeMap::new(),
+            show: Vec::new(),
         }),
         "{\"type\":\"set_site_privacy\",\"version\":1,\"profile\":\"work\",\"site\":\"nytimes.com\",\"block_ads_and_trackers\":null}\n"
     );
@@ -218,15 +222,30 @@ fn a_sites_protections_are_set_by_name_leaving_its_ad_blocking() {
                 (SiteProtection::HideDeviceDetails, Some(false)),
                 (SiteProtection::RemoveTrackingFromLinks, None),
             ]),
+            show: Vec::new(),
         }),
         "{\"type\":\"set_site_privacy\",\"version\":1,\"profile\":\"work\",\"site\":\"zoom.us\",\"protections\":{\"hide_device_details\":false,\"remove_tracking_from_links\":null}}\n"
     );
 }
 
 #[test]
+fn a_part_of_a_site_the_user_hid_is_shown_again_by_its_selector() {
+    assert_eq!(
+        set_site_privacy_line(&SitePrivacyChange {
+            profile: "work".to_string(),
+            site: "harborpost.example".to_string(),
+            block_ads_and_trackers: None,
+            protections: BTreeMap::new(),
+            show: vec![".promo".to_string()],
+        }),
+        "{\"type\":\"set_site_privacy\",\"version\":1,\"profile\":\"work\",\"site\":\"harborpost.example\",\"show\":[\".promo\"]}\n"
+    );
+}
+
+#[test]
 fn the_sites_ad_blocking_is_read_from_the_engines_answer() {
     assert_eq!(
-        reply("{\"type\":\"site_privacy\",\"sites\":[{\"profile\":\"work\",\"site\":\"nytimes.com\",\"block_ads_and_trackers\":\"off\",\"protections\":{}},{\"profile\":\"work\",\"site\":\"zoom.us\",\"block_ads_and_trackers\":null,\"protections\":{\"hide_device_details\":false}}]}")
+        reply("{\"type\":\"site_privacy\",\"sites\":[{\"profile\":\"work\",\"site\":\"nytimes.com\",\"block_ads_and_trackers\":\"off\",\"protections\":{}},{\"profile\":\"work\",\"site\":\"zoom.us\",\"block_ads_and_trackers\":null,\"protections\":{\"hide_device_details\":false}},{\"profile\":\"work\",\"site\":\"harborpost.example\",\"protections\":{},\"hidden\":[{\"selector\":\".promo\",\"name\":\"Newsletter\"}]}]}")
             .expect("a reply"),
         Reply::SitePrivacy {
             sites: vec![
@@ -235,12 +254,24 @@ fn the_sites_ad_blocking_is_read_from_the_engines_answer() {
                     site: "nytimes.com".to_string(),
                     block_ads_and_trackers: Some(AdBlocking::Off),
                     protections: BTreeMap::new(),
+                    hidden: Vec::new(),
                 },
                 SitePrivacy {
                     profile: "work".to_string(),
                     site: "zoom.us".to_string(),
                     block_ads_and_trackers: None,
                     protections: BTreeMap::from([(SiteProtection::HideDeviceDetails, false)]),
+                    hidden: Vec::new(),
+                },
+                SitePrivacy {
+                    profile: "work".to_string(),
+                    site: "harborpost.example".to_string(),
+                    block_ads_and_trackers: None,
+                    protections: BTreeMap::new(),
+                    hidden: vec![HiddenElement {
+                        selector: ".promo".to_string(),
+                        name: "Newsletter".to_string(),
+                    }],
                 },
             ]
         }

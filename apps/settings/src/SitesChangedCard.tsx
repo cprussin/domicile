@@ -20,11 +20,12 @@ type Props = {
 /**
  * The sites in `profile` whose protections the user changed from the shield
  * in a browser window, with a way to undo each. A window's own change ends
- * with the window, so only a site's shows here.
+ * with the window, so only a site's shows here. Nor does a site the user only
+ * hid parts of.
  */
 export const SitesChangedCard = ({ failure, onSet, profile, sites }: Props) => {
   const shown = (sites ?? [])
-    .filter((site) => site.profile === profile)
+    .filter((site) => site.profile === profile && hintOf(site) !== "")
     .toSorted((a, b) => a.site.localeCompare(b.site));
   return failure === undefined && shown.length === 0 ? undefined : (
     <Card title="Sites you changed">
@@ -88,7 +89,10 @@ const PROTECTION_NAMES: Record<SiteProtection, Record<"off" | "on", string>> = {
   },
 };
 
-/** What a site changed, in words: protections off says it all. */
+/**
+ * What a site changed, in words: protections off says it all. Empty for a site
+ * the user only hid parts of.
+ */
 export const hintOf = (site: SitePrivacy): string => {
   if (site.block_ads_and_trackers === "off") {
     return "Protections off";
@@ -108,7 +112,10 @@ export const hintOf = (site: SitePrivacy): string => {
   return changed.join(" · ");
 };
 
-/** The change that sends `site` back to its profile's for all it changed. */
+/**
+ * The change that sends `site` back to its profile's for all it changed. What
+ * the user hid on it stays hidden.
+ */
 const cleared = (site: SitePrivacy): SitePrivacyChange => ({
   block_ads_and_trackers: null,
   profile: site.profile,

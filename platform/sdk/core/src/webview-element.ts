@@ -436,10 +436,12 @@ export const WEBVIEW_SITE_PERMISSIONS_CHANGE_EVENT =
  * {@link HTMLWebViewElement.blockAdsAndTrackers},
  * {@link HTMLWebViewElement.blockAdsAndTrackersSetFor},
  * {@link HTMLWebViewElement.blockedCount},
- * {@link HTMLWebViewElement.privacyProtections} or
- * {@link HTMLWebViewElement.blockedPopups} changed: the page moved, its mode
+ * {@link HTMLWebViewElement.privacyProtections},
+ * {@link HTMLWebViewElement.blockedPopups} or
+ * {@link HTMLWebViewElement.hiddenElements} changed: the page moved, its mode
  * or a protection changed, more of its requests were blocked (at most every
- * quarter second), or a popup was blocked or opened. Carries no payload.
+ * quarter second), a popup was blocked or opened, or a part of its site was
+ * hidden or shown again. Carries no payload.
  * Bubbles.
  */
 export const WEBVIEW_SITE_PRIVACY_CHANGE_EVENT = "domicile-site-privacy-change";
@@ -1134,6 +1136,29 @@ declare global {
      * nothing for an id the page no longer lists.
      */
     openBlockedPopup(id: number): void;
+    /**
+     * What the user hid on the page's site, oldest first: each CSS selector,
+     * with the name {@link HTMLWebViewElement.hideElement} gave it. Listed
+     * even while {@link HTMLWebViewElement.blockAdsAndTrackers} is `"off"`,
+     * which hides none of it. Changes fire
+     * {@link WEBVIEW_SITE_PRIVACY_CHANGE_EVENT}.
+     */
+    hiddenElements(): Record<string, string>;
+    /**
+     * Hides everything `selector` matches on every page of the page's site,
+     * kept in its profile, at once and from each page's first style. `name`
+     * is what to list it as. Throws a `SyntaxError` for a selector that does
+     * not parse or that has a `{` or `}`, which must be written `\7b ` or
+     * `\7d `, and an `InvalidStateError` when
+     * {@link HTMLWebViewElement.privacySite} is empty.
+     */
+    hideElement(selector: string, name: string): void;
+    /**
+     * Shows again what {@link HTMLWebViewElement.hideElement} hid with
+     * `selector`. Throws an `InvalidStateError` when
+     * {@link HTMLWebViewElement.privacySite} is empty.
+     */
+    showElement(selector: string): void;
     /**
      * The cameras and microphones, each most preferred first: a page that
      * names no device gets the first. The preference is the profile's, not

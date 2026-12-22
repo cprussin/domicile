@@ -186,6 +186,8 @@ struct SitePrivacyChange {
   // Unset: left as it is.
   std::optional<std::optional<AdBlockingMode>> block_ads_and_trackers;
   std::vector<std::pair<PageProtection, std::optional<bool>>> protections;
+  // The selectors of what the user hid on the site to show again.
+  std::vector<std::string> show;
 };
 
 // Runs once with every profile's sites with their own mode, or nothing if

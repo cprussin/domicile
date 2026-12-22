@@ -303,6 +303,9 @@ export const fakeHost = (initial: FakeHostState) => {
           change.block_ads_and_trackers === undefined
             ? kept?.block_ads_and_trackers
             : (change.block_ads_and_trackers ?? undefined),
+        hidden: (kept?.hidden ?? []).filter(
+          ({ selector }) => !(change.show ?? []).includes(selector),
+        ),
         profile: change.profile,
         protections,
         site: change.site,
@@ -310,7 +313,8 @@ export const fakeHost = (initial: FakeHostState) => {
       // As the engine: a site with nothing of its own isn't kept.
       state.sitePrivacy =
         changed.block_ads_and_trackers === undefined &&
-        Object.keys(protections).length === 0
+        Object.keys(protections).length === 0 &&
+        changed.hidden.length === 0
           ? others
           : [...others, changed];
       return Promise.resolve();

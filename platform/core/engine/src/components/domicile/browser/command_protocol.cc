@@ -538,6 +538,9 @@ std::string SitePrivacyLine(
     for (const auto& [protection, on] : site.settings.protections) {
       ProtectionIn(entry.protections, protection) = on;
     }
+    for (const HiddenElement& hidden : site.settings.hidden) {
+      entry.hidden.push_back({.name = hidden.name, .selector = hidden.selector});
+    }
   }
   return Line(listed);
 }
@@ -578,11 +581,15 @@ void Answer(const command_wire::CommandSetSitePrivacy& command,
       }
     }
   }
+  if (command.show.has_value()) {
+    change.show = *command.show;
+  }
   if (!change.block_ads_and_trackers.has_value() &&
-      change.protections.empty()) {
+      change.protections.empty() && change.show.empty()) {
     std::move(reply).Run(RefusedCommand(
         "set_site_privacy needs its \"block_ads_and_trackers\" or a "
-        "protection in its \"protections\", each null for the profile's"));
+        "protection in its \"protections\", each null for the profile's, or "
+        "a selector in its \"show\""));
     return;
   }
   std::move(reply).Run(DoneOr<command_wire::ReplySet>(

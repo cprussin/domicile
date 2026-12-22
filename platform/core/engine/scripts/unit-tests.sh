@@ -23,7 +23,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # Every suite in the filter, counted rather than estimated: PinchMetadata 3,
 # ScrollMetadata 4, FrameSinkBroker 91, WindowDiff 7, EngineEventQueue 9,
 # ShortcutRegistry 17, ShellURLLoaderFactory 25, ShellDocument 13,
-# ShellSource 6, CursorShape 3, CommandProtocol 103, DomicileDisplayList 13,
+# ShellSource 6, CursorShape 3, CommandProtocol 90, DomicileDisplayList 13,
 # DomicileKeyboardLayout 4, ShellWindows 10, ShellWindowPlaces 8,
 # ShellWindowsToFit 2, LineFramer 4, DesktopPrefs 1, ProtectionSettings 2,
 # AdBlocker 36, AdBlockRequestType 1, CosmeticStylesheet 3, LinkTracking 4,
@@ -39,6 +39,30 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # AppDocument 3, WebViewUrl 6, ShellFetch 22, BrowserWindowCaptureTarget 3,
 # BrowserWindowListing 3, ShellWindowWait 4, ShellSwap 12,
 # DeskCursorThemeSource 3, XCursorTheme 5, XCursorThemeDirectory 4,
+# SyncedFrame 7, RenderProcess 3, ShellDeath 5, ProbeWait 3, ScreenCapture 7,
+# ScreenChoice 3, WebViewPartition 5, WillNavigate 4, DeskActivity 4,
+# DeskActivityReporter 7, DeskPointer 5, PointerWarp 10, PointerConfinementBoxes 4, PageMatches 8, ForceDark 2, HiddenFromCaptures 7,
+# LocaleFallback 2, DomicileLcdTextActivation 2, Rtkit 1, DeskGestures 14,
+# NativeGestureSequence 3, EdgeSwipe 10, DeskPointerHiding 2, PointerHiding 8,
+# InputMethodLines 7, AgentInputLines 6, AgentSeatTakeover 4, DeskModifierTaps 13, TapModifierOf 1, IdentityDialog 11,
+# PictureInPictureVideos 15, ElectronProtocol 74, ElectronApp 95,
+# ElectronSessionEvents 1, ElectronPageCall 4, ElectronPageReports 12,
+# ElectronInput 12, ElectronPermissionFor 2, ElectronSchemes 8,
+# ContextBridge 11, ContextMenu 13, UnacceleratedMotion 5, WarpLanding 4,
+# BrowserProfiles 17, UnfocusedWebViews 7, HistoryMenu 2, ShellDevServer 7,
+# ShellDevServerLoad 4, ShellDevServerGone 1, ForCaptureTools 2, DeskDrag 6,
+# DomicileMonitorTwinActivation 1, CursorDisplay 7, DomicileHiddenPageTiles 4,
+# ChannelDisconnectOrder 2, BrokerSocket 3, ShaderEffectCompile 22,
+# ShaderFilter 11, ShaderEffects 7, ShadedImageFilter 11, ShaderEffectsHost 9,
+# MeshVertices 2, MeshEffectBounds 1, StalledPercent 3, ProtectionSettings 2,
+# AdBlocker 36, AdBlockRequestType 1, AgentClipboards 6, CosmeticStylesheet 3, SitePrivacy 10,
+# LinkTracking 4, DeviceDetails 4, AdBlockerScriptlets 5, AdBlockerDecide 7,
+# AdBlockerCsp 2, AdBlockerListExpiry 2, AdBlockerIncludes 5, PrivateAreas 3,
+# BeginFrameTime 7, WindowFrame 2, FenceWaits 4, Starvation 4, DroppedImage 4,
+# DownloadFileWatch 4, GivenCaptures 8, ShellOomScore 2.
+#
+# 1608, and it was 1604 — hiding parts of a site is three SitePrivacy cases
+# and one CommandProtocol case. Before that
 # SyncedFrame 7, RenderProcess 3, ShellDeath 6, ShellOomScore 2, ProbeWait
 # 3, ScreenCapture 9, ScreenChoice 6, WebViewPartition 6, WillNavigate 4,
 # DeskActivity 4, DeskActivityReporter 7, DeskPointer 5, PointerWarp 16,
@@ -487,7 +511,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=1604
+FLOOR=1608
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.

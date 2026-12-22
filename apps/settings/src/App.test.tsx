@@ -730,18 +730,21 @@ describe(App, () => {
         sitePrivacy: [
           {
             block_ads_and_trackers: "off",
+            hidden: [],
             profile: "personal",
             protections: {},
             site: "secure.chase.com",
           },
           {
             block_ads_and_trackers: "strict",
+            hidden: [],
             profile: "personal",
             protections: {},
             site: "news.example",
           },
           {
             block_ads_and_trackers: undefined,
+            hidden: [],
             profile: "personal",
             protections: {
               block_popups: false,
@@ -752,6 +755,7 @@ describe(App, () => {
           },
           {
             block_ads_and_trackers: "off",
+            hidden: [],
             profile: "work",
             protections: {},
             site: "espn.com",
@@ -778,12 +782,14 @@ describe(App, () => {
         expect(host.state.sitePrivacy).toEqual([
           {
             block_ads_and_trackers: "strict",
+            hidden: [],
             profile: "personal",
             protections: {},
             site: "news.example",
           },
           {
             block_ads_and_trackers: "off",
+            hidden: [],
             profile: "work",
             protections: {},
             site: "espn.com",
@@ -794,6 +800,44 @@ describe(App, () => {
       expect(
         (await profileCard("Sites you changed")).getByText("espn.com"),
       ).toBeInTheDocument();
+    });
+
+    it("clears a site's protections and leaves what's hidden on it", async () => {
+      const hidden = [{ name: "Newsletter", selector: ".promo" }];
+      const { host, user } = await renderApp("Privacy", {
+        config: { browser: BROWSER },
+        sitePrivacy: [
+          {
+            block_ads_and_trackers: "strict",
+            hidden,
+            profile: "personal",
+            protections: {},
+            site: "news.example",
+          },
+          {
+            block_ads_and_trackers: undefined,
+            hidden,
+            profile: "personal",
+            protections: {},
+            site: "harborpost.example",
+          },
+        ],
+      });
+      const sites = await profileCard("Sites you changed");
+      expect(sites.queryByText("harborpost.example")).toBeNull();
+
+      await user.click(
+        sites.getByRole("button", { name: "Remove news.example" }),
+      );
+      await waitFor(() => {
+        expect(screen.queryByText("news.example")).toBeNull();
+      });
+      expect(
+        host.state.sitePrivacy?.map(({ hidden, site }) => ({ hidden, site })),
+      ).toEqual([
+        { hidden, site: "harborpost.example" },
+        { hidden, site: "news.example" },
+      ]);
     });
 
     it("shows no sites card while no site has its own", async () => {

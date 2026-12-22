@@ -18,10 +18,15 @@ interface CosmeticFilters {
   // `:upward()`: adblock-rust's JSON, one per filter) from a world of their
   // own as the page changes. With `host`, also ask it about the document's
   // classes and ids as they appear: none when a `$generichide` exception
-  // keeps the generic rules off the page.
+  // keeps the generic rules off the page. `own_selectors` are what the user
+  // hid on the page's site, which HideOwn can change once it has committed.
   Hide(array<string> selectors, string script,
-       array<string> procedural_filters,
+       array<string> procedural_filters, array<string> own_selectors,
        pending_associated_remote<CosmeticFiltersHost>? host);
+
+  // Hide `selectors`, what the user hid on the page's site, in the current
+  // document, and show again whatever they hid before and no longer do.
+  HideOwn(array<string> selectors);
 };
 
 // The browser's end, for one document.

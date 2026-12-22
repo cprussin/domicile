@@ -1355,6 +1355,24 @@
         }
       }
     },
+    "HiddenElement": {
+      "description": "A part of a site the user hid from a browser window.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "What the user saw it called, such as \"Newsletter\".",
+          "type": "string"
+        },
+        "selector": {
+          "description": "The CSS selector whose matches are hidden.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "selector",
+        "name"
+      ]
+    },
     "HistoryItem": {
       "description": "One page in the history.",
       "type": "object",
@@ -1790,11 +1808,11 @@
       ]
     },
     "SitePrivacy": {
-      "description": "One site with ad blocking or protections of its own in one browser\nprofile.",
+      "description": "One site with ad blocking, protections or hidden parts of its own in one\nbrowser profile.",
       "type": "object",
       "properties": {
         "block_ads_and_trackers": {
-          "description": "`None` for a site with only protections of its own.",
+          "description": "`None` for a site that keeps its profile's.",
           "anyOf": [
             {
               "$ref": "#/$defs/AdBlocking"
@@ -1803,6 +1821,14 @@
               "type": "null"
             }
           ]
+        },
+        "hidden": {
+          "description": "What the user hid on the site, oldest first.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/HiddenElement"
+          }
         },
         "profile": {
           "description": "The browser profile's id.",
@@ -1837,7 +1863,8 @@
         "profile",
         "site",
         "block_ads_and_trackers",
-        "protections"
+        "protections",
+        "hidden"
       ]
     },
     "SitePrivacyChange": {
@@ -1887,6 +1914,13 @@
             }
           },
           "additionalProperties": false
+        },
+        "show": {
+          "description": "The selectors of the site's hidden parts to show again.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "site": {
           "type": "string"

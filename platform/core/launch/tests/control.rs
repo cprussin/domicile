@@ -1128,6 +1128,7 @@ fn nytimes_off_in(profile: &str) -> SitePrivacy {
         site: "nytimes.com".to_string(),
         block_ads_and_trackers: Some(AdBlocking::Off),
         protections: BTreeMap::new(),
+        hidden: Vec::new(),
     }
 }
 
@@ -1168,6 +1169,7 @@ fn a_desktop_told_to_clear_a_sites_ad_blocking_tells_the_engine() {
             site: "nytimes.com".to_string(),
             block_ads_and_trackers: Some(None),
             protections: BTreeMap::new(),
+            show: Vec::new(),
         })
     );
     assert_eq!(answered, Response::Stored);
@@ -1198,6 +1200,7 @@ fn a_desktop_told_to_change_a_sites_protections_tells_the_engine() {
                 (SiteProtection::HideDeviceDetails, Some(false)),
                 (SiteProtection::RemoveTrackingFromLinks, None),
             ]),
+            show: Vec::new(),
         })
     );
 }

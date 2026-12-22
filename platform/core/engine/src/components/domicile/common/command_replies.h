@@ -86,6 +86,16 @@ struct ReplySitePermissions : SiteSettings {
                          const ReplySitePermissions&) = default;
 };
 
+// A part of a site the user hid from a browser window.
+struct HiddenElement {
+  // What the user saw it called, such as "Newsletter".
+  std::string name;
+  // The CSS selector whose matches are hidden.
+  std::string selector;
+
+  friend bool operator==(const HiddenElement&, const HiddenElement&) = default;
+};
+
 // Each protection the site has on or off of its own.
 struct SitePrivacyProtections {
   std::optional<bool> block_popups;
@@ -97,11 +107,13 @@ struct SitePrivacyProtections {
                          const SitePrivacyProtections&) = default;
 };
 
-// One site with ad blocking or protections of its own in one browser
-// profile.
+// One site with ad blocking, protections or hidden parts of its own in one
+// browser profile.
 struct SitePrivacy {
-  // `None` for a site with only protections of its own.
+  // `None` for a site that keeps its profile's.
   std::optional<AdBlocking> block_ads_and_trackers;
+  // What the user hid on the site, oldest first.
+  std::vector<HiddenElement> hidden = {};
   // The browser profile's id.
   std::string profile;
   // Each protection the site has on or off of its own.

@@ -16,7 +16,7 @@ use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery};
 use domicile_control::media_devices::{MediaDevice, MediaDevices, MediaKind};
 use domicile_control::site_data::SiteData;
 use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
-use domicile_control::site_privacy::{SitePrivacy, SitePrivacyChange};
+use domicile_control::site_privacy::{HiddenElement, SitePrivacy, SitePrivacyChange};
 use domicile_control::{ExportTo, Request, Response, SettingsFiles};
 use domicile_protocol::{DisplayHdr, LogLevel, LogLevels, MonitorInfo};
 use serde_json::{json, Value};
@@ -212,7 +212,7 @@ fn the_sites_ad_blocking_is_the_desktops() {
         json!({
             "id": 6,
             "type": "site_privacy",
-            "sites": [{"profile": "work", "site": "nytimes.com", "block_ads_and_trackers": "off", "protections": {}}],
+            "sites": [{"profile": "work", "site": "nytimes.com", "block_ads_and_trackers": "off", "protections": {}, "hidden": [{"selector": ".promo", "name": "Newsletter"}]}],
         })
     );
 }
@@ -221,7 +221,7 @@ fn the_sites_ad_blocking_is_the_desktops() {
 fn a_sites_ad_blocking_is_set_on_the_desktop() {
     let host = a_host(FILES.clone());
     assert_eq!(
-        host.answer(&json!({"id": 8, "type": "set_site_privacy", "change": {"profile": "work", "site": "nytimes.com", "block_ads_and_trackers": null}})),
+        host.answer(&json!({"id": 8, "type": "set_site_privacy", "change": {"profile": "work", "site": "nytimes.com", "block_ads_and_trackers": null, "show": [".promo"]}})),
         json!({"id": 8, "type": "stored"})
     );
     assert_eq!(
@@ -232,6 +232,7 @@ fn a_sites_ad_blocking_is_set_on_the_desktop() {
                 site: "nytimes.com".to_string(),
                 block_ads_and_trackers: Some(None),
                 protections: BTreeMap::new(),
+                show: vec![".promo".to_string()],
             }
         })
     );
@@ -831,6 +832,10 @@ impl Fake {
                                 site: "nytimes.com".to_string(),
                                 block_ads_and_trackers: Some(AdBlocking::Off),
                                 protections: BTreeMap::new(),
+                                hidden: vec![HiddenElement {
+                                    selector: ".promo".to_string(),
+                                    name: "Newsletter".to_string(),
+                                }],
                             }],
                         },
                         Request::SetSitePrivacy { .. } => Response::Stored,
