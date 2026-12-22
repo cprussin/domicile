@@ -111,6 +111,7 @@ void DisplayCapture::StartCapturer() {
 }
 
 void DisplayCapture::ChangeTarget(const viz::FrameSinkId& target) {
+  target_ = target;
   capturer_.ChangeTarget(viz::VideoCaptureTarget(target),
                          /*sub_capture_target_version=*/0);
 }

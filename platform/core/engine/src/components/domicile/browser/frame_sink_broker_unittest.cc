@@ -2037,44 +2037,57 @@ TEST_F(FrameSinkBrokerTest, AnObserverHearsTheInputDevicesThenEachChange) {
             (std::vector<std::vector<std::string>>{{"4 Keyboard"}, {}}));
 }
 
-TEST_F(FrameSinkBrokerTest, ADisplayWithAWindowIsCaptured) {
+// A producer that captures one display or browser window.
+struct Capturer {
+  // Whether the broker started it.
+  bool CaptureDisplay(FrameSinkBroker& broker, int64_t display_id) {
+    broker.Bind(remote.BindNewPipeAndPassReceiver());
+    base::test::TestFuture<bool> started;
+    remote->CaptureDisplay(display_id, gfx::Size(1920, 1080), 30,
+                           capture.BindNewPipeAndPassReceiver(),
+                           observer.BindRemote(), started.GetCallback());
+    return started.Get();
+  }
+  bool CaptureBrowserWindow(FrameSinkBroker& broker,
+                            const std::string& window_id) {
+    broker.Bind(remote.BindNewPipeAndPassReceiver());
+    base::test::TestFuture<bool> started;
+    remote->CaptureBrowserWindow(window_id, 30,
+                                 capture.BindNewPipeAndPassReceiver(),
+                                 observer.BindRemote(), started.GetCallback());
+    return started.Get();
+  }
+
   mojo::Remote<mojom::FrameSinkBroker> remote;
-  broker()->Bind(remote.BindNewPipeAndPassReceiver());
   FakeDisplayCaptureObserver observer;
   mojo::Remote<mojom::DisplayCapture> capture;
+};
 
-  base::test::TestFuture<bool> started;
-  remote->CaptureDisplay(7, gfx::Size(1920, 1080), 30,
-                         capture.BindNewPipeAndPassReceiver(),
-                         observer.BindRemote(), started.GetCallback());
+TEST_F(FrameSinkBrokerTest, ADisplayWithAWindowIsCaptured) {
+  Capturer capturer;
+  const bool started = capturer.CaptureDisplay(*broker(), 7);
 
-  EXPECT_TRUE(started.Get());
+  EXPECT_TRUE(started);
   RunUntilIdle();
-  EXPECT_TRUE(capture.is_connected());
+  EXPECT_TRUE(capturer.capture.is_connected());
 }
 
 TEST_F(FrameSinkBrokerTest, ACaptureFollowsItsDisplayToANewWindow) {
   // As when a monitor sleeps and wakes: its window goes, and a new one opens.
   constexpr viz::FrameSinkId kNewWindow(1u, 9u);
-  mojo::Remote<mojom::FrameSinkBroker> remote;
-  broker()->Bind(remote.BindNewPipeAndPassReceiver());
-  FakeDisplayCaptureObserver observer;
-  mojo::Remote<mojom::DisplayCapture> capture;
-  base::test::TestFuture<bool> started;
-  remote->CaptureDisplay(7, gfx::Size(1920, 1080), 30,
-                         capture.BindNewPipeAndPassReceiver(),
-                         observer.BindRemote(), started.GetCallback());
-  ASSERT_TRUE(started.Get());
+  Capturer capturer;
+  const bool started = capturer.CaptureDisplay(*broker(), 7);
+  ASSERT_TRUE(started);
 
   display_window_ = std::nullopt;
   broker()->OnDisplayWindowsChanged();
   RunUntilIdle();
-  EXPECT_TRUE(capture.is_connected());
+  EXPECT_TRUE(capturer.capture.is_connected());
 
   display_window_ = kNewWindow;
   broker()->OnDisplayWindowsChanged();
   RunUntilIdle();
-  EXPECT_TRUE(capture.is_connected());
+  EXPECT_TRUE(capturer.capture.is_connected());
   EXPECT_THAT(broker()->CaptureTargetsForTesting(),
               testing::ElementsAre(kNewWindow));
 }
@@ -2082,14 +2095,9 @@ TEST_F(FrameSinkBrokerTest, ACaptureFollowsItsDisplayToANewWindow) {
 TEST_F(FrameSinkBrokerTest, ACaptureFollowsItsBrowserWindowToANewPage) {
   // As when the window goes to another site.
   constexpr viz::FrameSinkId kNewPage(6u, 1u);
-  mojo::Remote<mojom::FrameSinkBroker> remote;
-  broker()->Bind(remote.BindNewPipeAndPassReceiver());
-  FakeDisplayCaptureObserver observer;
-  mojo::Remote<mojom::DisplayCapture> capture;
-  base::test::TestFuture<bool> started;
-  remote->CaptureBrowserWindow("1", 30, capture.BindNewPipeAndPassReceiver(),
-                               observer.BindRemote(), started.GetCallback());
-  ASSERT_TRUE(started.Get());
+  Capturer capturer;
+  const bool started = capturer.CaptureBrowserWindow(*broker(), "1");
+  ASSERT_TRUE(started);
 
   broker()->OnBrowserWindowPageSwapped("2", kNewPage);
   EXPECT_THAT(broker()->CaptureTargetsForTesting(),
@@ -2103,69 +2111,44 @@ TEST_F(FrameSinkBrokerTest, ACaptureFollowsItsBrowserWindowToANewPage) {
 
 TEST_F(FrameSinkBrokerTest, ADisplayWithNoWindowIsRefused) {
   // As while a new monitor's window opens.
-  mojo::Remote<mojom::FrameSinkBroker> remote;
-  broker()->Bind(remote.BindNewPipeAndPassReceiver());
-  FakeDisplayCaptureObserver observer;
-  mojo::Remote<mojom::DisplayCapture> capture;
+  Capturer capturer;
+  const bool started = capturer.CaptureDisplay(*broker(), 8);
 
-  base::test::TestFuture<bool> started;
-  remote->CaptureDisplay(8, gfx::Size(1920, 1080), 30,
-                         capture.BindNewPipeAndPassReceiver(),
-                         observer.BindRemote(), started.GetCallback());
-
-  EXPECT_FALSE(started.Get());
+  EXPECT_FALSE(started);
   RunUntilIdle();
-  EXPECT_FALSE(capture.is_connected());
+  EXPECT_FALSE(capturer.capture.is_connected());
 }
 
 TEST_F(FrameSinkBrokerTest, AnOpenBrowserWindowIsCapturedAlone) {
-  mojo::Remote<mojom::FrameSinkBroker> remote;
-  broker()->Bind(remote.BindNewPipeAndPassReceiver());
-  FakeDisplayCaptureObserver observer;
-  mojo::Remote<mojom::DisplayCapture> capture;
+  Capturer capturer;
+  const bool started = capturer.CaptureBrowserWindow(*broker(), "1");
 
-  base::test::TestFuture<bool> started;
-  remote->CaptureBrowserWindow("1", 30, capture.BindNewPipeAndPassReceiver(),
-                               observer.BindRemote(), started.GetCallback());
-
-  EXPECT_TRUE(started.Get());
+  EXPECT_TRUE(started);
   RunUntilIdle();
-  EXPECT_TRUE(capture.is_connected());
+  EXPECT_TRUE(capturer.capture.is_connected());
 }
 
 // A hidden page draws no frames, so the capture keeps it drawing until the
 // producer closes it.
 TEST_F(FrameSinkBrokerTest, ABrowserWindowDrawsWhileItIsCaptured) {
-  mojo::Remote<mojom::FrameSinkBroker> remote;
-  broker()->Bind(remote.BindNewPipeAndPassReceiver());
-  FakeDisplayCaptureObserver observer;
-  mojo::Remote<mojom::DisplayCapture> capture;
-
-  base::test::TestFuture<bool> started;
-  remote->CaptureBrowserWindow("1", 30, capture.BindNewPipeAndPassReceiver(),
-                               observer.BindRemote(), started.GetCallback());
-  ASSERT_TRUE(started.Get());
+  Capturer capturer;
+  const bool started = capturer.CaptureBrowserWindow(*broker(), "1");
+  ASSERT_TRUE(started);
   EXPECT_EQ(drawing_holds_, 1);
 
-  capture.reset();
+  capturer.capture.reset();
   RunUntilIdle();
   EXPECT_EQ(drawing_holds_, 0);
 }
 
 TEST_F(FrameSinkBrokerTest, ABrowserWindowThatIsNotOpenIsRefused) {
   // As when the window closed after the producer heard of it.
-  mojo::Remote<mojom::FrameSinkBroker> remote;
-  broker()->Bind(remote.BindNewPipeAndPassReceiver());
-  FakeDisplayCaptureObserver observer;
-  mojo::Remote<mojom::DisplayCapture> capture;
+  Capturer capturer;
+  const bool started = capturer.CaptureBrowserWindow(*broker(), "2");
 
-  base::test::TestFuture<bool> started;
-  remote->CaptureBrowserWindow("2", 30, capture.BindNewPipeAndPassReceiver(),
-                               observer.BindRemote(), started.GetCallback());
-
-  EXPECT_FALSE(started.Get());
+  EXPECT_FALSE(started);
   RunUntilIdle();
-  EXPECT_FALSE(capture.is_connected());
+  EXPECT_FALSE(capturer.capture.is_connected());
 }
 
 // The producer's frames reach viz on another pipe than the one the browser

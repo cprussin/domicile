@@ -1630,6 +1630,10 @@ class DeskWindows final : public base::SupportsUserData::Data,
     if (old.IsShown()) {
       return "a <webview> shows it";
     }
+    // The capture would lose its page, and what keeps that page drawing.
+    if (window.captures > 0) {
+      return "it is being captured";
+    }
     if (window.watch->discarded()) {
       return "it is unloaded already";
     }

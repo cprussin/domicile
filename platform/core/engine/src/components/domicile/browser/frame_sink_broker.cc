@@ -630,8 +630,8 @@ void FrameSinkBroker::OnCompositingChanged(bool in_memory) {
     observer->OnCompositingChanged(in_memory);
   }
   if (in_memory) {
-    for (auto& [id, capture] : captures_) {
-      capture->UseSharedMemory();
+    for (auto& [id, running] : captures_) {
+      running.capture->UseSharedMemory();
     }
   }
 }
@@ -756,7 +756,7 @@ std::vector<viz::FrameSinkId> FrameSinkBroker::CaptureTargetsForTesting()
     const {
   std::vector<viz::FrameSinkId> targets;
   for (const auto& [id, running] : captures_) {
-    targets.push_back(running.target);
+    targets.push_back(running.capture->target());
   }
   return targets;
 }
@@ -764,12 +764,12 @@ std::vector<viz::FrameSinkId> FrameSinkBroker::CaptureTargetsForTesting()
 // static
 void FrameSinkBroker::MoveCapture(RunningCapture& running,
                                   const viz::FrameSinkId& target) {
-  if (running.target == target) {
+  if (running.capture->target() == target) {
     return;
   }
-  VLOG(1) << "domicile: a capture moves from " << running.target.ToString()
-          << " to " << target.ToString();
-  running.target = target;
+  VLOG(1) << "domicile: a capture moves from "
+          << running.capture->target().ToString() << " to "
+          << target.ToString();
   running.capture->ChangeTarget(target);
 }
 
@@ -802,7 +802,6 @@ void FrameSinkBroker::StartCapture(
           },
           base::Unretained(this), id, std::move(held)));
   captures_.emplace(id, RunningCapture{.source = std::move(source),
-                                       .target = target,
                                        .capture = std::move(running)});
 }
 

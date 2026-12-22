@@ -67,6 +67,9 @@ class DisplayCapture : public mojom::DisplayCapture,
   // another frame sink now.
   void ChangeTarget(const viz::FrameSinkId& target);
 
+  // The frame sink viz was last told to capture.
+  const viz::FrameSinkId& target() const { return target_; }
+
   // mojom::DisplayCapture implementation.
   void Resize(const gfx::Size& size) override;
 
@@ -102,6 +105,7 @@ class DisplayCapture : public mojom::DisplayCapture,
   base::OnceClosure ended_;
   bool gpu_;
   bool captured_ = false;
+  viz::FrameSinkId target_;
 };
 
 }  // namespace domicile

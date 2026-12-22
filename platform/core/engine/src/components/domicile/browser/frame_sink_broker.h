@@ -474,7 +474,6 @@ class FrameSinkBroker : public mojom::FrameSinkBroker {
 
   struct RunningCapture {
     CaptureSource source;
-    viz::FrameSinkId target;
     std::unique_ptr<DisplayCapture> capture;
   };
 
