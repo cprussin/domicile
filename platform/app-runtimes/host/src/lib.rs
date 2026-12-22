@@ -63,7 +63,8 @@ pub struct Host<'a> {
     /// Shows the desktop's folder picker: the folder, or `None` if canceled.
     /// [`crate::folder_chooser::choose_folder`] outside tests.
     pub choose_folder: &'a dyn Fn() -> Result<Option<PathBuf>, String>,
-    /// Whether this user may write the file, following links.
+    /// Whether this user may write the file, following links, or create it
+    /// when it is missing.
     pub writable: &'a dyn Fn(&Path) -> bool,
     /// Replaces the file's contents in place, so a link stays a link.
     pub write: &'a dyn Fn(&Path, &str) -> std::io::Result<()>,
@@ -409,13 +410,21 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
         AppRequest::Read => {
             let files = settings_files(host)?;
             Ok(AppReply::Files {
-                config: file(files.config.as_deref(), host)?,
+                config: files
+                    .config
+                    .as_deref()
+                    .map(|path| config_file(path, host))
+                    .transpose()?,
                 evaluated: files
                     .evaluated
                     .as_deref()
                     .map(|path| read(path, host))
                     .transpose()?,
-                shell: file(files.shell.as_deref(), host)?,
+                shell: files
+                    .shell
+                    .as_deref()
+                    .map(|path| file(path, host))
+                    .transpose()?,
                 options: files
                     .options
                     .as_deref()
@@ -688,16 +697,30 @@ fn settings_files(host: &Host) -> Result<SettingsFiles, String> {
     }
 }
 
-/// A file's path, text and whether it can be written, or null for none.
-fn file(path: Option<&Path>, host: &Host) -> Result<Option<HostFile>, String> {
-    path.map(|path| {
+/// A file's path, text and whether it can be written.
+fn file(path: &Path, host: &Host) -> Result<HostFile, String> {
+    Ok(HostFile {
+        path: path.to_path_buf(),
+        text: read(path, host)?,
+        writable: (host.writable)(path),
+    })
+}
+
+/// What a config starts as, for a desktop with none: the defaults.
+const NEW_CONFIG: &str = "{}\n";
+
+/// The config at `path`, or [`NEW_CONFIG`] for a JSON one not created yet. The
+/// first write creates it.
+fn config_file(path: &Path, host: &Host) -> Result<HostFile, String> {
+    if is_module(path) {
+        file(path, host)
+    } else {
         Ok(HostFile {
             path: path.to_path_buf(),
-            text: read(path, host)?,
+            text: read_if_there(path, host)?.unwrap_or_else(|| NEW_CONFIG.to_string()),
             writable: (host.writable)(path),
         })
-    })
-    .transpose()
+    }
 }
 
 /// `extension` as the Settings app takes it: its icon as a `data:` URL in

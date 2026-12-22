@@ -72,6 +72,58 @@ fn reading_gives_each_file_with_whether_it_can_be_written() {
     );
 }
 
+/// A desktop that found no config, so names the one Settings creates.
+fn with_no_config_yet() -> SettingsFiles {
+    SettingsFiles {
+        config: Some(PathBuf::from("/home/new/.config/domicile/domicile.json")),
+        evaluated: None,
+        shell: None,
+        options: None,
+    }
+}
+
+#[test]
+fn a_config_not_created_yet_reads_as_one_with_no_settings() {
+    let host = a_host(with_no_config_yet());
+    assert_eq!(
+        host.answer(&json!({"id": 8, "type": "read"}))["config"],
+        json!({
+            "path": "/home/new/.config/domicile/domicile.json",
+            "text": "{}\n",
+            "writable": true,
+        })
+    );
+}
+
+#[test]
+fn the_first_write_creates_the_config() {
+    let host = a_host(with_no_config_yet());
+    let text = r#"{"theme":{"mode":"light"}}"#;
+    assert_eq!(
+        host.answer(&json!({"id": 9, "type": "write", "file": "config", "text": text})),
+        json!({"id": 9, "type": "written"})
+    );
+    assert_eq!(
+        host.written.take(),
+        [(
+            PathBuf::from("/home/new/.config/domicile/domicile.json"),
+            text.to_string()
+        )]
+    );
+}
+
+/// Unlike a JSON config, a module is never created here, so one that is gone
+/// is an error.
+#[test]
+fn a_config_module_that_is_missing_is_refused() {
+    let host = a_host(SettingsFiles {
+        config: Some(PathBuf::from("/home/new/.config/domicile/domicile.ts")),
+        ..with_no_config_yet()
+    });
+    let answered = host.answer(&json!({"id": 10, "type": "read"}));
+    assert_eq!(answered["type"], json!("refused"), "{answered}");
+}
+
 #[test]
 fn a_shell_that_declares_no_options_has_none_to_read() {
     let host = a_host(SettingsFiles {

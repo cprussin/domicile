@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 
 use domicile_launch::shell_path::{Shell, ShellFiles};
 use domicile_launch::spawn::{
-    composite_on_the_cpu, compositor, engine, give_agents_full_control, let_the_engine_open_links,
-    let_the_engine_take_input, send_frames_in_memory, the_engine_takes_input, Runtime,
+    composite_on_the_cpu, compositor, engine, give_agents_full_control, let_the_config_come_later,
+    let_the_engine_open_links, let_the_engine_take_input, send_frames_in_memory,
+    the_engine_takes_input, Runtime,
 };
 
 /// A built shell, split as `shell_path` returns it: the directory the engine
@@ -978,6 +979,32 @@ fn a_desktop_with_no_config_is_given_no_flag_rather_than_an_empty_one() {
     assert!(
         !args.iter().any(|arg| arg == "--config"),
         "no config was asked for, so none should be named: {args:?}"
+    );
+}
+
+#[test]
+fn a_config_settings_creates_may_come_later() {
+    let mut spawned = compositor(
+        Path::new("/b/domicile-compositor"),
+        Path::new("/l/engine"),
+        Path::new("/b/domicile-open-url"),
+        Path::new("/d/share"),
+        &runtime(),
+        Some(Path::new("/home/me/.config/domicile/domicile.json")),
+        false,
+        &|_| None,
+    );
+    let_the_config_come_later(&mut spawned);
+
+    let args = args_of(&spawned);
+    assert_eq!(
+        args[args.len() - 4..],
+        [
+            "--config",
+            "/home/me/.config/domicile/domicile.json",
+            "--config-may-come-later",
+            "yes",
+        ]
     );
 }
 

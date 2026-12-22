@@ -19,6 +19,9 @@ pub struct Arguments {
     pub session: PathBuf,
     /// The compositor's config file. `None` uses the defaults.
     pub config: Option<PathBuf>,
+    /// Whether [`config`](Self::config) may be missing, which is the defaults
+    /// until something creates it.
+    pub config_may_come_later: bool,
     /// Socket for submitting client buffers to the forked engine instead of
     /// sending pixels to the chrome.
     ///
@@ -90,6 +93,7 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
     let mut chrome_socket = None;
     let mut session = None;
     let mut config = None;
+    let mut config_may_come_later = None;
     let mut engine_socket = None;
     let mut expect_a_page = None;
     let mut scope_clients = None;
@@ -117,6 +121,7 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
             CHROME_SOCKET => &mut chrome_socket,
             SESSION => &mut session,
             CONFIG => &mut config,
+            CONFIG_MAY_COME_LATER => &mut config_may_come_later,
             ENGINE_SOCKET => &mut engine_socket,
             EXPECT_A_PAGE => &mut expect_a_page,
             SCOPE_CLIENTS => &mut scope_clients,
@@ -151,6 +156,10 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
             .map(PathBuf::from)
             .ok_or(ArgumentError::Missing { flag: SESSION })?,
         config: config.map(PathBuf::from),
+        config_may_come_later: match config_may_come_later {
+            Some(value) => yes_or_no(CONFIG_MAY_COME_LATER, &value)?,
+            None => false,
+        },
         engine_socket: engine_socket.map(PathBuf::from),
         expect_a_page: match expect_a_page {
             Some(value) => expected(&value)?,
@@ -182,6 +191,7 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
 const CHROME_SOCKET: &str = "--chrome-socket";
 const SESSION: &str = "--session";
 const CONFIG: &str = "--config";
+const CONFIG_MAY_COME_LATER: &str = "--config-may-come-later";
 const ENGINE_SOCKET: &str = "--engine-socket";
 const EXPECT_A_PAGE: &str = "--expect-a-page";
 const SCOPE_CLIENTS: &str = "--scope-clients";
