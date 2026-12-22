@@ -258,7 +258,7 @@ or **Remove** undoes one.
 {
   "browser": {
     "profiles": {
-      "default": { "name": "Default", "color": "#0d9488" },
+      "default": { "name": "Default", "color": "#0f766e" },
       "work": {
         "name": "Work",
         "color": "#d97706",

@@ -79,6 +79,17 @@ describe("the domicile preset", () => {
     expect(mutedOnTile("base")).toBeGreaterThanOrEqual(READABLE);
   });
 
+  it("draws a warning legibly on a card, in either theme", () => {
+    expect(onCard("warning", "_light")).toBeGreaterThanOrEqual(READABLE);
+    expect(onCard("warning", "base")).toBeGreaterThanOrEqual(READABLE);
+  });
+
+  it("draws white text legibly on a danger button", () => {
+    // One red for both themes.
+    const fill = palette(String(defaultColor("dangerFill")));
+    expect(contrast("#ffffff", fill)).toBeGreaterThanOrEqual(READABLE);
+  });
+
   it("draws the components as before until a theme changes their tokens", () => {
     expect(
       Object.fromEntries(
@@ -326,6 +337,13 @@ const mutedOnTile = (theme: Theme): number => {
     mixed(foreground, 0.06, card),
   );
 };
+
+/** The contrast of `name` on a `card` in `theme`. */
+const onCard = (name: string, theme: Theme): number =>
+  contrast(
+    colorFor(name, theme),
+    mixed(colorFor("foreground", theme), 0.06, colorFor("background", theme)),
+  );
 
 /**
  * The color tokens a panel over the wallpaper doesn't redeclare as the dark

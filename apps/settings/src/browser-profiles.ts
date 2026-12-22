@@ -45,7 +45,7 @@ export const adBlockingOf = (profile: ConfigProfile): AdBlocking =>
 /** The colors a new profile and the color row pick from. */
 export const PROFILE_COLORS = [
   "#06b6d4",
-  "#0d9488",
+  "#0f766e",
   "#d97706",
   "#2563eb",
   "#db2777",
@@ -57,7 +57,7 @@ export const PROFILE_COLORS = [
 export const PROFILE_COLOR_NAMES: Readonly<
   Record<(typeof PROFILE_COLORS)[number], string>
 > = {
-  "#0d9488": "Teal",
+  "#0f766e": "Teal",
   "#06b6d4": "Cyan",
   "#65a30d": "Green",
   "#2563eb": "Blue",

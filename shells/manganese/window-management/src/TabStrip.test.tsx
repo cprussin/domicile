@@ -591,6 +591,20 @@ describe("TabStrip", () => {
       expect(args).toEqual(["exec", "foot"]);
     });
 
+    // 24px is the least WCAG 2.2 takes for a target with others beside it.
+    it("gives each button at least 24px to press", () => {
+      const { getByRole } = renderOnDesk(<TabStrip {...stripProps} />);
+
+      // The buttons are square.
+      expect(
+        ["New tab", "Float group", "Maximize group"].map(
+          (name) =>
+            globalThis.getComputedStyle(getByRole("button", { name }))
+              .blockSize,
+        ),
+      ).toStrictEqual(["1.5rem", "1.5rem", "1.5rem"]);
+    });
+
     // A stack's bars span the strip.
     it("is not there in a stack", () => {
       const { container, queryByRole } = renderOnDesk(
