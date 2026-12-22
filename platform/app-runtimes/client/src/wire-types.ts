@@ -111,6 +111,16 @@ export type AppRequest =
       type: "delete_history";
       visits: readonly number[];
     }
+  | {
+      type: "import_sources";
+    }
+  | {
+      source: string;
+      type: "import_history";
+    }
+  | {
+      type: "remove_imported_history";
+    }
   | (BrowsingData & {
       type: "clear_browsing_data";
     })

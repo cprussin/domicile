@@ -42,6 +42,7 @@ members = [
     "platform/media/miracast",
     "platform/media/recorder",
     "platform/agents/relay",
+    "platform/system/browser-history",
     "platform/system/xdg",
 ]
 
@@ -89,6 +90,7 @@ default-members = [
     "platform/media/casting",
     "platform/media/miracast",
     "platform/agents/relay",
+    "platform/system/browser-history",
     "platform/system/xdg",
 ]
 
@@ -123,6 +125,9 @@ zbus = { version = "6.5", default-features = false, features = [
     "service",
 ] }
 libc = "0.2"
+# Reads Chrome's history (see `domicile_browser_history`). Bundled, so no
+# distribution's SQLite is linked.
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 # Encodes screenshots and icons (see `domicile_host::screenshot`).
 png = "0.18"
 # Bytes on the JSON wire, `data:` URLs and the MCP server's tokens.

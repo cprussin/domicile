@@ -998,6 +998,9 @@ impl Fake {
                     self.opened.borrow_mut().push(folder.to_path_buf());
                     Ok(())
                 },
+                imports: None,
+                now: &|| panic!("only an import asks the time"),
+                tell: &|_| panic!("only an import tells the app of an event"),
             },
         )
     }

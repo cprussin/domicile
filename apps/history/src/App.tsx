@@ -29,6 +29,8 @@ import { FailedTask } from "./failure";
 import { Header } from "./Header";
 import { HistoryList } from "./HistoryList";
 import type { Entry } from "./history-page";
+import { ImportDialog } from "./ImportDialog";
+import { importedTitle } from "./import-source";
 import { ListFoot } from "./ListFoot";
 import { LoadingRows } from "./LoadingRows";
 import { RemoveDialog } from "./RemoveDialog";
@@ -61,6 +63,7 @@ export const App = ({ browser, now = Date.now }: Props) => {
   );
   const [removing, setRemoving] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const scroller = useRef<HTMLElement>(null);
 
@@ -155,6 +158,9 @@ export const App = ({ browser, now = Date.now }: Props) => {
           onClearData={() => {
             setClearing(true);
           }}
+          onImport={() => {
+            setImporting(true);
+          }}
           onSearch={searchFor}
           scrolled={scrolled}
           search={search}
@@ -187,6 +193,9 @@ export const App = ({ browser, now = Date.now }: Props) => {
               }
               onClearSearch={() => {
                 searchFor("");
+              }}
+              onImport={() => {
+                setImporting(true);
               }}
               onLoadMore={loadMore}
               search={text}
@@ -292,6 +301,30 @@ export const App = ({ browser, now = Date.now }: Props) => {
           open={clearing}
           removeBrowsingData={browser.removeBrowsingData}
         />
+        <ImportDialog
+          importHistory={browser.importHistory}
+          importSources={browser.importSources}
+          onFailed={report("Couldn't import the history")}
+          onImported={(added, source) => {
+            toasts.add({
+              description: `From ${source.from}, ${source.profile}.`,
+              timeout: TOAST_MS,
+              title: importedTitle(added),
+            });
+          }}
+          onOpenChange={setImporting}
+          onRemoved={() => {
+            toasts.add({
+              description:
+                "The visits you made here are still in your history.",
+              timeout: TOAST_MS,
+              title: "Imported history removed",
+            });
+          }}
+          onRemoveFailed={report("Couldn't remove the imported history")}
+          open={importing}
+          removeImportedHistory={browser.removeImportedHistory}
+        />
         <TextToaster label="Notifications" />
       </div>
     </Toaster.Provider>
@@ -302,6 +335,7 @@ type ContentProps = {
   history: ReturnType<typeof useHistory>;
   list: ReactNode;
   onClearSearch: () => void;
+  onImport: () => void;
   onLoadMore: () => void;
   search: string;
 };
@@ -311,6 +345,7 @@ const Content = ({
   history: { complete, entries, failure, loading, retry },
   list,
   onClearSearch,
+  onImport,
   onLoadMore,
   search,
 }: ContentProps) => {
@@ -347,6 +382,11 @@ const Content = ({
   } else if (search === "") {
     return (
       <EmptyState
+        action={
+          <Button onClick={onImport} rounded size="sm" variant="outline">
+            Import from another browser
+          </Button>
+        }
         icon={<ClockCounterClockwiseIcon />}
         title="Your history is empty"
       >

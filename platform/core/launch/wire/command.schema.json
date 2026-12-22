@@ -688,6 +688,49 @@
         {
           "type": "object",
           "properties": {
+            "type": {
+              "type": "string",
+              "const": "import_visits"
+            },
+            "version": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "visits": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ImportedVisit"
+              }
+            }
+          },
+          "required": [
+            "type",
+            "version",
+            "visits"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "remove_imported_visits"
+            },
+            "version": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "version"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "origins": {
               "type": [
                 "array",
@@ -1003,6 +1046,32 @@
       "required": [
         "url",
         "title"
+      ]
+    },
+    "ImportedVisit": {
+      "description": "A visit made in another browser.",
+      "type": "object",
+      "properties": {
+        "time": {
+          "type": "number",
+          "format": "double"
+        },
+        "title": {
+          "type": "string"
+        },
+        "typed": {
+          "description": "Whether the user typed the address.",
+          "type": "boolean"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "title",
+        "time",
+        "typed"
       ]
     },
     "InstalledExtension": {
@@ -1452,6 +1521,25 @@
           },
           "required": [
             "type"
+          ]
+        },
+        {
+          "description": "The engine added this many visits.",
+          "type": "object",
+          "properties": {
+            "added": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "imported_visits"
+            }
+          },
+          "required": [
+            "type",
+            "added"
           ]
         },
         {

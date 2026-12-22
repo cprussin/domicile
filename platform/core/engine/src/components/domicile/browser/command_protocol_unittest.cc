@@ -88,6 +88,8 @@ struct Told {
   std::optional<HistorySearch> search;
   std::string visits_of;
   std::optional<std::vector<base::Time>> deleted;
+  std::optional<std::vector<ImportedVisit>> imported;
+  bool removed_imported = false;
   std::optional<BrowsingDataClearing> clearing;
   bool listed_site_data = false;
   std::string cleared_host;
@@ -419,6 +421,23 @@ std::string Answer(std::string_view line,
     }
     std::move(done).Run(base::ok());
   };
+  auto import_visits = [told, has_window](std::vector<ImportedVisit> visits,
+                                          VisitsImported imported) {
+    told->imported = std::move(visits);
+    if (!has_window) {
+      std::move(imported).Run(base::unexpected("no shell"));
+      return;
+    }
+    std::move(imported).Run(base::ok(static_cast<int>(told->imported->size())));
+  };
+  auto remove_imported_visits = [told, has_window](CommandDone done) {
+    told->removed_imported = true;
+    if (!has_window) {
+      std::move(done).Run(base::unexpected("no shell"));
+      return;
+    }
+    std::move(done).Run(base::ok());
+  };
   auto clear_browsing_data = [told, has_window](
                                  const BrowsingDataClearing& clearing,
                                  CommandDone done) {
@@ -534,6 +553,8 @@ std::string Answer(std::string_view line,
                  .search_history = search_history,
                  .list_visits = list_visits,
                  .delete_visits = delete_visits,
+                 .import_visits = import_visits,
+                 .remove_imported_visits = remove_imported_visits,
                  .clear_browsing_data = clear_browsing_data,
                  .list_site_data = list_site_data,
                  .clear_site_data = clear_site_data,
@@ -1772,6 +1793,59 @@ TEST(CommandProtocolTest, RefusesADeletionThatIsNotAListOfTimes) {
                           &told)),
             "refused");
   EXPECT_FALSE(told.deleted.has_value());
+}
+
+TEST(CommandProtocolTest, ImportsTheVisitsARequestNames) {
+  Told told;
+  const std::string reply = Answer(
+      R"({"type":"import_visits","version":1,"visits":[)"
+      R"({"url":"https://a.example/","title":"A","time":1700000000000.123,)"
+      R"("typed":true}]})",
+      &told);
+  EXPECT_EQ(base::JSONReader::ReadDict(reply, base::JSON_PARSE_RFC),
+            base::JSONReader::ReadDict(R"({"type":"imported_visits","added":1})",
+                                       base::JSON_PARSE_RFC));
+  ASSERT_TRUE(told.imported.has_value());
+  ASSERT_EQ(told.imported->size(), 1u);
+  const ImportedVisit& visit = told.imported->front();
+  EXPECT_EQ(visit.url, GURL("https://a.example/"));
+  EXPECT_EQ(visit.title, "A");
+  EXPECT_EQ(visit.time, AtMicroseconds(1700000000000123));
+  EXPECT_TRUE(visit.typed);
+
+  const std::string refused =
+      Answer(R"({"type":"import_visits","version":1,"visits":[]})", &told,
+             /*has_window=*/false);
+  EXPECT_EQ(TypeOf(refused), "refused");
+  EXPECT_THAT(WhyOf(refused), HasSubstr("no shell"));
+}
+
+// One address the engine cannot read does not stop the rest.
+TEST(CommandProtocolTest, ImportsOnlyWebPages) {
+  Told told;
+  EXPECT_EQ(
+      TypeOf(Answer(R"({"type":"import_visits","version":1,"visits":[)"
+                    R"({"url":"https://","title":"","time":1,"typed":false},)"
+                    R"({"url":"file:///etc/passwd","title":"","time":1,)"
+                    R"("typed":false},)"
+                    R"({"url":"http://b.example/","title":"","time":1,)"
+                    R"("typed":false}]})",
+                    &told)),
+      "imported_visits");
+  ASSERT_TRUE(told.imported.has_value());
+  ASSERT_EQ(told.imported->size(), 1u);
+  EXPECT_EQ(told.imported->front().url, GURL("http://b.example/"));
+}
+
+TEST(CommandProtocolTest, RemovesTheImportedVisits) {
+  Told told;
+  constexpr char kRemove[] = R"({"type":"remove_imported_visits","version":1})";
+  EXPECT_EQ(TypeOf(Answer(kRemove, &told)), "deleted");
+  EXPECT_TRUE(told.removed_imported);
+
+  const std::string refused = Answer(kRemove, &told, /*has_window=*/false);
+  EXPECT_EQ(TypeOf(refused), "refused");
+  EXPECT_THAT(WhyOf(refused), HasSubstr("no shell"));
 }
 
 TEST(CommandProtocolTest, ClearsTheBrowsingDataARequestNames) {

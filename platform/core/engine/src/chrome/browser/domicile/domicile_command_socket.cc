@@ -756,6 +756,27 @@ void DeleteShellVisits(const std::vector<base::Time>& visits,
   DeleteVisitsIn(*profile, visits, std::move(done));
 }
 
+void ImportShellVisits(std::vector<ImportedVisit> visits,
+                       VisitsImported imported) {
+  CHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* profile = ShellProfile();
+  if (profile == nullptr) {
+    std::move(imported).Run(base::unexpected(kNoHistory));
+    return;
+  }
+  ImportVisitsIn(*profile, std::move(visits), std::move(imported));
+}
+
+void RemoveShellImportedVisits(CommandDone done) {
+  CHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* profile = ShellProfile();
+  if (profile == nullptr) {
+    std::move(done).Run(base::unexpected(kNoHistory));
+    return;
+  }
+  RemoveImportedVisitsIn(*profile, std::move(done));
+}
+
 void ClearShellBrowsingData(const BrowsingDataClearing& clearing,
                             CommandDone done) {
   CHECK_CURRENTLY_ON(content::BrowserThread::UI);
@@ -849,6 +870,8 @@ void AnswerOnUIThread(const std::string& line, ServerReply reply) {
                  .search_history = &SearchShellHistory,
                  .list_visits = &ListShellVisits,
                  .delete_visits = &DeleteShellVisits,
+                 .import_visits = &ImportShellVisits,
+                 .remove_imported_visits = &RemoveShellImportedVisits,
                  .clear_browsing_data = &ClearShellBrowsingData,
                  .list_site_data = &ListShellSiteData,
                  .clear_site_data = &ClearShellSiteData,

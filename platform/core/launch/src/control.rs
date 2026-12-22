@@ -35,7 +35,7 @@ use crate::shell_path::{Shell, ShellFiles};
 use domicile_control::{
     browser_profiles::BrowserProfileList,
     extensions::{ExtensionSettings, InstalledExtension},
-    history::{BrowsingData, HistoryItem, HistoryQuery},
+    history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit},
     media_devices::{MediaDevices, MediaKind},
     site_data::SiteData,
     site_permissions::{SitePermission, SiteSettings},
@@ -205,6 +205,18 @@ pub type ListVisits<'a> = &'a dyn Fn(&str) -> Result<Vec<f64>, String>;
 ///
 /// [`crate::command_socket::delete_history`] in a desktop; a closure in tests.
 pub type DeleteHistory<'a> = &'a dyn Fn(&[f64]) -> Result<(), String>;
+
+/// Tells the engine to add another browser's visits, and gives how many it
+/// did not have.
+///
+/// [`crate::command_socket::import_visits`] in a desktop; a closure in tests.
+pub type ImportVisits<'a> = &'a dyn Fn(&[ImportedVisit]) -> Result<u32, String>;
+
+/// Tells the engine to delete every imported visit.
+///
+/// [`crate::command_socket::remove_imported_visits`] in a desktop; a closure
+/// in tests.
+pub type RemoveImportedVisits<'a> = &'a dyn Fn() -> Result<(), String>;
 
 /// Tells the engine to clear browsing data.
 ///
@@ -429,6 +441,8 @@ pub struct Desktop<'a> {
     pub history: SearchHistory<'a>,
     pub visits: ListVisits<'a>,
     pub delete_history: DeleteHistory<'a>,
+    pub import_visits: ImportVisits<'a>,
+    pub remove_imported_visits: RemoveImportedVisits<'a>,
     pub clear_browsing_data: ClearBrowsingData<'a>,
     pub site_data: ListSiteData<'a>,
     pub clear_site_data: ClearSiteData<'a>,
@@ -705,6 +719,14 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
                 Err(why) => Response::Refused { why },
             })
         }
+        Ok(Request::ImportVisits { visits }) => to_line(&match (desktop.import_visits)(&visits) {
+            Ok(added) => Response::ImportedVisits { added },
+            Err(why) => Response::Refused { why },
+        }),
+        Ok(Request::RemoveImportedVisits) => to_line(&match (desktop.remove_imported_visits)() {
+            Ok(()) => Response::Deleted,
+            Err(why) => Response::Refused { why },
+        }),
         Ok(Request::ClearBrowsingData(data)) => {
             to_line(&match (desktop.clear_browsing_data)(&data) {
                 Ok(()) => Response::Cleared,

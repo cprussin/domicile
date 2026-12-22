@@ -305,6 +305,14 @@ struct ReplyDeleted {
   friend bool operator==(const ReplyDeleted&, const ReplyDeleted&) = default;
 };
 
+// The engine added this many visits.
+struct ReplyImportedVisits {
+  uint32_t added = 0;
+
+  friend bool operator==(const ReplyImportedVisits&,
+                         const ReplyImportedVisits&) = default;
+};
+
 // The engine cleared the browsing data or a host's site data.
 struct ReplyCleared {
 
@@ -420,6 +428,7 @@ base::DictValue WriteLine(const ReplyBrowserProfiles& line);
 base::DictValue WriteLine(const ReplyHistory& line);
 base::DictValue WriteLine(const ReplyVisits& line);
 base::DictValue WriteLine(const ReplyDeleted& line);
+base::DictValue WriteLine(const ReplyImportedVisits& line);
 base::DictValue WriteLine(const ReplyCleared& line);
 base::DictValue WriteLine(const ReplySiteData& line);
 base::DictValue WriteLine(const ReplyDisableWhileTyping& line);

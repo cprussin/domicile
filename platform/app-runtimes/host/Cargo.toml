@@ -7,6 +7,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+# Other browsers' histories, which History imports.
+domicile-browser-history = { path = "../../system/browser-history" }
 # The config Settings edits, checked before it is written.
 domicile-config = { path = "../../core/config" }
 # Asks the running desktop.
@@ -30,6 +32,8 @@ notify.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# Replaces the record of imports whole.
+tempfile.workspace = true
 # The portal's folder chooser. Features match the compositor's so the
 # workspace builds zbus once.
 zbus = { version = "6.5", default-features = false, features = [
@@ -39,7 +43,8 @@ zbus = { version = "6.5", default-features = false, features = [
 ] }
 
 [dev-dependencies]
-tempfile.workspace = true
+# Made-up browser histories.
+rusqlite.workspace = true
 # `p2p` lets tests serve the portal over a socket pair instead of a bus.
 zbus = { version = "6.5", default-features = false, features = [
     "default-rt",

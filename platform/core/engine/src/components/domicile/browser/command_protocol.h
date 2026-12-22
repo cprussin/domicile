@@ -420,6 +420,31 @@ using DeleteVisits =
     base::FunctionRef<void(const std::vector<base::Time>& visits,
                            CommandDone done)>;
 
+// A visit made in another browser.
+struct ImportedVisit {
+  // An `http:` or `https:` page.
+  GURL url;
+  // The page's title, or empty when the other browser had none.
+  std::string title;
+  base::Time time;
+  // Whether the user typed the address.
+  bool typed = false;
+};
+
+// Runs once with how many visits `import_visits` added, or why it could not.
+using VisitsImported =
+    base::OnceCallback<void(base::expected<int, std::string> added)>;
+
+// Carries out `import_visits`: adds to the shell's profile each visit it does
+// not have. Runs `imported` once, possibly after returning.
+using ImportVisits =
+    base::FunctionRef<void(std::vector<ImportedVisit> visits,
+                           VisitsImported imported)>;
+
+// Carries out `remove_imported_visits`: removes every visit `import_visits`
+// added, as their user would. Runs `done` once, possibly after returning.
+using RemoveImportedVisits = base::FunctionRef<void(CommandDone done)>;
+
 // The kinds of data `clear_browsing_data` clears, as `chrome.browsingData`
 // names them.
 enum class BrowsingDataKind {
@@ -646,6 +671,8 @@ struct CommandActions {
   SearchHistory search_history;
   ListVisits list_visits;
   DeleteVisits delete_visits;
+  ImportVisits import_visits;
+  RemoveImportedVisits remove_imported_visits;
   ClearBrowsingData clear_browsing_data;
   ListSiteData list_site_data;
   ClearSiteData clear_site_data;
@@ -663,10 +690,10 @@ using CommandReply = base::OnceCallback<void(std::string)>;
 
 // Answers one request line (without its newline). `reply` runs once: before
 // this returns, except for `load_shell`, `run_app`, `open_url`,
-// `load_unpacked`, `browser_profiles`, `site_privacy`, `history`, `visits`, `delete_history`,
+// `load_unpacked`, `browser_profiles`, `site_privacy`, `history`, `visits`,
+// `delete_history`, `import_visits`, `remove_imported_visits`,
 // `clear_browsing_data`, `site_data`, `clear_site_data`, `devtools`,
-// `open_devtools` and `private_areas`, which
-// answer once their action is done.
+// `open_devtools` and `private_areas`, which answer once their action is done.
 void AnswerCommand(std::string_view line,
                    const CommandActions& actions,
                    CommandReply reply);

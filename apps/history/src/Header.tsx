@@ -2,6 +2,7 @@ import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { Input } from "@domicile-desktop/sdk-component-library/Input";
 import { Kbd } from "@domicile-desktop/sdk-component-library/Kbd";
 import { BroomIcon } from "@phosphor-icons/react/dist/ssr/Broom";
+import { DownloadSimpleIcon } from "@phosphor-icons/react/dist/ssr/DownloadSimple";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
 import { useEffect, useRef } from "react";
 
@@ -11,6 +12,7 @@ import { flex, hstack } from "../styled-system/patterns";
 
 type Props = {
   onClearData: () => void;
+  onImport: () => void;
   onSearch: (text: string) => void;
   /** Whether the list has scrolled under the header. */
   scrolled: boolean;
@@ -18,10 +20,16 @@ type Props = {
 };
 
 /**
- * The title, the search box and "Clear browsing data". `/` and Ctrl+F focus
+ * The title, the search box, "Import" and "Clear browsing data". `/` and Ctrl+F focus
  * the search; Escape in it clears it.
  */
-export const Header = ({ onClearData, onSearch, scrolled, search }: Props) => {
+export const Header = ({
+  onClearData,
+  onImport,
+  onSearch,
+  scrolled,
+  search,
+}: Props) => {
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const focusSearch = (event: KeyboardEvent) => {
@@ -43,6 +51,15 @@ export const Header = ({ onClearData, onSearch, scrolled, search }: Props) => {
           <img alt="" className={markStyles} src={mark} />
           <h1 className={titleStyles}>History</h1>
           <span className={spacerStyles} />
+          <Button
+            beforeIcon={<DownloadSimpleIcon />}
+            onClick={onImport}
+            rounded
+            size="sm"
+            variant="ghost"
+          >
+            Import
+          </Button>
           <Button
             beforeIcon={<BroomIcon />}
             onClick={onClearData}

@@ -356,6 +356,12 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
 {"type":"delete_history","version":1,"visits":[1700000000000.5,…]}
 {"type":"deleted"}   |   {"type":"refused","why":"…"}
 
+{"type":"import_visits","version":1,"visits":[{"url":"https://news.example/","title":"News","time":1700000000000.5,"typed":false},…]}
+{"type":"imported_visits","added":1}   |   {"type":"refused","why":"…"}
+
+{"type":"remove_imported_visits","version":1}
+{"type":"deleted"}   |   {"type":"refused","why":"…"}
+
 {"type":"clear_browsing_data","version":1,"since":1700000000000,"types":["cookies","localStorage"],"origins":["https://a.example"]}
 {"type":"cleared"}   |   {"type":"refused","why":"…"}
 
@@ -474,8 +480,8 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
   profile's prefs, and move one to the top. A site that names no device gets
   the top one. Patch 0109 lets `//chrome/browser/domicile` use
   `//chrome/browser/media/prefs`.
-- `history`, `visits`, `delete_history` and `clear_browsing_data` are the
-  History app's, in place of `chrome.history` and `chrome.browsingData`
+- `history`, `visits`, `delete_history`, `import_visits`,
+  `remove_imported_visits` and `clear_browsing_data` are the History app's, in place of `chrome.history` and `chrome.browsingData`
   ([APP-MODULES.md](/docs/architecture/APP-MODULES.md#domiciles-own-state)).
   Each replies once the shell profile's history service or browsing data
   remover is done.
@@ -492,6 +498,13 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
     a page never visited has none.
   - `delete_history` removes the visits at exactly those times, as their user
     would.
+  - `import_visits` adds visits made in another browser, and says how many it
+    added. It skips a visit the history has, one older than the 90 days the
+    engine keeps, and a page that isn't `http:` or `https:`. A page keeps the
+    title it has. Each is stored as `SOURCE_OS_MIGRATION_IMPORTED`, which
+    nothing else on Linux writes, and doesn't count towards the most visited
+    sites. A request is at most 64 KiB, so a long history takes many.
+  - `remove_imported_visits` deletes every visit stored so.
   - `clear_browsing_data` is `chrome.browsingData.remove`: data changed since
     `since` (0 for all time) of each of `types`, named as `DataTypeSet` names
     them. `origins`, when present, limits it to those sites, and then only

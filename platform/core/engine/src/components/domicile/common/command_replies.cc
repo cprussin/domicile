@@ -129,6 +129,7 @@ base::Value ValueOf(const HistoryItem& value);
 base::DictValue FieldsOf(const ReplyHistory& value);
 base::DictValue FieldsOf(const ReplyVisits& value);
 base::DictValue FieldsOf(const ReplyDeleted& value);
+base::DictValue FieldsOf(const ReplyImportedVisits& value);
 base::DictValue FieldsOf(const ReplyCleared& value);
 base::DictValue FieldsOf(const SiteData& value);
 base::Value ValueOf(const SiteData& value);
@@ -490,6 +491,12 @@ base::DictValue FieldsOf(const ReplyDeleted& value) {
   return dict;
 }
 
+base::DictValue FieldsOf(const ReplyImportedVisits& value) {
+  base::DictValue dict;
+  dict.Set("added", ValueOf(value.added));
+  return dict;
+}
+
 base::DictValue FieldsOf(const ReplyCleared& value) {
   (void)value;
   base::DictValue dict;
@@ -666,6 +673,12 @@ base::DictValue WriteLine(const ReplyVisits& line) {
 base::DictValue WriteLine(const ReplyDeleted& line) {
   base::DictValue dict = FieldsOf(line);
   dict.Set("type", "deleted");
+  return dict;
+}
+
+base::DictValue WriteLine(const ReplyImportedVisits& line) {
+  base::DictValue dict = FieldsOf(line);
+  dict.Set("type", "imported_visits");
   return dict;
 }
 

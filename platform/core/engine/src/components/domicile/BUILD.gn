@@ -644,6 +644,25 @@ source_set("debug_pipe_rules") {
   ]
 }
 
+# Another browser's visits in a profile's history: `import_visits` and
+# `remove_imported_visits`. Its own target so its tests need no browser.
+source_set("history_import") {
+  sources = [
+    "browser/history_import.cc",
+    "browser/history_import.h",
+  ]
+
+  public_deps = [ ":command_protocol" ]
+
+  deps = [
+    "//base",
+    "//components/history/core/browser",
+    "//sql",
+    "//ui/base",
+    "//url",
+  ]
+}
+
 # Reads request lines off the command socket and writes their replies, with a
 # time limit on each stage. Its own target so the limits are tested without a
 # browser; it needs //net.
@@ -2323,6 +2342,7 @@ source_set("unit_tests") {
     "browser/frame_sink_broker_unittest.cc",
     "browser/given_captures_unittest.cc",
     "browser/guest_dialogs_unittest.cc",
+    "browser/history_import_unittest.cc",
     "browser/history_menu_unittest.cc",
     "browser/identity_dialog_unittest.cc",
     "browser/agent_clipboards_unittest.cc",
@@ -2459,6 +2479,7 @@ source_set("unit_tests") {
     ":given_captures",
     ":guest_dialogs",
     ":held_chords",
+    ":history_import",
     ":history_menu",
     ":identity_dialog",
     ":agent_clipboards",
@@ -2529,6 +2550,9 @@ source_set("unit_tests") {
     "//components/content_settings/core/browser",
     "//components/content_settings/core/common",
     "//components/permissions",
+    # The history that imports go into, in their tests.
+    "//components/history/core/browser",
+    "//components/history/core/test",
     # Global Privacy Control's pref, in the protections' tests.
     "//components/universal_optout",
     # MockDownloadItem, an Electron app's download in its tests.

@@ -169,7 +169,7 @@ An app reaches Domicile's own state through programs it spawns. Each inherits
 | App | Spawns | For |
 |---|---|---|
 | Settings | `domicile-app-host`, over stdio | config and shell files, site permissions, site data, media devices, extensions |
-| History | `domicile-app-host`, over stdio | history, favicons, clearing browsing data |
+| History | `domicile-app-host`, over stdio | history, favicons, importing other browsers' history, clearing browsing data |
 
 - Both spawn `domicile-app-host`, framed as a 4-byte length and JSON
   (`domicile_app_host`). It asks the desktop over `DOMICILE_SOCK`, and
@@ -180,6 +180,7 @@ An app reaches Domicile's own state through programs it spawns. Each inherits
   |---|---|
   | `extensions`, `set_extension_enabled` | `chrome.management` |
   | `history`, `visits`, `delete_history` | `chrome.history` |
+  | `import_visits`, `remove_imported_visits` | Chrome's import wizard |
   | `clear_browsing_data` | `chrome.browsingData` |
 
   `history` returns each row's favicon as a `data:` URL, since an app page

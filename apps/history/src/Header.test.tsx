@@ -10,6 +10,7 @@ describe(Header, () => {
     render(
       <Header
         onClearData={() => undefined}
+        onImport={() => undefined}
         onSearch={() => undefined}
         scrolled={false}
         search=""

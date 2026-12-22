@@ -141,6 +141,9 @@ engine or Smithay:
   compositor's `portals/` serves them on its bus name. `print` also holds
   the printing beneath its dialog: CUPS over IPP, the dialog's options in
   GTK's and IPP's names, and Save to PDF.
+- `domicile-browser-history`: finds other Chromium-based browsers' profiles and
+  reads their history from a private copy, for the History app's import. See
+  [HISTORY.md](../HISTORY.md#importing).
 - `domicile-xdg`: the freedesktop.org specifications the desk reads:
   desktop entries and application names, `mimeapps.list` and the shared
   MIME info, icon themes, autostart entries and the XDG directories.

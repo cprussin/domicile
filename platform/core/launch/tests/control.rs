@@ -9,7 +9,7 @@ use domicile_config::AdBlocking;
 use domicile_control::extensions::{
     ExtensionSettings, InstalledExtension, SiteAccess, SiteAccessMode,
 };
-use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery};
+use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit};
 use domicile_control::media_devices::{MediaDevice, MediaDevices, MediaKind};
 use domicile_control::site_data::SiteData;
 use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
@@ -1456,6 +1456,71 @@ fn a_desktop_told_to_delete_visits_tells_the_engine() {
 }
 
 #[test]
+fn a_desktop_told_to_import_visits_tells_the_engine() {
+    let told = RefCell::new(Vec::new());
+    let answered = reply_to(
+        "{\"type\":\"import_visits\",\"visits\":[{\"url\":\"https://a.example/\",\
+         \"title\":\"A\",\"time\":1700000000123.5,\"typed\":true}]}",
+        &Desktop {
+            import_visits: &|visits| {
+                told.replace(visits.to_vec());
+                Ok(1)
+            },
+            ..nothing_dialed()
+        },
+    );
+
+    assert_eq!(told.take(), vec![an_imported_visit()]);
+    assert_eq!(answered, Response::ImportedVisits { added: 1 });
+}
+
+#[test]
+fn a_desktop_whose_engine_adds_no_visits_says_why() {
+    let answered = reply_to(
+        "{\"type\":\"import_visits\",\"visits\":[]}",
+        &Desktop {
+            import_visits: &|_| Err("no history".into()),
+            ..nothing_dialed()
+        },
+    );
+
+    assert_eq!(
+        answered,
+        Response::Refused {
+            why: "no history".into()
+        }
+    );
+}
+
+#[test]
+fn a_desktop_told_to_remove_imported_visits_tells_the_engine() {
+    let told = Cell::new(false);
+    let answered = reply_to(
+        "{\"type\":\"remove_imported_visits\"}",
+        &Desktop {
+            remove_imported_visits: &|| {
+                told.set(true);
+                Ok(())
+            },
+            ..nothing_dialed()
+        },
+    );
+
+    assert!(told.get());
+    assert_eq!(answered, Response::Deleted);
+}
+
+/// A visit made in another browser.
+fn an_imported_visit() -> ImportedVisit {
+    ImportedVisit {
+        url: "https://a.example/".into(),
+        title: "A".into(),
+        time: 1_700_000_000_123.5,
+        typed: true,
+    }
+}
+
+#[test]
 fn a_desktop_told_to_clear_browsing_data_tells_the_engine() {
     let told = RefCell::new(None);
     let answered = reply_to(
@@ -1737,6 +1802,8 @@ fn nothing_dialed() -> Desktop<'static> {
         clear_site_data: &|_| panic!("only clear_site_data clears a site's data"),
         config_extensions: &|| panic!("only config_extensions lists the config's extensions"),
         delete_history: &|_| panic!("only delete_history deletes visits"),
+        import_visits: &|_| panic!("only import_visits adds visits"),
+        remove_imported_visits: &|| panic!("only remove_imported_visits removes them"),
         disable_while_typing: &|_| panic!("only disable_while_typing sets it"),
         extensions: &|| panic!("only extensions lists every extension"),
         files: &NO_FILES,

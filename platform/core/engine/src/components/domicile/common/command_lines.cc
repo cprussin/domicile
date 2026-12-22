@@ -145,6 +145,10 @@ bool ReadFields(const base::DictValue& dict, CommandConfigureExtension& out, Pat
 bool ReadFields(const base::DictValue& dict, CommandHistory& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandVisits& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandDeleteHistory& out, Path& at);
+bool ReadFields(const base::DictValue& dict, ImportedVisit& out, Path& at);
+bool Read(const base::Value& value, ImportedVisit& out, Path& at);
+bool ReadFields(const base::DictValue& dict, CommandImportVisits& out, Path& at);
+bool ReadFields(const base::DictValue& dict, CommandRemoveImportedVisits& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandClearBrowsingData& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandSiteData& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandClearSiteData& out, Path& at);
@@ -679,6 +683,30 @@ bool ReadFields(const base::DictValue& dict, CommandDeleteHistory& out, Path& at
          Required(dict, "visits", out.visits, at);
 }
 
+bool Read(const base::Value& value, ImportedVisit& out, Path& at) {
+  const base::DictValue* dict = value.GetIfDict();
+  if (!dict) {
+    return at.Fail("is not an object");
+  }
+  return ReadFields(*dict, out, at);
+}
+
+bool ReadFields(const base::DictValue& dict, ImportedVisit& out, Path& at) {
+  return Required(dict, "time", out.time, at) &&
+         Required(dict, "title", out.title, at) &&
+         Required(dict, "typed", out.typed, at) &&
+         Required(dict, "url", out.url, at);
+}
+
+bool ReadFields(const base::DictValue& dict, CommandImportVisits& out, Path& at) {
+  return Required(dict, "version", out.version, at) &&
+         Required(dict, "visits", out.visits, at);
+}
+
+bool ReadFields(const base::DictValue& dict, CommandRemoveImportedVisits& out, Path& at) {
+  return Required(dict, "version", out.version, at);
+}
+
 bool ReadFields(const base::DictValue& dict, CommandClearBrowsingData& out, Path& at) {
   return Optional(dict, "origins", out.origins, at) &&
          Required(dict, "since", out.since, at) &&
@@ -797,6 +825,12 @@ bool ReadFields(const base::DictValue& dict, Command& out, Path& at) {
   }
   if (*tag == "delete_history") {
     return ReadFields(dict, out.emplace<CommandDeleteHistory>(), at);
+  }
+  if (*tag == "import_visits") {
+    return ReadFields(dict, out.emplace<CommandImportVisits>(), at);
+  }
+  if (*tag == "remove_imported_visits") {
+    return ReadFields(dict, out.emplace<CommandRemoveImportedVisits>(), at);
   }
   if (*tag == "clear_browsing_data") {
     return ReadFields(dict, out.emplace<CommandClearBrowsingData>(), at);
@@ -947,6 +981,8 @@ bool ReadsCommand(std::string_view type) {
          type == "history" ||
          type == "visits" ||
          type == "delete_history" ||
+         type == "import_visits" ||
+         type == "remove_imported_visits" ||
          type == "clear_browsing_data" ||
          type == "site_data" ||
          type == "clear_site_data" ||

@@ -39,10 +39,10 @@ use domicile_launch::cli::{invocation, CliError, Invocation, Listing, MonitorMod
 use domicile_launch::command_socket::{
     browser_profiles, browser_windows, clear_browsing_data, clear_site_data, config_extensions,
     configure_extension, delete_history, devtools, disable_while_typing, extensions, history,
-    load_shell, load_unpacked, media_devices, open_app, open_devtools, open_url, pin_browser_site,
-    private_areas, run_app, set_extension_enabled, set_log_levels as set_engine_log_levels,
-    set_media_device, set_site_permission, set_site_privacy, site_data, site_permissions,
-    site_privacy, uninstall_extension, visits,
+    import_visits, load_shell, load_unpacked, media_devices, open_app, open_devtools, open_url,
+    pin_browser_site, private_areas, remove_imported_visits, run_app, set_extension_enabled,
+    set_log_levels as set_engine_log_levels, set_media_device, set_site_permission,
+    set_site_privacy, site_data, site_permissions, site_privacy, uninstall_extension, visits,
 };
 use domicile_launch::commands;
 use domicile_launch::completion::{complete, Completion, Sources};
@@ -1367,6 +1367,7 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
         | Response::History { .. }
         | Response::Visits { .. }
         | Response::Deleted
+        | Response::ImportedVisits { .. }
         | Response::Cleared
         | Response::SiteData { .. }
         | Response::Monitors { .. }
@@ -2927,6 +2928,13 @@ fn answer_a_command(
                     },
                     delete_history: &|times| {
                         delete_history(engine, times, ANSWER_WITHIN).map_err(|why| why.to_string())
+                    },
+                    import_visits: &|visits| {
+                        import_visits(engine, visits, ANSWER_WITHIN).map_err(|why| why.to_string())
+                    },
+                    // Reads the whole history.
+                    remove_imported_visits: &|| {
+                        remove_imported_visits(engine, CLEAR_WITHIN).map_err(|why| why.to_string())
                     },
                     clear_browsing_data: &|data| {
                         clear_browsing_data(engine, data, CLEAR_WITHIN)
