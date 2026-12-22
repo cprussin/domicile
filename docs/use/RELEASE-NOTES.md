@@ -79,6 +79,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Extensions are turned on per profile, and their keyboard shortcuts and right-click menu items work. [Extensions](BROWSER.md#extensions)
 - Extensions such as Vimium and Detach Tab can move a tab into a window of its own, which opens as a tab group beside the one it left. [Extensions](BROWSER.md#extensions)
 - History imports the last 90 days of history from Chrome, Chromium, Brave, Edge and Vivaldi, and can take it out again. [History](BROWSER.md#history-and-site-data)
+- Change or clear an extension's keyboard shortcuts in Settings › Extensions. [Extensions](BROWSER.md#extensions)
 - A finished download leaves the downloads list once you move, rename or delete its file. [Browsing](BROWSER.md)
 
 #### Screen recording

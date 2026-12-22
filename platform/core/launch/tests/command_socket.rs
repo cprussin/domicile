@@ -480,6 +480,7 @@ fn the_engine_lists_every_installed_extension() {
             options_url: None,
             settings: ExtensionSettings::default(),
             icon_path: None,
+            commands: vec![],
         }]
     );
     assert_eq!(

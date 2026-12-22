@@ -77,6 +77,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - `--use-mobile-user-agent` asks sites for their mobile pages, for Linux phones.
 - Extensions get `chrome.commands`, context menu items, tab groups and `chrome.debugger` on desk tabs, enough for Claude in Chrome to work. [Extensions](SHELL-EXTENSIONS.md)
 - Extensions can move a tab into a window of its own and between windows (`windows.create({tabId})`, `tabs.move`). A browser window's `extensionWindow` says which it is in. [Tabs an extension moves](SHELL-EXTENSIONS.md#tabs-an-extension-moves)
+- The config's `extensions.settings.<id>.commands` gives an extension's commands their keys, or none. `configure_extension` does the same, and `extensions` lists each command with its keys and who holds those it can't have. [Extension settings](architecture/EXTENSIONS.md#settings)
 - `domicile.config` makes temporary config changes, and extensions are turned on per profile. [Temporary changes](SETTINGS.md#temporary-changes)
 - Load an unpacked extension with `domicile load-extension <directory>`. [`domicile load-extension`](CLI.md#domicile-load-extension-directory)
 - `domicile.downloads` drops a finished download once its file is moved, renamed or deleted. [Browser windows](SHELL-BROWSER-WINDOWS.md#downloads)

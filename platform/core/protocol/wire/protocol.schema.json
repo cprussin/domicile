@@ -3824,9 +3824,16 @@
       ]
     },
     "ExtensionSettings": {
-      "description": "One extension's chrome://extensions settings, in\n[`HostMessage::Extensions`]. Each is left as the user set it when absent.",
+      "description": "One extension's chrome://extensions settings, in\n[`HostMessage::Extensions`]. Each is left as the user set it when absent,\nas is a command `commands` leaves out.",
       "type": "object",
       "properties": {
+        "commands": {
+          "description": "Keys for its commands, by command name, as Chrome spells them, such as\n`\"Ctrl+Shift+K\"`; `\"\"` for none.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "file_access": {
           "description": "Runs on `file://` pages.",
           "type": [

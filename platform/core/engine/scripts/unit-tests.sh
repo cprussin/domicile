@@ -28,7 +28,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # AdBlocker 36, AdBlockRequestType 1, CosmeticStylesheet 3, LinkTracking 4,
 # DeviceDetails 6, SitePrivacy 14, SurfaceCrop 3, SurfaceTransform 3,
 # SurfaceAlpha 3, ExtensionInstaller 4, ExtensionMenu 4, ExtensionSettings
-# 9, ExtensionTrayEntry 3, DeskTabs 26, StalledPercent 3, DeskGeometry 40,
+# 12, ExtensionTrayEntry 3, DeskTabs 26, StalledPercent 3, DeskGeometry 40,
 # DomicileDisplayRegions 28, DomicileDeskTargeter 4, PlaceholderStage 3,
 # SystemCall 10, PortalRequest 5, FileChoice 15, DisplayCapture 12,
 # CapturedFourcc 1, DisplayCaptureTarget 4, HeldChords 6, ForwardedKeys 5,
@@ -71,7 +71,8 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # PageTargets 5, ShellContentSecurityPolicy 5, EngineFlags 7, LoginFields 5,
 # LoginPage 4, HistoryImport 4.
 #
-# 1695, and it was 1681 — importing history is the HistoryImport suite and
+# 1698, and it was 1695 — the keys of an extension's commands are three more
+# ExtensionSettings cases. Before that 1695, and it was 1681 — importing history is the HistoryImport suite and
 # three CommandProtocol cases, a capture following its source is four cases
 # across FrameSinkBroker, DisplayCapture and BrowserWindowCaptureTarget, an
 # Electron app's paced streams are two ElectronApp cases, and a webview
@@ -516,7 +517,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=1695
+FLOOR=1698
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.

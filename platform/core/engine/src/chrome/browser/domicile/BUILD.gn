@@ -86,6 +86,8 @@ source_set("domicile") {
     "domicile_electron_socket.h",
     "domicile_extension_installer.cc",
     "domicile_extension_installer.h",
+    "domicile_extension_keys.cc",
+    "domicile_extension_keys.h",
     "domicile_extension_menus.cc",
     "domicile_extension_menus.h",
     "domicile_extension_settings.cc",

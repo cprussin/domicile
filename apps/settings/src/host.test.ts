@@ -373,6 +373,14 @@ describe(spawnedHost, () => {
       const { asked, hosts } = await started((host) => host.extensions());
       expect(hosts[0]?.sent).toEqual([{ id: 1, type: "extensions" }]);
       const extension = {
+        commands: [
+          {
+            blocked: { holder: "the desktop", keys: "Ctrl+F" },
+            description: "Turn on for this site",
+            keys: "",
+            name: "toggle",
+          },
+        ],
         description: "An efficient content blocker.",
         enabled: true,
         id: "a".repeat(32),

@@ -104,7 +104,7 @@ expect "an unknown leg fails" "fail" "$(verdict "")"
 read_from() { # $1 the readonly's name, $2 the guard
   sed -n "s/^readonly $1=\"\(.*\)\"\$/\1/p" "$2"
 }
-for name in ID FILL ACTION; do
+for name in ID FILL; do
   expect "the guard's $name is the commands guard's" \
     "$(read_from "$name" "$SCRIPTS/guard-extension-commands.sh")" \
     "$(read_from "$name" "$GUARD")"

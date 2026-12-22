@@ -56,6 +56,7 @@ expect "a viewer that never zoomed fails" "fail: viewer" "$(verdict 0 'ratio=1.0
 expect "a refused call fails" "fail: refused" "$(verdict 4 'ratio=1.00 viewer=2.00')"
 expect "a refused call fails before the viewer starts" "fail: refused" "$(verdict 1 'viewer=absent')"
 expect "a viewer that never started fails" "fail: never" "$(verdict 0 'viewer=absent')"
+expect "a viewer that never loaded the PDF fails" "fail: never" "$(verdict 0 'viewer=loading')"
 expect "a webview that never attached fails" "fail: never" "$(verdict 0 '')"
 expect "an engine with no port fails" "fail: never" "$(verdict 0 'no-port')"
 

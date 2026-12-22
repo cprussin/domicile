@@ -694,6 +694,16 @@ void Answer(const command_wire::CommandExtensions&,
     entry.version = extension.version;
     entry.enabled = extension.enabled;
     entry.settings = WireExtensionSettingsOf(extension.settings);
+    for (const ListedCommand& command : extension.commands) {
+      command_wire::ExtensionCommand& row = entry.commands.emplace_back();
+      row.name = command.name;
+      row.description = command.description;
+      row.keys = command.keys;
+      if (!command.blocked_keys.empty()) {
+        row.blocked = command_wire::BlockedKeys{.holder = command.holder,
+                                                .keys = command.blocked_keys};
+      }
+    }
     if (extension.options_url.is_valid()) {
       entry.options_url = extension.options_url.spec();
     }
@@ -729,7 +739,8 @@ void Answer(const command_wire::CommandConfigureExtension& command,
   if (*settings == ExtensionSettings()) {
     std::move(reply).Run(RefusedCommand(
         "configure_extension's \"settings\" set nothing: it takes "
-        "\"file_access\", \"user_scripts\" and \"site_access\". Whether it "
+        "\"file_access\", \"user_scripts\", \"site_access\" and "
+        "\"commands\". Whether it "
         "runs in private windows is a private browser profile's switch"));
     return;
   }

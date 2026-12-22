@@ -120,6 +120,9 @@ case "$REFUSED:$MEASURED" in
 0:viewer=absent)
   FAILURE="the PDF viewer never started: it never got its stream, or a chrome.tabs zoom call never answered it"
   ;;
+0:viewer=loading)
+  FAILURE="the PDF viewer started and never loaded the PDF, or its first chrome.tabs.setZoom was never answered"
+  ;;
 0:no-port)
   FAILURE="the engine never said which debugging port it took"
   ;;

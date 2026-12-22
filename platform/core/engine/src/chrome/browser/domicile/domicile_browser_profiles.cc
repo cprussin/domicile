@@ -27,6 +27,7 @@
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/domicile/domicile_ad_blocking.h"
 #include "chrome/browser/domicile/domicile_extension_installer.h"
+#include "chrome/browser/domicile/domicile_extension_keys.h"
 #include "chrome/browser/domicile/domicile_extension_settings.h"
 #include "chrome/browser/extensions/extension_service.h"
 #include "chrome/browser/extensions/install_tracker_factory.h"
@@ -984,11 +985,15 @@ base::expected<void, std::string> BrowserProfileRegistry::ConfigureEverywhere(
   // copy is allowed into its pages (ExtensionsFor).
   ExtensionSettings elsewhere = settings;
   elsewhere.in_private.reset();
+  elsewhere.commands.clear();
   for (Profile* profile : ReadyExtensionProfiles()) {
-    if (profile == &from ||
-        extensions::ExtensionRegistry::Get(profile)->GetInstalledExtension(
-            id) == nullptr) {
+    const extensions::Extension* extension =
+        extensions::ExtensionRegistry::Get(profile)->GetInstalledExtension(id);
+    if (profile == &from || extension == nullptr) {
       continue;
+    }
+    if (!settings.commands.empty()) {
+      TakeUpKeys(*profile, *extension, from);
     }
     const base::expected<void, std::string> configured =
         ConfigureExtensionIn(*profile, id, elsewhere);
@@ -1114,6 +1119,7 @@ void BrowserProfileRegistry::TakeUpTheShellsSettings(
   if (there == nullptr) {
     return;
   }
+  TakeUpKeys(profile, extension, *shell_);
   ExtensionSettings settings = SettingsOf(*shell_, *there);
   settings.in_private.reset();
   // One it can't name would refuse the rest.

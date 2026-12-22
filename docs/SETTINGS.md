@@ -27,7 +27,9 @@ not in the Extensions page or any extension list.
   scripts, which apply in every profile. Open its options through the engine. A
   setting the config sets changes in the config, and is locked when the config
   is read-only; the rest change through the engine
-  ([EXTENSIONS.md](architecture/EXTENSIONS.md#settings)). Load an unpacked
+  ([EXTENSIONS.md](architecture/EXTENSIONS.md#settings)). Each of its commands
+  has a field for its keys, such as `Ctrl+Shift+K`: empty is none, and keys
+  something else holds are refused, with who holds them under its name. Load an unpacked
   folder, picked in the desktop's file chooser, or uninstall an extension the
   config did not install, through the engine; this works with a read-only
   config. A folder that loads a new extension asks which profiles to turn it on

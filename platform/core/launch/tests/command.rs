@@ -8,7 +8,8 @@ use domicile_control::engine_flags::{
     EngineFlag, EngineFlags, FlagChoice, FlagReason, FlagUnavailable,
 };
 use domicile_control::extensions::{
-    ExtensionSettings, InstalledExtension, SiteAccess, SiteAccessMode,
+    BlockedKeys, ExtensionCommand, ExtensionSettings, InstalledExtension, SiteAccess,
+    SiteAccessMode,
 };
 use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit};
 use domicile_control::media_devices::{MediaDevice, MediaDevices, MediaKind};
@@ -401,7 +402,7 @@ fn an_engine_lists_every_installed_extension_and_its_options_page() {
     assert_eq!(
         reply(
             "{\"type\":\"extensions\",\"extensions\":[\
-             {\"id\":\"abcdefghijklmnopabcdefghijklmnop\",\"name\":\"Dark Reader\",\"description\":\"Dark mode\",\"version\":\"4.9\",\"enabled\":true,\"options_url\":\"chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html\",\"settings\":{\"file_access\":true,\"site_access\":[\"github.com\"]},\"icon_path\":\"/ext/dark/128.png\"},\
+             {\"id\":\"abcdefghijklmnopabcdefghijklmnop\",\"name\":\"Dark Reader\",\"description\":\"Dark mode\",\"version\":\"4.9\",\"enabled\":true,\"options_url\":\"chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html\",\"settings\":{\"file_access\":true,\"site_access\":[\"github.com\"]},\"icon_path\":\"/ext/dark/128.png\",\"commands\":[{\"name\":\"lock_vault\",\"description\":\"Lock the vault\",\"keys\":\"Ctrl+Shift+L\",\"blocked\":{\"keys\":\"Ctrl+Shift+K\",\"holder\":\"the desktop\"}}]},\
              {\"id\":\"bcdefghijklmnopabcdefghijklmnopa\",\"name\":\"Tabs\",\"description\":\"\",\"version\":\"1.0\",\"enabled\":false,\"settings\":{}}]}"
         )
         .unwrap(),
@@ -423,6 +424,15 @@ fn an_engine_lists_every_installed_extension_and_its_options_page() {
                         ..ExtensionSettings::default()
                     },
                     icon_path: Some("/ext/dark/128.png".to_string()),
+                    commands: vec![ExtensionCommand {
+                        name: "lock_vault".to_string(),
+                        description: "Lock the vault".to_string(),
+                        keys: "Ctrl+Shift+L".to_string(),
+                        blocked: Some(BlockedKeys {
+                            keys: "Ctrl+Shift+K".to_string(),
+                            holder: "the desktop".to_string(),
+                        }),
+                    }],
                 },
                 InstalledExtension {
                     id: "bcdefghijklmnopabcdefghijklmnopa".to_string(),
@@ -433,6 +443,7 @@ fn an_engine_lists_every_installed_extension_and_its_options_page() {
                     options_url: None,
                     settings: ExtensionSettings::default(),
                     icon_path: None,
+                    commands: vec![],
                 },
             ]
         }
@@ -451,6 +462,24 @@ fn an_extension_s_settings_are_changed_by_id_naming_only_those_that_change() {
             }
         ),
         "{\"type\":\"configure_extension\",\"version\":1,\"id\":\"abcdefghijklmnopabcdefghijklmnop\",\"settings\":{\"file_access\":true,\"site_access\":\"on_click\"}}\n"
+    );
+}
+
+#[test]
+fn an_extension_s_command_keys_are_changed_by_command_name() {
+    assert_eq!(
+        configure_extension_line(
+            "abcdefghijklmnopabcdefghijklmnop",
+            &ExtensionSettings {
+                commands: [
+                    ("_execute_action".to_string(), "Ctrl+Shift+Y".to_string()),
+                    ("lock_vault".to_string(), String::new()),
+                ]
+                .into(),
+                ..ExtensionSettings::default()
+            }
+        ),
+        "{\"type\":\"configure_extension\",\"version\":1,\"id\":\"abcdefghijklmnopabcdefghijklmnop\",\"settings\":{\"commands\":{\"_execute_action\":\"Ctrl+Shift+Y\",\"lock_vault\":\"\"}}}\n"
     );
 }
 

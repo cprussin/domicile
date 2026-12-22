@@ -8,7 +8,8 @@ use std::time::Duration;
 use domicile_config::AdBlocking;
 use domicile_control::engine_flags::{EngineFlag, EngineFlags, FlagChoice};
 use domicile_control::extensions::{
-    ExtensionSettings, InstalledExtension, SiteAccess, SiteAccessMode,
+    BlockedKeys, ExtensionCommand, ExtensionSettings, InstalledExtension, SiteAccess,
+    SiteAccessMode,
 };
 use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit};
 use domicile_control::media_devices::{MediaDevice, MediaDevices, MediaKind};
@@ -1771,6 +1772,15 @@ fn an_extension() -> InstalledExtension {
             ..ExtensionSettings::default()
         },
         icon_path: Some("/ext/dark/128.png".to_string()),
+        commands: vec![ExtensionCommand {
+            name: "lock_vault".to_string(),
+            description: "Lock the vault".to_string(),
+            keys: "Ctrl+Shift+L".to_string(),
+            blocked: Some(BlockedKeys {
+                keys: "Ctrl+Shift+K".to_string(),
+                holder: "the desktop".to_string(),
+            }),
+        }],
     }
 }
 

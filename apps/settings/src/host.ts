@@ -161,8 +161,14 @@ export type ExtensionSettings = Partial<
   Reply<"extensions">["extensions"][number]["settings"]
 >;
 
+/** One of an extension's commands, and the keys that run it. */
+export type ExtensionCommand =
+  Reply<"extensions">["extensions"][number]["commands"][number];
+
 /** An extension in the browser windows' profile. */
 export type InstalledExtension = {
+  /** Its action's own first. */
+  commands: ExtensionCommand[];
   description: string;
   enabled: boolean;
   icon: string | undefined;
@@ -401,6 +407,7 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
       const reply = await ask({ type: "extensions" }, "extensions");
       return reply.extensions.map(
         ({
+          commands,
           description,
           enabled,
           icon,
@@ -410,6 +417,7 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
           settings,
           version,
         }) => ({
+          commands,
           description,
           enabled,
           icon,

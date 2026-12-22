@@ -14,6 +14,7 @@ import { css } from "../../styled-system/css";
 import { flex } from "../../styled-system/patterns";
 import { AddRow } from "../AddRow";
 import type { ConfigEditor, Report } from "../config-editor";
+import { ExtensionCommands } from "../ExtensionCommands";
 import { ExtensionIcon } from "../ExtensionIcon";
 import type { Extensions } from "../extensions";
 import type {
@@ -116,6 +117,19 @@ export const ExtensionsPage = ({
                   report,
                   settings,
                 });
+              }}
+              onGiveKeys={async (name, keys) => {
+                await giveKeys({
+                  configurable,
+                  configured:
+                    editor?.settings.extensions.settings[extension.id] ?? {},
+                  editor,
+                  extension,
+                  extensions,
+                  keys,
+                  name,
+                });
+                reload();
               }}
               onIn={onIn(extension.id)}
               onOptions={(url) => {
@@ -350,7 +364,7 @@ const uninstaller = ({
   }
 };
 
-/** Every setting an extension may have. */
+/** Every setting an extension may have, but its commands' keys (`giveKeys`). */
 const SETTINGS = [
   "file_access",
   "user_scripts",
@@ -408,6 +422,44 @@ const configure = ({
   }
 };
 
+type GiveKeysOptions = Pick<
+  ConfigureOptions,
+  "configurable" | "configured" | "editor" | "extension" | "extensions"
+> & {
+  /** The command. */
+  name: string;
+  /** Its keys, or "" for none. */
+  keys: string;
+};
+
+/**
+ * Gives a command of `extension` its keys: in the config if it sets them,
+ * else through the engine, which refuses keys something else holds. Keys a
+ * config that cannot change sets are locked, so they never get here.
+ */
+const giveKeys = async ({
+  configurable,
+  configured,
+  editor,
+  extension,
+  extensions,
+  keys,
+  name,
+}: GiveKeysOptions) => {
+  if (configured.commands?.[name] === undefined) {
+    await extensions.configure(extension.id, { commands: { [name]: keys } });
+  } else if (editor === undefined || !configurable) {
+    throw new Error(
+      `${extension.name}'s ${name} is the config's, which cannot change`,
+    );
+  } else {
+    editor.set(
+      ["extensions", "settings", extension.id, "commands", name],
+      keys,
+    );
+  }
+};
+
 type ExtensionRowProps = {
   extension: InstalledExtension;
   /** What the config sets for it, which shows over what the engine says. */
@@ -419,6 +471,8 @@ type ExtensionRowProps = {
   /** Opens the Profiles page, where each profile switches it. */
   onChooseProfiles: () => void;
   onConfigure: (settings: ExtensionSettings) => void;
+  /** Gives a command keys, or none for "". Fails if it can't have them. */
+  onGiveKeys: (command: string, keys: string) => Promise<void>;
   onOptions: (url: string) => void;
   /** Uninstalls it, or `undefined` if the page cannot. */
   onUninstall: (() => void) | undefined;
@@ -435,6 +489,7 @@ const ExtensionRow = ({
   extension,
   onChooseProfiles,
   onConfigure,
+  onGiveKeys,
   onIn,
   onOptions,
   onUninstall,
@@ -529,6 +584,12 @@ const ExtensionRow = ({
               />
             </SettingRow>
           )}
+          <ExtensionCommands
+            commands={extension.commands}
+            configurable={configurable}
+            configured={configured.commands ?? {}}
+            onChange={onGiveKeys}
+          />
           {(optionsUrl !== undefined || onUninstall !== undefined) && (
             <div className={actionsStyles}>
               {optionsUrl !== undefined && (

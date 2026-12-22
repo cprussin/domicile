@@ -52,8 +52,12 @@ enum class SiteAccessMode {
 using SiteAccess = std::variant<SiteAccessMode, std::vector<std::string>>;
 
 // One extension's chrome://extensions settings, in
-// [`HostMessage::Extensions`]. Each is left as the user set it when absent.
+// [`HostMessage::Extensions`]. Each is left as the user set it when absent,
+// as is a command `commands` leaves out.
 struct ExtensionSettings {
+  // Keys for its commands, by command name, as Chrome spells them, such as
+  // `"Ctrl+Shift+K"`; `""` for none.
+  std::optional<base::flat_map<std::string, std::string>> commands;
   // Runs on `file://` pages.
   std::optional<bool> file_access;
   // Which sites it runs on.

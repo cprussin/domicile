@@ -463,6 +463,7 @@ fn every_installed_extension_is_the_desktop_s() {
                 "options_url": null,
                 "settings": {"file_access": false},
                 "icon": "data:image/png;base64,iVBORw==",
+                "commands": [],
             }],
         })
     );
@@ -884,6 +885,7 @@ impl Fake {
                                     ..ExtensionSettings::default()
                                 },
                                 icon_path: Some(ICON.to_string()),
+                                commands: vec![],
                             }],
                         },
                         Request::SetExtensionEnabled { .. } => Response::Stored,

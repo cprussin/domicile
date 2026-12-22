@@ -1908,9 +1908,11 @@ export const siteAccessSchema = z.union([
 
 /**
  * One extension's chrome://extensions settings, in
- * [`HostMessage::Extensions`]. Each is left as the user set it when absent.
+ * [`HostMessage::Extensions`]. Each is left as the user set it when absent,
+ * as is a command `commands` leaves out.
  */
 export const extensionSettingsSchema = z.object({
+  commands: z.record(z.string(), z.string()).optional(),
   file_access: z
     .boolean()
     .nullish()
