@@ -301,9 +301,8 @@ export const AppWindow = ({
     if (element === null) {
       return undefined;
     } else {
-      const releasing = (event: Event) => {
-        const { pressed } = (event as CustomEvent<AppFocusReleaseRequest>)
-          .detail;
+      const releasing = (event: CustomEvent<AppFocusReleaseRequest>) => {
+        const { pressed } = event.detail;
         const chrome = pressed?.closest("[data-window]");
         if (chrome?.getAttribute("data-window") === appWindowId(appId)) {
           event.preventDefault();

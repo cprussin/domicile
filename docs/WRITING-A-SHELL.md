@@ -663,8 +663,8 @@ import { APP_FOCUS_REQUESTED_EVENT } from "@domicile-desktop/sdk/app-element";
 const useFocusPolicy = () => {
   const domicile = useDomicile();
   useEffect(() => {
-    const asked = (event: Event) => {
-      const { appId } = (event as CustomEvent<AppFocusRequest>).detail;
+    const asked = (event: CustomEvent<AppFocusRequest>) => {
+      const { appId } = event.detail;
       event.preventDefault();
       if (myPolicySays(appId)) {
         domicile.windows.focus(appId);
@@ -725,9 +725,8 @@ import type { AppFocusReleaseRequest } from "@domicile-desktop/sdk/app-element";
 import { APP_FOCUS_RELEASE_REQUESTED_EVENT } from "@domicile-desktop/sdk/app-element";
 
 useEffect(() => {
-  const asked = (event: Event) => {
-    const { appId, pressed } = (event as CustomEvent<AppFocusReleaseRequest>)
-      .detail;
+  const asked = (event: CustomEvent<AppFocusReleaseRequest>) => {
+    const { appId, pressed } = event.detail;
     if (isChromeFor(appId, pressed)) {
       event.preventDefault();
     }
