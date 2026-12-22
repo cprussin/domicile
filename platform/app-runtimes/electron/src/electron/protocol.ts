@@ -149,8 +149,22 @@ export const createProtocols = (
     return withLegacyProtocols(protocol, network);
   };
 
-  /** Answers `incoming` with its session's handler, or why there is none. */
+  /** Answers `incoming`, with the error when nothing gives a response. */
   const answer = async (incoming: IncomingRequest) => {
+    try {
+      await handle(incoming);
+    } catch (error) {
+      // Nothing has been sent: the engine would keep the request waiting.
+      send({
+        error: whyFailed(error),
+        request: incoming.request,
+        type: "protocol_response",
+      });
+    }
+  };
+
+  /** Answers `incoming` with its session's handler, or why there is none. */
+  const handle = async (incoming: IncomingRequest) => {
     const { request } = incoming;
     const scheme = new URL(incoming.url).protocol.slice(0, -1);
     const handlers = sessions.get(incoming.session);
@@ -251,10 +265,13 @@ const sourceFile = (source: ProtocolSource, url: URL) => {
         Number(b.host !== undefined) - Number(a.host !== undefined) ||
         b.path.length - a.path.length,
     )[0];
-  if (route === undefined) {
+  const rest =
+    route === undefined
+      ? undefined
+      : decodePath(url.pathname.slice(route.path.length));
+  if (route === undefined || rest === undefined) {
     return undefined;
   } else {
-    const rest = decodeURIComponent(url.pathname.slice(route.path.length));
     const index = route.served.index ?? "index.html";
     const wantsIndex = rest === "" || rest.endsWith("/");
     const path = join(route.served.root, rest, wantsIndex ? index : "");
@@ -264,6 +281,19 @@ const sourceFile = (source: ProtocolSource, url: URL) => {
     return leaves || (wantsIndex && index === "")
       ? undefined
       : { headers: Object.entries(route.served.headers ?? {}), path };
+  }
+};
+
+/** `path` decoded, or none for a stray `%`, which names no file. */
+const decodePath = (path: string) => {
+  try {
+    return decodeURIComponent(path);
+  } catch (error) {
+    if (error instanceof URIError) {
+      return undefined;
+    } else {
+      throw error;
+    }
   }
 };
 
@@ -282,19 +312,14 @@ const asRequest = (incoming: IncomingRequest) =>
       : { body: Buffer.from(incoming.body, "base64") }),
   });
 
+/** Sends `handle`'s response. Throws only before it sends anything. */
 const respond = async (
   send: (request: ProtocolRequest) => void,
   request: number,
   scheme: string,
   handle: () => Response | Promise<Response>,
 ) => {
-  let response: Response;
-  try {
-    response = await handle();
-  } catch (error) {
-    send({ error: whyFailed(error), request, type: "protocol_response" });
-    return;
-  }
+  const response = await handle();
   const headers = headerPairs(response.headers);
   const file = fetchedFile(response);
   if (response.type === "error") {

@@ -1,7 +1,14 @@
 // Extracts an Electron asar archive to a directory, unpacked files included.
 
-import { chmod, copyFile, mkdir, open, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import {
+  chmod,
+  copyFile,
+  mkdir,
+  open,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 import { z } from "zod";
@@ -35,8 +42,13 @@ type FileEntry = {
   readonly unpacked?: boolean | undefined;
 };
 
+/** A symlink, whose target is a path from the archive's root. */
+type LinkEntry = { readonly link: string };
+
 type DirectoryEntry = {
-  readonly files: Readonly<Record<string, FileEntry | DirectoryEntry>>;
+  readonly files: Readonly<
+    Record<string, FileEntry | LinkEntry | DirectoryEntry>
+  >;
 };
 
 const fileEntry = z.object({
@@ -47,9 +59,14 @@ const fileEntry = z.object({
   unpacked: z.boolean().optional(),
 });
 
+const linkEntry = z.object({ link: z.string() });
+
 const directoryEntry: z.ZodType<DirectoryEntry> = z.lazy(() =>
   z.object({
-    files: z.record(z.string(), z.union([directoryEntry, fileEntry])),
+    files: z.record(
+      z.string(),
+      z.union([directoryEntry, linkEntry, fileEntry]),
+    ),
     unpacked: z.boolean().optional(),
   }),
 );
@@ -114,6 +131,8 @@ const writeDirectory = async (
         child,
         destination,
       );
+    } else if ("link" in entry) {
+      await writeLink(entry, archive, child, destination);
     } else {
       await writeFileEntry(
         handle,
@@ -124,6 +143,20 @@ const writeDirectory = async (
         destination,
       );
     }
+  }
+};
+
+const writeLink = async (
+  { link }: LinkEntry,
+  archive: string,
+  path: string,
+  destination: string,
+) => {
+  const target = normalize(link);
+  if (isAbsolute(target) || target.split(sep)[0] === "..") {
+    throw new Error(`${archive}: ${path} links out of the archive, to ${link}`);
+  } else {
+    await symlink(relative(dirname(path), target), join(destination, path));
   }
 };
 

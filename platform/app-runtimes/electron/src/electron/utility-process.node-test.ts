@@ -166,6 +166,35 @@ describe("utilityProcess.fork", () => {
     await closed;
   });
 
+  it("drops a message to a module whose channel closed before it exited", async () => {
+    // As a module that crashes: its channel closes before the host hears it
+    // exit. An error the host threw would fail this test.
+    const child = utilityProcess.fork(
+      await worker(
+        "closes.js",
+        `process.parentPort.once("message", () => {
+          process.removeAllListeners("disconnect");
+          process.once("disconnect", () => console.log("closed"));
+          setInterval(() => undefined, 1000);
+          process.disconnect();
+        });`,
+      ),
+      [],
+      { stdio: "pipe" },
+    );
+    const closed = new Promise<void>((resolve) => {
+      child.stdout?.once("data", () => resolve());
+    });
+    child.postMessage("close");
+    await closed;
+
+    child.postMessage("too late");
+    const exited = next<[number]>(child, "exit");
+    child.kill();
+
+    assert.deepEqual(await exited, [143]);
+  });
+
   it("tells the app of a module that went with an error or was killed, not one that finished", async () => {
     gone.length = 0;
     const failed = utilityProcess.fork(

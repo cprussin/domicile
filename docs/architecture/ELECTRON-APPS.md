@@ -106,7 +106,9 @@ own type stripping runs the host's sources as they are.
 - Mirrors the install's `resources/` into
   `$XDG_CACHE_HOME/domicile/electron/<key>/`: every `*.asar` extracted to a
   directory of the same name, everything else a symlink. The key is the
-  archives' paths, sizes and times, so an update makes a new mirror.
+  archives' paths, sizes and times, so an update makes a new mirror. Each
+  start deletes the mirrors no app has started from in 30 days, unless a host
+  that still runs marks one in use (`<key>.host-<pid>`).
 - Runs `package.json`'s `main` from the mirror.
 - Node's module hooks (`registerHooks`, in
   [`host-hand-offs.ts`](../../platform/app-runtimes/electron/src/host-hand-offs.ts))

@@ -11,15 +11,22 @@ export type FixtureFile = {
   readonly unpacked?: boolean;
 };
 
+/** A symlink in a fixture archive, to a path from the archive's root. */
+export type FixtureLink = { readonly link: string };
+
 /** Writes `files` (keyed by path inside the archive) as an asar at `archive`. */
 export const writeAsar = async (
   archive: string,
-  files: Readonly<Record<string, FixtureFile>>,
+  files: Readonly<Record<string, FixtureFile | FixtureLink>>,
 ): Promise<void> => {
   const root: DirectoryEntry = { files: {} };
   const chunks: Buffer[] = [];
   let offset = 0;
   for (const [path, file] of Object.entries(files)) {
+    if ("link" in file) {
+      placeEntry(root, path, file);
+      continue;
+    }
     const data = Buffer.from(file.content);
     const entry: FileEntry = file.unpacked
       ? { size: data.length, unpacked: true }
@@ -50,10 +57,14 @@ type FileEntry = {
 };
 
 type DirectoryEntry = {
-  readonly files: Record<string, FileEntry | DirectoryEntry>;
+  readonly files: Record<string, FileEntry | FixtureLink | DirectoryEntry>;
 };
 
-const placeEntry = (root: DirectoryEntry, path: string, entry: FileEntry) => {
+const placeEntry = (
+  root: DirectoryEntry,
+  path: string,
+  entry: FileEntry | FixtureLink,
+) => {
   const parts = path.split("/");
   const name = parts.pop();
   if (name === undefined) {

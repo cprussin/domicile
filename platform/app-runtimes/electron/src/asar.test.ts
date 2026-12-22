@@ -1,5 +1,12 @@
 import { describe, expect, it } from "bun:test";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  mkdtemp,
+  readFile,
+  readlink,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Err, Ok } from "@cprussin/option-result";
@@ -83,6 +90,35 @@ describe(extractAsar, () => {
       ),
     ).toBeUndefined();
   });
+
+  it("makes the archive's links, whose targets start at its root", async () => {
+    const dir = await scratch();
+    const archive = join(dir, "app.asar");
+    await writeAsar(archive, {
+      "node_modules/.pnpm/ws/index.js": { content: "ws" },
+      "node_modules/ws": { link: "node_modules/.pnpm/ws" },
+    });
+
+    await extractAsar(archive, join(dir, "out"));
+
+    expect(await readlink(join(dir, "out/node_modules/ws"))).toBe(".pnpm/ws");
+    expect(
+      await readFile(join(dir, "out/node_modules/ws/index.js"), "utf8"),
+    ).toBe("ws");
+  });
+
+  it.each(["../secret", "/etc/passwd"])(
+    "refuses a link that leaves the archive: %s",
+    async (link) => {
+      const dir = await scratch();
+      const archive = join(dir, "app.asar");
+      await writeAsar(archive, { "bin/tool": { link } });
+
+      await expect(extractAsar(archive, join(dir, "out"))).rejects.toThrow(
+        `${archive}: bin/tool links out of the archive, to ${link}`,
+      );
+    },
+  );
 
   it("refuses a file that is not an archive", async () => {
     const dir = await scratch();

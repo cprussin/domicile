@@ -126,6 +126,19 @@ describe(createSignIns, () => {
       ]);
     });
 
+    it("cancels when the callback gives null", () => {
+      const { page, sent, signIns } = setUp();
+      page.on("login", (_event, _details, _info, callback: Callback) => {
+        callback(null);
+      });
+
+      signIns.hear(login());
+
+      expect(sent).toEqual([
+        { action: "cancel", ask: 3, type: "login_answer" },
+      ]);
+    });
+
     it("leaves a sign-in no listener took to the desktop's prompt", () => {
       const { sent, signIns } = setUp();
 
@@ -177,6 +190,24 @@ describe(createSignIns, () => {
       ]);
     });
 
+    it.each([
+      [undefined, false],
+      [null, false],
+      [{}, true],
+    ])(
+      "reads %p from the callback as a boolean, as Electron does",
+      (says, allow) => {
+        const { page, sent, signIns } = setUp();
+        page.on("certificate-error", (_event, ...args) => {
+          (args[3] as Callback)(says);
+        });
+
+        signIns.hear(error());
+
+        expect(sent).toEqual([{ allow, ask: 4, type: "certificate_answer" }]);
+      },
+    );
+
     it("refuses it when nothing takes the error, as Electron does", () => {
       const { sent, signIns } = setUp();
 
@@ -216,17 +247,20 @@ describe(createSignIns, () => {
       ]);
     });
 
-    it("goes on without one when the callback gives none", () => {
-      const { app, sent, signIns } = setUp();
-      app.on("select-client-certificate", (event, ...args) => {
-        event.preventDefault();
-        (args.at(-1) as Callback)();
-      });
+    it.each([[[]], [[null]]])(
+      "goes on without one when the callback gives none: %j",
+      (given) => {
+        const { app, sent, signIns } = setUp();
+        app.on("select-client-certificate", (event, ...args) => {
+          event.preventDefault();
+          (args.at(-1) as Callback)(...given);
+        });
 
-      signIns.hear(select());
+        signIns.hear(select());
 
-      expect(sent).toEqual([{ ask: 5, type: "client_certificate_answer" }]);
-    });
+        expect(sent).toEqual([{ ask: 5, type: "client_certificate_answer" }]);
+      },
+    );
 
     it("takes the first certificate when nothing picks, as Electron does", () => {
       const { sent, signIns } = setUp();

@@ -18,10 +18,32 @@ export const isOnline = (root = SYS_CLASS_NET) =>
   readdirSync(root).some((name) => linkIsUp(join(root, name), name));
 
 /**
+ * What reading a link fails with when it isn't up: `bonding_masters` is a
+ * file beside the links, and a link may go, or go down, as it is read.
+ */
+const NOT_UP: readonly unknown[] = ["EINVAL", "ENODEV", "ENOENT", "ENOTDIR"];
+
+const linkIsUp = (path: string, name: string) => {
+  try {
+    return carriesTraffic(path, name);
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      NOT_UP.includes(error.code)
+    ) {
+      return false;
+    } else {
+      throw error;
+    }
+  }
+};
+
+/**
  * Whether link `name` at `path` carries traffic. Its carrier is read last:
  * the kernel refuses to say for a link the user took down.
  */
-const linkIsUp = (path: string, name: string) => {
+const carriesTraffic = (path: string, name: string) => {
   const flags = Number.parseInt(read(path, "flags"), 16);
   return (
     !name.startsWith("tun") &&
