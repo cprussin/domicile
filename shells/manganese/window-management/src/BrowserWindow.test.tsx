@@ -45,6 +45,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
 import { css } from "../styled-system/css";
 import { BrowserWindow } from "./BrowserWindow";
 import { CROSSING } from "./placement";
@@ -2118,9 +2119,15 @@ describe("BrowserWindow", () => {
 
   // The engine sends what was under a right click; the window draws the menu.
   describe("site permissions", () => {
-    const renderWindow = () =>
+    const renderWindow = (
+      kind: Pick<
+        ComponentProps<typeof BrowserWindow>,
+        "isApp" | "isPrivate" | "popupWindow"
+      > = {},
+    ) =>
       render(
         <BrowserWindow
+          {...kind}
           behindPanel={false}
           clickThrough={false}
           covered={false}
@@ -2144,11 +2151,13 @@ describe("BrowserWindow", () => {
         />,
       );
 
-    it("answers the page's request from the panel it opens", async () => {
-      const answers: string[] = [];
-      const { container } = renderWindow();
+    /** Fires a camera request from the page, recording its answers. */
+    const asksForTheCamera = (
+      element: HTMLWebViewElement,
+      answers: string[],
+    ): void => {
       fireEvent(
-        view(container),
+        element,
         Object.assign(
           new Event(WEBVIEW_PERMISSION_REQUEST_EVENT, { cancelable: true }),
           {
@@ -2162,12 +2171,65 @@ describe("BrowserWindow", () => {
           },
         ),
       );
+    };
 
+    it("answers the page's request from the panel it opens", async () => {
+      const answers: string[] = [];
+      const { container } = renderWindow();
+      asksForTheCamera(view(container), answers);
+
+      // One prompt: the panel's, and none over the page.
       await userEvent.click(
         await screen.findByRole("button", { name: "Allow" }),
       );
 
       expect(answers).toStrictEqual(["allow"]);
+    });
+
+    // With no address bar there is no panel, and the page waited forever.
+    it.each([
+      ["an app window", { isApp: true }],
+      ["an extension's popup window", { popupWindow: 7 }],
+    ])("answers the page's request over the page in %s", async (_, kind) => {
+      const answers: string[] = [];
+      const { container } = renderWindow(kind);
+      asksForTheCamera(view(container), answers);
+
+      const request = screen.getByRole("region", { name: "Request" });
+      expect(request).toHaveTextContent("example.com wants to use");
+      await userEvent.click(
+        within(request).getByRole("button", { name: "Allow" }),
+      );
+
+      expect(answers).toStrictEqual(["allow"]);
+      expect(screen.queryByRole("region", { name: "Request" })).toBeNull();
+    });
+
+    it("answers a fullscreen page's request over the page", async () => {
+      const answers: string[] = [];
+      const { container } = renderWindow();
+      Object.defineProperty(view(container), "pageFullscreen", { value: true });
+      fireEvent(
+        view(container),
+        new Event(WEBVIEW_PAGE_FULLSCREEN_CHANGE_EVENT),
+      );
+      asksForTheCamera(view(container), answers);
+
+      await userEvent.click(screen.getByRole("button", { name: "Allow" }));
+
+      expect(answers).toStrictEqual(["allow"]);
+    });
+
+    // An agent's screenshot and snapshot leave out what is marked.
+    it("marks a private page's request over the page as private", () => {
+      const { container } = renderWindow({ isPrivate: true, popupWindow: 7 });
+      asksForTheCamera(view(container), []);
+
+      expect(
+        screen
+          .getByRole("region", { name: "Request" })
+          .closest("[data-domicile-private]"),
+      ).not.toBeNull();
     });
 
     it("stores a setting on the page's site", async () => {
