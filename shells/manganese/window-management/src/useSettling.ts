@@ -176,15 +176,7 @@ export const useSettling = ({
       if (was === undefined) {
         const from = takenOver(handoffs, taken, now);
         if (from !== undefined && !still) {
-          settle(
-            settler,
-            shown,
-            now,
-            offsetFrom(from, now.rect, now.origin),
-            over,
-            onSettling,
-            false,
-          );
+          settle(settler, shown, now, from, over, onSettling, false);
         }
       } else {
         const before = carriedTo(was, now);
@@ -193,9 +185,7 @@ export const useSettling = ({
             settler,
             shown,
             now,
-            still
-              ? undefined
-              : offsetTo(shown, leftRow(before, now), now, settler),
+            still ? undefined : drawnBox(shown, leftRow(before, now), settler),
             over,
             onSettling,
             released,
@@ -251,25 +241,26 @@ const NO_SCREENS: ScreenBoxes = {};
 const IGNORED = () => undefined;
 
 /**
- * Plays the element's settle from `offset` to its box `now`, at depth `over`
+ * Plays the element's settle from box `from` to its box `now`, at depth `over`
  * if any, or stops it for `undefined`, and tells `onSettling` the box it
- * starts from. A `released` settle plays on a spring.
+ * starts from. Stops it too when either box is too small to scale (see
+ * {@link scales}). A `released` settle plays on a spring.
  */
 const settle = (
   settler: Settler,
   element: Element,
   now: Placed,
-  offset: Offset | undefined,
+  from: Rect | undefined,
   over: number | undefined,
   onSettling: (from: Rect | undefined) => void,
   released: boolean,
 ): void => {
-  onSettling(
-    offset === undefined ? undefined : drawnAt(now.rect, now.origin, offset),
-  );
+  const eased =
+    from !== undefined && scales(from) && scales(now.rect) ? from : undefined;
+  onSettling(eased);
   settler.play(
     element,
-    offset,
+    eased === undefined ? undefined : offsetFrom(eased, now.rect, now.origin),
     uprightIn(element),
     over,
     () => {
@@ -278,6 +269,13 @@ const settle = (
     released,
   );
 };
+
+/**
+ * Whether `rect` is at least a pixel each way. The layout clamps a crowded
+ * box at 0, which no scale draws over another box, and a fraction of a pixel
+ * takes `uprightAlong` thousands of steps.
+ */
+const scales = ({ height, width }: Rect): boolean => height >= 1 && width >= 1;
 
 /** The parts of `element` kept upright; see {@link UPRIGHT}. */
 const uprightIn = (element: Element): readonly Element[] => [
@@ -367,18 +365,9 @@ const placedOf = (
   }
 };
 
-/** The offset that draws `now` where `element`, placed at `was`, is drawn. */
-const offsetTo = (
-  element: Element,
-  was: Placed,
-  now: Placed,
-  settler: Settler,
-): Offset =>
-  offsetFrom(
-    drawnAt(was.rect, was.origin, settler.offset(element)),
-    now.rect,
-    now.origin,
-  );
+/** Where `element`, placed at `was`, is drawn. */
+const drawnBox = (element: Element, was: Placed, settler: Settler): Rect =>
+  drawnAt(was.rect, was.origin, settler.offset(element));
 
 const sameBox = (one: Rect, other: Rect): boolean =>
   one.x === other.x &&

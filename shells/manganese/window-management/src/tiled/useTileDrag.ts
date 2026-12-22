@@ -103,7 +103,10 @@ type Options = {
  * strip, which moves at once. A resize drags the corner of the pointer's
  * quarter and updates the tree on each move. Escape cancels a pulled move, as
  * a canceled pointer does; it is grabbed, since a focused client or page would
- * get it otherwise. Listens on `window`, as `useFloatDrag` explains.
+ * get it otherwise. An element that goes mid-drag ends the drag with no drop,
+ * and leaves a tab where its strip moves put it: moving it back would undo what
+ * took the element away, such as sending the tab to another workspace.
+ * Listens on `window`, as `useFloatDrag` explains.
  */
 export const useTileDrag = ({
   dragged,
@@ -164,6 +167,9 @@ export const useTileDrag = ({
         window.removeEventListener("pointermove", moved);
         window.removeEventListener("pointerup", released);
         window.removeEventListener("pointercancel", canceled);
+        // The element can go mid-drag, as when its window's workspace is
+        // switched away, and the release with it.
+        ended(finished);
       };
     } else {
       return undefined;

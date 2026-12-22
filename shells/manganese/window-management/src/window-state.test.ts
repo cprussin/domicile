@@ -2397,6 +2397,98 @@ describe("the pointer", () => {
   });
 });
 
+// The drag follows the pointer on `window`, so it goes on after the window
+// changes layers under it.
+describe("a drag of a window that changed layers since the press", () => {
+  const BOX = { height: 600, width: 800, x: 250, y: 150 };
+
+  it("neither moves nor resizes a float tiled meanwhile", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.FloatToggled(),
+      WindowAction.WindowGrabbed(APP("editor")),
+      WindowAction.FloatToggled(),
+    );
+
+    expect(
+      reduceWindows(state, WindowAction.WindowMoved(APP("editor"), 300, 200)),
+    ).toBe(state);
+    expect(
+      reduceWindows(state, WindowAction.WindowResized(APP("editor"), BOX)),
+    ).toBe(state);
+  });
+
+  it("stretches no tile floated meanwhile", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.FloatToggled(),
+    );
+
+    expect(
+      reduceWindows(
+        state,
+        WindowAction.WindowStretched(APP("editor"), Direction.Left, 100, BOX),
+      ),
+    ).toBe(state);
+  });
+});
+
+// The aim is from the last pointer move, so a group can collapse under a
+// pointer held still.
+describe("a drop naming a group that collapsed since", () => {
+  /**
+   * Tabs of a group of `a` and `b`, once beside `c`, on the left screen, and
+   * a terminal on the right.
+   */
+  const collapsed = () => {
+    const grouped = reduce(
+      desktop("a"),
+      WindowAction.ScreensDescribed(sideBySide("left", "right")),
+      WindowAction.LayoutSet(Layout.Tabbed),
+      WindowAction.AppAppeared("c", "c"),
+      WindowAction.WindowSelected(APP("a")),
+      WindowAction.TabSubgrouped(),
+      WindowAction.AppAppeared("b", "b"),
+      WindowAction.WorkspaceSelected("2"),
+      WindowAction.AppAppeared("term", "term"),
+    );
+    expect(workspaceNamed(grouped, "1").tiling.root).toMatchObject({
+      children: [{ children: [{ id: APP("a") }, { id: APP("b") }] }, {}],
+    });
+    return reduce(grouped, WindowAction.AppClosed("c"));
+  };
+  const GONE = { id: APP("a"), up: 2 };
+
+  it("drops nothing on it", () => {
+    const state = collapsed();
+
+    expect(
+      reduceWindows(
+        state,
+        WindowAction.WindowDroppedOn(APP("term"), GONE, undefined),
+      ),
+    ).toBe(state);
+  });
+
+  it("drops it nowhere", () => {
+    const state = collapsed();
+
+    expect(
+      reduceWindows(
+        state,
+        WindowAction.GroupDroppedOn(
+          GONE,
+          { id: APP("term"), up: 0 },
+          undefined,
+        ),
+      ),
+    ).toBe(state);
+    expect(
+      reduceWindows(state, WindowAction.GroupDroppedOnScreen(GONE, "right")),
+    ).toBe(state);
+  });
+});
+
 describe("a tiled window dragged across screens", () => {
   /** Kitty and the editor on the left screen; a terminal on the right. */
   const twoScreens = () =>
@@ -2474,6 +2566,22 @@ describe("a tiled window dragged across screens", () => {
       children: [{ id: APP("term") }, { id: APP("kitty") }],
       layout: Layout.Tabbed,
     });
+  });
+
+  // The aim is from the last pointer move, so its screen can go under it.
+  it("drops nothing on a screen unplugged during the drag", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.ScreensDescribed(sideBySide("left", "right")),
+      WindowAction.ScreensDescribed(sideBySide("left")),
+    );
+
+    expect(
+      reduceWindows(
+        state,
+        WindowAction.WindowDroppedOnScreen(APP("kitty"), "right"),
+      ),
+    ).toBe(state);
   });
 
   it("fills a screen with nothing tiled on it", () => {

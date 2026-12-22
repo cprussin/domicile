@@ -33,7 +33,7 @@ import type { PlacedScreen } from "./screens/screen-toward";
 import { screenToward } from "./screens/screen-toward";
 import { Beside } from "./tree/drop";
 import type { HeldTabs } from "./tree/frames";
-import type { Layout } from "./tree/node";
+import type { Layout, LayoutNode } from "./tree/node";
 import { windowsIn } from "./tree/node";
 import type { NodeRef } from "./tree/path";
 import { pathTo } from "./tree/path";
@@ -2108,9 +2108,14 @@ const reduceAction = (
         : state;
     }
     case WindowActionKind.WindowResized: {
-      return onWorkspaceWith(state, action.id, (workspace) =>
-        floatSized(workspace, action.id, action.box),
-      );
+      const workspace = workspaceHolding(state, action.id);
+      // The drag outlives a `floating toggle`, which tiles the window under it.
+      return workspace === undefined ||
+        floatOn(workspace, action.id) === undefined
+        ? state
+        : onWorkspace(state, workspace.name, (found) =>
+            floatSized(found, action.id, action.box),
+          );
     }
     case WindowActionKind.WindowBarPressed: {
       return reachWindow(state, action.id, picked);
@@ -2128,15 +2133,20 @@ const reduceAction = (
       return stepWindow(state, action.direction);
     }
     case WindowActionKind.WindowStretched: {
-      return onWorkspaceWith(state, action.id, (workspace) =>
-        tiledStretched(
-          workspace,
-          action.id,
-          action.edge,
-          action.by,
-          action.area,
-        ),
-      );
+      const workspace = workspaceHolding(state, action.id);
+      // The drag outlives a `floating toggle`, which floats the window under it.
+      return workspace === undefined ||
+        floatOn(workspace, action.id) !== undefined
+        ? state
+        : onWorkspace(state, workspace.name, (found) =>
+            tiledStretched(
+              found,
+              action.id,
+              action.edge,
+              action.by,
+              action.area,
+            ),
+          );
     }
     case WindowActionKind.ScreenHovered: {
       return state.draggingId === undefined
@@ -2786,13 +2796,17 @@ const tiledBeside = (
   target: NodeRef,
 ): boolean => {
   const root = workspaceHolding(state, id)?.tiling.root;
-  const path = root === undefined ? undefined : pathTo(root, target.id);
   return (
     root !== undefined &&
     pathTo(root, id) !== undefined &&
-    path !== undefined &&
-    path.length >= target.up
+    reaches(root, target)
   );
+};
+
+// Whether the node `ref` names is in the tree at `root`.
+const reaches = (root: LayoutNode, { id, up }: NodeRef): boolean => {
+  const path = pathTo(root, id);
+  return path !== undefined && path.length >= up;
 };
 
 // Grants window `id`'s request for the keyboard, showing it if hidden.
@@ -3177,7 +3191,8 @@ const stepWorkspace = (
  *
  * Float coordinates are relative to their screen's box. A center over no
  * screen keeps the current one. A float on a hidden workspace (switched away
- * mid-drag) does not move.
+ * mid-drag) does not move, nor does a window tiled mid-drag by `floating
+ * toggle`.
  */
 const floatDragged = (
   state: WindowState,
@@ -3188,11 +3203,12 @@ const floatDragged = (
   const workspace = workspaceHolding(state, id);
   const home =
     workspace === undefined ? undefined : screenShowing(state, workspace.name);
-  if (workspace === undefined || home === undefined) {
+  const float = workspace === undefined ? undefined : floatOn(workspace, id);
+  if (workspace === undefined || home === undefined || float === undefined) {
     return state;
   } else {
     const here = boxOf(state, home);
-    const moved = movedTo(floatHeld(workspace, id), x - here.x, y - here.y);
+    const moved = movedTo(float, x - here.x, y - here.y);
     const onto = screenAt(state, middleOf(moved, here)) ?? home;
     if (onto === home) {
       return onWorkspace(state, workspace.name, (found) =>
@@ -3216,7 +3232,7 @@ const floatDragged = (
 /**
  * A window or group, tiled or floating, dropped on `target`, on its own
  * workspace or another screen's. Focus goes with it. No-op if either closed
- * during the drag.
+ * or collapsed during the drag.
  */
 const dropNode = (
   state: WindowState,
@@ -3228,7 +3244,13 @@ const dropNode = (
   const from = workspaceHolding(state, moving.id);
   const to = workspaceHolding(state, target.id);
   const screen = to === undefined ? undefined : screenShowing(state, to.name);
-  if (from === undefined || to === undefined || screen === undefined) {
+  if (
+    from === undefined ||
+    to === undefined ||
+    screen === undefined ||
+    !namesNode(from, moving) ||
+    !namesNode(to, target)
+  ) {
     return state;
   } else if (from.name === to.name) {
     return onWorkspace(state, from.name, (workspace) =>
@@ -3266,7 +3288,8 @@ const onRequestedScreen = (
 
 /**
  * A window or group, tiled or floating, dropped on a screen with nothing tiled
- * on it. Focus goes with it. No-op if it closed during the drag.
+ * on it. Focus goes with it. No-op if it closed or collapsed, or the screen was
+ * unplugged, during the drag.
  */
 const dropOnScreen = (
   state: WindowState,
@@ -3274,7 +3297,11 @@ const dropOnScreen = (
   screen: string,
 ): WindowState => {
   const from = workspaceHolding(state, moving.id);
-  if (from === undefined) {
+  if (
+    from === undefined ||
+    !namesNode(from, moving) ||
+    !state.screens.some(({ name }) => name === screen)
+  ) {
     return state;
   } else {
     const { node, rest } = nodeLifted(from, moving);
@@ -3286,6 +3313,15 @@ const dropOnScreen = (
   }
 };
 
+/**
+ * Whether `ref` still names a node of `workspace`, tiled or floating. A drag
+ * keeps the node it last aimed at, which can collapse before the drop.
+ */
+const namesNode = (workspace: Workspace, ref: NodeRef): boolean => {
+  const root = floatOn(workspace, ref.id)?.root ?? workspace.tiling.root;
+  return root !== undefined && reaches(root, ref);
+};
+
 /** The box of screen `name` on the desk. */
 const boxOf = (state: WindowState, name: string): Rect => {
   const screen = state.screens.find((found) => found.name === name);
@@ -3293,16 +3329,6 @@ const boxOf = (state: WindowState, name: string): Rect => {
     throw new Error(`shell: no screen ${name}`);
   } else {
     return screen.box;
-  }
-};
-
-/** The float holding `id`. Throws for a tiled window. */
-const floatHeld = (workspace: Workspace, id: string): Float => {
-  const float = floatOn(workspace, id);
-  if (float === undefined) {
-    throw new Error(`shell: window ${id} is not floating`);
-  } else {
-    return float;
   }
 };
 
