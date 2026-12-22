@@ -278,6 +278,32 @@ struct CommandDeleteHistory {
                          const CommandDeleteHistory&) = default;
 };
 
+// A visit made in another browser.
+struct ImportedVisit {
+  double time = 0;
+  std::string title;
+  // Whether the user typed the address.
+  bool typed = false;
+  std::string url;
+
+  friend bool operator==(const ImportedVisit&, const ImportedVisit&) = default;
+};
+
+struct CommandImportVisits {
+  uint32_t version = 0;
+  std::vector<ImportedVisit> visits;
+
+  friend bool operator==(const CommandImportVisits&,
+                         const CommandImportVisits&) = default;
+};
+
+struct CommandRemoveImportedVisits {
+  uint32_t version = 0;
+
+  friend bool operator==(const CommandRemoveImportedVisits&,
+                         const CommandRemoveImportedVisits&) = default;
+};
+
 struct CommandClearBrowsingData {
   std::optional<std::vector<std::string>> origins;
   double since = 0;
@@ -379,6 +405,8 @@ using Command = std::variant<
     CommandHistory,
     CommandVisits,
     CommandDeleteHistory,
+    CommandImportVisits,
+    CommandRemoveImportedVisits,
     CommandClearBrowsingData,
     CommandSiteData,
     CommandClearSiteData,
@@ -469,6 +497,12 @@ inline constexpr std::string_view kTypeOf<CommandVisits> =
 template <>
 inline constexpr std::string_view kTypeOf<CommandDeleteHistory> =
     "delete_history";
+template <>
+inline constexpr std::string_view kTypeOf<CommandImportVisits> =
+    "import_visits";
+template <>
+inline constexpr std::string_view kTypeOf<CommandRemoveImportedVisits> =
+    "remove_imported_visits";
 template <>
 inline constexpr std::string_view kTypeOf<CommandClearBrowsingData> =
     "clear_browsing_data";

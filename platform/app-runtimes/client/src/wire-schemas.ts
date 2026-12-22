@@ -42,9 +42,16 @@ export const agentReachSchema = z.union([
 ]);
 
 /** A message the host sends unasked, without an `id`. */
-export const appEventSchema = z.object({
-  type: z.literal("changed"),
-});
+export const appEventSchema = z.union([
+  z.object({
+    type: z.literal("changed"),
+  }),
+  z.object({
+    done: z.number().int().min(0).max(4_294_967_295),
+    total: z.number().int().min(0).max(4_294_967_295),
+    type: z.literal("import_progress"),
+  }),
+]);
 
 /** A file Settings edits. */
 export const hostFileSchema = z.object({
@@ -226,6 +233,21 @@ export const historyItemSchema = z.object({
   url: z.string(),
 });
 
+/** A profile whose history can be imported. */
+export const importSourceSchema = z.object({
+  account: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  from: z.string(),
+  id: z.string(),
+  last_import: z
+    .number()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  profile: z.string(),
+});
+
 /** What one host stores: cookies, local storage, IndexedDB and the rest. */
 export const siteDataSchema = z.object({
   bytes: z.number(),
@@ -385,6 +407,14 @@ export const appReplySchema = z.union([
   }),
   z.object({
     type: z.literal("deleted"),
+  }),
+  z.object({
+    sources: z.array(importSourceSchema),
+    type: z.literal("import_sources"),
+  }),
+  z.object({
+    added: z.number().int().min(0).max(4_294_967_295),
+    type: z.literal("imported_history"),
   }),
   z.object({
     type: z.literal("cleared"),

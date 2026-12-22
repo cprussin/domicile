@@ -35,6 +35,16 @@ void DeleteVisitsIn(Profile& profile,
                     const std::vector<base::Time>& visits,
                     CommandDone done);
 
+// Adds to `profile` each of `visits` it does not have and still keeps, marked
+// as imported.
+void ImportVisitsIn(Profile& profile,
+                    std::vector<ImportedVisit> visits,
+                    VisitsImported imported);
+
+// Removes every visit `ImportVisitsIn` added to `profile`, as their user
+// would.
+void RemoveImportedVisitsIn(Profile& profile, CommandDone done);
+
 // Clears what `clearing` names from `profile`, as
 // `chrome.browsingData.remove` does.
 void ClearBrowsingDataIn(Profile& profile,

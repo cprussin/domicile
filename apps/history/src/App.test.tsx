@@ -14,6 +14,7 @@ import { App } from "./App";
 import type { Browser } from "./browser";
 import type { FakePage } from "./fake-history";
 import { fakeBrowser } from "./fake-history";
+import type { ImportSource } from "./import-source";
 
 const at = (day: number, hour: number, minute: number) =>
   new Date(2026, 9, day, hour, minute).getTime();
@@ -25,6 +26,14 @@ const HISTORY: FakePage[] = [
   { title: "Dogs", url: "https://dogs.test/", visits: [at(8, 9, 30)] },
   { title: "Birds", url: "https://birds.test/", visits: [at(6, 8, 0)] },
 ];
+
+const CHROME: ImportSource = {
+  account: undefined,
+  from: "Google Chrome",
+  id: "google-chrome/Default",
+  lastImport: undefined,
+  profile: "Personal",
+};
 
 /** The app over a copy of `pages`, with `overrides` on its browser. */
 const renderApp = (
@@ -428,6 +437,56 @@ describe(App, () => {
       expect(await copied).toBe("https://birds.test/");
       expect(await screen.findByText("Link copied")).toBeInTheDocument();
     });
+  });
+
+  it("imports another browser's history and lists it", async () => {
+    const page = { title: "Foxes", url: "https://foxes.test/" };
+    const history: FakePage[] = [];
+    const { browser, changed } = fakeBrowser(history);
+    render(
+      <App
+        browser={{
+          ...browser,
+          importHistory: () => {
+            history.push({ ...page, visits: [at(9, 10, 0)] });
+            changed();
+            return Promise.resolve(1);
+          },
+          importSources: () => Promise.resolve([CHROME]),
+        }}
+        now={NOW}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Import from another browser",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Import history",
+    });
+    await within(dialog).findByRole("radio", { name: /Personal/ });
+    await user.click(within(dialog).getByRole("button", { name: "Import" }));
+    expect(await screen.findByText("Imported 1 visit")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("link", { name: /Foxes/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("removes imported history from the import dialog", async () => {
+    const { user } = renderApp(HISTORY, {
+      importSources: () => Promise.resolve([{ ...CHROME, lastImport: NOW() }]),
+      removeImportedHistory: () => Promise.resolve(),
+    });
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Remove imported history" }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    expect(
+      await screen.findByText("Imported history removed"),
+    ).toBeInTheDocument();
   });
 
   it("opens the dialog to clear browsing data", async () => {

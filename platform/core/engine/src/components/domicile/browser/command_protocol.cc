@@ -870,6 +870,43 @@ void Answer(const command_wire::CommandDeleteHistory& command,
       times, ReplyWhenDone<command_wire::ReplyDeleted>(std::move(reply)));
 }
 
+void Answer(const command_wire::CommandImportVisits& command,
+            const CommandActions& actions,
+            CommandReply reply) {
+  std::vector<ImportedVisit> visits;
+  for (const command_wire::ImportedVisit& visit : command.visits) {
+    GURL url(visit.url);
+    // One address this engine cannot read must not stop the rest.
+    if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS()) {
+      continue;
+    }
+    visits.push_back({.url = std::move(url),
+                      .title = visit.title,
+                      .time = TimeFromWire(visit.time),
+                      .typed = visit.typed});
+  }
+  actions.import_visits(
+      std::move(visits),
+      base::BindOnce(
+          [](CommandReply reply, base::expected<int, std::string> added) {
+            if (!added.has_value()) {
+              std::move(reply).Run(RefusedCommand(added.error()));
+              return;
+            }
+            command_wire::ReplyImportedVisits imported;
+            imported.added = added.value();
+            std::move(reply).Run(Line(imported));
+          },
+          std::move(reply)));
+}
+
+void Answer(const command_wire::CommandRemoveImportedVisits&,
+            const CommandActions& actions,
+            CommandReply reply) {
+  actions.remove_imported_visits(
+      ReplyWhenDone<command_wire::ReplyDeleted>(std::move(reply)));
+}
+
 std::optional<BrowsingDataKind> BrowsingDataKindNamed(std::string_view name) {
   static constexpr std::pair<std::string_view, BrowsingDataKind> kNames[] = {
       {"cache", BrowsingDataKind::kCache},

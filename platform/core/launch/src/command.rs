@@ -60,6 +60,12 @@
 //! {"type":"delete_history","version":1,"visits":[1700000000123.5]}
 //! {"type":"deleted"}   |   {"type":"refused","why":"…"}
 //!
+//! {"type":"import_visits","version":1,"visits":[{"url":"…","title":"…","time":1700000000123.5,"typed":false}]}
+//! {"type":"imported_visits","added":1}   |   {"type":"refused","why":"…"}
+//!
+//! {"type":"remove_imported_visits","version":1}
+//! {"type":"deleted"}   |   {"type":"refused","why":"…"}
+//!
 //! {"type":"clear_browsing_data","version":1,"since":0,"types":["cookies"],"origins":["https://example.com"]}
 //! {"type":"cleared"}   |   {"type":"refused","why":"…"}
 //!
@@ -98,7 +104,7 @@ use crate::shell_path::{Shell, ShellFiles};
 use domicile_control::{
     browser_profiles::BrowserProfileList,
     extensions::{ExtensionSettings, InstalledExtension},
-    history::{BrowsingData, HistoryItem, HistoryQuery},
+    history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit},
     media_devices::{MediaDevices, MediaKind},
     site_data::SiteData,
     site_permissions::{Permission, Setting, SitePermission, SiteSettings},
@@ -160,6 +166,8 @@ pub enum Reply {
     Visits { times: Vec<f64> },
     /// The engine deleted the visits.
     Deleted,
+    /// The engine added this many visits.
+    ImportedVisits { added: u32 },
     /// The engine cleared the browsing data or a host's site data.
     Cleared,
     /// Every host that stores data.
@@ -408,6 +416,19 @@ pub fn delete_history_line(visits: &[f64]) -> String {
     })
 }
 
+/// The request to add `visits`, made in another browser.
+pub fn import_visits_line(visits: &[ImportedVisit]) -> String {
+    line(&Command::ImportVisits {
+        version: VERSION,
+        visits,
+    })
+}
+
+/// The request to delete every visit `import_visits` added.
+pub fn remove_imported_visits_line() -> String {
+    line(&Command::RemoveImportedVisits { version: VERSION })
+}
+
 /// The request to clear `data`.
 pub fn clear_browsing_data_line(data: &BrowsingData) -> String {
     line(&Command::ClearBrowsingData {
@@ -639,6 +660,13 @@ enum Command<'a> {
     DeleteHistory {
         version: u32,
         visits: &'a [f64],
+    },
+    ImportVisits {
+        version: u32,
+        visits: &'a [ImportedVisit],
+    },
+    RemoveImportedVisits {
+        version: u32,
     },
     ClearBrowsingData {
         version: u32,

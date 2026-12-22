@@ -11,7 +11,7 @@ use domicile_control::browser_profiles::{
     BrowserProfileList, ListedBrowserProfile, ListedBrowserSite, ProfileExtension,
 };
 use domicile_control::extensions::{ExtensionSettings, InstalledExtension};
-use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery};
+use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit};
 use domicile_control::media_devices::{MediaDevice, MediaDevices, MediaKind};
 use domicile_control::site_data::SiteData;
 use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
@@ -19,18 +19,20 @@ use domicile_control::site_privacy::{SitePrivacy, SiteProtection};
 use domicile_launch::command::{
     browser_profiles_line, browser_windows_line, clear_browsing_data_line, clear_site_data_line,
     config_extensions_line, configure_extension_line, delete_history_line, devtools_line,
-    disable_while_typing_line, extensions_line, history_line, load_shell_line, load_unpacked_line,
-    media_devices_line, open_devtools_line, open_url_line, pin_browser_site_line,
-    private_areas_line, set_extension_enabled_line, set_log_levels_line, set_media_device_line,
+    disable_while_typing_line, extensions_line, history_line, import_visits_line, load_shell_line,
+    load_unpacked_line, media_devices_line, open_devtools_line, open_url_line,
+    pin_browser_site_line, private_areas_line, remove_imported_visits_line,
+    set_extension_enabled_line, set_log_levels_line, set_media_device_line,
     set_site_permission_line, site_data_line, site_permissions_line, site_privacy_line,
     uninstall_extension_line, visits_line, BrowserWindowLayout, PrivateArea,
 };
 use domicile_launch::command_socket::{
     browser_profiles, browser_windows, clear_browsing_data, clear_site_data, config_extensions,
     configure_extension, delete_history, devtools, disable_while_typing, extensions, history,
-    load_shell, load_unpacked, media_devices, open_devtools, open_url, pin_browser_site,
-    private_areas, set_extension_enabled, set_log_levels, set_media_device, set_site_permission,
-    site_data, site_permissions, site_privacy, uninstall_extension, visits, CommandError,
+    import_visits, load_shell, load_unpacked, media_devices, open_devtools, open_url,
+    pin_browser_site, private_areas, remove_imported_visits, set_extension_enabled, set_log_levels,
+    set_media_device, set_site_permission, site_data, site_permissions, site_privacy,
+    uninstall_extension, visits, CommandError,
 };
 use domicile_launch::shell_path::{Shell, ShellFiles};
 
@@ -581,6 +583,40 @@ fn the_engine_is_told_to_delete_visits_and_says_it_deleted_them() {
     assert_eq!(
         heard.join().expect("the engine was listening"),
         delete_history_line(&[1_700_000_000_123.5])
+    );
+}
+
+#[test]
+fn the_engine_is_told_to_import_visits_and_says_how_many_it_added() {
+    let (_scratch, path) = scratch();
+    let heard = an_engine(&path, Some("{\"type\":\"imported_visits\",\"added\":1}\n"));
+    let visits = [ImportedVisit {
+        url: "https://a.example/".into(),
+        title: "A".into(),
+        time: 1_700_000_000_123.5,
+        typed: false,
+    }];
+
+    assert_eq!(
+        import_visits(&path, &visits, BRIEFLY).expect("the engine added them"),
+        1
+    );
+    assert_eq!(
+        heard.join().expect("the engine was listening"),
+        import_visits_line(&visits)
+    );
+}
+
+#[test]
+fn the_engine_is_told_to_remove_imported_visits_and_says_it_deleted_them() {
+    let (_scratch, path) = scratch();
+    let heard = an_engine(&path, Some("{\"type\":\"deleted\"}\n"));
+
+    remove_imported_visits(&path, BRIEFLY).expect("the engine deleted them");
+
+    assert_eq!(
+        heard.join().expect("the engine was listening"),
+        remove_imported_visits_line()
     );
 }
 

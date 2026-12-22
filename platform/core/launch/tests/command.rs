@@ -7,7 +7,7 @@ use domicile_config::AdBlocking;
 use domicile_control::extensions::{
     ExtensionSettings, InstalledExtension, SiteAccess, SiteAccessMode,
 };
-use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery};
+use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit};
 use domicile_control::media_devices::{MediaDevice, MediaDevices, MediaKind};
 use domicile_control::site_data::SiteData;
 use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
@@ -16,11 +16,12 @@ use domicile_control::AppReuse;
 use domicile_launch::command::{
     browser_profiles_line, browser_windows_line, clear_browsing_data_line, clear_site_data_line,
     config_extensions_line, configure_extension_line, delete_history_line, devtools_line,
-    disable_while_typing_line, extensions_line, history_line, load_shell_line, load_unpacked_line,
-    media_devices_line, open_app_line, open_devtools_line, open_url_line, pin_browser_site_line,
-    private_areas_line, reply, run_app_line, set_extension_enabled_line, set_log_levels_line,
-    set_media_device_line, set_site_permission_line, set_site_privacy_line, site_data_line,
-    site_permissions_line, site_privacy_line, uninstall_extension_line, visits_line, Reply,
+    disable_while_typing_line, extensions_line, history_line, import_visits_line, load_shell_line,
+    load_unpacked_line, media_devices_line, open_app_line, open_devtools_line, open_url_line,
+    pin_browser_site_line, private_areas_line, remove_imported_visits_line, reply, run_app_line,
+    set_extension_enabled_line, set_log_levels_line, set_media_device_line,
+    set_site_permission_line, set_site_privacy_line, site_data_line, site_permissions_line,
+    site_privacy_line, uninstall_extension_line, visits_line, Reply,
 };
 use domicile_launch::shell_path::{Shell, ShellFiles};
 
@@ -521,6 +522,32 @@ fn visits_are_deleted_by_their_times() {
         "{\"type\":\"delete_history\",\"version\":1,\"visits\":[1700000000123.5]}\n"
     );
     assert_eq!(reply("{\"type\":\"deleted\"}").unwrap(), Reply::Deleted);
+}
+
+#[test]
+fn imported_visits_say_when_they_were_and_whether_they_were_typed() {
+    assert_eq!(
+        import_visits_line(&[ImportedVisit {
+            url: "https://a.example/".into(),
+            title: "A".into(),
+            time: 1_700_000_000_123.5,
+            typed: true,
+        }]),
+        "{\"type\":\"import_visits\",\"version\":1,\"visits\":[{\"url\":\"https://a.example/\",\
+         \"title\":\"A\",\"time\":1700000000123.5,\"typed\":true}]}\n"
+    );
+    assert_eq!(
+        reply("{\"type\":\"imported_visits\",\"added\":3}").unwrap(),
+        Reply::ImportedVisits { added: 3 }
+    );
+}
+
+#[test]
+fn imported_visits_are_removed_all_at_once() {
+    assert_eq!(
+        remove_imported_visits_line(),
+        "{\"type\":\"remove_imported_visits\",\"version\":1}\n"
+    );
 }
 
 #[test]

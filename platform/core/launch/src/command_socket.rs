@@ -14,18 +14,19 @@ use std::time::Duration;
 use crate::command::{
     browser_profiles_line, browser_windows_line, clear_browsing_data_line, clear_site_data_line,
     config_extensions_line, configure_extension_line, delete_history_line, devtools_line,
-    disable_while_typing_line, extensions_line, history_line, load_shell_line, load_unpacked_line,
-    media_devices_line, open_app_line, open_devtools_line, open_url_line, pin_browser_site_line,
-    private_areas_line, reply, run_app_line, set_extension_enabled_line, set_log_levels_line,
-    set_media_device_line, set_site_permission_line, set_site_privacy_line, site_data_line,
-    site_permissions_line, site_privacy_line, uninstall_extension_line, visits_line,
-    BrowserWindowLayout, PrivateArea, Reply, NO_SHELL_WINDOW,
+    disable_while_typing_line, extensions_line, history_line, import_visits_line, load_shell_line,
+    load_unpacked_line, media_devices_line, open_app_line, open_devtools_line, open_url_line,
+    pin_browser_site_line, private_areas_line, remove_imported_visits_line, reply, run_app_line,
+    set_extension_enabled_line, set_log_levels_line, set_media_device_line,
+    set_site_permission_line, set_site_privacy_line, site_data_line, site_permissions_line,
+    site_privacy_line, uninstall_extension_line, visits_line, BrowserWindowLayout, PrivateArea,
+    Reply, NO_SHELL_WINDOW,
 };
 use crate::shell_path::Shell;
 use domicile_control::{
     browser_profiles::BrowserProfileList,
     extensions::{ExtensionSettings, InstalledExtension},
-    history::{BrowsingData, HistoryItem, HistoryQuery},
+    history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit},
     media_devices::{MediaDevices, MediaKind},
     site_data::SiteData,
     site_permissions::{SitePermission, SiteSettings},
@@ -350,6 +351,30 @@ pub fn delete_history(
     carry_out(
         socket,
         &delete_history_line(visits),
+        Reply::Deleted,
+        patience,
+    )
+}
+
+/// Tells the engine at `socket` to add `visits`, and gives how many it did
+/// not have.
+pub fn import_visits(
+    socket: &Path,
+    visits: &[ImportedVisit],
+    patience: Duration,
+) -> Result<u32, CommandError> {
+    match answered(socket, &import_visits_line(visits), patience)? {
+        Reply::ImportedVisits { added } => Ok(added),
+        other => Err(unexpected(socket, &other)),
+    }
+}
+
+/// Tells the engine at `socket` to delete every visit [`import_visits`]
+/// added.
+pub fn remove_imported_visits(socket: &Path, patience: Duration) -> Result<(), CommandError> {
+    carry_out(
+        socket,
+        &remove_imported_visits_line(),
         Reply::Deleted,
         patience,
     )

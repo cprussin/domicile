@@ -116,6 +116,31 @@
           "required": [
             "type"
           ]
+        },
+        {
+          "description": "How many of its visits the running import has copied.",
+          "type": "object",
+          "properties": {
+            "done": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "total": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "import_progress"
+            }
+          },
+          "required": [
+            "type",
+            "done",
+            "total"
+          ]
         }
       ]
     },
@@ -403,6 +428,45 @@
           },
           "required": [
             "type"
+          ]
+        },
+        {
+          "description": "The other browsers' profiles whose history can be imported.",
+          "type": "object",
+          "properties": {
+            "sources": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ImportSource"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "import_sources"
+            }
+          },
+          "required": [
+            "type",
+            "sources"
+          ]
+        },
+        {
+          "description": "How many visits an import added.",
+          "type": "object",
+          "properties": {
+            "added": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "imported_history"
+            }
+          },
+          "required": [
+            "type",
+            "added"
           ]
         },
         {
@@ -991,6 +1055,46 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "import_sources"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "import_history"
+            }
+          },
+          "required": [
+            "type",
+            "source"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "remove_imported_history"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "clear_browsing_data"
             }
           },
@@ -1421,6 +1525,44 @@
         "path",
         "text",
         "writable"
+      ]
+    },
+    "ImportSource": {
+      "description": "A profile whose history can be imported.",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "The account signed in to the profile.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "description": "The browser's name, such as `Google Chrome`.",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "last_import": {
+          "description": "When it was last imported, in milliseconds since the epoch.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "profile": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "from",
+        "profile",
+        "account",
+        "last_import"
       ]
     },
     "KnownAgents": {

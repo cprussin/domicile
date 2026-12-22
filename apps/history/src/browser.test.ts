@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { hostBrowser } from "./browser";
 import type { HistoryHost } from "./host";
+import type { ImportProgress } from "./import-source";
 
 /** A host that records each call and answers with `answers`. */
 const fakeHost = (
@@ -18,7 +19,14 @@ const fakeHost = (
     clearBrowsingData: record("clearBrowsingData"),
     deleteHistory: record("deleteHistory"),
     history: answers.history ?? (() => Promise.resolve([])),
+    importHistory: (source, onProgress) => {
+      calls.push(["importHistory", source]);
+      onProgress({ done: 1, total: 2 });
+      return Promise.resolve(2);
+    },
+    importSources: () => Promise.resolve([]),
     openUrl: record("openUrl"),
+    removeImportedHistory: record("removeImportedHistory"),
     visits: answers.visits ?? (() => Promise.resolve([])),
   };
   return { calls, host };
@@ -95,6 +103,30 @@ describe(hostBrowser, () => {
     expect(calls).toEqual([
       ["clearBrowsingData", { since: 42, types: ["cache", "history"] }],
     ]);
+    expect(count.changes).toBe(1);
+  });
+
+  it("imports a source's history, then reports a change", async () => {
+    const { calls, host } = fakeHost();
+    const browser = browserOver(host);
+    const { count } = counted(browser);
+    const progress: ImportProgress[] = [];
+    expect(
+      await browser.importHistory("google-chrome/Default", (reached) => {
+        progress.push(reached);
+      }),
+    ).toBe(2);
+    expect(calls).toEqual([["importHistory", "google-chrome/Default"]]);
+    expect(progress).toEqual([{ done: 1, total: 2 }]);
+    expect(count.changes).toBe(1);
+  });
+
+  it("removes imported history, then reports a change", async () => {
+    const { calls, host } = fakeHost();
+    const browser = browserOver(host);
+    const { count } = counted(browser);
+    await browser.removeImportedHistory();
+    expect(calls).toEqual([["removeImportedHistory"]]);
     expect(count.changes).toBe(1);
   });
 

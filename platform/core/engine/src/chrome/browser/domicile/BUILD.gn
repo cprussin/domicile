@@ -341,6 +341,7 @@ source_set("domicile") {
     # The History app's history, favicons and browsing data, through the
     # command socket.
     "//chrome/browser/browsing_data:constants",
+    "//components/domicile:history_import",
     "//components/favicon/core",
     "//components/favicon_base",
     "//components/history/core/browser",

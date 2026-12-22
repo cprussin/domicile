@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::browser_profiles::BrowserProfileList;
 use crate::extensions::{ExtensionSettings, InstalledExtension};
-use crate::history::{BrowsingData, HistoryItem, HistoryQuery};
+use crate::history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit};
 use crate::media_devices::{MediaDevices, MediaKind};
 use crate::site_data::SiteData;
 use crate::site_permissions::{SitePermission, SiteSettings};
@@ -168,6 +168,10 @@ pub enum Request {
     Visits { url: String },
     /// Delete the visits made at these times.
     DeleteHistory { visits: Vec<f64> },
+    /// Add visits made in another browser, but for those already there.
+    ImportVisits { visits: Vec<ImportedVisit> },
+    /// Delete every visit `import_visits` added.
+    RemoveImportedVisits,
     /// Clear the engine's browsing data.
     ClearBrowsingData(BrowsingData),
     /// Report every host that stores data in the engine's profile.
@@ -524,6 +528,9 @@ pub enum Response {
 
     /// The engine deleted the visits.
     Deleted,
+
+    /// The engine added this many visits.
+    ImportedVisits { added: u32 },
 
     /// The engine cleared the browsing data or the host's site data.
     Cleared,

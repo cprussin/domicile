@@ -315,5 +315,8 @@ Sites are told the browser is Google Chrome, as some sign-ins require.
 
 - **History**, in the launcher, lists the pages you visited by day, with
   search and **Clear browsing data**.
+- **Import** in History copies the last 90 days of history from Chrome,
+  Chromium, Brave, Edge or Vivaldi, even while it's open. Import again to add
+  what's new, or choose **Remove imported history** to take it out.
 - Settings' **Site permissions** lists every site's permissions, and
   **Site data** what each site stores, largest first, with **Remove**.

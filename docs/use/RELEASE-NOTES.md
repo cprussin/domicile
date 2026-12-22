@@ -74,6 +74,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Ctrl+L and Alt+D jump to the address field, as in Chrome. [Keys](KEYS.md#in-a-browser-window)
 - Type a profile's tag, such as `!work`, in the launcher to open a site in that profile. [The launcher](LAUNCHER.md)
 - Extensions are turned on per profile, and their keyboard shortcuts and right-click menu items work. [Extensions](BROWSER.md#extensions)
+- History imports the last 90 days of history from Chrome, Chromium, Brave, Edge and Vivaldi, and can take it out again. [History](BROWSER.md#history-and-site-data)
 - A finished download leaves the downloads list once you move, rename or delete its file. [Browsing](BROWSER.md)
 
 #### Screen recording

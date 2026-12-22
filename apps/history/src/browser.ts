@@ -1,10 +1,11 @@
 // Everything the app does outside the page, over the app host and the
-// clipboard. The host pushes no events, so the history counts as changed when
-// the window comes back into view and after the app's own removals.
+// clipboard. The host doesn't say when the history changes, so it counts as
+// changed when the window comes back into view and after the app's own changes.
 
 import { DataKind, dataTypes } from "./clear-data";
 import type { HistorySource } from "./history-page";
 import type { HistoryHost } from "./host";
+import type { ImportProgress, ImportSource } from "./import-source";
 
 /** The document whose visibility, and the window whose focus, the app follows. */
 export type Page = {
@@ -34,9 +35,21 @@ export type Browser = HistorySource & {
   copyText: (text: string) => Promise<void>;
   /** Removes the visits at exactly these times. */
   deleteVisits: (visits: readonly number[]) => Promise<void>;
+  /**
+   * Copies the history of the source with this id into this one, calling
+   * `onProgress` as it goes. Resolves with how many visits it added.
+   */
+  importHistory: (
+    id: string,
+    onProgress: (progress: ImportProgress) => void,
+  ) => Promise<number>;
+  /** The other browsers' profiles on this computer with a history. */
+  importSources: () => Promise<ImportSource[]>;
   /** Calls `listener` whenever the history may have changed. */
   onChange: (listener: () => void) => () => void;
   openInNewWindow: (url: string) => Promise<void>;
+  /** Removes every visit `importHistory` added. */
+  removeImportedHistory: () => Promise<void>;
   /** Removes data of `types`, in `DataTypeSet`'s names, changed since `since`. */
   removeBrowsingData: (
     since: number,
@@ -69,6 +82,12 @@ export const hostBrowser = (
       changed();
     },
     getVisits: (pageUrl) => host.visits(pageUrl),
+    importHistory: async (id, onProgress) => {
+      const added = await host.importHistory(id, onProgress);
+      changed();
+      return added;
+    },
+    importSources: () => host.importSources(),
     onChange: (listener) => {
       const shown = () => {
         if (page.document.visibilityState === "visible") {
@@ -87,6 +106,10 @@ export const hostBrowser = (
     openInNewWindow: (url) => host.openUrl(url),
     removeBrowsingData: async (since, types) => {
       await host.clearBrowsingData({ since, types });
+      changed();
+    },
+    removeImportedHistory: async () => {
+      await host.removeImportedHistory();
       changed();
     },
     search: (query) => host.history(query),
