@@ -447,6 +447,11 @@ export const domicilePreset = definePreset({
           danger: {
             value: { _light: "{colors.red.600}", base: "{colors.red.500}" },
           },
+          // A `danger` button's fill, dark enough for `onDanger` text in either
+          // theme; `danger` itself is lighter on dark, for red text.
+          dangerFill: {
+            value: "{colors.red.600}",
+          },
           dangerSoft: {
             value:
               "color-mix(in oklab, {colors.danger} 70%, {colors.background})",
@@ -520,8 +525,7 @@ export const domicilePreset = definePreset({
           onAgent: {
             value: "white",
           },
-          // Text on a `danger` fill. Theme-independent, so it reads the same
-          // on the red in either theme.
+          // Text on a `dangerFill`, one white as it is one red.
           onDanger: {
             value: "white",
           },
@@ -577,7 +581,7 @@ export const domicilePreset = definePreset({
             value: "color-mix(in oklab, currentcolor 75%, transparent)",
           },
           warning: {
-            value: { _light: "{colors.amber.700}", base: "{colors.amber.500}" },
+            value: { _light: "{colors.amber.800}", base: "{colors.amber.500}" },
           },
         }),
         shadows: {

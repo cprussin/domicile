@@ -111,7 +111,7 @@
           },
           "default": {
             "default": {
-              "color": "#0d9488",
+              "color": "#0f766e",
               "extensions": null,
               "name": "Default",
               "private": false,
@@ -1212,7 +1212,7 @@
         "order": [],
         "profiles": {
           "default": {
-            "color": "#0d9488",
+            "color": "#0f766e",
             "extensions": null,
             "name": "Default",
             "private": false,

@@ -30,7 +30,7 @@ export const NewTabButton = ({ label = "New tab", run }: NewTabProps) => {
           rail.run(run);
         }
       }}
-      size="xs"
+      size="sm"
       variant="ghost"
     >
       <AnimatedPlusIcon size={12} />
@@ -45,7 +45,7 @@ export const FloatGroupButton = () => {
     <Button
       label={floating ? "Tile group" : "Float group"}
       onClick={toggleFloating}
-      size="xs"
+      size="sm"
       variant="ghost"
     >
       <AnimatedFloatIcon floating={floating} size={12} />
@@ -60,7 +60,7 @@ export const MaximizeGroupButton = () => {
     <Button
       label={fullscreen ? "Restore group" : "Maximize group"}
       onClick={toggleFullscreen}
-      size="xs"
+      size="sm"
       variant="ghost"
     >
       <AnimatedMaximizeIcon maximized={fullscreen} size={12} />
