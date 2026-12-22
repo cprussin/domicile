@@ -302,4 +302,19 @@ describe(createDownloads, () => {
       downloads.hearUpdate(update({ download: 9 }));
     }).toThrow("the engine updated download 9, which it never started");
   });
+
+  it("lets go of a download once it is done, which the app may still read", () => {
+    const { downloads, session } = setUp();
+    const items = listen(session(""));
+    downloads.hearWillDownload(willDownload());
+
+    downloads.hearUpdate(
+      update({ done: true, received_bytes: 200, state: "completed" }),
+    );
+
+    expect(items[0]?.getState()).toBe("completed");
+    expect(() => downloads.hearUpdate(update())).toThrow(
+      "the engine updated download 2, which it never started",
+    );
+  });
 });

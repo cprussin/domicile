@@ -5,6 +5,7 @@ import { EventEmitter } from "node:events";
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 
+import { apart, throwApart } from "../apart.ts";
 import type { MessagePortMain } from "./message-port-main.ts";
 
 /** The page a message came from: its window's `webContents`. */
@@ -43,9 +44,10 @@ export type IpcMainEvent = ReturnType<typeof messageEvent>;
 
 /**
  * The `ipcMain` an Electron app sees, and what the host calls with each
- * page's `send` and `invoke`.
+ * page's `send` and `invoke`. `rethrow` throws what a `sendSync` listener
+ * threw, once the page has its answer.
  */
-export const createIpcMain = () => {
+export const createIpcMain = (rethrow: typeof throwApart = throwApart) => {
   const ipcMain = new IpcMain();
   return {
     invoke: (sender: IpcSender, channel: string, args: unknown[]) =>
@@ -62,19 +64,25 @@ export const createIpcMain = () => {
       message: unknown,
       ports: readonly MessagePortMain[],
     ) => {
-      sender.ipc?.emit(channel, { ...messageEvent(sender), ports }, message);
-      ipcMain.emit(channel, { ...messageEvent(sender), ports }, message);
+      emitHeard(
+        sender.ipc,
+        channel,
+        { ...messageEvent(sender), ports },
+        message,
+      );
+      emitHeard(ipcMain, channel, { ...messageEvent(sender), ports }, message);
     },
     receive: (sender: IpcSender, channel: string, args: unknown[]) => {
       const event = messageEvent(sender);
       sender.emit?.("ipc-message", event, channel, ...args);
-      sender.ipc?.emit(channel, event, ...args);
-      ipcMain.emit(channel, event, ...args);
+      emitHeard(sender.ipc, channel, event, ...args);
+      emitHeard(ipcMain, channel, event, ...args);
     },
     /**
      * A page's `sendSync`, answered with the first `returnValue` a listener
      * sets, whenever it sets it: the page waits until then, as in Electron.
-     * One nobody listens for fails, as nothing could answer it.
+     * One nobody listens for fails, as nothing could answer it, and so does one
+     * whose listener throws.
      */
     sendSync: (
       sender: IpcSender,
@@ -90,11 +98,33 @@ export const createIpcMain = () => {
           )
         : new Promise((resolve) => {
             const event = syncEvent(sender, resolve);
-            sender.emit?.("ipc-message-sync", event, channel, ...args);
-            sender.ipc?.emit(channel, event, ...args);
-            ipcMain.emit(channel, event, ...args);
+            apart(
+              () => {
+                sender.emit?.("ipc-message-sync", event, channel, ...args);
+                emitHeard(sender.ipc, channel, event, ...args);
+                emitHeard(ipcMain, channel, event, ...args);
+              },
+              (error) => {
+                resolve(Err(String(error)));
+                rethrow(error);
+              },
+            );
           }),
   };
+};
+
+/**
+ * Emits on `channel` if anyone listens: a channel may be named `error`, which
+ * an EventEmitter throws for when nobody does.
+ */
+const emitHeard = (
+  emitter: IpcMain | undefined,
+  channel: string,
+  ...args: unknown[]
+) => {
+  if (emitter !== undefined && emitter.listenerCount(channel) > 0) {
+    emitter.emit(channel, ...args);
+  }
 };
 
 /**

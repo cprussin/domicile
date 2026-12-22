@@ -361,6 +361,8 @@ export type SyncStreams = {
 export type Finished = {
   readonly status: number | null;
   readonly stdout?: Buffer | null;
+  /** Why it didn't start or was stopped, with Node's code for it. */
+  readonly error?: NodeJS.ErrnoException;
 };
 
 /**
@@ -390,6 +392,7 @@ export const ranSync = (
       code: child.status ?? 1,
       stderr: readFileSync(errors, "utf8"),
       stdout: child.stdout ?? Buffer.alloc(0),
+      timedOut: child.error?.code === "ETIMEDOUT",
     };
   } finally {
     closeSync(stderr);
@@ -427,6 +430,9 @@ export const runCommandSync = (
           // Node's 1 MiB default is less than many images.
           maxBuffer: Number.POSITIVE_INFINITY,
           stdio: [...streams.stdio],
+          // The client that owns the copy writes it, and may have hung. The
+          // compositor's own reads wait as long.
+          timeout: 2000,
         });
       case "xdg-mime":
         return spawnSync("xdg-mime", [...args], {

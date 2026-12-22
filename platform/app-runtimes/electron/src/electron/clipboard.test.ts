@@ -86,6 +86,21 @@ describe("reading", () => {
     ]);
   });
 
+  it("reads nothing from a copy whose owner never answers", () => {
+    const clipboard = createClipboard({
+      run: () => ({
+        code: 1,
+        stderr: "",
+        stdout: Buffer.alloc(0),
+        timedOut: true,
+      }),
+    });
+
+    expect(clipboard.readText()).toBe("");
+    expect(clipboard.readImage().isEmpty()).toBe(true);
+    expect(clipboard.availableFormats()).toEqual([]);
+  });
+
   it("says why when wl-paste fails", () => {
     const clipboard = createClipboard({
       run: () => ({

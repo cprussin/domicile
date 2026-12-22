@@ -472,6 +472,34 @@ child.postMessage({}, [port2]);
     expect(JSON.parse(stdout)).toEqual([1, 2, 3]);
   });
 
+  it("runs on when the app's ready listener throws, as Electron does", async () => {
+    const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
+    const resources = join(home, "install/resources");
+    await writeAsar(join(resources, "app.asar"), {
+      "main.js": {
+        content: `
+const { app } = require("electron");
+process.on("uncaughtException", (error) => {
+  console.log(error.message);
+  app.quit();
+});
+app.on("ready", () => { throw new Error("the listener failed"); });
+`,
+      },
+      "package.json": {
+        content: `{"main":"main.js","name":"notes","version":"1.0.0"}`,
+      },
+    });
+    engine = await startFakeEngine();
+    desktopBus = await startFakeDesktopBus({ colorScheme: 1, contrast: 0 });
+
+    expect(await run(resources, home, [], engine)).toEqual({
+      code: 0,
+      stderr: "",
+      stdout: "the listener failed\n",
+    });
+  });
+
   it("says why when the app can't be read", async () => {
     const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
     const resources = join(home, "install/resources");

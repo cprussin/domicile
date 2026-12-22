@@ -85,4 +85,38 @@ describe("screen", () => {
       "display-removed BOE NE135A1M-NY1",
     ]);
   });
+
+  it("keeps the displays while the desktop has blanked them all", () => {
+    let changed: (displays: readonly ListedDisplay[]) => void = () => undefined;
+    const screen = createScreen(
+      () => [LAPTOP, PORTRAIT],
+      (hear) => {
+        changed = hear;
+      },
+    );
+    const before = screen.getAllDisplays();
+    const removed: unknown[] = [];
+    screen.on("display-removed", (_event, display) => removed.push(display));
+
+    changed([
+      { ...LAPTOP, lit: false },
+      { ...PORTRAIT, lit: false },
+    ]);
+
+    expect(removed).toEqual([]);
+    expect(screen.getAllDisplays()).toEqual(before);
+  });
+
+  it("gives an app that first looks while the displays are blanked all of them", () => {
+    const screen = createScreen(
+      () => [
+        { ...LAPTOP, lit: false },
+        { ...PORTRAIT, lit: false },
+      ],
+      () => undefined,
+    );
+
+    expect(screen.getAllDisplays()).toHaveLength(2);
+    expect(screen.getPrimaryDisplay().label).toBe("BOE NE135A1M-NY1");
+  });
 });
