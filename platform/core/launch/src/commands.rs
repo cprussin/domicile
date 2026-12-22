@@ -332,7 +332,7 @@ pub const COMMANDS: &[Command] = &[
         group: Group::Windows,
         takes: "<program> [<arg>...]",
         summary: "Start a program as the desktop does",
-        forms: &[],
+        forms: &["exec [--agent <session>] <program> [<arg>...]"],
         about: &[
             "Starts a program as the desktop starts apps: with the desktop's \
              environment, in its own scope, without a shell. A `<program>` with no \
