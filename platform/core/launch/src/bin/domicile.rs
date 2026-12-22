@@ -64,6 +64,7 @@ use domicile_launch::config_watch;
 use domicile_launch::console_lock::GuardedConsole;
 use domicile_launch::control::{answer, AgentLetIn, Desktop as ControlDesktop};
 use domicile_launch::control_socket::{serve_one, take, Control, Lenders};
+use domicile_launch::debug_lending::{drive, Desk, Patience as ScriptPatience};
 use domicile_launch::dev::{dev_socket, going_back, loading};
 use domicile_launch::electron_app::{app_icon, app_name, electron_app, journal_name};
 use domicile_launch::electron_host_run::{self, failure};
@@ -127,7 +128,8 @@ use domicile_launch::version::engine as engine_version;
 use domicile_log::journal::{self, stderr_is_the_journal};
 use domicile_mcp as mcp;
 use domicile_protocol::{
-    focused_window, ChromeMessage, LogLevels, Theme, WatchTopic, WindowKind, ASKING_FOR_A_WINDOW,
+    focused_window, AgentReach, ChromeMessage, LogLevels, Theme, WatchTopic, WindowKind,
+    ASKING_FOR_A_WINDOW,
 };
 use domicile_xdg::base_dirs::domicile_state;
 
@@ -338,6 +340,7 @@ fn run() -> Result<ExitCode, String> {
         Invocation::Mcp { http: Some(http) } => agents_served_over_http(http),
         Invocation::McpRelay { relay } => agents_served_through_relay(relay),
         Invocation::Agent { name, sign_in } => admitted(name, sign_in),
+        Invocation::DebugPipe { name, shell } => debugged(name, shell),
         Invocation::Accessibility { window, agent } => {
             let (pid, title) = native_window(window.as_deref(), agent)?;
             let mut bus = AtSpi::connected()?;
@@ -1388,7 +1391,8 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
         }
         // Only `domicile monitor` asks for this, and holds the connection.
         Response::VirtualMonitor { .. }
-        // Only `domicile agent` asks for this, and holds the connection.
+        // Only `domicile agent` and `domicile debug-pipe` ask for this, and
+        // hold the connection.
         | Response::Agent { .. }
         // `subscribed` asks for these.
         | Response::Heard { .. }
@@ -2016,6 +2020,7 @@ fn monitored(name: String, mode: MonitorMode) -> Result<ExitCode, String> {
         Response::Refused { why } => return Ok(fail(&why)),
         answer => return Err(format!("the desktop answered {answer:?} to a monitor")),
     }
+    let held = held.into_inner();
     held.set_read_timeout(None)
         .map_err(|why| format!("cannot keep the monitor: {why}"))?;
     let gone = held
@@ -2032,6 +2037,66 @@ fn monitored(name: String, mode: MonitorMode) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// Asks the user to let script `name` in and prints what they allowed as a
+/// JSON line, then carries DevTools Protocol messages, one a line: stdin's to
+/// the desktop's pages, the shell's too with `shell`, and theirs to stdout.
+/// Ends when stdin does; fails when the user refuses, or stops it first.
+fn debugged(name: String, shell: bool) -> Result<ExitCode, String> {
+    let socket = this_desktop().map_err(|why| why.to_string())?;
+    // As long as the user may take to decide, then the engine to answer.
+    let (answer, mut told) = hold(
+        &socket,
+        &Request::DebugPipe { agent: name, shell },
+        Some(DECIDING_WITHIN + ANSWER_WITHIN + ANSWER_WITHIN),
+    )
+    .map_err(|why| why.to_string())?;
+    match answer {
+        Response::Agent { reach, session } => print_let_in(session, reach),
+        Response::Refused { why } => return Ok(fail(&why)),
+        answer => return Err(format!("the desktop answered {answer:?} to a script")),
+    }
+    let mut asking = told
+        .get_ref()
+        .set_read_timeout(None)
+        .and_then(|()| told.get_ref().set_write_timeout(None))
+        .and_then(|()| told.get_ref().try_clone())
+        .map_err(|why| format!("cannot keep the desktop's pages: {why}"))?;
+    // Ending stdin is how a script says it is done. A desktop that is gone
+    // ends the copy below, which says so.
+    std::thread::spawn(move || {
+        if std::io::copy(&mut std::io::stdin().lock(), &mut asking).is_ok() {
+            std::process::exit(0);
+        }
+    });
+    // Unbuffered past each read, for a script waiting on a line. A script
+    // that closed stdout is as done as one that closed stdin.
+    let mut said = String::new();
+    while told.read_line(&mut said).is_ok_and(|read| read > 0) {
+        let mut stdout = std::io::stdout().lock();
+        if stdout
+            .write_all(said.as_bytes())
+            .and_then(|()| stdout.flush())
+            .is_err()
+        {
+            return Ok(ExitCode::SUCCESS);
+        }
+        said.clear();
+    }
+    Err("the desktop stopped this script driving its pages".to_string())
+}
+
+/// Prints agent session `session` and what the user let it reach as a JSON
+/// line.
+fn print_let_in(session: u32, reach: AgentReach) {
+    let mut stdout = std::io::stdout().lock();
+    let _ = writeln!(
+        stdout,
+        "{}",
+        serde_json::to_string(&AgentLetIn { session, reach }).expect("a reach serializes")
+    )
+    .and_then(|()| stdout.flush());
+}
+
 /// Asks the user to let agent `name` in and prints what they allowed as a
 /// JSON line, then lists each line of stdin as what it did. Ends when stdin
 /// does, which lets it go; fails when the desktop goes away, and exits with
@@ -2039,7 +2104,7 @@ fn monitored(name: String, mode: MonitorMode) -> Result<ExitCode, String> {
 fn admitted(name: String, sign_in: Option<String>) -> Result<ExitCode, String> {
     let socket = this_desktop().map_err(|why| why.to_string())?;
     // As long as the user may take to decide.
-    let (answer, held) = hold(
+    let (answer, told) = hold(
         &socket,
         &Request::Agent {
             agent: name,
@@ -2049,31 +2114,25 @@ fn admitted(name: String, sign_in: Option<String>) -> Result<ExitCode, String> {
     )
     .map_err(|why| why.to_string())?;
     match answer {
-        Response::Agent { reach, session } => {
-            let mut stdout = std::io::stdout().lock();
-            let _ = writeln!(
-                stdout,
-                "{}",
-                serde_json::to_string(&AgentLetIn { session, reach }).expect("a reach serializes")
-            )
-            .and_then(|()| stdout.flush());
-        }
+        Response::Agent { reach, session } => print_let_in(session, reach),
         Response::Refused { why } => {
             eprint!("{}", error(err(), &why));
             return Ok(ExitCode::from(STOPPED));
         }
         answer => return Err(format!("the desktop answered {answer:?} to an agent")),
     }
-    held.set_read_timeout(None)
+    told.get_ref()
+        .set_read_timeout(None)
         .map_err(|why| format!("cannot keep the agent in: {why}"))?;
-    let told = held
+    let held = told
+        .get_ref()
         .try_clone()
         .map_err(|why| format!("cannot keep the agent in: {why}"))?;
     // Each change the user makes comes as another reach, printed as the
     // first was, and the user stopping it as a refusal. Anything else, or a
     // hang-up, is the desktop going away.
     std::thread::spawn(move || {
-        for line in BufReader::new(told).lines() {
+        for line in told.lines() {
             let (reach, session) = match line
                 .map_err(|_| ())
                 .and_then(|line| serde_json::from_str(&line).map_err(|_| ()))
@@ -2085,13 +2144,7 @@ fn admitted(name: String, sign_in: Option<String>) -> Result<ExitCode, String> {
                 }
                 _ => break,
             };
-            let mut stdout = std::io::stdout().lock();
-            let _ = writeln!(
-                stdout,
-                "{}",
-                serde_json::to_string(&AgentLetIn { session, reach }).expect("a reach serializes")
-            )
-            .and_then(|()| stdout.flush());
+            print_let_in(session, reach);
         }
         eprint!("{}", error(err(), "the desktop went away"));
         std::process::exit(1);
@@ -3099,6 +3152,16 @@ fn answer_a_command(
     let lending = |lent| lend(lent, chrome, ANSWER_WITHIN);
     let following = |subscription| follow(subscription, chrome);
     let admitting = |admission| admit(admission, chrome, DECIDING_WITHIN);
+    let driving = |script| {
+        drive(
+            script,
+            Desk { chrome, engine },
+            ScriptPatience {
+                deciding: DECIDING_WITHIN,
+                opening: ANSWER_WITHIN,
+            },
+        );
+    };
     if let Err(why) = serve_one(
         stream,
         ANSWER_WITHIN,
@@ -3365,6 +3428,7 @@ fn answer_a_command(
             monitor: &lending,
             subscribe: &following,
             agent: &admitting,
+            debug: &driving,
         },
     ) {
         launcher_log::error(&format!("a command went unanswered: {why}"));

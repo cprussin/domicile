@@ -456,6 +456,10 @@ pub enum Invocation {
         name: String,
         sign_in: Option<String>,
     },
+    /// Ask the user to let script `name` in, print what they allowed, then
+    /// carry DevTools Protocol messages between stdio and the desktop's
+    /// pages, the shell's too with `shell`; see [`crate::debug_lending`].
+    DebugPipe { name: String, shell: bool },
     /// Print native window `window`'s accessibility tree, or that of the
     /// window agent session `agent`'s keyboard is in, or the user's; see
     /// [`crate::accessibility`].
@@ -1073,6 +1077,17 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
                     (said, Some(_)) => Err(one(&first, "agent name", said)),
                 }
             }
+            Verb::Debugging => {
+                let mut args = args.peekable();
+                let shell = args.next_if(|said| said == "--shell").is_some();
+                match (args.next(), args.next()) {
+                    (Some(name), None) if !name.trim().is_empty() => {
+                        Ok(Invocation::DebugPipe { name, shell })
+                    }
+                    (Some(_), None) | (None, _) => Err(one(&first, "script name", None)),
+                    (said, Some(_)) => Err(one(&first, "script name", said)),
+                }
+            }
             Verb::StoppingAgent => match (args.next(), args.next()) {
                 (Some(session), None) => match session.parse() {
                     Ok(session) => Ok(Invocation::Ask {
@@ -1456,6 +1471,8 @@ enum Verb {
     Inspecting,
     /// `agent`, which takes a name.
     Admitting,
+    /// `debug-pipe`, which takes a name.
+    Debugging,
     /// `stop-agent`, which takes a session.
     StoppingAgent,
     /// `ask-for-window`, which takes `--agent`, a window and why.
@@ -1778,6 +1795,7 @@ fn verb(word: &str) -> Option<Verb> {
         "forget-agent" => Some(Verb::Forgetting),
         "mcp" => Some(Verb::Serving),
         "agent" => Some(Verb::Admitting),
+        "debug-pipe" => Some(Verb::Debugging),
         "pointer" => Some(Verb::Pointing),
         "drag" => Some(Verb::Dragging),
         "scroll" => Some(Verb::Scrolling),

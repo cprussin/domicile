@@ -215,7 +215,12 @@ struct HubAgents {
 }
 
 impl Agents for HubAgents {
-    fn let_in(&self, agent: AskingAgent, told: AgentTold) -> Result<LetIn, SystemError> {
+    fn let_in(
+        &self,
+        agent: AskingAgent,
+        debugging: bool,
+        told: AgentTold,
+    ) -> Result<LetIn, SystemError> {
         let hub = self.hub.clone();
         let windows: OpenWindows =
             Arc::new(
@@ -226,7 +231,10 @@ impl Agents for HubAgents {
                     }
                 },
             );
-        self.hub.portals.agents().let_in(agent, windows, told)
+        self.hub
+            .portals
+            .agents()
+            .let_in(agent, debugging, windows, told)
     }
 
     fn known(&self) -> KnownAgents {

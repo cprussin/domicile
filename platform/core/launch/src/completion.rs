@@ -473,6 +473,14 @@ fn takes(verb: &str) -> Option<Takes> {
             args: &[],
             rest: None,
         },
+        "debug-pipe" => Takes {
+            flags: &[Flag {
+                name: "--shell",
+                value: None,
+            }],
+            args: &[Value::Free],
+            rest: None,
+        },
         "agent" => Takes {
             flags: &[Flag {
                 name: "--sign-in",

@@ -276,6 +276,33 @@ one. Private windows and native windows are refused, and
 so is navigating or reloading the shell's page. A page
 that does not answer in 10 seconds is refused too.
 
+## `domicile debug-pipe [--shell] <name>`
+
+Lets script `<name>` drive every browser window over the DevTools Protocol, as
+Playwright does ([PLAYWRIGHT.md](PLAYWRIGHT.md)).
+
+- Needs `agents.debugging` in the config
+  ([SHELL-CONFIG.md](SHELL-CONFIG.md#agents)), and asks you as `domicile agent`
+  does. It drives every window, so allow the entire desktop.
+- Prints what you allowed as one JSON line, as `domicile agent` does. Its
+  `session` is what `--agent` takes.
+- Then carries messages, one JSON object per line, from stdin and to stdout,
+  until stdin ends. Pages are flat sessions, which `Target.setAutoAttach`
+  attaches.
+- Leaves out private windows. `--shell` adds the shell's page, which shows
+  their titles and addresses: it is refused while one is open, and ends when
+  one opens.
+- Fails when you refuse or stop it, take it off the entire desktop, or turn
+  `agents.debugging` off.
+
+```console
+$ domicile debug-pipe Playwright
+{"session":3,"type":"desk"}
+{"id":1,"method":"Target.setAutoAttach","params":{"autoAttach":true,"waitForDebuggerOnStart":false,"flatten":true}}
+{"method":"Target.attachedToTarget","params":{"sessionId":"8F…","targetInfo":{"title":"Inbox","url":"https://mail.example/",…},…}}
+{"id":1,"result":{}}
+```
+
 ## `domicile devtools [--window <id>] [--view <view>]`
 
 Open Chrome DevTools, console included, on a page, in a browser window of its

@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use crate::command::{
     browser_profiles_line, browser_windows_line, clear_browsing_data_line, clear_site_data_line,
-    config_extensions_line, configure_extension_line, delete_history_line, devtools_line,
-    disable_while_typing_line, engine_flags_line, extensions_line, history_line,
+    config_extensions_line, configure_extension_line, debug_pipe_line, delete_history_line,
+    devtools_line, disable_while_typing_line, engine_flags_line, extensions_line, history_line,
     import_visits_line, load_shell_line, load_unpacked_line, media_devices_line, open_app_line,
     open_devtools_line, open_url_line, pin_browser_site_line, private_areas_line,
     remove_imported_visits_line, reply, reset_engine_flags_line, run_app_line,
@@ -486,6 +486,30 @@ pub fn devtools(
     }
 }
 
+/// Opens a DevTools Protocol pipe on the engine at `socket` for agent session
+/// `agent`, to the shell's page too with `shell`, and returns it: each line
+/// either way is a message. The engine has `patience` to open it, and then as
+/// long as it likes.
+pub fn debug_pipe(
+    socket: &Path,
+    agent: u32,
+    shell: bool,
+    patience: Duration,
+) -> Result<BufReader<UnixStream>, CommandError> {
+    let (said, stream) = exchange(socket, &debug_pipe_line(agent, shell), patience)?;
+    match understood(socket, &said)? {
+        Reply::DebugPipe => {
+            stream
+                .get_ref()
+                .set_read_timeout(None)
+                .and_then(|()| stream.get_ref().set_write_timeout(None))
+                .map_err(|why| unreachable_engine(socket, &why))?;
+            Ok(stream)
+        }
+        other => Err(unexpected(socket, &other)),
+    }
+}
+
 /// Opens Chrome DevTools in a browser window of its own, for browser window
 /// `window` of the engine at `socket`, by its id there, or for the shell's
 /// page. Returns the DevTools window's id.
@@ -520,7 +544,12 @@ fn carry_out(
 
 /// Sends one command and reads the engine's reply, a refusal as an error.
 fn answered(socket: &Path, line: &str, patience: Duration) -> Result<Reply, CommandError> {
-    let said = exchange(socket, line, patience)?;
+    let (said, _) = exchange(socket, line, patience)?;
+    understood(socket, &said)
+}
+
+/// The reply the engine at `socket` `said`, a refusal as an error.
+fn understood(socket: &Path, said: &str) -> Result<Reply, CommandError> {
     match reply(said.trim()) {
         Ok(Reply::Refused { why }) if why == NO_SHELL_WINDOW => Err(CommandError::NoShellWindow),
         Ok(Reply::Refused { why }) => Err(CommandError::Refused { why }),
@@ -540,8 +569,13 @@ fn unexpected(socket: &Path, reply: &Reply) -> CommandError {
     }
 }
 
-/// Writes one line to the engine and reads one line back.
-fn exchange(socket: &Path, line: &str, patience: Duration) -> Result<String, CommandError> {
+/// Writes one line to the engine and reads one line back. Returns that line
+/// and the connection, whatever follows it unread.
+fn exchange(
+    socket: &Path,
+    line: &str,
+    patience: Duration,
+) -> Result<(String, BufReader<UnixStream>), CommandError> {
     let mut stream = UnixStream::connect(socket).map_err(|why| match why.kind() {
         // A missing socket, or a stale one left by a dead engine.
         std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused => {
@@ -564,7 +598,8 @@ fn exchange(socket: &Path, line: &str, patience: Duration) -> Result<String, Com
         .write_all(line.as_bytes())
         .map_err(|why| unreachable_engine(socket, &why))?;
     let mut said = String::new();
-    BufReader::new(stream)
+    let mut stream = BufReader::new(stream);
+    stream
         .read_line(&mut said)
         .map_err(|why| unreachable_engine(socket, &why))?;
     match said.trim().is_empty() {
@@ -572,7 +607,7 @@ fn exchange(socket: &Path, line: &str, patience: Duration) -> Result<String, Com
         true => Err(CommandError::NoAnswer {
             path: socket.display().to_string(),
         }),
-        false => Ok(said),
+        false => Ok((said, stream)),
     }
 }
 

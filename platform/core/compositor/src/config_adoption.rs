@@ -251,6 +251,7 @@ impl DomicileCompositor {
         }
         if let Some(agents) = &restated.agents {
             self.web_agents.set(agents.web);
+            self.hub.portals.agents().allow_debugging(agents.debugging);
         }
         if let Some(lockdown) = &restated.lockdown {
             self.hub.portals.lock_down(lockdown.clone());
