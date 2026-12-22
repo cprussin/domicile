@@ -13,7 +13,7 @@ your config file.
 
 | Page | What's there |
 |---|---|
-| Appearance | [Theme, accent color, contrast, motion, icons](APPEARANCE.md), and **Desktop options**, Manganese's own: the [clock](TOP-BAR.md#the-clock), [night light and brightness](MONITORS.md#night-light) |
+| Appearance | [Theme, accent color, contrast, motion, icons, fonts](APPEARANCE.md), and **Desktop options**, Manganese's own: the [clock](TOP-BAR.md#the-clock), [night light and brightness](MONITORS.md#night-light) |
 | Displays | [Monitor profiles](MONITORS.md) |
 | Keyboard | [Layouts](#keyboard-layout) |
 | Touchpad & mouse | [Speed, scrolling, clicks and the pointer](#touchpad-and-mouse) |

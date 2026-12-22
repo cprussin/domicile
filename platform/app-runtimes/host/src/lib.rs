@@ -46,6 +46,7 @@ use domicile_control::{
 use domicile_mcp::web::WebStatus;
 use domicile_mcp::SignedIn;
 use domicile_protocol::{ConfigKey, ConfigOverride, KnownAgents, LogLevel, LogLevels, MonitorInfo};
+use domicile_xdg::icon_theme::{installed, Installed, Named};
 
 /// The largest message the host reads or writes. A page's file, or a page of
 /// history with its icons, is far smaller.
@@ -77,6 +78,8 @@ pub struct Host<'a> {
     pub clock: &'a dyn Fn() -> u64,
     /// Where Save logs writes ([`downloads`]), if anywhere.
     pub downloads: Option<&'a Path>,
+    /// Where icon and cursor themes are installed, highest priority first.
+    pub icon_dirs: &'a [PathBuf],
     /// Opens a folder as `domicile open` does.
     pub open: &'a dyn Fn(&Path) -> Result<(), String>,
 }
@@ -177,6 +180,21 @@ pub fn write_message(output: &mut impl Write, message: &Value) -> std::io::Resul
     output.flush()
 }
 
+/// An installed icon or cursor theme.
+#[derive(Serialize, JsonSchema)]
+struct InstalledTheme {
+    /// What the config sets it by.
+    name: String,
+    /// What it calls itself.
+    title: String,
+}
+
+impl From<Named> for InstalledTheme {
+    fn from(Named { name, title }: Named) -> Self {
+        Self { name, title }
+    }
+}
+
 /// A request from the app. Its `id`, which the reply carries, is the
 /// message's, beside it.
 #[derive(Deserialize, JsonSchema)]
@@ -213,6 +231,7 @@ enum AppRequest {
     ConfigExtensions,
     ChooseFolder,
     MediaDevices,
+    Themes,
     // `device`, since the message's own `id` is the request's.
     SetMediaDevice {
         kind: MediaKind,
@@ -316,6 +335,11 @@ enum AppReply {
         ids: Vec<String>,
     },
     MediaDevices(MediaDevices),
+    /// The installed icon and cursor themes, by title.
+    Themes {
+        icons: Vec<InstalledTheme>,
+        cursors: Vec<InstalledTheme>,
+    },
     Extensions {
         extensions: Vec<ShownExtension>,
     },
@@ -485,6 +509,13 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
             Response::MediaDevices(devices) => Ok(AppReply::MediaDevices(devices)),
             other => Err(refusal_or_surprise(other)),
         },
+        AppRequest::Themes => {
+            let Installed { icons, cursors } = installed(host.icon_dirs);
+            Ok(AppReply::Themes {
+                icons: icons.into_iter().map(InstalledTheme::from).collect(),
+                cursors: cursors.into_iter().map(InstalledTheme::from).collect(),
+            })
+        }
         AppRequest::SetMediaDevice { kind, device } => {
             match (host.ask)(&Request::SetMediaDevice { kind, id: device })? {
                 Response::Stored => Ok(AppReply::Stored),

@@ -67,6 +67,10 @@ fn run() -> Result<(), String> {
     let user_dirs = domicile_xdg::base_dirs::home(domicile_xdg::base_dirs::BaseDir::Config, &env)
         .and_then(|config| std::fs::read_to_string(config.join("user-dirs.dirs")).ok());
     let downloads = domicile_app_host::downloads(&env, user_dirs.as_deref(), home.as_deref());
+    let icon_dirs: Vec<PathBuf> = domicile_xdg::data_dirs::data_dirs(&env)
+        .into_iter()
+        .map(|dir| dir.join("icons"))
+        .collect();
     let answering = move |message: &serde_json::Value| {
         let host = Host {
             ask: &asking,
@@ -89,6 +93,7 @@ fn run() -> Result<(), String> {
                 u64::try_from(since.as_millis()).expect("the date fits")
             },
             downloads: downloads.as_deref(),
+            icon_dirs: &icon_dirs,
             // `domicile open`, beside this binary, picks the folder's handler.
             open: &|folder| {
                 let domicile = std::env::current_exe()

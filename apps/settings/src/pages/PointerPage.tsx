@@ -2,16 +2,25 @@ import { RowGroup } from "@domicile-desktop/sdk-component-library/RowGroup";
 import { Select } from "@domicile-desktop/sdk-component-library/Select";
 
 import type { ConfigPath } from "../config-document";
-import type { ConfigEditor, ConfigPageProps } from "../config-editor";
+import type { ConfigEditor, ConfigPageProps, Report } from "../config-editor";
+import type { SettingsHost } from "../host";
 import { Page } from "../Page";
 import { SettingRow } from "../SettingRow";
 import { SliderSetting } from "../SliderSetting";
 import { SwitchRow } from "../SwitchRow";
+import { ThemeSelect } from "../ThemeSelect";
+import { useThemes } from "../useThemes";
 
 const RIGHT_CLICKS = [
   { label: "The touchpad's own way", value: "default" },
   { label: "Two fingers", value: "clickfinger" },
   { label: "The bottom-right corner", value: "button_areas" },
+] as const;
+
+/** The rows of a config with a pointer theme for each mode. */
+const MODES = [
+  { mode: "dark", title: "Pointer theme when dark" },
+  { mode: "light", title: "Pointer theme when light" },
 ] as const;
 
 /** The pointer's sizes, in logical pixels. */
@@ -21,14 +30,24 @@ const SIZES = [
   { label: "Extra large", value: "48" },
 ] as const;
 
+type Props = ConfigPageProps & {
+  host: SettingsHost;
+  report: Report;
+};
+
 /**
  * `input.touchpad`, `input.mouse` and `theme`'s pointer: how each moves,
  * scrolls and clicks.
  */
-export const PointerPage = ({ editor, title }: ConfigPageProps) => {
+export const PointerPage = ({ editor, host, report, title }: Props) => {
   const { readOnly, set, settings } = editor;
   const { mouse, touchpad } = settings.input;
-  const { cursor_hide_when_typing: hides, cursor_size: size } = settings.theme;
+  const {
+    cursor_hide_when_typing: hides,
+    cursor_size: size,
+    cursor_theme: theme,
+  } = settings.theme;
+  const { cursors } = useThemes(host, report);
   const disabled = readOnly !== undefined;
   return (
     <Page readOnly={readOnly} title={title}>
@@ -168,6 +187,39 @@ export const PointerPage = ({ editor, title }: ConfigPageProps) => {
         />
       </RowGroup>
       <RowGroup title="Pointer">
+        {typeof theme === "object" ? (
+          MODES.map(({ mode, title: name }) => (
+            <SettingRow
+              key={mode}
+              path={["theme", "cursor_theme", mode]}
+              title={name}
+            >
+              <ThemeSelect
+                disabled={disabled}
+                label={name}
+                onChange={(chosen) => {
+                  set(["theme", "cursor_theme"], { ...theme, [mode]: chosen });
+                }}
+                optional={false}
+                themes={cursors}
+                value={theme[mode]}
+              />
+            </SettingRow>
+          ))
+        ) : (
+          <SettingRow path={["theme", "cursor_theme"]} title="Pointer theme">
+            <ThemeSelect
+              disabled={disabled}
+              label="Pointer theme"
+              onChange={(chosen) => {
+                set(["theme", "cursor_theme"], chosen);
+              }}
+              optional
+              themes={cursors}
+              value={theme}
+            />
+          </SettingRow>
+        )}
         <SettingRow path={["theme", "cursor_size"]} title="Pointer size">
           <Select
             aria-label="Pointer size"

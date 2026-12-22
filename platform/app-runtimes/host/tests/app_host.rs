@@ -272,6 +272,31 @@ fn media_devices_are_the_desktops() {
 }
 
 #[test]
+fn themes_are_those_installed() {
+    let icons = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(icons.path().join("Bibata/cursors")).unwrap();
+    std::fs::create_dir(icons.path().join("Papirus")).unwrap();
+    std::fs::write(
+        icons.path().join("Papirus/index.theme"),
+        "[Icon Theme]\nName=Papirus icons\nDirectories=16x16/apps\n",
+    )
+    .unwrap();
+    let host = Fake {
+        icon_dirs: vec![icons.path().to_path_buf()],
+        ..a_host(FILES.clone())
+    };
+    assert_eq!(
+        host.answer(&json!({"id": 9, "type": "themes"})),
+        json!({
+            "id": 9,
+            "type": "themes",
+            "icons": [{"name": "Papirus", "title": "Papirus icons"}],
+            "cursors": [{"name": "Bibata", "title": "Bibata"}],
+        })
+    );
+}
+
+#[test]
 fn the_monitors_are_the_desktops() {
     let host = a_host(FILES.clone());
     assert_eq!(
@@ -802,6 +827,7 @@ struct Fake {
     web_status: Option<PathBuf>,
     signed_in: Option<PathBuf>,
     downloads: Option<PathBuf>,
+    icon_dirs: Vec<PathBuf>,
     opened: RefCell<Vec<PathBuf>>,
 }
 
@@ -820,6 +846,7 @@ impl Fake {
             web_status: None,
             signed_in: None,
             downloads: None,
+            icon_dirs: Vec::new(),
             opened: RefCell::new(Vec::new()),
         }
     }
@@ -1014,6 +1041,7 @@ impl Fake {
                 signed_in: self.signed_in.as_deref(),
                 clock: &|| 10,
                 downloads: self.downloads.as_deref(),
+                icon_dirs: &self.icon_dirs,
                 open: &|folder| {
                     self.opened.borrow_mut().push(folder.to_path_buf());
                     Ok(())

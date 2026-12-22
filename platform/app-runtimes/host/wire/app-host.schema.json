@@ -311,6 +311,33 @@
           ]
         },
         {
+          "description": "The installed icon and cursor themes, by title.",
+          "type": "object",
+          "properties": {
+            "cursors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/InstalledTheme"
+              }
+            },
+            "icons": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/InstalledTheme"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "themes"
+            }
+          },
+          "required": [
+            "type",
+            "icons",
+            "cursors"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "extensions": {
@@ -804,6 +831,18 @@
             "type": {
               "type": "string",
               "const": "media_devices"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "themes"
             }
           },
           "required": [
@@ -1421,6 +1460,24 @@
         "path",
         "text",
         "writable"
+      ]
+    },
+    "InstalledTheme": {
+      "description": "An installed icon or cursor theme.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "What the config sets it by.",
+          "type": "string"
+        },
+        "title": {
+          "description": "What it calls itself.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "title"
       ]
     },
     "KnownAgents": {

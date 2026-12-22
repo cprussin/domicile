@@ -70,6 +70,9 @@ export type AppRequest =
       type: "media_devices";
     }
   | {
+      type: "themes";
+    }
+  | {
       device: string;
       kind: MediaKind;
       type: "set_media_device";
