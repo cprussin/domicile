@@ -91,6 +91,10 @@ const subscribe = async (
         subscription.kill();
       };
       signal.addEventListener("abort", kill);
+      // Stopped while it started, so the listener never runs.
+      if (signal.aborted) {
+        kill();
+      }
       const settling = {
         reads: Promise.resolve(),
         timer: undefined as ReturnType<typeof setTimeout> | undefined,

@@ -12,6 +12,8 @@ export enum WifiBackend {
 
 /** A network in range. */
 export type WifiNetwork = {
+  /** Stays the same while the network is in range, unlike `path`. */
+  id: string;
   /** The service's object for it: an access point (NetworkManager) or a network (iwd). */
   path: string;
   ssid: string;
