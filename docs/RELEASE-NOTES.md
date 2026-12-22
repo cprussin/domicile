@@ -66,6 +66,7 @@ Every pull request passes a security gate that refuses code using more than its 
 #### Browser windows and extensions
 
 - Reopen a closed browser window, with its history, using `browser.restoreClosed(id)`.
+- Hide a part of a site for good with a `<webview>`'s `hideElement(selector, name)`, and bring it back with `showElement(selector)`. [Ads and trackers](SHELL-BROWSER-WINDOWS.md#ads-and-trackers)
 - A `<webview>`'s `frozen` stops its page drawing while the view keeps its last frame, so an overview or workspace slide animates windows without waking their pages. [Browser windows](SHELL-BROWSER-WINDOWS.md#the-engine-owns-browser-windows)
 - `<webview unseen>` marks a page you draw where nobody sees it, such as for an agent on a hidden workspace: the engine draws none of its popups over the desk. [Browser windows](SHELL-BROWSER-WINDOWS.md#the-engine-owns-browser-windows)
 - The engine includes Widevine, so DRM-protected media such as Spotify and Netflix plays.

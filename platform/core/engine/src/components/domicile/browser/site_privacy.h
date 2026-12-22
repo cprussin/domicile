@@ -34,6 +34,10 @@ namespace domicile {
 // way: the profile's, as the config has it, else a site's, in
 // `domicile.privacy.sites`, else a window's. All are off where the page's ad
 // blocking is Off, which a shield shows as protections off.
+//
+// What the user hid on a site from a browser window is kept in
+// `domicile.hidden_elements.sites`, and hidden wherever the page's ad
+// blocking is not Off.
 
 inline constexpr char kProfileAdBlockingPref[] = "domicile.ad_blocking.profile";
 inline constexpr char kSiteAdBlockingPref[] = "domicile.ad_blocking.sites";
@@ -58,6 +62,11 @@ inline constexpr char kBlockPopupsPref[] = "domicile.popups.block";
 // A site's protections, by PageProtectionName, each true or false: a
 // dictionary of dictionaries, by PrivacySiteOf.
 inline constexpr char kSiteProtectionsPref[] = "domicile.privacy.sites";
+
+// What the user hid on each site: a dictionary by PrivacySiteOf, each a list
+// of dictionaries, oldest first, with a `selector` and a `name`.
+inline constexpr char kSiteHiddenElementsPref[] =
+    "domicile.hidden_elements.sites";
 
 // The protections a shield turns on and off one by one, beside ad blocking.
 enum class PageProtection {
@@ -117,6 +126,28 @@ void SetSiteProtection(PrefService& prefs,
                        PageProtection protection,
                        std::optional<bool> on);
 
+// A part of a site the user hid: every element `selector` matches in the
+// page's main document.
+struct HiddenElement {
+  friend bool operator==(const HiddenElement&, const HiddenElement&) = default;
+
+  std::string selector;
+  // What the user saw it called, from the page.
+  std::string name;
+};
+
+// What the user hid on `site`, oldest first.
+std::vector<HiddenElement> HiddenOnSite(const PrefService& prefs,
+                                        std::string_view site);
+// Hides `element` on `site`. One with a selector it hides already is renamed.
+void HideOnSite(PrefService& prefs,
+                std::string_view site,
+                const HiddenElement& element);
+// Shows what `selector` hid on `site` again, if it hid anything.
+void ShowOnSite(PrefService& prefs,
+                std::string_view site,
+                std::string_view selector);
+
 // What one site changed from its profile's.
 struct SitePrivacySettings {
   SitePrivacySettings();
@@ -130,9 +161,12 @@ struct SitePrivacySettings {
   std::optional<AdBlockingMode> block_ads_and_trackers;
   // In kPageProtections order, those the site has of its own.
   std::vector<std::pair<PageProtection, bool>> protections;
+  // As HiddenOnSite has it.
+  std::vector<HiddenElement> hidden;
 };
 
-// Every site with a mode or a protection of its own, by site.
+// Every site with a mode, a protection or something hidden of its own, by
+// site.
 std::vector<std::pair<std::string, SitePrivacySettings>> SitesWithOwnPrivacy(
     const PrefService& prefs);
 

@@ -102,6 +102,14 @@ struct WebViewBlockedPopup {
   WebViewPopupBlockReason reason;
 };
 
+// A part of the page's site the user hid.
+struct WebViewHiddenElement {
+  // The CSS selector whose matches are hidden.
+  string selector;
+  // What HideElement was told it is called.
+  string name;
+};
+
 // How the page blocks ads and trackers, for a shield in the address bar.
 struct WebViewSitePrivacy {
   // The site a setting is kept for: the page's registrable domain, or its
@@ -115,6 +123,8 @@ struct WebViewSitePrivacy {
   array<WebViewPageProtection> protections;
   // What popup blocking stopped since the page was committed, oldest first.
   array<WebViewBlockedPopup> blocked_popups;
+  // What the user hid on the page's site, oldest first, whatever the mode.
+  array<WebViewHiddenElement> hidden_elements;
 };
 
 // A question for the shell to ask over the page. `origin` is the site that
@@ -846,6 +856,16 @@ interface WebViewGuest {
   // (a popunder or tab-under), the page there. Takes it off the list. Does
   // nothing once the page has navigated, or for an id no longer listed.
   OpenBlockedPopup(int32 id);
+
+  // Hides every element `selector` matches on the page's site, kept in its
+  // profile under `name`: at once in every open page of the site, and from
+  // the first style in each page it loads. A page whose ad blocking is off
+  // hides none. Reported back in SitePrivacyChanged. Dropped, and logged,
+  // when the page has no site, as SetSitePermission is.
+  HideElement(string selector, string name);
+
+  // Shows what `selector` hid on the page's site again, as HideElement.
+  ShowElement(string selector);
 
   // The cameras and microphones, ranked by the profile's preference. The
   // preference is the profile's, not the site's, so every guest lists the

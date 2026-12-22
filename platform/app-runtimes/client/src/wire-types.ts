@@ -257,6 +257,8 @@ export type SitePrivacyChange = {
         remove_tracking_from_links?: boolean | null | undefined;
       }
     | undefined;
+  /** The selectors of the site's hidden parts to show again. */
+  show?: readonly string[] | undefined;
   site: string;
 };
 

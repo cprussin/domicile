@@ -648,6 +648,11 @@ base::expected<void, std::string> SetDeskSitePrivacy(
             << " in browser profile " << browser_profile << " set to "
             << (on.has_value() ? (*on ? "on" : "off") : "the profile's");
   }
+  for (const std::string& selector : change.show) {
+    ShowOnSite(*prefs, site, selector);
+    VLOG(1) << "domicile: " << selector << " shows again on " << site
+            << " in browser profile " << browser_profile;
+  }
   return base::ok();
 }
 

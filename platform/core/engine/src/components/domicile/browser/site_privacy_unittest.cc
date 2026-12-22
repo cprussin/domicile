@@ -107,6 +107,49 @@ TEST_F(SitePrivacyTest, ListsASitesProtectionsBesideItsMode) {
   EXPECT_EQ(sites[1].second.block_ads_and_trackers, std::nullopt);
 }
 
+TEST_F(SitePrivacyTest, ASiteKeepsWhatTheUserHidUntilItIsShownAgain) {
+  EXPECT_TRUE(HiddenOnSite(prefs_, "example.com").empty());
+  HideOnSite(prefs_, "example.com", {.selector = ".promo", .name = "Sale"});
+  HideOnSite(prefs_, "example.com", {.selector = "#chat", .name = "Chat"});
+  HideOnSite(prefs_, "example.org", {.selector = ".bar", .name = "Bar"});
+  // Oldest first, by site.
+  const std::vector<HiddenElement> both = {
+      {.selector = ".promo", .name = "Sale"},
+      {.selector = "#chat", .name = "Chat"}};
+  EXPECT_EQ(HiddenOnSite(prefs_, "example.com"), both);
+
+  ShowOnSite(prefs_, "example.com", ".promo");
+  const std::vector<HiddenElement> chat = {
+      {.selector = "#chat", .name = "Chat"}};
+  EXPECT_EQ(HiddenOnSite(prefs_, "example.com"), chat);
+  // One it doesn't hide changes nothing.
+  ShowOnSite(prefs_, "example.com", ".promo");
+  EXPECT_EQ(HiddenOnSite(prefs_, "example.com"), chat);
+}
+
+TEST_F(SitePrivacyTest, HidingASelectorAgainRenamesItWhereItIs) {
+  HideOnSite(prefs_, "example.com", {.selector = ".promo", .name = "Sale"});
+  HideOnSite(prefs_, "example.com", {.selector = "#chat", .name = "Chat"});
+  HideOnSite(prefs_, "example.com", {.selector = ".promo", .name = "Offer"});
+  const std::vector<HiddenElement> both = {
+      {.selector = ".promo", .name = "Offer"},
+      {.selector = "#chat", .name = "Chat"}};
+  EXPECT_EQ(HiddenOnSite(prefs_, "example.com"), both);
+}
+
+TEST_F(SitePrivacyTest, ListsASiteForWhatTheUserHidThereAlone) {
+  HideOnSite(prefs_, "example.com", {.selector = ".promo", .name = "Sale"});
+  const std::vector<std::pair<std::string, SitePrivacySettings>> sites =
+      SitesWithOwnPrivacy(prefs_);
+  ASSERT_EQ(sites.size(), 1u);
+  EXPECT_EQ(sites[0].first, "example.com");
+  EXPECT_EQ(sites[0].second.block_ads_and_trackers, std::nullopt);
+  EXPECT_EQ(sites[0].second.hidden, HiddenOnSite(prefs_, "example.com"));
+  // A site with nothing left hidden isn't kept, so it isn't listed.
+  ShowOnSite(prefs_, "example.com", ".promo");
+  EXPECT_TRUE(SitesWithOwnPrivacy(prefs_).empty());
+}
+
 TEST_F(SitePrivacyTest, EachProtectionIsNamedAsTheConfigNamesIt) {
   for (const PageProtection protection : kPageProtections) {
     EXPECT_EQ(PageProtectionNamed(PageProtectionName(protection)), protection);

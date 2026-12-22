@@ -2598,6 +2598,36 @@ void WebViewGuest::SetProtectionForWindow(mojom::WebViewProtection protection,
   PagePrivacy::FromWebContents(guest_contents_)->SetForWindow(own, on);
 }
 
+void WebViewGuest::HideElement(const std::string& selector,
+                               const std::string& name) {
+  CHECK(guest_contents_);
+  const std::string site =
+      PagePrivacy::FromWebContents(guest_contents_)->site();
+  // The shell sends what it last saw, and the page may have navigated since.
+  if (site.empty()) {
+    LOG(WARNING) << "domicile: the shell hid an element of a page with no "
+                    "site; it is dropped.";
+    return;
+  }
+  VLOG(1) << "domicile: hiding " << selector << " on " << site;
+  HideOnSite(*user_prefs::UserPrefs::Get(guest_contents_->GetBrowserContext()),
+             site, {.selector = selector, .name = name});
+}
+
+void WebViewGuest::ShowElement(const std::string& selector) {
+  CHECK(guest_contents_);
+  const std::string site =
+      PagePrivacy::FromWebContents(guest_contents_)->site();
+  if (site.empty()) {
+    LOG(WARNING) << "domicile: the shell showed an element of a page with no "
+                    "site again; it is dropped.";
+    return;
+  }
+  VLOG(1) << "domicile: showing " << selector << " again on " << site;
+  ShowOnSite(*user_prefs::UserPrefs::Get(guest_contents_->GetBrowserContext()),
+             site, selector);
+}
+
 void WebViewGuest::OpenBlockedPopup(int32_t id) {
   CHECK(guest_contents_);
   // The shell sends what it last saw, and the page may have navigated since.
@@ -3383,10 +3413,16 @@ void WebViewGuest::ReportSitePrivacy() {
       blocked_popups.push_back(mojom::WebViewBlockedPopup::New(
           popup.id, popup.url, WireReasonOf(popup.reason)));
     }
+    std::vector<mojom::WebViewHiddenElementPtr> hidden_elements;
+    for (const HiddenElement& element : privacy.hidden()) {
+      hidden_elements.push_back(
+          mojom::WebViewHiddenElement::New(element.selector, element.name));
+    }
     now = mojom::WebViewSitePrivacy::New(
         std::move(site), WireModeOf(privacy.mode()),
         WireSetForOf(privacy.set_for()), privacy.blocked(),
-        std::move(protections), std::move(blocked_popups));
+        std::move(protections), std::move(blocked_popups),
+        std::move(hidden_elements));
   }
   if (now.Equals(reported_site_privacy_)) {
     return;

@@ -1137,6 +1137,17 @@ Allowing only `noClick` ones for the site, with
 `setPrivacyProtection("blockPopups", false, "site")`, is enough: the lists'
 rules apply wherever ad blocking is on.
 
+The user can hide a part of a site for good, as uBlock Origin's element picker
+does:
+
+- `view.hideElement(selector, name)` hides what the CSS selector matches on
+  every page of the site, at once and from each page's first style. It is
+  kept in the profile, `name` being what to list it as. A selector that
+  doesn't parse, or has a brace not written as `\7b ` or `\7d `, throws.
+- `view.hiddenElements()`: each selector hidden on the site, mapped to its
+  name. Where the mode is `off` they are listed but shown.
+- `view.showElement(selector)` shows it again.
+
 `domicile-site-privacy-change` signals a change to any of them, the count at
 most every quarter second.
 

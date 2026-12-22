@@ -75,6 +75,11 @@ constexpr char kProceduralScript[] = R"((() => {
   }
 })();)";
 
+// The user's own stylesheet's key, so another can take its place.
+blink::WebStyleSheetKey OwnKey() {
+  return blink::WebString::FromAscii("domicile-hidden-elements");
+}
+
 std::string Json(const std::vector<std::string>& strings) {
   base::ListValue list;
   for (const std::string& string : strings) {
@@ -157,13 +162,27 @@ void CosmeticFilters::Hide(
     const std::vector<std::string>& selectors,
     const std::string& script,
     const std::vector<std::string>& procedural_filters,
+    const std::vector<std::string>& own_selectors,
     mojo::PendingAssociatedRemote<mojom::CosmeticFiltersHost> host) {
   Next next;
   next.selectors = selectors;
   next.script = script;
   next.procedural_filters = procedural_filters;
+  next.own_selectors = own_selectors;
   next.host = std::move(host);
   next_ = std::move(next);
+}
+
+void CosmeticFilters::HideOwn(const std::vector<std::string>& selectors) {
+  if (selectors == own_) {
+    return;
+  }
+  own_ = selectors;
+  // Before the document's element exists, DidCreateDocumentElement inserts
+  // them.
+  if (!render_frame()->GetWebFrame()->GetDocument().DocumentElement().IsNull()) {
+    InsertOwn();
+  }
 }
 
 void CosmeticFilters::ReadyToCommitNavigation(
@@ -174,6 +193,7 @@ void CosmeticFilters::ReadyToCommitNavigation(
   pending_.clear();
   pending_script_.clear();
   pending_procedural_.clear();
+  own_.clear();
   host_.reset();
   asked_.clear();
   again_.Stop();
@@ -182,6 +202,7 @@ void CosmeticFilters::ReadyToCommitNavigation(
     pending_ = std::move(next_->selectors);
     pending_script_ = std::move(next_->script);
     pending_procedural_ = std::move(next_->procedural_filters);
+    own_ = std::move(next_->own_selectors);
     if (next_->host.is_valid()) {
       host_.Bind(std::move(next_->host));
     }
@@ -195,6 +216,9 @@ void CosmeticFilters::DidCreateDocumentElement() {
   if (!pending_.empty()) {
     Insert(pending_);
     pending_.clear();
+  }
+  if (!own_.empty()) {
+    InsertOwn();
   }
 }
 
@@ -262,6 +286,16 @@ void CosmeticFilters::Insert(const std::vector<std::string>& selectors) {
   // A user stylesheet, which beats the page's own `!important` rules.
   render_frame()->GetWebFrame()->GetDocument().InsertStyleSheet(
       blink::WebString::FromUtf8(sheet), nullptr, blink::WebCssOrigin::kUser);
+}
+
+void CosmeticFilters::InsertOwn() {
+  blink::WebDocument document = render_frame()->GetWebFrame()->GetDocument();
+  const blink::WebStyleSheetKey key = OwnKey();
+  // Removes nothing when there was none.
+  document.RemoveInsertedStyleSheet(key, blink::WebCssOrigin::kUser);
+  document.InsertStyleSheet(
+      blink::WebString::FromUtf8(CosmeticStylesheetOf(own_)), &key,
+      blink::WebCssOrigin::kUser);
 }
 
 void CosmeticFilters::Run(const std::string& script) {

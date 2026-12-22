@@ -234,6 +234,24 @@
   // lists, as after it navigated.
   undefined openBlockedPopup(long id);
 
+  // What the user hid on the page's site, oldest first: each CSS selector,
+  // mapped to the name hideElement() gave it. Listed whatever
+  // `blockAdsAndTrackers` is, though "off" hides none. Empty when
+  // `privacySite` is. `domicile-site-privacy-change` signals a change.
+  record<DOMString, DOMString> hiddenElements();
+
+  // Hides every element the CSS `selector` matches in the main document of
+  // the page's site, kept in its profile under `name`: at once in every open
+  // page of the site, and from the first style in each page it loads. Throws
+  // SyntaxError for a selector that does not parse or that holds a brace,
+  // which must be escaped (`\7b `, `\7d `), and InvalidStateError when
+  // `privacySite` is empty.
+  [RaisesException] undefined hideElement(DOMString selector, DOMString name);
+
+  // Shows what `selector` hid on the page's site again. Does nothing for one
+  // it does not hide. Throws InvalidStateError when `privacySite` is empty.
+  [RaisesException] undefined showElement(DOMString selector);
+
   // The cameras and microphones, each most preferred first: a page that names
   // no device gets the first. The preference is the profile's, not the
   // site's. Rejects with InvalidStateError before the element has a page.

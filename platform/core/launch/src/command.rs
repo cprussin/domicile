@@ -21,9 +21,9 @@
 //! {"type":"set"}   |   {"type":"refused","why":"…"}
 //!
 //! {"type":"site_privacy","version":1}
-//! {"type":"site_privacy","sites":[{"profile":"work","site":"nytimes.com","block_ads_and_trackers":"off","protections":{"hide_device_details":false}}]}
+//! {"type":"site_privacy","sites":[{"profile":"work","site":"nytimes.com","block_ads_and_trackers":"off","protections":{"hide_device_details":false},"hidden":[{"selector":".promo","name":"Newsletter"}]}]}
 //!
-//! {"type":"set_site_privacy","version":1,"profile":"work","site":"nytimes.com","block_ads_and_trackers":null,"protections":{"hide_device_details":null}}
+//! {"type":"set_site_privacy","version":1,"profile":"work","site":"nytimes.com","block_ads_and_trackers":null,"protections":{"hide_device_details":null},"show":[".promo"]}
 //! {"type":"set"}   |   {"type":"refused","why":"…"}
 //!
 //! {"type":"load_unpacked","version":1,"directory":"/home/me/src/my-extension"}
@@ -288,6 +288,11 @@ fn no_protections(protections: &&BTreeMap<SiteProtection, Option<bool>>) -> bool
     protections.is_empty()
 }
 
+/// Whether a change shows none of a site's hidden parts again.
+fn nothing_shown(show: &&[String]) -> bool {
+    show.is_empty()
+}
+
 /// The request for every browser profile's sites with their own ad blocking.
 pub fn site_privacy_line() -> String {
     line(&Command::SitePrivacy { version: VERSION })
@@ -302,6 +307,7 @@ pub fn set_site_privacy_line(change: &SitePrivacyChange) -> String {
         site: &change.site,
         block_ads_and_trackers: change.block_ads_and_trackers,
         protections: &change.protections,
+        show: &change.show,
     })
 }
 
@@ -575,7 +581,7 @@ enum Command<'a> {
         profile: &'a str,
         site: &'a str,
         // Left out to leave it, `null` to go back to the profile's. The
-        // engine refuses a request with neither this nor `protections`.
+        // engine refuses a request with none of this, `protections` and `show`.
         #[serde(skip_serializing_if = "Option::is_none")]
         #[schemars(extend("x-null-unsets" = true))]
         block_ads_and_trackers: Option<Option<AdBlocking>>,
@@ -583,6 +589,9 @@ enum Command<'a> {
         #[serde(skip_serializing_if = "no_protections")]
         #[schemars(extend("x-null-unsets" = true))]
         protections: &'a BTreeMap<SiteProtection, Option<bool>>,
+        // The selectors of the site's hidden parts to show again.
+        #[serde(skip_serializing_if = "nothing_shown")]
+        show: &'a [String],
     },
     LoadUnpacked {
         version: u32,

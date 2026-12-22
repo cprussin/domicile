@@ -1482,6 +1482,10 @@ void HTMLWebViewElement::SitePrivacyChanged(
           .url = popup->url.GetString(),
           .reason = domicile::WebViewPopupBlockReasonName(popup->reason)});
     }
+    hidden_elements_.clear();
+    for (const auto& element : privacy->hidden_elements) {
+      hidden_elements_.emplace_back(element->selector, element->name);
+    }
   } else {
     privacy_site_ = g_empty_string;
     block_ads_and_trackers_ = g_empty_string;
@@ -1490,6 +1494,7 @@ void HTMLWebViewElement::SitePrivacyChanged(
     privacy_protections_.clear();
     privacy_protections_set_for_.clear();
     blocked_popups_.clear();
+    hidden_elements_.clear();
   }
 
   DispatchEvent(*Event::CreateBubble(AtomicString(kSitePrivacyChangeEvent)));
@@ -1550,6 +1555,46 @@ void HTMLWebViewElement::openBlockedPopup(int32_t id) {
   if (guest_.is_bound()) {
     guest_->OpenBlockedPopup(id);
   }
+}
+
+// The browser reports the result in SitePrivacyChanged. The selector is parsed
+// here first, as countMatches() parses it.
+void HTMLWebViewElement::hideElement(const String& selector,
+                                     const String& name,
+                                     ExceptionState& exception_state) {
+  GetDocument().QuerySelector(AtomicString(selector), exception_state);
+  if (exception_state.HadException()) {
+    return;
+  }
+  // The page's stylesheet leaves out a selector that could end its rule
+  // (CosmeticStylesheetOf).
+  if (selector.contains('{') || selector.contains('}')) {
+    exception_state.ThrowDOMException(
+        DOMExceptionCode::kSyntaxError,
+        "A selector to hide by must have its braces escaped.");
+    return;
+  }
+  // Only a guest reports a site, so a guest exists past this.
+  if (privacy_site_.empty()) {
+    exception_state.ThrowDOMException(
+        DOMExceptionCode::kInvalidStateError,
+        "This page is not a website, which nothing can be hidden on.");
+    return;
+  }
+  CHECK(guest_.is_bound());
+  guest_->HideElement(selector, name);
+}
+
+void HTMLWebViewElement::showElement(const String& selector,
+                                     ExceptionState& exception_state) {
+  if (privacy_site_.empty()) {
+    exception_state.ThrowDOMException(
+        DOMExceptionCode::kInvalidStateError,
+        "This page is not a website, which hides nothing.");
+    return;
+  }
+  CHECK(guest_.is_bound());
+  guest_->ShowElement(selector);
 }
 
 // As setBlockAdsAndTrackers: the browser reports the result.

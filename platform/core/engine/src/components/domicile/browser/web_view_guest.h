@@ -974,6 +974,13 @@ class WebViewGuest : public mojom::WebViewGuest,
                               std::optional<bool> on) override;
   void OpenBlockedPopup(int32_t id) override;
 
+  // Kept in the profile's prefs (site_privacy.h). CosmeticFiltering
+  // (domicile_ad_blocking.cc) hears the change and hides or shows them in the
+  // site's open pages.
+  void HideElement(const std::string& selector,
+                   const std::string& name) override;
+  void ShowElement(const std::string& selector) override;
+
   // The profile's camera and microphone preference, through MediaAccess.
   void ListMediaDevices(ListMediaDevicesCallback callback) override;
   void SetMediaDevice(mojom::WebViewMediaDeviceKind kind,

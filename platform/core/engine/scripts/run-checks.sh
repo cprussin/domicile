@@ -107,6 +107,7 @@ TOGETHER=(
   guard-webview-notifications
   guard-webview-find
   guard-site-privacy
+  guard-hidden-elements
   guard-popup-blocking
   guard-webview-framing
   guard-agent-input-keeps-focus
@@ -139,6 +140,7 @@ TOGETHER=(
   guard-webview-sign-in-with
   guard-webview-print
   guard-held-moments
+  guard-hidden-elements
   guard-pdf-after-hiding
   guard-app-window-reuse
   guard-webview-sign-in
@@ -244,6 +246,7 @@ ONCE=(
   guard-electron-web-request
   guard-electron-window-open
   guard-held-moments
+  guard-hidden-elements
   guard-mobile-user-agent
   guard-pdf-scaled-text
   guard-pdf-after-hiding

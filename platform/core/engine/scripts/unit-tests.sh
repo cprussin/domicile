@@ -22,7 +22,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 
 # Every suite in the filter, counted rather than estimated: FrameSinkBroker 59,
 # WindowDiff 7, EngineEventQueue 9, ShortcutRegistry 17, ShellURLLoaderFactory
-# 16, ShellDocument 13, ShellSource 6, CursorShape 3, CommandProtocol 89,
+# 16, ShellDocument 13, ShellSource 6, CursorShape 3, CommandProtocol 90,
 # DomicileDisplayList 13, DomicileKeyboardLayout 3, ShellWindows 10,
 # ShellWindowPlaces 8, LineFramer 4, DesktopPrefs 1, SurfaceCrop 3,
 # SurfaceTransform 3, SurfaceAlpha 2, BufferColor 4, ExtensionInstaller 4,
@@ -52,12 +52,14 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # ChannelDisconnectOrder 2, BrokerSocket 3, ShaderEffectCompile 22,
 # ShaderFilter 11, ShaderEffects 7, ShadedImageFilter 11, ShaderEffectsHost 9,
 # MeshVertices 2, MeshEffectBounds 1, StalledPercent 3, ProtectionSettings 2,
-# AdBlocker 36, AdBlockRequestType 1, AgentClipboards 6, CosmeticStylesheet 3, SitePrivacy 7,
+# AdBlocker 36, AdBlockRequestType 1, AgentClipboards 6, CosmeticStylesheet 3, SitePrivacy 10,
 # LinkTracking 4, DeviceDetails 4, AdBlockerScriptlets 5, AdBlockerDecide 7,
 # AdBlockerCsp 2, AdBlockerListExpiry 2, AdBlockerIncludes 5, PrivateAreas 3,
 # BeginFrameTime 7, WindowFrame 2, FenceWaits 4, Starvation 4, DroppedImage 4,
 # DownloadFileWatch 4, GivenCaptures 8, ShellOomScore 2.
 #
+# 1276, and it was 1272 — hiding parts of a site is three SitePrivacy cases
+# and one CommandProtocol case. Before that
 # 1272, and it was 1270 — `devtools` sending a tap and a swipe, and which
 # input gives a page user activation, are two CommandProtocol cases. Before that
 # 1270, and it was 1268 — the shell's renderer taking the browser's
@@ -460,7 +462,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=1272
+FLOOR=1276
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.

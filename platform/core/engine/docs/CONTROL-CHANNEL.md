@@ -309,10 +309,11 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
 {"type":"set"}   |   {"type":"refused","why":"…"}
 
 {"type":"site_privacy","version":1}
-{"type":"site_privacy","sites":[{"profile":"work","site":"nytimes.com","block_ads_and_trackers":"off","protections":{}},{"profile":"work","site":"maps.example","block_ads_and_trackers":null,"protections":{"hide_device_details":false}}]}
+{"type":"site_privacy","sites":[{"profile":"work","site":"nytimes.com","block_ads_and_trackers":"off","protections":{},"hidden":[{"selector":".promo","name":"Newsletter"}]},{"profile":"work","site":"maps.example","block_ads_and_trackers":null,"protections":{"hide_device_details":false},"hidden":[]}]}
 
 {"type":"set_site_privacy","version":1,"profile":"work","site":"nytimes.com","block_ads_and_trackers":null}
 {"type":"set_site_privacy","version":1,"profile":"work","site":"maps.example","protections":{"hide_device_details":null}}
+{"type":"set_site_privacy","version":1,"profile":"work","site":"nytimes.com","show":[".promo"]}
 {"type":"set"}   |   {"type":"refused","why":"…"}
 
 {"type":"load_unpacked","version":1,"directory":"/home/me/src/my-extension"}
@@ -425,14 +426,16 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
   permission's default removes the site's own.
 - `site_privacy` and `set_site_privacy` are the Settings app's Privacy page
   too. They list and set each browser profile's sites with their own ad
-  blocking or protections, as a shell's `setBlockAdsAndTrackers(mode, "site")`
+  blocking, protections or hidden parts, as a shell's `setBlockAdsAndTrackers(mode, "site")`
   and `setPrivacyProtection(name, on, "site")` keep them
   ([AD-BLOCKING.md](/docs/architecture/AD-BLOCKING.md)). The listing answers
   once every profile has loaded; a site with only protections of its own has
   `null` for its mode. A private profile keeps its sites only while a window
   is open, so it lists none without one and refuses a change. A change sets
   `block_ads_and_trackers`, `protections` or both, and leaves out what it
-  doesn't name; `null` goes back to the profile's.
+  doesn't name; `null` goes back to the profile's. `hidden` lists what a
+  shell's `hideElement` hid on the site, and a change's `show` names the
+  selectors to show again.
 - `load_unpacked`, `uninstall_extension` and `config_extensions` are the
   Settings app's too ([EXTENSIONS.md](/docs/architecture/EXTENSIONS.md#from-the-settings-app)).
   `domicile load-extension` sends `load_unpacked` as well. The engine replies to

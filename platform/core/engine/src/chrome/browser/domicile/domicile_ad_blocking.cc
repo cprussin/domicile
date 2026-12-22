@@ -36,6 +36,8 @@
 #include "components/domicile/browser/site_privacy.h"
 #include "components/domicile/common/domicile_scheme.h"
 #include "components/domicile/mojom/cosmetic_filters.mojom.h"
+#include "components/prefs/pref_change_registrar.h"
+#include "components/user_prefs/user_prefs.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/global_routing_id.h"
@@ -1214,7 +1216,8 @@ class CosmeticFiltersHost final : public mojom::CosmeticFiltersHost {
 };
 
 // Sends each website frame of one guest its cosmetic filters before it
-// commits. See AttachCosmeticFiltering.
+// commits, and its main frame what the user hid on its site as that changes.
+// See AttachCosmeticFiltering.
 class CosmeticFiltering final
     : public content::WebContentsObserver,
       public content::WebContentsUserData<CosmeticFiltering> {
@@ -1237,16 +1240,13 @@ class CosmeticFiltering final
     if (!url.SchemeIsHTTPOrHTTPS()) {
       return;
     }
-    const AdBlocker* blocker = AdBlocking::Get().blocker();
-    if (blocker == nullptr) {
-      return;
-    }
     // The page's mode: for its main frame, the page about to commit's; for
     // a frame in it, the committed page's. An app may take a window over
     // after it was attached; its page is in no profile, and hides in
     // Standard, with no cookie banner lists, when the config asks.
     AdBlockingMode mode = AdBlockingMode::kOff;
     bool cookie_banners = false;
+    std::vector<std::string> own_selectors;
     if (ElectronPage::SessionOf(GetWebContents())) {
       if (AdBlocking::Get().blocks_electron_apps()) {
         mode = AdBlockingMode::kStandard;
@@ -1260,11 +1260,24 @@ class CosmeticFiltering final
       cookie_banners =
           main_frame ? privacy.IsOnFor(PageProtection::kHideCookieBanners, url)
                      : privacy.IsOn(PageProtection::kHideCookieBanners);
+      if (main_frame) {
+        own_selectors = privacy.HiddenSelectorsFor(url);
+      }
     }
     if (mode == AdBlockingMode::kOff) {
       return;
     }
-    AdBlocker::Cosmetics cosmetics = blocker->CosmeticsFor(url, cookie_banners);
+    // None without lists or rules; the user's own are hidden still.
+    const AdBlocker* blocker = AdBlocking::Get().blocker();
+    AdBlocker::Cosmetics cosmetics;
+    if (blocker != nullptr) {
+      cosmetics = blocker->CosmeticsFor(url, cookie_banners);
+    } else if (own_selectors.empty()) {
+      return;
+    } else {
+      // No generic rule to ask the blocker about.
+      cosmetics.generichide = true;
+    }
     mojo::PendingAssociatedRemote<mojom::CosmeticFiltersHost> host;
     if (!cosmetics.generichide) {
       mojo::MakeSelfOwnedAssociatedReceiver(
@@ -1273,7 +1286,8 @@ class CosmeticFiltering final
           host.InitWithNewEndpointAndPassReceiver());
     }
     VLOG(1) << "domicile: ad blocking: hiding "
-            << cosmetics.hide_selectors.size() << " selectors"
+            << cosmetics.hide_selectors.size() << " selectors and "
+            << own_selectors.size() << " the user hid"
             << (cosmetics.generichide ? ", and no generic ones," : "")
             << (cosmetics.script.empty() ? "" : ", running scriptlets,")
             << (cosmetics.procedural_filters.empty()
@@ -1285,20 +1299,53 @@ class CosmeticFiltering final
             << " in " << url.possibly_invalid_spec() << " ("
             << AdBlockingModeName(mode)
             << (cookie_banners ? ", cookie banners hidden" : "") << ")";
-    mojo::AssociatedRemote<mojom::CosmeticFilters> frame;
-    navigation->GetRenderFrameHost()
-        ->GetRemoteAssociatedInterfaces()
-        ->GetInterface(&frame);
-    frame->Hide(std::move(cosmetics.hide_selectors),
-                std::move(cosmetics.script),
-                std::move(cosmetics.procedural_filters), std::move(host));
+    FiltersOf(*navigation->GetRenderFrameHost())
+        ->Hide(std::move(cosmetics.hide_selectors), std::move(cosmetics.script),
+               std::move(cosmetics.procedural_filters),
+               std::move(own_selectors), std::move(host));
+  }
+
+  void PrimaryPageChanged(content::Page& page) override {
+    // One from the back/forward cache has what was hidden when it left, and
+    // one the user hid something in as it committed has what was before.
+    SendOwn();
   }
 
  private:
   friend class content::WebContentsUserData<CosmeticFiltering>;
   explicit CosmeticFiltering(content::WebContents* contents)
       : content::WebContentsObserver(contents),
-        content::WebContentsUserData<CosmeticFiltering>(*contents) {}
+        content::WebContentsUserData<CosmeticFiltering>(*contents) {
+    hidden_.Init(user_prefs::UserPrefs::Get(contents->GetBrowserContext()));
+    hidden_.Add(kSiteHiddenElementsPref,
+                base::BindRepeating(&CosmeticFiltering::SendOwn,
+                                    base::Unretained(this)));
+  }
+
+  static mojo::AssociatedRemote<mojom::CosmeticFilters> FiltersOf(
+      content::RenderFrameHost& frame) {
+    mojo::AssociatedRemote<mojom::CosmeticFilters> filters;
+    frame.GetRemoteAssociatedInterfaces()->GetInterface(&filters);
+    return filters;
+  }
+
+  // Sends the committed page what the user hid on its site. The renderer
+  // drops one that changes nothing.
+  void SendOwn() {
+    content::RenderFrameHost& frame = *GetWebContents().GetPrimaryMainFrame();
+    if (!frame.IsRenderFrameLive() || frame.IsErrorDocument() ||
+        !frame.GetLastCommittedURL().SchemeIsHTTPOrHTTPS() ||
+        ElectronPage::SessionOf(GetWebContents())) {
+      return;
+    }
+    PagePrivacy::CreateForWebContents(&GetWebContents());
+    FiltersOf(frame)->HideOwn(
+        PagePrivacy::FromWebContents(&GetWebContents())
+            ->HiddenSelectorsFor(frame.GetLastCommittedURL()));
+  }
+
+  // Another window, or Settings, may change what is hidden on the site.
+  PrefChangeRegistrar hidden_;
 
   WEB_CONTENTS_USER_DATA_KEY_DECL();
 };

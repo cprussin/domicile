@@ -93,6 +93,12 @@ class PagePrivacy : public content::WebContentsObserver,
   // for the committed one: for a navigation before it commits.
   AdBlockingMode ModeFor(const GURL& page) const;
 
+  // What the user hid on the page's site, oldest first, whatever its mode.
+  std::vector<HiddenElement> hidden() const;
+  // The selectors to hide in a page at `page` in this window: its site's,
+  // and none where its mode is Off.
+  std::vector<std::string> HiddenSelectorsFor(const GURL& page) const;
+
   // Requests blocked since the page was committed.
   int blocked() const { return blocked_; }
 

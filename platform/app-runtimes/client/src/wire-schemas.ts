@@ -97,14 +97,21 @@ export const siteSettingsSchema = z.object({
   sites: z.array(sitePermissionSchema),
 });
 
+/** A part of a site the user hid from a browser window. */
+export const hiddenElementSchema = z.object({
+  name: z.string(),
+  selector: z.string(),
+});
+
 /**
- * One site with ad blocking or protections of its own in one browser
- * profile.
+ * One site with ad blocking, protections or hidden parts of its own in one
+ * browser profile.
  */
 export const sitePrivacySchema = z.object({
   block_ads_and_trackers: adBlockingSchema
     .nullish()
     .transform((value) => value ?? undefined),
+  hidden: z.array(hiddenElementSchema),
   profile: z.string(),
   protections: z.object({
     block_popups: z.boolean().optional(),

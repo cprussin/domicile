@@ -235,6 +235,13 @@ class CORE_EXPORT HTMLWebViewElement final
   // What popup blocking stopped, from SitePrivacyChanged.
   HeapVector<Member<DomicileBlockedPopup>> blockedPopups() const;
   void openBlockedPopup(int32_t id);
+  // What the user hid on the page's site, as selector and name, from
+  // SitePrivacyChanged.
+  const Vector<std::pair<String, String>>& hiddenElements() const {
+    return hidden_elements_;
+  }
+  void hideElement(const String& selector, const String& name, ExceptionState&);
+  void showElement(const String& selector, ExceptionState&);
   ScriptPromise<DomicileMediaDevices> mediaDevices(ScriptState*,
                                                    ExceptionState&);
   ScriptPromise<IDLUndefined> setMediaDevice(ScriptState*,
@@ -653,6 +660,8 @@ class CORE_EXPORT HTMLWebViewElement final
   // See privacyProtections().
   Vector<std::pair<String, String>> privacy_protections_;
   Vector<std::pair<String, String>> privacy_protections_set_for_;
+  // See hiddenElements().
+  Vector<std::pair<String, String>> hidden_elements_;
   // See blockedPopups().
   struct BlockedPopup {
     int32_t id;

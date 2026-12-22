@@ -218,7 +218,9 @@ void ProxyAdBlocking(content::RenderFrameHost* frame,
 // commits, in its mode (Standard and Strict alike; Off hides nothing): sends
 // the page's frame its cosmetic filters before it commits, for
 // CosmeticFilters in the renderer. An Electron app's pages in Standard when
-// `browser.block_in_electron_apps` asks. From AttachTabHelpers.
+// `browser.block_in_electron_apps` asks. Hides what the user hid on a site
+// (site_privacy.h) with them, and in its open pages as that changes. From
+// AttachTabHelpers.
 void AttachCosmeticFiltering(content::WebContents& guest);
 
 }  // namespace domicile

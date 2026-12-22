@@ -344,6 +344,7 @@ std::string Answer(std::string_view line,
     strict.protections = {{PageProtection::kHideDeviceDetails, false}};
     SitePrivacySettings links;
     links.protections = {{PageProtection::kRemoveTrackingFromLinks, false}};
+    links.hidden = {{.selector = ".promo", .name = "Sale"}};
     std::move(found).Run(std::vector<StoredSitePrivacy>{
         {.profile = "work", .site = "nytimes.com", .settings = off},
         {.profile = "personal", .site = "news.example", .settings = strict},
@@ -1422,12 +1423,13 @@ TEST(CommandProtocolTest, ListsEachProfilesSitesWithTheirOwnAdBlocking) {
             base::JSONReader::ReadDict(
                 R"({"type":"site_privacy","sites":[)"
                 R"({"profile":"work","site":"nytimes.com",)"
-                R"("block_ads_and_trackers":"off","protections":{}},)"
+                R"("block_ads_and_trackers":"off","protections":{},"hidden":[]},)"
                 R"({"profile":"personal","site":"news.example",)"
                 R"("block_ads_and_trackers":"strict",)"
-                R"("protections":{"hide_device_details":false}},)"
+                R"("protections":{"hide_device_details":false},"hidden":[]},)"
                 R"({"profile":"personal","site":"shop.example",)"
-                R"("protections":{"remove_tracking_from_links":false}}]})",
+                R"("protections":{"remove_tracking_from_links":false},)"
+                R"("hidden":[{"selector":".promo","name":"Sale"}]}]})",
                 base::JSON_PARSE_RFC));
   EXPECT_EQ(TypeOf(Answer(R"({"type":"site_privacy","version":1})", &told,
                           /*has_window=*/false)),
@@ -1489,9 +1491,21 @@ TEST(CommandProtocolTest, SetsASitesProtectionsAloneOrWithItsMode) {
   EXPECT_EQ(told.privacy_change, both);
 }
 
+TEST(CommandProtocolTest, ShowsAgainWhatTheUserHidOnASite) {
+  Told told;
+  EXPECT_EQ(TypeOf(Answer(R"({"type":"set_site_privacy","version":1,)"
+                          R"("profile":"work","site":"shop.example",)"
+                          R"("show":[".promo","#chat"]})",
+                          &told)),
+            "set");
+  SitePrivacyChange shown;
+  shown.show = {".promo", "#chat"};
+  EXPECT_EQ(told.privacy_change, shown);
+}
+
 TEST(CommandProtocolTest, RefusesASitesAdBlockingItCannotSet) {
   for (const char* line : {
-           // Neither a mode nor protections, not even null.
+           // No mode, no protections, not even null, and nothing to show.
            R"({"type":"set_site_privacy","version":1,"profile":"work",)"
            R"("site":"nytimes.com"})",
            // A mode that isn't one.
@@ -1507,6 +1521,9 @@ TEST(CommandProtocolTest, RefusesASitesAdBlockingItCannotSet) {
            // Protections that aren't by name.
            R"({"type":"set_site_privacy","version":1,"profile":"work",)"
            R"("site":"nytimes.com","protections":["hide_device_details"]})",
+           // Nothing named to show again.
+           R"({"type":"set_site_privacy","version":1,"profile":"work",)"
+           R"("site":"nytimes.com","show":[]})",
            // No site.
            R"({"type":"set_site_privacy","version":1,"profile":"work",)"
            R"("site":"","block_ads_and_trackers":"off"})",

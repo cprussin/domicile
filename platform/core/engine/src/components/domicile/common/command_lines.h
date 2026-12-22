@@ -135,6 +135,7 @@ struct CommandSetSitePrivacy {
   std::optional<std::optional<AdBlocking>> block_ads_and_trackers;
   std::string profile;
   std::optional<CommandSetSitePrivacyProtections> protections;
+  std::optional<std::vector<std::string>> show;
   std::string site;
   uint32_t version = 0;
 

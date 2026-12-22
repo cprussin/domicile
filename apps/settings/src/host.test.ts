@@ -107,25 +107,25 @@ describe(spawnedHost, () => {
         id: 1,
         type: "site_privacy",
       });
-      const sites = [
-        {
-          block_ads_and_trackers: "off",
-          profile: "work",
-          protections: {},
-          site: "nytimes.com",
-        },
-        {
-          block_ads_and_trackers: null,
-          profile: "work",
-          protections: { hide_device_details: false },
-          site: "zoom.us",
-        },
-      ] as const;
-      hosts[0]?.answer({ id: 1, sites, type: "site_privacy" });
+      const nytimes = {
+        block_ads_and_trackers: "off" as const,
+        hidden: [{ name: "Newsletter", selector: ".promo" }],
+        profile: "work",
+        protections: {},
+        site: "nytimes.com",
+      };
+      const zoom = {
+        block_ads_and_trackers: null,
+        hidden: [],
+        profile: "work",
+        protections: { hide_device_details: false },
+        site: "zoom.us",
+      };
+      hosts[0]?.answer({ id: 1, sites: [nytimes, zoom], type: "site_privacy" });
       // A site with only protections of its own has no ad blocking.
       expect(await asked).toEqual([
-        sites[0],
-        { ...sites[1], block_ads_and_trackers: undefined },
+        nytimes,
+        { ...zoom, block_ads_and_trackers: undefined },
       ]);
 
       const change = {
