@@ -90,6 +90,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Resting the pointer on a background tab shows a picture of its page, and on a workspace number in the bar, the names of its windows. [Windows and workspaces](WINDOWS.md)
 - Choose your own buttons on tabs and tab rails in your config, such as a **+** that opens a terminal. [Windows](WINDOWS.md#change-a-tabs-buttons)
 - Settings has fewer pages, in groups, and a search: press / and type what you want to change. [Configure](CONFIGURE.md)
+- Settings has a Touchpad & mouse page: speed, scrolling, clicks and the pointer. [Touchpad and mouse](CONFIGURE.md#touchpad-and-mouse)
 - Settings can change a config file it can't write, such as home-manager's, until the desktop restarts. [Configure](CONFIGURE.md)
 - The tray's menu groups icons into shown, hidden and turned off.
 - Closing tabs one after another keeps the next close button under the pointer, as in Chrome.

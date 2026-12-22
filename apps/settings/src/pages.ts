@@ -7,6 +7,7 @@ export enum PageId {
   Appearance,
   Displays,
   Keyboard,
+  Pointer,
   Power,
   Apps,
   Profiles,
@@ -41,9 +42,19 @@ export const PAGES: Readonly<Record<PageId, PageInfo>> = {
     words: "monitor screen arrangement resolution",
   },
   [PageId.Keyboard]: {
-    sections: [["input"]],
+    sections: [["input", "keyboard"]],
     title: "Keyboard",
     words: "keymap xkb typing",
+  },
+  [PageId.Pointer]: {
+    sections: [
+      ["input", "touchpad"],
+      ["input", "mouse"],
+      ["theme", "cursor_size"],
+      ["theme", "cursor_hide_when_typing"],
+    ],
+    title: "Touchpad & mouse",
+    words: "pointer cursor trackpad scroll",
   },
   [PageId.Power]: {
     sections: [["idle"], ["lock"]],
@@ -108,6 +119,7 @@ export const SIDEBAR: readonly (readonly PageId[])[] = [
     PageId.Appearance,
     PageId.Displays,
     PageId.Keyboard,
+    PageId.Pointer,
     PageId.Power,
     PageId.Apps,
   ],
@@ -119,7 +131,9 @@ export const SIDEBAR: readonly (readonly PageId[])[] = [
 const ALIASES: ReadonlyMap<string, PageId> = new Map([
   ["code", PageId.Advanced],
   ["launcher", PageId.Apps],
+  ["mouse", PageId.Pointer],
   ["startup", PageId.Apps],
+  ["touchpad", PageId.Pointer],
   ["troubleshooting", PageId.Advanced],
 ]);
 

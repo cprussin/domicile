@@ -8,15 +8,15 @@ does `domicile open domicile://settings/<page>`. It is an app module
 not in the Extensions page or any extension list.
 
 - **Pages:** the sidebar groups the desktop's (Appearance, Displays, Keyboard,
-  Power & lock, Apps), the browser's (Profiles, Privacy, Extensions), then
-  Agents and Advanced. Appearance opens Desktop options, and Privacy opens Site
+  Touchpad & mouse, Power & lock, Apps), the browser's (Profiles, Privacy,
+  Extensions), then Agents and Advanced. Appearance opens Desktop options, and Privacy opens Site
   permissions and Site data. In a narrow window the list and the page take
   turns.
 - **Search:** `/` or Ctrl+F finds a page, a setting or an option the shell
   declares, by its name or a related word, and opens it with its row marked.
   Each setting is listed in `apps/settings/src/search.ts`.
-- **Config pages:** Appearance, Displays, Keyboard, Power & lock, Apps, Privacy
-  and Desktop options change the config
+- **Config pages:** Appearance, Displays, Keyboard, Touchpad & mouse,
+  Power & lock, Apps, Privacy and Desktop options change the config
   ([SHELL-CONFIG.md](SHELL-CONFIG.md)). A change is written to the file as soon
   as it is made, and the desktop reloads it. A config Settings cannot write
   takes [temporary changes](#temporary-changes).
