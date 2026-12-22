@@ -18,9 +18,9 @@ export const APP_TAG_NAME = "app";
  * Fired on an `<app>` when a click asks for keyboard focus for it. Cancelable,
  * because the shell decides who holds the keyboard.
  *
- * Cancelable so the shell owns focus policy. Left uncanceled, the SDK focuses
- * the client. A shell with its own policy calls `preventDefault()` and later
- * calls `focusApp` itself.
+ * Left uncanceled, the engine focuses the client. A shell with its own policy
+ * calls `preventDefault()`, then `domicile.windows.focus(appId)` when it wants
+ * the client to have the keyboard.
  *
  * The engine dispatches this as a `CustomEvent`, because the click is a pointer
  * event in this document. A page's own `preventDefault()` on the `pointerdown`
@@ -78,7 +78,8 @@ export const APP_PRESENTED_EVENT = "domicile-presented";
 
 /**
  * Fired on an `<app>` when the compositor marks its window `suspended`: the
- * page reported it hidden (`setAppBounds` with no area) and no cast shows it.
+ * page reported it hidden (`domicile.windows.setBounds` with no area) and no
+ * cast shows it.
  * The client draws about once a second until {@link APP_RESUMED_EVENT}.
  *
  * A `CustomEvent` with an {@link AppWindowChange} detail. It bubbles and is not
@@ -131,5 +132,19 @@ declare global {
   // biome-ignore lint/style/useConsistentTypeDefinitions: declaration merging onto a built-in type is what `interface` is for and what a type alias cannot do
   interface HTMLElementTagNameMap {
     app: HTMLAppElement;
+  }
+
+  /**
+   * Types `addEventListener` for the events above. Each bubbles, so they are
+   * in the map that elements, the document and the window share.
+   */
+  // biome-ignore lint/style/useConsistentTypeDefinitions: as above
+  interface GlobalEventHandlersEventMap {
+    "domicile-focus-requested": CustomEvent<AppFocusRequest>;
+    "domicile-focus-release-requested": CustomEvent<AppFocusReleaseRequest>;
+    "domicile-key-delivered": Event;
+    "domicile-presented": CustomEvent<AppWindowChange>;
+    "domicile-suspended": CustomEvent<AppWindowChange>;
+    "domicile-resumed": CustomEvent<AppWindowChange>;
   }
 }

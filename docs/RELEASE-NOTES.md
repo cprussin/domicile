@@ -136,6 +136,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - Your editor shows docs for every call on `domicile`; `apps`, `files` and some of `windows` and `session` had none. [The SDK](/platform/sdk/core/README.md)
 - Presses and drags with Meta held always reach your shell's page, never a `<webview>`. [Elements](/platform/sdk/core/docs/ELEMENTS.md)
 - Processes the compositor starts run in their own session, so one prompting on the tty can no longer stop the desktop. [Shells reaching the system](SHELL-SYSTEM-ACCESS.md#page-api)
+- `addEventListener` types an `<app>`'s events, such as `APP_FOCUS_REQUESTED_EVENT`, with their `detail`: no cast needed. [Focus](WRITING-A-SHELL.md#a-click-on-a-window)
 - OBS and `wf-recorder` can record the screen, and window screenshots include subsurfaces, such as Firefox's content.
 - A window screenshot of an Android app under Waydroid shows the app at the pixels it draws.
 - Windows using `wp_single_pixel_buffer_v1` now render correctly. [Window compositing](architecture/WINDOW-COMPOSITING.md#single-pixel-buffers)

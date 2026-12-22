@@ -1,8 +1,8 @@
 // What this shell answers of everything the desktop asks a shell, keyed by the
 // SDK's own lists: the host's events, the portal kinds, the window requests,
-// the pointer constraints and the page asks a `<webview>` fires. A new member
-// of any of them fails `test:types` here until it is classified, and each
-// classification is checked against the shell below.
+// the pointer constraints and what a `<webview>` or an `<app>` fires. A new
+// member of any of them fails `test:types` here until it is classified, and
+// each classification is checked against the shell below.
 
 import { describe, expect, it } from "bun:test";
 import type { DomicileHostEventMap } from "@domicile-desktop/sdk/domicile-host";
@@ -39,8 +39,8 @@ const Answer = {
 
 type Answer = ReturnType<(typeof Answer)[keyof typeof Answer]>;
 
-/** The asks a page makes of the `<webview>` it is in. */
-type PageAsk = Extract<keyof HTMLElementEventMap, `domicile-${string}`>;
+/** What a `<webview>` or an `<app>` asks or says of the window it draws. */
+type ElementEvent = Extract<keyof HTMLElementEventMap, `domicile-${string}`>;
 
 /** Why nothing answers a page: checked by "draws no browser window". */
 const NO_BROWSER_WINDOWS =
@@ -132,19 +132,25 @@ const POINTER_CONSTRAINTS: Record<PointerConstraint, Answer> = {
   lock: Answer.Shell("locks it for the focused window whose client asked"),
 };
 
-const PAGE_ASKS: Record<PageAsk, Answer> = {
+const ELEMENT_EVENTS: Record<ElementEvent, Answer> = {
   "domicile-context-menu": Answer.Unanswered(NO_BROWSER_WINDOWS),
   "domicile-device-request": Answer.Unanswered(NO_BROWSER_WINDOWS),
   "domicile-dialog": Answer.Unanswered(NO_BROWSER_WINDOWS),
   "domicile-external-app": Answer.Unanswered(NO_BROWSER_WINDOWS),
   "domicile-file-chooser": Answer.Unanswered(NO_BROWSER_WINDOWS),
+  "domicile-focus-release-requested": Answer.Engine(),
+  "domicile-focus-requested": Answer.Engine(),
   "domicile-guest-keydown": Answer.Unanswered(NO_BROWSER_WINDOWS),
   "domicile-guest-keyup": Answer.Unanswered(NO_BROWSER_WINDOWS),
   "domicile-identity": Answer.Unanswered(NO_BROWSER_WINDOWS),
+  "domicile-key-delivered": Answer.Notice(),
   "domicile-permission-request": Answer.Unanswered(NO_BROWSER_WINDOWS),
   "domicile-picker": Answer.Unanswered(NO_BROWSER_WINDOWS),
+  "domicile-presented": Answer.Notice(),
   "domicile-prompt": Answer.Unanswered(NO_BROWSER_WINDOWS),
+  "domicile-resumed": Answer.Notice(),
   "domicile-sign-in": Answer.Unanswered(NO_BROWSER_WINDOWS),
+  "domicile-suspended": Answer.Notice(),
   "domicile-will-navigate": Answer.Unanswered(NO_BROWSER_WINDOWS),
 };
 
@@ -153,7 +159,7 @@ const ALL: readonly Answer[] = [
   ...Object.values(PORTAL_KINDS),
   ...Object.values(WINDOW_REQUESTS),
   ...Object.values(POINTER_CONSTRAINTS),
-  ...Object.values(PAGE_ASKS),
+  ...Object.values(ELEMENT_EVENTS),
 ];
 
 describe("what shell-simple answers", () => {
