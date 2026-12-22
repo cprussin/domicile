@@ -19,7 +19,6 @@ import type {
   IncomingPermissionRequest,
 } from "./electron/permissions.ts";
 import type { IncomingRequest } from "./electron/protocol.ts";
-import type { RegisteredScheme } from "./electron/schemes.ts";
 import type { ServiceWorkerEvent } from "./electron/service-workers.ts";
 import type { CookieChanged, SessionResult } from "./electron/session-calls.ts";
 import type { IncomingSignIn } from "./electron/sign-ins.ts";
@@ -111,11 +110,6 @@ export type Engine = {
   readonly send: (request: EngineRequest) => void;
   readonly browser: EngineBrowser;
   /**
-   * The apps' own schemes the engine registered as it started, with the
-   * privileges it granted each, by Electron's names.
-   */
-  readonly schemes: readonly RegisteredScheme[];
-  /**
    * `window` for each window event, `refused` for a request the engine could
    * not take, and `lost` once the connection ends.
    */
@@ -174,7 +168,7 @@ export const connectEngine = (
     const frame = createLineFramer();
     let ready = false;
 
-    const engine: Omit<Engine, "schemes" | "browser"> = {
+    const engine: Omit<Engine, "browser"> = {
       events,
       send: (request) => {
         socket.write(`${wellFormed(JSON.stringify(request))}\n`);
@@ -195,7 +189,6 @@ export const connectEngine = (
                   chromeVersion: parsed.data.chrome_version,
                   userAgent: parsed.data.user_agent,
                 },
-                schemes: parsed.data.schemes,
               })
             : Err(
                 `the engine refused this app: ${"why" in parsed.data ? parsed.data.why : parsed.data.type}`,

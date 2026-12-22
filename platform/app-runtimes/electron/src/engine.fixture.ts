@@ -10,7 +10,6 @@ import { join } from "node:path";
 /** The engine's `ready`, as a fake engine answers hello. */
 export const READY = {
   chrome_version: "160.0.8155.0",
-  schemes: [],
   type: "ready",
   user_agent:
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.0.0 Safari/537.36",

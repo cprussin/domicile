@@ -807,7 +807,7 @@ app.on("ready", () => { throw new Error("the listener failed"); });
         content: `
 console.error = () => {};
 process.stderr.write = () => true;
-require("electron").protocol.registerSchemesAsPrivileged([{ scheme: "notes" }]);
+require("electron").protocol.registerSchemesAsPrivileged([{ scheme: "chrome" }]);
 `,
       },
       "package.json": {

@@ -142,12 +142,6 @@
           "src/environment.ts": 1
         },
         "why": "Where the compositor's socket is, with WAYLAND_DISPLAY."
-      },
-      "XDG_STATE_HOME": {
-        "files": {
-          "src/environment.ts": 1
-        },
-        "why": "Where the apps' own URL schemes are kept for the desktop's next start."
       }
     },
     "eval": {
@@ -323,7 +317,6 @@
         "src/electron/native-image.ts": 1,
         "src/electron/net.ts": 3,
         "src/electron/protocol.ts": 1,
-        "src/electron/schemes.ts": 1,
         "src/electron/session.ts": 1,
         "src/electron/touch-bar.ts": 1,
         "src/electron/tray.ts": 3,

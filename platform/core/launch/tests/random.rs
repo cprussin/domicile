@@ -7,7 +7,6 @@ use domicile_launch::command::reply;
 use domicile_launch::component_log;
 use domicile_launch::desktop_entry::{desktop_entry, file_stem, installed_from};
 use domicile_launch::electron_app::app_name;
-use domicile_launch::electron_schemes::{schemes_switch, with_known};
 use domicile_launch::email::link_for;
 use domicile_launch::engine_log::EngineLog;
 use domicile_launch::paint::Paint;
@@ -37,8 +36,6 @@ const JOURNAL: &str = r#"{"MESSAGE":[72,105,255],"PRIORITY":"4","__REALTIME_TIME
 
 const BUILD: &str =
     r#"{"step":"built","root":"/shell","module":"dist/shell.js","origins":["https://a.example"]}"#;
-
-const SCHEMES: &str = r#"{"Slack":[{"scheme":"slack-app","privileges":{"standard":true}}]}"#;
 
 const PACKAGE: &str =
     r#"{"name":"shell","domicile":{"shell":"dist/shell.js","origins":["https://a.example"]}}"#;
@@ -98,8 +95,6 @@ fn a_run(seed: u64, count: usize) {
             let _ = bar(Paint::PLAIN, &step);
         }
         let _ = reply(&damaged_text(random, BUILD));
-        let schemes = damaged_text(random, SCHEMES);
-        let _ = (schemes_switch(&schemes), with_known(&schemes));
         let package = damaged_text(random, PACKAGE);
         let _ = origins_in(Path::new("/shell"), &|_| Some(package.clone()));
 
