@@ -19,7 +19,9 @@ export const setUp = ({ refuse }: { refuse?: (why: string) => never } = {}) => {
   const sent: EngineRequest[] = [];
   const events: Engine["events"] = new EventEmitter();
   const exits: number[] = [];
-  const { app, sessionCreated } = createApp({
+  /** What the app's listeners threw, said apart. */
+  const thrown: unknown[] = [];
+  const { app, hooks, sessionCreated } = createApp({
     appPath: "/cache/x/resources/app.asar",
     exit: (code) => exits.push(code),
     paths: electronPaths({
@@ -38,6 +40,7 @@ export const setUp = ({ refuse }: { refuse?: (why: string) => never } = {}) => {
       productName: "Notes",
       version: "1.0.0",
     },
+    rethrow: (error) => thrown.push(error),
   });
   const { ipcMain, ...ipc } = createIpcMain();
   const refused = () => {
@@ -107,8 +110,19 @@ export const setUp = ({ refuse }: { refuse?: (why: string) => never } = {}) => {
     refuse,
     () => ({ env: { HOME: "/home/me" } }),
   );
+  hooks.windows = () => windows.BaseWindow.getAllWindows();
   const say = (event: WindowEvent) => events.emit("window", event);
-  return { ...windows, app, exits, ipcMain, menus, say, sent, sessions };
+  return {
+    ...windows,
+    app,
+    exits,
+    ipcMain,
+    menus,
+    say,
+    sent,
+    sessions,
+    thrown,
+  };
 };
 
 /** A context menu over a misspelling, as the engine says it to `window`. */

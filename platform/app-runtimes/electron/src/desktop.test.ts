@@ -89,7 +89,25 @@ describe(ranSync, () => {
           output: true,
         },
       ),
-    ).toEqual({ code: 3, stderr: "oops\n", stdout: Buffer.from("hi") });
+    ).toEqual({
+      code: 3,
+      stderr: "oops\n",
+      stdout: Buffer.from("hi"),
+      timedOut: false,
+    });
+  });
+
+  it("says a command ran out of time", () => {
+    const { timedOut } = ranSync(
+      (streams) =>
+        spawnSync("sleep", ["60"], {
+          stdio: [...streams.stdio],
+          timeout: 1,
+        }),
+      { output: false },
+    );
+
+    expect(timedOut).toBe(true);
   });
 
   it("doesn't wait on a child the command leaves running", () => {

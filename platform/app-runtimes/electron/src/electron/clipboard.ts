@@ -20,6 +20,8 @@ export type Ran = {
   readonly code: number;
   readonly stdout: Buffer;
   readonly stderr: string;
+  /** Whether it was stopped for running out of time. */
+  readonly timedOut?: boolean;
 };
 
 /** How to run a command: what goes on its stdin, and whether to keep its stdout. */
@@ -112,12 +114,15 @@ export const createClipboard = ({ run }: ClipboardDependencies) => {
   const primary = (type: ClipboardType | undefined) =>
     type === "selection" ? ["--primary"] : [];
 
-  /** The command's stdout, or none when there's nothing of the type. */
+  /**
+   * The command's stdout, or none when there's nothing of the type, or when
+   * the client that owns the copy didn't hand it over in time.
+   */
   const paste = (args: readonly string[], type: ClipboardType | undefined) => {
     const ran = run(["wl-paste", ...primary(type), ...args], { output: true });
     if (ran.code === 0) {
       return ran.stdout;
-    } else if (NOTHING.test(ran.stderr)) {
+    } else if (ran.timedOut === true || NOTHING.test(ran.stderr)) {
       return undefined;
     } else {
       throw new Error(
