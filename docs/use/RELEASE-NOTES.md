@@ -101,6 +101,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - An app the desktop's browser can't run doesn't open, and a notification says why, instead of quietly starting on its own Chromium. A crash says so too.
 - Claude, Slack and other apps put the keyboard back where you were typing, and their shortcuts follow your keyboard layout.
 - Spelling suggestions, Cut, Copy and Paste, find, and zoom work.
+- Find next goes to the next match, instead of staying on the first.
 - Downloads keep their file names, and sharing an app's window in a call shows its content.
 - Apps reconnect after suspend, and apps that start at login open their window reliably.
 - Clicking an app's tray icon, such as Element's, shows its window right away instead of after half a second.
