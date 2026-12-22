@@ -30,9 +30,17 @@
 #                process.argv has the window's additionalArguments,
 #                webFrame keeps the zoom the app sets, and
 #                process is an EventEmitter that says loaded,
-#                document-start and document-end
+#                document-start and document-end; require gives events,
+#                timers and url, Buffer and setImmediate are there,
+#                executeJavaScript runs in the page's world, a Blob crosses
+#                contextBridge, and a Date, Error, Map, Set, undefined and NaN
+#                cross IPC as themselves
 #   bytes        a Uint8Array the preload sent reached the app as bytes, and
 #                bytes the app sent reached the preload as a Uint8Array
+#   reads        window 3, a page from a file, started a worker from the file
+#                beside it and read another origin's answer, as did window 4,
+#                over http with "web_security" false; the control, window 5,
+#                without it, was refused the answer
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -93,9 +101,8 @@ wait_for_line() { # $1 tries, $2 pattern, $3 file
   return 1
 }
 
-# 0. The app's page, over http: content loads no file: URL in a guest. From a
-# host that isn't this machine's by name, so the page is no secure context, as
-# a page on the user's network isn't.
+# 0. The app's page, over http. From a host that isn't this machine's by name,
+# so the page is no secure context, as a page on the user's network isn't.
 rm -f "$PAGE_LOG"
 python3 -u -m http.server 0 --bind 127.0.0.1 \
   --directory "$SCRIPTS/guard-electron-preload-app" >"$PAGE_LOG" 2>&1 &
@@ -143,12 +150,12 @@ sleep 1
 # 3. The app: one connection, as `electron-host` holds one. Prints each event
 # it hears, then what it measured.
 python3 - "$ELECTRON" "$PAGE" "$FOR_SECONDS" \
-  "$SCRIPTS/guard-electron-preload-app/preload.js" >"$APP_LOG" 2>&1 <<'PY'
-import json, socket, sys, time
+  "$SCRIPTS/guard-electron-preload-app" >"$APP_LOG" 2>&1 <<'PY'
+import base64, json, os, socket, sys, time
 
-path, page, seconds, preload_path = (
+path, page, seconds, app_dir = (
     sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4])
-with open(preload_path, encoding="utf-8") as preload_file:
+with open(app_dir + "/preload.js", encoding="utf-8") as preload_file:
     preload = preload_file.read()
 heard = []
 
@@ -157,7 +164,8 @@ def send(request):
 
 def hear_until(wanted):
     """Reads events until one matches `wanted` or time runs out. Answers each
-    invoke of "double" on the way, as an ipcMain handler would."""
+    invoke of "double" on the way, as an ipcMain handler would, and each file
+    a page asks for."""
     for event in heard:
         if wanted(event):
             return event
@@ -180,6 +188,18 @@ def hear_until(wanted):
                 event.get("channel") == "triple"):
             send({"type": "ipc_reply", "invoke": event["invoke"],
                   "result": event["args"][0] * 3})
+        if (event.get("type") == "ipc_send_sync" and
+                event.get("channel") == "echo"):
+            send({"type": "ipc_reply", "invoke": event["invoke"],
+                  "result": event["args"][0]})
+        if event.get("type") == "protocol_request":
+            name = os.path.basename(event["url"].split("?")[0])
+            with open(os.path.join(app_dir, name), "rb") as asked:
+                send({"type": "protocol_response", "request": event["request"],
+                      "status": 200, "headers": [["content-type",
+                          "text/javascript" if name.endswith(".js")
+                          else "text/html"]],
+                      "body": base64.b64encode(asked.read()).decode()})
         if wanted(event):
             return event
     return None
@@ -195,7 +215,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 reader = connection.makefile("r", encoding="utf-8")
 
@@ -238,8 +258,24 @@ bytes_back = hear_until(message(1, "bytes-checked"))
 send({"type": "open_window", "window": 2, "url": page})
 control = hear_until(lambda e: e.get("type") == "title_changed" and
                      e.get("window") == 2 and e.get("title") == "no preload")
+# What each page may read: another origin's answer, which has no CORS header.
+beside = page.replace("index.html", "reads.html")
+other = "?from=" + page.replace("127.0.0.1", "localhost")
 
-print("measured: %d %d %d %d %d %d %d %d %d %d" % (
+def reads(window, url, keys):
+    send({"type": "open_window", "window": window, "url": url + other, **keys})
+    titled = hear_until(lambda e: e.get("type") == "title_changed" and
+                        e.get("window") == window and
+                        e.get("title", "").startswith("reads "))
+    return titled["title"] if titled else None
+
+send({"type": "handle_protocol", "session": "", "scheme": "file"})
+from_file = reads(3, "file://%s/reads.html" % app_dir, {})
+unheld = reads(4, beside, {"web_security": False})
+held = reads(5, beside, {})
+print("reads: %s, %s, %s" % (from_file, unheld, held), flush=True)
+
+print("measured: %d %d %d %d %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     said is not None,
     seen == {"require": "undefined", "secret": "undefined", "kept": True,
@@ -252,7 +288,9 @@ print("measured: %d %d %d %d %d %d %d %d %d %d" % (
     from_theirs is not None and from_theirs.get("data") == 50,
     control is not None,
     shaped is not None and shaped.get("args") == [{
-        "argv": True, "crash": "kept", "electron": "45.2.1",
+        "argv": True, "blob": True, "crash": "kept",
+        "electron": "45.2.1", "kinds": True, "modules": True,
+        "pathless": True, "ran": "objectundefined",
         "mainFrame": True, "resources": "/opt/guard/resources",
         "routingId": True, "token": True,
         "top": True, "webUtils": "function", "zoom": 1, "zoomKept": True,
@@ -260,28 +298,32 @@ print("measured: %d %d %d %d %d %d %d %d %d %d" % (
         "styled": True, "unstyled": True}],
     bytes_sent is not None and
     bytes_sent.get("args") == [{"$domicileBytes": "AQL/"}] and
-    bytes_back is not None and bytes_back.get("args") == ["1,2,255"]),
+    bytes_back is not None and bytes_back.get("args") == ["1,2,255"],
+    from_file == "reads worked read" and unheld == "reads worked read" and
+    held == "reads worked refused"),
     flush=True)
 PY
 
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
 echo
 echo "measured: $MEASURED"
-echo "  (ready preloaded isolated invoked synced delivered ported unpreloaded shaped bytes)"
+echo "  (ready preloaded isolated invoked synced delivered ported unpreloaded shaped bytes reads)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-preload-guard.sh`
 # runs this block directly. MEASURED is "<ready> <preloaded> <isolated>
-# <invoked> <synced> <delivered> <ported> <unpreloaded> <shaped> <bytes>".
+# <invoked> <synced> <delivered> <ported> <unpreloaded> <shaped> <bytes>
+# <reads>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1 1 1 1 1 1")
+"1 1 1 1 1 1 1 1 1 1 1")
   PASSED="an Electron window's preload ran before its page in its own world, \
 its exposed API reached the app with send, invoke and sendSync, the app's \
 send reached the page, ports carried messages both ways, a window \
 without a preload had none, the preload had Electron's webFrame, \
 webUtils, crashReporter, the window's additionalArguments and process's \
-document events, and bytes crossed both ways"
+document events, bytes crossed both ways, and only a page from a file or \
+without web_security read another origin's answer"
   ;;
 "0 "*)
   FAILURE="the Electron socket did not take the app's hello -- \
@@ -337,14 +379,23 @@ Preload's app), process.argv without the window's \
 \"arguments\" (ElectronOpenWindow, ElectronPage, Preload's arguments), or \
 process not saying loaded, document-start and document-end (the bootstrap's \
 emitter, ElectronPreload::RunAtDocumentEnd from RunScriptsAtDocumentEnd in \
-patch 0218) -- \
+patch 0218), or no events, timers, url, Buffer or setImmediate, \
+executeJavaScript (RunPreloadScripts), a Blob lost in contextBridge (BlobOf), \
+or toWire and fromWire losing a Date, Error, Map or undefined -- \
 the app's log has what the preload saw"
   ;;
-"1 1 1 1 1 1 1 1 1 0")
+"1 1 1 1 1 1 1 1 1 0 "*)
   FAILURE="BYTES DID NOT CROSS IPC AS BYTES: the bootstrap's toWire and \
 fromWire in electron_preload.cc must carry each ArrayBuffer and typed array \
 as one \$domicileBytes key of base64, and give the app's back as a \
 Uint8Array -- VS Code's IPC is nothing but bytes, and stalls without them"
+  ;;
+"1 1 1 1 1 1 1 1 1 1 0")
+  FAILURE="A PAGE READ WHAT IT MAY NOT, OR NOT WHAT IT MAY: a page from a file \
+must start a worker from the file beside it and read another origin's answer, \
+one with \"web_security\" false read it too, and any other be refused: \
+ElectronPage::OverrideWebPreferences and OverrideURLLoaderFactoryParams (patch \
+0399) -- the app's log has what each read"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED)"

@@ -813,21 +813,16 @@ describe(createBrowserWindow, () => {
     ]);
   });
 
-  it("hands a Node page in a session with frame preloads to its refuse", () => {
-    const refused: string[] = [];
-    const { BrowserWindow, sessions } = setUp({
-      refuse: (why) => {
-        refused.push(why);
-        throw new Error("refused");
-      },
-    });
+  it("has a Node page load its session's frame preloads, then its own", () => {
+    const { BrowserWindow, sent, sessions } = setUp();
     sessions.defaultSession.setPreloads(["/app/session.js"]);
 
-    expect(
-      () => new BrowserWindow({ webPreferences: { sandbox: false } }),
-    ).toThrow("refused");
-    expect(refused).toEqual([
-      "this window's session has preloads, which Domicile's engine runs only in a sandboxed page",
+    void new BrowserWindow({
+      webPreferences: { preload: "/app/preload.js", sandbox: false },
+    }).loadURL("https://notes.test/");
+
+    expect(sent).toMatchObject([
+      { node: { preloads: ["/app/session.js", "/app/preload.js"] } },
     ]);
   });
 
@@ -851,6 +846,18 @@ describe(createBrowserWindow, () => {
     expect(sent[1]).not.toHaveProperty("arguments");
   });
 
+  it("frees a window's page from the same-origin policy only when webSecurity is false", () => {
+    const { BrowserWindow, sent } = setUp();
+
+    void new BrowserWindow({ webPreferences: { webSecurity: false } }).loadURL(
+      "https://notes.test/",
+    );
+    void new BrowserWindow().loadURL("https://notes.test/");
+
+    expect(sent[0]).toMatchObject({ type: "open_window", web_security: false });
+    expect(sent[1]).not.toHaveProperty("web_security");
+  });
+
   it("opens a window with nodeIntegration with Node.js in its page", () => {
     const { BrowserWindow, sent } = setUp();
 
@@ -869,7 +876,7 @@ describe(createBrowserWindow, () => {
           context_isolation: false,
           env: { HOME: "/home/me" },
           integration: true,
-          preload: "/app/preload.js",
+          preloads: ["/app/preload.js"],
         },
         title: "Notes",
         type: "open_window",
@@ -891,7 +898,7 @@ describe(createBrowserWindow, () => {
         node: {
           context_isolation: true,
           integration: false,
-          preload: "/app/preload.js",
+          preloads: ["/app/preload.js"],
         },
         type: "open_window",
       },
@@ -976,7 +983,7 @@ describe(createBrowserWindow, () => {
     });
   });
 
-  it("sends to its page as JSON", () => {
+  it("sends to its page as JSON, with what JSON lacks tagged", () => {
     const { BrowserWindow, sent } = setUp();
     const window = new BrowserWindow();
     void window.loadURL("https://a.test/");
@@ -986,7 +993,10 @@ describe(createBrowserWindow, () => {
 
     expect(sent).toEqual([
       {
-        args: [{ at: "1970-01-01T00:00:00.000Z" }, null],
+        args: [
+          { at: { $domicileValue: ["date", 0] } },
+          { $domicileValue: ["undefined"] },
+        ],
         channel: "ping",
         type: "ipc_send",
         window: 1,
@@ -1152,6 +1162,38 @@ describe(createBrowserWindow, () => {
     await Promise.resolve();
 
     expect(sent).toEqual([{ invoke: 4, result: 9, type: "ipc_reply" }]);
+  });
+
+  it("answers a page with Node's clipboard and shell itself, and no sandboxed page's", async () => {
+    const { BrowserWindow, say, sent } = setUp();
+    void new BrowserWindow();
+    void new BrowserWindow({
+      webPreferences: { nodeIntegration: true },
+    });
+    const ask = (window: number, invoke: number) => {
+      say({
+        args: ["clipboard", "readText"],
+        channel: "$domicile:electron",
+        invoke,
+        type: "ipc_send_sync",
+        window,
+      });
+    };
+
+    ask(1, 4);
+    ask(2, 5);
+    await Bun.sleep(0);
+
+    expect(sent).toContainEqual({
+      error: "a sandboxed page has no clipboard.readText",
+      invoke: 4,
+      type: "ipc_reply",
+    });
+    expect(sent).toContainEqual({
+      invoke: 5,
+      result: "copied",
+      type: "ipc_reply",
+    });
   });
 
   it("posts to its page with ports, and carries what goes over them", () => {
@@ -1446,6 +1488,34 @@ describe("a window's menu bar", () => {
     expect(window.isMenuBarVisible()).toBe(false);
     expect(window.isMenuBarAutoHide()).toBe(false);
   });
+
+  it.each([
+    ["frame: false", { frame: false }],
+    ["a hidden title bar", { titleBarStyle: "hidden" }],
+  ])(
+    "shows none in a window with %s, even to Alt, as Zettlr draws its own",
+    (_name, options) => {
+      const { BrowserWindow, menus, sent } = setUp();
+      menus.Menu.setApplicationMenu(
+        menus.Menu.buildFromTemplate([{ label: "New Note" }]),
+      );
+
+      void new BrowserWindow({ ...options, autoHideMenuBar: true }).loadURL(
+        "https://notes.test/",
+      );
+
+      // The menu still goes, for its accelerators.
+      expect(menuBars(sent)).toEqual([
+        {
+          auto_hide: false,
+          menu: [entry(1, "New Note")],
+          type: "set_menu_bar",
+          visible: false,
+          window: 1,
+        },
+      ]);
+    },
+  );
 
   it("has Electron's properties for it, as Element's settings read them", () => {
     const { BrowserWindow, menus, sent } = setUp();

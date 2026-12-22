@@ -10,20 +10,15 @@
   "nativeImage.createFromPath unsupported",
   "process.crash unsupported",
   "process.getBlinkMemoryInfo unsupported",
-  "process.getCPUUsage unsupported",
   "process.getCreationTime unsupported",
-  "process.getHeapStatistics unsupported",
   "process.getProcessMemoryInfo unsupported",
   "process.getSystemMemoryInfo unsupported",
-  "process.getSystemVersion unsupported",
   "process.hang unsupported",
   "process.setFdLimit unsupported",
   "process.takeHeapSnapshot unsupported",
   "sharedTexture absent",
   "shell absent",
   "webFrame.clearCache unsupported",
-  "webFrame.executeJavaScript unsupported",
-  "webFrame.executeJavaScriptInIsolatedWorld unsupported",
   "webFrame.findFrameByName unsupported",
   "webFrame.getFrameForSelector unsupported",
   "webFrame.getIsolatedWorlds unsupported",
@@ -31,6 +26,5 @@
   "webFrame.getWordSuggestions unsupported",
   "webFrame.isWordMisspelled unsupported",
   "webFrame.setIsolatedWorldInfo unsupported",
-  "webFrame.setSpellCheckProvider unsupported",
-  "webUtils.getPathForFile unsupported"
+  "webFrame.setSpellCheckProvider unsupported"
 ]

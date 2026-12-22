@@ -56,6 +56,16 @@ describe(createSchemeRegistration, () => {
     ).not.toThrow();
   });
 
+  it("leaves a scheme the whole desk shares as it is, for YouTube Music", () => {
+    const { recordPath, register } = setUp();
+
+    expect(() =>
+      register([{ privileges: { standard: true }, scheme: "mailto" }]),
+    ).not.toThrow();
+
+    expect(() => readFileSync(recordPath)).toThrow();
+  });
+
   it("keeps a scheme the engine lacks for the next start, and refuses the app", () => {
     const { kept, register } = setUp();
 

@@ -26,8 +26,9 @@ struct ElectronAppFacts {
 // The fields are components/domicile/browser/electron_protocol.h's
 // ElectronNode.
 struct ElectronNode {
-  // The preload's file, which Node's require loads; empty for none.
-  string preload_path;
+  // The preloads' files, which Node's require loads in order: the session's,
+  // then the window's.
+  array<string> preload_paths;
   // nodeIntegration: Node in the page's own world too. Only without context
   // isolation.
   bool integration;
@@ -41,7 +42,7 @@ struct ElectronNode {
 interface ElectronFrame {
   // Runs the window's preload in the next document this frame commits,
   // before the page's own scripts: `source` in an isolated world when the
-  // page is sandboxed, or, with `node`, the file Node loads, in the world
+  // page is sandboxed, or, with `node`, the files Node loads, in the world
   // `node` says. Its ipcRenderer talks to `host`. Its process.argv has
   // `arguments`, the window's webPreferences.additionalArguments, after the
   // renderer's own. Its process has what `app` says.

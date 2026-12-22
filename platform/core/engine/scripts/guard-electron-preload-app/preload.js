@@ -1,8 +1,9 @@
 // The preload guard-electron-preload.sh gives window 1, as an Electron app's
 // sandboxed preload would be written.
+// biome-ignore-all lint/style/noCommonJs: a preload is CommonJS, as Electron runs it.
+// biome-ignore-all lint/style/useNodejsImportProtocol: apps ask for either name.
 // A block, so its names stay its own rather than the page's globals.
 {
-  // biome-ignore lint/style/noCommonJs: a preload is CommonJS, as Electron runs it.
   const electron = require("electron");
 
   const { contextBridge, crashReporter, ipcRenderer, webFrame, webUtils } =
@@ -30,12 +31,39 @@
   process.once("loaded", () => heard.push("loaded"));
   process.on("document-start", () => heard.push("document-start"));
   process.on("document-end", () => heard.push("document-end"));
+  // The modules Electron's sandboxed require has, beside the globals it adds.
+  const { EventEmitter } = require("events");
+  const { setImmediate: soon } = require("node:timers");
+  const { parse } = require("url");
+  // What a structured clone carries and JSON doesn't, there and back.
+  const kinds = {
+    at: new Date(5),
+    error: new RangeError("far"),
+    map: new Map([["a", new Set([1])]]),
+    missing: [undefined, Number.NaN],
+  };
+  const echoed = ipcRenderer.sendSync("echo", kinds);
   const styled = webFrame.insertCSS("p { color: rgb(1, 2, 3); }");
   const shaped = {
     argv: process.argv.includes("--guard-argument=1"),
     crash: crashReporter.getParameters().guard,
     electron: process.versions.electron,
+    kinds:
+      echoed.at instanceof Date &&
+      echoed.at.getTime() === 5 &&
+      echoed.error instanceof RangeError &&
+      echoed.error.message === "far" &&
+      echoed.map.get("a").has(1) &&
+      echoed.missing[0] === undefined &&
+      Number.isNaN(echoed.missing[1]),
     mainFrame: process.isMainFrame,
+    modules:
+      typeof EventEmitter === "function" &&
+      soon === setImmediate &&
+      parse("https://a.test/b?c").pathname === "/b" &&
+      Buffer.from("a").toString("base64") === "YQ==",
+    // A File made in script stands for none on disk.
+    pathless: webUtils.getPathForFile(new File([], "made")) === "",
     resources: process.resourcesPath,
     routingId: Number.isInteger(webFrame.routingId),
     token:
@@ -59,10 +87,12 @@
   contextBridge.exposeInMainWorld("guard", {
     ask: (n) => ipcRenderer.invoke("double", n),
     askNow: (n) => ipcRenderer.sendSync("triple", n),
+    blob: () => new Blob(["crossed"]),
     emitted,
     heard: () => [...heard],
     onPing: (callback) =>
       ipcRenderer.on("ping", (_event, value) => callback(value)),
+    run: (code) => webFrame.executeJavaScript(code),
     send: (channel, value) => ipcRenderer.send(channel, value),
     shaped,
     unstyle: () => webFrame.removeInsertedCSS(styled),

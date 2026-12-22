@@ -332,7 +332,8 @@ class ElectronDesk {
   // `session`. A `view` is a WebContentsView's page, listed only while a
   // window holds it. A window shows `title` instead of its page's when it
   // isn't empty, and opens `hidden` when asked. It loads as `user_agent`,
-  // or as its session's when that is empty. With a `history`, the page opens
+  // or as its session's when that is empty. Without `web_security` it reads
+  // other origins' answers. With a `history`, the page opens
   // with it, at its entry `url`, instead of loading `url`. Returns its id, or
   // nothing when there is no shell to open it in.
   virtual std::optional<std::string> Open(
@@ -348,7 +349,8 @@ class ElectronDesk {
       bool view,
       const std::string& title,
       bool hidden,
-      const std::string& user_agent) = 0;
+      const std::string& user_agent,
+      bool web_security) = 0;
   // Makes `page`, a page's new window the app allowed, a window of app
   // `app_id`, as Open does with the rest. It stays in its opener's partition
   // and session. Returns its id, or nothing when there is no shell to show
@@ -363,7 +365,8 @@ class ElectronDesk {
       base::WeakPtr<ElectronSession> session,
       const std::string& title,
       bool hidden,
-      const std::string& user_agent) = 0;
+      const std::string& user_agent,
+      bool web_security) = 0;
   // Window `id` holds `views`, bottom first, and no others. A view another
   // window held moves here.
   virtual void SetViews(const std::string& id,

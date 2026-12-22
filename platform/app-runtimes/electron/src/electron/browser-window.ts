@@ -46,6 +46,7 @@ import type {
 import { createPageControl } from "./page-control.ts";
 import { isPageEvent, PageEvents } from "./page-events.ts";
 import { createPageSaves } from "./page-saves.ts";
+import type { createRendererModules } from "./renderer-modules.ts";
 import type { createSessions, Session } from "./session.ts";
 import {
   followNetworkEmulation,
@@ -68,6 +69,8 @@ export type WebPreferences = {
   readonly sandbox?: boolean | undefined;
   /** Added to the page's renderer's command line: its process.argv. */
   readonly additionalArguments?: readonly string[] | undefined;
+  /** False for a page that isn't held to the same-origin policy. */
+  readonly webSecurity?: boolean | undefined;
   /** Whether the webContents hears preferred-size-changed. */
   readonly enablePreferredSizeMode?: boolean | undefined;
   /** Drawn to the app's `paint` listeners instead of the desk. */
@@ -136,6 +139,10 @@ export type BrowserWindowOptions = {
   readonly fullscreenable?: boolean | undefined;
   /** The menu bar hides until the user presses Alt. */
   readonly autoHideMenuBar?: boolean | undefined;
+  /** False for a window with no title bar, whose menu bar never shows. */
+  readonly frame?: boolean | undefined;
+  /** Any but "default" also leaves the window without its own title bar. */
+  readonly titleBarStyle?: string | undefined;
   readonly title?: string | undefined;
   /** The size it starts at, until the shell gives it one. */
   readonly width?: number | undefined;
@@ -243,7 +250,10 @@ export type AutoResize = {
 export type IpcRoutes = Pick<
   ReturnType<typeof createIpcMain>,
   "invoke" | "post" | "receive" | "sendSync"
->;
+> & {
+  /** The electron modules of the pages with Node. */
+  readonly modules: ReturnType<typeof createRendererModules>;
+};
 
 /** What a window's menu bar needs of the app's menus. */
 export type WindowMenus<Menu> = {
@@ -1152,6 +1162,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     >();
     readonly #preload: string | undefined;
     readonly #arguments: readonly string[];
+    readonly #webSecurity: boolean;
     /** Node.js in its page, for a window that isn't sandboxed. */
     readonly #node: PageNode | undefined;
     readonly #view: boolean;
@@ -1198,16 +1209,16 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         preferences.session ??
         sessions.fromPartition(preferences.partition ?? "");
       const sessionPreloads = framePreloadsOf(session);
-      if (!sandboxed && sessionPreloads.length > 0) {
-        refuse(
-          "this window's session has preloads, which Domicile's engine runs only in a sandboxed page",
-        );
-      }
       this.#preload = sandboxed
         ? preloadSource(readPreload, sessionPreloads, preferences.preload)
         : undefined;
       this.#arguments = preferences.additionalArguments ?? [];
-      // Node in the page loads the preload from its file.
+      this.#webSecurity = preferences.webSecurity !== false;
+      // Node in the page loads each preload from its file.
+      const nodePreloads = [
+        ...sessionPreloads,
+        ...(preferences.preload === undefined ? [] : [preferences.preload]),
+      ].map((path) => resolve(path));
       this.#node = sandboxed
         ? undefined
         : {
@@ -1215,9 +1226,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
             app_path: app.getAppPath(),
             context_isolation: isolated,
             integration: preferences.nodeIntegration === true,
-            ...(preferences.preload === undefined
-              ? {}
-              : { preload: resolve(preferences.preload) }),
+            ...(nodePreloads.length > 0 && { preloads: nodePreloads }),
           };
       this.session = session;
       this.#title = title;
@@ -1370,6 +1379,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         ...(this.#preload === undefined ? {} : { preload: this.#preload }),
         ...(this.#arguments.length === 0 ? {} : { arguments: this.#arguments }),
         ...(this.#node === undefined ? {} : { node: this.#node }),
+        ...(this.#webSecurity ? {} : { web_security: false }),
         ...(session === "" ? {} : { session }),
         ...(this.#view ? { view: true } : {}),
         ...this.webContents.pageEvents.openKeys(),
@@ -1548,24 +1558,20 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
           break;
         }
         case "ipc_invoke": {
+          const args = allFromWire(event.args);
           this.#answer(
             event.invoke,
-            ipc.invoke(
-              this.webContents,
-              event.channel,
-              allFromWire(event.args),
-            ),
+            this.#answerModule(event.channel, args) ??
+              ipc.invoke(this.webContents, event.channel, args),
           );
           break;
         }
         case "ipc_send_sync": {
+          const args = allFromWire(event.args);
           this.#answer(
             event.invoke,
-            ipc.sendSync(
-              this.webContents,
-              event.channel,
-              allFromWire(event.args),
-            ),
+            this.#answerModule(event.channel, args) ??
+              ipc.sendSync(this.webContents, event.channel, args),
           );
           break;
         }
@@ -1772,6 +1778,10 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         this.#closed();
       }
     };
+
+    /** The answer to a page's `shell` or `clipboard`, if this is its call. */
+    readonly #answerModule = (channel: string, args: unknown[]) =>
+      ipc.modules.answer({ hasNode: this.#node !== undefined }, channel, args);
 
     /** Answers invoke or sendSync `invoke` with `answer`, once it settles. */
     readonly #answer = (
@@ -2232,6 +2242,8 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     #lastPopup = 0;
     #menuBarVisible = true;
     #menuBarAutoHide: boolean;
+    /** Whether it has Electron's title bar: without one, no menu bar shows. */
+    readonly #framed: boolean;
     /** Whether its page or one of its views' has the keyboard. */
     #focused = false;
     /** Whether an entry of its menu bar or a popup menu is running. */
@@ -2274,6 +2286,9 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         width: options.width ?? DEFAULT_SIZE.width,
       };
       this.#menuBarAutoHide = options.autoHideMenuBar ?? false;
+      this.#framed =
+        options.frame !== false &&
+        (options.titleBarStyle ?? "default") === "default";
       this.#fullScreenable = options.fullscreenable ?? true;
       if (options.fullscreen === true && this.#fullScreenable) {
         this.#wants = { ...NORMAL, fullscreen: true };
@@ -2747,10 +2762,10 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     readonly #showMenuBar = () => {
       if (this.opened && !this.destroyed) {
         toEngine({
-          auto_hide: this.#menuBarAutoHide,
+          auto_hide: this.#framed && this.#menuBarAutoHide,
           menu: this.#menu === null ? null : menus.model(this.#menu),
           type: "set_menu_bar",
-          visible: this.#menuBarVisible,
+          visible: this.#framed && this.#menuBarVisible,
           window: this.id,
         });
       }
@@ -3153,6 +3168,8 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     BrowserView,
     BrowserWindow,
     ImageView,
+    /** A number for a window of the host's own, which the app never sees. */
+    takeWindowNumber: () => nextId++,
     View,
     WebContents,
     WebContentsView,

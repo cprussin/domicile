@@ -2568,7 +2568,7 @@
             },
             "node": {
               "$ref": "#/$defs/Node",
-              "description": "Node.js in the page of a window that isn't sandboxed; left out when it is. Its preload is a file Node loads, so the top-level `preload` is left out."
+              "description": "Node.js in the page of a window that isn't sandboxed; left out when it is. Its `preloads` are files Node loads, so the top-level `preload` is left out."
             },
             "preload": {
               "description": "The preload's source, run before each page's own scripts, for a sandboxed page. Left out for none, and for a page with `node`.",
@@ -2596,6 +2596,11 @@
             "view": {
               "default": false,
               "description": "A WebContentsView's page rather than a BrowserWindow's: listed to the shell only while a window holds it (`set_views`).",
+              "type": "boolean"
+            },
+            "web_security": {
+              "default": true,
+              "description": "webPreferences.webSecurity: whether the page is held to the same-origin policy.",
               "type": "boolean"
             },
             "window": {
@@ -2632,7 +2637,7 @@
             },
             "node": {
               "$ref": "#/$defs/Node",
-              "description": "Node.js in the page of a window that isn't sandboxed; left out when it is. Its preload is a file Node loads, so the top-level `preload` is left out."
+              "description": "Node.js in the page of a window that isn't sandboxed; left out when it is. Its `preloads` are files Node loads, so the top-level `preload` is left out."
             },
             "preload": {
               "description": "The preload's source, run before each page's own scripts, for a sandboxed page. Left out for none, and for a page with `node`.",
@@ -2657,6 +2662,11 @@
             "view": {
               "default": false,
               "description": "A WebContentsView's page rather than a BrowserWindow's: listed to the shell only while a window holds it (`set_views`).",
+              "type": "boolean"
+            },
+            "web_security": {
+              "default": true,
+              "description": "webPreferences.webSecurity: whether the page is held to the same-origin policy.",
               "type": "boolean"
             },
             "window": {
@@ -5153,9 +5163,12 @@
           "description": "nodeIntegration: Node's require and globals in the page's own world too. Electron gives them only without context isolation.",
           "type": "boolean"
         },
-        "preload": {
-          "description": "The preload's file, absolute, for Node's require. Left out for none.",
-          "type": "string"
+        "preloads": {
+          "description": "The preloads' files, absolute, for Node's require, in the order they run: the session's, then the window's. Left out for none.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "required": [],

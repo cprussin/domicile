@@ -121,8 +121,10 @@ own type stripping runs the host's sources as they are.
 - An exception or rejection nothing catches is logged as an error, and the
   app runs on, as on Electron. Node alone would exit. An app's own
   `uncaughtException` or `unhandledRejection` handler takes it instead.
-- Native modules load as they are. N-API is runtime-independent, and every
-  native module in the apps inspected (below) is N-API.
+- Native modules load as they are when they are N-API, which is
+  runtime-independent. One built against V8's own API for the app's Electron
+  (Insomnia, Notesnook and Tutanota have them) fails to load, as the engine's
+  Node is newer than the app's.
 - `utilityProcess.fork()` is a child process of the same engine Node,
   started with the host's Node options, so the sandbox's loader too. Its module
   gets `process.parentPort`, and `MessageChannelMain` ports sent with a
@@ -482,13 +484,15 @@ The host carries out the webContents members that act on the page with
 - **Preload:** the engine runs the window's preload in an isolated world
   before the page's own scripts, with a sandboxed Electron page's `electron`
   module bound in: `contextBridge`, `ipcRenderer`, `webFrame` (the main
-  frame, its own `top`, with `frameToken`, `insertCSS`, `insertText`, the
+  frame, its own `top`, with `frameToken`, `insertCSS`, `insertText`,
+  `executeJavaScript` and `executeJavaScriptInIsolatedWorld`, the
   zoom and pinch zoom's limits; a zoom the app sets is kept, not applied,
   as the shell zooms pages, which VS Code's preload does before anything
-  else), `crashReporter`, and `webUtils` and `nativeImage`, whose calls
-  say they don't work yet. Its `process` has `isMainFrame`, `contextId`, and
-  `versions.electron` and `resourcesPath` from the app's `hello`; Electron's
-  own calls on it, such as `getCPUUsage`, say they don't work yet. Its
+  else), `crashReporter`, `webUtils.getPathForFile` (patch 0398), and
+  `nativeImage`, whose calls say they don't work yet. Its `process` has
+  `isMainFrame`, `contextId`, `getCPUUsage`, `getHeapStatistics`, and
+  `versions.electron` and `resourcesPath` from the app's `hello`; the rest of
+  Electron's calls on it say they don't work yet. Its
   `process` is an EventEmitter, as Electron's is: it says `loaded` and
   `document-start` once the preload has run, and `document-end` once the
   document's `DOMContentLoaded` has been dispatched. Slack's preload sets up
@@ -496,8 +500,9 @@ The host carries out the webContents members that act on the page with
   exposing anything, so Slack never signs in. It doesn't say `exit`. Its
   `process.argv` ends with the window's
   `additionalArguments`, which the host sends as `open_window`'s
-  `arguments`; Claude's preloads read their features there. The preload has
-  no `require` beyond `electron`.
+  `arguments`; Claude's preloads read their features there. As in Electron,
+  its `require` has `electron`, `events`, `timers` and `url`, and its globals
+  `Buffer`, `setImmediate` and `clearImmediate`.
   The host sends the preload's source with `open_window`; the browser hands
   it to the window's main frame before each navigation commits, and the
   renderer runs it at document start, ahead of the page's own scripts
@@ -505,7 +510,7 @@ The host carries out the webContents members that act on the page with
 - **Node in the page:** a window that isn't sandboxed (`sandbox: false`, or
   `nodeIntegration` without `sandbox: true`, as Electron decides) has Node.js
   in its page instead. The host sends `node` with `open_window` in place of
-  the preload's source: the preload's file, `nodeIntegration`,
+  the preload's source: the preloads' files, `nodeIntegration`,
   `contextIsolation`, the app's paths and environment. The browser learns
   which renderer the page's navigation goes to before it starts
   (`ContentBrowserClient::MainFrameNavigatesInto`, patch 0236) and starts it
@@ -513,10 +518,13 @@ The host carries out the webContents members that act on the page with
   ([`domicile_electron_page.h`](../../platform/core/engine/src/chrome/browser/domicile/domicile_electron_page.h)).
   There the renderer starts Electron's Node on its own V8, a Node environment
   in the preload's world (the page's own without context isolation), with
-  libuv's loop run in turns off the renderer's, and loads the preload with
+  libuv's loop run in turns off the renderer's, and loads each preload with
   Node's `require`, `require("electron")` giving the same `contextBridge` and
   `ipcRenderer`
   ([`electron_node.h`](../../platform/core/engine/src/components/domicile/renderer/electron_node.h)).
+  It also gives `shell` and `clipboard`, which only a page with Node has: the
+  app's own modules in the host answer each call
+  ([`renderer-modules.ts`](../../platform/app-runtimes/electron/src/electron/renderer-modules.ts)).
   With `nodeIntegration` and no context isolation the page gets `require`,
   `module`, `__filename` and `__dirname`; without either, Node's globals
   leave the page's world once the preload ran. `process` emits `exit` on the
@@ -531,12 +539,13 @@ The host carries out the webContents members that act on the page with
 - **IPC** runs page ─▶ engine ─▶ Electron socket ─▶ host and back: `send`,
   `invoke`/`handle`, `postMessage` with ports, and `sendSync`. `sendSync`
   blocks only the calling page, on a sync Mojo call that the browser process
-  answers when the host replies. Arguments travel as JSON, not structured
-  clones, so a `Map` does not survive the trip. Bytes do: an `ArrayBuffer`,
-  a typed array or a `Buffer` goes as an object of one key,
-  `$domicileBytes`, holding them in base64, and arrives as a `Buffer` in
-  the app and a `Uint8Array` in the page, as Electron gives them. VS Code's
-  IPC is nothing but bytes
+  answers when the host replies. Arguments travel as JSON. What a structured
+  clone carries and JSON doesn't goes as an object of one key. Bytes (an
+  `ArrayBuffer`, a typed array or a `Buffer`) are `$domicileBytes`, in
+  base64, and arrive as a `Buffer` in the app and a `Uint8Array` in the page,
+  as Electron gives them; VS Code's IPC is nothing but bytes. A `Date`, `Map`,
+  `Set`, `BigInt`, error, `undefined` or number JSON lacks is
+  `$domicileValue`, its kind and its parts
   ([`wire-values.ts`](../../platform/app-runtimes/electron/src/electron/wire-values.ts)).
 - **Message ports:** each port the main process holds an end of is a relay.
   The preload's world keeps the page-side end of a pipe and forwards what
@@ -562,6 +571,10 @@ The host carries out the webContents members that act on the page with
   stream of pieces
   ([`electron_app.h`](../../platform/core/engine/src/components/domicile/browser/electron_app.h),
   [`domicile_electron_loader.h`](../../platform/core/engine/src/chrome/browser/domicile/domicile_electron_loader.h)).
+  A page from a file reads the app's other files and any origin's answers,
+  and starts workers from them, as Electron lets it. A window with
+  `webSecurity: false` (`open_window`'s `web_security`) does so from any
+  address (patch 0399).
   A window opens a URL in a scheme its session handles; content keeps other
   schemes out of guests.
 - **`loadFile`** is a `file:` URL that the host's own `file:` handler serves,
@@ -598,9 +611,9 @@ The host carries out the webContents members that act on the page with
   shell: the app is installed on this machine, not a site. Left public, every
   request into the LAN or a VPN (Element's homeserver) asked a permission no
   one answers (patch 0238).
-  An app's first run with a new scheme falls back. Known apps' schemes, as
-  their own runs recorded them, register from the first start (`KNOWN` in
-  `platform/core/launch/src/electron_schemes.rs`) to spare them that.
+  Known apps' schemes, as their own runs recorded them, register from the
+  first start (`KNOWN` in `platform/core/launch/src/electron_schemes.rs`), so
+  they open on their first run.
 - **A streamed body** has no back-pressure: what the page has not read waits
   in the browser process, and past 1 GiB the load fails.
 - **Not yet:** a handler's redirect (the load fails loudly), a request body
@@ -650,6 +663,9 @@ The host carries out the webContents members that act on the page with
   would prompt, not on every request as in Electron. A request Electron has
   no name for (several downloads at once) still asks the shell, as every
   request does in a session with no handler, where Electron would grant it.
+  Notifications need no request: an Electron page's own origin has them
+  (patch 0400), whatever its request handler says, where Electron asks the
+  handler as each one shows. A service worker's are still refused.
   An app that goes while a request waits denies it
   ([`domicile_permissions.h`](../../platform/core/engine/src/chrome/browser/domicile/domicile_permissions.h)).
   Not yet: `setPermissionCheckHandler`, which Electron calls synchronously;
@@ -701,9 +717,9 @@ The host carries out the webContents members that act on the page with
   ([`electron_network_calls.h`](../../platform/core/engine/src/components/domicile/browser/electron_network_calls.h),
   [`domicile_electron_network.h`](../../platform/core/engine/src/chrome/browser/domicile/domicile_electron_network.h)).
   A session's own preloads (`registerPreloadScript` with type `frame`, and
-  `setPreloads`) run before the window's in a sandboxed page, each in turn,
-  one's error thrown apart so the next still runs; a Node page refuses
-  them for now. `setCodeCachePath` is `set_code_cache_path`: the partition
+  `setPreloads`) run before the window's, each in turn, one's error leaving
+  the next to run: as source in a sandboxed page, as the files in `node`'s
+  `preloads` in a Node page. `setCodeCachePath` is `set_code_cache_path`: the partition
   keeps the code V8 compiles from then on in the app's directory, its
   started cache moved on the code cache thread (patch 0290)
   ([`domicile_code_cache.h`](../../platform/core/engine/src/content/public/browser/domicile_code_cache.h)).
@@ -788,6 +804,8 @@ it over the window's page and answers through
 `message_box_answered {window, box, response, checkbox_checked}`. A window
 that closes under its boxes answers each with its `cancel_id`, as the app
 waits on every one. Only a window shows a message box; a view's is refused.
+A box the app asks for over no window gets a window of its own, titled with
+the app's name, which the host opens and closes and the app never sees.
 
 ### Unsupported apps
 
@@ -1027,7 +1045,7 @@ Inspected 2026-11-13: every `.node` file's imports and every window's
 - [x] engine: a page's context menus reach its app as `context-menu` (`context_menu`), and the shell draws none for it
 - [x] engine and `electron-host`: a page's console, preload errors, hangs, fullscreen, media, sound, icons, link, zoom, theme color, cursor and sizes reach its `webContents`; `before-input-event` and `before-mouse-event` hold input for the app, `input-event` and `sendInputEvent`; a page's own mute, user agent and menu shortcuts (`electron_page_reports.h`, patch 0267)
 - [x] engine, Manganese and `electron-host`: `BaseWindow`, `View` trees, `ImageView` and `setContentView`; `flashFrame`, `setIgnoreMouseEvents` and `setShape` (`flash_frame`, `set_ignore_mouse_events`, `set_shape`), listed with the window; `app-command` from the mouse's back and forward buttons (`app_command`); and `win.getMediaSourceId` for `getUserMedia`
-- [ ] engine: a message box before any window has a page, which Element shows when there's no keyring and hands itself back on
+- [x] `electron-host`: a message box over no window, which Element shows when there's no keyring, in a window of its own
 - [x] phase 2, engine: Electron's Node built into the engine, and the engine run as Node (patch 0339)
 - [x] phase 2, engine: Node in the pages of windows that ask for it (`guard-electron-node.sh`)
 - [ ] phase 2, engine: native modules in pages (Node's symbols are exported, patch 0340; loading one past the renderer's sandbox is untested)

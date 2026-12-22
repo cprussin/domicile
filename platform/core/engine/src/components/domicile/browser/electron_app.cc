@@ -518,7 +518,7 @@ void ElectronApp::Open(const ElectronOpenWindow& open) {
       open.url, open.history, hello_->app_id, *partition, open.preload,
       open.arguments, open.node, std::move(calls),
       SessionNamed(open.session).GetWeakPtr(), open.view, open.title,
-      open.hidden, open.user_agent);
+      open.hidden, open.user_agent, open.web_security);
   if (!id.has_value()) {
     send_.Run(
         ElectronWindowRefused(open.window, "there is no shell to open it in"));
@@ -734,7 +734,7 @@ void ElectronApp::AnswerWindowOpen(ElectronWindowOpenAnswer answer) {
   const std::optional<std::string> id = desk_->Adopt(
       std::move(asked.held), hello_->app_id, open.preload, open.arguments,
       open.node, CallsFor(open.window), SessionNamed(open.session).GetWeakPtr(),
-      open.title, open.hidden, open.user_agent);
+      open.title, open.hidden, open.user_agent, open.web_security);
   if (!id.has_value()) {
     send_.Run(
         ElectronWindowRefused(open.window, "there is no shell to show it in"));

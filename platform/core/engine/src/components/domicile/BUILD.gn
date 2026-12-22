@@ -1415,7 +1415,7 @@ source_set("web_view_partition") {
 }
 
 # Electron's contextBridge: copying values between a preload's isolated world
-# and its page's main world. Its own target so its tests need only V8.
+# and its page's main world. Its own target so its tests need no frame.
 source_set("context_bridge") {
   sources = [
     "renderer/context_bridge.cc",
@@ -1423,6 +1423,9 @@ source_set("context_bridge") {
   ]
 
   public_deps = [ "//v8" ]
+
+  # For the blobs and files that cross.
+  deps = [ "//third_party/blink/public:blink" ]
 }
 
 # Node.js in the page of an Electron window that isn't sandboxed, as

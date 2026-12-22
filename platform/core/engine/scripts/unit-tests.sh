@@ -62,6 +62,9 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # DownloadFileWatch 4, GivenCaptures 8, ShellOomScore 2, CssSelectors 14,
 # PageElements 10, NewestSender 3.
 #
+# 1642, and it was 1640 — what an Electron window's page may read and run is
+# one more ElectronApp case and one more ElectronPageReports case.
+#
 # 1640, and it was 1635 — naming and pressing a page's links and controls is
 # the PageTargets suite. Before that
 # 1635, and it was 1608 — a shell finding, picking and outlining a page's
@@ -78,8 +81,8 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # 8, InputMethodLines 7, AgentInputLines 6, AgentSeatTakeover 5,
 # AgentClipboards 9, DeskModifierTaps 13, TapModifierOf 1, IdentityDialog
 # 11, PictureInPictureVideos 15, BufferColor 4, ElectronProtocol 97,
-# ElectronApp 123, ElectronSessionEvents 1, ElectronPageCall 6,
-# ElectronPageReports 14, ElectronInput 13, ElectronPermissionFor 2,
+# ElectronApp 124, ElectronSessionEvents 1, ElectronPageCall 6,
+# ElectronPageReports 15, ElectronInput 13, ElectronPermissionFor 2,
 # ElectronSchemes 8, ContextBridge 11, ContextMenu 17, UnacceleratedMotion
 # 5, WarpLanding 4, PointerConfinementBoxes 4, BrowserProfiles 27,
 # UnfocusedWebViews 10, HistoryMenu 2, ShellDevServer 7, ShellDevServerLoad
@@ -517,7 +520,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=1640
+FLOOR=1642
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.

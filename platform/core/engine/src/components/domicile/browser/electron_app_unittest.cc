@@ -76,7 +76,8 @@ class FakeDesk final : public ElectronDesk {
                                    base::WeakPtr<ElectronSession> session,
                                    const std::string& title,
                                    bool hidden,
-                                   const std::string& user_agent) override {
+                                   const std::string& user_agent,
+                                  bool web_security) override {
     if (!has_shell) {
       return std::nullopt;
     }
@@ -84,7 +85,8 @@ class FakeDesk final : public ElectronDesk {
         "adopt " + static_cast<FakeHeldPage&>(*page).name() + " as " + app_id +
         (preload.empty() ? "" : " with " + preload) +
         (title.empty() ? "" : " titled " + title) + (hidden ? " hidden" : "") +
-        (user_agent.empty() ? "" : " as agent " + user_agent));
+        (user_agent.empty() ? "" : " as agent " + user_agent) +
+        (web_security ? "" : " without web security"));
     adopted.push_back(std::move(page));
     const std::string id = base::NumberToString(next_id++);
     pages.emplace(id, std::move(page_calls));
@@ -103,7 +105,8 @@ class FakeDesk final : public ElectronDesk {
                                   bool view,
                                   const std::string& title,
                                   bool hidden,
-                                  const std::string& user_agent) override {
+                                  const std::string& user_agent,
+                                  bool web_security) override {
     if (!has_shell) {
       return std::nullopt;
     }
@@ -119,7 +122,8 @@ class FakeDesk final : public ElectronDesk {
              ? " restoring " + base::NumberToString(history->entries.size()) +
                    " entries at " + base::NumberToString(history->index)
              : "") +
-        (user_agent.empty() ? "" : " as agent " + user_agent));
+        (user_agent.empty() ? "" : " as agent " + user_agent) +
+        (web_security ? "" : " without web security"));
     const std::string id = base::NumberToString(next_id++);
     pages.emplace(id, std::move(page_calls));
     partitions.emplace(id, partition);
@@ -666,7 +670,7 @@ TEST_F(ElectronAppTest, AWindowsNodeReachesTheDesk) {
   Hello();
 
   app_->Take(R"({"type":"open_window","window":1,"url":"https://a.test/",)"
-             R"("node":{"preload":"/a/preload.js"}})");
+             R"("node":{"preloads":["/a/preload.js"]}})");
 
   EXPECT_EQ(desk_.calls,
             Lines{"open https://a.test/ as com.anthropic.Claude with node"});
@@ -2523,6 +2527,17 @@ TEST_F(ElectronAppTest, APageReportReachesTheApp) {
 
   EXPECT_EQ(sent_, Lines{"{\"audible\":true,\"type\":\"audible\","
                          "\"window\":1}\n"});
+}
+
+TEST_F(ElectronAppTest, AWindowOpensWithoutWebSecurityWhenItsAppAsks) {
+  Hello();
+
+  app_->Take(R"({"type":"open_window","window":1,"url":"https://a.test/",)"
+             R"("web_security":false})");
+
+  EXPECT_EQ(desk_.calls,
+            Lines{"open https://a.test/ as com.anthropic.Claude without web "
+                  "security"});
 }
 
 TEST_F(ElectronAppTest, APagesOwnUserAgentOutlastsItsSessionsAndTheFallback) {

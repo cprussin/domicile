@@ -102,11 +102,12 @@ class ChromeElectronDesk final : public ElectronDesk {
                                   bool view,
                                   const std::string& title,
                                   bool hidden,
-                                  const std::string& user_agent) override {
+                                  const std::string& user_agent,
+                                  bool web_security) override {
     return OpenElectronWindow(url, history, app_id, partition, preload,
                               arguments, node, std::move(calls),
                               std::move(session), view, title, hidden,
-                              user_agent);
+                              user_agent, web_security);
   }
   std::optional<std::string> Adopt(std::unique_ptr<ElectronHeldPage> page,
                                    const std::string& app_id,
@@ -117,10 +118,11 @@ class ChromeElectronDesk final : public ElectronDesk {
                                    base::WeakPtr<ElectronSession> session,
                                    const std::string& title,
                                    bool hidden,
-                                   const std::string& user_agent) override {
+                                   const std::string& user_agent,
+                                   bool web_security) override {
     return AdoptElectronWindow(std::move(page), app_id, preload, arguments,
                                node, std::move(calls), std::move(session),
-                               title, hidden, user_agent);
+                               title, hidden, user_agent, web_security);
   }
   void SetViews(const std::string& id,
                 std::vector<ElectronDeskView> views) override {

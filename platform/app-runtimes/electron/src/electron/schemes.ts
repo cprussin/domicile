@@ -28,8 +28,11 @@ const GRANTED = [
   "supportFetchAPI",
 ] as const;
 
-/** Schemes Electron's own Chromium already has, which an app may name. */
-const BUILT_IN = new Set(["http", "https", "file"]);
+/**
+ * Schemes Chromium or the whole desk already has, which an app may name but
+ * whose privileges aren't one app's to change.
+ */
+const SHARED = new Set(["file", "http", "https", "mailto", "tel"]);
 
 /**
  * Schemes the engine or the web gives a meaning, which no app may register.
@@ -106,7 +109,7 @@ export const createSchemeRegistration = ({
 
   return (schemes: CustomScheme[]) => {
     const missing = schemes.filter(
-      (scheme) => !BUILT_IN.has(scheme.scheme) && !engineHas(scheme),
+      (scheme) => !SHARED.has(scheme.scheme) && !engineHas(scheme),
     );
     const unregistrable = missing.find(({ scheme }) => !registrable(scheme));
     if (unregistrable !== undefined) {

@@ -11,7 +11,7 @@
 #
 # Set up as guard-electron-preload.sh is. A python client plays
 # `electron-host` and opens four windows on guard-electron-node-app, the
-# first three with `node` and its preload.js:
+# first three with `node`, its session.js and its preload.js:
 #
 #   1  nodeIntegration, no context isolation
 #   2  sandbox: false, context isolation
@@ -21,16 +21,19 @@
 # and asserts:
 #
 #   ready       the socket took the hello
-#   preloaded   window 1's preload ran on Node: Node's process, the app's
+#   preloaded   window 1's preload ran on Node, after its session's, which
+#               throws: Node's process, the app's
 #               environment, Electron's versions, the app's own module by a
-#               relative require, and `electron`
+#               relative require, `electron` with its shell and clipboard,
+#               and the bindings @electron/remote reads
 #
 # and, from the engine's log, that each Node page committed in a renderer
 # of its own, started for Node, and the sandboxed page in none of those. The
 # engine runs with --no-sandbox here, as every guard does, so the sandbox
 # itself is not what this measures.
 #   integrated  window 1's page has Node's require, its relative requires
-#               from the app's directory
+#               from the app's directory, and keeps its own Worker and
+#               EventSource
 #   looped      a Node timer and a file read in window 1's preload called back
 #   isolated    window 2's preload had Node; its page has neither require nor
 #               process
@@ -199,7 +202,8 @@ def said(window, channel, within=None):
     return event["args"][0] if event and event.get("args") else None
 
 def node(integration, context_isolation):
-    return {"preload": app_dir + "/preload.js", "integration": integration,
+    return {"preloads": [app_dir + "/session.js", app_dir + "/preload.js"],
+            "integration": integration,
             "context_isolation": context_isolation,
             "app_path": app_dir,
             "env": {"DOMICILE_GUARD_NODE": "yes"}}
@@ -252,10 +256,11 @@ print("page 3: %s" % json.dumps(page_3), flush=True)
 print("measured: %d %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     preload_1 == {"chrome": "string", "electron": "45.2.1", "env": "yes",
-                  "helper": 42, "isolated": False, "node": "string",
-                  "type": "renderer"},
-    page_1 == {"dirname": "string", "helper": 42, "joined": "a/b",
-               "process": "object"},
+                  "helper": 42, "isolated": False, "linked": True,
+                  "modules": "function function", "node": "string",
+                  "session": True, "type": "renderer"},
+    page_1 == {"dirname": "string", "events": "function", "helper": 42,
+               "joined": "a/b", "process": "object", "worker": "function"},
     ticked is True and read is True,
     preload_2 is not None and preload_2.get("isolated") is True and
     preload_2.get("node") == "string" and
@@ -318,13 +323,15 @@ guard-electron-socket.sh is the guard for that"
   FAILURE="window 1's preload never said what Node it had, or had the wrong \
 one: the renderer must start for Node (ElectronPage::AppendRendererSwitches), \
 ElectronPreload::Run start ElectronNodeEnvironment, and its kNodeInit set \
-process, the app's env and require(\"electron\") before loading the preload \
--- the app's log has what the preload said, the engine's any Node error"
+process, its linked bindings, the app's env and require(\"electron\") (with \
+the bootstrap's shell and clipboard, electron_preload.cc) before loading the \
+preload -- the app's log has what the preload said, the engine's any Node error"
   ;;
 "1 1 0 "*)
   FAILURE="window 1's page did not get Node's require with nodeIntegration and \
 no context isolation, or its relative require did not start from the app's \
-directory: kNodeInit's makeRequireFunction and the page's module paths"
+directory: kNodeInit's makeRequireFunction and the page's module paths; or \
+Node deleted the page's own Worker or EventSource: StartNodeOnce's arguments"
   ;;
 "1 1 1 0 "*)
   FAILURE="Node's loop never called back in the page: \

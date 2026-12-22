@@ -64,6 +64,8 @@ namespace domicile {
 //    "user_agent":"...",                   (webContents.setUserAgent before
 //                                           its first load; left out for
 //                                           its session's)
+//    "web_security":false,                 (webSecurity: false; left out is
+//                                           held to the same-origin policy)
 //    "arguments":["--a=1"],                (additionalArguments, in the
 //                                           page's process.argv; left out
 //                                           for none)
@@ -405,8 +407,8 @@ struct ElectronHello {
 // page keeps Node's globals. See "Phase 2" in
 // docs/architecture/ELECTRON-APPS.md.
 struct ElectronNode {
-  // The preload's file; empty for none.
-  std::string preload;
+  // The preloads' files, in the order they run.
+  std::vector<std::string> preloads;
   // nodeIntegration: Node's require and globals in the page's own world.
   // Electron gives them only without context isolation.
   bool integration = false;
@@ -464,6 +466,9 @@ struct ElectronOpenWindow {
   bool hidden = false;
   // The page's own user agent, over its session's; empty for its session's.
   std::string user_agent;
+  // webPreferences.webSecurity: whether the page is held to the same-origin
+  // policy. Without it, it reads other origins' answers and frames.
+  bool web_security = true;
 };
 
 // Where a window holds one of its views, in CSS pixels from the top left of

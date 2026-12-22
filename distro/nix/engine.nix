@@ -107,6 +107,9 @@ pkgs.stdenv.mkDerivation {
   # ANGLE `dlopen`s `libpci.so.3` for the GPU's PCI ids. Without them
   # VA-API skips every render node, as the ids do not match, and the GPU
   # blocklists and driver workarounds match nothing.
+  # An Electron app's native modules, which the engine loads into its Node,
+  # are built for distributions with `libstdc++.so.6` in `/usr/lib`; the
+  # engine itself has its own C++ library.
   #
   # A wrapper, not an rpath: chrome re-execs itself for its zygote and
   # renderers, and only environment variables reach those children.
@@ -130,6 +133,7 @@ pkgs.stdenv.mkDerivation {
           pkgs.libpulseaudio
           pkgs.libva
           pkgs.pciutils
+          pkgs.stdenv.cc.cc.lib
           pkgs.vulkan-loader
         ]
       }" \
@@ -181,6 +185,15 @@ pkgs.stdenv.mkDerivation {
     # render node for the GPU.
     grep -q -- -pciutils- "$out/chrome" || {
       echo "the engine's chrome carries no libpci, so the GPU has no PCI ids and VA-API opens no render node" >&2
+      exit 1
+    }
+    # Check an Electron app's native modules find the C++ library. Node
+    # says so by refusing the library itself, which is no module.
+    ELECTRON_RUN_AS_NODE=1 "$out/chrome" -e '
+      try { process.dlopen({ exports: {} }, "libstdc++.so.6"); }
+      catch (error) { console.log(error.message); }
+    ' | grep -q "did not self-register" || {
+      echo "the engine's Node finds no libstdc++, so an Electron app's native modules do not load" >&2
       exit 1
     }
     # Check the wrapper carries a Vulkan loader, which Chromium

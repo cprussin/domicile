@@ -24,6 +24,8 @@
 #             Network Access holds nothing. Headless Chrome denies every
 #             prompt, so a held request is a broken picture.
 #             guard-shell-local-network.sh's control shows LNA is live.
+#   preloaded a window at bare://app/, registered as standard alone and so
+#             not a secure context, still ran its preload
 #   control   a URL in plain:, which nobody registered, has no origin
 set -u
 
@@ -105,7 +107,7 @@ rm -f "$ENGINE_LOG"
   --domicile-control-socket="$CONTROL" \
   --domicile-command-socket="$COMMAND" \
   --domicile-electron-socket="$ELECTRON" \
-  --domicile-electron-schemes="guard:standard,secure,supportFetchAPI" \
+  --domicile-electron-schemes="guard:standard,secure,supportFetchAPI;bare:standard" \
   --no-sandbox --password-store=basic --no-first-run --disable-component-update \
   --user-data-dir="$PROFILE" \
   --enable-logging=stderr --log-level=0 \
@@ -146,6 +148,12 @@ pictures = ThreadingHTTPServer(("127.0.0.1", 0), Picture)
 threading.Thread(target=pictures.serve_forever, daemon=True).start()
 picture = "http://127.0.0.1:%d/picture" % pictures.server_address[1]
 
+# Says whether it is a secure context, and what the preload exposed.
+BARE = ("<!doctype html><script>document.title = ['bare', isSecureContext, "
+        "typeof fromPreload].join('|');</script>")
+PRELOAD = ("require('electron').contextBridge.exposeInMainWorld("
+           "'fromPreload', { ran: true });")
+
 def send(request):
     connection.sendall((json.dumps(request) + "\n").encode())
 
@@ -160,6 +168,8 @@ def answer(event):
     if url == "guard://app/index.html":
         with open(root + "/index.html", "rb") as page_file:
             respond(number, page_file.read(), "text/html")
+    elif url == "bare://app/index.html":
+        respond(number, BARE.encode(), "text/html")
     elif url == "guard://app/data.txt":
         respond(number, b"fetched", "text/plain")
     else:
@@ -196,7 +206,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 reader = connection.makefile("r", encoding="utf-8")
 
@@ -211,18 +221,27 @@ done = hear_until(lambda e: e.get("type") == "title_changed" and
                   e.get("window") == 1 and
                   e.get("title", "").startswith("done|"))
 
+send({"type": "handle_protocol", "session": "", "scheme": "bare"})
+send({"type": "open_window", "window": 2, "url": "bare://app/index.html",
+      "preload": PRELOAD})
+bare = hear_until(lambda e: e.get("type") == "title_changed" and
+                  e.get("window") == 2 and
+                  e.get("title", "").startswith("bare|"))
+
 # "done|<origin>|<secure context>|<what fetch read>|<the picture>|
 #  <plain:'s origin>"
 words = (done or {}).get("title", "").split("|") + ["", "", "", "", ""]
 listed = (ready or {}).get("schemes") == [
     {"scheme": "guard",
-     "privileges": ["standard", "secure", "supportFetchAPI"]}]
-print("measured: %d %d %d %d %d %d" % (
+     "privileges": ["standard", "secure", "supportFetchAPI"]},
+    {"scheme": "bare", "privileges": ["standard"]}]
+print("measured: %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready" and listed,
     words[1] == "guard://app",
     words[2] == "true",
     words[3] == "fetched",
     words[4] == "loaded",
+    (bare or {}).get("title") == "bare|false|object",
     done is not None and words[5] == "null"),
     flush=True)
 PY
@@ -230,22 +249,24 @@ PY
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
 echo
 echo "measured: $MEASURED"
-echo "  (ready origin secure fetched local control)"
+echo "  (ready origin secure fetched local preloaded control)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-schemes-guard.sh`
 # runs this block directly. MEASURED is "<ready> <origin> <secure> <fetched>
-# <local> <control>".
+# <local> <preloaded> <control>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1 1")
+"1 1 1 1 1 1 1")
   PASSED="the engine registered guard: as it started, said so to the app, \
 and the app's page at guard://app/ had that origin, was a secure context, \
-fetch()ed its own files and loaded a picture from this machine, while plain:, which nobody registered, had no origin"
+fetch()ed its own files and loaded a picture from this machine, and one at \
+bare://app/, no secure context, ran its preload, while plain:, which nobody registered, had no origin"
   ;;
 "0 "*)
   FAILURE="the Electron socket did not take the app's hello, or its ready \
-did not name guard: with standard, secure and supportFetchAPI: \
+did not name guard: with standard, secure and supportFetchAPI, then bare: \
+with standard: \
 ElectronSchemesIn must read --domicile-electron-schemes \
 (components/domicile/common/electron_schemes.h) and ElectronReady must name \
 what it read -- guard-electron-socket.sh is the guard for the socket itself"
@@ -275,7 +296,12 @@ request. ChromeContentBrowserClient::DetermineAddressSpaceFromURL must class \
 an app's own scheme loopback (patch 0238), as it does the shell's -- or the \
 picture server was never asked; the app's log says which"
   ;;
-"1 1 1 1 1 0")
+"1 1 1 1 1 0 "*)
+  FAILURE="A WINDOW THAT IS NO SECURE CONTEXT RAN NO PRELOAD: bare:, \
+registered as standard alone, has none of what a page gets only in a secure \
+context (crypto.randomUUID), so electron_preload.cc must use none of it"
+  ;;
+"1 1 1 1 1 1 0")
   FAILURE="PLAIN:, WHICH NOBODY REGISTERED, HAD AN ORIGIN: the engine \
 registers schemes nobody named, so this guard measures nothing"
   ;;

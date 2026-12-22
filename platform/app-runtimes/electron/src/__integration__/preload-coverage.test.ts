@@ -16,14 +16,10 @@ import {
   ELECTRON_PRELOAD,
   ELECTRON_PRELOAD_PROCESS,
 } from "../electron/surface.ts";
+import { runBootstrap } from "./preload-bootstrap.ts";
 import { CONSTANT, decidedStubs } from "./stubs.ts";
 
 const COVERAGE = join(import.meta.dir, "preload-coverage.json");
-const PRELOAD_CC = join(
-  import.meta.dir,
-  "../../../../core/engine/src/components/domicile/renderer/electron_preload.cc",
-);
-
 /**
  * What electron.d.ts puts on `process` that a renderer on Linux doesn't
  * have in Electron either, with why.
@@ -45,16 +41,6 @@ const NOT_IN_A_RENDERER: Record<string, string> = {
 /** What a preload's `process` has from Node, in Electron's sandbox too. */
 const FROM_NODE = ["arch", "argv", "env", "execPath", "platform", "versions"];
 
-/** The bootstrap's source, as the engine compiles it. */
-const bootstrapSource = async () => {
-  const source = await readFile(PRELOAD_CC, "utf8");
-  const found = /kBootstrap\[\] = R"JS\(([\s\S]*?)\)JS";/.exec(source)?.[1];
-  if (found === undefined) {
-    throw new Error(`${PRELOAD_CC} has no kBootstrap raw string`);
-  }
-  return found;
-};
-
 /** An object's members, as the walk reads them. */
 const Members = z.record(z.string(), z.unknown());
 
@@ -63,41 +49,6 @@ const PreloadGot = z.object({
   electron: z.record(z.string(), Members),
   process: Members.and(z.object({ versions: Members })),
 });
-
-/**
- * Runs the bootstrap as the engine does, with `preload` as the app's
- * preload and stand-ins for the natives.
- *
- * @returns What the bootstrap hands back: the calls the engine makes.
- */
-const runBootstrap = async (
-  preload: (require: (name: string) => unknown, process: unknown) => void,
-) => {
-  const bootstrap: unknown = (0, eval)(await bootstrapSource());
-  if (typeof bootstrap !== "function") {
-    throw new Error("kBootstrap is not a function");
-  }
-  // Each native answers with its own name, which nothing here reads.
-  const natives = new Proxy(
-    {},
-    { get: (_target, name) => () => `native ${String(name)}` },
-  );
-  return Calls.parse(
-    bootstrap(natives, preload, true, {
-      arch: "x64",
-      argv: ["/engine/chrome", "--a-switch"],
-      chromeVersion: "160.0.0.0",
-      contextId: "context",
-      electronVersion: "45.2.1",
-      frameToken: "token",
-      resourcesPath: "/opt/app/resources",
-      routingId: 1,
-    }),
-  );
-};
-
-/** The calls the bootstrap hands the engine, as the engine reads them. */
-const Calls = z.object({ documentEnd: z.function() });
 
 /** What a preload gets from the bootstrap: its electron and its process. */
 const preloadGets = async () => {

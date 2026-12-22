@@ -32,10 +32,15 @@
       const unstyled = color() !== "rgb(1, 2, 3)";
       // The preload hears document-end once DOMContentLoaded has gone to
       // every listener, this one included.
-      setTimeout(() => {
+      setTimeout(async () => {
+        const blob = window.guard.blob();
         window.guard.send("shaped", {
           ...window.guard.shaped,
+          // A Blob arrives as this world's own.
+          blob: blob instanceof Blob && (await blob.text()) === "crossed",
           heard: window.guard.heard(),
+          // executeJavaScript runs in the page's world, not the preload's.
+          ran: await window.guard.run("typeof window.guard + window.secret"),
           styled,
           unstyled,
         });

@@ -99,7 +99,8 @@ bool AShellCanOwnElectronWindows();
 // A `view` is a WebContentsView's page, listed only while a window holds it.
 // A window shows `title` instead of its page's when it isn't empty, and opens
 // `hidden` when asked, and loads as `user_agent` when it isn't empty, over
-// `session`'s. With a `history`, its page opens with it, at its entry `url`,
+// `session`'s. Without `web_security` its page reads other origins' answers.
+// With a `history`, its page opens with it, at its entry `url`,
 // instead of loading `url`.
 // Returns the window's id. Nothing when there is no shell to own it. See
 // docs/architecture/ELECTRON-APPS.md.
@@ -116,7 +117,8 @@ std::optional<std::string> OpenElectronWindow(
     bool view,
     const std::string& title,
     bool hidden,
-    const std::string& user_agent);
+    const std::string& user_agent,
+    bool web_security);
 
 // Makes `page`, a page's new window its Electron app allowed, a window of app
 // `app_id`: see ElectronDesk::Adopt. Returns the window's id. Nothing when
@@ -131,7 +133,8 @@ std::optional<std::string> AdoptElectronWindow(
     base::WeakPtr<ElectronSession> session,
     const std::string& title,
     bool hidden,
-    const std::string& user_agent);
+    const std::string& user_agent,
+    bool web_security);
 
 // Electron window `id`'s own title, listed with it over its page's.
 void SetElectronTitle(const std::string& id, const std::string& title);

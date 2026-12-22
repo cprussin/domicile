@@ -50,7 +50,7 @@ export type ElectronRequest =
       hidden?: boolean | undefined;
       /** navigationHistory.restore: the page opens with this history at entry `index`, whose address `url` is, instead of loading `url`. */
       history?: History | undefined;
-      /** Node.js in the page of a window that isn't sandboxed; left out when it is. Its preload is a file Node loads, so the top-level `preload` is left out. */
+      /** Node.js in the page of a window that isn't sandboxed; left out when it is. Its `preloads` are files Node loads, so the top-level `preload` is left out. */
       node?: Node | undefined;
       /** The preload's source, run before each page's own scripts, for a sandboxed page. Left out for none, and for a page with `node`. */
       preload?: string | undefined;
@@ -64,6 +64,8 @@ export type ElectronRequest =
       user_agent?: string | undefined;
       /** A WebContentsView's page rather than a BrowserWindow's: listed to the shell only while a window holds it (`set_views`). */
       view?: boolean | undefined;
+      /** webPreferences.webSecurity: whether the page is held to the same-origin policy. */
+      web_security?: boolean | undefined;
       /** The window, numbered by the host from 1. */
       window: number;
     }
@@ -75,7 +77,7 @@ export type ElectronRequest =
       ask: number;
       /** Whether the window opens hidden, as `show: false`. Never a view. */
       hidden?: boolean | undefined;
-      /** Node.js in the page of a window that isn't sandboxed; left out when it is. Its preload is a file Node loads, so the top-level `preload` is left out. */
+      /** Node.js in the page of a window that isn't sandboxed; left out when it is. Its `preloads` are files Node loads, so the top-level `preload` is left out. */
       node?: Node | undefined;
       /** The preload's source, run before each page's own scripts, for a sandboxed page. Left out for none, and for a page with `node`. */
       preload?: string | undefined;
@@ -88,6 +90,8 @@ export type ElectronRequest =
       user_agent?: string | undefined;
       /** A WebContentsView's page rather than a BrowserWindow's: listed to the shell only while a window holds it (`set_views`). */
       view?: boolean | undefined;
+      /** webPreferences.webSecurity: whether the page is held to the same-origin policy. */
+      web_security?: boolean | undefined;
       /** The window, numbered by the host from 1. */
       window?: number | undefined;
     }
@@ -1047,8 +1051,8 @@ export type Node = {
   env?: Record<string, string> | undefined;
   /** nodeIntegration: Node's require and globals in the page's own world too. Electron gives them only without context isolation. */
   integration?: boolean | undefined;
-  /** The preload's file, absolute, for Node's require. Left out for none. */
-  preload?: string | undefined;
+  /** The preloads' files, absolute, for Node's require, in the order they run: the session's, then the window's. Left out for none. */
+  preloads?: readonly string[] | undefined;
 };
 
 /** clearData's originMatchingMode. */

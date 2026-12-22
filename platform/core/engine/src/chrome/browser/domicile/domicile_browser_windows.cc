@@ -420,7 +420,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
       bool view,
       const std::string& title,
       bool hidden,
-      const std::string& user_agent) {
+      const std::string& user_agent,
+      bool web_security) {
     WebViewGuest* made = Make(
         [&](WebViewGuest& guest) {
           // An app, not a page: Energy Saver leaves it at full rate.
@@ -438,7 +439,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
           }
           HearTheApp(guest, user_agent, calls.reported);
           ElectronPage::Attach(guest.contents(), preload, arguments, node,
-                               std::move(calls), std::move(session));
+                               std::move(calls), std::move(session),
+                               web_security);
           // Its navigations and beforeunloads are the app's to decide on.
           ElectronPage::FromWebContents(&guest.contents())->DecideFor(guest);
           if (history.has_value()) {
@@ -467,7 +469,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
                             base::WeakPtr<ElectronSession> session,
                             const std::string& title,
                             bool hidden,
-                            const std::string& user_agent) {
+                            const std::string& user_agent,
+                            bool web_security) {
     std::unique_ptr<WebViewGuest> guest =
         WebViewGuest::AdoptOpenedWindow(std::move(contents));
     guest->KeepFullFrameRate();
@@ -482,7 +485,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
     }
     HearTheApp(*guest, user_agent, calls.reported);
     ElectronPage::Attach(guest->contents(), preload, arguments, node,
-                         std::move(calls), std::move(session));
+                         std::move(calls), std::move(session),
+                         web_security);
     ElectronPage::FromWebContents(&guest->contents())->DecideFor(*guest);
     const std::string id = guest->window_id();
     auto watch = std::make_unique<Watch>(
@@ -2374,7 +2378,8 @@ std::optional<std::string> AdoptElectronWindow(
     base::WeakPtr<ElectronSession> session,
     const std::string& title,
     bool hidden,
-    const std::string& user_agent) {
+    const std::string& user_agent,
+    bool web_security) {
   DeskWindows* windows = ShellDeskWindows();
   if (windows == nullptr) {
     return std::nullopt;
@@ -2383,7 +2388,7 @@ std::optional<std::string> AdoptElectronWindow(
   return windows->AdoptElectron(static_cast<HeldPage&>(*page).Take(), app_id,
                                 preload, arguments, node, std::move(calls),
                                 std::move(session), title, hidden,
-                                user_agent);
+                                user_agent, web_security);
 }
 
 std::optional<std::string> OpenElectronWindow(
@@ -2399,7 +2404,8 @@ std::optional<std::string> OpenElectronWindow(
     bool view,
     const std::string& title,
     bool hidden,
-    const std::string& user_agent) {
+    const std::string& user_agent,
+    bool web_security) {
   DeskWindows* windows = ShellDeskWindows();
   if (windows == nullptr) {
     return std::nullopt;
@@ -2407,7 +2413,7 @@ std::optional<std::string> OpenElectronWindow(
   return windows->OpenElectron(url, history, app_id, partition, preload,
                                arguments, node, std::move(calls),
                                std::move(session), view, title, hidden,
-                               user_agent);
+                               user_agent, web_security);
 }
 
 void SetElectronTitle(const std::string& id, const std::string& title) {

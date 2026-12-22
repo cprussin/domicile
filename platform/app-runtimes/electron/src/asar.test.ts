@@ -31,6 +31,44 @@ describe(extractAsar, () => {
     expect(await readFile(join(dir, "out/lib/deep/x.js"), "utf8")).toBe("x");
   });
 
+  it("writes more files, and a larger one, than it reads at once", async () => {
+    const dir = await scratch();
+    const archive = join(dir, "app.asar");
+    const large = Buffer.alloc(10 * 1024 * 1024, "large").toString();
+    const small = Array.from(
+      { length: 200 },
+      (_, index) => [`lib/${index}.js`, { content: `file ${index}` }] as const,
+    );
+    await writeAsar(archive, {
+      ...Object.fromEntries(small),
+      "empty.js": { content: "" },
+      "large.bin": { content: large },
+      "last.js": { content: "last" },
+    });
+
+    await extractAsar(archive, join(dir, "out"));
+
+    const written = await Promise.all(
+      small.map(([path]) => readFile(join(dir, "out", path), "utf8")),
+    );
+    expect(written).toEqual(small.map(([, { content }]) => content));
+    expect(await readFile(join(dir, "out/empty.js"), "utf8")).toBe("");
+    expect((await readFile(join(dir, "out/large.bin"), "utf8")) === large).toBe(
+      true,
+    );
+    expect(await readFile(join(dir, "out/last.js"), "utf8")).toBe("last");
+  });
+
+  it("refuses a file named out of the archive", async () => {
+    const dir = await scratch();
+    const archive = join(dir, "app.asar");
+    await writeAsar(archive, { "../escaped.js": { content: "x" } });
+
+    await expect(extractAsar(archive, join(dir, "out"))).rejects.toThrow(
+      ".. is not a file's name",
+    );
+  });
+
   it("keeps executable files executable", async () => {
     const dir = await scratch();
     const archive = join(dir, "app.asar");

@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a WebBlob says where the file it stands for is
+
+webUtils.getPathForFile gives an Electron app's preload the path of a File
+its page was handed: a dropped file, or one picked in a file input. Blink
+knows the path but shows it to nothing outside core, so WebBlob says it, as
+Electron's own patch does. Only an Electron window's preload reads it.
+---
+ third_party/blink/public/web/web_blob.h              | 3 +++
+ third_party/blink/renderer/core/exported/web_blob.cc | 7 +++++++
+ 2 files changed, 10 insertions(+)
+
+diff --git a/third_party/blink/public/web/web_blob.h b/third_party/blink/public/web/web_blob.h
+index 66a82e6..dfd4716 100644
+--- a/third_party/blink/public/web/web_blob.h
++++ b/third_party/blink/public/web/web_blob.h
+@@ -71,6 +71,9 @@ class BLINK_EXPORT WebBlob {
+ 
+   v8::Local<v8::Value> ToV8Value(v8::Isolate*);
+ 
++  // Where the file on disk it stands for is, empty for one made in script.
++  WebString FilePath() const;
++
+ #if INSIDE_BLINK
+   WebBlob(Blob*);
+   WebBlob& operator=(Blob*);
+diff --git a/third_party/blink/renderer/core/exported/web_blob.cc b/third_party/blink/renderer/core/exported/web_blob.cc
+index b5ad5ab..ed1987f 100644
+--- a/third_party/blink/renderer/core/exported/web_blob.cc
++++ b/third_party/blink/renderer/core/exported/web_blob.cc
+@@ -40,6 +40,7 @@
+ #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_blob.h"
+ #include "third_party/blink/renderer/core/fileapi/blob.h"
++#include "third_party/blink/renderer/core/fileapi/file.h"
+ #include "third_party/blink/renderer/platform/blob/blob_data.h"
+ #include "third_party/blink/renderer/platform/file_metadata.h"
+ #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+@@ -83,6 +84,12 @@ v8::Local<v8::Value> WebBlob::ToV8Value(v8::Isolate* isolate) {
+   return value;
+ }
+ 
++WebString WebBlob::FilePath() const {
++  const auto* file = DynamicTo<File>(private_.Get());
++  return file && file->HasBackingFile() ? WebString(file->GetPath())
++                                        : WebString();
++}
++
+ WebBlob::WebBlob(Blob* blob) : private_(blob) {}
+ 
+ WebBlob& WebBlob::operator=(Blob* blob) {

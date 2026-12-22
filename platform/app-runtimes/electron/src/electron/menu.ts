@@ -233,7 +233,21 @@ export type MenuDependencies<Window> = {
   readonly setApplicationMenu: (menu: Menu<Window> | null) => void;
 };
 
-const isRole = (role: string): role is Role => Object.hasOwn(ROLES, role);
+const ROLES_BY_LOWER_CASE = new Map(
+  (Object.keys(ROLES) as Role[]).map((role) => [role.toLowerCase(), role]),
+);
+
+/** The role `name` stands for: Electron takes one written in any case. */
+const roleNamed = (name: string): Role => {
+  const role = ROLES_BY_LOWER_CASE.get(name.toLowerCase());
+  if (role === undefined) {
+    throw new TypeError(
+      `${JSON.stringify(name)} is not a menu item role Electron has`,
+    );
+  } else {
+    return role;
+  }
+};
 
 const NO_KEYS: ClickEvent = {
   altKey: false,
@@ -326,12 +340,8 @@ export const createMenu = <Window>(dependencies: MenuDependencies<Window>) => {
     #checked: boolean;
 
     constructor(options: MenuItemOptions<Window>) {
-      const role = options.role;
-      if (role !== undefined && !isRole(role)) {
-        throw new TypeError(
-          `${JSON.stringify(role)} is not a menu item role Electron has`,
-        );
-      }
+      const role =
+        options.role === undefined ? undefined : roleNamed(options.role);
       const spec: RoleSpec | undefined =
         role === undefined ? undefined : ROLES[role];
       const submenu =

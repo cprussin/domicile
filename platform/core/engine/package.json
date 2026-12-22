@@ -65,6 +65,12 @@
           "scripts/guard-shell-script-src.js": 2
         },
         "why": "Guard fixture only: the script-src guard adds an inline script and one from the shell root, to check the shell's CSP blocks the first and runs the second."
+      },
+      "webFrame.executeJavaScript(code)": {
+        "files": {
+          "scripts/guard-electron-preload-app/preload.js": 1
+        },
+        "why": "Guard fixture only: runs the guard's own fixed strings in its own page, to check an Electron preload's webFrame.executeJavaScript answers."
       }
     },
     "globals": {
@@ -245,6 +251,18 @@
         },
         "why": "What an action's build-time script is run with: paths in the build tree it reads and writes (rebase_path of its inputs, outputs and Chromium directories), and for js2c Node's own js2c tool built for the host."
       },
+      "process._linkedBinding": {
+        "files": {
+          "scripts/guard-electron-node-app/preload.js": 2
+        },
+        "why": "Guard fixture only: reads the two bindings @electron/remote loads, plain objects electron_node.cc makes, to check they are there. No native module is loaded."
+      },
+      "process.contextId": {
+        "files": {
+          "scripts/guard-electron-node-app/preload.js": 1
+        },
+        "why": "Guard fixture only: reads the id electron_node.cc gives a page's context, a string, to check it is there."
+      },
       "proprietary_codecs = true": {
         "files": {
           "src/build/args/domicile_codecs.gn": 1
@@ -415,7 +433,7 @@
         "src/chrome/browser/domicile/domicile_electron_loader.cc": 17,
         "src/chrome/browser/domicile/domicile_electron_loader.h": 1,
         "src/chrome/browser/domicile/domicile_electron_network.cc": 21,
-        "src/chrome/browser/domicile/domicile_electron_page.cc": 2,
+        "src/chrome/browser/domicile/domicile_electron_page.cc": 3,
         "src/chrome/browser/domicile/domicile_electron_socket.cc": 3,
         "src/chrome/browser/domicile/domicile_electron_storage.cc": 12,
         "src/chrome/browser/domicile/domicile_electron_web_request.cc": 17,
