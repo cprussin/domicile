@@ -17,6 +17,7 @@ import { Axis } from "./direction";
 import type { Float } from "./floating/float";
 import { floatHolds, limitedTo, movedTo } from "./floating/float";
 import type { MediaKey } from "./keyboard/media-key";
+import { treeLoaded } from "./load-tree";
 import type { Popup } from "./popup";
 import type { ClosedWindow, Reopening, Slot } from "./recently-closed";
 import {
@@ -28,6 +29,7 @@ import {
 } from "./recently-closed";
 import type { Rect } from "./rect";
 import { SURFACE_TUCK, TITLE_BAR } from "./rect";
+import type { SavedTree } from "./saved-tree";
 import { readingOrder } from "./screens/reading-order";
 import type { PlacedScreen } from "./screens/screen-toward";
 import { screenToward } from "./screens/screen-toward";
@@ -582,6 +584,7 @@ export enum WindowActionKind {
   TabStripLeft,
   TabSubgrouped,
   TerminalOpened,
+  TreeLoaded,
   VirtualMonitorAdded,
   VirtualMonitorRemoved,
   WindowActedOn,
@@ -1236,6 +1239,12 @@ export const WindowAction = {
    */
   TerminalOpened: () => ({
     kind: WindowActionKind.TerminalOpened as const,
+  }),
+
+  /** `set-tree`: lay the desk out as `tree` says. See `load-tree.ts`. */
+  TreeLoaded: (tree: SavedTree) => ({
+    kind: WindowActionKind.TreeLoaded as const,
+    tree,
   }),
 
   /** `virtual-monitor add`. The shell adds a monitor of `size`. */
@@ -1998,6 +2007,9 @@ const reduceAction = (
     case WindowActionKind.TerminalOpened: {
       // `useWindows` launches it; the host announces its window.
       return state;
+    }
+    case WindowActionKind.TreeLoaded: {
+      return treeLoaded(state, action.tree);
     }
     case WindowActionKind.WindowReopened: {
       // `useWindows` brings it back and says what it took.

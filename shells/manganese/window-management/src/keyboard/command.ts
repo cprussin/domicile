@@ -5,7 +5,7 @@
 //   `overview`, `layer`, `clipboard`, `search-clipboard`, `screenshot`, `terminal`,
 //   `volume`, `mic`,
 //   `brightness`, `keymap`, `notifications`, `idle-inhibitor`,
-//   `night-light`, `address-bar`, `virtual-monitor` and
+//   `night-light`, `address-bar`, `set-tree`, `virtual-monitor` and
 //   `resize grow <direction>` are manganese's own.
 // - `exec <argv…>` runs the argv directly, not through `sh -c` as sway does.
 // - An unknown command is a config error, so it returns an `Err`, not a throw.
@@ -20,6 +20,7 @@ import type { ShellCommandHelp } from "@domicile-desktop/sdk/shell-command";
 
 import { AddressBarChange } from "../address-bar-change";
 import { Axis, Direction } from "../direction";
+import { parseSavedTree } from "../saved-tree";
 import { Layout } from "../tree/node";
 import type { WindowAction as Action } from "../window-state";
 import {
@@ -286,6 +287,11 @@ export const COMMAND_HELP: readonly ShellCommandHelp[] = [
   { description: "Toggle keeping the screens on.", usage: "idle-inhibitor" },
   { description: "Toggle the night light.", usage: "night-light" },
   {
+    description:
+      "Lay the desk out as a tree `get-tree` printed. Prints the windows it names that aren't open.",
+    usage: "set-tree <tree>",
+  },
+  {
     description: "Add a monitor with no connector, 1920x1080 by default.",
     usage: "virtual-monitor add [<width>x<height>]",
   },
@@ -312,6 +318,8 @@ export const parseCommand = (
   switch (verb) {
     case "keymap":
       return parseKeymap(argv);
+    case "set-tree":
+      return parseSetTree(argv);
     case "virtual-monitor":
       return parseVirtualMonitor(args);
     default:
@@ -344,6 +352,18 @@ const parseKeymap = (words: readonly string[]): Result<Action, string> => {
       ),
     );
   }
+};
+
+/** Parse `set-tree <tree>`, a tree as `get-tree` prints it. */
+const parseSetTree = (words: readonly string[]): Result<Action, string> => {
+  const json = words.join(" ");
+  return json === ""
+    ? Err("manganese: `set-tree` names no tree; give it what `get-tree` prints")
+    : parseSavedTree(json)
+        .map((tree) => WindowAction.TreeLoaded(tree))
+        .mapErr(
+          (why) => `manganese: \`set-tree\` can't load that tree: ${why}`,
+        );
 };
 
 /** A virtual monitor's size when `virtual-monitor add` names none. */
