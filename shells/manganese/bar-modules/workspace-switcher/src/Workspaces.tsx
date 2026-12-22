@@ -277,11 +277,15 @@ const chipStyles = css({
   textAlign: "center",
 });
 
+// `workspaceStyles` sets `--label`, the number's opacity. Fading `color`
+// instead would redraw the shell for each frame of a workspace switch.
 const labelStyles = css({
   gridArea: "1 / 1",
+  opacity: "var(--label, 1)",
   // Center vertically. Trimming the line box to cap height and baseline
   // leaves only the glyph, so the digit sits centered rather than high.
   textBox: "trim-both cap alphabetic",
+  transition: "opacity {durations.fast} {easings.out}",
 });
 
 const cardStyles = vstack({ alignItems: "stretch", gap: 0.5 });
@@ -329,30 +333,30 @@ const dotStyles = cva({
 const workspaceStyles = cva({
   base: {
     // Skips `aria-current`, so the chip keeps its fill under the pointer.
-    _hoverEnabled: { backgroundColor: "fillOverPhoto", color: "onPhoto" },
+    _hoverEnabled: { "--label": 1, backgroundColor: "fillOverPhoto" },
+    "--label": 0.85,
     backgroundColor: "transparent",
     borderStyle: "none",
-    color: "color-mix(in oklab, {colors.onPhoto} 85%, transparent)",
+    color: "onPhoto",
     cursor: "pointer",
     fontWeight: "medium",
     // Pressed feedback that is not just color.
     scale: { _active: 0.92, base: 1 },
     transition: `
       background-color {durations.fast} {easings.out},
-      color {durations.fast} {easings.out},
       scale {durations.faster} {easings.out}
     `,
   },
   variants: {
     shown: {
       // Under the highlight, which draws it.
-      focused: { color: "onPhoto", fontWeight: "semibold" },
+      focused: { "--label": 1, fontWeight: "semibold" },
       hidden: {},
       // Visible on another screen: an outline, 1.5px, between the spacing
       // scale's 1px and 2px steps.
       visible: {
+        "--label": 1,
         boxShadow: "inset 0 0 0 0.09375rem {colors.onPhoto}",
-        color: "onPhoto",
         fontWeight: "semibold",
       },
     },

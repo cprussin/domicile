@@ -1271,11 +1271,12 @@ describe("Shell", () => {
     });
 
     it("reads the date and the time down to the second", async () => {
-      await renderShell();
+      const { container } = await renderShell();
 
-      expect(
-        screen.getByText(/^\w+ \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/),
-      ).toBeInTheDocument();
+      const clock = container.querySelector("header time");
+      expect(clock?.textContent).toMatch(/^\w+ \d{4}-\d{2}-\d{2} \d{2}:\d{2}:/);
+      // The two digits of the seconds.
+      expect(clock?.querySelectorAll("[data-shown=true]")).toHaveLength(2);
     });
 
     it("shows the workspace on screen and the ones with windows on them", async () => {

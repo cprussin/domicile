@@ -9,7 +9,7 @@ import { useContext, useMemo, useRef } from "react";
 import { css } from "../../styled-system/css";
 import type { ExtendProps } from "../extend-props";
 import { PopoverReturnsFocus } from "../Popover/Popover";
-import { usePopupBoundary } from "../PopupBoundary/PopupBoundary";
+import { WithinBoundary } from "../PopupBoundary/PopupBoundary";
 import { useClosedWithScene } from "../PopupScene/PopupScene";
 import { popupStyles, positionerStyles } from "./menu-popup";
 import "../stylesheet";
@@ -55,7 +55,6 @@ const ContextMenuComponent = ({ at, children, label, ...rootProps }: Props) => {
     }),
     [at.x, at.y],
   );
-  const { boundary } = usePopupBoundary(false);
   const ownActions = useRef<BaseContextMenu.Root.Actions | null>(null);
   const actions = rootProps.actionsRef ?? ownActions;
   const heard = useClosedWithScene(actions, rootProps);
@@ -69,26 +68,30 @@ const ContextMenuComponent = ({ at, children, label, ...rootProps }: Props) => {
       onOpenChange={heard}
     >
       <BaseMenu.Portal>
-        <BaseMenu.Positioner
-          align="start"
-          anchor={anchor}
-          className={positionerStyles}
-          collisionBoundary={boundary}
-          side="bottom"
-          sideOffset={0}
-        >
-          <BaseMenu.Popup
-            aria-label={label}
-            className={popupStyles}
-            finalFocus={returnsFocus}
-            onKeyDown={chooseByMnemonic}
-            onMouseUp={(event) => {
-              chooseByRelease(event, at);
-            }}
-          >
-            {children}
-          </BaseMenu.Popup>
-        </BaseMenu.Positioner>
+        <WithinBoundary>
+          {(boundary) => (
+            <BaseMenu.Positioner
+              align="start"
+              anchor={anchor}
+              className={positionerStyles}
+              collisionBoundary={boundary}
+              side="bottom"
+              sideOffset={0}
+            >
+              <BaseMenu.Popup
+                aria-label={label}
+                className={popupStyles}
+                finalFocus={returnsFocus}
+                onKeyDown={chooseByMnemonic}
+                onMouseUp={(event) => {
+                  chooseByRelease(event, at);
+                }}
+              >
+                {children}
+              </BaseMenu.Popup>
+            </BaseMenu.Positioner>
+          )}
+        </WithinBoundary>
       </BaseMenu.Portal>
     </BaseContextMenu.Root>
   );
@@ -215,7 +218,6 @@ const Submenu = ({
   mnemonic,
   ...rootProps
 }: SubmenuProps) => {
-  const { boundary } = usePopupBoundary(false);
   return (
     <BaseMenu.SubmenuRoot {...rootProps}>
       <BaseMenu.SubmenuTrigger
@@ -229,21 +231,25 @@ const Submenu = ({
         <CaretRightIcon className={caretStyles} />
       </BaseMenu.SubmenuTrigger>
       <BaseMenu.Portal>
-        <BaseMenu.Positioner
-          className={positionerStyles}
-          collisionBoundary={boundary}
-        >
-          <BaseMenu.Popup
-            aria-label={label}
-            className={popupStyles}
-            onKeyDown={chooseByMnemonic}
-            onMouseUp={(event) => {
-              chooseByRelease(event, undefined);
-            }}
-          >
-            {children}
-          </BaseMenu.Popup>
-        </BaseMenu.Positioner>
+        <WithinBoundary>
+          {(boundary) => (
+            <BaseMenu.Positioner
+              className={positionerStyles}
+              collisionBoundary={boundary}
+            >
+              <BaseMenu.Popup
+                aria-label={label}
+                className={popupStyles}
+                onKeyDown={chooseByMnemonic}
+                onMouseUp={(event) => {
+                  chooseByRelease(event, undefined);
+                }}
+              >
+                {children}
+              </BaseMenu.Popup>
+            </BaseMenu.Positioner>
+          )}
+        </WithinBoundary>
       </BaseMenu.Portal>
     </BaseMenu.SubmenuRoot>
   );

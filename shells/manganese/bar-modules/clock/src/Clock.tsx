@@ -3,6 +3,7 @@ import { use } from "react";
 import { css } from "../styled-system/css";
 import { ClockOptionsContext } from "./clock-options";
 import { reading } from "./reading";
+import { Seconds } from "./Seconds";
 import type { wallClock } from "./useNow";
 import { MINUTE_MS, SECOND_MS, useNow } from "./useNow";
 
@@ -18,9 +19,13 @@ export const Clock = ({ now }: Props) => {
   const options = use(ClockOptionsContext);
   const time = useNow(now, options.seconds ? SECOND_MS : MINUTE_MS);
 
+  const { after, before, seconds } = reading(time, options);
+
   return (
     <time className={clockStyles} dateTime={time.toISOString()}>
-      {reading(time, options)}
+      {before}
+      {seconds !== undefined && <Seconds value={seconds} />}
+      {after}
     </time>
   );
 };

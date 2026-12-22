@@ -12,7 +12,10 @@ import { roundedPadding } from "../_control/rounded-padding";
 import { textEntryStyles } from "../_control/text-entry";
 import { wrapperBase } from "../_control/wrapperBase";
 import type { ExtendProps } from "../extend-props";
-import { usePopupBoundary } from "../PopupBoundary/PopupBoundary";
+import {
+  useTriggerScreen,
+  WithinBoundary,
+} from "../PopupBoundary/PopupBoundary";
 import { useClosedWithScene } from "../PopupScene/PopupScene";
 import "../stylesheet";
 
@@ -101,7 +104,7 @@ export const Autocomplete = <V,>({
   width,
   ...inputProps
 }: Props<V>) => {
-  const { attach, boundary } = usePopupBoundary(false);
+  const { attach, screen } = useTriggerScreen();
   const actions = useRef<BaseAutocomplete.Root.Actions | null>(null);
   const heard = useClosedWithScene(actions, {});
   const easeList = useEasedHeight<HTMLDivElement>();
@@ -150,42 +153,50 @@ export const Autocomplete = <V,>({
         )}
       </div>
       <BaseAutocomplete.Portal>
-        <BaseAutocomplete.Positioner
-          align="start"
-          className={positionerStyles}
-          collisionBoundary={boundary}
-          side="bottom"
-          sideOffset={6}
-        >
-          <BaseAutocomplete.Popup className={popupStyles} ref={easeList}>
-            <BaseAutocomplete.Empty className={emptyStyles}>
-              {emptyMessage}
-            </BaseAutocomplete.Empty>
-            <BaseAutocomplete.List className={listStyles}>
-              {suggestions.map((suggestion, index) => (
-                <BaseAutocomplete.Item
-                  className={itemStyles}
-                  index={index}
-                  key={index}
-                  onClick={() => {
-                    onSuggestionTaken?.(suggestion.value);
-                  }}
-                  value={suggestion}
-                >
-                  {suggestion.icon !== undefined && (
-                    <span className={itemIconStyles}>{suggestion.icon}</span>
-                  )}
-                  <span className={itemLabelStyles}>{suggestion.label}</span>
-                  {suggestion.description !== undefined && (
-                    <span className={itemDescriptionStyles}>
-                      {suggestion.description}
-                    </span>
-                  )}
-                </BaseAutocomplete.Item>
-              ))}
-            </BaseAutocomplete.List>
-          </BaseAutocomplete.Popup>
-        </BaseAutocomplete.Positioner>
+        <WithinBoundary screen={screen}>
+          {(boundary) => (
+            <BaseAutocomplete.Positioner
+              align="start"
+              className={positionerStyles}
+              collisionBoundary={boundary}
+              side="bottom"
+              sideOffset={6}
+            >
+              <BaseAutocomplete.Popup className={popupStyles} ref={easeList}>
+                <BaseAutocomplete.Empty className={emptyStyles}>
+                  {emptyMessage}
+                </BaseAutocomplete.Empty>
+                <BaseAutocomplete.List className={listStyles}>
+                  {suggestions.map((suggestion, index) => (
+                    <BaseAutocomplete.Item
+                      className={itemStyles}
+                      index={index}
+                      key={index}
+                      onClick={() => {
+                        onSuggestionTaken?.(suggestion.value);
+                      }}
+                      value={suggestion}
+                    >
+                      {suggestion.icon !== undefined && (
+                        <span className={itemIconStyles}>
+                          {suggestion.icon}
+                        </span>
+                      )}
+                      <span className={itemLabelStyles}>
+                        {suggestion.label}
+                      </span>
+                      {suggestion.description !== undefined && (
+                        <span className={itemDescriptionStyles}>
+                          {suggestion.description}
+                        </span>
+                      )}
+                    </BaseAutocomplete.Item>
+                  ))}
+                </BaseAutocomplete.List>
+              </BaseAutocomplete.Popup>
+            </BaseAutocomplete.Positioner>
+          )}
+        </WithinBoundary>
       </BaseAutocomplete.Portal>
     </BaseAutocomplete.Root>
   );

@@ -32,26 +32,39 @@ export const PopupBoundary = ({ box, children }: Props) => (
 const Bounds = createContext<Box | undefined>(undefined);
 
 /**
- * Where a popup stays: the nearest `PopupBoundary`, else its trigger's
- * `<Screen>` region, else the viewport. `spansWindows` skips the
- * `PopupBoundary`.
+ * Gives `children` where the popup they draw stays: the nearest
+ * `PopupBoundary`, else `screen`, else `undefined` for the viewport.
+ * `spansWindows` skips the `PopupBoundary`.
  *
- * `attach` takes the trigger, from a ref or from whichever trigger opened the
- * popup.
+ * Goes inside the popup's portal, which draws nothing while the popup is
+ * closed. A desk has dozens of closed popups, and each would render whenever
+ * its window moved if it read the box itself.
  */
-export const usePopupBoundary = (
-  spansWindows: boolean,
-): {
-  attach: (trigger: Element | null) => void;
-  boundary: Box | Element | undefined;
-} => {
+export const WithinBoundary = ({
+  children,
+  screen,
+  spansWindows = false,
+}: {
+  children: (boundary: Box | Element | undefined) => ReactNode;
+  /** The trigger's `<Screen>` region, from `useTriggerScreen`. */
+  screen?: Element | undefined;
+  spansWindows?: boolean | undefined;
+}) => {
   const box = useContext(Bounds);
+  return children(box === undefined || spansWindows ? screen : box);
+};
+
+/**
+ * The `<Screen>` region of the trigger given to `attach`, from a ref or from
+ * whichever trigger opened the popup.
+ */
+export const useTriggerScreen = (): {
+  attach: (trigger: Element | null) => void;
+  screen: Element | undefined;
+} => {
   const [screen, setScreen] = useState<Element | undefined>(undefined);
   const attach = useCallback<RefCallback<Element>>((trigger) => {
     setScreen(trigger?.closest("[data-screen]") ?? undefined);
   }, []);
-  return {
-    attach,
-    boundary: box === undefined || spansWindows ? screen : box,
-  };
+  return { attach, screen };
 };

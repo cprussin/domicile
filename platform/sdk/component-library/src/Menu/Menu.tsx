@@ -4,7 +4,7 @@ import { useRef } from "react";
 import { ContextMenu, chooseByMnemonic } from "../ContextMenu/ContextMenu";
 import { popupStyles, positionerStyles } from "../ContextMenu/menu-popup";
 import type { ExtendProps } from "../extend-props";
-import { usePopupBoundary } from "../PopupBoundary/PopupBoundary";
+import { WithinBoundary } from "../PopupBoundary/PopupBoundary";
 import { useClosedWithScene } from "../PopupScene/PopupScene";
 import "../stylesheet";
 
@@ -23,7 +23,6 @@ type Props = ExtendProps<
  * and closes when its `PopupScene` changes.
  */
 const MenuComponent = ({ children, trigger, ...rootProps }: Props) => {
-  const { boundary } = usePopupBoundary(false);
   const ownActions = useRef<BaseMenu.Root.Actions | null>(null);
   const actions = rootProps.actionsRef ?? ownActions;
   const heard = useClosedWithScene(actions, rootProps);
@@ -31,16 +30,23 @@ const MenuComponent = ({ children, trigger, ...rootProps }: Props) => {
     <BaseMenu.Root {...rootProps} actionsRef={actions} onOpenChange={heard}>
       <BaseMenu.Trigger render={trigger} />
       <BaseMenu.Portal>
-        <BaseMenu.Positioner
-          align="end"
-          className={positionerStyles}
-          collisionBoundary={boundary}
-          sideOffset={4}
-        >
-          <BaseMenu.Popup className={popupStyles} onKeyDown={chooseByMnemonic}>
-            {children}
-          </BaseMenu.Popup>
-        </BaseMenu.Positioner>
+        <WithinBoundary>
+          {(boundary) => (
+            <BaseMenu.Positioner
+              align="end"
+              className={positionerStyles}
+              collisionBoundary={boundary}
+              sideOffset={4}
+            >
+              <BaseMenu.Popup
+                className={popupStyles}
+                onKeyDown={chooseByMnemonic}
+              >
+                {children}
+              </BaseMenu.Popup>
+            </BaseMenu.Positioner>
+          )}
+        </WithinBoundary>
       </BaseMenu.Portal>
     </BaseMenu.Root>
   );

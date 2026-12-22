@@ -8,10 +8,15 @@ import {
 } from "@domicile-desktop/test-support/popup-layout";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Profiler } from "react";
 
+import { Autocomplete } from "../Autocomplete/Autocomplete";
 import { Button } from "../Button/Button";
 import { ContextMenu } from "../ContextMenu/ContextMenu";
+import { Menu } from "../Menu/Menu";
+import { MenuBar } from "../MenuBar/MenuBar";
 import { Popover } from "../Popover/Popover";
+import { Select } from "../Select/Select";
 import { Tooltip } from "../Tooltip/Tooltip";
 
 import { PopupBoundary } from "./PopupBoundary";
@@ -125,6 +130,55 @@ describe(PopupBoundary, () => {
     await waitFor(() => {
       expect(popupLeft("tooltip") + POPUP_WIDTH).toBeGreaterThan(400);
     });
+  });
+
+  // A desk has several popups for each window, and a workspace switch moves
+  // every window.
+  it("does not render closed popups when its box moves", () => {
+    const renders: string[] = [];
+    const popups = (
+      <Profiler
+        id="popups"
+        onRender={(id) => {
+          renders.push(id);
+        }}
+      >
+        <Popover trigger={<Button>Details</Button>}>Body</Popover>
+        <Tooltip content="Full title" trigger={<Button>Tab</Button>} />
+        <Menu trigger={<Button>Pause</Button>}>
+          <Menu.Item>For 1 hour</Menu.Item>
+        </Menu>
+        <MenuBar label="Claude">
+          <MenuBar.Menu label="File">
+            <MenuBar.Item>Quit</MenuBar.Item>
+          </MenuBar.Menu>
+        </MenuBar>
+        <ContextMenu at={{ x: 0, y: 0 }} label="Page" open={false}>
+          <ContextMenu.Item>Reload</ContextMenu.Item>
+        </ContextMenu>
+        <Select
+          aria-label="Font"
+          options={[{ label: "Sans", value: "sans" }]}
+        />
+        <Autocomplete
+          aria-label="Address"
+          emptyMessage="Nothing to suggest"
+          onValueChange={() => undefined}
+          suggestions={[]}
+          value=""
+        />
+      </Profiler>
+    );
+    const { rerender } = render(
+      <PopupBoundary box={WINDOW}>{popups}</PopupBoundary>,
+    );
+    renders.length = 0;
+
+    rerender(
+      <PopupBoundary box={{ ...WINDOW, y: 500 }}>{popups}</PopupBoundary>,
+    );
+
+    expect(renders).toEqual([]);
   });
 });
 

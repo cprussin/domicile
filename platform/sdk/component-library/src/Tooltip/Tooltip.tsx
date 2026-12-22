@@ -6,7 +6,10 @@ import { css } from "../../styled-system/css";
 import type { ExtendProps } from "../extend-props";
 import type { Alignment, Side, Tone } from "../Popover/Popover";
 import { PopoverContainer } from "../Popover/Popover";
-import { usePopupBoundary } from "../PopupBoundary/PopupBoundary";
+import {
+  useTriggerScreen,
+  WithinBoundary,
+} from "../PopupBoundary/PopupBoundary";
 import { useClosedWithScene } from "../PopupScene/PopupScene";
 import "../stylesheet";
 
@@ -48,7 +51,7 @@ export const Tooltip = ({
   trigger,
   ...rootProps
 }: Props) => {
-  const { attach, boundary } = usePopupBoundary(spansWindows);
+  const { attach, screen } = useTriggerScreen();
   const container = useContext(PopoverContainer);
   const ownActions = useRef<BaseTooltip.Root.Actions | null>(null);
   const actions = rootProps.actionsRef ?? ownActions;
@@ -57,21 +60,25 @@ export const Tooltip = ({
     <BaseTooltip.Root {...rootProps} actionsRef={actions} onOpenChange={heard}>
       <BaseTooltip.Trigger delay={delay} ref={attach} render={trigger} />
       <BaseTooltip.Portal container={container}>
-        <BaseTooltip.Positioner
-          align={align}
-          className={positionerStyles}
-          collisionBoundary={boundary}
-          side={side}
-          sideOffset={6}
-        >
-          <BaseTooltip.Popup
-            className={popupStyles}
-            data-tone={tone}
-            role="tooltip"
-          >
-            {content}
-          </BaseTooltip.Popup>
-        </BaseTooltip.Positioner>
+        <WithinBoundary screen={screen} spansWindows={spansWindows}>
+          {(boundary) => (
+            <BaseTooltip.Positioner
+              align={align}
+              className={positionerStyles}
+              collisionBoundary={boundary}
+              side={side}
+              sideOffset={6}
+            >
+              <BaseTooltip.Popup
+                className={popupStyles}
+                data-tone={tone}
+                role="tooltip"
+              >
+                {content}
+              </BaseTooltip.Popup>
+            </BaseTooltip.Positioner>
+          )}
+        </WithinBoundary>
       </BaseTooltip.Portal>
     </BaseTooltip.Root>
   );
