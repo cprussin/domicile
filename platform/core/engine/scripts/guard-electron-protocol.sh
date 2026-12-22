@@ -16,11 +16,14 @@
 #   ready        the socket took the hello
 #   served       window 1 opened at file:///guard-app/index.html, which the app
 #                served
-#   streamed     the page's data.js came from the app in pieces
+#   streamed     the page's data.js came from the app in pieces, which end
+#                only once the engine says the page took them (protocol_taken)
 #   intercepted  the page's https://guard.test/api.js came from the app, not
 #                the network
 #   echoed       the page's fetch POST reached the app with its body, and the
 #                app's answer reached the page
+#   canceled     the app heard that the page left an endless answer
+#                (protocol_canceled), and could still send a piece and end it
 #   refused      the control: a window in a session that does not handle file:
 #                is refused, not opened
 set -u
@@ -123,6 +126,9 @@ import base64, json, os, socket, sys, time
 path, seconds, root = sys.argv[1], float(sys.argv[2]), sys.argv[3]
 heard = []
 echoed_body = []
+# Bytes of data.js the page has not taken, by request.
+untaken = {}
+canceled = []
 
 def send(request):
     connection.sendall((json.dumps(request) + "\n").encode())
@@ -132,18 +138,36 @@ def respond(number, body, content_type, extra=()):
           "headers": [["content-type", content_type]] + list(extra),
           "body": base64.b64encode(body).decode()})
 
+def send_piece(number, piece):
+    send({"type": "protocol_data", "request": number,
+          "data": base64.b64encode(piece).decode()})
+
+def went_on(event):
+    """Hears how the page takes a streamed answer."""
+    number = event["request"]
+    if event["type"] == "protocol_canceled":
+        canceled.append(number)
+        # On its way as the page left: the engine must take it, not refuse it.
+        send_piece(number, b"more")
+        send({"type": "protocol_end", "request": number})
+    elif number in untaken:
+        untaken[number] -= event["bytes"]
+        if untaken[number] == 0:
+            send({"type": "protocol_end", "request": number})
+
 def answer(event):
     """Serves a page's request as the app's protocol handlers would."""
     number, url = event["request"], event["url"]
     if url.startswith("file:///guard-app/data.js"):
-        # In pieces: a streamed response, then its body twice, then its end.
+        # In pieces: a streamed response, then its body twice. Its end waits
+        # for the page to take both.
         send({"type": "protocol_response", "request": number, "status": 200,
               "headers": [["content-type", "text/javascript"]],
               "stream": True})
-        for piece in (b"window.data = 'stre", b"amed';"):
-            send({"type": "protocol_data", "request": number,
-                  "data": base64.b64encode(piece).decode()})
-        send({"type": "protocol_end", "request": number})
+        pieces = (b"window.data = 'stre", b"amed';")
+        untaken[number] = sum(len(piece) for piece in pieces)
+        for piece in pieces:
+            send_piece(number, piece)
     elif url.startswith("file:///guard-app/"):
         name = os.path.basename(url[len("file:///guard-app/"):]) or "index.html"
         try:
@@ -154,6 +178,11 @@ def answer(event):
                   "error": "no file " + name})
     elif url == "https://guard.test/api.js":
         respond(number, b"window.api = 'intercepted';", "text/javascript")
+    elif url == "https://guard.test/endless":
+        send({"type": "protocol_response", "request": number, "status": 200,
+              "headers": [["access-control-allow-origin", "*"]],
+              "stream": True})
+        send_piece(number, b"more")
     elif url == "https://guard.test/echo":
         body = base64.b64decode(event.get("body", ""))
         echoed_body.append(body)
@@ -183,6 +212,8 @@ def hear_until(wanted):
         heard.append(event)
         if event.get("type") == "protocol_request":
             answer(event)
+        elif event.get("type") in ("protocol_taken", "protocol_canceled"):
+            went_on(event)
         if wanted(event):
             return event
     return None
@@ -198,7 +229,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 reader = connection.makefile("r", encoding="utf-8")
 
@@ -211,6 +242,7 @@ send({"type": "handle_protocol", "session": "", "scheme": "https"})
 send({"type": "open_window", "window": 1,
       "url": "file:///guard-app/index.html"})
 done = hear_until(titled(1, "done|"))
+left = hear_until(lambda e: e.get("type") == "protocol_canceled")
 send({"type": "open_window", "window": 2,
       "url": "file:///guard-app/index.html", "session": "other"})
 refused = hear_until(lambda e: e.get("window") == 2 and
@@ -220,12 +252,14 @@ refused = hear_until(lambda e: e.get("window") == 2 and
 words = (done or {}).get("title", "").split("|") + ["", "", ""]
 served = any(e.get("type") == "protocol_request" and
              e.get("url") == "file:///guard-app/index.html" for e in heard)
-print("measured: %d %d %d %d %d %d" % (
+print("measured: %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     served and done is not None,
     words[1] == "streamed",
     words[2] == "intercepted",
     words[3] == "POST hi" and echoed_body == [b"hi"],
+    left is not None and len(canceled) == 1 and
+    not any(e.get("type") == "refused" for e in heard),
     refused is not None and refused["type"] == "window_refused"),
     flush=True)
 PY
@@ -233,18 +267,18 @@ PY
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
 echo
 echo "measured: $MEASURED"
-echo "  (ready served streamed intercepted echoed refused)"
+echo "  (ready served streamed intercepted echoed canceled refused)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-protocol-guard.sh`
 # runs this block directly. MEASURED is "<ready> <served> <streamed>
-# <intercepted> <echoed> <refused>".
+# <intercepted> <echoed> <canceled> <refused>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1 1")
+"1 1 1 1 1 1 1")
   PASSED="an Electron window opened at a file: URL its app served, its \
 subresources came from the app whole and streamed, its https requests went \
-to the app with their bodies, and a session that does not handle file: \
+to the app with their bodies, an answer it left was canceled, and a session that does not handle file: \
 opened no file: window"
   ;;
 "0 "*)
@@ -261,8 +295,9 @@ log has what it heard"
 "1 1 0 "*)
   FAILURE="the streamed data.js never ran: the page's file: subresources \
 did not reach the app (AddElectronSubresourceLoaderFactories, which must \
-replace content's file: loader), or the streamed body was lost \
-(ElectronApp::ReceiveData, ElectronURLLoader::Data and End)"
+replace content's file: loader), the streamed body was lost \
+(ElectronApp::ReceiveData, ElectronURLLoader::Data and End), or the app never \
+heard that the page took it (ElectronURLLoader::Wrote)"
   ;;
 "1 1 1 0 "*)
   FAILURE="THE PAGE'S HTTPS REQUEST WENT TO THE NETWORK although its session \
@@ -274,7 +309,12 @@ loads (WillCreateURLLoaderFactory, patch 0221)"
 the app's answer did not reach the page: ElectronURLLoader::ReadBody, or \
 the response's CORS headers -- the app's log has what it heard"
   ;;
-"1 1 1 1 1 0")
+"1 1 1 1 1 0 "*)
+  FAILURE="the app did not hear that the page left an answer, so it would \
+stream on for nobody (~ElectronURLLoader), or what it had sent already was \
+refused, which ends an app (ElectronApp::CancelFetch must keep the request)"
+  ;;
+"1 1 1 1 1 1 0")
   FAILURE="A SESSION THAT DOES NOT HANDLE FILE: OPENED A FILE: WINDOW: \
 ElectronApp::Opens must refuse a scheme the window's session does not handle"
   ;;

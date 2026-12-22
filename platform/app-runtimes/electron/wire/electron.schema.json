@@ -1352,6 +1352,43 @@
           "type": "object"
         },
         {
+          "description": "A page wants no more of its request's answer. The app stops sending the body and still ends it with protocol_end.",
+          "properties": {
+            "request": {
+              "description": "The protocol_request it is about, from 1.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": {
+              "const": "protocol_canceled",
+              "type": "string"
+            }
+          },
+          "required": ["type", "request"],
+          "type": "object"
+        },
+        {
+          "description": "A page took part of a streamed response's body, so the app may send as much again.",
+          "properties": {
+            "bytes": {
+              "description": "How many bytes it took.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "request": {
+              "description": "The protocol_request it is about, from 1.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": {
+              "const": "protocol_taken",
+              "type": "string"
+            }
+          },
+          "required": ["type", "request", "bytes"],
+          "type": "object"
+        },
+        {
           "description": "A session.webRequest event of a page's request.",
           "properties": {
             "ask": {

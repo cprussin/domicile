@@ -582,6 +582,28 @@ struct EventProtocolRequest {
                          const EventProtocolRequest&) = default;
 };
 
+// A page wants no more of its request's answer. The app stops sending the body
+// and still ends it with protocol_end.
+struct EventProtocolCanceled {
+  // The protocol_request it is about, from 1.
+  int32_t request = 0;
+
+  friend bool operator==(const EventProtocolCanceled&,
+                         const EventProtocolCanceled&) = default;
+};
+
+// A page took part of a streamed response's body, so the app may send as much
+// again.
+struct EventProtocolTaken {
+  // How many bytes it took.
+  int32_t bytes = 0;
+  // The protocol_request it is about, from 1.
+  int32_t request = 0;
+
+  friend bool operator==(const EventProtocolTaken&,
+                         const EventProtocolTaken&) = default;
+};
+
 // A session.webRequest event of a page's request.
 struct EventWebRequest {
   // Set when the request waits for a web_request_answer.
@@ -1382,6 +1404,8 @@ base::DictValue WriteLine(const EventPortMessage& line);
 base::DictValue WriteLine(const EventPortClosed& line);
 base::DictValue WriteLine(const EventJavascriptResult& line);
 base::DictValue WriteLine(const EventProtocolRequest& line);
+base::DictValue WriteLine(const EventProtocolCanceled& line);
+base::DictValue WriteLine(const EventProtocolTaken& line);
 base::DictValue WriteLine(const EventWebRequest& line);
 base::DictValue WriteLine(const EventPermissionRequest& line);
 base::DictValue WriteLine(const EventWillDownload& line);

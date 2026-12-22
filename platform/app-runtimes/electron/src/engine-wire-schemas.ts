@@ -492,6 +492,15 @@ export const electronEventSchema = z.union([
     url: z.string(),
   }),
   z.object({
+    request: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    type: z.literal("protocol_canceled"),
+  }),
+  z.object({
+    bytes: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    request: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    type: z.literal("protocol_taken"),
+  }),
+  z.object({
     ask: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),
     error: z.string().optional(),
     event: webRequestEventSchema,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { MOST_UNTAKEN } from "./body-flow.ts";
 import { fetchWithFiles, fileOf } from "./file-fetch.ts";
 import type { ProtocolRequest } from "./protocol.ts";
 import { createProtocols } from "./protocol.ts";
@@ -18,6 +19,12 @@ const get = (url: string, session = "") => ({
   session,
   url,
 });
+
+const types = (sent: readonly ProtocolRequest[]) =>
+  sent.map(({ type }) => type);
+
+/** Once everything that can go on without the engine has. */
+const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 describe(createProtocols, () => {
   it("serves file: in each session it makes, as Electron does", async () => {
@@ -67,6 +74,128 @@ describe(createProtocols, () => {
       { data: "aGk=", request: 1, type: "protocol_data" },
       { request: 1, type: "protocol_end" },
     ]);
+  });
+
+  it("sends no more than the page has room for", async () => {
+    const { protocols, sent } = setUp();
+    let made = 0;
+    protocols.forSession("").handle(
+      "app",
+      () =>
+        new Response(
+          new ReadableStream({
+            pull: (controller) => {
+              made += 1;
+              if (made > 5) {
+                controller.close();
+              } else {
+                controller.enqueue(new Uint8Array(MOST_UNTAKEN));
+              }
+            },
+          }),
+        ),
+    );
+    sent.length = 0;
+
+    const answered = protocols.answer(get("app://localhost/a"));
+    await settled();
+    expect(types(sent)).toEqual(["protocol_response", "protocol_data"]);
+
+    protocols.taken(1, MOST_UNTAKEN);
+    await settled();
+    expect(types(sent)).toEqual([
+      "protocol_response",
+      "protocol_data",
+      "protocol_data",
+    ]);
+
+    for (let piece = 0; piece < 4; piece += 1) {
+      protocols.taken(1, MOST_UNTAKEN);
+      await settled();
+    }
+    await answered;
+    expect(types(sent)).toEqual([
+      "protocol_response",
+      "protocol_data",
+      "protocol_data",
+      "protocol_data",
+      "protocol_data",
+      "protocol_data",
+      "protocol_end",
+    ]);
+  });
+
+  it("stops the handler's body when the page leaves, and ends the answer", async () => {
+    const { protocols, sent } = setUp();
+    let stopped = 0;
+    const endless = (piece: Uint8Array) =>
+      new Response(
+        new ReadableStream({
+          cancel: () => {
+            stopped += 1;
+          },
+          start: (controller) => {
+            controller.enqueue(piece);
+          },
+        }),
+      );
+    const protocol = protocols.forSession("");
+    protocol.handle("quiet", () => endless(new Uint8Array(1)));
+    protocol.handle("full", () => endless(new Uint8Array(MOST_UNTAKEN)));
+
+    // One waits for the body's next piece, one for the page to take the last.
+    for (const url of ["quiet://a/", "full://a/"]) {
+      sent.length = 0;
+      const answered = protocols.answer(get(url));
+      await settled();
+      protocols.canceled(1);
+      await answered;
+      expect(types(sent)).toEqual([
+        "protocol_response",
+        "protocol_data",
+        "protocol_end",
+      ]);
+    }
+    expect(stopped).toBe(2);
+  });
+
+  it("stops a body that holds what can't be sent", async () => {
+    const { protocols, sent } = setUp();
+    let stopped = false;
+    protocols.forSession("").handle(
+      "app",
+      () =>
+        new Response(
+          new ReadableStream({
+            cancel: () => {
+              stopped = true;
+            },
+            start: (controller) => {
+              controller.enqueue(5);
+            },
+          }),
+        ),
+    );
+    sent.length = 0;
+
+    await protocols.answer(get("app://localhost/a"));
+
+    expect(types(sent)).toEqual(["protocol_response", "protocol_end"]);
+    expect(stopped).toBe(true);
+  });
+
+  it("sends none of a body whose page left before the handler answered", async () => {
+    const { protocols, sent } = setUp();
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    protocols.forSession("").handle("app", () => promise);
+    sent.length = 0;
+
+    const answered = protocols.answer(get("app://localhost/a"));
+    protocols.canceled(1);
+    resolve(new Response("hi"));
+    await answered;
+
+    expect(types(sent)).toEqual(["protocol_response", "protocol_end"]);
   });
 
   it("hands the engine a file the handler fetched with net.fetch, with its type and the handler's headers", async () => {

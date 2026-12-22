@@ -571,6 +571,9 @@ The host carries out the webContents members that act on the page with
   stream of pieces
   ([`electron_app.h`](../../platform/core/engine/src/components/domicile/browser/electron_app.h),
   [`domicile_electron_loader.h`](../../platform/core/engine/src/chrome/browser/domicile/domicile_electron_loader.h)).
+  The app sends pieces as fast as the page takes them (`protocol_taken`, at
+  most about 1 MiB ahead) and stops when the page leaves
+  (`protocol_canceled`), ending the answer with `protocol_end` all the same.
   A page from a file reads the app's other files and any origin's answers,
   and starts workers from them, as Electron lets it. A window with
   `webSecurity: false` (`open_window`'s `web_security`) does so from any

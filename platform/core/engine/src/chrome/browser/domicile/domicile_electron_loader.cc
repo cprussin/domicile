@@ -19,6 +19,7 @@
 #include "base/logging.h"
 #include "base/memory/self_deleting.h"
 #include "base/memory/weak_ptr.h"
+#include "base/numerics/safe_conversions.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/strings/string_view_util.h"
@@ -150,7 +151,7 @@ class ElectronURLLoader final : public network::mojom::URLLoader,
       const network::ResourceRequest& request,
       mojo::PendingReceiver<network::mojom::URLLoader> loader,
       mojo::PendingRemote<network::mojom::URLLoaderClient> client);
-  ~ElectronURLLoader() override = default;
+  ~ElectronURLLoader() override;
 
   void Ask();
 
@@ -169,13 +170,16 @@ class ElectronURLLoader final : public network::mojom::URLLoader,
 
   // Writes the next waiting piece of the body, or completes once it ended.
   void WriteNext();
-  void Wrote(MojoResult result);
+  void Wrote(size_t bytes, MojoResult result);
   void Complete(int error);
 
   const base::WeakPtr<ElectronSession> session_;
   network::ResourceRequest request_;
   mojo::Receiver<network::mojom::URLLoader> receiver_;
   mojo::Remote<network::mojom::URLLoaderClient> client_;
+
+  // The app's number for the request, from Ask until its answer is all here.
+  std::optional<int> fetch_;
 
   // The request's body as read so far, and what is left to read of it.
   std::string body_;
@@ -248,6 +252,12 @@ ElectronURLLoader::ElectronURLLoader(
   // goes nowhere.
   receiver_.set_disconnect_handler(base::BindOnce(
       [](ElectronURLLoader* self) { delete self; }, base::Unretained(this)));
+}
+
+ElectronURLLoader::~ElectronURLLoader() {
+  if (fetch_.has_value() && session_) {
+    session_->CancelFetch(*fetch_);
+  }
 }
 
 void ElectronURLLoader::ReadBody() {
@@ -334,11 +344,14 @@ void ElectronURLLoader::Ask() {
                       .body = request_.request_body
                                   ? std::optional(std::move(body_))
                                   : std::nullopt};
-  session_->Fetch(std::move(fetch),
-                  std::make_unique<LoaderResponder>(GetWeakPtr()));
+  fetch_ = session_->Fetch(std::move(fetch),
+                           std::make_unique<LoaderResponder>(GetWeakPtr()));
 }
 
 void ElectronURLLoader::Respond(ElectronResponse response) {
+  if (!std::holds_alternative<ElectronStreamedBody>(response.body)) {
+    fetch_.reset();
+  }
   // The builder reads it in Build().
   const std::string status = base::NumberToString(response.status);
   net::HttpResponseHeaders::Builder builder(net::HttpVersion(1, 1), status);
@@ -412,6 +425,7 @@ void ElectronURLLoader::Respond(ElectronResponse response) {
 }
 
 void ElectronURLLoader::Fail(const std::string& why) {
+  fetch_.reset();
   LOG(WARNING) << "domicile: an Electron app's protocol handler failed "
                << request_.url.possibly_invalid_spec() << ": " << why;
   Complete(net::ERR_FAILED);
@@ -441,6 +455,7 @@ bool ElectronURLLoader::Queue(std::string bytes) {
 
 void ElectronURLLoader::End(const std::optional<std::string>& error) {
   CHECK(producer_);
+  fetch_.reset();
   if (error.has_value()) {
     LOG(WARNING) << "domicile: an Electron app's response to "
                  << request_.url.possibly_invalid_spec()
@@ -451,6 +466,8 @@ void ElectronURLLoader::End(const std::optional<std::string>& error) {
 }
 
 void ElectronURLLoader::Abandoned() {
+  // The app may be going, so its session can't be asked anything.
+  fetch_.reset();
   Complete(net::ERR_CONNECTION_CLOSED);
 }
 
@@ -468,18 +485,22 @@ void ElectronURLLoader::WriteNext() {
   body_length_ += piece.size();
   // Copied, as another thread reads it, for a moment after this loader goes
   // too.
-  producer_->Write(std::make_unique<mojo::StringDataSource>(
-                       piece, mojo::StringDataSource::AsyncWritingMode::
-                                  STRING_MAY_BE_INVALIDATED_BEFORE_COMPLETION),
-                   base::BindOnce(&ElectronURLLoader::Wrote, GetWeakPtr()));
+  producer_->Write(
+      std::make_unique<mojo::StringDataSource>(
+          piece, mojo::StringDataSource::AsyncWritingMode::
+                     STRING_MAY_BE_INVALIDATED_BEFORE_COMPLETION),
+      base::BindOnce(&ElectronURLLoader::Wrote, GetWeakPtr(), piece.size()));
 }
 
-void ElectronURLLoader::Wrote(MojoResult result) {
+void ElectronURLLoader::Wrote(size_t bytes, MojoResult result) {
   writing_ = false;
   if (result != MOJO_RESULT_OK) {
     // The page closed its end of the body: it wants no more.
     Complete(net::ERR_FAILED);
     return;
+  }
+  if (fetch_.has_value() && session_) {
+    session_->FetchTaken(*fetch_, base::checked_cast<int>(bytes));
   }
   WriteNext();
 }

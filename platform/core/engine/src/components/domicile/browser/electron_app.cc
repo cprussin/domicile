@@ -68,9 +68,17 @@ std::vector<std::string> ElectronSession::LocalSchemes() const {
   return local;
 }
 
-void ElectronSession::Fetch(ElectronFetch fetch,
-                            std::unique_ptr<ElectronResponder> responder) {
-  app_->StartFetch(name_, std::move(fetch), std::move(responder));
+int ElectronSession::Fetch(ElectronFetch fetch,
+                           std::unique_ptr<ElectronResponder> responder) {
+  return app_->StartFetch(name_, std::move(fetch), std::move(responder));
+}
+
+void ElectronSession::FetchTaken(int request, int bytes) {
+  app_->FetchTaken(request, bytes);
+}
+
+void ElectronSession::CancelFetch(int request) {
+  app_->CancelFetch(request);
 }
 
 bool ElectronSession::ListensFor(ElectronWebRequestEvent event) const {
@@ -1451,12 +1459,25 @@ bool ElectronApp::Opens(ElectronWindow number,
   return false;
 }
 
-void ElectronApp::StartFetch(const std::string& session,
-                             ElectronFetch fetch,
-                             std::unique_ptr<ElectronResponder> responder) {
+int ElectronApp::StartFetch(const std::string& session,
+                            ElectronFetch fetch,
+                            std::unique_ptr<ElectronResponder> responder) {
   const int request = next_fetch_++;
   fetches_.emplace(request, Pending{.responder = std::move(responder)});
   send_.Run(ElectronProtocolRequest(request, session, fetch));
+  return request;
+}
+
+void ElectronApp::FetchTaken(int request, int bytes) {
+  if (fetches_.contains(request)) {
+    send_.Run(ElectronProtocolTaken(request, bytes));
+  }
+}
+
+void ElectronApp::CancelFetch(int request) {
+  if (fetches_.contains(request)) {
+    send_.Run(ElectronProtocolCanceled(request));
+  }
 }
 
 void ElectronApp::Respond(ElectronProtocolResponse response) {

@@ -276,6 +276,13 @@ namespace domicile {
 //                                           its session handles; answer
 //                                           with protocol_response. "body"
 //                                           only when it has one)
+//   {"type":"protocol_taken","request":5,"bytes":65536}
+//                                          (the page took that much of a
+//                                           streamed answer: the app sends
+//                                           no more than it has room for)
+//   {"type":"protocol_canceled","request":5}
+//                                          (the page wants no more; the app
+//                                           ends the answer all the same)
 //   {"type":"web_request","event":"before_request","ask":9,"id":4,
 //    "session":"","window":1,"url":"https://claude.ai/","method":"GET",
 //    "resource_type":"mainFrame","referrer":""}
@@ -1530,6 +1537,10 @@ std::string ElectronDownloadUpdated(int download,
 std::string ElectronProtocolRequest(int request,
                                     std::string_view session,
                                     const ElectronFetch& fetch);
+// The page took `bytes` of protocol request `request`'s streamed answer.
+std::string ElectronProtocolTaken(int request, int bytes);
+// The page of protocol request `request` wants no more of its answer.
+std::string ElectronProtocolCanceled(int request);
 
 }  // namespace domicile
 

@@ -231,6 +231,8 @@ export const prepareApp = async ([
     engine.events.on("protocol", (request) => {
       void protocols.answer(request);
     });
+    engine.events.on("protocolTaken", protocols.taken);
+    engine.events.on("protocolCanceled", protocols.canceled);
     const webRequests = createWebRequests(engine.send, (window) =>
       webContentsOf(window),
     );

@@ -120,6 +120,10 @@ export type Engine = {
     window: [event: WindowEvent];
     /** A page's request that its session's protocol handler answers. */
     protocol: [request: IncomingRequest];
+    /** A page took part of a streamed answer to its request. */
+    protocolTaken: [request: number, bytes: number];
+    /** A page wants no more of the answer to its request. */
+    protocolCanceled: [request: number];
     /** An event of a page's request, for its session's webRequest. */
     webRequest: [request: IncomingWebRequest];
     /** The engine's answer to a session call. */
@@ -197,6 +201,10 @@ export const connectEngine = (
         events.emit("refused", parsed.data.why);
       } else if (parsed.data.type === "protocol_request") {
         events.emit("protocol", parsed.data);
+      } else if (parsed.data.type === "protocol_taken") {
+        events.emit("protocolTaken", parsed.data.request, parsed.data.bytes);
+      } else if (parsed.data.type === "protocol_canceled") {
+        events.emit("protocolCanceled", parsed.data.request);
       } else if (parsed.data.type === "web_request") {
         events.emit("webRequest", parsed.data);
       } else if (parsed.data.type === "session_result") {

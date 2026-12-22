@@ -1716,6 +1716,55 @@ TEST_F(ElectronAppTest, AStreamedBodyComesInPiecesUntilItEnds) {
                          "\n"});
 }
 
+// Fetches in `session` what the app answers with a stream, and returns the
+// request's number. `log` hears the answer.
+int FetchStreamed(ElectronApp& app,
+                  ElectronSession& session,
+                  std::vector<std::string>& log) {
+  const int request =
+      session.Fetch(Get("file:///a"), std::make_unique<FakeResponder>(log));
+  app.Take(base::StrCat({R"({"type":"protocol_response","request":)",
+                         base::NumberToString(request),
+                         R"(,"status":200,"headers":[],"stream":true})"}));
+  return request;
+}
+
+TEST_F(ElectronAppTest, TheAppHearsWhatThePageTook) {
+  std::vector<std::string> log;
+  Hello();
+  app_->Take(kOpenOwn);
+  base::WeakPtr<ElectronSession> session = desk_.sessions.at("10");
+  const int request = FetchStreamed(*app_, *session, log);
+  app_->Take(R"({"type":"protocol_data","request":1,"data":"aGk="})");
+  sent_.clear();
+
+  session->FetchTaken(request, 2);
+  app_->Take(R"({"type":"protocol_end","request":1})");
+  // Of a request the app has ended, nothing.
+  session->FetchTaken(request, 2);
+
+  EXPECT_EQ(sent_, Lines{R"({"bytes":2,"request":1,"type":"protocol_taken"})"
+                         "\n"});
+}
+
+TEST_F(ElectronAppTest, ACanceledRequestTakesPiecesUntilTheAppEndsIt) {
+  std::vector<std::string> log;
+  Hello();
+  app_->Take(kOpenOwn);
+  base::WeakPtr<ElectronSession> session = desk_.sessions.at("10");
+  const int request = FetchStreamed(*app_, *session, log);
+  sent_.clear();
+
+  session->CancelFetch(request);
+  // Sent before the app heard: a refusal would end the app.
+  app_->Take(R"({"type":"protocol_data","request":1,"data":"aGk="})");
+  app_->Take(R"({"type":"protocol_end","request":1})");
+  session->CancelFetch(request);
+
+  EXPECT_EQ(sent_, Lines{R"({"request":1,"type":"protocol_canceled"})"
+                         "\n"});
+}
+
 TEST_F(ElectronAppTest, AFailedHandlerFailsTheRequest) {
   Hello();
   std::vector<std::string> log;

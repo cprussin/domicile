@@ -1717,4 +1717,13 @@ std::string ElectronProtocolRequest(int request,
       .url = fetch.url.spec()});
 }
 
+std::string ElectronProtocolTaken(int request, int bytes) {
+  return LineOf(
+      electron_wire::EventProtocolTaken{.bytes = bytes, .request = request});
+}
+
+std::string ElectronProtocolCanceled(int request) {
+  return LineOf(electron_wire::EventProtocolCanceled{.request = request});
+}
+
 }  // namespace domicile

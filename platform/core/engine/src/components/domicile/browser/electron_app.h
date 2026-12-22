@@ -228,7 +228,14 @@ class ElectronSession {
   // own, which a document needs a loader for before it asks.
   std::vector<std::string> LocalSchemes() const;
   // Asks the app's handler for `fetch`, a request in a scheme it handles.
-  void Fetch(ElectronFetch fetch, std::unique_ptr<ElectronResponder> responder);
+  // Returns the request's number.
+  int Fetch(ElectronFetch fetch, std::unique_ptr<ElectronResponder> responder);
+  // The page took `bytes` of request `request`'s streamed answer, so the app
+  // may send as much again.
+  void FetchTaken(int request, int bytes);
+  // The page wants no more of request `request`'s answer. The app may have
+  // sent more already, so the request stays until the app ends it.
+  void CancelFetch(int request);
 
   // Whether the app has a webRequest listener for `event` in this session.
   bool ListensFor(ElectronWebRequestEvent event) const;
@@ -637,9 +644,12 @@ class ElectronApp {
   // A change to the cookies of session `session`, which the app watches.
   void CookieChanged(const std::string& session,
                      const ElectronCookieChange& change);
-  void StartFetch(const std::string& session,
-                  ElectronFetch fetch,
-                  std::unique_ptr<ElectronResponder> responder);
+  int StartFetch(const std::string& session,
+                 ElectronFetch fetch,
+                 std::unique_ptr<ElectronResponder> responder);
+  // See ElectronSession. Neither tells the app of a request it has ended.
+  void FetchTaken(int request, int bytes);
+  void CancelFetch(int request);
   void Respond(ElectronProtocolResponse response);
   void ReceiveData(ElectronProtocolData data);
   void EndBody(const ElectronProtocolEnd& end);
