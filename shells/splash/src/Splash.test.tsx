@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, jest } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import type { Display } from "@domicile-desktop/sdk/desktop/displays";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import {
   act,
   cleanup,
@@ -11,7 +12,12 @@ import {
 import { Progress } from "./progress";
 import { Splash } from "./Splash";
 
-const display = (name: string, x: number, width: number, height: number) => ({
+const display = (
+  name: string,
+  x: number,
+  width: number,
+  height: number,
+): Display => ({
   adaptiveSync: "unsupported",
   hdr: "unsupported",
   height,
@@ -37,9 +43,9 @@ const DISPLAYS = [
  * Renders the splash over a fake desktop and returns a way to report progress
  * and the files the page said it ended in.
  */
-const splash = (displays: typeof DISPLAYS | null = DISPLAYS) => {
-  const fake = new FakeDomicileHost();
-  fake.set({ displays });
+const splash = (described = true) => {
+  const fake = new FakeDesktop();
+  fake.set({ displays: { list: described ? DISPLAYS : undefined } });
   const listeners: ((progress: Progress) => void)[] = [];
   const ended: string[] = [];
   render(
@@ -93,7 +99,10 @@ describe(Splash, () => {
       screen.getAllByText("src/shell.ts: no Shell export")[0],
     ).toBeInTheDocument();
     fireEvent.keyDown(document, { key: "Enter" });
-    expect(fake.calls).toContainEqual(["spawn", ["kill", "-TERM", "42"]]);
+    expect(fake.calls).toContainEqual([
+      "processes.launch",
+      ["kill", "-TERM", "42"],
+    ]);
   });
 
   describe("giving way to the shell", () => {
@@ -120,14 +129,14 @@ describe(Splash, () => {
 
     it("shows a shell built before it drew for the whole mark", () => {
       jest.useFakeTimers();
-      const { ended, fake, report } = splash(null);
+      const { ended, fake, report } = splash(false);
       report(Progress.Built("/run/splash/ended"));
       act(() => {
         jest.advanceTimersByTime(5000);
       });
       expect(ended).toEqual([]);
       act(() => {
-        fake.set({ displays: DISPLAYS });
+        fake.set({ displays: { list: DISPLAYS } });
       });
       act(() => {
         jest.advanceTimersByTime(1599);
@@ -144,6 +153,8 @@ describe(Splash, () => {
     const { fake, report } = splash();
     report(Progress.Bundling());
     fireEvent.keyDown(document, { key: "Enter" });
-    expect(fake.calls.filter(([call]) => call === "spawn")).toEqual([]);
+    expect(fake.calls.filter(([call]) => call === "processes.launch")).toEqual(
+      [],
+    );
   });
 });

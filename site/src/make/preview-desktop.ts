@@ -1,8 +1,7 @@
 // The desktop the "Make your own desktop" preview runs a shell on.
 
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
-import { desktop } from "@domicile-desktop/sdk/desktop/desktop";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 
 import type { StandIn } from "./stand-ins";
 import { launchedStandIn, STAND_INS } from "./stand-ins";
@@ -17,14 +16,16 @@ export const previewDesktop = (): {
   /** Every window's stand-in, those launched included. */
   standIns: () => readonly StandIn[];
 } => {
-  const fake = new FakeDomicileHost();
+  const fake = new FakeDesktop();
   const standIns: StandIn[] = [...STAND_INS];
   for (const { appId, title } of STAND_INS) {
     fake.appear(appId, { title });
   }
-  fake.set({ focusedWindow: STAND_INS[0].appId });
-  const launch = (argv: readonly string[]) => {
-    const [command, ...rest] = argv;
+  fake.set({ windows: { focused: STAND_INS[0].appId } });
+  fake.answer("windows.focus", (id) => {
+    fake.set({ windows: { focused: id } });
+  });
+  fake.answer("processes.launch", ([command, ...rest]) => {
     if (command === undefined) {
       throw new Error("launch needs a command");
     }
@@ -34,21 +35,6 @@ export const previewDesktop = (): {
     );
     standIns.push(launched);
     fake.appear(launched.appId, { title: launched.title });
-  };
-  const host = new Proxy(fake.host, {
-    get: (target, name, receiver) => {
-      switch (name) {
-        case "focusApp": {
-          return (appId: string) => fake.set({ focusedWindow: appId });
-        }
-        case "spawn": {
-          return launch;
-        }
-        default: {
-          return Reflect.get(target, name, receiver);
-        }
-      }
-    },
   });
-  return { domicile: desktop(host), standIns: () => standIns };
+  return { domicile: fake.domicile, standIns: () => standIns };
 };

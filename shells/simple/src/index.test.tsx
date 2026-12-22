@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { act } from "@testing-library/react";
 
 import { Shell } from "./index";
@@ -8,7 +8,7 @@ describe("Shell", () => {
   // The page draws nothing until `Shell` returns, so the desktop must be in it
   // by then.
   it("draws the desktop before it returns", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     const root = document.createElement("div");
     act(() => {
       Shell(root, fake.domicile);
