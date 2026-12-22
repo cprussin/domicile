@@ -78,6 +78,17 @@ for name in sdk system-apps system-audio system-backlight system-battery sdk-com
     fail "@domicile-desktop/$name's unpacked copy has no prepare for npm to run" "$(jq .scripts "$unpacked/package.json")"
 done
 
+# A package nothing published depends on must be built too.
+while IFS= read -r package; do
+  name="$(jq -r .name "$ROOT/$package/package.json")"
+  unpacked="$OUT/unpacked/$(tr -d @ <<<"$name" | tr / -)-$version"
+  missing="$(jq -r '.exports // {} | [.. | strings] | unique[] | select(contains("*") | not)' "$unpacked/package.json" |
+    while IFS= read -r file; do [ -f "$unpacked/$file" ] || echo "$file"; done)"
+  [ -f "$unpacked/package.json" ] && [ -z "$missing" ] &&
+    ok "$name ships every file it exports" ||
+    fail "$name ships every file it exports" "missing: $missing"
+done <<<"$listed"
+
 manganese="$OUT/domicile-desktop-manganese-$version.tgz"
 if [ -f "$manganese" ]; then
   [ "$(tar -xzOf "$manganese" package/package.json | jq -r '.dependencies["@domicile-desktop/sdk"]')" = "$version" ] &&
