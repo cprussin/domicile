@@ -14,6 +14,48 @@
     }
   ],
   "$defs": {
+    "Area": {
+      "description": "A box on a page, in shares of its width and height, turned about the\nbox's middle.",
+      "type": "object",
+      "properties": {
+        "angle": {
+          "description": "Degrees clockwise.",
+          "type": "number",
+          "format": "double"
+        },
+        "height": {
+          "type": "number",
+          "format": "double"
+        },
+        "width": {
+          "type": "number",
+          "format": "double"
+        },
+        "x": {
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height",
+        "angle"
+      ]
+    },
+    "Colors": {
+      "type": "string",
+      "enum": [
+        "color",
+        "gray",
+        "black_and_white"
+      ]
+    },
     "Device": {
       "description": "A scanner SANE found.",
       "type": "object",
@@ -40,6 +82,68 @@
         "kind"
       ]
     },
+    "Dropout": {
+      "description": "A color that reads as paper.",
+      "type": "string",
+      "enum": [
+        "none",
+        "red",
+        "green",
+        "blue"
+      ]
+    },
+    "Fix": {
+      "description": "Stretches faded tones, each color by itself.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "off",
+            "picture"
+          ]
+        },
+        {
+          "description": "Turns gray paper white.",
+          "type": "string",
+          "const": "paper"
+        }
+      ]
+    },
+    "Histogram": {
+      "description": "How many pixels have each of the 256 values of each color.",
+      "type": "object",
+      "properties": {
+        "blue": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "green": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "red": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        }
+      },
+      "required": [
+        "red",
+        "green",
+        "blue"
+      ]
+    },
     "Kind": {
       "type": "string",
       "enum": [
@@ -49,6 +153,48 @@
         "text",
         "button"
       ]
+    },
+    "Levels": {
+      "description": "What turns black and white, from 0 to 1, and how light the middle is.",
+      "type": "object",
+      "properties": {
+        "black": {
+          "type": "number",
+          "format": "float"
+        },
+        "gamma": {
+          "description": "1 leaves the middle; more lightens it.",
+          "type": "number",
+          "format": "float"
+        },
+        "white": {
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "required": [
+        "black",
+        "gamma",
+        "white"
+      ]
+    },
+    "LevelsByColor": {
+      "description": "The tones of all the colors together, then of each.",
+      "type": "object",
+      "properties": {
+        "all": {
+          "$ref": "#/$defs/Levels"
+        },
+        "blue": {
+          "$ref": "#/$defs/Levels"
+        },
+        "green": {
+          "$ref": "#/$defs/Levels"
+        },
+        "red": {
+          "$ref": "#/$defs/Levels"
+        }
+      }
     },
     "Limits": {
       "description": "The values an option takes.",
@@ -157,6 +303,131 @@
         "width",
         "height"
       ]
+    },
+    "Recipe": {
+      "description": "How to make a page from what the scanner sent. What is left out changes\nnothing.",
+      "type": "object",
+      "properties": {
+        "area": {
+          "$ref": "#/$defs/Area",
+          "default": {
+            "angle": 0.0,
+            "height": 1.0,
+            "width": 1.0,
+            "x": 0.0,
+            "y": 0.0
+          }
+        },
+        "black_below": {
+          "description": "In black and white, what is darker turns black, in percent.",
+          "type": "number",
+          "format": "float",
+          "default": 50.0
+        },
+        "brightness": {
+          "description": "From -100 to 100, as `contrast` and `saturation` are.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "colors": {
+          "$ref": "#/$defs/Colors"
+        },
+        "contrast": {
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "deep": {
+          "description": "Whether the file keeps 16 bits a sample.",
+          "type": "boolean",
+          "default": false
+        },
+        "dither": {
+          "description": "In black and white, whether grays turn to dots.",
+          "type": "boolean",
+          "default": false
+        },
+        "dots_per_inch": {
+          "description": "The printed dots an inch to blur away, such as a magazine's 133. 0\nfor none.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "dpi": {
+          "description": "The detail the page was scanned at, which sizes the filters.",
+          "type": "number",
+          "format": "double",
+          "default": 300.0
+        },
+        "even_fold": {
+          "description": "Lightens the shadow of a book's fold.",
+          "type": "boolean",
+          "default": false
+        },
+        "fix": {
+          "$ref": "#/$defs/Fix"
+        },
+        "grain": {
+          "description": "Evens out film grain.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "hue": {
+          "description": "Degrees.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "leave_out": {
+          "description": "The color that reads as paper in gray and in black and white.",
+          "$ref": "#/$defs/Dropout"
+        },
+        "levels": {
+          "$ref": "#/$defs/LevelsByColor"
+        },
+        "mirror": {
+          "type": "boolean",
+          "default": false
+        },
+        "negative": {
+          "description": "Whether light and dark change places, as a film negative needs.",
+          "type": "boolean",
+          "default": false
+        },
+        "saturation": {
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "sharpen": {
+          "description": "From 0 to 100, as `soften`, `specks` and `grain` are.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "soften": {
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "specks": {
+          "description": "Removes specks.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "turns": {
+          "description": "Turned after it is cut out, and mirrored before it is turned.",
+          "$ref": "#/$defs/Turns"
+        },
+        "whiten_edges": {
+          "description": "Turns the dark gap round a page white.",
+          "type": "boolean",
+          "default": false
+        }
+      }
     },
     "ScannerEvent": {
       "description": "A message the service sends unasked.",
@@ -360,6 +631,52 @@
           },
           "required": [
             "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "blank": {
+              "description": "Whether nothing is on the page.",
+              "type": "boolean"
+            },
+            "histogram": {
+              "description": "The colors [`Levels`] change, before they did.",
+              "$ref": "#/$defs/Histogram"
+            },
+            "page": {
+              "$ref": "#/$defs/Page"
+            },
+            "type": {
+              "type": "string",
+              "const": "developed"
+            }
+          },
+          "required": [
+            "type",
+            "page",
+            "histogram",
+            "blank"
+          ]
+        },
+        {
+          "description": "Each thing on the glass, from the top down. Empty when nothing tells\nit from the lid.",
+          "type": "object",
+          "properties": {
+            "areas": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Area"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "things"
+            }
+          },
+          "required": [
+            "type",
+            "areas"
           ]
         },
         {
@@ -569,6 +886,58 @@
             "type",
             "pages"
           ]
+        },
+        {
+          "description": "Makes the PNG at `from`, a scanned page, into a new one, kept as\nscanned ones are.",
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "string"
+            },
+            "longest": {
+              "description": "The most pixels a side, for a preview. The page's own size if\nunset.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            },
+            "recipe": {
+              "$ref": "#/$defs/Recipe"
+            },
+            "type": {
+              "type": "string",
+              "const": "develop"
+            }
+          },
+          "required": [
+            "type",
+            "from",
+            "recipe"
+          ]
+        },
+        {
+          "description": "Finds the pages and photos in the PNG at `from`, a scan of the glass\nat `dpi`.",
+          "type": "object",
+          "properties": {
+            "dpi": {
+              "type": "number",
+              "format": "double"
+            },
+            "from": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "find_things"
+            }
+          },
+          "required": [
+            "type",
+            "from",
+            "dpi"
+          ]
         }
       ]
     },
@@ -616,6 +985,16 @@
           "type": "string",
           "const": "other"
         }
+      ]
+    },
+    "Turns": {
+      "description": "Quarter turns clockwise.",
+      "type": "string",
+      "enum": [
+        "none",
+        "right",
+        "half",
+        "left"
       ]
     },
     "Unit": {

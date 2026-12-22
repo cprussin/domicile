@@ -291,6 +291,43 @@ fn what_goes_wrong_has_a_name() {
 }
 
 #[test]
+fn a_scanned_page_is_made_to_a_recipe() {
+    let mut app = App::start();
+    app.open();
+    let (scanned, _) = app.scan();
+    let from = scanned["page"]["path"].clone();
+    let made = app.ask(json!({
+        "type": "develop",
+        "from": from,
+        "recipe": {"turns": "right", "colors": "gray", "deep": true},
+        "longest": 100,
+    }));
+    assert_eq!(made["type"], "developed", "{made}");
+    assert_eq!(made["histogram"]["red"].as_array().map(Vec::len), Some(256));
+    assert_eq!(app.pages(), 2);
+
+    let (old, new) = (png(&scanned), png(&made));
+    assert_eq!(new.width.max(new.height), 100);
+    assert_eq!(new.width < new.height, old.height < old.width);
+    assert_eq!(new.bit_depth, png::BitDepth::Sixteen);
+
+    // The fake scanner's page is one color, with nothing on it to find.
+    let things = app.ask(json!({"type": "find_things", "from": from, "dpi": 50.0}));
+    assert_eq!(
+        things,
+        json!({"type": "things", "areas": [], "id": things["id"]})
+    );
+
+    let missing = app.ask(json!({
+        "type": "develop",
+        "from": "/nowhere.png",
+        "recipe": {},
+        "longest": null,
+    }));
+    assert_eq!(missing["type"], "refused");
+}
+
+#[test]
 fn a_page_is_kept_until_the_app_removes_it() {
     let mut app = App::start();
     app.open();

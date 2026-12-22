@@ -36,6 +36,18 @@ pub enum ScannerRequest {
     Close,
     /// Deletes the files of pages the app is done with.
     Remove { pages: Vec<PathBuf> },
+    /// Makes the PNG at `from`, a scanned page, into a new one, kept as
+    /// scanned ones are.
+    Develop {
+        from: PathBuf,
+        recipe: Recipe,
+        /// The most pixels a side, for a preview. The page's own size if
+        /// unset.
+        longest: Option<u32>,
+    },
+    /// Finds the pages and photos in the PNG at `from`, a scan of the glass
+    /// at `dpi`.
+    FindThings { from: PathBuf, dpi: f64 },
 }
 
 /// The reply to one request.
@@ -56,6 +68,18 @@ pub enum ScannerReply {
     FeederEmpty,
     /// The app canceled the scan.
     Canceled,
+    Developed {
+        page: Page,
+        /// The colors [`Levels`] change, before they did.
+        histogram: Histogram,
+        /// Whether nothing is on the page.
+        blank: bool,
+    },
+    /// Each thing on the glass, from the top down. Empty when nothing tells
+    /// it from the lid.
+    Things {
+        areas: Vec<Area>,
+    },
     /// Done, with nothing to say.
     Done,
     /// Not done. `why` is for the logs; `trouble` is for the user.
@@ -161,6 +185,169 @@ pub enum Value {
     Switch { on: bool },
     Numbers { values: Vec<f64> },
     Text { text: String },
+}
+
+/// How to make a page from what the scanner sent. What is left out changes
+/// nothing.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq)]
+#[serde(default)]
+pub struct Recipe {
+    /// The detail the page was scanned at, which sizes the filters.
+    pub dpi: f64,
+    pub area: Area,
+    /// Turned after it is cut out, and mirrored before it is turned.
+    pub turns: Turns,
+    pub mirror: bool,
+    /// Whether light and dark change places, as a film negative needs.
+    pub negative: bool,
+    pub fix: Fix,
+    /// From -100 to 100, as `contrast` and `saturation` are.
+    pub brightness: f32,
+    pub contrast: f32,
+    pub saturation: f32,
+    /// Degrees.
+    pub hue: f32,
+    pub levels: LevelsByColor,
+    /// From 0 to 100, as `soften`, `specks` and `grain` are.
+    pub sharpen: f32,
+    pub soften: f32,
+    /// Removes specks.
+    pub specks: f32,
+    /// Evens out film grain.
+    pub grain: f32,
+    /// The printed dots an inch to blur away, such as a magazine's 133. 0
+    /// for none.
+    pub dots_per_inch: f64,
+    /// Lightens the shadow of a book's fold.
+    pub even_fold: bool,
+    /// Turns the dark gap round a page white.
+    pub whiten_edges: bool,
+    pub colors: Colors,
+    /// The color that reads as paper in gray and in black and white.
+    pub leave_out: Dropout,
+    /// In black and white, what is darker turns black, in percent.
+    pub black_below: f32,
+    /// In black and white, whether grays turn to dots.
+    pub dither: bool,
+    /// Whether the file keeps 16 bits a sample.
+    pub deep: bool,
+}
+
+impl Default for Recipe {
+    fn default() -> Self {
+        Self {
+            dpi: 300.0,
+            area: Area::default(),
+            turns: Turns::None,
+            mirror: false,
+            negative: false,
+            fix: Fix::Off,
+            brightness: 0.0,
+            contrast: 0.0,
+            saturation: 0.0,
+            hue: 0.0,
+            levels: LevelsByColor::default(),
+            sharpen: 0.0,
+            soften: 0.0,
+            specks: 0.0,
+            grain: 0.0,
+            dots_per_inch: 0.0,
+            even_fold: false,
+            whiten_edges: false,
+            colors: Colors::Color,
+            leave_out: Dropout::None,
+            black_below: 50.0,
+            dither: false,
+            deep: false,
+        }
+    }
+}
+
+/// A box on a page, in shares of its width and height, turned about the
+/// box's middle.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+pub struct Area {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    /// Degrees clockwise.
+    pub angle: f64,
+}
+
+/// Quarter turns clockwise.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Turns {
+    None,
+    Right,
+    Half,
+    Left,
+}
+
+/// Stretches faded tones, each color by itself.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Fix {
+    Off,
+    /// Turns gray paper white.
+    Paper,
+    Picture,
+}
+
+/// The tones of all the colors together, then of each.
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq)]
+#[serde(default)]
+pub struct LevelsByColor {
+    pub all: Levels,
+    pub red: Levels,
+    pub green: Levels,
+    pub blue: Levels,
+}
+
+/// What turns black and white, from 0 to 1, and how light the middle is.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
+pub struct Levels {
+    pub black: f32,
+    /// 1 leaves the middle; more lightens it.
+    pub gamma: f32,
+    pub white: f32,
+}
+
+impl Default for Levels {
+    fn default() -> Self {
+        Self {
+            black: 0.0,
+            gamma: 1.0,
+            white: 1.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Colors {
+    Color,
+    Gray,
+    BlackAndWhite,
+}
+
+/// A color that reads as paper.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Dropout {
+    None,
+    Red,
+    Green,
+    Blue,
+}
+
+/// How many pixels have each of the 256 values of each color.
+#[derive(Clone, Debug, JsonSchema, PartialEq, Serialize)]
+pub struct Histogram {
+    pub red: Vec<u32>,
+    pub green: Vec<u32>,
+    pub blue: Vec<u32>,
 }
 
 /// A page on disk.
