@@ -8,6 +8,7 @@ import userEvent from "@testing-library/user-event";
 
 import { token } from "../../styled-system/tokens";
 import type { Rect } from "../rect";
+import type { ScreenBoxes } from "../screens/desk-place";
 import { PictureInPictureFloats } from "./PictureInPictureFloats";
 
 // Loads the real stylesheet so motion styles resolve.
@@ -17,6 +18,8 @@ loadEmittedStylesheet(
 );
 
 const WORKSPACE = { height: 1040, width: 1920, x: 0, y: 40 };
+
+const DESK = { laptop: WORKSPACE };
 
 const VIDEO: DomicilePictureInPictureVideo = {
   canNextTrack: false,
@@ -45,21 +48,31 @@ const floating = (
 ) => {
   const fake = new FakeDomicileHost();
   const asked: string[] = [];
-  const view = render(
+  const on = (workspaces: ScreenBoxes, home: string) => (
     <PictureInPictureFloats
       pageFor={pageFor}
       pictureInPicture={fake.domicile.pictureInPicture}
-      shown
-      workspaceFor={(window) => {
+      screenFor={(window) => {
         asked.push(window);
-        return WORKSPACE;
+        return home;
       }}
-    />,
+      shown
+      workspaces={workspaces}
+    />
   );
+  const view = render(on(DESK, "laptop"));
   act(() => {
     fake.set({ pictureInPictureVideos: [video] });
   });
-  return { asked, fake, ...view };
+  return {
+    asked,
+    /** Lays the desk's screens out again, the video's window on `home`. */
+    describes: (workspaces: ScreenBoxes, home = "laptop") => {
+      view.rerender(on(workspaces, home));
+    },
+    fake,
+    ...view,
+  };
 };
 
 /** Says `container`'s video was drawn, as the engine does. */
@@ -93,8 +106,9 @@ describe("PictureInPictureFloats", () => {
       <PictureInPictureFloats
         pageFor={() => PAGE}
         pictureInPicture={fake.domicile.pictureInPicture}
+        screenFor={() => "laptop"}
         shown
-        workspaceFor={() => WORKSPACE}
+        workspaces={DESK}
       />,
     );
 
@@ -167,6 +181,36 @@ describe("PictureInPictureFloats", () => {
     expect(float.style.insetBlockStart).toBe(`${(1080 - 270).toString()}px`);
   });
 
+  it("keeps its place on its screen as another display joins above", () => {
+    const { container, describes } = floating();
+
+    describes({ laptop: { ...WORKSPACE, y: 1120 }, tv: WORKSPACE });
+
+    expect(floatOf(container).style.insetBlockStart).toBe(
+      `${(1120 + 1040 - 24 - 270).toString()}px`,
+    );
+  });
+
+  it("moves onto its window's screen when its own leaves", () => {
+    const { container, describes } = floating();
+
+    describes({ tv: { ...WORKSPACE, width: 1280 } }, "tv");
+
+    expect(floatOf(container).style.insetInlineStart).toBe(
+      `${(1280 - 480).toString()}px`,
+    );
+  });
+
+  it("keeps its place while every display is off", () => {
+    const { container, describes } = floating();
+    const place = floatOf(container).style.cssText;
+
+    describes({});
+    describes(DESK);
+
+    expect(floatOf(container).style.cssText).toBe(place);
+  });
+
   it("tells the page how big its video is shown", () => {
     const { fake } = floating();
 
@@ -185,8 +229,9 @@ describe("PictureInPictureFloats", () => {
       <PictureInPictureFloats
         pageFor={() => PAGE}
         pictureInPicture={fake.domicile.pictureInPicture}
+        screenFor={() => "laptop"}
         shown={false}
-        workspaceFor={() => WORKSPACE}
+        workspaces={DESK}
       />,
     );
 

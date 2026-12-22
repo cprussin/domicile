@@ -2,12 +2,16 @@ import type { ReactNode } from "react";
 import { createContext, useContext, useLayoutEffect, useState } from "react";
 
 import type { Rect } from "./rect";
+import type { DeskPlace } from "./screens/desk-place";
+
+/** Where a part was drawn as it went. */
+export type Handoff = { at: DeskPlace; rect: Rect };
 
 /**
- * Where each key's part was drawn as it went, for a part taking over from it
- * in the same commit. See `useSettling`.
+ * Each key's part as it went, for a part taking over from it in the same
+ * commit. See `useSettling`.
  */
-type Handoffs = Map<string, Rect>;
+type Handoffs = Map<string, Handoff>;
 
 const HandoffContext = createContext<Handoffs | undefined>(undefined);
 

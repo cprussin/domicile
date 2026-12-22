@@ -12,6 +12,7 @@ import { NodeKind, windowsIn } from "../tree/node";
 import type { WindowState } from "../window-state";
 import type { Workspace } from "../workspace";
 import { fullscreenOn } from "../workspace";
+import type { ScreenBoxes } from "./desk-place";
 import { sharedWith } from "./structural-sharing";
 
 /** One screen, as the stage draws windows on it. */
@@ -90,6 +91,20 @@ export const stageScreensOf = (
     ),
   );
 };
+
+/** Each of `screens`' boxes, by name. */
+export const screenBoxesOf = (screens: readonly StageScreen[]): ScreenBoxes =>
+  Object.fromEntries(
+    screens.map(({ geometry: { name, screen } }) => [name, screen]),
+  );
+
+/** Each of `screens`' workspaces' boxes, by the screen's name. */
+export const workspaceBoxesOf = (
+  screens: readonly StageScreen[],
+): ScreenBoxes =>
+  Object.fromEntries(
+    screens.map(({ geometry: { name, workspace } }) => [name, workspace]),
+  );
 
 /**
  * How many floats the other screens stack under the floats of screen `at`.
