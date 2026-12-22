@@ -10,6 +10,7 @@ pub mod browser_profiles;
 pub mod extensions;
 pub mod history;
 pub mod media_devices;
+pub mod shell_origin;
 pub mod site_data;
 pub mod site_permissions;
 pub mod site_privacy;

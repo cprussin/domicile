@@ -20,6 +20,7 @@ pub fn loading(shell: &Shell) -> Request {
     Request::LoadShell {
         dev_server: shell.files == ShellFiles::DevServer,
         module: shell.module.clone(),
+        origins: shell.origins.clone(),
         root: shell.root.clone(),
     }
 }
@@ -32,6 +33,7 @@ pub fn going_back(answer: Response) -> Result<Request, String> {
             module,
             root,
             dev_server,
+            origins,
         } => {
             let relative = module.strip_prefix(&root).map_err(|_| {
                 format!(
@@ -43,6 +45,7 @@ pub fn going_back(answer: Response) -> Result<Request, String> {
             Ok(Request::LoadShell {
                 dev_server,
                 module: relative.to_path_buf(),
+                origins,
                 root,
             })
         }

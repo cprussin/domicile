@@ -20,6 +20,7 @@ import type { Options } from "@domicile-desktop/sdk/options";
 import type { Link } from "@domicile-desktop/sdk-vite/module-policies";
 import { policiesFile } from "@domicile-desktop/sdk-vite/module-policies";
 import type { Plugin, Rollup } from "vite";
+import { z } from "zod";
 
 /**
  * Moves the CSS assets vite extracted into the entry chunk as a `<style>`.
@@ -128,8 +129,43 @@ export const shellBuild = ({
   plugins: [
     cssInTheModule(),
     policiesFile(readManifest, readLinks, workspaces),
+    originsFile(),
     ...(options === undefined ? [] : [shellOptions(options)]),
   ],
+});
+
+/**
+ * Writes the origins the shell's `package.json` names to a `package.json`
+ * beside the module, so the build's directory can be moved without its
+ * project. See docs/SHELL-PACKAGING.md#network.
+ */
+const originsFile = (): Plugin => {
+  let root = "";
+  return {
+    configResolved(config) {
+      root = config.root;
+    },
+    generateBundle() {
+      const { origins } = originsSchema.parse(
+        JSON.parse(readManifest(root) ?? "{}"),
+      ).domicile;
+      if (origins.length > 0) {
+        this.emitFile({
+          fileName: "package.json",
+          source: `${JSON.stringify({ domicile: { origins } })}\n`,
+          type: "asset",
+        });
+      }
+    },
+    name: "domicile:origins",
+  };
+};
+
+/** What {@link originsFile} reads of a `package.json`. */
+const originsSchema = z.looseObject({
+  domicile: z
+    .looseObject({ origins: z.array(z.string()).default([]) })
+    .default({ origins: [] }),
 });
 
 /** `options.json`, as the builder writes it beside a shell's module. */

@@ -6,6 +6,7 @@
 
 use std::path::PathBuf;
 
+use domicile_control::shell_origin::ShellOrigin;
 use serde::Deserialize;
 
 use crate::paint::{Paint, Style};
@@ -39,12 +40,26 @@ pub enum Heard {
 #[serde(tag = "step", rename_all = "lowercase")]
 enum Line {
     Resolving,
-    Installing { packages: Vec<String> },
+    Installing {
+        packages: Vec<String>,
+    },
     Bundling,
-    Built { root: PathBuf, module: PathBuf },
-    Evaluated { config: PathBuf },
-    Serving { socket: PathBuf, module: PathBuf },
-    Failed { why: String },
+    Built {
+        root: PathBuf,
+        module: PathBuf,
+        origins: Vec<String>,
+    },
+    Evaluated {
+        config: PathBuf,
+    },
+    Serving {
+        socket: PathBuf,
+        module: PathBuf,
+        origins: Vec<String>,
+    },
+    Failed {
+        why: String,
+    },
 }
 
 /// Parses one line of builder output.
@@ -53,20 +68,42 @@ pub fn heard(line: &str) -> Heard {
         Ok(Line::Resolving) => Heard::Step(Step::Resolving),
         Ok(Line::Installing { packages }) => Heard::Step(Step::Installing(packages)),
         Ok(Line::Bundling) => Heard::Step(Step::Bundling),
-        Ok(Line::Built { root, module }) => Heard::Built(Shell {
+        Ok(Line::Built {
             root,
             module,
-            files: ShellFiles::Directory,
-        }),
+            origins,
+        }) => shell(root, module, ShellFiles::Directory, origins)
+            .map_or_else(Heard::Failed, Heard::Built),
         Ok(Line::Evaluated { config }) => Heard::Evaluated(config),
-        Ok(Line::Serving { socket, module }) => Heard::Serving(Shell {
-            root: socket,
+        Ok(Line::Serving {
+            socket,
             module,
-            files: ShellFiles::DevServer,
-        }),
+            origins,
+        }) => shell(socket, module, ShellFiles::DevServer, origins)
+            .map_or_else(Heard::Failed, Heard::Serving),
         Ok(Line::Failed { why }) => Heard::Failed(why),
         Err(_) => Heard::Log(line.to_string()),
     }
+}
+
+/// The shell the builder made, or why its `package.json` names an origin it
+/// may not load from.
+fn shell(
+    root: PathBuf,
+    module: PathBuf,
+    files: ShellFiles,
+    origins: Vec<String>,
+) -> Result<Shell, String> {
+    Ok(Shell {
+        root,
+        module,
+        files,
+        origins: origins
+            .into_iter()
+            .map(ShellOrigin::try_from)
+            .collect::<Result<_, _>>()
+            .map_err(|why| why.to_string())?,
+    })
 }
 
 /// Renders `step` as a terminal progress line, its mark filling with the

@@ -35,6 +35,8 @@ namespace {
 
 using ::testing::HasSubstr;
 
+constexpr char kPolicy[] = "default-src 'none'; script-src 'self'";
+
 network::ResourceRequest Asking(const std::string& url) {
   network::ResourceRequest request;
   request.method = "GET";
@@ -73,7 +75,7 @@ TEST(ShellDevServerTest, SendsThePagesMessageAsTheBody) {
 
 TEST(ShellDevServerTest, WaitsForTheWholeHead) {
   const auto parsed =
-      ParseDevServerHead("HTTP/1.1 200 OK\r\nContent-Type: text/javascript");
+      ParseDevServerHead("HTTP/1.1 200 OK\r\nContent-Type: text/javascript", kPolicy);
   ASSERT_TRUE(parsed.has_value());
   EXPECT_FALSE(parsed->has_value());
 }
@@ -84,7 +86,7 @@ TEST(ShellDevServerTest, ReadsTheTypeAndWhereTheBodyStarts) {
       "Content-Type: text/javascript; charset=utf-8\r\n"
       "Cache-Control: no-cache\r\n"
       "\r\n";
-  const auto parsed = ParseDevServerHead(head + "export {};");
+  const auto parsed = ParseDevServerHead(head + "export {};", kPolicy);
   ASSERT_TRUE(parsed.has_value());
   ASSERT_TRUE(parsed->has_value());
   const DevServerHead& read = **parsed;
@@ -100,20 +102,31 @@ TEST(ShellDevServerTest, ReadsTheTypeAndWhereTheBodyStarts) {
 
 TEST(ShellDevServerTest, KeepsTheDevServersStatus) {
   // A module Vite cannot find fails to load in the page, with its status.
-  const auto parsed = ParseDevServerHead("HTTP/1.1 404 Not Found\r\n\r\n");
+  const auto parsed = ParseDevServerHead("HTTP/1.1 404 Not Found\r\n\r\n", kPolicy);
   ASSERT_TRUE(parsed.has_value() && parsed->has_value());
   EXPECT_EQ((*parsed)->head->headers->response_code(), 404);
 }
 
+TEST(ShellDevServerTest, SendsTheShellsPolicyInPlaceOfTheServers) {
+  const auto parsed = ParseDevServerHead(
+      "HTTP/1.1 200 OK\r\nContent-Security-Policy: script-src *\r\n\r\n",
+      kPolicy);
+  ASSERT_TRUE(parsed.has_value() && parsed->has_value());
+  EXPECT_EQ((*parsed)
+                ->head->headers->GetNormalizedHeader("Content-Security-Policy")
+                .value_or(""),
+            kPolicy);
+}
+
 TEST(ShellDevServerTest, RefusesWhatIsNotHttp) {
-  const auto parsed = ParseDevServerHead("{\"step\":\"serving\"}\n");
+  const auto parsed = ParseDevServerHead("{\"step\":\"serving\"}\n", kPolicy);
   ASSERT_FALSE(parsed.has_value());
   EXPECT_THAT(parsed.error(), HasSubstr("{\"step\""));
 }
 
 TEST(ShellDevServerTest, GivesUpOnAHeadThatNeverEnds) {
   const auto parsed = ParseDevServerHead(
-      "HTTP/1.1 200 OK\r\nX: " + std::string(128 * 1024, 'x'));
+      "HTTP/1.1 200 OK\r\nX: " + std::string(128 * 1024, 'x'), kPolicy);
   ASSERT_FALSE(parsed.has_value());
   EXPECT_THAT(parsed.error(), HasSubstr("still going"));
 }
@@ -134,7 +147,7 @@ class ShellDevServerLoadTest : public testing::Test {
 
   // Asks for `url` and takes the dev server's end of the connection.
   void Load(const std::string& url) {
-    LoadFromDevServer(socket_, Asking(url),
+    LoadFromDevServer(socket_, Asking(url), kPolicy,
                       loader_.BindNewPipeAndPassReceiver(),
                       client_.CreateRemote());
     base::test::TestFuture<int> accepted;
@@ -223,6 +236,8 @@ TEST_F(ShellDevServerLoadTest, HandsOverEachPieceOfABodyThatKeepsComing) {
   // The page has the head while the body is still coming.
   client_.RunUntilResponseReceived();
   EXPECT_EQ(client_.response_head()->mime_type, "application/x-ndjson");
+  EXPECT_TRUE(client_.response_head()->headers->HasHeaderValue(
+      "Content-Security-Policy", kPolicy));
 
   Answer("{\"type\":\"update\"}\n");
   HangUp();
@@ -275,7 +290,7 @@ TEST(ShellDevServerGoneTest, FailsWhenNoDevServerListens) {
   network::TestURLLoaderClient client;
 
   LoadFromDevServer(dir.GetPath().Append("gone.sock"),
-                    Asking("domicile://shell/src/shell.ts"),
+                    Asking("domicile://shell/src/shell.ts"), kPolicy,
                     loader.BindNewPipeAndPassReceiver(), client.CreateRemote());
   client.RunUntilComplete();
 

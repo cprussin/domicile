@@ -26,11 +26,17 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { importGraph, mergedGraph } from "./graph";
-import { installedName, packageProject, prebuiltOf } from "./package";
+import {
+  installedName,
+  originsOf,
+  packageProject,
+  prebuiltOf,
+} from "./package";
 import { line, Step } from "./progress";
 import type { Manifest } from "./project";
 import {
   cacheKey,
+  manganeseIn,
   missingPackages,
   parseManifest,
   projectOf,
@@ -72,6 +78,26 @@ const manifestOf = (project: string): Manifest | undefined => {
   const text = readFile(path.join(project, "package.json"));
   return text === undefined ? undefined : parseManifest(text);
 };
+
+/** The origins the `package.json` in `project` lets its shell load from. */
+const originsIn = (project: string): readonly string[] =>
+  originsOf(readFile(path.join(project, "package.json")) ?? "{}");
+
+/**
+ * The origins the shell `read` found may load from: those its project names,
+ * and manganese's own when it runs manganese.
+ */
+const originsFor = (
+  { graph, project }: Pick<ReturnType<typeof prepared>, "graph" | "project">,
+  domicile: string,
+): readonly string[] => [
+  ...new Set([
+    ...originsIn(project),
+    ...(graph.packages.has("@domicile-desktop/manganese")
+      ? originsIn(manganeseIn(domicile))
+      : []),
+  ]),
+];
 
 /**
  * Read the import graphs of the entry and its project's vite config, and add
@@ -127,7 +153,8 @@ const build = async (
 ): Promise<void> => {
   const read = prepared(entry);
   const root = path.join(cache, keyOf(read, domicile));
-  if (readFile(path.join(root, MODULE)) === undefined) {
+  const cached = readFile(path.join(root, MODULE)) !== undefined;
+  if (!cached) {
     installed(read.project);
     say(Step.Bundling());
     // Imported lazily: vite takes most of a second to load, and a cached
@@ -136,10 +163,15 @@ const build = async (
     await bundle(entry, root, domicile, read.config);
     const { extractOptions } = await import("./evaluate");
     await extractOptions(entry, path.join(root, OPTIONS), domicile);
-    say(Step.Built(root, MODULE, false));
-  } else {
-    say(Step.Built(root, MODULE, true));
   }
+  say(
+    Step.Built({
+      cached,
+      module: MODULE,
+      origins: originsFor(read, domicile),
+      root,
+    }),
+  );
 };
 
 /**
@@ -152,7 +184,7 @@ const serveEntry = async (
   domicile: string,
   cache: string,
 ): Promise<void> => {
-  const { config, project } = prepared(entry);
+  const { config, graph, project } = prepared(entry);
   installed(project);
   const { DEV_MODULE, serve } = await import("./serve");
   const serving = await serve({
@@ -167,7 +199,9 @@ const serveEntry = async (
     project,
     socket,
   });
-  say(Step.Serving(socket, DEV_MODULE));
+  say(
+    Step.Serving(socket, DEV_MODULE, originsFor({ graph, project }, domicile)),
+  );
   await new Promise<void>((resolve, reject) => {
     const stop = () => {
       serving.close().then(resolve, reject);
@@ -222,7 +256,14 @@ const buildPackage = async (
     await build(Bun.resolveSync(name, project), domicile, cache);
   } else {
     const module = path.join(installed, prebuilt);
-    say(Step.Built(path.dirname(module), path.basename(module), true));
+    say(
+      Step.Built({
+        cached: true,
+        module: path.basename(module),
+        origins: originsIn(installed),
+        root: path.dirname(module),
+      }),
+    );
   }
 };
 

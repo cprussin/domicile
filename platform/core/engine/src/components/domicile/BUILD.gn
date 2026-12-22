@@ -470,6 +470,7 @@ source_set("shell_scheme") {
     ":app_roots",
     ":common",
     ":desk_lock",
+    ":shell_content_security_policy",
     ":shell_source",
     "//base",
     "//content/public/browser",
@@ -555,6 +556,20 @@ source_set("shell_source") {
   ]
 }
 
+# What the shell's page and its workers may load. Its own target because the
+# scheme sends it and :command_protocol checks a shell's origins against it,
+# and it needs only //base and //url.
+source_set("shell_content_security_policy") {
+  sources = [
+    "browser/shell_content_security_policy.cc",
+    "browser/shell_content_security_policy.h",
+  ]
+
+  public_deps = [ "//base" ]
+
+  deps = [ "//url" ]
+}
+
 # Swaps the shell for `load_shell` and puts the old one back when the new one
 # does not run, and relays what the shell's page says of its module from the
 # control channel. Its own target so both are tested without a window: the
@@ -623,6 +638,7 @@ source_set("command_protocol") {
   deps = [
     ":command_lines",
     ":command_replies",
+    ":shell_content_security_policy",
     ":site_permissions",
   ]
 }
@@ -2511,6 +2527,7 @@ source_set("unit_tests") {
     "browser/screen_choice_unittest.cc",
     "browser/lost_bus_unittest.cc",
     "browser/session_bus_hold_unittest.cc",
+    "browser/shell_content_security_policy_unittest.cc",
     "browser/tab_share_unittest.cc",
     "browser/shell_source_unittest.cc",
     "browser/shell_url_loader_factory_unittest.cc",
@@ -2653,6 +2670,7 @@ source_set("unit_tests") {
     ":shell_origin",
     ":shell_death",
     ":shell_oom_score",
+    ":shell_content_security_policy",
     ":shell_scheme",
     ":shell_source",
     ":shell_swap",

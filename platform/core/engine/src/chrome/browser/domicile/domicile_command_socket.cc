@@ -203,14 +203,15 @@ ShellSwap& TheShellSwap() {
   return *swap;
 }
 
-// Swaps in the shell at `root`/`module`, as `files` says, and answers once it
-// ran or the old one is back, or refuses when there is no page to load it
-// into.
+// Swaps in the shell at `root`/`module`, as `files` says and loading from
+// `origins`, and answers once it ran or the old one is back, or refuses when
+// there is no page to load it into.
 //
 // The source is set before the navigation because the navigation reads it.
 void LoadShellIntoAPage(const base::FilePath& root,
                         const std::string& module,
                         ShellFiles files,
+                        const std::vector<std::string>& origins,
                         ShellLoaded loaded,
                         bool has_a_page) {
   CHECK_CURRENTLY_ON(content::BrowserThread::UI);
@@ -218,18 +219,17 @@ void LoadShellIntoAPage(const base::FilePath& root,
     std::move(loaded).Run(base::unexpected(kNoShellWindow));
     return;
   }
-  TheShellSwap().Swap(
-      root, module, files,
-      base::BindOnce(
-          [](ShellLoaded loaded, const ShellOutcome& ran) {
-            if (ran.has_value()) {
-              LOG(ERROR) << "domicile: " << *ran;
-              std::move(loaded).Run(base::unexpected(*ran));
-            } else {
-              std::move(loaded).Run(base::ok());
-            }
-          },
-          std::move(loaded)));
+  TheShellSwap().Swap(root, module, files, origins,
+                      base::BindOnce(
+                          [](ShellLoaded loaded, const ShellOutcome& ran) {
+                            if (ran.has_value()) {
+                              LOG(ERROR) << "domicile: " << *ran;
+                              std::move(loaded).Run(base::unexpected(*ran));
+                            } else {
+                              std::move(loaded).Run(base::ok());
+                            }
+                          },
+                          std::move(loaded)));
 }
 
 // Serves the shell at `root`/`module` and loads it into the shell window, once
@@ -237,9 +237,10 @@ void LoadShellIntoAPage(const base::FilePath& root,
 void LoadShellIntoTheShellWindow(const base::FilePath& root,
                                  const std::string& module,
                                  ShellFiles files,
+                                 const std::vector<std::string>& origins,
                                  ShellLoaded loaded) {
-  WhenTheShellWindowCanTakeIt(base::BindOnce(&LoadShellIntoAPage, root, module,
-                                             files, std::move(loaded)));
+  WhenTheShellWindowCanTakeIt(base::BindOnce(
+      &LoadShellIntoAPage, root, module, files, origins, std::move(loaded)));
 }
 
 // Serves the app module `module` under `root` and opens an app window pinned

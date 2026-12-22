@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use domicile_control::shell_origin::ShellOrigin;
 use domicile_launch::shell_path::{Shell, ShellFiles};
 use domicile_launch::spawn::{
     composite_on_the_cpu, compositor, engine, give_agents_full_control, let_the_engine_open_links,
@@ -16,6 +17,7 @@ use domicile_launch::spawn::{
 fn shell() -> Shell {
     Shell {
         files: ShellFiles::Directory,
+        origins: Vec::new(),
         root: PathBuf::from("/d/dist"),
         module: PathBuf::from("main.js"),
     }
@@ -139,6 +141,37 @@ fn the_engine_takes_commands_on_a_socket_of_this_runs_own() {
     ));
     assert!(
         args.contains(&"--domicile-command-socket=/run/d/command.sock".to_string()),
+        "{args:?}"
+    );
+}
+
+#[test]
+fn an_engine_is_told_the_origins_its_shell_names() {
+    let named = |origins: &[&str]| {
+        args_of(&engine(
+            Path::new("/l/engine"),
+            &Shell {
+                origins: origins
+                    .iter()
+                    .map(|origin| ShellOrigin::try_from((*origin).to_string()).expect("an origin"))
+                    .collect(),
+                ..shell()
+            },
+            "wayland",
+            &runtime(),
+            None,
+        ))
+    };
+    let args = named(&["https://api.example.com", "wss://live.example.com"]);
+    assert!(
+        args.contains(
+            &"--domicile-shell-origins=https://api.example.com,wss://live.example.com".to_string()
+        ),
+        "{args:?}"
+    );
+    let args = named(&[]);
+    assert!(
+        !args.iter().any(|arg| arg.contains("shell-origins")),
         "{args:?}"
     );
 }

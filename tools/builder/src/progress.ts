@@ -13,11 +13,25 @@ export enum StepKind {
 }
 
 export const Step = {
-  /** The entry is built; the engine serves `module` from `root`. */
-  Built: (root: string, module: string, cached: boolean) => ({
+  /**
+   * The entry is built; the engine serves `module` from `root`, and the page
+   * may load from `origins`.
+   */
+  Built: ({
+    cached,
+    module,
+    origins,
+    root,
+  }: {
+    cached: boolean;
+    module: string;
+    origins: readonly string[];
+    root: string;
+  }) => ({
     cached,
     kind: StepKind.Built as const,
     module,
+    origins,
     root,
   }),
   /** Bundling the entry against Domicile's packages. */
@@ -39,11 +53,13 @@ export const Step = {
   Resolving: () => ({ kind: StepKind.Resolving as const }),
   /**
    * The entry is served with hot module replacement; the engine serves
-   * `module` from the dev server listening on `socket`.
+   * `module` from the dev server listening on `socket`, and the page may load
+   * from `origins`.
    */
-  Serving: (socket: string, module: string) => ({
+  Serving: (socket: string, module: string, origins: readonly string[]) => ({
     kind: StepKind.Serving as const,
     module,
+    origins,
     socket,
   }),
 };
@@ -69,6 +85,7 @@ export const line = (step: Step): string => {
       return JSON.stringify({
         cached: step.cached,
         module: step.module,
+        origins: step.origins,
         root: step.root,
         step: "built",
       });
@@ -83,6 +100,7 @@ export const line = (step: Step): string => {
     case StepKind.Serving: {
       return JSON.stringify({
         module: step.module,
+        origins: step.origins,
         socket: step.socket,
         step: "serving",
       });

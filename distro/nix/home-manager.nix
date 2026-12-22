@@ -368,10 +368,12 @@
           | jq -rR "fromjson? | select(.step == \"$1\") | $2"
       }
       evaluated=$(run evaluated .config --evaluate config/${entry})
-      shell=$(run built .root --entry config/${entry})
+      shell=$(run built . --entry config/${entry})
       mkdir "$out"
       cp "$evaluated" "$out/config.json"
-      cp -r "$shell" "$out/shell"
+      cp -r "$(jq -r .root <<<"$shell")" "$out/shell"
+      # `domicile` reads the origins the shell may load from beside it.
+      jq '{domicile: {origins}}' <<<"$shell" >"$out/shell/package.json"
     '');
 
   # The one `domicile.{ts,tsx,js,mjs}` in `directory`.

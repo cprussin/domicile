@@ -140,6 +140,14 @@
             "module": {
               "type": "string"
             },
+            "origins": {
+              "description": "Left out for none.",
+              "type": "array",
+              "items": {
+                "description": "An origin a shell's page may load from, such as `https://api.example.com`.\n\nThe engine writes it into the page's Content-Security-Policy, so it is only\never a scheme, a host and maybe a port, spelled as a URL serializes them.",
+                "type": "string"
+              }
+            },
             "root": {
               "type": "string"
             },

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::shell_path::{Shell, ShellFiles};
 use crate::trace::{producer_socket, PRODUCER_VARIABLE};
+use domicile_control::shell_origin::ShellOrigin;
 use domicile_control::socket::VARIABLE;
 
 /// The URL of the shell page the engine generates.
@@ -172,6 +173,10 @@ pub fn engine(
     // development keeps asking the dev server.
     if shell.files == ShellFiles::DevServer {
         args.push("--domicile-shell-dev-server".into());
+    }
+    if !shell.origins.is_empty() {
+        let origins: Vec<&str> = shell.origins.iter().map(ShellOrigin::as_str).collect();
+        args.push(format!("--domicile-shell-origins={}", origins.join(",")).into());
     }
     // On drm, a window drives a CRTC only if its bounds match the CRTC's
     // exactly (`ScreenManager::FindWindowAt`). Otherwise its page flips are

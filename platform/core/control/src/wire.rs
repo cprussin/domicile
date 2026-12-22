@@ -16,6 +16,7 @@ use crate::browser_profiles::BrowserProfileList;
 use crate::extensions::{ExtensionSettings, InstalledExtension};
 use crate::history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit};
 use crate::media_devices::{MediaDevices, MediaKind};
+use crate::shell_origin::ShellOrigin;
 use crate::site_data::SiteData;
 use crate::site_permissions::{SitePermission, SiteSettings};
 use crate::site_privacy::{SitePrivacy, SitePrivacyChange};
@@ -32,12 +33,15 @@ pub enum Request {
     ///
     /// The client resolves the paths (see `domicile_launch::shell_path::Shell`)
     /// because the desktop does not share its working directory. With
-    /// `dev_server`, `root` is `domicile dev`'s socket.
+    /// `dev_server`, `root` is `domicile dev`'s socket. `origins` are those
+    /// the shell's `package.json` names.
     LoadShell {
         root: PathBuf,
         module: PathBuf,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         dev_server: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        origins: Vec<ShellOrigin>,
     },
     /// Open this URL in a browser window: in browser profile `profile`, or
     /// with none in the one its site opens in. The client converts paths
@@ -444,15 +448,18 @@ pub struct SettingsFiles {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
     /// The absolute path of the module the desktop is serving, the directory
-    /// it is served from, and whether that is `domicile dev`'s socket instead.
+    /// it is served from, whether that is `domicile dev`'s socket instead, and
+    /// the origins the shell may load from.
     ///
     /// Answers both `which-shell` and a successful `load-shell`. `domicile
-    /// dev` loads the shell it replaced again from `root` and `dev_server`.
+    /// dev` loads the shell it replaced again from these.
     Shell {
         module: PathBuf,
         root: PathBuf,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         dev_server: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        origins: Vec<ShellOrigin>,
     },
 
     /// The engine passed the address to the shell.

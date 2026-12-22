@@ -28,6 +28,7 @@
 #include "base/time/time.h"
 #include "base/types/expected.h"
 #include "base/values.h"
+#include "components/domicile/browser/shell_content_security_policy.h"
 #include "components/domicile/browser/site_permissions.h"
 #include "components/domicile/browser/site_privacy.h"
 #include "components/domicile/common/command_lines.h"
@@ -303,11 +304,24 @@ void Answer(const command_wire::CommandLoadShell& command,
                                ? ShellFiles::kDevServer
                                : ShellFiles::kDirectory;
 
+  // Left out is none. Refused rather than skipped, so the user hears why the
+  // shell cannot load from one.
+  const std::vector<std::string> origins =
+      command.origins.value_or(std::vector<std::string>());
+  for (const std::string& origin : origins) {
+    if (!IsShellOrigin(origin)) {
+      std::move(reply).Run(RefusedCommand(base::StrCat(
+          {"load_shell's \"origins\" holds \"", origin,
+           "\", which is not an origin such as https://api.example.com"})));
+      return;
+    }
+  }
+
   // The root and module are not checked here. `domicile load-shell` validates
   // the path first (`shell_path` in domicile-launch), and a module that fails
   // to run is refused once the page says so.
   actions.load_shell(
-      shell_root, command.module, files,
+      shell_root, command.module, files, origins,
       base::BindOnce(
           [](CommandReply reply, base::expected<void, std::string> loaded) {
             std::move(reply).Run(DoneOr<command_wire::ReplyLoaded>(loaded));

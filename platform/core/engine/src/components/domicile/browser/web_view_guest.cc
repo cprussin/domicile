@@ -3175,11 +3175,11 @@ void WebViewGuest::ReportLinkedFavicon() {
   CHECK(guest_contents_);
   const GURL& icon = linked_favicon_;
   favicon_reads_.InvalidateWeakPtrs();
-  if (icon.is_empty() || icon.SchemeIsHTTPOrHTTPS()) {
+  if (icon.is_empty()) {
     ReportFavicon(icon);
   } else {
-    // The guest's page loads its own extension's resources, which the shell
-    // may load only when the extension lists them as web accessible.
+    // The guest's page may load it. The shell loads only from the origins it
+    // names, and an extension's resources only when they are web accessible.
     guest_contents_->DownloadImage(
         icon, /*is_favicon=*/true,
         /*preferred_size=*/gfx::Size(kFaviconPixels, kFaviconPixels),

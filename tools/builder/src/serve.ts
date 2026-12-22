@@ -19,7 +19,8 @@ import type {
 import { createServer, DevEnvironment } from "vite";
 import { z } from "zod";
 
-import { fromDomicile, manganeseIn } from "./bundle";
+import { fromDomicile } from "./bundle";
+import { manganeseIn } from "./project";
 
 /**
  * The module the engine's shell document imports. Only unreserved characters:

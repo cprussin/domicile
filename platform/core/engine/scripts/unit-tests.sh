@@ -18,12 +18,12 @@ ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 . "$ROOT/platform/core/engine/scripts/lib-engine-guard.sh"
 require_engine_out
 
-FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDiffTest.*:EngineEventQueueTest.*:ShortcutRegistryTest.*:ShellURLLoaderFactoryTest.*:ShellDocumentTest.*:ShellSourceTest.*:CursorShapeTest.*:CommandProtocolTest.*:DomicileDisplayListTest.*:DomicileKeyboardLayoutTest.*:ShellWindowsTest.*:ShellWindowPlacesTest.*:ShellWindowsToFitTest.*:LineFramerTest.*:DesktopPrefsTest.*:ProtectionSettingsTest.*:AdBlockerTest.*:AdBlockRequestTypeTest.*:CosmeticStylesheetTest.*:LinkTrackingTest.*:DeviceDetailsTest.*:SitePrivacyTest.*:SurfaceCropTest.*:SurfaceTransformTest.*:SurfaceAlphaTest.*:ExtensionInstallerTest.*:ExtensionMenuTest.*:ExtensionSettingsTest.*:ExtensionTrayEntryTest.*:DeskTabsTest.*:StalledPercentTest.*:DeskGeometryTest.*:DomicileDisplayRegionsTest.*:DomicileDeskTargeterTest.*:PlaceholderStageTest.*:SystemCallTest.*:PortalRequestTest.*:FileChoiceTest.*:DisplayCaptureTest.*:CapturedFourccTest.*:DisplayCaptureTargetTest.*:HeldChordsTest.*:ForwardedKeysTest.*:SitePermissionsTest.*:ControlChannelTest.*:DeviceChoicesTest.*:SurfaceFramesTest.*:SurfaceHoldsTest.*:SinkRemakesTest.*:GuestDialogsTest.*:SurfaceSubmitsTest.*:SurfaceBacklogTest.*:PrivatePagesTest.*:ShellOriginTest.*:AppRootsTest.*:AppChannelTest.*:AppDocumentTest.*:WebViewUrlTest.*:ShellFetchTest.*:BrowserWindowCaptureTargetTest.*:BrowserWindowListingTest.*:ShellWindowWaitTest.*:ShellSwapTest.*:DeskCursorThemeSourceTest.*:XCursorThemeTest.*:XCursorThemeDirectoryTest.*:SyncedFrameTest.*:RenderProcessTest.*:ShellDeathTest.*:ShellOomScoreTest.*:ProbeWaitTest.*:ScreenCaptureTest.*:ScreenChoiceTest.*:TabShareTest.*:WebViewPartitionTest.*:WillNavigateTest.*:DeskActivityTest.*:DeskActivityReporterTest.*:DeskPointerTest.*:PointerWarpTest.*:PageMatchesTest.*:ForceDarkTest.*:HiddenFromCapturesTest.*:LocaleFallbackTest.*:DomicileLcdTextActivationTest.*:RtkitTest.*:DeskGesturesTest.*:NativeGestureSequenceTest.*:EdgeSwipeTest.*:DeskPointerHidingTest.*:PointerHidingTest.*:InputMethodLinesTest.*:AgentInputLinesTest.*:AgentSeatTakeoverTest.*:AgentClipboardsTest.*:DeskModifierTapsTest.*:TapModifierOfTest.*:IdentityDialogTest.*:PictureInPictureVideosTest.*:BufferColorTest.*:ElectronProtocolTest.*:ElectronAppTest.*:ElectronSessionEventsTest.*:ElectronPageCallTest.*:ElectronPageReportsTest.*:ElectronInputTest.*:ElectronPermissionForTest.*:ElectronSchemesTest.*:ContextBridgeTest.*:ContextMenuTest.*:UnacceleratedMotionTest.*:WarpLandingTest.*:PointerConfinementBoxesTest.*:BrowserProfilesTest.*:UnfocusedWebViewsTest.*:HistoryMenuTest.*:ShellDevServerTest.*:ShellDevServerLoadTest.*:ShellDevServerGoneTest.*:ForCaptureToolsTest.*:DeskDragTest.*:DomicileMonitorTwinActivationTest.*:CursorDisplayTest.*:DomicileHiddenPageTilesTest.*:ChannelDisconnectOrderTest.*:BrokerSocketTest.*:ShaderEffectCompileTest.*:ShaderFilterTest.*:ShaderEffectsTest.*:ShadedImageFilterTest.*:ShaderEffectsHostTest.*:MeshVerticesTest.*:MeshEffectBoundsTest.*:AdBlockerScriptletsTest.*:AdBlockerDecideTest.*:AdBlockerCspTest.*:AdBlockerListExpiryTest.*:AdBlockerIncludesTest.*:PrivateAreasTest.*:BeginFrameTimeTest.*:WindowFrameTest.*:FenceWaitsTest.*:StarvationTest.*:DroppedImageTest.*:DownloadFileWatchTest.*:GivenCapturesTest.*:TakeMatchingTest.*:BlockedPopupListTest.*:SessionBusHoldTest.*:NotificationWindowTest.*:ShowsViewsTest.*:DeskFaultsTest.*:PortalFileChooserTest.*:PortalPickerTest.*:DownloadListTest.*:SpellcheckSettingsTest.*:BrowserPagesTest.*:ColorSchemeTest.*:HostLinesTest.*:DisplayTransformTest.*:ThemeTest.*:CursorColorSchemeTest.*:DeskCursorImageTest.*:DeskCursorImageSourceTest.*:CommandServerTest.*:ElectronLineSocketTest.*:WaitingBytesTest.*:LostBusTest.*:FaviconBitmapTest.*:MessageBoxesTest.*:PacedReportTest.*:OtherThreadsAreExitingTest.*:DebugPipeRulesTest.*:DownloadTallyTest.*:CssSelectorsTest.*:PageElementsTest.*:NewestSenderTest.*:PageTargetsTest.*'
+FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDiffTest.*:EngineEventQueueTest.*:ShortcutRegistryTest.*:ShellURLLoaderFactoryTest.*:ShellDocumentTest.*:ShellSourceTest.*:CursorShapeTest.*:CommandProtocolTest.*:DomicileDisplayListTest.*:DomicileKeyboardLayoutTest.*:ShellWindowsTest.*:ShellWindowPlacesTest.*:ShellWindowsToFitTest.*:LineFramerTest.*:DesktopPrefsTest.*:ProtectionSettingsTest.*:AdBlockerTest.*:AdBlockRequestTypeTest.*:CosmeticStylesheetTest.*:LinkTrackingTest.*:DeviceDetailsTest.*:SitePrivacyTest.*:SurfaceCropTest.*:SurfaceTransformTest.*:SurfaceAlphaTest.*:ExtensionInstallerTest.*:ExtensionMenuTest.*:ExtensionSettingsTest.*:ExtensionTrayEntryTest.*:DeskTabsTest.*:StalledPercentTest.*:DeskGeometryTest.*:DomicileDisplayRegionsTest.*:DomicileDeskTargeterTest.*:PlaceholderStageTest.*:SystemCallTest.*:PortalRequestTest.*:FileChoiceTest.*:DisplayCaptureTest.*:CapturedFourccTest.*:DisplayCaptureTargetTest.*:HeldChordsTest.*:ForwardedKeysTest.*:SitePermissionsTest.*:ControlChannelTest.*:DeviceChoicesTest.*:SurfaceFramesTest.*:SurfaceHoldsTest.*:SinkRemakesTest.*:GuestDialogsTest.*:SurfaceSubmitsTest.*:SurfaceBacklogTest.*:PrivatePagesTest.*:ShellOriginTest.*:AppRootsTest.*:AppChannelTest.*:AppDocumentTest.*:WebViewUrlTest.*:ShellFetchTest.*:BrowserWindowCaptureTargetTest.*:BrowserWindowListingTest.*:ShellWindowWaitTest.*:ShellSwapTest.*:DeskCursorThemeSourceTest.*:XCursorThemeTest.*:XCursorThemeDirectoryTest.*:SyncedFrameTest.*:RenderProcessTest.*:ShellDeathTest.*:ShellOomScoreTest.*:ProbeWaitTest.*:ScreenCaptureTest.*:ScreenChoiceTest.*:TabShareTest.*:WebViewPartitionTest.*:WillNavigateTest.*:DeskActivityTest.*:DeskActivityReporterTest.*:DeskPointerTest.*:PointerWarpTest.*:PageMatchesTest.*:ForceDarkTest.*:HiddenFromCapturesTest.*:LocaleFallbackTest.*:DomicileLcdTextActivationTest.*:RtkitTest.*:DeskGesturesTest.*:NativeGestureSequenceTest.*:EdgeSwipeTest.*:DeskPointerHidingTest.*:PointerHidingTest.*:InputMethodLinesTest.*:AgentInputLinesTest.*:AgentSeatTakeoverTest.*:AgentClipboardsTest.*:DeskModifierTapsTest.*:TapModifierOfTest.*:IdentityDialogTest.*:PictureInPictureVideosTest.*:BufferColorTest.*:ElectronProtocolTest.*:ElectronAppTest.*:ElectronSessionEventsTest.*:ElectronPageCallTest.*:ElectronPageReportsTest.*:ElectronInputTest.*:ElectronPermissionForTest.*:ElectronSchemesTest.*:ContextBridgeTest.*:ContextMenuTest.*:UnacceleratedMotionTest.*:WarpLandingTest.*:PointerConfinementBoxesTest.*:BrowserProfilesTest.*:UnfocusedWebViewsTest.*:HistoryMenuTest.*:ShellDevServerTest.*:ShellDevServerLoadTest.*:ShellDevServerGoneTest.*:ForCaptureToolsTest.*:DeskDragTest.*:DomicileMonitorTwinActivationTest.*:CursorDisplayTest.*:DomicileHiddenPageTilesTest.*:ChannelDisconnectOrderTest.*:BrokerSocketTest.*:ShaderEffectCompileTest.*:ShaderFilterTest.*:ShaderEffectsTest.*:ShadedImageFilterTest.*:ShaderEffectsHostTest.*:MeshVerticesTest.*:MeshEffectBoundsTest.*:AdBlockerScriptletsTest.*:AdBlockerDecideTest.*:AdBlockerCspTest.*:AdBlockerListExpiryTest.*:AdBlockerIncludesTest.*:PrivateAreasTest.*:BeginFrameTimeTest.*:WindowFrameTest.*:FenceWaitsTest.*:StarvationTest.*:DroppedImageTest.*:DownloadFileWatchTest.*:GivenCapturesTest.*:TakeMatchingTest.*:BlockedPopupListTest.*:SessionBusHoldTest.*:NotificationWindowTest.*:ShowsViewsTest.*:DeskFaultsTest.*:PortalFileChooserTest.*:PortalPickerTest.*:DownloadListTest.*:SpellcheckSettingsTest.*:BrowserPagesTest.*:ColorSchemeTest.*:HostLinesTest.*:DisplayTransformTest.*:ThemeTest.*:CursorColorSchemeTest.*:DeskCursorImageTest.*:DeskCursorImageSourceTest.*:CommandServerTest.*:ElectronLineSocketTest.*:WaitingBytesTest.*:LostBusTest.*:FaviconBitmapTest.*:MessageBoxesTest.*:PacedReportTest.*:OtherThreadsAreExitingTest.*:DebugPipeRulesTest.*:DownloadTallyTest.*:CssSelectorsTest.*:PageElementsTest.*:NewestSenderTest.*:PageTargetsTest.*:ShellContentSecurityPolicyTest.*'
 
 # Every suite in the filter, counted rather than estimated: PinchMetadata 3,
 # ScrollMetadata 4, FrameSinkBroker 91, WindowDiff 7, EngineEventQueue 9,
-# ShortcutRegistry 17, ShellURLLoaderFactory 25, ShellDocument 13,
-# ShellSource 6, CursorShape 3, CommandProtocol 90, DomicileDisplayList 13,
+# ShortcutRegistry 17, ShellURLLoaderFactory 26, ShellDocument 13,
+# ShellContentSecurityPolicy 5, ShellSource 8, CursorShape 3, CommandProtocol 109, DomicileDisplayList 13,
 # DomicileKeyboardLayout 4, ShellWindows 10, ShellWindowPlaces 8,
 # ShellWindowsToFit 2, LineFramer 4, DesktopPrefs 1, ProtectionSettings 2,
 # AdBlocker 36, AdBlockRequestType 1, CosmeticStylesheet 3, LinkTracking 4,
@@ -37,7 +37,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # SurfaceHolds 8, SinkRemakes 3, GuestDialogs 6, SurfaceSubmits 5,
 # SurfaceBacklog 7, PrivatePages 3, ShellOrigin 4, AppRoots 4, AppChannel 5,
 # AppDocument 3, WebViewUrl 6, ShellFetch 22, BrowserWindowCaptureTarget 3,
-# BrowserWindowListing 3, ShellWindowWait 4, ShellSwap 12,
+# BrowserWindowListing 3, ShellWindowWait 4, ShellSwap 13,
 # DeskCursorThemeSource 3, XCursorTheme 5, XCursorThemeDirectory 4,
 # SyncedFrame 7, RenderProcess 3, ShellDeath 5, ProbeWait 3, ScreenCapture 7,
 # ScreenChoice 3, WebViewPartition 5, WillNavigate 4, DeskActivity 4,
@@ -49,7 +49,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # ElectronSessionEvents 1, ElectronPageCall 4, ElectronPageReports 12,
 # ElectronInput 12, ElectronPermissionFor 2, ElectronSchemes 8,
 # ContextBridge 11, ContextMenu 13, UnacceleratedMotion 5, WarpLanding 4,
-# BrowserProfiles 17, UnfocusedWebViews 7, HistoryMenu 2, ShellDevServer 7,
+# BrowserProfiles 17, UnfocusedWebViews 7, HistoryMenu 2, ShellDevServer 8,
 # ShellDevServerLoad 4, ShellDevServerGone 1, ForCaptureTools 2, DeskDrag 6,
 # DomicileMonitorTwinActivation 1, CursorDisplay 7, DomicileHiddenPageTiles 4,
 # ChannelDisconnectOrder 2, BrokerSocket 3, ShaderEffectCompile 22,
@@ -62,6 +62,10 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # DownloadFileWatch 4, GivenCaptures 8, ShellOomScore 2, CssSelectors 14,
 # PageElements 10, NewestSender 3.
 #
+# 1657, and it was 1645 — what a shell's page may load is the
+# ShellContentSecurityPolicy suite, two CommandProtocol cases, two ShellSource
+# ones and one each of ShellDevServer, ShellSwap and ShellURLLoaderFactory.
+# Before that
 # 1645, and it was 1642 — ending a page's share of a browser window is the
 # TabShare suite, and the tab a page captures is one ScreenCapture case. Before
 # that
@@ -88,7 +92,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # ElectronPageReports 15, ElectronInput 13, ElectronPermissionFor 2,
 # ElectronSchemes 8, ContextBridge 11, ContextMenu 17, UnacceleratedMotion
 # 5, WarpLanding 4, PointerConfinementBoxes 4, BrowserProfiles 27,
-# UnfocusedWebViews 10, HistoryMenu 2, ShellDevServer 7, ShellDevServerLoad
+# UnfocusedWebViews 10, HistoryMenu 2, ShellDevServer 8, ShellDevServerLoad
 # 5, ShellDevServerGone 1, ForCaptureTools 2, DeskDrag 9,
 # DomicileMonitorTwinActivation 2, CursorDisplay 7, DomicileHiddenPageTiles
 # 4, ChannelDisconnectOrder 2, BrokerSocket 7, ShaderEffectCompile 22,
@@ -523,7 +527,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=1645
+FLOOR=1657
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.

@@ -115,7 +115,7 @@ const go = (path, commit) => {
             log(`GUARD guest-shown path=${path}`);
             setLoading(false);
             // The page's head is parsed by now, and it links `<path>.png`.
-            view.favicon = `http://fixture${path}.png`;
+            view.favicon = `data:image/png,${path}`;
             announce("domicile-favicon-change");
           }, LATENCY);
         },
@@ -125,6 +125,13 @@ const go = (path, commit) => {
   }
 };
 
+// Decodes the icons above to the widths the guard's server gives them.
+globalThis.Image = class {
+  decode = async () => {
+    this.naturalWidth = { "/one": 16, "/two": 32 }[this.src.split(",")[1]];
+  };
+  naturalWidth = 0;
+};
 globalThis.location = { search: `?${query}` };
 globalThis.document = {
   body: { append: () => {} },

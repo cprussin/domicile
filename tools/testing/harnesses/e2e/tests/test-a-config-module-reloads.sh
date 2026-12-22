@@ -59,7 +59,7 @@ case "$mode" in
   --entry)
     mkdir -p "$cache/$said"
     : >"$cache/$said/shell.js"
-    printf '{"step":"built","root":"%s","module":"shell.js","cached":false}\n' "$cache/$said" ;;
+    printf '{"step":"built","root":"%s","module":"shell.js","origins":[],"cached":false}\n' "$cache/$said" ;;
 esac
 BUILDER
 chmod +x "$WORK/builder"

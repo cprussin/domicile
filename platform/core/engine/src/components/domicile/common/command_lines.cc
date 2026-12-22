@@ -355,6 +355,7 @@ bool Defaulted(const base::DictValue& dict,
 bool ReadFields(const base::DictValue& dict, CommandLoadShell& out, Path& at) {
   return Optional(dict, "dev_server", out.dev_server, at) &&
          Required(dict, "module", out.module, at) &&
+         Optional(dict, "origins", out.origins, at) &&
          Required(dict, "root", out.root, at) &&
          Required(dict, "version", out.version, at);
 }

@@ -31,6 +31,8 @@ struct CommandLoadShell {
   // Left out for a directory, which every engine reads.
   std::optional<bool> dev_server;
   std::string module;
+  // Left out for none.
+  std::optional<std::vector<std::string>> origins;
   std::string root;
   uint32_t version = 0;
 

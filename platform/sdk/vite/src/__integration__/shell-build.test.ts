@@ -49,4 +49,37 @@ describe("a shell build", () => {
       await rm(root, { force: true, recursive: true });
     }
   });
+
+  it("carries the origins the shell's package.json names", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "shell-build-"));
+    const built = async (domicile: object) => {
+      await writeFile(
+        path.join(root, "package.json"),
+        JSON.stringify({ domicile, name: "shell", policy: { layer: "app" } }),
+      );
+      const shell = shellBuild({ entry: "index.ts" });
+      await build({
+        build: { ...shell.build, emptyOutDir: true, outDir: "out" },
+        configFile: false,
+        logLevel: "error",
+        plugins: shell.plugins,
+        root,
+      });
+      const manifest = Bun.file(path.join(root, "out", "package.json"));
+      return (await manifest.exists()) ? await manifest.json() : undefined;
+    };
+    try {
+      await writeFile(
+        path.join(root, "index.ts"),
+        'export const Shell = () => "";\n',
+      );
+      const origins = ["https://api.example.com"];
+      expect(await built({ origins, shell: "out/shell.js" })).toEqual({
+        domicile: { origins },
+      });
+      expect(await built({ shell: "out/shell.js" })).toBeUndefined();
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
+  });
 });

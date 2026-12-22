@@ -11,6 +11,7 @@ use domicile_control::extensions::{
 };
 use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit};
 use domicile_control::media_devices::{MediaDevice, MediaDevices, MediaKind};
+use domicile_control::shell_origin::ShellOrigin;
 use domicile_control::site_data::SiteData;
 use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
 use domicile_control::site_privacy::{SitePrivacy, SitePrivacyChange, SiteProtection};
@@ -45,6 +46,7 @@ fn a_desktop_says_which_shell_it_is_running() {
             module: PathBuf::from("/desktops/mine/shell.js"),
             root: PathBuf::from("/desktops/mine"),
             dev_server: false,
+            origins: Vec::new(),
         }
     );
 }
@@ -59,6 +61,7 @@ fn a_desktop_says_when_its_shell_comes_from_a_dev_server() {
             &Desktop {
                 shell: &Shell {
                     files: ShellFiles::DevServer,
+                    origins: Vec::new(),
                     module: PathBuf::from("domicile-dev-shell.js"),
                     root: PathBuf::from("/run/dev.sock"),
                 },
@@ -69,6 +72,7 @@ fn a_desktop_says_when_its_shell_comes_from_a_dev_server() {
             module: PathBuf::from("/run/dev.sock/domicile-dev-shell.js"),
             root: PathBuf::from("/run/dev.sock"),
             dev_server: true,
+            origins: Vec::new(),
         }
     );
 }
@@ -79,7 +83,8 @@ fn a_desktop_told_to_load_a_shell_tells_the_engine_and_says_what_it_serves() {
     // engine is needed.
     let told = Cell::new(None);
     let answered = answered(
-        "{\"type\":\"load_shell\",\"root\":\"/desktops/other\",\"module\":\"shell.js\"}",
+        "{\"type\":\"load_shell\",\"root\":\"/desktops/other\",\"module\":\"shell.js\",\
+         \"origins\":[\"https://api.example.com\"]}",
         Path::new("/desktops/mine/shell.js"),
         &|shell| {
             told.set(Some(shell.clone()));
@@ -93,6 +98,9 @@ fn a_desktop_told_to_load_a_shell_tells_the_engine_and_says_what_it_serves() {
             root: PathBuf::from("/desktops/other"),
             module: PathBuf::from("shell.js"),
             files: ShellFiles::Directory,
+            origins: vec![
+                ShellOrigin::try_from("https://api.example.com".to_string()).expect("an origin")
+            ],
         })
     );
     // Replies with the new shell, as `which-shell` would.
@@ -102,6 +110,9 @@ fn a_desktop_told_to_load_a_shell_tells_the_engine_and_says_what_it_serves() {
             module: PathBuf::from("/desktops/other/shell.js"),
             root: PathBuf::from("/desktops/other"),
             dev_server: false,
+            origins: vec![
+                ShellOrigin::try_from("https://api.example.com".to_string()).expect("an origin")
+            ],
         }
     );
 }
@@ -126,6 +137,7 @@ fn a_desktop_told_to_load_a_shell_from_a_dev_server_tells_the_engine_so() {
             root: PathBuf::from("/run/user/1000/domicile-dev.7.sock"),
             module: PathBuf::from("domicile-dev-shell.js"),
             files: ShellFiles::DevServer,
+            origins: Vec::new(),
         })
     );
 }
@@ -1889,6 +1901,7 @@ fn served_from(module: impl AsRef<Path>) -> Shell {
     let module = module.as_ref();
     Shell {
         files: ShellFiles::Directory,
+        origins: Vec::new(),
         module: PathBuf::from(module.file_name().expect("a module is a file")),
         root: module.parent().expect("a module is in a directory").into(),
     }

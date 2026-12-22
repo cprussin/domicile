@@ -1515,10 +1515,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Sends the page's description to the element if it changed.
   void ReportDescription(const std::string& description);
 
-  // Reports the page's best linked icon. The shell may load a web address, so
-  // that is sent as it is. Any other, such as an extension page's or a file's,
-  // is read in the guest, whose page may load it, at most kFaviconPixels a
-  // side, and sent as a PNG `data:` URL.
+  // Reads the page's best linked icon in the guest, whose page may load it, at
+  // most kFaviconPixels a side, and sends it as a PNG `data:` URL.
   void ReportLinkedFavicon();
 
   // Sends the largest of `bitmaps`, the icon ReportLinkedFavicon read, as a
@@ -1703,8 +1701,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   mojom::WebViewSecurity reported_security_ = mojom::WebViewSecurity::kNeutral;
   double reported_zoom_ = 1.0;
   GURL reported_favicon_;
-  // The icon the page links, which `reported_favicon_` may hold as a `data:`
-  // URL. See ReportLinkedFavicon.
+  // The icon the page links, which `reported_favicon_` holds as a `data:` URL.
+  // See ReportLinkedFavicon.
   GURL linked_favicon_;
   std::string reported_description_;
   // Unretained: both are members, so neither runs after this is gone.

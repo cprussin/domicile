@@ -94,7 +94,7 @@ pub mod redact;
 pub mod restart;
 pub mod serving;
 pub mod session;
-mod shell_manifest;
+pub mod shell_manifest;
 pub mod shell_path;
 pub mod shell_source;
 pub mod shell_usage;

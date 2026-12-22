@@ -38,16 +38,26 @@ and the binding.
   (navigation), `RegisterNonNetworkSubresourceURLLoaderFactories`
   (subresources) and `RegisterNonNetworkWorkerMainResourceURLLoaderFactories`
   (a dedicated or shared worker's main script, which the browser fetches).
-- `--domicile-shell-root` and `--domicile-shell-module` say what to serve.
+- `--domicile-shell-root` and `--domicile-shell-module` say what to serve, and
+  `--domicile-shell-origins` (comma-separated) what else the page may load
+  from.
 - Requests must resolve inside the shell root. Directory listings are off.
 - Shell files and the document are served `Cache-Control: no-store`. Blink
   otherwise reuses non-HTTP responses across documents, and a rebuilt shell
   keeps its file names.
-- The document is served with
-  `Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval'`. Only files
-  under the shell root run, so markup the shell renders from outside cannot
-  run script with the desktop. Those files may compile WebAssembly. See
-  [SHELL-PACKAGING.md](/docs/SHELL-PACKAGING.md#scripts).
+- The document and every shell file carry one `Content-Security-Policy`
+  (`components/domicile/browser/shell_content_security_policy.cc`). The files
+  carry it because a worker takes its policy from its own script's response,
+  not from the page.
+  - Scripts: only files under the shell root run, so markup the shell renders
+    from outside cannot run script with the desktop. Those files may compile
+    WebAssembly ([SHELL-PACKAGING.md](/docs/SHELL-PACKAGING.md#scripts)).
+  - Everything else it loads: only the shell's own files, `domicile:`,
+    `data:`, `blob:` and the origins the shell's `package.json` names
+    ([SHELL-PACKAGING.md](/docs/SHELL-PACKAGING.md#network)).
+  - No Trusted Types: `require-trusted-types-for 'script'` would refuse
+    `new Worker(url)` and `innerHTML`, which shells use, and `script-src`
+    already stops an injected script.
 
 The fork writes the shell's HTML document
 (`components/domicile/browser/shell_url_loader_factory.cc`). It sets:
@@ -84,7 +94,8 @@ capabilities, and no TCP port opens.
 - Every other request under `domicile://shell/` goes to the socket as one
   HTTP/1.0 request on its own connection, with its path, query, method and
   body. The response streams back as it arrives, with `Cache-Control:
-  no-store` (`components/domicile/browser/shell_dev_server.{h,cc}`).
+  no-store` and the shell's policy in place of the server's
+  (`components/domicile/browser/shell_dev_server.{h,cc}`).
 - A WebSocket to the page's own origin is not possible, so Vite's client gets
   its updates from one long `GET /@domicile/hmr`, one JSON message per line,
   and sends its messages with `POST /@domicile/hmr?client=<id>`.

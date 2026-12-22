@@ -10,7 +10,8 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { isOurs, manganeseIn } from "./bundle";
+import { isOurs } from "./bundle";
+import { manganeseIn } from "./project";
 
 /** Imports resolved from Domicile's install instead of the user's project. */
 const FROM_DOMICILE = /^(@domicile-desktop\/[^/]+|react|react-dom)(\/.*)?$/;

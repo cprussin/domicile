@@ -223,6 +223,7 @@ fn a_command_reaches_the_desktop_and_the_answer_comes_back() {
                     load: &|_| panic!("a question about this desktop reaches no engine"),
                     shell: &domicile_launch::shell_path::Shell {
                         files: domicile_launch::shell_path::ShellFiles::Directory,
+                        origins: Vec::new(),
                         module: PathBuf::from("shell.js"),
                         root: PathBuf::from("/desktops/mine"),
                     },
@@ -344,6 +345,7 @@ fn a_command_reaches_the_desktop_and_the_answer_comes_back() {
             module: PathBuf::from("/desktops/mine/shell.js"),
             root: PathBuf::from("/desktops/mine"),
             dev_server: false,
+            origins: Vec::new(),
         }
     );
     serving.join().expect("the desktop answered");

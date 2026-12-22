@@ -729,6 +729,7 @@ fn the_engine_opens_devtools_and_names_its_window() {
 fn other() -> Shell {
     Shell {
         files: ShellFiles::Directory,
+        origins: Vec::new(),
         module: PathBuf::from("shell.js"),
         root: PathBuf::from("/desktops/other"),
     }

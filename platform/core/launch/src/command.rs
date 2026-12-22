@@ -107,6 +107,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::shell_path::{Shell, ShellFiles};
+use domicile_control::shell_origin::ShellOrigin;
 use domicile_control::{
     browser_profiles::BrowserProfileList,
     extensions::{ExtensionSettings, InstalledExtension},
@@ -233,6 +234,7 @@ pub fn load_shell_line(shell: &Shell) -> String {
         module: &shell.module,
         root: &shell.root,
         dev_server: shell.files == ShellFiles::DevServer,
+        origins: &shell.origins,
         version: VERSION,
     })
 }
@@ -579,6 +581,9 @@ enum Command<'a> {
         /// Left out for a directory, which every engine reads.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         dev_server: bool,
+        /// Left out for none.
+        #[serde(skip_serializing_if = "<[_]>::is_empty")]
+        origins: &'a [ShellOrigin],
     },
     RunApp {
         version: u32,

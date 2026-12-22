@@ -101,6 +101,7 @@ use domicile_launch::restart::{
 };
 use domicile_launch::serving::serve;
 use domicile_launch::session::Session;
+use domicile_launch::shell_manifest::origins_in;
 use domicile_launch::shell_path::{Shell, ShellFiles};
 use domicile_launch::shell_source::{shell_source, ShellSource};
 use domicile_launch::software_compositing::{self, on_the_cpu};
@@ -839,6 +840,7 @@ fn shell_to_load(shell: &str) -> Result<Request, String> {
     Ok(Request::LoadShell {
         dev_server: false,
         module: page.module,
+        origins: page.origins,
         root: page.root,
     })
 }
@@ -915,14 +917,17 @@ fn wanted(shell: &str, handed_in: Option<&str>, from: Option<&Path>) -> Result<W
         ShellSource::Module(page) => Ok(Wanted::Ready(page)),
         // Prebuilt in the install, so no build is needed.
         ShellSource::Ours(name) => our_shell(&myself()?, &name, &env, &|path| path.exists())
-            .map(|root| {
-                Wanted::Ours(Shell {
+            .map_err(|missing| missing.to_string())
+            .and_then(|root| {
+                let origins = origins_in(&root, &|path| std::fs::read_to_string(path).ok())
+                    .map_err(|why| why.to_string())?;
+                Ok(Wanted::Ours(Shell {
                     root,
                     module: PathBuf::from("shell.js"),
                     files: ShellFiles::Directory,
-                })
-            })
-            .map_err(|missing| missing.to_string()),
+                    origins,
+                }))
+            }),
         ShellSource::Entry(entry) => Ok(Wanted::Built(vec![
             "--entry".into(),
             entry.into_os_string(),

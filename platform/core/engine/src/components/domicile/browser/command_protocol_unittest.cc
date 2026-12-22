@@ -57,6 +57,7 @@ struct Told {
   base::FilePath root;
   std::string module;
   std::optional<ShellFiles> files;
+  std::vector<std::string> origins;
   bool ran = false;
   base::FilePath app_root;
   std::string app_module;
@@ -184,11 +185,14 @@ std::string Answer(std::string_view line,
                    bool has_window = true) {
   auto load_shell = [told, has_window](const base::FilePath& root,
                                        const std::string& module,
-                                       ShellFiles files, ShellLoaded loaded) {
+                                       ShellFiles files,
+                                       const std::vector<std::string>& origins,
+                                       ShellLoaded loaded) {
     told->asked = true;
     told->root = root;
     told->module = module;
     told->files = files;
+    told->origins = origins;
     if (told->hold_load) {
       told->held_load = std::move(loaded);
       return;
@@ -623,6 +627,30 @@ TEST(CommandProtocolTest, LoadsAShellFromTheDevServerARequestNames) {
   EXPECT_EQ(told.root, base::FilePath("/run/user/1000/dev.sock"));
   EXPECT_EQ(told.module, "@domicile/shell.js");
   EXPECT_EQ(told.files, ShellFiles::kDevServer);
+}
+
+TEST(CommandProtocolTest, LoadsAShellWithTheOriginsItNames) {
+  Told told;
+  const std::string reply =
+      Answer(R"({"type":"load_shell","version":1,"root":"/x/dist",)"
+             R"("module":"shell.js","origins":["https://api.example.com"]})",
+             &told);
+
+  EXPECT_EQ(TypeOf(reply), "loaded");
+  EXPECT_EQ(told.origins,
+            std::vector<std::string>({"https://api.example.com"}));
+}
+
+TEST(CommandProtocolTest, RefusesAShellNamingWhatIsNotAnOrigin) {
+  Told told;
+  const std::string reply = Answer(
+      R"({"type":"load_shell","version":1,"root":"/x/dist",)"
+      R"("module":"shell.js","origins":["https://a.test; script-src *"]})",
+      &told);
+
+  EXPECT_EQ(TypeOf(reply), "refused");
+  EXPECT_THAT(WhyOf(reply), HasSubstr("script-src *"));
+  EXPECT_FALSE(told.asked);
 }
 
 TEST(CommandProtocolTest, RefusesADevServerThatIsNotABoolean) {

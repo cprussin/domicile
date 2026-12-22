@@ -2,9 +2,14 @@
 
 use std::path::{Path, PathBuf};
 
+use domicile_control::shell_origin::ShellOrigin;
 use domicile_control::{Request, Response};
 use domicile_launch::dev::{dev_socket, going_back, loading};
 use domicile_launch::shell_path::{Shell, ShellFiles};
+
+fn origin(text: &str) -> ShellOrigin {
+    ShellOrigin::try_from(text.to_string()).expect("an origin")
+}
 
 #[test]
 fn each_dev_server_has_a_socket_of_its_own() {
@@ -20,11 +25,13 @@ fn the_dev_server_is_loaded_as_one() {
     assert_eq!(
         loading(&Shell {
             files: ShellFiles::DevServer,
+            origins: vec![origin("https://api.example.com")],
             module: PathBuf::from("domicile-dev-shell.js"),
             root: PathBuf::from("/run/dev.sock"),
         }),
         Request::LoadShell {
             dev_server: true,
+            origins: vec![origin("https://api.example.com")],
             module: PathBuf::from("domicile-dev-shell.js"),
             root: PathBuf::from("/run/dev.sock"),
         }
@@ -37,11 +44,13 @@ fn stopping_goes_back_to_the_shell_dev_replaced() {
     assert_eq!(
         going_back(Response::Shell {
             dev_server: false,
+            origins: vec![origin("https://api.example.com")],
             module: PathBuf::from("/c/shells/abc/dist/shell.js"),
             root: PathBuf::from("/c/shells/abc"),
         }),
         Ok(Request::LoadShell {
             dev_server: false,
+            origins: vec![origin("https://api.example.com")],
             module: PathBuf::from("dist/shell.js"),
             root: PathBuf::from("/c/shells/abc"),
         })
@@ -53,11 +62,13 @@ fn stopping_goes_back_to_another_dev_server_if_it_replaced_one() {
     assert_eq!(
         going_back(Response::Shell {
             dev_server: true,
+            origins: Vec::new(),
             module: PathBuf::from("/run/dev.7.sock/domicile-dev-shell.js"),
             root: PathBuf::from("/run/dev.7.sock"),
         }),
         Ok(Request::LoadShell {
             dev_server: true,
+            origins: Vec::new(),
             module: PathBuf::from("domicile-dev-shell.js"),
             root: PathBuf::from("/run/dev.7.sock"),
         })
@@ -85,6 +96,7 @@ fn a_desktop_that_will_not_say_its_shell_stops_dev_before_it_starts() {
 fn a_module_outside_its_root_is_not_a_shell_to_go_back_to() {
     let Err(why) = going_back(Response::Shell {
         dev_server: false,
+        origins: Vec::new(),
         module: PathBuf::from("/elsewhere/shell.js"),
         root: PathBuf::from("/c/shells/abc"),
     }) else {

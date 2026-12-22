@@ -65,6 +65,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 [Package policy](../PACKAGE-POLICY.md)
 
+- Your desktop's own page loads only from the sites it names. A wallpaper from a web address, other than a Commons photo, needs its site named beside your config. [Wallpaper](APPEARANCE.md#wallpaper)
+
 ### Also new
 
 #### Browser

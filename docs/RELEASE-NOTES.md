@@ -114,6 +114,8 @@ Every pull request passes a security gate that refuses code using more than its 
 
 ### Breaking changes
 
+- A shell's page and workers load only from the shell's own files, the user's files and the origins its `package.json` names in `"domicile": { "origins": ["https://api.example.com"] }`. [Network](SHELL-PACKAGING.md#network)
+- A `<webview>`'s `favicon` is the icon as a `data:` URL, not its address. [State](SHELL-BROWSER-WINDOWS.md#state-history-loading-address)
 - `useWorkspaces()` returns `titles` and `shared`; a shell that provides `WorkspacesContext` itself must fill them with `titlesByWorkspace` and `useSharedWorkspaces`. [The top bar](/shells/manganese/shell/docs/TOP-BAR.md#workspaces)
 - SDK packages are renamed to `sdk-*`: `@domicile-desktop/sdk-react` and `@domicile-desktop/sdk-component-library`. [Writing a shell](WRITING-A-SHELL.md)
 - Moved: `shellBuild` to `@domicile-desktop/sdk-vite`, `PortalDialogs` to `@domicile-desktop/manganese-portal-dialogs`, manganese's browser UI to `@domicile-desktop/manganese-browser`, agents bar item to `@domicile-desktop/manganese-bar-module-agents`.

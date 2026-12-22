@@ -478,6 +478,10 @@ Wire, one line each way:
   rather than a directory
   ([DOMICILE-SCHEME.md](/docs/architecture/DOMICILE-SCHEME.md#dev-server)).
   It is left out otherwise, so an older engine reads every other line.
+- `"origins"` lists what else the shell's page may load from
+  ([SHELL-PACKAGING.md](/docs/SHELL-PACKAGING.md#network)). It is left out when
+  the shell names none, and the engine refuses a line with anything but
+  origins in it.
 
 - The request carries a version, and the engine refuses one it does not
   support. The engine and the supervisor ship separately (`engine-release.nix`

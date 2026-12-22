@@ -9,6 +9,7 @@ use domicile_control::extensions::{
 };
 use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit};
 use domicile_control::media_devices::{MediaDevice, MediaDevices, MediaKind};
+use domicile_control::shell_origin::ShellOrigin;
 use domicile_control::site_data::SiteData;
 use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
 use domicile_control::site_privacy::{
@@ -35,6 +36,7 @@ fn a_load_shell_names_the_version_it_is_written_in() {
     assert_eq!(
         load_shell_line(&Shell {
             files: ShellFiles::Directory,
+            origins: Vec::new(),
             module: PathBuf::from("shell.js"),
             root: PathBuf::from("/x/dist"),
         }),
@@ -48,11 +50,28 @@ fn a_load_shell_from_a_dev_server_says_so() {
     assert_eq!(
         load_shell_line(&Shell {
             files: ShellFiles::DevServer,
+            origins: Vec::new(),
             module: PathBuf::from("domicile-dev-shell.js"),
             root: PathBuf::from("/run/dev.sock"),
         }),
         "{\"type\":\"load_shell\",\"version\":1,\"root\":\"/run/dev.sock\",\
          \"module\":\"domicile-dev-shell.js\",\"dev_server\":true}\n"
+    );
+}
+
+#[test]
+fn a_load_shell_names_the_origins_it_may_load_from() {
+    assert_eq!(
+        load_shell_line(&Shell {
+            files: ShellFiles::Directory,
+            origins: vec![
+                ShellOrigin::try_from("https://api.example.com".to_string()).expect("an origin")
+            ],
+            module: PathBuf::from("shell.js"),
+            root: PathBuf::from("/x/dist"),
+        }),
+        "{\"type\":\"load_shell\",\"version\":1,\"root\":\"/x/dist\",\
+         \"module\":\"shell.js\",\"origins\":[\"https://api.example.com\"]}\n"
     );
 }
 

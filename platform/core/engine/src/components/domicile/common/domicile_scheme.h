@@ -67,6 +67,11 @@ inline constexpr char kDomicileElectronSocketSwitch[] =
 // provides everything through its exports once running.
 inline constexpr char kDomicileShellModuleSwitch[] = "domicile-shell-module";
 
+// The origins the shell may load from besides its own files and the home,
+// separated by commas. Absent when its package.json names none.
+inline constexpr char kDomicileShellOriginsSwitch[] =
+    "domicile-shell-origins";
+
 }  // namespace domicile
 
 #endif  // COMPONENTS_DOMICILE_COMMON_DOMICILE_SCHEME_H_

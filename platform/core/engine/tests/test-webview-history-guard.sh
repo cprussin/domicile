@@ -68,7 +68,7 @@ baseline() { # $1 NEGATIVE
   TWO_PATH="/two"
   TWO_SECURITY="neutral"
   # The icon the page links, by path. Shared for the same reason.
-  TWO_FAVICON="/two.png"
+  TWO_FAVICON="32"
   # Shared: a finished page, then a navigation the fixture holds open, both
   # before either run drives anything.
   SETTLED_LOADING="false"
@@ -223,11 +223,11 @@ expect "an element that reported no page at all is a failure" "fail" \
 
 echo
 echo "and the icon the page names, which is what a launcher learns a site by"
-# The page links /two.png. No icon, or the previous page's icon, fails.
+# The page links /two.png, 32 wide. No icon, or the previous page's icon, fails.
 expect "an element that named no icon is a failure in both runs" "fail" \
   "$(verdict 1 TWO_FAVICON='""')"
 expect "an element naming the last page's icon is a failure" "fail" \
-  "$(verdict 0 TWO_FAVICON=/one.png)"
+  "$(verdict 0 TWO_FAVICON=16)"
 expect "no icon blames the favicon report" "yes" \
   "$(blames "icon the page links" 0 TWO_FAVICON='""')"
 
@@ -418,10 +418,10 @@ favicon_read() { # $1 engine log
   )
 }
 # Engine log format: the quoted console line, then its source.
-expect "the path is read up to the console line's closing quote" "/two.png" \
-  "$(favicon_read '[1:1:0/0:INFO:CONSOLE:118] "GUARD favicon-state at=two-pages path=/two.png", source: domicile://shell/guard-webview-history.js (118)')"
-expect "an icon the element never named is read as empty" "" \
-  "$(favicon_read '[1:1:0/0:INFO:CONSOLE:118] "GUARD favicon-state at=two-pages path=", source: x (1)')"
+expect "the width is read up to the console line's closing quote" "32" \
+  "$(favicon_read '[1:1:0/0:INFO:CONSOLE:118] "GUARD favicon-state at=two-pages width=32", source: domicile://shell/guard-webview-history.js (118)')"
+expect "an icon the shell may not load is read as 0 wide" "0" \
+  "$(favicon_read '[1:1:0/0:INFO:CONSOLE:118] "GUARD favicon-state at=two-pages width=0", source: x (1)')"
 
 echo
 if [ "$FAILED" -eq 0 ]; then

@@ -83,10 +83,12 @@ using ShellLoaded =
 // Carries out `load_shell`: serves this shell and shows it. Runs `loaded`
 // once, possibly after returning, as the shell window's first page may still
 // be loading and the new shell has yet to run.
-using LoadShell = base::FunctionRef<void(const base::FilePath& root,
-                                         const std::string& module,
-                                         ShellFiles files,
-                                         ShellLoaded loaded)>;
+using LoadShell =
+    base::FunctionRef<void(const base::FilePath& root,
+                           const std::string& module,
+                           ShellFiles files,
+                           const std::vector<std::string>& origins,
+                           ShellLoaded loaded)>;
 
 // Runs once with whether `run_app` opened its window: false if there is no
 // shell to own it.

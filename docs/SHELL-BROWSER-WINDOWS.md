@@ -401,7 +401,7 @@ stale state.
 | `loadProgress` | `domicile-load-progress-change` | How far the page has loaded, from 0.1 to 1. Read it only while `loading` |
 | `url`, `security` | `domicile-page-change` | The address the page is at, and its connection security |
 | `zoom` | `domicile-zoom-change` | Zoom factor; 1 is 100% |
-| `favicon` | `domicile-favicon-change` | Icon URL, or `""` |
+| `favicon` | `domicile-favicon-change` | Icon as a `data:` URL, or `""` |
 | `description` | `domicile-description-change` | The page's `<meta name="description">`, trimmed and cut to 4096 bytes, or `""` |
 | `targetUrl` | `domicile-target-url-change` | The link under the pointer, or `""`. The engine draws no status bubble; manganese's is `shells/manganese/browser/src/LinkTarget.tsx` |
 | `tooltip`, `tooltipX`, `tooltipY` | `domicile-tooltip-change` | The tooltip under the pointer, such as a `title`, cut to 4096 bytes, or `""`, and where the pointer was when it appeared, in the element's CSS pixels. A new one appears after Chrome's 500 ms delay. The engine draws no tooltip; manganese's is `shells/manganese/browser/src/PageTooltip.tsx` |
@@ -453,8 +453,8 @@ view.addEventListener(WEBVIEW_HISTORY_CHANGE_EVENT, readHistory);
   means unknown, not neutral. Always pair `security` with `url`, never with
   `src`, or the padlock can describe a different page.
 - **`favicon`** is the best icon the page links (SVG first, then largest), as
-  an absolute URL. An icon off the web, such as an extension page's, is a PNG
-  `data:` URL, since the shell may not load its address.
+  a PNG `data:` URL of at most 128px, since the shell may not load its address.
+  It comes once the guest has read it, and is `""` for one it can't.
 
 ## Focus
 

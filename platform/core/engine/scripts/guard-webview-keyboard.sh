@@ -46,8 +46,8 @@
 # fire. This separates the delegate's matching from a harness that drives no
 # key at all.
 #
-# The control's <iframe> loads the same page, and the element takes the
-# keyboard only after it has. See step 4.
+# The control's <iframe> loads the same page, whose origin the shell names, and
+# the element takes the keyboard only after it has. See step 4.
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -199,6 +199,7 @@ rm -f "$ENGINE_LOG"
   --app="domicile://shell/?kind=$KIND&src=$SUBJECT" \
   --domicile-shell-root="$SCRIPTS" \
   --domicile-shell-module="guard-webview-keyboard.js" \
+  --domicile-shell-origins="http://127.0.0.1:$PORT" \
   --domicile-control-socket="$CONTROL" \
   --remote-debugging-port=0 \
   --no-sandbox --password-store=basic --no-first-run --disable-component-update \
