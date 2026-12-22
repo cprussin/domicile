@@ -48,6 +48,8 @@ or Super key).
 | Meta+Return | The [terminal](FIRST-STEPS.md#open-a-terminal) your config names |
 | Meta+Shift+T | Bring back the window you closed last, where it was |
 | Meta+M, held | [Dictation](DICTATION.md): talk, and let go to have it typed |
+| Meta+C | [Label everything you can press](BROWSER.md#press-links-from-the-keyboard), to press it from the keyboard |
+| Meta+Shift+C | Label the page's links, to open one in a new window |
 | Meta+Shift+V | [Clipboard history](CLIPBOARD.md) |
 | Meta+Shift+Space | Open the copied address, or search for the copied text |
 | Your password manager's own, such as Ctrl+Shift+L for Bitwarden | [Fill in a login](PASSWORDS.md), in an app or a web page |

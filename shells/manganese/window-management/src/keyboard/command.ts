@@ -3,7 +3,7 @@
 // - Commands use sway's syntax where sway has one (`focus left`, `layout
 //   tabbed`), so sway bindings can be copied over. `lock`, `launcher`, `reopen`,
 //   `overview`, `layer`, `clipboard`, `search-clipboard`, `fill-login`, `screenshot`, `terminal`,
-//   `volume`, `mic`,
+//   `volume`, `mic`, `hints`,
 //   `brightness`, `browser`, `keymap`, `notifications`, `idle-inhibitor`,
 //   `night-light`, `address-bar`, `set-tree`, `virtual-monitor`, `dictation` and
 //   `resize grow <direction>` are manganese's own.
@@ -76,6 +76,9 @@ const COMMANDS: ReadonlyMap<string, Action> = new Map<string, Action>([
   // Manganese's: the focused window's login, from the password manager. Again
   // calls it off.
   ["fill-login", WindowAction.LoginFillToggled()],
+  // Manganese's: Vimium's labels, over the whole desktop. A toggle.
+  ["hints", WindowAction.HintsToggled(false)],
+  ["hints window", WindowAction.HintsToggled(true)],
   // The bar's eye; a toggle.
   ["idle-inhibitor", WindowAction.IdleInhibitorToggled()],
   // The brightness popover's switch; a toggle.
@@ -306,6 +309,11 @@ export const COMMAND_HELP: readonly ShellCommandHelp[] = [
     description:
       "Fill the focused window's login from your password manager, or call it off.",
     usage: "fill-login",
+  },
+  {
+    description:
+      "Label the links and controls to press from the keyboard, or only links, to open one in a new window.",
+    usage: "hints [window]",
   },
   { description: "Toggle keeping the screens on.", usage: "idle-inhibitor" },
   { description: "Toggle the night light.", usage: "night-light" },

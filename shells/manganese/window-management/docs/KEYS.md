@@ -29,6 +29,7 @@ replaces them.
 | `pinch:4:inward` / `pinch:4:outward` | `overview show` / `overview hide`: open and close the overview. |
 | `swipe:4:up` / `swipe:4:down` | `layer up` / `layer down`: put the scratchpad away or else open the overview / close the overview or else pull the scratchpad down. |
 | `pinch:3:outward` | Toggle the launcher, closing the overview. |
+| Meta+C / Meta+Shift+C | `hints` / `hints window`: label the links and controls to press from the keyboard / label the page's links, to open one in a new window. |
 | Meta+Shift+V | Toggle the clipboard history. |
 | Meta+Shift+Space | Open the copied URL, or search Google for the copied text. Private from a private window. |
 | Meta+Return | `terminal`: open the config's terminal. Nothing without one. |
@@ -48,10 +49,10 @@ that names none: there is no default terminal.
 Build commands with the exported helpers (`focus`, `move`, `workspace`,
 `moveToWorkspace`, `grow`, `mode`, `exec`, `searchClipboard`, `fillLogin`, `volume`,
 `micMute`, `brightness`, `keymap`, `notifications`, `clearNotifications`,
-`idleInhibitor`, `nightLight`, `virtualMonitor`, `reopen`, `addressBar`, …).
-`exec(...argv)` is Domicile's `KeyAction.Exec`, not a manganese command:
-Domicile starts the program, found on the desktop's `PATH`, and says so in a
-notification when it can't. The rest use sway's names:
+`hints`, `idleInhibitor`, `nightLight`, `virtualMonitor`, `reopen`,
+`addressBar`, …). `exec(...argv)` is Domicile's `KeyAction.Exec`, not a
+manganese command: Domicile starts the program, found on the desktop's `PATH`,
+and says so in a notification when it can't. The rest use sway's names:
 
 | Command | Action |
 |---|---|
@@ -95,6 +96,8 @@ Manganese-only commands:
 | `brightness up/down` | Step the brightness. |
 | `notifications` | Toggle the notification drawer, on the screen with the keyboard. Unbound by default. |
 | `notifications clear` | Clear every notification, as the drawer's "Clear all" does. Unbound by default. |
+| `hints` | Put a label on each link and control the focused browser window's page shows, each control in the bars and panels, and each other window's title or tab. Type a label to press what it is on. Backspace takes a letter back; Escape, a click or a scroll leaves. The letters are your layout's home row's, and the row above's once there are too many for two of them. An app's own controls get none. |
+| `hints window` | The same for the page's links alone, opening the one picked in a new window. |
 | `idle-inhibitor` | Toggle keeping the screens on, as quick settings' **Keep awake** does. Unbound by default. |
 | `fill-login` | Fill the focused window's login from your password manager, or call it off. Unbound by default: the manager's own keys do it. See [Logins](/shells/manganese/logins/docs/LOGINS.md). |
 | `night-light` | Toggle the night light, as quick settings' **Night light** does. Unbound by default. |

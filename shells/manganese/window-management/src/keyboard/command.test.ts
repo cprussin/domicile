@@ -43,6 +43,8 @@ describe("parseCommand", () => {
     ["notifications", WindowAction.NotificationsToggled()],
     ["notifications clear", WindowAction.NotificationsCleared()],
     ["idle-inhibitor", WindowAction.IdleInhibitorToggled()],
+    ["hints", WindowAction.HintsToggled(false)],
+    ["hints window", WindowAction.HintsToggled(true)],
     ["night-light", WindowAction.NightLightToggled()],
     ["fill-login", WindowAction.LoginFillToggled()],
     [

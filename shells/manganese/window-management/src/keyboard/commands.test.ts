@@ -11,6 +11,7 @@ import {
   exec,
   fillLogin,
   focus,
+  hints,
   idleInhibitor,
   keymap,
   launcher,
@@ -41,6 +42,13 @@ describe("manganese's command builders", () => {
       { args: ["notifications", "clear"], kind: KeyActionKind.SendShell },
       { args: ["idle-inhibitor"], kind: KeyActionKind.SendShell },
       { args: ["night-light"], kind: KeyActionKind.SendShell },
+    ]);
+  });
+
+  it("build the hint commands manganese parses", () => {
+    expect([hints(), hints(true)]).toEqual([
+      { args: ["hints"], kind: KeyActionKind.SendShell },
+      { args: ["hints", "window"], kind: KeyActionKind.SendShell },
     ]);
   });
 

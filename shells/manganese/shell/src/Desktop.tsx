@@ -177,6 +177,7 @@ import {
 } from "react";
 import { useCastHolds } from "./cast-holds";
 import { LOCK_BAR } from "./default-bars";
+import { HintLayer } from "./hints/HintLayer";
 import {
   backgroundAppsOf,
   launcherAppsOf,
@@ -205,6 +206,9 @@ import { Overlay, useOverlays } from "./useOverlays";
 import { deskVirtualMonitors } from "./virtual-monitors";
 
 const log = logger("desktop");
+
+/** What the labels to press from the keyboard are up for. */
+type HintsFor = { newWindow: boolean };
 
 /** No photographs, while the config's folders are listed. */
 const NO_WALLPAPERS: Wallpapers = { dark: [], light: [] };
@@ -580,6 +584,24 @@ export const Desktop = ({
 
   // The level the last media key set, counted so each press keeps it up.
   const [levelPress, setLevelPress] = useState<LevelPress | undefined>();
+  // The labels to press from the keyboard, while they are up: whether they are
+  // for opening a link in a new window. Not on the lock screen or in the
+  // overview, whose keys are its own.
+  const [hints, setHints] = useState<HintsFor | undefined>();
+  if (hints !== undefined && (lock.locked || windows.overviewOpen)) {
+    setHints(undefined);
+  }
+  const closeHints = useCallback(() => {
+    setHints(undefined);
+  }, []);
+  const pickHintedWindow = useCallback(
+    (id: string) => {
+      act(WindowAction.WindowSelected(id));
+      // Takes the pointer along, as a key's focus change does.
+      act(WindowAction.KeyPressed());
+    },
+    [act],
+  );
   // How many `keymap` commands switched the keymap, so each keeps its notice
   // up. The notice names the keymap the desktop reports.
   const [keymapSwitches, setKeymapSwitches] = useState(0);
@@ -638,6 +660,12 @@ export const Desktop = ({
         }
         case WindowActionKind.NotificationsCleared: {
           dismissNotifications(notificationIds);
+          break;
+        }
+        case WindowActionKind.HintsToggled: {
+          setHints(
+            hints === undefined ? { newWindow: action.newWindow } : undefined,
+          );
           break;
         }
         case WindowActionKind.IdleInhibitorToggled: {
@@ -724,6 +752,7 @@ export const Desktop = ({
       dismissNotifications,
       domicile,
       closeNotifications,
+      hints,
       moveOverlay,
       notificationIds,
       notificationsOpen,
@@ -781,7 +810,8 @@ export const Desktop = ({
   );
 
   // While a desktop panel is open the page keeps the keyboard; see
-  // `AppWindow`. Extension popups, dialogs and the lock screen count.
+  // `AppWindow`. Extension popups, dialogs, the labels to press from the
+  // keyboard and the lock screen count.
   const behindPanel =
     windows.launcherOpen ||
     windows.overviewOpen ||
@@ -792,6 +822,7 @@ export const Desktop = ({
     notificationsOpen ||
     heldPanels > 0 ||
     overlays.held ||
+    hints !== undefined ||
     lock.locked;
   useDictationFocus(dictation, behindPanel ? undefined : windows.activeId);
   useLoginKeys(domicile, logins, { active: activeWindow, behindPanel });
@@ -1346,6 +1377,17 @@ export const Desktop = ({
           screen={windows.focused}
           shown={!lock.locked}
         />
+        {/* Over every panel, whose controls it labels too. */}
+        {hints !== undefined && (
+          <HintLayer
+            active={windows.activeId}
+            listTargets={domicile.browser.hintTargets}
+            newWindow={hints.newWindow}
+            onClose={closeHints}
+            onPickWindow={pickHintedWindow}
+            pressTarget={domicile.browser.pressTarget}
+          />
+        )}
         {/*
         Last, over every panel, so the modal launcher and clipboard cannot take
         input on a locked desk.

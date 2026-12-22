@@ -51,6 +51,13 @@ export const fillLogin = () => command("fill-login");
 export const notifications = () => command("notifications");
 /** Clear every notification. */
 export const clearNotifications = () => command("notifications", "clear");
+/**
+ * Label the focused page's links and controls, the bar's, and the other
+ * windows, to press one by typing its letters. With `newWindow`, label only the
+ * page's links, and open the one picked in a new window.
+ */
+export const hints = (newWindow = false) =>
+  newWindow ? command("hints", "window") : command("hints");
 /** Toggle keeping the screens on. */
 export const idleInhibitor = () => command("idle-inhibitor");
 /**
@@ -181,6 +188,7 @@ export const DEFAULT_KEYBINDINGS: ModeKeybindings = {
   Meta: overview(),
   "Meta+a": focus("parent"),
   "Meta+b": split("h"),
+  "Meta+c": hints(),
   "Meta+d": launcher(),
   "Meta+e": layout("toggle split"),
   "Meta+f": fullscreen(),
@@ -190,6 +198,7 @@ export const DEFAULT_KEYBINDINGS: ModeKeybindings = {
   "Meta+o": overview(),
   "Meta+Return": terminal(),
   "Meta+Shift+a": focus("child"),
+  "Meta+Shift+c": hints(true),
   "Meta+Shift+f": fullscreen(true),
   "Meta+Shift+minus": move("scratchpad"),
   "Meta+Shift+q": kill(),
