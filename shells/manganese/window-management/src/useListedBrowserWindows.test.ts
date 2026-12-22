@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { act, renderHook } from "@testing-library/react";
 
 import {
@@ -11,26 +11,26 @@ import { browserWindowId } from "./window";
 
 describe("useCaptured", () => {
   it("follows the engine's capture of a browser window's page", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     fake.domicile.browser.open("https://example.com");
     const { result } = renderHook(() => useCaptured(fake.domicile, "1"));
     expect(result.current).toBe(false);
 
     act(() => {
-      fake.captureBrowser("1");
+      fake.changeBrowser("1", { isCaptured: true });
     });
     expect(result.current).toBe(true);
 
     act(() => {
-      fake.captureBrowser("1", false);
+      fake.changeBrowser("1", { isCaptured: false });
     });
     expect(result.current).toBe(false);
   });
 
   it("is false for an app window, which the engine does not capture", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     fake.domicile.browser.open("https://example.com");
-    fake.captureBrowser("1");
+    fake.changeBrowser("1", { isCaptured: true });
 
     const { result } = renderHook(() => useCaptured(fake.domicile, undefined));
 
@@ -42,18 +42,18 @@ describe("useDiscarded", () => {
   // A hidden tab's card draws no picture of a discarded page, which would
   // load it again.
   it("follows the engine unloading a browser window's page", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     fake.domicile.browser.open("https://example.com");
     const { result } = renderHook(() => useDiscarded(fake.domicile, "1"));
     expect(result.current).toBe(false);
 
     act(() => {
-      fake.discardBrowser("1");
+      fake.changeBrowser("1", { isDiscarded: true });
     });
     expect(result.current).toBe(true);
 
     act(() => {
-      fake.discardBrowser("1", false);
+      fake.changeBrowser("1", { isDiscarded: false });
     });
     expect(result.current).toBe(false);
   });
@@ -61,7 +61,7 @@ describe("useDiscarded", () => {
 
 describe("useAgentsOpenedWindows", () => {
   it("lists the browser windows an agent opened, not the user's", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     fake.openBrowser("https://example.com", { agent: "agent-3" });
     fake.openBrowser("https://example.org");
 
@@ -71,7 +71,7 @@ describe("useAgentsOpenedWindows", () => {
   });
 
   it("lists the windows their pages opened, and the ones those opened", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     fake.openBrowser("https://example.com", { agent: "agent-3" });
     fake.openBrowser("https://example.org");
     fake.openBrowser("https://example.com/popup", { opener: "1" });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import {
   WEBVIEW_CONTEXT_MENU_EVENT,
   WEBVIEW_DEVICE_REQUEST_EVENT,
@@ -56,7 +56,7 @@ import { recordedSettles } from "./recorded-settles.fixture";
 import { SlidingScreen } from "./sliding-screen";
 
 /** A desktop whose system calls these tests never answer. */
-const fakeDesk = new FakeDomicileHost().domicile;
+const fakeDesk = new FakeDesktop().domicile;
 
 const silentDomicile: Domicile = {
   ...fakeDesk,
@@ -3710,12 +3710,14 @@ describe("an Electron app's menu bar", () => {
   ]);
 
   /** A browser window "1" whose app set `MENU`, and the host's calls. */
-  const appWindow = (
-    options: { autoHide?: boolean; visible?: boolean } = {},
-  ) => {
-    const host = new FakeDomicileHost();
+  const appWindow = ({ autoHide = false, visible = true } = {}) => {
+    const host = new FakeDesktop();
     host.openBrowser("https://claude.test/");
-    host.setMenuBar("1", MENU, options);
+    host.changeBrowser("1", {
+      menu: MENU,
+      menuBarAutoHide: autoHide,
+      menuBarVisible: visible,
+    });
     const domicile: Domicile = {
       ...host.domicile,
       windows: {
@@ -3750,7 +3752,7 @@ describe("an Electron app's menu bar", () => {
       />,
     );
     const clicks = () =>
-      host.calls.filter(([name]) => name === "clickBrowserWindowMenu");
+      host.calls.filter(([name]) => name === "browser.clickMenu");
     return { clicks, host, rendered };
   };
 
@@ -3783,7 +3785,7 @@ describe("an Electron app's menu bar", () => {
     ]);
     await userEvent.click(entries[0] ?? file);
 
-    expect(clicks()).toEqual([["clickBrowserWindowMenu", "1", 2]]);
+    expect(clicks()).toEqual([["browser.clickMenu", "1", 2]]);
   });
 
   it("draws no bar for a window whose app hides it, or sets no menu", () => {
@@ -3791,7 +3793,7 @@ describe("an Electron app's menu bar", () => {
 
     expect(menuBar()).not.toBeInTheDocument();
     act(() => {
-      host.setMenuBar("1", null);
+      host.changeBrowser("1", { menu: undefined });
     });
     expect(menuBar()).not.toBeInTheDocument();
   });
@@ -3806,7 +3808,7 @@ describe("an Electron app's menu bar", () => {
 
     guestPresses(element, { code: "KeyR", ctrlKey: true, key: "r" });
 
-    expect(clicks()).toEqual([["clickBrowserWindowMenu", "1", 3]]);
+    expect(clicks()).toEqual([["browser.clickMenu", "1", 3]]);
     expect(reloads).toEqual([]);
   });
 
@@ -3826,7 +3828,7 @@ describe("an Electron app's menu bar", () => {
       key: "n",
     });
 
-    expect(clicks()).toEqual([["clickBrowserWindowMenu", "1", 2]]);
+    expect(clicks()).toEqual([["browser.clickMenu", "1", 2]]);
   });
 
   // An Electron app's page is often in a view, as Claude's is: its uploads
@@ -3852,7 +3854,7 @@ describe("an Electron app's menu bar", () => {
   it("leaves the browser's keys pressed in a view alone, as they act on the window's page", () => {
     const { host, rendered } = appWindow();
     act(() => {
-      host.setMenuBar("1", null);
+      host.changeBrowser("1", { menu: undefined });
       host.openBrowser("https://claude.test/chat", { parent: "1" });
     });
     const element = view(rendered.container);
@@ -3912,7 +3914,7 @@ describe("an Electron app's menu bar", () => {
 describe("an Electron app's views and the keyboard", () => {
   /** Window "1" with a chat view "2", worked in as `focused` says. */
   const appWindow = () => {
-    const host = new FakeDomicileHost();
+    const host = new FakeDesktop();
     host.openBrowser("https://claude.test/");
     host.openBrowser("https://claude.test/chat", { parent: "1" });
     const requests: string[] = [];
@@ -4069,9 +4071,9 @@ describe("an Electron app's message box", () => {
 
   /** A browser window "1" whose app asked `BOX`, and the host's answers. */
   const appWindow = () => {
-    const host = new FakeDomicileHost();
+    const host = new FakeDesktop();
     host.openBrowser("https://claude.test/");
-    host.setMessageBox("1", BOX);
+    host.changeBrowser("1", { messageBox: BOX });
     const domicile: Domicile = {
       ...host.domicile,
       windows: {
@@ -4106,7 +4108,7 @@ describe("an Electron app's message box", () => {
       />,
     );
     const answers = () =>
-      host.calls.filter(([name]) => name === "answerBrowserWindowMessageBox");
+      host.calls.filter(([name]) => name === "browser.answerMessageBox");
     return { answers, host };
   };
 
@@ -4121,9 +4123,7 @@ describe("an Electron app's message box", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Quit" }));
 
-    expect(answers()).toEqual([
-      ["answerBrowserWindowMessageBox", "1", 1, true],
-    ]);
+    expect(answers()).toEqual([["browser.answerMessageBox", "1", 1, true]]);
   });
 
   it("focuses the default button", () => {
@@ -4136,7 +4136,7 @@ describe("an Electron app's message box", () => {
     const { host } = appWindow();
 
     act(() => {
-      host.setMessageBox("1", null);
+      host.changeBrowser("1", { messageBox: undefined });
     });
 
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
@@ -4149,10 +4149,12 @@ describe("an Electron app's message box", () => {
     );
 
     act(() => {
-      host.setMessageBox(
-        "1",
-        JSON.stringify({ ...JSON.parse(BOX), message: "Really quit?" }),
-      );
+      host.changeBrowser("1", {
+        messageBox: JSON.stringify({
+          ...JSON.parse(BOX),
+          message: "Really quit?",
+        }),
+      });
     });
 
     expect(
@@ -4183,9 +4185,9 @@ describe("an Electron app's popup menu", () => {
 
   /** A browser window "1" whose app popped `POPUP` up, and its answers. */
   const appWindow = () => {
-    const host = new FakeDomicileHost();
+    const host = new FakeDesktop();
     host.openBrowser("https://claude.test/");
-    host.setPopupMenu("1", POPUP);
+    host.changeBrowser("1", { popupMenu: POPUP });
     const domicile: Domicile = {
       ...host.domicile,
       windows: {
@@ -4220,7 +4222,7 @@ describe("an Electron app's popup menu", () => {
       />,
     );
     const answers = () =>
-      host.calls.filter(([name]) => name === "answerBrowserWindowPopupMenu");
+      host.calls.filter(([name]) => name === "browser.answerPopupMenu");
     return { answers, host };
   };
 
@@ -4235,7 +4237,7 @@ describe("an Electron app's popup menu", () => {
     ]);
     await userEvent.click(entries[1] ?? menu);
 
-    expect(answers()).toEqual([["answerBrowserWindowPopupMenu", "1", 9]]);
+    expect(answers()).toEqual([["browser.answerPopupMenu", "1", 9]]);
   });
 
   it("answers 0 when the menu is put away with nothing chosen", async () => {
@@ -4244,7 +4246,7 @@ describe("an Electron app's popup menu", () => {
     await screen.findByRole("menu", { name: "Application" });
     await userEvent.keyboard("{Escape}");
 
-    expect(answers()).toEqual([["answerBrowserWindowPopupMenu", "1", 0]]);
+    expect(answers()).toEqual([["browser.answerPopupMenu", "1", 0]]);
   });
 
   it("takes the menu away once the engine lists none", async () => {
@@ -4252,7 +4254,7 @@ describe("an Electron app's popup menu", () => {
     await screen.findByRole("menu", { name: "Application" });
 
     act(() => {
-      host.setPopupMenu("1", null);
+      host.changeBrowser("1", { popupMenu: undefined });
     });
 
     await waitFor(() => {
@@ -4267,7 +4269,7 @@ describe("an Electron app's window looks and input", () => {
 
   /** A browser window "1" of an Electron app, with its host. */
   const appWindow = () => {
-    const host = new FakeDomicileHost();
+    const host = new FakeDesktop();
     host.openBrowser("https://claude.test/");
     const { container } = render(
       <BrowserWindow
@@ -4321,12 +4323,12 @@ describe("an Electron app's window looks and input", () => {
     const { host } = appWindow();
 
     act(() => {
-      host.setLooks("1", { urgent: true });
+      host.changeBrowser("1", { urgent: true });
     });
     expect(browser()).toHaveAttribute("data-urgent");
 
     act(() => {
-      host.setLooks("1", { urgent: false });
+      host.changeBrowser("1", { urgent: false });
     });
     expect(browser()).not.toHaveAttribute("data-urgent");
   });
@@ -4335,7 +4337,7 @@ describe("an Electron app's window looks and input", () => {
     const { host } = appWindow();
 
     act(() => {
-      host.setLooks("1", { ignoresPointer: true });
+      host.changeBrowser("1", { ignoresPointer: true });
     });
 
     expect(globalThis.getComputedStyle(browser()).pointerEvents).toBe("none");
@@ -4345,14 +4347,14 @@ describe("an Electron app's window looks and input", () => {
     const { container, host } = appWindow();
 
     act(() => {
-      host.setLooks("1", {
+      host.changeBrowser("1", {
         shape: JSON.stringify([{ height: 40, width: 30, x: 1, y: 2 }]),
       });
     });
     expect(pageBox(container).style.clipPath).toBe('path("M1 2h30v40h-30Z")');
 
     act(() => {
-      host.setLooks("1", { shape: null });
+      host.changeBrowser("1", { shape: undefined });
     });
     expect(pageBox(container).style.clipPath).toBe("");
   });
@@ -4395,8 +4397,8 @@ describe("the address bar's controls and the page behind them", () => {
 
   /** Browser window `"1"` on a desk with three profiles. */
   const onDesk = ({ isPrivate = false } = {}) => {
-    const host = new FakeDomicileHost();
-    host.set({ browserProfiles: [PERSONAL, WORK, SECRET] });
+    const host = new FakeDesktop();
+    host.set({ browser: { profiles: [PERSONAL, WORK, SECRET] } });
     host.openBrowser("https://example.com", { isPrivate });
     const { container } = render(
       <BrowserWindow
@@ -4551,10 +4553,9 @@ describe("the address bar's controls and the page behind them", () => {
     );
 
     expect(host.calls).toContainEqual([
-      "openBrowserWindow",
+      "browser.open",
       "https://example.com/next",
-      "",
-      "secret",
+      { profile: "secret" },
     ]);
   });
 
@@ -4572,18 +4573,13 @@ describe("the address bar's controls and the page behind them", () => {
     await userEvent.click(control("Browser profile: Personal"));
     await userEvent.click(control("Move this page to Work"));
 
+    expect(host.calls).toContainEqual(["browser.pin", "example.com", "work"]);
     expect(host.calls).toContainEqual([
-      "pinBrowserSite",
-      "example.com",
-      "work",
-    ]);
-    expect(host.calls).toContainEqual([
-      "openBrowserWindow",
+      "browser.open",
       "https://example.com",
-      "",
-      "work",
+      { profile: "work" },
     ]);
-    expect(host.calls).toContainEqual(["reopenBrowserWindow", "1", "work"]);
+    expect(host.calls).toContainEqual(["browser.reopen", "1", "work"]);
     expect(control("Browser profile: Work")).toBeInTheDocument();
   });
 
@@ -4591,21 +4587,23 @@ describe("the address bar's controls and the page behind them", () => {
     const { host } = onDesk();
     act(() => {
       host.set({
-        installedExtensions: [
-          {
-            configured: [],
-            enabled: true,
-            fileAccess: null,
-            fromConfig: true,
-            icon: "data:image/png;base64,",
-            id: BITWARDEN,
-            name: "Bitwarden",
-            optionsUrl: null,
-            siteAccess: null,
-            sites: [],
-            userScripts: null,
-          },
-        ],
+        extensions: {
+          installed: [
+            {
+              configured: [],
+              enabled: true,
+              fileAccess: undefined,
+              fromConfig: true,
+              icon: "data:image/png;base64,",
+              id: BITWARDEN,
+              name: "Bitwarden",
+              optionsUrl: undefined,
+              siteAccess: undefined,
+              sites: [],
+              userScripts: undefined,
+            },
+          ],
+        },
       });
     });
 
@@ -4613,7 +4611,7 @@ describe("the address bar's controls and the page behind them", () => {
     await userEvent.click(screen.getByRole("switch", { name: "Bitwarden" }));
 
     expect(host.calls).toContainEqual([
-      "setBrowserProfileExtensionEnabled",
+      "browser.setExtensionEnabled",
       "personal",
       BITWARDEN,
       true,

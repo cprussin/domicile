@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { Seat } from "@domicile-desktop/sdk/desktop/seats";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { act, renderHook } from "@testing-library/react";
 
 import { useLentWindow } from "./useLentWindow";
@@ -16,7 +16,7 @@ const seat = (id: string): Seat => ({
 });
 
 const lending = (activeId: string | undefined, seats: readonly Seat[]) => {
-  const fake = new FakeDomicileHost();
+  const fake = new FakeDesktop();
   const hook = renderHook(
     ({ activeId, seats }) => useLentWindow(fake.domicile, activeId, seats),
     { initialProps: { activeId, seats } },
@@ -35,8 +35,8 @@ describe("useLentWindow", () => {
     expect(hook.result.current.lent("app:kitty")).toBe(true);
     expect(hook.result.current.lent("app:foot")).toBe(false);
     expect(fake.calls).toStrictEqual([
-      ["focusChrome"],
-      ["answerAgent", "agent-3", "kitty", true],
+      ["windows.focusShell"],
+      ["seats.answer", "agent-3", "kitty", true],
     ]);
   });
 
@@ -49,7 +49,7 @@ describe("useLentWindow", () => {
 
     expect(hook.result.current.lent("app:kitty")).toBe(false);
     expect(fake.calls).toStrictEqual([
-      ["answerAgent", "agent-3", "kitty", false],
+      ["seats.answer", "agent-3", "kitty", false],
     ]);
   });
 
