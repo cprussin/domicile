@@ -55,16 +55,8 @@ package_of() {
     (arch) echo '*.pkg.tar.zst' ;;
   esac
 }
-# Refreshes openSUSE's repositories, retrying for up to 20 minutes.
-# download.opensuse.org redirects to mirrors that lag a Tumbleweed snapshot, so
-# a refresh can fail on metadata a mirror lacks. A refresh that never succeeds
-# fails the install.
-ZYPPER_REFRESH='for try in $(seq 20); do
-    zypper --non-interactive refresh && break
-    [ "$try" -lt 20 ] || exit 1
-    echo "zypper refresh failed (try $try of 20); retrying in 60s"
-    sleep 60
-  done'
+# shellcheck source=distro/lib/opensuse-refresh.sh
+. "$ROOT/distro/lib/opensuse-refresh.sh"
 # How dnf reads Fedora's mirrors, any of which can send damaged metadata or
 # crawl. Without zchunk it downloads each file whole and goes to another mirror
 # for one that fails its checksum; a file pieced together from chunks fails the
