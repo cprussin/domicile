@@ -1,12 +1,16 @@
 //! Answers the app: one request at a time, on the thread that owns SANE.
 
 use std::collections::VecDeque;
+use std::fs::File;
+use std::io::BufReader;
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use thiserror::Error;
 
 use crate::folder::{Folder, FolderError};
+use crate::picture::{develop, things, BadPicture, Picture};
 use crate::raster::{BadPage, Frame, Raster, Samples};
 use crate::sane::{device_name, Sane, SaneError, Scanner, Shape, Started};
 use crate::wire::{Page, ScannerEvent, ScannerReply, ScannerRequest, Trouble};
@@ -75,6 +79,10 @@ enum ServiceError {
     Name(#[from] std::ffi::NulError),
     #[error(transparent)]
     Folder(#[from] FolderError),
+    #[error(transparent)]
+    Picture(#[from] BadPicture),
+    #[error("the page could not be opened: {0}")]
+    File(#[from] std::io::Error),
     #[error("the request could not be read: {0}")]
     Unread(String),
     #[error("the app could not be told: {0}")]
@@ -87,6 +95,8 @@ impl ServiceError {
             Self::Sane(why) => why.trouble(),
             Self::NoneOpen
             | Self::Page(_)
+            | Self::Picture(_)
+            | Self::File(_)
             | Self::Name(_)
             | Self::Folder(_)
             | Self::Unread(_)
@@ -180,6 +190,27 @@ impl Service {
             }
             // The scan it names has ended: a running one reads it itself.
             ScannerRequest::Cancel { .. } => Ok(ScannerReply::Done),
+            ScannerRequest::Develop {
+                from,
+                recipe,
+                longest,
+            } => {
+                let made = develop(&read(&from)?, &recipe, longest);
+                Ok(ScannerReply::Developed {
+                    page: Page {
+                        path: self
+                            .folder
+                            .add(|file| made.picture.write_png(file, recipe.deep))?,
+                        width: made.picture.width(),
+                        height: made.picture.height(),
+                    },
+                    histogram: made.histogram,
+                    blank: made.blank,
+                })
+            }
+            ScannerRequest::FindThings { from, dpi } => Ok(ScannerReply::Things {
+                areas: things(&read(&from)?, dpi),
+            }),
             ScannerRequest::Scan => unreachable!("`serve` scans"),
         }
     }
@@ -317,4 +348,8 @@ impl Progress {
             .map_err(ServiceError::Unsaid)
         }
     }
+}
+
+fn read(from: &Path) -> Result<Picture, ServiceError> {
+    Ok(Picture::read_png(BufReader::new(File::open(from)?))?)
 }
