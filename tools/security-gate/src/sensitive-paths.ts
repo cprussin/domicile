@@ -360,6 +360,68 @@ const heldOf = (text: string | undefined, keys: readonly string[]): string => {
   }
 };
 
+/** Whether {@link heldOf} reads `text` by its keys, not as its own text. */
+const reads = (text: string | undefined): boolean => heldOf(text, []) === "[]";
+
+/**
+ * What changes in `keys` between two package.json texts, for a signature to
+ * cover: each entry that differs, before and after, so main changing another
+ * leaves it. An object is compared by member, but not an `exports` of
+ * conditions, where order picks one. Text that doesn't read is covered whole.
+ */
+const heldChange = (
+  before: string | undefined,
+  after: string | undefined,
+  keys: readonly string[],
+): string => {
+  if (!reads(before) || !reads(after)) {
+    return JSON.stringify([before ?? null, after ?? null]);
+  }
+  const was = JSON.parse(before ?? "{}") ?? {};
+  const now = JSON.parse(after ?? "{}") ?? {};
+  return JSON.stringify(
+    keys.flatMap((key) => {
+      const [old, fresh] = [was[key] ?? null, now[key] ?? null];
+      if (JSON.stringify(old) === JSON.stringify(fresh)) {
+        return [];
+      }
+      const members =
+        byMember(key, old) && byMember(key, fresh)
+          ? [...new Set([...Object.keys(old), ...Object.keys(fresh)])]
+              .sort()
+              .filter(
+                (member) =>
+                  JSON.stringify(own(old, member)) !==
+                  JSON.stringify(own(fresh, member)),
+              )
+          : [];
+      return members.length === 0
+        ? [[key, old, fresh]]
+        : members.map((member) => [
+            key,
+            member,
+            own(old, member),
+            own(fresh, member),
+          ]);
+    }),
+  );
+};
+
+/** `object`'s own `member`, in a list to tell none from `null`. */
+const own = (object: Record<string, unknown>, member: string): unknown[] =>
+  Object.hasOwn(object, member) ? [object[member]] : [];
+
+/** Whether `key`'s `value` is an object whose members' order changes nothing. */
+const byMember = (
+  key: string,
+  value: unknown,
+): value is Record<string, unknown> =>
+  typeof value === "object" &&
+  value !== null &&
+  !Array.isArray(value) &&
+  (key !== "exports" ||
+    Object.keys(value).every((member) => member.startsWith(".")));
+
 /**
  * Keys of any package.json that alias an import: `imports` (`#h`, which may
  * name any package's file), and the entry points and `exports`, which may
@@ -453,17 +515,15 @@ const aliasFindings = (contents: readonly ChangedContent[]): Finding[] =>
   contents
     .filter(({ path }) => isPolicyFile(path))
     .flatMap(({ after, before, path }) => {
-      const reads = (text: string | undefined) => heldOf(text, []) === "[]";
-      return !reads(before) ||
-        !reads(after) ||
+      return !reads(after) ||
         heldOf(before, ALIAS_KEYS) === heldOf(after, ALIAS_KEYS) ||
-        plainAliasChange(path, before ?? "{}", after ?? "{}")
+        (reads(before) && plainAliasChange(path, before ?? "{}", after ?? "{}"))
         ? []
         : [
             {
               path,
               rule: "sensitive-path",
-              subject: JSON.stringify(ALIAS_KEYS),
+              subject: heldChange(before, after, ALIAS_KEYS),
               why: "It changes what an import resolves to, which can name a hand-off of host power by a path the gate's import rule doesn't know.",
             },
           ];
@@ -485,7 +545,7 @@ const scriptsFindings = (contents: readonly ChangedContent[]): Finding[] =>
             {
               path,
               rule: "sensitive-path",
-              subject: JSON.stringify(keys),
+              subject: heldChange(before, after, keys),
               why: "It changes what CI runs on crux: a package's scripts or programs on the PATH, or the engine's dependencies (or it has a key twice, which bun and the gate read differently).",
             },
           ];

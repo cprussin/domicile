@@ -380,10 +380,22 @@ const versionsIn = (path: string, text: string): Map<string, string[]> => {
   return versions;
 };
 
-/** The names a new-dependency finding's subject lists. */
+/**
+ * The names a new-dependency finding's subject lists, or `undefined` for one
+ * that lists none, such as a removed lockfile, which is shown by its diff.
+ */
 const NAMES = z.array(z.string());
-const namesIn = (finding: ShownFinding): string[] =>
-  NAMES.parse(JSON.parse(finding.subject ?? "[]"));
+const namesIn = (finding: ShownFinding): string[] | undefined => {
+  if (finding.rule === "new-dependency") {
+    try {
+      return NAMES.safeParse(JSON.parse(finding.subject ?? "")).data;
+    } catch {
+      return undefined;
+    }
+  } else {
+    return undefined;
+  }
+};
 
 /** The view `approve` pages through before you sign. */
 export const approveView = async ({
@@ -439,11 +451,12 @@ export const approveView = async ({
   const described = new Set(changes.map(({ path }) => path));
   const isDescribed = (finding: ShownFinding) =>
     finding.rule === "sensitive-path" && described.has(finding.path);
-  const dependencies = findings.filter(
-    (finding) => finding.rule === "new-dependency",
-  );
+  const dependencies = findings.flatMap((finding) => {
+    const names = namesIn(finding);
+    return names === undefined ? [] : [{ ...finding, names }];
+  });
   const others = findings.filter(
-    (finding) => !isDescribed(finding) && finding.rule !== "new-dependency",
+    (finding) => !isDescribed(finding) && namesIn(finding) === undefined,
   );
 
   const index: [string, string][] = [
@@ -454,7 +467,7 @@ export const approveView = async ({
       ]),
     ),
     ...dependencies.flatMap((finding) =>
-      namesIn(finding).map((name): [string, string] => [
+      finding.names.map((name): [string, string] => [
         finding.rule,
         `${finding.path}: adds ${name}`,
       ]),
@@ -505,7 +518,7 @@ export const approveView = async ({
   // its policy's sentences.
   const summary = riskSummary({
     diffs: diffsByAnyPath,
-    held: findings.filter((finding) => finding.rule !== "new-dependency"),
+    held: findings.filter((finding) => namesIn(finding) === undefined),
     otherPath: new Map(
       files.flatMap(({ oldPath, path }): [string, string][] =>
         oldPath === undefined
@@ -550,7 +563,7 @@ export const approveView = async ({
     const found = dependencies.filter((finding) => finding.path === path);
     view += section(`Dependencies · ${shownLine(path)}`);
     for (const finding of found) {
-      for (const name of namesIn(finding)) {
+      for (const name of finding.names) {
         const version = versions.get(name)?.join("; ");
         view += `  ${OPS.added} ${bold(shownLine(name))}${version === undefined ? "" : ` ${shownLine(version)}`}\n`;
       }
