@@ -28,7 +28,7 @@ export const ShellPage = ({ declared, editor, onBack, title }: Props) => (
       declared.match({
         Err: (why) => (
           <Notice tone="danger">
-            The shell's options cannot be read: {why}
+            Couldn't read this desktop's options: {why}
           </Notice>
         ),
         Ok: (groups) => {

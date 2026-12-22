@@ -68,7 +68,7 @@ export const AppearancePage = ({
     <Page readOnly={readOnly} title={title}>
       <RowGroup>
         <SettingRow
-          hint="The shell and every window that follows the desktop's theme."
+          hint="The desktop, and every app that follows its theme."
           path={["theme", "mode"]}
           title="Theme"
         >
@@ -85,7 +85,7 @@ export const AppearancePage = ({
           />
         </SettingRow>
         <SettingRow
-          hint="The color windows highlight with. Unset, each app picks its own."
+          hint="The color of buttons, links and whatever is selected."
           path={["theme", "accent_color"]}
           title="Accent color"
         >
@@ -111,7 +111,7 @@ export const AppearancePage = ({
           )}
         </SettingRow>
         <SettingRow
-          hint="High draws text and edges at full strength."
+          hint="High makes text and edges easier to see."
           path={["theme", "contrast"]}
           title="Contrast"
         >
@@ -173,7 +173,7 @@ export const AppearancePage = ({
         <SwitchRow
           checked={theme.reduced_motion}
           disabled={disabled}
-          hint="Animations and transitions run once, at their shortest."
+          hint="Cuts animations as short as they go."
           label="Reduce motion"
           onChange={(reduced) => {
             set(["theme", "reduced_motion"], reduced ? true : undefined);
