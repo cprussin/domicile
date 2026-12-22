@@ -6,6 +6,7 @@ import {
   inboxCounts,
   mailHeaders,
   sendAsAddresses,
+  UNREAD_LISTED,
   unreadMail,
 } from "./gmail-api";
 import type { Fetch, TokenRefusal } from "./google-token";
@@ -23,7 +24,8 @@ const LATEST = 8;
 type Held = { token: string; expiresAt: number; addresses: readonly string[] };
 
 /**
- * Reads the account's inbox through the Gmail API, each call one read.
+ * Reads the account's inbox through the Gmail API, one read at a time. Calls
+ * made during a read share the next one.
  *
  * - Before the account signs in, or once Google revokes its refresh token
  *   (which is then forgotten), it is signed out.
@@ -51,7 +53,8 @@ export const inboxReader = (
 ): (() => Promise<Inbox>) => {
   const held: { current: Held | undefined } = { current: undefined };
   // Every unread message seen since signing in, those unread at the last
-  // read, and the headers read of those; `undefined` before the first read.
+  // read, newest first, and the headers read of those; `undefined` before the
+  // first read.
   const seen: {
     ids: ReadonlySet<string> | undefined;
     unread: readonly string[];
@@ -59,13 +62,21 @@ export const inboxReader = (
   } = { headers: new Map(), ids: undefined, unread: [] };
 
   const count = async (access: Held): Promise<Inbox> =>
-    (await readMail(domicile, access.token, seen.ids, seen.headers)).match({
+    (
+      await readMail(
+        domicile,
+        access.token,
+        seen.ids,
+        seen.unread,
+        seen.headers,
+      )
+    ).match({
       Err: (why): Promise<Inbox> => {
         held.current = undefined;
         throw new Error(why);
       },
       Ok: async ({ counts, headers, ids, latest, mail }) => {
-        const read = seen.unread.filter((id) => !ids.includes(id));
+        const read = readSince(seen.unread, ids);
         seen.ids = new Set([...(seen.ids ?? []), ...ids]);
         seen.unread = ids;
         seen.headers = headers;
@@ -121,7 +132,7 @@ export const inboxReader = (
     });
   };
 
-  return () =>
+  return oneAtATime(() =>
     storedToken(email, storage).match({
       None: () => Promise.resolve(signedOut()),
       Some: (refreshToken) => {
@@ -130,7 +141,41 @@ export const inboxReader = (
           ? refreshed(refreshToken)
           : count(access);
       },
+    }),
+  );
+};
+
+/**
+ * `read`, one at a time. Every call made while one runs shares a single next
+ * read, started once that one ends, so slow reads never pile up.
+ */
+const oneAtATime = <T>(read: () => Promise<T>): (() => Promise<T>) => {
+  const reads: {
+    running: Promise<T> | undefined;
+    next: Promise<T> | undefined;
+  } = { next: undefined, running: undefined };
+  const start = () => {
+    const running = read().finally(() => {
+      reads.running = undefined;
     });
+    reads.running = running;
+    return running;
+  };
+  const startNext = () => {
+    reads.next = undefined;
+    return start();
+  };
+  return () => {
+    if (reads.next !== undefined) {
+      return reads.next;
+    } else if (reads.running === undefined) {
+      return start();
+    } else {
+      // The running read's failure is its own caller's.
+      reads.next = reads.running.then(startNext, startNext);
+      return reads.next;
+    }
+  };
 };
 
 /** What one read of the inbox finds. */
@@ -142,19 +187,21 @@ type Read = {
   headers: ReadonlyMap<string, Mail>;
   /** The newest message of each of the newest unread conversations. */
   latest: Mail[];
-  /** The unread messages not in `seen`. */
+  /** The unread messages that arrived since the last read. */
   mail: Mail[];
 };
 
 /**
- * The inbox's counts and unread messages, the headers of those not in `seen`
- * (none when nothing was seen yet), and of the newest unread conversations.
- * Headers already in `known` are not asked for again.
+ * The inbox's counts and unread messages, the headers of those that arrived
+ * since the last read listed `last` (none when nothing was seen yet), and of
+ * the newest unread conversations. Headers already in `known` are not asked for
+ * again.
  */
 const readMail = async (
   domicile: Fetch,
   token: string,
   seenIds: ReadonlySet<string> | undefined,
+  last: readonly string[],
   known: ReadonlyMap<string, Mail>,
 ): Promise<Result<Read, string>> => {
   const [counts, unread] = await Promise.all([
@@ -165,8 +212,7 @@ const readMail = async (
     .andThen((counted) => unread.map((listed) => ({ counted, listed })))
     .andThenAsync(async ({ counted, listed }) => {
       const ids = listed.map(({ id }) => id);
-      const fresh =
-        seenIds === undefined ? [] : ids.filter((id) => !seenIds.has(id));
+      const fresh = arrivedSince(seenIds, last, ids);
       const newest = newestPerThread(listed);
       const asked = [...new Set([...fresh, ...newest])].filter(
         (id) => !known.has(id),
@@ -189,6 +235,43 @@ const readMail = async (
         };
       });
     });
+};
+
+/**
+ * Those of `ids`, newest first, that arrived since the last read, which listed
+ * `last`. After a full page, a message listed below every one in `seenIds` was
+ * already unread, and moved up as others were read.
+ */
+const arrivedSince = (
+  seenIds: ReadonlySet<string> | undefined,
+  last: readonly string[],
+  ids: readonly string[],
+): string[] => {
+  if (seenIds === undefined) {
+    return [];
+  } else {
+    const could =
+      last.length < UNREAD_LISTED
+        ? ids
+        : ids.slice(0, ids.findLastIndex((id) => seenIds.has(id)) + 1);
+    return could.filter((id) => !seenIds.has(id));
+  }
+};
+
+/**
+ * Those of `last`, the last read's list, no longer unread now that `ids` are
+ * listed. Those missing from the end of a full page may only have been pushed
+ * off it by newer ones.
+ */
+const readSince = (
+  last: readonly string[],
+  ids: readonly string[],
+): string[] => {
+  const could =
+    ids.length < UNREAD_LISTED
+      ? last
+      : last.slice(0, last.findLastIndex((id) => ids.includes(id)) + 1);
+  return could.filter((id) => !ids.includes(id));
 };
 
 /** The ids of the newest message of each of the {@link LATEST} newest threads. */

@@ -4,6 +4,9 @@ import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
 import type {
   DbusBody,
   DbusCall,
+  DbusSignal,
+  Listened,
+  Listening,
   SystemError,
 } from "@domicile-desktop/sdk/system";
 import { Bus, SystemErrorKind } from "@domicile-desktop/sdk/system";
@@ -218,6 +221,36 @@ describe("mailNotices", () => {
     await bus.send(pressed(8));
 
     expect(await opened).toStrictEqual([EMAIL, "a2"]);
+  });
+
+  it("listens for presses again after a refusal, as while locked", async () => {
+    const { bus, desk: held } = desk(notified(7));
+    const refusals = [
+      Err<Listening<Listened<DbusSignal>>, SystemError>({
+        kind: SystemErrorKind.Locked,
+        message: "the desktop is locked",
+      }),
+    ];
+    const notify = mailNotices(
+      {
+        ...held,
+        dbus: {
+          ...bus.dbus,
+          match: (match) => {
+            const refusal = refusals.shift();
+            return refusal === undefined
+              ? bus.dbus.match(match)
+              : Promise.resolve(refusal);
+          },
+        },
+      },
+      NO_ICON,
+    );
+
+    await expect(notify(ACCOUNT, arrived([mail(1)]))).rejects.toThrow("locked");
+    await notify(ACCOUNT, arrived([mail(2)]));
+
+    expect(bus.calls.map(({ body }) => body?.[3])).toStrictEqual(["Sender 2"]);
   });
 
   it("fails when the notification server refuses", async () => {

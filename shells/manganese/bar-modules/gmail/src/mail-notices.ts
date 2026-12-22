@@ -70,7 +70,11 @@ export const mailNotices = (
     account: MailAccount,
     { arrived, read }: MailNews,
   ): Promise<void> => {
-    presses.listening ??= listen(desk, shown, open);
+    presses.listening ??= listen(desk, shown, open).catch((error: unknown) => {
+      // Forgotten, so the next news listens again: a locked desk refuses it.
+      presses.listening = undefined;
+      throw error;
+    });
     await presses.listening;
     const site = inboxAddress(account.email);
     if (arrived.length > 0) {

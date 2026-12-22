@@ -24,7 +24,7 @@ const testNightLight = () =>
     now: () => new Date("2026-10-25T15:00"),
     store: () => undefined,
     stored: () => undefined,
-    tint: () => undefined,
+    tint: () => Promise.resolve(Ok("set")),
   });
 
 /** A test-controlled check for a backlight. */
