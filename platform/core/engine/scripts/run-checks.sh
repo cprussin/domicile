@@ -79,6 +79,7 @@ TOGETHER=(
   guard-webview-download
   guard-extension-download
   guard-extension-tab-partition
+  guard-extension-electron-window
   guard-webview-routed-link
   guard-webview-save-picker
   guard-exit-unload
@@ -261,6 +262,7 @@ ONCE=(
   guard-electron-views
   guard-electron-web-request
   guard-electron-window-open
+  guard-extension-electron-window
   guard-extension-move-tab
   guard-held-moments
   guard-hidden-elements

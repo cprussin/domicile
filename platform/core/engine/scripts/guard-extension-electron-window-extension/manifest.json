@@ -1,0 +1,18 @@
+{
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "js": ["content.js"],
+      "matches": ["http://127.0.0.1/*"],
+      "run_at": "document_start"
+    }
+  ],
+  "description": "Looks for an Electron app's window through chrome.tabs, webRequest, debugger and a content script, for guard-extension-electron-window.sh.",
+  "host_permissions": ["http://127.0.0.1/*"],
+  "manifest_version": 3,
+  "name": "Domicile Electron window guard",
+  "permissions": ["debugger", "tabs", "webRequest"],
+  "version": "1"
+}
