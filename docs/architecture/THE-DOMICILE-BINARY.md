@@ -292,6 +292,8 @@ Backoff:
   compositor failures in a row, the launcher counts one desktop failure and
   starts a new desktop.
 - A component that ran for a minute resets its counter.
+- When the other component fails too before a replacement starts, nothing is
+  left to keep, so a new desktop starts (`restart::both_down`).
 
 Renderer unavailable:
 
