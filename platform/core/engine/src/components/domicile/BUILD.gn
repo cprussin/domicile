@@ -853,6 +853,9 @@ source_set("frame_editor_agent") {
 
 source_set("web_view_guest") {
   sources = [
+    "browser/page_element_picker.cc",
+    "browser/page_element_picker.h",
+
     # Here, not a target of its own: it closes and asks the guest, and the
     # guest tells it what its page opens.
     "browser/popup_blocking.cc",
@@ -877,6 +880,8 @@ source_set("web_view_guest") {
     ":given_captures",
     ":guest_dialogs",
     ":history_menu",
+    ":newest_sender",
+    ":page_elements",
     ":page_matches",
     ":placeholder_stage",
     ":render_process",
@@ -1187,6 +1192,84 @@ source_set("page_matches_agent") {
     "//base",
     "//third_party/blink/public:blink",
     "//third_party/blink/public/common",
+  ]
+}
+
+# What a page may say about its elements. Its own target beside
+# :web_view_guest for the reason :file_choice is one: it needs no browser, which
+# is where its tests are.
+source_set("page_elements") {
+  sources = [
+    "browser/page_elements.cc",
+    "browser/page_elements.h",
+  ]
+
+  public_deps = [ "//components/domicile/mojom" ]
+
+  deps = [
+    ":selector_text",
+    "//base",
+    "//ui/gfx/geometry",
+  ]
+}
+
+# What a selector may hold unescaped: css_selectors writes it, and page_elements
+# holds a renderer to it.
+source_set("selector_text") {
+  sources = [
+    "common/selector_text.cc",
+    "common/selector_text.h",
+  ]
+
+  public_deps = [ "//base" ]
+}
+
+# Its own target beside :web_view_guest, since it needs no browser, which is
+# where its tests are.
+source_set("newest_sender") {
+  sources = [ "browser/newest_sender.h" ]
+
+  public_deps = [ "//base" ]
+}
+
+# The CSS selectors that name an element. Its own target beside
+# :page_elements_agent, since it needs no page, which is where its tests are.
+source_set("css_selectors") {
+  sources = [
+    "renderer/css_selectors.cc",
+    "renderer/css_selectors.h",
+  ]
+
+  public_deps = [ "//base" ]
+
+  deps = [ ":selector_text" ]
+}
+
+# A frame's elements, in the renderer, for a shell that asks what is at a point
+# or follows them as the page moves. See renderer/page_elements_agent.h.
+source_set("page_elements_agent") {
+  sources = [
+    "renderer/page_element_reader.cc",
+    "renderer/page_element_reader.h",
+    "renderer/page_element_watch.cc",
+    "renderer/page_element_watch.h",
+    "renderer/page_elements_agent.cc",
+    "renderer/page_elements_agent.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//components/domicile/mojom",
+    "//content/public/renderer",
+    "//mojo/public/cpp/bindings",
+    "//third_party/blink/public:blink",
+    "//ui/gfx/geometry",
+  ]
+
+  deps = [
+    ":css_selectors",
+    "//third_party/blink/public/common",
+    "//ui/accessibility:ax_base",
   ]
 }
 
@@ -2191,6 +2274,7 @@ source_set("unit_tests") {
     "common/electron_schemes_unittest.cc",
     "renderer/context_bridge_unittest.cc",
     "renderer/cosmetic_stylesheet_unittest.cc",
+    "renderer/css_selectors_unittest.cc",
     "common/device_details_unittest.cc",
     "browser/link_tracking_unittest.cc",
     "browser/browser_profiles_unittest.cc",
@@ -2212,7 +2296,9 @@ source_set("unit_tests") {
     "browser/input_method_lines_unittest.cc",
     "browser/line_framer_unittest.cc",
     "browser/memory_stall_unittest.cc",
+    "browser/newest_sender_unittest.cc",
     "browser/notification_window_unittest.cc",
+    "browser/page_elements_unittest.cc",
     "browser/page_matches_unittest.cc",
     "browser/placeholder_stage_unittest.cc",
     "browser/picture_in_picture_videos_unittest.cc",
@@ -2310,6 +2396,7 @@ source_set("unit_tests") {
     ":electron_schemes",
     ":context_bridge",
     ":cosmetic_stylesheet",
+    ":css_selectors",
     ":device_details",
     ":link_tracking",
     ":extension_installer",
@@ -2333,7 +2420,9 @@ source_set("unit_tests") {
     ":keyboard_layout",
     ":line_framer",
     ":memory_stall",
+    ":newest_sender",
     ":notification_window",
+    ":page_elements",
     ":page_matches",
     ":picture_in_picture_videos",
     ":placeholder_stage",

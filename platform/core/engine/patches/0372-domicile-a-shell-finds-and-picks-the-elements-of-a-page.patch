@@ -1,0 +1,120 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a shell finds and picks the elements of a page
+
+A shell can ask what element is at a point of a <webview>'s page, and
+let the user pick elements with the mouse. The parts in files Chromium
+owns:
+
+- ChromeContentRendererClient::RenderFrameCreated gives every frame a
+  domicile::PageElementsAgent, which reads them. See
+  components/domicile/renderer/page_elements_agent.h.
+- Blink build lists: WebDomicileDrawnWatch, which says when a page has
+  drawn, and the dictionaries and the event a <webview> answers with.
+
+Verified: not built. This repository cannot build Chromium; the engine
+job builds it on `crux`.
+---
+ chrome/renderer/BUILD.gn                                  |  1 +
+ chrome/renderer/chrome_content_renderer_client.cc         |  5 +++++
+ third_party/blink/renderer/bindings/generated_in_core.gni | 10 ++++++++++
+ third_party/blink/renderer/bindings/idl_in_core.gni       |  5 +++++
+ third_party/blink/renderer/core/html/build.gni            |  5 +++++
+ 5 files changed, 26 insertions(+)
+
+diff --git a/chrome/renderer/BUILD.gn b/chrome/renderer/BUILD.gn
+index fe6a6d8..019f246 100644
+--- a/chrome/renderer/BUILD.gn
++++ b/chrome/renderer/BUILD.gn
+@@ -156,6 +156,7 @@ static_library("renderer") {
+     "//components/domicile:electron_preload",
+     "//components/domicile:electron_schemes",
+     "//components/domicile:frame_editor_agent",
++    "//components/domicile:page_elements_agent",
+     "//components/domicile:page_matches_agent",
+     "//components/facilitated_payments/content/renderer",
+     "//components/facilitated_payments/core/features",
+diff --git a/chrome/renderer/chrome_content_renderer_client.cc b/chrome/renderer/chrome_content_renderer_client.cc
+index 56b54e7..1aa5916 100644
+--- a/chrome/renderer/chrome_content_renderer_client.cc
++++ b/chrome/renderer/chrome_content_renderer_client.cc
+@@ -10,6 +10,7 @@
+ #include "components/domicile/renderer/device_details_agent.h"
+ #include "components/domicile/renderer/electron_preload.h"
+ #include "components/domicile/renderer/frame_editor_agent.h"
++#include "components/domicile/renderer/page_elements_agent.h"
+ #include "components/domicile/renderer/page_matches_agent.h"
+ 
+ #include <functional>
+@@ -747,6 +748,10 @@ void ChromeContentRendererClient::RenderFrameCreated(
+   // once the page changes it, so a shell follows a count without reading it
+   // on a timer. See components/domicile/renderer/page_matches_agent.h.
+   domicile::PageMatchesAgent::Attach(render_frame);
++  // Domicile's engine fork. What a frame's elements are, for a shell that
++  // picks one with the mouse. See
++  // components/domicile/renderer/page_elements_agent.h.
++  domicile::PageElementsAgent::Attach(render_frame);
+ 
+   auto content_settings_delegate =
+       std::make_unique<ChromeContentSettingsAgentDelegate>(render_frame);
+diff --git a/third_party/blink/renderer/bindings/generated_in_core.gni b/third_party/blink/renderer/bindings/generated_in_core.gni
+index 37eddd1..912c38b 100644
+--- a/third_party/blink/renderer/bindings/generated_in_core.gni
++++ b/third_party/blink/renderer/bindings/generated_in_core.gni
+@@ -224,6 +224,14 @@ generated_dictionary_sources_in_core = [
+   "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_history.h",
+   "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_history_entry.cc",
+   "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_history_entry.h",
++  "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_element_outline.cc",
++  "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_element_outline.h",
++  "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_page_element.cc",
++  "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_page_element.h",
++  "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_page_outlines.cc",
++  "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_page_outlines.h",
++  "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_pointed_element.cc",
++  "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_pointed_element.h",
+   "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_identity_account.cc",
+   "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_identity_account.h",
+   "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_identity_provider.cc",
+@@ -1252,6 +1260,8 @@ generated_interface_sources_in_core = [
+   "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_sign_in_event.h",
+   "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_picker_event.cc",
+   "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_picker_event.h",
++  "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_pick_event.cc",
++  "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_pick_event.h",
+   "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_prompt_event.cc",
+   "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_prompt_event.h",
+   "$root_gen_dir/third_party/blink/renderer/bindings/core/v8/v8_domicile_identity_event.cc",
+diff --git a/third_party/blink/renderer/bindings/idl_in_core.gni b/third_party/blink/renderer/bindings/idl_in_core.gni
+index 141c08a..2028f7f 100644
+--- a/third_party/blink/renderer/bindings/idl_in_core.gni
++++ b/third_party/blink/renderer/bindings/idl_in_core.gni
+@@ -478,6 +478,11 @@ static_idl_files_in_core = [
+   "//third_party/blink/renderer/core/html/domicile/domicile_identity_provider.idl",
+   "//third_party/blink/renderer/core/html/domicile/domicile_history.idl",
+   "//third_party/blink/renderer/core/html/domicile/domicile_history_entry.idl",
++  "//third_party/blink/renderer/core/html/domicile/domicile_element_outline.idl",
++  "//third_party/blink/renderer/core/html/domicile/domicile_page_element.idl",
++  "//third_party/blink/renderer/core/html/domicile/domicile_page_outlines.idl",
++  "//third_party/blink/renderer/core/html/domicile/domicile_pick_event.idl",
++  "//third_party/blink/renderer/core/html/domicile/domicile_pointed_element.idl",
+   "//third_party/blink/renderer/core/html/domicile/domicile_blocked_popup.idl",
+   "//third_party/blink/renderer/core/html/html_geolocation_element.idl",
+   "//third_party/blink/renderer/core/html/html_head_element.idl",
+diff --git a/third_party/blink/renderer/core/html/build.gni b/third_party/blink/renderer/core/html/build.gni
+index a57e2a5..9434833 100644
+--- a/third_party/blink/renderer/core/html/build.gni
++++ b/third_party/blink/renderer/core/html/build.gni
+@@ -116,6 +116,11 @@ blink_core_sources_html = [
+   "domicile/domicile_page_picker.h",
+   "domicile/domicile_picker_event.cc",
+   "domicile/domicile_picker_event.h",
++  "domicile/domicile_page_elements.cc",
++  "domicile/domicile_page_elements.h",
++  "domicile/domicile_pick_event.cc",
++  "domicile/domicile_pick_event.h",
++  "domicile/web_domicile_drawn_watch.cc",
+   "domicile/domicile_prompt_event.cc",
+   "domicile/domicile_prompt_event.h",
+   "domicile/domicile_identity_event.cc",

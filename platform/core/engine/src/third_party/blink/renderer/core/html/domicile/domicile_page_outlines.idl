@@ -1,0 +1,16 @@
+// Copyright 2026 Connor Prussin
+// SPDX-License-Identifier: MIT
+
+// Where what a shell gave a <webview>'s `outline()` is now.
+dictionary DomicilePageOutlines {
+  // The refs given that are in the page and laid out, in the order given.
+  required sequence<DomicileElementOutline> elements;
+
+  // The boxes of the selector's matches that are in view, in document order,
+  // up to 500.
+  required sequence<DOMRectReadOnly> matches;
+
+  // How many elements in the page's main document the selector matches, in
+  // view or not.
+  required long total;
+};

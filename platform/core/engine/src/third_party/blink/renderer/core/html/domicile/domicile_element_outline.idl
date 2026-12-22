@@ -1,0 +1,10 @@
+// Copyright 2026 Connor Prussin
+// SPDX-License-Identifier: MIT
+
+// An element a <webview> outlines, in DomicilePageOutlines.
+dictionary DomicileElementOutline {
+  required DOMString ref;
+
+  // As DomicilePageElement's.
+  required DOMRectReadOnly box;
+};

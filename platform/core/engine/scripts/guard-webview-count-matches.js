@@ -19,6 +19,18 @@
 //
 // `?selector=` is the selector counted.
 
+// A <webview> of `src` over the whole shell. guard-webview-pick.js shows its
+// page with it too.
+export const showPage = (src) => {
+  const view = document.createElement("webview");
+  view.style.position = "absolute";
+  view.style.inset = "0";
+  view.style.border = "0";
+  document.body.append(view);
+  view.setAttribute("src", src);
+  return view;
+};
+
 export const HostShell = () => {
   const say = (what) => {
     console.log(`GUARD ${what}`);
@@ -32,12 +44,7 @@ export const HostShell = () => {
       "guard-webview-count-matches: ?src= and ?selector= are required",
     );
   } else {
-    const view = document.createElement("webview");
-    view.style.position = "absolute";
-    view.style.inset = "0";
-    view.style.border = "0";
-    document.body.append(view);
-    view.setAttribute("src", src);
+    const view = showPage(src);
 
     const wait = (milliseconds) =>
       new Promise((resolve) => {

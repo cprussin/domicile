@@ -3,6 +3,7 @@
 
 module domicile.mojom;
 
+import "components/domicile/mojom/page_elements.mojom";
 import "components/domicile/mojom/web_view_names.mojom";
 import "third_party/blink/public/mojom/tokens/tokens.mojom";
 import "ui/gfx/geometry/mojom/geometry.mojom";
@@ -687,8 +688,21 @@ interface WebViewGuestClient {
   // pipe is closed. The element asks for the window again, in a new
   // placeholder frame, and shows the new page: an unloaded one once the
   // element is rendered, which loads it. Whatever the old page asked the shell
-  // is withdrawn.
+  // is withdrawn. The element asks the new page for the picking and the outlined
+  // selector the old one had.
   Replaced(bool unloaded);
+
+  // While StartPicking is on: the element under the pointer or its box
+  // changed. Null when the pointer is over no element or off the page. The next
+  // is sent once this is answered, so a page cannot flood the shell.
+  PickHoverChanged(PointedElement? element) => ();
+
+  // While StartPicking is on: the main mouse button went down on `element`.
+  Picked(PointedElement element);
+
+  // What Outline asked for moved, appeared or went. Answered as
+  // PickHoverChanged is.
+  OutlinesChanged(PageOutlines outlines) => ();
 };
 
 // One guest, for the life of the element that requested it.
@@ -884,6 +898,31 @@ interface WebViewGuest {
   // it navigated before the click ran, or the selector is not valid there. The
   // element rejects a selector it cannot parse first.
   ClickMatch(string selector) => (bool? clicked);
+
+  // The deepest element at `at` in the page's main document, in CSS pixels
+  // from the top left of the page's box, or null for none there. Read by the
+  // engine, not a script, so the page neither sees the read nor changes the
+  // answer. Works while the page is hidden. Not `answered` when the page went
+  // first: it navigated, or its renderer went.
+  ElementAt(gfx.mojom.PointF at) => (bool answered, PointedElement? element);
+
+  // The element `ref` names, as ElementAt describes it, or null when it is not
+  // in the page's main document.
+  ElementFor(int32 ref) => (bool answered, PointedElement? element);
+
+  // Until StopPicking, takes the mouse's moves and presses from the page and
+  // its frames, which never see them, and reports PickHoverChanged and Picked.
+  // The wheel still scrolls the page. Stays on as the page navigates; ends
+  // with the element. A second start does nothing.
+  StartPicking();
+  StopPicking();
+
+  // Reports OutlinesChanged for the elements `refs` name and those the CSS
+  // `selector` matches, until another call. No refs and an empty selector
+  // stop it. A navigation drops the refs, which name nothing in the new page.
+  // The element rejects a selector it cannot parse first, and more refs than
+  // kMaxOutlinedElements.
+  Outline(array<int32> refs, string selector);
 };
 
 // A page's channel to its <webview>'s shell for the pickers Chrome draws for

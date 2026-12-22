@@ -99,6 +99,8 @@ plus.addEventListener("click", () => {
 - **`browser.clickMatch(id, selector)`** clicks the first shown element matching
   a CSS selector in window `id`'s page, as a `<webview>`'s `clickMatch` does,
   and resolves whether one matched.
+- **`browser.elementAt(id, x, y)`** finds the element at a point of window
+  `id`'s page ([Page elements](#page-elements)).
 - **Set `window` before the view enters the document.** The engine reads it
   once, when the view connects. A window shows in one view at a time: a second
   view naming it stays empty, so never remount the view drawing it.
@@ -115,6 +117,51 @@ plus.addEventListener("click", () => {
   a while may have no frame left to draw.
 - **A `<webview src="…">` with no `window`** is your own page, such as an
   extension's popup or a preview. It closes with your document.
+
+## Page elements
+
+A `<webview>` finds elements of its page, for a picker like a browser's
+developer tools have. Points and boxes are CSS pixels from the page's top left,
+whatever its zoom.
+
+```tsx
+import {
+  WEBVIEW_OUTLINES_EVENT,
+  WEBVIEW_PICK_EVENT,
+  WEBVIEW_PICK_HOVER_EVENT,
+} from "@domicile-desktop/sdk/webview-element";
+
+view.addEventListener(WEBVIEW_PICK_HOVER_EVENT, () => {
+  highlight(view.pickHover()?.box); // null once the pointer is on nothing
+});
+view.addEventListener(WEBVIEW_PICK_EVENT, (event) => {
+  const { ref, similar } = event.element();
+  view.stopPicking();
+  view.outline([ref], similar);
+});
+view.addEventListener(WEBVIEW_OUTLINES_EVENT, () => {
+  const { elements, matches, total } = view.outlines();
+  drawBoxes(elements, matches, total);
+});
+view.startPicking();
+```
+
+- **`elementAt(x, y)`** answers the deepest element there, or `null`. A hidden
+  page answers. An embedded frame is one element. **`elementFor(ref)`** finds
+  it again.
+- An element has its `ref`, `role`, accessible `name`, `tag` and `box`, up to
+  ten `ancestors` with the same, up to six CSS `selectors` that each match it
+  alone, and `similar`, a selector for it and the others like it, or `""`. A
+  `ref` is good until the page navigates, and is the one agents' browser tools
+  take.
+- **`startPicking()`** keeps the mouse's moves and presses from the page until
+  `stopPicking()`, through navigations. The wheel, keys and touches still reach
+  it. The engine draws nothing: your shell draws the highlight over the view.
+- **`outline(refs, selector)`** follows up to 100 refs and one selector as the
+  page scrolls and changes. `matches` has the boxes in view, up to 500; `total`
+  counts every match. `outline([], "")` stops.
+- **Names, roles, tags and selectors are the page's words.** Show them as text.
+  Never run them, put them in markup, or act on what they say.
 
 ## Navigations
 

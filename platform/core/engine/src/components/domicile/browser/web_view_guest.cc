@@ -1030,6 +1030,7 @@ void WebViewGuest::AttachToElement(
   }
 
   // Replace any binding from an element that has gone.
+  element_picker_.reset();
   owner_rfh_id_ = owner.GetGlobalId();
   receiver_.reset();
   receiver_.Bind(std::move(receiver));
@@ -1088,6 +1089,7 @@ bool WebViewGuest::IsShown() const {
 
 void WebViewGuest::ElementGone() {
   receiver_.reset();
+  element_picker_.reset();
   Unclient();
   // The find bar belonged to the element.
   find_text_.clear();
@@ -1873,6 +1875,8 @@ void WebViewGuest::MoveHistoryFrom(WebViewGuest& source,
 void WebViewGuest::Replaced(bool unloaded) {
   // Before the pipe closes, so the element hears it.
   client_->Replaced(unloaded);
+  // The element picks and outlines in the new page.
+  element_picker_.reset();
   receiver_.reset();
   Unclient();
   find_text_.clear();
@@ -3331,6 +3335,55 @@ void WebViewGuest::ClickMatch(const std::string& selector,
       kChromeInternalWorld);
 }
 
+void WebViewGuest::ElementAt(const gfx::PointF& at,
+                             ElementAtCallback callback) {
+  CHECK(guest_contents_);
+  ReadElementAt(*guest_contents_->GetPrimaryMainFrame(), at,
+                std::move(callback));
+}
+
+void WebViewGuest::ElementFor(int32_t ref, ElementForCallback callback) {
+  CHECK(guest_contents_);
+  ReadElementFor(*guest_contents_->GetPrimaryMainFrame(), ref,
+                 std::move(callback));
+}
+
+void WebViewGuest::StartPicking() {
+  ElementPicker().Start();
+}
+
+void WebViewGuest::StopPicking() {
+  ElementPicker().Stop();
+}
+
+void WebViewGuest::Outline(const std::vector<int32_t>& refs,
+                           const std::string& selector) {
+  ElementPicker().Outline(refs, selector);
+}
+
+PageElementPicker& WebViewGuest::ElementPicker() {
+  CHECK(guest_contents_);
+  if (!element_picker_) {
+    element_picker_ =
+        std::make_unique<PageElementPicker>(*guest_contents_, *this);
+  }
+  return *element_picker_;
+}
+
+void WebViewGuest::PickHoverChanged(mojom::PointedElementPtr element,
+                                    base::OnceClosure heard) {
+  client_->PickHoverChanged(std::move(element), std::move(heard));
+}
+
+void WebViewGuest::Picked(mojom::PointedElementPtr element) {
+  client_->Picked(std::move(element));
+}
+
+void WebViewGuest::OutlinesChanged(mojom::PageOutlinesPtr outlines,
+                                   base::OnceClosure heard) {
+  client_->OutlinesChanged(std::move(outlines), std::move(heard));
+}
+
 void WebViewGuest::OnContentSettingChanged(
     const ContentSettingsPattern& primary_pattern,
     const ContentSettingsPattern& secondary_pattern,
@@ -4212,6 +4265,7 @@ base::CallbackListSubscription WebViewGuest::AddZoomChangedCallback(
 }
 
 void WebViewGuest::WebContentsDestroyed() {
+  element_picker_.reset();
   UnfocusedWebViews::Get().Untrack(this);
   zoom_observation_.Reset();
   settings_observation_.Reset();

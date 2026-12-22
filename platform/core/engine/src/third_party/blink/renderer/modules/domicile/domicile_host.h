@@ -58,6 +58,7 @@ class DomicileCastSink;
 class DomicileDisplay;
 class DomicileDownload;
 class DomicilePictureInPictureVideo;
+class DomicilePointedElement;
 class DomicileClipboardEntry;
 class DomicileSeat;
 class DomicileTrayItem;
@@ -579,6 +580,12 @@ class MODULES_EXPORT DomicileHost final
                                                     const String& id,
                                                     const String& selector,
                                                     ExceptionState&);
+  ScriptPromise<IDLNullable<DomicilePointedElement>> browserWindowElementAt(
+      ScriptState*,
+      const String& id,
+      double x,
+      double y,
+      ExceptionState&);
   void closeBrowserWindow(ScriptState*, const String& id, ExceptionState&);
   void discardBrowserWindow(ScriptState*, const String& id, ExceptionState&);
   void reopenBrowserWindow(ScriptState*,
