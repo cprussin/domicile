@@ -120,6 +120,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Hidden tabs no longer flash the old theme when you show them.
 - Wi-Fi sign-in pages, as at a hotel, open even on slow networks.
 - Sites that notify often, such as Google Messages, keep their permission to show notifications.
+- Agents can press a page's buttons and checkboxes with Space.
 
 #### Windows
 
