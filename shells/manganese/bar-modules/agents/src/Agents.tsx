@@ -212,6 +212,11 @@ const Pill = ({
   return (
     <Popover
       align="center"
+      label={
+        several === undefined
+          ? `${first.agent} is in control`
+          : `${several} are in control`
+      }
       onOpenChange={setOpen}
       open={open}
       side="bottom"
@@ -356,9 +361,10 @@ const SessionsPanel = ({
   return (
     <div className={panelStyles}>
       <strong>{title}</strong>
-      {agents.map((agent) => (
+      {agents.map((agent, index) => (
         <section
-          aria-label={agent.agent}
+          // Numbered, since sessions of one agent share its name.
+          aria-label={`${agent.agent}, ${String(index + 1)} of ${String(agents.length)}`}
           className={sessionStyles}
           key={agent.id}
         >

@@ -78,6 +78,7 @@ const Casts = ({
 }) => (
   <Popover
     align="center"
+    label="Sharing"
     side="bottom"
     tone="overPhoto"
     tooltip={who(apps, capturing)}

@@ -1,5 +1,13 @@
 import type { ReactNode } from "react";
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { css, cva } from "../../styled-system/css";
 import { Panel } from "../Panel/Panel";
@@ -39,7 +47,8 @@ const PageSlot = createContext<PageSlot | undefined>(undefined);
  * Use it where a second panel won't fit, e.g. inside a popover that a
  * `Select` popup would close. The hidden view is `inert`, `aria-hidden` and
  * out of the flow. The last detail stays rendered so it can slide out. Drawn
- * in `currentcolor`.
+ * in `currentcolor`. Focus in the view that leaves moves to the back button,
+ * and back to what opened the detail.
  *
  * Either view can open a {@link DrilldownPage}, one level deeper, which
  * slides in over both.
@@ -56,6 +65,12 @@ export const Drilldown = ({ children, detail, onBack }: Props) => {
     [pagePane],
   );
   const open = detail !== undefined;
+  const mainPane = useRef<HTMLDivElement>(null);
+  const detailPane = useRef<HTMLDivElement>(null);
+  useFocusFollows(
+    (level) => [mainPane.current, detailPane.current, pagePane][level],
+    levelOf(open, paged),
+  );
   return (
     <PageSlot.Provider value={slot}>
       <div className={rootStyles}>
@@ -63,6 +78,7 @@ export const Drilldown = ({ children, detail, onBack }: Props) => {
           aria-hidden={open || paged}
           className={paneStyles({ place: open || paged ? "before" : "here" })}
           inert={open || paged}
+          ref={mainPane}
         >
           {children}
         </div>
@@ -70,6 +86,7 @@ export const Drilldown = ({ children, detail, onBack }: Props) => {
           aria-hidden={!open || paged}
           className={paneStyles({ place: placeOf(open, paged) })}
           inert={!open || paged}
+          ref={detailPane}
         >
           {shown !== undefined && (
             <Panel onBack={onBack} title={shown.title}>
@@ -146,6 +163,9 @@ const paneStyles = cva({
       here: {
         position: "relative",
         transform: "translateX(0)",
+        // Not `visibility`, which would hold hidden for the slide's first
+        // frame, when `useFocusFollows` focuses the pane.
+        transition: "transform {durations.normal} {easings.out}",
         visibility: "visible",
       },
     },
@@ -176,6 +196,65 @@ const Page = ({
     )
   );
 };
+
+/** The view shown: 0 for the main one, 1 for the detail and 2 for a page. */
+const levelOf = (open: boolean, paged: boolean): number => {
+  if (paged) {
+    return 2;
+  } else {
+    return open ? 1 : 0;
+  }
+};
+
+/**
+ * Moves focus with the view shown, since the one that leaves goes inert and
+ * would drop it: in to the back button, and back out to what was focused
+ * before. Focus elsewhere on the page stays where it is.
+ */
+const useFocusFollows = (
+  paneAt: (level: number) => HTMLElement | null | undefined,
+  level: number,
+) => {
+  const shown = useRef({ level });
+  // What was focused in each view as a deeper one covered it.
+  const openers = useRef(new Map<number, HTMLElement | undefined>());
+  useLayoutEffect(() => {
+    const from = shown.current.level;
+    shown.current = { level };
+    const focused = document.activeElement;
+    const inside =
+      focused instanceof HTMLElement && paneAt(from)?.contains(focused) === true
+        ? focused
+        : undefined;
+    if (level > from) {
+      openers.current.set(from, inside);
+      if (inside !== undefined) {
+        focusFirst(paneAt(level));
+      }
+    } else if (level < from) {
+      const opener = openers.current.get(level);
+      // A page is taken out with its focused button, leaving the body focused.
+      if (
+        opener !== undefined &&
+        (inside !== undefined || focused === document.body)
+      ) {
+        if (opener.isConnected) {
+          opener.focus(IN_PLACE);
+        } else {
+          focusFirst(paneAt(level));
+        }
+      }
+    }
+  });
+};
+
+/** Focuses the first button in `pane`, a detail's or page's being Back. */
+const focusFirst = (pane: HTMLElement | null | undefined) => {
+  pane?.querySelector("button")?.focus(IN_PLACE);
+};
+
+/** The view is still sliding in, and scrolling to it would cut that short. */
+const IN_PLACE: FocusOptions = { preventScroll: true };
 
 /** Where the detail sits: in view, slid aside for a page, or waiting. */
 const placeOf = (open: boolean, paged: boolean) => {

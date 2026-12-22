@@ -31,7 +31,10 @@ type Props = {
   summary?: ReactNode | undefined;
   /** Renders the body, for the same reason. */
   body?: ReactNode | undefined;
-  /** The close button's label: dismissing a toast differs from clearing it. */
+  /**
+   * The close button's label: dismissing a toast differs from clearing it.
+   * Its name adds the summary, to tell one card's from another's.
+   */
   closeLabel: string;
   /** Called when an action is pressed; `"default"` for the card itself. */
   onAction: (key: string) => void;
@@ -159,7 +162,7 @@ export const NotificationCard = ({
         />
       )}
       <button
-        aria-label={closeLabel}
+        aria-label={`${closeLabel} ${notification.summary}`}
         className={closeStyles}
         onClick={(event) => {
           event.stopPropagation();
@@ -258,7 +261,9 @@ const appNameStyles = css({
 const summaryStyles = cva({
   base: {
     _focusVisible: {
-      outlineOffset: 0.5,
+      borderRadius: "sm",
+      outline: "{spacing.0.5} solid {colors.accent}",
+      outlineOffset: "{spacing.0.5}",
     },
     all: "unset",
     color: "foreground",

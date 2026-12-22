@@ -40,8 +40,11 @@ const pushing = (
 ): Domicile => {
   const fake = new FakeDomicileHost();
   const data = JSON.stringify({ capturing, items, type: "portal_requests" });
-  const host: PortalsHost &
-    Pick<DomicileHost, "grabShortcut" | "ungrabShortcut"> = {
+  const own: PortalsHost &
+    Pick<
+      DomicileHost,
+      "browserWindows" | "callSystem" | "grabShortcut" | "ungrabShortcut"
+    > = {
     addEventListener: (type, listener) => {
       fake.host.addEventListener(type, listener);
       // The engine replays the requests to a late listener.
@@ -55,18 +58,22 @@ const pushing = (
       // biome-ignore lint/suspicious/noConsole: the story shows its answers in the console
       console.info("answered", id, answer);
     },
+    browserWindows,
+    callSystem: () => undefined,
     grabShortcut: () => undefined,
     removeEventListener: (type, listener) => {
       fake.host.removeEventListener(type, listener);
     },
     ungrabShortcut: () => undefined,
   };
-  return desktop({
-    ...fake.host,
-    ...host,
-    browserWindows,
-    callSystem: () => undefined,
-  });
+  // The fake answers any name it is asked for but lists none, so a spread of
+  // it is empty.
+  return desktop(
+    new Proxy(fake.host, {
+      get: (target, name): unknown =>
+        Reflect.get(name in own ? own : target, name),
+    }),
+  );
 };
 
 /** `domicile` reading its files and drawing its previews through `dialogs`. */

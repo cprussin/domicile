@@ -264,9 +264,12 @@ export const TitleBar = ({
     still: dragging || isMoving(motion),
   });
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: a press only raises the window; its buttons are the keyboard-reachable controls
-    // biome-ignore lint/a11y/noNoninteractiveElementInteractions: same as above
+    // biome-ignore lint/a11y/noNoninteractiveElementInteractions: a press only raises the window; its buttons are the keyboard-reachable controls
     <div
+      // Marks the tab its strip shows.
+      aria-current={strip?.open === true ? "true" : undefined}
+      // Tells its buttons from the other bars'.
+      aria-label={title}
       className={cx(
         slotStyles,
         strip !== undefined &&
@@ -310,6 +313,7 @@ export const TitleBar = ({
         }
       }}
       ref={element}
+      role="group"
       style={{
         ...placedAt(rect, shownDepth),
         ...clippedAlong(sliding, rect),

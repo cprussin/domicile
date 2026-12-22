@@ -26,7 +26,10 @@ describe(Notice, () => {
         </Notice>,
       );
 
-      expect(screen.getByRole("meter")).toHaveAttribute("aria-valuenow", "40");
+      expect(screen.getByRole("meter", { name: "Volume" })).toHaveAttribute(
+        "aria-valuenow",
+        "40",
+      );
     });
 
     it("marks a muted meter", () => {
