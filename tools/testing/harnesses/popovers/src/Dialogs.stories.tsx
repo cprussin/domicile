@@ -5,7 +5,7 @@ import { DIALOGS } from "./dialogs";
 type Args = { dialog: string };
 
 const meta = {
-  args: { dialog: "growing-dialog" },
+  args: { dialog: "agent-dialog" },
   argTypes: {
     dialog: {
       control: "select",

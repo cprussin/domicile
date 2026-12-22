@@ -2117,6 +2117,7 @@
         "@domicile-desktop/manganese-bar-module-notifications": "workspace:*",
         "@domicile-desktop/manganese-bar-module-tray": "workspace:*",
         "@domicile-desktop/manganese-notifications": "workspace:*",
+        "@domicile-desktop/manganese-portal-dialog-agent": "workspace:*",
         "@domicile-desktop/manganese-quick-settings": "workspace:*",
         "@domicile-desktop/manganese-window-management": "workspace:*",
         "@domicile-desktop/sdk": "workspace:*",
