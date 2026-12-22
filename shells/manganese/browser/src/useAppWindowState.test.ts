@@ -1,15 +1,15 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { act, renderHook } from "@testing-library/react";
 
 import { useAppWindowState } from "./useAppWindowState";
 
 /** Browser window "1", and the window states the hook reported for it. */
 const setUp = () => {
-  const host = new FakeDomicileHost();
+  const host = new FakeDesktop();
   host.openBrowser("https://claude.test/");
   const reports = () =>
-    host.calls.filter(([name]) => name === "setBrowserWindowState");
+    host.calls.filter(([name]) => name === "browser.setWindowState");
   return { host, reports };
 };
 
@@ -24,10 +24,10 @@ describe("useAppWindowState", () => {
     );
 
     act(() => {
-      host.setWantedState("1", { wantsFullscreen: true });
+      host.changeBrowser("1", { wantsFullscreen: true });
     });
     act(() => {
-      host.setWantedState("1", { wantsFullscreen: false });
+      host.changeBrowser("1", { wantsFullscreen: false });
     });
 
     expect(asked).toEqual([true, false]);
@@ -43,7 +43,7 @@ describe("useAppWindowState", () => {
     );
 
     act(() => {
-      host.setWantedState("1", { wantsMaximized: true });
+      host.changeBrowser("1", { wantsMaximized: true });
     });
 
     expect(asked).toEqual([]);
@@ -51,7 +51,7 @@ describe("useAppWindowState", () => {
 
   it("fills the screen at once for a window opened wanting it", () => {
     const { host } = setUp();
-    host.setWantedState("1", { wantsFullscreen: true });
+    host.changeBrowser("1", { wantsFullscreen: true });
     const asked: boolean[] = [];
 
     renderHook(() =>
@@ -76,9 +76,21 @@ describe("useAppWindowState", () => {
     rerender({ fullscreen: false });
 
     expect(reports()).toEqual([
-      ["setBrowserWindowState", "1", false, false, false],
-      ["setBrowserWindowState", "1", false, false, true],
-      ["setBrowserWindowState", "1", false, false, false],
+      [
+        "browser.setWindowState",
+        "1",
+        { fullscreen: false, maximized: false, minimized: false },
+      ],
+      [
+        "browser.setWindowState",
+        "1",
+        { fullscreen: true, maximized: false, minimized: false },
+      ],
+      [
+        "browser.setWindowState",
+        "1",
+        { fullscreen: false, maximized: false, minimized: false },
+      ],
     ]);
   });
 });
