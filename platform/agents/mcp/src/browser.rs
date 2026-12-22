@@ -21,6 +21,7 @@ pub(super) enum Browser {
     Text,
     Find,
     Click,
+    Hover,
     Drag,
     Scroll,
     Type,
@@ -72,32 +73,37 @@ pub(super) fn described(tool: Browser) -> (&'static str, Value, Vec<&'static str
     let at = json!({"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "[x, y] in the pixels of browser_screenshot of the same page or view."});
     match tool {
         Browser::Snapshot => (
-            "Read a browser window's page, then each view it holds, as accessibility trees: one element a line, with the ref the other browser tools take, once the page stops loading. An Electron app such as Claude or Slack draws its page in views. Works on hidden windows; private ones are refused, and the shell shows what it holds of them as \"(hidden: private window)\". A long page is cut: read on with `from`, or read one part with its `ref`.",
+            "Read a browser window's page, then each view it holds, as accessibility trees: one element a line, with the ref the other browser tools take, once the page stops loading. An Electron app such as Claude or Slack draws its page in views. Works on hidden windows; private ones are refused, and the shell shows what it holds of them as \"(hidden: private window)\". A long page is cut: read on with `from`, or read one part with its `ref`. To read less of one, take `interactive`, `depth` or `limit`.",
             json!({
                 "window": window,
                 "ref": {"type": "string", "description": "Read only this element and what it holds."},
                 "view": view.clone(),
                 "from": {"type": "integer", "minimum": 0, "description": "Skip this many elements, to read on where a snapshot was cut."},
+                "interactive": {"type": "boolean", "description": "true lists only links, buttons, fields and whatever else takes the focus. A part that only listens for clicks is left out."},
+                "depth": {"type": "integer", "minimum": 1, "description": "List only this many levels of elements. One that holds more ends in …: read it with its ref."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MOST, "description": format!("List at most this many elements of the page and of each view. Left out, {MOST}.")},
             }),
             vec![],
         ),
         Browser::Text => (
-            "Read a browser window's page, or one of its views, as plain text once it stops loading: a line for each paragraph, list item and table row, headings marked with #, and no refs. A fraction of browser_snapshot's size: use it to read an article or a result, and browser_snapshot to find what to act on. An Electron app such as Claude or Slack draws its page in views: name one with `view`. A long page is cut at a line: read on with `from`.",
+            "Read a browser window's page, or one of its views, as plain text once it stops loading: a line for each paragraph, list item and table row, headings marked with #, and no refs. A fraction of browser_snapshot's size: use it to read an article or a result, and browser_snapshot to find what to act on. An Electron app such as Claude or Slack draws its page in views: name one with `view`. A long page is cut at a line: read on with `from`, or read one part with its `ref`.",
             json!({
                 "window": window,
+                "ref": {"type": "string", "description": "Read only the text this element holds."},
                 "view": view.clone(),
                 "from": {"type": "integer", "minimum": 0, "description": "Skip this many characters, to read on where the text was cut."},
             }),
             vec![],
         ),
         Browser::Find => (
-            "Find the elements of a browser window's page, or one of its views, whose words hold any of `query`'s, once it stops loading: up to 20, those holding the most of its words first, each a line with its role, a little of its text and the ref the other browser tools take. Far smaller than browser_snapshot or browser_text: use it to find one fact, link or field on a long page, such as a date in an article or a button to click.",
+            "Find the elements of a browser window's page, or one of its views, whose words hold any of `query`'s, once it stops loading: up to 20, those holding the most of its words first, each a line with its role, a little of its text and the ref the other browser tools take. Far smaller than browser_snapshot or browser_text: use it to find one fact, link or field on a long page, such as a date in an article or a button to click. With `role`, finds only elements of that role, such as the links that say \"next\", or every one with no `query`.",
             json!({
                 "window": window,
                 "view": view.clone(),
                 "query": {"type": "string", "description": "Words to find, such as \"first release\" or \"sign in\", matched whatever their case."},
+                "role": {"type": "string", "description": "A role as browser_snapshot names it, such as link, button, textbox or heading."},
             }),
-            vec!["query"],
+            vec![],
         ),
         Browser::Click => (
             "Click an element of a browser window's page or view by its ref, scrolling it into view first, or at a point `at` of the page, for a canvas or anything else with no ref. The user's pointer and focus stay where they are. Answers what it changed in the window.",
@@ -110,6 +116,11 @@ pub(super) fn described(tool: Browser) -> (&'static str, Value, Vec<&'static str
                 "count": {"type": "integer", "enum": [1, 2, 3], "description": "2 double-clicks, 3 triple-clicks. Left out, 1."},
                 "modifiers": held_schema("the click, such as [\"shift\"] to select a range"),
             }),
+            vec![],
+        ),
+        Browser::Hover => (
+            "Move the pointer over an element of a browser window's page or view by its ref, scrolling it into view first, or over a point `at` of the page, and press nothing: for a menu or a tooltip that shows on hover. The user's pointer stays where it is. Answers what it changed in the window.",
+            json!({"window": window, "ref": element, "view": view, "at": at.clone()}),
             vec![],
         ),
         Browser::Drag => (
@@ -133,13 +144,17 @@ pub(super) fn described(tool: Browser) -> (&'static str, Value, Vec<&'static str
             vec!["key"],
         ),
         Browser::Navigate => (
-            "Load an http or https address in a browser window. Answers once it loads, with what it changed in the window.",
-            json!({"window": window, "url": {"type": "string"}}),
-            vec!["url"],
+            "Load an http or https address in a browser window, or `go` back, forward or reload its page. Answers once it loads, with what it changed in the window.",
+            json!({
+                "window": window,
+                "url": {"type": "string", "description": "The address to load, unless given `go`."},
+                "go": {"type": "string", "enum": ["back", "forward", "reload"], "description": "Where to go instead of to a `url`."},
+            }),
+            vec![],
         ),
         Browser::Screenshot => (
-            "Take a WebP of a browser window's page or view as it draws, on screen or not, such as on another workspace. The shell's is refused while it shows a private window: take screenshot instead, which blacks them out.",
-            json!({"window": window, "view": view}),
+            "Take a WebP of a browser window's page or view as it draws, on screen or not, such as on another workspace. The shell's is refused while it shows a private window: take screenshot instead, which blacks them out. To read small text, take an `area`.",
+            json!({"window": window, "view": view, "area": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4, "description": "[x, y, width, height] in the pixels of the whole page's or view's browser_screenshot, to take only that part."}}),
             vec![],
         ),
         Browser::Evaluate => (
@@ -230,8 +245,17 @@ pub(super) fn called(
 }
 
 /// Whether a snapshot with `arguments` reads the whole window: its page and
-/// every view, from the first element.
+/// every view, from the first element, leaving nothing out.
 fn whole(arguments: &Map<String, Value>) -> bool {
+    each_view(arguments)
+        && !["interactive", "depth", "limit"]
+            .iter()
+            .any(|filter| arguments.contains_key(*filter))
+}
+
+/// Whether a snapshot with `arguments` reads the window's page and every view
+/// it holds, rather than one part.
+fn each_view(arguments: &Map<String, Value>) -> bool {
     !["ref", "view", "from"]
         .iter()
         .any(|part| arguments.contains_key(*part))
@@ -242,6 +266,7 @@ pub(super) fn acts(tool: Browser) -> bool {
     match tool {
         Browser::Snapshot | Browser::Text | Browser::Find | Browser::Screenshot => false,
         Browser::Click
+        | Browser::Hover
         | Browser::Drag
         | Browser::Scroll
         | Browser::Type
@@ -300,7 +325,7 @@ pub(super) fn read_again(
         title: None,
         hold: None,
     };
-    let after = match outline_of(&mut page)? {
+    let after = match outline_of(&mut page, &Listing::default())? {
         Ok(after) => after,
         Err(why) => return Ok(format!("It could not be read again: {why}")),
     };
@@ -377,23 +402,14 @@ impl<D: FnMut(&[String]) -> io::Result<Ran>> Page<'_, D> {
         })
     }
 
-    /// How many of a screenshot's pixels make one of the page's CSS pixels:
-    /// its device pixel ratio, which Page.captureScreenshot draws at and
-    /// Input.dispatchMouseEvent divides out. Page.getLayoutMetrics gives the
-    /// visual viewport's width in device pixels and in CSS pixels, unrounded;
-    /// the layout viewport's are rounded.
+    /// How many of a screenshot's pixels make one of the page's CSS pixels, as
+    /// [`scale_of`] reads it.
     fn scale(&mut self) -> io::Result<Result<f64, String>> {
         let answer = match self.send("Page.getLayoutMetrics", json!({}))? {
             Ok(answer) => answer,
             Err(why) => return Ok(Err(why)),
         };
-        let device = answer["visualViewport"]["clientWidth"].as_f64();
-        let css = answer["cssVisualViewport"]["clientWidth"].as_f64();
-        Ok(device
-            .zip(css)
-            .filter(|(device, css)| *device > 0.0 && *css > 0.0)
-            .map(|(device, css)| device / css)
-            .ok_or_else(|| format!("the page answered no viewport width: {answer}")))
+        Ok(scale_of(&answer))
     }
 
     /// The views the window holds, as `domicile list-windows` lists them, or
@@ -434,6 +450,21 @@ impl<D: FnMut(&[String]) -> io::Result<Ran>> Page<'_, D> {
     fn listed(&mut self) -> io::Result<Result<Vec<ListedWindow>, String>> {
         listed(&mut self.domicile)
     }
+}
+
+/// How many of a screenshot's pixels make one of the page's CSS pixels: its
+/// device pixel ratio, which Page.captureScreenshot draws at and
+/// Input.dispatchMouseEvent divides out. `metrics`, Page.getLayoutMetrics's
+/// answer, gives the visual viewport's width in device pixels and in CSS
+/// pixels, unrounded; the layout viewport's are rounded.
+fn scale_of(metrics: &Value) -> Result<f64, String> {
+    let device = metrics["visualViewport"]["clientWidth"].as_f64();
+    let css = metrics["cssVisualViewport"]["clientWidth"].as_f64();
+    device
+        .zip(css)
+        .filter(|(device, css)| *device > 0.0 && *css > 0.0)
+        .map(|(device, css)| device / css)
+        .ok_or_else(|| format!("the page answered no viewport width: {metrics}"))
 }
 
 /// Sends `$method` with `$params`, returning the tool's refusal if it fails.
@@ -533,9 +564,10 @@ fn noted(note: Option<String>, lines: String) -> String {
 }
 
 /// Once it loads, the window's page, then each view it holds, as outlines,
-/// or why they can't be read.
+/// each listing what `listing` does, or why they can't be read.
 fn outline_of<D: FnMut(&[String]) -> io::Result<Ran>>(
     page: &mut Page<'_, D>,
+    listing: &Listing,
 ) -> io::Result<Result<String, String>> {
     let note = match loaded(page)? {
         Ok(note) => note,
@@ -552,12 +584,15 @@ fn outline_of<D: FnMut(&[String]) -> io::Result<Ran>>(
         };
         page.title =
             Some(marks.unless_private(tree["nodes"][0]["name"]["value"].as_str().unwrap_or("")));
-        return Ok(Ok(noted(note, outline(&tree, 0, "", &marks))));
+        return Ok(Ok(noted(note, outline(&tree, listing, 0, "", &marks))));
     }
     page.title = tree["nodes"][0]["name"]["value"]
         .as_str()
         .map(str::to_string);
-    let mut lines = noted(note, outline(&tree, 0, "", &PrivateMarks::default()));
+    let mut lines = noted(
+        note,
+        outline(&tree, listing, 0, "", &PrivateMarks::default()),
+    );
     let views = match page.views()? {
         Ok(views) => views,
         Err(why) => return Ok(Err(why)),
@@ -573,6 +608,7 @@ fn outline_of<D: FnMut(&[String]) -> io::Result<Ran>>(
         ));
         lines.push_str(&outline(
             &tree,
+            listing,
             1,
             &format!("{}:", view.id),
             &PrivateMarks::default(),
@@ -643,12 +679,12 @@ fn read<D: FnMut(&[String]) -> io::Result<Ran>>(
 }
 
 /// Once it loads, the page or view as an outline of element `start` and what
-/// it holds, or of all of it, leaving out its first `from` elements, or why
-/// it can't be read.
+/// it holds, or of all of it, listing what `listing` does, or why it can't be
+/// read.
 fn part_of<D: FnMut(&[String]) -> io::Result<Ran>>(
     page: &mut Page<'_, D>,
     start: Option<u64>,
-    from: usize,
+    listing: &Listing,
 ) -> io::Result<Result<String, String>> {
     let Read {
         note,
@@ -659,20 +695,26 @@ fn part_of<D: FnMut(&[String]) -> io::Result<Ran>>(
         Ok(read) => read,
         Err(why) => return Ok(Err(why)),
     };
-    Ok(match outline_from(&tree, start, from, 0, &prefix, &marks) {
-        Some(lines) => Ok(noted(note, lines)),
-        None => Err(format!(
-            "there is no element {prefix}{} now: read it again with browser_snapshot",
-            start.expect("only a part names an element")
-        )),
-    })
+    Ok(
+        match outline_from(&tree, start, listing, 0, &prefix, &marks) {
+            Some(lines) => Ok(noted(note, lines)),
+            None => Err(gone(&prefix, start.expect("only a part names an element"))),
+        },
+    )
+}
+
+/// That a page or view, whose refs start with `prefix`, holds no `element`.
+fn gone(prefix: &str, element: u64) -> String {
+    format!("there is no element {prefix}{element} now: read it again with browser_snapshot")
 }
 
 /// Once it loads, the elements of the page or view whose words hold those of
-/// `query`, as [`found`] lists them, or why they can't be read.
+/// `query` and whose role is `role`, if given, as [`found`] lists them, or why
+/// they can't be read.
 fn found_in<D: FnMut(&[String]) -> io::Result<Ran>>(
     page: &mut Page<'_, D>,
     query: &str,
+    role: Option<&str>,
 ) -> io::Result<Result<String, String>> {
     let Read {
         note,
@@ -690,7 +732,7 @@ fn found_in<D: FnMut(&[String]) -> io::Result<Ran>>(
             .as_str()
             .map(str::to_string);
     }
-    Ok(Ok(noted(note, found(&tree, query, &prefix, &marks))))
+    Ok(Ok(noted(note, found(&tree, query, role, &prefix, &marks))))
 }
 
 /// The elements of Accessibility.getFullAXTree's nodes whose name or value
@@ -699,7 +741,15 @@ fn found_in<D: FnMut(&[String]) -> io::Result<Ran>>(
 /// the whole query, then in the page's order. A query's words under 3
 /// characters are left out when it has a longer one. A text is found as the element
 /// it is in, which a ref can click. Nothing of a private window is found.
-fn found(tree: &Value, query: &str, prefix: &str, marks: &PrivateMarks) -> String {
+/// With `wanted`, a role, whatever its case, only elements of that role are
+/// found, words in what one holds included; with no words, all of them.
+fn found(
+    tree: &Value,
+    query: &str,
+    wanted: Option<&str>,
+    prefix: &str,
+    marks: &PrivateMarks,
+) -> String {
     // Lowered as the page's words are.
     let all: Vec<String> = query
         .split_whitespace()
@@ -784,15 +834,26 @@ fn found(tree: &Value, query: &str, prefix: &str, marks: &PrivateMarks) -> Strin
             .iter()
             .filter(|word| lower.contains(word.as_str()))
             .count();
-        if matched == 0 {
+        if matched == 0 && !words.is_empty() {
             continue;
         }
         let spaced = lower.split_whitespace().collect::<Vec<_>>().join(" ");
         let score = (matched, spaced.contains(&whole_query));
         // A text is found as the nearest element it is in that the page
-        // doesn't leave out.
+        // doesn't leave out, and words as the nearest of the role wanted.
+        let of_the_role = |element: &Value| {
+            wanted.is_none_or(|wanted| {
+                element["role"]["value"]
+                    .as_str()
+                    .is_some_and(|role| role.eq_ignore_ascii_case(wanted))
+            })
+        };
+        if words.is_empty() && !of_the_role(node) {
+            continue;
+        }
         let mut element = *node;
-        while element["role"]["value"] == "StaticText"
+        while (wanted.is_none() && element["role"]["value"] == "StaticText")
+            || !of_the_role(element)
             || element["ignored"].as_bool().unwrap_or(false)
             || element["backendDOMNodeId"].as_u64().is_none()
         {
@@ -805,19 +866,31 @@ fn found(tree: &Value, query: &str, prefix: &str, marks: &PrivateMarks) -> Strin
                 None => break,
             }
         }
-        let Some(id) = element["backendDOMNodeId"].as_u64() else {
+        let Some(id) = element["backendDOMNodeId"]
+            .as_u64()
+            .filter(|_| of_the_role(element))
+        else {
             continue;
         };
         if found.get(&id).is_some_and(|(best, _, _)| *best >= score) {
             continue;
         }
         let role = element["role"]["value"].as_str().unwrap_or("");
-        let line = format!("- {role} {:?} [ref={prefix}{id}]\n", around(&said, &words));
+        let line = match said.is_empty() {
+            true => format!("- {role} [ref={prefix}{id}]\n"),
+            false => format!("- {role} {:?} [ref={prefix}{id}]\n", around(&said, &words)),
+        };
         let place = found.get(&id).map_or(place, |(_, first, _)| *first);
         found.insert(id, (score, place, line));
     }
     if found.is_empty() {
-        return format!("Nothing on the page holds any of the words of {query:?}.\n");
+        return match wanted {
+            None => format!("Nothing on the page holds any of the words of {query:?}.\n"),
+            Some(role) if words.is_empty() => format!("The page has no {role}.\n"),
+            Some(role) => {
+                format!("No {role} on the page holds any of the words of {query:?}.\n")
+            }
+        };
     }
     let mut found: Vec<_> = found.into_values().collect();
     found.sort_by(|(score, place, _), (other, other_place, _)| {
@@ -1003,18 +1076,16 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
     page: &mut Page<'_, D>,
 ) -> io::Result<Result<Value, String>> {
     match tool {
-        Browser::Snapshot if whole(arguments) => {
-            Ok(outline_of(page)?.map(|lines| said(true, lines)))
-        }
         Browser::Snapshot => {
-            let from = match arguments.get("from") {
-                None => 0,
-                Some(from) => match from.as_u64() {
-                    Some(from) => from as usize,
-                    None => return Ok(Err(format!("from is a count of elements, not {from}"))),
-                },
+            let listing = match listing_of(arguments) {
+                Ok(listing) => listing,
+                Err(why) => return Ok(Err(why)),
             };
-            Ok(part_of(page, element, from)?.map(|lines| said(true, lines)))
+            let lines = match each_view(arguments) {
+                true => outline_of(page, &listing)?,
+                false => part_of(page, element, &listing)?,
+            };
+            Ok(lines.map(|lines| said(true, lines)))
         }
         Browser::Text if page.window == SHELL => Ok(Err(
             "browser_text reads a page, not the shell's own: read it with browser_snapshot"
@@ -1028,39 +1099,49 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
                     None => return Ok(Err(format!("from is a count of characters, not {from}"))),
                 },
             };
-            Ok(text_of(page, from)?.map(|text| said(true, text)))
+            Ok(text_of(page, element, from)?.map(|text| said(true, text)))
         }
         Browser::Find => {
-            let query = arguments.get("query").and_then(Value::as_str).unwrap_or("");
-            if query.split_whitespace().next().is_none() {
+            let (query, role) = match (string(arguments, "query"), string(arguments, "role")) {
+                (Ok(query), Ok(role)) => (query.unwrap_or_default(), role),
+                (Err(why), _) | (_, Err(why)) => return Ok(Err(why)),
+            };
+            if query.trim().is_empty() && role.is_none() {
                 return Ok(Err(
-                    "browser_find takes the words to find in `query`".to_string()
+                    "browser_find takes the words to find in `query`, or a `role`".to_string(),
                 ));
             }
-            Ok(found_in(page, query)?.map(|lines| said(true, lines)))
+            Ok(found_in(page, &query, role.as_deref())?.map(|lines| said(true, lines)))
         }
-        Browser::Click if element.is_none() => {
-            let Some(at) = arguments.get("at") else {
-                return Ok(Err(
-                    "browser_click takes the ref of an element, or a point `at`".to_string(),
-                ));
-            };
+        Browser::Click => {
             let (button, count, modifiers) = match clicked_with(arguments) {
                 Ok(how) => how,
                 Err(why) => return Ok(Err(why)),
             };
-            let scale = match page.scale()? {
-                Ok(scale) => scale,
-                Err(why) => return Ok(Err(why)),
-            };
-            let (x, y) = match pair(arguments, "at") {
-                Ok((x, y)) => (x / scale, y / scale),
-                Err(why) => return Ok(Err(why)),
-            };
-            if let Err(why) = pressed(page, (x, y), button, count, modifiers)? {
+            let Place { point, named } =
+                match pointed_at(page, "browser_click", arguments, element)? {
+                    Ok(pointed) => pointed,
+                    Err(why) => return Ok(Err(why)),
+                };
+            if let Err(why) = pressed(page, point, button, count, modifiers)? {
                 return Ok(Err(why));
             }
-            Ok(Ok(said(true, format!("clicked at {at}"))))
+            Ok(Ok(said(true, format!("clicked {named}"))))
+        }
+        Browser::Hover => {
+            let Place {
+                point: (x, y),
+                named,
+            } = match pointed_at(page, "browser_hover", arguments, element)? {
+                Ok(pointed) => pointed,
+                Err(why) => return Ok(Err(why)),
+            };
+            sent!(
+                page,
+                "Input.dispatchMouseEvent",
+                json!({"type": "mouseMoved", "x": x, "y": y})
+            );
+            Ok(Ok(said(true, format!("hovering over {named}"))))
         }
         Browser::Drag => {
             let (modifiers, scale) = match held_at_scale(page, arguments)? {
@@ -1112,27 +1193,6 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
             );
             sent!(page, "Input.dispatchMouseEvent", wheel);
             Ok(Ok(said(true, "scrolled".to_string())))
-        }
-        Browser::Click => {
-            let Some(element) = element else {
-                unreachable!("a click with no ref is a click at a point, above")
-            };
-            let (button, count, modifiers) = match clicked_with(arguments) {
-                Ok(how) => how,
-                Err(why) => return Ok(Err(why)),
-            };
-            let node = json!({"backendNodeId": element});
-            sent!(page, "DOM.scrollIntoViewIfNeeded", node.clone());
-            let quads = sent!(page, "DOM.getContentQuads", node);
-            let Some((x, y)) = middle(&quads) else {
-                return Ok(Err(format!(
-                    "element {element} has no box on the page to click; it may be hidden"
-                )));
-            };
-            if let Err(why) = pressed(page, (x, y), button, count, modifiers)? {
-                return Ok(Err(why));
-            }
-            Ok(Ok(said(true, format!("clicked element {element}"))))
         }
         Browser::Type => {
             let text = match string(arguments, "text") {
@@ -1228,10 +1288,18 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
             )))
         }
         Browser::Navigate => {
-            let url = match string(arguments, "url") {
-                Ok(Some(url)) => url,
-                Ok(None) => return Ok(Err("browser_navigate takes a url".to_string())),
-                Err(why) => return Ok(Err(why)),
+            let (url, go) = match (string(arguments, "url"), string(arguments, "go")) {
+                (Ok(url), Ok(go)) => (url, go),
+                (Err(why), _) | (_, Err(why)) => return Ok(Err(why)),
+            };
+            let url = match (url, go) {
+                (Some(url), None) => url,
+                (None, Some(go)) => return gone_to(page, &go),
+                _ => {
+                    return Ok(Err(
+                        "browser_navigate takes a url, or a way to go".to_string()
+                    ))
+                }
             };
             let navigated = sent!(page, "Page.navigate", json!({"url": url}));
             if let Some(why) = navigated["errorText"]
@@ -1329,11 +1397,15 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
             Ok(Ok(said(true, cut_value(value))))
         }
         Browser::Screenshot => {
-            let shot = sent!(
-                page,
-                "Page.captureScreenshot",
-                json!({"format": "webp", "quality": 70})
-            );
+            let mut params = json!({"format": "webp", "quality": 70});
+            if let Some(area) = arguments.get("area") {
+                let metrics = sent!(page, "Page.getLayoutMetrics", json!({}));
+                match clip_of(area, &metrics) {
+                    Ok(clip) => params["clip"] = clip,
+                    Err(why) => return Ok(Err(why)),
+                }
+            }
+            let shot = sent!(page, "Page.captureScreenshot", params);
             let Some(data) = shot["data"].as_str() else {
                 return Ok(Err("the page answered no image".to_string()));
             };
@@ -1354,6 +1426,139 @@ fn cut_value(value: String) -> String {
             &value[..end]
         ),
     }
+}
+
+/// Argument `area` of a screenshot, `[x, y, width, height]` in the pixels of
+/// the whole page's, as Page.captureScreenshot's `clip`: in CSS pixels from
+/// the top left of the document, which `metrics`, Page.getLayoutMetrics's
+/// answer, says how far the page is scrolled from.
+fn clip_of(area: &Value, metrics: &Value) -> Result<Value, String> {
+    let sides: Option<Vec<f64>> = area
+        .as_array()
+        .and_then(|sides| sides.iter().map(Value::as_f64).collect());
+    let Some([x, y, width, height]) = sides.as_deref() else {
+        return Err(format!("area is [x, y, width, height], not {area}"));
+    };
+    let scale = scale_of(metrics)?;
+    let viewport = |side: &str| {
+        metrics["cssVisualViewport"][side]
+            .as_f64()
+            .ok_or_else(|| format!("the page answered no viewport {side}: {metrics}"))
+    };
+    let (across, down) = (viewport("clientWidth")?, viewport("clientHeight")?);
+    let (left, top) = (x / scale, y / scale);
+    let (width, height) = (width / scale, height / scale);
+    if left < 0.0
+        || top < 0.0
+        || width <= 0.0
+        || height <= 0.0
+        || left + width > across
+        || top + height > down
+    {
+        return Err(format!(
+            "area {area} is not within the page's screenshot, {} by {} pixels",
+            (across * scale).round(),
+            (down * scale).round()
+        ));
+    }
+    Ok(json!({
+        "x": viewport("pageX")? + left,
+        "y": viewport("pageY")? + top,
+        "width": width,
+        "height": height,
+        "scale": 1,
+    }))
+}
+
+/// Goes `go`, back, forward or to the same page again, and answers once the
+/// page loads. The engine refuses the shell's page.
+fn gone_to<D: FnMut(&[String]) -> io::Result<Ran>>(
+    page: &mut Page<'_, D>,
+    go: &str,
+) -> io::Result<Result<Value, String>> {
+    let step = match go {
+        "back" => -1,
+        "forward" => 1,
+        "reload" => {
+            sent!(page, "Page.reload", json!({}));
+            return Ok(loaded(page)?.map(|note| said(true, after("reloaded".to_string(), note))));
+        }
+        other => return Ok(Err(format!("go is back, forward or reload, not {other}"))),
+    };
+    let history = sent!(page, "Page.getNavigationHistory", json!({}));
+    let (Some(current), Some(entries)) = (
+        history["currentIndex"].as_i64(),
+        history["entries"].as_array(),
+    ) else {
+        return Ok(Err(format!(
+            "the page answered {history}, which is no history"
+        )));
+    };
+    let Some(entry) = usize::try_from(current + step)
+        .ok()
+        .and_then(|index| entries.get(index))
+    else {
+        return Ok(Err(format!("there is no page to go {go} to")));
+    };
+    let url = entry["url"].as_str().unwrap_or("a page with no address");
+    sent!(
+        page,
+        "Page.navigateToHistoryEntry",
+        json!({"entryId": entry["id"]})
+    );
+    Ok(loaded(page)?.map(|note| said(true, after(format!("went {go} to {url}"), note))))
+}
+
+/// `did`, then `note` if there is one.
+fn after(did: String, note: Option<String>) -> String {
+    match note {
+        Some(note) => format!("{did}. {note}"),
+        None => did,
+    }
+}
+
+/// A place on a page that a tool points at.
+struct Place {
+    /// In the page's CSS pixels, as Input.dispatchMouseEvent takes them.
+    point: (f64, f64),
+    /// How the tool's answer names it.
+    named: String,
+}
+
+/// Where `tool` points: the middle of `element`, scrolled into view, or point
+/// `at` of the page.
+fn pointed_at<D: FnMut(&[String]) -> io::Result<Ran>>(
+    page: &mut Page<'_, D>,
+    tool: &str,
+    arguments: &Map<String, Value>,
+    element: Option<u64>,
+) -> io::Result<Result<Place, String>> {
+    let Some(element) = element else {
+        let Some(at) = arguments.get("at") else {
+            return Ok(Err(format!(
+                "{tool} takes the ref of an element, or a point `at`"
+            )));
+        };
+        let (x, y) = match pair(arguments, "at") {
+            Ok(point) => point,
+            Err(why) => return Ok(Err(why)),
+        };
+        return Ok(page.scale()?.map(|scale| Place {
+            point: (x / scale, y / scale),
+            named: format!("at {at}"),
+        }));
+    };
+    let node = json!({"backendNodeId": element});
+    sent!(page, "DOM.scrollIntoViewIfNeeded", node.clone());
+    let quads = sent!(page, "DOM.getContentQuads", node);
+    Ok(middle(&quads)
+        .map(|point| Place {
+            point,
+            named: format!("element {element}"),
+        })
+        .ok_or_else(|| {
+            format!("element {element} has no box on the page to point at; it may be hidden")
+        }))
 }
 
 /// How many moves a drag takes between its ends.
@@ -1617,22 +1822,112 @@ const GROUPING: [&str; 4] = ["generic", "none", "presentation", "LineBreak"];
 /// one element a line: its role, name, ref after `prefix`, value and states.
 /// Ignored and unnamed grouping nodes give their place to their children, and
 /// text that repeats its parent's name is left out, as are the text boxes
-/// that split a text's name into lines. At most [`MOST`] elements, or
-/// [`MOST_ANSWER`] bytes, then a line saying it was cut.
+/// that split a text's name into lines, and what `listing` leaves out. Past
+/// its limit of elements, or [`MOST_ANSWER`] bytes, a line says it was cut.
 ///
 /// What `marks` holds is left out: one line for each element marked, and
 /// [`HIDDEN`] for any name or value that says what one holds.
-fn outline(tree: &Value, depth: usize, prefix: &str, marks: &PrivateMarks) -> String {
-    outline_from(tree, None, 0, depth, prefix, marks).expect("a whole tree starts at its root")
+fn outline(
+    tree: &Value,
+    listing: &Listing,
+    depth: usize,
+    prefix: &str,
+    marks: &PrivateMarks,
+) -> String {
+    outline_from(tree, None, listing, depth, prefix, marks)
+        .expect("a whole tree starts at its root")
+}
+
+/// What an outline lists of the elements it reads.
+struct Listing {
+    /// How many elements it leaves out first.
+    from: usize,
+    /// Whether it lists only what [`takes_input`].
+    interactive: bool,
+    /// How many levels of elements it lists, or all of them.
+    levels: Option<usize>,
+    /// The most elements it lists.
+    limit: usize,
+}
+
+impl Default for Listing {
+    fn default() -> Self {
+        Self {
+            from: 0,
+            interactive: false,
+            levels: None,
+            limit: MOST,
+        }
+    }
+}
+
+/// Arguments `from`, `interactive`, `depth` and `limit` of a snapshot.
+fn listing_of(arguments: &Map<String, Value>) -> Result<Listing, String> {
+    let count = |name: &str, least: u64, most: u64| match arguments.get(name) {
+        None => Ok(None),
+        Some(given) => given
+            .as_u64()
+            .filter(|count| (least..=most).contains(count))
+            .map(|count| Some(count as usize))
+            .ok_or_else(|| match most {
+                u64::MAX => format!("{name} is a whole number from {least}, not {given}"),
+                _ => format!("{name} is a whole number from {least} to {most}, not {given}"),
+            }),
+    };
+    Ok(Listing {
+        from: count("from", 0, u64::MAX)?.unwrap_or(0),
+        interactive: match arguments.get("interactive") {
+            None => false,
+            Some(Value::Bool(interactive)) => *interactive,
+            Some(other) => return Err(format!("interactive is true or false, not {other}")),
+        },
+        levels: count("depth", 1, u64::MAX)?,
+        limit: count("limit", 1, MOST as u64)?.unwrap_or(MOST),
+    })
+}
+
+/// Roles of the elements a click or a key works, which a snapshot of the
+/// interactive ones lists even when disabled.
+const INTERACTIVE: [&str; 17] = [
+    "button",
+    "checkbox",
+    "combobox",
+    "link",
+    "listbox",
+    "menuitem",
+    "menuitemcheckbox",
+    "menuitemradio",
+    "option",
+    "radio",
+    "searchbox",
+    "slider",
+    "spinbutton",
+    "switch",
+    "tab",
+    "textbox",
+    "treeitem",
+];
+
+/// Whether `node` is a link, button, field or the like, by its role or because
+/// it takes the focus. A page's own root takes the focus too, and is left out.
+fn takes_input(node: &Value) -> bool {
+    let role = node["role"]["value"].as_str().unwrap_or("");
+    let focusable = || {
+        node["properties"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|property| property["name"] == "focusable" && property["value"]["value"] == true)
+    };
+    INTERACTIVE.contains(&role) || (role != "RootWebArea" && focusable())
 }
 
 /// [`outline`] of element `start` and what it holds, or of the whole tree,
-/// leaving out its first `from` elements, or nothing when the tree holds no
-/// element `start`.
+/// or nothing when the tree holds no element `start`.
 fn outline_from(
     tree: &Value,
     start: Option<u64>,
-    from: usize,
+    listing: &Listing,
     depth: usize,
     prefix: &str,
     marks: &PrivateMarks,
@@ -1652,18 +1947,33 @@ fn outline_from(
                 .find(|node| node["backendDOMNodeId"].as_u64() == Some(start))?,
         ),
     };
+    let from = listing.from;
     let mut outline = Outline {
         lines: String::new(),
-        from,
+        listing,
+        ends: listing.levels.map(|levels| depth + levels),
         listed: 0,
+        deeper: false,
         cut: false,
     };
     if let Some(root) = root {
         write_node(root, &by_id, depth, "", prefix, marks, &mut outline);
     }
-    // A ref that lists nothing says so, unless what it holds is hidden as
+    // One that lists nothing says so, unless what it holds is hidden as
     // private.
-    if let Some(start) = start.filter(|_| outline.listed == 0 && outline.lines.is_empty()) {
+    let empty = root.is_some() && outline.listed == 0 && outline.lines.is_empty();
+    if empty && listing.interactive {
+        let within = match (start, prefix.strip_suffix(':')) {
+            (Some(start), _) => format!("element {prefix}{start}"),
+            (None, Some(view)) => format!("view {view}"),
+            (None, None) => "the page".to_string(),
+        };
+        outline.lines.push_str(&format!(
+            "… {within} holds no link, button, field or other element that takes the focus\n"
+        ));
+        return Some(outline.lines);
+    }
+    if let Some(start) = start.filter(|_| empty) {
         outline.lines.push_str(&format!(
             "… element {prefix}{start} lists nothing: it holds no text or element a snapshot shows\n"
         ));
@@ -1674,8 +1984,16 @@ fn outline_from(
             Some(view) => format!(" and view {view}"),
             None => String::new(),
         };
+        let others = match start.is_some()
+            || listing.interactive
+            || listing.levels.is_some()
+            || listing.limit != MOST
+        {
+            true => ", its other arguments the same",
+            false => "",
+        };
         outline.lines.push_str(&format!(
-            "… cut after {} elements: read on with browser_snapshot's from {}{view}\n",
+            "… cut after {} elements: read on with browser_snapshot's from {}{view}{others}\n",
             outline.listed - from,
             outline.listed
         ));
@@ -1689,14 +2007,18 @@ fn outline_from(
 }
 
 /// An outline as it is written.
-struct Outline {
+struct Outline<'a> {
     lines: String,
-    /// How many elements it leaves out first.
-    from: usize,
-    /// How many elements it came to, those left out included.
+    listing: &'a Listing,
+    /// The depth it lists no element at or below, if any.
+    ends: Option<usize>,
+    /// How many elements it came to, those left out first included.
     listed: usize,
-    /// Whether it stopped at [`MOST`] elements or [`MOST_ANSWER`] bytes with
-    /// elements left.
+    /// Whether it left out an element below the depth it ends at, since the
+    /// last element there was written.
+    deeper: bool,
+    /// Whether it stopped at its limit of elements or [`MOST_ANSWER`] bytes
+    /// with elements left.
     cut: bool,
 }
 
@@ -1707,12 +2029,17 @@ fn write_node(
     parent_name: &str,
     prefix: &str,
     marks: &PrivateMarks,
-    outline: &mut Outline,
+    outline: &mut Outline<'_>,
 ) {
+    let below = outline.ends.is_some_and(|ends| depth >= ends);
     if node["backendDOMNodeId"]
         .as_u64()
         .is_some_and(|element| marks.nodes.contains(&element))
     {
+        if below {
+            outline.deeper = true;
+            return;
+        }
         outline.lines.push_str(&"  ".repeat(depth));
         outline.lines.push_str(&format!("- {HIDDEN}\n"));
         return;
@@ -1723,9 +2050,21 @@ fn write_node(
     let ignored = node["ignored"].as_bool().unwrap_or(false);
     let shown = !ignored
         && role != "InlineTextBox"
-        && !(name.is_empty() && GROUPING.contains(&role))
-        && !(role == "StaticText" && (name.is_empty() || name == parent_name));
-    if shown && (outline.listed >= outline.from + MOST || outline.lines.len() >= MOST_ANSWER) {
+        && match outline.listing.interactive {
+            true => takes_input(node),
+            false => {
+                !(name.is_empty() && GROUPING.contains(&role))
+                    && !(role == "StaticText" && (name.is_empty() || name == parent_name))
+            }
+        };
+    if shown && below {
+        outline.deeper = true;
+        return;
+    }
+    if shown
+        && (outline.listed >= outline.listing.from + outline.listing.limit
+            || outline.lines.len() >= MOST_ANSWER)
+    {
         outline.cut = true;
         return;
     }
@@ -1733,22 +2072,26 @@ fn write_node(
         outline.listed += 1;
     }
     // One left out still gives its children their place below it.
-    let written = shown && outline.listed > outline.from;
+    let written = shown && outline.listed > outline.listing.from;
+    let listing = outline.listing;
     let lines = &mut outline.lines;
     let (depth_below, name_below) = if written {
         lines.push_str(&"  ".repeat(depth));
         lines.push_str("- ");
         lines.push_str(role);
-        if !name.is_empty() {
-            lines.push_str(&format!(" {:?}", shortened(name)));
+        let value = node["value"]["value"].as_str().unwrap_or("");
+        // The words it holds aren't listed, so one with no name says them.
+        let said = match listing.interactive && name.is_empty() && value.is_empty() {
+            true => words_in(node, by_id, marks),
+            false => name.to_string(),
+        };
+        if !said.is_empty() {
+            lines.push_str(&format!(" {:?}", shortened(&said)));
         }
         if let Some(element) = node["backendDOMNodeId"].as_u64() {
             lines.push_str(&format!(" [ref={prefix}{element}]"));
         }
-        if let Some(value) = node["value"]["value"]
-            .as_str()
-            .filter(|value| !value.is_empty())
-        {
+        if !value.is_empty() {
             let value = marks.unless_private(value);
             lines.push_str(&format!(" value={:?}", shortened(&value)));
         }
@@ -1777,6 +2120,10 @@ fn write_node(
     } else {
         (depth, parent_name)
     };
+    if written {
+        outline.deeper = false;
+    }
+    let holds_from = outline.lines.len();
     for child in node["childIds"].as_array().into_iter().flatten() {
         if let Some(child) = child.as_str().and_then(|id| by_id.get(id)) {
             write_node(
@@ -1790,6 +2137,52 @@ fn write_node(
             );
         }
     }
+    // The last level's elements hold lines of none, only what was left out.
+    if written && outline.deeper && outline.lines.len() == holds_from {
+        outline.lines.pop();
+        outline.lines.push_str(" …\n");
+        outline.deeper = false;
+    }
+}
+
+/// The words `node` holds, on one line, less those of the elements in it that
+/// [`takes_input`], which have lines of their own, and what `marks` holds.
+fn words_in(
+    node: &Value,
+    by_id: &std::collections::HashMap<&str, &Value>,
+    marks: &PrivateMarks,
+) -> String {
+    let mut words = String::new();
+    // The nodes left to read, the next one last, each starting on a new word
+    // or running on.
+    let mut unread = vec![(node, false)];
+    while let Some((next, starts)) = unread.pop() {
+        if starts {
+            words.push(' ');
+        }
+        if next["backendDOMNodeId"]
+            .as_u64()
+            .is_some_and(|element| marks.nodes.contains(&element))
+        {
+            continue;
+        }
+        let role = next["role"]["value"].as_str().unwrap_or("");
+        if role == "StaticText" {
+            words.push_str(&marks.unless_private(next["name"]["value"].as_str().unwrap_or("")));
+            continue;
+        }
+        if !std::ptr::eq(next, node) && takes_input(next) {
+            continue;
+        }
+        for child in next["childIds"].as_array().into_iter().flatten().rev() {
+            if let Some(child) = child.as_str().and_then(|id| by_id.get(id)) {
+                let role = child["role"]["value"].as_str().unwrap_or("");
+                unread.push((child, !INLINE.contains(&role)));
+            }
+        }
+    }
+    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    marks.unless_private(&words)
 }
 
 /// The attribute the shell marks what it shows of a private window with, as
@@ -1910,10 +2303,12 @@ const INLINE: [&str; 12] = [
 /// Roles of a table's cells, which share their row's line.
 const CELLS: [&str; 4] = ["cell", "gridcell", "columnheader", "rowheader"];
 
-/// Once it loads, the page or view as plain text from character `from`, cut
-/// at a line before [`MOST_ANSWER`] characters, or why it can't be read.
+/// Once it loads, the page or view, or element `start` of it, as plain text
+/// from character `from`, cut at a line before [`MOST_ANSWER`] characters, or
+/// why it can't be read.
 fn text_of<D: FnMut(&[String]) -> io::Result<Ran>>(
     page: &mut Page<'_, D>,
+    start: Option<u64>,
     from: usize,
 ) -> io::Result<Result<String, String>> {
     let note = match loaded(page)? {
@@ -1927,13 +2322,33 @@ fn text_of<D: FnMut(&[String]) -> io::Result<Ran>>(
             .as_str()
             .map(str::to_string);
     }
+    let nodes = tree["nodes"].as_array().map_or(&[][..], Vec::as_slice);
+    let root = match start {
+        None => nodes.first(),
+        Some(start) => {
+            let element = nodes
+                .iter()
+                .find(|node| node["backendDOMNodeId"].as_u64() == Some(start));
+            if element.is_none() {
+                let prefix = page
+                    .view
+                    .as_ref()
+                    .map_or(String::new(), |view| format!("{view}:"));
+                return Ok(Err(gone(&prefix, start)));
+            }
+            element
+        }
+    };
     // Read after the tree, so every element the tree has is laid out in it.
     let snapshot = sent!(
         page,
         "DOMSnapshot.captureSnapshot",
         json!({"computedStyles": ["display"]})
     );
-    Ok(displays(&snapshot).map(|displays| noted(note, paged(&lines_of(&tree, &displays), from))))
+    Ok(displays(&snapshot).map(|displays| {
+        let lines = lines_of(nodes, root, &displays);
+        noted(note, paged(&lines, from, start.is_some()))
+    }))
 }
 
 /// Each laid out element's CSS display in DOMSnapshot.captureSnapshot's
@@ -1994,8 +2409,9 @@ fn runs_inline(display: &str) -> bool {
 
 /// `lines` from character `from`, each with its line break, up to the last
 /// whole line within [`MOST_ANSWER`] characters, then a line saying where it
-/// was cut. A first line longer than that is cut within it.
-fn paged(lines: &[String], from: usize) -> String {
+/// was cut, naming the other arguments when it reads `part` of a page. A first
+/// line longer than that is cut within it.
+fn paged(lines: &[String], from: usize, part: bool) -> String {
     let total: usize = lines.iter().map(|line| line.chars().count() + 1).sum();
     if from > 0 && from >= total {
         return format!("… it holds {total} characters, so none from {from}\n");
@@ -2020,8 +2436,13 @@ fn paged(lines: &[String], from: usize) -> String {
                 taken = MOST_ANSWER;
             }
             let end = from + taken;
+            let others = if part {
+                ", its other arguments the same"
+            } else {
+                ""
+            };
             text.push_str(&format!(
-                "… cut at character {end} of {total}: read on with browser_text's from {end}\n"
+                "… cut at character {end} of {total}: read on with browser_text's from {end}{others}\n"
             ));
             return text;
         }
@@ -2033,23 +2454,20 @@ fn paged(lines: &[String], from: usize) -> String {
     text
 }
 
-/// Accessibility.getFullAXTree's nodes as lines of plain text: the text of
-/// each block, such as a paragraph or a list item, on a line of its own, its
+/// Node `root` of Accessibility.getFullAXTree's `nodes`, and what it holds, as
+/// lines of plain text: the text of each block, such as a paragraph or a list item, on a line of its own, its
 /// spaces run together. A heading starts with a # for each level, a list item
 /// with "- ", and a table's cells share their row's line, split by " | ".
 /// An element whose display in `displays` is inline, such as a span, runs on
 /// within its line whatever its role, except a heading, which starts its own
 /// unless it is in a table's cell.
-fn lines_of(tree: &Value, displays: &HashMap<u64, String>) -> Vec<String> {
-    let nodes: Vec<&Value> = tree["nodes"]
-        .as_array()
-        .map_or(Vec::new(), |nodes| nodes.iter().collect());
+fn lines_of(nodes: &[Value], root: Option<&Value>, displays: &HashMap<u64, String>) -> Vec<String> {
     let by_id: HashMap<&str, &Value> = nodes
         .iter()
-        .filter_map(|node| Some((node["nodeId"].as_str()?, *node)))
+        .filter_map(|node| Some((node["nodeId"].as_str()?, node)))
         .collect();
     let mut text = Text::default();
-    if let Some(root) = nodes.first() {
+    if let Some(root) = root {
         write_text(root, &by_id, displays, &mut text);
     }
     text.end_line();
