@@ -333,6 +333,14 @@ describe("sensitivePathFindings", () => {
       ]).map((finding) => finding.path),
     ).toEqual([".github/scripts/npm-otp.sh"]);
   });
+
+  it("flags both ends of a move between two sensitive paths", () => {
+    expect(
+      sensitivePathFindings([
+        { oldPath: ".github/workflows/a.yml", path: ".github/workflows/b.yml" },
+      ]).map((finding) => finding.path),
+    ).toEqual([".github/workflows/a.yml", ".github/workflows/b.yml"]);
+  });
 });
 
 describe("policyFindings", () => {
