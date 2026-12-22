@@ -103,6 +103,14 @@ impl<B: Copy + PartialEq> Pacing<B> {
             .map(|sent| sent + self.interval)
     }
 
+    /// The frame that waits cannot be drawn yet: its buffer goes back to the
+    /// front of the lent ones, and its damage is owed.
+    pub fn put_back(&mut self) {
+        if let Some(buffer) = self.waiting.take() {
+            self.lent.push_front(buffer);
+        }
+    }
+
     /// Whether the frame that waits is due at `now`. A `Send` counts as sent:
     /// fill its buffer and send it.
     pub fn due(&mut self, now: Instant) -> Due<B> {
@@ -333,6 +341,26 @@ mod tests {
         pacing.lent(1);
         assert_eq!(pacing.damaged(&[]), Some(1));
         assert!(!pacing.owed());
+    }
+
+    #[test]
+    fn a_frame_put_back_is_owed_and_takes_the_same_buffer() {
+        let mut pacing = Pacing::new(60);
+        pacing.lent(1);
+        pacing.lent(2);
+        pacing.damaged(&[WHOLE]);
+
+        pacing.put_back();
+
+        assert!(pacing.owed());
+        assert_eq!(pacing.damaged(&[]), Some(1));
+        assert_eq!(
+            pacing.due(Instant::now()),
+            Due::Send {
+                buffer: 1,
+                damage: vec![WHOLE],
+            }
+        );
     }
 
     #[test]

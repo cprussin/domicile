@@ -290,8 +290,6 @@ mod tests {
     }
 
     use std::ffi::CStr;
-    use std::fs::File;
-    use std::os::fd::{FromRawFd as _, OwnedFd};
 
     use smithay::backend::allocator::dmabuf::{Dmabuf, DmabufFlags};
     use smithay::backend::allocator::{Format, Fourcc, Modifier};
@@ -301,6 +299,7 @@ mod tests {
         advertisable, gbm_or_surfaceless_display, keep_display_open, render_nodes, test_renderer,
         DmabufImporter,
     };
+    use crate::casting::test_memfd::{holds_on, named_memfd};
 
     fn format(code: Fourcc) -> Format {
         Format {
@@ -375,41 +374,14 @@ mod tests {
     /// A 2×2 `Argb8888` dmabuf over a new memfd named `name`, which llvmpipe
     /// imports by mapping it.
     fn dmabuf(name: &CStr) -> Dmabuf {
-        // SAFETY: a valid name, and flags the kernel defines.
-        let raw = unsafe { libc::memfd_create(name.as_ptr(), libc::MFD_CLOEXEC) };
-        assert!(
-            raw >= 0,
-            "memfd_create: {}",
-            std::io::Error::last_os_error()
-        );
-        // SAFETY: a new fd that nothing else owns.
-        let fd = unsafe { OwnedFd::from_raw_fd(raw) };
-        File::from(fd.try_clone().expect("a memfd clones"))
-            .set_len(4096)
-            .expect("a memfd grows");
         let mut builder = Dmabuf::builder(
             (2, 2),
             Fourcc::Argb8888,
             Modifier::Linear,
             DmabufFlags::empty(),
         );
-        builder.add_plane(fd, 0, 0, 8);
+        builder.add_plane(named_memfd(name), 0, 0, 8);
         builder.build().expect("one plane builds")
-    }
-
-    /// The fds and mappings in this process of the memfd named `name`.
-    fn holds_on(name: &str) -> usize {
-        let fds = std::fs::read_dir("/proc/self/fd")
-            .expect("lists fds")
-            .filter_map(|entry| std::fs::read_link(entry.expect("an fd").path()).ok())
-            .filter(|target| target.to_string_lossy().contains(name))
-            .count();
-        let maps = std::fs::read_to_string("/proc/self/maps")
-            .expect("reads maps")
-            .lines()
-            .filter(|line| line.contains(name))
-            .count();
-        fds + maps
     }
 
     // Without a draw to clear the renderer's cache, the validation import
