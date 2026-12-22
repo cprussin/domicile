@@ -22,7 +22,11 @@ ui::Clipboard* AgentClipboards::For(const std::string& seat) {
 
 ui::Clipboard* AgentClipboards::ForPage(
     const std::optional<std::string>& seat) {
-  return seat.has_value() ? For(*seat) : nullptr;
+  if (!seat.has_value()) {
+    return nullptr;
+  }
+  auto found = clipboards_.find(*seat);
+  return found == clipboards_.end() ? nullptr : found->second.get();
 }
 
 void AgentClipboards::Gone(const std::string& seat) {

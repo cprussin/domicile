@@ -366,6 +366,8 @@ struct Client {
     wants_popup: bool,
     /// See [`crate::arguments::Arguments::popup_grab`].
     popup_grab: bool,
+    /// See [`crate::arguments::Arguments::popup_loop`].
+    popup_loop: Option<usize>,
     /// Whether the popup has yet to move. See
     /// [`crate::arguments::Arguments::repositioned_popup`].
     repositions: bool,
@@ -404,6 +406,10 @@ struct Client {
     bubble_without_input: bool,
     /// See [`crate::arguments::Arguments::redrawn_bubble`].
     redraws_bubble: bool,
+    /// See [`crate::arguments::Arguments::bubble_hidden_last`].
+    stops_once_the_bubble_hides: bool,
+    /// Set once `--bubble-hidden-last` hid the bubble. Stops drawing.
+    has_stopped: bool,
     /// Whether to open a dialog once the window is up. See
     /// [`crate::arguments::Arguments::dialog`].
     wants_dialog: bool,
@@ -786,6 +792,7 @@ impl Client {
             title: asked.title.clone(),
             wants_popup: asked.popup,
             popup_grab: asked.popup_grab,
+            popup_loop: asked.popup_loop,
             repositions: asked.repositioned_popup,
             anchor: asked.anchor.clone(),
             sliding_menu: asked.sliding_menu,
@@ -799,6 +806,7 @@ impl Client {
             wants_bubble: asked.bubble
                 || asked.bubble_without_input
                 || asked.redrawn_bubble
+                || asked.bubble_hidden_last
                 || asked.scrolling_bubble
                 || asked.resized_bubble,
             bubble: None,
@@ -808,6 +816,8 @@ impl Client {
             stretched_bubble: asked.stretched_bubble,
             bubble_without_input: asked.bubble_without_input,
             redraws_bubble: asked.redrawn_bubble,
+            stops_once_the_bubble_hides: asked.bubble_hidden_last,
+            has_stopped: false,
             wants_dialog: asked.dialog,
             dialog: None,
             pointer_over: None,
@@ -1657,6 +1667,30 @@ fn open_popup(client: &mut Client, handle: &QueueHandle<Client>) {
     open_a_popup(client, handle, &window, false);
 }
 
+/// Open the popups of `--popup-over-itself` or `--popups-over-each-other`,
+/// once.
+fn open_a_popup_loop(client: &mut Client, handle: &QueueHandle<Client>) {
+    let Some(count) = client.popup_loop.take() else {
+        return;
+    };
+    let (Some(compositor), Some(wm_base)) = (
+        client.globals.compositor.as_ref(),
+        client.globals.wm_base.as_ref(),
+    ) else {
+        unreachable!("open() refuses a compositor without these");
+    };
+    let positioner = positioner(wm_base, handle, POPUP, false);
+    let looped: Vec<_> = (0..count)
+        .map(|_| {
+            let surface = compositor.create_surface(handle, PopupRole);
+            wm_base.get_xdg_surface(&surface, handle, PopupRole)
+        })
+        .collect();
+    for (xdg, parent) in looped.iter().zip(looped.iter().cycle().skip(1)) {
+        xdg.get_popup(Some(parent), &positioner, handle, PopupRole);
+    }
+}
+
 /// Open a `--sliding-menu` over the surface just pressed, the window or a
 /// menu.
 fn open_a_sliding_menu(client: &mut Client, handle: &QueueHandle<Client>) {
@@ -2242,6 +2276,7 @@ fn hide_bubble(client: &mut Client) {
     if let Some(subsurface) = subsurface {
         crate::say!(subsurface.id(), "hid()");
         subsurface.destroy();
+        client.has_stopped = client.stops_once_the_bubble_hides;
     }
 }
 
@@ -2253,7 +2288,7 @@ fn hide_bubble(client: &mut Client) {
 fn draw_or_stop(client: &mut Client, handle: &QueueHandle<Client>) {
     // A frame callback requested before the toplevel was destroyed can still
     // arrive.
-    if !client.window_is_gone {
+    if !client.window_is_gone && !client.has_stopped {
         if let Err(err) = client.draw(handle) {
             eprintln!("test-client: {err}");
             std::process::exit(1);
@@ -2374,6 +2409,7 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for Client {
                 ring_the_bell(client);
                 // A popup needs a mapped parent.
                 open_popup(client, handle);
+                open_a_popup_loop(client, handle);
                 open_bubble(client, handle);
                 open_dialog(client, handle);
             }

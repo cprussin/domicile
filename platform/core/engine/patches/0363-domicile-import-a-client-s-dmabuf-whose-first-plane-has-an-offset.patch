@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 19 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: import a client's dmabuf whose first plane has an
+ offset
+
+GbmDevice refused any handle whose first plane does not start at the
+top of its fd. A Wayland client may send one, such as a frame cut from a
+larger allocation, and the compositor offers it to the browser. The
+refusal cost the window its frame, and the browser's GPU channel with
+it.
+
+Every plane's offset is already handed to gbm_bo_import, which takes
+one, and the Vulkan and DRM importers read each plane's own. The check
+goes.
+---
+ ui/gfx/linux/gbm_wrapper.cc | 6 ------
+ 1 file changed, 6 deletions(-)
+
+diff --git a/ui/gfx/linux/gbm_wrapper.cc b/ui/gfx/linux/gbm_wrapper.cc
+index 473619b..ceba2b8 100644
+--- a/ui/gfx/linux/gbm_wrapper.cc
++++ b/ui/gfx/linux/gbm_wrapper.cc
+@@ -447,12 +447,6 @@ class Device final : public ui::GbmDevice {
+       LOG(ERROR) << "Importing handle with no planes";
+       return nullptr;
+     }
+-    if (handle.planes[0].offset != 0u) {
+-      LOG(ERROR) << "Unsupported handle: expected an offset of 0 for the first "
+-                    "plane; got "
+-                 << handle.planes[0].offset;
+-      return nullptr;
+-    }
+ 
+     int gbm_flags = 0;
+     if ((gbm_flags = GetSupportedGbmFlags(format)) == 0) {

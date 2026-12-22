@@ -108,6 +108,12 @@ pub struct Arguments {
     /// `popup`.
     pub repositioned_popup: bool,
 
+    /// How many popups to open in a loop, each naming the next as its parent
+    /// and the last naming the first. A protocol error, for checks that the
+    /// compositor refuses it. `--popup-over-itself` opens one and
+    /// `--popups-over-each-other` two.
+    pub popup_loop: Option<usize>,
+
     /// The page anchor to ask for (`domicile_toplevel_anchor_v1.set_anchor`),
     /// before the window's first commit.
     pub anchor: Option<String>,
@@ -155,6 +161,10 @@ pub struct Arguments {
     /// Whether to open a `--bubble` that commits its buffer again after each
     /// frame, as a subsurface playing a video does.
     pub redrawn_bubble: bool,
+
+    /// Whether to open a `--bubble` whose window stops drawing once the bubble
+    /// is hidden, so no commit of either follows.
+    pub bubble_hidden_last: bool,
 
     /// Whether to scroll a stripe down the window, a step each frame, with a
     /// sync `wl_subsurface` bubble moved onto it in the same commit, as a page
@@ -379,6 +389,7 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
     let mut popup = None;
     let mut popup_grab = None;
     let mut repositioned_popup = None;
+    let mut popup_loop = None;
     let mut anchor = None;
     let mut sliding_menu = None;
     let mut grabbing_menu = None;
@@ -389,6 +400,7 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
     let mut bubble = None;
     let mut bubble_without_input = None;
     let mut redrawn_bubble = None;
+    let mut bubble_hidden_last = None;
     let mut scrolling_bubble = None;
     let mut late_bubble = None;
     let mut resized_bubble = None;
@@ -493,6 +505,12 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
             "--repositioned-popup" => {
                 take(&mut repositioned_popup, &flag, true)?;
             }
+            "--popup-over-itself" => {
+                take(&mut popup_loop, &flag, 1)?;
+            }
+            "--popups-over-each-other" => {
+                take(&mut popup_loop, &flag, 2)?;
+            }
             "--anchor" => {
                 take(&mut anchor, &flag, value(&mut args, &flag)?)?;
             }
@@ -528,6 +546,9 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
             }
             "--redrawn-bubble" => {
                 take(&mut redrawn_bubble, &flag, true)?;
+            }
+            "--bubble-hidden-last" => {
+                take(&mut bubble_hidden_last, &flag, true)?;
             }
             "--scrolling-bubble" => {
                 take(&mut scrolling_bubble, &flag, true)?;
@@ -608,6 +629,7 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
             || repositioned_popup.unwrap_or(false),
         popup_grab: popup_grab.unwrap_or(false),
         repositioned_popup: repositioned_popup.unwrap_or(false),
+        popup_loop,
         anchor,
         sliding_menu: sliding_menu.unwrap_or(false) || grabbing_menu.unwrap_or(false),
         menus_grab: grabbing_menu.unwrap_or(false),
@@ -618,6 +640,7 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
         bubble: bubble.unwrap_or(false),
         bubble_without_input: bubble_without_input.unwrap_or(false),
         redrawn_bubble: redrawn_bubble.unwrap_or(false),
+        bubble_hidden_last: bubble_hidden_last.unwrap_or(false),
         scrolling_bubble: scrolling_bubble.unwrap_or(false),
         late_bubble: late_bubble.unwrap_or(false),
         resized_bubble: resized_bubble.unwrap_or(false),
