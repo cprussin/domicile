@@ -47,6 +47,7 @@ export const Brightness = ({ backlight, hardware, nightLight }: Props) => {
     return isAbsent(present) ? (
       <Popover
         align="center"
+        label="Night light"
         side="bottom"
         tone="overPhoto"
         trigger={
@@ -83,6 +84,7 @@ export const Brightness = ({ backlight, hardware, nightLight }: Props) => {
     return (
       <Popover
         align="center"
+        label="Brightness"
         side="bottom"
         tone="overPhoto"
         trigger={

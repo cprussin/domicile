@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 
+import type { DrilldownDetail } from "./Drilldown";
 import { Drilldown, DrilldownPage } from "./Drilldown";
 
 /** A detail with a row that opens a page deeper in it. */
@@ -108,6 +109,71 @@ describe(Drilldown, () => {
           </DrilldownPage>,
         ),
       ).toThrow("must be used within a <Drilldown>");
+    });
+  });
+
+  // The view that leaves goes inert, which would drop the focus in it.
+  describe("focus", () => {
+    /** A main view whose button opens a detail that opens a page. */
+    const Sound = () => {
+      const [open, setOpen] = useState(false);
+      return (
+        <Drilldown
+          detail={open ? { content: <Deeper />, title: "Port" } : undefined}
+          onBack={() => {
+            setOpen(false);
+          }}
+        >
+          <button
+            onClick={() => {
+              setOpen(true);
+            }}
+            type="button"
+          >
+            Speakers
+          </button>
+        </Drilldown>
+      );
+    };
+
+    it("follows a detail in, and goes back to what opened it", async () => {
+      render(<Sound />);
+
+      await userEvent.click(screen.getByRole("button", { name: "Speakers" }));
+      expect(screen.getByRole("button", { name: "Back" })).toHaveFocus();
+
+      await userEvent.keyboard("{Enter}");
+      expect(screen.getByRole("button", { name: "Speakers" })).toHaveFocus();
+    });
+
+    it("follows a page in, and goes back to what opened it", async () => {
+      render(<Sound />);
+      await userEvent.click(screen.getByRole("button", { name: "Speakers" }));
+
+      await userEvent.click(screen.getByRole("button", { name: "Firefox" }));
+      expect(screen.getByRole("button", { name: "Back" })).toHaveFocus();
+
+      await userEvent.keyboard("{Enter}");
+      expect(screen.getByRole("button", { name: "Firefox" })).toHaveFocus();
+    });
+
+    it("stays where it is when it is outside", () => {
+      const at = (detail: DrilldownDetail | undefined) => (
+        <>
+          <button type="button">Elsewhere</button>
+          <Drilldown detail={detail} onBack={() => undefined}>
+            <button type="button">Speakers</button>
+          </Drilldown>
+        </>
+      );
+      const { rerender } = render(at(undefined));
+      screen.getByRole("button", { name: "Elsewhere" }).focus();
+
+      rerender(at({ content: "Ports", title: "Port" }));
+      expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
+
+      rerender(at(undefined));
+      expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
     });
   });
 

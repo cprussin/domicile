@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+import { css } from "../../styled-system/css";
 import type { TabRailTab } from "./TabRail";
 import { TabRail } from "./TabRail";
 
@@ -37,6 +38,15 @@ describe("TabRail", () => {
     );
     expect(screen.getByRole("button", { name: "Second" })).not.toHaveAttribute(
       "aria-current",
+    );
+  });
+
+  it("rings the tab the keyboard is on", () => {
+    renderRail();
+    expect(screen.getByRole("button", { name: "First" }).className).toContain(
+      css({
+        _focusVisible: { outline: "{spacing.0.5} solid {colors.accent}" },
+      }),
     );
   });
 

@@ -1,17 +1,16 @@
 import { CaretLeftIcon } from "@phosphor-icons/react/dist/ssr/CaretLeft";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useContext, useId, useLayoutEffect, useState } from "react";
 
 import { css } from "../../styled-system/css";
 import { hstack } from "../../styled-system/patterns";
+import { PopupName } from "../_control/popup-name";
 import { IconButton } from "../IconButton/IconButton";
 import "../stylesheet";
 
 type Props = {
   /** Controls at the header's end, such as a switch. */
   action?: ReactNode | undefined;
-  /** Gives the title an id, to name the panel by. */
-  titleId?: string | undefined;
   /** Shows a back button that calls it. */
   onBack?: (() => void) | undefined;
   /** A state the panel is in, such as paused, on a line under the title. */
@@ -28,8 +27,8 @@ type Props = {
 /**
  * A panel's title, with a back button when it is one level in, and its
  * controls at the end. The title is a level-2 heading; a `PanelSection`'s is
- * level 3. A status sits under the title, outside the heading, so it does not
- * rename the panel.
+ * level 3. It names the `Popover` it is in. A status sits under the title,
+ * outside the heading, so it does not rename the panel.
  */
 export const PanelHeader = ({
   action,
@@ -37,8 +36,10 @@ export const PanelHeader = ({
   reserveStatus,
   status,
   title,
-  titleId,
 }: Props) => {
+  const headingId = useId();
+  const namePopup = useContext(PopupName);
+  useLayoutEffect(() => namePopup?.(headingId), [headingId, namePopup]);
   // A reserved status that leaves keeps its words while it fades out.
   const [lastStatus, setLastStatus] = useState(status);
   if (status !== undefined && status !== lastStatus) {
@@ -56,7 +57,7 @@ export const PanelHeader = ({
         className={reserveStatus === true ? slidingTitlesStyles : titlesStyles}
         data-resting={resting ? "" : undefined}
       >
-        <h2 className={titleStyles} id={titleId}>
+        <h2 className={titleStyles} id={headingId}>
           {title}
         </h2>
         {(status !== undefined || reserveStatus === true) && (

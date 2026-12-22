@@ -311,6 +311,11 @@ const rowActiveStyles = css({
 const rowDraggingStyles = css({ opacity: "dragging" });
 
 const selectStyles = css({
+  _focusVisible: {
+    outline: "{spacing.0.5} solid {colors.accent}",
+    // Inside, since the button clips its own label.
+    outlineOffset: "-{spacing.0.5}",
+  },
   backgroundColor: "transparent",
   borderStyle: "none",
   color: "inherit",
@@ -320,7 +325,6 @@ const selectStyles = css({
   fontSize: "xs",
   lineHeight: "tight",
   minInlineSize: 0,
-  outlineStyle: "none",
   overflow: "hidden",
   paddingBlock: 1.75,
   textAlign: "start",

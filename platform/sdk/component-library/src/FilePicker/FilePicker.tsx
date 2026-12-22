@@ -441,7 +441,7 @@ export const FilePicker = ({ ref, request }: Props) => {
                 } else {
                   open(current);
                 }
-              } else if (event.key === "Tab" && multiple) {
+              } else if (event.key === "Tab" && !event.shiftKey && multiple) {
                 // fzf's mark: this file, and on to the next.
                 event.preventDefault();
                 if (

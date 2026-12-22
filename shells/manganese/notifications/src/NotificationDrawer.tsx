@@ -122,7 +122,7 @@ export const NotificationDrawer = memo(
         tone="overPhoto"
         triggerId={screen === undefined ? null : bellId(screen)}
       >
-        <section aria-labelledby={TITLE_ID} className={drawerStyles}>
+        <div className={drawerStyles}>
           <PanelHeader
             action={
               pause === undefined ? (
@@ -143,7 +143,6 @@ export const NotificationDrawer = memo(
             reserveStatus
             status={pause === undefined ? undefined : pausedFor(pause, now)}
             title="Notifications"
-            titleId={TITLE_ID}
           />
           <div className={paneStyles}>
             {inboxes !== undefined && (
@@ -178,7 +177,7 @@ export const NotificationDrawer = memo(
               {notifications}
             </PanelSection>
           </div>
-        </section>
+        </div>
       </Popover>
     );
   },
@@ -223,9 +222,6 @@ const PAUSE_LENGTHS = [
 
 /** Tells one notification from another. */
 const idOf = ({ id }: Notification): number => id;
-
-/** Names the drawer for assistive tech. One drawer per page. */
-const TITLE_ID = "notification-drawer-title";
 
 type NotificationsProps = Pick<
   Props,

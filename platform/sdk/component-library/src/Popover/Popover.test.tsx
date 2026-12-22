@@ -20,6 +20,8 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { springTransition } from "../__test__/spring-transition";
 import { Button } from "../Button/Button";
+import { Drilldown } from "../Drilldown/Drilldown";
+import { Panel } from "../Panel/Panel";
 import { Select } from "../Select/Select";
 
 import { createHandle, Popover, PopoverContainer } from "./Popover";
@@ -50,6 +52,53 @@ describe(Popover, () => {
         </Popover>,
       );
       expect(screen.queryByText("Body")).not.toBeInTheDocument();
+    });
+
+    it("is named by its title", () => {
+      render(
+        <Popover open title="Connection">
+          <Panel title="Network">Body</Panel>
+        </Popover>,
+      );
+      expect(
+        screen.getByRole("dialog", { name: "Connection" }),
+      ).toBeInTheDocument();
+    });
+
+    it("is named by its panel's heading without a title", () => {
+      render(
+        <Popover open>
+          <Panel title="Network">Body</Panel>
+        </Popover>,
+      );
+      expect(
+        screen.getByRole("dialog", { name: "Network" }),
+      ).toBeInTheDocument();
+    });
+
+    it("keeps its main view's name while a detail covers it", () => {
+      render(
+        <Popover open>
+          <Drilldown
+            detail={{ content: "Ports", title: "Speakers" }}
+            onBack={() => undefined}
+          >
+            <Panel title="Sound">Body</Panel>
+          </Drilldown>
+        </Popover>,
+      );
+      expect(screen.getByRole("dialog", { name: "Sound" })).toBeInTheDocument();
+    });
+
+    it("is named by its label when it shows no heading", () => {
+      render(
+        <Popover label="Quick settings" open>
+          Body
+        </Popover>,
+      );
+      expect(
+        screen.getByRole("dialog", { name: "Quick settings" }),
+      ).toBeInTheDocument();
     });
 
     it("renders the title and the body when open", () => {

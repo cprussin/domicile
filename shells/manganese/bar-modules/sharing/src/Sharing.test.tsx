@@ -206,7 +206,8 @@ describe("Sharing", () => {
         await screen.findByRole("button", { name: "Sharing 8 things" }),
       );
 
-      const list = await screen.findByRole("list", { name: "Shared by Zoom" });
+      const panel = await screen.findByRole("dialog", { name: "Sharing" });
+      const list = within(panel).getByRole("list", { name: "Shared by Zoom" });
       expect(
         within(list)
           .getAllByRole("listitem")

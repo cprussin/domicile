@@ -12,10 +12,12 @@ import {
   useContext,
   useEffect,
   useRef,
+  useState,
 } from "react";
 import { css, cva } from "../../styled-system/css";
 import { flex } from "../../styled-system/patterns";
 import { useEasedHeight } from "../_control/ease-height";
+import { PopupName } from "../_control/popup-name";
 import { useStableRef } from "../_control/useStableRef";
 import type { ExtendProps } from "../extend-props";
 import { usePopupBoundary } from "../PopupBoundary/PopupBoundary";
@@ -64,6 +66,11 @@ type Props = ExtendProps<
      * keep running, such as an embedded page.
      */
     keepMounted?: boolean | undefined;
+    /**
+     * Names the panel for assistive tech when it shows no heading. Without
+     * one, or a `title`, its first `Panel`'s heading names it.
+     */
+    label?: string | undefined;
     /**
      * Called as the pointer comes onto the panel, padding included, and
      * leaves it, such as to keep one that closes by itself up while used.
@@ -123,6 +130,7 @@ const PopoverComponent = ({
   children,
   flush = false,
   keepMounted = false,
+  label,
   onHoverChange,
   onOpenChange,
   quiet = false,
@@ -155,6 +163,13 @@ const PopoverComponent = ({
   const openedAt = useRef(0);
   const withinRef = useRef<FocusEvent | undefined>(undefined);
   const container = useContext(PopoverContainer);
+  const [headings, setHeadings] = useState<readonly string[]>([]);
+  const nameByHeading = useCallback((id: string) => {
+    setHeadings((ids) => [...ids, id]);
+    return () => {
+      setHeadings((ids) => ids.filter((other) => other !== id));
+    };
+  }, []);
   const heard = useClosedWithScene(actions, {
     defaultOpen: rootProps.defaultOpen,
     onOpenChange: (
@@ -196,6 +211,11 @@ const PopoverComponent = ({
           style={screenCap(boundary)}
         >
           <BasePopover.Popup
+            // Only without a title, whose id base-ui sets here.
+            {...(title === undefined &&
+              (label === undefined
+                ? { "aria-labelledby": headings[0] }
+                : { "aria-label": label }))}
             className={popupStyles}
             data-flush={flush ? "" : undefined}
             data-tone={tone}
@@ -240,7 +260,7 @@ const PopoverComponent = ({
               </BasePopover.Title>
             )}
             <div className={bodyStyles({ hasTitle: title !== undefined })}>
-              {children}
+              <PopupName value={nameByHeading}>{children}</PopupName>
             </div>
           </BasePopover.Popup>
         </BasePopover.Positioner>
