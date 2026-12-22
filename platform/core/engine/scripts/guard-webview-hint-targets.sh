@@ -102,6 +102,7 @@ URL="http://127.0.0.1:$PORT/$PAGE"
 "$CHROMIUM/$OUT/chrome" \
   --ozone-platform=headless \
   --disable-gpu \
+  --host-resolver-rules="MAP localhost 127.0.0.1" \
   --site-per-process \
   --app="domicile://shell/?page=$URL&want=$WANT" \
   --domicile-shell-root="$SCRIPTS" \

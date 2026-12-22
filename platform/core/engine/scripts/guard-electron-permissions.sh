@@ -98,6 +98,7 @@ rm -f "$ENGINE_LOG"
 "$CHROMIUM/$OUT/chrome" \
   --ozone-platform=wayland \
   --disable-gpu \
+  --host-resolver-rules="MAP localhost 127.0.0.1" \
   --app="domicile://shell/" \
   --domicile-shell-root="$SCRIPTS" \
   --domicile-shell-module="guard-app-module.js" \

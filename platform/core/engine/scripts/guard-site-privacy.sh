@@ -168,6 +168,7 @@ rm -f "$ENGINE_LOG"
 "$CHROMIUM/$OUT/chrome" \
   --ozone-platform=headless \
   --disable-gpu \
+  --host-resolver-rules="MAP localhost 127.0.0.1" \
   --window-size="$WIDTH,$HEIGHT" \
   --app="domicile://shell/?configured=$CONFIGURED&page=$PAGE" \
   --domicile-shell-root="$SCRIPTS" \

@@ -148,6 +148,7 @@ rm -f "$ENGINE_LOG"
 "$CHROMIUM/$OUT/chrome" \
   --ozone-platform=headless \
   --disable-gpu \
+  --host-resolver-rules="MAP localhost 127.0.0.1" \
   --app="domicile://shell/?strip=$STRIP_HEIGHT&src=$SITE/page" \
   --domicile-shell-root="$SCRIPTS" \
   --domicile-shell-module="guard-webview-tooltip.js" \
