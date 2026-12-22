@@ -121,6 +121,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Hidden tabs no longer flash the old theme when you show them.
 - Wi-Fi sign-in pages, as at a hotel, open even on slow networks.
 - Sites that notify often, such as Google Messages, keep their permission to show notifications.
+- Agents can press a page's buttons and checkboxes with Space.
 
 #### Windows
 
@@ -142,6 +143,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Sharing a background tab keeps a steady 60 frames a second without loading the computer.
 - Sharing a monitor sends no more frames a second than the monitor refreshes.
 - Paused recordings keep everything after you resume, and the file plays to the end.
+- Casting to a Miracast TV starts on Debian, Ubuntu, Fedora, openSUSE and Arch, whose packages left out the file that starts it.
 - Casting to a TV with the engine flag `--enable-native-gpu-memory-buffers` no longer restarts every 16 seconds.
 - On NixOS, the browser decodes video on your graphics card, and can encode casts there where the card's driver supports it.
 
@@ -163,6 +165,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - The desktop uses less CPU when no sound server is running.
 - After an update from your package manager, a desktop with its own config runs the new manganese at the next start, instead of keeping the old one until you edit the config.
 - If the browser crashes as the desktop starts, the desktop comes back instead of staying black.
+- If the browser crashes and its restart fails too, the desktop starts the browser again instead of restarting itself and closing your apps.
 - `domicile logs` no longer fills with two harmless engine messages, one of them logged many times a second during video calls.
 - `domicile logs` no longer shows a few more harmless engine messages, such as a site whose secure connection failed.
 - `domicile logs` no longer shows an error when you cancel a screenshot, or when your computer has no Wi-Fi Direct for casting.
