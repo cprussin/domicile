@@ -1003,6 +1003,40 @@ describe("Launcher", () => {
     });
   });
 
+  it("launches nothing once closed before the host says what opens the file", async () => {
+    const answer = Promise.withResolvers<boolean>();
+    const launched: Launch[] = [];
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <Launcher
+        fromPrivate={false}
+        onClosed={() => undefined}
+        onDismiss={() => undefined}
+        onLaunch={(launch) => {
+          launched.push(launch);
+        }}
+        open
+        opening={{ apps: [], bookmarks: [] }}
+        opens={() => answer.promise}
+        preview={previewing}
+        profiles={[]}
+        screen={SCREEN}
+        search={searching(FILES, false)}
+        searchApps={searchingApps([], [])}
+      />,
+      { wrapper: OnOneScreen },
+    );
+    await user.type(screen.getByRole("combobox"), "today");
+    await screen.findAllByRole("option");
+    await user.keyboard("{Enter}");
+
+    unmount();
+    answer.resolve(true);
+    await answer.promise;
+
+    expect(launched).toStrictEqual([]);
+  });
+
   it("still asks what to open a file no app opens with, on Shift+Enter", async () => {
     using panel = launcher([...FILES, "Art/drawing.kra"]);
 

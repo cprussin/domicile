@@ -1,8 +1,12 @@
 import type { PageRange } from "@domicile-desktop/sdk/portal";
 
+/** The highest page number a printer takes: IPP counts pages in an `i32`. */
+const LAST_PAGE = 2_147_483_647;
+
 /**
  * Pages typed as `1-3, 5`, counted from 1. Blank text is every page, as no
- * ranges. `undefined` when the text names no pages it can read.
+ * ranges, and a range may end past {@link LAST_PAGE}. `undefined` when the text
+ * names no pages it can read.
  */
 export const pageRanges = (text: string): readonly PageRange[] | undefined => {
   const parts = text.trim() === "" ? [] : text.split(",");
@@ -17,6 +21,8 @@ const pageRange = (part: string): PageRange | undefined => {
   } else {
     const first = Number(match[1]);
     const last = match[2] === undefined ? first : Number(match[2]);
-    return first >= 1 && first <= last ? { first, last } : undefined;
+    return first >= 1 && first <= last && first <= LAST_PAGE
+      ? { first, last: Math.min(last, LAST_PAGE) }
+      : undefined;
   }
 };

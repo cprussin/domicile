@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { None } from "@cprussin/option-result";
 import { SCOPES } from "./consent";
 import type { Mail, MailNews } from "./gmail-api";
+import { UNREAD_LISTED } from "./gmail-api";
 import {
   answering,
   CLIENT,
@@ -327,6 +328,104 @@ describe("inboxReader", () => {
       await read();
 
       await expect(read()).rejects.toThrow("Gmail answered 404");
+    });
+
+    describe("in an inbox with more unread than Gmail lists", () => {
+      /** The full list of unread messages from `newest` down. */
+      const page = (newest: number) =>
+        Array.from(
+          { length: UNREAD_LISTED },
+          (_, index) => `m${(newest - index).toString()}`,
+        );
+
+      /** What reading each of `lists` in turn tells. */
+      const toldOf = async (...lists: readonly (readonly string[])[]) => {
+        const { domicile } = answering({
+          ...Object.fromEntries(
+            lists.flat().map((id) => [HEADERS(id), [headers(id)]]),
+          ),
+          [INBOX]: [counted(500, 500)],
+          [SEND_AS]: [NO_ALIASES],
+          [TOKEN]: [ACCESS],
+          [UNREAD]: lists.map((ids) => unread(...ids)),
+        });
+        const { onMail, told } = heldMail();
+        const read = inboxReader(domicile, CLIENT, EMAIL, onMail, signedIn());
+        for (const _ of lists) {
+          await read();
+        }
+        return told;
+      };
+
+      it("tells of no older message that a read one makes room for", async () => {
+        const [newest, ...rest] = page(500);
+
+        expect(
+          await toldOf([newest ?? "", ...rest], [...rest, "m400"]),
+        ).toStrictEqual([{ arrived: [], read: ["m500"] }]);
+      });
+
+      it("tells of no message read that a new one pushes off the list", async () => {
+        expect(await toldOf(page(500), page(501))).toStrictEqual([
+          { arrived: [mail("m501")], read: [] },
+        ]);
+      });
+
+      it("tells of none when every message it listed is read", async () => {
+        expect(await toldOf(page(500), page(400))).toStrictEqual([]);
+      });
+    });
+
+    it("tells of the first to arrive in an inbox with none unread", async () => {
+      const { domicile } = answering({
+        [HEADERS("m1")]: [headers("m1")],
+        [INBOX]: [counted(1, 4)],
+        [SEND_AS]: [NO_ALIASES],
+        [TOKEN]: [ACCESS],
+        [UNREAD]: [unread(), unread("m1")],
+      });
+      const { onMail, told } = heldMail();
+      const read = inboxReader(domicile, CLIENT, EMAIL, onMail, signedIn());
+
+      await read();
+      await read();
+
+      expect(told).toStrictEqual([{ arrived: [mail("m1")], read: [] }]);
+    });
+
+    it("reads once more, after, for calls made during a read", async () => {
+      const { domicile, fetched } = answering({
+        [HEADERS("m1")]: [headers("m1")],
+        [HEADERS("m2")]: [headers("m2")],
+        [INBOX]: [counted(1, 4)],
+        [SEND_AS]: [NO_ALIASES],
+        [TOKEN]: [ACCESS],
+        [UNREAD]: [unread("m1"), unread("m2", "m1")],
+      });
+      const { onMail, told } = heldMail();
+      const read = inboxReader(domicile, CLIENT, EMAIL, onMail, signedIn());
+      await read();
+
+      await Promise.all([read(), read(), read()]);
+
+      expect(told).toStrictEqual([{ arrived: [mail("m2")], read: [] }]);
+      expect(fetched.filter(({ url }) => url === UNREAD)).toHaveLength(3);
+    });
+
+    it("reads again after a failed read, for a call made during it", async () => {
+      const { domicile } = answering({
+        [INBOX]: [json(500, {}), counted(1, 4)],
+        [SEND_AS]: [NO_ALIASES],
+        [TOKEN]: [ACCESS],
+        [UNREAD]: [unread()],
+      });
+      const read = inboxReader(domicile, CLIENT, EMAIL, ignored, signedIn());
+
+      const failing = read();
+      const next = read();
+
+      await expect(failing).rejects.toThrow("Gmail answered 500");
+      expect(await next).toStrictEqual(Inbox.Counted(4, 1));
     });
   });
 });

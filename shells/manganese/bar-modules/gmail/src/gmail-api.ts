@@ -18,14 +18,14 @@ const SEND_AS =
 /** The Gmail API's inbox label, which carries its counts. */
 const INBOX = "https://gmail.googleapis.com/gmail/v1/users/me/labels/INBOX";
 
-/**
- * The newest unread messages in the inbox. Enough that a read misses none
- * that arrived, and a notified message leaves the list only once read.
- */
+/** The most unread messages {@link unreadMail} lists: the newest. */
+export const UNREAD_LISTED = 100;
+
+/** The newest unread messages in the inbox. */
 const UNREAD = `${MESSAGES}?${new URLSearchParams([
   ["labelIds", "INBOX"],
   ["labelIds", "UNREAD"],
-  ["maxResults", "100"],
+  ["maxResults", UNREAD_LISTED.toString()],
 ]).toString()}`;
 
 /** The inbox's conversations: every one, and the unread ones. */

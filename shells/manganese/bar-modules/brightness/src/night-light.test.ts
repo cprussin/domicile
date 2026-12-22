@@ -1,4 +1,8 @@
 import { describe, expect, it } from "bun:test";
+import type { Result } from "@cprussin/option-result";
+import { Err, Ok } from "@cprussin/option-result";
+import type { SystemError } from "@domicile-desktop/sdk/system";
+import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 
 import { colorTemperature, NEUTRAL } from "./color-temperature";
 import type { NightLightSettings } from "./night-light";
@@ -13,10 +17,23 @@ const LATE: NightLightSettings = {
 const BY_HAND: NightLightSettings = { schedule: undefined, warmth: 50 };
 const WARM = colorTemperature(50, 1);
 
-/** A night light on a clock at `start`, whose `tick` moves the clock. */
-const desk = (start: string, override?: Override) => {
+const REFUSED: SystemError = {
+  kind: SystemErrorKind.CompositorGone,
+  message: "",
+};
+
+/**
+ * A night light on a clock at `start`, whose `tick` moves the clock. Each
+ * tint answers the next of `answers`, then succeeds.
+ */
+const desk = (
+  start: string,
+  override?: Override,
+  answers: Result<"set", SystemError>[] = [],
+) => {
   const clock = { now: new Date(start) };
   const tints: number[] = [];
+  const failures: unknown[] = [];
   const kept: { override: Override | undefined } = { override };
   const ticks = new Set<() => void>();
   const light = nightLight({
@@ -26,6 +43,9 @@ const desk = (start: string, override?: Override) => {
         ticks.delete(tick);
       };
     },
+    log: (error) => {
+      failures.push(error);
+    },
     now: () => clock.now,
     store: (next) => {
       kept.override = next;
@@ -33,9 +53,11 @@ const desk = (start: string, override?: Override) => {
     stored: () => kept.override,
     tint: (kelvin) => {
       tints.push(kelvin);
+      return Promise.resolve(answers.shift() ?? Ok("set"));
     },
   });
   return {
+    failures,
     kept,
     light,
     tick: (to: string) => {
@@ -135,6 +157,42 @@ describe("nightLight", () => {
     light.run({ ...LATE, warmth: 100 });
 
     expect(tints).toEqual([WARM, colorTemperature(100, 1)]);
+  });
+
+  it("tints a new compositor's screen, which starts neutral", () => {
+    const { light, tints } = desk("2026-11-10T23:00");
+    light.run(LATE);
+
+    light.tintAgain();
+
+    expect(tints).toEqual([WARM, WARM]);
+  });
+
+  it("tints nothing again once stopped", () => {
+    const { light, tints } = desk("2026-11-10T23:00");
+    light.run(LATE)();
+
+    light.tintAgain();
+
+    expect(tints).toEqual([WARM]);
+  });
+
+  it("logs a failed tint and sends it again on the next tick, once", async () => {
+    const { failures, light, tick, tints } = desk(
+      "2026-11-10T23:00",
+      undefined,
+      [Err(REFUSED)],
+    );
+    light.run(LATE);
+    await Promise.resolve();
+
+    expect(failures).toEqual([REFUSED]);
+    expect(tints).toEqual([WARM]);
+    tick("2026-11-10T23:01");
+    await Promise.resolve();
+    tick("2026-11-10T23:02");
+
+    expect(tints).toEqual([WARM, WARM]);
   });
 
   it("stops following its schedule when it stops", () => {

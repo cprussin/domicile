@@ -92,6 +92,35 @@ describe("idleInhibitor", () => {
     expect(await logged).toEqual(["release", REFUSED, Inhibiting.On]);
   });
 
+  it("holds again under a new compositor, which closed the last hold", async () => {
+    const answers = portal();
+    const inhibitor = idleInhibitor(answers.inhibit);
+    answers.taking.resolve(Ok(answers.release));
+    await statesUntil(
+      inhibitor,
+      inhibitor.toggle,
+      () => answers.taking.promise,
+    );
+
+    expect(
+      await statesUntil(
+        inhibitor,
+        inhibitor.holdAgain,
+        () => answers.taking.promise,
+      ),
+    ).toEqual([Inhibiting.Taking, Inhibiting.On]);
+  });
+
+  it("holds nothing under a new compositor while off", () => {
+    const inhibitor = idleInhibitor(() => {
+      throw new Error("test: the inhibitor is off");
+    });
+
+    inhibitor.holdAgain();
+
+    expect(inhibitor.current()).toBe(Inhibiting.Off);
+  });
+
   it("refuses a toggle while the portal has not answered", () => {
     const inhibitor = idleInhibitor(portal().inhibit);
 

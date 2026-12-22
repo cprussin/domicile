@@ -294,6 +294,15 @@ const Query = ({
     setLearned(learnedIcons());
   }, []);
 
+  // Whether the launcher is still open, for an answer that comes late.
+  const isOpen = useRef(false);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+    };
+  }, []);
+
   // A tag fills in the box; any other row launches, asking what to open a
   // file with if `openWith` or no app opens it.
   const choose = (choice: Choice, openWith: boolean) => {
@@ -307,7 +316,9 @@ const Query = ({
       const { path } = choice.row;
       opens(path).then(
         (opened) => {
-          onLaunch(opened ? launchOf(choice) : openWithOf(choice));
+          if (isOpen.current) {
+            onLaunch(opened ? launchOf(choice) : openWithOf(choice));
+          }
         },
         (error: unknown) => {
           // biome-ignore lint/suspicious/noConsole: surfacing a background failure

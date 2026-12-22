@@ -17,11 +17,13 @@ export type OpenedPopup = ExtensionPopup & { screen: string };
  * extension's `action.openPopup()`. That one opens on the bar its action was
  * last clicked on, as the click is what asks for it, or else on the `focused`
  * screen. It closes once its action leaves the tray, so a later
- * `action.enable()` does not reopen it.
+ * `action.enable()` does not reopen it, and once its screen is not one of
+ * `screens`.
  */
 export const useOpenedPopup = (
   domicile: Pick<Domicile, "extensions">,
   extensions: readonly Extension[],
+  screens: readonly string[],
   focused: string,
 ): {
   opened: OpenedPopup | undefined;
@@ -33,7 +35,10 @@ export const useOpenedPopup = (
   const [opened, setOpened] = useState<OpenedPopup | undefined>(undefined);
   // Set during render (React's pattern for derived state) so no frame shows
   // the stale popup.
-  if (opened !== undefined && !popupShown(extensions, opened.id)) {
+  if (
+    opened !== undefined &&
+    !(popupShown(extensions, opened.id) && screens.includes(opened.screen))
+  ) {
     setOpened(undefined);
   }
 
@@ -57,14 +62,15 @@ export const useOpenedPopup = (
   useEffect(
     () =>
       domicile.extensions.on("popup", (popup) => {
+        const click = lastClick.current;
         open(
-          lastClick.current?.id === popup.id
-            ? lastClick.current.screen
+          click?.id === popup.id && screens.includes(click.screen)
+            ? click.screen
             : focused,
           popup,
         );
       }),
-    [domicile, focused, open],
+    [domicile, focused, open, screens],
   );
 
   return { clicked, open, opened };

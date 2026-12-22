@@ -15,11 +15,15 @@ import { useEffect, useState } from "react";
  * Holds `inhibit`'s idle inhibitor while `casts` has one running, and calls
  * `onChange` with whether one is, now and on each change. Returns what stops
  * watching and lets go.
+ *
+ * @param onReplaced - calls its listener when the compositor is replaced,
+ *   which closes the page's portal requests, until what it returns is called.
  */
 export const holdWhileCasting = (
   casts: Pick<Casting, "watch">,
   inhibit: () => Promise<Result<Release, SystemError>>,
   onChange: (casting: boolean) => void,
+  onReplaced: (listener: () => void) => () => void,
 ): (() => void) => {
   const state: { held: Promise<Result<Release, SystemError>> | undefined } = {
     held: undefined,
@@ -46,8 +50,14 @@ export const holdWhileCasting = (
     }
     onChange(on);
   });
+  const stopReplaced = onReplaced(() => {
+    if (state.held !== undefined) {
+      state.held = inhibit();
+    }
+  });
   return () => {
     stop();
+    stopReplaced();
     letGo();
   };
 };
@@ -63,6 +73,7 @@ export const useCastHolds = (domicile: Domicile): boolean => {
         casting(domicile),
         () => inhibitIdle(domicile.dbus, "Casting to a TV"),
         setHeld,
+        (listener) => domicile.on("compositorreplaced", listener),
       ),
     [domicile],
   );
