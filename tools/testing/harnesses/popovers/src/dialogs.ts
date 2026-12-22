@@ -1,6 +1,7 @@
 // Every dialog the harness checks. Add one by adding its scene here.
 
 import type { ComponentType } from "react";
+import { AgentDialogScene } from "./scenes/agent-dialog";
 import { GrowingDialogScene } from "./scenes/growing-dialog";
 
 /** A dialog whose contents change height. */
@@ -17,6 +18,11 @@ export type ResizingDialog = {
 };
 
 export const DIALOGS: readonly ResizingDialog[] = [
+  {
+    id: "agent-dialog",
+    presses: ["Only these windows", "Full control"],
+    Scene: AgentDialogScene,
+  },
   {
     id: "growing-dialog",
     presses: ["Show all", "Hide all"],
