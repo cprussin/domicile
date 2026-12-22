@@ -563,6 +563,87 @@ describe(App, () => {
       ).toBeInTheDocument();
     });
 
+    it("keeps each of two changes made before the first is saved", async () => {
+      const { host, user } = await renderApp("Apps");
+      const { write } = host.host;
+      const saving = Promise.withResolvers<void>();
+      host.host.write = async (file, text) => {
+        await saving.promise;
+        await write(file, text);
+      };
+      await user.click(screen.getByRole("switch", { name: "Use the camera" }));
+      await user.click(screen.getByRole("switch", { name: "Print" }));
+      saving.resolve();
+      await waitFor(() => {
+        expect(written(host.writes)).toEqual({
+          lockdown: { disable_camera: true, disable_printing: true },
+        });
+      });
+    });
+
+    it("puts back a field whose change the desktop refused", async () => {
+      const { user } = await renderApp("Keyboard", {
+        refuse: "the compositor would refuse this: no such layout",
+      });
+      const layout = screen.getByRole("textbox", { name: "Layout" });
+      await user.clear(layout);
+      await user.type(layout, "qq");
+      await user.tab();
+      await screen.findByText(
+        "the compositor would refuse this: no such layout",
+      );
+      await waitFor(() => {
+        expect(layout).toHaveValue("us");
+      });
+    });
+
+    it("puts back a number too large for the config", async () => {
+      const { user } = await renderApp("Displays");
+      const scale = screen.getByRole("textbox", { name: "Highest scale" });
+      await user.clear(scale);
+      await user.type(scale, "5000000000");
+      await user.tab();
+      await waitFor(() => {
+        expect(scale).toHaveValue("2");
+      });
+    });
+
+    it("puts back a field whose temporary change the desktop refused", async () => {
+      const { user } = await renderApp("Keyboard", {
+        refuse: "no such layout",
+        writable: false,
+      });
+      const layout = screen.getByRole("textbox", { name: "Layout" });
+      await user.clear(layout);
+      await user.type(layout, "qq");
+      await user.tab();
+      await screen.findByText("no such layout");
+      await waitFor(() => {
+        expect(layout).toHaveValue("us");
+      });
+    });
+
+    it("keeps each of two temporary changes to a list made before the first is taken", async () => {
+      const { host, user } = await renderApp("Keyboard", { writable: false });
+      const { setConfigOverride } = host.host;
+      const taking = Promise.withResolvers<void>();
+      host.host.setConfigOverride = async (path, value) => {
+        await taking.promise;
+        return setConfigOverride(path, value);
+      };
+      const option = screen.getByRole("textbox", { name: "Add an option" });
+      await user.type(option, "ctrl:nocaps{Enter}");
+      await user.type(option, "compose:ralt{Enter}");
+      taking.resolve();
+      await waitFor(() => {
+        expect(host.state.overrides?.map(({ value }) => value)).toEqual([
+          ["ctrl:nocaps", "compose:ralt"],
+        ]);
+      });
+      expect(screen.getByText("ctrl:nocaps")).toBeInTheDocument();
+      expect(screen.getByText("compose:ralt")).toBeInTheDocument();
+    });
+
     it("shows an edit made elsewhere", async () => {
       const { host } = await renderApp("Appearance");
       host.state.files = files({ theme: { mode: "light" } });
@@ -584,6 +665,20 @@ describe(App, () => {
       await user.tab();
       await waitFor(() => {
         expect(written(host.writes).input.keyboard.xkb_layout).toBe("de");
+      });
+    });
+
+    it("says which keyboard field a temporary change differs on", async () => {
+      const { user } = await renderApp("Keyboard", { writable: false });
+      const layout = screen.getByRole("textbox", { name: "Layout" });
+      await user.clear(layout);
+      await user.type(layout, "de");
+      await user.tab();
+      await user.click(
+        await screen.findByRole("button", { name: "Reset Layout" }),
+      );
+      await waitFor(() => {
+        expect(layout).toHaveValue("us");
       });
     });
 
@@ -1237,6 +1332,27 @@ describe(App, () => {
       });
     });
 
+    it("says which option a temporary change differs on, and resets it", async () => {
+      const { host, user } = await renderApp("Desktop options", {
+        config: { shell_options: { wallpaper: { minutes: 5 } } },
+        options: OPTIONS,
+        writable: false,
+      });
+      await user.click(screen.getByRole("switch", { name: "Show seconds" }));
+      await choose(user, "Clock format", "12h");
+      await user.click(
+        await screen.findByRole("button", { name: "Reset Clock format" }),
+      );
+      await waitFor(() => {
+        expect(host.state.overrides?.map(({ path }) => path)).toEqual([
+          ["shell_options", "clock", "seconds"],
+        ]);
+      });
+      expect(
+        screen.getByRole("button", { name: "Reset Show seconds" }),
+      ).toBeInTheDocument();
+    });
+
     it("titles a group's card in words", async () => {
       await renderApp("Desktop options", {
         options: defineOptions({
@@ -1558,6 +1674,33 @@ describe(App, () => {
       expect(host.uninstalled).toEqual([]);
     });
 
+    it("shows where a folder went on when the desktop refused one profile", async () => {
+      const { host, user } = await renderApp("Extensions", {
+        profiles: PROFILES,
+      });
+      const { setExtensionEnabled } = host.host;
+      host.host.setExtensionEnabled = (id, enabled, profile) =>
+        profile === "personal"
+          ? Promise.reject(new Error("the profile is gone"))
+          : setExtensionEnabled(id, enabled, profile);
+      await user.click(
+        screen.getByRole("button", { name: "Load unpacked folder" }),
+      );
+      const dialog = within(
+        await screen.findByRole("dialog", { name: "Install My Extension?" }),
+      );
+      await user.click(dialog.getByRole("switch", { name: "Personal" }));
+      await user.click(dialog.getByRole("switch", { name: "Work" }));
+      await user.click(dialog.getByRole("button", { name: "Install" }));
+      expect(
+        await screen.findByText("the profile is gone"),
+      ).toBeInTheDocument();
+      const on = await screen.findByRole("list", {
+        name: "My Extension is on in",
+      });
+      expect(within(on).getByText("Work")).toBeInTheDocument();
+    });
+
     it("uninstalls a folder just loaded when its install is canceled", async () => {
       const { host, user } = await renderApp("Extensions", {
         profiles: PROFILES,
@@ -1644,6 +1787,38 @@ describe(App, () => {
       });
     });
 
+    it("takes http for an address on this computer that names no scheme", async () => {
+      const { host, user } = await renderApp("Site permissions");
+      await user.click(await screen.findByRole("button", { name: /^Camera/ }));
+      const address = screen.getByRole("textbox", { name: "Add a site" });
+      for (const typed of [
+        "localhost:3000",
+        "app.localhost",
+        "127.0.0.1:8080",
+        "[::1]:5173",
+        "https://localhost:8443",
+        "localhost.example",
+      ]) {
+        await user.clear(address);
+        fireEvent.change(address, { target: { value: typed } });
+        await user.click(screen.getByRole("button", { name: "Add site" }));
+      }
+      await waitFor(() => {
+        expect(
+          host.state.sites.sites
+            .slice(SITES.sites.length)
+            .map(({ origin }) => origin),
+        ).toEqual([
+          "http://localhost:3000",
+          "http://app.localhost",
+          "http://127.0.0.1:8080",
+          "http://[::1]:5173",
+          "https://localhost:8443",
+          "https://localhost.example",
+        ]);
+      });
+    });
+
     it("lists each site's permissions", async () => {
       const { user } = await renderApp("Site permissions");
       await user.click(screen.getByRole("tab", { name: "By site" }));
@@ -1682,6 +1857,49 @@ describe(App, () => {
       expect(
         screen.queryByRole("button", { name: /^meet\.example/ }),
       ).not.toBeInTheDocument();
+    });
+  });
+
+  describe("removing a site", () => {
+    const openMeet = async () => {
+      const app = await renderApp("Site permissions");
+      await app.user.click(screen.getByRole("tab", { name: "By site" }));
+      await app.user.click(
+        await screen.findByRole("button", { name: /^meet\.example/ }),
+      );
+      return app;
+    };
+
+    it("removes a setting the site got while the page was open", async () => {
+      const { host, user } = await openMeet();
+      host.state.sites.sites.push({
+        origin: "https://meet.example",
+        permission: "location",
+        setting: "allow",
+      });
+      await user.click(screen.getByRole("button", { name: "Remove site" }));
+      await waitFor(() => {
+        expect(host.state.sites.sites).toEqual([
+          SITES.sites[2],
+          SITES.sites[3],
+        ]);
+      });
+    });
+
+    it("shows what is left when the desktop refuses part of it", async () => {
+      const { host, user } = await openMeet();
+      const { setSitePermission } = host.host;
+      host.host.setSitePermission = (site) =>
+        site.permission === "camera"
+          ? Promise.reject(new Error("no camera today"))
+          : setSitePermission(site);
+      await user.click(screen.getByRole("button", { name: "Remove site" }));
+      expect(await screen.findByText("no camera today")).toBeInTheDocument();
+      expect(
+        await screen.findByRole("button", {
+          name: /^meet\.example\s*1 permission$/,
+        }),
+      ).toBeInTheDocument();
     });
   });
 
@@ -2055,6 +2273,38 @@ describe(App, () => {
       expect(host.state.overrides).toEqual([change]);
     });
 
+    it("stays up while the desktop has yet to end a removed profile's switch", async () => {
+      const { host } = await openProfiles();
+      host.state.overrides = [
+        {
+          path: ["browser", "profiles", "work", "extensions"],
+          value: [],
+          written: [UBLOCK],
+        },
+      ];
+      host.change();
+      const work = await profileCard("Work");
+      await work.findByText("Changed from your config");
+      const { work: _removed, ...profiles } = BROWSER.profiles;
+      host.state.files = files({
+        browser: { ...BROWSER, profiles, sites: {} },
+      });
+      host.change();
+      await act(async () => {
+        await host.host.read();
+      });
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Profiles" }),
+      ).toBeInTheDocument();
+      host.state.overrides = [];
+      host.change();
+      await waitFor(() => {
+        expect(
+          screen.queryByText("Changed from your config"),
+        ).not.toBeInTheDocument();
+      });
+    });
+
     it("writes a switch into the file's list, not the tray's switches for now", async () => {
       const { host, user } = await openProfiles();
       const other = "abcdefghijklmnopabcdefghijklmnop";
@@ -2167,6 +2417,62 @@ describe(App, () => {
           text: "export const Shell = runManganese();\n// mine",
         });
       });
+    });
+
+    it("keeps what is typed while a save is under way", async () => {
+      const { host, user } = await renderApp("Advanced");
+      await user.click(screen.getByRole("tab", { name: "Shell" }));
+      const editor = await screen.findByRole("textbox", { name: SHELL_PATH });
+      const { write } = host.host;
+      const saving = Promise.withResolvers<void>();
+      host.host.write = async (file, text) => {
+        await saving.promise;
+        await write(file, text);
+      };
+      fireEvent.change(editor, { target: { value: "one" } });
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      fireEvent.change(editor, { target: { value: "one two" } });
+      saving.resolve();
+      await waitFor(() => {
+        expect(host.writes).toEqual([{ file: "shell", text: "one" }]);
+      });
+      await act(async () => {
+        await host.host.read();
+      });
+      expect(editor).toHaveValue("one two");
+      expect(screen.getByText("Edited")).toBeInTheDocument();
+      expect(
+        screen.queryByText(/changed on disk since you started/u),
+      ).not.toBeInTheDocument();
+    });
+
+    it("keeps an unsaved edit while another page is shown", async () => {
+      const { user } = await renderApp("Advanced");
+      fireEvent.change(screen.getByRole("textbox", { name: CONFIG_PATH }), {
+        target: { value: '{ "mine": 1 }' },
+      });
+      await user.click(screen.getByRole("button", { name: "Keyboard" }));
+      await screen.findByRole("heading", { level: 1, name: "Keyboard" });
+      await user.click(screen.getByRole("button", { name: "Advanced" }));
+      expect(
+        await screen.findByRole("textbox", { name: CONFIG_PATH }),
+      ).toHaveValue('{ "mine": 1 }');
+    });
+
+    it("still warns of an edit made elsewhere after another tab", async () => {
+      const { host, user } = await renderApp("Advanced");
+      fireEvent.change(screen.getByRole("textbox", { name: CONFIG_PATH }), {
+        target: { value: '{ "mine": 1 }' },
+      });
+      host.state.files = files({ theme: { mode: "light" } });
+      host.change();
+      const warning = /changed on disk since you started/u;
+      expect(await screen.findByText(warning)).toBeInTheDocument();
+      await user.click(screen.getByRole("tab", { name: "Shell" }));
+      await screen.findByRole("textbox", { name: SHELL_PATH });
+      await user.click(screen.getByRole("tab", { name: "Config" }));
+      await screen.findByRole("textbox", { name: CONFIG_PATH });
+      expect(screen.getByText(warning)).toBeInTheDocument();
     });
 
     it("cannot edit a read-only file", async () => {

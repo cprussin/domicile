@@ -9,6 +9,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -65,10 +66,16 @@ export const useTemporaryChanges = () => useContext(TemporaryChangesContext);
 export const useConfigOverrides = (host: SettingsHost) => {
   const [overrides, setOverrides] = useState<readonly ConfigOverride[]>([]);
   const [failure, setFailure] = useState<unknown>(undefined);
+  // How many changes were asked for. An answer asked for before the latest of
+  // them lacks it, and the latest's own answer follows.
+  const asks = useRef(0);
   const settle = useCallback((asked: Promise<ConfigOverride[]>) => {
+    const at = asks.current;
     asked.then(
       (changes) => {
-        setOverrides(changes);
+        if (asks.current === at) {
+          setOverrides(changes);
+        }
         setFailure(undefined);
       },
       (error: unknown) => {
@@ -76,21 +83,35 @@ export const useConfigOverrides = (host: SettingsHost) => {
       },
     );
   }, []);
+  const reload = useCallback(() => {
+    settle(host.configOverrides());
+  }, [host, settle]);
   useEffect(() => {
-    const reload = () => {
-      settle(host.configOverrides());
-    };
     reload();
     return host.onChange(reload);
-  }, [host, settle]);
+  }, [host, reload]);
+  /**
+   * Makes a change, showing it at once so the next builds on it, then shows
+   * the changes as the desktop has them, this one taken or refused.
+   */
   const set = useCallback(
-    async (path: ConfigPath, value: unknown) => {
-      setOverrides(await host.setConfigOverride(path, value));
+    async (path: ConfigPath, value: unknown, written: unknown) => {
+      asks.current += 1;
+      setOverrides((current) => [
+        ...current,
+        { path: [...path], value: value ?? null, written: written ?? null },
+      ]);
+      try {
+        await host.setConfigOverride(path, value);
+      } finally {
+        reload();
+      }
     },
-    [host],
+    [host, reload],
   );
   const reset = useCallback(
     (paths: readonly ConfigPath[]) => {
+      asks.current += 1;
       settle(host.resetConfigOverrides(paths));
     },
     [host, settle],

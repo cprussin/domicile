@@ -5,12 +5,13 @@ import {
   Toaster,
 } from "@domicile-desktop/sdk-component-library/Toaster";
 import { ArrowLeftIcon } from "@phosphor-icons/react/dist/ssr/ArrowLeft";
-import type { ComponentType, ReactNode } from "react";
+import type { ComponentType, Dispatch, ReactNode, SetStateAction } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { css } from "../styled-system/css";
 import { grid, vstack } from "../styled-system/patterns";
-import type { ConfigDocument } from "./config-document";
+import type { Drafts } from "./CodeEditor";
+import { valueAt } from "./config-document";
 import type { ConfigEditor, ConfigPageProps, Report } from "./config-editor";
 import { readSettings } from "./config-schema";
 import type { ConfigState } from "./config-state";
@@ -103,6 +104,8 @@ export const App = ({ clock = Date.now, extensions, host }: Props) => {
       removeEventListener("hashchange", follow);
     };
   }, [open]);
+  // The code editors' unsaved edits, kept while another page is shown.
+  const [drafts, setDrafts] = useState<Drafts>({});
   const { failure, files, write } = useSettingsFiles(host);
   const overrides = useConfigOverrides(host);
   const unreachable: unknown = failure ?? overrides.failure;
@@ -144,13 +147,16 @@ export const App = ({ clock = Date.now, extensions, host }: Props) => {
   // A writable config shows them too: the shell's theme toggle and the
   // tray make them whatever the config is.
   const changes: TemporaryChanges | undefined =
+    state === undefined ||
+    state.kind === ConfigKind.Unreadable ||
     editor === undefined
       ? undefined
       : {
           overrides: overrides.overrides,
           reset: overrides.reset,
           sections: PAGES[page].sections,
-          setForNow: overrides.set,
+          setForNow: (path, value) =>
+            overrides.set(path, value, valueAt(state.document, path)),
           temporary: editor.temporary,
         };
 
@@ -203,10 +209,12 @@ export const App = ({ clock = Date.now, extensions, host }: Props) => {
                 <FoundSetting.Provider value={opened?.setting}>
                   <PageContent
                     clock={clock}
+                    drafts={drafts}
                     editor={editor}
                     extensions={extensions}
                     files={files}
                     host={host}
+                    onDrafts={setDrafts}
                     onPage={open}
                     onWrite={write}
                     page={page}
@@ -233,6 +241,9 @@ type PageContentProps = {
   editor: ConfigEditor | undefined;
   onWrite: (file: Target, text: string) => Promise<void>;
   report: Report;
+  /** The code editors' unsaved edits. */
+  drafts: Drafts;
+  onDrafts: Dispatch<SetStateAction<Drafts>>;
   /** Opens another page. */
   onPage: (page: PageId) => void;
   /** The time now, in epoch milliseconds. */
@@ -242,10 +253,12 @@ type PageContentProps = {
 /** The page `page` names. */
 const PageContent = ({
   clock,
+  drafts,
   editor,
   extensions,
   files,
   host,
+  onDrafts,
   onPage,
   onWrite,
   page,
@@ -323,8 +336,10 @@ const PageContent = ({
       return (
         <AdvancedPage
           {...named}
+          drafts={drafts}
           files={files}
           host={host}
+          onDrafts={onDrafts}
           onWrite={onWrite}
           report={report}
         />
@@ -381,7 +396,7 @@ const editorFor = (
     case ConfigKind.Json:
       return state.file.writable
         ? {
-            ...changedEditor(state.document, overrides.overrides),
+            ...changedEditor(state, overrides.overrides),
             readOnly: undefined,
             report,
             set: (path, value) => {
@@ -401,16 +416,19 @@ const editorFor = (
             },
             temporary: false,
           }
-        : temporaryEditor(state.document, overrides, report);
+        : temporaryEditor(state, overrides, report);
     case ConfigKind.None:
     case ConfigKind.Module:
-      return temporaryEditor(state.document, overrides, report);
+      return temporaryEditor(state, overrides, report);
   }
 };
 
-/** An editor whose changes are temporary, laid over `document`. */
+/** A config the form can read. */
+type ReadableConfig = Exclude<ConfigState, { kind: ConfigKind.Unreadable }>;
+
+/** An editor whose changes are temporary, laid over `state`'s config. */
 const temporaryEditor = (
-  document: ConfigDocument,
+  state: ReadableConfig,
   {
     overrides,
     set,
@@ -418,33 +436,32 @@ const temporaryEditor = (
   report: Report,
 ): ConfigEditor => {
   return {
-    ...changedEditor(document, overrides),
+    ...changedEditor(state, overrides),
     readOnly: undefined,
     report,
     set: (path, value) => {
-      set(path, value).catch(report("Couldn't change the setting"));
+      set(path, value, valueAt(state.document, path)).catch(
+        report("Couldn't change the setting"),
+      );
     },
     temporary: true,
   };
 };
 
-/** `document` with `overrides` laid over it, and the settings it makes. */
+/**
+ * `document` with `overrides` laid over it, and the settings it makes. Where
+ * together they make no valid config, `document` alone: the file changed
+ * under them, and the desktop ends them once it reads it.
+ */
 const changedEditor = (
-  document: ConfigDocument,
+  { document, settings }: Pick<ReadableConfig, "document" | "settings">,
   overrides: readonly ConfigOverride[],
 ): Pick<ConfigEditor, "document" | "settings"> => {
   const changed = withOverrides(document, overrides);
-  return {
-    document: changed,
-    settings: readSettings(changed).match({
-      Err: (why) => {
-        throw new Error(
-          `The desktop took a change the form can't read: ${why}`,
-        );
-      },
-      Ok: (settings) => settings,
-    }),
-  };
+  return readSettings(changed).match({
+    Err: () => ({ document, settings }),
+    Ok: (read) => ({ document: changed, settings: read }),
+  });
 };
 
 /** A window too narrow for the sidebar and a page beside it. */

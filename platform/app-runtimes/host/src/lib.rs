@@ -126,6 +126,16 @@ pub fn answer(message: &Value, host: &Host) -> Value {
     message
 }
 
+/// Whether `message` asks for what may take minutes, which the host answers
+/// beside the requests after it: the folder picker, open until the user
+/// chooses, and a log export.
+pub fn takes_long(message: &Value) -> bool {
+    matches!(
+        serde_json::from_value(message.clone()),
+        Ok(AppRequest::ChooseFolder | AppRequest::ExportLogs { .. })
+    )
+}
+
 /// `event` as the message that tells the app.
 pub fn event_message(event: &AppEvent) -> Value {
     serde_json::to_value(event).expect("an event is JSON")
@@ -800,12 +810,21 @@ fn refusal_or_surprise(response: Response) -> String {
     }
 }
 
-/// The directories to watch for edits to `files`: each file's own.
-pub fn watched(files: &SettingsFiles) -> Vec<PathBuf> {
-    let mut directories: Vec<PathBuf> = [files.config.as_deref(), files.shell.as_deref()]
+/// The paths an edit to `files` may change: each file, and each it leads to
+/// while it is a link.
+pub fn edited(files: &SettingsFiles) -> Vec<PathBuf> {
+    [files.config.as_deref(), files.shell.as_deref()]
         .into_iter()
         .flatten()
-        .filter_map(|file| file.parent().map(Path::to_path_buf))
+        .flat_map(domicile_config::linked_files)
+        .collect()
+}
+
+/// The directories to watch for edits to `paths`: each one's own.
+pub fn watched(paths: &[PathBuf]) -> Vec<PathBuf> {
+    let mut directories: Vec<PathBuf> = paths
+        .iter()
+        .filter_map(|path| path.parent().map(Path::to_path_buf))
         .collect();
     directories.sort();
     directories.dedup();

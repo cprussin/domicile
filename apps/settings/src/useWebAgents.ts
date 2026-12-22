@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Report } from "./config-editor";
 import type { SettingsHost, WebAgents } from "./host";
@@ -9,13 +9,27 @@ const EVERY_MS = 3000;
 /**
  * Agents on the web, read again every few seconds and after each sign-out.
  */
-export const useWebAgents = (host: SettingsHost, report: Report) => {
+export const useWebAgents = (
+  host: Pick<SettingsHost, "retryWebAgents" | "signOutWebAgent" | "webAgents">,
+  report: Report,
+) => {
   const [webAgents, setWebAgents] = useState<WebAgents | undefined>(undefined);
+  // Said once until a read works again, not every few seconds.
+  const failing = useRef(false);
 
   const reload = useCallback(() => {
-    host
-      .webAgents()
-      .then(setWebAgents, report("Couldn't read agents on the web"));
+    host.webAgents().then(
+      (read) => {
+        failing.current = false;
+        setWebAgents(read);
+      },
+      (error: unknown) => {
+        if (!failing.current) {
+          failing.current = true;
+          report("Couldn't read agents on the web")(error);
+        }
+      },
+    );
   }, [host, report]);
 
   useEffect(() => {

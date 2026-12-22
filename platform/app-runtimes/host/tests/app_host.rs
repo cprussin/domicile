@@ -2,9 +2,10 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use domicile_app_host::{answer, downloads, read_message, watched, write_message, Host};
+use domicile_app_host::{answer, downloads, edited, read_message, watched, write_message, Host};
 use domicile_config::AdBlocking;
 use domicile_control::browser_profiles::{
     BrowserProfileList, ListedBrowserProfile, ListedBrowserSite, ProfileExtension,
@@ -740,13 +741,36 @@ fn the_host_watches_the_directory_of_each_file_once() {
     // Editors replace a file by renaming over it, which a watch on the file
     // itself would lose.
     assert_eq!(
-        watched(&SettingsFiles {
-            config: Some(PathBuf::from("/home/me/.config/domicile/domicile.json")),
-            evaluated: None,
-            shell: Some(PathBuf::from("/home/me/.config/domicile/shell.ts")),
-            options: None,
-        }),
+        watched(&[
+            PathBuf::from("/home/me/.config/domicile/domicile.json"),
+            PathBuf::from("/home/me/.config/domicile/shell.ts"),
+        ]),
         vec![PathBuf::from("/home/me/.config/domicile")]
+    );
+}
+
+#[test]
+fn an_edit_to_a_linked_file_may_change_each_file_it_leads_to() {
+    let directory = tempfile::tempdir().unwrap();
+    let at = |name: &str| directory.path().canonicalize().unwrap().join(name);
+    std::fs::create_dir(at("config")).unwrap();
+    std::fs::write(at("real.json"), "{}").unwrap();
+    // The second spells its own folder another way.
+    symlink("../config/second.json", at("config/domicile.json")).unwrap();
+    symlink(at("real.json"), at("config/second.json")).unwrap();
+    symlink("loop.ts", at("config/loop.ts")).unwrap();
+    assert_eq!(
+        edited(&SettingsFiles {
+            config: Some(at("config/domicile.json")),
+            shell: Some(at("config/loop.ts")),
+            ..SettingsFiles::default()
+        }),
+        vec![
+            at("config/domicile.json"),
+            at("config/second.json"),
+            at("real.json"),
+            at("config/loop.ts"),
+        ]
     );
 }
 
