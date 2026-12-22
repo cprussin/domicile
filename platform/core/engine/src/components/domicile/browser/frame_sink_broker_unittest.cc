@@ -645,7 +645,8 @@ class FrameSinkBrokerTest : public testing::Test {
                             base::Unretained(this)),
         base::BindRepeating(&FrameSinkBrokerTest::RecordClipboard,
                             base::Unretained(this)),
-        base::BindRepeating(&FrameSinkBrokerTest::CaptureTarget),
+        base::BindRepeating(&FrameSinkBrokerTest::CaptureTarget,
+                            base::Unretained(this)),
         base::BindRepeating(&FrameSinkBrokerTest::BrowserWindowTarget,
                             base::Unretained(this)),
         base::BindRepeating(&FrameSinkBrokerTest::RecordPointers,
@@ -670,9 +671,10 @@ class FrameSinkBrokerTest : public testing::Test {
     page_ = broker_->NewEmbedRequester();
   }
 
-  // Fake for the browser's windows: display 7's window is the page's.
-  static std::optional<viz::FrameSinkId> CaptureTarget(int64_t display_id) {
-    return display_id == 7 ? std::optional(kPageFrameSinkId) : std::nullopt;
+  // Fake for the browser's windows: display 7's window is the page's, unless
+  // a test sets `display_window_`.
+  std::optional<viz::FrameSinkId> CaptureTarget(int64_t display_id) {
+    return display_id == 7 ? display_window_ : std::nullopt;
   }
 
   // Fake for //chrome's browser windows: window "1" is open, drawn by the
@@ -795,6 +797,7 @@ class FrameSinkBrokerTest : public testing::Test {
       clipboards_;
 
   // How many browser window captures keep their page drawing.
+  std::optional<viz::FrameSinkId> display_window_ = kPageFrameSinkId;
   int drawing_holds_ = 0;
 
   // Set by HoldSignals. The tokens the broker waits on, in order, with what
@@ -2048,6 +2051,54 @@ TEST_F(FrameSinkBrokerTest, ADisplayWithAWindowIsCaptured) {
   EXPECT_TRUE(started.Get());
   RunUntilIdle();
   EXPECT_TRUE(capture.is_connected());
+}
+
+TEST_F(FrameSinkBrokerTest, ACaptureFollowsItsDisplayToANewWindow) {
+  // As when a monitor sleeps and wakes: its window goes, and a new one opens.
+  constexpr viz::FrameSinkId kNewWindow(1u, 9u);
+  mojo::Remote<mojom::FrameSinkBroker> remote;
+  broker()->Bind(remote.BindNewPipeAndPassReceiver());
+  FakeDisplayCaptureObserver observer;
+  mojo::Remote<mojom::DisplayCapture> capture;
+  base::test::TestFuture<bool> started;
+  remote->CaptureDisplay(7, gfx::Size(1920, 1080), 30,
+                         capture.BindNewPipeAndPassReceiver(),
+                         observer.BindRemote(), started.GetCallback());
+  ASSERT_TRUE(started.Get());
+
+  display_window_ = std::nullopt;
+  broker()->OnDisplayWindowsChanged();
+  RunUntilIdle();
+  EXPECT_TRUE(capture.is_connected());
+
+  display_window_ = kNewWindow;
+  broker()->OnDisplayWindowsChanged();
+  RunUntilIdle();
+  EXPECT_TRUE(capture.is_connected());
+  EXPECT_THAT(broker()->CaptureTargetsForTesting(),
+              testing::ElementsAre(kNewWindow));
+}
+
+TEST_F(FrameSinkBrokerTest, ACaptureFollowsItsBrowserWindowToANewPage) {
+  // As when the window goes to another site.
+  constexpr viz::FrameSinkId kNewPage(6u, 1u);
+  mojo::Remote<mojom::FrameSinkBroker> remote;
+  broker()->Bind(remote.BindNewPipeAndPassReceiver());
+  FakeDisplayCaptureObserver observer;
+  mojo::Remote<mojom::DisplayCapture> capture;
+  base::test::TestFuture<bool> started;
+  remote->CaptureBrowserWindow("1", 30, capture.BindNewPipeAndPassReceiver(),
+                               observer.BindRemote(), started.GetCallback());
+  ASSERT_TRUE(started.Get());
+
+  broker()->OnBrowserWindowPageSwapped("2", kNewPage);
+  EXPECT_THAT(broker()->CaptureTargetsForTesting(),
+              testing::ElementsAre(kPageFrameSinkId));
+
+  broker()->OnBrowserWindowPageSwapped("1", kNewPage);
+  EXPECT_THAT(broker()->CaptureTargetsForTesting(),
+              testing::ElementsAre(kNewPage));
+  EXPECT_EQ(drawing_holds_, 1);
 }
 
 TEST_F(FrameSinkBrokerTest, ADisplayWithNoWindowIsRefused) {

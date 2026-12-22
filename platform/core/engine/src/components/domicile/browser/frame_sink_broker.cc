@@ -691,7 +691,8 @@ void FrameSinkBroker::CaptureDisplay(
     std::move(callback).Run(false);
     return;
   }
-  StartCapture(*target, size, max_fps, std::move(capture), std::move(observer));
+  StartCapture(display_id, *target, size, max_fps, std::move(capture),
+               std::move(observer));
   std::move(callback).Run(true);
 }
 
@@ -720,13 +721,60 @@ void FrameSinkBroker::CaptureBrowserWindow(
     std::move(callback).Run(false);
     return;
   }
-  StartCapture(target->frame_sink_id, target->size_in_pixels, max_fps,
-               std::move(capture), std::move(observer),
+  StartCapture(window_id, target->frame_sink_id, target->size_in_pixels,
+               max_fps, std::move(capture), std::move(observer),
                std::move(target->drawing));
   std::move(callback).Run(true);
 }
 
+void FrameSinkBroker::OnDisplayWindowsChanged() {
+  for (auto& [id, running] : captures_) {
+    const int64_t* display_id = std::get_if<int64_t>(&running.source);
+    if (display_id == nullptr) {
+      continue;
+    }
+    const std::optional<viz::FrameSinkId> target =
+        get_display_capture_target_.Run(*display_id);
+    if (target.has_value()) {
+      MoveCapture(running, *target);
+    }
+  }
+}
+
+void FrameSinkBroker::OnBrowserWindowPageSwapped(
+    const std::string& window_id,
+    const viz::FrameSinkId& frame_sink_id) {
+  for (auto& [id, running] : captures_) {
+    const std::string* window = std::get_if<std::string>(&running.source);
+    if (window != nullptr && *window == window_id) {
+      MoveCapture(running, frame_sink_id);
+    }
+  }
+}
+
+std::vector<viz::FrameSinkId> FrameSinkBroker::CaptureTargetsForTesting()
+    const {
+  std::vector<viz::FrameSinkId> targets;
+  for (const auto& [id, running] : captures_) {
+    targets.push_back(running.target);
+  }
+  return targets;
+}
+
+// static
+void FrameSinkBroker::MoveCapture(RunningCapture& running,
+                                  const viz::FrameSinkId& target) {
+  if (running.target == target) {
+    return;
+  }
+  VLOG(1) << "domicile: a capture moves from " << running.target.ToString()
+          << " to " << target.ToString();
+  running.target = target;
+  running.capture->ChangeTarget(target);
+}
+
 void FrameSinkBroker::StartCapture(
+    CaptureSource source,
     const viz::FrameSinkId& target,
     const gfx::Size& size,
     uint32_t max_fps,
@@ -738,7 +786,7 @@ void FrameSinkBroker::StartCapture(
                    can_capture_into_dmabufs_ && can_capture_into_dmabufs_.Run();
   const uint64_t id = next_capture_++;
   // Unretained: the broker owns every capture and the manager outlives it.
-  captures_[id] = std::make_unique<DisplayCapture>(
+  auto running = std::make_unique<DisplayCapture>(
       base::BindRepeating(
           [](viz::HostFrameSinkManager* manager,
              mojo::PendingReceiver<viz::mojom::FrameSinkVideoCapturer>
@@ -753,6 +801,9 @@ void FrameSinkBroker::StartCapture(
             broker->captures_.erase(id);
           },
           base::Unretained(this), id, std::move(held)));
+  captures_.emplace(id, RunningCapture{.source = std::move(source),
+                                       .target = target,
+                                       .capture = std::move(running)});
 }
 
 BrokeredFrameSink* FrameSinkBroker::SinkForApp(const std::string& app_id) {

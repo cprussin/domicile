@@ -254,7 +254,10 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   dmabufs, as nested in a Wayland session with no render node, and from then
   on when the desktop falls back to software compositing. A capture viz
   stops fails every stream and shot on it with viz's cause, such as a first
-  frame it could not allocate. One producer keeps cursor modes and restore tokens in one place.
+  frame it could not allocate. A capture follows its source to a new
+  frame sink (`FrameSinkBroker::MoveCapture`): a monitor that slept or was
+  unplugged comes back with a new window, and a browser window's page can get
+  a new renderer when it changes site. One producer keeps cursor modes and restore tokens in one place.
   The producer is the compositor's `src/casting/`, behind the handle in
   `domicile-casting`: `Casting::start` takes a `Source` and reports the node. `Source::Monitor` names a `wl_output`; `Source::Region`
   is a desktop rectangle in logical pixels. The pointer is drawn where the

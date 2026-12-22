@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "base/containers/flat_map.h"
@@ -247,6 +248,20 @@ class FrameSinkBroker : public mojom::FrameSinkBroker {
   // them for observers that connect later.
   void OnInputDevicesChanged(std::vector<mojom::ListedInputDevicePtr> devices);
 
+  // The browser's windows opened, closed, moved or resized: each display
+  // capture moves to the window that shows its display now. A display that
+  // slept or was unplugged comes back with a new window. One no window shows
+  // keeps its capture, with no frames, until one does.
+  void OnDisplayWindowsChanged();
+
+  // Browser window `window_id`'s page is drawn by `frame_sink_id` now: its
+  // captures move there.
+  void OnBrowserWindowPageSwapped(const std::string& window_id,
+                                  const viz::FrameSinkId& frame_sink_id);
+
+  // What each running capture reads, oldest first.
+  std::vector<viz::FrameSinkId> CaptureTargetsForTesting() const;
+
   // mojom::FrameSinkBroker implementation.
   void CreateFrameSink(
       mojo::PendingRemote<viz::mojom::CompositorFrameSinkClient> client,
@@ -454,9 +469,23 @@ class FrameSinkBroker : public mojom::FrameSinkBroker {
 
   mojo::RemoteSet<mojom::ClipboardObserver> clipboard_observers_;
 
-  // Runs a capture of `target` at `size` until its producer closes it, and
-  // holds `held` as long.
+  // What a capture shows: a display, by id, or a browser window, by its id.
+  using CaptureSource = std::variant<int64_t, std::string>;
+
+  struct RunningCapture {
+    CaptureSource source;
+    viz::FrameSinkId target;
+    std::unique_ptr<DisplayCapture> capture;
+  };
+
+  // Moves `running` to `target`, unless it is there.
+  static void MoveCapture(RunningCapture& running,
+                          const viz::FrameSinkId& target);
+
+  // Runs a capture of `source`, which `target` draws, at `size` until its
+  // producer closes it, and holds `held` as long.
   void StartCapture(
+      CaptureSource source,
       const viz::FrameSinkId& target,
       const gfx::Size& size,
       uint32_t max_fps,
@@ -465,7 +494,7 @@ class FrameSinkBroker : public mojom::FrameSinkBroker {
       base::ScopedClosureRunner held = base::ScopedClosureRunner());
 
   // Running captures, each until its producer closes it.
-  base::flat_map<uint64_t, std::unique_ptr<DisplayCapture>> captures_;
+  base::flat_map<uint64_t, RunningCapture> captures_;
   uint64_t next_capture_ = 1;
 
   // The last display list, or empty if none yet. See OnDisplaysChanged.

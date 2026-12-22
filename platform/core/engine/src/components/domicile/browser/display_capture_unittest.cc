@@ -276,6 +276,17 @@ TEST_F(DisplayCaptureTest, ClosingTheHoldGivesTheBufferBackToViz) {
   EXPECT_TRUE(callbacks_.done_);
 }
 
+TEST_F(DisplayCaptureTest, AChangedTargetIsCapturedInstead) {
+  constexpr viz::FrameSinkId kNewRoot(0u, 9u);
+  Start(/*gpu=*/false);
+
+  capture_->ChangeTarget(kNewRoot);
+  base::RunLoop().RunUntilIdle();
+
+  EXPECT_EQ(capturer_.target_, viz::VideoCaptureTarget(kNewRoot));
+  EXPECT_FALSE(ended_);
+}
+
 TEST_F(DisplayCaptureTest, AResizeChangesTheCapturedSize) {
   Start(/*gpu=*/false);
 

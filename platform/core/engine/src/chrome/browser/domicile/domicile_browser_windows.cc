@@ -1234,6 +1234,14 @@ class DeskWindows final : public base::SupportsUserData::Data,
         changed_.Run();
       }
     }
+    // A capture of the window follows it to the new page's frame sink.
+    void RenderFrameHostChanged(content::RenderFrameHost* old_host,
+                                content::RenderFrameHost* new_host) override {
+      if (new_host->IsInPrimaryMainFrame()) {
+        NotifyBrowserWindowPageSwapped(
+            id_, new_host->GetRenderWidgetHost()->GetFrameSinkId());
+      }
+    }
     void DOMContentLoaded(content::RenderFrameHost* frame) override {
       if (frame->IsInPrimaryMainFrame()) {
         BrowserWindowDomReadies().Notify(id_);

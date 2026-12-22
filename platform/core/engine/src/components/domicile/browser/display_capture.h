@@ -63,6 +63,10 @@ class DisplayCapture : public mojom::DisplayCapture,
   // software cannot fill a dmabuf.
   void UseSharedMemory();
 
+  // Captures `target` from the next frame on, for a source that is drawn by
+  // another frame sink now.
+  void ChangeTarget(const viz::FrameSinkId& target);
+
   // mojom::DisplayCapture implementation.
   void Resize(const gfx::Size& size) override;
 

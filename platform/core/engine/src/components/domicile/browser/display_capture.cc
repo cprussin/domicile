@@ -90,8 +90,7 @@ DisplayCapture::DisplayCapture(
   capturer_.SetResolutionConstraints(size, size,
                                      /*use_fixed_aspect_ratio=*/true);
   capturer_.SetAutoThrottlingEnabled(false);
-  capturer_.ChangeTarget(viz::VideoCaptureTarget(target),
-                         /*sub_capture_target_version=*/0);
+  ChangeTarget(target);
   StartCapturer();
 }
 
@@ -109,6 +108,11 @@ void DisplayCapture::StartCapturer() {
   capturer_.Start(this, gpu_ ? viz::mojom::BufferFormatPreference::
                                    kPreferSharedImageWithNativeHandle
                              : viz::mojom::BufferFormatPreference::kDefault);
+}
+
+void DisplayCapture::ChangeTarget(const viz::FrameSinkId& target) {
+  capturer_.ChangeTarget(viz::VideoCaptureTarget(target),
+                         /*sub_capture_target_version=*/0);
 }
 
 void DisplayCapture::Resize(const gfx::Size& size) {
