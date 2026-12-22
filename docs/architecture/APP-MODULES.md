@@ -131,7 +131,8 @@ The engine builds it with the SDK's layer over a `DomicileAppHost`, which has
   ([SHELL-SYSTEM-ACCESS.md](/docs/SHELL-SYSTEM-ACCESS.md#security)).
 - An app's processes, watches and matches end when its document closes.
 - An app follows the desktop's accent, contrast and motion over `dbus`, from
-  the compositor's Settings portal backend (`watchPortalAppearance`).
+  the compositor's Settings portal backend (`watchPortalAppearance`), and the
+  config's `shell_options.theme` from there too (`watchPortalTheme`).
 
 ### `<webview>`
 

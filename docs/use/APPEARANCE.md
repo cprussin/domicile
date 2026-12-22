@@ -80,7 +80,7 @@ Set any of the desktop's colors, corners or spacing with the manganese shell's
 - Borders, cards and muted text are mixed from `foreground` and
   `background`, so they follow them.
 - A name it doesn't know is skipped and logged, and the rest apply.
-- The changes show as soon as you save.
+- The changes show as soon as you save, in Settings and History too.
 - **Accent color** above still sets the accent.
 - Every name you can set, with its built-in value:
   [the token list](/shells/manganese/shell/docs/TOKENS.md).
@@ -95,7 +95,8 @@ export const Shell = runManganese({
 });
 ```
 
-The config file's `theme` goes over the module's, color by color.
+The config file's `theme` goes over the module's, color by color. Settings and
+History follow only the config file's.
 
 ## Pointer and fonts
 

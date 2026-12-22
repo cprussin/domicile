@@ -112,6 +112,7 @@
     "./panda-package-config": "./src/panda-package-config.ts",
     "./pandacss-preset": "./src/pandacss-preset.ts",
     "./portal-appearance": "./src/ThemeSwitch/portal-appearance.ts",
+    "./portal-theme": "./src/ThemeSwitch/portal-theme.ts",
     "./QuickTile": "./src/QuickTile/QuickTile.tsx",
     "./QuickToggle": "./src/QuickToggle/QuickToggle.tsx",
     "./ResultList": "./src/ResultList/ResultList.tsx",

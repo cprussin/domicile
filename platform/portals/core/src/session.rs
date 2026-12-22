@@ -154,7 +154,7 @@ mod tests {
     use domicile_protocol::Theme;
 
     use crate::testing::connected;
-    use domicile_portal_settings::{Appearance, Settings};
+    use domicile_portal_settings::{Appearance, Settings, ThemeOverrides};
 
     const HANDLE: &str = "/org/freedesktop/portal/desktop/session/1_7/s";
     /// Far longer than either side takes to answer.
@@ -169,6 +169,7 @@ mod tests {
                 Settings {
                     theme: Theme::Dark,
                     appearance: Appearance::default(),
+                    overrides: ThemeOverrides::default(),
                 },
             )
         })

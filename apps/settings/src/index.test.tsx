@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { appDesktop } from "@domicile-desktop/sdk/desktop/app-desktop";
 import {
   SERVED_ACCENT,
+  SERVED_BACKGROUND,
   styledAppHost,
 } from "@domicile-desktop/test-support/recorded-requests";
 import { act, within } from "@testing-library/react";
@@ -34,7 +35,7 @@ describe(main, () => {
     root.remove();
   });
 
-  it("draws nothing until it has the desktop's accent, contrast and motion", async () => {
+  it("draws nothing until it has the desktop's accent, contrast, motion and theme", async () => {
     const { host } = styledAppHost();
     const root = document.createElement("div");
     document.body.append(root);
@@ -50,6 +51,12 @@ describe(main, () => {
     expect(page.getAttribute("style")).toContain(SERVED_ACCENT);
     expect(page.getAttribute("data-contrast")).toBe("high");
     expect(page.hasAttribute("data-reduced-motion")).toBe(true);
+    const overrides = document.head.querySelector<HTMLStyleElement>(
+      "style[data-theme-overrides]",
+    )?.sheet;
+    expect(
+      Array.from(overrides?.cssRules ?? [], (rule) => rule.cssText).join(" "),
+    ).toContain(SERVED_BACKGROUND);
     root.remove();
   });
 });
