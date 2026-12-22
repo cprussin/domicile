@@ -51,6 +51,9 @@ export type Fix = "off" | "picture" | "paper";
 export type Format =
   "pdf" | "jpeg" | "png" | "tiff" | "webp" | "pnm" | "postscript" | "text";
 
+/** ICC's ways to fit colors into a smaller space. */
+export type Intent = "perceptual" | "relative" | "absolute" | "saturation";
+
 /** What turns black and white, from 0 to 1, and how light the middle is. */
 export type Levels = {
   black: number;
@@ -134,12 +137,18 @@ export type Recipe = {
   grain?: number | undefined;
   /** Degrees. */
   hue?: number | undefined;
+  /** What becomes of colors sRGB lacks. Only some profiles tell them apart. */
+  intent?: Intent | undefined;
   /** The color that reads as paper in gray and in black and white. */
   leave_out?: Dropout | undefined;
   levels?: LevelsByColor | undefined;
+  /** Whether the darkest the scanner sees turns black. */
+  match_black?: boolean | undefined;
   mirror?: boolean | undefined;
   /** Whether light and dark change places, as a film negative needs. */
   negative?: boolean | undefined;
+  /** The scanner's own colors, an ICC profile. sRGB's if unset. */
+  profile?: string | null | undefined;
   saturation?: number | undefined;
   /** From 0 to 100, as `soften`, `specks` and `grain` are. */
   sharpen?: number | undefined;

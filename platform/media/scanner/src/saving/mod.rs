@@ -4,7 +4,7 @@
 //! the files are saved.
 
 mod bitmap;
-mod color;
+pub(crate) mod color;
 mod files;
 mod image;
 mod jbig2;

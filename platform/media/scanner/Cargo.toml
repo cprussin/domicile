@@ -23,6 +23,8 @@ jpeg-encoder = "0.7"
 # Loads libsane at run time, so building needs no SANE and a computer without
 # it hears why.
 libloading = "0.9"
+# Reads a scanner's color profile, and turns its colors into sRGB.
+moxcms = "0.9.3"
 # The pages it writes.
 png.workspace = true
 # Moves stdout, which carries the replies, out of the drivers' reach, and holds

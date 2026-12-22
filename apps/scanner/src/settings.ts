@@ -78,6 +78,10 @@ export const settingsSchema = z.object({
   fix: z.boolean(),
   grain: z.number(),
   hue: z.number(),
+  /** What becomes of the profile's colors that sRGB lacks. */
+  intent: z
+    .enum(["perceptual", "relative", "absolute", "saturation"])
+    .default("relative"),
   invert: z.boolean(),
   leaveOut: z.enum(["none", "red", "green", "blue"]),
   levels: z.object({
@@ -86,6 +90,8 @@ export const settingsSchema = z.object({
     green: levelsSchema,
     red: levelsSchema,
   }),
+  /** Whether the darkest the scanner sees turns black. */
+  matchBlack: z.boolean().default(true),
   mirror: z.boolean(),
   /** Seconds until the next page, or `undefined` to wait for Scan. */
   nextAfter: z.number().optional(),
@@ -103,6 +109,8 @@ export const settingsSchema = z.object({
   ]),
   previewDpi: z.number(),
   previewInGray: z.boolean(),
+  /** The path of the scanner's color profile, or `undefined` for sRGB. */
+  profile: z.string().optional(),
   saturation: z.number(),
   save: saveSchema,
   sharpen: z.number(),
@@ -172,6 +180,7 @@ export const DOCUMENT: Settings = {
   fix: true,
   grain: 0,
   hue: 0,
+  intent: "relative",
   invert: false,
   leaveOut: "none",
   levels: {
@@ -180,11 +189,13 @@ export const DOCUMENT: Settings = {
     green: PLAIN_LEVELS,
     red: PLAIN_LEVELS,
   },
+  matchBlack: true,
   mirror: false,
   nextAfter: undefined,
   paper: "find",
   previewDpi: 75,
   previewInGray: false,
+  profile: undefined,
   saturation: 0,
   save: SEARCHABLE_PDF,
   sharpen: 20,

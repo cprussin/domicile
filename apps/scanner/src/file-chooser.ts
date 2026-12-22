@@ -8,6 +8,8 @@ import { z } from "zod";
 export type FileChooser = {
   /** Pictures and PDFs to add, or `undefined` if the user cancels. */
   open: () => Promise<readonly string[] | undefined>;
+  /** A color profile, or `undefined` if the user cancels. */
+  openProfile: () => Promise<string | undefined>;
   /** Where to save one file, or `undefined` if the user cancels. */
   saveOne: (wanted: {
     folder?: string | undefined;
@@ -62,6 +64,14 @@ export const portalFileChooser = (dbus: Pick<Dbus, "call">): FileChooser => {
         ]),
         multiple: variant("b", true),
       }),
+    openProfile: async () => {
+      const paths = await ask("OpenFile", "Choose a color profile", undefined, {
+        filters: variant("a(sa(us))", [
+          ["Color profiles", ["*.icc", "*.icm"].map((name) => [GLOB, name])],
+        ]),
+      });
+      return paths?.[0];
+    },
     saveAll: ({ folder, names }) =>
       ask("SaveFiles", `Save ${String(names.length)} files`, folder, {
         files: variant("aay", names.map(bytes)),
@@ -84,7 +94,8 @@ const READABLE = [
   "image/webp",
 ];
 
-/** That a filter is a MIME type, in the portal's numbers. */
+/** What a filter goes by, in the portal's numbers. */
+const GLOB = 0;
 const MIME_TYPE = 1;
 
 type Variant = { signature: string; value: unknown };

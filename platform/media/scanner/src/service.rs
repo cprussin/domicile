@@ -214,7 +214,7 @@ impl Service {
                 recipe,
                 longest,
             } => {
-                let made = develop(&read(&from)?, &recipe, longest);
+                let made = develop(&read(&from)?, &recipe, longest)?;
                 Ok(ScannerReply::Developed {
                     page: Page {
                         path: self

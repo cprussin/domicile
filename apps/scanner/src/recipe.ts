@@ -26,12 +26,15 @@ export const recipeFor = (
   fix: settings.fix ? settings.subject : "off",
   grain: settings.source === "film" ? settings.grain : 0,
   hue: settings.hue,
+  intent: settings.intent,
   leave_out: settings.leaveOut,
   levels: settings.levels,
+  match_black: settings.matchBlack,
   mirror: settings.mirror,
   negative:
     settings.invert !==
     (isFilm(settings, "negative") || isFilm(settings, "gray_negative")),
+  profile: settings.profile,
   saturation: settings.saturation,
   sharpen: settings.sharpen,
   soften: settings.soften,

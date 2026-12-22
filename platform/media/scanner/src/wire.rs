@@ -242,6 +242,12 @@ pub enum Value {
 pub struct Recipe {
     /// The detail the page was scanned at, which sizes the filters.
     pub dpi: f64,
+    /// The scanner's own colors, an ICC profile. sRGB's if unset.
+    pub profile: Option<PathBuf>,
+    /// What becomes of colors sRGB lacks. Only some profiles tell them apart.
+    pub intent: Intent,
+    /// Whether the darkest the scanner sees turns black.
+    pub match_black: bool,
     pub area: Area,
     /// Turned after it is cut out, and mirrored before it is turned.
     pub turns: Turns,
@@ -285,6 +291,9 @@ impl Default for Recipe {
     fn default() -> Self {
         Self {
             dpi: 300.0,
+            profile: None,
+            intent: Intent::Relative,
+            match_black: false,
             area: Area::default(),
             turns: Turns::None,
             mirror: false,
@@ -471,6 +480,20 @@ pub enum Turns {
     Right,
     Half,
     Left,
+}
+
+/// ICC's ways to fit colors into a smaller space.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Intent {
+    /// Shifts every color, so they keep their distance.
+    Perceptual,
+    /// Keeps the colors that fit, on the paper's white.
+    Relative,
+    /// As `Relative`, with the paper's own tint.
+    Absolute,
+    /// Keeps colors vivid.
+    Saturation,
 }
 
 /// Stretches faded tones, each color by itself.
