@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { act, renderHook } from "@testing-library/react";
 
 import { useInstalledExtensions } from "./useInstalledExtensions";
@@ -7,20 +7,20 @@ import { useInstalledExtensions } from "./useInstalledExtensions";
 const darkReader = {
   configured: [],
   enabled: true,
-  fileAccess: null,
+  fileAccess: undefined,
   fromConfig: false,
   icon: "data:image/png;base64,iVBORw0KGgo=",
   id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   name: "Dark Reader",
-  optionsUrl: null,
-  siteAccess: null,
+  optionsUrl: undefined,
+  siteAccess: undefined,
   sites: [],
-  userScripts: null,
+  userScripts: undefined,
 };
 
 describe("useInstalledExtensions", () => {
   it("has none until the engine has said", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
 
     const { result } = renderHook(() => useInstalledExtensions(fake.domicile));
 
@@ -28,11 +28,11 @@ describe("useInstalledExtensions", () => {
   });
 
   it("is the list last said", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     const { result } = renderHook(() => useInstalledExtensions(fake.domicile));
 
     act(() => {
-      fake.set({ installedExtensions: [darkReader] });
+      fake.set({ extensions: { installed: [darkReader] } });
     });
 
     expect(result.current.map(({ name }) => name)).toStrictEqual([

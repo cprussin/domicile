@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { renderHook } from "@testing-library/react";
-import { z } from "zod";
 
 import type { NightLightOptions } from "./night-light-options";
 import { useNightLight } from "./useNightLight";
@@ -14,17 +13,10 @@ const OFF: NightLightOptions = {
 };
 
 /** The color temperatures `fake` was asked for. */
-const temperatures = (fake: FakeDomicileHost): number[] =>
-  fake.calls
-    .filter(([method]) => method === "callSystem")
-    .map(([, , request]) =>
-      requestSchema.parse(JSON.parse(z.string().parse(request))),
-    )
-    .flatMap(({ call, kelvin }) =>
-      call === "set_color_temperature" ? [z.number().parse(kelvin)] : [],
-    );
-
-const requestSchema = z.looseObject({ call: z.string(), kelvin: z.unknown() });
+const temperatures = (fake: FakeDesktop): number[] =>
+  fake.calls.flatMap((call) =>
+    call[0] === "displays.setColorTemperature" ? [call[1]] : [],
+  );
 
 describe("useNightLight", () => {
   afterEach(() => {
@@ -32,7 +24,7 @@ describe("useNightLight", () => {
   });
 
   it("sets the screen's color temperature", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
 
     renderHook(() => useNightLight(fake.domicile, OFF, "UTC"));
 
@@ -40,7 +32,7 @@ describe("useNightLight", () => {
   });
 
   it("tints again when the options change", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     globalThis.localStorage.setItem("night-light:v1", '{"on":true}');
     const { rerender } = renderHook(
       ({ warmth }) => useNightLight(fake.domicile, { ...OFF, warmth }, "UTC"),
