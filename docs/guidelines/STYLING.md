@@ -188,7 +188,7 @@ Stick to the **semantic** color tokens defined by the domicile preset:
 | `accent` | Primary brand / focus / selection |
 | `accentTint` | A selected or focused item's wash: `accent` at 16% |
 | `danger` / `warning` / `success` | Status colors |
-| `onDanger` | Text on a `danger` fill |
+| `dangerFill` / `onDanger` | A destructive button's fill / text on it |
 | `agent` / `onAgent` | An agent driving the desktop beside the user: its pill, ring, name and pointer / text on them |
 | `private` | Marks a private browser window |
 | `backdrop` | Modal/popover backdrop overlay |

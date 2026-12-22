@@ -538,7 +538,7 @@ export const TAB_WIDTH = 240;
  * The empty strip kept past the last tab, so the strip's end always shows. It
  * fits the new-tab button and the group's buttons (see `StripButtons`).
  */
-const STRIP_END = 72;
+const STRIP_END = 80;
 
 // Tabs share the top row, each at most `TAB_WIDTH`, or at most the held width
 // on a held strip; a stack gives each child a full-width bar. The bars meet,

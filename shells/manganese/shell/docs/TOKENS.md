@@ -113,6 +113,7 @@ Media queries take these when the CSS is built, so an override changes nothing.
 | `colors.colorPalette` |  |  |  |  |
 | `colors.current` | `currentcolor` |  |  |  |
 | `colors.danger` | `{colors.red.500}` | `{colors.red.600}` |  |  |
+| `colors.dangerFill` | `{colors.red.600}` |  |  |  |
 | `colors.dangerSoft` | `color-mix(in oklab, {colors.danger} 70%, {colors.background})` |  |  |  |
 | `colors.divider` | `color-mix(in oklab, currentcolor 12%, transparent)` |  |  |  |
 | `colors.dropTint` | `color-mix(in oklab, {colors.accent} 30%, transparent)` |  |  |  |
@@ -150,7 +151,7 @@ Media queries take these when the CSS is built, so an override changes nothing.
 | `colors.textFaint` | `color-mix(in oklab, currentcolor 65%, transparent)` |  |  |  |
 | `colors.textSoft` | `color-mix(in oklab, currentcolor 75%, transparent)` |  |  |  |
 | `colors.transparent` | `oklch(0 0 0 / 0)` |  |  |  |
-| `colors.warning` | `{colors.amber.500}` | `{colors.amber.700}` |  |  |
+| `colors.warning` | `{colors.amber.500}` | `{colors.amber.800}` |  |  |
 | `colors.white` | `#fff` |  |  |  |
 
 ## durations

@@ -754,6 +754,11 @@ fn a_desk_that_says_nothing_about_profiles_has_a_default_and_a_private_one() {
     assert_eq!(browser.default_private_profile, "private");
     assert!(!browser.profiles["default"].private);
     assert!(browser.profiles["private"].private);
+    // Dark enough for the 14px white name the address bar draws on it.
+    assert_eq!(
+        browser.profiles["default"].color,
+        AccentColor([0x0f, 0x76, 0x6e])
+    );
     assert!(browser.sites.is_empty());
 }
 
