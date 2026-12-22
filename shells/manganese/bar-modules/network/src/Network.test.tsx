@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import type { Option, Result } from "@cprussin/option-result";
 import { Err, None, Ok, Some } from "@cprussin/option-result";
 import { PanelKeyboardContext } from "@domicile-desktop/manganese-bar/panel-keyboard";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import type { SharedWatch } from "@domicile-desktop/sdk-react/shared-watch";
@@ -29,7 +29,7 @@ import { Network } from "./Network";
 const heldNetwork = () => held<Result<Reading, SystemError>>();
 
 /** A host the item never calls, since the library is injected. */
-const NO_HOST = new FakeDomicileHost().domicile;
+const NO_HOST = new FakeDesktop().domicile;
 
 const heldInterfaces = () => held<Result<NetworkInterface[], SystemError>>();
 

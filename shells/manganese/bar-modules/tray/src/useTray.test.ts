@@ -1,6 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { DomicileTrayItem } from "@domicile-desktop/sdk/domicile-host";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import type { TrayItem } from "@domicile-desktop/sdk/tray";
 import { act, renderHook } from "@testing-library/react";
 
@@ -8,28 +7,19 @@ import { useTray } from "./useTray";
 
 /** A fake host whose tray a test sets. */
 const client = () => {
-  const fake = new FakeDomicileHost();
+  const fake = new FakeDesktop();
   return {
     domicile: fake.domicile,
-    says: (items: readonly DomicileTrayItem[]) => {
+    says: (items: readonly TrayItem[]) => {
       act(() => {
-        fake.set({ tray: items });
+        fake.set({ tray: { items } });
       });
     },
   };
 };
 
-const icon = (id: string): DomicileTrayItem => ({
-  bus: ":1.9",
-  icon: "",
-  id,
-  itemIsMenu: false,
-  menu: "",
-  title: id,
-});
-
-/** `icon(id)` as the tray reads it: no image and no menu. */
-const shown = (id: string): TrayItem => ({
+/** An icon with no image and no menu. */
+const icon = (id: string): TrayItem => ({
   bus: ":1.9",
   icon: undefined,
   id,
@@ -55,6 +45,6 @@ describe("useTray", () => {
     host.says([icon(":1.9/a"), icon(":1.42/b")]);
     host.says([icon(":1.42/b")]);
 
-    expect(result.current).toEqual([shown(":1.42/b")]);
+    expect(result.current).toEqual([icon(":1.42/b")]);
   });
 });

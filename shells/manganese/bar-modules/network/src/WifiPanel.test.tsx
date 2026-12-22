@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { Option, Result } from "@cprussin/option-result";
 import { Err, None, Ok, Some } from "@cprussin/option-result";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import { Drilldown } from "@domicile-desktop/sdk-component-library/Drilldown";
@@ -22,7 +22,7 @@ import { heldWifiActions } from "./held-wifi-actions.fixture";
 import { WifiPanel } from "./WifiPanel";
 
 /** A host the panel never calls, since the library is injected. */
-const NO_HOST = new FakeDomicileHost().domicile;
+const NO_HOST = new FakeDesktop().domicile;
 
 const DEVICE = "/org/freedesktop/NetworkManager/Devices/3";
 

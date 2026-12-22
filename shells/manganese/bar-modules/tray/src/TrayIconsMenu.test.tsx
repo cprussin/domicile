@@ -9,7 +9,7 @@ import type {
   Extension,
   InstalledExtension,
 } from "@domicile-desktop/sdk/extension";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import type { TrayItem } from "@domicile-desktop/sdk/tray";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -152,7 +152,7 @@ const recordingDomicile = (
         return Promise.resolve();
       },
     },
-    session: new FakeDomicileHost().domicile.session,
+    session: new FakeDesktop().domicile.session,
     tray: {
       activate: (...args: unknown[]) => calls.push(["tray.activate", ...args]),
     },

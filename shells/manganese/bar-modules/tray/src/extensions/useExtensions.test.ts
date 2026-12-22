@@ -1,24 +1,18 @@
 import { describe, expect, it } from "bun:test";
 import type { Extension } from "@domicile-desktop/sdk/extension";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { act, renderHook } from "@testing-library/react";
 
 import { useExtensions } from "./useExtensions";
 
-/** A fake host whose extensions a test sets. A popup-less action has `null`. */
+/** A fake host whose extensions a test sets. */
 const client = () => {
-  const fake = new FakeDomicileHost();
+  const fake = new FakeDesktop();
   return {
     domicile: fake.domicile,
     says: (extensions: readonly Extension[]) => {
       act(() => {
-        fake.set({
-          extensions: extensions.map((said) => ({
-            ...said,
-            popup: said.popup ?? null,
-            profile: "default",
-          })),
-        });
+        fake.set({ extensions: { list: extensions } });
       });
     },
   };
