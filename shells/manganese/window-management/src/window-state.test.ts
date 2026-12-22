@@ -31,7 +31,7 @@ import {
   workspaceOn,
   workspacesOn,
 } from "./window-state";
-import { windowsOn } from "./workspace";
+import { pointedOn, windowsOn } from "./workspace";
 
 const reduce = (
   state: WindowState,
@@ -3416,6 +3416,23 @@ describe("the overview", () => {
     expect(state.overviewAim).toBe("1");
   });
 
+  it("opens an agent's next window with the ones it has, wherever a swap put them", () => {
+    const state = reduce(
+      desktop("kitty"),
+      WindowAction.AgentWorkspaceChosen("agent-3", "7"),
+      WindowAction.AppAppeared("browser", "browser", undefined, "agent-3"),
+      WindowAction.OverviewToggled(),
+      WindowAction.WorkspacesSwapped("7", "3"),
+      WindowAction.OverviewToggled(),
+      WindowAction.AppAppeared("editor", "editor", undefined, "agent-3"),
+    );
+
+    expect(windowsOn(workspaceNamed(state, "3"))).toStrictEqual([
+      APP("browser"),
+      APP("editor"),
+    ]);
+  });
+
   it("swaps with a workspace on another monitor, each monitor keeping its places", () => {
     // 1 on the left, 2 on the right. The names stay where they are: the
     // windows cross, and each screen shows what is in its own place now.
@@ -3531,6 +3548,41 @@ describe("a command on a named window", () => {
 
     expect(windowsOn(workspaceNamed(state, "5"))).toStrictEqual([APP("kitty")]);
     expect(currentHere(state)).toBe("3");
+    expect(activeIdOf(state)).toBe(APP("foot"));
+  });
+
+  it("leaves the previous workspace as it was", () => {
+    const before = reduce(
+      desktop("kitty"),
+      WindowAction.WorkspaceSelected("2"),
+      WindowAction.AppAppeared("notes", "notes"),
+      WindowAction.WorkspaceSelected("3"),
+      WindowAction.AppAppeared("foot", "foot"),
+    );
+
+    const state = reduce(
+      before,
+      windowActedOn(APP("kitty"), WindowAction.FloatToggled()),
+    );
+
+    expect(before.previous).toBe("2");
+    expect(state.previous).toBe("2");
+  });
+
+  it("leaves another group's front tab in front of the one it names", () => {
+    // kitty behind editor in one group, and foot focused in the next.
+    const before = reduce(
+      desktop("kitty", "editor", "foot"),
+      WindowAction.ContainerSplit(Axis.Horizontal),
+    );
+
+    const state = reduce(
+      before,
+      windowActedOn(APP("kitty"), WindowAction.WindowGrown(Direction.Right)),
+    );
+
+    expect(pointedOn(workspaceHere(before), APP("kitty"))).toBe(APP("editor"));
+    expect(pointedOn(workspaceHere(state), APP("kitty"))).toBe(APP("editor"));
     expect(activeIdOf(state)).toBe(APP("foot"));
   });
 
@@ -3765,6 +3817,24 @@ describe("the windows closed lately", () => {
     expect(state.reopening).toEqual([]);
   });
 
+  it("stops waiting on time after a swap moved where it goes", () => {
+    const slot = nextReopenedOf(closedTwo())?.slot;
+    if (slot === undefined) {
+      throw new Error("nothing closed");
+    }
+    const reopening = Reopening.Browser(BROWSER("9"), slot);
+
+    const state = reduce(
+      closedTwo(),
+      WindowAction.ReopenStarted(reopening),
+      WindowAction.OverviewToggled(),
+      WindowAction.WorkspacesSwapped("1", "4"),
+      WindowAction.ReopenExpired(reopening),
+    );
+
+    expect(state.reopening).toEqual([]);
+  });
+
   it("leaves a client's later window alone once its wait ran out", () => {
     const closed = reduce(
       desktop("1", "2"),
@@ -3808,6 +3878,61 @@ describe("the windows closed lately", () => {
     expect(windowsOn(workspaceNamed(state, "1"))).toEqual([
       BROWSER("3"),
       BROWSER("9"),
+    ]);
+  });
+
+  it("goes back beside its neighbors once a swap moved them", () => {
+    const swapped = reduce(
+      closedTwo(),
+      WindowAction.OverviewToggled(),
+      WindowAction.WorkspacesSwapped("1", "4"),
+      WindowAction.OverviewToggled(),
+    );
+    const slot = nextReopenedOf(swapped)?.slot;
+    if (slot === undefined) {
+      throw new Error("nothing closed");
+    }
+
+    const state = reduce(
+      swapped,
+      WindowAction.ReopenStarted(Reopening.Browser(BROWSER("9"), slot)),
+      WindowAction.BrowserWindowsListed([
+        listed("1", PAGE),
+        listed("3", PAGE),
+        listed("9", PAGE),
+      ]),
+    );
+
+    expect(windowsOn(workspaceNamed(state, "4"))).toEqual([
+      BROWSER("1"),
+      BROWSER("9"),
+      BROWSER("3"),
+    ]);
+  });
+
+  it("goes back beside its neighbors when a swap moves them as it reopens", () => {
+    const slot = nextReopenedOf(closedTwo())?.slot;
+    if (slot === undefined) {
+      throw new Error("nothing closed");
+    }
+
+    const state = reduce(
+      closedTwo(),
+      WindowAction.ReopenStarted(Reopening.Browser(BROWSER("9"), slot)),
+      WindowAction.OverviewToggled(),
+      WindowAction.WorkspacesSwapped("1", "4"),
+      WindowAction.OverviewToggled(),
+      WindowAction.BrowserWindowsListed([
+        listed("1", PAGE),
+        listed("3", PAGE),
+        listed("9", PAGE),
+      ]),
+    );
+
+    expect(windowsOn(workspaceNamed(state, "4"))).toEqual([
+      BROWSER("1"),
+      BROWSER("9"),
+      BROWSER("3"),
     ]);
   });
 

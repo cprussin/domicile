@@ -441,6 +441,55 @@ describe("the desk's browser windows", () => {
     expect(activeIdOf(result.current)).toBe(appWindowId("kitty"));
   });
 
+  describe("opened by the page of one an agent used", () => {
+    /** Kitty focused on workspace 1, and an agent's window on its own. */
+    const beside = (seat: { holds: string[]; taken: string[] }) => {
+      const view = desktop([LEFT]);
+      view.host.announces("kitty");
+      act(() => {
+        view.host.fake.set({
+          seats: [
+            {
+              askingFor: null,
+              askingWhy: null,
+              focused: null,
+              id: "agent-3",
+              name: "Claude Code",
+              pointerX: null,
+              pointerY: null,
+              ...seat,
+            },
+          ],
+        });
+      });
+      view.host.lists([{ ...EXAMPLE, agent: "agent-3" }]);
+      view.host.lists([
+        { ...EXAMPLE, agent: "agent-3" },
+        { ...EXAMPLE, id: "2", opener: "1" },
+      ]);
+      return view.result;
+    };
+
+    it("open for the agent holding it, off the user's workspace", () => {
+      const result = beside({ holds: ["1"], taken: [] });
+
+      expect(windowsOn(workspaceOn(result.current, "left"))).toEqual([
+        appWindowId("kitty"),
+      ]);
+      expect(activeIdOf(result.current)).toBe(appWindowId("kitty"));
+    });
+
+    it("open for the user once they took it over", () => {
+      const result = beside({ holds: [], taken: ["1"] });
+
+      expect(windowsOn(workspaceOn(result.current, "left"))).toEqual([
+        appWindowId("kitty"),
+        browserWindowId("2"),
+      ]);
+      expect(activeIdOf(result.current)).toBe(browserWindowId("2"));
+    });
+  });
+
   it("are drawn as the engine lists them", () => {
     // `domicile open`, a page's target="_blank" and the bar's `+` each
     // reach the shell as a window the engine opened and listed.
