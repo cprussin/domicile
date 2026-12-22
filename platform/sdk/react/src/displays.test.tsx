@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { act, render, screen } from "@testing-library/react";
 
 import { useDisplays } from "./displays";
@@ -18,7 +18,7 @@ const Names = () => {
 
 describe("useDisplays", () => {
   it("is undefined until the compositor describes the screens, then each change", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     render(
       <DomicileProvider domicile={fake.domicile}>
         <Names />
@@ -28,24 +28,26 @@ describe("useDisplays", () => {
 
     act(() => {
       fake.set({
-        displays: [
-          {
-            adaptiveSync: "unsupported",
-            hdr: "unsupported",
-            height: 1080,
-            modeHeight: 1080,
-            modeWidth: 1920,
-            name: "eDP-1",
-            peakLuminance: 0,
-            refreshMhz: 60_000,
-            scale: 1,
-            sdrWhite: 0,
-            transform: "normal",
-            width: 1920,
-            x: 0,
-            y: 0,
-          },
-        ],
+        displays: {
+          list: [
+            {
+              adaptiveSync: "unsupported",
+              hdr: "unsupported",
+              height: 1080,
+              modeHeight: 1080,
+              modeWidth: 1920,
+              name: "eDP-1",
+              peakLuminance: 0,
+              refreshMhz: 60_000,
+              scale: 1,
+              sdrWhite: 0,
+              transform: "normal",
+              width: 1920,
+              x: 0,
+              y: 0,
+            },
+          ],
+        },
       });
     });
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error";
 import { act, within } from "@testing-library/react";
 
@@ -30,8 +30,8 @@ afterEach(() => {
 
 describe("mount", () => {
   it("draws the app with the desktop it is handed, before returning", () => {
-    const fake = new FakeDomicileHost();
-    fake.set({ focusedWindow: "term" });
+    const fake = new FakeDesktop();
+    fake.set({ windows: { focused: "term" } });
     const root = pageRoot();
 
     // The page draws nothing until `Shell` returns, so the app must be in it
@@ -48,7 +48,7 @@ describe("mount", () => {
     root.append(report);
 
     act(() => {
-      mount(Focused)(root, new FakeDomicileHost().domicile);
+      mount(Focused)(root, new FakeDesktop().domicile);
     });
 
     expect(root.firstElementChild).toBe(report);
@@ -59,7 +59,7 @@ describe("mount", () => {
     const root = pageRoot();
 
     act(() => {
-      mount(Focused)(root, new FakeDomicileHost().domicile);
+      mount(Focused)(root, new FakeDesktop().domicile);
     });
 
     expect(root.lastElementChild).toHaveStyle({ display: "contents" });
@@ -71,7 +71,7 @@ describe("mount", () => {
     const root = pageRoot();
 
     act(() => {
-      mount(Broken)(root, new FakeDomicileHost().domicile);
+      mount(Broken)(root, new FakeDesktop().domicile);
     });
 
     expect(within(root).getByRole("alert")).toHaveTextContent(

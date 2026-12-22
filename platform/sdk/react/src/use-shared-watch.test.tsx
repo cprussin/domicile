@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { perDesktop } from "@domicile-desktop/sdk/per-desktop";
 import { act, render, screen } from "@testing-library/react";
 import { FakeDomicile } from "./fake-domicile";
@@ -27,7 +27,7 @@ describe("useSharedWatch", () => {
 
 describe("useDeskWatch", () => {
   it("reads the one watch of the desktop above, shared by every caller", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     const made: unknown[] = [];
     const senders: ((value: string) => void)[] = [];
     const desk = perDesktop((domicile) => {

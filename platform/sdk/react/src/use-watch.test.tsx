@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { act, render, screen } from "@testing-library/react";
 
 import { useWatch } from "./use-watch";
 
-const Focused = ({ fake }: { fake: FakeDomicileHost }) => {
+const Focused = ({ fake }: { fake: FakeDesktop }) => {
   const { windows } = fake.domicile;
   return (
     <span>
@@ -40,8 +40,8 @@ const Counted = ({
 
 describe("useWatch", () => {
   it("is what `read` says now", () => {
-    const fake = new FakeDomicileHost();
-    fake.set({ focusedWindow: "term" });
+    const fake = new FakeDesktop();
+    fake.set({ windows: { focused: "term" } });
 
     render(<Focused fake={fake} />);
 
@@ -49,11 +49,11 @@ describe("useWatch", () => {
   });
 
   it("reads again on each event", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     render(<Focused fake={fake} />);
 
     act(() => {
-      fake.set({ focusedWindow: "browser" });
+      fake.set({ windows: { focused: "browser" } });
     });
 
     expect(screen.getByText("browser")).toBeInTheDocument();
