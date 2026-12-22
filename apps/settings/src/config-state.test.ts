@@ -22,7 +22,7 @@ describe(configState, () => {
     const state = configState(json("{}", false));
     expect(state.settings?.theme.mode).toBe("dark");
     expect(whyReadOnly(state)).toBe(
-      "These settings come from your config file, which cannot be changed here. Change them where the file is made, such as your home-manager config.",
+      "These settings come from your config file, which can't be changed here. Change them where the file is made, such as your home-manager config.",
     );
   });
 
@@ -40,7 +40,7 @@ describe(configState, () => {
     expect(state.kind).toBe(ConfigKind.Module);
     expect(state.settings?.idle.blank_after_seconds).toBe(60);
     expect(whyReadOnly(state)).toBe(
-      "/home/me/.config/domicile/domicile.ts is code. Change these settings in it under Code.",
+      "/home/me/.config/domicile/domicile.ts is code. Change these settings in it, under Advanced.",
     );
   });
 
@@ -62,7 +62,7 @@ describe(configState, () => {
     expect(state.kind).toBe(ConfigKind.Unreadable);
     expect(state.settings).toBeUndefined();
     expect(whyReadOnly(state)).toStartWith(
-      "/home/me/.config/domicile/domicile.json cannot be read: ",
+      "/home/me/.config/domicile/domicile.json can't be read: ",
     );
   });
 });
