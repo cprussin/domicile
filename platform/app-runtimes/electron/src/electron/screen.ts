@@ -92,6 +92,8 @@ export const asElectronDisplay = (listed: ListedDisplay): Display => {
   };
 };
 
+const isLit = ({ lit }: ListedDisplay) => lit !== false;
+
 const distance = (point: Point, { x, y, width, height }: Rectangle) => {
   const dx = Math.max(x - point.x, 0, point.x - (x + width));
   const dy = Math.max(y - point.y, 0, point.y - (y + height));
@@ -116,9 +118,13 @@ export const createScreen = (
   let following = false;
   const current = () => {
     follow();
-    displays ??= list()
-      .filter((display) => display.lit !== false)
-      .map(asElectronDisplay);
+    if (displays === undefined) {
+      const listed = list();
+      const lit = listed.filter(isLit);
+      // None is lit while the desktop blanks them all, and Electron has them
+      // through that.
+      displays = (lit.length === 0 ? listed : lit).map(asElectronDisplay);
+    }
     return displays;
   };
 
@@ -133,8 +139,16 @@ export const createScreen = (
   };
 
   const changed = (listed: readonly ListedDisplay[]) => {
+    const lit = listed.filter(isLit);
+    // None is lit while the desktop blanks them all: the app keeps those it has.
+    if (lit.length > 0) {
+      tellChanges(lit.map(asElectronDisplay));
+    }
+  };
+
+  /** Says how the displays went to `after` from what they were. */
+  const tellChanges = (after: Display[]) => {
     const before = displays ?? [];
-    const after = listed.filter((d) => d.lit !== false).map(asElectronDisplay);
     displays = after;
     for (const display of after) {
       const was = before.find((old) => old.id === display.id);
@@ -176,7 +190,7 @@ export const createScreen = (
     const first =
       all.find(({ bounds }) => bounds.x === 0 && bounds.y === 0) ?? all[0];
     if (first === undefined) {
-      throw new Error("the desktop has no lit display");
+      throw new Error("the desktop has no display");
     }
     return first;
   };

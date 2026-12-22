@@ -10,6 +10,8 @@ import { EventEmitter } from "node:events";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { apart, throwApart } from "../apart.ts";
+
 /** A running inhibitor, `domicile inhibit-idle` or a logind lock, which `stop` ends. */
 export type Inhibitor = { readonly stop: () => void };
 
@@ -70,13 +72,15 @@ const LOGIND_EVENTS: readonly (string | symbol)[] = [
  * argument; `idleSeconds` says how many whole seconds nobody has used the
  * desktop. As Electron, it holds sleep off with a delay lock until the app
  * has heard `suspend`, and shutdown while the app listens for `shutdown`,
- * past it when the app prevents it.
+ * past it when the app prevents it. A listener that throws holds neither:
+ * `rethrow` throws it apart.
  */
 export const createPowerMonitor = (
   statuses: (heard: (status: DesktopStatus) => void) => void,
   idleSeconds: () => number,
   logind: LoginManager,
   battery = onBattery,
+  rethrow: typeof throwApart = throwApart,
 ) => {
   /** `onBatteryPower` is read each time it's asked. */
   class Monitor extends EventEmitter {
@@ -105,7 +109,9 @@ export const createPowerMonitor = (
         shutdown: (start) => {
           if (start) {
             const event = eventObject();
-            monitor.emit("shutdown", event);
+            apart(() => {
+              monitor.emit("shutdown", event);
+            }, rethrow);
             if (!event.defaultPrevented) {
               shutdownLock?.stop();
               shutdownLock = undefined;
@@ -114,7 +120,9 @@ export const createPowerMonitor = (
         },
         sleep: (start) => {
           if (start) {
-            monitor.emit("suspend");
+            apart(() => {
+              monitor.emit("suspend");
+            }, rethrow);
             sleepLock?.stop();
             sleepLock = undefined;
           } else {

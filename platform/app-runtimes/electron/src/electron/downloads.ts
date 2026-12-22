@@ -284,6 +284,10 @@ export const createDownloads = (
       if (incoming.save_path !== "") {
         found.item.setSavePath(incoming.save_path);
       }
+      if (incoming.done) {
+        // The engine says nothing of it after this.
+        made.delete(incoming.download);
+      }
       found.item.emit(
         incoming.done ? "done" : "updated",
         {},

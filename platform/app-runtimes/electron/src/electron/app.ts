@@ -4,6 +4,7 @@
 import { EventEmitter } from "node:events";
 import { cwd, env as processEnv } from "node:process";
 
+import { apart, throwApart } from "../apart.ts";
 import type { AppPackage } from "../app-package.ts";
 import { Priority, say } from "../journal.ts";
 import type { PathName } from "../paths.ts";
@@ -28,12 +29,16 @@ export type AppOptions = {
   readonly relaunch?: (args: readonly string[]) => void;
   /** The command line the app was started with, read when asked. */
   readonly argv?: () => readonly string[];
+  /** Rethrows what a listener threw, once the host has gone on. */
+  readonly rethrow?: typeof throwApart;
 };
 
 /** Hooks the rest of the host gives `app` once they exist. */
 export type AppHooks = {
   /** Shows the app's windows, as `app.focus()` does. */
   focus?: () => void;
+  /** The app's open windows, which `app.quit()` closes first. */
+  windows?: () => readonly { readonly close: () => void }[];
   /** `app.applicationMenu`, which `Menu` owns. */
   applicationMenu?: { get: () => unknown; set: (menu: unknown) => void };
   /** `app.userAgentFallback`, which needs the engine's user agent. */
@@ -69,6 +74,7 @@ export const createApp = ({
   relaunch = () => {
     throw new Error("app.relaunch has nothing to start the app again with");
   },
+  rethrow = throwApart,
   runSync = () => ({ code: 127, output: "no command runner" }),
 }: AppOptions) => {
   const hooks: AppHooks = {};
@@ -82,6 +88,7 @@ export const createApp = ({
     relaunch,
     hooks,
     argv,
+    rethrow,
   );
   /** Sessions made before ready, which Electron can only make from then. */
   const early: unknown[] = [];
@@ -96,9 +103,13 @@ export const createApp = ({
     },
     hooks,
     markReady: () => {
-      app.emit("will-finish-launching", eventObject());
+      apart(() => {
+        app.emit("will-finish-launching", eventObject());
+      }, rethrow);
       for (const session of early.splice(0)) {
-        app.emit("session-created", session);
+        apart(() => {
+          app.emit("session-created", session);
+        }, rethrow);
       }
       app.markReady();
     },
@@ -123,6 +134,8 @@ export class ElectronApp extends EventEmitter {
   #paths: Map<string, string>;
   #ready = Promise.withResolvers<void>();
   #isReady = false;
+  /** Whether `quit` waits on the app's windows or its will-quit. */
+  #quitting = false;
   #badgeCount = 0;
   #relaunchWith: readonly string[] | undefined;
   #aboutPanel: Record<string, unknown> = {};
@@ -136,6 +149,7 @@ export class ElectronApp extends EventEmitter {
   private readonly runSync: NonNullable<AppOptions["runSync"]>;
   private readonly relaunchWith: NonNullable<AppOptions["relaunch"]>;
   private readonly hooks: AppHooks;
+  private readonly rethrow: typeof throwApart;
 
   constructor(
     appPath: string,
@@ -147,6 +161,7 @@ export class ElectronApp extends EventEmitter {
     relaunchWith: NonNullable<AppOptions["relaunch"]>,
     hooks: AppHooks,
     argv: () => readonly string[],
+    rethrow: typeof throwApart,
   ) {
     super();
     this.appPath = appPath;
@@ -156,6 +171,7 @@ export class ElectronApp extends EventEmitter {
     this.runSync = runSync;
     this.relaunchWith = relaunchWith;
     this.hooks = hooks;
+    this.rethrow = rethrow;
     this.commandLine = commandLine(argv);
     this.#name = pkg.productName;
     this.#paths = new Map(Object.entries(paths));
@@ -457,11 +473,60 @@ export class ElectronApp extends EventEmitter {
     this.emit("ready", eventObject(), {});
   };
 
+  /**
+   * Closes the app's windows, then exits, as Electron does. A prevented
+   * before-quit, window close or will-quit keeps the app up.
+   */
   readonly quit = () => {
-    const beforeQuit = eventObject();
-    this.emit("before-quit", beforeQuit);
-    if (!beforeQuit.defaultPrevented) {
-      this.emit("will-quit", eventObject());
+    if (!this.#quitting) {
+      const beforeQuit = eventObject();
+      this.emit("before-quit", beforeQuit);
+      if (!beforeQuit.defaultPrevented) {
+        this.#quitting = true;
+        const windows = this.hooks.windows?.() ?? [];
+        if (windows.length === 0) {
+          this.#finishQuitting();
+        } else {
+          for (const window of windows) {
+            apart(() => {
+              window.close();
+            }, this.rethrow);
+          }
+        }
+      }
+    }
+  };
+
+  /** A window stayed open, which ends a quit under way. */
+  readonly quitCanceled = () => {
+    this.#quitting = false;
+  };
+
+  /**
+   * The app's last window closed: a quit under way goes on. Otherwise the app
+   * quits, unless it listens for window-all-closed.
+   */
+  readonly allWindowsClosed = () => {
+    if (this.#quitting) {
+      this.#finishQuitting();
+    } else if (this.listenerCount("window-all-closed") > 0) {
+      this.emit("window-all-closed");
+    } else {
+      this.quit();
+    }
+  };
+
+  readonly #finishQuitting = () => {
+    const willQuit = eventObject();
+    try {
+      this.emit("will-quit", willQuit);
+    } catch (error) {
+      this.#quitting = false;
+      throw error;
+    }
+    if (willQuit.defaultPrevented) {
+      this.#quitting = false;
+    } else {
       this.emit("quit", eventObject(), 0);
       this.#leave();
       this.exitWith(0);

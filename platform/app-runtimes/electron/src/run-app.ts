@@ -21,6 +21,7 @@ import {
   runCommandSync,
   subscribeDisplaysAndStatus,
 } from "./desktop.ts";
+import { hearDesktopUpdates } from "./desktop-updates.ts";
 import { createApp } from "./electron/app.ts";
 import { createAutoUpdater } from "./electron/auto-updater.ts";
 import { createBrowserWindow } from "./electron/browser-window.ts";
@@ -362,6 +363,7 @@ export const prepareApp = async (
         window.focus();
       }
     };
+    hooks.windows = () => BaseWindow.getAllWindows();
     hooks.applicationMenu = {
       get: Menu.getApplicationMenu,
       set: (menu) =>
@@ -532,7 +534,11 @@ export const prepareApp = async (
       afterMain: () => {
         // Before the app's windows, under the name its main gave it.
         userAgentFallback.announce();
-        markReady();
+        // In a task of its own, where what a `ready` listener throws is an
+        // uncaught exception the app runs on past, not a failed start.
+        setImmediate(() => {
+          markReady();
+        });
       },
       beforeMain: async () => {
         Object.assign(process.versions, {
@@ -615,35 +621,13 @@ const subscribeDesktop = () => {
       return;
     }
     child.unref();
-    void (async () => {
-      let pending = "";
-      const decoder = new TextDecoder();
-      for await (const chunk of child.stdout) {
-        const lines = (pending + decoder.decode(chunk, { stream: true })).split(
-          "\n",
+    hearDesktopUpdates(child.stdout, { displays, statuses }).catch(
+      (error: unknown) => {
+        warn(
+          `stopped following the desktop's displays and lock: ${String(error)}`,
         );
-        pending = lines.pop() ?? "";
-        for (const line of lines.filter((l) => l.trim() !== "")) {
-          const message = JSON.parse(line) as {
-            type: string;
-            displays?: ListedDisplay[];
-            status?: DesktopStatus;
-          } & DesktopStatus;
-          if (
-            message.type === "display_list" &&
-            message.displays !== undefined
-          ) {
-            for (const hear of displays) {
-              hear(message.displays);
-            }
-          } else if (message.type === "status") {
-            for (const hear of statuses) {
-              hear(message.status ?? message);
-            }
-          }
-        }
-      }
-    })();
+      },
+    );
   };
   return {
     displays: (hear: (listed: readonly ListedDisplay[]) => void) => {

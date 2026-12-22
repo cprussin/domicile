@@ -123,6 +123,30 @@ describe("powerMonitor", () => {
     expect(held).toEqual(["sleep"]);
   });
 
+  it("lets go of its locks when the app's listeners throw, and says the throws apart", () => {
+    const { held, logind, said } = fakeLogind();
+    const thrown: unknown[] = [];
+    const monitor = createPowerMonitor(
+      () => undefined,
+      () => 0,
+      logind,
+      () => false,
+      (error) => thrown.push(error),
+    );
+    const failure = new Error("the app's listener failed");
+    for (const event of ["suspend", "shutdown"]) {
+      monitor.on(event, () => {
+        throw failure;
+      });
+    }
+
+    said[0]?.sleep(true);
+    said[0]?.shutdown(true);
+
+    expect(held).toEqual([]);
+    expect(thrown).toEqual([failure, failure]);
+  });
+
   it("holds shutdown off while the app listens, and past it when the app prevents it", () => {
     const { held, logind, said } = fakeLogind();
     const monitor = createPowerMonitor(

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { electronPaths } from "../paths.ts";
+import type { AppOptions } from "./app.ts";
 import { createApp } from "./app.ts";
 
 const paths = electronPaths({
@@ -15,12 +16,14 @@ const paths = electronPaths({
 const make = (
   exit: (code: number) => void = () => undefined,
   argv: readonly string[] = ["electron"],
+  options: Partial<AppOptions> = {},
 ) =>
   createApp({
     appPath: "/cache/x/resources/app.asar",
     argv: () => argv,
     exit,
     paths,
+    ...options,
     pkg: {
       appId: "com.anthropic.Claude",
       esm: false,
@@ -139,6 +142,56 @@ describe(createApp, () => {
 
       expect(await exited).toBe(0);
       expect(heard).toEqual(["before-quit", "will-quit", "quit"]);
+    });
+
+    it("stays up when will-quit is prevented, and quits when asked again", () => {
+      const exits: number[] = [];
+      const { app } = make((code) => exits.push(code));
+      const heard: string[] = [];
+      app.on("quit", () => heard.push("quit"));
+      app.once("will-quit", (event: { preventDefault: () => void }) => {
+        event.preventDefault();
+      });
+
+      app.quit();
+      expect({ exits, heard }).toEqual({ exits: [], heard: [] });
+      app.quit();
+
+      expect({ exits, heard }).toEqual({ exits: [0], heard: ["quit"] });
+    });
+
+    it("quits when asked again after a will-quit listener throws", () => {
+      const exits: number[] = [];
+      const { app } = make((code) => exits.push(code));
+      app.once("will-quit", () => {
+        throw new Error("the app's listener failed");
+      });
+
+      expect(() => app.quit()).toThrow("the app's listener failed");
+      app.quit();
+
+      expect(exits).toEqual([0]);
+    });
+
+    it("is ready when a listener for what comes first throws", () => {
+      const thrown: unknown[] = [];
+      const { app, markReady, sessionCreated } = make(undefined, undefined, {
+        rethrow: (error) => thrown.push(error),
+      });
+      const failure = new Error("the app's listener failed");
+      const heard: string[] = [];
+      for (const name of ["will-finish-launching", "session-created"]) {
+        app.on(name, () => {
+          throw failure;
+        });
+      }
+      app.on("ready", () => heard.push("ready"));
+
+      sessionCreated("default");
+      markReady();
+
+      expect(heard).toEqual(["ready"]);
+      expect(thrown).toEqual([failure, failure]);
     });
 
     it("stays up when before-quit is prevented", () => {
