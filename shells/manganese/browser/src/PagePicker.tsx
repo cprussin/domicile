@@ -4,24 +4,33 @@ import { AnimatedCloseIcon } from "@domicile-desktop/sdk-component-library/Anima
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { IconButton } from "@domicile-desktop/sdk-component-library/IconButton";
 import { Textarea } from "@domicile-desktop/sdk-component-library/Textarea";
-import type { Ref } from "react";
-import { useEffect, useRef, useState } from "react";
+import type { RefCallback } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { css, cva } from "../styled-system/css";
 import { flex, hstack } from "../styled-system/patterns";
+import { HideChoices } from "./HideChoices";
+import { isHideable } from "./hide-reach";
 import type { NumberPicture } from "./numbered-picture";
 import { numberedPicture } from "./numbered-picture";
 import type { PagePick } from "./picked-text";
-import { kindOf, pickedText } from "./picked-text";
+import { kindOf, labelOf, pickedText, titled } from "./picked-text";
 import { useCardDrag } from "./useCardDrag";
+import type { HidingChoice } from "./useHiding";
+import { useHiding } from "./useHiding";
 import type { PickNotice } from "./usePagePicks";
-import { usePagePicks } from "./usePagePicks";
+import { useOutlined, usePagePicks } from "./usePagePicks";
 
 const log = logger("browser");
 
 type Props = {
   /** The page's address, as the window shows it; Copy trims it. */
   address: string;
+  /**
+   * Where on the page the user asked to hide something, in the view's CSS
+   * pixels, as the mode started. It opens on hiding what is there.
+   */
+  hideAt?: { x: number; y: number } | undefined;
   /**
    * Whether the window is private. Hides the mode from agents, and Copy names
    * nothing one could act with.
@@ -38,10 +47,15 @@ type Props = {
   /** Takes a picture of the page, as a base64 PNG `data:` URL. */
   picture: () => Promise<string>;
   /**
-   * The note's box, which takes the window's keyboard while the mode is on,
-   * so Escape reaches it. See `BrowserWindow`.
+   * The note's box, or the Hide button, which takes the window's keyboard
+   * while the mode is on, so Escape reaches it. See `BrowserWindow`.
    */
-  ref?: Ref<HTMLTextAreaElement> | undefined;
+  ref?: RefCallback<HTMLElement> | undefined;
+  /**
+   * The site to keep what is hidden for, or undefined for a page where
+   * nothing can be hidden, such as one with protections off.
+   */
+  site: string | undefined;
   /**
    * The page. Read here, so a move of the pointer redraws only the outlines.
    */
@@ -59,6 +73,7 @@ type Props = {
  */
 export const PagePicker = ({
   address,
+  hideAt,
   isPrivate,
   listedAs,
   numbers = numberedPicture,
@@ -66,14 +81,67 @@ export const PagePicker = ({
   picking,
   picture,
   ref,
+  site,
   view,
 }: Props) => {
-  const { hovered, notice, picks, remove, say, widen } = usePagePicks({
-    address,
-    onStop,
-    picking,
+  const [paused, setPaused] = useState(false);
+  const { hovered, matches, notice, pick, picks, remove, say, widen } =
+    usePagePicks({
+      address,
+      onEscape: () => {
+        goBack();
+      },
+      paused,
+      picking,
+      view,
+    });
+  const hiding = useHiding({
+    elements: picks.map(({ element }) => element),
+    matches,
+    say,
+    site: picking ? site : undefined,
     view,
   });
+  const isHiding = hiding.now !== undefined;
+  if (paused !== isHiding) {
+    setPaused(isHiding);
+  }
+  useOutlined({ picking, picks, selector: hiding.selector, view });
+
+  // Back to the picks from choosing what to hide, and out from there.
+  const goBack = () => {
+    if (isHiding) {
+      hiding.close();
+    } else {
+      onStop();
+    }
+  };
+
+  // Hide this…: picks what is there and asks how much of it to hide. What
+  // can't be hidden leaves the user to click what can.
+  const hideThere = useEffectEvent(
+    (page: HTMLWebViewElement, at: { x: number; y: number }) => {
+      page
+        .elementAt(at.x, at.y)
+        .then((element) => {
+          if (element === null || !isHideable(element)) {
+            say("Click what to hide");
+          } else {
+            pick(element);
+            hiding.start([element]);
+          }
+        })
+        .catch((error: unknown) => {
+          // The page navigated away as it was read, so there is nothing left to hide.
+          log.error("Couldn't read what to hide", error);
+        });
+    },
+  );
+  useEffect(() => {
+    if (view !== null && picking && hideAt !== undefined) {
+      hideThere(view, hideAt);
+    }
+  }, [hideAt, picking, view]);
 
   const copied = (copying: Promise<void>, text: string) => {
     copying.then(
@@ -126,11 +194,21 @@ export const PagePicker = ({
       // window.
       data-domicile-private={isPrivate ? "" : undefined}
     >
+      {isHiding &&
+        hiding.settled &&
+        [...distinct(matches.boxes)].map(([key, box]) => (
+          <div
+            className={outlineStyles({ kind: "going" })}
+            key={key}
+            style={placedAt(box)}
+          />
+        ))}
       {picks.map(
         ({ box, drawn, element }, index) =>
-          drawn && (
+          drawn &&
+          !isHiding && (
             <div
-              className={outlineStyles({ picked: true })}
+              className={outlineStyles({ kind: "picked" })}
               key={element.ref}
               style={placedAt(box)}
             >
@@ -146,9 +224,9 @@ export const PagePicker = ({
             </div>
           ),
       )}
-      {hovered !== undefined && (
+      {hovered !== undefined && !isHiding && (
         <div
-          className={outlineStyles({ picked: false })}
+          className={outlineStyles({ kind: "hovered" })}
           style={placedAt(hovered.box)}
         >
           <span
@@ -163,8 +241,12 @@ export const PagePicker = ({
       )}
       {picking && (
         <PickCard
+          hiding={hiding}
+          isPrivate={isPrivate}
+          offersHide={site !== undefined}
           onCopy={copyText}
           onCopyPicture={copyPicture}
+          onEscape={goBack}
           onRemove={remove}
           onStop={onStop}
           onWiden={widen}
@@ -172,25 +254,37 @@ export const PagePicker = ({
           ref={ref}
         />
       )}
-      <PickNoticeLine notice={notice} />
+      <PickNoticeLine notice={notice} site={site} />
     </div>
   );
 };
 
 type CardProps = {
+  hiding: HidingChoice;
+  isPrivate: boolean;
+  /** Whether the page's site can have parts hidden. */
+  offersHide: boolean;
   onCopy: (note: string) => void;
   onCopyPicture: () => void;
+  onEscape: () => void;
   onRemove: (ref: string) => void;
   onStop: () => void;
   onWiden: (ref: string) => void;
   picks: readonly PagePick[];
-  ref?: Ref<HTMLTextAreaElement> | undefined;
+  ref?: RefCallback<HTMLElement> | undefined;
 };
 
-/** The picks, a note and what to do with them. Dragged by its title. */
+/**
+ * The picks, a note and what to do with them, or how much of them to hide.
+ * Dragged by its title.
+ */
 const PickCard = ({
+  hiding,
+  isPrivate,
+  offersHide,
   onCopy,
   onCopyPicture,
+  onEscape,
   onRemove,
   onStop,
   onWiden,
@@ -200,15 +294,17 @@ const PickCard = ({
   const [note, setNote] = useState("");
   const card = useRef<HTMLElement>(null);
   const { grip, offset } = useCardDrag(card);
+  const title =
+    hiding.now === undefined ? "Pick elements" : `Hide on ${hiding.now.site}`;
 
   return (
-    // biome-ignore lint/a11y/noNoninteractiveElementInteractions: Escape from the note or a button ends the mode, as it closes a dialog
+    // biome-ignore lint/a11y/noNoninteractiveElementInteractions: Escape from the note or a button goes back, as it closes a dialog
     <section
-      aria-label="Pick elements"
+      aria-label={hiding.now === undefined ? title : "Hide"}
       className={cardStyles}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
-          onStop();
+          onEscape();
         }
       }}
       ref={card}
@@ -217,94 +313,139 @@ const PickCard = ({
       style={{ translate: `${offset.x.toString()}px ${offset.y.toString()}px` }}
     >
       <header className={headerStyles} {...grip}>
-        <h2 className={headingStyles}>Pick elements</h2>
+        <h2 className={headingStyles}>{title}</h2>
         <IconButton label="Stop picking" onClick={onStop}>
           <AnimatedCloseIcon size={14} />
         </IconButton>
       </header>
-      {picks.length === 0 ? (
-        <p className={hintStyles}>
-          Click parts of the page to pick them. Escape stops.
-        </p>
-      ) : (
-        <ol className={listStyles}>
-          {picks.map(({ element }, index) => (
-            <li className={rowStyles} key={element.ref}>
-              <span className={badgeStyles({ at: "row" })}>
-                {(index + 1).toString()}
-              </span>
-              <span className={nameStyles}>
-                {element.name === "" ? titled(kindOf(element)) : element.name}
-                {element.name !== "" && (
-                  <span className={kindStyles}> {titled(kindOf(element))}</span>
-                )}
-              </span>
-              {element.ancestors.length > 0 && (
+      {hiding.now === undefined ? (
+        <>
+          {picks.length === 0 ? (
+            <p className={hintStyles}>
+              Click parts of the page to pick them. Escape stops.
+            </p>
+          ) : (
+            <ol className={listStyles}>
+              {picks.map(({ element }, index) => (
+                <li className={rowStyles} key={element.ref}>
+                  <span className={badgeStyles({ at: "row" })}>
+                    {(index + 1).toString()}
+                  </span>
+                  <span className={nameStyles}>
+                    {labelOf(element)}
+                    {element.name !== "" && (
+                      <span className={kindStyles}>
+                        {" "}
+                        {titled(kindOf(element))}
+                      </span>
+                    )}
+                  </span>
+                  {element.ancestors.length > 0 && (
+                    <Button
+                      label={`Pick what is around ${titleOf(element)}`}
+                      onClick={() => {
+                        onWiden(element.ref);
+                      }}
+                      size="xs"
+                      variant="ghost"
+                    >
+                      Widen
+                    </Button>
+                  )}
+                  <IconButton
+                    label={`Remove ${titleOf(element)}`}
+                    onClick={() => {
+                      onRemove(element.ref);
+                    }}
+                    size="sm"
+                  >
+                    <AnimatedCloseIcon size={12} />
+                  </IconButton>
+                </li>
+              ))}
+            </ol>
+          )}
+          <Textarea
+            aria-label="Note"
+            autoSize
+            disableResize
+            maxHeight={MOST_NOTE_HEIGHT}
+            onChange={(event) => {
+              setNote(event.target.value);
+            }}
+            placeholder="Add a note, such as what to change"
+            ref={ref}
+            size="sm"
+            value={note}
+          />
+          <div className={buttonsStyles}>
+            {offersHide && (
+              <span className={leadingStyles}>
                 <Button
-                  label={`Pick what is around ${titleOf(element)}`}
+                  disabled={!hiding.can}
                   onClick={() => {
-                    onWiden(element.ref);
+                    hiding.start(picks.map(({ element }) => element));
                   }}
-                  size="xs"
+                  size="sm"
                   variant="ghost"
                 >
-                  Widen
+                  Hide…
                 </Button>
-              )}
-              <IconButton
-                label={`Remove ${titleOf(element)}`}
-                onClick={() => {
-                  onRemove(element.ref);
-                }}
-                size="sm"
-              >
-                <AnimatedCloseIcon size={12} />
-              </IconButton>
-            </li>
-          ))}
-        </ol>
-      )}
-      <Textarea
-        aria-label="Note"
-        autoSize
-        disableResize
-        maxHeight={MOST_NOTE_HEIGHT}
-        onChange={(event) => {
-          setNote(event.target.value);
-        }}
-        placeholder="Add a note, such as what to change"
-        ref={ref}
-        size="sm"
-        value={note}
-      />
-      <div className={buttonsStyles}>
-        <Button
-          disabled={picks.length === 0}
-          onClick={onCopyPicture}
-          size="sm"
-          variant="outline"
-        >
-          Copy picture
-        </Button>
-        <Button
-          disabled={picks.length === 0}
-          onClick={() => {
-            onCopy(note);
+              </span>
+            )}
+            <Button
+              disabled={picks.length === 0}
+              onClick={onCopyPicture}
+              size="sm"
+              variant="outline"
+            >
+              Copy picture
+            </Button>
+            <Button
+              disabled={picks.length === 0}
+              onClick={() => {
+                onCopy(note);
+              }}
+              size="sm"
+              variant="accent"
+            >
+              Copy
+            </Button>
+          </div>
+        </>
+      ) : (
+        <HideChoices
+          counts={hiding.counts}
+          isPrivate={isPrivate}
+          onBack={hiding.close}
+          onHide={() => {
+            if (hiding.hide()) {
+              onStop();
+            }
           }}
-          size="sm"
-          variant="accent"
-        >
-          Copy
-        </Button>
-      </div>
+          onReach={hiding.setReach}
+          reach={hiding.now.reach}
+          ref={ref}
+          site={hiding.now.site}
+        />
+      )}
     </section>
   );
 };
 
 /** Says `notice` at the top of the page for a moment. */
-const PickNoticeLine = ({ notice }: { notice: PickNotice | undefined }) => {
+const PickNoticeLine = ({
+  notice,
+  site,
+}: {
+  notice: PickNotice | undefined;
+  /** The page's site now, which an Undo must be for. */
+  site: string | undefined;
+}) => {
   const [over, setOver] = useState<number | undefined>(undefined);
   const serial = notice?.serial;
+  const undo = notice?.undo;
+  const lasts = undo === undefined ? NOTICE_MS : UNDO_MS;
 
   useEffect(() => {
     if (serial === undefined) {
@@ -312,19 +453,26 @@ const PickNoticeLine = ({ notice }: { notice: PickNotice | undefined }) => {
     } else {
       const timer = setTimeout(() => {
         setOver(serial);
-      }, NOTICE_MS);
+      }, lasts);
       return () => {
         clearTimeout(timer);
       };
     }
-  }, [serial]);
+  }, [lasts, serial]);
 
   // Always there, since a screen reader hears only a change to a line it
   // already knows.
   return (
     <output className={noticeLineStyles}>
       {notice !== undefined && serial !== over && (
-        <span className={noticeStyles}>{notice.text}</span>
+        <span className={noticeStyles}>
+          {notice.text}
+          {undo !== undefined && undo.site === site && (
+            <Button onClick={undo.run} size="xs" variant="ghost">
+              Undo
+            </Button>
+          )}
+        </span>
       )}
     </output>
   );
@@ -337,11 +485,15 @@ const counted = (picks: number): string =>
 const titleOf = (element: DomicilePointedElement): string =>
   element.name === ""
     ? titled(kindOf(element))
-    : `${titled(kindOf(element))} · ${element.name}`;
+    : `${titled(kindOf(element))} · ${labelOf(element)}`;
 
-/** A role or tag as a label starts it, such as "Button" for `button`. */
-const titled = (kind: string): string =>
-  `${kind.slice(0, 1).toUpperCase()}${kind.slice(1)}`;
+/** `boxes`, each place once, by a key that names it. */
+const distinct = (
+  boxes: readonly DOMRectReadOnly[],
+): ReadonlyMap<string, DOMRectReadOnly> =>
+  new Map(
+    boxes.map((box) => [[box.x, box.y, box.width, box.height].join(" "), box]),
+  );
 
 /** An element's box in the view, on the layer that covers it exactly. */
 const placedAt = (box: DOMRectReadOnly) => ({
@@ -352,6 +504,9 @@ const placedAt = (box: DOMRectReadOnly) => ({
 });
 
 const NOTICE_MS = 2500;
+
+// Longer, to reach for its Undo.
+const UNDO_MS = 8000;
 
 // In the theme's spacing steps, about six lines.
 const MOST_NOTE_HEIGHT = 30;
@@ -377,18 +532,25 @@ const layerStyles = css({
 const outlineStyles = cva({
   base: {
     boxShadow: "0 0 0 1px color-mix(in oklab, white 70%, transparent)",
-    outline: "2px solid {colors.accent}",
+    outline: "2px solid",
     outlineOffset: "-2px",
     position: "absolute",
   },
   variants: {
-    picked: {
-      false: {
-        backgroundColor: "color-mix(in oklab, {colors.accent} 8%, transparent)",
+    kind: {
+      going: {
+        backgroundColor:
+          "color-mix(in oklab, {colors.danger} 22%, transparent)",
+        outlineColor: "danger",
       },
-      true: {
+      hovered: {
+        backgroundColor: "color-mix(in oklab, {colors.accent} 8%, transparent)",
+        outlineColor: "accent",
+      },
+      picked: {
         backgroundColor:
           "color-mix(in oklab, {colors.accent} 14%, transparent)",
+        outlineColor: "accent",
       },
     },
   },
@@ -492,6 +654,8 @@ const nameStyles = css({
 
 const kindStyles = css({ color: "muted" });
 
+const leadingStyles = css({ marginInlineEnd: "auto" });
+
 const buttonsStyles = hstack({ gap: 2, justifyContent: "flex-end" });
 
 const noticeLineStyles = css({
@@ -502,14 +666,15 @@ const noticeLineStyles = css({
   transform: "translateX(-50%)",
 });
 
-const noticeStyles = css({
+const noticeStyles = hstack({
   backgroundColor: "card",
   border: "1px solid {colors.border}",
   borderRadius: "full",
   boxShadow: "lifted",
   color: "foreground",
-  display: "block",
   fontSize: "sm",
+  gap: 2,
   paddingBlock: 1.5,
   paddingInline: 3.5,
+  pointerEvents: "auto",
 });

@@ -37,7 +37,12 @@ const plain = (overrides: Partial<PageContext> = {}): PageContext => ({
   ...overrides,
 });
 
-const page = { canGoBack: true, canGoForward: false, zoom: 1 };
+const page = {
+  canGoBack: true,
+  canGoForward: false,
+  canHide: false,
+  zoom: 1,
+};
 
 /** The commands a menu offers, group by group, and which are grayed out. */
 const commandsOf = (context: PageContext) =>
@@ -424,6 +429,18 @@ describe("pageMenuFor", () => {
     expect(selected?.[1]?.label).toBe(`Search for “${"a".repeat(40)}…”`);
   });
 
+  it("offers to hide what was clicked where the site can have it", () => {
+    expect(
+      pageMenuFor(plain(), { ...page, canHide: true })
+        .at(-1)
+        ?.map(({ command }) => command),
+    ).toEqual([
+      PageMenuCommand.PickElements,
+      PageMenuCommand.HideElement,
+      PageMenuCommand.Inspect,
+    ]);
+  });
+
   it("names the chords beside Pick elements and Inspect", () => {
     const shortcuts = pageMenuFor(plain(), page)
       .at(-1)
@@ -433,12 +450,29 @@ describe("pageMenuFor", () => {
 });
 
 describe("choosePageCommand", () => {
+  it("asks to hide what was clicked", () => {
+    const asked: unknown[] = [];
+    choosePageCommand(
+      { command: PageMenuCommand.HideElement },
+      plain({ x: 30, y: 40 }),
+      {
+        browse: () => undefined,
+        hideAt: (at) => {
+          asked.push(at);
+        },
+        openWindow: () => undefined,
+      },
+    );
+    expect(asked).toEqual([{ x: 30, y: 40 }]);
+  });
+
   it("starts the window's pick mode", () => {
     const browsed: BrowserCommand[] = [];
     choosePageCommand({ command: PageMenuCommand.PickElements }, plain(), {
       browse: (command) => {
         browsed.push(command);
       },
+      hideAt: () => undefined,
       openWindow: () => undefined,
     });
     expect(browsed).toEqual([BrowserCommand.Pick]);
@@ -450,6 +484,7 @@ describe("choosePageCommand", () => {
       browse: (command: BrowserCommand) => {
         browsed.push(command);
       },
+      hideAt: () => undefined,
       openWindow: () => undefined,
     };
     choosePageCommand({ command: PageMenuCommand.ZoomIn }, plain(), window);
@@ -468,6 +503,7 @@ describe("choosePageCommand", () => {
       browse: (command: BrowserCommand) => {
         browsed.push(command);
       },
+      hideAt: () => undefined,
       openWindow: () => undefined,
     };
     choosePageCommand({ command: PageMenuCommand.Back }, plain(), window);
@@ -490,6 +526,7 @@ describe("choosePageCommand", () => {
       }),
       {
         browse: () => undefined,
+        hideAt: () => undefined,
         openWindow: (url) => {
           opened.push(url);
         },
@@ -522,7 +559,11 @@ describe("choosePageCommand", () => {
           ran.push(asked);
         },
       }),
-      { browse: () => undefined, openWindow: () => undefined },
+      {
+        browse: () => undefined,
+        hideAt: () => undefined,
+        openWindow: () => undefined,
+      },
     );
     expect(ran).toEqual([action]);
   });
@@ -532,7 +573,11 @@ describe("choosePageCommand", () => {
       choosePageCommand(
         { command: PageMenuCommand.PictureInPicture },
         plain({ run: resolve }),
-        { browse: () => undefined, openWindow: () => undefined },
+        {
+          browse: () => undefined,
+          hideAt: () => undefined,
+          openWindow: () => undefined,
+        },
       );
     });
     expect(ran).toBe("picture-in-picture");
@@ -543,7 +588,11 @@ describe("choosePageCommand", () => {
       choosePageCommand(
         { command: PageMenuCommand.ReplaceMisspelling, replacement: "receive" },
         plain({ replaceMisspelling: resolve }),
-        { browse: () => undefined, openWindow: () => undefined },
+        {
+          browse: () => undefined,
+          hideAt: () => undefined,
+          openWindow: () => undefined,
+        },
       );
     });
     expect(replaced).toBe("receive");
@@ -554,7 +603,11 @@ describe("choosePageCommand", () => {
       choosePageCommand(
         { command: PageMenuCommand.AddToDictionary },
         plain({ run: resolve }),
-        { browse: () => undefined, openWindow: () => undefined },
+        {
+          browse: () => undefined,
+          hideAt: () => undefined,
+          openWindow: () => undefined,
+        },
       );
     });
     expect(ran).toBe("add-to-dictionary");

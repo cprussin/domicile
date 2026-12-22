@@ -37,7 +37,11 @@ const guest = () => {
   const calls: string[] = [];
   const known = new Map<string, DomicilePointedElement>();
   const view = Object.assign(document.createElement("webview"), {
+    elementAt: () => Promise.resolve(known.get("at") ?? null),
     elementFor: (ref: string) => Promise.resolve(known.get(ref) ?? null),
+    hideElement: (selector: string, name: string) => {
+      calls.push(`hide ${selector} "${name}"`);
+    },
     outline: (refs: readonly string[], selector: string) => {
       calls.push(`outline [${refs.join(" ")}] "${selector}"`);
     },
@@ -47,6 +51,9 @@ const guest = () => {
       total: 0,
     }),
     pickHover: (): DomicilePointedElement | null => null,
+    showElement: (selector: string) => {
+      calls.push(`show ${selector}`);
+    },
     startPicking: () => {
       calls.push("start");
     },
@@ -62,11 +69,18 @@ const guest = () => {
         view.dispatchEvent(new Event(WEBVIEW_PICK_HOVER_EVENT));
       });
     },
+    isAt: (it: DomicilePointedElement) => {
+      known.set("at", it);
+    },
     knows: (it: DomicilePointedElement) => {
       known.set(it.ref, it);
     },
-    outlines: (elements: DomicilePageOutlines["elements"]) => {
-      view.outlines = () => ({ elements, matches: [], total: 0 });
+    outlines: (
+      elements: DomicilePageOutlines["elements"],
+      matches: DomicilePageOutlines["matches"] = [],
+      total = matches.length,
+    ) => {
+      view.outlines = () => ({ elements, matches, total });
       act(() => {
         view.dispatchEvent(new Event(WEBVIEW_OUTLINES_EVENT));
       });
@@ -99,6 +113,7 @@ const setUp = (props: Partial<Props> = {}) => {
       }}
       picking
       picture={() => Promise.resolve("data:page")}
+      site="harborpost.example"
       view={page.view}
       {...props}
       {...more}
@@ -329,5 +344,140 @@ describe("PagePicker's Copy picture", () => {
     expect(screen.getByRole("status").textContent).toBe("Couldn't copy that");
     expect(logged).toHaveBeenCalledTimes(1);
     logged.mockRestore();
+  });
+});
+
+describe("PagePicker's Hide", () => {
+  const SECTION = element({
+    box: new DOMRect(0, 0, 400, 300),
+    name: "",
+    ref: "9",
+    role: "",
+    selectors: ["#cruises"],
+    tag: "section",
+  });
+  const CRUISE = element({
+    ancestors: [SECTION],
+    name: "Harbor cruise",
+    role: "link",
+    selectors: ["#cruise"],
+    similar: ".promo",
+  });
+
+  const hideCard = () => screen.getByRole("region", { name: "Hide" });
+
+  const reach = (name: string) =>
+    within(hideCard()).getByRole("radio", { name: new RegExp(name, "u") });
+
+  /** Opens the choices for a picked {@link CRUISE}, with 3 like it. */
+  const choosing = async () => {
+    const page = setUp();
+    page.knows(SECTION);
+    page.picks(CRUISE);
+    await page.user.click(button("Hide…"));
+    page.outlines([], [], 3);
+    return page;
+  };
+
+  it("counts what each reach hides, and outlines the one chosen", async () => {
+    const page = await choosing();
+    expect(page.calls.slice(-2)).toEqual([
+      'outline [1] ".promo"',
+      'outline [1] "#cruise"',
+    ]);
+    expect(reach("Only what you picked").textContent).toContain("1 here");
+    expect(reach("Everything like it").textContent).toContain("3 here");
+    await page.user.click(reach("Everything like it"));
+    expect(page.calls.at(-1)).toBe('outline [1] ".promo"');
+    await page.user.click(reach("The section around it"));
+    expect(page.calls.at(-1)).toBe('outline [1] "#cruises"');
+    page.outlines([], [new DOMRect(0, 0, 400, 300)]);
+    expect(page.container.querySelector("[style*='400px']")).not.toBeNull();
+  });
+
+  it("hides it on the site and ends, with an Undo", async () => {
+    const page = await choosing();
+    await page.user.click(reach("Everything like it"));
+    await page.user.click(button("Hide"));
+    expect(page.calls).toContain(
+      'hide .promo "Harbor cruise, and everything like it"',
+    );
+    expect(page.stops).toEqual(["stopped"]);
+    page.redrawn({ picking: false });
+    expect(screen.getByRole("status").textContent).toBe(
+      "Hidden on harborpost.exampleUndo",
+    );
+    await page.user.click(button("Undo"));
+    expect(page.calls.at(-1)).toBe("show .promo");
+    expect(screen.getByRole("status").textContent).toBe(
+      "Shown again on harborpost.example",
+    );
+  });
+
+  it("offers no Undo on another site", async () => {
+    const page = await choosing();
+    await page.user.click(button("Hide"));
+    page.redrawn({ picking: false, site: "ferries.example" });
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("stays, and says so, when the page refuses", async () => {
+    const logged = spyOnConsoleError().mockImplementation(() => undefined);
+    const page = await choosing();
+    page.view.hideElement = () => {
+      throw new DOMException("no site", "InvalidStateError");
+    };
+    await page.user.click(button("Hide"));
+    expect(screen.getByRole("status").textContent).toBe("Couldn't hide that");
+    expect(page.stops).toEqual([]);
+    expect(logged).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
+  });
+
+  it("goes back to the picks and the note on Escape or Back", async () => {
+    const page = setUp();
+    page.picks(CRUISE);
+    await page.user.type(screen.getByLabelText("Note"), "Too loud");
+    await page.user.click(button("Hide…"));
+    act(() => {
+      page.view.dispatchEvent(
+        new KeyboardEvent(WEBVIEW_GUEST_KEYDOWN_EVENT, { key: "Escape" }),
+      );
+    });
+    expect(rows()).toHaveLength(1);
+    await page.user.click(button("Hide…"));
+    await page.user.click(button("Back"));
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Note").value).toBe(
+      "Too loud",
+    );
+    expect(page.stops).toEqual([]);
+  });
+
+  it("picks nothing more while choosing", async () => {
+    const page = await choosing();
+    page.picks(SEARCH);
+    await page.user.click(button("Back"));
+    expect(rows()).toEqual(["Harbor cruise Link"]);
+  });
+
+  it("starts from where the page was clicked", async () => {
+    const page = setUp({ picking: false });
+    page.isAt(CRUISE);
+    page.redrawn({ hideAt: { x: 1, y: 2 }, picking: true });
+    expect(await screen.findByRole("region", { name: "Hide" })).toBeDefined();
+  });
+
+  it("asks for a click when what was clicked can't be hidden", async () => {
+    const page = setUp({ picking: false });
+    page.isAt(element({ tag: "body" }));
+    page.redrawn({ hideAt: { x: 1, y: 2 }, picking: true });
+    expect(await screen.findByText("Click what to hide")).toBeDefined();
+    expect(rows()).toEqual([]);
+  });
+
+  it("is offered only where a site can keep it", () => {
+    const page = setUp({ site: undefined });
+    page.picks(CRUISE);
+    expect(screen.queryByRole("button", { name: "Hide…" })).toBeNull();
   });
 });
