@@ -126,7 +126,7 @@ zbus = { version = "6.5", default-features = false, features = [
 ] }
 libc = "0.2"
 # Reads Chrome's history (see `domicile_browser_history`). Bundled, so no
-# distribution's SQLite is linked.
+# distribution's SQLite is linked. A Nix build links nixpkgs' own.
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 # Encodes screenshots and icons (see `domicile_host::screenshot`).
 png = "0.18"
