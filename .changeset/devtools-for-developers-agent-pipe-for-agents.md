@@ -1,5 +1,5 @@
 ---
-"domicile": major
+"domicile": minor
 "@domicile-desktop/engine": minor
 "@domicile-desktop/mcp": patch
 ---
