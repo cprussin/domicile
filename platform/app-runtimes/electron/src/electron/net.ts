@@ -90,41 +90,58 @@ export const clientRequest = (
   }
   const chunks: Uint8Array[] = [];
   const abort = new AbortController();
-  let redirect = opts.redirect ?? "follow";
+  /** Whether the app follows the redirect it is hearing of. */
+  let follows = false;
   let ended = false;
   /** The response, once it starts. */
   let message: ReturnType<typeof incomingMessage> | undefined;
 
+  /** The response to `hop`, past the redirects the app follows by hand. */
+  const responseTo = async (hop: Hop, followed = 0): Promise<Response> => {
+    const { body, method, url } = hop;
+    const go = () =>
+      network.fetch(url, {
+        body,
+        headers,
+        method,
+        redirect: opts.redirect ?? "follow",
+        signal: abort.signal,
+      });
+    const first = await go();
+    const signIn = await askToSignIn(request, url, first);
+    if (signIn !== undefined) {
+      headers.set("authorization", signIn);
+    }
+    const response = signIn === undefined ? first : await go();
+    const next =
+      opts.redirect === "manual" ? redirectOf(hop, response) : undefined;
+    if (next === undefined) {
+      return response;
+    } else if (followed === MAX_REDIRECTS) {
+      throw new Error("net::ERR_TOO_MANY_REDIRECTS");
+    } else {
+      await response.body?.cancel();
+      follows = false;
+      request.emit("redirect", response.status, next.method, next.url, {});
+      abort.signal.throwIfAborted();
+      if (follows) {
+        for (const name of headersToDrop(hop, next)) {
+          headers.delete(name);
+        }
+        return responseTo(next, followed + 1);
+      } else {
+        throw new Error("Redirect was canceled");
+      }
+    }
+  };
+
   const send = async () => {
     try {
-      const method = opts.method ?? "GET";
-      const go = () =>
-        network.fetch(url, {
-          body: chunks.length === 0 ? undefined : Buffer.concat(chunks),
-          headers,
-          method,
-          redirect: redirect === "manual" ? "manual" : redirect,
-          signal: abort.signal,
-        });
-      const first = await go();
-      const signIn = await askToSignIn(request, url, first);
-      if (signIn !== undefined) {
-        headers.set("authorization", signIn);
-      }
-      const response = signIn === undefined ? first : await go();
-      if (
-        redirect === "manual" &&
-        response.status >= 300 &&
-        response.status < 400
-      ) {
-        request.emit(
-          "redirect",
-          response.status,
-          method,
-          response.headers.get("location") ?? "",
-          {},
-        );
-      }
+      const response = await responseTo({
+        body: chunks.length === 0 ? undefined : Buffer.concat(chunks),
+        method: opts.method ?? "GET",
+        url,
+      });
       message = incomingMessage(response);
       request.emit("response", message);
       message.on("end", () => request.emit("close"));
@@ -176,7 +193,7 @@ export const clientRequest = (
       return request;
     },
     followRedirect: () => {
-      redirect = "follow";
+      follows = true;
     },
     getHeader: (name: string) => headers.get(name) ?? undefined,
     getUploadProgress: () => ({
@@ -202,6 +219,51 @@ export const clientRequest = (
     },
   });
 };
+
+/** One request of the chain a redirect makes. */
+type Hop = {
+  readonly body: Buffer | undefined;
+  readonly method: string;
+  readonly url: string;
+};
+
+/** The statuses that redirect, and how many of them one request follows: fetch's. */
+const REDIRECTS: readonly number[] = [301, 302, 303, 307, 308];
+const MAX_REDIRECTS = 20;
+
+/** Where `response` redirects `hop`, or none. Its method and body are what fetch sends on. */
+const redirectOf = (hop: Hop, { headers, status }: Response) => {
+  const location = headers.get("location");
+  if (location === null || !REDIRECTS.includes(status)) {
+    return undefined;
+  } else {
+    const url = new URL(location, hop.url).href;
+    const method = hop.method.toUpperCase();
+    const becomesGet =
+      status === 303
+        ? method !== "GET" && method !== "HEAD"
+        : (status === 301 || status === 302) && method === "POST";
+    return becomesGet
+      ? { body: undefined, method: "GET", url }
+      : { ...hop, url };
+  }
+};
+
+/** The headers fetch drops as a redirect takes `from` to `to`. */
+const headersToDrop = (from: Hop, to: Hop) => [
+  ...(new URL(from.url).origin === new URL(to.url).origin
+    ? []
+    : ["authorization", "cookie", "host", "proxy-authorization"]),
+  ...(from.method === to.method
+    ? []
+    : [
+        "content-encoding",
+        "content-language",
+        "content-length",
+        "content-location",
+        "content-type",
+      ]),
+];
 
 /**
  * The `Authorization` a `login` listener's callback signs in with, for a

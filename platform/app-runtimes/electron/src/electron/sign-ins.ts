@@ -118,9 +118,9 @@ export const createSignIns = (
               realm: info.realm,
               scheme: info.scheme,
             },
-            (username?: string, password?: string) => {
+            (username?: string | null, password?: string | null) => {
               once.answer(
-                username === undefined
+                username === undefined || username === null
                   ? {
                       action: "cancel",
                       ask: incoming.ask,
@@ -161,7 +161,8 @@ export const createSignIns = (
             incoming.error,
             certificateOf(incoming.chain),
             (isTrusted: boolean) => {
-              answer(isTrusted);
+              // Any value an app's JavaScript gives, as Electron reads it.
+              answer(Boolean(isTrusted));
             },
             incoming.is_main_frame,
           ],
@@ -187,9 +188,9 @@ export const createSignIns = (
           [
             incoming.url,
             offered,
-            (certificate?: Certificate) => {
+            (certificate?: Certificate | null) => {
               answer(
-                certificate === undefined
+                certificate === undefined || certificate === null
                   ? undefined
                   : offeredIndex(offered, certificate),
               );

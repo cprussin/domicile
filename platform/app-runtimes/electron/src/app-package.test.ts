@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Err, Ok } from "@cprussin/option-result";
@@ -61,6 +61,22 @@ describe(readAppPackage, () => {
     expect(await esm({ main: "main.cjs", type: "module" })).toBe(false);
     expect(await esm({ main: "main.js", type: "commonjs" })).toBe(false);
     expect(await esm({ main: "main.js", type: null })).toBe(false);
+  });
+
+  it.each([
+    ["out/main", "out/main.js"],
+    ["out", "out/index.js"],
+    ["start", "start"],
+  ])("finds main %p at %s, as require does", async (main, file) => {
+    const app = await appWith(
+      JSON.stringify({ main, name: "notes", version: "1.0.0" }),
+    );
+    await mkdir(join(app, "out"));
+    await writeFile(join(app, file), "");
+
+    const found = (await readAppPackage(app)).map((pkg) => pkg.main);
+
+    expect(found).toEqual(Ok(join(app, file)));
   });
 
   it("refuses a manifest with no name", async () => {

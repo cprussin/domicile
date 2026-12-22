@@ -86,7 +86,7 @@ import { readEnvironment } from "./environment.ts";
 import { HOST_NODE_ARGS, HOST_NODE_ENV } from "./host-node-args.ts";
 import { Priority, say } from "./journal.ts";
 import { connectLoginManager } from "./login-manager.ts";
-import { mirrorResources } from "./mirror.ts";
+import { mirrorResources, sweepMirrors } from "./mirror.ts";
 import { electronPaths } from "./paths.ts";
 import { quirksOf } from "./quirks.ts";
 import { ringBell, waylandSocket } from "./wayland-bell.ts";
@@ -537,7 +537,14 @@ export const prepareApp = async (
         // In a task of its own, where what a `ready` listener throws is an
         // uncaught exception the app runs on past, not a failed start.
         setImmediate(() => {
-          markReady();
+          try {
+            markReady();
+          } finally {
+            // After the start, which deleting old mirrors would hold up.
+            sweepMirrors(cache).catch((error: unknown) => {
+              warn(`couldn't delete old apps' mirrors: ${String(error)}`);
+            });
+          }
         });
       },
       beforeMain: async () => {
