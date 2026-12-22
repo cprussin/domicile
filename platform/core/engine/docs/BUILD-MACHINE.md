@@ -40,9 +40,9 @@ Crux runs every pull request's code: the patch series' build, the guards and
 the scripts. So no job there holds a secret or a token that writes.
 
 - `engine.yml`'s and `engine-release.yml`'s crux jobs upload the packaged
-  release as an artifact. A job on `ubuntu-latest` publishes it with
-  `DOMICILE_BUILDS_TOKEN`, writes `engine-release.nix` back, and records the
-  proof. In `engine-release.yml` that job takes the `publish` environment.
+  release as an artifact. A job on `ubuntu-latest` in the `publish`
+  environment publishes it and pins it: `writeback.yml`'s for `engine.yml`,
+  which pull requests run, and `engine-release.yml`'s own.
 - Crux jobs check out with `persist-credentials: false`, and their
   `GITHUB_TOKEN` reads, except the build job's: it cancels its own run and
   posts its progress as a commit status.
