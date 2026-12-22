@@ -87,6 +87,7 @@ import {
   sentOff,
   shown,
   splitFlipped,
+  tabSplitOut,
   tabSubgrouped,
   tiledStretched,
   windowFloatToggled,
@@ -2410,7 +2411,7 @@ const listBrowsers = (
     .filter(({ id, kind }) => kind === WindowKind.Browser && !ids.has(id))
     .reduce((left, { id }) => closeWindow(left, id), state);
   const known = new Set(kept.windows.map(({ id }) => id));
-  return browsers
+  const listing = browsers
     .filter(({ window }) => !known.has(window.id))
     .reduce(
       (opening, { entry, window }) => {
@@ -2440,6 +2441,112 @@ const listBrowsers = (
         kept,
       ),
     );
+  return extensionsMoved(listing, kept);
+};
+
+// Puts each browser window an extension has moved to another `chrome.windows`
+// window since `before`, in list order, with that window's others: at the end
+// of a group of theirs, or in a group of its own when it is the first. The
+// user's focus stays put.
+const extensionsMoved = (
+  state: WindowState,
+  before: WindowState,
+): WindowState => {
+  const moved = state.windows
+    .filter((window) => window.kind === WindowKind.Browser)
+    .filter(
+      ({ extensionWindow, id }) =>
+        extensionWindow !== extensionWindowOf(before, id),
+    )
+    .map(({ id }) => id);
+  const arranged = moved.reduce(
+    (moving, id, at) => gatheredByExtension(moving, id, moved.slice(at + 1)),
+    state,
+  );
+  const focused = activeIdOf(state);
+  return moved.length === 0 || focused === undefined
+    ? state
+    : onCurrent(arranged, (workspace) =>
+        holds(workspace, focused) ? reached(workspace, focused) : workspace,
+      );
+};
+
+// The window an extension made that window `id` is a tab of, if any.
+const extensionWindowOf = (
+  state: WindowState,
+  id: string,
+): number | undefined => {
+  const window = windowOf(state, id);
+  return window?.kind === WindowKind.Browser
+    ? window.extensionWindow
+    : undefined;
+};
+
+// Browser window `id` with the others of its `chrome.windows` window, none of
+// which are `waiting` for their own move. A tab back in the desk's own window
+// joins one on its workspace, or stays where it is without one.
+const gatheredByExtension = (
+  state: WindowState,
+  id: string,
+  waiting: readonly string[],
+): WindowState => {
+  const from = workspaceHolding(state, id);
+  const within = extensionWindowOf(state, id);
+  const others = state.windows.filter(
+    (window) =>
+      window.kind === WindowKind.Browser &&
+      window.id !== id &&
+      window.extensionWindow === within &&
+      window.popupWindow === undefined &&
+      !waiting.includes(window.id),
+  );
+  const beside =
+    others.findLast((window) => from !== undefined && holds(from, window.id)) ??
+    (within === undefined
+      ? undefined
+      : others.findLast(
+          (window) => workspaceHolding(state, window.id) !== undefined,
+        ));
+  if (from === undefined) {
+    // Hidden or in the scratchpad, where it stays.
+    return state;
+  } else if (beside !== undefined) {
+    return joined(state, id, beside.id);
+  } else if (within === undefined) {
+    return state;
+  } else {
+    return onWorkspace(state, from.name, (workspace) =>
+      tabSplitOut(workspace, id),
+    );
+  }
+};
+
+// Window `id` in the tab group of window `beside`, after it, wherever that is.
+// Unlike a drop, it may land on a workspace out of sight, and the user stays
+// on theirs.
+const joined = (
+  state: WindowState,
+  id: string,
+  beside: string,
+): WindowState => {
+  const moving = { id, up: 0 };
+  const target = { id: beside, up: 0 };
+  const from = workspaceHolding(state, id);
+  const to = workspaceHolding(state, beside);
+  if (from === undefined || to === undefined) {
+    throw new Error(`shell: moved ${id} beside ${beside}, off every workspace`);
+  } else if (from.name === to.name) {
+    return onWorkspace(state, from.name, (workspace) =>
+      nodeDropped(workspace, moving, target, undefined),
+    );
+  } else {
+    const { node, rest, selected } = nodeLifted(from, moving);
+    return onWorkspace(
+      onWorkspace(state, from.name, () => rest),
+      to.name,
+      (workspace) => nodeArrived(workspace, node, selected, target, undefined),
+    );
+  }
 };
 
 // Moves the first browser window `listed` opened since `before` to where a
@@ -2506,6 +2613,7 @@ type BrowserRecord = ReturnType<typeof Window.Browser>;
 /** A listed browser window as the shell holds it, before its view's icon. */
 const browserOf = ({
   appId,
+  extensionWindow,
   id,
   isApp,
   isHidden,
@@ -2523,6 +2631,7 @@ const browserOf = ({
     isApp,
     appId,
     isHidden,
+    extensionWindow,
   );
 
 // Updates each browser window the shell has to its listed address and title,

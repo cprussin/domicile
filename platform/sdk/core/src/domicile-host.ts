@@ -485,6 +485,14 @@ export type DomicileBrowserWindow = {
    * Null for none. Who holds it from then on is the desk's seats'.
    */
   readonly agent: string | null;
+  /**
+   * The normal chrome.windows window an extension made for its tabs
+   * (windows.create with a `tabId`) that this is a tab of. An extension moves
+   * a tab in and out of one (tabs.move), so it changes while the window is
+   * open: draw the windows that share one together, apart from the rest. Null
+   * for a tab of the desk's own window, and for a popup window's.
+   */
+  readonly extensionWindow: number | null;
 };
 
 /**

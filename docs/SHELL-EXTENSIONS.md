@@ -209,6 +209,7 @@ The browser carries out some extension calls. Others fire an event on a
 |---|---|
 | `tabs.create({url})` | A browser window opens and appears in `browser.windows` |
 | `windows.create({type: "popup", url})` | A browser window opens as that popup window's tab (below) |
+| `windows.create({tabId})`, `tabs.move(ids, {windowId})` | That browser window's `extensionWindow` changes in `browser.windows` ([Tabs an extension moves](#tabs-an-extension-moves)) |
 | `tabs.remove(id)` | That browser window closes. A view of your own fires `domicile-close` ([Close requests](SHELL-BROWSER-WINDOWS.md#close-requests)) |
 | `tabs.update(id, {active: true})`, `windows.update(id, {focused: true})` | `domicile-focus-request` (`WEBVIEW_FOCUS_REQUEST_EVENT`): raise that window |
 | `tabs.setZoom(id, factor)` | `domicile-zoom-change`: already applied |
@@ -218,8 +219,21 @@ The browser carries out some extension calls. Others fire an event on a
 Tab groups (`tabs.group`, `tabs.ungroup`, `tabGroups.get`, `query` and
 `update`) are kept by the browser alone. A shell is not told of them yet.
 
-Calls with no desktop meaning (`tabs.move`, `tabGroups.move`, `tabs.discard`,
-…) and `tabs.detectLanguage` fail with `not supported on a Domicile desk`.
+Calls with no desktop meaning (`tabs.move` within a window, `tabGroups.move`,
+`tabs.discard`, …) and `tabs.detectLanguage` fail with `not supported on a Domicile desk`.
+
+## Tabs an extension moves
+
+An extension such as Vimium or Detach Tab moves a tab into a window of its own,
+or between such windows. The page is not reloaded.
+
+- Each entry in `browser.windows` has `extensionWindow`: the `chrome.windows` id
+  of the window an extension made for it, or `null` in the desktop's own window.
+- Entries with the same `extensionWindow` belong together. How is yours:
+  Manganese puts them in one tab group, away from the group they left.
+- It changes only when an extension moves the tab. Moving the view yourself
+  tells extensions nothing.
+- A focused new window also sends `domicile-focus-request` to its tab's view.
 
 ## Extension popup windows
 

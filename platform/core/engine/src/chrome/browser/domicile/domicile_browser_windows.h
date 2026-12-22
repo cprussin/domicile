@@ -188,6 +188,11 @@ void LoadBrowserWindow(const std::string& id, const GURL& url);
 // window.
 content::WebContents* BrowserWindowContents(const std::string& id);
 
+// Lists the browser window whose page `page` is again, once an extension has
+// moved it to another chrome.windows window (ExtensionWindowOf), for the shell
+// to put it with that window's others.
+void ListMovedBrowserWindow(const content::WebContents& page);
+
 // Lists browser window `id` as captured until the returned runner runs, as a
 // capture of its page alone does, so the shell keeps it laid out wherever it
 // is: a page with no layout box draws nothing to take a picture of. Counts

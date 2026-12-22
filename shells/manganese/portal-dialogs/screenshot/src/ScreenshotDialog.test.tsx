@@ -80,6 +80,7 @@ const dialog = (
 const browserWindow = (title: string): BrowserWindow => ({
   agent: undefined,
   appId: "",
+  extensionWindow: undefined,
   height: 0,
   id: title,
   ignoresPointer: false,

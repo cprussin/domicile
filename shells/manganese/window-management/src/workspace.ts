@@ -6,7 +6,8 @@
 // reach the layer with the keyboard. See
 // `shells/manganese/window-management/docs/WINDOW-MANAGEMENT.md`.
 
-import type { Axis, Direction } from "./direction";
+import type { Axis } from "./direction";
+import { Direction } from "./direction";
 import type { Float } from "./floating/float";
 import {
   floatAskedFor,
@@ -30,7 +31,13 @@ import { inserted, insertedNode } from "./tree/insert";
 import { laidOut, split, splitToggled, subgrouped } from "./tree/layout";
 import { movedBy, pushedOff, pushedOn } from "./tree/move";
 import type { LayoutNode } from "./tree/node";
-import { Layout, LayoutNode as Node, NodeKind, windowsIn } from "./tree/node";
+import {
+  Layout,
+  LayoutNode as Node,
+  NodeKind,
+  showsOneChild,
+  windowsIn,
+} from "./tree/node";
 import type { NodeRef } from "./tree/path";
 import { nodeAt, pathTo, pathToRef } from "./tree/path";
 import { removed, removedAt } from "./tree/remove";
@@ -592,6 +599,28 @@ export const windowGrown = (
 /** `splith` / `splitv`: moves the focus out of its tab group. */
 export const containerSplit = (workspace: Workspace, axis: Axis): Workspace =>
   inLayer(workspace, (tiling) => split(tiling, axis));
+
+/**
+ * Window `id` out of its tab group, on the group's right, as `split h` moves
+ * the focused one. Unchanged when it is in no group with other tabs.
+ */
+export const tabSplitOut = (workspace: Workspace, id: string): Workspace => {
+  const moving = { id, up: 0 };
+  const root = rootOfLayer(workspace, floatOn(workspace, id), moving);
+  const path = pathToRef(root, moving);
+  const group = path.length === 0 ? root : nodeAt(root, path.slice(0, -1));
+  return group.kind === NodeKind.Container &&
+    showsOneChild(group.layout) &&
+    group.children.length > 1
+    ? nodeDropped(
+        workspace,
+        moving,
+        { id, up: 1 },
+        Direction.Right,
+        Beside.Apart,
+      )
+    : workspace;
+};
 
 /** `group`: turns the focused tab into a group of its own. */
 export const tabSubgrouped = (workspace: Workspace): Workspace =>

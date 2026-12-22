@@ -159,6 +159,27 @@ describe("FakeDomicileHost", () => {
     expect(changed).toBe(4);
   });
 
+  it("moves a browser window to a window an extension made, and back", () => {
+    const fake = new FakeDomicileHost();
+    fake.host.openBrowserWindow("https://example.com");
+    fake.host.openBrowserWindow("https://docs.example.com");
+    fake.openBrowser("https://example.org", { extensionWindow: 9 });
+
+    fake.moveToExtensionWindow("1", 9);
+    expect(fake.host.browserWindows).toMatchObject([
+      { extensionWindow: 9, id: "1" },
+      { extensionWindow: null, id: "2" },
+      { extensionWindow: 9, id: "3" },
+    ]);
+
+    fake.moveToExtensionWindow("1", null);
+    expect(fake.host.browserWindows).toMatchObject([
+      { extensionWindow: null, id: "1" },
+      { extensionWindow: null, id: "2" },
+      { extensionWindow: 9, id: "3" },
+    ]);
+  });
+
   it("moves a browser window to another profile in place", () => {
     const fake = new FakeDomicileHost();
     fake.host.openBrowserWindow("https://example.com");

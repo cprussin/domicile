@@ -4,6 +4,8 @@
 #ifndef CHROME_BROWSER_DOMICILE_DOMICILE_TAB_HELPERS_H_
 #define CHROME_BROWSER_DOMICILE_DOMICILE_TAB_HELPERS_H_
 
+#include <optional>
+
 namespace content {
 class WebContents;
 }  // namespace content
@@ -48,6 +50,13 @@ void AttachTabHelpers(content::WebContents& guest);
 // HistoryTabHelper: an app's pages are not browsing, so its visits stay out of
 // the history.
 void AttachAppTabHelpers(content::WebContents& guest);
+
+// AttachTabHelpers, or AttachAppTabHelpers without `records_history`, for the
+// page that takes the place of one in window `window_id` of its desk, or
+// nothing for the desk's own.
+void AttachReplacementTabHelpers(bool records_history,
+                                 std::optional<int> window_id,
+                                 content::WebContents& guest);
 
 }  // namespace domicile
 

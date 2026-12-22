@@ -382,6 +382,7 @@ describe("the desk's browser windows", () => {
   const EXAMPLE: DomicileBrowserWindow = {
     agent: null,
     appId: "",
+    extensionWindow: null,
     height: 0,
     id: "1",
     ignoresPointer: false,
@@ -865,6 +866,7 @@ describe("a command", () => {
         {
           agent: null,
           appId: "",
+          extensionWindow: null,
           height: 0,
           id: "1",
           ignoresPointer: false,
@@ -933,6 +935,7 @@ describe("a command", () => {
     const window = {
       agent: null,
       appId: "messages",
+      extensionWindow: null,
       height: 0,
       id: "1",
       ignoresPointer: false,

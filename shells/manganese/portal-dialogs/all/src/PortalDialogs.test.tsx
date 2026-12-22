@@ -462,6 +462,7 @@ const iconed = (id: string, favicon: string): HTMLElement => {
 const browserWindow = (id: string, title: string) => ({
   agent: null,
   appId: "",
+  extensionWindow: null,
   height: 0,
   id,
   ignoresPointer: false,

@@ -93,6 +93,7 @@ describe("ShellWindow", () => {
         appId: "",
         // The view reports these later.
         description: undefined,
+        extensionWindow: undefined,
         icon: undefined,
         id: browserWindowId("2"),
         isApp: false,

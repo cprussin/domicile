@@ -253,6 +253,7 @@ Headless.
 | `guard-webview-active-tab.sh` | a tray click grants `activeTab` to the focused tab |
 | `guard-click-activates-tab.sh` | a person's press into a browser window that is not the active tab makes it the active tab before its page's focus handlers run, also when an agent's press had focused that page first (patch 0342), and so does a press back into the other window: an extension that asks for the active tab as the page's field takes focus, as Bitwarden does, gets the pressed page, with the shell's renderer busy so its own focus cannot have told the browser first. Control, in the same run: the agent's focus in the page found the other window active |
 | `guard-webview-popup-window.sh` | `windows.create({type: "popup"})` opens a browser window the shell draws at the requested size |
+| `guard-extension-move-tab.sh` | `windows.create({tabId})` moves a tab into a window of its own and `tabs.move({windowId})` moves it back, as Detach Tab does: its page is not reloaded, `windows` and `tabs` events fire, `extensionWindow` follows it, and the emptied window closes. Control, in the same run: a move into a popup window is refused. Headless |
 | `guard-no-chrome-component-extensions.sh` | a profile loads neither Gemini in Chrome's nor Contextual Tasks' component extension, read from the Preferences the engine writes as it exits, which must still have the PDF viewer (patch 0296). Control: an extension from `--load-extension` is in them, found by its directory. Headless |
 
 ## Spikes

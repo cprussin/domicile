@@ -18,6 +18,7 @@ describe("browser", () => {
       {
         agent: undefined,
         appId: "",
+        extensionWindow: undefined,
         height: 0,
         id: "1",
         ignoresPointer: false,

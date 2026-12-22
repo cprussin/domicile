@@ -3,6 +3,8 @@
 
 #include "chrome/browser/domicile/domicile_tab_helpers.h"
 
+#include <optional>
+
 #include "base/check.h"
 #include "chrome/browser/domicile/domicile_ad_blocking.h"
 #include "chrome/browser/domicile/domicile_desk.h"
@@ -49,7 +51,9 @@ class SiteEngagement final
 
 WEB_CONTENTS_USER_DATA_KEY_IMPL(SiteEngagement);
 
-void Attach(content::WebContents& guest, bool records_history) {
+void Attach(content::WebContents& guest,
+            bool records_history,
+            std::optional<int> window_id) {
   // As Chrome's TabFeatures does. Without it a page's renderer preferences
   // are not its own profile's: a profile's Global Privacy Control and WebRTC
   // IP policy never reach its pages, nor do later changes to them.
@@ -110,7 +114,7 @@ void Attach(content::WebContents& guest, bool records_history) {
   extensions::TabHelper::CreateForWebContents(&guest);
 
   // Needs the tab id assigned above.
-  AddToDesk(guest);
+  AddToDesk(guest, window_id);
 
   // So this guest can become a DevTools window.
   WatchForDevTools(guest);
@@ -119,11 +123,17 @@ void Attach(content::WebContents& guest, bool records_history) {
 }  // namespace
 
 void AttachTabHelpers(content::WebContents& guest) {
-  Attach(guest, /*records_history=*/true);
+  Attach(guest, /*records_history=*/true, /*window_id=*/std::nullopt);
 }
 
 void AttachAppTabHelpers(content::WebContents& guest) {
-  Attach(guest, /*records_history=*/false);
+  Attach(guest, /*records_history=*/false, /*window_id=*/std::nullopt);
+}
+
+void AttachReplacementTabHelpers(bool records_history,
+                                 std::optional<int> window_id,
+                                 content::WebContents& guest) {
+  Attach(guest, records_history, window_id);
 }
 
 }  // namespace domicile

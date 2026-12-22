@@ -41,6 +41,12 @@ Manganese uses sway's layout model. For the key bindings, see
 - `group` (Meta+G) turns the focused tab into a group of one in the same
   slot. New windows open in it, and `split h` / `split v` inside it make a
   split within the outer tab. Moving its last window out removes it.
+- A tab an extension moves into a window of its own
+  ([SHELL-EXTENSIONS.md](/docs/SHELL-EXTENSIONS.md#tabs-an-extension-moves))
+  splits out to a group on its group's right. The next one moved to that window
+  joins it there, on whatever workspace it is. Moved back to the desktop's own
+  window, it joins a group on its workspace, or stays put without one. The
+  user's focus stays where it is (`extensionsMoved` in `window-state.ts`).
 - Every edge of a split lies on a whole pixel, as a float's does. Shares are
   kept exact; only the boxes round.
 - There are 10 workspaces for the whole desktop, plus the scratchpad and floating
