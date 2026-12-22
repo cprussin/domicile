@@ -19,6 +19,7 @@ import { fakeHost } from "./fake-host";
 import type {
   BrowserProfiles,
   InstalledExtension,
+  InstalledThemes,
   KnownAgents,
   Monitor,
   SettingsFiles,
@@ -134,12 +135,15 @@ const renderApp = async (
     profiles,
     refuse,
     sitePrivacy,
+    themes,
     webAgents,
     writable = true,
   }: {
     /** The sites with their own ad blocking; none by default. */
     sitePrivacy?: SitePrivacy[];
     /** Agents on the web; none by default. */
+    /** The installed icon and cursor themes; none by default. */
+    themes?: InstalledThemes;
     webAgents?: WebAgents;
     /** The agents in now and remembered; none by default. */
     agents?: KnownAgents;
@@ -170,6 +174,7 @@ const renderApp = async (
     siteData: structuredClone(SITE_DATA),
     sitePrivacy: structuredClone(sitePrivacy),
     sites: structuredClone(SITES),
+    themes,
     webAgents: structuredClone(webAgents),
   });
   const user = userEvent.setup();
@@ -813,7 +818,77 @@ describe(App, () => {
       });
     });
 
+    it("picks an installed icon theme", async () => {
+      const { host, user } = await renderApp("Appearance", {
+        themes: {
+          cursors: [],
+          icons: [{ name: "Papirus-Dark", title: "Papirus Dark" }],
+        },
+      });
+      const themes = screen.getByRole("combobox", { name: "Icon theme" });
+      expect(themes).toHaveTextContent("Default");
+      await user.click(themes);
+      await user.click(
+        await screen.findByRole("option", { name: "Papirus Dark" }),
+      );
+      await waitFor(() => {
+        expect(written(host.writes)).toEqual({
+          theme: { icon_theme: "Papirus-Dark" },
+        });
+      });
+    });
+
+    it("goes back to the default icon theme", async () => {
+      const { host, user } = await renderApp("Appearance", {
+        config: { theme: { icon_theme: "Papirus-Dark" } },
+      });
+      await user.click(screen.getByRole("combobox", { name: "Icon theme" }));
+      await user.click(await screen.findByRole("option", { name: "Default" }));
+      await waitFor(() => {
+        expect(written(host.writes)).toEqual({});
+      });
+    });
+
+    it("shows an icon theme that isn't installed", async () => {
+      await renderApp("Appearance", {
+        config: { theme: { icon_theme: "Gone" } },
+      });
+      expect(
+        screen.getByRole("combobox", { name: "Icon theme" }),
+      ).toHaveTextContent("Gone");
+    });
+
+    it("sets the font apps follow", async () => {
+      const { host, user } = await renderApp("Appearance");
+      await user.type(
+        screen.getByRole("textbox", { name: "Font" }),
+        "Inter 11",
+      );
+      await user.tab();
+      await waitFor(() => {
+        expect(written(host.writes)).toEqual({
+          theme: { font_name: "Inter 11" },
+        });
+      });
+    });
+
     describe("the touchpad and mouse", () => {
+      it("changes one mode's pointer theme and keeps the other's", async () => {
+        const { host, user } = await renderApp("Touchpad & mouse", {
+          config: { theme: { cursor_theme: { dark: "Ice", light: "Ink" } } },
+          themes: { cursors: [{ name: "Snow", title: "Snow" }], icons: [] },
+        });
+        await user.click(
+          screen.getByRole("combobox", { name: "Pointer theme when dark" }),
+        );
+        await user.click(await screen.findByRole("option", { name: "Snow" }));
+        await waitFor(() => {
+          expect(written(host.writes).theme).toEqual({
+            cursor_theme: { dark: "Snow", light: "Ink" },
+          });
+        });
+      });
+
       it("writes a change, and removes it once it is the default again", async () => {
         const { host, user } = await renderApp("Touchpad & mouse");
         await user.click(

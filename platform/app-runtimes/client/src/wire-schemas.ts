@@ -130,6 +130,12 @@ export const mediaDevicesSchema = z.object({
   microphones: z.array(mediaDeviceSchema),
 });
 
+/** An installed icon or cursor theme. */
+export const installedThemeSchema = z.object({
+  name: z.string(),
+  title: z.string(),
+});
+
 /** [`SiteAccess`] other than a list of sites. */
 export const siteAccessModeSchema = z.enum(["on_click", "all_sites"]);
 
@@ -363,6 +369,11 @@ export const appReplySchema = z.union([
       type: z.literal("media_devices"),
     }).shape,
   ),
+  z.object({
+    cursors: z.array(installedThemeSchema),
+    icons: z.array(installedThemeSchema),
+    type: z.literal("themes"),
+  }),
   z.object({
     extensions: z.array(shownExtensionSchema),
     type: z.literal("extensions"),

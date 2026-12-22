@@ -3,13 +3,16 @@ import { RowGroup } from "@domicile-desktop/sdk-component-library/RowGroup";
 import { Select } from "@domicile-desktop/sdk-component-library/Select";
 
 import { ColorWell } from "../ColorWell";
-import type { ConfigPageProps } from "../config-editor";
+import type { ConfigPageProps, Report } from "../config-editor";
+import type { SettingsHost } from "../host";
 import { OpenRow } from "../OpenRow";
 import { Page } from "../Page";
 import { PAGES, PageId } from "../pages";
 import { SettingRow } from "../SettingRow";
 import { SwitchRow } from "../SwitchRow";
 import { TextSetting } from "../TextSetting";
+import { ThemeSelect } from "../ThemeSelect";
+import { useThemes } from "../useThemes";
 
 const MODES = [
   { label: "Dark", value: "dark" },
@@ -24,14 +27,37 @@ const CONTRASTS = [
   { label: "High", value: "high" },
 ] as const;
 
+/** The fonts apps that follow the desktop's draw with. */
+const FONTS = [
+  {
+    hint: "A font and its size, such as Inter 11, for apps that follow it.",
+    key: "font_name",
+    title: "Font",
+  },
+  {
+    hint: "The font for code and terminals, such as Iosevka 12.",
+    key: "monospace_font_name",
+    title: "Fixed-width font",
+  },
+] as const;
+
 type Props = ConfigPageProps & {
+  host: SettingsHost;
+  report: Report;
   /** Opens another page. */
   onPage: (page: PageId) => void;
 };
 
-/** `theme`: mode, accent color, contrast, motion and icons. */
-export const AppearancePage = ({ editor, onPage, title }: Props) => {
-  const { readOnly, report, set, settings } = editor;
+/** `theme`: mode, accent color, contrast, motion, icons and fonts. */
+export const AppearancePage = ({
+  editor,
+  host,
+  onPage,
+  report,
+  title,
+}: Props) => {
+  const { readOnly, set, settings } = editor;
+  const { icons } = useThemes(host, report);
   const { theme } = settings;
   const disabled = readOnly !== undefined;
   return (
@@ -101,32 +127,43 @@ export const AppearancePage = ({ editor, onPage, title }: Props) => {
           />
         </SettingRow>
         <SettingRow
-          hint="An icon theme's directory name, such as Papirus-Dark. Empty uses hicolor."
+          hint="The icons in the launcher, title bars and menus."
           path={["theme", "icon_theme"]}
           title="Icon theme"
         >
-          <TextSetting
+          <ThemeSelect
             disabled={disabled}
             label="Icon theme"
-            onCommit={(name) => {
-              const trimmed = name.trim();
-              if (trimmed.includes("/")) {
-                report("Not an icon theme")(
-                  `${trimmed} is a path; name the theme's directory`,
-                );
-                return false;
-              } else {
-                set(
-                  ["theme", "icon_theme"],
-                  trimmed === "" ? undefined : trimmed,
-                );
-                return true;
-              }
+            onChange={(name) => {
+              set(["theme", "icon_theme"], name);
             }}
-            placeholder="hicolor"
-            value={theme.icon_theme ?? ""}
+            optional
+            themes={icons}
+            value={theme.icon_theme}
           />
         </SettingRow>
+      </RowGroup>
+      <RowGroup title="Fonts">
+        {FONTS.map((font) => (
+          <SettingRow
+            hint={font.hint}
+            key={font.key}
+            path={["theme", font.key]}
+            title={font.title}
+          >
+            <TextSetting
+              disabled={disabled}
+              label={font.title}
+              onCommit={(text) => {
+                const name = text.trim();
+                set(["theme", font.key], name === "" ? undefined : name);
+                return true;
+              }}
+              placeholder="Each app's own"
+              value={theme[font.key] ?? ""}
+            />
+          </SettingRow>
+        ))}
       </RowGroup>
       <RowGroup>
         <SwitchRow
