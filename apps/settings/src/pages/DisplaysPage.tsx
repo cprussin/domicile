@@ -2,16 +2,20 @@ import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { RowGroup } from "@domicile-desktop/sdk-component-library/RowGroup";
 import { Select } from "@domicile-desktop/sdk-component-library/Select";
 import { Switch } from "@domicile-desktop/sdk-component-library/Switch";
+import { PlusIcon } from "@phosphor-icons/react/dist/ssr/Plus";
 import { TrashIcon } from "@phosphor-icons/react/dist/ssr/Trash";
 import { XIcon } from "@phosphor-icons/react/dist/ssr/X";
 import type { ReactNode } from "react";
 import { useId } from "react";
+import { z } from "zod";
 
 import { css } from "../../styled-system/css";
 import { flex, grid } from "../../styled-system/patterns";
 import { AddRow } from "../AddRow";
+import { ArrangementMap } from "../ArrangementMap";
+import { arranged } from "../arrangement";
 import type { ConfigPath } from "../config-document";
-import { listWithout } from "../config-document";
+import { listWithout, valueAt } from "../config-document";
 import type { ConfigEditor, ConfigPageProps, Report } from "../config-editor";
 import type {
   Display,
@@ -20,6 +24,7 @@ import type {
   Profile,
 } from "../config-schema";
 import type { Monitor, SettingsHost } from "../host";
+import { calledBy, profileName } from "../monitor-names";
 import type { NumberRule } from "../number-text";
 import { parseNumber } from "../number-text";
 import { Page } from "../Page";
@@ -64,22 +69,6 @@ export const DisplaysPage = ({
   const disabled = readOnly !== undefined;
   return (
     <Page readOnly={readOnly} title={title}>
-      <RowGroup>
-        <SettingRow
-          hint="For Domicile's own window when no displays are described below. 1 turns scaling off."
-          path={["output", "max_scale"]}
-          title="Highest scale"
-        >
-          <NumberSetting
-            editor={editor}
-            fallback={2}
-            label="Highest scale"
-            path={["output", "max_scale"]}
-            rule={COUNT}
-            value={output.max_scale}
-          />
-        </SettingRow>
-      </RowGroup>
       {output.profiles.map((profile, index) => (
         <ProfileCard
           editor={editor}
@@ -92,12 +81,17 @@ export const DisplaysPage = ({
       ))}
       {!disabled && (
         <RowGroup title="New profile">
+          <p className={hintStyles}>
+            It starts with the monitors that are plugged in now.
+          </p>
           <AddRow
             button="Add profile"
             label="New profile name"
             onAdd={(name) => {
               editor.set(["output", "profiles", output.profiles.length], {
-                displays: [],
+                displays: (monitors ?? []).map((monitor) => ({
+                  display: profileName(monitor),
+                })),
                 name,
               });
             }}
@@ -143,6 +137,22 @@ export const DisplaysPage = ({
           />
         )}
       </RowGroup>
+      <RowGroup>
+        <SettingRow
+          hint="For Domicile's own window when no displays are described above. 1 turns scaling off."
+          path={["output", "max_scale"]}
+          title="Highest scale"
+        >
+          <NumberSetting
+            editor={editor}
+            fallback={2}
+            label="Highest scale"
+            path={["output", "max_scale"]}
+            rule={COUNT}
+            value={output.max_scale}
+          />
+        </SettingRow>
+      </RowGroup>
     </Page>
   );
 };
@@ -168,6 +178,13 @@ const ProfileCard = ({
   const disabled = readOnly !== undefined;
   const list = ["output", "profiles"] as const;
   const path = [...list, index] as const;
+  const lit = profile.displays
+    .map((placement, at) => ({ at, placement }))
+    .filter(({ placement }) => placement.enabled);
+  const left = monitors.filter(
+    ({ names }) =>
+      !profile.displays.some(({ display }) => names.includes(display)),
+  );
   return (
     <RowGroup title={`Profile: ${profile.name}`}>
       <SettingRow
@@ -188,6 +205,33 @@ const ProfileCard = ({
           value={profile.name}
         />
       </SettingRow>
+      {lit.length > 1 && (
+        <ArrangementMap
+          boxes={arranged(
+            lit.map(({ placement }) => placement),
+            monitors,
+          )}
+          disabled={disabled}
+          label={`${profile.name} arrangement`}
+          names={lit.map(({ placement }) =>
+            calledBy(placement.display, monitors),
+          )}
+          onArrange={(boxes) => {
+            set(
+              [...path, "displays"],
+              positioned(
+                valueAt(document, [...path, "displays"]),
+                new Map(
+                  lit.flatMap(({ at }, index) => {
+                    const box = boxes[index];
+                    return box === undefined ? [] : [[at, [box.x, box.y]]];
+                  }),
+                ),
+              ),
+            );
+          }}
+        />
+      )}
       {profile.displays.length > 0 && (
         <div className={placementsStyles}>
           <div aria-hidden className={headingsStyles}>
@@ -199,6 +243,7 @@ const ProfileCard = ({
           </div>
           {profile.displays.map((placement, at) => (
             <PlacementRow
+              called={calledBy(placement.display, monitors)}
               editor={editor}
               hdrUnsupported={monitors.some(
                 ({ hdr, names }) =>
@@ -219,6 +264,21 @@ const ProfileCard = ({
       )}
       {!disabled && (
         <div className={actionsStyles}>
+          {left.map((monitor) => (
+            <Button
+              beforeIcon={<PlusIcon size={14} />}
+              key={profileName(monitor)}
+              onClick={() => {
+                set([...path, "displays", profile.displays.length], {
+                  display: profileName(monitor),
+                });
+              }}
+              size="sm"
+              variant="outline"
+            >
+              {`Add ${calledBy(profileName(monitor), monitors)}`}
+            </Button>
+          ))}
           <AddRow
             button="Add monitor"
             label={`Add a monitor to ${profile.name}`}
@@ -246,7 +306,19 @@ const ProfileCard = ({
   );
 };
 
+/** The profile's list as written, `list`, with each position `at` its index. */
+const positioned = (list: unknown, at: ReadonlyMap<number, Point>): unknown =>
+  z
+    .array(z.looseObject({}))
+    .parse(list)
+    .map((placement, index) => {
+      const position = at.get(index);
+      return position === undefined ? placement : { ...placement, position };
+    });
+
 type PlacementRowProps = {
+  /** What to call the monitor. */
+  called: string;
   editor: ConfigEditor;
   /** Plugged in, and its panel or connector can't show HDR. */
   hdrUnsupported: boolean;
@@ -273,6 +345,7 @@ const PLACEMENT_HEADINGS = [
  * HDR. A row of the grid, or on a narrow card a stack of labeled settings.
  */
 const PlacementRow = ({
+  called,
   editor,
   hdrUnsupported,
   index,
@@ -286,14 +359,16 @@ const PlacementRow = ({
   const nameId = useId();
   return (
     <div className={placementStyles}>
-      <code className={nameStyles} id={nameId}>
-        {name}
-      </code>
+      <span className={monitorStyles} id={nameId}>
+        {called}
+        {called !== name && <code className={nameStyles}>{name}</code>}
+      </span>
       <Field label="On">
         <Switch
           aria-labelledby={nameId}
           checked={placement.enabled}
           disabled={disabled}
+          hideLabel
           label={placement.enabled ? "On" : "Off"}
           onCheckedChange={(enabled) => {
             set([...path, "enabled"], enabled ? undefined : false);
@@ -367,16 +442,18 @@ const PlacementRow = ({
         <span className={emptyCellStyles} />
       )}
       {!disabled && (
-        <Button
-          label={`Remove ${name}`}
-          onClick={() => {
-            set(list, listWithout(document, list, index));
-          }}
-          size="sm"
-          variant="ghost"
-        >
-          <XIcon size={14} />
-        </Button>
+        <span className={removeStyles}>
+          <Button
+            label={`Remove ${name}`}
+            onClick={() => {
+              set(list, listWithout(document, list, index));
+            }}
+            size="sm"
+            variant="ghost"
+          >
+            <XIcon size={14} />
+          </Button>
+        </span>
       )}
     </div>
   );
@@ -639,6 +716,17 @@ const placementStyles = grid({
   gridTemplateColumns: PLACEMENT_COLUMNS,
 });
 
+const monitorStyles = flex({
+  direction: "column",
+  fontSize: "sm",
+  fontWeight: "medium",
+  gap: 0.5,
+  minInlineSize: 0,
+});
+
+// On a narrow card it sits beside the monitor's name.
+const removeStyles = css({ [NARROW]: { gridColumn: 2, gridRow: 1 } });
+
 const fieldStyles = css({
   [NARROW]: {
     alignItems: "center",
@@ -688,6 +776,7 @@ const describedStyles = grid({
 const headingStyles = css({ color: "muted", fontSize: "xs" });
 
 const nameStyles = css({
+  color: "muted",
   fontFamily: "mono",
   fontSize: "xs",
   overflow: "hidden",

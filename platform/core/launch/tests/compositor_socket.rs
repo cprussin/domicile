@@ -450,7 +450,7 @@ fn the_compositor_is_asked_its_monitors_and_says_them() {
         &path,
         "which_monitors",
         "{\"type\":\"monitors\",\"monitors\":[{\"names\":[\"drm-1\",\"DEL DELL U3219Q 2ZLS413\"],\
-         \"hdr\":\"on\"}]}\n",
+         \"hdr\":\"on\",\"mode\":[1920,1080]}]}\n",
     );
 
     assert_eq!(
@@ -458,6 +458,7 @@ fn the_compositor_is_asked_its_monitors_and_says_them() {
         Ok(vec![MonitorInfo {
             names: vec!["drm-1".to_string(), "DEL DELL U3219Q 2ZLS413".to_string()],
             hdr: DisplayHdr::On,
+            mode: [1920, 1080],
         }])
     );
     assert_eq!(

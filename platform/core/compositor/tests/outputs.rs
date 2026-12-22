@@ -415,10 +415,12 @@ fn settings_is_told_each_monitor_by_name_and_whether_it_takes_hdr() {
             MonitorInfo {
                 names: vec!["left".to_string()],
                 hdr: DisplayHdr::Unsupported,
+                mode: [1920, 1080],
             },
             MonitorInfo {
                 names: vec!["right".to_string()],
                 hdr: DisplayHdr::Unsupported,
+                mode: [5120, 2880],
             },
         ])
     );

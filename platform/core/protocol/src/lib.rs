@@ -3789,6 +3789,8 @@ pub struct MonitorInfo {
     pub names: Vec<String>,
     /// Whether it is driven in HDR10.
     pub hdr: DisplayHdr,
+    /// Its mode in physical pixels, not turned.
+    pub mode: [u32; 2],
 }
 
 /// A display as `domicile list-displays` prints it. See

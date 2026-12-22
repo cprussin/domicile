@@ -1613,6 +1613,17 @@
           "description": "Whether it is driven in HDR10.",
           "$ref": "#/$defs/DisplayHdr"
         },
+        "mode": {
+          "description": "Its mode in physical pixels, not turned.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
         "names": {
           "description": "Every name a profile's `display` matches it by: its output name first,\nthen its connector, and its EDID name with the maker as a three-letter\ncode and spelled out.",
           "type": "array",
@@ -1623,7 +1634,8 @@
       },
       "required": [
         "names",
-        "hdr"
+        "hdr",
+        "mode"
       ]
     },
     "Permission": {
