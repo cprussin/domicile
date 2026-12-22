@@ -28,19 +28,19 @@ const FIELDS = [
   },
   {
     fallback: "",
-    hint: "Such as dvp or colemak. Empty is the layout's own.",
+    hint: "Such as dvp or colemak. Empty uses the layout's usual one.",
     key: "xkb_variant",
     title: "Variant",
   },
   {
     fallback: "",
-    hint: "The keyboard's model, such as pc105. Empty is xkb's default.",
+    hint: "The kind of keyboard, such as pc105. Empty suits most.",
     key: "xkb_model",
     title: "Model",
   },
   {
     fallback: "",
-    hint: "The rules file. Empty is xkb's default.",
+    hint: "The set of layouts to choose from. Empty suits most.",
     key: "xkb_rules",
     title: "Rules",
   },
@@ -96,8 +96,8 @@ export const KeyboardPage = ({
       {!disabled && (
         <RowGroup title="New keymap">
           <p className={hintStyles}>
-            The desktop switches between keymaps with the `keymap` command or
-            the bar's keymap item. The first is the one it starts on.
+            Switch between keymaps from the bar, or with the `keymap` command.
+            The desktop starts on the first.
           </p>
           <AddRow
             button="Add keymap"

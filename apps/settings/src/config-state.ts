@@ -104,12 +104,12 @@ export const whyReadOnly = (state: ConfigState): string | undefined => {
     case ConfigKind.None:
       return "This desktop has no config file, so it runs the defaults. Start it with one to change them here.";
     case ConfigKind.Module:
-      return `${state.path} is code. Change these settings in it under Code.`;
+      return `${state.path} is code. Change these settings in it, under Advanced.`;
     case ConfigKind.Unreadable:
-      return `${state.path} cannot be read: ${state.why}`;
+      return `${state.path} can't be read: ${state.why}`;
     case ConfigKind.Json:
       return state.file.writable
         ? undefined
-        : "These settings come from your config file, which cannot be changed here. Change them where the file is made, such as your home-manager config.";
+        : "These settings come from your config file, which can't be changed here. Change them where the file is made, such as your home-manager config.";
   }
 };
