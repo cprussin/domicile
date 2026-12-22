@@ -171,6 +171,9 @@ pkill -f 'chrome.*--type=gpu-process'
 
 Expect the screen back within seconds and no `logind refused` line.
 
+Then `wayland-info | grep zwp_linux_dmabuf_v1` from a terminal on the desktop.
+Expect one line: apps opened from now on draw on the GPU.
+
 ## Dead compositor
 
 ```sh
