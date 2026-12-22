@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { useAutoBrightness } from "@domicile-desktop/system-backlight/react";
 import { renderHook } from "@testing-library/react";
 
@@ -20,7 +20,7 @@ const sensor = () => {
 describe("useAutoBrightness", () => {
   it("watches the room's light while enabled", () => {
     const { counts, light } = sensor();
-    const domicile = new FakeDomicileHost().domicile;
+    const domicile = new FakeDesktop().domicile;
 
     const { rerender, unmount } = renderHook(() =>
       useAutoBrightness(domicile, true, light),
@@ -33,7 +33,7 @@ describe("useAutoBrightness", () => {
 
   it("leaves the sensor alone while disabled", () => {
     const { counts, light } = sensor();
-    const domicile = new FakeDomicileHost().domicile;
+    const domicile = new FakeDesktop().domicile;
 
     renderHook(() => useAutoBrightness(domicile, false, light));
 
@@ -42,7 +42,7 @@ describe("useAutoBrightness", () => {
 
   it("stops when it is disabled", () => {
     const { counts, light } = sensor();
-    const domicile = new FakeDomicileHost().domicile;
+    const domicile = new FakeDesktop().domicile;
     const { rerender } = renderHook(
       ({ enabled }) => useAutoBrightness(domicile, enabled, light),
       { initialProps: { enabled: true } },

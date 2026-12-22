@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { Err, None, Ok, Some } from "@cprussin/option-result";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import type {
   DbusBody,
   DbusCall,
@@ -68,7 +68,7 @@ const desk = (...replies: Parameters<typeof heldBus>[0]) => {
   return {
     bus,
     desk: {
-      browser: new FakeDomicileHost().domicile.browser,
+      browser: new FakeDesktop().domicile.browser,
       dbus: bus.dbus,
     },
     open: (_: unknown, email: string, thread: string | undefined) => {
