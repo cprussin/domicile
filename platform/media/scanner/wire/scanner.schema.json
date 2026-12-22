@@ -631,7 +631,8 @@
         },
         "turns": {
           "description": "Turned after it is cut out, and mirrored before it is turned.",
-          "$ref": "#/$defs/Turns"
+          "$ref": "#/$defs/Turns",
+          "default": "none"
         },
         "whiten_edges": {
           "description": "Turns the dark gap round a page white.",
@@ -906,6 +907,27 @@
           "required": [
             "type",
             "areas"
+          ]
+        },
+        {
+          "description": "How to turn a page so its text is upright. `None` too when too little\ntext says.",
+          "type": "object",
+          "properties": {
+            "text": {
+              "$ref": "#/$defs/TextRead"
+            },
+            "turns": {
+              "$ref": "#/$defs/Turns"
+            },
+            "type": {
+              "type": "string",
+              "const": "upright"
+            }
+          },
+          "required": [
+            "type",
+            "turns",
+            "text"
           ]
         },
         {
@@ -1263,6 +1285,41 @@
             "type",
             "from",
             "dpi"
+          ]
+        },
+        {
+          "description": "Finds which way is up on the page at `from`, by its text.",
+          "type": "object",
+          "properties": {
+            "dpi": {
+              "type": "number",
+              "format": "double"
+            },
+            "from": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "find_upright"
+            }
+          },
+          "required": [
+            "type",
+            "from",
+            "dpi"
+          ]
+        },
+        {
+          "description": "Reads the open scanner's options again, as its own buttons are among\nthem.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "refresh"
+            }
+          },
+          "required": [
+            "type"
           ]
         },
         {

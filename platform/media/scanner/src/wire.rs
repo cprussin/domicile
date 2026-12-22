@@ -48,6 +48,11 @@ pub enum ScannerRequest {
     /// Finds the pages and photos in the PNG at `from`, a scan of the glass
     /// at `dpi`.
     FindThings { from: PathBuf, dpi: f64 },
+    /// Finds which way is up on the page at `from`, by its text.
+    FindUpright { from: PathBuf, dpi: f64 },
+    /// Reads the open scanner's options again, as its own buttons are among
+    /// them.
+    Refresh,
     /// Adds the pages of a picture or PDF the user has.
     Add { path: PathBuf },
     /// Makes a page of blank paper, `width` by `height` pixels.
@@ -94,6 +99,12 @@ pub enum ScannerReply {
     /// it from the lid.
     Things {
         areas: Vec<Area>,
+    },
+    /// How to turn a page so its text is upright. `None` too when too little
+    /// text says.
+    Upright {
+        turns: Turns,
+        text: TextRead,
     },
     /// The file's pages, in order, or the blank one.
     Added {
@@ -453,7 +464,7 @@ pub struct Area {
 }
 
 /// Quarter turns clockwise.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Turns {
     None,

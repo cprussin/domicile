@@ -27,6 +27,7 @@ import type {
   PageToSave,
   Recipe,
   ScannerRequest,
+  Turns,
   Value,
 } from "./scanner-wire-types";
 
@@ -112,6 +113,8 @@ export type ScannerService = {
   set: (option: number, value: Value) => Promise<ScannerOption[]>;
   setAutomatic: (option: number) => Promise<ScannerOption[]>;
   press: (option: number) => Promise<ScannerOption[]>;
+  /** The options again, with how the scanner's own buttons are. */
+  refresh: () => Promise<ScannerOption[]>;
   /**
    * Scans one page, telling its percent as it comes, or `undefined` when the
    * scanner does not know the page's length.
@@ -127,6 +130,8 @@ export type ScannerService = {
   ) => Promise<Developed>;
   /** The pages and photos on a scan of the glass. */
   findThings: (from: string, dpi: number) => Promise<FoundArea[]>;
+  /** How to turn a page so its text is upright. Takes about a second. */
+  findUpright: (from: string, dpi: number) => Promise<Turns>;
   /** The pages of a picture or PDF the user has. */
   add: (path: string) => Promise<AddedPage[]>;
   /** A page of blank paper, this many pixels a side. */
@@ -192,6 +197,16 @@ export const spawnedScannerService = (spawn: Spawn): ScannerService => {
     devices: async () => (await ask({ type: "devices" }, "devices")).devices,
     findThings: async (from, dpi) =>
       (await ask({ dpi, from, type: "find_things" }, "things")).areas,
+    findUpright: async (from, dpi) => {
+      const { text, turns } = await ask(
+        { dpi, from, type: "find_upright" },
+        "upright",
+      );
+      if (text !== "read") {
+        throw new Error("Tesseract, or its data for page turns, is missing");
+      }
+      return turns;
+    },
     finish: async () => {
       await ask({ type: "finish" }, "done");
     },
@@ -206,6 +221,7 @@ export const spawnedScannerService = (spawn: Spawn): ScannerService => {
       };
     },
     press: (option) => options({ option, type: "press" }),
+    refresh: () => options({ type: "refresh" }),
     remove: async (pages) => {
       await ask({ pages, type: "remove" }, "done");
     },

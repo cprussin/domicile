@@ -2,7 +2,7 @@ import { describe, expect, it, mock } from "bun:test";
 import { act, renderHook, waitFor } from "@testing-library/react";
 
 import { fakeService, testScanner } from "./fake-scanner";
-import { DOCUMENT_PRESET, PRESETS } from "./presets";
+import { DOCUMENT_PRESET, PHOTOS_PRESET, PRESETS } from "./presets";
 import type { ScannerService } from "./scanner-service";
 import { Scanned } from "./scanner-service";
 import { BusyKind, useScanSession } from "./useScanSession";
@@ -22,6 +22,21 @@ type Rendered = ReturnType<typeof renderSession>;
 const preview = async ({ result }: Rendered) => {
   await act(() => result.current.takePreview());
   expect(result.current.preview).toBeDefined();
+};
+
+/** A feeder given a stack of each of these many sheets in turn. */
+const stacks = (...sheets: number[]) => {
+  let left = sheets.flatMap((count) => [
+    ...Array.from({ length: count }, () =>
+      Scanned.Page({ height: 100, path: "/pages/raw.png", width: 100 }),
+    ),
+    Scanned.FeederEmpty(),
+  ]);
+  return mock(() => {
+    const [next = Scanned.FeederEmpty(), ...rest] = left;
+    left = rest;
+    return { cancel: mock(), done: Promise.resolve(next) };
+  });
 };
 
 const DRAWN = { angle: 0, height: 20, id: 1, width: 20, x: 5, y: 5 };
@@ -141,6 +156,111 @@ describe(useScanSession, () => {
       });
       expect(await scanning).toBe(false);
     });
+  });
+
+  it("scans the next page by itself until stopped", async () => {
+    const { onPage, result } = renderSession();
+    act(() => {
+      result.current.change({ nextAfter: 0.01 });
+    });
+    expect(result.current.needsUser).toBe(true);
+    let scanning: Promise<boolean> | undefined;
+    act(() => {
+      scanning = result.current.scan();
+    });
+    await waitFor(() => {
+      expect(onPage.mock.calls.length).toBeGreaterThan(2);
+    });
+    await act(async () => {
+      result.current.cancel();
+      expect(await scanning).toBe(true);
+    });
+    expect(result.current.busy.kind).toBe(BusyKind.Idle);
+  });
+
+  it("waits for the stack to be turned over, then scans the backs", async () => {
+    const { onPage, result } = renderSession(
+      fakeService({ scan: stacks(2, 2) }),
+    );
+    act(() => {
+      result.current.change({ bothSides: true, source: "feeder" });
+    });
+    expect(result.current.needsUser).toBe(true);
+    let scanning: Promise<boolean> | undefined;
+    act(() => {
+      scanning = result.current.scan();
+    });
+    await waitFor(() => {
+      expect(result.current.busy.kind).toBe(BusyKind.Turning);
+    });
+    expect(onPage).not.toHaveBeenCalled();
+    await act(async () => {
+      result.current.resume();
+      await scanning;
+    });
+    expect(onPage).toHaveBeenCalledTimes(4);
+    expect(result.current.failure).toBeUndefined();
+  });
+
+  it("says when the feeder is empty", async () => {
+    const { result } = renderSession(fakeService({ scan: stacks(0) }));
+    act(() => {
+      result.current.change({ source: "feeder" });
+    });
+    await act(async () => {
+      expect(await result.current.scan()).toBe(false);
+    });
+    expect(result.current.failure?.title).toBe("The feeder is empty");
+  });
+
+  it("scans by another preset, and keeps it", async () => {
+    const { result, service } = renderSession();
+    await act(() => result.current.scan(PHOTOS_PRESET));
+    expect(result.current.preset.id).toBe("photo");
+    expect(service.develop).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ dpi: 600 }),
+    );
+  });
+
+  it("stops a feeder even between two sheets", async () => {
+    const developing = Promise.withResolvers<void>();
+    const canceled = Promise.withResolvers<Scanned>();
+    let scans = 0;
+    const service = fakeService({
+      scan: () => {
+        scans += 1;
+        return {
+          cancel: () => {
+            canceled.resolve(Scanned.Canceled());
+          },
+          done:
+            scans === 1
+              ? Promise.resolve(
+                  Scanned.Page({ height: 100, path: "/raw.png", width: 100 }),
+                )
+              : canceled.promise,
+        };
+      },
+    });
+    const { develop } = service;
+    const { onPage, result } = renderSession({
+      ...service,
+      develop: (...asked) => {
+        developing.resolve();
+        return develop(...asked);
+      },
+    });
+    act(() => {
+      result.current.change({ source: "feeder" });
+    });
+    await act(async () => {
+      const scanning = result.current.scan();
+      await developing.promise;
+      result.current.cancel();
+      expect(await scanning).toBe(true);
+    });
+    expect(onPage).toHaveBeenCalledTimes(1);
   });
 
   it("starts no second scan during one", async () => {

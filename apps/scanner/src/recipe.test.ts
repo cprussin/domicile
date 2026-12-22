@@ -31,6 +31,21 @@ describe(recipeFor, () => {
     );
   });
 
+  it("makes a black & white negative gray", () => {
+    const film = {
+      ...DOCUMENT,
+      film: "gray_negative" as const,
+      source: "film" as const,
+    };
+    expect(recipeFor(film, 300, AREA)).toMatchObject({
+      colors: "gray",
+      negative: true,
+    });
+    expect(recipeFor({ ...film, source: "glass" }, 300, AREA).colors).toBe(
+      "color",
+    );
+  });
+
   it("evens out grain on film only", () => {
     const grainy = { ...DOCUMENT, grain: 40 };
     expect(recipeFor(grainy, 300, AREA).grain).toBe(0);

@@ -54,6 +54,7 @@ type Props = {
   /** Leaves for the pages scanned. */
   onArrange: () => void;
   onOtherScanner: () => void;
+  onScan: () => void;
 };
 
 /** Ready to scan: what to scan, the glass, and how to scan it. */
@@ -64,6 +65,7 @@ export const ScanView = ({
   onArrange,
   onOtherScanner,
   onOwnPresets,
+  onScan,
   ownPresets,
   pageCount,
   readColor,
@@ -88,6 +90,9 @@ export const ScanView = ({
   });
   const glass = glassOf(options) ?? preview?.glass ?? SOME_GLASS;
   const idle = busy.kind === BusyKind.Idle;
+  const turning = busy.kind === BusyKind.Turning;
+  const underWay =
+    busy.kind === BusyKind.Previewing || busy.kind === BusyKind.Scanning;
   const fed = settings.source === "feeder";
   const presets = useMemo(
     () => [...presetsFor(options), ...ownPresets],
@@ -106,12 +111,6 @@ export const ScanView = ({
       session.change({ save: { ...settings.save, ...save } });
     }),
   ];
-
-  const scan = async () => {
-    if (await session.scan()) {
-      onArrange();
-    }
-  };
 
   /** Reads the spot as the levels see it, then sets them by it. */
   const pick = async ({ channel, tone }: Picking, spot: Point) => {
@@ -211,13 +210,13 @@ export const ScanView = ({
           />
         )}
         {fed ? (
-          <FeederBed />
+          <FeederBed turning={turning} />
         ) : (
           <Glass
             boxes={boxes}
             files={files}
             glass={glass}
-            lamp={idle ? undefined : (busy.percent ?? 0)}
+            lamp={underWay ? (busy.percent ?? 0) : undefined}
             onDraw={session.draw}
             onPick={
               picking === undefined
@@ -264,7 +263,12 @@ export const ScanView = ({
         {pageCount > 0 && (
           <div className={stripStyles}>
             {plural(pageCount, "page")} scanned
-            <Button onClick={onArrange} size="sm" variant="outline">
+            <Button
+              disabled={!idle}
+              onClick={onArrange}
+              size="sm"
+              variant="outline"
+            >
               Arrange and save
             </Button>
           </div>
@@ -332,7 +336,12 @@ export const ScanView = ({
             Stop
           </Button>
         )}
-        <Button disabled={!idle} onClick={scan} size="lg" variant="accent">
+        <Button
+          disabled={!idle && !turning}
+          onClick={turning ? session.resume : onScan}
+          size="lg"
+          variant="accent"
+        >
           {scanLabel(busy, { boxes: boxes.length, fed, pageCount })}
         </Button>
       </footer>
@@ -361,6 +370,12 @@ const statusText = ({
         settings.source === "feeder" ? ` page ${String(busy.pages + 1)}` : "";
       return `Scanning${page} at ${String(settings.dpi)} dpi…`;
     }
+    case BusyKind.Waiting: {
+      return `Next page in ${plural(busy.seconds, "second")}. Change it now, or press Stop.`;
+    }
+    case BusyKind.Turning: {
+      return "The fronts are done";
+    }
     case BusyKind.Idle: {
       if (settings.source === "feeder") {
         return "Every page in the feeder";
@@ -383,6 +398,8 @@ const scanLabel = (
 ): string => {
   if (busy.kind === BusyKind.Scanning) {
     return "Scanning…";
+  } else if (busy.kind === BusyKind.Turning) {
+    return "Scan backs";
   } else if (fed) {
     return "Scan all";
   } else if (boxes > 1) {

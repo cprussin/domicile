@@ -73,7 +73,7 @@ export const useArrange = (kept: Documents = []): Arrange => {
 
   const addPage = useCallback(
     (page: ScannedPage) => {
-      const added = { ...page, id: newId(), turned: 0 } as const;
+      const added = { ...page, id: newId() };
       change((all) => withPages(all, [added], newId));
     },
     [change],

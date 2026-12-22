@@ -1,7 +1,13 @@
 // Every setting of a scan as rows: the app's own, then the scanner's as its
 // driver reports them. Only what the scanner can do is listed.
 
-import { detailsOf, hasDeep, nearestDetail, sourcesOf } from "./driver";
+import {
+  buttonsOf,
+  detailsOf,
+  hasDeep,
+  nearestDetail,
+  sourcesOf,
+} from "./driver";
 import { driverName } from "./driver-names";
 import type { Choice, OptionRow } from "./option-row";
 import { Control, Section } from "./option-row";
@@ -54,12 +60,14 @@ const scanRows = ({ change, options, settings }: Context): OptionRow[] => {
     }),
     ...when(
       settings.source === "feeder" &&
-        sources.some(({ bothSides }) => bothSides) &&
         sources.some(
           ({ bothSides, source }) => source === "feeder" && !bothSides,
         ),
       {
         control: set.switch("bothSides"),
+        hint: sources.some(({ bothSides }) => bothSides)
+          ? undefined
+          : "Turn the stack over when asked. Pages are put in order.",
         id: "both-sides",
         section: Section.Scan,
         title: "Both sides",
@@ -356,7 +364,7 @@ const lookRows = ({ change, settings }: Context): OptionRow[] => {
   ];
 };
 
-const advancedRows = ({ change, settings }: Context): OptionRow[] => [
+const advancedRows = ({ change, options, settings }: Context): OptionRow[] => [
   {
     control: Control.Pick({
       choices: [50, 75, 150, 300].map(detail),
@@ -380,6 +388,14 @@ const advancedRows = ({ change, settings }: Context): OptionRow[] => [
     title: "Preview in gray",
     words: "preview-in-gray monochrome",
   },
+  ...when(buttonsOf(options).length > 0, {
+    control: Control.Pick(setterFor(settings, change).choice("button", BUTTON)),
+    fold: "Scanner",
+    id: "button",
+    section: Section.Advanced,
+    title: "Scan button on the scanner",
+    words: "hardware button scanbd",
+  }),
 ];
 
 /** The scanner's options that have a plain name, and can be set now. */
@@ -564,7 +580,8 @@ const SOURCES: Choices<"source"> = [
 ];
 
 const FILMS: Choices<"film"> = [
-  { id: "negative", label: "Negative" },
+  { id: "negative", label: "Color negative" },
+  { id: "gray_negative", label: "Black & white negative" },
   { id: "slide", label: "Slide" },
 ];
 
@@ -595,6 +612,7 @@ const UNITS: Choices<"units"> = [
 
 const TURNS: Choices<"turns"> = [
   { id: "none", label: "Don't rotate" },
+  { id: "text", label: "By their text" },
   { id: "left", label: "90° left" },
   { id: "right", label: "90° right" },
   { id: "half", label: "180°" },
@@ -605,6 +623,13 @@ const NEXT: readonly Choice[] = [
   { id: "5", label: "After 5 seconds" },
   { id: "10", label: "After 10 seconds" },
   { id: "20", label: "After 20 seconds" },
+];
+
+const BUTTON: Choices<"button"> = [
+  { id: "chosen", label: "Use the chosen preset" },
+  { id: "document", label: "Always Document" },
+  { id: "photos", label: "Always Photos" },
+  { id: "nothing", label: "Do nothing" },
 ];
 
 const DROPOUTS: Choices<"leaveOut"> = [
