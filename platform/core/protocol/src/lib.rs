@@ -2943,7 +2943,9 @@ pub enum SystemRequest {
     /// [`SystemEvent::Link`] per link. [`SystemRequest::Unwatch`] ends it.
     ///
     /// `schemes` are without the colon, such as `mailto`, in any case. A
-    /// link goes to the page that claimed its scheme last.
+    /// link goes to the page that claimed its scheme last. `http`, `https`,
+    /// `file` and `domicile` fail [`SystemErrorKind::InvalidInput`], since
+    /// `domicile open` opens those itself.
     ClaimLinks { schemes: Vec<String> },
     /// Hand `url` to the page that claimed its scheme with
     /// [`SystemRequest::ClaimLinks`]. `app_id` is the desktop file id of the

@@ -13,6 +13,7 @@ use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt as _;
 use std::path::{Path, PathBuf};
 
+use domicile_host::links;
 use domicile_host::uri::percent_decoded;
 use domicile_xdg::mime_apps::Handler;
 use domicile_xdg::opening::{file_handler, handler, hands_back, NoOpener};
@@ -185,10 +186,7 @@ pub fn opener(target: &str, here: &Path, places: &Places) -> Result<Option<Strin
 /// if one does, before picking an application. See
 /// `domicile_protocol::SystemRequest::ClaimLinks`.
 pub fn claimable(target: &str) -> bool {
-    !matches!(
-        scheme_of(target).as_deref(),
-        None | Some("http" | "https" | "file" | "domicile")
-    )
+    scheme_of(target).is_some_and(|scheme| links::claimable(&scheme))
 }
 
 /// The own app `target` is the address of, `domicile://<name>/<page>`, or
