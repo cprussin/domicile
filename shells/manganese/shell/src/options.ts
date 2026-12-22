@@ -1,4 +1,4 @@
-import { defineOptions, option } from "@domicile-desktop/sdk/options";
+import { defineOptions, onPage, option } from "@domicile-desktop/sdk/options";
 
 /** Every half hour of the day, as `HH:MM`, for the night light's hours. */
 const HALF_HOURS = Array.from(
@@ -9,28 +9,28 @@ const HALF_HOURS = Array.from(
 
 /**
  * manganese's options, set under `shell_options` in the config or on the
- * Settings app's Desktop options page. See `docs/WRITING-A-SHELL.md#options`.
+ * Settings app's pages. See `docs/WRITING-A-SHELL.md#options`.
  */
 export const options = defineOptions({
-  brightness: {
+  brightness: onPage("displays", {
     automatic: option.toggle("Adjust brightness automatically", true),
-  },
-  clock: {
+  }),
+  clock: onPage("appearance", {
     format: option.choice("Clock format", ["24h", "12h"], "24h"),
     seconds: option.toggle("Show seconds", true),
-  },
-  effects: {
+  }),
+  effects: onPage("appearance", {
     // Shader effects: workspace switches blur, the overview blurs the
     // wallpaper, and the theme wipe has a soft edge.
     // Off under reduced motion whatever this says.
     windows: option.toggle("Window effects", true),
-  },
+  }),
   // A face installed on the computer, by name. Inter ships with manganese.
-  font: option.text("Font", "Inter"),
-  keymap: {
+  font: onPage("appearance", option.text("Desktop font", "Inter")),
+  keymap: onPage("keyboard", {
     hideDefault: option.toggle("Hide the keymap on the first one", false),
-  },
-  nightLight: {
+  }),
+  nightLight: onPage("displays", {
     // A custom schedule's hours, and sunset to sunrise's where the sun
     // neither rises nor sets.
     from: option.choice("Custom start", HALF_HOURS, "22:00"),
@@ -42,15 +42,15 @@ export const options = defineOptions({
     ),
     to: option.choice("Custom end", HALF_HOURS, "07:00"),
     warmth: option.number("Warmth (0 to 100)", 50, { max: 100, min: 0 }),
-  },
+  }),
   // Overrides of the design tokens, over `runManganese`'s `theme`. See
   // "Theming" in docs/guidelines/STYLING.md.
-  theme: option.theme("Theme"),
-  wallpaper: {
+  theme: onPage("appearance", option.theme("Theme colors and sizes")),
+  wallpaper: onPage("appearance", {
     rotate: option.toggle("Change the wallpaper every minute", true),
-  },
-  windows: {
+  }),
+  windows: onPage("appearance", {
     // In a hidden tab's card, under its title.
     tabPictures: option.toggle("Show a picture of a hidden tab", true),
-  },
+  }),
 });

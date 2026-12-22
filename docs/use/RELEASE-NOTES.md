@@ -95,6 +95,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Settings has fewer pages, in groups, and a search: press / and type what you want to change. [Configure](CONFIGURE.md)
 - Settings has a Touchpad & mouse page: speed, scrolling, clicks and the pointer. [Touchpad and mouse](CONFIGURE.md#touchpad-and-mouse)
 - Settings lists the icon and pointer themes you have installed, and sets the fonts apps follow. [Appearance](APPEARANCE.md)
+- Settings shows the clock, wallpaper and window effects under Appearance, and the night light and automatic brightness under Displays, instead of on a page of their own. [Configure](CONFIGURE.md)
 - Drag your monitors into place in Settings, or move them with the arrow keys. [Monitors](MONITORS.md)
 - Settings can change a config file it can't write, such as home-manager's, until the desktop restarts. [Configure](CONFIGURE.md)
 - The tray's menu groups icons into shown, hidden and turned off.
@@ -290,7 +291,7 @@ Keep work and personal apart: each profile has its own sign-ins and extensions, 
 - Quick settings lights Wi-Fi, Wired and Bluetooth while connected. [The top bar](TOP-BAR.md) · [#2266](https://github.com/cprussin/domicile/pull/2266)
 - The tray's menu pins icons and switches extensions. [#2137](https://github.com/cprussin/domicile/pull/2137)
 - Tap Super, or swipe up with four fingers, for the overview. [Overview](WINDOWS.md#overview) · [#2065](https://github.com/cprussin/domicile/pull/2065) · [#2148](https://github.com/cprussin/domicile/pull/2148)
-- Keep one wallpaper instead of a new one every minute: Settings › Appearance › Desktop options. [Wallpaper](APPEARANCE.md#wallpaper)
+- Keep one wallpaper instead of a new one every minute: Settings › Appearance. [Wallpaper](APPEARANCE.md#wallpaper)
 - The night light fades in and out. [Night light](MONITORS.md#night-light) · [#2181](https://github.com/cprussin/domicile/pull/2181)
 - Meta+W merges side-by-side windows into tabs. [Layout](KEYS.md#layout) · [#2093](https://github.com/cprussin/domicile/pull/2093)
 - Extensions can run in private windows. [Extensions](BROWSER.md#extensions) · [#2060](https://github.com/cprussin/domicile/pull/2060)

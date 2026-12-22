@@ -2,7 +2,7 @@ import { RowGroup } from "@domicile-desktop/sdk-component-library/RowGroup";
 import { Select } from "@domicile-desktop/sdk-component-library/Select";
 
 import type { ConfigPath } from "../config-document";
-import type { ConfigEditor, ConfigPageProps, Report } from "../config-editor";
+import type { ConfigEditor, OptionsPageProps, Report } from "../config-editor";
 import type { SettingsHost } from "../host";
 import { Page } from "../Page";
 import { SettingRow } from "../SettingRow";
@@ -30,7 +30,7 @@ const SIZES = [
   { label: "Extra large", value: "48" },
 ] as const;
 
-type Props = ConfigPageProps & {
+type Props = OptionsPageProps & {
   host: SettingsHost;
   report: Report;
 };
@@ -39,7 +39,13 @@ type Props = ConfigPageProps & {
  * `input.touchpad`, `input.mouse` and `theme`'s pointer: how each moves,
  * scrolls and clicks.
  */
-export const PointerPage = ({ editor, host, report, title }: Props) => {
+export const PointerPage = ({
+  editor,
+  host,
+  report,
+  shellOptions,
+  title,
+}: Props) => {
   const { readOnly, set, settings } = editor;
   const { mouse, touchpad } = settings.input;
   const {
@@ -245,6 +251,7 @@ export const PointerPage = ({ editor, host, report, title }: Props) => {
           path={["theme", "cursor_hide_when_typing"]}
         />
       </RowGroup>
+      {shellOptions}
     </Page>
   );
 };
