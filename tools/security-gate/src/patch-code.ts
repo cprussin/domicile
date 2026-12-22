@@ -19,9 +19,14 @@ import type { ChangedContent } from "./changed-content";
 import type { ChangedFile } from "./changed-file";
 import type { Finding } from "./finding";
 import { HIDDEN } from "./hidden-text";
+import type { Lexed } from "./lexed-cpp";
+import { lexedTo } from "./lexed-cpp";
+import type { HunkLine } from "./patch-brackets";
+import { LineChange, rescopes } from "./patch-brackets";
 import { runCommand } from "./run-command";
 import { CPP, GN, RUST, SCRIPT } from "./use";
 import { readerOf } from "./uses";
+import { UNBALANCED_PLAIN } from "./uses-cpp";
 
 /** The languages the gate parses in a Chromium file. */
 const KNOWN_LANGUAGE = [SCRIPT, RUST, CPP, GN];
@@ -164,6 +169,8 @@ export type PatchedFile = {
    * hunk by its context, wherever it is in the patch.
    */
   readonly runs: readonly Run[];
+  /** Each hunk's lines, in order. */
+  readonly hunks: readonly (readonly HunkLine[])[];
   /**
    * Header lines that change more than text: a mode, a rename or copy, a
    * symlink, a binary file. None of them shows as an added line.
@@ -223,6 +230,7 @@ export const patchedFiles = (text: string): PatchedFile[] => {
     removed: string[];
     spliced: string[];
     runs: { before: string[]; lines: string[] }[];
+    hunks: HunkLine[][];
     headers: string[];
     hunked: boolean;
     git: boolean;
@@ -234,6 +242,7 @@ export const patchedFiles = (text: string): PatchedFile[] => {
       git,
       headers: [],
       hunked: false,
+      hunks: [],
       paths: new Set(),
       removed: [],
       runs: [],
@@ -329,6 +338,8 @@ export const patchedFiles = (text: string): PatchedFile[] => {
       let added = Number(hunk[3] ?? "1");
       let run: { before: string[]; lines: string[] } | undefined;
       const shown: string[] = [];
+      const hunkLines: HunkLine[] = [];
+      file.hunks.push(hunkLines);
       // The line above, as the file was: context or removed.
       let above: string | undefined;
       index += 1;
@@ -338,6 +349,7 @@ export const patchedFiles = (text: string): PatchedFile[] => {
         const body = (lines[index] ?? "").replace(/\\[ \t]+$/u, "\\");
         if (body.startsWith("+")) {
           file.added.push(body.slice(1));
+          hunkLines.push({ change: LineChange.Added, text: body.slice(1) });
           if (run === undefined) {
             run = { before: [...shown], lines: [] };
             file.runs.push(run);
@@ -347,6 +359,7 @@ export const patchedFiles = (text: string): PatchedFile[] => {
           added -= 1;
         } else if (body.startsWith("-")) {
           file.removed.push(body.slice(1));
+          hunkLines.push({ change: LineChange.Removed, text: body.slice(1) });
           if (above !== undefined && /\\\s*$/u.test(above)) {
             file.spliced.push(body.slice(1));
           }
@@ -361,6 +374,7 @@ export const patchedFiles = (text: string): PatchedFile[] => {
           splitSplice(file.added);
           run = undefined;
           shown.push(body.slice(1));
+          hunkLines.push({ change: LineChange.None, text: body.slice(1) });
           above = body.slice(1);
           old -= 1;
           added -= 1;
@@ -399,7 +413,7 @@ export const patchedFiles = (text: string): PatchedFile[] => {
     index += 1;
   }
   return files.flatMap(
-    ({ paths, target, added, removed, spliced, runs, headers }) => {
+    ({ paths, target, added, removed, spliced, runs, hunks, headers }) => {
       if (target === undefined) {
         return [];
       }
@@ -415,6 +429,7 @@ export const patchedFiles = (text: string): PatchedFile[] => {
             paths.size > 1 && !renamed
               ? [...headers, `names ${[...paths].join(" ")}`]
               : headers,
+          hunks,
           paths: [...paths],
           removed,
           runs,
@@ -424,66 +439,6 @@ export const patchedFiles = (text: string): PatchedFile[] => {
       ];
     },
   );
-};
-
-/**
- * Where C or C++ lexing stands: in code, a `//` comment, a block comment, a
- * string or character literal, or a raw string with its delimiter.
- */
-type Lexed =
-  | { readonly in: "code" | "line" | "block" | '"' | "'" }
-  | { readonly in: "raw"; readonly delimiter: string };
-
-/** Where lexing `text` from `from` ends, with line splices joined first. */
-const lexedTo = (text: string, from: Lexed): Lexed => {
-  const code = text.replace(/\\\n/gu, "");
-  let state = from;
-  for (let at = 0; at < code.length; at++) {
-    const char = code[at];
-    const next = code[at + 1];
-    if (state.in === "line") {
-      state = char === "\n" ? { in: "code" } : state;
-    } else if (state.in === "block") {
-      if (char === "*" && next === "/") {
-        state = { in: "code" };
-        at++;
-      }
-    } else if (state.in === '"' || state.in === "'") {
-      if (char === "\\") {
-        at++;
-      } else if (char === state.in || char === "\n") {
-        state = { in: "code" };
-      }
-    } else if (state.in === "raw") {
-      const close = `)${state.delimiter}"`;
-      if (code.startsWith(close, at)) {
-        state = { in: "code" };
-        at += close.length - 1;
-      }
-    } else if (char === "/" && next === "/") {
-      state = { in: "line" };
-    } else if (char === "/" && next === "*") {
-      state = { in: "block" };
-      at++;
-    } else if (
-      char === "'" &&
-      /(?:^|[^\w.])\.?\d[\w.']*$/u.test(code.slice(0, at)) &&
-      /^\w/u.test(next ?? "")
-    ) {
-      // A digit separator (`1'000`), inside a number: still code.
-    } else if (char === '"' || char === "'") {
-      const raw = /(?:^|[^\w])(?:u8|u|U|L)?R$/u.test(code.slice(0, at))
-        ? /^"([^()\\\s"]{0,16})\(/u.exec(code.slice(at))
-        : null;
-      if (raw === null) {
-        state = { in: char };
-      } else {
-        state = { delimiter: raw[1] ?? "", in: "raw" };
-        at += raw[0].length - 1;
-      }
-    }
-  }
-  return state;
 };
 
 /**
@@ -817,6 +772,7 @@ const byTarget = (
     removed: string[];
     spliced: string[];
     runs: Run[];
+    hunks: (readonly HunkLine[])[];
     headers: string[];
     patches: Set<string>;
   }
@@ -828,6 +784,7 @@ const byTarget = (
       removed: string[];
       spliced: string[];
       runs: Run[];
+      hunks: (readonly HunkLine[])[];
       headers: string[];
       patches: Set<string>;
     }
@@ -837,6 +794,7 @@ const byTarget = (
       const entry = targets.get(edit.target) ?? {
         added: [],
         headers: [],
+        hunks: [],
         patches: new Set<string>(),
         removed: [],
         runs: [],
@@ -846,6 +804,7 @@ const byTarget = (
       entry.removed.push(...edit.removed);
       entry.spliced.push(...edit.spliced);
       entry.runs.push(...edit.runs);
+      entry.hunks.push(...edit.hunks);
       entry.headers.push(...edit.headers);
       entry.patches.add(file.path);
       targets.set(edit.target, entry);
@@ -994,7 +953,12 @@ export const patchCodeFindings = (
           }
           const joined = usesOf(read, target, edits.added);
           const runs = edits.runs.flatMap((run) => runUses(read, target, run));
-          return [...joined, ...minus(runs, joined)];
+          const scopes = CPP.test(target)
+            ? edits.hunks
+                .filter(rescopes)
+                .map((hunk) => `native ${RESCOPES} @ ${changedIn(hunk)}`)
+            : [];
+          return [...scopes, ...joined, ...minus(runs, joined)];
         };
         uses = minus(all(after), all(was));
       } catch {
@@ -1012,6 +976,17 @@ export const patchCodeFindings = (
     }),
   ];
 };
+
+/** What a hunk that moves unchanged lines to another scope reads as. */
+const RESCOPES = "brackets that move the lines around them";
+
+const changedIn = (hunk: readonly HunkLine[]): string =>
+  hunk
+    .filter(({ change }) => change !== LineChange.None)
+    .map(
+      ({ change, text }) => `${change === LineChange.Added ? "+" : "-"}${text}`,
+    )
+    .join("\n");
 
 /** Each use `read` finds in `lines`, as its key, entry and line's text. */
 const usesOf = (
@@ -1032,7 +1007,11 @@ const usesOf = (
     starts.push(at + 1);
   }
   // Chromium's tree holds no workspace package, so none is uncounted.
-  return read(target, text, new Set()).map((use) => {
+  // A run's brackets rarely balance: its hunk is judged whole (`rescopes`).
+  const uses = read(target, text, new Set()).filter(
+    (use) => !("entry" in use && use.entry === UNBALANCED_PLAIN),
+  );
+  return uses.map((use) => {
     let line = 0;
     while (line + 1 < starts.length && (starts[line + 1] ?? 0) <= use.at) {
       line += 1;

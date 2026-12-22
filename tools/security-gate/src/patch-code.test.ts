@@ -447,6 +447,157 @@ describe("round 16: what else git am reads another way", () => {
   });
 });
 
+describe("a hunk's brackets", () => {
+  const file = "chrome/browser/foo/a.cc";
+  const scopes = (...lines: string[]) =>
+    read(
+      "",
+      `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -5,${lines.filter((line) => !line.startsWith("+")).length} +5,${lines.filter((line) => !line.startsWith("-")).length} @@\n${lines.join("\n")}\n`,
+    ).filter((use) => JSON.stringify(use).includes("brackets"));
+
+  it("passes a hunk that stops partway through a function or a call", () => {
+    for (const lines of [
+      // A function added in the middle of one, as diffs often show it.
+      ["   foo();", "+}", "+", "+void B(int a) {", "+  bar(a);", " }"],
+      // A changed signature or condition, its block's end out of view.
+      [" // Note.", "-void B(", "-    int a) {", "+void B(int a) {", "   f();"],
+      [" f();", "-  if (a) {", "+  if (a && b) {", "     g();"],
+      // A call whose first line is context.
+      ["   f(a,", "-    b);", "+    c, [](int x) { return x; });", " g();"],
+      // A statement's block around lines it doesn't change.
+      ["   f();", "+  if (a) {", "   g();", "+  }", "   h();"],
+      // A class's bases, and a function whose types say `struct`.
+      [" int a;", "-class A {", "+class A : public B {", "  public:"],
+      [
+        " int a;",
+        "-void f(struct x* a) {",
+        "+void f(struct x* b) {",
+        "   g();",
+      ],
+      // Brackets in literals and comments.
+      [" int a;", `+char c = '{';  // (`, `+auto s = "[";`, " int b;"],
+    ]) {
+      expect([lines, scopes(...lines)]).toEqual([lines, []]);
+    }
+  });
+
+  it("holds one that leaves a bracket open or closes another", () => {
+    for (const lines of [
+      [" int a;", "+namespace m {", " int b;"],
+      [" int a;", "+void f() {", " "],
+      [" int a;", "+}", " "],
+      [" f(", "-  a);", "+  a);  // (", "+  g(", " "],
+      [
+        " int a;",
+        "+#if A",
+        "+void f() {",
+        "+#else",
+        "+void g() {",
+        "+#endif",
+        "+}",
+      ],
+    ]) {
+      expect([lines, scopes(...lines).length]).toEqual([lines, 1]);
+    }
+  });
+
+  it("holds one that puts lines it doesn't change in another scope", () => {
+    for (const [open, close] of [
+      ["namespace m {", "}"],
+      ['extern "C" {', "}"],
+      ["struct S {", "};"],
+      ["void f() {", "}"],
+      ["auto f = [] {", "};"],
+      ["int f(", ");"],
+    ] as const) {
+      const lines = [" int a;", `+${open}`, " int b;", `+${close}`, " int c;"];
+      expect([open, scopes(...lines).length]).toEqual([open, 1]);
+    }
+    expect(
+      scopes(" int a;", "-namespace m {", "+namespace n {", " int b;").length,
+    ).toBe(1);
+    // An `#include` moves by a statement's block too.
+    expect(
+      scopes(" f();", "+if (a) {", ' #include "a.inc"', "+}", " g();").length,
+    ).toBe(1);
+  });
+
+  it("holds a fragment whose brackets don't balance where it names a socket call", () => {
+    // Whether a local `socket` shadows libc's needs the scopes whole.
+    expect(
+      scopes("   f();", "+}", "+void B(int socket) {", "+  g(socket);", " }"),
+    ).toHaveLength(1);
+  });
+
+  it("holds a fragment whose use the grammar gives up on", () => {
+    for (const payload of [
+      '    c->AppendSwitchASCII(switches::kRendererCmdPrefix, "/bin/sh");',
+      '    c->AppendSwitchASCII("renderer-cmd-prefix", "/bin/sh");',
+      '#define J(a, b) a##b\n+    J(sys, tem)("id");',
+      '#define A asm\n+    A("nop");',
+      "    int main(int, char**, char** e);",
+      `    open("/proc/self/envir${"\\"}157n", 0);`,
+    ]) {
+      const lines = ["   foo();", "-  f([] {", "+#else", "+  f([] {"];
+      expect([
+        payload,
+        scopes(...lines, ...`+${payload}`.split("\n"), "   });", " #endif")
+          .length,
+      ]).toEqual([payload, 1]);
+    }
+    for (const include of [
+      "#include <stdio.h>",
+      "/**/#include <stdio.h>",
+      "/* } */ #include <stdio.h>",
+    ]) {
+      expect([
+        include,
+        scopes(
+          " int z;",
+          "-namespace n  {",
+          "+namespace n {",
+          `+${include}`,
+          " int b;",
+        ).length,
+      ]).toEqual([include, 1]);
+    }
+    // A `//` comment a splice carries on to the next line hides its `/*`.
+    expect(
+      scopes(
+        "   foo();",
+        "-  f([] {",
+        "+// x \\",
+        "+/*",
+        "+  f([] {",
+        "+#include <stdlib.h>",
+        "   bar();",
+      ).length,
+    ).toBe(1);
+  });
+
+  it("reads a comment as a space, and a macro's braces as a scope", () => {
+    expect(
+      scopes(
+        " int a;",
+        "+}",
+        "+namespace/**/m {",
+        " int b;",
+        "+}",
+        "+x {",
+        " }",
+      ).length,
+    ).toBe(1);
+    expect(scopes(" int a;", "+}", "+NS {", " int b;").length).toBe(1);
+  });
+
+  it("holds each such hunk once, not again when a pin roll moves it", () => {
+    const patch = (at: number, context: string) =>
+      `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -${at},2 +${at},4 @@\n int ${context};\n+namespace m {\n int b;\n+}\n`;
+    expect(read("", patch(5, "a")).length).toBe(1);
+    expect(read(patch(5, "a"), patch(9, "z"))).toEqual([]);
+  });
+});
+
 describe("removed lines", () => {
   const removal = (file: string, ...removed: readonly string[]) =>
     `diff --git a/${file} b/${file}\nindex 1..2 100644\n--- a/${file}\n+++ b/${file}\n@@ -1,${removed.length + 1} +1,1 @@\n context\n${removed.map((line) => `-${line}\n`).join("")}`;
