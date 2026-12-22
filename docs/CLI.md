@@ -189,9 +189,10 @@ needs it. A line break presses Return. Refused, typing nothing, when no key
 types a character.
 
 `key` and `type` go into the window the keyboard is in. `--window`, by its
-`list-windows` id, focuses that window first, as `focus-window` does: with
-`--agent`, only that agent's keyboard moves, and the agent must hold the
-window.
+`list-windows` id, focuses that window first, as `focus-window` does, and
+types once the keyboard is in it. The shell moves the keyboard: if it hasn't
+within 5 seconds, the command is refused, typing nothing. With `--agent`, only
+that agent's keyboard moves, and the agent must hold the window.
 
 ### A window by its id, or the focus
 

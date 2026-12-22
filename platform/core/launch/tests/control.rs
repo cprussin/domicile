@@ -2769,10 +2769,6 @@ fn closing_a_browser_window_asks_the_engine() {
 fn input_into_a_named_window_focuses_it_first() {
     let done = RefCell::new(Vec::new());
     let desktop = Desktop {
-        act_on_window: &|id, act| {
-            done.borrow_mut().push(format!("{act:?} {id}"));
-            Ok(())
-        },
         emulate: &|input, agent| {
             done.borrow_mut().push(format!("{input:?} {agent:?}"));
             Ok(())
@@ -2791,8 +2787,7 @@ fn input_into_a_named_window_focuses_it_first() {
     assert_eq!(
         *done.borrow(),
         [
-            "Focus n2".to_string(),
-            "[Text { text: \"hi\" }] None".to_string(),
+            "[Focus { window: \"n2\" }, Text { text: \"hi\" }] None".to_string(),
             "[Focus { window: \"n2\" }, Text { text: \"hi\" }] Some(3)".to_string(),
         ]
     );

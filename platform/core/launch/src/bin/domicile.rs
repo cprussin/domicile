@@ -151,6 +151,12 @@ const CONFIGURE_WITHIN: Duration = Duration::from_secs(8);
 /// than a timeout.
 const SEND_WITHIN: Duration = Duration::from_secs(6);
 
+/// How long the compositor may take to send emulated input. Longer than the
+/// shell gets to give a named window the keyboard (5 s, in the compositor),
+/// and shorter than the client waits for the supervisor, so the reason reaches
+/// the terminal rather than a timeout.
+const EMULATE_WITHIN: Duration = Duration::from_secs(6);
+
 /// How long a first build may take before the splash shows. A cached build
 /// answers well within it, so the desk starts on its shell.
 const SPLASH_AFTER: Duration = Duration::from_millis(500);
@@ -1227,6 +1233,9 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
         // Longer than the supervisor waits for the compositor, so why the shell
         // did not run it reaches this terminal rather than a timeout.
         Request::SendShell { .. } => Some(SEND_WITHIN + ANSWER_WITHIN),
+        // Longer than the supervisor waits for the compositor, so why the
+        // window has no keyboard reaches this terminal rather than a timeout.
+        Request::Emulate { .. } => Some(EMULATE_WITHIN + ANSWER_WITHIN),
         // The user answers, however long that takes up to the compositor's
         // limit, which the desktop waits a little longer for.
         Request::AskForWindow { .. } => Some(ASKING_FOR_A_WINDOW + 3 * ANSWER_WITHIN),
@@ -2923,7 +2932,7 @@ fn answer_a_command(
                         private_areas(engine, ANSWER_WITHIN).map_err(|why| why.to_string())
                     },
                     emulate: &|input, agent| {
-                        emulate(chrome, input, agent, Some(ANSWER_WITHIN))
+                        emulate(chrome, input, agent, Some(EMULATE_WITHIN))
                             .map_err(|why| why.to_string())?
                     },
                     // The compositor answers once the user does, or says

@@ -2180,9 +2180,10 @@ pub enum EmulatedInput {
     /// Wait `ms` milliseconds before the next event, as a hand would between
     /// the moves of a drag.
     Wait { ms: u32 },
-    /// Give the native window `window`, a `list-windows` id, the agent's
-    /// keyboard focus. Only an [`ChromeMessage::Emulate`] with an `agent`
-    /// takes it.
+    /// Give the native window `window`, a `list-windows` id, keyboard focus,
+    /// and send the rest once it has it: the agent's keyboard, or without an
+    /// `agent` the user's, which the shell moves or refuses to
+    /// ([`HostMessage::FocusRequested`]).
     Focus { window: String },
     /// Hold window `window`, a `list-windows` id, which the agent acts on by
     /// ref, with neither its keyboard nor its pointer: the shell marks it as
