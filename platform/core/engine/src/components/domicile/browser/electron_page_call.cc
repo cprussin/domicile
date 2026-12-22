@@ -124,6 +124,14 @@ Method Of(electron_wire::RequestPageCallDevtools line) {
     return base::unexpected(base::StrCat(
         {line.devtools_method, " would act on the desktop, not the app"}));
   }
+  // A method names a target the client attached to by `session_id`, rather than
+  // go to it in a message these carry.
+  if (line.devtools_method == "Target.sendMessageToTarget" ||
+      line.devtools_method == "Target.exposeDevToolsProtocol") {
+    return base::unexpected(base::StrCat(
+        {line.devtools_method,
+         " is not supported; attach with \"flatten\" and pass a session id"}));
+  }
   return ElectronDevToolsMethod{
       .method = std::move(line.devtools_method),
       .params = std::move(line.params),

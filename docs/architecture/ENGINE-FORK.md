@@ -377,7 +377,7 @@ Decisions:
 - **The browser keeps each buffer's handle**, to import it again. That holds
   open a descriptor per plane for the buffer's life; the browser raises its
   descriptor limit and the compositor does not. It keeps up to 64 a window and
-  1024 in all (`KeptFds`): a buffer past those is drawn, but its window stays
+  4096 in all (`KeptFds`): a buffer past those is drawn, but its window stays
   blank after a GPU restart until its client draws in a new one.
 - `ImportBuffer` refuses a DRM fourcc it cannot map. Guessing swaps color
   channels (`ARGB8888` vs `ABGR8888`).

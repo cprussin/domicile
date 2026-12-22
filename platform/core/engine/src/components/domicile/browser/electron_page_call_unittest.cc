@@ -180,11 +180,33 @@ TEST(ElectronPageCallTest, AMethodMissingWhatItNeedsIsRefusedAsThatCall) {
                    method, R"("})"})),
               base::StrCat({method, " would act on the desktop, not the app"}));
   }
-  EXPECT_TRUE(ParseElectronRequest(
-                  R"({"type":"page_call","window":1,"call":1,)"
-                  R"("method":"devtools","params":{},)"
-                  R"("devtools_method":"Browser.getVersion"})")
-                  .has_value());
+  // One in a target's session acts on the desktop too.
+  EXPECT_EQ(RefusalOf(R"({"type":"page_call","window":1,"call":1,)"
+                      R"("method":"devtools","params":{},"session_id":"S",)"
+                      R"("devtools_method":"Browser.close"})"),
+            "Browser.close would act on the desktop, not the app");
+  // These carry a message of their own.
+  for (const std::string_view method :
+       {"Target.sendMessageToTarget", "Target.exposeDevToolsProtocol"}) {
+    EXPECT_EQ(
+        RefusalOf(base::StrCat(
+            {R"({"type":"page_call","window":1,"call":1,)",
+             R"("method":"devtools","params":{},"devtools_method":")", method,
+             R"("})"})),
+        base::StrCat({method,
+                      " is not supported; attach with \"flatten\" and pass a "
+                      "session id"}));
+  }
+  for (const std::string_view method :
+       {"Browser.getVersion", "Target.setAutoAttach"}) {
+    EXPECT_TRUE(ParseElectronRequest(
+                    base::StrCat(
+                        {R"({"type":"page_call","window":1,"call":1,)",
+                         R"("method":"devtools","params":{},)",
+                         R"("devtools_method":")", method, R"("})"}))
+                    .has_value())
+        << method;
+  }
   // Nothing to answer it by without its window.
   request = ParseElectronRequest(R"({"type":"page_call","call":1})");
   ASSERT_FALSE(request.has_value());

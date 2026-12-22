@@ -447,7 +447,8 @@ The host carries out the webContents members that act on the page with
   nowhere `loadURL` couldn't. The `Browser` domain's methods but
   `Browser.getVersion` are refused: they act on the desktop's browser, not only
   the app, and some would end it. A method may
-  name a target the client attached to by `session_id`. Events come as
+  name a target the client attached to by `session_id`, with `flatten`;
+  `Target.sendMessageToTarget` is refused. Events come as
   `devtools_event {window, method, params, debugger?, session_id?}`, and the
   debugger's client going with its page as `debugger_detached {window,
   reason}`.
