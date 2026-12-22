@@ -238,6 +238,13 @@ pub fn composite_on_the_cpu(engine: &mut Spawn) {
     engine.args.push("--disable-gpu".into());
 }
 
+/// Makes a [`compositor`] run the defaults while its config is missing, and
+/// take the config up once Settings creates it.
+pub fn let_the_config_come_later(compositor: &mut Spawn) {
+    compositor.args.push("--config-may-come-later".into());
+    compositor.args.push("yes".into());
+}
+
 /// Makes a [`compositor`] hand the engine windows in shared memory, for an
 /// engine that composites on the CPU. See [`crate::software_compositing`].
 pub fn send_frames_in_memory(compositor: &mut Spawn) {

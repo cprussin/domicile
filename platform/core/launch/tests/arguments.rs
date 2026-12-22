@@ -50,6 +50,29 @@ fn a_config_is_read_when_given() {
     assert_eq!(parsed.config, Some(PathBuf::from("/run/config.json")));
 }
 
+/// A missing config is fatal unless the launcher says Settings may create it.
+#[test]
+fn a_config_may_come_later_only_when_said() {
+    let may = |said: &[&str]| {
+        arguments(
+            the_required_two()
+                .iter()
+                .chain(said)
+                .map(|argument| OsString::from(*argument)),
+        )
+        .expect("all of them are there")
+        .config_may_come_later
+    };
+
+    assert!(!may(&["--config", "/run/config.json"]));
+    assert!(may(&[
+        "--config",
+        "/run/config.json",
+        "--config-may-come-later",
+        "yes"
+    ]));
+}
+
 /// `--flag=value` and `--flag value` mean the same.
 #[test]
 fn a_value_may_be_joined_to_its_flag() {

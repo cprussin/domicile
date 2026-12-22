@@ -726,8 +726,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     // A config that will not load is fatal. Shells generate it, so a bad one
-    // means a broken shell, and falling back to defaults would hide that.
+    // means a broken shell, and falling back to defaults would hide that. Only
+    // a file Settings has yet to create may be missing.
     let written = match &arguments.config {
+        Some(path) if arguments.config_may_come_later => Written::load_if_there(path)?,
         Some(path) => Written::load(path)?,
         None => Written::default(),
     };

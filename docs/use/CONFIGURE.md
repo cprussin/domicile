@@ -9,7 +9,7 @@ shows both.
 ## The Settings app
 
 Open **Settings** from the launcher. A change applies at once and is saved to
-your config file.
+your config file, which the first change creates.
 
 | Page | What's there |
 |---|---|

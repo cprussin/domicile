@@ -32,6 +32,14 @@ impl ConfigFile {
             Self::Absent(_) | Self::Several(_) | Self::Nowhere => None,
         }
     }
+
+    /// Where Settings creates a config, for a run that found none.
+    pub fn to_create(&self) -> Option<PathBuf> {
+        match self {
+            Self::Absent(directory) => Some(directory.join(format!("{FILE}.json"))),
+            Self::Named(_) | Self::Found(_) | Self::Several(_) | Self::Nowhere => None,
+        }
+    }
 }
 
 impl std::fmt::Display for ConfigFile {

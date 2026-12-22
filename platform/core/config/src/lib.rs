@@ -1680,6 +1680,14 @@ impl Written {
         })
     }
 
+    /// [`load`](Self::load), or the defaults when there is no file.
+    pub fn load_if_there(path: impl AsRef<Path>) -> Result<Written, ConfigError> {
+        match path.as_ref().try_exists() {
+            Ok(false) => Ok(Written::default()),
+            Ok(true) | Err(_) => Written::load(path),
+        }
+    }
+
     /// The parsed config.
     pub fn config(&self) -> &Config {
         &self.config

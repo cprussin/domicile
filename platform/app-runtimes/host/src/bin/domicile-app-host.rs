@@ -203,8 +203,13 @@ fn say(output: &Mutex<std::io::Stdout>, message: &serde_json::Value) -> Result<(
 }
 
 /// Whether this user may write `path`, following links: a link into the Nix
-/// store is read-only.
+/// store is read-only. A missing file is written by creating it, so that asks
+/// about its directory.
 fn writable(path: &Path) -> bool {
+    let path = match path.exists() {
+        true => path,
+        false => path.parent().expect("a settings file is in a directory"),
+    };
     let path = CString::new(path.as_os_str().as_bytes()).expect("a path has no NUL byte");
     // SAFETY: `path` is a NUL-terminated string that outlives the call.
     unsafe { libc::access(path.as_ptr(), libc::W_OK) == 0 }
