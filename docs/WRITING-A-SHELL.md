@@ -1088,16 +1088,16 @@ extensions) in one config file. The compositor reloads it on every change. See
 
 Options are settings a user changes without editing the shell's code. Declare
 them, and the user sets them under `shell_options` in the config or on the
-Settings app's **Desktop options** page, under Appearance ([SETTINGS.md](SETTINGS.md)).
+Settings app ([SETTINGS.md](SETTINGS.md)).
 
 ```ts
-import { defineOptions, option } from "@domicile-desktop/sdk/options";
+import { defineOptions, onPage, option } from "@domicile-desktop/sdk/options";
 
 export const options = defineOptions({
-  clock: {
+  clock: onPage("appearance", {
     format: option.choice("Clock format", ["24h", "12h"], "24h"),
     seconds: option.toggle("Show seconds", true),
-  },
+  }),
   gaps: option.number("Gap between windows", 8, { max: 64, min: 0 }),
 });
 ```
@@ -1141,6 +1141,9 @@ watchShellOptions(domicile, options, (values) => {
   `theme` as set in the config file. A plain object is a group. Each option has a
   label and a default. `defineOptions` throws on a default that its own
   choices or limits refuse.
+- `onPage(page, entry)` puts an option or a group on the Settings page it goes
+  with: `appearance`, `apps`, `displays`, `keyboard`, `pointer` or `power`. The
+  rest are on **Desktop options**, which Appearance opens.
 - Export it from the shell's entry as `options`. The builder writes it to
   `options.json` beside `shell.js`. A prebuilt shell passes it to `shellBuild`
   (`@domicile-desktop/sdk-vite`). A shell with no

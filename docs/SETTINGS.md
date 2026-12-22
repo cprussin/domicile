@@ -9,7 +9,7 @@ not in the Extensions page or any extension list.
 
 - **Pages:** the sidebar groups the desktop's (Appearance, Displays, Keyboard,
   Touchpad & mouse, Power & lock, Apps), the browser's (Profiles, Privacy,
-  Extensions), then Agents and Advanced. Appearance opens Desktop options, and Privacy opens Site
+  Extensions), then Agents and Advanced. Privacy opens Site
   permissions and Site data. In a narrow window the list and the page take
   turns.
 - **Search:** `/` or Ctrl+F finds a page, a setting or an option the shell
@@ -96,8 +96,10 @@ not in the Extensions page or any extension list.
 - An edit made elsewhere shows at once: the host watches both files. One made
   while the desktop is locked shows once it unlocks.
 - `startup` is read only at startup.
-- **Desktop options:** a control for each option the shell declares
-  ([WRITING-A-SHELL.md](WRITING-A-SHELL.md#options)), a card per group. The
+- **Shell options:** a control for each option the shell declares
+  ([WRITING-A-SHELL.md](WRITING-A-SHELL.md#options)), a card per group, on the
+  page the declaration names. Options that name none are on Desktop options,
+  which Appearance opens when there are any. The
   host refuses a `shell_options` value the declaration refuses, naming it. A
   value already bad in the file does not block other edits.
 

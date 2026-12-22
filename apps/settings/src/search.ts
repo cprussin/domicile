@@ -1,7 +1,7 @@
 // What Settings' search finds: its pages, its settings, and the options the
 // shell declares.
 
-import { PAGE_IDS, PAGES, PageId } from "./pages";
+import { PAGES, PageId } from "./pages";
 import type { ShellOption } from "./shell-options";
 
 /** A setting on a page, named as its row is. */
@@ -139,10 +139,11 @@ export const SETTINGS: readonly Setting[] = [
   { page: PageId.Advanced, title: "Detailed logging", words: "debug" },
 ];
 
-/** The pages and settings that hold every word of `query`. */
+/** Those of `pages`, and the settings, that hold every word of `query`. */
 export const found = (
   query: string,
   options: readonly ShellOption[],
+  pages: readonly PageId[],
 ): { pages: PageId[]; settings: Setting[] } => {
   const words = query.toLowerCase().split(/\s+/u);
   const holds = (...texts: string[]) => {
@@ -150,13 +151,11 @@ export const found = (
     return words.every((word) => text.includes(word));
   };
   return {
-    pages: PAGE_IDS.filter((page) =>
-      holds(PAGES[page].title, PAGES[page].words),
-    ),
+    pages: pages.filter((page) => holds(PAGES[page].title, PAGES[page].words)),
     settings: [
       ...SETTINGS,
-      ...options.map(({ group, title }) => ({
-        page: PageId.Shell,
+      ...options.map(({ group, page, title }) => ({
+        page,
         title,
         words: group,
       })),

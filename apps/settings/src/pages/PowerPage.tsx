@@ -1,12 +1,16 @@
 import { RowGroup } from "@domicile-desktop/sdk-component-library/RowGroup";
 
-import type { ConfigEditor, ConfigPageProps } from "../config-editor";
+import type { ConfigEditor, OptionsPageProps } from "../config-editor";
 import { Page } from "../Page";
 import { SettingRow } from "../SettingRow";
 import { TextSetting } from "../TextSetting";
 
 /** `idle` and `lock`: when the screens go dark, when the desktop locks, and how it unlocks. */
-export const PowerPage = ({ editor, title }: ConfigPageProps) => {
+export const PowerPage = ({
+  editor,
+  shellOptions,
+  title,
+}: OptionsPageProps) => {
   const { readOnly, set, settings, temporary } = editor;
   const { idle, lock } = settings;
   const disabled = readOnly !== undefined;
@@ -67,6 +71,7 @@ export const PowerPage = ({ editor, title }: ConfigPageProps) => {
           />
         </SettingRow>
       </RowGroup>
+      {shellOptions}
     </Page>
   );
 };

@@ -1,3 +1,4 @@
+import type { Result } from "@cprussin/option-result";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import {
   createToastManager,
@@ -12,7 +13,7 @@ import { css } from "../styled-system/css";
 import { grid, vstack } from "../styled-system/patterns";
 import type { Drafts } from "./CodeEditor";
 import { valueAt } from "./config-document";
-import type { ConfigEditor, ConfigPageProps, Report } from "./config-editor";
+import type { ConfigEditor, OptionsPageProps, Report } from "./config-editor";
 import { readSettings } from "./config-schema";
 import type { ConfigState } from "./config-state";
 import { ConfigKind, configState, whyReadOnly } from "./config-state";
@@ -26,7 +27,7 @@ import type {
 } from "./host";
 import { Notice } from "./Notice";
 import { Page } from "./Page";
-import { PAGES, PageId, pageAddressed, pageNamed } from "./pages";
+import { PAGE_IDS, PAGES, PageId, pageAddressed, pageNamed } from "./pages";
 import { AdvancedPage } from "./pages/AdvancedPage";
 import { AgentsPage } from "./pages/AgentsPage";
 import { AppearancePage } from "./pages/AppearancePage";
@@ -42,8 +43,15 @@ import { ProfilesPage } from "./pages/ProfilesPage";
 import { ShellPage } from "./pages/ShellPage";
 import { SiteDataPage } from "./pages/SiteDataPage";
 import { SearchResults } from "./SearchResults";
+import { ShellOptionGroups } from "./ShellOptionGroups";
 import { Sidebar } from "./Sidebar";
-import { optionsIn, readDeclaration } from "./shell-options";
+import type { OptionGroup } from "./shell-options";
+import {
+  groupsIn,
+  groupsOn,
+  optionsIn,
+  readDeclaration,
+} from "./shell-options";
 import type { TemporaryChanges } from "./temporary-changes";
 import {
   TemporaryChangesProvider,
@@ -134,17 +142,20 @@ export const App = ({ clock = Date.now, extensions, host }: Props) => {
         : editorFor(state, write, overrides, report),
     [state, write, overrides, report],
   );
-  const options = useMemo(
+  const declared = useMemo(
     () =>
       files?.options === undefined
-        ? []
-        : readDeclaration(files.options).match({
-            // The page of the shell's options says why.
-            Err: () => [],
-            Ok: (declared) => optionsIn(declared),
-          }),
+        ? undefined
+        : readDeclaration(files.options).map((read) => groupsIn(read)),
     [files],
   );
+  // Desktop options says why, where they can't be read.
+  const groups = declared?.unwrapOr([]) ?? [];
+  const moreOptions =
+    declared?.match({
+      Err: () => true,
+      Ok: (read) => groupsOn(read, PageId.Shell).length > 0,
+    }) ?? false;
   // A writable config shows them too: the shell's theme toggle and the
   // tray make them whatever the config is.
   const changes: TemporaryChanges | undefined =
@@ -155,7 +166,12 @@ export const App = ({ clock = Date.now, extensions, host }: Props) => {
       : {
           overrides: overrides.overrides,
           reset: overrides.reset,
-          sections: PAGES[page].sections,
+          sections: [
+            ...PAGES[page].sections,
+            ...groupsOn(groups, page).flatMap((group) =>
+              group.options.map(({ path }) => path),
+            ),
+          ],
           setForNow: (path, value) =>
             overrides.set(path, value, valueAt(state.document, path)),
           temporary: editor.temporary,
@@ -204,17 +220,26 @@ export const App = ({ clock = Date.now, extensions, host }: Props) => {
               </div>
             )}
             {searching ? (
-              <SearchResults onOpen={open} options={options} query={query} />
+              <SearchResults
+                onOpen={open}
+                options={optionsIn(groups)}
+                pages={PAGE_IDS.filter(
+                  (id) => id !== PageId.Shell || moreOptions,
+                )}
+                query={query}
+              />
             ) : (
               <TemporaryChangesProvider changes={changes}>
                 <FoundSetting.Provider value={opened?.setting}>
                   <PageContent
                     clock={clock}
+                    declared={declared}
                     drafts={drafts}
                     editor={editor}
                     extensions={extensions}
                     files={files}
                     host={host}
+                    moreOptions={moreOptions}
                     onDrafts={setDrafts}
                     onPage={open}
                     onWrite={write}
@@ -240,6 +265,10 @@ type PageContentProps = {
   files: SettingsFiles | undefined;
   state: ConfigState | undefined;
   editor: ConfigEditor | undefined;
+  /** The options the shell declares, or why they can't be read. */
+  declared: Result<OptionGroup[], string> | undefined;
+  /** Whether any of them name no page, so Desktop options has them. */
+  moreOptions: boolean;
   onWrite: (file: Target, text: string) => Promise<void>;
   report: Report;
   /** The code editors' unsaved edits. */
@@ -254,11 +283,13 @@ type PageContentProps = {
 /** The page `page` names. */
 const PageContent = ({
   clock,
+  declared,
   drafts,
   editor,
   extensions,
   files,
   host,
+  moreOptions,
   onDrafts,
   onPage,
   onWrite,
@@ -284,8 +315,19 @@ const PageContent = ({
     ) : (
       content(editor)
     );
-  const configPage = (Content: ComponentType<ConfigPageProps>) =>
-    configPageOf((ready) => <Content {...named} editor={ready} />);
+  // What every page that shell options can join takes.
+  const withOptions = (ready: ConfigEditor): OptionsPageProps => ({
+    ...named,
+    editor: ready,
+    shellOptions: (
+      <ShellOptionGroups
+        editor={ready}
+        groups={groupsOn(declared?.unwrapOr([]) ?? [], page)}
+      />
+    ),
+  });
+  const configPage = (Content: ComponentType<OptionsPageProps>) =>
+    configPageOf((ready) => <Content {...withOptions(ready)} />);
   switch (page) {
     case PageId.Extensions:
       return (
@@ -348,9 +390,9 @@ const PageContent = ({
     case PageId.Appearance:
       return configPageOf((ready) => (
         <AppearancePage
-          {...named}
-          editor={ready}
+          {...withOptions(ready)}
           host={host}
+          moreOptions={moreOptions}
           onPage={onPage}
           report={report}
         />
@@ -359,11 +401,11 @@ const PageContent = ({
       return configPage(KeyboardPage);
     case PageId.Pointer:
       return configPageOf((ready) => (
-        <PointerPage {...named} editor={ready} host={host} report={report} />
+        <PointerPage {...withOptions(ready)} host={host} report={report} />
       ));
     case PageId.Displays:
       return configPageOf((ready) => (
-        <DisplaysPage {...named} editor={ready} host={host} report={report} />
+        <DisplaysPage {...withOptions(ready)} host={host} report={report} />
       ));
     case PageId.Power:
       return configPage(PowerPage);
@@ -381,7 +423,7 @@ const PageContent = ({
       return configPage(AppsPage);
     case PageId.Shell:
       return configPageOf((ready) => (
-        <ShellPage {...opened} declared={files?.options} editor={ready} />
+        <ShellPage {...opened} declared={declared} editor={ready} />
       ));
   }
 };

@@ -13,8 +13,8 @@ your config file, which the first change creates.
 
 | Page | What's there |
 |---|---|
-| Appearance | [Theme, accent color, contrast, motion, icons, fonts](APPEARANCE.md), and **Desktop options**, Manganese's own: the [clock](TOP-BAR.md#the-clock), [night light and brightness](MONITORS.md#night-light) |
-| Displays | [Monitor profiles](MONITORS.md) |
+| Appearance | [Theme, accent color, contrast, motion, icons, fonts, wallpaper](APPEARANCE.md) and the [clock](TOP-BAR.md#the-clock) |
+| Displays | [Monitor profiles](MONITORS.md), the [night light and automatic brightness](MONITORS.md#night-light) |
 | Keyboard | [Layouts](#keyboard-layout) |
 | Touchpad & mouse | [Speed, scrolling, clicks and the pointer](#touchpad-and-mouse) |
 | Power & lock | [Blank and lock when away](LOCK-AND-IDLE.md) |
