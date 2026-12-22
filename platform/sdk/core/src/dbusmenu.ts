@@ -14,7 +14,7 @@ import type {
   Listening,
   SystemError,
 } from "./system";
-import { Bus, ListenedKind, WatchState } from "./system";
+import { Bus, ListenedKind, SystemErrorKind, WatchState } from "./system";
 
 const DBUSMENU = "com.canonical.dbusmenu";
 
@@ -94,7 +94,8 @@ export type WatchedMenu = {
  * stopped.
  *
  * An `Err` is a D-Bus failure, such as the application having quit or the
- * desktop being locked. The watch keeps listening after a failed read.
+ * desktop being locked, or a layout that cannot be read. The watch keeps
+ * listening after a failed read.
  */
 export const watchMenu = (
   domicile: MenuDesktop,
@@ -206,8 +207,16 @@ const read = async (
   domicile: MenuDesktop,
   address: MenuAddress,
 ): Promise<Result<readonly MenuEntry[], SystemError>> =>
-  (await call(domicile, address, "GetLayout", "iias", [0, -1, []])).map(
-    ({ body }) => entriesOf(getLayoutSchema.parse(body)[1][2]),
+  (await call(domicile, address, "GetLayout", "iias", [0, -1, []])).andThen(
+    ({ body }) => {
+      const parsed = getLayoutSchema.safeParse(body);
+      return parsed.success
+        ? Ok<readonly MenuEntry[], SystemError>(entriesOf(parsed.data[1][2]))
+        : Err<readonly MenuEntry[], SystemError>({
+            kind: SystemErrorKind.Other,
+            message: `the menu's layout cannot be read: ${parsed.error.message}`,
+          });
+    },
   );
 
 const call = (
@@ -269,8 +278,8 @@ const toggleOf = (properties: Properties): Toggle | undefined => {
     case "radio": {
       return { checked, kind: ToggleKind.Radio };
     }
-    case "":
-    case undefined: {
+    // No toggle, or one an application made up.
+    default: {
       return undefined;
     }
   }
@@ -322,8 +331,8 @@ const propertiesSchema = z.object({
   "icon-name": variant(z.string()).optional(),
   label: variant(z.string()).optional(),
   "toggle-state": variant(z.number()).optional(),
-  "toggle-type": variant(z.enum(["checkmark", "radio", ""])).optional(),
-  type: variant(z.enum(["standard", "separator"])).optional(),
+  "toggle-type": variant(z.string()).optional(),
+  type: variant(z.string()).optional(),
   visible: variant(z.boolean()).optional(),
 });
 
