@@ -519,6 +519,9 @@ impl DomicileCompositor {
             self.cancel_pinch();
             self.cancel_swipe();
             self.cancel_touches();
+            // The capture takes their releases.
+            self.release_pressed_keys();
+            self.release_held_buttons();
             return;
         }
         match event {

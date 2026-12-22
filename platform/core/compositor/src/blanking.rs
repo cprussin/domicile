@@ -263,6 +263,8 @@ impl DomicileCompositor {
             self.every_screen_is_dark(),
             self.blanking.display_sleep.sleeping().to_vec(),
         );
+        self.casting
+            .sleeping(self.blanking.display_sleep.sleeping());
         let Some(session) = self.engine.as_ref() else {
             return;
         };

@@ -221,6 +221,7 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   - `<PortalDialogs />`: draws every kind it knows and refuses the rest. It is
     one element, so shell-simple gets every dialog by mounting it.
   - `Inhibit` requests are listed but need no answer.
+  - A session that closes takes its dialog with it (`ask_in_session`).
 - **Dialogs are modal over their parent.** `parent_window`
   (`wayland:<handle>`) resolves through the compositor's `xdg_foreign` export
   to an app id. The shell draws the dialog over that `<app>`. A missing or
@@ -313,6 +314,8 @@ One request channel carries all dialogs. Each interface's backend builds on it.
     hands it to the shell's window as a real hand's, so it reaches the shell
     and its lock screen. See
     [A-HEADLESS-DESKTOP.md](architecture/A-HEADLESS-DESKTOP.md).
+  - A display change removes and adds the absolute pointer and the
+    touchscreen: their regions are fixed for a device's life.
   - The legacy `NotifyPointerMotionAbsolute` and `NotifyTouch*` take a
     ScreenCast stream's coordinates. A session that shares no screen has no
     stream, so they are refused; EIS's absolute pointer covers the displays.

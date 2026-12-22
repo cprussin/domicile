@@ -93,7 +93,10 @@ impl Print {
         match self.choose(call, asked, &preset).await {
             Ok(chosen) => {
                 let results = HashMap::from([
-                    ("settings", dictionary(settings, settings_of(&chosen))),
+                    (
+                        "settings",
+                        dictionary(kept(settings, &chosen.destination), settings_of(&chosen)),
+                    ),
                     (
                         "page-setup",
                         dictionary(page_setup, page_setup_of(&chosen.options)),
@@ -316,6 +319,20 @@ fn strings(map: &HashMap<String, OwnedVariant>) -> HashMap<String, String> {
                 .map(|text| (key.clone(), text.to_string()))
         })
         .collect()
+}
+
+/// The settings of `given` that hold for a job to `destination`. GTK keeps
+/// its last job's file in them, and reads one there as a printer that cannot
+/// make copies, so it repeats the pages itself.
+fn kept(
+    mut given: HashMap<String, OwnedVariant>,
+    destination: &Destination,
+) -> HashMap<String, OwnedVariant> {
+    if let Destination::Printer(_) = destination {
+        given.remove("output-uri");
+        given.remove("output-file-format");
+    }
+    given
 }
 
 /// GTK's settings for `chosen`. A file is GTK's own "Print to File".
@@ -703,6 +720,16 @@ mod tests {
         assert!(served.published.try_recv().is_err(), "no second dialog");
     }
 
+    /// Prints a PDF by the token `prepared` answered with.
+    fn print_prepared(served: &Served, prepared: &Results) -> thread::JoinHandle<(u32, Results)> {
+        let token = u32::try_from(prepared.get("token").expect("a token")).expect("a u32");
+        print(
+            served,
+            b"%PDF-1.7",
+            HashMap::from([("token".to_string(), OwnedVariant::from(token))]),
+        )
+    }
+
     fn two_pages(dialog: &PrintDialog) -> PortalAnswer {
         PortalAnswer::Print {
             printer: "office".into(),
@@ -722,14 +749,9 @@ mod tests {
         served.queue.answer(1, two_pages(&dialog));
         let (_, results) = preparing.join().expect("the call returned");
         assert_eq!(text(&dict(&results, "settings"), "page-ranges"), "2-3");
-        let token = u32::try_from(results.get("token").expect("a token")).expect("a u32");
 
         // The application's document holds only the pages it was told.
-        let printing = print(
-            &served,
-            b"%PDF-1.7",
-            HashMap::from([("token".to_string(), OwnedVariant::from(token))]),
-        );
+        let printing = print_prepared(&served, &results);
 
         assert_eq!(printing.join().expect("the call returned").0, 0);
         let (job, _) = jobs.recv().expect("CUPS took the job");
@@ -750,6 +772,28 @@ mod tests {
             job.values("page-ranges"),
             [Value::Range { lower: 3, upper: 4 }]
         );
+    }
+
+    /// GTK repeats the pages itself when the settings name a file.
+    #[test]
+    fn a_printers_settings_name_no_file() {
+        let (cups, _jobs, _dir) = fake_cups(0);
+        let served = served(vec![cups]);
+        let preparing = prepare(
+            &served,
+            strings(&[
+                ("output-uri", "file:///tmp/gtkprintX"),
+                ("output-file-format", "pdf"),
+            ]),
+        );
+        let dialog = asked(&served);
+        served.queue.answer(1, two_copies(&dialog));
+
+        let (_, results) = preparing.join().expect("the call returned");
+
+        let settings = dict(&results, "settings");
+        assert!(!settings.contains_key("output-uri"));
+        assert!(!settings.contains_key("output-file-format"));
     }
 
     #[test]
@@ -815,13 +859,8 @@ mod tests {
             text(&settings, "output-uri"),
             format!("file://{}/My%20Report.pdf", dir.path().display())
         );
-        let token = u32::try_from(results.get("token").expect("a token")).expect("a u32");
 
-        let printing = print(
-            &served,
-            b"%PDF-1.7",
-            HashMap::from([("token".to_string(), OwnedVariant::from(token))]),
-        );
+        let printing = print_prepared(&served, &results);
 
         assert_eq!(
             printing.join().expect("the call returned"),

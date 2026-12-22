@@ -22,6 +22,7 @@ use zbus::OwnedObjectPath;
 use crate::frontends::Frontends;
 use crate::reply::{reply, Replier, Reply};
 use crate::request::{self, Stage};
+use crate::session;
 
 /// Who hears the queue change, whether anybody can answer, and which
 /// `<app>` a `parent_window` names.
@@ -103,8 +104,8 @@ impl Queue {
         self.change(|held| held.revise(id, revise))
     }
 
-    /// The application closed `id`'s `Request`: the dialog goes, and the call
-    /// ends with response `2`.
+    /// The application closed `id`'s `Request` or session: the dialog goes,
+    /// and the call ends with response `2`.
     pub fn withdraw(&self, id: u32) {
         if let Some(replier) = self.change(|held| held.withdraw(id)) {
             replier.send(PortalAnswer::Refused);
@@ -248,6 +249,34 @@ pub async fn ask(
         .await
 }
 
+/// [`ask`], for a dialog of the session at `session_handle`: closing the
+/// session takes the dialog down, answered [`PortalAnswer::Refused`].
+#[allow(clippy::too_many_arguments)] // `ask`'s, and the session.
+pub async fn ask_in_session(
+    queue: &Arc<Queue>,
+    server: &ObjectServer,
+    header: &Header<'_>,
+    session_handle: &OwnedObjectPath,
+    handle: OwnedObjectPath,
+    app_id: String,
+    parent_window: &str,
+    kind: PortalKind,
+) -> PortalAnswer {
+    let call = Call::open(queue, server, header, handle).await;
+    match session::closing(server, session_handle).await {
+        Ok(closing) => {
+            let withdrawing = Arc::clone(queue);
+            let noted = move |id| closing.also(move || withdrawing.withdraw(id));
+            call.ask_noting(app_id, parent_window, kind, noted).await
+        }
+        Err(why) => {
+            debug!(%why, %session_handle, "a dialog's session closed before it was asked");
+            call.end().await;
+            PortalAnswer::Refused
+        }
+    }
+}
+
 /// A call that finds out what to ask before it asks. Its `Request` is up from
 /// the start, so an application that closes it meanwhile sees no dialog.
 /// Ends with [`Self::ask`] or [`Self::end`].
@@ -282,8 +311,20 @@ impl<'a> Call<'a> {
     /// Put a dialog of `kind` to the shell and wait for its answer. See
     /// [`ask`].
     pub async fn ask(self, app_id: String, parent_window: &str, kind: PortalKind) -> PortalAnswer {
+        self.ask_noting(app_id, parent_window, kind, |_| ()).await
+    }
+
+    /// [`Self::ask`], handing `noted` the dialog's id once it is queued.
+    async fn ask_noting(
+        self,
+        app_id: String,
+        parent_window: &str,
+        kind: PortalKind,
+        noted: impl FnOnce(u32),
+    ) -> PortalAnswer {
         let answer = match self.submit(app_id, parent_window, kind) {
-            Some(answered) => {
+            Some((id, answered)) => {
+                noted(id);
                 // Not before: a dialog the shell shows must have a `Request`
                 // for `Close` and `UpdateChoices` to find.
                 self.queue.publish();
@@ -302,7 +343,7 @@ impl<'a> Call<'a> {
         app_id: String,
         parent_window: &str,
         kind: PortalKind,
-    ) -> Option<Reply<PortalAnswer>> {
+    ) -> Option<(u32, Reply<PortalAnswer>)> {
         let mut stage = self.stage.lock().unwrap();
         if matches!(*stage, Stage::Closed) {
             debug!(handle = %self.handle, "a call closed before its dialog was up");
@@ -312,7 +353,7 @@ impl<'a> Call<'a> {
         match self.queue.submit(app_id, parent_window, kind, replier) {
             Ok(id) => {
                 *stage = Stage::Asking(id);
-                Some(answered)
+                Some((id, answered))
             }
             Err(_) => {
                 debug!(handle = %self.handle, "no shell is listening for portal dialogs; refused");

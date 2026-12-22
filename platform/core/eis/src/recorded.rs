@@ -33,16 +33,21 @@ pub struct Recorded {
     pub engine_takes_input: bool,
     /// What went to the engine.
     pub engine_injected: Vec<DeskInput>,
+    /// Displays plugged in beside the first.
+    pub plugged: Vec<Display>,
 }
 
 impl Compositor for Recorded {
     fn desk(&self) -> Desk {
         Desk::new(
-            vec![Display {
+            [Display {
                 position: (0, 0),
                 logical: (1280, 800),
                 scale: 2.0,
-            }],
+            }]
+            .into_iter()
+            .chain(self.plugged.iter().copied())
+            .collect(),
             vec![
                 Window {
                     app_id: "1".into(),
@@ -138,7 +143,8 @@ pub enum Saw {
 }
 
 /// A client on `socket` that binds everything, waits for `devices` devices,
-/// reports them, then runs `act` with them.
+/// reports them, then runs `act` with them. It reports them again when some
+/// were removed and it has `devices` of them once more.
 pub fn a_client(
     socket: OwnedFd,
     devices: usize,
@@ -162,9 +168,14 @@ pub fn a_client(
                     resumed.push(device.device);
                     if resumed.len() == devices {
                         saw.send(Saw::Devices(described(&resumed))).unwrap();
-                        act.take().unwrap()(&connection, &resumed);
-                        connection.flush().unwrap();
+                        if let Some(act) = act.take() {
+                            act(&connection, &resumed);
+                            connection.flush().unwrap();
+                        }
                     }
+                }
+                Ok(EiEvent::DeviceRemoved(removed)) => {
+                    resumed.retain(|device| *device != removed.device);
                 }
                 Ok(EiEvent::Disconnected(_)) => {
                     saw.send(Saw::Disconnected).unwrap();
