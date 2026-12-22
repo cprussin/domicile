@@ -55,6 +55,7 @@ pub enum ConnectionRequest {
     WhichStatus,
     WhichShellCommands,
     WhichShellBindings,
+    WhichGlobalShortcuts,
     WhichInputs,
     WhichIdleTime,
 }
@@ -676,6 +677,9 @@ fn read_chrome_messages(
             }
             Ok(ChromeMessage::WhichShellBindings) => {
                 answer_on_the_connection(hub, ConnectionRequest::WhichShellBindings)
+            }
+            Ok(ChromeMessage::WhichGlobalShortcuts) => {
+                answer_on_the_connection(hub, ConnectionRequest::WhichGlobalShortcuts)
             }
             Ok(ChromeMessage::WhichInputs) => {
                 answer_on_the_connection(hub, ConnectionRequest::WhichInputs)
@@ -1704,6 +1708,10 @@ fn answered_on_the_connection(hub: &ChromeHub, request: ConnectionRequest) -> Ve
         // For `domicile list-bindings`.
         ConnectionRequest::WhichShellBindings => vec![HostMessage::ShellBindingList {
             bindings: hub.shell_commands.bindings(),
+        }],
+        // For Settings' list of every shortcut.
+        ConnectionRequest::WhichGlobalShortcuts => vec![HostMessage::GlobalShortcutList {
+            shortcuts: hub.portals.global_shortcuts(),
         }],
         // For `domicile list-inputs`.
         ConnectionRequest::WhichInputs => vec![hub.host.lock().unwrap().desktop.list_inputs()],

@@ -564,6 +564,11 @@ pub enum ChromeMessage {
     /// `domicile list-bindings`.
     WhichShellBindings,
 
+    /// Report the shortcuts applications hold through the GlobalShortcuts
+    /// portal. Answered with [`HostMessage::GlobalShortcutList`] on this
+    /// connection only. Asked for Settings' list of every shortcut.
+    WhichGlobalShortcuts,
+
     /// Report the keyboards, pointers and touch devices the engine reads.
     /// Answered with [`HostMessage::InputList`] on this connection only. Sent
     /// by `domicile list-inputs`.
@@ -1132,6 +1137,10 @@ pub enum HostMessage {
     /// only: each listening page's bindings, in the order the pages started
     /// listening.
     ShellBindingList { bindings: Vec<ShellBinding> },
+
+    /// Answers [`ChromeMessage::WhichGlobalShortcuts`] on the asking
+    /// connection only: every shortcut with a chord, by application.
+    GlobalShortcutList { shortcuts: Vec<GlobalShortcut> },
 
     /// Answers [`ChromeMessage::WhichInputs`] on the asking connection only,
     /// in the order the engine found the devices.
@@ -2253,6 +2262,17 @@ pub struct BoundShortcut {
     /// sent under. Not a request's id.
     pub id: u32,
     pub app_id: String,
+    /// In the shell's chord syntax; see `docs/architecture/KEYBINDINGS.md`.
+    pub chord: String,
+}
+
+/// A shortcut an application holds, as [`HostMessage::GlobalShortcutList`]
+/// lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct GlobalShortcut {
+    pub app_id: String,
+    /// What the application says it does, or its id when it says nothing.
+    pub description: String,
     /// In the shell's chord syntax; see `docs/architecture/KEYBINDINGS.md`.
     pub chord: String,
 }

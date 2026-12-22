@@ -1,7 +1,8 @@
 # Keys
 
 Manganese uses [sway](https://swaywm.org)'s keys on the Meta key (the Windows
-or Super key).
+or Super key). **Settings › Keyboard** lists every shortcut on your desktop,
+your extensions' and apps' too, and says when two things want the same keys.
 
 ## Windows
 

@@ -46,6 +46,7 @@ import { ShellPage } from "./pages/ShellPage";
 import { SiteDataPage } from "./pages/SiteDataPage";
 import { SearchResults } from "./SearchResults";
 import { ShellOptionGroups } from "./ShellOptionGroups";
+import { Shortcuts } from "./Shortcuts";
 import { Sidebar } from "./Sidebar";
 import type { OptionGroup } from "./shell-options";
 import {
@@ -419,8 +420,28 @@ const PageContent = ({
           report={report}
         />
       ));
-    case PageId.Keyboard:
-      return configPage(KeyboardPage);
+    case PageId.Keyboard: {
+      // Listed whether or not the config can be read.
+      const shortcuts = (
+        <Shortcuts
+          extensions={extensions}
+          host={host}
+          onChangeExtensions={() => {
+            onPage(PageId.Extensions);
+          }}
+        />
+      );
+      return editor === undefined ? (
+        <Page
+          {...named}
+          readOnly={state === undefined ? undefined : whyReadOnly(state)}
+        >
+          {shortcuts}
+        </Page>
+      ) : (
+        <KeyboardPage {...withOptions(editor)}>{shortcuts}</KeyboardPage>
+      );
+    }
     case PageId.Pointer:
       return configPageOf((ready) => (
         <PointerPage {...withOptions(ready)} host={host} report={report} />

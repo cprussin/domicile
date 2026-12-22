@@ -73,6 +73,7 @@ domicile send-shell ─▶ $DOMICILE_SOCK ─▶ supervisor ─▶ compositor �
 
 domicile list-shell-commands ─▶ ... ─▶ compositor (which_shell_commands): what every listening page described
 domicile list-bindings       ─▶ ... ─▶ compositor (which_shell_bindings): every listening page's bindings
+Settings › Keyboard         ─▶ ... ─▶ both, and which_global_shortcuts: applications' shortcuts
 ```
 
 | Piece | Where | Does |

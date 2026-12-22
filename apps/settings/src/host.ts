@@ -152,6 +152,13 @@ export type MediaDevices = Omit<Reply<"media_devices">, "type">;
 export type Monitor = Reply<"monitors">["monitors"][number];
 
 /**
+ * The shell's keys and gestures in every mode, each with what its command
+ * does, and the shortcuts apps hold in any window. Extensions' are in
+ * {@link InstalledExtension}.
+ */
+export type DeskKeys = Omit<Reply<"desk_keys">, "type">;
+
+/**
  * An extension's chrome://extensions settings, spelled as the config's
  * `extensions.settings`: whether it runs on local files, may run user
  * scripts, and which sites it runs on. A listed extension
@@ -290,6 +297,8 @@ export type SettingsHost = {
   themes: () => Promise<InstalledThemes>;
   /** The lit monitors. */
   monitors: () => Promise<Monitor[]>;
+  /** The shell's and apps' keys. */
+  deskKeys: () => Promise<DeskKeys>;
   /** The temporary changes to the config, in the order they were made. */
   configOverrides: () => Promise<ConfigOverride[]>;
   /**
@@ -394,6 +403,10 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
         },
         "stored",
       );
+    },
+    deskKeys: async () => {
+      const { apps, shell } = await ask({ type: "desk_keys" }, "desk_keys");
+      return { apps, shell };
     },
     detailedLogging: async () => {
       const reply = await ask({ type: "detailed_logging" }, "detailed_logging");

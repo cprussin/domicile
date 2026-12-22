@@ -106,6 +106,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Settings lists the icon and pointer themes you have installed, and sets the fonts apps follow. [Appearance](APPEARANCE.md)
 - Settings shows the clock, wallpaper and window effects under Appearance, and the night light and automatic brightness under Displays, instead of on a page of their own. [Configure](CONFIGURE.md)
 - Drag your monitors into place in Settings, or move them with the arrow keys. [Monitors](MONITORS.md)
+- Settings › Keyboard lists every shortcut: the desktop's, your extensions' and your apps'. Search by name or keys, and see when two things want the same ones. [Keys](KEYS.md)
 - Settings can change a config file it can't write, such as home-manager's, until the desktop restarts. [Configure](CONFIGURE.md)
 - Settings and History use your accent color, high contrast and reduced motion, and change as soon as you do. [Appearance](APPEARANCE.md#color-contrast-and-motion)
 - Settings and History take your own colors, corners and spacing from the config file's `theme` option. [Appearance](APPEARANCE.md#your-own-colors)

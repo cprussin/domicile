@@ -16,9 +16,10 @@ use std::time::Duration;
 use domicile_host::system::DisplayPower;
 use domicile_protocol::{
     AgentReach, ChromeMessage, ConfigOverride, DeskRect, DeskShot, DesktopStatus, DisplayChange,
-    EmulatedInput, HostMessage, KnownAgents, ListedDisplay, ListedInput, ListedWindow, LogLevels,
-    MonitorInfo, ScriptedRecording, ShellBinding, ShellCommandHelp, SystemError, SystemErrorKind,
-    SystemEvent, SystemReply, SystemRequest, Theme, WatchTopic, WindowAct,
+    EmulatedInput, GlobalShortcut, HostMessage, KnownAgents, ListedDisplay, ListedInput,
+    ListedWindow, LogLevels, MonitorInfo, ScriptedRecording, ShellBinding, ShellCommandHelp,
+    SystemError, SystemErrorKind, SystemEvent, SystemReply, SystemRequest, Theme, WatchTopic,
+    WindowAct,
 };
 
 use crate::cli::MonitorMode;
@@ -573,6 +574,22 @@ pub fn shell_bindings(
     let said = exchanged(socket, &[ChromeMessage::WhichShellBindings], patience)?;
     match serde_json::from_str::<HostMessage>(&said) {
         Ok(HostMessage::ShellBindingList { bindings }) => Ok(bindings),
+        _ => Err(CompositorError::Unreadable {
+            path: socket.display().to_string(),
+            said,
+        }),
+    }
+}
+
+/// Asks the compositor at `socket` which shortcuts applications hold through
+/// the GlobalShortcuts portal.
+pub fn global_shortcuts(
+    socket: &Path,
+    patience: Option<Duration>,
+) -> Result<Vec<GlobalShortcut>, CompositorError> {
+    let said = exchanged(socket, &[ChromeMessage::WhichGlobalShortcuts], patience)?;
+    match serde_json::from_str::<HostMessage>(&said) {
+        Ok(HostMessage::GlobalShortcutList { shortcuts }) => Ok(shortcuts),
         _ => Err(CompositorError::Unreadable {
             path: socket.display().to_string(),
             said,

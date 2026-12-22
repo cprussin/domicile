@@ -144,6 +144,27 @@
         }
       ]
     },
+    "AppKey": {
+      "description": "A shortcut an application holds.",
+      "type": "object",
+      "properties": {
+        "app": {
+          "description": "The application's name, not its id.",
+          "type": "string"
+        },
+        "chord": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "app",
+        "description",
+        "chord"
+      ]
+    },
     "AppReply": {
       "description": "The host's answer to one request, beside the request's `id`.",
       "oneOf": [
@@ -577,6 +598,20 @@
           "required": [
             "type",
             "monitors"
+          ]
+        },
+        {
+          "description": "Every shortcut the shell and apps hold; extensions' are the engine's\nto list.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "desk_keys"
+            }
+          },
+          "$ref": "#/$defs/DeskKeys",
+          "required": [
+            "type"
           ]
         },
         {
@@ -1249,6 +1284,18 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "desk_keys"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "agents"
             }
           },
@@ -1524,6 +1571,30 @@
         "session",
         "agent",
         "reach"
+      ]
+    },
+    "DeskKeys": {
+      "description": "Answers `desk_keys`.",
+      "type": "object",
+      "properties": {
+        "apps": {
+          "description": "Applications', through the GlobalShortcuts portal.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AppKey"
+          }
+        },
+        "shell": {
+          "description": "The shell's, in the order its pages bind them.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ShellKey"
+          }
+        }
+      },
+      "required": [
+        "shell",
+        "apps"
       ]
     },
     "DisplayHdr": {
@@ -2149,6 +2220,33 @@
         "ask",
         "allow",
         "block"
+      ]
+    },
+    "ShellKey": {
+      "description": "A key or gesture the shell binds. See `domicile_protocol::ShellBinding`.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "chord": {
+          "type": "string"
+        },
+        "description": {
+          "description": "What the shell says its command does; absent when the action is not\none it describes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "chord",
+        "action"
       ]
     },
     "ShownExtension": {

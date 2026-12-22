@@ -7,6 +7,7 @@
 //! answers it. Each side depends on this crate rather than on the other.
 
 pub mod browser_profiles;
+pub mod desk_keys;
 pub mod engine_flags;
 pub mod extensions;
 pub mod framed_json;

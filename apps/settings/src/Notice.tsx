@@ -33,6 +33,7 @@ const NoticeIcon = ({ tone }: { tone: NonNullable<Props["tone"]> }) => {
 
 const noticeStyles = cva({
   base: {
+    "& > span": { flexGrow: 1 },
     "& svg": { flexShrink: 0, marginBlockStart: 0.5 },
     alignItems: "flex-start",
     border: "1px solid {colors.border}",

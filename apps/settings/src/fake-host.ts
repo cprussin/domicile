@@ -5,6 +5,7 @@ import { parseDocument, valueAt } from "./config-document";
 import type {
   BrowserProfiles,
   ConfigOverride,
+  DeskKeys,
   EngineFlag,
   EngineFlags,
   ExtensionSettings,
@@ -44,6 +45,8 @@ export type FakeHostState = {
   themes?: InstalledThemes | undefined;
   /** The lit monitors; none by default. */
   monitors?: Monitor[] | undefined;
+  /** The shell's and apps' keys; none by default. */
+  deskKeys?: DeskKeys | undefined;
   /** The agents in now and remembered; none by default. */
   agents?: KnownAgents | undefined;
   /** Agents on the web; no status and nobody signed in by default. */
@@ -151,6 +154,10 @@ export const fakeHost = (initial: FakeHostState) => {
         return Promise.resolve();
       }
     },
+    deskKeys: () =>
+      Promise.resolve(
+        structuredClone(state.deskKeys ?? { apps: [], shell: [] }),
+      ),
     detailedLogging: () => Promise.resolve(state.detailed ?? false),
     engineFlags: () =>
       Promise.resolve(
