@@ -58,6 +58,7 @@
 #include "ui/gfx/geometry/size.h"
 #include "url/gurl.h"
 #include "url/origin.h"
+#include "url/url_constants.h"
 
 namespace domicile {
 namespace {
@@ -163,7 +164,7 @@ class DebuggedDesk : public content::DevToolsAgentHostClient {
     attached_ = browser_->AttachClient(this);
     if (!attached_) {
       LOG(ERROR) << "domicile: DevTools would not attach to the browser";
-      std::move(closed_).Run();
+      LetGo();
     }
   }
 
@@ -198,7 +199,12 @@ class DebuggedDesk : public content::DevToolsAgentHostClient {
     const std::string_view text = base::as_string_view(message);
     if (text.starts_with(kTargetEventStart)) {
       if (!NoteTargetEvent(text)) {
-        LOG(ERROR) << "domicile: could not read what DevTools attached";
+        LOG(ERROR) << "domicile: could not read what DevTools attached, so the "
+                      "script for "
+                   << pipe_.agent << " is let go";
+        // The page would wait for a script that never heard of it. Letting go
+        // starts it.
+        LetGo();
         return;
       }
     } else if (TakesAnswer(text)) {
@@ -213,7 +219,7 @@ class DebuggedDesk : public content::DevToolsAgentHostClient {
 
   void AgentHostClosed(content::DevToolsAgentHost* host) override {
     attached_ = false;
-    std::move(closed_).Run();
+    LetGo();
   }
 
   bool MayAttachToURL(const GURL& url, bool is_webui) override {
@@ -235,9 +241,12 @@ class DebuggedDesk : public content::DevToolsAgentHostClient {
       case Whose::kWindow:
       case Whose::kNew:
         // By the frame, not its address: an about:blank the shell or an app
-        // module opened has its origin, and through its opener reaches it.
+        // module opened has its origin, and through its opener reaches it. A
+        // file's page too, which a page's own history may go back to.
         return origin.scheme() != kDomicileScheme &&
-               !principal.SchemeIs(kDomicileScheme);
+               !principal.SchemeIs(kDomicileScheme) &&
+               origin.scheme() != url::kFileScheme &&
+               !principal.SchemeIs(url::kFileScheme);
       case Whose::kShell:
         return pipe_.shell && MayReach(origin);
       case Whose::kNobodys:
@@ -289,10 +298,18 @@ class DebuggedDesk : public content::DevToolsAgentHostClient {
     bool shells_picture = false;
   };
 
-  // Whether `origin` is no part of the desk itself, or the shell when the
-  // script was given it. An app module is never a script's.
+  // Has the connection close, which destroys this.
+  void LetGo() {
+    if (closed_) {
+      std::move(closed_).Run();
+    }
+  }
+
+  // Whether `origin` is neither a file nor part of the desk itself, or is the
+  // shell when the script was given it. An app module is never a script's.
   bool MayReach(const url::Origin& origin) const {
-    return origin.scheme() != kDomicileScheme ||
+    return (origin.scheme() != kDomicileScheme &&
+            origin.scheme() != url::kFileScheme) ||
            (pipe_.shell && IsShellOrigin(origin));
   }
 
@@ -626,6 +643,11 @@ class DebuggedDesk : public content::DevToolsAgentHostClient {
     if (!waited.asked.has_value()) {
       return true;
     }
+    // Asked before the desk locked.
+    if (DeskLock::IsLocked()) {
+      send_.Run(DebugError(*waited.asked, waited.session, kLocked));
+      return true;
+    }
     std::optional<base::DictValue> answer = ReadDevTools(text);
     if (!answer.has_value()) {
       send_.Run(DebugError(*waited.asked, waited.session,
@@ -643,7 +665,9 @@ class DebuggedDesk : public content::DevToolsAgentHostClient {
           if (desk == nullptr) {
             return;
           }
-          std::optional<std::string> refused = ShellShowsPrivate(areas);
+          std::optional<std::string> refused =
+              DeskLock::IsLocked() ? std::make_optional<std::string>(kLocked)
+                                   : ShellShowsPrivate(areas);
           desk->send_.Run(refused.has_value()
                               ? DebugError(id, session, *refused)
                               : DebugAnswerAs(id, std::move(answer)));

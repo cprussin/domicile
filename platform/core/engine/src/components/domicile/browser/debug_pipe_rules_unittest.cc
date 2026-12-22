@@ -316,6 +316,10 @@ TEST(DebugPipeRulesTest, ALockedDeskOnlyLetsPagesGo) {
   EXPECT_TRUE(PassesDeskLock(Message(
       "Fetch.continueWithAuth",
       R"({"requestId":"R","authChallengeResponse":{"response":"Default"}})")));
+  EXPECT_TRUE(PassesDeskLock(
+      Message("Page.handleJavaScriptDialog", R"({"accept":false})")));
+  EXPECT_FALSE(PassesDeskLock(
+      Message("Page.handleJavaScriptDialog", R"({"accept":true})")));
   EXPECT_FALSE(PassesDeskLock(Message("Fetch.fulfillRequest")));
   EXPECT_FALSE(PassesDeskLock(Message(
       "Fetch.continueRequest", R"({"requestId":"R","url":"https://b.x/"})")));

@@ -550,8 +550,9 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
   - **Reaches** every browser window's page, its frames and its workers. The
     shell's page only with `"shell":true`, since it names private windows.
   - **Never** a private window, a DevTools front end, an extension's page, a
-    page in no window, or an app module's (`domicile://app-<id>`). A frame is
-    judged by its origin: an `about:blank` the shell opened is the shell's.
+    page in no window, a file's, or an app module's (`domicile://app-<id>`). A
+    page that goes to one is let go of. A frame is judged by its origin: an
+    `about:blank` the shell opened is the shell's.
   - **Methods** are listed in `debug_pipe_rules.cc`, and the rest refused:
     what reaches the whole browser or profile (`Browser.close`, downloads,
     setting cookies, reading those of sites the page isn't on), what pictures
@@ -568,9 +569,9 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
   - A hidden window's page runs as if shown from the first input or script it
     gets until the script leaves.
   - While the desk is locked, everything is refused but letting a page go on
-    as it would have, and a screencast's frames are dropped. Its pages' other
-    events still come. A new page waits at most 10 seconds for the script before
-    it starts.
+    as it would have, and pictures and a screencast's frames are dropped. Its
+    pages' other events still come. A new page waits at most 10 seconds for the
+    script before it starts.
 - `open_devtools` is `domicile devtools`
   ([CLI.md](/docs/CLI.md#domicile-devtools---window-id---view-view)): it
   opens Chrome DevTools for the user, in a browser window of its own, on

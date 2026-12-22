@@ -399,6 +399,11 @@ bool PassesDeskLock(const DebugMessage& message) {
   if (!std::ranges::contains(kAnswers, message.method)) {
     return false;
   }
+  // Dismissed, not answered: accepting may confirm what the page asks.
+  if (message.method == "Page.handleJavaScriptDialog" &&
+      message.params.FindBool("accept").value_or(true)) {
+    return false;
+  }
   const std::string* credentials =
       message.params.FindStringByDottedPath("authChallengeResponse.response");
   return (credentials == nullptr || *credentials != "ProvideCredentials") &&
