@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { FakeDomicile } from "@domicile-desktop/sdk-react/fake-domicile";
 import { act, fireEvent, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -44,20 +44,20 @@ const cancel = (): void => {
 };
 
 /** The key grabs and releases `fake` was asked for, in order. */
-const grabsOf = ({ calls }: FakeDomicileHost) =>
+const grabsOf = ({ calls }: FakeDesktop) =>
   calls.filter(
-    ([method]) => method === "grabShortcut" || method === "ungrabShortcut",
+    ([method]) => method === "keyboard.grab" || method === "keyboard.ungrab",
   );
 
 /** Hands a hook `fake`'s desktop. */
 const on =
-  (fake: FakeDomicileHost) =>
+  (fake: FakeDesktop) =>
   ({ children }: { children: ReactNode }) => (
     <FakeDomicile fake={fake}>{children}</FakeDomicile>
   );
 
 const dragging = (resizes = false) => {
-  const fake = new FakeDomicileHost();
+  const fake = new FakeDesktop();
   const calls = {
     onAim: mock((_aim: Aim | undefined) => undefined),
     onDrop: mock(() => undefined),
@@ -253,7 +253,7 @@ describe("useTileDrag", () => {
         moveTo(520, 200);
       });
       act(() => {
-        fake.dispatch("shortcut", { chord });
+        fake.press(chord);
       });
       act(() => {
         release();
@@ -270,7 +270,7 @@ describe("useTileDrag", () => {
         moveTo(520, 200);
       });
       act(() => {
-        fake.dispatch("shortcut", { chord: "Meta+Return" });
+        fake.press("Meta+Return");
       });
       act(() => {
         release();
@@ -288,15 +288,15 @@ describe("useTileDrag", () => {
         moveTo(520, 200);
       });
       expect(grabsOf(fake)).toEqual([
-        ["grabShortcut", "Escape", true],
-        ["grabShortcut", "Meta+Escape", true],
+        ["keyboard.grab", "Escape", { whileInhibited: true }],
+        ["keyboard.grab", "Meta+Escape", { whileInhibited: true }],
       ]);
       act(() => {
         release();
       });
       expect(grabsOf(fake).slice(2)).toEqual([
-        ["ungrabShortcut", "Escape"],
-        ["ungrabShortcut", "Meta+Escape"],
+        ["keyboard.ungrab", "Escape"],
+        ["keyboard.ungrab", "Meta+Escape"],
       ]);
     });
 
@@ -334,7 +334,7 @@ describe("useTileDrag", () => {
     const draggingTab = () => {
       const onAim = mock((_aim: Aim | undefined) => undefined);
       const onDropOn = mock((_aim: Aim) => undefined);
-      const fake = new FakeDomicileHost();
+      const fake = new FakeDesktop();
       const { rerender, result, unmount } = renderHook(
         ({ targets }) =>
           useTileDrag({
@@ -396,7 +396,7 @@ describe("useTileDrag", () => {
       });
       rerender({ targets: targetsOf(["b", "a"]) });
       act(() => {
-        fake.dispatch("shortcut", { chord: "Escape" });
+        fake.press("Escape");
       });
       expect(onDropOn).toHaveBeenLastCalledWith(
         Aim.Strip({ id: "b", up: 0 }, Direction.Left, tabAt("b", 1).rect),

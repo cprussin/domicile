@@ -1,13 +1,13 @@
 import { describe, expect, it } from "bun:test";
-import { listedWindow } from "@domicile-desktop/sdk/fake-host";
+import { fakeWindow } from "@domicile-desktop/sdk/fake-desktop";
 
 import { floatingRulesSchema, opensFloating } from "./floating-rules";
 
-const PINENTRY = listedWindow("app-1", {
+const PINENTRY = fakeWindow("app-1", {
   desktopId: "org.gnupg.pinentry-qt",
   title: "pinentry-qt",
 });
-const HUDDLE = listedWindow("app-2", {
+const HUDDLE = fakeWindow("app-2", {
   desktopId: "Slack",
   title: "Huddle: #general",
 });

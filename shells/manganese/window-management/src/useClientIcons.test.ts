@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { None, Ok, Some } from "@cprussin/option-result";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { renderHook, waitFor } from "@testing-library/react";
 
 import type { ClientIcons } from "./client-icons";
@@ -21,7 +21,7 @@ const answering =
 
 describe("useClientIcons", () => {
   it("finds each client's icon", async () => {
-    const { domicile: host } = new FakeDomicileHost();
+    const { domicile: host } = new FakeDesktop();
     const { result } = renderHook(() =>
       useClientIcons(
         host,

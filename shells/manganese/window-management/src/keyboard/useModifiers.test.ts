@@ -1,20 +1,20 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { act, fireEvent, renderHook } from "@testing-library/react";
 
 import { useModifiers } from "./useModifiers";
 
-const HELD = { altKey: false, ctrlKey: false, metaKey: true, shiftKey: false };
+const HELD = { alt: false, ctrl: false, meta: true, shift: false };
 
 /** A fake host whose modifiers a test sets. */
 const client = () => {
-  const fake = new FakeDomicileHost();
+  const fake = new FakeDesktop();
   return {
     domicile: fake.domicile,
     /** Set the held modifiers. */
     says: (held: typeof HELD) => {
       act(() => {
-        fake.set(held);
+        fake.set({ keyboard: { modifiers: held } });
       });
     },
   };
@@ -82,7 +82,7 @@ describe("useModifiers", () => {
     act(() => {
       fireEvent.keyDown(document, { key: "Meta", metaKey: true });
     });
-    says({ ...HELD, metaKey: false });
+    says({ ...HELD, meta: false });
     expect(result.current.modifiers).toEqual({ meta: true, shift: false });
   });
 });
