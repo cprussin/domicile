@@ -4,9 +4,11 @@
 // buttons are too narrow for their labels, whose drawer's height jumps as it
 // opens or shuts or that falls behind its drawer, that moves when put in
 // another state and back, that shows a scrollbar while growing to a height
-// that fits, or whose page reports an error, such as a ResizeObserver loop.
-// Then opens each dialog whose contents change height, and fails one that cuts
-// off text or whose contents run over its footer or edge on the way.
+// that fits, that or a control in it has no name for a screen reader or an
+// agent, that drops the focus or shows no sign of it, or whose page reports an
+// error, such as a ResizeObserver loop. Then opens each dialog whose contents
+// change height, and fails one that cuts off text or whose contents run over
+// its footer or edge on the way.
 // See the package README.
 //
 //   bun src/harness.ts [--chromium <path>] [<crowd or dialog>...]
@@ -175,6 +177,8 @@ const checked = async (
   await pressed(page, crowd.presses);
   const panel = page.locator("[role=dialog][data-open]").last();
   const problems = [
+    ...(await namelessProblems(panel)),
+    ...(await focusProblems(page, panel)),
     ...offScreen("the panel", await boxOf(panel)),
     ...tooTall(await boxOf(panel)),
     ...coversBar(
@@ -350,6 +354,138 @@ const lastRowProblems = async (
     ...offScreen(`"${text}"`, box),
     ...(inside ? [] : [`"${text}" is outside the panel`]),
   ];
+};
+
+/** What a screen reader or an agent finds by its name. */
+const NAMED_ROLES = [
+  "button",
+  "checkbox",
+  "combobox",
+  "link",
+  "meter",
+  "progressbar",
+  "radio",
+  "slider",
+  "switch",
+  "textbox",
+] as const;
+
+/** Whether `panel`, and each control in it, has no accessible name. */
+const namelessProblems = async (panel: Locator): Promise<string[]> => {
+  const page = panel.page();
+  const named = page.getByRole("dialog", { name: /\S/ }).and(panel);
+  const counts = await Promise.all(
+    NAMED_ROLES.map(async (role) => ({
+      nameless: await panel.getByRole(role, { name: /^\s*$/ }).count(),
+      role,
+    })),
+  );
+  return [
+    ...((await named.count()) === 0 ? ["the panel has no name"] : []),
+    ...counts
+      .filter(({ nameless }) => nameless > 0)
+      .map(({ nameless, role }) => `${String(nameless)} ${role}s have no name`),
+  ];
+};
+
+/** More than any crowd has controls. */
+const MOST_TABS = 400;
+
+/**
+ * Where the keyboard gets lost in `panel`: outside it once it is open, or on a
+ * control that looks the same as without it. Tabs through every control, then
+ * puts the focus and the scroll back.
+ */
+const focusProblems = async (page: Page, panel: Locator): Promise<string[]> => {
+  if (
+    !(await panel.evaluate((root) => root.contains(document.activeElement)))
+  ) {
+    return ["the panel opened without the focus"];
+  }
+  const start = await page.evaluateHandle(() => document.activeElement);
+  // A focus style that fades in would look the same at first.
+  const still = await page.addStyleTag({
+    content: "*, *::before, *::after { transition: none !important }",
+  });
+  const unmarked = new Set<string>();
+  // Up to the last control: tabbing past it shuts the panel.
+  let last = false;
+  for (let tabs = 0; tabs < MOST_TABS && !last; tabs += 1) {
+    await page.keyboard.press("Tab");
+    const at = await panel.evaluate(lookOfFocused);
+    last = at.last;
+    if (!at.marked) {
+      unmarked.add(at.name);
+    }
+  }
+  // Back to the top, where the other checks start.
+  await panel.evaluate((root) => {
+    for (const element of root.querySelectorAll("*")) {
+      element.scrollTop = 0;
+    }
+  });
+  await start.evaluate((element) => {
+    (element as HTMLElement | null)?.focus({ preventScroll: true });
+  });
+  await still.evaluate((element) => {
+    (element as Element).remove();
+  });
+  await settled(page);
+  return [...unmarked].map((name) => `"${name}" shows no focus`);
+};
+
+/**
+ * The focused control's name in `root`, and whether it looks focused: by an
+ * outline, a caret, or any change to it or what is around it once it is not.
+ * Runs in the page.
+ */
+const lookOfFocused = (
+  root: HTMLElement | SVGElement,
+): { last: boolean; marked: boolean; name: string } => {
+  const at = document.activeElement;
+  if (!(at instanceof HTMLElement) || !root.contains(at)) {
+    throw new Error("test-harness-popovers: tabbing left the panel early");
+  } else {
+    const controls = [
+      ...root.querySelectorAll<HTMLElement>(
+        "a[href], button, input, textarea, [tabindex]",
+      ),
+    ].filter(
+      (control) =>
+        control.tabIndex >= 0 &&
+        !control.matches(":disabled, [inert] *, [data-base-ui-focus-guard]") &&
+        control.checkVisibility({ visibilityProperty: true }),
+    );
+    const around = [at, at.parentElement, at.parentElement?.parentElement];
+    const look = () =>
+      around
+        .flatMap((element) =>
+          element === null || element === undefined
+            ? []
+            : [undefined, "::before", "::after"].map((part) => {
+                const style = getComputedStyle(element, part);
+                return [
+                  style.backgroundColor,
+                  style.borderColor,
+                  style.boxShadow,
+                  style.outline,
+                ].join();
+              }),
+        )
+        .join();
+    const focused = look();
+    at.blur();
+    const marked = look() !== focused;
+    at.focus({ preventScroll: true });
+    return {
+      last: at === controls.at(-1),
+      marked:
+        marked ||
+        at.matches("input, textarea") ||
+        getComputedStyle(at).outlineStyle !== "none",
+      name: at.getAttribute("aria-label") ?? at.innerText,
+    };
+  }
 };
 
 /** Each part of `panel` that scrolls sideways, which a panel never does. */

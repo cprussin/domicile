@@ -81,6 +81,7 @@ export const QuickSettings = ({
   return (
     <Popover
       align="end"
+      label="Quick settings"
       onOpenChange={setOpen}
       // Back to the tiles once hidden, so the panel closes on what it shows.
       onOpenChangeComplete={(opened) => {

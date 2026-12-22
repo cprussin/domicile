@@ -287,6 +287,7 @@ const DownloadsPanel = ({
               end={
                 download.state === DownloadState.InProgress ? (
                   <Button
+                    label={`Cancel ${name}`}
                     onClick={() => {
                       onCancel(download.id);
                     }}
@@ -299,7 +300,7 @@ const DownloadsPanel = ({
                     {download.state === DownloadState.Complete && (
                       <>
                         <IconButton
-                          label="Open"
+                          label={`Open ${name}`}
                           onClick={() => {
                             open(download);
                           }}
@@ -307,7 +308,7 @@ const DownloadsPanel = ({
                           <ArrowSquareOutIcon aria-hidden size={14} />
                         </IconButton>
                         <IconButton
-                          label="Show in folder"
+                          label={`Show ${name} in folder`}
                           onClick={() => {
                             onShowInFolder(download.path);
                           }}
@@ -317,7 +318,7 @@ const DownloadsPanel = ({
                       </>
                     )}
                     <IconButton
-                      label="Remove from list"
+                      label={`Remove ${name} from list`}
                       onClick={() => {
                         onRemove(download.id);
                       }}

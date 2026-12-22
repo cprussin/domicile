@@ -215,9 +215,7 @@ describe("NotificationDrawer", () => {
       asked,
     );
 
-    fireEvent.click(
-      screen.getAllByRole("button", { name: "Clear" })[1] as HTMLElement,
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear Older" }));
     fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
 
     expect(asked).toEqual([

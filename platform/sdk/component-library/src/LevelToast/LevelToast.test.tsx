@@ -31,7 +31,10 @@ describe(LevelToast, () => {
 
       expect(screen.getByRole("status")).toHaveTextContent("Volume40%");
       expect(screen.getByTestId("icon")).toBeInTheDocument();
-      expect(screen.getByRole("meter")).toHaveAttribute("aria-valuenow", "40");
+      expect(screen.getByRole("meter", { name: "Volume" })).toHaveAttribute(
+        "aria-valuenow",
+        "40",
+      );
     });
 
     // A held key changes the level many times a second, so the fill must

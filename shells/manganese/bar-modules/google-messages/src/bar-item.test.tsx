@@ -110,6 +110,7 @@ describe("GoogleMessages", () => {
     await userEvent.click(screen.getByRole("button", { name: "Messages" }));
 
     expect(page()).toBeVisible();
+    expect(screen.getByRole("dialog", { name: "Messages" })).toBeVisible();
   });
 
   it("keeps the keyboard while open", async () => {

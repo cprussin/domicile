@@ -146,6 +146,8 @@ Every pull request passes a security gate that refuses code using more than its 
 - Keybindings fire from every key that produces their keysym, such as a headset's play button.
 - `domicile type` types characters behind AltGr or a dead key, such as `@` and `~` on a Swedish keymap, holding Left Shift and Right Alt as a hand does.
 - Popovers now fit within the available screen space and animate height changes correctly.
+- A `Popover` takes its accessible name from its `title`, its new `label`, or its first `Panel`'s heading. `PanelHeader` no longer takes `titleId`.
+- `Drilldown` moves focus into the detail it opens and back to what opened it, instead of dropping it.
 - Pages get `pagehide` and `unload` at logout, so apps can save their work.
 - Electron apps' `webContents.focus()` and logind sleep and shutdown signals work. [Electron apps](architecture/ELECTRON-APPS.md)
 - An app module's page that the shell lets use a camera or microphone sees each device's id and name in `enumerateDevices()`, so it can switch cameras.
