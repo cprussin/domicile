@@ -82,6 +82,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Browser windows run Chromium 162, up from 160.
 - Spotify, Netflix and other DRM-protected media now play.
 - Meta+Shift+T reopens the last window you closed, where it was and with its history. Meta+T opens the launcher. [Keys](KEYS.md)
+- Meta+C labels every link and button you can see, so you can press one by typing its letters, with no extension. Meta+Shift+C opens a link in a new window. [Browsing](BROWSER.md#press-links-from-the-keyboard)
 - Ctrl+L and Alt+D jump to the address field, as in Chrome. [Keys](KEYS.md#in-a-browser-window)
 - Show a web app's address bar, or hide a browser window's, without reloading the page: bind a key to `address-bar toggle`. A window you reopen keeps its bar as it was. [Keys](KEYS.md) · [Web apps](BROWSER.md#web-apps)
 - The launcher finds your open windows and switches to them. Ctrl+Shift+A in a browser window lists your open pages. [The launcher](LAUNCHER.md#your-open-pages)

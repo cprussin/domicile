@@ -24,6 +24,18 @@ as it was. Press it again for the one before.
 It brings back apps' windows too, by starting the app again. Private windows
 aren't kept.
 
+## Press links from the keyboard
+
+- Meta+C puts a short label on each link, button and field the page shows, on
+  the top bar's buttons, and on your other windows. Type a label to press what
+  it's on.
+- Meta+Shift+C labels only the page's links, and opens the one you pick in a new
+  window.
+- Backspace takes a letter back. Escape, a click or a scroll puts the labels
+  away.
+
+The labels use your keyboard layout's home row. An app's own buttons get none.
+
 ## The address bar
 
 Each browser window has one, with:
