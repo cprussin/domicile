@@ -53,7 +53,6 @@ import { useExtensionsById } from "../useExtensionNames";
 
 type Props = {
   title: string;
-  description: string;
   /** The config, which defines the profiles; none when unreadable. */
   editor: ConfigEditor | undefined;
   /** Why the config cannot change, or `undefined` if it can. */
@@ -71,7 +70,6 @@ type Props = {
  * in the config.
  */
 export const ProfilesPage = ({
-  description,
   editor,
   extensions,
   host,
@@ -176,7 +174,7 @@ export const ProfilesPage = ({
       }
     : undefined;
   return (
-    <Page description={description} readOnly={readOnly} title={title}>
+    <Page readOnly={readOnly} title={title}>
       {failure !== undefined && (
         <Notice tone="danger">
           Couldn't list the profiles:{" "}
