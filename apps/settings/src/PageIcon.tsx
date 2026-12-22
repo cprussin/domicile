@@ -1,6 +1,7 @@
 import { AppWindowIcon } from "@phosphor-icons/react/dist/ssr/AppWindow";
 import { CodeIcon } from "@phosphor-icons/react/dist/ssr/Code";
 import { CookieIcon } from "@phosphor-icons/react/dist/ssr/Cookie";
+import { FlagIcon } from "@phosphor-icons/react/dist/ssr/Flag";
 import { HandPalmIcon } from "@phosphor-icons/react/dist/ssr/HandPalm";
 import { KeyboardIcon } from "@phosphor-icons/react/dist/ssr/Keyboard";
 import { LockIcon } from "@phosphor-icons/react/dist/ssr/Lock";
@@ -43,5 +44,7 @@ export const PageIcon = ({ page }: { page: PageId }) => {
       return <HandPalmIcon size={18} />;
     case PageId.SiteData:
       return <CookieIcon size={18} />;
+    case PageId.Flags:
+      return <FlagIcon size={18} />;
   }
 };

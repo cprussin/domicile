@@ -615,3 +615,38 @@ fn exited(what: &'static str, how: &str) -> Exit {
         how: how.to_string(),
     }
 }
+
+#[test]
+fn a_part_asked_to_restart_starts_at_once_and_counts_no_failure() {
+    let attempts = Cell::new(0);
+
+    let ending = keep_the_parts_up(
+        &Policy::default(),
+        &mut || {
+            attempts.set(attempts.get() + 1);
+            match attempts.get() < 20 {
+                true => PartAttempt::Asked,
+                false => PartAttempt::Ended,
+            }
+        },
+        &|| false,
+        &mut |_| panic!("nothing failed, so nothing is waited for"),
+        &mut |_| panic!("nothing failed, so there is nothing to say"),
+    );
+
+    assert_eq!(ending, Ending::Over);
+    assert_eq!(attempts.get(), 20);
+}
+
+#[test]
+fn a_stop_wins_over_an_asked_restart() {
+    let ending = keep_the_parts_up(
+        &Policy::default(),
+        &mut || PartAttempt::Asked,
+        &|| true,
+        &mut |_| panic!("nothing failed, so nothing is waited for"),
+        &mut |_| panic!("nothing failed, so there is nothing to say"),
+    );
+
+    assert_eq!(ending, Ending::Stopped);
+}

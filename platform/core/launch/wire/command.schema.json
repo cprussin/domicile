@@ -752,6 +752,76 @@
         {
           "type": "object",
           "properties": {
+            "type": {
+              "type": "string",
+              "const": "engine_flags"
+            },
+            "version": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "version"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "flag": {
+              "type": "string"
+            },
+            "option": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "text": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "set_engine_flag"
+            },
+            "version": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "version",
+            "flag",
+            "option"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "reset_engine_flags"
+            },
+            "version": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "version"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "min_level": {
               "type": "integer",
               "format": "int32"
@@ -893,6 +963,101 @@
         }
       ]
     },
+    "EngineFlag": {
+      "description": "One of Chromium's flags.",
+      "type": "object",
+      "properties": {
+        "chosen": {
+          "description": "The option it is set to, an index into `options`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "description": {
+          "type": "string"
+        },
+        "id": {
+          "description": "Its name in `chrome://flags/#<id>`, such as `overlay-scrollbars`.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "on": {
+          "description": "Whether its feature is on in the running engine. Absent for a flag that\nis a command-line switch.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "options": {
+          "description": "What it can be set to. The first is its default.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "running": {
+          "description": "The option the engine started with, an index into `options`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "running_text": {
+          "description": "The text the engine started with.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "description": "The text of a flag that takes some, such as a list of sites.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "description": "Why it can't be changed. Absent for one that can.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FlagUnavailable"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "options",
+        "chosen",
+        "running"
+      ]
+    },
+    "EngineFlags": {
+      "description": "Every flag the engine was built with.",
+      "type": "object",
+      "properties": {
+        "flags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EngineFlag"
+          }
+        },
+        "left_out": {
+          "description": "The engine started without the chosen flags, because it kept failing\nwith them or was told to.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "flags",
+        "left_out"
+      ]
+    },
     "ExtensionSettings": {
       "description": "One extension's chrome://extensions settings, in\n[`HostMessage::Extensions`]. Each is left as the user set it when absent.",
       "type": "object",
@@ -923,6 +1088,53 @@
           ]
         }
       }
+    },
+    "FlagReason": {
+      "description": "The kinds of reason a flag can't be changed.",
+      "oneOf": [
+        {
+          "description": "It is for other operating systems.",
+          "type": "string",
+          "const": "platform"
+        },
+        {
+          "description": "It is for a part of Chrome that Domicile doesn't have.",
+          "type": "string",
+          "const": "missing_part"
+        },
+        {
+          "description": "It would weaken a protection.",
+          "type": "string",
+          "const": "protection"
+        },
+        {
+          "description": "Nobody has checked what it does to Domicile yet.",
+          "type": "string",
+          "const": "unchecked"
+        },
+        {
+          "description": "The engine's command line sets it.",
+          "type": "string",
+          "const": "command_line"
+        }
+      ]
+    },
+    "FlagUnavailable": {
+      "description": "Why a flag can't be changed.",
+      "type": "object",
+      "properties": {
+        "detail": {
+          "description": "What it is about: the platforms a flag is for, what a site or an\nextension could do, or the switch that sets the flag. Empty when the\nreason says it all.",
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/FlagReason"
+        }
+      },
+      "required": [
+        "reason",
+        "detail"
+      ]
     },
     "HistoryItem": {
       "description": "One page in the history.",
@@ -1232,7 +1444,7 @@
           ]
         },
         {
-          "description": "The engine stored a site's setting, a preferred media device, whether\nan extension is enabled or an extension's settings.",
+          "description": "The engine stored a site's setting, a preferred media device, whether\nan extension is enabled, an extension's settings or a flag.",
           "type": "object",
           "properties": {
             "type": {
@@ -1427,6 +1639,20 @@
           "required": [
             "type",
             "sites"
+          ]
+        },
+        {
+          "description": "Every one of Chromium's flags the engine was built with.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "engine_flags"
+            }
+          },
+          "$ref": "#/$defs/EngineFlags",
+          "required": [
+            "type"
           ]
         },
         {

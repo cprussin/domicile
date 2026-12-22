@@ -201,6 +201,7 @@ TOGETHER=(
   guard-video-codecs
   guard-widevine
   guard-browser-brand
+  guard-engine-flags
   guard-mobile-user-agent
 )
 
@@ -225,6 +226,7 @@ ONCE=(
   guard-desk-state
   guard-desktop-geometry
   guard-domicile-fetch
+  guard-engine-flags
   guard-engine-stays-quiet
   guard-shell-hmr
   guard-electron-menu-bar

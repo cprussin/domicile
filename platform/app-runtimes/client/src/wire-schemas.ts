@@ -233,6 +233,52 @@ export const siteDataSchema = z.object({
   host: z.string(),
 });
 
+/** The kinds of reason a flag can't be changed. */
+export const flagReasonSchema = z.enum([
+  "platform",
+  "missing_part",
+  "protection",
+  "unchecked",
+  "command_line",
+]);
+
+/** Why a flag can't be changed. */
+export const flagUnavailableSchema = z.object({
+  detail: z.string(),
+  reason: flagReasonSchema,
+});
+
+/** One of Chromium's flags. */
+export const engineFlagSchema = z.object({
+  chosen: z.number().int().min(0).max(4_294_967_295),
+  description: z.string(),
+  id: z.string(),
+  name: z.string(),
+  on: z
+    .boolean()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  options: z.array(z.string()),
+  running: z.number().int().min(0).max(4_294_967_295),
+  running_text: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  text: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  unavailable: flagUnavailableSchema
+    .nullish()
+    .transform((value) => value ?? undefined),
+});
+
+/** Every flag the engine was built with. */
+export const engineFlagsSchema = z.object({
+  flags: z.array(engineFlagSchema),
+  left_out: z.boolean(),
+});
+
 /**
  * One step from the top of the config down to a value: a key, or an index
  * into a list.
@@ -393,6 +439,11 @@ export const appReplySchema = z.union([
     sites: z.array(siteDataSchema),
     type: z.literal("site_data"),
   }),
+  engineFlagsSchema.extend(
+    z.object({
+      type: z.literal("engine_flags"),
+    }).shape,
+  ),
   z.object({
     overrides: z.array(configOverrideSchema),
     type: z.literal("config_overrides"),

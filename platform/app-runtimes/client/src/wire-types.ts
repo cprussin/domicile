@@ -122,6 +122,18 @@ export type AppRequest =
       type: "clear_site_data";
     }
   | {
+      type: "engine_flags";
+    }
+  | (FlagChoice & {
+      type: "set_engine_flag";
+    })
+  | {
+      type: "reset_engine_flags";
+    }
+  | {
+      type: "restart_engine";
+    }
+  | {
       type: "monitors";
     }
   | {
@@ -187,6 +199,16 @@ export type ExtensionSettings = {
   site_access?: SiteAccess | null | undefined;
   /** May use `chrome.userScripts`. */
   user_scripts?: boolean | null | undefined;
+};
+
+/** The option to set a flag to. */
+export type FlagChoice = {
+  /** The flag's id. */
+  flag: string;
+  /** An index into its options. */
+  option: number;
+  /** The text of a flag that takes some. */
+  text?: string | null | undefined;
 };
 
 /**

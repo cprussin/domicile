@@ -5,6 +5,8 @@ import { parseDocument, valueAt } from "./config-document";
 import type {
   BrowserProfiles,
   ConfigOverride,
+  EngineFlag,
+  EngineFlags,
   ExtensionSettings,
   InstalledExtension,
   KnownAgents,
@@ -47,6 +49,8 @@ export type FakeHostState = {
   detailed?: boolean | undefined;
   /** The temporary changes to the config; none by default. */
   overrides?: ConfigOverride[] | undefined;
+  /** Chromium's flags; none by default. */
+  flags?: EngineFlags | undefined;
   /** The reason every write is refused, if any. */
   refuse?: string | undefined;
 };
@@ -80,6 +84,7 @@ export const fakeHost = (initial: FakeHostState) => {
   /** Each site pinned to a profile. */
   const pinned: { site: string; profile: string }[] = [];
   /** How many times Try again asked the desk for a certificate now. */
+  const restarted = { times: 0 };
   const retried = { times: 0 };
   /** Each Save logs, by whether it hid addresses and titles. */
   const exported: boolean[] = [];
@@ -123,6 +128,10 @@ export const fakeHost = (initial: FakeHostState) => {
       }
     },
     detailedLogging: () => Promise.resolve(state.detailed ?? false),
+    engineFlags: () =>
+      Promise.resolve(
+        structuredClone(state.flags ?? { flags: [], left_out: false }),
+      ),
     exportLogs: (redact) => {
       exported.push(redact);
       return Promise.resolve({
@@ -201,6 +210,17 @@ export const fakeHost = (initial: FakeHostState) => {
       );
       return Promise.resolve(structuredClone(state.overrides));
     },
+    resetEngineFlags: () => {
+      state.flags = {
+        flags: (state.flags?.flags ?? []).map(atDefault),
+        left_out: state.flags?.left_out ?? false,
+      };
+      return Promise.resolve();
+    },
+    restartEngine: () => {
+      restarted.times += 1;
+      return Promise.resolve();
+    },
     retryWebAgents: () => {
       retried.times += 1;
       return Promise.resolve();
@@ -224,6 +244,15 @@ export const fakeHost = (initial: FakeHostState) => {
     setDetailedLogging: (on) => {
       state.detailed = on;
       return Promise.resolve(on);
+    },
+    setEngineFlag: ({ flag, option, text }) => {
+      state.flags = {
+        flags: (state.flags?.flags ?? []).map((each) =>
+          each.id === flag ? { ...each, chosen: option, text } : each,
+        ),
+        left_out: state.flags?.left_out ?? false,
+      };
+      return Promise.resolve();
     },
     setExtensionEnabled: (id, enabled, profile) => {
       if (profile !== undefined) {
@@ -380,6 +409,7 @@ export const fakeHost = (initial: FakeHostState) => {
     loaded,
     opened,
     pinned,
+    restarted,
     retried,
     state,
     switched,
@@ -391,3 +421,9 @@ export const fakeHost = (initial: FakeHostState) => {
 /** Whether `path` is `under` or below it. */
 const startsWith = (path: ConfigPath, under: ConfigPath) =>
   under.every((key, at) => path[at] === key);
+
+const atDefault = (flag: EngineFlag): EngineFlag => ({
+  ...flag,
+  chosen: 0,
+  text: undefined,
+});

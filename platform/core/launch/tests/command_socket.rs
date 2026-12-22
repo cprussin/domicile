@@ -10,6 +10,7 @@ use domicile_config::AdBlocking;
 use domicile_control::browser_profiles::{
     BrowserProfileList, ListedBrowserProfile, ListedBrowserSite, ProfileExtension,
 };
+use domicile_control::engine_flags::{EngineFlag, EngineFlags, FlagChoice};
 use domicile_control::extensions::{ExtensionSettings, InstalledExtension};
 use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery};
 use domicile_control::media_devices::{MediaDevice, MediaDevices, MediaKind};
@@ -19,18 +20,20 @@ use domicile_control::site_privacy::{SitePrivacy, SiteProtection};
 use domicile_launch::command::{
     browser_profiles_line, browser_windows_line, clear_browsing_data_line, clear_site_data_line,
     config_extensions_line, configure_extension_line, delete_history_line, devtools_line,
-    disable_while_typing_line, extensions_line, history_line, load_shell_line, load_unpacked_line,
-    media_devices_line, open_devtools_line, open_url_line, pin_browser_site_line,
-    private_areas_line, set_extension_enabled_line, set_log_levels_line, set_media_device_line,
+    disable_while_typing_line, engine_flags_line, extensions_line, history_line, load_shell_line,
+    load_unpacked_line, media_devices_line, open_devtools_line, open_url_line,
+    pin_browser_site_line, private_areas_line, reset_engine_flags_line, set_engine_flag_line,
+    set_extension_enabled_line, set_log_levels_line, set_media_device_line,
     set_site_permission_line, site_data_line, site_permissions_line, site_privacy_line,
     uninstall_extension_line, visits_line, BrowserWindowLayout, PrivateArea,
 };
 use domicile_launch::command_socket::{
     browser_profiles, browser_windows, clear_browsing_data, clear_site_data, config_extensions,
-    configure_extension, delete_history, devtools, disable_while_typing, extensions, history,
-    load_shell, load_unpacked, media_devices, open_devtools, open_url, pin_browser_site,
-    private_areas, set_extension_enabled, set_log_levels, set_media_device, set_site_permission,
-    site_data, site_permissions, site_privacy, uninstall_extension, visits, CommandError,
+    configure_extension, delete_history, devtools, disable_while_typing, engine_flags, extensions,
+    history, load_shell, load_unpacked, media_devices, open_devtools, open_url, pin_browser_site,
+    private_areas, reset_engine_flags, set_engine_flag, set_extension_enabled, set_log_levels,
+    set_media_device, set_site_permission, site_data, site_permissions, site_privacy,
+    uninstall_extension, visits, CommandError,
 };
 use domicile_launch::shell_path::{Shell, ShellFiles};
 
@@ -599,6 +602,74 @@ fn the_engine_is_told_to_clear_browsing_data_and_says_it_cleared_it() {
     assert_eq!(
         heard.join().expect("the engine was listening"),
         clear_browsing_data_line(&data)
+    );
+}
+
+#[test]
+fn the_engine_lists_its_flags() {
+    let (_scratch, path) = scratch();
+    let heard = an_engine(
+        &path,
+        Some("{\"type\":\"engine_flags\",\"left_out\":true,\"flags\":[{\"id\":\"overlay-scrollbars\",\"name\":\"Overlay Scrollbars\",\"description\":\"\",\"options\":[\"Default\",\"Enabled\"],\"chosen\":1,\"running\":0,\"on\":false}]}\n"),
+    );
+
+    assert_eq!(
+        engine_flags(&path, BRIEFLY).expect("the engine listed them"),
+        EngineFlags {
+            flags: vec![EngineFlag {
+                id: "overlay-scrollbars".into(),
+                name: "Overlay Scrollbars".into(),
+                description: String::new(),
+                options: vec!["Default".into(), "Enabled".into()],
+                chosen: 1,
+                running: 0,
+                on: Some(false),
+                text: None,
+                running_text: None,
+                unavailable: None,
+            }],
+            left_out: true,
+        }
+    );
+    assert_eq!(
+        heard.join().expect("the engine was listening"),
+        engine_flags_line()
+    );
+}
+
+#[test]
+fn the_engine_sets_a_flag_or_says_why_not() {
+    let choice = FlagChoice {
+        flag: "overlay-scrollbars".into(),
+        option: 1,
+        text: None,
+    };
+    let (_scratch, path) = scratch();
+    let heard = an_engine(&path, Some("{\"type\":\"set\"}\n"));
+    set_engine_flag(&path, &choice, BRIEFLY).expect("the engine set it");
+    assert_eq!(
+        heard.join().expect("the engine was listening"),
+        set_engine_flag_line(&choice)
+    );
+
+    let (_scratch, path) = scratch();
+    let heard = an_engine(
+        &path,
+        Some("{\"type\":\"refused\",\"why\":\"no flag overlay-scrollbars\"}\n"),
+    );
+    let error = set_engine_flag(&path, &choice, BRIEFLY).expect_err("the engine refused it");
+    assert!(error.to_string().contains("no flag overlay-scrollbars"));
+    heard.join().expect("the engine was listening");
+}
+
+#[test]
+fn the_engine_resets_every_flag() {
+    let (_scratch, path) = scratch();
+    let heard = an_engine(&path, Some("{\"type\":\"set\"}\n"));
+    reset_engine_flags(&path, BRIEFLY).expect("the engine reset them");
+    assert_eq!(
+        heard.join().expect("the engine was listening"),
+        reset_engine_flags_line()
     );
 }
 

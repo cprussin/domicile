@@ -33,6 +33,7 @@ use serde_json::Value;
 
 use crate::shell_options::problems;
 use domicile_config::is_module;
+use domicile_control::engine_flags::{EngineFlags, FlagChoice};
 use domicile_control::{
     browser_profiles::BrowserProfileList,
     extensions::{ExtensionSettings, InstalledExtension},
@@ -239,6 +240,10 @@ enum AppRequest {
     ClearSiteData {
         host: String,
     },
+    EngineFlags,
+    SetEngineFlag(FlagChoice),
+    ResetEngineFlags,
+    RestartEngine,
     Monitors,
     Agents,
     StopAgent {
@@ -320,6 +325,7 @@ enum AppReply {
     SiteData {
         sites: Vec<SiteData>,
     },
+    EngineFlags(EngineFlags),
     /// The desktop's temporary changes to the config, after the request.
     ConfigOverrides {
         overrides: Vec<ConfigOverride>,
@@ -561,6 +567,22 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
                 other => Err(refusal_or_surprise(other)),
             }
         }
+        AppRequest::EngineFlags => match (host.ask)(&Request::EngineFlags)? {
+            Response::EngineFlags(flags) => Ok(AppReply::EngineFlags(flags)),
+            other => Err(refusal_or_surprise(other)),
+        },
+        AppRequest::SetEngineFlag(choice) => match (host.ask)(&Request::SetEngineFlag(choice))? {
+            Response::Stored => Ok(AppReply::Stored),
+            other => Err(refusal_or_surprise(other)),
+        },
+        AppRequest::ResetEngineFlags => match (host.ask)(&Request::ResetEngineFlags)? {
+            Response::Stored => Ok(AppReply::Stored),
+            other => Err(refusal_or_surprise(other)),
+        },
+        AppRequest::RestartEngine => match (host.ask)(&Request::RestartEngine)? {
+            Response::Done => Ok(AppReply::Done),
+            other => Err(refusal_or_surprise(other)),
+        },
         AppRequest::Monitors => match (host.ask)(&Request::Monitors)? {
             Response::Monitors { monitors } => Ok(AppReply::Monitors { monitors }),
             other => Err(refusal_or_surprise(other)),

@@ -25,13 +25,15 @@ import type {
 } from "./host";
 import { Notice } from "./Notice";
 import { Page } from "./Page";
-import { PAGES, PageId, pageAddressed, pageNamed } from "./pages";
+import type { Place } from "./pages";
+import { PAGES, PageId, placeAddressed, placeNamed } from "./pages";
 import { AdvancedPage } from "./pages/AdvancedPage";
 import { AgentsPage } from "./pages/AgentsPage";
 import { AppearancePage } from "./pages/AppearancePage";
 import { AppsPage } from "./pages/AppsPage";
 import { DisplaysPage } from "./pages/DisplaysPage";
 import { ExtensionsPage } from "./pages/ExtensionsPage";
+import { FlagsPage } from "./pages/FlagsPage";
 import { KeyboardPage } from "./pages/KeyboardPage";
 import { PermissionsPage } from "./pages/PermissionsPage";
 import { PowerPage } from "./pages/PowerPage";
@@ -61,9 +63,8 @@ type Props = {
   clock?: () => number;
 };
 
-/** What is open: a page, and the setting on it that a search found. */
-type Opened = {
-  page: PageId;
+/** What is open: a place, and the setting on it that a search found. */
+type Opened = Place & {
   setting: string | undefined;
 };
 
@@ -76,31 +77,37 @@ export const App = ({ clock = Date.now, extensions, host }: Props) => {
   // On the page its address names, by its hash or else its path, and on
   // another when the hash changes to name it.
   const [opened, setOpened] = useState<Opened | undefined>(() => {
-    const page = pageAddressed({
+    const place = placeAddressed({
       hash: location.hash,
       pathname: location.pathname,
     });
-    return page === undefined ? undefined : { page, setting: undefined };
+    return place === undefined ? undefined : { ...place, setting: undefined };
   });
   const page = opened?.page ?? PageId.Appearance;
   const [query, setQuery] = useState("");
   const searching = query.trim() !== "";
-  const open = useCallback((next: PageId, setting?: string) => {
-    setOpened({ page: next, setting });
+  const openPlace = useCallback((place: Place, setting?: string) => {
+    setOpened({ ...place, setting });
     setQuery("");
   }, []);
+  const open = useCallback(
+    (next: PageId, setting?: string) => {
+      openPlace({ page: next }, setting);
+    },
+    [openPlace],
+  );
   useEffect(() => {
     const follow = () => {
-      const named = pageNamed(location.hash);
+      const named = placeNamed(location.hash);
       if (named !== undefined) {
-        open(named);
+        openPlace(named);
       }
     };
     addEventListener("hashchange", follow);
     return () => {
       removeEventListener("hashchange", follow);
     };
-  }, [open]);
+  }, [openPlace]);
   const { failure, files, write } = useSettingsFiles(host);
   const overrides = useConfigOverrides(host);
   const unreachable: unknown = failure ?? overrides.failure;
@@ -204,6 +211,7 @@ export const App = ({ clock = Date.now, extensions, host }: Props) => {
                     editor={editor}
                     extensions={extensions}
                     files={files}
+                    flag={opened?.flag}
                     host={host}
                     onPage={open}
                     onWrite={write}
@@ -224,6 +232,8 @@ export const App = ({ clock = Date.now, extensions, host }: Props) => {
 
 type PageContentProps = {
   page: PageId;
+  /** The flag to open the Flags page on, if any. */
+  flag: string | undefined;
   host: SettingsHost;
   extensions: Extensions;
   files: SettingsFiles | undefined;
@@ -243,6 +253,7 @@ const PageContent = ({
   editor,
   extensions,
   files,
+  flag,
   host,
   onPage,
   onWrite,
@@ -307,6 +318,16 @@ const PageContent = ({
       );
     case PageId.SiteData:
       return <SiteDataPage {...opened} host={host} report={report} />;
+    case PageId.Flags:
+      return (
+        <FlagsPage
+          {...opened}
+          host={host}
+          key={flag}
+          linked={flag}
+          report={report}
+        />
+      );
     case PageId.Agents:
       return (
         <AgentsPage
@@ -323,6 +344,7 @@ const PageContent = ({
           {...named}
           files={files}
           host={host}
+          onPage={onPage}
           onWrite={onWrite}
           report={report}
         />

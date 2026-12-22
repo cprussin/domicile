@@ -280,6 +280,62 @@ describe(spawnedHost, () => {
       await cleared;
     });
 
+    it("lists, sets and resets Chromium's flags, and restarts the engine", async () => {
+      const { asked, host, hosts } = await started((host) =>
+        host.engineFlags(),
+      );
+      expect(hosts[0]?.sent.at(-1)).toEqual({ id: 1, type: "engine_flags" });
+      const flag = {
+        chosen: 1,
+        description: "Scrollbars that take no room.",
+        id: "overlay-scrollbars",
+        name: "Overlay Scrollbars",
+        on: false,
+        options: ["Default", "Enabled", "Disabled"],
+        running: 0,
+      };
+      hosts[0]?.answer({
+        flags: [flag],
+        id: 1,
+        left_out: false,
+        type: "engine_flags",
+      });
+      expect(await asked).toEqual({
+        flags: [
+          {
+            ...flag,
+            running_text: undefined,
+            text: undefined,
+            unavailable: undefined,
+          },
+        ],
+        left_out: false,
+      });
+      const set = host.setEngineFlag({ flag: "overlay-scrollbars", option: 2 });
+      await settled();
+      expect(hosts[0]?.sent.at(-1)).toEqual({
+        flag: "overlay-scrollbars",
+        id: 2,
+        option: 2,
+        type: "set_engine_flag",
+      });
+      hosts[0]?.answer({ id: 2, type: "stored" });
+      await set;
+      const reset = host.resetEngineFlags();
+      await settled();
+      expect(hosts[0]?.sent.at(-1)).toEqual({
+        id: 3,
+        type: "reset_engine_flags",
+      });
+      hosts[0]?.answer({ id: 3, type: "stored" });
+      await reset;
+      const restarted = host.restartEngine();
+      await settled();
+      expect(hosts[0]?.sent.at(-1)).toEqual({ id: 4, type: "restart_engine" });
+      hosts[0]?.answer({ id: 4, type: "done" });
+      await restarted;
+    });
+
     it("loads and uninstalls extensions, and lists the config's", async () => {
       const id = "b".repeat(32);
       const { asked, host, hosts } = await started((host) =>

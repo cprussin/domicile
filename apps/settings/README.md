@@ -23,6 +23,7 @@ domicile open --app .vite/app/settings.js
 | `src/index.tsx` | `main(root, host)`, the module's entry. |
 | `src/host.ts` | The settings host process, every reply parsed with Zod. |
 | `src/extensions.ts` | The browser's extensions, through the host. |
+| `src/flags.ts` | Chromium's flags: what a page of them shows, and why one is locked. |
 | `src/config-document.ts` | The config as JSON: read and set one value, keeping the rest. |
 | `src/config-schema.ts` | The config's sections with the compositor's defaults. |
 | `src/config-state.ts` | Whether the form can change the config, and why not. |

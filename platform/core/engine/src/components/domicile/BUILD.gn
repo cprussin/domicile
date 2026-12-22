@@ -596,6 +596,7 @@ source_set("command_protocol") {
 
   public_deps = [
     ":browser_profiles",
+    ":command_replies",
     ":common",
     ":extension_settings",
     ":shell_source",
@@ -610,7 +611,6 @@ source_set("command_protocol") {
   # The names of site permissions and their settings.
   deps = [
     ":command_lines",
-    ":command_replies",
     ":site_permissions",
   ]
 }
@@ -1855,6 +1855,18 @@ source_set("page_privacy") {
   deps = [ "//components/user_prefs" ]
 }
 
+# Which of Chromium's flags Settings changes, and why it doesn't the rest.
+source_set("engine_flags") {
+  sources = [
+    "browser/engine_flags.cc",
+    "browser/engine_flags.h",
+  ]
+
+  public_deps = [ ":command_replies" ]
+
+  deps = [ "//base" ]
+}
+
 # How a profile checks spelling: the config's `spellcheck`, in Chrome's prefs.
 # Its own target for :desktop_prefs' reason: a test reaches it with no profile.
 source_set("spellcheck_settings") {
@@ -2199,6 +2211,7 @@ source_set("unit_tests") {
     "browser/extension_settings_unittest.cc",
     "browser/extension_tray_entry_unittest.cc",
     "browser/force_dark_unittest.cc",
+    "browser/engine_flags_unittest.cc",
     "browser/spellcheck_settings_unittest.cc",
     "browser/file_choice_unittest.cc",
     "browser/frame_sink_broker_unittest.cc",
@@ -2319,6 +2332,7 @@ source_set("unit_tests") {
     ":file_choice",
     ":force_dark",
     ":host_lines",
+    ":engine_flags",
     ":spellcheck_settings",
     ":forwarded_keys",
     ":given_captures",

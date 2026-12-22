@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use domicile_config::AdBlocking;
+use domicile_control::engine_flags::{EngineFlag, EngineFlags, FlagChoice};
 use domicile_control::extensions::{
     ExtensionSettings, InstalledExtension, SiteAccess, SiteAccessMode,
 };
@@ -1731,6 +1732,10 @@ fn nothing_dialed() -> Desktop<'static> {
         capture: &|_| panic!("only screenshot captures anything"),
         clear_browsing_data: &|_| panic!("only clear_browsing_data clears anything"),
         clear_site_data: &|_| panic!("only clear_site_data clears a site's data"),
+        engine_flags: &|| panic!("only engine_flags lists flags"),
+        set_engine_flag: &|_| panic!("only set_engine_flag sets one"),
+        reset_engine_flags: &|| panic!("only reset_engine_flags resets them"),
+        restart_engine: &|| panic!("only restart_engine restarts the engine"),
         config_extensions: &|| panic!("only config_extensions lists the config's extensions"),
         delete_history: &|_| panic!("only delete_history deletes visits"),
         disable_while_typing: &|_| panic!("only disable_while_typing sets it"),
@@ -2796,4 +2801,111 @@ fn input_into_a_named_window_focuses_it_first() {
             "[Focus { window: \"n2\" }, Text { text: \"hi\" }] Some(3)".to_string(),
         ]
     );
+}
+
+/// A flag set to a value other than the one the engine started with.
+fn a_flag() -> EngineFlag {
+    EngineFlag {
+        id: "overlay-scrollbars".to_string(),
+        name: "Overlay Scrollbars".to_string(),
+        description: "Scrollbars over the page.".to_string(),
+        options: vec!["Default".to_string(), "Enabled".to_string()],
+        chosen: 1,
+        running: 0,
+        on: Some(false),
+        text: None,
+        running_text: None,
+        unavailable: None,
+    }
+}
+
+#[test]
+fn a_desktop_asked_for_flags_asks_the_engine() {
+    let listed = EngineFlags {
+        flags: vec![a_flag()],
+        left_out: false,
+    };
+    let answered = reply_to(
+        "{\"type\":\"engine_flags\"}",
+        &Desktop {
+            engine_flags: &|| Ok(listed.clone()),
+            ..nothing_dialed()
+        },
+    );
+
+    assert_eq!(answered, Response::EngineFlags(listed));
+}
+
+#[test]
+fn a_desktop_told_to_set_a_flag_tells_the_engine_and_passes_on_its_refusal() {
+    let told = RefCell::new(None);
+    let line = "{\"type\":\"set_engine_flag\",\"flag\":\"overlay-scrollbars\",\"option\":1}";
+    let answered = reply_to(
+        line,
+        &Desktop {
+            set_engine_flag: &|choice| {
+                told.replace(Some(choice.clone()));
+                Ok(())
+            },
+            ..nothing_dialed()
+        },
+    );
+
+    assert_eq!(
+        told.take(),
+        Some(FlagChoice {
+            flag: "overlay-scrollbars".to_string(),
+            option: 1,
+            text: None,
+        })
+    );
+    assert_eq!(answered, Response::Stored);
+    assert_eq!(
+        reply_to(
+            line,
+            &Desktop {
+                set_engine_flag: &|_| Err("it is locked".to_string()),
+                ..nothing_dialed()
+            },
+        ),
+        Response::Refused {
+            why: "it is locked".to_string(),
+        }
+    );
+}
+
+#[test]
+fn a_desktop_told_to_reset_the_flags_tells_the_engine() {
+    let told = RefCell::new(false);
+    let answered = reply_to(
+        "{\"type\":\"reset_engine_flags\"}",
+        &Desktop {
+            reset_engine_flags: &|| {
+                told.replace(true);
+                Ok(())
+            },
+            ..nothing_dialed()
+        },
+    );
+
+    assert!(told.take());
+    assert_eq!(answered, Response::Stored);
+}
+
+#[test]
+fn a_desktop_told_to_restart_its_engine_has_the_supervisor_do_it() {
+    let told = RefCell::new(false);
+    let answered = reply_to(
+        "{\"type\":\"restart_engine\"}",
+        &Desktop {
+            restart_engine: &|| {
+                told.replace(true);
+                Ok(())
+            },
+            ..nothing_dialed()
+        },
+    );
+
+    assert!(told.take());
+    assert_eq!(answered, Response::Done);
 }

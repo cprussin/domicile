@@ -1012,6 +1012,27 @@ void Answer(const command_wire::CommandClearSiteData& command,
       ReplyWhenDone<command_wire::ReplyCleared>(std::move(reply)));
 }
 
+void Answer(const command_wire::CommandEngineFlags&,
+            const CommandActions& actions,
+            CommandReply reply) {
+  std::move(reply).Run(
+      Line(command_wire::ReplyEngineFlags{actions.list_flags()}));
+}
+
+void Answer(const command_wire::CommandSetEngineFlag& command,
+            const CommandActions& actions,
+            CommandReply reply) {
+  std::move(reply).Run(DoneOr<command_wire::ReplySet>(
+      actions.set_flag(command.flag, command.option, command.text)));
+}
+
+void Answer(const command_wire::CommandResetEngineFlags&,
+            const CommandActions& actions,
+            CommandReply reply) {
+  actions.reset_flags();
+  std::move(reply).Run(Line(command_wire::ReplySet()));
+}
+
 void Answer(const command_wire::CommandDisableWhileTyping& command,
             const CommandActions& actions,
             CommandReply reply) {

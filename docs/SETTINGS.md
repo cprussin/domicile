@@ -75,6 +75,8 @@ not in the Extensions page or any extension list.
   ([LOGGING.md](LOGGING.md#reading-them)).
 - **Advanced, Edit as code:** the config file and the shell's source in a plain text editor
   (line numbers, Tab indents, Enter keeps indentation, Ctrl+S saves).
+- **Advanced, Browser experiments:** opens Chromium flags
+  ([Flags](#flags)).
 - Source and design: [`apps/settings`](/apps/settings/README.md).
 
 ## What can be changed
@@ -98,6 +100,36 @@ not in the Extensions page or any extension list.
   ([WRITING-A-SHELL.md](WRITING-A-SHELL.md#options)), a card per group. The
   host refuses a `shell_options` value the declaration refuses, naming it. A
   value already bad in the file does not block other edits.
+
+## Flags
+
+Settings lists every flag of Chromium's `chrome://flags`, in place of that
+page. `domicile://settings/flags/<id>` opens it on one flag.
+
+- **Saved and running:** a choice is saved in the engine's `Local State`, as
+  `chrome://flags` saves it, and applies at the engine's next start. A flag
+  that is saved but not running yet says so, and **Restart browser** restarts
+  only the engine: apps stay open, and the shell and its web pages load again.
+- **Locked flags** say why, and the engine refuses to set them. Resetting one
+  is always allowed:
+
+  | Reason | Locked because |
+  |---|---|
+  | `platform` | it is for other operating systems |
+  | `missing_part` | it is for a part of Chrome that Domicile doesn't have |
+  | `protection` | it would weaken a protection |
+  | `unchecked` | nobody has checked it yet |
+  | `command_line` | the engine's command line sets it, such as `DOMICILE_ENGINE_ARGS`, which wins |
+
+- **A new flag is locked.** The lists are in the engine's `engine_flags.cc`,
+  and only a flag in `kReviewed` can be changed. A Chromium roll that adds a
+  flag leaves it `unchecked` until someone adds it to a list.
+- **Recovery:** an engine that fails twice in a row soon after starting, or
+  cannot draw, starts next with `--no-experiments`, which leaves every flag
+  out and keeps what is saved. Settings then says so, to reset the one at
+  fault. `DOMICILE_ENGINE_ARGS=--no-experiments` does the same by hand.
+- **Who can change them:** the Settings app and programs on this computer that
+  reach the control socket. Web pages cannot.
 
 ## Temporary changes
 
@@ -155,6 +187,7 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
                                                                      extensions,                    load_unpacked,
                                                                      media_devices,                 uninstall_extension,
                                                                      site_data,                     config_extensions,
+                                                                     engine_flags,
                                                                      monitors
                                                                                                     extensions,
                                                                                                     set_extension_enabled,
@@ -166,7 +199,10 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
                                                                                                     media_devices,
                                                                                                     set_media_device,
                                                                                                     site_data,
-                                                                                                    clear_site_data
+                                                                                                    clear_site_data,
+                                                                                                    engine_flags,
+                                                                                                    set_engine_flag,
+                                                                                                    reset_engine_flags
 
                                                     domicile ─ chrome socket ─▶ compositor
                                                                                 which_monitors
@@ -187,6 +223,7 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
 | Site permissions | The engine's `site_permissions` and `set_site_permission` commands ([CONTROL-CHANNEL.md](/platform/core/engine/docs/CONTROL-CHANNEL.md#command-socket)). They read and write the shell profile's content settings as the address bar's panel does. |
 | Sites you changed | The engine's `site_privacy` and `set_site_privacy` commands, for the Privacy page. They read and clear each browser profile's sites with their own ad blocking or protections, which the shield in a browser window sets ([AD-BLOCKING.md](architecture/AD-BLOCKING.md)). |
 | Site data | The engine's `site_data` and `clear_site_data` commands. They read and remove the shell profile's data through Chrome's `BrowsingDataModel`, as `chrome://settings/content/all` does. |
+| Flags | The engine's `engine_flags`, `set_engine_flag` and `reset_engine_flags` commands, on Chromium's `about_flags`. The control socket's `restart_engine` restarts the engine. |
 | Camera and microphone | The engine's `media_devices` and `set_media_device` commands. They read and write Chrome's device ranking in the shell profile's prefs, which Chrome uses for a site that names no device. |
 | HDR per monitor | The host's `monitors` asks the compositor `which_monitors`: each lit monitor's names (output name, connector, and its EDID name with either maker spelling) and HDR state. A profile monitor whose `display` names a plugged-in monitor that can't show HDR says "Not supported" in place of its switch. A monitor that isn't plugged in keeps its switch. |
 | Opening it | `domicile-settings` runs `domicile open --app` on `settings.js`, and `domicile-settings privacy` on `settings.js#privacy`. `domicile open domicile://settings/privacy` does the same. The app opens on the page its address's fragment names, or else the one its path names (`/privacy`), and turns to the one a later `hashchange` names. |

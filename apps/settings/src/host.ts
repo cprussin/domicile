@@ -95,6 +95,24 @@ export type SitePrivacy = Reply<"site_privacy">["sites"][number];
 /** What one host stores: its cookies, and its bytes on disk of every kind. */
 export type SiteData = Reply<"site_data">["sites"][number];
 
+/**
+ * Chromium's flags as the running engine has them: each flag's options, the
+ * first its default, the one `chosen` and the one `running`. `left_out` when
+ * the engine started without the chosen ones.
+ */
+export type EngineFlags = Omit<Reply<"engine_flags">, "type">;
+
+/** One of Chromium's flags. */
+export type EngineFlag = EngineFlags["flags"][number];
+
+/** A flag, and the index of the option to set it to. */
+export type EngineFlagChoice = {
+  flag: string;
+  option: number;
+  /** The text of a flag that takes some. */
+  text?: string | undefined;
+};
+
 /** What an agent reaches: the whole desk, or these windows. */
 export type AgentReach =
   Reply<"agents">["agents"]["connected"][number]["reach"];
@@ -206,6 +224,17 @@ export type SettingsHost = {
   siteData: () => Promise<SiteData[]>;
   /** Removes everything `host` stores. */
   clearSiteData: (host: string) => Promise<void>;
+  /** Every flag Chromium has here, those that can't be changed included. */
+  engineFlags: () => Promise<EngineFlags>;
+  /**
+   * Chooses a flag's option, from the engine's next start. The engine refuses
+   * a flag that can't be changed, except back to its default.
+   */
+  setEngineFlag: (choice: EngineFlagChoice) => Promise<void>;
+  /** Puts every flag back to its default, from the engine's next start. */
+  resetEngineFlags: () => Promise<void>;
+  /** Restarts the engine, which closes every browser window and this app. */
+  restartEngine: () => Promise<void>;
   /**
    * Loads the unpacked extension in `directory`, absolute or under `~`, and
    * resolves with its id. It stays until uninstalled.
@@ -357,6 +386,13 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
       const reply = await ask({ type: "detailed_logging" }, "detailed_logging");
       return reply.on;
     },
+    engineFlags: async () => {
+      const { flags, left_out } = await ask(
+        { type: "engine_flags" },
+        "engine_flags",
+      );
+      return { flags, left_out };
+    },
     exportLogs: async (redact) => {
       const reply = await ask({ redact, type: "export_logs" }, "exported_logs");
       return { path: reply.path, unhidden: reply.unhidden };
@@ -433,6 +469,12 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
           "config_overrides",
         ),
       ),
+    resetEngineFlags: async () => {
+      await ask({ type: "reset_engine_flags" }, "stored");
+    },
+    restartEngine: async () => {
+      await ask({ type: "restart_engine" }, "done");
+    },
     retryWebAgents: async () => {
       await ask({ type: "retry_web_agents" }, "done");
     },
@@ -453,6 +495,9 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
         "detailed_logging",
       );
       return reply.on;
+    },
+    setEngineFlag: async (choice) => {
+      await ask({ ...choice, type: "set_engine_flag" }, "stored");
     },
     setExtensionEnabled: async (extension, enabled, profile) => {
       await ask(

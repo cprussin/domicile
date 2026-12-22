@@ -13,6 +13,7 @@ use domicile_protocol::{
 use serde::{Deserialize, Serialize};
 
 use crate::browser_profiles::BrowserProfileList;
+use crate::engine_flags::{EngineFlags, FlagChoice};
 use crate::extensions::{ExtensionSettings, InstalledExtension};
 use crate::history::{BrowsingData, HistoryItem, HistoryQuery};
 use crate::media_devices::{MediaDevices, MediaKind};
@@ -174,6 +175,15 @@ pub enum Request {
     SiteData,
     /// Clear everything one host stores.
     ClearSiteData { host: String },
+    /// Report every one of Chromium's flags the engine was built with.
+    EngineFlags,
+    /// Set one of Chromium's flags, for the engine's next start.
+    SetEngineFlag(FlagChoice),
+    /// Set every one of Chromium's flags to its default, for the engine's
+    /// next start.
+    ResetEngineFlags,
+    /// Start the engine again. Apps keep their windows; browser windows close.
+    RestartEngine,
     /// Turn the touchpads' disable-while-typing on, off or over, or with no
     /// `to`, report it. See `docs/RUNNING-A-DESKTOP.md#disable-while-typing`.
     DisableWhileTyping {
@@ -530,6 +540,9 @@ pub enum Response {
 
     /// Answers `site_data`.
     SiteData { sites: Vec<SiteData> },
+
+    /// Answers `engine_flags`.
+    EngineFlags(EngineFlags),
 
     /// Whether the touchpads rest while a keyboard types, after the request.
     DisableWhileTyping { enabled: bool },

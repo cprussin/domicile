@@ -256,6 +256,11 @@ Engine restart:
 - On a tty the screen is blank between engines, because the engine holds DRM
   master. The new engine modesets from the same `DisplaySnapshot`s, and the
   compositor re-sends its connectors once the engine joins.
+- The control socket's `restart_engine` asks for one, to apply Chromium flags.
+  It starts at once and counts as no failure (`engine_starts`).
+- After two failures in a row within a minute of starting, with flags chosen,
+  the next engine starts with `--no-experiments`
+  ([SETTINGS.md](../SETTINGS.md#flags)).
 
 Compositor restart:
 
@@ -296,6 +301,7 @@ Renderer unavailable:
 - Chromium relaunches a crashed GPU process, falls back to the CPU after
   three crashes, and gives up when the CPU fails too. Patch 0178 then exits
   the engine 69 (`EX_UNAVAILABLE`).
+- With Chromium flags chosen, the engine first starts once more without them.
 - An engine that exits 69 within a minute of starting ends the run
   (`restart::renderer_unavailable`): the launcher prints
   `domicile: renderer unavailable: ...` and exits 69 itself. One that ran
