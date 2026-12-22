@@ -112,6 +112,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 - Two-finger scrolling and flicks move as far as in Chrome.
 - A window opened by a page uses that page's profile.
+- The profile menu stays open when you pin a site.
 - A pinned site's sign-in on another of its addresses, such as DocuSign's, stays in the site's profile.
 - Dragging an image into another window drops the image, not its link.
 - Ctrl+Shift+I and Ctrl+Shift+P work with Caps Lock on.
