@@ -81,6 +81,9 @@ pub struct Door {
     /// `domicile --agents-full-control`: every agent not stopped is let reach
     /// the whole desk without the dialog, until the user stops any agent.
     full_control: FullControl,
+    /// Sessions full control let in without asking: a stop that ends it
+    /// stops them too, since the user never let them in.
+    unasked: Mutex<HashSet<u32>>,
     accessibility: Accessibility,
     /// Whether the door turned accessibility on, to turn it off once the
     /// last agent goes. Left alone if the user had it on.
@@ -108,6 +111,7 @@ impl Door {
             connected: Mutex::new(Vec::new()),
             stopped: Mutex::new(HashSet::new()),
             full_control: FullControl::default(),
+            unasked: Mutex::new(HashSet::new()),
             accessibility,
             turned_on: Mutex::new(false),
             gone: OnceLock::new(),
@@ -200,6 +204,9 @@ impl Door {
             move |answer| control.take(answer),
         );
         listed.set(id).expect("a session is listed once");
+        if full_control && !remembered {
+            self.unasked.lock().unwrap().insert(id);
+        }
         let mut connected = self.connected.lock().unwrap();
         connected.push((id, Arc::clone(&session)));
         if connected.len() == 1 && !(self.accessibility.enabled)() {
@@ -347,7 +354,13 @@ impl Controls {
                 if let Some(door) = self.door.upgrade() {
                     door.stopped.lock().unwrap().insert(self.agent.clone());
                     if door.full_control.end() {
-                        warn!(agent = %self.agent, "an agent was stopped, so agents no longer have full control: each asks again");
+                        warn!(agent = %self.agent, "an agent was stopped, so agents no longer have full control: each asks again, and those let in without asking are stopped");
+                        let own = self.listed.get().copied();
+                        let unasked = std::mem::take(&mut *door.unasked.lock().unwrap());
+                        // Outside the lock: each stop comes back through here.
+                        for id in unasked.into_iter().filter(|id| Some(*id) != own) {
+                            door.queue.answer(id, PortalAnswer::Stop);
+                        }
                     }
                 }
                 if let Some(stopped) = self.stopped.lock().unwrap().take() {
@@ -493,6 +506,7 @@ impl Drop for Lease {
     fn drop(&mut self) {
         let mut connected = self.door.connected.lock().unwrap();
         connected.retain(|(id, _)| *id != self.id);
+        self.door.unasked.lock().unwrap().remove(&self.id);
         let mut turned_on = self.door.turned_on.lock().unwrap();
         if connected.is_empty() && *turned_on {
             (self.door.accessibility.enable)(false);
@@ -994,6 +1008,26 @@ mod tests {
             drop(let_in);
         }
         assert!(desk.door.known().remembered.is_empty());
+    }
+
+    #[test]
+    fn a_stop_that_ends_full_control_stops_the_agents_it_let_in() {
+        let desk = desk(None, Duration::from_millis(50));
+        desk.door.give_full_control(|| {});
+        let (first_told, first_heard) = told();
+        let _first = desk
+            .door
+            .let_in("Claude Code".into(), Arc::new(Vec::new), first_told)
+            .expect("full control lets it in");
+        let (second_told, second_heard) = told();
+        let _second = desk
+            .door
+            .let_in("Codex".into(), Arc::new(Vec::new), second_told)
+            .expect("full control lets it in");
+        let first = desk.door.known().connected[0].session;
+        desk.door.stop(first).expect("it is in");
+        assert_eq!(first_heard.stopped.try_recv(), Ok(()));
+        assert_eq!(second_heard.stopped.try_recv(), Ok(()));
     }
 
     #[test]

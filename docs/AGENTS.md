@@ -128,7 +128,8 @@ full control, as a remembered one is, though none is remembered for it.
   outlined "Agents: full control" pill the whole time, and the violet pill
   wears a warning while one is in, paused or not.
 - The first stop of any agent ends it for the rest of the run: every agent
-  asks again, under any name, since an agent names itself. A compositor
+  asks again, under any name, since an agent names itself. Agents it let in
+  are stopped too, since the user never let them in. A compositor
   restarted after a crash asks too (the stop writes a file in the runtime
   directory). On a desk nobody answers, agents stay out until the desk
   restarts.

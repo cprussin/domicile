@@ -29,7 +29,7 @@ domicile ./shell.js --config ./desk.json  # with another config file
   with no dialog, for a desk nobody can answer it on, such as a remote one.
   It warns as the desktop starts, and the shell shows it the whole time
   ([AGENTS.md](AGENTS.md#full-control-without-asking)). Stopping any agent
-  ends it until the desktop restarts. Only this command line sets it: no
+  ends it until the desktop restarts, and stops every agent it let in. Only this command line sets it: no
   config key, command or agent can.
 
 On a terminal it says what it chose, then each part as it comes up:

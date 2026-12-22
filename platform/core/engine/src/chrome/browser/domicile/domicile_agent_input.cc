@@ -217,12 +217,18 @@ struct Landed {
 // pastes use that agent's clipboard. Takes a page because an Electron app's
 // view has its own guest but its window's id (BrowserWindowOfPage). See
 // WebViewGuest::NoteAgentInput.
-void NoteInputIn(content::WebContents* page, std::optional<std::string> agent) {
+// The guest `page` is in, walking out of inner pages such as the PDF viewer.
+WebViewGuest* GuestAround(content::WebContents* page) {
   WebViewGuest* guest = nullptr;
   for (content::WebContents* at = page; at != nullptr && guest == nullptr;
        at = at->GetOuterWebContents()) {
     guest = WebViewGuest::FromWebContents(at);
   }
+  return guest;
+}
+
+void NoteInputIn(content::WebContents* page, std::optional<std::string> agent) {
+  WebViewGuest* guest = GuestAround(page);
   if (guest == nullptr) {
     return;
   }
@@ -272,8 +278,8 @@ class AgentSeatsInPages : public ui::EventObserver {
   // content's clipboard chooser: a frame in a browser window's page that an
   // agent seat last drove copies to and pastes from that seat's clipboard.
   ui::Clipboard* ClipboardFor(content::RenderFrameHost& frame) {
-    WebViewGuest* guest = WebViewGuest::FromWebContents(
-        content::WebContents::FromRenderFrameHost(&frame));
+    WebViewGuest* guest =
+        GuestAround(content::WebContents::FromRenderFrameHost(&frame));
     return guest == nullptr
                ? nullptr
                : clipboards_.ForPage(guest->agent_seat_driving());

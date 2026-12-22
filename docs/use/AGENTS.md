@@ -65,7 +65,7 @@ On a machine you can't reach to answer, such as a remote one you develop on,
 start the desktop with `domicile --agents-full-control`. Every agent then
 gets full control without asking. The bar shows "Agents: full control" the
 whole time it's on. Stopping any agent turns it off until the desktop
-restarts.
+restarts, and stops every agent it let in.
 
 ## While it works
 
