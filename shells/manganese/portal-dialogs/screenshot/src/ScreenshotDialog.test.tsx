@@ -314,6 +314,27 @@ describe(ScreenshotDialog, () => {
       ]);
     });
 
+    it("leaves the area where it is when dragging in the text typed", async () => {
+      dialog();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Select on screen" }),
+      );
+      drag(
+        screen.getByRole("application", { name: "Drag to select an area" }),
+        [10, 10],
+        [60, 40],
+      );
+      const area = screen.getByRole("group", { name: "Selected area" });
+      await userEvent.click(screen.getByRole("button", { name: "Text" }));
+      fireEvent.pointerDown(
+        placed(surface(), { height: 30, left: 10, top: 10, width: 50 }),
+        { button: 0, clientX: 20, clientY: 20 },
+      );
+      drag(screen.getByRole("textbox", { name: "Text" }), [25, 22], [45, 32]);
+
+      expect(area).toHaveStyle({ left: "10px", top: "10px" });
+    });
+
     it("saves the area as it is when nothing is drawn", async () => {
       const { answers, drawn } = dialog();
       await userEvent.click(
