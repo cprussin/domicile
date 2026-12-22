@@ -6,6 +6,7 @@ import { ClosedKind, ClosedWindow, Reopening } from "./recently-closed";
 import { SURFACE_TUCK, TITLE_BAR } from "./rect";
 import { Beside } from "./tree/drop";
 import { Layout, LayoutNode, NodeKind, windowsIn } from "./tree/node";
+import { RESIZE_STEP } from "./tree/resize";
 import { focusedNodeOf, shownOver, windowsOf } from "./tree/tiling";
 import { appWindowId, browserWindowId } from "./window";
 import type { WindowState } from "./window-state";
@@ -1789,6 +1790,32 @@ describe("the keyed commands", () => {
     ]);
   });
 
+  it("resizes the window being worked in, and only on the workspace shown", () => {
+    // 1 and 2 each hold two windows side by side, and 2 is shown.
+    const split = [
+      WindowAction.WindowStepped(Direction.Right),
+      WindowAction.WindowSelected(APP("kitty")),
+    ];
+    const before = reduce(
+      reduce(desktop("kitty", "editor"), ...split),
+      WindowAction.WorkspaceSelected("2"),
+      WindowAction.AppAppeared("files", "files"),
+      WindowAction.AppAppeared("foot", "foot"),
+      WindowAction.WindowStepped(Direction.Right),
+    );
+
+    const state = reduce(before, WindowAction.WindowGrown(Direction.Left));
+
+    expect(workspaceHere(state).tiling.root).toMatchObject({
+      children: [
+        { children: [{ id: APP("files") }] },
+        { children: [{ id: APP("foot") }] },
+      ],
+      fractions: [0.5 + RESIZE_STEP, 0.5 - RESIZE_STEP],
+    });
+    expect(workspaceNamed(state, "1")).toBe(workspaceNamed(before, "1"));
+  });
+
   it("rearranges and splits the container the focus is in", () => {
     const stacked = reduce(
       desktop("kitty", "editor"),
@@ -3503,6 +3530,37 @@ describe("the overview", () => {
     expect(
       reduce(before, WindowAction.WindowMovedToWorkspace(APP("kitty"), "1")),
     ).toBe(before);
+  });
+});
+
+describe("a floating window sent to another workspace", () => {
+  it("goes alone, leaving the tiled windows and the keyboard behind", () => {
+    const state = reduce(
+      desktop("editor", "kitty"),
+      WindowAction.FloatToggled(),
+      WindowAction.WindowSentToWorkspace("2"),
+    );
+
+    expect(windowsOn(workspaceNamed(state, "1"))).toStrictEqual([
+      APP("editor"),
+    ]);
+    expect(windowsOn(workspaceNamed(state, "2"))).toStrictEqual([APP("kitty")]);
+    expect(activeIdOf(state)).toBe(APP("editor"));
+  });
+
+  it("leaves the rest of its group floating", () => {
+    const state = reduce(
+      desktop("editor"),
+      WindowAction.FloatToggled(),
+      WindowAction.AppAppeared("kitty", "kitty"),
+      WindowAction.WindowSentToWorkspace("2"),
+    );
+
+    expect(
+      workspaceHere(state).floats.map(({ root }) => windowsIn(root)),
+    ).toStrictEqual([[APP("editor")]]);
+    expect(windowsOn(workspaceNamed(state, "2"))).toStrictEqual([APP("kitty")]);
+    expect(activeIdOf(state)).toBe(APP("editor"));
   });
 });
 
