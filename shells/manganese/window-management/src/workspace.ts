@@ -720,12 +720,37 @@ export const fullscreenKept = (
   after: Workspace,
 ): Workspace => {
   const was = before.fullscreen;
+  if (was === undefined || after.fullscreen !== was) {
+    return after;
+  } else {
+    const kept = keptFrom(before, after, was);
+    // The same object when nothing changed, so React skips re-rendering.
+    return kept === was
+      ? after
+      : { ...after, fullscreen: kept && { ...was, ...kept } };
+  }
+};
+
+/**
+ * `after`, a change to `before`, with the `focus parent` selection it kept
+ * around its focused window. See {@link keptFrom}. The same object when
+ * `before` had none, or none of it is left there.
+ */
+export const selectionKept = (
+  before: Workspace,
+  after: Workspace,
+): Workspace => {
+  const was = commandedOn(before);
+  const focused = focusedOn(after);
   const kept =
-    was === undefined || after.fullscreen !== was
-      ? after.fullscreen
+    was === undefined || was.up === 0
+      ? undefined
       : keptFrom(before, after, was);
-  // The same object when nothing changed, so React skips re-rendering.
-  return kept === after.fullscreen ? after : { ...after, fullscreen: kept };
+  return kept === undefined ||
+    focused === undefined ||
+    !windowsUnder(after, kept).includes(focused)
+    ? after
+    : nodeHeld(after, kept);
 };
 
 /** A floating window dragged to a new corner of the desktop. */
@@ -1034,18 +1059,19 @@ const rootHolding = (workspace: Workspace, id: string): LayoutNode => {
 };
 
 /**
- * The fullscreen `was` of `before`, as it stands in `after`.
+ * The node `was` names in `before`, fullscreen or selected, as it stands in
+ * `after`.
  *
- * A window stays fullscreen while it is on the workspace. A group keeps the
- * highest node over one of its windows that holds no window but its own and
- * any opened since, so it follows its windows through splits, moves and
- * closes. It ends with its last window.
+ * A window stays while it is on the workspace. A group keeps the highest node
+ * over one of its windows that holds no window but its own and any opened
+ * since, so it follows its windows through splits, moves and closes. It ends
+ * with its last window.
  */
 const keptFrom = (
   before: Workspace,
   after: Workspace,
-  was: Fullscreen,
-): Fullscreen | undefined => {
+  was: NodeRef,
+): NodeRef | undefined => {
   const present = windowsOn(after);
   if (was.up === 0) {
     return present.includes(was.id) ? was : undefined;
@@ -1059,9 +1085,7 @@ const keptFrom = (
       return undefined;
     } else {
       const up = ownedAbove(rootHolding(after, anchor), anchor, left);
-      return anchor === was.id && up === was.up
-        ? was
-        : { ...was, id: anchor, up };
+      return anchor === was.id && up === was.up ? was : { id: anchor, up };
     }
   }
 };

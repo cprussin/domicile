@@ -18,6 +18,7 @@ import {
   currentHere,
   currentOn,
   isShutInOverview,
+  killedIdsOf,
   NO_WINDOWS,
   reduceWindows,
   screenHolding,
@@ -3642,6 +3643,70 @@ describe("a command on a named window", () => {
     expect(pointedOn(workspaceHere(before), APP("kitty"))).toBe(APP("editor"));
     expect(pointedOn(workspaceHere(state), APP("kitty"))).toBe(APP("editor"));
     expect(activeIdOf(state)).toBe(APP("foot"));
+  });
+
+  it("keeps a `focus parent` selection beside the window it names", () => {
+    // kitty beside a split of editor over foot, which is selected.
+    const before = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.ContainerSplit(Axis.Horizontal),
+      WindowAction.AppAppeared("foot", "foot"),
+      WindowAction.ParentFocused(),
+    );
+    const selected = killedIdsOf(before);
+
+    const state = reduce(
+      before,
+      windowActedOn(APP("kitty"), WindowAction.WindowGrown(Direction.Right)),
+    );
+
+    expect(selected.length).toBeGreaterThan(1);
+    expect(killedIdsOf(state)).toStrictEqual(selected);
+    expect(activeIdOf(state)).toBe(APP("foot"));
+  });
+
+  it("keeps the rest of a selection when the window it names leaves it", () => {
+    const state = reduce(
+      desktop("kitty", "editor", "foot"),
+      WindowAction.ParentFocused(),
+      windowActedOn(APP("kitty"), WindowAction.WindowSentToWorkspace("5")),
+    );
+
+    expect(killedIdsOf(state)).toStrictEqual([APP("editor"), APP("foot")]);
+    expect(activeIdOf(state)).toBe(APP("foot"));
+  });
+
+  it("keeps a selection in a floating group", () => {
+    const before = reduce(
+      desktop("kitty", "editor", "foot"),
+      WindowAction.WindowSelected(APP("kitty")),
+      WindowAction.ContainerSplit(Axis.Horizontal),
+      WindowAction.WindowSelected(APP("foot")),
+      WindowAction.ParentFocused(),
+      WindowAction.FloatToggled(),
+      WindowAction.ParentFocused(),
+    );
+    const selected = killedIdsOf(before);
+
+    const state = reduce(
+      before,
+      windowActedOn(APP("kitty"), WindowAction.FloatToggled()),
+    );
+
+    expect(selected).toStrictEqual([APP("editor"), APP("foot")]);
+    expect(killedIdsOf(state)).toStrictEqual(selected);
+    expect(activeIdOf(state)).toBe(APP("foot"));
+  });
+
+  it("acts on the window it names, not the selection around it", () => {
+    const state = reduce(
+      desktop("kitty", "editor", "foot"),
+      WindowAction.ParentFocused(),
+      windowActedOn(APP("foot"), WindowAction.WindowSentToWorkspace("5")),
+    );
+
+    expect(windowsOn(workspaceNamed(state, "5"))).toStrictEqual([APP("foot")]);
+    expect(killedIdsOf(state)).toStrictEqual([APP("kitty"), APP("editor")]);
   });
 
   it("does nothing for a window on no workspace", () => {
