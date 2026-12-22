@@ -379,6 +379,12 @@ stops it. Each agent still signs in only once you allow it on the desktop,
 and asks before it uses anything. Defaults to `false`. Settings › Agents › Connect
 from the web sets it ([AGENTS.md](AGENTS.md#agents-on-the-web)).
 
+`agents.debugging` lets a script, such as a Playwright one, drive the
+desktop's browser windows through `domicile debug-pipe`, once you allow it the
+entire desktop. It can read the cookies of every site you are signed in to, so
+it defaults to `false`; setting it back stops any script connected. Only the
+config sets it, not Settings ([PLAYWRIGHT.md](PLAYWRIGHT.md)).
+
 ## Idle
 
 `idle.blank_after_seconds` is how long the desktop goes without input before

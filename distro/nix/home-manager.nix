@@ -629,6 +629,18 @@ in {
             default = false;
           };
 
+          # Applied on reload, which stops the scripts in when it turns off.
+          agents.debugging = lib.mkOption {
+            description = ''
+              Whether a script, such as a Playwright one, can drive the
+              desktop's browser windows through `domicile debug-pipe`. Each
+              asks for the entire desktop first, and can read the cookies of
+              every site you are signed in to.
+            '';
+            type = lib.types.bool;
+            default = false;
+          };
+
           # Applications enforce these themselves; the compositor reports them
           # through the Lockdown portal. Applied on reload.
           lockdown = {

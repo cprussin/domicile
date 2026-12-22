@@ -1494,6 +1494,12 @@ pub struct AgentsConfig {
     /// default. See
     /// `docs/AGENTS.md#agents-on-the-web`.
     pub web: bool,
+    /// Whether a script, such as a Playwright one, can drive the desktop's
+    /// browser windows over the DevTools Protocol, through `domicile
+    /// debug-pipe`. It asks as an agent does, but reads more than one: the
+    /// cookies of every site you are signed in to. Off by default. See
+    /// `docs/PLAYWRIGHT.md`.
+    pub debugging: bool,
 }
 
 /// What applications are told not to do, through the

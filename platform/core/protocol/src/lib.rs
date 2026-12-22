@@ -3081,7 +3081,9 @@ pub enum SystemRequest {
     /// or does not answer within a minute. Listed as a
     /// [`CapturingKind::Agent`] until [`SystemRequest::Unwatch`] or the
     /// caller going away. When the shell stops it, ends with
-    /// [`SystemEnd::Stopped`]. `domicile agent` sends this.
+    /// [`SystemEnd::Stopped`]. `domicile agent` sends this. With `debugging`
+    /// it is for a script `domicile debug-pipe` serves: refused while the
+    /// config's `agents.debugging` is off, and stopped when it turns off.
     ///
     /// `sign_in` names the one sign-in an agent that signs in comes by. Such
     /// an agent is remembered by it as well as by name, so another that signs
@@ -3091,6 +3093,8 @@ pub enum SystemRequest {
         agent: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sign_in: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        debugging: bool,
     },
     /// Note that the agent this id let in did `said`, for the shell to list.
     /// No reply.

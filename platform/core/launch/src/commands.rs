@@ -1149,7 +1149,29 @@ pub const COMMANDS: &[Command] = &[
             ],
         }],
         examples: &["domicile agent-pipe --window shell Accessibility.getFullAXTree"],
-        see_also: &["list-windows", "mcp", "devtools"],
+        see_also: &["list-windows", "mcp", "devtools", "debug-pipe"],
+    },
+    Command {
+        name: "debug-pipe",
+        group: Group::Agents,
+        takes: "<name>",
+        summary: "Let a script drive pages",
+        forms: &["debug-pipe [--shell] <name>"],
+        about: &[
+            "Asks to let script `<name>` drive every browser window but private ones \
+             over the DevTools Protocol, as Playwright does. Prints what you allowed, \
+             as `agent` does, then carries messages, one JSON object per line, from \
+             stdin and to stdout until either ends. `@domicile-desktop/playwright` \
+             runs it for you.",
+            "Set `agents.debugging` in the config first, and allow the entire desktop. \
+             A script can read the cookies of every site you are signed in to.",
+        ],
+        sections: &[Section {
+            title: "Options",
+            entries: &[("--shell", "Drive the shell's own page too")],
+        }],
+        examples: &["domicile debug-pipe Playwright"],
+        see_also: &["agent", "agent-pipe", "stop-agent"],
     },
     // Config and help
     Command {
