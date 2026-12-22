@@ -8,6 +8,7 @@
 
 import { join } from "node:path";
 
+import { CODE_LISTS } from "./grants.ts";
 import type { Graph } from "./graph-schema.ts";
 
 export type {
@@ -147,15 +148,10 @@ const grants = (value: unknown, path: string): void => {
       string(kind, `${where}.kind`);
     });
   })(granted.endpoints, `${path}.endpoints`);
-  entries(granted.env, `${path}.env`);
-  entries(granted.eval, `${path}.eval`);
-  entries(granted.exposesHost, `${path}.exposesHost`);
-  entries(granted.loadsCode, `${path}.loadsCode`);
-  entries(granted.native, `${path}.native`);
   optional(entry)(granted.network, `${path}.network`);
-  entries(granted.patchesShared, `${path}.patchesShared`);
-  entries(granted.programs, `${path}.programs`);
-  entries(granted.reflection, `${path}.reflection`);
+  for (const list of [...CODE_LISTS, "env", "programs"]) {
+    entries(granted[list], `${path}.${list}`);
+  }
 };
 
 const graphPackage = (value: unknown, path: string): void => {
@@ -165,8 +161,9 @@ const graphPackage = (value: unknown, path: string): void => {
   } else if (graphed.dependency === true) {
     const granted = object(graphed.grants, `${path}.grants`);
     strings(granted.env, `${path}.grants.env`);
-    boolean(granted.eval, `${path}.grants.eval`);
-    boolean(granted.network, `${path}.grants.network`);
+    for (const grant of ["eval", "network"]) {
+      boolean(granted[grant], `${path}.grants.${grant}`);
+    }
     strings(granted.programs, `${path}.grants.programs`);
     string(graphed.name, `${path}.name`);
   } else {

@@ -644,7 +644,7 @@ const p = <p>R&D (beta), Tom &amp; Jerry</p>;`,
         ].join("\n"),
       ),
     ).toEqual([
-      ...Array(14).fill("network"),
+      ...Array(15).fill("network"),
       'globals Reflect.get(navigator, "send" + "Beacon")',
       ...Array(6).fill("network"),
     ]);
@@ -753,8 +753,6 @@ const p = <p>R&D (beta), Tom &amp; Jerry</p>;`,
           'import { fetch } from "./fetch";',
           "fetch(url);",
           "const o = { fetch: 1, eval: 2 };",
-          "o.fetch();",
-          "query.fetch();",
           'const s = "process.env.HOME Bun.spawn eval(x)";',
           "type T = typeof process.env;",
           "// Bun.spawn([tool]);",
@@ -4757,5 +4755,154 @@ describe("the repository's own fetch", () => {
     expect(
       read('import { apps } from "@domicile-desktop/system-apps/apps";'),
     ).toEqual([]);
+  });
+});
+
+describe("a window's powers, however the window was reached", () => {
+  it("reads what loads or runs code as the global's, off any object", () => {
+    for (const text of [
+      "export const h = (e) => e.view.fetch(u);",
+      "export const h = (e) => new e.view.WebSocket(u);",
+      "export const h = (e) => { const { fetch: f } = e.view; f(u); };",
+      "export const h = ({ view: { fetch: f } }) => f(u);",
+      "export const h = (e) => { const f = e.view.fetch; f(u); };",
+      "declare const frame: any; frame.fetch(u);",
+      "w.fetch.call(w, u);",
+      "w?.caches.open(n);",
+      'w["fet" + "ch"](u);',
+      'Reflect.get(w, "fetch")(u);',
+      "export const h = (e) => e.view.open(u);",
+      "export const h = (e) => { const { source: s } = e; s.open(u); };",
+      "export const h = (e) => { const v = e.view; v.open(u); };",
+      "x.window.open(u);",
+      "new browser.WebSocket(u);",
+      "export const h = (w, f = w.fetch) => f(u);",
+      "export const h = ({ fetch: f } = {}) => f(u);",
+      "export const h = (self) => { const { WebSocket: W } = self; new W(u); };",
+      "export const h = (browser) => { const { fetch: f } = browser; f(u); };",
+      "export const h = ({ view }) => view.open(u);",
+      "export const h = ({ e: { source: s } }) => s.open(u);",
+      "export const h = (e) => { const { open: o } = e.view; o(u); };",
+      "export const h = ({ view: { open: o } }) => o(u);",
+      "export const h = (e) => { let v; v = e.view; v.open(u); };",
+      "export const h = ({ view: { open: o } = {} }) => o(u);",
+      "export const h = (e) => { const v = e.view || y; v.open(u); };",
+      "export const h = (e) => { const a = e.view; const b = a; const c = b; const d = c; const f = d; f.open(u); };",
+      'Object.getOwnPropertyDescriptor(w, "fetch").value(u);',
+    ]) {
+      expect(read(text)).toContain("network");
+    }
+    expect(
+      read(
+        [
+          'a.eval("1");',
+          "new b.Function(c)();",
+          "const { eval: run } = d;",
+          "new e.Worker(u);",
+          "leak(f.eval);",
+          'Reflect.get(g, "eval");',
+          "h.setTimeout(c);",
+          "h.setInterval.call(h, c);",
+          "const { setTimeout: t } = h;",
+          "browser.eval(c);",
+          "i.importScripts(u);",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      'eval a.eval("1")',
+      "eval new b.Function(c)",
+      "eval eval: run",
+      "eval new e.Worker(u)",
+      "eval leak(f.eval)",
+      'eval Reflect.get(g, "eval")',
+      "eval h.setTimeout(c)",
+      "eval h.setInterval.call(h, c)",
+      "eval setTimeout: t",
+      "eval browser.eval(c)",
+      "loadsCode i.importScripts(u)",
+    ]);
+  });
+
+  it("follows a name bound to itself or many times once", () => {
+    // Following every path would never end.
+    expect(
+      read(
+        `export const h = (a) => { ${"a = b; b = a; ".repeat(200)} a.open(1); };`,
+      ),
+    ).toEqual([]);
+  });
+
+  it("reads code run off a default, a local named as a window or a timer by key", () => {
+    for (const [text, entry] of [
+      ["(w, e = w.eval) => e(c);", "e = w.eval"],
+      ["(w, e = w.setTimeout) => e(c);", "e = w.setTimeout"],
+      ["() => { const { x = w.eval } = {}; x(c); };", "x = w.eval"],
+      ["({ eval: e } = {}) => e(c);", "eval: e"],
+      ["({ view: { eval: e } = {} }) => e(c);", "eval: e"],
+      ["(window) => window.setTimeout(c);", "window.setTimeout(c)"],
+      [
+        "(self) => { const t = self.setTimeout; t(c); };",
+        "t = self.setTimeout",
+      ],
+      ["(window) => { const { eval: e } = window; e(c); };", "eval: e"],
+      [
+        '(w) => Reflect.get(w, "setTimeout")(c);',
+        'Reflect.get(w, "setTimeout")',
+      ],
+      [
+        '(require) => require("timers").setTimeout(c);',
+        'require("timers").setTimeout(c)',
+      ],
+    ] as const) {
+      expect(read(`export const h = ${text}`)).toContain(`eval ${entry}`);
+    }
+  });
+
+  it("passes a member only written, tested or compared, a private one, and a written object's", () => {
+    expect(
+      read(
+        [
+          "a.fetch = f;",
+          "if (a.eval) { b(); }",
+          "a.eval !== undefined;",
+          "typeof a.fetch;",
+          "class C { #fetch() {} g() { this.#fetch(); } }",
+          "({ eval: () => 1 }).eval;",
+          "a.setTimeout(() => {}, 5);",
+          "a.Image;",
+          'import * as timers from "node:timers"; timers.setTimeout(f);',
+          "class P { #view; o() { this.dialog.open(this.#view); } }",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+  });
+
+  it("reads a name that reaches a window, spelled in any string, as one handed on", () => {
+    for (const [text, entry] of [
+      ['const k = "defaultView"; g(d, k);', 'k = "defaultView"'],
+      [
+        'f(["ownerDocument", "defaultView"]);',
+        '["ownerDocument", "defaultView"]',
+      ],
+      ['get(d, "defaultView.x");', 'get(d, "defaultView.x")'],
+      ["f(`contentWindow`);", "f(`contentWindow`)"],
+      ['f("content" + "Window");', 'f("content" + "Window")'],
+    ] as const) {
+      expect(read(text)).toEqual([`globals ${entry}`, `exposesHost ${entry}`]);
+    }
+    expect(read('"defaultView" in d; k === "contentWindow";')).toEqual([]);
+  });
+
+  it("reads a frame's document by a key the reader can't pin as any member", () => {
+    for (const text of [
+      'el.querySelector("iframe").contentDocument[k];',
+      "frame.getSVGDocument()[k];",
+      "el.getRootNode()[k];",
+      "const { contentDocument: d } = frame; d[k];",
+      "const { ownerDocument: d } = el; d[k];",
+      "export const h = ({ ownerDocument: d }) => d[k];",
+    ]) {
+      expect(read(text).join()).toContain("[k]");
+    }
   });
 });
