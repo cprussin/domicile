@@ -6,6 +6,8 @@
 
 use domicile_casting::CursorMode;
 
+use crate::casting::shots::MOST_PIXELS_A_POINT;
+
 /// What a frame carries for the pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Plan {
@@ -94,9 +96,10 @@ pub fn arrow() -> Sprite {
 
 /// `sprite` for a source of `density` frame pixels per logical pixel, so it is
 /// the size it is on screen. Never below one frame pixel a logical pixel: a
-/// call that scales the stream down would make it a speck.
+/// call that scales the stream down would make it a speck. Never above
+/// [`MOST_PIXELS_A_POINT`]: a client's viewport sets a window's density.
 pub fn at_density(sprite: &Sprite, density: f64) -> Sprite {
-    let density = density.max(1.0);
+    let density = density.clamp(1.0, MOST_PIXELS_A_POINT);
     let mut scaled = resampled(sprite, density / sprite.scale);
     scaled.scale = density;
     scaled
@@ -342,12 +345,21 @@ mod tests {
         assert_eq!(at_density(&sprite(), 0.5), sprite());
     }
 
+    /// A window's viewport can squeeze any number of pixels into a point.
+    #[test]
+    fn a_source_denser_than_any_monitor_grows_the_sprite_no_further() {
+        assert_eq!(
+            at_density(&arrow(), 100.0).size,
+            at_density(&arrow(), 4.0).size
+        );
+    }
+
     /// Cursor metadata has the room its consumer asked for, as WebRTC asks
     /// for 64x64.
     #[test]
     fn a_pointer_too_big_for_the_metadata_is_shrunk_into_it() {
-        let big = at_density(&sprite(), 40.0);
-        assert_eq!(big.size, (80, 80));
+        let big =
+            Sprite::from_bgra((80, 80), (40, 0), 1.0, vec![255; 80 * 80 * 4]).expect("a sprite");
 
         let fitted = within(&big, 64 * 64);
 

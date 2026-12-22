@@ -39,6 +39,8 @@ mod region;
 mod shm_copy;
 mod shots;
 mod streams;
+#[cfg(test)]
+pub mod test_memfd;
 mod test_pattern;
 
 pub use captures::Capturer;

@@ -82,16 +82,20 @@ pub fn window(
     compose(size, &layers, Some(renderer)).map_err(|why| why.to_string())
 }
 
-/// The most pixels a point a subsurface raises a window's shot to. A video
-/// scaled down into a small subsurface can show hundreds of pixels a point;
-/// no monitor shows more than 4.
-const MOST_PIXELS_A_POINT: f64 = 4.0;
+/// The most pixels a point a subsurface raises a window's shot to, and a
+/// stream's pointer is drawn at. A video scaled down into a small subsurface
+/// can show hundreds of pixels a point; no monitor shows more than 4.
+pub(super) const MOST_PIXELS_A_POINT: f64 = 4.0;
+
+/// The most pixels a side a window's subsurfaces raise its shot to. A client's
+/// viewport can stretch a window over any number of points.
+const MOST_SIDE: f64 = 8192.0;
 
 /// The size and pixels a point of a window's shot: its own frame, `own`
 /// pixels at `own_density` pixels a point, scaled to the densest of its
-/// surfaces' `densities`, up to [`MOST_PIXELS_A_POINT`]. Waydroid stretches a
-/// one-pixel buffer under an Android window's content, so the window's own
-/// frame alone gives a one-pixel shot.
+/// surfaces' `densities`, up to [`MOST_PIXELS_A_POINT`] and [`MOST_SIDE`].
+/// Waydroid stretches a one-pixel buffer under an Android window's content, so
+/// the window's own frame alone gives a one-pixel shot.
 pub fn shot_size(
     own: (u32, u32),
     own_density: (f64, f64),
@@ -103,14 +107,19 @@ pub fn shot_size(
             most.1.max(each.1.min(MOST_PIXELS_A_POINT)),
         )
     });
-    let across = |pixels: u32, own: f64, most: f64| {
-        ((f64::from(pixels) / own) * most).round().max(1.0) as u32
-    };
+    let points = (
+        f64::from(own.0) / own_density.0,
+        f64::from(own.1) / own_density.1,
+    );
+    let longest = (points.0 * density.0).max(points.1 * density.1);
+    let fit = (MOST_SIDE / longest).min(1.0);
+    let density = (
+        (density.0 * fit).max(own_density.0),
+        (density.1 * fit).max(own_density.1),
+    );
+    let across = |points: f64, density: f64| (points * density).round().max(1.0) as u32;
     (
-        (
-            across(own.0, own_density.0, density.0),
-            across(own.1, own_density.1, density.1),
-        ),
+        (across(points.0, density.0), across(points.1, density.1)),
         density,
     )
 }
@@ -357,6 +366,21 @@ mod tests {
         assert_eq!(
             shot_size((1280, 720), (1.0, 1.0), [(384.0, 216.0)]),
             ((5120, 2880), (4.0, 4.0))
+        );
+        // A viewport can stretch a window over any number of points.
+        assert_eq!(
+            shot_size((1, 1), (1.0 / 200_000.0, 1.0 / 200_000.0), [(1.0, 1.0)]).0,
+            (8192, 8192)
+        );
+        // One factor scales both sides, so the shot keeps its shape.
+        assert_eq!(
+            shot_size((1, 1), (1.0 / 16384.0, 1.0 / 4096.0), [(1.0, 1.0)]),
+            ((8192, 2048), (0.5, 0.5))
+        );
+        // A window's own frame is never shrunk.
+        assert_eq!(
+            shot_size((10000, 100), (1.0, 1.0), [(2.0, 2.0)]),
+            ((10000, 100), (1.0, 1.0))
         );
     }
 
