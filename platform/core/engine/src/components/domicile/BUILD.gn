@@ -821,7 +821,10 @@ source_set("web_view_url") {
 
   public_deps = [ "//url" ]
 
-  deps = [ ":common" ]
+  deps = [
+    ":common",
+    ":shell_origin",
+  ]
 }
 
 # Whether a <webview>'s frame is ready for a guest. Its own target for

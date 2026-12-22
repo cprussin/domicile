@@ -63,6 +63,15 @@ TEST_F(WebViewUrlTest, AnAppsWindowMayShowItsApp) {
   EXPECT_TRUE(MayShowInWebView(GURL("https://example.com/"), kNotes));
 }
 
+TEST_F(WebViewUrlTest, NoWindowPinnedToTheShellMayShowIt) {
+  EXPECT_FALSE(
+      MayShowInWebView(GURL("domicile://shell/"), kDomicileShellHost));
+  EXPECT_FALSE(MayShowInWebView(GURL("blob:domicile://shell/0f1e2d3c"),
+                                kDomicileShellHost));
+  EXPECT_FALSE(MayShowInWebView(GURL("view-source:domicile://shell/"),
+                                kDomicileShellHost));
+}
+
 TEST_F(WebViewUrlTest, NoOtherWindowMayShowAnApp) {
   // An app's host follows from its path, so a page that guessed one could
   // otherwise open any directory as an app.

@@ -5,6 +5,7 @@
 
 #include <string_view>
 
+#include "components/domicile/browser/shell_origin.h"
 #include "components/domicile/common/domicile_scheme.h"
 #include "url/gurl.h"
 #include "url/origin.h"
@@ -23,7 +24,8 @@ bool MayShowInWebView(const GURL& url, std::string_view app_host) {
   }
   const url::Origin origin = url::Origin::Create(page);
   return origin.scheme() != kDomicileScheme ||
-         (!app_host.empty() && origin.host() == app_host);
+         (!app_host.empty() && origin.host() == app_host &&
+          !IsShellOrigin(origin));
 }
 
 }  // namespace domicile
