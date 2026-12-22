@@ -260,7 +260,8 @@ finger makes it); `Page.captureScreenshot`, `getLayoutMetrics`,
 script in the page, never with `userGesture`. The engine answers its own
 methods too: `Domicile.loading` answers `{"loading": true}` from a
 navigation's start until the page stops loading, `Domicile.close` closes the
-window as the shell's close does, and `Domicile.fileChooser` and
+window as the shell's close does, `Domicile.focus` asks the shell to focus it
+for the user (refused with `--agent`), and `Domicile.fileChooser` and
 `Domicile.chooseFiles` answer a file chooser an agent opened. Nothing reads cookies or
 storage directly. A DevTools window is refused, as is an agent's input into
 one. Private windows and native windows are refused, and
@@ -581,7 +582,7 @@ so this works with any shell that draws a lock screen.
 
 ## `domicile focus-window [--agent <session>] <id>`
 
-Ask the shell to show and focus the native window `id`, as `list-windows`
+Ask the shell to show and focus the window `id`, as `list-windows`
 prints it. This is the request a window makes for itself when it wants
 attention, so the shell decides: Manganese switches to its workspace.
 
@@ -602,8 +603,8 @@ chooses it, for an app that no
 longer answers. Every window of that process goes with it, and for an X11 app
 that is `xwayland-satellite` and every X11 window.
 
-`focus-window` without `--agent` and `kill-window` take only native windows:
-the shell shows browser windows, and a browser window's process holds others.
+`kill-window` takes only native windows: a browser window's process holds
+others.
 
 ## `domicile exec [--agent <session>] <program> [<arg>...]`
 

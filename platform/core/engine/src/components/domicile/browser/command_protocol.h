@@ -496,6 +496,9 @@ using DisableWhileTyping =
 //   Domicile.loading -> {"loading":true}, from a navigation's start until
 //                       its page and frames stop loading
 //   Domicile.close -> {}, then the window closes once its page agrees
+//   Domicile.focus -> {}, then the shell shows the window and gives it the
+//                     user's keyboard, unless it decides not to. Refused for
+//                     an agent, whose keyboard is its own seat's.
 //
 // `mode` and the rest are the `domicile-file-chooser` event's. See
 // docs/architecture/AGENT-SEATS.md.
@@ -503,6 +506,7 @@ inline constexpr char kFileChooserMethod[] = "Domicile.fileChooser";
 inline constexpr char kChooseFilesMethod[] = "Domicile.chooseFiles";
 inline constexpr char kLoadingMethod[] = "Domicile.loading";
 inline constexpr char kCloseMethod[] = "Domicile.close";
+inline constexpr char kFocusMethod[] = "Domicile.focus";
 
 // The methods `devtools` sends: Chrome DevTools Protocol methods and
 // Domicile's own. Page.navigate goes only to http and https addresses.
@@ -513,6 +517,7 @@ inline constexpr std::string_view kDevToolsMethods[] = {
     kChooseFilesMethod,
     kCloseMethod,
     kFileChooserMethod,
+    kFocusMethod,
     kLoadingMethod,
     "Accessibility.getFullAXTree",
     "Accessibility.getPartialAXTree",

@@ -373,7 +373,7 @@ pub const COMMANDS: &[Command] = &[
         summary: "Show and focus a window",
         forms: &[],
         about: &[
-            "Asks the shell to show and focus native window `<id>`, as \
+            "Asks the shell to show and focus window `<id>`, as \
              `list-windows` prints it. The shell decides how: Manganese switches \
              to its workspace.",
             "With `--agent`, gives the window that agent's own keyboard instead. \

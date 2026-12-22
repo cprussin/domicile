@@ -1959,11 +1959,12 @@ TEST(CommandProtocolTest, PassesOnWhyABrowserWindowCouldNotAnswer) {
 }
 
 // Domicile's own methods go to a browser window: the file request an agent's
-// input set off, whether its page loads, and closing it.
+// input set off, whether its page loads, closing it and focusing it.
 TEST(CommandProtocolTest, SendsDomicilesOwnMethodsToABrowserWindow) {
   Told told;
-  for (const char* method : {"Domicile.fileChooser", "Domicile.chooseFiles",
-                             "Domicile.loading", "Domicile.close"}) {
+  for (const char* method :
+       {"Domicile.fileChooser", "Domicile.chooseFiles", "Domicile.loading",
+        "Domicile.close", "Domicile.focus"}) {
     EXPECT_EQ(TypeOf(Answer(base::StrCat({R"({"type":"devtools","version":1,)",
                                           R"("window":"w1","method":")",
                                           method, R"("})"}),

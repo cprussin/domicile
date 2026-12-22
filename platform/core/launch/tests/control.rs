@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use domicile_config::AdBlocking;
 use domicile_control::extensions::{
@@ -1776,6 +1777,7 @@ fn nothing_dialed() -> Desktop<'static> {
         agents: &|| panic!("only agents lists the agents"),
         stop_agent: &|_| panic!("only stop_agent stops an agent"),
         forget_agent: &|_| panic!("only forget_agent forgets an agent"),
+        focus_within: Duration::from_secs(5),
         record: &|_| panic!("only screen_record records anything"),
         send: &|_, _| panic!("only send_shell sends anything"),
         site_data: &|| panic!("only site_data lists site data"),
@@ -2765,10 +2767,132 @@ fn closing_a_browser_window_asks_the_engine() {
     );
 }
 
+/// The shell shows a browser window, so the engine asks it, as an extension
+/// focusing its tab does. A private one too: focusing reads nothing of it.
+#[test]
+fn focusing_a_browser_window_asks_the_engine() {
+    let asked = RefCell::new(Vec::new());
+    let desktop = Desktop {
+        windows: &three_windows,
+        status: &|| status(false),
+        act_on_window: &|_, _| panic!("the compositor focuses only native windows"),
+        devtools: &|window, agent, method, _| {
+            asked
+                .borrow_mut()
+                .push(format!("{method} {window} {agent:?}"));
+            Ok(serde_json::json!({}))
+        },
+        ..nothing_dialed()
+    };
+    let focus = |id: &str, desktop: &Desktop| {
+        reply_to(
+            &format!("{{\"type\":\"act_on_window\",\"id\":\"{id}\",\"act\":\"focus\"}}"),
+            desktop,
+        )
+    };
+    assert_eq!(focus(MAIL, &desktop), Response::Done);
+    assert_eq!(
+        focus("aU2iO9pE4rT7yW1qZ5xC8vB3nM6lK0jH", &desktop),
+        Response::Done
+    );
+    assert_eq!(
+        *asked.borrow(),
+        ["Domicile.focus 3 None", "Domicile.focus 7 None"]
+    );
+    assert_eq!(
+        focus(
+            MAIL,
+            &Desktop {
+                status: &|| status(true),
+                ..desktop
+            }
+        ),
+        Response::Refused {
+            why: "the desktop is locked".to_string()
+        }
+    );
+}
+
+/// `three_windows`' first browser window, window 3 in the engine.
+const MAIL: &str = "Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE";
+
+const TYPE_INTO_MAIL: &str = r#"{"type":"emulate","input":[{"kind":"text","text":"hi"}],"window":"Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE"}"#;
+
+/// The user's keyboard is in a browser window once the engine says its page is
+/// focused and no native window has the keyboard. Keys sent before go to the
+/// window they are leaving.
+#[test]
+fn input_into_a_named_browser_window_waits_for_the_keyboard() {
+    let done = RefCell::new(Vec::new());
+    let looks = Cell::new(0);
+    let desktop = Desktop {
+        // The native window keeps the keyboard for the first look after the
+        // page is focused.
+        windows: &|| {
+            three_windows().map(|windows| {
+                windows
+                    .into_iter()
+                    .map(|window| ListedWindow {
+                        focused: window.focused && looks.get() < 2,
+                        ..window
+                    })
+                    .collect()
+            })
+        },
+        browser_layouts: &|| {
+            looks.set(looks.get() + 1);
+            Ok(vec![BrowserWindowLayout {
+                id: "3".to_string(),
+                focused: true,
+                width: None,
+                height: None,
+            }])
+        },
+        status: &|| status(false),
+        devtools: &|window, _, method, _| {
+            done.borrow_mut().push(format!("{method} {window}"));
+            Ok(serde_json::json!({}))
+        },
+        emulate: &|input, agent| {
+            done.borrow_mut()
+                .push(format!("{input:?} {agent:?} after {} looks", looks.get()));
+            Ok(())
+        },
+        ..nothing_dialed()
+    };
+    assert_eq!(reply_to(TYPE_INTO_MAIL, &desktop), Response::Done);
+    assert_eq!(
+        *done.borrow(),
+        [
+            "Domicile.focus 3".to_string(),
+            "[Text { text: \"hi\" }] None after 3 looks".to_string(),
+        ]
+    );
+}
+
+#[test]
+fn input_into_a_browser_window_the_shell_does_not_focus_is_refused() {
+    let desktop = Desktop {
+        windows: &three_windows,
+        browser_layouts: &|| Ok(Vec::new()),
+        status: &|| status(false),
+        devtools: &|_, _, _, _| Ok(serde_json::json!({})),
+        focus_within: Duration::ZERO,
+        ..nothing_dialed()
+    };
+    assert_eq!(
+        reply_to(TYPE_INTO_MAIL, &desktop),
+        Response::Refused {
+            why: format!("the shell didn't give window {MAIL} the keyboard")
+        }
+    );
+}
+
 #[test]
 fn input_into_a_named_window_focuses_it_first() {
     let done = RefCell::new(Vec::new());
     let desktop = Desktop {
+        windows: &three_windows,
         emulate: &|input, agent| {
             done.borrow_mut().push(format!("{input:?} {agent:?}"));
             Ok(())

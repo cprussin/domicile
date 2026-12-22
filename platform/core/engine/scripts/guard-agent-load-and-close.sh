@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # An agent's `devtools` reads whether a browser window's page still loads, and
-# closes the window as the shell's close does.
+# closes the window as the shell's close does. The user's asks the shell to
+# focus it.
 #
 #   nix develop .#full --command \
 #     ./platform/core/engine/scripts/guard-agent-load-and-close.sh /build/chromium/src
@@ -12,12 +13,15 @@
 #
 #   loading   Domicile.loading answers true while the server holds the page
 #   loaded    and false once the server lets it finish
+#   focused   Domicile.focus answers, and the shell is asked to focus the
+#             window (`domicile-focus-request`)
 #   closed    Domicile.close answers, then the window is gone: a method sent
 #             to it is refused as not open
 #
 # The held page is the control for `loaded`: an answer of false for any page
 # fails `loading`. Domicile.close on window `shell` must be refused, so a close
-# that answers for any window can't pass.
+# that answers for any window can't pass. Domicile.focus for an agent must be
+# refused and ask the shell nothing.
 #
 # Headless, with no compositor or client.
 set -u
@@ -162,7 +166,13 @@ python3 -c "import urllib.request, sys; urllib.request.urlopen(sys.argv[1], time
   "http://127.0.0.1:$PORT/release" >>"$HTTP_LOG" 2>&1
 LOADED="$(until_answered "$WINDOW" Domicile.loading 80 '"loading":false')"
 
-# 5. Closed.
+# 5. Focused for the user, and never for an agent.
+AGENT_FOCUS="$(asked "{\"type\":\"devtools\",\"version\":1,\"window\":\"$WINDOW\",\"agent\":\"agent-1\",\"method\":\"Domicile.focus\",\"params\":{}}")"
+FOCUS="$(devtools "$WINDOW" Domicile.focus '{}')"
+wait_for_line 40 "GUARD focus-request id=$WINDOW" "$ENGINE_LOG"
+FOCUS_REQUESTS="$(grep -cF "GUARD focus-request id=" "$ENGINE_LOG")"
+
+# 6. Closed.
 SHELL_CLOSE="$(devtools shell Domicile.close '{}')"
 CLOSED="$(devtools "$WINDOW" Domicile.close '{}')"
 GONE="$(until_answered "$WINDOW" Domicile.loading 40 'is open')"
@@ -174,6 +184,8 @@ contains() { # $1 text, $2 pattern
 echo "opened: $OPENED, window $WINDOW"
 echo "held: $LOADING"
 echo "let go: $LOADED"
+echo "an agent's Domicile.focus: $AGENT_FOCUS"
+echo "Domicile.focus: $FOCUS, $FOCUS_REQUESTS focus request(s)"
 echo "shell Domicile.close: $SHELL_CLOSE"
 echo "closed: $CLOSED"
 echo "after: $GONE"
@@ -189,6 +201,12 @@ elif [ "$(contains "$LOADING" '"loading":true')" != "1" ]; then
   FAILURE="Domicile.loading did not answer true while the server held the page: ${LOADING:0:200}"
 elif [ "$(contains "$LOADED" '"loading":false')" != "1" ]; then
   FAILURE="Domicile.loading never answered false once the page finished: ${LOADED:0:200}"
+elif [ "$(contains "$AGENT_FOCUS" refused)" != "1" ]; then
+  FAILURE="Domicile.focus was answered for an agent, whose keyboard is its own: ${AGENT_FOCUS:0:200}"
+elif [ "$(contains "$FOCUS" '"devtools"')" != "1" ]; then
+  FAILURE="Domicile.focus was not answered: ${FOCUS:0:200}"
+elif [ "$FOCUS_REQUESTS" != "1" ]; then
+  FAILURE="the shell was asked $FOCUS_REQUESTS times to focus the window, not once"
 elif [ "$(contains "$CLOSED" '"devtools"')" != "1" ]; then
   FAILURE="Domicile.close was not answered: ${CLOSED:0:200}"
 elif [ "$(contains "$GONE" 'is open')" != "1" ]; then
@@ -196,7 +214,7 @@ elif [ "$(contains "$GONE" 'is open')" != "1" ]; then
 fi
 
 if [ -z "$FAILURE" ]; then
-  echo "PASS: an agent read that a held page still loads and then that it loaded, and closed its window"
+  echo "PASS: an agent read that a held page still loads and then that it loaded, and closed its window, and the user's focus reached the shell"
   exit 0
 fi
 annotate_from "guard-agent-load-and-close: $FAILURE" "$ENGINE_LOG"

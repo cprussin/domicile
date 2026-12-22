@@ -258,6 +258,7 @@ fn a_command_reaches_the_desktop_and_the_answer_comes_back() {
                     idle_time: &|| panic!("a question about this desktop reaches no compositor"),
                     agents: &|| panic!("a question about this desktop reaches no compositor"),
                     stop_agent: &|_| panic!("a question about this desktop reaches no compositor"),
+                    focus_within: Duration::ZERO,
                     forget_agent: &|_| {
                         panic!("a question about this desktop reaches no compositor")
                     },

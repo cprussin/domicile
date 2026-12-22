@@ -151,6 +151,10 @@ const CONFIGURE_WITHIN: Duration = Duration::from_secs(8);
 /// than a timeout.
 const SEND_WITHIN: Duration = Duration::from_secs(6);
 
+/// How long the shell may take to give a browser window the keyboard, as long
+/// as the compositor gives it for a native window.
+const FOCUS_WITHIN: Duration = Duration::from_secs(5);
+
 /// How long the compositor may take to send emulated input. Longer than the
 /// shell gets to give a named window the keyboard (5 s, in the compositor),
 /// and shorter than the client waits for the supervisor, so the reason reaches
@@ -3031,6 +3035,7 @@ fn answer_a_command(
                         forget_agent(chrome, agent, Some(ANSWER_WITHIN))
                             .map_err(|why| why.to_string())
                     },
+                    focus_within: FOCUS_WITHIN,
                 },
             )
         },

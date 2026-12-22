@@ -323,15 +323,27 @@ void SendDevToolsNow(const std::string& window,
         base::StrCat({method, " is refused on the shell's page"})));
     return;
   }
-  // Before the private check: closing reads nothing of the page, and
-  // `domicile close-window` closes the user's private windows too.
-  if (method == kCloseMethod) {
+  // Before the private check: closing and focusing read nothing of the page,
+  // and `domicile close-window` and `focus-window` act on the user's private
+  // windows too.
+  if (method == kCloseMethod || method == kFocusMethod) {
     if (window == kShellWindow) {
       std::move(answered).Run(base::unexpected(base::StrCat(
           {method, " is for a browser window; the shell's page stays"})));
       return;
     }
-    UserAskedToCloseBrowserWindow(window);
+    if (method == kFocusMethod && agent.has_value()) {
+      std::move(answered).Run(base::unexpected(
+          base::StrCat({method,
+                        " moves the user's keyboard; an agent's own goes to a "
+                        "window with focus-window --agent"})));
+      return;
+    }
+    if (method == kCloseMethod) {
+      UserAskedToCloseBrowserWindow(window);
+    } else {
+      FocusBrowserWindow(window);
+    }
     std::move(answered).Run(base::ok(base::DictValue()));
     return;
   }
