@@ -14,12 +14,14 @@ type Report = (theme: Result<Option<string>, SystemError>) => void;
 const watching = () => {
   const reports = Promise.withResolvers<Report>();
   const state = { started: 0 };
+  const listeners: Report[] = [];
   const watch: typeof watchIconTheme = (_system, listener) => {
     state.started += 1;
+    listeners.push(listener);
     reports.resolve(listener);
     return () => undefined;
   };
-  return { report: reports.promise, state, watch };
+  return { listeners, report: reports.promise, state, watch };
 };
 
 describe("followIconTheme", () => {
@@ -53,5 +55,22 @@ describe("followIconTheme", () => {
       "Could not read the icon theme; drawing hicolor icons",
       refused,
     ]);
+  });
+
+  it("answers a theme refused while locked once the desktop unlocks", async () => {
+    const fake = new FakeDomicileHost();
+    fake.set({ locked: true });
+    const { listeners, watch } = watching();
+    const theme = followIconTheme(fake.domicile, watch);
+    const asked = theme();
+    listeners[0]?.(
+      Err({ kind: SystemErrorKind.Locked, message: "the desktop is locked" }),
+    );
+
+    fake.set({ locked: false });
+    listeners[1]?.(Ok(Some("Papirus")));
+
+    expect(await asked).toBe("Papirus");
+    expect(await theme()).toBe("Papirus");
   });
 });

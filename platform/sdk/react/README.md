@@ -41,7 +41,7 @@ export const Shell = mount(Focused);
 - `./use-requests`: `useRequests()` runs requests to a system service by key
   and says which are pending and which were refused.
 - `./use-named-icons`: `useNamedIcons(domicile, names, icons, failure)`, the
-  icons a lookup finds for `names`.
+  icons a lookup finds for `names`, looked up again on unlock.
 - `./superseded`: `superseded(error)`, whether a host request such as
   `searchFiles` failed only because a newer one replaced it.
 - Hooks over the desktop's core state, each rerendering on change:

@@ -2748,9 +2748,9 @@ pub enum SystemRequest {
     /// the file.
     ReadFile {
         path: String,
-        #[serde(default)]
+        #[serde(default, deserialize_with = "whole_number")]
         offset: u64,
-        #[serde(default)]
+        #[serde(default, deserialize_with = "optional_whole_number")]
         length: Option<u64>,
     },
     /// Write a whole file, creating it if needed. Answered with
@@ -3571,13 +3571,24 @@ pub enum SystemErrorKind {
     Other,
 }
 
-/// A whole number the browser wrote. Its JSON numbers are doubles, which it
-/// writes with a `.0`, and which hold every integer up to 2^53 exactly: a
-/// serial, which is microseconds since the epoch, is far below that.
+/// A whole number the browser wrote. Its JSON numbers past 2^31 - 1 are
+/// doubles, which it writes with a `.0`, and which hold every integer up to
+/// 2^53 exactly: a serial, which is microseconds since the epoch, and a file's
+/// size are far below that.
 fn whole_number<'de, D: serde::Deserializer<'de>>(written: D) -> Result<u64, D::Error> {
-    let number = f64::deserialize(written)?;
+    whole(f64::deserialize(written)?)
+}
+
+/// [`whole_number`], or none.
+fn optional_whole_number<'de, D: serde::Deserializer<'de>>(
+    written: D,
+) -> Result<Option<u64>, D::Error> {
+    Option::<f64>::deserialize(written)?.map(whole).transpose()
+}
+
+fn whole<E: serde::de::Error>(number: f64) -> Result<u64, E> {
     if number < 0.0 || number.fract() != 0.0 || number > 9_007_199_254_740_992.0 {
-        return Err(serde::de::Error::custom(format!(
+        return Err(E::custom(format!(
             "{number} is not a whole number the browser writes exactly"
         )));
     }
@@ -4551,6 +4562,24 @@ mod wire_names {
             serde_json::from_str::<ChromeMessage>(sent).expect("the SDK's own wire form"),
             ChromeMessage::SetDesktopSize {
                 size: [1600.0, 1200.0]
+            }
+        );
+    }
+
+    /// The engine rewrites the SDK's request and writes a number past
+    /// 2^31 - 1 as a double.
+    #[test]
+    fn a_read_past_2_gib_as_the_engine_rewrites_it_parses() {
+        let sent = r#"{"type":"system_request","id":1,"request":{"call":"read_file","path":"/x","offset":4294967340.0,"length":2147483648.0}}"#;
+        assert_eq!(
+            serde_json::from_str::<ChromeMessage>(sent).expect("the engine's own wire form"),
+            ChromeMessage::SystemRequest {
+                id: 1,
+                request: SystemRequest::ReadFile {
+                    path: "/x".to_string(),
+                    offset: 4_294_967_340,
+                    length: Some(2_147_483_648),
+                },
             }
         );
     }
