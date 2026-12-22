@@ -88,3 +88,36 @@ export const session = (
   },
   unlockRefusals: () => calls.unlockRefusals(),
 });
+
+/**
+ * `start`, begun again each time the desktop unlocks.
+ *
+ * The compositor refuses most calls while the desktop is locked
+ * (docs/LOCK.md), and a watch whose call was refused does not ask again.
+ */
+export const watchAcrossLocks =
+  <T>(
+    domicile: { readonly session: Pick<Session, "locked" | "on"> },
+    start: (onValue: (value: T) => void) => () => void,
+  ) =>
+  (onValue: (value: T) => void): (() => void) => {
+    const watch = { locked: false, stop: start(onValue) };
+    const { session } = domicile;
+    const changed = () => {
+      // `undefined` until the compositor says.
+      const { locked } = session;
+      if (locked !== undefined) {
+        if (watch.locked && !locked) {
+          watch.stop();
+          watch.stop = start(onValue);
+        }
+        watch.locked = locked;
+      }
+    };
+    changed();
+    const stopHearing = session.on("lockchange", changed);
+    return () => {
+      stopHearing();
+      watch.stop();
+    };
+  };

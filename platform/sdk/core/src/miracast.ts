@@ -7,6 +7,8 @@ import { z } from "zod";
 
 import type { CastBackend, CastTarget, Sending } from "./cast";
 import type { Dbus } from "./desktop/dbus";
+import type { Session } from "./desktop/session";
+import { watchAcrossLocks } from "./desktop/session";
 import type { DbusSignal, Listened, Listening, SystemError } from "./system";
 import { Bus, ListenedKind, WatchState } from "./system";
 
@@ -25,7 +27,10 @@ const CAST = z.tuple([z.string()]);
 const ENDED = z.tuple([z.string(), z.string()]);
 
 /** What {@link miracastCast} needs of the desktop. */
-export type MiracastDesktop = { readonly dbus: Pick<Dbus, "call" | "match"> };
+export type MiracastDesktop = {
+  readonly dbus: Pick<Dbus, "call" | "match">;
+  readonly session: Pick<Session, "locked" | "on">;
+};
 
 /**
  * Miracast, as a backend: TVs over Wi-Fi Direct and the LAN. The service
@@ -49,14 +54,14 @@ const backends = new WeakMap<MiracastDesktop, CastBackend>();
 type Shared = {
   listeners: Set<(targets: readonly CastTarget[]) => void>;
   last: readonly CastTarget[] | undefined;
-  watch: WatchState<Listened<DbusSignal>> | undefined;
+  stop: (() => void) | undefined;
 };
 
 const backend = (domicile: MiracastDesktop): CastBackend => {
   const shared: Shared = {
     last: undefined,
     listeners: new Set(),
-    watch: undefined,
+    stop: undefined,
   };
   return {
     // D-Bus starts the service outside any app's scope, so the portal names
@@ -71,10 +76,11 @@ const backend = (domicile: MiracastDesktop): CastBackend => {
         : send(domicile, targetId),
     watchTargets: (listener) => {
       shared.listeners.add(listener);
-      if (shared.watch === undefined) {
-        const watch = new WatchState<Listened<DbusSignal>>();
-        shared.watch = watch;
-        void watchSinks(domicile, watch, (targets) => {
+      if (shared.stop === undefined) {
+        shared.stop = watchAcrossLocks<readonly CastTarget[]>(
+          domicile,
+          (onTargets) => watchSinks(domicile, onTargets),
+        )((targets) => {
           shared.last = targets;
           for (const each of shared.listeners) {
             each(targets);
@@ -85,9 +91,9 @@ const backend = (domicile: MiracastDesktop): CastBackend => {
       }
       return () => {
         shared.listeners.delete(listener);
-        if (shared.listeners.size === 0 && shared.watch !== undefined) {
-          shared.watch.stop();
-          shared.watch = undefined;
+        if (shared.listeners.size === 0 && shared.stop !== undefined) {
+          shared.stop();
+          shared.stop = undefined;
           shared.last = undefined;
         }
       };
@@ -134,7 +140,22 @@ const sinks = async (domicile: MiracastDesktop): Promise<CastTarget[]> =>
     },
   });
 
-const watchSinks = async (
+/** Calls `listener` with the TVs now and on each change, until stopped. */
+const watchSinks = (
+  domicile: MiracastDesktop,
+  listener: (targets: readonly CastTarget[]) => void,
+): (() => void) => {
+  const watch = new WatchState<Listened<DbusSignal>>();
+  followSinks(domicile, watch, listener).catch((error: unknown) => {
+    // biome-ignore lint/suspicious/noConsole: surfacing a background failure
+    console.error("Failed to watch the Miracast TVs", error);
+  });
+  return () => {
+    watch.stop();
+  };
+};
+
+const followSinks = async (
   domicile: MiracastDesktop,
   watch: WatchState<Listened<DbusSignal>>,
   listener: (targets: readonly CastTarget[]) => void,
@@ -229,7 +250,15 @@ const playing = async (
   signals: CastSignals,
   id: string,
 ): Promise<Result<Sending, string>> => {
-  const ended = endOf(signals.ended, id).finally(() => {
+  const stop = () => {
+    call(domicile, "Stop", { body: [id], signature: "s" }).catch(
+      (error: unknown) => {
+        // biome-ignore lint/suspicious/noConsole: surfacing a background failure
+        console.error("Failed to stop a Miracast cast", error);
+      },
+    );
+  };
+  const ended = endOf(signals.ended, id, stop).finally(() => {
     signals.ended.stop();
   });
   const outcome = await Promise.race([
@@ -241,9 +270,7 @@ const playing = async (
   signals.started.stop();
   return outcome.map(() => ({
     ended: ended.then(() => undefined),
-    stop: () => {
-      void call(domicile, "Stop", { body: [id], signature: "s" });
-    },
+    stop,
   }));
 };
 
@@ -266,17 +293,30 @@ const startOf = async (
   });
 };
 
-/** The reason `Ended` gives for `id`; empty when it ended as asked. */
+/**
+ * The reason `Ended` gives for `id`; empty when it ended as asked.
+ *
+ * A compositor restart ends the cast with `stop`: its picture came from the
+ * compositor that exited, and an `Ended` sent in between was missed.
+ */
 const endOf = async (
   listening: Listening<Listened<DbusSignal>>,
   id: string,
+  stop: () => void,
 ): Promise<string> => {
   const reader = listening.items.getReader();
   for (let next = await reader.read(); !next.done; next = await reader.read()) {
-    if (next.value.kind === ListenedKind.Heard) {
-      const parsed = ENDED.safeParse(next.value.item.body);
-      if (parsed.data?.[0] === id) {
-        return parsed.data[1];
+    switch (next.value.kind) {
+      case ListenedKind.Heard: {
+        const parsed = ENDED.safeParse(next.value.item.body);
+        if (parsed.data?.[0] === id) {
+          return parsed.data[1];
+        }
+        break;
+      }
+      case ListenedKind.Missed: {
+        stop();
+        return "";
       }
     }
   }
