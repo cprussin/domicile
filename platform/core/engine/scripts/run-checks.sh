@@ -67,6 +67,7 @@ TOGETHER=(
   guard-webview-slide-screen-rects
   guard-extension-page
   guard-webview-crash
+  guard-iframe-renderer-lingers
   guard-webview-escape
   guard-webview-hidden-theme
   guard-webview-survives-load-shell

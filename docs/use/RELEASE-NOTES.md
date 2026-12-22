@@ -163,6 +163,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - `domicile logs` no longer fills with two harmless engine messages, one of them logged many times a second during video calls.
 - `domicile logs` no longer shows a few more harmless engine messages, such as a site whose secure connection failed.
 - `domicile logs` no longer shows an error when you cancel a screenshot, or when your computer has no Wi-Fi Direct for casting.
+- Ads, players and other parts of a page that come from another site flash white less often as they change or close.
 - `domicile set-log-level debug` no longer floods `domicile logs` with Chromium's own debug lines, and a screenshot copied by a key binding no longer adds a line.
 - `domicile logs` no longer shows errors from a video call's connection dropping after a resume, or from a thread priority request for a thread that already ended.
 
