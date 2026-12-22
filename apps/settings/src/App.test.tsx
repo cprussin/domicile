@@ -1346,7 +1346,9 @@ describe(App, () => {
         sites.getByRole("button", { name: "Remove news.example" }),
       );
       await waitFor(() => {
-        expect(screen.queryByText("news.example")).toBeNull();
+        expect(
+          screen.queryByRole("region", { name: "Sites you changed" }),
+        ).toBeNull();
       });
       expect(
         host.state.sitePrivacy?.map(({ hidden, site }) => ({ hidden, site })),
@@ -1356,11 +1358,55 @@ describe(App, () => {
       ]);
     });
 
-    it("shows no sites card while no site has its own", async () => {
+    it("lists what the profile hid, and shows a part again", async () => {
+      const { host, user } = await renderApp("Privacy", {
+        config: { browser: BROWSER },
+        sitePrivacy: [
+          {
+            block_ads_and_trackers: undefined,
+            hidden: [
+              { name: "Newsletter", selector: ".promo" },
+              { name: "Harbor cruise", selector: "#cruise" },
+            ],
+            profile: "personal",
+            protections: {},
+            site: "harborpost.example",
+          },
+          {
+            block_ads_and_trackers: undefined,
+            hidden: [{ name: "Ferry times", selector: "#ferry" }],
+            profile: "work",
+            protections: {},
+            site: "ferries.example",
+          },
+        ],
+      });
+      const parts = await profileCard("Parts you hid");
+      expect(parts.getAllByText("harborpost.example")).toHaveLength(2);
+      expect(parts.queryByText("Ferry times")).toBeNull();
+
+      await user.click(
+        parts.getByRole("button", {
+          name: "Show Newsletter again on harborpost.example",
+        }),
+      );
+      await waitFor(() => {
+        expect(parts.queryByText("Newsletter")).toBeNull();
+      });
+      expect(parts.getByText("Harbor cruise")).toBeInTheDocument();
+      expect(
+        host.state.sitePrivacy?.map(({ hidden }) => hidden),
+      ).toContainEqual([{ name: "Harbor cruise", selector: "#cruise" }]);
+    });
+
+    it("shows neither card while no site has its own", async () => {
       await renderApp("Privacy");
       await profileCard("Website protections");
       expect(
         screen.queryByRole("region", { name: "Sites you changed" }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("region", { name: "Parts you hid" }),
       ).toBeNull();
     });
 

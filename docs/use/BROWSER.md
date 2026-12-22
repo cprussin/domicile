@@ -263,7 +263,8 @@ Standard, Strict or Off for ads and trackers, and a switch for each of the
 rest, for the profile you choose.
 **Sites you changed** lists the sites you turned protections off for, set
 to Strict, or turned one protection off for, from the shield. **Turn back on**
-or **Remove** undoes one.
+or **Remove** undoes one. **Parts you hid** lists what you hid on each site,
+with **Show again**.
 
 <!-- tab: Config file -->
 
