@@ -50,9 +50,6 @@ const COMMANDS: ReadonlyMap<string, Action> = new Map<string, Action>([
   ["reopen", WindowAction.WindowReopened()],
   // Sway has no lock command.
   ["lock", WindowAction.DeskLocked()],
-  // A toggle, so the same key opens and closes it. Escape and the backdrop
-  // close it from the dialog (see `launcher/Launcher.tsx`).
-  ["launcher", WindowAction.LauncherToggled()],
   // Each screen's workspaces at once; a toggle, like the launcher.
   ["overview", WindowAction.OverviewToggled()],
   // Manganese's: one way each, for gestures that go one way.
@@ -256,7 +253,10 @@ export const COMMAND_HELP: readonly ShellCommandHelp[] = [
     usage: "group",
     window: true,
   },
-  { description: "Toggle the launcher.", usage: "launcher" },
+  {
+    description: "Toggle the launcher, its box starting with the text given.",
+    usage: "launcher [<text>]",
+  },
   {
     description:
       "Toggle the overview of every screen's workspaces, or one way only.",
@@ -318,6 +318,8 @@ export const parseCommand = (
   switch (verb) {
     case "keymap":
       return parseKeymap(argv);
+    case "launcher":
+      return Ok(WindowAction.LauncherToggled(startingLine(argv)));
     case "set-tree":
       return parseSetTree(argv);
     case "virtual-monitor":
@@ -339,6 +341,16 @@ const TAKES_A_WORKSPACE: ReadonlySet<string> = new Set([
   "workspace",
   "move container to workspace",
 ]);
+
+/**
+ * What `launcher <words>` starts the launcher's box with: the words and a
+ * space, for the user to type on from.
+ *
+ * A toggle, so the same key opens and closes it. Escape and the backdrop
+ * close it from the dialog (see `launcher/Launcher.tsx`).
+ */
+const startingLine = (words: readonly string[]): string =>
+  words.map((word) => `${word} `).join("");
 
 /** Parse `keymap next` or `keymap <name>`; a name may hold spaces. */
 const parseKeymap = (words: readonly string[]): Result<Action, string> => {

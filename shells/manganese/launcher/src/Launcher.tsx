@@ -32,6 +32,7 @@ import { GithubLogoIcon } from "@phosphor-icons/react/dist/ssr/GithubLogo";
 import { GlobeSimpleIcon } from "@phosphor-icons/react/dist/ssr/GlobeSimple";
 import { GoogleLogoIcon } from "@phosphor-icons/react/dist/ssr/GoogleLogo";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
+import { TabsIcon } from "@phosphor-icons/react/dist/ssr/Tabs";
 import { UserCircleIcon } from "@phosphor-icons/react/dist/ssr/UserCircle";
 import { YoutubeLogoIcon } from "@phosphor-icons/react/dist/ssr/YoutubeLogo";
 import type { ReactNode, RefObject } from "react";
@@ -56,6 +57,7 @@ import {
   ChoiceKind,
   choicesFor,
   launchOf,
+  offersPages,
   openWithOf,
   PRIVATE_TAG,
 } from "./choices";
@@ -66,6 +68,7 @@ import type { Launch } from "./launch";
 import type { LearnedIcons } from "./learned-icons";
 import { learnedIcons, learnIcon } from "./learned-icons";
 import { homeUrl, MediaKind, mediaOf } from "./media";
+import type { OpenWindow } from "./open-window";
 import { TextPreview } from "./TextPreview";
 import type { Found } from "./useFound";
 import { useFound } from "./useFound";
@@ -95,8 +98,14 @@ const DOM_DELTA_PIXEL = 0;
 /** Glyph size in a preview pane with no image. */
 const EMPTY_ICON_SIZE = 64;
 
+/** What `!t` does, as its row and preview say it. */
+const PAGES_TAG_DOES = "Switch to an open page";
+
 /** No app has a glance. */
 const NO_GLANCES: ReadonlyMap<string, AppGlance> = new Map();
+
+/** No window is open. */
+const NO_WINDOWS: readonly OpenWindow[] = [];
 
 /** Glyph size in the box and the indexing notice. */
 const ICON_SIZE = 16;
@@ -109,6 +118,8 @@ type Props = {
    * inbox's unread mail. Their previews show it instead of what they run.
    */
   glances?: ReadonlyMap<string, AppGlance>;
+  /** What the box starts with, after the `!p` of `fromPrivate`. */
+  line?: string;
   /** Called once it has finished closing, its exit animation included. */
   onClosed: () => void;
   /** Called on Escape or a backdrop click. The desktop decides what to do. */
@@ -142,6 +153,8 @@ type Props = {
   screen: string;
   /** Waits for the highlight to rest on a row before previewing it. */
   settle?: After;
+  /** The open windows, which rows switch to. */
+  windows?: readonly OpenWindow[];
 };
 
 /** Search home for files matching a query. */
@@ -168,6 +181,7 @@ export const Launcher = memo(
   ({
     fromPrivate,
     glances = NO_GLANCES,
+    line = "",
     onClosed,
     onDismiss,
     onLaunch,
@@ -181,6 +195,7 @@ export const Launcher = memo(
     search,
     searchApps,
     settle = PREVIEW_SETTLE,
+    windows = NO_WINDOWS,
   }: Props) => (
     <ModalDialog
       // Keyboard-driven, so no close button; Escape closes it.
@@ -216,6 +231,7 @@ export const Launcher = memo(
       <Query
         fromPrivate={fromPrivate}
         glances={glances}
+        line={line}
         onLaunch={onLaunch}
         open={open}
         opening={opening}
@@ -225,6 +241,7 @@ export const Launcher = memo(
         search={search}
         searchApps={searchApps}
         settle={settle}
+        windows={windows}
       />
     </ModalDialog>
   ),
@@ -233,6 +250,7 @@ export const Launcher = memo(
 type QueryProps = {
   fromPrivate: boolean;
   glances: ReadonlyMap<string, AppGlance>;
+  line: string;
   onLaunch: (launch: Launch) => void;
   /** Whether it is open, rather than drawn while it closes. */
   open: boolean;
@@ -243,6 +261,7 @@ type QueryProps = {
   search: Search;
   searchApps: SearchApps;
   settle: After;
+  windows: readonly OpenWindow[];
 };
 
 /**
@@ -254,6 +273,7 @@ type QueryProps = {
 const Query = ({
   fromPrivate,
   glances,
+  line,
   onLaunch,
   open,
   opening,
@@ -263,9 +283,12 @@ const Query = ({
   search,
   searchApps,
   settle,
+  windows,
 }: QueryProps) => {
   const listId = useId();
-  const [query, setQuery] = useState(fromPrivate ? `${PRIVATE_TAG} ` : "");
+  const [query, setQuery] = useState(
+    `${fromPrivate ? `${PRIVATE_TAG} ` : ""}${line}`,
+  );
   // The requested highlight index. `highlightIn` clamps it to the current
   // list.
   const [stepped, setStepped] = useState(0);
@@ -275,9 +298,20 @@ const Query = ({
   // Memoized, so a render that changes no input keeps the rows.
   const choices = useMemo(
     () =>
-      choicesFor(query, found.files, offered.apps, offered.bookmarks, profiles),
-    [found.files, offered.apps, offered.bookmarks, profiles, query],
+      choicesFor(
+        query,
+        found.files,
+        offered.apps,
+        offered.bookmarks,
+        profiles,
+        windows,
+      ),
+    [found.files, offered.apps, offered.bookmarks, profiles, query, windows],
   );
+  // The windows listed and the files found, which `!t` leaves out.
+  const matched =
+    choices.filter((choice) => choice.kind === ChoiceKind.Window).length +
+    (offersPages(query) ? 0 : found.matched);
   const highlighted = highlightIn(choices.length, stepped);
   const chosen = highlighted === undefined ? undefined : choices[highlighted];
   // The previewed row: the highlighted one once it has settled, else the
@@ -311,6 +345,7 @@ const Query = ({
   const choose = (choice: Choice, openWith: boolean) => {
     if (
       choice.kind === ChoiceKind.Tag ||
+      choice.kind === ChoiceKind.PagesTag ||
       choice.kind === ChoiceKind.ProfileTag
     ) {
       setQuery(choice.line);
@@ -366,6 +401,7 @@ const Query = ({
               event.preventDefault();
               if (
                 chosen?.kind === ChoiceKind.Tag ||
+                chosen?.kind === ChoiceKind.PagesTag ||
                 chosen?.kind === ChoiceKind.ProfileTag
               ) {
                 choose(chosen, false);
@@ -381,7 +417,7 @@ const Query = ({
           // Match count, like a find bar's.
           suffixIcon={
             <span aria-hidden="true" className={countStyles}>
-              {`${found.matched.toString()} matched`}
+              {`${matched.toString()} matched`}
             </span>
           }
           value={query}
@@ -522,6 +558,9 @@ const ChoiceRow = ({
     case ChoiceKind.File: {
       return <FileChoice query={query} row={choice.row} />;
     }
+    case ChoiceKind.Window: {
+      return <WindowChoice query={query} window={choice.window} />;
+    }
     case ChoiceKind.Site: {
       return (
         <>
@@ -553,6 +592,17 @@ const ChoiceRow = ({
           <span className={rowNameStyles}>
             <Marked query={query} text={choice.tag} />{" "}
             <span className={rowVerbStyles}>{tagDoesOf(choice.engine)}</span>
+          </span>
+        </>
+      );
+    }
+    case ChoiceKind.PagesTag: {
+      return (
+        <>
+          <RowTile icon={TabsIcon} />
+          <span className={rowNameStyles}>
+            <Marked query={query} text={choice.tag} />{" "}
+            <span className={rowVerbStyles}>{PAGES_TAG_DOES}</span>
           </span>
         </>
       );
@@ -641,6 +691,74 @@ const FileChoice = ({ query, row }: { query: string; row: FileRow }) => (
     </span>
   </>
 );
+
+/** An open window's row: its title over what it is and where. */
+const WindowChoice = ({
+  query,
+  window,
+}: {
+  query: string;
+  window: OpenWindow;
+}) => (
+  <>
+    {/* Keyed on the icon, so a failed load doesn't stick to the next one. */}
+    <WindowTile key={window.icon} window={window} />
+    <span className={rowTextStyles} {...privateMark(window.isPrivate)}>
+      <span className={rowNameStyles}>
+        {/* Under `!t` every row switches, so none says so. */}
+        {!offersPages(query) && (
+          <>
+            <span className={rowVerbStyles}>Switch to</span>{" "}
+          </>
+        )}
+        <Marked query={query} text={window.title} />
+      </span>{" "}
+      <span className={rowDirectoryStyles}>
+        {window.isPrivate && "Private · "}
+        {window.source !== undefined && (
+          <>
+            <Marked query={query} text={window.source} />
+            {" · "}
+          </>
+        )}
+        {`Workspace ${window.workspace}`}
+      </span>
+    </span>
+  </>
+);
+
+/** A window's icon, or its glyph if it has none or the icon fails to load. */
+const WindowTile = ({ window }: { window: OpenWindow }) => {
+  const [failed, setFailed] = useState(false);
+  return window.icon === undefined || failed ? (
+    <RowTile icon={windowGlyphOf(window)} />
+  ) : (
+    <span {...privateMark(window.isPrivate)}>
+      <LogoTile
+        onError={() => {
+          setFailed(true);
+        }}
+        picture={window.icon}
+      />
+    </span>
+  );
+};
+
+/**
+ * Marks what names a private window: `data-domicile-private`, which an agent's
+ * screenshot blacks out. See `docs/AGENTS.md`.
+ */
+const privateMark = (isPrivate: boolean) =>
+  isPrivate ? { "data-domicile-private": "" } : {};
+
+/** The glyph of a window with no icon. */
+const windowGlyphOf = (window: OpenWindow): typeof FileIcon => {
+  if (window.isPrivate) {
+    return DetectiveIcon;
+  } else {
+    return window.isPage ? GlobeSimpleIcon : AppWindowIcon;
+  }
+};
 
 /** An application's icon, or a generic glyph if none was found. */
 const AppTile = ({ icon }: { icon: string | undefined }) =>
@@ -777,17 +895,38 @@ const Placeholder = ({
   title: string;
 }) => (
   <div className={placeholderStyles}>
-    {picture === undefined ? (
-      <Icon size={EMPTY_ICON_SIZE} weight="thin" />
-    ) : (
-      <img alt="" className={placeholderPictureStyles} src={picture} />
-    )}
+    {/* Keyed as a window's tile is. */}
+    <PlaceholderPicture icon={Icon} key={picture} picture={picture} />
     <span className={placeholderTitleStyles}>{title}</span>
     {note !== undefined && (
       <span className={placeholderNoteStyles}>{note}</span>
     )}
   </div>
 );
+
+/** `picture`, or `icon` if there is none or it fails to load. */
+const PlaceholderPicture = ({
+  icon: Icon,
+  picture,
+}: {
+  icon: typeof FileIcon;
+  picture: string | undefined;
+}) => {
+  const [failed, setFailed] = useState(false);
+  return picture === undefined || failed ? (
+    <Icon size={EMPTY_ICON_SIZE} weight="thin" />
+  ) : (
+    // biome-ignore lint/a11y/noNoninteractiveElementInteractions: `error` is the picture failing to load, not something a person does to it
+    <img
+      alt=""
+      className={placeholderPictureStyles}
+      onError={() => {
+        setFailed(true);
+      }}
+      src={picture}
+    />
+  );
+};
 
 /**
  * The preview of the highlighted row.
@@ -853,6 +992,15 @@ const ChoicePreview = ({
         />
       );
     }
+    case ChoiceKind.PagesTag: {
+      return (
+        <Placeholder
+          icon={TabsIcon}
+          note={`Add ${choice.tag} anywhere in what you type to find only the pages you have open. Press Enter or Tab to add it.`}
+          title={PAGES_TAG_DOES}
+        />
+      );
+    }
     case ChoiceKind.ProfileTag: {
       return (
         <Placeholder
@@ -880,6 +1028,21 @@ const ChoicePreview = ({
           src={choice.url}
           title={choice.url}
         />
+      );
+    }
+    case ChoiceKind.Window: {
+      return (
+        <div
+          className={windowPreviewStyles}
+          {...privateMark(choice.window.isPrivate)}
+        >
+          <Placeholder
+            icon={windowGlyphOf(choice.window)}
+            note={`On workspace ${choice.window.workspace}. Press Enter to switch to it.`}
+            picture={choice.window.icon}
+            title={choice.window.title}
+          />
+        </div>
       );
     }
   }
@@ -1123,6 +1286,7 @@ const keyOf = (choice: Choice): string => {
       return `search:${whereOf(choice)}:${choice.url}`;
     }
     case ChoiceKind.Tag:
+    case ChoiceKind.PagesTag:
     case ChoiceKind.ProfileTag: {
       return `tag:${choice.tag}`;
     }
@@ -1131,6 +1295,9 @@ const keyOf = (choice: Choice): string => {
     }
     case ChoiceKind.TaggedSite: {
       return `tagged-site:${whereOf(choice)}:${choice.url}`;
+    }
+    case ChoiceKind.Window: {
+      return `window:${choice.window.id}`;
     }
   }
 };
@@ -1268,6 +1435,11 @@ const previewStyles = css({
   scrollbarWidth: "thin",
 });
 
+// The pane's height, for the placeholder inside to center in.
+const windowPreviewStyles = css({
+  blockSize: "100%",
+});
+
 // Fit within the pane, uncropped.
 const mediaStyles = css({
   blockSize: "100%",
@@ -1324,7 +1496,7 @@ const viewStyles = css({
   inlineSize: "100%",
 });
 
-// Directory over name, each truncating independently.
+// Two lines, such as a directory over a name, each truncating independently.
 const rowTextStyles = css({
   display: "flex",
   flex: "1 1 auto",
@@ -1339,12 +1511,12 @@ const rowNameStyles = css({
   whiteSpace: "nowrap",
 });
 
-// The action word on site and search rows, muted.
+// The action word on site, search and window rows, muted.
 const rowVerbStyles = css({
   color: "muted",
 });
 
-// Smaller and muted, since it only disambiguates same-named files.
+// Smaller and muted, since it only tells apart rows with the same name.
 const rowDirectoryStyles = css({
   color: "muted",
   fontSize: "xs",

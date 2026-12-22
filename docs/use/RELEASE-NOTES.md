@@ -78,6 +78,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Meta+Shift+T reopens the last window you closed, where it was and with its history. Meta+T opens the launcher. [Keys](KEYS.md)
 - Ctrl+L and Alt+D jump to the address field, as in Chrome. [Keys](KEYS.md#in-a-browser-window)
 - Show a web app's address bar, or hide a browser window's, without reloading the page: bind a key to `address-bar toggle`. A window you reopen keeps its bar as it was. [Keys](KEYS.md) · [Web apps](BROWSER.md#web-apps)
+- The launcher finds your open windows and switches to them. Ctrl+Shift+A in a browser window lists your open pages. [The launcher](LAUNCHER.md#your-open-pages)
 - Type a profile's tag, such as `!work`, in the launcher to open a site in that profile. [The launcher](LAUNCHER.md)
 - Extensions are turned on per profile, and their keyboard shortcuts and right-click menu items work. [Extensions](BROWSER.md#extensions)
 - Extensions such as Vimium and Detach Tab can move a tab into a window of its own, which opens as a tab group beside the one it left. [Extensions](BROWSER.md#extensions)

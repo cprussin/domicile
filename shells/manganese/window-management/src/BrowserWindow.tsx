@@ -221,6 +221,8 @@ type Props = {
    * {@link WEBVIEW_GUEST_FOCUS_EVENT}.
    */
   onReach: () => void;
+  /** Ctrl+Shift+A: pick one of the open pages, as in Chrome's tab search. */
+  onSearchPages: () => void;
   /**
    * The `chrome.windows` id for an extension popup window, or `undefined` for
    * a normal browser window. Popup windows have no address bar, as in Chrome.
@@ -300,6 +302,7 @@ export const BrowserWindow = ({
   onMotionEnded,
   onPageFullscreen,
   onReach,
+  onSearchPages,
   popupWindow,
   rect,
   resizing,
@@ -622,6 +625,10 @@ export const BrowserWindow = ({
             view.reload();
             break;
           }
+          case BrowserCommand.SearchPages: {
+            onSearchPages();
+            break;
+          }
           case BrowserCommand.ZoomIn: {
             view.setZoom(zoomedIn(view.zoom));
             showPopup();
@@ -640,7 +647,7 @@ export const BrowserWindow = ({
         }
       }
     },
-    [addressBox, findBox, focusOwn, showPopup, view],
+    [addressBox, findBox, focusOwn, onSearchPages, showPopup, view],
   );
 
   // An Electron app's menu bar, the menu open on it, and whether Alt showed a

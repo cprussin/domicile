@@ -1,7 +1,7 @@
 # The launcher
 
 Press Meta+Space (or Meta+D, Meta+T, or the button at the left of the bar) and type.
-The launcher finds apps, files, websites and searches. Enter opens the
+The launcher finds apps, open windows, files, websites and searches. Enter opens the
 highlighted row; a preview of it shows beside the list.
 
 ![The launcher](../media/tour-launcher.png)
@@ -10,14 +10,15 @@ highlighted row; a preview of it shows beside the list.
 
 In this order:
 
-1. **Site shortcuts**: `!wiki`, `!yt` and the other tags listed at the
-   bottom search that site. `!gh cprussin/domicile` goes to that GitHub page.
+1. **Site shortcuts**: `!wiki`, `!yt` and the other tags search that site. `!gh cprussin/domicile` goes to that GitHub page.
    Type `!` to see every tag and what it does; Enter or Tab fills one in.
 2. **A web address**, if you typed one.
 3. **Apps and bookmarks**, by name.
-4. **A path**, if you typed one.
-5. **Files** in your home folder.
-6. **A web search** for what you typed. Always there.
+4. **Open windows**, by title, or by site or app name. Enter switches to the
+   window, on whatever workspace it is.
+5. **A path**, if you typed one.
+6. **Files** in your home folder.
+7. **A web search** for what you typed. Always there.
 
 Sites and searches preview signed in with your default profile. Each has a
 row beside it for every other profile, in your profiles' order, such as
@@ -25,6 +26,13 @@ Private, which previews privately. `!p` (or `!private`) shows
 only private rows. A profile's tag, `!` and its id, such as `!work`, shows
 only sites and searches in that profile, previewed signed in as it is. See
 [Profiles](BROWSER.md#profiles). `!g` shows only the Google search, so Enter searches. See [Private windows](BROWSER.md#private-windows).
+
+### Your open pages
+
+Press Ctrl+Shift+A in a browser window, or type `!t`, to list only your open
+browser pages, the one you used last first. Type part of a title or site to
+narrow them. `!p !t` lists only private ones, and a profile's tag, such as
+`!work !t`, only that profile's.
 
 ## Files
 

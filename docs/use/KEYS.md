@@ -62,6 +62,7 @@ or Super key).
 | Alt+Left / Alt+Right | Back / forward |
 | Ctrl+R | Reload |
 | Ctrl+F | Find in the page |
+| Ctrl+Shift+A | Find an [open page](LAUNCHER.md#your-open-pages), on any workspace |
 | Ctrl+Plus / Ctrl+Minus / Ctrl+0 | Zoom in / out / reset |
 | Two-finger pinch | Magnify the page around your fingers |
 | Ctrl+Shift+P | Print |

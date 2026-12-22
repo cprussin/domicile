@@ -158,6 +158,14 @@ describe("browserCommandFor", () => {
       ).toBe(BrowserCommand.Print);
     });
 
+    // Ctrl+A alone selects all.
+    it("searches the open pages on Ctrl+Shift+A, not Ctrl+A", () => {
+      expect(
+        browserCommandFor(press("a", { ctrlKey: true, shiftKey: true })),
+      ).toBe(BrowserCommand.SearchPages);
+      expect(browserCommandFor(press("A", { ctrlKey: true }))).toBeUndefined();
+    });
+
     it("does not inspect on Ctrl+I or print on Ctrl+P", () => {
       expect(browserCommandFor(press("I", { ctrlKey: true }))).toBeUndefined();
       expect(browserCommandFor(press("P", { ctrlKey: true }))).toBeUndefined();
@@ -203,6 +211,7 @@ describe("BROWSER_KEYS", () => {
         "Alt+Right",
         "Ctrl+L",
         "Alt+D",
+        "Ctrl+Shift+A",
       ]),
     );
   });
