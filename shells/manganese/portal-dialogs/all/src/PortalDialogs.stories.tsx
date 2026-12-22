@@ -1,14 +1,32 @@
 import type { DialogDesktop } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import { ShownWindow } from "@domicile-desktop/manganese-portal-dialog/shown-windows";
+import type { BrowserWindow } from "@domicile-desktop/sdk/desktop/browser";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
-import { desktop } from "@domicile-desktop/sdk/desktop/desktop";
-import type { PortalsHost } from "@domicile-desktop/sdk/desktop/portals";
+import {
+  FakeDesktop,
+  fakeBrowserWindow,
+} from "@domicile-desktop/sdk/fake-desktop";
 import type {
-  DomicileBrowserWindow,
-  DomicileHost,
-} from "@domicile-desktop/sdk/domicile-host";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
-import type { FakeDesktop } from "@domicile-desktop/system-apps/fake-desktop";
+  Capturing as CapturingSession,
+  FrozenDesk,
+  PortalRequestBase,
+  Printer,
+} from "@domicile-desktop/sdk/portal";
+import {
+  Captured,
+  Capturing as CapturingSessions,
+  CastSource,
+  ColorMode,
+  FileChooserMode,
+  LauncherType,
+  Orientation,
+  PortalRequest,
+  PrintQuality,
+  SHELL_APP_ID,
+  Sides,
+  WallpaperTarget,
+} from "@domicile-desktop/sdk/portal";
+import type { FakeDesktop as DialogsFakeDesktop } from "@domicile-desktop/system-apps/fake-desktop";
 import {
   fakeDesktop,
   installedApp,
@@ -18,7 +36,7 @@ import type { PortalDialogsDesktop } from "./PortalDialogs";
 import { PortalDialogs } from "./PortalDialogs";
 
 /** `fake` with captures that never draw, for dialogs that preview nothing. */
-const dialogDesktop = (fake: FakeDesktop): DialogDesktop => ({
+const dialogDesktop = (fake: DialogsFakeDesktop): DialogDesktop => ({
   ...fake,
   capture: {
     preview: () =>
@@ -29,52 +47,33 @@ const dialogDesktop = (fake: FakeDesktop): DialogDesktop => ({
 });
 
 /**
- * A desktop that pushes `items` and `capturing` once, with
+ * A desktop where applications ask `requests` and hold `capturing`, with
  * `browserWindows` open. Answers go to the console; nothing goes away,
  * since no compositor takes it away.
  */
 const pushing = (
-  items: readonly object[],
-  capturing: readonly object[] = [],
-  browserWindows: readonly DomicileBrowserWindow[] | null = null,
+  requests: readonly PortalRequest[],
+  capturing: readonly CapturingSession[] = [],
+  browserWindows?: readonly BrowserWindow[],
 ): Domicile => {
-  const fake = new FakeDomicileHost();
-  const data = JSON.stringify({ capturing, items, type: "portal_requests" });
-  const own: PortalsHost &
-    Pick<
-      DomicileHost,
-      "browserWindows" | "callSystem" | "grabShortcut" | "ungrabShortcut"
-    > = {
-    addEventListener: (type, listener) => {
-      fake.host.addEventListener(type, listener);
-      // The engine replays the requests to a late listener.
-      if (type === "portalrequests") {
-        queueMicrotask(() => {
-          fake.dispatch("portalrequests", { data });
-        });
-      }
-    },
-    answerPortalRequest: (id, answer) => {
-      // biome-ignore lint/suspicious/noConsole: the story shows its answers in the console
-      console.info("answered", id, answer);
-    },
-    browserWindows,
-    callSystem: () => undefined,
-    grabShortcut: () => undefined,
-    removeEventListener: (type, listener) => {
-      fake.host.removeEventListener(type, listener);
-    },
-    ungrabShortcut: () => undefined,
-  };
-  // The fake answers any name it is asked for but lists none, so a spread of
-  // it is empty.
-  return desktop(
-    new Proxy(fake.host, {
-      get: (target, name): unknown =>
-        Reflect.get(name in own ? own : target, name),
-    }),
-  );
+  const fake = new FakeDesktop();
+  fake.answer("portals.answer", (id, answer) => {
+    // biome-ignore lint/suspicious/noConsole: the story shows its answers in the console
+    console.info("answered", id, answer);
+  });
+  fake.set({
+    browser: { windows: browserWindows },
+    portals: { capturing, requests },
+  });
+  return fake.domicile;
 };
+
+/** What every request `id` from `appId` carries. */
+const from = (appId: string, id: number): PortalRequestBase => ({
+  appId,
+  id,
+  parentAppId: undefined,
+});
 
 /** `domicile` reading its files and drawing its previews through `dialogs`. */
 const reading = (
@@ -85,45 +84,33 @@ const reading = (
   ...dialogs(),
 });
 
-const access = {
-  app_id: "org.example.Camera",
-  body: {
-    body: "It can see you until it closes.",
-    destructive: false,
-    subtitle: "Camera wants to use your webcam",
-    title: "Allow the camera?",
-  },
-  id: 1,
-  kind: "access",
-};
+const access = PortalRequest.Access(from("org.example.Camera", 1), {
+  body: "It can see you until it closes.",
+  denyLabel: undefined,
+  destructive: false,
+  grantLabel: undefined,
+  subtitle: "Camera wants to use your webcam",
+  title: "Allow the camera?",
+});
 
-const appChooser = {
-  app_id: "org.example.Mail",
-  body: {
-    choices: ["org.gnome.Evince", "firefox", "org.example.Unknown"],
-    content_type: "application/pdf",
-    filename: "invoice.pdf",
-  },
-  id: 2,
-  kind: "app_chooser",
-};
+const appChooser = PortalRequest.AppChooser(from("org.example.Mail", 2), {
+  choices: ["org.gnome.Evince", "firefox", "org.example.Unknown"],
+  contentType: "application/pdf",
+  filename: "invoice.pdf",
+  lastChoice: undefined,
+  uri: undefined,
+});
 
-const account = {
-  app_id: "org.example.Mail",
-  body: {
-    name: "Ada Lovelace",
-    reason: "Mail signs your messages with your name.",
-  },
-  id: 8,
-  kind: "account",
-};
+const account = PortalRequest.Account(from("org.example.Mail", 8), {
+  image: undefined,
+  name: "Ada Lovelace",
+  reason: "Mail signs your messages with your name.",
+});
 
-const wallpaper = {
-  app_id: "org.example.Photos",
-  body: { path: "/home/u/Pictures/dusk.png", set_on: "both" },
-  id: 3,
-  kind: "wallpaper",
-};
+const wallpaper = PortalRequest.Wallpaper(from("org.example.Photos", 3), {
+  path: "/home/u/Pictures/dusk.png",
+  setOn: WallpaperTarget.Both,
+});
 
 /** A small dusk gradient, standing in for a photograph. */
 const DUSK_PNG =
@@ -139,93 +126,84 @@ const withPicture = () =>
     }),
   );
 
-const launcher = {
-  app_id: "org.example.Browser",
-  body: {
-    editable_name: true,
-    // A blue square.
-    icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxIDEiPjxyZWN0IHdpZHRoPSIxIiBoZWlnaHQ9IjEiIGZpbGw9IiMyNTYzZWIiLz48L3N2Zz4=",
-    launcher_type: "webapp",
-    name: "Mail",
-    target: "https://mail.example.com",
-  },
-  id: 8,
-  kind: "dynamic_launcher",
-};
+const launcher = PortalRequest.DynamicLauncher(from("org.example.Browser", 8), {
+  editableName: true,
+  // A blue square.
+  icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxIDEiPjxyZWN0IHdpZHRoPSIxIiBoZWlnaHQ9IjEiIGZpbGw9IiMyNTYzZWIiLz48L3N2Zz4=",
+  launcherType: LauncherType.Webapp,
+  name: "Mail",
+  target: "https://mail.example.com",
+});
 
-const usb = {
-  app_id: "org.example.Keys",
-  body: {
-    devices: [
-      {
-        id: "dev-1",
-        product: "YubiKey 5",
-        vendor: "Yubico.com",
-        writable: true,
-      },
-      { id: "dev-2", writable: false },
-    ],
-  },
-  id: 9,
-  kind: "usb",
-};
+const usb = PortalRequest.Usb(from("org.example.Keys", 9), {
+  devices: [
+    {
+      id: "dev-1",
+      product: "YubiKey 5",
+      vendor: "Yubico.com",
+      writable: true,
+    },
+    { id: "dev-2", product: undefined, vendor: undefined, writable: false },
+  ],
+});
 
-const officePrinter = {
-  color_modes: ["color", "monochrome"],
-  copies_max: 99,
+const officePrinter: Printer = {
+  colorModes: [ColorMode.Color, ColorMode.Monochrome],
+  copiesMax: 99,
   description: "Office laser",
   initial: {
-    color_mode: "color",
+    colorMode: ColorMode.Color,
     copies: 1,
     media: "iso_a4_210x297mm",
-    orientation: "portrait",
+    orientation: Orientation.Portrait,
     pages: [],
-    sides: "one_sided",
+    quality: undefined,
+    sides: Sides.OneSided,
   },
   media: [
     { label: "A4 (210 × 297 mm)", name: "iso_a4_210x297mm" },
     { label: "Letter (8.5 × 11 in)", name: "na_letter_8.5x11in" },
   ],
   name: "office",
-  orientations: ["portrait", "landscape"],
-  page_ranges: true,
-  qualities: ["draft", "normal", "high"],
-  sides: ["one_sided", "two_sided_long_edge", "two_sided_short_edge"],
+  orientations: [Orientation.Portrait, Orientation.Landscape],
+  pageRanges: true,
+  qualities: [PrintQuality.Draft, PrintQuality.Normal, PrintQuality.High],
+  sides: [Sides.OneSided, Sides.TwoSidedLongEdge, Sides.TwoSidedShortEdge],
 };
 
-const pdfPrinter = {
-  color_modes: [],
-  copies_max: 1,
+const pdfPrinter: Printer = {
+  colorModes: [],
+  copiesMax: 1,
   description: "Save to PDF",
   initial: {
+    colorMode: undefined,
     copies: 1,
     media: "na_letter_8.5x11in",
-    orientation: "portrait",
+    orientation: Orientation.Portrait,
     pages: [],
+    quality: undefined,
+    sides: undefined,
   },
   media: [
     { label: "Letter (8.5 × 11 in)", name: "na_letter_8.5x11in" },
     { label: "A4 (210 × 297 mm)", name: "iso_a4_210x297mm" },
   ],
   name: "pdf",
-  orientations: ["portrait", "landscape"],
-  page_ranges: true,
+  orientations: [Orientation.Portrait, Orientation.Landscape],
+  pageRanges: true,
   qualities: [],
   sides: [],
 };
 
-const print = (printers: readonly object[]) => ({
-  app_id: "org.example.Editor",
-  body: {
+const print = (printers: readonly Printer[]) =>
+  PortalRequest.Print(from("org.example.Editor", 9), {
+    acceptLabel: undefined,
     home: "/home/u",
     pdf: pdfPrinter,
     printer: "office",
     printers,
     title: "Quarterly report",
-  },
-  id: 9,
-  kind: "print",
-});
+  });
 
 /** Two installed applications; the browser is the default for PDFs. */
 const installed = () =>
@@ -239,35 +217,34 @@ const installed = () =>
     }),
   );
 
-const fileChooser = {
-  app_id: "org.example.Editor",
-  body: {
-    choices: [
-      {
-        id: "encoding",
-        initial: "utf8",
-        label: "Encoding",
-        options: [
-          { id: "utf8", label: "UTF-8" },
-          { id: "latin1", label: "Latin-1" },
-        ],
-      },
-      { id: "readonly", initial: "false", label: "Read only", options: [] },
-    ],
-    directory: false,
-    files: [],
-    filters: [
-      { extensions: ["txt", "md"], name: "Text" },
-      { extensions: [], name: "All files" },
-    ],
-    home: "/home/me",
-    mode: "open",
-    multiple: true,
-    title: "Open Notes",
-  },
-  id: 3,
-  kind: "file_chooser",
-};
+const fileChooser = PortalRequest.FileChooser(from("org.example.Editor", 3), {
+  acceptLabel: undefined,
+  choices: [
+    {
+      id: "encoding",
+      initial: "utf8",
+      label: "Encoding",
+      options: [
+        { id: "utf8", label: "UTF-8" },
+        { id: "latin1", label: "Latin-1" },
+      ],
+    },
+    { id: "readonly", initial: "false", label: "Read only", options: [] },
+  ],
+  currentFilter: undefined,
+  currentFolder: undefined,
+  currentName: undefined,
+  directory: false,
+  files: [],
+  filters: [
+    { extensions: ["txt", "md"], name: "Text" },
+    { extensions: [], name: "All files" },
+  ],
+  home: "/home/me",
+  mode: FileChooserMode.Open,
+  multiple: true,
+  title: "Open Notes",
+});
 
 /** A small home for the file chooser to list. */
 const home = () =>
@@ -281,64 +258,52 @@ const home = () =>
     }),
   );
 
-const remoteDesktop = {
-  app_id: "org.example.Remote",
-  body: {
+const remoteDesktop = PortalRequest.RemoteDesktop(
+  from("org.example.Remote", 4),
+  {
     clipboard: true,
     devices: { keyboard: true, pointer: true, touchscreen: false },
   },
-  id: 4,
-  kind: "remote_desktop",
-};
+);
 
-const inputCapture = {
-  app_id: "org.example.Barrier",
-  body: { devices: { keyboard: true, pointer: true, touchscreen: false } },
-  id: 5,
-  kind: "input_capture",
-};
+const inputCapture = PortalRequest.InputCapture(
+  from("org.example.Barrier", 5),
+  { devices: { keyboard: true, pointer: true, touchscreen: false } },
+);
 
-const globalShortcuts = {
-  app_id: "org.example.Chat",
-  body: {
+const globalShortcuts = PortalRequest.GlobalShortcuts(
+  from("org.example.Chat", 8),
+  {
     shortcuts: [
       { description: "Push to talk", id: "talk", trigger: "CTRL+ALT+t" },
       { description: "Mute", id: "mute", trigger: "Meta+Return" },
-      { description: "Deafen", id: "deafen" },
+      { description: "Deafen", id: "deafen", trigger: undefined },
     ],
-    taken: [{ app_id: "org.example.Recorder", chord: "Ctrl+Alt+t" }],
+    taken: [{ appId: "org.example.Recorder", chord: "Ctrl+Alt+t" }],
   },
-  id: 8,
-  kind: "global_shortcuts",
-};
+);
 
-const screenCast = {
-  app_id: "us.zoom.Zoom",
-  body: {
-    browser_windows: false,
-    multiple: false,
-    region: true,
-    sources: [
-      { app_id: "firefox", id: "app-3", title: "Notes", type: "window" },
-      {
-        app_id: "org.gnome.Evince",
-        id: "app-4",
-        title: "report.pdf",
-        type: "window",
-      },
-      { app_id: "", id: "app-5", title: "", type: "window" },
-      {
-        description: "Dell Inc. DELL U3219Q",
-        name: "drm-1",
-        size: [1920, 1080],
-        type: "monitor",
-      },
-      { description: "", name: "drm-2", size: [1280, 800], type: "monitor" },
-    ],
-  },
-  id: 2,
-  kind: "screen_cast",
-};
+const screenCast = PortalRequest.ScreenCast(from("us.zoom.Zoom", 2), {
+  browserWindows: false,
+  desk: undefined,
+  multiple: false,
+  region: true,
+  sources: [
+    CastSource.Window({ appId: "firefox", id: "app-3", title: "Notes" }),
+    CastSource.Window({
+      appId: "org.gnome.Evince",
+      id: "app-4",
+      title: "report.pdf",
+    }),
+    CastSource.Window({ appId: "", id: "app-5", title: "" }),
+    CastSource.Monitor({
+      description: "Dell Inc. DELL U3219Q",
+      name: "drm-1",
+      size: [1920, 1080],
+    }),
+    CastSource.Monitor({ description: "", name: "drm-2", size: [1280, 800] }),
+  ],
+});
 
 /** A drawn desk of two monitors, 1600x500, standing in for a captured one. */
 const deskFrame = `data:image/svg+xml,${encodeURIComponent(
@@ -351,7 +316,7 @@ const deskFrame = `data:image/svg+xml,${encodeURIComponent(
   </svg>`,
 )}`;
 
-const frozenDesk = {
+const frozenDesk: FrozenDesk = {
   desk: { position: [0, 0], size: [1600, 500] },
   frame: deskFrame,
   height: 500,
@@ -369,88 +334,46 @@ const frozenDesk = {
   ],
   width: 1600,
   windows: [
-    { app_id: "org.gnome.TextEditor", id: "app-1", title: "Notes" },
-    { app_id: "kitty", id: "app-2", title: "~/src" },
+    { appId: "org.gnome.TextEditor", id: "app-1", title: "Notes" },
+    { appId: "kitty", id: "app-2", title: "~/src" },
   ],
 };
 
-const screenshot = {
-  app_id: "org.example.Shooter",
-  body: frozenDesk,
-  id: 9,
-  kind: "screenshot",
-};
+const screenshot = PortalRequest.Screenshot(
+  from("org.example.Shooter", 9),
+  frozenDesk,
+);
 
 /** A screen cast picker over `frozenDesk`, browser windows offered. */
-const screenCastOnDesk = {
-  app_id: "com.google.Meet",
-  body: {
-    browser_windows: true,
-    desk: frozenDesk,
-    multiple: false,
-    region: true,
-    sources: [
-      {
-        app_id: "org.gnome.TextEditor",
-        id: "app-1",
-        title: "Notes",
-        type: "window",
-      },
-      { app_id: "kitty", id: "app-2", title: "~/src", type: "window" },
-      {
-        description: "Dell Inc. DELL U3219Q",
-        name: "DP-1",
-        size: [1000, 500],
-        type: "monitor",
-      },
-      { description: "", name: "HDMI-A-1", size: [600, 500], type: "monitor" },
-    ],
-  },
-  id: 11,
-  kind: "screen_cast",
-};
-
-/** A browser window the engine lists, by `id` and `title`. */
-const browserWindow = (id: string, title: string): DomicileBrowserWindow => ({
-  agent: null,
-  appId: "",
-  height: 0,
-  id,
-  ignoresPointer: false,
-  isApp: false,
-  isCaptured: false,
-  isDiscarded: false,
-  isHidden: false,
-  isPrivate: false,
-  menu: null,
-  menuBarAutoHide: false,
-  menuBarVisible: true,
-  messageBox: null,
-  opener: null,
-  parent: null,
-  partition: "",
-  popupMenu: null,
-  popupWindow: null,
-  profile: "default",
-  shape: null,
-  title,
-  toplevelId: null,
-  urgent: false,
-  url: "https://example.com",
-  wantsFullscreen: false,
-  wantsMaximized: false,
-  wantsMinimized: false,
-  width: 0,
-  x: 0,
-  y: 0,
+const screenCastOnDesk = PortalRequest.ScreenCast(from("com.google.Meet", 11), {
+  browserWindows: true,
+  desk: frozenDesk,
+  multiple: false,
+  region: true,
+  sources: [
+    CastSource.Window({
+      appId: "org.gnome.TextEditor",
+      id: "app-1",
+      title: "Notes",
+    }),
+    CastSource.Window({ appId: "kitty", id: "app-2", title: "~/src" }),
+    CastSource.Monitor({
+      description: "Dell Inc. DELL U3219Q",
+      name: "DP-1",
+      size: [1000, 500],
+    }),
+    CastSource.Monitor({ description: "", name: "HDMI-A-1", size: [600, 500] }),
+  ],
 });
 
-const pickColor = {
-  app_id: "org.example.Paint",
-  body: frozenDesk,
-  id: 10,
-  kind: "pick_color",
-};
+/** A browser window the engine lists, by `id` and `title`. */
+const browserWindow = (id: string, title: string): BrowserWindow =>
+  fakeBrowserWindow(id, "https://example.com", { profile: "default", title });
+
+const pickColor = PortalRequest.PickColor(
+  from("org.example.Paint", 10),
+  frozenDesk,
+);
 
 const meta = {
   args: {
@@ -631,19 +554,23 @@ export const Capturing: Story = {
     domicile: pushing(
       [],
       [
-        { ...remoteDesktop, id: 6 },
-        { ...inputCapture, id: 7 },
-        {
-          app_id: "us.zoom.Zoom",
-          body: {
+        CapturingSessions.RemoteDesktop(
+          { appId: "org.example.Remote", id: 6 },
+          remoteDesktop.body,
+        ),
+        CapturingSessions.InputCapture(
+          { appId: "org.example.Barrier", id: 7 },
+          inputCapture.body,
+        ),
+        CapturingSessions.ScreenCast(
+          { appId: "us.zoom.Zoom", id: 8 },
+          {
             sources: [
-              { id: "app-3", title: "Notes", type: "window" },
-              { name: "drm-1", type: "monitor" },
+              Captured.Window({ appId: "", id: "app-3", title: "Notes" }),
+              Captured.Monitor({ description: "", name: "drm-1" }),
             ],
           },
-          id: 8,
-          kind: "screen_cast",
-        },
+        ),
       ],
     ),
     screen: undefined,
@@ -657,7 +584,7 @@ export const Capturing: Story = {
 export const RecordPicker: Story = {
   args: {
     domicile: reading(
-      pushing([{ ...screenCast, app_id: "domicile:shell" }]),
+      pushing([{ ...screenCast, appId: SHELL_APP_ID }]),
       installed,
     ),
     screen: undefined,
@@ -671,19 +598,17 @@ export const Recording: Story = {
     domicile: pushing(
       [],
       [
-        {
-          app_id: "domicile:shell",
-          body: {
+        CapturingSessions.Recording(
+          { appId: SHELL_APP_ID, id: 9 },
+          {
             file: "/home/me/Videos/Screen recordings/a.webm",
-            recorded_ms: 0,
-            running_since_ms: Date.now() - 61_000,
+            recordedMs: 0,
+            runningSinceMs: Date.now() - 61_000,
             sources: [
-              { description: "Dell U3219Q", name: "drm-1", type: "monitor" },
+              Captured.Monitor({ description: "Dell U3219Q", name: "drm-1" }),
             ],
           },
-          id: 9,
-          kind: "recording",
-        },
+        ),
       ],
     ),
     screen: undefined,
@@ -699,18 +624,17 @@ export const RecordingPaused: Story = {
     domicile: pushing(
       [],
       [
-        {
-          app_id: "domicile:shell",
-          body: {
+        CapturingSessions.Recording(
+          { appId: SHELL_APP_ID, id: 9 },
+          {
             file: "/home/me/Videos/Screen recordings/a.webm",
-            recorded_ms: 754_000,
+            recordedMs: 754_000,
+            runningSinceMs: undefined,
             sources: [
-              { description: "Dell U3219Q", name: "drm-1", type: "monitor" },
+              Captured.Monitor({ description: "Dell U3219Q", name: "drm-1" }),
             ],
           },
-          id: 9,
-          kind: "recording",
-        },
+        ),
       ],
     ),
     screen: undefined,
