@@ -142,6 +142,7 @@ const PAGE_ASKS: Record<PageAsk, Answer> = {
   "domicile-guest-keyup": Answer.Unanswered(NO_BROWSER_WINDOWS),
   "domicile-identity": Answer.Unanswered(NO_BROWSER_WINDOWS),
   "domicile-permission-request": Answer.Unanswered(NO_BROWSER_WINDOWS),
+  "domicile-pick": Answer.Unanswered(NO_BROWSER_WINDOWS),
   "domicile-picker": Answer.Unanswered(NO_BROWSER_WINDOWS),
   "domicile-prompt": Answer.Unanswered(NO_BROWSER_WINDOWS),
   "domicile-sign-in": Answer.Unanswered(NO_BROWSER_WINDOWS),

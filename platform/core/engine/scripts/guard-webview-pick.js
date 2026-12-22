@@ -35,6 +35,9 @@ export const HostShell = () => {
     throw new Error("guard-webview-pick: ?src= is required");
   } else {
     const view = showPage(src);
+    // `inset` does not size a <webview>, which is 300 by 150 without this.
+    view.style.inlineSize = "100%";
+    view.style.blockSize = "100%";
 
     const wait = (milliseconds) =>
       new Promise((resolve) => {

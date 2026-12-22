@@ -197,6 +197,12 @@ std::string SimilarTo(const blink::WebElement& element,
   return std::string();
 }
 
+// The part of the page the window shows, in DIPs.
+gfx::RectF ViewOf(blink::WebFrameWidget& widget) {
+  return widget.BlinkSpaceToDIPs(
+      gfx::RectF(gfx::Rect(widget.VisibleViewportSize())));
+}
+
 }  // namespace
 
 PageElementReader::PageElementReader(blink::WebLocalFrame& frame)
@@ -207,6 +213,10 @@ PageElementReader::~PageElementReader() = default;
 blink::WebElement PageElementReader::At(const gfx::PointF& at) const {
   blink::WebFrameWidget* widget = frame_->FrameWidget();
   CHECK(widget);
+  // A hit test past the edge finds the root element.
+  if (!ViewOf(*widget).Contains(at)) {
+    return blink::WebElement();
+  }
   blink::WebElement hit =
       widget->HitTestResultAt(widget->DIPsToBlinkSpace(at)).GetElement();
   // A hit reaches into a frame of this process. Its contents are never the
@@ -268,9 +278,7 @@ mojom::PageOutlinesPtr PageElementReader::Outline(
         frame_->GetDocument().QuerySelectorAll(
             blink::WebString::FromUtf8(selector));
     outlines->total = static_cast<int32_t>(matches.size());
-    blink::WebFrameWidget* widget = frame_->FrameWidget();
-    const gfx::RectF view = widget->BlinkSpaceToDIPs(
-        gfx::RectF(gfx::Rect(widget->VisibleViewportSize())));
+    const gfx::RectF view = ViewOf(*frame_->FrameWidget());
     for (const blink::WebElement& match : matches) {
       if (outlines->matches.size() == mojom::kMaxOutlinedMatches) {
         break;
