@@ -16,7 +16,6 @@ use smithay::wayland::{
 };
 use tracing::{debug, error, warn};
 
-use crate::compositor_casts::capturer;
 use crate::configure_answers::{ConfigureAnswers, Resize, Resized};
 use crate::dmabuf_descriptor::descriptor_from;
 use crate::engine::Clipboard;
@@ -357,9 +356,7 @@ impl DomicileCompositor {
                             })
                             .collect(),
                     );
-                    let capturer =
-                        capturer(&mut self.engine, &mut self.compositor_casts.test_pattern);
-                    self.casting.browser_windows(&windows, capturer);
+                    self.cast_browser_windows(&windows);
                     let listed = self.foreign_toplevels.browser_windows(&windows);
                     self.browser_toplevels_listed(listed);
                     let open: Vec<String> =
@@ -384,16 +381,15 @@ impl DomicileCompositor {
                         .unwrap()
                         .windows
                         .browser_windows(Vec::new());
-                    self.casting.browser_windows(&[], None);
+                    self.casting
+                        .browser_windows(&[], None, None, Instant::now());
                     let listed = self.foreign_toplevels.browser_windows(&[]);
                     self.browser_toplevels_listed(listed);
                     self.agents_browser_windows(&[]);
                 }
                 engine::Event::CaptureEnded { capture, why } => {
                     tracing::debug!(target: "domicile::engine::cast", ?capture, ?why, "the engine ended a capture");
-                    let capturer =
-                        capturer(&mut self.engine, &mut self.compositor_casts.test_pattern);
-                    self.casting.capture_ended(capture, why, capturer);
+                    self.cast_capture_ended(capture, why);
                 }
                 // A copy in a page or browser window. The browser is not our
                 // Wayland client, so this is how its copies reach the seat and

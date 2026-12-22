@@ -6,7 +6,10 @@ use std::time::Instant;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use smithay::reexports::{
-    calloop::timer::{TimeoutAction, Timer},
+    calloop::{
+        timer::{TimeoutAction, Timer},
+        RegistrationToken,
+    },
     wayland_server::{
         protocol::{wl_buffer, wl_surface::WlSurface},
         Resource as _,
@@ -29,7 +32,7 @@ use crate::{CalloopData, DomicileCompositor, Gpu};
 /// cast frame is sent.
 pub struct CompositorCasts {
     /// When the next paced cast frame is sent, if one waits.
-    pub deadline: Option<smithay::reexports::calloop::RegistrationToken>,
+    pub deadline: Option<(Instant, RegistrationToken)>,
     /// `DOMICILE_CAST_WINDOW`: the title of a window to cast as soon as it has
     /// it, and the handle to start the cast with. Taken when it starts.
     pub on_title: Option<(String, domicile_casting::Casting)>,
@@ -263,6 +266,26 @@ impl DomicileCompositor {
         self.arm_the_cast_deadline(due);
     }
 
+    /// The engine listed its browser windows, whose views their casts follow.
+    pub fn cast_browser_windows(&mut self, windows: &[engine::BrowserWindow]) {
+        let renderer = self.gpu.as_mut().map(Gpu::renderer);
+        let capturer = capturer(&mut self.engine, &mut self.compositor_casts.test_pattern);
+        let due = self
+            .casting
+            .browser_windows(windows, renderer, capturer, Instant::now());
+        self.arm_the_cast_deadline(due);
+    }
+
+    /// The engine stopped a capture.
+    pub fn cast_capture_ended(&mut self, capture: engine::CaptureId, why: Option<String>) {
+        let renderer = self.gpu.as_mut().map(Gpu::renderer);
+        let capturer = capturer(&mut self.engine, &mut self.compositor_casts.test_pattern);
+        let due = self
+            .casting
+            .capture_ended(capture, why, renderer, capturer, Instant::now());
+        self.arm_the_cast_deadline(due);
+    }
+
     /// A test pattern frame for each running capture, when no engine
     /// captures the displays.
     pub fn cast_the_test_pattern(&mut self) {
@@ -296,13 +319,18 @@ impl DomicileCompositor {
         self.cast_the_monitor_if_asked();
     }
 
-    /// Wakes the loop when a paced cast frame is due, unless a wake is armed.
+    /// Wakes the loop when a paced cast frame is due, unless a wake is armed
+    /// for then or sooner.
     fn arm_the_cast_deadline(&mut self, due: Option<Instant>) {
         let Some(due) = due else {
             return;
         };
-        if self.compositor_casts.deadline.is_some() {
+        let armed = self.compositor_casts.deadline.as_ref().map(|(at, _)| *at);
+        if !rearms(armed, due) {
             return;
+        }
+        if let Some((_, token)) = self.compositor_casts.deadline.take() {
+            self.loop_handle.remove(token);
         }
         let armed = self
             .loop_handle
@@ -317,7 +345,7 @@ impl DomicileCompositor {
             // Timers register nothing with the kernel, so inserting cannot
             // fail.
             .expect("the compositor's own loop takes a timer");
-        self.compositor_casts.deadline = Some(armed);
+        self.compositor_casts.deadline = Some((due, armed));
     }
 
     /// Starts the `DOMICILE_CAST_WINDOW` cast once a window takes its title.
@@ -380,6 +408,11 @@ impl DomicileCompositor {
     }
 }
 
+/// Whether a wake is armed for `due`, given the one `armed`.
+fn rearms(armed: Option<Instant>, due: Instant) -> bool {
+    armed.is_none_or(|armed| due < armed)
+}
+
 /// What captures the displays for monitor and region casts: the engine,
 /// else the test pattern when it is on.
 pub fn capturer<'a>(
@@ -391,5 +424,23 @@ pub fn capturer<'a>(
         None => pattern
             .as_mut()
             .map(|pattern| pattern as &mut dyn casting::Capturer),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::rearms;
+
+    #[test]
+    fn only_a_sooner_frame_moves_the_wake() {
+        let armed = Instant::now() + Duration::from_secs(1);
+        let sooner = armed - Duration::from_millis(990);
+
+        assert!(rearms(None, armed));
+        assert!(rearms(Some(armed), sooner));
+        assert!(!rearms(Some(sooner), armed));
+        assert!(!rearms(Some(armed), armed));
     }
 }

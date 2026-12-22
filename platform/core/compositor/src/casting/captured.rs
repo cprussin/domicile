@@ -9,7 +9,7 @@ use std::os::fd::AsRawFd as _;
 use smithay::backend::allocator::dmabuf::{Dmabuf, DmabufFlags};
 use smithay::backend::allocator::{Fourcc, Modifier};
 use smithay::backend::renderer::gles::GlesRenderer;
-use smithay::backend::renderer::ImportDma as _;
+use smithay::backend::renderer::{ImportDma as _, Renderer as _};
 
 use crate::casting::gpu::{FillError, Snapshot};
 use crate::casting::negotiation::BYTES_PER_PIXEL;
@@ -75,9 +75,11 @@ pub fn snapshot(
                 builder.add_plane(fd, index as u32, plane.offset, plane.stride);
             }
             let dmabuf = builder.build().ok_or(FillError::Dmabuf)?;
-            let texture = renderer
-                .ok_or(FillError::NoGpu)?
-                .import_dmabuf(&dmabuf, None)?;
+            let renderer = renderer.ok_or(FillError::NoGpu)?;
+            // The renderer keeps each replaced frame's import until it draws,
+            // which a paused cast never has it do.
+            renderer.cleanup_texture_cache()?;
+            let texture = renderer.import_dmabuf(&dmabuf, None)?;
             Ok((Snapshot::Texture(texture), Kept::Sampled))
         }
     }
@@ -120,8 +122,14 @@ fn pixels(
 
 #[cfg(test)]
 mod tests {
-    use super::{pixels, ABGR8888, ARGB8888, XBGR8888};
+    use std::ffi::CStr;
+    use std::sync::Arc;
+
+    use super::{pixels, snapshot, ABGR8888, ARGB8888, XBGR8888};
     use crate::casting::gpu::{FillError, Snapshot};
+    use crate::casting::test_memfd::{holds_on, named_memfd};
+    use crate::dmabuf_import::headless_renderer;
+    use crate::engine::{CapturedFrame, CapturedPixels, CapturedPlane, SharedFd};
 
     /// A 2x1 frame with a padding byte pair a row: red, then green, in the
     /// byte order of `fourcc`'s `R G B A` positions.
@@ -177,5 +185,38 @@ mod tests {
             pixels(&frame(true), 10, (2, 1), 0x3231_564e),
             Err(FillError::Format(0x3231_564e))
         ));
+    }
+
+    /// A 2x2 dmabuf frame over a new memfd named `name`.
+    fn dmabuf_frame(name: &CStr) -> CapturedFrame {
+        CapturedFrame {
+            pixels: CapturedPixels::Dmabuf {
+                // DRM_FORMAT_MOD_LINEAR.
+                modifier: 0,
+                planes: vec![CapturedPlane {
+                    fd: SharedFd(Arc::new(named_memfd(name))),
+                    offset: 0,
+                    stride: 8,
+                }],
+            },
+            size: (2, 2),
+            fourcc: ARGB8888,
+            content: (0, 0, 2, 2),
+            damage: None,
+        }
+    }
+
+    // A paused cast draws nothing, so no draw clears the renderer's cache.
+    #[test]
+    fn a_replaced_frame_is_let_go_by_the_next_import() {
+        let (mut renderer, _) = headless_renderer().expect("EGL: llvmpipe will do");
+        let replaced = dmabuf_frame(c"domicile-replaced-frame");
+        drop(snapshot(&replaced, Some(&mut renderer)).expect("imports"));
+        drop(replaced);
+
+        let _next =
+            snapshot(&dmabuf_frame(c"domicile-next-frame"), Some(&mut renderer)).expect("imports");
+
+        assert_eq!(holds_on("domicile-replaced-frame"), 0);
     }
 }

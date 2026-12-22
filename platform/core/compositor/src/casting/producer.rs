@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use pipewire as pw;
 use pw::context::ContextRc;
 use pw::core::CoreRc;
+use pw::loop_::Loop;
 use pw::main_loop::MainLoopRc;
 use pw::properties::properties;
 use pw::registry::RegistryRc;
@@ -247,7 +248,7 @@ fn run(
         clients: RefCell::new(HashMap::new()),
         sounds: RefCell::new(HashMap::new()),
     });
-    let _requests = requests.attach(main_loop.loop_(), {
+    let _requests = attach_unlocked(main_loop.loop_(), requests, {
         let producer = producer.clone();
         move |request| producer.handle(request)
     });
@@ -264,6 +265,25 @@ fn run(
         tracing::error!(%why, "idle sound nodes will not be swept");
     }
     main_loop.run();
+}
+
+/// Calls `handle` with each request sent to `requests`, without blocking the
+/// sender meanwhile. A receiver holds its channel's lock while its callback
+/// runs, so the first only passes requests on to a second.
+fn attach_unlocked<T: 'static>(
+    loop_: &Loop,
+    requests: pw::channel::Receiver<T>,
+    handle: impl Fn(T) + 'static,
+) -> [pw::channel::AttachedReceiver<'_, T>; 2] {
+    let (to_handle, handled) = pw::channel::channel();
+    [
+        requests.attach(loop_, move |request| {
+            to_handle
+                .send(request)
+                .unwrap_or_else(|_| panic!("the receiver is attached to the same loop"));
+        }),
+        handled.attach(loop_, handle),
+    ]
 }
 
 impl Producer {
@@ -1392,10 +1412,51 @@ fn lost(id: u32, res: i32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use pipewire::spa;
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::sync::mpsc;
+    use std::time::Duration;
 
-    use super::{lost, write_cursor};
+    use pipewire as pw;
+    use pw::main_loop::MainLoopRc;
+    use pw::spa;
+
+    use super::{attach_unlocked, lost, write_cursor};
     use crate::casting::cursor::Sprite;
+
+    /// Handling a request can wait on a fence, and the Wayland thread sends
+    /// meanwhile.
+    #[test]
+    fn a_request_is_sent_while_another_is_handled() {
+        pw::init();
+        let main_loop = MainLoopRc::new(None).expect("a loop needs no daemon");
+        let (sender, requests) = pw::channel::channel();
+        let (handling, handled) = mpsc::channel();
+        let (sent, sends) = mpsc::channel();
+        let unblocked = Rc::new(Cell::new(None));
+        let _requests = attach_unlocked(main_loop.loop_(), requests, {
+            let (main_loop, unblocked) = (main_loop.clone(), unblocked.clone());
+            move |request| match request {
+                1 => {
+                    handling.send(()).expect("the other thread listens");
+                    unblocked.set(Some(sends.recv_timeout(Duration::from_secs(10))));
+                }
+                _ => main_loop.quit(),
+            }
+        });
+        assert!(sender.send(1).is_ok());
+        let other = std::thread::spawn(move || {
+            handled.recv().expect("the first request is handled");
+            assert!(sender.send(2).is_ok());
+            // The handler stops listening once it has waited too long.
+            let _ = sent.send(());
+        });
+
+        main_loop.run();
+
+        other.join().expect("the second request is sent");
+        assert_eq!(unblocked.get(), Some(Ok(())));
+    }
 
     #[test]
     fn a_request_to_a_removed_object_keeps_the_connection() {
