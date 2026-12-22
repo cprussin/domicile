@@ -16,6 +16,7 @@
   "exports": {
     ".": "./src/client.ts",
     "./fake": "./src/fake.ts",
+    "./framed-client": "./src/framed-client.ts",
     "./frames": "./src/frames.ts",
     "./wire-schemas": "./src/wire-schemas.ts",
     "./wire-types": "./src/wire-types.ts"
