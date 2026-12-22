@@ -1081,7 +1081,9 @@ frame.addEventListener(WEBVIEW_PERMISSION_REQUEST_EVENT, (event) => {
     window, and `monitor` for a monitor or region.
 
 Manganese draws both in the address bar's site permissions panel
-(`manganese-browser/SitePermissions.tsx`).
+(`manganese-browser/SitePermissions.tsx`). A window with no address bar, such
+as an app's, an extension's popup or a fullscreen page's, asks over the page
+instead.
 
 ## Ads and trackers
 
