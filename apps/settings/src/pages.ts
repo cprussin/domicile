@@ -50,6 +50,7 @@ export const PAGES: Readonly<Record<PageId, PageInfo>> = {
     sections: [
       ["input", "touchpad"],
       ["input", "mouse"],
+      ["theme", "cursor_theme"],
       ["theme", "cursor_size"],
       ["theme", "cursor_hide_when_typing"],
     ],

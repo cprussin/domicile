@@ -235,6 +235,17 @@ describe(spawnedHost, () => {
       await forgot;
     });
 
+    it("lists the installed themes", async () => {
+      const { asked, hosts } = await started((host) => host.themes());
+      expect(hosts[0]?.sent.at(-1)).toEqual({ id: 1, type: "themes" });
+      const themes = {
+        cursors: [],
+        icons: [{ name: "Papirus-Dark", title: "Papirus Dark" }],
+      };
+      hosts[0]?.answer({ ...themes, id: 1, type: "themes" });
+      expect(await asked).toEqual(themes);
+    });
+
     it("lists media devices and prefers one", async () => {
       const { asked, host, hosts } = await started((host) =>
         host.mediaDevices(),

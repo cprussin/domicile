@@ -347,12 +347,20 @@ const PageContent = ({
       );
     case PageId.Appearance:
       return configPageOf((ready) => (
-        <AppearancePage {...named} editor={ready} onPage={onPage} />
+        <AppearancePage
+          {...named}
+          editor={ready}
+          host={host}
+          onPage={onPage}
+          report={report}
+        />
       ));
     case PageId.Keyboard:
       return configPage(KeyboardPage);
     case PageId.Pointer:
-      return configPage(PointerPage);
+      return configPageOf((ready) => (
+        <PointerPage {...named} editor={ready} host={host} report={report} />
+      ));
     case PageId.Displays:
       return configPageOf((ready) => (
         <DisplaysPage {...named} editor={ready} host={host} report={report} />
