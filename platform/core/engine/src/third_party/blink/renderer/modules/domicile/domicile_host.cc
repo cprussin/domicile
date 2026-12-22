@@ -32,6 +32,7 @@
 #include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_fetch_header.h"
 #include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_fetch_response.h"
 #include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_file_search.h"
+#include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_hint_target.h"
 #include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_shader_effect_image.h"
 #include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_theme.h"
 #include "third_party/blink/renderer/core/css/domicile/domicile_shader_effects.h"
@@ -2613,6 +2614,36 @@ void SettleBrowserWindowClick(ScriptPromiseResolver<IDLBoolean>* resolver,
   resolver->Resolve(*clicked);
 }
 
+void SettleBrowserWindowHintTargets(
+    ScriptPromiseResolver<IDLSequence<DomicileHintTarget>>* resolver,
+    std::optional<Vector<domicile::mojom::blink::HintTargetPtr>> targets) {
+  if (!targets.has_value()) {
+    resolver->RejectWithDOMException(DOMExceptionCode::kInvalidStateError,
+                                     "The browser window is gone.");
+    return;
+  }
+  HeapVector<Member<DomicileHintTarget>> listed;
+  listed.reserve(targets->size());
+  for (const domicile::mojom::blink::HintTargetPtr& target : *targets) {
+    auto* hint = DomicileHintTarget::Create();
+    hint->setRef(target->ref);
+    hint->setBox(DOMRectReadOnly::FromRectF(target->box));
+    hint->setLink(target->link);
+    listed.push_back(hint);
+  }
+  resolver->Resolve(listed);
+}
+
+void SettleBrowserWindowPress(ScriptPromiseResolver<IDLBoolean>* resolver,
+                              std::optional<bool> pressed) {
+  if (!pressed.has_value()) {
+    resolver->RejectWithDOMException(DOMExceptionCode::kInvalidStateError,
+                                     "The browser window is gone.");
+    return;
+  }
+  resolver->Resolve(*pressed);
+}
+
 }  // namespace
 
 void DomicileHost::openAppWindow(ScriptState*,
@@ -2710,6 +2741,40 @@ ScriptPromise<IDLBoolean> DomicileHost::clickBrowserWindowMatch(
   windows_->ClickMatch(
       id, selector,
       BindOnce(&SettleBrowserWindowClick, WrapPersistent(resolver)));
+  return promise;
+}
+
+ScriptPromise<IDLSequence<DomicileHintTarget>>
+DomicileHost::browserWindowHintTargets(ScriptState* script_state,
+                                       const String& id,
+                                       ExceptionState& exception_state) {
+  if (!Ready(exception_state)) {
+    return EmptyPromise();
+  }
+  auto* resolver = MakeGarbageCollected<
+      ScriptPromiseResolver<IDLSequence<DomicileHintTarget>>>(
+      script_state, exception_state.GetContext());
+  auto promise = resolver->Promise();
+  windows_->HintTargets(id, BindOnce(&SettleBrowserWindowHintTargets,
+                                     WrapPersistent(resolver)));
+  return promise;
+}
+
+ScriptPromise<IDLBoolean> DomicileHost::pressBrowserWindowTarget(
+    ScriptState* script_state,
+    const String& id,
+    const String& ref,
+    bool new_window,
+    ExceptionState& exception_state) {
+  if (!Ready(exception_state)) {
+    return EmptyPromise();
+  }
+  auto* resolver = MakeGarbageCollected<ScriptPromiseResolver<IDLBoolean>>(
+      script_state, exception_state.GetContext());
+  auto promise = resolver->Promise();
+  windows_->PressTarget(
+      id, ref, new_window,
+      BindOnce(&SettleBrowserWindowPress, WrapPersistent(resolver)));
   return promise;
 }
 

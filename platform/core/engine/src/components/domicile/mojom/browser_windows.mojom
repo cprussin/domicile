@@ -3,6 +3,7 @@
 
 module domicile.mojom;
 
+import "ui/gfx/geometry/mojom/geometry.mojom";
 import "url/mojom/url.mojom";
 
 // The desk's browser windows. The browser owns their pages.
@@ -170,6 +171,17 @@ enum AppReuse {
   kNavigate,
 };
 
+// A link or control a window's page shows. See BrowserWindows.HintTargets.
+struct HintTarget {
+  // Names it to PressTarget; components/domicile/browser/page_targets.h has
+  // its form.
+  string ref;
+  // Where it shows, in the CSS pixels of the window's page, from its top left.
+  gfx.mojom.RectF box;
+  // Whether it goes to an address, so it can open in a new window.
+  bool link;
+};
+
 // Renderer -> browser, bound per document.
 interface BrowserWindows {
   // Sets the list's receiver. The list is sent immediately and on every
@@ -301,6 +313,19 @@ interface BrowserWindows {
   // switches (`locked`).
   SetExtensionEnabled(string profile, string id, bool enabled)
       => (string error);
+
+  // The links and controls shown in window `id`'s page, iframes' too, for the
+  // shell to label. Read by the page's renderer, so the page neither hears it
+  // nor can change the answer. A frame too busy to answer is left out. Null
+  // for an unknown id.
+  HintTargets(string id) => (array<HintTarget>? targets);
+
+  // Presses the element `ref`, one of HintTargets', in window `id`'s page with
+  // the mouse's main button, as the user's own click does: the page hears
+  // trusted events. `new_window` holds Ctrl, which opens a link in a new
+  // window. Whether it was pressed: not once it went, moved out of view or was
+  // covered. Null for an unknown id.
+  PressTarget(string id, string ref, bool new_window) => (bool? pressed);
 };
 
 // Browser -> renderer.

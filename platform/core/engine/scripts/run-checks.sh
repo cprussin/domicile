@@ -173,6 +173,7 @@ TOGETHER=(
   guard-webview-media-devices
   guard-webview-count-matches
   guard-webview-click-match
+  guard-webview-hint-targets
   guard-browser-protections
   guard-shell-handover
   guard-pdf-scaled-text

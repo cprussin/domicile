@@ -1190,6 +1190,50 @@ source_set("page_matches_agent") {
   ]
 }
 
+# The links and controls a browser window's page shows, for a shell to label,
+# and pressing one. See browser/page_targets.h.
+source_set("page_targets") {
+  sources = [
+    "browser/page_targets.cc",
+    "browser/page_targets.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//components/domicile/mojom",
+    "//third_party/blink/public/common",
+    "//ui/gfx/geometry",
+  ]
+
+  deps = [
+    "//content/public/browser",
+    "//mojo/public/cpp/bindings",
+    "//ui/events:events_base",
+  ]
+}
+
+# A frame's own share of them, in the renderer. See
+# renderer/page_targets_agent.h.
+source_set("page_targets_agent") {
+  sources = [
+    "renderer/page_targets_agent.cc",
+    "renderer/page_targets_agent.h",
+  ]
+
+  public_deps = [
+    "//components/domicile/mojom",
+    "//content/public/renderer",
+    "//mojo/public/cpp/bindings",
+  ]
+
+  deps = [
+    "//base",
+    "//third_party/blink/public:blink",
+    "//third_party/blink/public/common",
+    "//ui/gfx/geometry",
+  ]
+}
+
 # A <webview>'s storage partition, named by its `partition` attribute. Its own
 # target beside :web_view_guest for the reason :file_choice is one: it needs no
 # browser, which is where its tests are.
@@ -2214,6 +2258,7 @@ source_set("unit_tests") {
     "browser/memory_stall_unittest.cc",
     "browser/notification_window_unittest.cc",
     "browser/page_matches_unittest.cc",
+    "browser/page_targets_unittest.cc",
     "browser/placeholder_stage_unittest.cc",
     "browser/picture_in_picture_videos_unittest.cc",
     "browser/pointer_hiding_unittest.cc",
@@ -2335,6 +2380,7 @@ source_set("unit_tests") {
     ":memory_stall",
     ":notification_window",
     ":page_matches",
+    ":page_targets",
     ":picture_in_picture_videos",
     ":placeholder_stage",
     ":pointer_hiding",

@@ -99,6 +99,14 @@ plus.addEventListener("click", () => {
 - **`browser.clickMatch(id, selector)`** clicks the first shown element matching
   a CSS selector in window `id`'s page, as a `<webview>`'s `clickMatch` does,
   and resolves whether one matched.
+- **`browser.hintTargets(id)`** lists the links and controls shown in window
+  `id`'s page, for labels a user types to press one, as Vimium draws. Each has
+  a `ref`, a `box` in CSS pixels from the page's top-left corner, and whether
+  it is a `link`. Iframes and shadow trees count; what is scrolled out of view,
+  covered or disabled does not. Ask again after the page scrolls or changes.
+- **`browser.pressTarget(id, ref, { newWindow })`** presses one of those as the
+  user's own click does, and resolves whether it was still there. `newWindow`
+  opens a link in a new browser window.
 - **Set `window` before the view enters the document.** The engine reads it
   once, when the view connects. A window shows in one view at a time: a second
   view naming it stays empty, so never remount the view drawing it.

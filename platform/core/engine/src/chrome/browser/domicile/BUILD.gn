@@ -219,6 +219,8 @@ source_set("domicile") {
     "//components/domicile:protection_settings",
     # Each page's ad blocking, its site's and its window's, for the shield.
     "//components/domicile:page_privacy",
+    # The links and controls the shell labels in a page.
+    "//components/domicile:page_targets",
     "//components/domicile:site_privacy",
     # The seed each page's device details are farbled with, under a key the
     # profile keeps for the session.

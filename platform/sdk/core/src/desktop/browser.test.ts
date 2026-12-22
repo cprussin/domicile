@@ -470,6 +470,43 @@ describe("browser", () => {
     ]);
   });
 
+  it("asks for the links and controls in a window's page", () => {
+    const fake = new FakeDomicileHost();
+    desktop(fake.host)
+      .browser.hintTargets("1")
+      .catch(() => {
+        /* never answered */
+      });
+
+    expect(fake.calls).toStrictEqual([["browserWindowHintTargets", "1"]]);
+  });
+
+  it("presses one in place", () => {
+    const fake = new FakeDomicileHost();
+    desktop(fake.host)
+      .browser.pressTarget("1", "7:42")
+      .catch(() => {
+        /* never answered */
+      });
+
+    expect(fake.calls).toStrictEqual([
+      ["pressBrowserWindowTarget", "1", "7:42", false],
+    ]);
+  });
+
+  it("presses one for a new window", () => {
+    const fake = new FakeDomicileHost();
+    desktop(fake.host)
+      .browser.pressTarget("1", "42", { newWindow: true })
+      .catch(() => {
+        /* never answered */
+      });
+
+    expect(fake.calls).toStrictEqual([
+      ["pressBrowserWindowTarget", "1", "42", true],
+    ]);
+  });
+
   it("fetches with the browser's cookies", () => {
     const fake = new FakeDomicileHost();
     const { browser } = desktop(fake.host);
