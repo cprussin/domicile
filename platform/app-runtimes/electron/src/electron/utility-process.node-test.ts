@@ -130,6 +130,48 @@ describe("utilityProcess.fork", () => {
     child.kill();
   });
 
+  it("holds messages for a module that awaits its first one as it loads", async () => {
+    const child = utilityProcess.fork(
+      await worker(
+        "awaits.mjs",
+        `const { data, ports: [port] } = await new Promise((resolve) => {
+          process.parentPort.once("message", resolve);
+        });
+        port.on("message", (message) => port.postMessage([data, message.data]));
+        port.start();`,
+      ),
+    );
+    const { port1, port2 } = new MessageChannelMain();
+    const reply = nextMessage(port1);
+
+    child.postMessage("init", [port2]);
+    port1.start();
+    port1.postMessage("next");
+
+    assert.deepEqual(await reply, ["init", "next"]);
+    child.kill();
+  });
+
+  it("holds messages for a module that listens after it loads", async () => {
+    const child = utilityProcess.fork(
+      await worker(
+        "late.mjs",
+        `import { execFile } from "node:child_process";
+        execFile(process.execPath, ["--version"], () => {
+          process.parentPort.on("message", ({ data }) => {
+            process.parentPort.postMessage(data);
+          });
+        });`,
+      ),
+    );
+    const echo = next<[unknown]>(child, "message");
+
+    child.postMessage("init");
+
+    assert.deepEqual(await echo, ["init"]);
+    child.kill();
+  });
+
   it("closes the module's ports and says how it exited when it goes", async () => {
     const child = utilityProcess.fork(
       await worker(

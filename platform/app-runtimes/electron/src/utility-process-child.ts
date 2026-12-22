@@ -43,6 +43,14 @@ class ParentPort extends EventEmitter<{
 
 const parentPort = new ParentPort();
 
+// The host holds what the app sends until the module listens, as Electron's
+// parentPort does.
+parentPort.on("newListener", (event) => {
+  if (event === "message" && parentPort.listenerCount("message") === 0) {
+    send({ kind: "ready" });
+  }
+});
+
 process.on("message", (message: UtilityMessage) => {
   switch (message.kind) {
     case "parent": {
@@ -89,9 +97,5 @@ if (resourcesPath === undefined || modulePath === undefined) {
   process.argv = [process.execPath, modulePath, ...args];
   // Not awaited at the top level: a message that comes while this module
   // still evaluates can be lost.
-  void import(modulePath).then(() => {
-    // Only now does the host send what the app had for the module: before,
-    // the module has no listener on parentPort, and the message would be lost.
-    send({ kind: "ready" });
-  });
+  void import(modulePath);
 }
