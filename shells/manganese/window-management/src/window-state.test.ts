@@ -76,6 +76,7 @@ const listed = (
   opener: undefined,
   parent: undefined,
   partition: "",
+  pid: undefined,
   popupMenu: undefined,
   popupWindow: popup.popupWindow === 0 ? undefined : popup.popupWindow,
   profile: "default",

@@ -33,6 +33,7 @@ describe("browser", () => {
         opener: undefined,
         parent: undefined,
         partition: "",
+        pid: undefined,
         popupMenu: undefined,
         popupWindow: undefined,
         profile: "default",

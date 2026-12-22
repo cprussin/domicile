@@ -30,6 +30,8 @@
 #include "base/no_destructor.h"
 #include "base/observer_list.h"
 #include "base/observer_list_types.h"
+#include "base/process/kill.h"
+#include "base/process/process.h"
 #include "base/scoped_multi_source_observation.h"
 #include "base/scoped_observation.h"
 #include "base/strings/string_number_conversions.h"
@@ -70,6 +72,7 @@
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/notification_event_dispatcher.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/render_process_host.h"
 #include "content/public/browser/render_widget_host.h"
 #include "content/public/browser/render_widget_host_iterator.h"
 #include "content/public/browser/render_widget_host_view.h"
@@ -93,6 +96,14 @@
 
 namespace domicile {
 namespace {
+
+// The renderer process `contents`' main frame is in; 0 for none, as before its
+// first page and once it crashes.
+int RendererPidOf(content::WebContents& contents) {
+  const base::Process& process =
+      contents.GetPrimaryMainFrame()->GetProcess()->GetProcess();
+  return process.IsValid() ? process.Pid() : 0;
+}
 
 // A page's new window held while its Electron app decides on it.
 class HeldPage : public ElectronHeldPage {
@@ -1187,6 +1198,11 @@ class DeskWindows final : public base::SupportsUserData::Data,
         changed_.Run();
       }
     }
+    // A crashed page has no process until it loads again.
+    void PrimaryMainFrameRenderProcessGone(
+        base::TerminationStatus status) override {
+      changed_.Run();
+    }
 
    private:
     const std::string id_;
@@ -1319,7 +1335,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
                                       : std::string(),
         window.wanted_state.maximized, window.wanted_state.minimized,
         window.wanted_state.fullscreen, window.urgent, window.ignores_pointer,
-        window.shape, window.opener, window.agent);
+        window.shape, window.opener, window.agent, RendererPidOf(contents));
   }
 
   // Makes a window and gives it its first page with `load`. Returns it, or
@@ -2487,7 +2503,8 @@ std::vector<BrowserWindowState> BrowserWindowStates() {
                                   : BrowserWindowOfPage(users);
   std::vector<BrowserWindowState> states;
   for (const auto& [id, page] : windows->Pages()) {
-    BrowserWindowState state{.id = id, .focused = id == focused};
+    BrowserWindowState state{
+        .id = id, .focused = id == focused, .pid = RendererPidOf(*page)};
     // A page the shell doesn't draw has no size of its own.
     content::RenderWidgetHostView* view = page->GetRenderWidgetHostView();
     if (page->GetOuterWebContents() != nullptr && view != nullptr) {

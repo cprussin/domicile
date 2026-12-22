@@ -274,6 +274,12 @@ user's and every other partition, like a separate browser profile:
   - `browser.on("memoryShort", (ids) => …)` hands the choice to your shell:
     while it listens, the engine unloads nothing. `ids` are the windows it
     would unload, hidden longest first.
+- **`pid` is the renderer process a window's page is in**, for a system
+  monitor that shows what each window or app module uses. It is `undefined`
+  while the page has none, as when unloaded or crashed. Pages of one site can
+  share a renderer, a cross-site frame has its own, and a page can change
+  renderer as it navigates. An app module has no `browser`: it reads
+  `domicile list-windows --json`.
 - **Lay out a hidden window while it `isCaptured`.** A screenshot, a picker's
   preview, a screen cast of the page alone or an agent's
   `Page.captureScreenshot` sets it, and `browser.on("change")` fires. A page

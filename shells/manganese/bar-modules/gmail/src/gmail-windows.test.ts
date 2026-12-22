@@ -26,6 +26,7 @@ const browser = (
   opener: null,
   parent: null,
   partition: "",
+  pid: null,
   popupMenu: null,
   popupWindow: null,
   profile: "default",

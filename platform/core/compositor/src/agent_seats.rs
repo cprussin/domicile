@@ -669,6 +669,8 @@ impl DomicileCompositor {
             debug!("the user's keyboard waits outside an app an agent is in");
             self.agent_seats.users_keyboard_waits = surface;
             keyboard.set_focus(self, None, serial);
+            // The seat says nothing of a keyboard that was in no window.
+            self.say_where_the_users_keyboard_is(None);
         } else {
             self.agent_seats.users_keyboard_waits = None;
             if let Some(surface) = &surface {
@@ -676,6 +678,16 @@ impl DomicileCompositor {
             }
             keyboard.set_focus(self, surface, serial);
         }
+    }
+
+    /// Tells what waits on the user's keyboard which window it is in, their
+    /// seat's keyboard being in `focused`. One that waits outside an app an
+    /// agent is in counts as in its window: a key there takes the app.
+    pub fn say_where_the_users_keyboard_is(&self, focused: Option<&WlSurface>) {
+        let window = focused
+            .or(self.agent_seats.users_keyboard_waits.as_ref())
+            .and_then(|surface| self.window_of(surface));
+        self.hub.keyboard.moved_to(window);
     }
 
     /// The user pressed evdev key `keycode`, which the shell sent the app it

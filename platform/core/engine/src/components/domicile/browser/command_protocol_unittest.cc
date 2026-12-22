@@ -500,12 +500,13 @@ std::string Answer(std::string_view line,
     std::move(found).Run(base::ok(std::vector<gfx::Rect>{
         gfx::Rect(10, 40, 1280, 720), gfx::Rect(-4, 8, 300, 32)}));
   };
-  // Window "3" has the shell's focus; window "7" isn't drawn.
+  // Window "3" has the shell's focus; window "7" isn't drawn or loaded.
   auto list_browser_windows = [has_window]() {
     return has_window ? std::vector<BrowserWindowLayout>{{.id = "3",
                                                           .focused = true,
                                                           .width = 1280,
-                                                          .height = 720},
+                                                          .height = 720,
+                                                          .pid = 4242},
                                                          {.id = "7"}}
                       : std::vector<BrowserWindowLayout>();
   };
@@ -1054,17 +1055,17 @@ TEST(CommandProtocolTest, RefusesAnAgentForAnAppWindow) {
   EXPECT_FALSE(told.opened);
 }
 
-TEST(CommandProtocolTest, ListsEachBrowserWindowsFocusAndSize) {
+TEST(CommandProtocolTest, ListsEachBrowserWindowsFocusSizeAndProcess) {
   Told told;
   const std::string reply =
       Answer(R"({"type":"browser_windows","version":1})", &told);
-  EXPECT_EQ(
-      base::JSONReader::ReadDict(reply, base::JSON_PARSE_RFC),
-      base::JSONReader::ReadDict(
-          R"({"type":"browser_windows","windows":[)"
-          R"({"id":"3","focused":true,"width":1280,"height":720},)"
-          R"({"id":"7","focused":false}]})",
-          base::JSON_PARSE_RFC));
+  EXPECT_EQ(base::JSONReader::ReadDict(reply, base::JSON_PARSE_RFC),
+            base::JSONReader::ReadDict(
+                R"({"type":"browser_windows","windows":[)"
+                R"({"id":"3","focused":true,"width":1280,"height":720,)"
+                R"("pid":4242},)"
+                R"({"id":"7","focused":false}]})",
+                base::JSON_PARSE_RFC));
 }
 
 TEST(CommandProtocolTest, ListsNoBrowserWindowsWithoutAShell) {
@@ -1964,11 +1965,12 @@ TEST(CommandProtocolTest, PassesOnWhyABrowserWindowCouldNotAnswer) {
 }
 
 // Domicile's own methods go to a browser window: the file request an agent's
-// input set off, whether its page loads, and closing it.
+// input set off, whether its page loads, closing it and focusing it.
 TEST(CommandProtocolTest, SendsDomicilesOwnMethodsToABrowserWindow) {
   Told told;
-  for (const char* method : {"Domicile.fileChooser", "Domicile.chooseFiles",
-                             "Domicile.loading", "Domicile.close"}) {
+  for (const char* method :
+       {"Domicile.fileChooser", "Domicile.chooseFiles", "Domicile.loading",
+        "Domicile.close", "Domicile.focus"}) {
     EXPECT_EQ(TypeOf(Answer(base::StrCat({R"({"type":"devtools","version":1,)",
                                           R"("window":"w1","method":")",
                                           method, R"("})"}),

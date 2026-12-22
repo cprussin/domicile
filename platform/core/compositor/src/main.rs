@@ -116,6 +116,7 @@ mod gbm;
 mod held_frames;
 mod idle;
 mod input_trace;
+mod keyboard_place;
 mod keymap;
 mod latency;
 mod latency_run;

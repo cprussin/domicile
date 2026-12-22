@@ -213,6 +213,8 @@ struct BrowserWindowState {
   // Whether the shell's focused page is this window's. The user's keyboard is
   // in it only while no native window has it, which the compositor knows.
   bool focused = false;
+  // The renderer process its page's main frame is in; 0 for none.
+  int pid = 0;
   // Its page's size in CSS pixels, as the shell lays it out; empty while the
   // shell doesn't draw it.
   gfx::Size size;

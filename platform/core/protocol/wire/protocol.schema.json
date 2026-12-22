@@ -3788,7 +3788,7 @@
           ]
         },
         {
-          "description": "Give the native window `window`, a `list-windows` id, the agent's\nkeyboard focus. Only an [`ChromeMessage::Emulate`] with an `agent`\ntakes it.",
+          "description": "Give the native window `window`, a `list-windows` id, keyboard focus,\nand send the rest once it has it: the agent's keyboard, or without an\n`agent` the user's, which the shell moves or refuses to\n([`HostMessage::FocusRequested`]).",
           "type": "object",
           "properties": {
             "kind": {
@@ -6243,7 +6243,7 @@
           "$ref": "#/$defs/WindowKind"
         },
         "pid": {
-          "description": "A native window's process.",
+          "description": "A native window's process, or a browser window's page's renderer.\nThe compositor doesn't know the renderer: the engine says it.",
           "type": [
             "integer",
             "null"

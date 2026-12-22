@@ -2185,9 +2185,10 @@ pub enum EmulatedInput {
     /// Wait `ms` milliseconds before the next event, as a hand would between
     /// the moves of a drag.
     Wait { ms: u32 },
-    /// Give the native window `window`, a `list-windows` id, the agent's
-    /// keyboard focus. Only an [`ChromeMessage::Emulate`] with an `agent`
-    /// takes it.
+    /// Give the native window `window`, a `list-windows` id, keyboard focus,
+    /// and send the rest once it has it: the agent's keyboard, or without an
+    /// `agent` the user's, which the shell moves or refuses to
+    /// ([`HostMessage::FocusRequested`]).
     Focus { window: String },
     /// Hold window `window`, a `list-windows` id, which the agent acts on by
     /// ref, with neither its keyboard nor its pointer: the shell marks it as
@@ -3892,7 +3893,8 @@ pub struct ListedWindow {
     pub title: String,
     /// A native window's desktop entry id, or a browser window's app id.
     pub app: Option<String>,
-    /// A native window's process.
+    /// A native window's process, or a browser window's page's renderer.
+    /// The compositor doesn't know the renderer: the engine says it.
     pub pid: Option<i32>,
     /// A native window's size, logical, or a browser window's page's in CSS
     /// pixels while the shell draws it.

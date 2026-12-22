@@ -51,7 +51,8 @@ class MODULES_EXPORT DomicileBrowserWindow final : public ScriptWrappable {
                         bool ignores_pointer,
                         const String& shape,
                         const String& opener,
-                        const String& agent);
+                        const String& agent,
+                        std::optional<int32_t> pid);
   ~DomicileBrowserWindow() override;
 
   const String& id() const { return id_; }
@@ -92,6 +93,7 @@ class MODULES_EXPORT DomicileBrowserWindow final : public ScriptWrappable {
   const String& opener() const { return opener_; }
   // Null for none, as the empty string the browser sends.
   const String& agent() const { return agent_; }
+  std::optional<int32_t> pid() const { return pid_; }
 
   void Trace(Visitor*) const override;
 
@@ -127,6 +129,7 @@ class MODULES_EXPORT DomicileBrowserWindow final : public ScriptWrappable {
   String shape_;
   String opener_;
   String agent_;
+  std::optional<int32_t> pid_;
 };
 
 }  // namespace blink

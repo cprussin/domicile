@@ -195,9 +195,10 @@ needs it. A line break presses Return. Refused, typing nothing, when no key
 types a character.
 
 `key` and `type` go into the window the keyboard is in. `--window`, by its
-`list-windows` id, focuses that window first, as `focus-window` does: with
-`--agent`, only that agent's keyboard moves, and the agent must hold the
-window.
+`list-windows` id, focuses that window first, as `focus-window` does, and
+types once the keyboard is in it. The shell moves the keyboard: if it hasn't
+within 5 seconds, the command is refused, typing nothing. With `--agent`, only
+that agent's keyboard moves, and the agent must hold the window.
 
 ### A window by its id, or the focus
 
@@ -265,7 +266,8 @@ finger makes it); `Page.captureScreenshot`, `getLayoutMetrics`,
 script in the page, never with `userGesture`. The engine answers its own
 methods too: `Domicile.loading` answers `{"loading": true}` from a
 navigation's start until the page stops loading, `Domicile.close` closes the
-window as the shell's close does, and `Domicile.fileChooser` and
+window as the shell's close does, `Domicile.focus` asks the shell to focus it
+for the user (refused with `--agent`), and `Domicile.fileChooser` and
 `Domicile.chooseFiles` answer a file chooser an agent opened. Nothing reads cookies or
 storage directly. A DevTools window is refused, as is an agent's input into
 one. Private windows and native windows are refused, and
@@ -529,12 +531,14 @@ and app windows.
 ```
 ID                                KIND     APP    PID   SIZE     TITLE
 kD3mQ7nW1zT5yB8vC2xF6hJ9pL4sR0gA  native   emacs  4242  640x480   notes.org
-Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE  browser  mail   -     1280x720  Inbox (focused)
+Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE  browser  mail   5151  1280x720  Inbox (focused)
 ```
 
 - `ID` is the window's `ext-foreign-toplevel-list-v1` identifier, which
   capture tools see too.
 - `APP` is a native window's desktop entry id, or an app window's id.
+- `PID` is a native window's process, or the renderer a browser window's page
+  is in, `-` while it has none. Pages of one site can share a renderer.
 - `SIZE` is a native window's logical size, or a browser window's page in
   CSS pixels; `-` for a browser window the shell doesn't draw.
 - `focused` marks the window with the user's keyboard: a native window, or
@@ -586,7 +590,7 @@ so this works with any shell that draws a lock screen.
 
 ## `domicile focus-window [--agent <session>] <id>`
 
-Ask the shell to show and focus the native window `id`, as `list-windows`
+Ask the shell to show and focus the window `id`, as `list-windows`
 prints it. This is the request a window makes for itself when it wants
 attention, so the shell decides: Manganese switches to its workspace.
 
@@ -607,8 +611,8 @@ chooses it, for an app that no
 longer answers. Every window of that process goes with it, and for an X11 app
 that is `xwayland-satellite` and every X11 window.
 
-`focus-window` without `--agent` and `kill-window` take only native windows:
-the shell shows browser windows, and a browser window's process holds others.
+`kill-window` takes only native windows: a browser window's process holds
+others.
 
 ## `domicile exec [--agent <session>] <program> [<arg>...]`
 

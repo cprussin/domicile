@@ -1282,14 +1282,9 @@ fn emulate(hub: &ChromeHub, input: &[EmulatedInput]) -> Result<(), Refused> {
     }
     let keyboard = desk_keyboard(hub)?;
     let steps = steps(input, &keyboard)?;
-    if steps
-        .iter()
-        .any(|step| matches!(step, Step::Focus { .. } | Step::Hold { .. }))
-    {
+    if steps.iter().any(|step| matches!(step, Step::Hold { .. })) {
         return Err(Refused::Unsendable(
-            "only an agent's own seat focuses or holds a window this way: \
-             give --agent, or use focus-window"
-                .to_string(),
+            "only an agent's own seat holds a window: give --agent".to_string(),
         ));
     }
     let eis = hub
@@ -1303,10 +1298,26 @@ fn emulate(hub: &ChromeHub, input: &[EmulatedInput]) -> Result<(), Refused> {
             Step::Send(emulated) => emulator.send(emulated),
             Step::Keysym { keysym, pressed } => emulator.keysym(keysym, pressed),
             Step::Wait(time) => std::thread::sleep(time),
-            Step::Focus { .. } | Step::Hold { .. } => unreachable!("refused above"),
+            Step::Focus { window } => focus_for_the_user(hub, &window)?,
+            Step::Hold { .. } => unreachable!("refused above"),
         }
     }
     Ok(())
+}
+
+/// How long the shell has to give a window the user's keyboard.
+const FOCUSING_A_WINDOW: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Ask the shell to give the native window `id` the user's keyboard, as
+/// `domicile focus-window` does, and wait until it is there.
+fn focus_for_the_user(hub: &ChromeHub, id: &str) -> Result<(), String> {
+    let (app_id, _) = hub.host.lock().unwrap().windows.native_window(id)?;
+    broadcast_focus_request(hub, &app_id);
+    if hub.keyboard.reaches(&app_id, FOCUSING_A_WINDOW) {
+        Ok(())
+    } else {
+        Err(format!("the shell didn't give window {id} the keyboard"))
+    }
 }
 
 /// How long an agent's input waits for the Wayland thread to carry it out.

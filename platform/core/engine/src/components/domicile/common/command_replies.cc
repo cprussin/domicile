@@ -525,6 +525,9 @@ base::DictValue FieldsOf(const BrowserWindowLayout& value) {
     dict.Set("height", ValueOf(*value.height));
   }
   dict.Set("id", ValueOf(value.id));
+  if (value.pid) {
+    dict.Set("pid", ValueOf(*value.pid));
+  }
   if (value.width) {
     dict.Set("width", ValueOf(*value.width));
   }

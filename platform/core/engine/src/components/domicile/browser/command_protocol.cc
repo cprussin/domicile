@@ -445,6 +445,9 @@ void Answer(const command_wire::CommandBrowserWindows&,
       entry.width = base::checked_cast<uint32_t>(window.width);
       entry.height = base::checked_cast<uint32_t>(window.height);
     }
+    if (window.pid != 0) {
+      entry.pid = window.pid;
+    }
   }
   std::move(reply).Run(Line(listed));
 }

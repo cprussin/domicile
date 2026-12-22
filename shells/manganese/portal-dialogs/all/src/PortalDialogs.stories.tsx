@@ -422,6 +422,7 @@ const browserWindow = (id: string, title: string): DomicileBrowserWindow => ({
   opener: null,
   parent: null,
   partition: "",
+  pid: null,
   popupMenu: null,
   popupWindow: null,
   profile: "default",

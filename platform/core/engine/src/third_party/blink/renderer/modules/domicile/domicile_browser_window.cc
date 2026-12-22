@@ -36,7 +36,8 @@ DomicileBrowserWindow::DomicileBrowserWindow(
     bool ignores_pointer,
     const String& shape,
     const String& opener,
-    const String& agent)
+    const String& agent,
+    std::optional<int32_t> pid)
     : id_(id),
       url_(url),
       title_(title),
@@ -67,7 +68,8 @@ DomicileBrowserWindow::DomicileBrowserWindow(
       ignores_pointer_(ignores_pointer),
       shape_(shape),
       opener_(opener),
-      agent_(agent) {}
+      agent_(agent),
+      pid_(pid) {}
 
 DomicileBrowserWindow::~DomicileBrowserWindow() = default;
 

@@ -348,6 +348,7 @@ export class FakeDomicileHost {
       opener = null,
       parent = null,
       partition = "",
+      pid = null,
       popupWindow = null,
       profile,
       width = 0,
@@ -366,6 +367,7 @@ export class FakeDomicileHost {
         | "opener"
         | "parent"
         | "partition"
+        | "pid"
         | "popupWindow"
         | "profile"
         | "width"
@@ -400,6 +402,7 @@ export class FakeDomicileHost {
           opener,
           parent,
           partition,
+          pid,
           popupMenu: null,
           popupWindow,
           profile: profile ?? (isApp ? null : fallback),

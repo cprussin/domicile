@@ -18,7 +18,8 @@ pub enum Step {
         pressed: bool,
     },
     Wait(Duration),
-    /// Give a window the keyboard: an agent's own, for `focus-window --agent`.
+    /// Give a window the keyboard: an agent's own, or the user's, which the
+    /// shell moves.
     Focus {
         window: String,
     },
