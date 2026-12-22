@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { Option, Result } from "@cprussin/option-result";
 import { Err, None, Ok, Some } from "@cprussin/option-result";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import type { Listening, SystemError } from "@domicile-desktop/sdk/system";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import type { Battery } from "./battery";
@@ -79,7 +79,7 @@ describe("followBattery", () => {
 
     await new Promise<void>((resolve) => {
       followBattery(
-        new FakeDomicileHost().domicile,
+        new FakeDesktop().domicile,
         (reading) => {
           readings.push(reading);
           if (readings.length === 2) {
@@ -95,14 +95,10 @@ describe("followBattery", () => {
 
   it("stops the library's watch when stopped", async () => {
     const watch = watching([]);
-    const stop = followBattery(
-      new FakeDomicileHost().domicile,
-      () => undefined,
-      {
-        fail: neverFails,
-        watch: library(watch.answer).watch,
-      },
-    );
+    const stop = followBattery(new FakeDesktop().domicile, () => undefined, {
+      fail: neverFails,
+      watch: library(watch.answer).watch,
+    });
     await settle();
 
     stop();
@@ -113,7 +109,7 @@ describe("followBattery", () => {
   it("stops a watch that starts after it was stopped", async () => {
     const watch = watching([]);
 
-    followBattery(new FakeDomicileHost().domicile, () => undefined, {
+    followBattery(new FakeDesktop().domicile, () => undefined, {
       fail: neverFails,
       watch: library(watch.answer).watch,
     })();
@@ -127,7 +123,7 @@ describe("followBattery", () => {
     const failures: unknown[] = [];
     const { promise: read, resolve } = Promise.withResolvers<Option<Battery>>();
 
-    const stop = followBattery(new FakeDomicileHost().domicile, resolve, {
+    const stop = followBattery(new FakeDesktop().domicile, resolve, {
       fail: (error) => failures.push(error),
       timing: SOON,
       watch: library(Err(MISSING), Err(MISSING), watching([half]).answer).watch,
@@ -149,7 +145,7 @@ describe("followBattery", () => {
       },
     });
 
-    const stop = followBattery(new FakeDomicileHost().domicile, resolve, {
+    const stop = followBattery(new FakeDesktop().domicile, resolve, {
       fail: (error) => failures.push(error),
       timing: SOON,
       watch: library(
@@ -170,23 +166,19 @@ describe("followBattery", () => {
     const tried = { at: performance.now() };
     const { promise: enough, resolve } = Promise.withResolvers<undefined>();
 
-    const stop = followBattery(
-      new FakeDomicileHost().domicile,
-      () => undefined,
-      {
-        fail: () => undefined,
-        timing: { retryMaxMs: 40, retryMs: 20 },
-        watch: () => {
-          const now = performance.now();
-          waits.push(now - tried.at);
-          tried.at = now;
-          if (waits.length === 4) {
-            resolve(undefined);
-          }
-          return Promise.resolve(Err(MISSING));
-        },
+    const stop = followBattery(new FakeDesktop().domicile, () => undefined, {
+      fail: () => undefined,
+      timing: { retryMaxMs: 40, retryMs: 20 },
+      watch: () => {
+        const now = performance.now();
+        waits.push(now - tried.at);
+        tried.at = now;
+        if (waits.length === 4) {
+          resolve(undefined);
+        }
+        return Promise.resolve(Err(MISSING));
       },
-    );
+    });
     await enough;
     stop();
 
@@ -198,11 +190,11 @@ describe("followBattery", () => {
 
   it("tries no more once stopped", async () => {
     const battery = library(Err(MISSING));
-    const stop = followBattery(
-      new FakeDomicileHost().domicile,
-      () => undefined,
-      { fail: () => undefined, timing: SOON, watch: battery.watch },
-    );
+    const stop = followBattery(new FakeDesktop().domicile, () => undefined, {
+      fail: () => undefined,
+      timing: SOON,
+      watch: battery.watch,
+    });
     await settle();
 
     stop();
