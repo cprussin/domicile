@@ -133,6 +133,26 @@ describe("runAutoBrightness", () => {
     expect(desk.adjusted).toEqual([]);
   });
 
+  it("stops easing once the room is back near the screen's level", () => {
+    const start = brightnessFor(100, 0);
+    const desk = backlightAt(start);
+    const sensor = room();
+    const timers = ticker();
+    runAutoBrightness(
+      desk.backlight,
+      sensor.light,
+      timers.every,
+      memory().store,
+    );
+    sensor.read(1);
+    timers.tickUntilDone(2);
+
+    sensor.read(100);
+    timers.tickUntilDone();
+
+    expect(desk.adjusted.at(-1)).toBeCloseTo(start - 0.02);
+  });
+
   it("waits for the backlight's level", () => {
     const desk = backlightAt(undefined);
     const sensor = room();

@@ -62,10 +62,13 @@ await connectWifi(domicile, device, network, "passphrase");
   outcome.
 - `connectWifi` uses a network's saved profile when it has one. A new secured
   network needs a passphrase:
-  - NetworkManager: a new WPA-PSK profile, saved.
+  - NetworkManager: a new WPA2 or WPA3 Personal profile, saved.
   - iwd: `iwctl --passphrase … station <interface> connect <ssid>`, since iwd
     asks an agent for it and a page cannot serve one. `iwctl` must be on the
     compositor's `PATH`.
+- A network's `id` stays the same while it is in range. Its `path`, which
+  `connectWifi` joins, is NetworkManager's strongest access point, so it can
+  change.
 - `saved` is every saved network, in range or not: NetworkManager's Wi-Fi
   profiles (hotspots left out) or iwd's known networks. Each has its
   security, whether it joins by itself, and when it was last joined.
@@ -73,8 +76,8 @@ await connectWifi(domicile, device, network, "passphrase");
   with `connection.autoconnect` changed. NetworkManager keeps its secrets.
 - NetworkManager reads re-run on each property change of an object read, an
   access point coming or going, a device coming or going, or a profile
-  added, removed or updated. It does not say
-  when a scan runs, so `scanning` is always `false`.
+  added, removed or updated. Changes during a read cause one more read. It
+  does not say when a scan runs, so `scanning` is always `false`.
 - iwd does not report addresses, so `connection.ip` is `undefined`.
 
 ## Interfaces

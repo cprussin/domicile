@@ -243,7 +243,7 @@ const stationOf = async (
   ).andThenAsync(async ({ body }) => {
     const networks = orderedNetworksSchema
       .parse(body)[0]
-      .map(([network, signal]) => networkOf(objects, network, signal));
+      .flatMap(([network, signal]) => networkOf(objects, network, signal));
     const connected = networks.find(({ connected: on }) => on);
     const connection =
       connected === undefined
@@ -266,24 +266,29 @@ const stationOf = async (
     }));
   });
 
+/**
+ * The network at `path`, or nothing for one iwd added after it listed
+ * `objects`: its `InterfacesAdded` reads again.
+ */
 const networkOf = (
   objects: Found,
   path: string,
   signal: number,
-): WifiNetwork => {
+): WifiNetwork[] => {
   const network = objects[path]?.[NETWORK];
-  if (network === undefined) {
-    throw new Error(`iwd ordered a network it does not have: ${path}`);
-  } else {
-    return {
-      connected: network.Connected,
-      path,
-      profile: network.KnownNetwork,
-      secured: network.Type !== "open",
-      ssid: network.Name,
-      strength: strengthOfDbm(signal / 100),
-    };
-  }
+  return network === undefined
+    ? []
+    : [
+        {
+          connected: network.Connected,
+          id: path,
+          path,
+          profile: network.KnownNetwork,
+          secured: network.Type !== "open",
+          ssid: network.Name,
+          strength: strengthOfDbm(signal / 100),
+        },
+      ];
 };
 
 /** iwd's known networks, which it keeps whatever the device's state. */

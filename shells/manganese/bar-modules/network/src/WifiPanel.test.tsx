@@ -28,6 +28,7 @@ const DEVICE = "/org/freedesktop/NetworkManager/Devices/3";
 
 const network = (ssid: string, changes: Partial<WifiNetwork>): WifiNetwork => ({
   connected: false,
+  id: ssid,
   path: `/ap/${ssid}`,
   profile: undefined,
   secured: true,
@@ -541,6 +542,35 @@ describe("WifiPanel", () => {
       expect(panel.asked.slice(1)).toStrictEqual([
         ["connect", DEVICE, "Neighbor", "hunter22"],
       ]);
+    });
+
+    it("keeps the passphrase being typed when the network's strongest access point changes", async () => {
+      const panel = await shown(Ok(Some(WIFI)));
+      await userEvent.click(row("Neighbor").getByRole("button"));
+      await userEvent.type(
+        screen.getByLabelText("Passphrase for Neighbor"),
+        "hunter",
+      );
+
+      panel.rerender(
+        <Drilldown>
+          <WifiPanel
+            actions={panel.actions}
+            addresses={ADDRESSES}
+            host={NO_HOST}
+            wifi={Ok(
+              Some({
+                ...WIFI,
+                networks: [home, { ...neighbor, path: "/ap/Neighbor-5GHz" }],
+              }),
+            )}
+          />
+        </Drilldown>,
+      );
+
+      expect(screen.getByLabelText("Passphrase for Neighbor")).toHaveValue(
+        "hunter",
+      );
     });
 
     it("says a network is connecting until the service answers", async () => {

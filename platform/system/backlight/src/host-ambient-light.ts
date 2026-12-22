@@ -45,10 +45,8 @@ const readEach = async (
   reader: ReadableStreamDefaultReader<number>,
   onLux: (lux: number) => void,
 ): Promise<void> => {
-  const read = await reader.read();
-  if (!read.done) {
+  for (let read = await reader.read(); !read.done; read = await reader.read()) {
     onLux(read.value);
-    await readEach(reader, onLux);
   }
 };
 

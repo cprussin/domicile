@@ -77,6 +77,8 @@ export const runAutoBrightness = (
             stopRamp();
           }
         });
+      } else {
+        stopRamp();
       }
     }
   };

@@ -203,6 +203,22 @@ describe("watchAmbientLight", () => {
     expect(bus.asked.slice(-2)).toStrictEqual([call("ClaimLight"), GET_ALL]);
   });
 
+  it("claims the sensor again from an iio-sensor-proxy that restarted", async () => {
+    const bus = proxy(sensors(true, 0), CLAIMED, sensors(true, 40));
+    const reader = watching(await watchAmbientLight(bus)).items.getReader();
+    await reader.read();
+    bus.replies.push(CLAIMED, sensors(true, 55));
+
+    // What it sends as it starts, before it has measured.
+    await bus.signal({
+      ...changed(0),
+      body: [PROXY, sensors(true, 0).body[0], []],
+    });
+
+    expect((await reader.read()).value).toBe(55);
+    expect(bus.asked.slice(-2)).toStrictEqual([call("ClaimLight"), GET_ALL]);
+  });
+
   it("releases the sensor when it stops", async () => {
     const bus = proxy(sensors(true, 0), CLAIMED, sensors(true, 40), CLAIMED);
     const watch = watching(await watchAmbientLight(bus));

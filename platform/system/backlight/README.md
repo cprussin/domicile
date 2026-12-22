@@ -28,7 +28,8 @@ await set(0.5);
   resolves `SetOutcome.Superseded`.
 - `watchAmbientLight` (`./watch-ambient-light`): the room's light in lux, now
   and on each change, from iio-sensor-proxy (`net.hadess.SensorProxy`).
-  Claims the sensor until `stop`, and again after a compositor restart. `None`
+  Claims the sensor until `stop`, and again after the compositor or
+  iio-sensor-proxy restarts. `None`
   without a sensor or without iio-sensor-proxy.
 - Every call resolves a `Result<…, SystemError>`. A level that is not a number
   throws.
