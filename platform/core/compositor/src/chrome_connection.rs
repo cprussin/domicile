@@ -500,7 +500,7 @@ fn read_chrome_messages(
             tracing::trace!(chrome_msg = %line.trim(), "chrome -> host");
         }
         if app {
-            if !write_responses(hub, writer, answer_an_app(hub, &system, said)) {
+            if !write_responses(hub, writer, answer_an_app(hub, &system, line.trim(), said)) {
                 return;
             }
             continue;
@@ -1074,14 +1074,18 @@ fn read_chrome_messages(
             // No catch-all, so a new message type is a compile error here.
             //
             // An unparseable message is dropped, so a chrome one version out of
-            // step cannot crash the compositor, but it is logged.
+            // step cannot crash the compositor, but it is logged. A system
+            // call fails, so the page isn't left waiting on it.
             Err(err) => {
                 // Log the error, which names the field, but not the frame. The
                 // frame may hold keycodes or argv, and drifting
                 // `pointer_motion` would log 60 lines a second. The frame is
                 // already logged at trace above.
                 error!(%err, "{}", grepped::UNPARSEABLE);
-                Vec::new()
+                system
+                    .refuse_unreadable(line.trim(), &err)
+                    .into_iter()
+                    .collect()
             }
         };
         // Any message may have moved focus, so check once here instead of
@@ -1554,6 +1558,7 @@ fn config_overrides(hub: &ChromeHub, change: Result<ConfigChange, String>) -> Ve
 fn answer_an_app(
     hub: &ChromeHub,
     system: &System,
+    line: &str,
     said: Result<ChromeMessage, serde_json::Error>,
 ) -> Vec<HostMessage> {
     match said {
@@ -1567,7 +1572,7 @@ fn answer_an_app(
         }
         Err(err) => {
             error!(%err, "{}", grepped::UNPARSEABLE);
-            Vec::new()
+            system.refuse_unreadable(line, &err).into_iter().collect()
         }
     }
 }

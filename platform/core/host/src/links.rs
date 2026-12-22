@@ -10,6 +10,19 @@ use crate::fanout::{Hear, Listener};
 /// A link and the desktop file id of the application that asked, if known.
 pub(crate) type Link = (String, Option<String>);
 
+/// Whether a page may claim links of `scheme`, in any case: a scheme's own
+/// text without the colon, and none that `domicile open` handles before it
+/// asks a page, which are web addresses, files and Domicile's own.
+pub fn claimable(scheme: &str) -> bool {
+    scheme.starts_with(|first: char| first.is_ascii_alphabetic())
+        && scheme
+            .chars()
+            .all(|each| each.is_ascii_alphanumeric() || "+-.".contains(each))
+        && !["http", "https", "file", "domicile"]
+            .iter()
+            .any(|ours| ours.eq_ignore_ascii_case(scheme))
+}
+
 /// Every page claiming schemes. Clones share them, so every connection's
 /// [`crate::system::System`] holds a clone of one.
 #[derive(Clone, Default)]
