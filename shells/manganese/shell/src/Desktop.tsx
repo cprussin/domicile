@@ -85,6 +85,10 @@ import { popupSceneOf } from "@domicile-desktop/manganese-window-management/scre
 import { shownWindowsOf } from "@domicile-desktop/manganese-window-management/screens/shown-windows";
 import type { StageScreen } from "@domicile-desktop/manganese-window-management/screens/stage-screens";
 import {
+  screenBoxesOf,
+  workspaceBoxesOf,
+} from "@domicile-desktop/manganese-window-management/screens/stage-screens";
+import {
   screenUnder,
   useScreenFollowsPointer,
 } from "@domicile-desktop/manganese-window-management/screens/useScreenFollowsPointer";
@@ -184,9 +188,6 @@ import { deskVirtualMonitors } from "./virtual-monitors";
 
 /** No photographs, while the config's folders are listed. */
 const NO_WALLPAPERS: Wallpapers = { dark: [], light: [] };
-
-/** A workspace with no screen, which never shows: see `shown` below. */
-const NOWHERE: Rect = { height: 0, width: 0, x: 0, y: 0 };
 
 type Props = {
   /** What the launcher offers beside files. */
@@ -423,6 +424,9 @@ export const Desktop = ({
   const casting = useCastHolds(domicile);
 
   const screens = useStageScreens(windows, displays);
+  // Shared, so it changes only when a display moves, joins or leaves.
+  const boxes = useMemo(() => screenBoxesOf(screens), [screens]);
+  const screenBoxes = useShared(boxes);
 
   // Each screen's workspaces at once, while open, while a pinch moves it and
   // while it closes.
@@ -492,6 +496,7 @@ export const Desktop = ({
     domicile,
     focus,
     pressed: windows.pressed,
+    screens: screenBoxes,
     shown,
     windows: open,
   });
@@ -795,16 +800,12 @@ export const Desktop = ({
       workspaceHolding({ workspaces }, id)?.name,
     [workspaces],
   );
-  const pictureInPictureWorkspace = useCallback(
-    (window: string): Rect => {
-      const name =
-        screenHolding(windows, browserWindowId(window)) ?? windows.focused;
-      const screen =
-        screens.find(({ geometry }) => geometry.name === name) ?? screens[0];
-      return screen?.geometry.workspace ?? NOWHERE;
-    },
-    [screens, windows],
+  const pictureInPictureScreen = useCallback(
+    (window: string): string =>
+      screenHolding(windows, browserWindowId(window)) ?? windows.focused,
+    [windows],
   );
+  const workspaceBoxes = useMemo(() => workspaceBoxesOf(screens), [screens]);
   // Frames with their bars; the page's own boxes leave those out and still
   // count a hidden tab.
   const shownWindows = useCallback(() => shownWindowsOf(screens), [screens]);
@@ -1026,6 +1027,7 @@ export const Desktop = ({
             overview={sight}
             popups={windows.popups}
             scratchpad={windows.scratchpad}
+            screenBoxes={screenBoxes}
             screens={screens}
             shut={shut}
             tabPictures={shellOptions.windows.tabPictures}
@@ -1041,8 +1043,9 @@ export const Desktop = ({
         <PictureInPictureFloats
           pageFor={pageOfThisDocument}
           pictureInPicture={domicile.pictureInPicture}
+          screenFor={pictureInPictureScreen}
           shown={screens.length > 0 && !lock.locked}
-          workspaceFor={pictureInPictureWorkspace}
+          workspaces={workspaceBoxes}
         />
         {/*
         Over every window, while the overview is open. Not while a pinch is
