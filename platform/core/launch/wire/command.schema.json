@@ -836,6 +836,31 @@
         {
           "type": "object",
           "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "shell": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "debug_pipe"
+            },
+            "version": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "version",
+            "agent"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "type": {
               "type": "string",
               "const": "open_devtools"
@@ -1459,6 +1484,19 @@
           "required": [
             "type",
             "result"
+          ]
+        },
+        {
+          "description": "The connection now carries DevTools Protocol messages.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "debug_pipe"
+            }
+          },
+          "required": [
+            "type"
           ]
         },
         {

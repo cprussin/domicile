@@ -19,6 +19,7 @@
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
+#include "base/memory/ref_counted.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/no_destructor.h"
 #include "base/strings/strcat.h"
@@ -27,6 +28,7 @@
 #include "chrome/browser/domicile/domicile_agent_devtools.h"
 #include "chrome/browser/domicile/domicile_browser_profiles.h"
 #include "chrome/browser/domicile/domicile_browser_windows.h"
+#include "chrome/browser/domicile/domicile_debug_pipe.h"
 #include "chrome/browser/domicile/domicile_devtools.h"
 #include "chrome/browser/domicile/domicile_extension_installer.h"
 #include "chrome/browser/domicile/domicile_extension_settings.h"
@@ -820,8 +822,15 @@ void SetEngineLogLevels(int min_level, const std::string& vmodule) {
 // so it may be called from any thread, and later for `load_shell`, `run_app`,
 // `open_url`, `load_unpacked`, the History app's commands, site data,
 // `devtools` and `private_areas`.
-void AnswerOnUIThread(const std::string& line, CommandReply reply) {
+// Gives the reply line, and what `debug_pipe` asked its connection to become.
+using SocketReply =
+    base::OnceCallback<void(std::optional<DebugPipe> pipe, std::string line)>;
+
+void AnswerOnUIThread(const std::string& line, SocketReply reply) {
   CHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  // Shared with the reply, which most commands give after this returns.
+  auto asked = base::MakeRefCounted<
+      base::RefCountedData<std::optional<DebugPipe>>>();
   AnswerCommand(line,
                 {.load_shell = &LoadShellIntoTheShellWindow,
                  .run_app = &RunAppInAnAppWindow,
@@ -850,11 +859,21 @@ void AnswerOnUIThread(const std::string& line, CommandReply reply) {
                  .clear_site_data = &ClearShellSiteData,
                  .disable_while_typing = &DisableTouchpadsWhileTyping,
                  .send_devtools = &SendDevToolsToBrowserWindow,
+                 .start_debug_pipe =
+                     [&asked](const DebugPipe& pipe) { asked->data = pipe; },
                  .open_devtools = &OpenDevToolsOn,
                  .set_log_levels = &SetEngineLogLevels,
                  .list_browser_windows = &ListDeskBrowserWindows,
                  .find_private_areas = &FindShellPrivateAreas},
-                std::move(reply));
+                base::BindOnce(
+                    [](scoped_refptr<
+                           base::RefCountedData<std::optional<DebugPipe>>>
+                           asked,
+                       SocketReply reply, std::string line) {
+                      std::move(reply).Run(std::move(asked->data),
+                                           std::move(line));
+                    },
+                    asked, std::move(reply)));
 }
 
 // The socket the supervisor dials, on the browser's IO thread.
@@ -931,8 +950,9 @@ class CommandSocket {
     const size_t newline = request_.find('\n');
     if (newline == std::string::npos) {
       if (request_.size() > kMaxRequestSize) {
-        Reply(RefusedCommand(
-            "a request is one line of JSON, and this one has not ended"));
+        Reply(std::nullopt,
+              RefusedCommand(
+                  "a request is one line of JSON, and this one has not ended"));
         return;
       }
       Read();
@@ -950,7 +970,8 @@ class CommandSocket {
                                               base::Unretained(this)))));
   }
 
-  void Reply(std::string line) {
+  void Reply(std::optional<DebugPipe> pipe, std::string line) {
+    pipe_ = std::move(pipe);
     write_buffer_ = std::move(line);
     write_offset_ = 0;
     OnWrite(net::OK);
@@ -965,6 +986,11 @@ class CommandSocket {
     }
     write_offset_ += static_cast<size_t>(result);
     if (write_offset_ >= write_buffer_.size()) {
+      if (pipe_.has_value()) {
+        // The connection is the script's now, for as long as it runs. This
+        // one goes on to the next command.
+        ServeDebugPipe(std::move(connection_), *pipe_);
+      }
       Close();
       return;
     }
@@ -983,6 +1009,7 @@ class CommandSocket {
   // Closing ends the reply: the supervisor reads until end of stream.
   void Close() {
     connection_.reset();
+    pipe_.reset();
     request_.clear();
     write_buffer_.clear();
     Accept();
@@ -993,6 +1020,9 @@ class CommandSocket {
 
   scoped_refptr<net::IOBufferWithSize> read_buffer_;
   std::string request_;
+
+  // What the connection becomes once its reply is written, if anything.
+  std::optional<DebugPipe> pipe_;
 
   std::string write_buffer_;
   size_t write_offset_ = 0;

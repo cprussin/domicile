@@ -15,12 +15,13 @@ use domicile_control::site_privacy::{SitePrivacy, SitePrivacyChange, SiteProtect
 use domicile_control::AppReuse;
 use domicile_launch::command::{
     browser_profiles_line, browser_windows_line, clear_browsing_data_line, clear_site_data_line,
-    config_extensions_line, configure_extension_line, delete_history_line, devtools_line,
-    disable_while_typing_line, extensions_line, history_line, load_shell_line, load_unpacked_line,
-    media_devices_line, open_app_line, open_devtools_line, open_url_line, pin_browser_site_line,
-    private_areas_line, reply, run_app_line, set_extension_enabled_line, set_log_levels_line,
-    set_media_device_line, set_site_permission_line, set_site_privacy_line, site_data_line,
-    site_permissions_line, site_privacy_line, uninstall_extension_line, visits_line, Reply,
+    config_extensions_line, configure_extension_line, debug_pipe_line, delete_history_line,
+    devtools_line, disable_while_typing_line, extensions_line, history_line, load_shell_line,
+    load_unpacked_line, media_devices_line, open_app_line, open_devtools_line, open_url_line,
+    pin_browser_site_line, private_areas_line, reply, run_app_line, set_extension_enabled_line,
+    set_log_levels_line, set_media_device_line, set_site_permission_line, set_site_privacy_line,
+    site_data_line, site_permissions_line, site_privacy_line, uninstall_extension_line,
+    visits_line, Reply,
 };
 use domicile_launch::shell_path::{Shell, ShellFiles};
 
@@ -623,6 +624,24 @@ fn devtools_sends_a_method_to_a_browser_window() {
         Reply::DevTools {
             result: serde_json::json!({"nodes": []})
         }
+    );
+}
+
+#[test]
+fn debug_pipe_names_the_agent_and_the_shell_only_when_asked_for() {
+    // `shell` is left out unless the script asked for the shell's page, so a
+    // script that did not can't be given it by a changed default.
+    assert_eq!(
+        debug_pipe_line(3, false),
+        "{\"type\":\"debug_pipe\",\"version\":1,\"agent\":\"agent-3\"}\n"
+    );
+    assert_eq!(
+        debug_pipe_line(3, true),
+        "{\"type\":\"debug_pipe\",\"version\":1,\"agent\":\"agent-3\",\"shell\":true}\n"
+    );
+    assert_eq!(
+        reply("{\"type\":\"debug_pipe\"}").unwrap(),
+        Reply::DebugPipe
     );
 }
 

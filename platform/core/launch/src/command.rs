@@ -74,7 +74,13 @@
 //!
 //! {"type":"disable_while_typing","version":1,"enabled":false}
 //! {"type":"disable_while_typing","enabled":false}   |   {"type":"refused","why":"…"}
+//!
+//! {"type":"debug_pipe","version":1,"agent":"agent-3"}
+//! {"type":"debug_pipe"}   |   {"type":"refused","why":"…"}
 //! ```
+//!
+//! After its reply, `debug_pipe`'s connection stays open and carries Chrome
+//! DevTools Protocol messages both ways, one JSON object a line.
 //!
 //! `options_url` is left out for an extension without an options page, and
 //! `favicon` for a history row without a favicon. `origins` is left out to
@@ -169,6 +175,8 @@ pub enum Reply {
     /// A DevTools Protocol method's result.
     #[serde(rename = "devtools")]
     DevTools { result: serde_json::Value },
+    /// The connection now carries DevTools Protocol messages.
+    DebugPipe,
     /// Every browser window as the user has it now, in open order.
     BrowserWindows { windows: Vec<BrowserWindowLayout> },
     /// Where private pages, and what the shell marks as showing them, are
@@ -468,6 +476,17 @@ pub fn devtools_line(
     })
 }
 
+/// The request to turn the connection into a DevTools Protocol pipe for agent
+/// session `agent`: every browser window's page but private ones, and the
+/// shell's with `shell`.
+pub fn debug_pipe_line(agent: u32, shell: bool) -> String {
+    line(&Command::DebugPipe {
+        version: VERSION,
+        agent: format!("agent-{agent}"),
+        shell,
+    })
+}
+
 /// The request to open Chrome DevTools in a browser window of its own for
 /// browser window `window`, by its id in the engine, or the shell's page.
 pub fn open_devtools_line(window: &str) -> String {
@@ -677,6 +696,14 @@ enum Command<'a> {
         // Left out for none: the engine sends an empty object.
         #[serde(skip_serializing_if = "serde_json::Value::is_null")]
         params: &'a serde_json::Value,
+    },
+    DebugPipe {
+        version: u32,
+        // The agent seat, `agent-<session>`, whose input it is.
+        agent: String,
+        // Left out unless the shell's page was asked for.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        shell: bool,
     },
     OpenDevtools {
         version: u32,

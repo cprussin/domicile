@@ -98,6 +98,7 @@ struct Told {
   std::optional<std::string> devtools_agent;
   std::string devtools_method;
   std::optional<base::DictValue> devtools_params;
+  std::optional<DebugPipe> debug_pipe;
   std::optional<int> min_log_level;
   std::string vmodule;
 };
@@ -472,6 +473,9 @@ std::string Answer(std::string_view line,
     result.Set("sent", method);
     std::move(answered).Run(base::ok(std::move(result)));
   };
+  auto start_debug_pipe = [told](const DebugPipe& pipe) {
+    told->debug_pipe = pipe;
+  };
   // DevTools opens in window "d1".
   auto open_devtools = [told, has_window](const std::string& window,
                                           DevToolsOpened opened) {
@@ -533,6 +537,7 @@ std::string Answer(std::string_view line,
                  .clear_site_data = clear_site_data,
                  .disable_while_typing = disable_while_typing,
                  .send_devtools = send_devtools,
+                 .start_debug_pipe = start_debug_pipe,
                  .open_devtools = open_devtools,
                  .set_log_levels = set_log_levels,
                  .list_browser_windows = list_browser_windows,
@@ -2064,6 +2069,35 @@ TEST(CommandProtocolTest, RefusesADevToolsRequestMissingAField) {
 
 // The user's own DevTools takes any page, the shell's too: it is no agent's,
 // so no method list applies.
+// The shell's page shows private windows' titles, so a script gets it only when
+// the request says so.
+TEST(CommandProtocolTest, StartsADebugPipeWithoutTheShellUnlessAsked) {
+  Told told;
+  EXPECT_EQ(TypeOf(Answer(
+                R"({"type":"debug_pipe","version":1,"agent":"agent-3"})",
+                &told)),
+            "debug_pipe");
+  ASSERT_TRUE(told.debug_pipe.has_value());
+  EXPECT_EQ(told.debug_pipe->agent, "agent-3");
+  EXPECT_FALSE(told.debug_pipe->shell);
+
+  EXPECT_EQ(TypeOf(Answer(R"({"type":"debug_pipe","version":1,)"
+                          R"("agent":"agent-3","shell":true})",
+                          &told)),
+            "debug_pipe");
+  EXPECT_TRUE(told.debug_pipe->shell);
+}
+
+TEST(CommandProtocolTest, RefusesADebugPipeForNoAgent) {
+  for (const char* request :
+       {R"({"type":"debug_pipe","version":1})",
+        R"({"type":"debug_pipe","version":1,"agent":""})"}) {
+    Told told;
+    EXPECT_EQ(TypeOf(Answer(request, &told)), "refused") << request;
+    EXPECT_FALSE(told.debug_pipe.has_value()) << request;
+  }
+}
+
 TEST(CommandProtocolTest, OpensDevToolsOnAPageAndNamesItsWindow) {
   for (const char* window : {"w1", "shell"}) {
     Told told;

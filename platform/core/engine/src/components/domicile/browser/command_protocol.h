@@ -560,6 +560,18 @@ using SendDevTools =
                            base::DictValue params,
                            DevToolsAnswered answered)>;
 
+// What a `debug_pipe` asked for.
+struct DebugPipe {
+  // The agent seat its input is, such as "agent-3".
+  std::string agent;
+  // Whether it reaches the shell's page too, which names private windows.
+  bool shell = false;
+};
+
+// Carries out `debug_pipe`: once its reply is sent, its connection carries
+// DevTools Protocol messages for the script on it. Run before the reply.
+using StartDebugPipe = base::FunctionRef<void(const DebugPipe& pipe)>;
+
 // Runs once with the id of the browser window DevTools is open in, or why it
 // isn't.
 using DevToolsOpened =
@@ -630,6 +642,7 @@ struct CommandActions {
   ClearSiteData clear_site_data;
   DisableWhileTyping disable_while_typing;
   SendDevTools send_devtools;
+  StartDebugPipe start_debug_pipe;
   OpenDevToolsFor open_devtools;
   SetLogLevels set_log_levels;
   ListBrowserWindowLayouts list_browser_windows;

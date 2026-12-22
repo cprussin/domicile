@@ -373,6 +373,9 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
 {"type":"devtools","version":1,"window":"3","method":"DOM.getContentQuads","params":{"backendNodeId":42}}
 {"type":"devtools","result":{"quads":[[10,20,110,20,110,40,10,40]]}}   |   {"type":"refused","why":"…"}
 
+{"type":"debug_pipe","version":1,"agent":"agent-3"}
+{"type":"debug_pipe"}   |   {"type":"refused","why":"…"}
+
 {"type":"open_devtools","version":1,"window":"shell"}
 {"type":"opened","window":"8"}   |   {"type":"refused","why":"…"}
 
@@ -519,6 +522,29 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
   is a page that does not answer within 10 seconds. A DevTools front end is
   refused too, as agent seats' input into one is: it runs script in the page
   it inspects.
+- `debug_pipe` gives the connection to a script, such as Playwright, that
+  drives the desk's browser windows. After the reply it carries Chrome DevTools
+  Protocol messages both ways, one JSON object a line, until either end closes
+  it; the socket takes other commands meanwhile. It is one DevTools client on
+  the browser, whose flat sessions are the desk's pages:
+  - **Reaches** every browser window's page, its frames and its workers. The
+    shell's page only with `"shell":true`, since it names private windows.
+  - **Never** a private window, a DevTools front end, an extension's page, or a
+    page in no window.
+  - **Methods** are listed in `debug_pipe_rules.cc`, and the rest refused:
+    what reaches the whole browser or profile (`Browser.close`, downloads,
+    clearing cookies), what pictures the screen around a page, and what takes
+    the shell's page down. Pages load only http, https and data addresses.
+  - Input into the shell's page, and its picture, are refused while it shows a
+    private window: both would reach that window.
+  - `Target.createTarget` opens a browser window as `open_url` does, on
+    `agent`'s seat, and answers its id as `window` too. A window on a workspace
+    nobody sees has no size until the seat's keyboard is in it (`focus-window
+    --agent`). `Page.bringToFront` asks the shell to focus the window.
+  - A hidden window's page runs as if shown from the first input or script it
+    gets until the script leaves.
+  - While the desk is locked, everything is refused but letting a page go. A
+    new page waits at most 10 seconds for the script before it starts.
 - `open_devtools` is `domicile devtools`
   ([CLI.md](/docs/CLI.md#domicile-devtools---window-id---view-view)): it
   opens Chrome DevTools for the user, in a browser window of its own, on
