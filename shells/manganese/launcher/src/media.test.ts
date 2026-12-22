@@ -15,6 +15,8 @@ describe("mediaOf", () => {
     // answers for those.
     expect(mediaOf("Notes/today.org")).toBeUndefined();
     expect(mediaOf("Makefile")).toBeUndefined();
+    // Every object has a property of this name.
+    expect(mediaOf("x.constructor")).toBeUndefined();
   });
 });
 

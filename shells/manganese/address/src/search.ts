@@ -56,6 +56,9 @@ export const TAGS: Readonly<Record<string, Engine>> = {
   "!yt": Engine.YouTube,
 };
 
+/** Whether `word` is one of {@link TAGS}. */
+export const isSiteTag = (word: string): boolean => Object.hasOwn(TAGS, word);
+
 /** How a query becomes a URL on each engine. */
 const ENGINE_URLS: Readonly<Record<Engine, string>> = {
   [Engine.GitHub]: "https://github.com/search?q=%QUERY%",
@@ -141,7 +144,7 @@ const urlOf = (template: string, query: string): string =>
  * tag wins.
  */
 const tagIn = (query: string): string | undefined =>
-  words(query).find((word) => word in TAGS);
+  words(query).find(isSiteTag);
 
 /** `query` without the tag, whitespace collapsed. */
 const withoutTag = (query: string, tag: string): string =>

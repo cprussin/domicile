@@ -67,6 +67,12 @@ describe("searchUrl", () => {
     );
   });
 
+  it("takes no word every object has a property named for as a tag", () => {
+    expect(searchUrl("java constructor")).toBe(
+      "https://google.com/search?q=java%20constructor",
+    );
+  });
+
   it("escapes what the query puts in the URL", () => {
     // `&` must be escaped or it would start a new URL parameter.
     expect(searchUrl("tabs & spaces")).toBe(

@@ -171,6 +171,24 @@ describe("useSettling", () => {
     expect(played).toStrictEqual([undefined]);
   });
 
+  // The layout clamps a group dragged to a sliver at no height, and no scale
+  // draws one box over another without any.
+  it.each([
+    ["into", 400, 0],
+    ["out of", 0, 400],
+    ["out of a sliver of", 0.5, 400],
+  ])("takes a new box at once %s no height", (_, before, after) => {
+    const { played, rerender } = settling({
+      origin: CORNER,
+      rect: { ...WAS, height: before },
+      still: false,
+    });
+
+    rerender({ origin: CORNER, rect: { ...WAS, height: after }, still: false });
+
+    expect(played).toStrictEqual([undefined]);
+  });
+
   // A dropped window lands like a thrown thing, where a box the layout moves
   // eases quietly into place.
   describe("the settle after the pointer lets go", () => {

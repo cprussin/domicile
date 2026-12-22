@@ -928,10 +928,12 @@ const leavingWindow = (index: Index, window: ShellWindow): DrawnWindow => {
  * The tabs on every screen, plus those of the workspace each screen is leaving.
  *
  * Tabs never open or close; they only slide with a workspace, or shuffle with
- * the float they are in, as the window naming them does.
+ * the float they are in, as the window naming them does. A tab leaving goes
+ * with that window if it closes meanwhile.
  */
-const drawnTabs = (shown: Desk, playing: Playing): readonly DrawnTab[] =>
-  Object.entries(shown).flatMap(([screen, { activeId, tabs }]) => {
+const drawnTabs = (shown: Desk, playing: Playing): readonly DrawnTab[] => {
+  const open = new Set(windowsOf(shown).map(({ id }) => id));
+  return Object.entries(shown).flatMap(([screen, { activeId, tabs }]) => {
     const left = playing.switching[screen];
     return [
       ...tabs.map((tab) => {
@@ -953,13 +955,16 @@ const drawnTabs = (shown: Desk, playing: Playing): readonly DrawnTab[] =>
       }),
       ...(left === undefined
         ? []
-        : left.tabs.map((tab) => ({
-            focused: left.activeId === tab.id,
-            motion: departureFor(left.towards),
-            restack: undefined,
-            rewound: left.rewound,
-            screen,
-            tab,
-          }))),
+        : left.tabs
+            .filter(({ id }) => open.has(id))
+            .map((tab) => ({
+              focused: left.activeId === tab.id,
+              motion: departureFor(left.towards),
+              restack: undefined,
+              rewound: left.rewound,
+              screen,
+              tab,
+            }))),
     ];
   });
+};
