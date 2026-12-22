@@ -114,6 +114,7 @@ describe("Keymap", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Keymap: dvp" }));
 
+    expect(screen.getByRole("dialog", { name: "Keymap" })).toBeVisible();
     const dvp = screen.getByRole("radio", { name: /^dvp/ });
     expect(dvp).toBeChecked();
     expect(dvp).toHaveTextContent("English (programmer Dvorak)");

@@ -35,6 +35,7 @@ export const Keymap = ({ hideDefault, keymaps, onSelect }: Props) => {
     return (
       <Popover
         align="center"
+        label="Keymap"
         onOpenChange={setOpen}
         open={open}
         side="bottom"

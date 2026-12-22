@@ -78,6 +78,7 @@ const Panel = ({ handle, onUnread, triggerId }: PanelProps) => {
       flush
       handle={handle}
       keepMounted
+      label="Messages"
       onOpenChange={setOpen}
     >
       <Page

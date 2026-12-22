@@ -41,6 +41,7 @@ export const FieldErrorPopover = ({ anchor, error }: Props) => {
           sideOffset={8}
         >
           <BasePopover.Popup
+            aria-label="Error"
             className={popupStyles}
             // Focus stays in the control, which the user may be typing in.
             finalFocus={false}

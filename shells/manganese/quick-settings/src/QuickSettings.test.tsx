@@ -142,6 +142,9 @@ describe(QuickSettings, () => {
       screen.getByRole("button", { name: "Quick settings" }),
     );
 
+    expect(
+      screen.getByRole("dialog", { name: "Quick settings" }),
+    ).toBeVisible();
     for (const name of [
       "Wi-Fi details",
       "Bluetooth details",
@@ -171,6 +174,7 @@ describe(QuickSettings, () => {
       expect(screen.getByRole("heading", { name: title })).toBeVisible();
       expect(screen.getByText(content)).toBeVisible();
       await userEvent.click(screen.getByRole("button", { name: "Back" }));
+      expect(screen.getByRole("button", { name: opener })).toHaveFocus();
     }
   });
 

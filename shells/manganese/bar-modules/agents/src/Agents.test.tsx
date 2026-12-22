@@ -436,7 +436,7 @@ describe("Agents", () => {
       expect(
         await screen.findByText("2 agents are in control"),
       ).toBeInTheDocument();
-      const codex = screen.getByRole("region", { name: "Codex" });
+      const codex = screen.getByRole("region", { name: "Codex, 2 of 2" });
       expect(
         within(codex).getByText("Can see and use ~/src."),
       ).toBeInTheDocument();
@@ -445,10 +445,9 @@ describe("Agents", () => {
         within(codex).getByRole("button", { name: "Change" }),
       );
       await userEvent.click(
-        within(screen.getByRole("region", { name: "Claude Code" })).getByRole(
-          "button",
-          { name: "Stop" },
-        ),
+        within(
+          screen.getByRole("region", { name: "Claude Code, 1 of 2" }),
+        ).getByRole("button", { name: "Stop" }),
       );
       await userEvent.click(screen.getByRole("button", { name: "Stop all" }));
       expect(host.answers).toEqual([
