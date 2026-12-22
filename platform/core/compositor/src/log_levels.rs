@@ -14,6 +14,7 @@ const MODULES: [(Subsystem, &[&str]); 13] = [
         Subsystem::Input,
         &[
             "seat",
+            "keyboard_place",
             "keymap",
             "modifiers",
             "touch",

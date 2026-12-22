@@ -89,12 +89,18 @@ fn as_the_agent_on(
     session: u32,
     input: Vec<EmulatedInput>,
 ) -> Option<String> {
+    emulated_on(socket, Some(session), input)
+}
+
+/// Sends `input` to the compositor at `socket`, on agent `agent`'s seat or the
+/// user's, and returns why it was refused.
+fn emulated_on(
+    socket: &std::path::Path,
+    agent: Option<u32>,
+    input: Vec<EmulatedInput>,
+) -> Option<String> {
     let mut asking = UnixStream::connect(socket).expect("the chrome socket is up");
-    let said = serde_json::to_string(&ChromeMessage::Emulate {
-        input,
-        agent: Some(session),
-    })
-    .unwrap();
+    let said = serde_json::to_string(&ChromeMessage::Emulate { input, agent }).unwrap();
     writeln!(asking, "{said}").expect("the compositor reads the input");
     let mut answer = String::new();
     BufReader::new(asking)
@@ -783,6 +789,46 @@ fn the_user_takes_a_window_from_an_agent_by_typing_in_it() {
             .as_deref()
             .is_some_and(|why| why.contains("took over")),
         "the agent clicked in the window the user typed in: {refused:?}"
+    );
+}
+
+/// `domicile key --window` into a window an agent drives takes it, as the
+/// user's own key does.
+#[test]
+fn a_key_command_takes_the_window_it_names_from_an_agent() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut desk = two_windows(&compositor);
+    let (_held, session) = an_agent_let_in(&compositor, &mut desk.chrome);
+    assert_eq!(
+        as_the_agent(&compositor, session, click_at(1100.0, 100.0)),
+        None
+    );
+    let window = desk.other_listed.clone();
+    let socket = compositor.socket().to_path_buf();
+    let typed = std::thread::spawn(move || {
+        emulated_on(
+            &socket,
+            None,
+            [vec![EmulatedInput::Focus { window }], tap("a")].concat(),
+        )
+    });
+    desk.chrome
+        .wait_for(|message| matches!(message, HostMessage::FocusRequested { .. }))
+        .expect("the shell is asked to give the window the keyboard");
+
+    desk.chrome
+        .say(&ChromeMessage::FocusApp {
+            app_id: desk.other.1.clone(),
+        })
+        .expect("the chrome gives the window the keyboard");
+
+    assert_eq!(typed.join().expect("the command ends"), None);
+    assert!(
+        desk.other
+            .0
+            .wait_for_trace(&format!(", {EVDEV_KEY_A}, 1)"), 1),
+        "the key never reached the window named; it traced:\n{}",
+        desk.other.0.trace()
     );
 }
 

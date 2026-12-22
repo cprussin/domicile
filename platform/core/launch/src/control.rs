@@ -1063,24 +1063,15 @@ fn aimed_window(
 }
 
 /// Sends `input` as [`Request::Emulate`] asks: into `window` when given,
-/// which agent session `agent`'s keyboard focuses first, or the user's.
+/// once agent session `agent`'s keyboard is in it, or the user's.
 fn emulated_in(
     desktop: &Desktop,
     input: Vec<EmulatedInput>,
     agent: Option<u32>,
     window: Option<String>,
 ) -> Result<(), String> {
-    match (window, agent) {
-        (None, agent) => (desktop.emulate)(&input, agent),
-        (Some(window), Some(session)) => (desktop.emulate)(
-            &[vec![EmulatedInput::Focus { window }], input].concat(),
-            Some(session),
-        ),
-        (Some(window), None) => {
-            (desktop.act_on_window)(&window, WindowAct::Focus)?;
-            (desktop.emulate)(&input, None)
-        }
-    }
+    let focus = window.map(|window| EmulatedInput::Focus { window });
+    (desktop.emulate)(&focus.into_iter().chain(input).collect::<Vec<_>>(), agent)
 }
 
 /// The compositor's windows, each browser window with the engine's focus
