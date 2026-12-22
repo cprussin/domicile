@@ -22,17 +22,6 @@ export default defineConfig({
   theme: {
     extend: {
       keyframes: {
-        // The glow behind the header, drifting so the page never sits still.
-        glowDrift: {
-          "0%": { transform: "translate(0, 0) scale(1)" },
-          "50%": { transform: "translate(6%, 10%) scale(1.12)" },
-          "100%": { transform: "translate(-4%, 4%) scale(0.96)" },
-        },
-        // The empty state's picture, bobbing.
-        hover: {
-          "0%, 100%": { transform: "translateY(0)" },
-          "50%": { transform: "translateY(calc({spacing.1.5} * -1))" },
-        },
         // A row, section or panel arriving.
         rise: {
           "0%": { opacity: "0", transform: "translateY({spacing.1.5})" },
@@ -61,10 +50,6 @@ export default defineConfig({
       },
       tokens: {
         durations: {
-          // One drift of the header glow.
-          drift: { value: "18s" },
-          // One bob of the empty state's picture.
-          hover: { value: "4s" },
           // One sweep of the skeleton highlight.
           shimmer: { value: "1.6s" },
         },

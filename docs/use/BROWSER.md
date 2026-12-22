@@ -317,7 +317,8 @@ Sites are told the browser is Google Chrome, as some sign-ins require.
 
 ## History and site data
 
-- **History**, in the launcher, lists the pages you visited by day, with
-  search and **Clear browsing data**.
+- **History**, in the launcher, lists the pages you visited by day. Search
+  them, pick a day in the calendar, or pick a site to see only its pages.
+  **Clear browsing data** removes them.
 - Settings' **Site permissions**, under Privacy, lists every site's permissions, and
   **Site data** what each site stores, largest first, with **Remove**.

@@ -136,6 +136,27 @@ describe(loadPage, () => {
   });
 });
 
+describe("loadPage for one site", () => {
+  it("leaves out other sites' pages that name it, and keeps the rest to load", async () => {
+    const source = fakeHistory([
+      { title: "On a.test", url: "https://b.test/", visits: [at(9, 14)] },
+      { title: "A", url: "https://www.a.test/", visits: [at(9, 13)] },
+    ]);
+    const query = {
+      endTime: at(10, 0),
+      maxResults: 1,
+      site: "a.test",
+      text: "",
+    };
+    const first = await loadPage(source, query);
+    expect(first).toEqual({ entries: [], next: at(9, 14) });
+    const second = await loadPage(source, { ...query, endTime: at(9, 14) });
+    expect(second.entries.map((entry) => entry.url)).toEqual([
+      "https://www.a.test/",
+    ]);
+  });
+});
+
 describe(loadSince, () => {
   it("loads pages until one reaches back to the time", async () => {
     const source = fakeHistory([
