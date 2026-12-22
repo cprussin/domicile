@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import type { Shell } from "@domicile-desktop/sdk/shell";
 import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error";
 import { render, screen } from "@testing-library/react";
@@ -17,8 +17,8 @@ const Focused: Shell = (root, domicile) => {
 
 describe("NestedShell", () => {
   it("runs the shell in a box of its own, on the desktop above", async () => {
-    const fake = new FakeDomicileHost();
-    fake.set({ focusedWindow: "term" });
+    const fake = new FakeDesktop();
+    fake.set({ windows: { focused: "term" } });
 
     render(
       <FakeDomicile fake={fake}>

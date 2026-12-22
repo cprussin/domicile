@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { act, render, screen } from "@testing-library/react";
 
 import { DomicileProvider } from "./domicile-provider";
@@ -15,7 +15,7 @@ const Titles = () => (
 
 const Focused = () => <span>{useFocusedWindow() ?? "the shell"}</span>;
 
-const rendered = (fake: FakeDomicileHost) =>
+const rendered = (fake: FakeDesktop) =>
   render(
     <DomicileProvider domicile={fake.domicile}>
       <Titles />
@@ -25,7 +25,7 @@ const rendered = (fake: FakeDomicileHost) =>
 
 describe("useWindows", () => {
   it("is every window, following each that appears or closes", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     fake.appear("term", { title: "Terminal" });
     rendered(fake);
     expect(screen.getByText("Terminal")).toBeInTheDocument();
@@ -45,12 +45,12 @@ describe("useWindows", () => {
 
 describe("useFocusedWindow", () => {
   it("is the window holding the keyboard, as it moves", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     rendered(fake);
     expect(screen.getByText("the shell")).toBeInTheDocument();
 
     act(() => {
-      fake.set({ focusedWindow: "term" });
+      fake.set({ windows: { focused: "term" } });
     });
 
     expect(screen.getByText("term")).toBeInTheDocument();

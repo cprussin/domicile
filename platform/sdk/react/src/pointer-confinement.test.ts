@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { Box, ClientWindow } from "@domicile-desktop/sdk/desktop/windows";
-import { listedWindow } from "@domicile-desktop/sdk/fake-host";
+import { fakeWindow } from "@domicile-desktop/sdk/fake-desktop";
 import { act, renderHook } from "@testing-library/react";
 
 import type { ConfiningDesktop } from "./pointer-confinement";
@@ -50,7 +50,7 @@ const fakeDesktop = (list: ClientWindow[], focused: string | undefined) => {
 };
 
 const asking = () => [
-  listedWindow("game", {
+  fakeWindow("game", {
     height: 600,
     pointerConstraint: "confine",
     width: 800,
@@ -109,7 +109,7 @@ describe("usePointerConfinement", () => {
       usePointerConfinement(desktop, "game", at, true),
     );
     await answered();
-    change({ list: [listedWindow("game")] });
+    change({ list: [fakeWindow("game")] });
     change({ list: asking() });
     await answered();
     unmount();
