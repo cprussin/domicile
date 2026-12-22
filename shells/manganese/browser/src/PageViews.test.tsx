@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { WEBVIEW_GUEST_FOCUS_EVENT } from "@domicile-desktop/sdk/webview-element";
 import { act, render } from "@testing-library/react";
 
@@ -16,7 +16,7 @@ const drawn = (container: HTMLElement) =>
 
 describe("PageViews", () => {
   it("draws the window's views where the app put them, bottom first", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     fake.openBrowser("app://claude/", { isApp: true });
     fake.openBrowser("app://claude/chat", {
       height: 500,
@@ -53,7 +53,7 @@ describe("PageViews", () => {
   });
 
   it("draws only this window's views", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     fake.openBrowser("app://claude/", { isApp: true });
     fake.openBrowser("app://slack/", { isApp: true });
     fake.openBrowser("app://slack/view", { parent: "2" });
@@ -71,7 +71,7 @@ describe("PageViews", () => {
   });
 
   it("keeps a hidden view's page but does not show it", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     fake.openBrowser("app://claude/", { isApp: true });
     fake.openBrowser("app://claude/chat", { isHidden: true, parent: "1" });
 
@@ -88,7 +88,7 @@ describe("PageViews", () => {
   });
 
   it("follows the views as the app moves them, keeping each view's element", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     fake.openBrowser("app://claude/", { isApp: true });
     fake.openBrowser("app://claude/chat", { parent: "1", width: 100 });
     const { container } = render(
@@ -102,11 +102,7 @@ describe("PageViews", () => {
     const before = drawn(container).get("2");
 
     act(() => {
-      fake.set({
-        browserWindows: (fake.host.browserWindows ?? []).map((window) =>
-          window.id === "2" ? { ...window, width: 300 } : window,
-        ),
-      });
+      fake.changeBrowser("2", { width: 300 });
     });
 
     const after = drawn(container).get("2");
@@ -117,7 +113,7 @@ describe("PageViews", () => {
   });
 
   it("drops a view the app takes out", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     fake.openBrowser("app://claude/", { isApp: true });
     fake.openBrowser("app://claude/chat", { parent: "1" });
     const { container } = render(
@@ -137,7 +133,7 @@ describe("PageViews", () => {
   });
 
   it("reports a click in a view as a reach, unless nothing can click it", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     fake.openBrowser("app://claude/", { isApp: true });
     fake.openBrowser("app://claude/chat", { parent: "1" });
     let reaches = 0;

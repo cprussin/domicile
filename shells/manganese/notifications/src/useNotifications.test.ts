@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import type { Notification } from "@domicile-desktop/sdk/notification";
 import type { ToastManager } from "@domicile-desktop/sdk-component-library/Toaster";
 import { act, renderHook } from "@testing-library/react";
@@ -10,20 +10,13 @@ import { useNotifications } from "./useNotifications";
 
 /** A fake host whose notifications a test sets. Records the hook's requests. */
 const client = () => {
-  const fake = new FakeDomicileHost();
+  const fake = new FakeDesktop();
   return {
     asked: fake.calls,
     domicile: fake.domicile,
     says: (items: readonly Notification[]) => {
       act(() => {
-        fake.set({
-          notifications: items.map((item) => ({
-            ...item,
-            browserWindow: item.browserWindow ?? "",
-            icon: item.icon ?? "",
-            timeoutMs: item.timeoutMs ?? -1,
-          })),
-        });
+        fake.set({ notifications: { list: items } });
       });
     },
   };
@@ -180,7 +173,7 @@ describe("useNotifications", () => {
         notification({ appName: "Work", id: 9 }),
       ]);
 
-      expect(host.asked).toEqual([["dismissNotifications", [7]]]);
+      expect(host.asked).toEqual([["notifications.dismiss", [7]]]);
       expect(shown.added.map((toast) => (toast as { id: string }).id)).toEqual([
         "8",
         "9",
@@ -286,9 +279,9 @@ describe("useNotifications", () => {
       result.current.reply(7, "On my way");
 
       expect(host.asked).toEqual([
-        ["dismissNotifications", [7, 8]],
-        ["invokeNotificationAction", 7, "reply"],
-        ["replyToNotification", 7, "On my way"],
+        ["notifications.dismiss", [7, 8]],
+        ["notifications.invoke", 7, "reply"],
+        ["notifications.reply", 7, "On my way"],
       ]);
     });
   });
