@@ -2469,6 +2469,7 @@ source_set("unit_tests") {
     "//ui/views/widget/desktop_aura/domicile:unit_tests",
     # Where a pointer on another monitor goes: aura, and its tests are with
     # the fork's like the pointer's colors above.
+    "//sandbox/policy/linux/domicile:unit_tests",
     "//ui/aura/domicile:unit_tests",
     # The pointer theme and the XCursor reader the DRM platform draws it with,
     # beside //ui/base/cursor for the same reason.
