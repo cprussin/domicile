@@ -60,6 +60,29 @@ pub fn begins(usage: &str, typed: &[String]) -> bool {
     begun(&slots(usage), typed)
 }
 
+/// How many words of `typed` `usage` spells out, when `typed` is a whole
+/// command it describes: the most is the closest description.
+pub fn spelled_out(usage: &str, typed: &[String]) -> Option<usize> {
+    spelled(&slots(usage), typed)
+}
+
+fn spelled(slots: &[Slot], typed: &[String]) -> Option<usize> {
+    let Some((slot, later)) = slots.split_first() else {
+        return typed.is_empty().then_some(0);
+    };
+    let taken = typed.split_first().and_then(|(said, rest)| {
+        let literal = slot
+            .choices
+            .iter()
+            .filter(|choice| fits(choice, said))
+            .map(|choice| usize::from(matches!(choice, Word::Literal(_))))
+            .max()?;
+        Some(literal + spelled(later, rest)?)
+    });
+    let skipped = slot.optional.then(|| spelled(later, typed)).flatten();
+    taken.max(skipped)
+}
+
 fn begun(slots: &[Slot], typed: &[String]) -> bool {
     let Some((said, rest)) = typed.split_first() else {
         return true;

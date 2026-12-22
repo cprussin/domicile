@@ -13,6 +13,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use domicile_control::desk_keys::DeskKeys;
 use domicile_control::engine_flags::{EngineFlags, FlagChoice};
 use domicile_control::{
     to_line, AppReuse, ExportTo, Request, Response, SettingsFiles, Switch, ThemeChange,
@@ -396,6 +397,11 @@ pub type CompleteShell<'a> = &'a dyn Fn(&[String]) -> Result<Vec<String>, String
 /// tests.
 pub type ListShellBindings<'a> = &'a dyn Fn() -> Result<Vec<ShellBinding>, String>;
 
+/// Asks the compositor which shortcuts the shell and applications hold.
+///
+/// [`crate::desk_keys::desk_keys`] in a desktop; a closure in tests.
+pub type ListDeskKeys<'a> = &'a dyn Fn() -> Result<DeskKeys, String>;
+
 /// Asks the compositor which input devices the engine reads.
 ///
 /// [`crate::compositor_socket::inputs`] in a desktop; a closure in tests.
@@ -501,6 +507,7 @@ pub struct Desktop<'a> {
     pub shell_commands: ListShellCommands<'a>,
     pub complete_shell: CompleteShell<'a>,
     pub shell_bindings: ListShellBindings<'a>,
+    pub desk_keys: ListDeskKeys<'a>,
     pub inputs: ListInputs<'a>,
     pub idle_time: AskIdleTime<'a>,
     pub agents: ListAgents<'a>,
@@ -854,6 +861,10 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
         }
         Ok(Request::ShellBindings) => to_line(&match (desktop.shell_bindings)() {
             Ok(bindings) => Response::ShellBindings { bindings },
+            Err(why) => Response::Refused { why },
+        }),
+        Ok(Request::DeskKeys) => to_line(&match (desktop.desk_keys)() {
+            Ok(keys) => Response::DeskKeys(keys),
             Err(why) => Response::Refused { why },
         }),
         Ok(Request::Inputs) => to_line(&match (desktop.inputs)() {

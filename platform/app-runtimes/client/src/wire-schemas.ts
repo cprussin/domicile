@@ -53,6 +53,13 @@ export const appEventSchema = z.union([
   }),
 ]);
 
+/** A shortcut an application holds. */
+export const appKeySchema = z.object({
+  app: z.string(),
+  chord: z.string(),
+  description: z.string(),
+});
+
 /** A file Settings edits. */
 export const hostFileSchema = z.object({
   path: z.string(),
@@ -367,6 +374,23 @@ export const monitorInfoSchema = z.object({
   names: z.array(z.string()),
 });
 
+/** A key or gesture the shell binds. See `domicile_protocol::ShellBinding`. */
+export const shellKeySchema = z.object({
+  action: z.string(),
+  chord: z.string(),
+  description: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  mode: z.string(),
+});
+
+/** Answers `desk_keys`. */
+export const deskKeysSchema = z.object({
+  apps: z.array(appKeySchema),
+  shell: z.array(shellKeySchema),
+});
+
 /** An agent let in now. */
 export const connectedAgentSchema = z.object({
   agent: z.string(),
@@ -521,6 +545,11 @@ export const appReplySchema = z.union([
     monitors: z.array(monitorInfoSchema),
     type: z.literal("monitors"),
   }),
+  deskKeysSchema.extend(
+    z.object({
+      type: z.literal("desk_keys"),
+    }).shape,
+  ),
   z.object({
     agents: knownAgentsSchema,
     type: z.literal("agents"),

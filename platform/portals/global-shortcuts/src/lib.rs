@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use domicile_host::global_shortcuts::{self as held, Asked, Listed, NoSession, Saved};
-use domicile_protocol::{BoundShortcut, PortalAnswer, PortalKind, ShortcutsDialog};
+use domicile_protocol::{BoundShortcut, GlobalShortcut, PortalAnswer, PortalKind, ShortcutsDialog};
 use tracing::{debug, warn};
 use zbus::message::Header;
 use zbus::object_server::{ObjectServer, SignalEmitter};
@@ -253,6 +253,11 @@ impl Shortcuts {
     /// Signal on `connection` from here on.
     pub fn signal_on(&self, connection: zbus::Connection) {
         *self.signals.connection.lock().unwrap() = Some(connection);
+    }
+
+    /// Every shortcut held, with what it does.
+    pub fn described(&self) -> Vec<GlobalShortcut> {
+        self.read(held::GlobalShortcuts::described)
     }
 
     /// The shell says the chord bound under `id` fired: `Activated` to the

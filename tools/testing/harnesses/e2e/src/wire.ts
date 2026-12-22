@@ -1630,6 +1630,9 @@ export const chromeMessageSchema = z.union([
     type: z.literal("which_shell_bindings"),
   }),
   z.object({
+    type: z.literal("which_global_shortcuts"),
+  }),
+  z.object({
     type: z.literal("which_inputs"),
   }),
   z.object({
@@ -2053,6 +2056,16 @@ export const frozenDeskSchema = z.object({
   monitors: z.array(shotAreaSchema),
   width: z.number().int().min(0).max(4_294_967_295),
   windows: z.array(shotWindowSchema),
+});
+
+/**
+ * A shortcut an application holds, as [`HostMessage::GlobalShortcutList`]
+ * lists it.
+ */
+export const globalShortcutSchema = z.object({
+  app_id: z.string(),
+  chord: z.string(),
+  description: z.string(),
 });
 
 /**
@@ -3166,6 +3179,10 @@ export const hostMessageSchema = z.union([
   z.object({
     bindings: z.array(shellBindingSchema),
     type: z.literal("shell_binding_list"),
+  }),
+  z.object({
+    shortcuts: z.array(globalShortcutSchema),
+    type: z.literal("global_shortcut_list"),
   }),
   z.object({
     inputs: z.array(listedInputSchema),

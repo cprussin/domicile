@@ -32,6 +32,7 @@
 {"type":"status","theme":"dark","locked":false,"keymap":"dvorak","screens_off":false,"held_awake_by":["Firefox"],"capturing":[{"id":2,"app_id":"org.example.Remote","kind":"input_capture","body":{"devices":{"keyboard":false,"pointer":false,"touchscreen":false}}}]}
 {"type":"shell_command_list","commands":[{"usage":"focus left|right|up|down","description":"Move focus to the neighboring window."}]}
 {"type":"shell_binding_list","bindings":[{"mode":"default","chord":"Meta+Left","action":"send-shell focus left"}]}
+{"type":"global_shortcut_list","shortcuts":[{"app_id":"us.zoom.Zoom","description":"Mute or unmute","chord":"Ctrl+Alt+m"}]}
 {"type":"input_list","inputs":[{"id":9,"name":"Logitech MX Master 3","kind":"mouse","connection":"bluetooth","sys_path":"/sys/devices/input9","vendor":1133,"product":16514}]}
 {"type":"idle_time","seconds":42,"local_seconds":42}
 {"type":"window_acted","refused":"the desktop is locked"}
