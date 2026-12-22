@@ -31,7 +31,14 @@ git -C "$CHROMIUM" format-patch --no-signature --zero-commit --no-numbered \
   echo "$CHROMIUM has no commits on top of $PIN; apply the series first" >&2
   exit 1
 }
-rm -rf "$SERIES/patches" && mv "$NEXT" "$SERIES/patches" || exit 1
+# The old series moves aside first, so a failed move loses neither copy.
+OLD="$SERIES/.patches.old.$$"
+mv "$SERIES/patches" "$OLD" || exit 1
+mv "$NEXT" "$SERIES/patches" || {
+  mv "$OLD" "$SERIES/patches"
+  exit 1
+}
+rm -rf "$OLD"
 
 echo "extracted $(find "$SERIES/patches" -name '*.patch' | wc -l) patch(es) to patches/"
 echo "new files in src/ are yours to copy by hand: this cannot tell a new"
