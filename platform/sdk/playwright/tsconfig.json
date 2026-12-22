@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "types": ["bun"]
+  },
+  "extends": "@cprussin/tsconfig/base.json",
+  "include": ["src"]
+}

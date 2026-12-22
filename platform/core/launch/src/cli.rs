@@ -461,11 +461,12 @@ pub enum Invocation {
     /// pages, the shell's too with `shell`; see [`crate::debug_lending`].
     DebugPipe { name: String, shell: bool },
     /// Print native window `window`'s accessibility tree, or that of the
-    /// window agent session `agent`'s keyboard is in, or the user's; see
-    /// [`crate::accessibility`].
+    /// window agent session `agent`'s keyboard is in, or the user's, as JSON
+    /// with `json`; see [`crate::accessibility`].
     Accessibility {
         window: Option<String>,
         agent: Option<u32>,
+        json: bool,
     },
     /// Act on an element of native window `window`'s accessibility tree, or
     /// of the focused window as [`Invocation::Accessibility`] finds it.
@@ -1032,8 +1033,13 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
                 let mut args = args.peekable();
                 let agent = agent_flag(&mut args)?;
                 let window = window_flag(&mut args, &first)?;
+                let json = args.next_if(|said| said == JSON).is_some();
                 match args.next() {
-                    None => Ok(Invocation::Accessibility { window, agent }),
+                    None => Ok(Invocation::Accessibility {
+                        window,
+                        agent,
+                        json,
+                    }),
                     Some(extra) => Err(CliError::Extra { extra, verb: first }),
                 }
             }

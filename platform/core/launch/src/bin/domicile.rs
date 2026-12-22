@@ -341,11 +341,23 @@ fn run() -> Result<ExitCode, String> {
         Invocation::McpRelay { relay } => agents_served_through_relay(relay),
         Invocation::Agent { name, sign_in } => admitted(name, sign_in),
         Invocation::DebugPipe { name, shell } => debugged(name, shell),
-        Invocation::Accessibility { window, agent } => {
+        Invocation::Accessibility {
+            window,
+            agent,
+            json,
+        } => {
             let (pid, title) = native_window(window.as_deref(), agent)?;
             let mut bus = AtSpi::connected()?;
             let root = accessibility::window(&mut bus, pid, &title)?;
-            print!("{}", accessibility::outline(&mut bus, &root)?);
+            if json {
+                let tree = accessibility::tree(&mut bus, &root)?;
+                println!(
+                    "{}",
+                    serde_json::to_string(&tree).expect("a tree serializes")
+                );
+            } else {
+                print!("{}", accessibility::outline(&mut bus, &root)?);
+            }
             Ok(ExitCode::SUCCESS)
         }
         Invocation::AccessibilityAct {

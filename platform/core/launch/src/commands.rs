@@ -1099,7 +1099,13 @@ pub const COMMANDS: &[Command] = &[
              its ref: the window the keyboard is in, or the one `--window` names. \
              Needs the accessibility bus, which at-spi2-core runs.",
         ],
-        sections: &[ON_A_WINDOW],
+        sections: &[
+            ON_A_WINDOW,
+            Section {
+                title: "For scripts",
+                entries: &[("--json", "Print it as JSON, with every text whole")],
+            },
+        ],
         examples: &[],
         see_also: &["accessibility-act", "list-windows"],
     },
