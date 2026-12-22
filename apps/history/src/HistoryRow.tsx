@@ -126,6 +126,7 @@ export const HistoryRow = memo(
               )}
             </span>
             <span className={urlStyles}>{entry.url}</span>
+            {selected && <span className={selectedStyles}>, selected</span>}
           </a>
           <span className={actionsStyles} data-row-actions="">
             <Button
@@ -185,7 +186,13 @@ const innerStyles = css({
   transition: "background-color {durations.fast} {easings.out}",
 });
 
+/** `muted`, but readable on the tint of a selected row or one with its menu open. */
+const ON_TINT = "[data-menu-open] &, [data-selected] &";
+const MUTED_ON_TINT =
+  "color-mix(in oklab, {colors.foreground} 80%, {colors.background})";
+
 const timeStyles = css({
+  [ON_TINT]: { color: MUTED_ON_TINT },
   color: "muted",
   flexShrink: 0,
   fontSize: "xs",
@@ -297,6 +304,7 @@ const markStyles = css({
 });
 
 const urlStyles = css({
+  [ON_TINT]: { color: MUTED_ON_TINT },
   color: "muted",
   flexShrink: 0,
   fontSize: "xs",
@@ -305,6 +313,8 @@ const urlStyles = css({
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
 });
+
+const selectedStyles = css({ srOnly: true });
 
 const actionsStyles = css({
   "[data-row-link]:focus-visible ~ &, &:focus-within, [data-selected] &, div:hover > &":

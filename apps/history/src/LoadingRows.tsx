@@ -61,13 +61,9 @@ const headerStyles = css({
 });
 
 const cardStyles = css({
-  _light: {
-    backgroundColor:
-      "color-mix(in oklab, {colors.background} 82%, transparent)",
-  },
-  backgroundColor: "color-mix(in oklab, {colors.card} 70%, transparent)",
-  border: "1px solid color-mix(in oklab, {colors.foreground} 8%, transparent)",
-  borderRadius: "2xl",
+  backgroundColor: "raised",
+  border: "1px solid {colors.divider}",
+  borderRadius: "xl",
   padding: 1.5,
 });
 
