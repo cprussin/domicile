@@ -13,6 +13,63 @@ use std::path::{Path, PathBuf};
 /// The theme every theme inherits from last.
 const HICOLOR: &str = "hicolor";
 
+/// An installed theme.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named {
+    /// Its directory's name, which the config sets it by.
+    pub name: String,
+    /// What it calls itself, or its directory's name.
+    pub title: String,
+}
+
+/// The themes installed under some directories.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Installed {
+    pub icons: Vec<Named>,
+    pub cursors: Vec<Named>,
+}
+
+/// The icon and cursor themes under `bases`, each by title and once.
+///
+/// Leaves out `hicolor`, which every theme falls back to, `default`, which
+/// names another theme, and icon themes that ask to be hidden.
+pub fn installed(bases: &[PathBuf]) -> Installed {
+    let mut names: Vec<String> = bases.iter().flat_map(|base| listed(base)).collect();
+    names.sort();
+    names.dedup();
+    let mut found = Installed::default();
+    for name in names {
+        if name == HICOLOR || name == "default" {
+            continue;
+        }
+        let text = bases
+            .iter()
+            .find_map(|base| fs::read_to_string(base.join(&name).join("index.theme")).ok())
+            .unwrap_or_default();
+        let groups = groups(&text);
+        let theme = Named {
+            title: value(&groups, "Icon Theme", "Name")
+                .unwrap_or(&name)
+                .to_string(),
+            name: name.clone(),
+        };
+        let hidden = value(&groups, "Icon Theme", "Hidden") == Some("true");
+        if !hidden && !list(value(&groups, "Icon Theme", "Directories")).is_empty() {
+            found.icons.push(theme.clone());
+        }
+        if bases
+            .iter()
+            .any(|base| base.join(&name).join("cursors").is_dir())
+        {
+            found.cursors.push(theme);
+        }
+    }
+    for themes in [&mut found.icons, &mut found.cursors] {
+        themes.sort_by_key(|theme| theme.title.to_lowercase());
+    }
+    found
+}
+
 /// How a directory's icons scale.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DirectoryType {
@@ -190,13 +247,7 @@ fn sized(path: &str) -> Option<ThemeDirectory> {
 /// `text` read as an `index.theme`. A directory with no `Size` is skipped.
 fn parse(text: &str) -> IndexTheme {
     let groups = groups(text);
-    let key = |group: &str, key: &str| -> Option<&str> {
-        groups
-            .iter()
-            .find(|(name, _)| name == group)
-            .and_then(|(_, keys)| keys.iter().find(|(name, _)| name == key))
-            .map(|(_, value)| value.as_str())
-    };
+    let key = |group: &str, key: &str| value(&groups, group, key);
     let number = |group: &str, name: &str| key(group, name).and_then(|value| value.parse().ok());
     IndexTheme {
         inherits: list(key("Icon Theme", "Inherits")),
@@ -223,9 +274,21 @@ fn parse(text: &str) -> IndexTheme {
     }
 }
 
+/// The value of `key` in `group`.
+fn value<'a>(groups: &'a [Group], group: &str, key: &str) -> Option<&'a str> {
+    groups
+        .iter()
+        .find(|(name, _)| name == group)
+        .and_then(|(_, keys)| keys.iter().find(|(name, _)| name == key))
+        .map(|(_, value)| value.as_str())
+}
+
+/// A group's name and its keys, each with its value.
+type Group = (String, Vec<(String, String)>);
+
 /// Each group's keys, in order. A repeated key's first value wins.
-fn groups(text: &str) -> Vec<(String, Vec<(String, String)>)> {
-    let mut groups: Vec<(String, Vec<(String, String)>)> = Vec::new();
+fn groups(text: &str) -> Vec<Group> {
+    let mut groups: Vec<Group> = Vec::new();
     for line in text.lines().map(str::trim) {
         if let Some(name) = line
             .strip_prefix('[')
@@ -313,6 +376,73 @@ mod tests {
             min_size: size,
             max_size: size,
             threshold: 2,
+        }
+    }
+
+    mod installed {
+        use super::*;
+
+        fn named(name: &str, title: &str) -> Named {
+            Named {
+                name: name.into(),
+                title: title.into(),
+            }
+        }
+
+        #[test]
+        fn icon_themes_and_cursor_themes_are_told_apart() {
+            let mine = tree(&[
+                (
+                    "Papirus-Dark/index.theme",
+                    "[Icon Theme]\nName=Papirus Dark\nDirectories=16x16/apps\n",
+                ),
+                ("Bibata/index.theme", "[Icon Theme]\nName=Bibata Ice\n"),
+                ("Bibata/cursors/left_ptr", ""),
+                ("plain/cursors/left_ptr", ""),
+                ("not-a-theme/readme", ""),
+            ]);
+            let system = tree(&[
+                (
+                    "Papirus-Dark/index.theme",
+                    "[Icon Theme]\nName=Older\nDirectories=16x16/apps\n",
+                ),
+                (
+                    "Adwaita/index.theme",
+                    "[Icon Theme]\nName=Adwaita\nDirectories=16x16/apps\n",
+                ),
+                ("Adwaita/cursors/left_ptr", ""),
+            ]);
+            assert_eq!(
+                installed(&[mine.path().into(), system.path().into()]),
+                Installed {
+                    icons: vec![
+                        named("Adwaita", "Adwaita"),
+                        named("Papirus-Dark", "Papirus Dark")
+                    ],
+                    cursors: vec![
+                        named("Adwaita", "Adwaita"),
+                        named("Bibata", "Bibata Ice"),
+                        named("plain", "plain"),
+                    ],
+                }
+            );
+        }
+
+        #[test]
+        fn hidden_themes_and_the_fallbacks_are_left_out() {
+            let dir = tree(&[
+                (
+                    "hicolor/index.theme",
+                    "[Icon Theme]\nName=Hicolor\nDirectories=16x16/apps\n",
+                ),
+                ("default/index.theme", "[Icon Theme]\nInherits=Adwaita\n"),
+                ("default/cursors/left_ptr", ""),
+                (
+                    "Secret/index.theme",
+                    "[Icon Theme]\nName=Secret\nHidden=true\nDirectories=16x16/apps\n",
+                ),
+            ]);
+            assert_eq!(installed(&[dir.path().into()]), Installed::default());
         }
     }
 

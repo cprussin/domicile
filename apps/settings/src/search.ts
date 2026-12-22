@@ -18,6 +18,12 @@ export const SETTINGS: readonly Setting[] = [
   { page: PageId.Appearance, title: "Accent color", words: "highlight" },
   { page: PageId.Appearance, title: "Contrast", words: "accessibility high" },
   { page: PageId.Appearance, title: "Icon theme", words: "icons" },
+  { page: PageId.Appearance, title: "Font", words: "text typeface size" },
+  {
+    page: PageId.Appearance,
+    title: "Fixed-width font",
+    words: "monospace code terminal",
+  },
   {
     page: PageId.Appearance,
     title: "Reduce motion",
@@ -84,6 +90,7 @@ export const SETTINGS: readonly Setting[] = [
     title: "Middle-click with both mouse buttons",
     words: "paste",
   },
+  { page: PageId.Pointer, title: "Pointer theme", words: "cursor" },
   {
     page: PageId.Pointer,
     title: "Pointer size",
