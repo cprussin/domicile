@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { appDesktop } from "@domicile-desktop/sdk/desktop/app-desktop";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import type { AppDomicile } from "@domicile-desktop/sdk/desktop/app-desktop";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error";
 import { render, screen } from "@testing-library/react";
 
@@ -30,10 +30,16 @@ const quietly = (run: () => void) => {
   }
 };
 
+/** The desktop an app module is handed: part of a shell's. */
+const appsDesktop = (): AppDomicile => {
+  const { dbus, files, processes } = new FakeDesktop().domicile;
+  return { dbus, files, processes };
+};
+
 describe("useDomicile", () => {
   it("is the desktop the provider above hands", () => {
-    const fake = new FakeDomicileHost();
-    fake.set({ focusedWindow: "term" });
+    const fake = new FakeDesktop();
+    fake.set({ windows: { focused: "term" } });
 
     render(
       <DomicileProvider domicile={fake.domicile}>
@@ -53,7 +59,7 @@ describe("useDomicile", () => {
   });
 
   it("throws under an app's desktop, which is not a shell's", () => {
-    const app = appDesktop(new FakeDomicileHost().host);
+    const app = appsDesktop();
 
     quietly(() => {
       expect(() =>
@@ -71,7 +77,7 @@ describe("useDomicile", () => {
 
 describe("useAppDomicile", () => {
   it("is an app's desktop", () => {
-    const app = appDesktop(new FakeDomicileHost().host);
+    const app = appsDesktop();
 
     render(
       <DomicileProvider domicile={app}>
@@ -84,7 +90,7 @@ describe("useAppDomicile", () => {
 
   it("is a shell's desktop too, which has everything an app's has", () => {
     render(
-      <DomicileProvider domicile={new FakeDomicileHost().domicile}>
+      <DomicileProvider domicile={new FakeDesktop().domicile}>
         <HasFiles />
       </DomicileProvider>,
     );

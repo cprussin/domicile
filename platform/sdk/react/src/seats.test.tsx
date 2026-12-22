@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { act, render, screen } from "@testing-library/react";
 
 import { DomicileProvider } from "./domicile-provider";
@@ -18,7 +18,7 @@ const Agents = () => {
 
 describe("useSeats", () => {
   it("is every agent seat, following each that comes or goes", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     render(
       <DomicileProvider domicile={fake.domicile}>
         <Agents />
@@ -28,25 +28,25 @@ describe("useSeats", () => {
 
     act(() => {
       fake.set({
-        seats: [
-          {
-            askingFor: null,
-            askingWhy: null,
-            focused: null,
-            holds: [],
-            id: "agent-3",
-            name: "Claude Code",
-            pointerX: null,
-            pointerY: null,
-            taken: [],
-          },
-        ],
+        seats: {
+          list: [
+            {
+              asking: undefined,
+              focused: undefined,
+              holds: [],
+              id: "agent-3",
+              name: "Claude Code",
+              pointer: undefined,
+              taken: [],
+            },
+          ],
+        },
       });
     });
     expect(screen.getByText("Claude Code")).toBeInTheDocument();
 
     act(() => {
-      fake.set({ seats: [] });
+      fake.set({ seats: { list: [] } });
     });
     expect(screen.getByText("none")).toBeInTheDocument();
   });

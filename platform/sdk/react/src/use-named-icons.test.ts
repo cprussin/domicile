@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { Err, None, Ok, Some } from "@cprussin/option-result";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -23,7 +23,7 @@ const answering =
 
 describe(useNamedIcons, () => {
   it("finds each name's icon, leaving out empty names and names with none", async () => {
-    const { domicile } = new FakeDomicileHost();
+    const { domicile } = new FakeDesktop();
     const { result } = renderHook(() =>
       useNamedIcons(
         domicile,
@@ -40,7 +40,7 @@ describe(useNamedIcons, () => {
 
   it("logs a lookup the desktop refuses, as what failed", async () => {
     const logged = spyOnConsoleError().mockImplementation(() => undefined);
-    const { domicile } = new FakeDomicileHost();
+    const { domicile } = new FakeDesktop();
     const refused: NamedIcons<string> = () =>
       Promise.resolve(
         Err({ kind: SystemErrorKind.Other, message: "no theme" }),
@@ -61,7 +61,7 @@ describe(useNamedIcons, () => {
 
   it("looks up again on unlock, and not while the desktop is locked", async () => {
     const logged = spyOnConsoleError().mockImplementation(() => undefined);
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     const { domicile } = fake;
     const opened: (boolean | undefined)[] = [];
     // The first is refused before the page hears that the desktop is locked.
@@ -81,10 +81,10 @@ describe(useNamedIcons, () => {
     });
 
     act(() => {
-      fake.set({ locked: true });
+      fake.set({ session: { locked: true } });
     });
     act(() => {
-      fake.set({ locked: false });
+      fake.set({ session: { locked: false } });
     });
 
     await waitFor(() => {
