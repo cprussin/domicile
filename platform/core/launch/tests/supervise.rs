@@ -189,3 +189,17 @@ fn a_heard_component_ends_even_when_something_it_started_keeps_its_stderr() {
     );
     assert_eq!(said[1], "last");
 }
+
+#[test]
+fn each_component_has_lived_since_its_own_start() {
+    let mut running = Running::new();
+    running.start("engine", &sh("sleep 30")).expect("it starts");
+    let between = std::time::Instant::now();
+    running
+        .start("compositor", &sh("sleep 30"))
+        .expect("it starts");
+
+    let since = between.elapsed();
+    assert!(running.lived("engine") >= since);
+    assert!(running.lived("compositor") <= between.elapsed());
+}

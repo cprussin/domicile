@@ -90,3 +90,23 @@ fn the_compositors_stderr_is_its_errors() {
         }
     );
 }
+
+/// A stderr on a full disk.
+struct Full;
+
+impl std::io::Write for Full {
+    fn write(&mut self, _bytes: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::ErrorKind::StorageFull.into())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_line_stderr_cannot_take_does_not_end_the_listener() {
+    // A panic here ends the thread reading the component's stderr, and every
+    // later line with it.
+    Sink::Stderr.say(&entry("gone".to_string()), "gone", &mut Full);
+}
