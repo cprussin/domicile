@@ -9755,7 +9755,7 @@
           ]
         },
         {
-          "description": "Open links of `schemes` for the desktop: report each one\n[`SystemRequest::OpenLink`] hands over. `domicile open`, and so\n`xdg-open` and applications' links, and the Email portal hand them\nover. Answered with [`SystemReply::Started`], then a\n[`SystemEvent::Link`] per link. [`SystemRequest::Unwatch`] ends it.\n\n`schemes` are without the colon, such as `mailto`, in any case. A\nlink goes to the page that claimed its scheme last.",
+          "description": "Open links of `schemes` for the desktop: report each one\n[`SystemRequest::OpenLink`] hands over. `domicile open`, and so\n`xdg-open` and applications' links, and the Email portal hand them\nover. Answered with [`SystemReply::Started`], then a\n[`SystemEvent::Link`] per link. [`SystemRequest::Unwatch`] ends it.\n\n`schemes` are without the colon, such as `mailto`, in any case. A\nlink goes to the page that claimed its scheme last. `http`, `https`,\n`file` and `domicile` fail [`SystemErrorKind::InvalidInput`], since\n`domicile open` opens those itself.",
           "type": "object",
           "properties": {
             "call": {

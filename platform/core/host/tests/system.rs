@@ -1477,6 +1477,68 @@ mod shell_commands {
 }
 
 /// Pages hearing when nobody has been at the desktop for a time each chose.
+mod unreadable_calls {
+    use domicile_host::ipc::parse_chrome;
+
+    use super::*;
+
+    /// What a page that sent `line`, which doesn't parse, is told.
+    fn told(system: &System, line: &str) -> Option<HostMessage> {
+        let why = parse_chrome(line).expect_err("the line doesn't parse");
+        system.refuse_unreadable(line, &why)
+    }
+
+    #[test]
+    fn a_call_that_does_not_parse_fails_with_what_is_wrong() {
+        let (system, _heard) = system_in(&std::env::temp_dir());
+
+        let told = told(
+            &system,
+            r#"{"type":"system_request","id":7,"request":{"call":"spawn","argv":"ls"}}"#,
+        );
+
+        let Some(HostMessage::SystemReply {
+            id: 7,
+            reply: SystemReply::Failed { error },
+        }) = told
+        else {
+            panic!("expected call 7 to fail, was told {told:?}");
+        };
+        assert_eq!(error.kind, SystemErrorKind::InvalidInput);
+        assert!(error.message.contains("expected a sequence"), "{error:?}");
+    }
+
+    #[test]
+    fn what_names_no_call_is_told_nothing() {
+        let (system, _heard) = system_in(&std::env::temp_dir());
+
+        for line in [
+            "not json",
+            r#"{"type":"focus_app"}"#,
+            r#"{"type":"system_request","id":"seven","request":{}}"#,
+        ] {
+            assert_eq!(told(&system, line), None, "{line}");
+        }
+    }
+
+    /// Only events and the end may follow a start, so the SDK would take a
+    /// failure for the process's own.
+    #[test]
+    fn a_running_call_is_not_failed_by_a_bad_request_to_it() {
+        let (system, heard) = system_in(&std::env::temp_dir());
+        system.handle(7, spawn(&["sleep", "10"]));
+        assert_eq!(reply(&heard, 7), SystemReply::Started);
+
+        assert_eq!(
+            told(
+                &system,
+                r#"{"type":"system_request","id":7,"request":{"call":"kill","signal":"loud"}}"#,
+            ),
+            None
+        );
+    }
+}
+
 /// The compositor says how long the desk has been still; these tests stand in
 /// for its clock.
 mod links {
@@ -1541,6 +1603,27 @@ mod links {
 
         assert!(links.open("MAILTO:a@example.com", None));
         assert_eq!(heard_link(&page_heard, 7).0, "MAILTO:a@example.com");
+    }
+
+    #[test]
+    fn a_scheme_no_page_can_be_handed_is_refused() {
+        // `domicile open` keeps the first four; the others are no scheme, so
+        // no link would ever match them.
+        for scheme in [
+            "http", "HTTPS", "file", "domicile", "mailto:", "mail to", "",
+        ] {
+            let links = Links::default();
+            let (page, page_heard) = a_page(&links);
+
+            page.handle(7, claiming(&["mailto", scheme]));
+
+            assert_eq!(
+                failure(reply(&page_heard, 7)),
+                SystemErrorKind::InvalidInput,
+                "{scheme:?}"
+            );
+            assert!(!links.claims(LINK), "{scheme:?}");
+        }
     }
 
     #[test]
