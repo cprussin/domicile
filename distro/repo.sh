@@ -52,7 +52,6 @@ if [ -f "$REPO/domicile.asc" ]; then
     ROTATED=1
   fi
 fi
-gpg --batch --armor --export "$KEY" >"$REPO/domicile.asc"
 
 # The one file in <packages> matching <glob>.
 built() { # glob
@@ -89,13 +88,20 @@ VERSION="$(basename "$(built 'domicile_*_amd64.deb')" | sed 's/^domicile_\(.*\)_
 # pacman's, as `distro/version.sh ... arch` gives it.
 ARCH_VERSION="${VERSION//\~/}"
 
+# Every package, before the repository changes, so a missing one leaves it as
+# it was.
+declare -A PACKAGE
+PACKAGE[current]="$(built "domicile_${VERSION}_amd64.deb")"
+PACKAGE[legacy]="$(built "domicile_${VERSION}_amd64.noapparmor.deb")"
+PACKAGE[fedora]="$(built "domicile-$VERSION-1.fedora.x86_64.rpm")"
+PACKAGE[opensuse]="$(built "domicile-$VERSION-1.opensuse.x86_64.rpm")"
+PACKAGE[arch]="$(built "domicile-$ARCH_VERSION-1-x86_64.pkg.tar.zst")"
+
+gpg --batch --armor --export "$KEY" >"$REPO/domicile.asc"
+
 echo "== apt =="
 for suite in current legacy; do
-  case "$suite" in
-    (current) deb="$(built "domicile_${VERSION}_amd64.deb")" ;;
-    (legacy) deb="$(built "domicile_${VERSION}_amd64.noapparmor.deb")" ;;
-  esac
-  add "$deb" "$REPO/apt/pool/$suite/domicile_${VERSION}_amd64.deb" || true
+  add "${PACKAGE[$suite]}" "$REPO/apt/pool/$suite/domicile_${VERSION}_amd64.deb" || true
   prune "$REPO/apt/pool/$suite" 'domicile_*_amd64.deb'
   index="$REPO/apt/dists/$suite/main/binary-amd64"
   mkdir -p "$index"
@@ -130,7 +136,7 @@ echo "== rpm =="
 for distro in fedora opensuse; do
   rpm="$REPO/rpm/$distro/domicile-$VERSION-1.x86_64.rpm"
   signed=""
-  if add "$(built "domicile-$VERSION-1.$distro.x86_64.rpm")" "$rpm"; then
+  if add "${PACKAGE[$distro]}" "$rpm"; then
     rpm_sign "$rpm"
     signed="$rpm"
   fi
@@ -148,7 +154,7 @@ done
 echo "== pacman =="
 arch="$REPO/arch/x86_64"
 package="$arch/domicile-$ARCH_VERSION-1-x86_64.pkg.tar.zst"
-if add "$(built "domicile-$ARCH_VERSION-1-x86_64.pkg.tar.zst")" "$package"; then
+if add "${PACKAGE[arch]}" "$package"; then
   gpg --batch --yes --local-user "$KEY" --detach-sign --output "$package.sig" "$package"
   repo-add --quiet --sign --key "$KEY" "$arch/domicile.db.tar.gz" "$package"
   prune "$arch" 'domicile-*-x86_64.pkg.tar.zst'

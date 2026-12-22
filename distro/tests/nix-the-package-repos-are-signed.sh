@@ -182,8 +182,24 @@ else
   fail "repo.sh adds a rebuilt 1.0.3" "$out"
 fi
 
-echo "a new signing key re-signs every kept package"
 DOMICILE_SIGNING_KEY="$("$ROOT/distro/repo-test-key.sh")"
+
+echo "a release missing a package changes nothing"
+# With the new key, so a run that got as far as the key would show.
+before="$(cd "$REPO" && find . -type f -exec sha256sum {} + | sort)"
+for missing in domicile_1.0.4_amd64.noapparmor.deb domicile-1.0.4-1.opensuse.x86_64.rpm \
+  domicile-1.0.4-1-x86_64.pkg.tar.zst; do
+  incomplete="$(packages 1.0.4 "without-$missing")"
+  rm "$incomplete/$missing"
+  if out="$("$ROOT/distro/repo.sh" "$incomplete" "$REPO" 2>&1)"; then
+    fail "repo.sh refuses a release without $missing" "it succeeded: $out"
+  else
+    expect "a release without $missing changes nothing" "$before" \
+      "$(cd "$REPO" && find . -type f -exec sha256sum {} + | sort)"
+  fi
+done
+
+echo "a new signing key re-signs every kept package"
 if out="$("$ROOT/distro/repo.sh" "$(packages 1.0.3 1.0.3)" "$REPO" 2>&1)"; then
   ok "repo.sh runs with the new key"
 else
