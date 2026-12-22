@@ -24,32 +24,32 @@ job builds it on `crux`.
  4 files changed, 10 insertions(+)
 
 diff --git a/chrome/renderer/BUILD.gn b/chrome/renderer/BUILD.gn
-index fe6a6d8..3f1d3be 100644
+index 019f246..507dbac 100644
 --- a/chrome/renderer/BUILD.gn
 +++ b/chrome/renderer/BUILD.gn
-@@ -157,6 +157,7 @@ static_library("renderer") {
-     "//components/domicile:electron_schemes",
+@@ -158,6 +158,7 @@ static_library("renderer") {
      "//components/domicile:frame_editor_agent",
+     "//components/domicile:page_elements_agent",
      "//components/domicile:page_matches_agent",
 +    "//components/domicile:page_targets_agent",
      "//components/facilitated_payments/content/renderer",
      "//components/facilitated_payments/core/features",
      "//components/feed:feature_list",
 diff --git a/chrome/renderer/chrome_content_renderer_client.cc b/chrome/renderer/chrome_content_renderer_client.cc
-index 56b54e7..98119c2 100644
+index 1aa5916..6fac640 100644
 --- a/chrome/renderer/chrome_content_renderer_client.cc
 +++ b/chrome/renderer/chrome_content_renderer_client.cc
-@@ -11,6 +11,7 @@
- #include "components/domicile/renderer/electron_preload.h"
+@@ -12,6 +12,7 @@
  #include "components/domicile/renderer/frame_editor_agent.h"
+ #include "components/domicile/renderer/page_elements_agent.h"
  #include "components/domicile/renderer/page_matches_agent.h"
 +#include "components/domicile/renderer/page_targets_agent.h"
  
  #include <functional>
  #include <memory>
-@@ -748,6 +749,11 @@ void ChromeContentRendererClient::RenderFrameCreated(
-   // on a timer. See components/domicile/renderer/page_matches_agent.h.
-   domicile::PageMatchesAgent::Attach(render_frame);
+@@ -753,6 +754,11 @@ void ChromeContentRendererClient::RenderFrameCreated(
+   // components/domicile/renderer/page_elements_agent.h.
+   domicile::PageElementsAgent::Attach(render_frame);
  
 +  // Domicile: every frame answers which of its links and controls a press
 +  // would reach, so a shell can label them for the keyboard. See
