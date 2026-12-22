@@ -105,6 +105,31 @@ fn a_page_reads_its_home() {
     );
 }
 
+/// The SDK checks no argument, so a shell in plain JavaScript can send this.
+#[test]
+fn a_call_that_does_not_parse_is_answered() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut page = UnixStream::connect(compositor.socket()).expect("the chrome socket is up");
+
+    page.write_all(
+        b"{\"type\":\"system_request\",\"id\":1,\"request\":{\"call\":\"spawn\",\"argv\":\"ls\"}}\n",
+    )
+    .expect("the compositor reads the call");
+
+    let mut answer = String::new();
+    BufReader::new(page)
+        .read_line(&mut answer)
+        .expect("the compositor answers");
+    let HostMessage::SystemReply {
+        id: 1,
+        reply: SystemReply::Failed { error },
+    } = serde_json::from_str(&answer).expect("an answer")
+    else {
+        panic!("expected call 1 to fail, heard {answer}");
+    };
+    assert_eq!(error.kind, SystemErrorKind::InvalidInput);
+}
+
 /// A tool the shell runs, like `wl-paste`, reaches this desktop rather than
 /// the session the compositor was started from.
 #[test]
