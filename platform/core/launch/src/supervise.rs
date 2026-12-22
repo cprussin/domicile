@@ -13,7 +13,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::spawn::Spawn;
 
@@ -60,14 +60,20 @@ const LAST_WORDS: Duration = Duration::from_secs(3);
 ///
 /// A leftover engine would hold sockets the next desktop needs.
 pub struct Running {
-    components: Vec<(&'static str, Child)>,
+    components: Vec<Component>,
     listeners: Vec<JoinHandle<()>>,
+}
+
+struct Component {
+    what: &'static str,
+    child: Child,
+    started: Instant,
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
-        for (what, child) in &mut self.components {
-            end_the_group(what, child);
+        for component in &mut self.components {
+            end_the_group(component.what, &mut component.child);
         }
         // Join after the groups are gone: a listener's read ends only when
         // every writer to the pipe has exited, so the caller sees the last
@@ -78,12 +84,12 @@ impl Drop for Running {
         //
         // Ignore a panicked listener. Panicking in `Drop` during an unwind
         // would abort.
-        let deadline = std::time::Instant::now() + LAST_WORDS;
+        let deadline = Instant::now() + LAST_WORDS;
         while self
             .listeners
             .iter()
             .any(|listener| !listener.is_finished())
-            && std::time::Instant::now() < deadline
+            && Instant::now() < deadline
         {
             std::thread::sleep(ASK_EVERY);
         }
@@ -119,7 +125,7 @@ fn end_the_group(what: &str, child: &mut Child) {
         libc::kill(group, libc::SIGTERM);
     }
 
-    let asked = std::time::Instant::now();
+    let asked = Instant::now();
     let mut stopped = None;
     while stopped.is_none() && asked.elapsed() < TO_STOP {
         match child.try_wait() {
@@ -232,7 +238,7 @@ impl Running {
             Stdio::inherit,
             Stdio::inherit,
         )?;
-        self.components.push((what, child));
+        self.hold(what, child);
         Ok(())
     }
 
@@ -251,7 +257,7 @@ impl Running {
         self.listeners.push(std::thread::spawn(move || {
             overhear(what, listening, listener)
         }));
-        self.components.push((what, child));
+        self.hold(what, child);
         Ok(())
     }
 
@@ -273,8 +279,29 @@ impl Running {
         }));
         self.listeners
             .push(std::thread::spawn(move || overhear(what, out, stdout)));
-        self.components.push((what, child));
+        self.hold(what, child);
         Ok(())
+    }
+
+    /// Keeps a component that started just now.
+    fn hold(&mut self, what: &'static str, child: Child) {
+        self.components.push(Component {
+            what,
+            child,
+            started: Instant::now(),
+        });
+    }
+
+    /// How long ago the named component started, exited or not.
+    ///
+    /// Panics for a component that was not started, or was let go of.
+    pub fn lived(&self, what: &str) -> Duration {
+        self.components
+            .iter()
+            .find(|component| component.what == what)
+            .expect("only a component this run holds is asked about")
+            .started
+            .elapsed()
     }
 
     /// Stops the named component's process group and forgets it.
@@ -284,21 +311,22 @@ impl Running {
     /// report the old exit forever. An unknown name is a no-op.
     pub fn let_go_of(&mut self, what: &str) {
         crate::launcher_log::debug(&format!("stopping the {what}'s processes"));
-        for (held, child) in self.components.iter_mut().filter(|(held, _)| *held == what) {
-            end_the_group(held, child);
+        for held in self.components.iter_mut().filter(|held| held.what == what) {
+            end_the_group(held.what, &mut held.child);
         }
-        self.components.retain(|(held, _)| *held != what);
+        self.components.retain(|held| held.what != what);
     }
 
     /// Returns the first component that has exited, without blocking.
     ///
     /// Panics if `try_wait` fails, which cannot happen for our own child.
     pub fn exited(&mut self) -> Option<Exit> {
-        self.components.iter_mut().find_map(|(what, child)| {
-            child
+        self.components.iter_mut().find_map(|component| {
+            component
+                .child
                 .try_wait()
                 .expect("a child this process started can be waited on")
-                .map(|status| exit(what, status))
+                .map(|status| exit(component.what, status))
         })
     }
 
@@ -327,7 +355,7 @@ impl Running {
         let pid_fds: Vec<OwnedFd> = self
             .components
             .iter()
-            .map(|(_, child)| pid_fd(child))
+            .map(|component| pid_fd(&component.child))
             .collect();
         // `poll` skips a negative fd: no pipe before `catch_interrupts`.
         let mut polled: Vec<libc::pollfd> = pid_fds

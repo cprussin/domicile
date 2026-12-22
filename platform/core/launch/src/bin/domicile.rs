@@ -97,11 +97,11 @@ use domicile_launch::profile_claim::claim;
 use domicile_launch::profile_path::profile_directory;
 use domicile_launch::recent_log::{self, from_the_journal};
 use domicile_launch::restart::{
-    clear_the_last_compositor, clear_the_last_engine, clear_the_last_one, keep_a_desktop_up,
-    keep_the_parts_up, renderer_unavailable, restarts, Attempt, Ending, PartAttempt, Policy,
-    Started, CLEANLY,
+    both_down, clear_the_last_compositor, clear_the_last_engine, clear_the_last_one,
+    keep_a_desktop_up, keep_the_parts_up, renderer_unavailable, restarts, Attempt, BothDown,
+    Ending, PartAttempt, Policy, Started, CLEANLY,
 };
-use domicile_launch::serving::serve;
+use domicile_launch::serving::{serve, serve_in_place_of, Replaced, Serving};
 use domicile_launch::session::Session;
 use domicile_launch::shell_path::{Shell, ShellFiles};
 use domicile_launch::shell_source::{shell_source, ShellSource};
@@ -114,7 +114,9 @@ use domicile_launch::spawn::{
 use domicile_launch::splash::{lay_out, tell, the_page_ends, Progress, ENDED};
 use domicile_launch::startup::{self, at_home, built_in, done, heading, row, up_line, Chosen};
 use domicile_launch::subscription::follow;
-use domicile_launch::supervise::{catch_interrupts, interrupted, Listener, Running, ASK_EVERY};
+use domicile_launch::supervise::{
+    catch_interrupts, interrupted, Exit, Listener, Running, ASK_EVERY,
+};
 use domicile_launch::trace::{self, producer_socket};
 use domicile_launch::uninstall_app::uninstall_app;
 use domicile_launch::version::engine as engine_version;
@@ -2239,7 +2241,8 @@ fn desktop(
     // compositor, and it is keyed on the pid because no Wayland display exists
     // yet.
     let control = take(&places.control).map_err(|why| why.to_string())?;
-    let serving = Arc::new(Mutex::new(page));
+    let first = page.clone();
+    let serving = Arc::new(Serving::new(page));
     // The levels `domicile set-log-level` set, which a restarted part starts
     // at too. They reset with the run.
     let levels = Arc::new(Mutex::new(LogLevels::default()));
@@ -2258,6 +2261,7 @@ fn desktop(
         replacing_the_splash(
             building,
             splash,
+            first,
             Arc::clone(&serving),
             places.command.clone(),
         );
@@ -2419,7 +2423,7 @@ struct Desktop<'a> {
     /// The graphical session registration, renewed by each desktop.
     said: &'a SaidSession,
     /// The shell the engine serves, which a new engine starts on.
-    serving: &'a Mutex<Shell>,
+    serving: &'a Serving,
     /// The log levels set this run, which a new engine or compositor starts
     /// at.
     levels: &'a Mutex<LogLevels>,
@@ -2509,7 +2513,8 @@ fn up(desktop: &Desktop, heard: &Arc<Mutex<Heard>>) -> Result<(), Down> {
 /// Runs the desktop's parts until one exits.
 ///
 /// `replacing` names the part that died last time, which starts here after
-/// the backoff, under the part still serving. A part's death returns
+/// the backoff, under the part still serving. If that one is down too, the
+/// desktop ends as [`both_down`] says. A part's death returns
 /// [`PartAttempt::Failed`] and leaves it in `replacing`. An exit that ends the
 /// desktop returns [`PartAttempt::Ended`] and stores the result in `over` for
 /// [`up`].
@@ -2520,8 +2525,23 @@ fn one_part(
     replacing: &mut Option<Started>,
     over: &mut Option<Result<(), String>>,
 ) -> PartAttempt {
-    let started = Instant::now();
     if let Some(part) = replacing.take() {
+        // The part being replaced was let go of, so this is the other one.
+        if let Some(exit) = running.exited() {
+            let lived = running.lived(exit.what);
+            return match both_down(&exit, lived, desktop.platform, desktop.policy) {
+                BothDown::NewDesktop => {
+                    *over = Some(Err(exit.to_string()));
+                    PartAttempt::Ended
+                }
+                BothDown::Over => ended(&exit, over),
+                BothDown::RendererUnavailable => {
+                    launcher_log::error(&exit.to_string());
+                    PartAttempt::RendererUnavailable
+                }
+            };
+        }
+        let started = Instant::now();
         // Clear only the dead part's files; the other is still live. See
         // `clear_the_last_engine` and `clear_the_last_compositor`.
         let replaced = match part {
@@ -2549,10 +2569,6 @@ fn one_part(
         }
     }
     let exit = running.until_one_exits();
-    if renderer_unavailable(&exit, started.elapsed(), desktop.policy) {
-        launcher_log::error(&exit.to_string());
-        return PartAttempt::RendererUnavailable;
-    }
     match restarts(&exit, desktop.platform) {
         // The other part keeps serving. A compositor rejoins the next engine
         // (`rejoin_the_engine` in the compositor), and a shell's control
@@ -2562,25 +2578,29 @@ fn one_part(
             // Print here: no caller reports a part's exit while the desktop is
             // still up.
             launcher_log::error(&exit.to_string());
+            let lived = running.lived(exit.what);
+            if renderer_unavailable(&exit, lived, desktop.policy) {
+                return PartAttempt::RendererUnavailable;
+            }
             running.let_go_of(exit.what);
             *replacing = Some(part);
-            PartAttempt::Failed {
-                part,
-                lived: started.elapsed(),
-            }
+            PartAttempt::Failed { part, lived }
         }
-        None => {
-            *over = Some(match exit.how == CLEANLY {
-                // The up line's counterpart: a clean end says why on stdout.
-                true => {
-                    println!("domicile is down: {exit}");
-                    Ok(())
-                }
-                false => Err(exit.to_string()),
-            });
-            PartAttempt::Ended
-        }
+        None => ended(&exit, over),
     }
+}
+
+/// Ends the desktop on `exit`, recorded in `over` for [`up`].
+fn ended(exit: &Exit, over: &mut Option<Result<(), String>>) -> PartAttempt {
+    *over = Some(match exit.how == CLEANLY {
+        // The up line's counterpart: a clean end says why on stdout.
+        true => {
+            println!("domicile is down: {exit}");
+            Ok(())
+        }
+        false => Err(exit.to_string()),
+    });
+    PartAttempt::Ended
 }
 
 /// Starts a compositor under the running engine and waits for its session
@@ -2705,7 +2725,7 @@ fn set_levels(levels: &Mutex<LogLevels>) -> LogLevels {
 fn start_an_engine(desktop: &Desktop, running: &mut Running) -> Result<(), Down> {
     let mut spawn = engine(
         &desktop.components.engine,
-        &served(desktop.serving),
+        &desktop.serving.shell(),
         desktop.platform,
         desktop.places,
         (desktop.env)("DOMICILE_ENGINE_ARGS").as_deref(),
@@ -2811,7 +2831,7 @@ fn wait_or_notice_a_stop(wait: Duration) {
 /// the socket. `serving` tracks the current shell; see [`load_the_shell`].
 fn answering(
     control: &Control,
-    serving: Arc<Mutex<Shell>>,
+    serving: Arc<Serving>,
     levels: Arc<Mutex<LogLevels>>,
     up: Arc<OnceLock<String>>,
     files: SettingsFiles,
@@ -2848,7 +2868,7 @@ fn answering(
 /// Answers the one command on `stream`; see [`answering`].
 fn answer_a_command(
     stream: UnixStream,
-    serving: &Mutex<Shell>,
+    serving: &Serving,
     levels: &Mutex<LogLevels>,
     up: &OnceLock<String>,
     files: &SettingsFiles,
@@ -2863,7 +2883,7 @@ fn answer_a_command(
         stream,
         ANSWER_WITHIN,
         &|line| {
-            let page = served(serving);
+            let page = serving.shell();
             answer(
                 line,
                 &ControlDesktop {
@@ -3121,7 +3141,7 @@ fn watching_the_config(
     binary: &Path,
     config: &Path,
     evaluated: PathBuf,
-    shell: Option<(Arc<Mutex<Shell>>, PathBuf)>,
+    shell: Option<(Arc<Serving>, PathBuf)>,
 ) -> Result<config_watch::Watching, String> {
     let binary = binary.to_path_buf();
     let module_config = config.to_path_buf();
@@ -3175,20 +3195,12 @@ fn reevaluated(binary: &Path, config: &Path, evaluated: &Path) -> Result<(), Str
         .map_err(|why| format!("cannot place the evaluated config: {why}"))
 }
 
-/// The shell the desktop is currently serving.
-fn served(serving: &Mutex<Shell>) -> Shell {
-    serving
-        .lock()
-        .expect("nothing panics holding which shell is served")
-        .clone()
-}
-
 /// Sends `load_shell` to the engine until `given_up` and records the new
 /// shell; see [`serve`].
 fn load_the_shell(
     engine: &Path,
     page: &Shell,
-    serving: &Mutex<Shell>,
+    serving: &Serving,
     given_up: &dyn Fn() -> bool,
 ) -> Result<(), String> {
     serve(
@@ -3256,7 +3268,9 @@ fn first_build(
     }
 }
 
-/// Loads the shell `building` makes in place of the splash, on a thread.
+/// Loads the shell `building` makes in place of `shown`, the splash in the
+/// directory `splash`, on a thread. A shell loaded over the splash meanwhile
+/// stays.
 ///
 /// The splash plays its ending first, which it says by writing [`ENDED`]. A
 /// failed build or load stays on the splash, which shows why and logs out on a
@@ -3264,7 +3278,8 @@ fn first_build(
 fn replacing_the_splash(
     building: Building,
     splash: PathBuf,
-    serving: Arc<Mutex<Shell>>,
+    shown: Shell,
+    serving: Arc<Serving>,
     engine: PathBuf,
 ) {
     std::thread::spawn(move || {
@@ -3272,6 +3287,10 @@ fn replacing_the_splash(
             .recv()
             .unwrap_or_else(|_| Err("the shell builder's thread ended without an answer".into()))
             .and_then(|page| {
+                let module = page.root.join(&page.module);
+                if serving.shell() != shown {
+                    return Ok((Replaced::No, module));
+                }
                 let ended = splash.join(ENDED);
                 if let Err(why) = tell(&splash, &Progress::Built { ended: &ended }) {
                     launcher_log::warn(&format!("the splash missed its ending: {why}"));
@@ -3281,13 +3300,28 @@ fn replacing_the_splash(
                 if !the_page_ends(&ended, PATIENCE) {
                     launcher_log::warn("the splash did not end, so the shell loads over it");
                 }
-                load_the_shell(&engine, &page, &serving, &while_the_engine_starts())
-                    .map(|()| page.root.join(&page.module))
+                serve_in_place_of(
+                    &shown,
+                    &page,
+                    &serving,
+                    &|page| load_shell(&engine, page, LOAD_WITHIN),
+                    &while_the_engine_starts(),
+                    &mut || std::thread::sleep(ASK_EVERY),
+                )
+                .map(|replaced| (replaced, module))
+                .map_err(|why| why.to_string())
             });
         match loaded {
-            Ok(module) => {
+            Ok((Replaced::Yes, module)) => {
                 launcher_log::info(&format!("the splash gave way to {}", module.display()))
             }
+            Ok((Replaced::No, module)) => launcher_log::info(&format!(
+                "another shell was loaded over the splash, so {} is not",
+                module.display()
+            )),
+            Err(why) if serving.shell() != shown => launcher_log::warn(&format!(
+                "the first build failed, and the shell loaded over the splash stays: {why}"
+            )),
             Err(why) => {
                 launcher_log::error(&format!("the desk stays on the splash: {why}"));
                 let failed = Progress::Failed {
@@ -3328,7 +3362,9 @@ fn wait_for(
         },
     )
     .map_err(|stalled| match stalled {
-        Stalled::Exited { exit, .. } if renderer_unavailable(&exit, started.elapsed(), policy) => {
+        Stalled::Exited { exit, .. }
+            if renderer_unavailable(&exit, running.lived(exit.what), policy) =>
+        {
             launcher_log::error(&exit.to_string());
             Down::RendererUnavailable
         }

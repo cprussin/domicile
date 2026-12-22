@@ -9,9 +9,9 @@ use std::cell::Cell;
 use std::time::Duration;
 
 use domicile_launch::restart::{
-    clear_the_last_compositor, clear_the_last_engine, clear_the_last_one, keep_a_desktop_up,
-    keep_the_parts_up, renderer_unavailable, restarts, Attempt, Ending, PartAttempt, Policy,
-    Started, CLEANLY, NO_USABLE_GPU,
+    both_down, clear_the_last_compositor, clear_the_last_engine, clear_the_last_one,
+    keep_a_desktop_up, keep_the_parts_up, renderer_unavailable, restarts, Attempt, BothDown,
+    Ending, PartAttempt, Policy, Started, CLEANLY, NO_USABLE_GPU,
 };
 use domicile_launch::spawn::Runtime;
 use domicile_launch::supervise::Exit;
@@ -509,6 +509,50 @@ fn a_renderer_unavailable_ends_the_run_without_a_restart() {
 #[test]
 fn a_compositor_that_exits_0_ends_the_run() {
     assert_eq!(restarts(&exited("compositor", CLEANLY), "drm"), None);
+}
+
+#[test]
+fn a_failure_while_the_other_part_is_replaced_takes_a_new_desktop() {
+    let policy = Policy::default();
+    for (exit, platform) in [
+        (exited("compositor", "signal: 9 (SIGKILL)"), "wayland"),
+        (exited("engine", "exit status: 3"), "wayland"),
+        // A tty engine has no window to close.
+        (exited("engine", CLEANLY), "drm"),
+    ] {
+        assert_eq!(
+            both_down(&exit, Duration::ZERO, platform, &policy),
+            BothDown::NewDesktop,
+            "{exit}"
+        );
+    }
+}
+
+#[test]
+fn a_desktop_closed_while_the_other_part_is_replaced_is_over() {
+    let policy = Policy::default();
+    for part in ["compositor", "engine"] {
+        assert_eq!(
+            both_down(&exited(part, CLEANLY), Duration::ZERO, "wayland", &policy),
+            BothDown::Over,
+            "{part}"
+        );
+    }
+}
+
+#[test]
+fn an_engine_that_cannot_draw_while_the_compositor_is_replaced_ends_the_run() {
+    let policy = Policy::default();
+    let exit = exited("engine", NO_USABLE_GPU);
+
+    assert_eq!(
+        both_down(&exit, Duration::ZERO, "drm", &policy),
+        BothDown::RendererUnavailable
+    );
+    assert_eq!(
+        both_down(&exit, policy.long_enough, "drm", &policy),
+        BothDown::NewDesktop
+    );
 }
 
 #[test]
