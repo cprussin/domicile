@@ -262,6 +262,22 @@ tracking from links** and **Hide your device's details** each have a switch
 under the shield, which asks how long the same way. **Block popups** has one
 too, which needs no reload.
 
+### Hide a part of a site
+
+Right-click it and choose **Hide this…**, or press **Hide…** while
+[pointing at parts of the page](#point-at-parts-of-a-page). Choose how much
+goes, outlined in red first:
+
+- **Only what you picked**.
+- **Everything like it**, such as every promoted story in a list.
+- **The section around it**.
+
+It stays hidden on every page of the site, in this profile, each time you
+visit. In a private window, it lasts until the last private window closes.
+**Undo** brings it back right away. Later, open the shield and press **Show
+again** beside **Hidden by you**. Turning **Protections** off for a site shows
+its hidden parts too.
+
 ### Blocked popups
 
 When a page tries to open a popup and it's blocked, **Popup blocked** shows

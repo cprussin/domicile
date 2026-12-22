@@ -99,6 +99,8 @@ type Props = {
   onOpenPrivacySettings: () => void;
   onReload: () => void;
   /** Sets the page's ad blocking for its site or this window. */
+  /** Shows again everything the user hid on the page's site. */
+  onShowHidden: () => void;
   onSetAdBlocking: (mode: WebViewAdBlocking | null, scope: ShieldScope) => void;
   /** Turns one of the page's protections on or off for its site or this window. */
   onSetPrivacyProtection: (
@@ -164,6 +166,7 @@ export const AddressBar = ({
   onOpenPrivacySettings,
   onReload,
   onSetAdBlocking,
+  onShowHidden,
   onSetPrivacyProtection,
   onSetSitePermission,
   onShowAllHistory,
@@ -314,6 +317,7 @@ export const AddressBar = ({
                 onReload={onReload}
                 onSet={onSetAdBlocking}
                 onSetProtection={onSetPrivacyProtection}
+                onShowHidden={onShowHidden}
                 privacy={privacy}
               />
             </>
