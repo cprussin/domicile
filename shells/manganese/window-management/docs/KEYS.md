@@ -117,8 +117,34 @@ Manganese-only commands:
   `domicile send-shell get-workspaces` lists each workspace with its screen,
   whether it shows, whether it has the keyboard, and its windows;
   `domicile send-shell get-tree` gives the screens, each workspace's tiling
-  and floats, and every window. They run even while the launcher or overview
+  and floats, and every window. Windows go by their `list-windows` ids, which
+  `--window` takes. They run even while the launcher or overview
   is open.
+- `domicile send-shell set-tree <tree>` lays the desk out as a tree `get-tree`
+  printed: workspaces, splits, tabs, floats, fullscreen, the scratchpad and
+  focus. It runs while the launcher or overview is open too.
+
+  ```sh
+  domicile send-shell get-tree > tree.json
+  domicile send-shell set-tree "$(cat tree.json)"
+  # Workspace 2 alone:
+  domicile send-shell set-tree "$(jq '{workspaces: [.workspaces[] | select(.name == "2")]}' tree.json)"
+  ```
+
+  - Only `workspaces` is required. Without `screens` and `focused_screen`, each
+    screen keeps the workspace it shows, and the keyboard stays on its screen.
+  - Prints `not open: <id>` for each window the tree names that isn't open, and
+    lays out the rest.
+  - Restarting the desktop closes every window, so a tree saved before it finds
+    none open.
+  - A window the tree doesn't name stays on its workspace. Where the tree tiles
+    windows there, it becomes a tab beside the focused one.
+  - On other screens, workspaces go to the screens in place of the saved ones,
+    and a float keeps its place relative to the screen.
+  - A page or app that was fullscreen by itself, such as a video, is only
+    fullscreen again if it still is.
+  - A tree it can't lay out, such as one with a window in two places, changes
+    nothing and fails, saying why.
 - An unknown command logs to the console and does nothing.
 - While the launcher is open, only the `launcher` command and mode changes
   run.

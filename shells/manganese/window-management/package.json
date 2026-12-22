@@ -43,6 +43,8 @@
     "./keyboard/query": "./src/keyboard/query.ts",
     "./keyboard/useKeybindings": "./src/keyboard/useKeybindings.ts",
     "./keyboard/useModifiers": "./src/keyboard/useModifiers.ts",
+    "./listed-ids": "./src/listed-ids.ts",
+    "./load-tree": "./src/load-tree.ts",
     "./overview/OverviewBackdrop": "./src/overview/OverviewBackdrop.tsx",
     "./overview/OverviewPicker": "./src/overview/OverviewPicker.tsx",
     "./overview/overview": "./src/overview/overview.ts",

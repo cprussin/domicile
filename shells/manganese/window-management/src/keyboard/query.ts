@@ -1,11 +1,18 @@
 // The questions `domicile send-shell` can ask Manganese, which answer with
 // JSON for scripts, as `swaymsg -t get_workspaces` and `get_tree` do. Each
 // monitor's page holds the whole desk's state, so any page answers.
+//
+// `set-tree` loads what `get-tree` prints, so `saved-tree.ts` must read any
+// change to it, and trees printed before the change.
 
 import type { ShellCommandHelp } from "@domicile-desktop/sdk/shell-command";
 
+import type { ListedIds } from "../listed-ids";
+import { withIds } from "../listed-ids";
 import { WindowKind } from "../window";
 import type { WindowState } from "../window-state";
+import { screenShowing } from "../window-state";
+import type { Workspace } from "../workspace";
 import { focusedOn, windowsOn } from "../workspace";
 
 /** A question for Manganese. */
@@ -39,9 +46,31 @@ export const QUERY_HELP: readonly ShellCommandHelp[] = [
 export const parseQuery = (args: readonly string[]): Query | undefined =>
   args.length === 1 ? QUERIES.get(args[0] ?? "") : undefined;
 
-/** `query`'s answer about `state`, as pretty JSON. */
-export const answerQuery = (query: Query, state: WindowState): string =>
-  JSON.stringify(answered(query, state), undefined, 2);
+/**
+ * `query`'s answer about `state`, as pretty JSON. Windows go by their `listed`
+ * ids. One the compositor has yet to list goes by the desk's, which `set-tree`
+ * counts as not open.
+ */
+export const answerQuery = (
+  query: Query,
+  state: WindowState,
+  listed: ListedIds,
+): string => {
+  const idOf = (id: string): string => listed.get(id) ?? id;
+  return JSON.stringify(
+    answered(query, {
+      ...state,
+      scratchpad: state.scratchpad.map(idOf),
+      windows: state.windows.map((window) => ({
+        ...window,
+        id: idOf(window.id),
+      })),
+      workspaces: state.workspaces.map((workspace) => withIds(workspace, idOf)),
+    }),
+    undefined,
+    2,
+  );
+};
 
 const answered = (query: Query, state: WindowState): unknown => {
   switch (query) {
@@ -69,6 +98,7 @@ const answered = (query: Query, state: WindowState): unknown => {
           focused_window: focusedOn(workspace) ?? null,
           fullscreen: workspace.fullscreen ?? null,
           name: workspace.name,
+          screen: screenOf(state, workspace) ?? null,
           tiling: workspace.tiling,
         })),
       };
@@ -78,17 +108,18 @@ const answered = (query: Query, state: WindowState): unknown => {
 
 const workspacesOf = (state: WindowState) => {
   const keyed = state.screens.find(({ name }) => name === state.focused);
-  return state.workspaces.map((workspace) => {
-    const showing = state.screens.find(
-      ({ current }) => current === workspace.name,
-    );
-    return {
-      focused: keyed?.current === workspace.name,
-      focused_window: focusedOn(workspace) ?? null,
-      name: workspace.name,
-      screen: showing?.name ?? state.homes[workspace.name] ?? null,
-      visible: showing !== undefined,
-      windows: windowsOn(workspace),
-    };
-  });
+  return state.workspaces.map((workspace) => ({
+    focused: keyed?.current === workspace.name,
+    focused_window: focusedOn(workspace) ?? null,
+    name: workspace.name,
+    screen: screenOf(state, workspace) ?? null,
+    visible: screenShowing(state, workspace.name) !== undefined,
+    windows: windowsOn(workspace),
+  }));
 };
+
+/** The screen showing `workspace`, or else the one it belongs to. */
+const screenOf = (
+  state: WindowState,
+  { name }: Workspace,
+): string | undefined => screenShowing(state, name) ?? state.homes[name];

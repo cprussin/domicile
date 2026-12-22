@@ -400,6 +400,9 @@ domicile send-shell get-workspaces | jq '.[] | select(.visible) | .name'
 domicile send-shell get-tree
 ```
 
+Manganese's `set-tree` [lays the desk out](/shells/manganese/window-management/docs/KEYS.md#commands)
+as a tree `get-tree` printed.
+
 A command that acts on a window takes `--window <id>`, by its `list-windows`
 id, anywhere after its first word, and acts on that window instead of the
 focus. `list-shell-commands` shows which: `move [--window <id>] left|right|up|down`.

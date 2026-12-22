@@ -118,6 +118,28 @@ describe("parseCommand", () => {
     expect(parsing(command)).toStrictEqual(Ok(action));
   });
 
+  it("reads the tree after `set-tree`, however its words were split", () => {
+    const tree = {
+      focusedScreen: undefined,
+      scratchpad: [],
+      screens: [],
+      workspaces: [],
+    };
+
+    expect(parsing('set-tree { "workspaces": [] }')).toStrictEqual(
+      Ok(WindowAction.TreeLoaded(tree)),
+    );
+  });
+
+  it("refuses `set-tree` with no tree, or with one it can't read", () => {
+    expect(parseCommand(["set-tree"])).toStrictEqual(
+      Err(
+        "manganese: `set-tree` names no tree; give it what `get-tree` prints",
+      ),
+    );
+    expect(parseCommand(["set-tree", "{}"]).isErr()).toBe(true);
+  });
+
   it("refuses `keymap` with no keymap", () => {
     expect(parseCommand(["keymap"])).toStrictEqual(
       Err("manganese: `keymap` names no keymap"),
@@ -196,6 +218,8 @@ const alternativesOf = (word: string): string[] =>
         return "1";
       case "<argv…>":
         return "foot";
+      case "<tree>":
+        return '{"workspaces":[]}';
       case "<width>x<height>":
         return "1280x720";
       default:
@@ -295,6 +319,7 @@ describe("COMMAND_HELP", () => {
       "workspace next_on_output",
       "resize grow up",
       "keymap next",
+      'set-tree {"workspaces":[]}',
       "virtual-monitor add 1280x720",
       "virtual-monitor remove",
     ].filter((command) => !described.includes(command));
@@ -393,7 +418,7 @@ describe("parseAgentCommand", () => {
     );
   });
 
-  it.each(["lock", "workspace next_on_output"])(
+  it.each(["lock", "workspace next_on_output", 'set-tree {"workspaces":[]}'])(
     "refuses `%s`, which acts on the user's desk",
     (command) => {
       expect(
