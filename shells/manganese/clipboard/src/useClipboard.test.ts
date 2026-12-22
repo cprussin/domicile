@@ -1,18 +1,18 @@
 import { describe, expect, it } from "bun:test";
-import type { DomicileClipboardEntry } from "@domicile-desktop/sdk/domicile-host";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import type { ClipboardEntry } from "@domicile-desktop/sdk/desktop/clipboard";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { act, renderHook } from "@testing-library/react";
 
 import { useClipboard } from "./useClipboard";
 
 /** A fake host whose clipboard a test sets. */
 const client = () => {
-  const fake = new FakeDomicileHost();
+  const fake = new FakeDesktop();
   return {
     domicile: fake.domicile,
-    says: (entries: readonly DomicileClipboardEntry[]) => {
+    says: (entries: readonly ClipboardEntry[]) => {
       act(() => {
-        fake.set({ clipboard: entries });
+        fake.set({ clipboard: { entries } });
       });
     },
   };
@@ -39,7 +39,7 @@ describe("useClipboard", () => {
         id: 1,
         image: false,
         preview: "first",
-        thumbnail: "",
+        thumbnail: undefined,
       },
     ]);
     host.says([
@@ -48,14 +48,14 @@ describe("useClipboard", () => {
         id: 2,
         image: false,
         preview: "second",
-        thumbnail: "",
+        thumbnail: undefined,
       },
       {
         current: false,
         id: 1,
         image: false,
         preview: "first",
-        thumbnail: "",
+        thumbnail: undefined,
       },
     ]);
 
@@ -89,7 +89,7 @@ describe("useClipboard", () => {
         id: 1,
         image: false,
         preview: "first",
-        thumbnail: "",
+        thumbnail: undefined,
       },
     ]);
     host.says([]);

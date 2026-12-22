@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop, fakeListening } from "@domicile-desktop/sdk/fake-desktop";
+import type { Link } from "@domicile-desktop/sdk/shell-command";
 import { EnvelopeSimpleIcon } from "@phosphor-icons/react/dist/ssr/EnvelopeSimple";
 import { act, renderHook } from "@testing-library/react";
 
@@ -8,17 +9,6 @@ import { Inbox, InboxReading as Reading } from "./inbox";
 import { useMailLinks } from "./useMailLinks";
 
 const LINK = "mailto:alex@example.com";
-
-/** The system calls the shell made, by id, as the compositor reads them. */
-const requests = (fake: FakeDomicileHost): [number, unknown][] =>
-  fake.calls
-    .filter(([method]) => method === "callSystem")
-    .map(([, id, request]) => [Number(id), JSON.parse(String(request))]);
-
-/** Send `message` for call `id` as the compositor would. */
-const say = (fake: FakeDomicileHost, id: number, message: object) => {
-  fake.dispatch("system", { data: JSON.stringify({ id, ...message }) });
-};
 
 const settled = () =>
   act(() => new Promise<void>((done) => setTimeout(done, 0)));
@@ -43,28 +33,28 @@ const hook = (
   inboxes: readonly Inbox[],
   readings: readonly (InboxReading | undefined)[],
 ) => {
-  const fake = new FakeDomicileHost();
+  const fake = new FakeDesktop();
+  const links = fakeListening<Link>();
+  fake.answer("shell.links", links.answer);
   const rendered = renderHook(() =>
     useMailLinks(fake.domicile, inboxes, readings),
   );
-  return { fake, rendered };
+  return { fake, links, rendered };
 };
 
-/** Hand `url` to the shell as the compositor would, on claim `id`. */
-const handOver = async (fake: FakeDomicileHost, url: string) => {
-  say(fake, 1, { reply: { kind: "started" }, type: "system_reply" });
-  await settled();
-  say(fake, 1, {
-    event: { app_id: "slack", kind: "link", url },
-    type: "system_event",
-  });
+/** Hand `url` to the shell as the compositor would. */
+const handOver = async (
+  links: ReturnType<typeof fakeListening<Link>>,
+  url: string,
+) => {
+  links.say({ appId: "slack", url });
   await settled();
 };
 
 describe(useMailLinks, () => {
   it("claims mailto links, and asks which address to write one from", async () => {
     const written: string[][] = [];
-    const { fake, rendered } = hook(
+    const { fake, links, rendered } = hook(
       [
         mailInbox("Home", "me@home.net", written),
         mailInbox("Work", "me@work.com", written),
@@ -80,11 +70,9 @@ describe(useMailLinks, () => {
       ],
     );
 
-    await handOver(fake, LINK);
+    await handOver(links, LINK);
 
-    expect(requests(fake)).toStrictEqual([
-      [1, { call: "claim_links", schemes: ["mailto"] }],
-    ]);
+    expect(fake.calls).toStrictEqual([["shell.links", ["mailto"]]]);
     expect(rendered.result.current.asking?.link).toBe(LINK);
     expect(rendered.result.current.asking?.appId).toBe("slack");
     expect(
@@ -113,12 +101,12 @@ describe(useMailLinks, () => {
 
   it("writes at once from the one address there is", async () => {
     const written: string[][] = [];
-    const { fake, rendered } = hook(
+    const { links, rendered } = hook(
       [mailInbox("Home", "me@home.net", written)],
       [undefined],
     );
 
-    await handOver(fake, LINK);
+    await handOver(links, LINK);
 
     expect(written).toStrictEqual([["Home", LINK, "me@home.net"]]);
     expect(rendered.result.current.asking).toBeUndefined();
@@ -146,14 +134,14 @@ describe(useMailLinks, () => {
 
   it("drops a link when canceled", async () => {
     const written: string[][] = [];
-    const { fake, rendered } = hook(
+    const { links, rendered } = hook(
       [
         mailInbox("Home", "me@home.net", written),
         mailInbox("Work", "me@work.com", written),
       ],
       [undefined, undefined],
     );
-    await handOver(fake, LINK);
+    await handOver(links, LINK);
 
     act(() => {
       rendered.result.current.cancel();
@@ -178,7 +166,7 @@ describe(useMailLinks, () => {
     const { fake, rendered } = hook([], []);
     await settled();
 
-    expect(requests(fake)).toStrictEqual([]);
+    expect(fake.calls).toStrictEqual([]);
     expect(rendered.result.current.opens(LINK)).toBe(false);
   });
 });
