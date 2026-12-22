@@ -1,0 +1,25 @@
+# Not to merge: asks which openSUSE mirrors a runner reaches.
+name: Experiment, openSUSE mirrors
+on:
+  push:
+    branches: [experiment-opensuse-mirrors]
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ask each mirror for the current package lists
+        run: |
+          docker run --rm opensuse/tumbleweed:latest sh -c '
+            rpm -q libzypp zypper
+            head -20 /etc/zypp/repos.d/*.repo
+            for base in http://download.opensuse.org http://ftp.gwdg.de/pub/opensuse http://mirrors.kernel.org/opensuse http://mirror.umd.edu/opensuse; do
+              echo "== $base"
+              curl -sSL -m 20 $base/tumbleweed/repo/oss/repodata/repomd.xml -o /tmp/repomd.xml || continue
+              grep -o "<revision>.*</revision>" /tmp/repomd.xml
+              for f in $(grep -oE "repodata/[^\"]*(appdata[^\"]*|primary.xml[^\"]*)" /tmp/repomd.xml); do
+                curl -sSL -m 60 -o /dev/null -w "%{http_code} %{time_total}s %{url_effective}\n" $base/tumbleweed/repo/oss/$f
+              done
+            done
+          '
