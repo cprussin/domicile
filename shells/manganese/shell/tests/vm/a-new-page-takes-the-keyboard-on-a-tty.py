@@ -144,10 +144,10 @@ except Exception:
     machine.execute("systemctl stop getty@tty1.service; pkill -u alice; sleep 3")
     for command in [
         "grep -E 'FATAL|Check failed' /tmp/domicile.log | tail -4 | cut -c1-240 || true",
-        "grep -aE 'SetFocused|took focus' /tmp/domicile.log | tail -12 | cut -c40-200 || true",
+        "grep -aE 'SetFocused|took focus' /tmp/domicile.log | tail -12 | cut -c1-240 || true",
         "grep -aiE 'page flip|drawn nothing|frame|vsync|stall' /tmp/domicile.log | tail -15 | cut -c1-240 || true",
         "grep -a CONSOLE /tmp/domicile.log | grep -vE 'Listed|IconChanged|TitleChanged'"
-        " | tail -40 | cut -c40-300 || true",
+        " | tail -40 | cut -c1-340 || true",
     ]:
         print(f"$ {command}")
         print(machine.execute(f"{command} 2>&1")[1])
