@@ -11,7 +11,7 @@ import { flex } from "../../styled-system/patterns";
 import { AddRow } from "../AddRow";
 import type { ConfigDocument, ConfigPath } from "../config-document";
 import { valueAt } from "../config-document";
-import type { ConfigEditor, ConfigPageProps } from "../config-editor";
+import type { ConfigEditor, OptionsPageProps } from "../config-editor";
 import type { Keymap, Settings } from "../config-schema";
 import { ListSetting } from "../ListSetting";
 import { Page } from "../Page";
@@ -53,7 +53,11 @@ type Xkb = Omit<Keymap, "name">;
  * `input.keyboard`: the xkb layout, or the keymaps the desktop switches
  * between.
  */
-export const KeyboardPage = ({ editor, title }: ConfigPageProps) => {
+export const KeyboardPage = ({
+  editor,
+  shellOptions,
+  title,
+}: OptionsPageProps) => {
   const { readOnly, report, set, settings } = editor;
   const { keyboard } = settings.input;
   const { keymaps } = keyboard;
@@ -122,6 +126,7 @@ export const KeyboardPage = ({ editor, title }: ConfigPageProps) => {
           />
         </RowGroup>
       )}
+      {shellOptions}
     </Page>
   );
 };

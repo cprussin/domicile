@@ -9,10 +9,23 @@ import type { ShellNamespace } from "./desktop/shell";
 
 const label = z.string().min(1);
 
+const pageSchema = z.enum([
+  "appearance",
+  "apps",
+  "displays",
+  "keyboard",
+  "pointer",
+  "power",
+]);
+
+/** What every entry of a declaration may say: see `onPage`. */
+const placed = { page: pageSchema.optional() };
+
 const toggleSchema = z.strictObject({
   default: z.boolean(),
   kind: z.literal("toggle"),
   label,
+  ...placed,
 });
 
 const choiceSchema = z
@@ -21,6 +34,7 @@ const choiceSchema = z
     default: z.string(),
     kind: z.literal("choice"),
     label,
+    ...placed,
   })
   .refine((choice) => choice.choices.includes(choice.default), {
     message: "the default is not one of the choices",
@@ -31,6 +45,7 @@ const numberSchema = z
     default: z.number(),
     kind: z.literal("number"),
     label,
+    ...placed,
     max: z.number().optional(),
     min: z.number().optional(),
   })
@@ -42,12 +57,14 @@ const textSchema = z.strictObject({
   default: z.string(),
   kind: z.literal("text"),
   label,
+  ...placed,
 });
 
 const listSchema = z.strictObject({
   default: z.array(z.string()),
   kind: z.literal("list"),
   label,
+  ...placed,
 });
 
 // A token's value: one for every condition, or one per condition. See
@@ -78,6 +95,7 @@ const themeOptionSchema = z.strictObject({
   default: themeSchema,
   kind: z.literal("theme"),
   label,
+  ...placed,
 });
 
 const optionSchema = z.union([
@@ -88,6 +106,9 @@ const optionSchema = z.union([
   listSchema,
   themeOptionSchema,
 ]);
+
+/** A page of the Settings app that `onPage` can put options on. */
+export type OptionPage = z.infer<typeof pageSchema>;
 
 /** A switch. Its value is `true` or `false`. */
 export type ToggleOption = z.infer<typeof toggleSchema>;
@@ -154,17 +175,23 @@ export type Option =
 export type GroupOption<T extends Options = Options> = {
   readonly kind: "group";
   readonly options: T;
+  readonly page?: OptionPage | undefined;
 };
 
 /** A shell's declared options, by key: what `options.json` holds. */
 export type Options = { readonly [key: string]: Option | GroupOption };
 
-/** What `defineOptions` takes: options, and plain objects of them as groups. */
-export type OptionsInput = { readonly [key: string]: Option | OptionsInput };
+/**
+ * What `defineOptions` takes: options, plain objects of them as groups, and
+ * what `onPage` makes of either.
+ */
+export type OptionsInput = {
+  readonly [key: string]: Option | GroupOption | OptionsInput;
+};
 
 /** The declaration `defineOptions` makes of `T`. */
 export type Declared<T extends OptionsInput> = {
-  readonly [K in keyof T]: T[K] extends Option
+  readonly [K in keyof T]: T[K] extends Option | GroupOption
     ? T[K]
     : T[K] extends OptionsInput
       ? GroupOption<Declared<T[K]>>
@@ -204,6 +231,7 @@ export type ReadOptions<T extends Options> = {
 const groupSchema: z.ZodType<GroupOption> = z.strictObject({
   kind: z.literal("group"),
   options: z.lazy(() => optionsSchema),
+  ...placed,
 });
 
 /** `options.json`: a shell's declared options, by key. */
@@ -255,6 +283,26 @@ export const option = {
     label,
   }),
 };
+
+/** What `onPage` makes of `T`. */
+export type Placed<T extends Option | OptionsInput> = T extends Option
+  ? T
+  : T extends OptionsInput
+    ? GroupOption<Declared<T>>
+    : never;
+
+/**
+ * `entry`, an option or a plain object of them, shown on the Settings app's
+ * `page` beside the settings it goes with. Options on no page are on Desktop
+ * options.
+ */
+export const onPage = <const T extends Option | OptionsInput>(
+  page: OptionPage,
+  entry: T,
+): Placed<T> =>
+  // `declareEntry` keeps an option and makes a group of the rest, which the
+  // type cannot see.
+  ({ ...declareEntry(entry), page }) as Placed<T>;
 
 /**
  * A shell's options, for its `options` export. A plain object of options is a
@@ -361,14 +409,17 @@ export const watchShellOptions = <T extends Options>(
 /** `input` with each plain object made a group. */
 const declare = <T extends OptionsInput>(input: T): Declared<T> =>
   Object.fromEntries(
-    Object.entries(input).map(([key, entry]) => [
-      key,
-      isOption(entry) ? entry : { kind: "group", options: declare(entry) },
-    ]),
+    Object.entries(input).map(([key, entry]) => [key, declareEntry(entry)]),
   ) as Declared<T>;
 
-const isOption = (entry: Option | OptionsInput): entry is Option =>
-  typeof entry.kind === "string";
+const declareEntry = (
+  entry: Option | GroupOption | OptionsInput,
+): Option | GroupOption =>
+  isDeclared(entry) ? entry : { kind: "group", options: declare(entry) };
+
+const isDeclared = (
+  entry: Option | GroupOption | OptionsInput,
+): entry is Option | GroupOption => typeof entry.kind === "string";
 
 type Read = { values: Record<string, unknown>; dropped: string[] };
 

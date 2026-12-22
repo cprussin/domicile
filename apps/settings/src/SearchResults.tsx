@@ -13,14 +13,16 @@ type Props = {
   query: string;
   /** The options the shell declares. */
   options: readonly ShellOption[];
+  /** The pages there are to find. */
+  pages: readonly PageId[];
   /** Opens a page, at the setting titled `setting` if it is given. */
   onOpen: (page: PageId, setting?: string) => void;
 };
 
 /** The pages and settings that match a search, each opening its page. */
-export const SearchResults = ({ onOpen, options, query }: Props) => {
-  const { pages, settings } = found(query, options);
-  const count = pages.length + settings.length;
+export const SearchResults = ({ onOpen, options, pages, query }: Props) => {
+  const { pages: named, settings } = found(query, options, pages);
+  const count = named.length + settings.length;
   return (
     <Page title="Search">
       <p className={countStyles} role="status">
@@ -28,7 +30,7 @@ export const SearchResults = ({ onOpen, options, query }: Props) => {
       </p>
       {count > 0 && (
         <RowGroup>
-          {pages.map((page) => (
+          {named.map((page) => (
             <OpenRow
               icon={<PageIcon page={page} />}
               key={page}

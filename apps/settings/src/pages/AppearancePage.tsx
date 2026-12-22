@@ -3,7 +3,7 @@ import { RowGroup } from "@domicile-desktop/sdk-component-library/RowGroup";
 import { Select } from "@domicile-desktop/sdk-component-library/Select";
 
 import { ColorWell } from "../ColorWell";
-import type { ConfigPageProps, Report } from "../config-editor";
+import type { OptionsPageProps, Report } from "../config-editor";
 import type { SettingsHost } from "../host";
 import { OpenRow } from "../OpenRow";
 import { Page } from "../Page";
@@ -41,9 +41,11 @@ const FONTS = [
   },
 ] as const;
 
-type Props = ConfigPageProps & {
+type Props = OptionsPageProps & {
   host: SettingsHost;
   report: Report;
+  /** Whether Desktop options has any the other pages don't. */
+  moreOptions: boolean;
   /** Opens another page. */
   onPage: (page: PageId) => void;
 };
@@ -52,8 +54,10 @@ type Props = ConfigPageProps & {
 export const AppearancePage = ({
   editor,
   host,
+  moreOptions,
   onPage,
   report,
+  shellOptions,
   title,
 }: Props) => {
   const { readOnly, set, settings } = editor;
@@ -177,14 +181,17 @@ export const AppearancePage = ({
           path={["theme", "reduced_motion"]}
         />
       </RowGroup>
-      <RowGroup>
-        <OpenRow
-          hint="What this desktop lets you choose, such as its clock and wallpaper."
-          onOpen={onPage}
-          page={PageId.Shell}
-          title={PAGES[PageId.Shell].title}
-        />
-      </RowGroup>
+      {shellOptions}
+      {moreOptions && (
+        <RowGroup>
+          <OpenRow
+            hint="What else this desktop lets you choose."
+            onOpen={onPage}
+            page={PageId.Shell}
+            title={PAGES[PageId.Shell].title}
+          />
+        </RowGroup>
+      )}
     </Page>
   );
 };

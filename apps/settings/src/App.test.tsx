@@ -1,6 +1,6 @@
 import { describe, expect, it, setDefaultTimeout } from "bun:test";
 import type { Options } from "@domicile-desktop/sdk/options";
-import { defineOptions, option } from "@domicile-desktop/sdk/options";
+import { defineOptions, onPage, option } from "@domicile-desktop/sdk/options";
 import { loadEmittedStylesheet } from "@domicile-desktop/test-support/emitted-stylesheet";
 import {
   act,
@@ -1574,6 +1574,12 @@ describe(App, () => {
         minutes: option.number("Minutes per photo", 1, { max: 60, min: 1 }),
       },
     });
+    const PLACED = defineOptions({
+      nightLight: onPage("displays", {
+        dim: option.toggle("Dim at night", false),
+        warmth: option.number("Warmth", 50),
+      }),
+    });
 
     it("shows each option the shell declares and writes a change under shell_options", async () => {
       const { host, user } = await renderApp("Desktop options", {
@@ -1656,11 +1662,82 @@ describe(App, () => {
       expect(screen.getByText("Set in the config file")).toBeVisible();
     });
 
-    it("says when the shell declares no options", async () => {
-      await renderApp("Desktop options");
+    it("shows a group on the page it names, writing a change where it was", async () => {
+      const { host, user } = await renderApp("Displays", { options: PLACED });
       expect(
-        screen.getByText("This desktop has no options of its own."),
+        within(screen.getByRole("region", { name: "Night light" })).getByRole(
+          "textbox",
+          { name: "Warmth" },
+        ),
+      ).toHaveValue("50");
+      await user.click(screen.getByRole("switch", { name: "Dim at night" }));
+      await waitFor(() => {
+        expect(written(host.writes).shell_options).toEqual({
+          nightLight: { dim: true },
+        });
+      });
+    });
+
+    it("counts a temporary change to an option on its page", async () => {
+      const { host } = await renderApp("Displays", {
+        options: PLACED,
+        writable: false,
+      });
+      host.state.overrides = [
+        {
+          path: ["shell_options", "nightLight", "dim"],
+          value: true,
+          written: undefined,
+        },
+      ];
+      host.change();
+      expect(
+        await screen.findByRole("button", { name: "Reset Dim at night" }),
       ).toBeVisible();
+    });
+
+    it("opens the page of an option it finds", async () => {
+      const { user } = await renderApp("Agents", { options: PLACED });
+      await user.type(
+        screen.getByRole("searchbox", { name: "Search settings" }),
+        "warmth",
+      );
+      await user.click(screen.getByRole("button", { name: /^Warmth/u }));
+      expect(
+        await screen.findByRole("heading", { level: 1, name: "Displays" }),
+      ).toBeVisible();
+    });
+
+    it("leaves out Desktop options when every option has a page", async () => {
+      const { user } = await renderApp("Appearance", { options: PLACED });
+      expect(
+        screen.queryByRole("button", { name: "Desktop options" }),
+      ).toBeNull();
+      await user.type(
+        screen.getByRole("searchbox", { name: "Search settings" }),
+        "desktop options",
+      );
+      expect(
+        screen.queryByRole("button", { name: "Desktop options" }),
+      ).toBeNull();
+    });
+
+    it.each([
+      ["This desktop has no options of its own.", undefined],
+      [
+        "This desktop's options are on the pages they go with, such as Appearance.",
+        PLACED,
+      ],
+    ])("says on Desktop options: %s", async (says, declared) => {
+      await renderApp("Appearance", {
+        ...(declared !== undefined && { options: declared }),
+      });
+      location.hash = "#shell";
+      act(() => {
+        dispatchEvent(new HashChangeEvent("hashchange"));
+      });
+      expect(await screen.findByText(says)).toBeVisible();
+      location.hash = "";
     });
   });
 
