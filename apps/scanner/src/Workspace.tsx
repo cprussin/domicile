@@ -3,14 +3,19 @@ import { useEffect, useState } from "react";
 
 import { ArrangeView } from "./ArrangeView";
 import type { Documents } from "./documents";
+import { buttonsOf } from "./driver";
+import type { Preset } from "./presets";
+import { DOCUMENT_PRESET, PHOTOS_PRESET } from "./presets";
 import { ScanView } from "./ScanView";
 import type { Device, ScannerOption, ScannerService } from "./scanner-service";
+import type { Settings } from "./settings";
 import type { Arrange } from "./useArrange";
+import { useScanButton } from "./useScanButton";
 import { BusyKind, useScanSession } from "./useScanSession";
 
 type Props = Omit<
   ComponentProps<typeof ScanView>,
-  "copy" | "onArrange" | "pageCount" | "session"
+  "copy" | "onArrange" | "onScan" | "pageCount" | "session"
 > &
   Pick<
     ComponentProps<typeof ArrangeView>,
@@ -69,6 +74,36 @@ export const Workspace = ({
   const goBack = () => {
     setArranging(false);
   };
+
+  /** Scans, then shows the pages. A scan that needs the user is shown. */
+  const scanPages = async (preset?: Preset) => {
+    if (session.needsUser) {
+      goBack();
+    }
+    if (await session.scan(preset)) {
+      setArranging(true);
+    }
+  };
+  const start = (preset?: Preset) => {
+    scanPages(preset).catch((error: unknown) => {
+      session.fail(error, "Can't scan");
+    });
+  };
+
+  const { button } = session.settings;
+  useScanButton({
+    onFailure: (error) => {
+      session.fail(error, "Can't read the scanner's button");
+    },
+    onPress: () => {
+      start(BUTTON_PRESETS[button]);
+    },
+    refresh: session.refresh,
+    watching:
+      button !== "nothing" &&
+      session.busy.kind === BusyKind.Idle &&
+      buttonsOf(session.options).length > 0,
+  });
   return arranging ? (
     <ArrangeView
       arrange={arrange}
@@ -89,9 +124,7 @@ export const Workspace = ({
       }}
       onSaved={onSaved}
       onScanMore={() => {
-        session.scan().catch((error: unknown) => {
-          session.fail(error, "Can't scan");
-        });
+        start();
       }}
       onSettings={session.change}
       scanning={session.busy.kind !== BusyKind.Idle}
@@ -105,8 +138,19 @@ export const Workspace = ({
       onArrange={() => {
         setArranging(true);
       }}
+      onScan={() => {
+        start();
+      }}
       pageCount={pageCount}
       session={session}
     />
   );
+};
+
+/** The preset the scanner's button scans by, or `undefined` for the chosen. */
+const BUTTON_PRESETS: Record<Settings["button"], Preset | undefined> = {
+  chosen: undefined,
+  document: DOCUMENT_PRESET,
+  nothing: undefined,
+  photos: PHOTOS_PRESET,
 };

@@ -138,6 +138,42 @@ export const sourceFor = (
   );
 };
 
+/**
+ * Whether the user turns the stack over for both sides, as the feeder scans
+ * only one.
+ */
+export const flipsStack = (
+  options: readonly ScannerOption[],
+  settings: Pick<Settings, "source" | "bothSides">,
+): boolean =>
+  settings.source === "feeder" &&
+  settings.bothSides &&
+  sourceFor(options, settings)?.bothSides === false;
+
+/**
+ * The scanner's own buttons that ask for a scan. Drivers report each as an
+ * option only the scanner sets.
+ */
+export const buttonsOf = (options: readonly ScannerOption[]): ScannerOption[] =>
+  options.filter(({ name, settable }) => !settable && SCAN_BUTTON.test(name));
+
+/** Whether a scan button is held down. */
+export const isPressed = (options: readonly ScannerOption[]): boolean =>
+  buttonsOf(options).some(({ value }) => {
+    switch (value?.type) {
+      case "switch": {
+        return value.on;
+      }
+      case "numbers": {
+        return value.values.some((number_) => number_ !== 0);
+      }
+      case "text":
+      case undefined: {
+        return false;
+      }
+    }
+  });
+
 /** Whether `option` already holds `value`. */
 export const holds = (option: ScannerOption, value: Value): boolean => {
   const { value: held } = option;
@@ -224,6 +260,9 @@ const sourceNamed = (text: string): Settings["source"] => {
     return "glass";
   }
 };
+
+/** Drivers' names for them: a word for what each is for, or a number. */
+const SCAN_BUTTON = /^(?:scan|start|copy|email|file|pdf|button[ -]?\d+)$/u;
 
 const COMMON_DETAILS = [
   50, 75, 100, 150, 200, 300, 400, 600, 1200, 2400, 3200, 4800, 6400, 9600,

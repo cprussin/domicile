@@ -124,6 +124,21 @@ describe(scanPages, () => {
     return pages;
   };
 
+  it("turns a page by its text when asked", async () => {
+    const service = fakeService({
+      findUpright: mock(() => Promise.resolve("left" as const)),
+    });
+    expect(await scanned(service, { turns: "text" })).toMatchObject([
+      { turned: 3 },
+    ]);
+    expect(service.develop).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ turns: "none" }),
+    );
+    expect(await scanned(service)).toMatchObject([{ turned: 0 }]);
+    expect(service.findUpright).toHaveBeenCalledTimes(1);
+  });
+
   it("scans only the part of the glass the boxes cover, once", async () => {
     const service = fakeService();
     const other = { ...BOX, id: 2, x: 100 };

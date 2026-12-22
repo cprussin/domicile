@@ -53,12 +53,12 @@ describe(optionRows, () => {
     expect(choices(source("Flatbed"))).toBeUndefined();
   });
 
-  it("offers both sides where the feeder can do either", () => {
+  it("offers both sides unless the feeder always does", () => {
     const settings = { ...DOCUMENT, source: "feeder" as const };
     const shown = (...values: string[]) =>
       rowOf({ options: source(...values), settings }, "both-sides");
     expect(shown("Flatbed", "ADF", "ADF Duplex")).toBeDefined();
-    expect(shown("Flatbed", "ADF")).toBeUndefined();
+    expect(shown("Flatbed", "ADF")?.hint).toContain("Turn the stack over");
     expect(shown("Flatbed", "ADF Duplex")).toBeUndefined();
   });
 

@@ -9,6 +9,7 @@ import {
   facingPages,
   regionFor,
 } from "./boxes";
+import type { Turned } from "./documents";
 import type { Region, Size, Step } from "./driver";
 import {
   glassOf,
@@ -21,10 +22,12 @@ import {
 import { recipeFor } from "./recipe";
 import type {
   PageFile,
+  Scanned,
   ScannerOption,
   ScannerService,
 } from "./scanner-service";
 import { ScannedKind } from "./scanner-service";
+import type { Turns } from "./scanner-wire-types";
 import type { Settings } from "./settings";
 
 const MM_PER_INCH = 25.4;
@@ -40,7 +43,11 @@ export type Preview = {
 };
 
 /** A page made to the settings. */
-export type ScannedPage = PageFile & { dpi: number };
+export type ScannedPage = PageFile & {
+  dpi: number;
+  /** Quarter turns clockwise that put its text upright. */
+  turned: Turned;
+};
 
 /** What the user hears of a scan, and how they stop it. */
 export type Follow = {
@@ -101,18 +108,25 @@ export const findBoxes = async (
   }
 };
 
-type ScanJob = Job & {
+export type ScanJob = Job & {
   /** What to scan, or none to find it on the scan. */
   boxes: readonly Box[];
-  /** Takes each page as it is made. */
-  onPage: (page: ScannedPage) => void;
+  /** Takes each page as it is made, and which sheet it is from, from 0. */
+  onPage: (page: ScannedPage, sheet: number) => void;
+};
+
+/** What a run of scans came to. */
+export type Ran = {
+  /** Whether the user stopped it. */
+  canceled: boolean;
+  sheets: number;
 };
 
 /**
  * Scans `boxes` in one pass of the glass, or every sheet in the feeder, whose
  * boxes come from the paper chosen or are found on each sheet.
  */
-export const scanPages = async (job: ScanJob): Promise<void> => {
+export const scanPages = async (job: ScanJob): Promise<Ran> => {
   const { onPage, service, settings } = job;
   const dpi = nearestDetail(job.options, settings.dpi);
   const fed = settings.source === "feeder";
@@ -127,8 +141,10 @@ export const scanPages = async (job: ScanJob): Promise<void> => {
         : regionFor(boxes, glass),
   });
   try {
-    let raw = await scanPage(job);
-    while (raw !== undefined) {
+    let sheets = 0;
+    let scanned = await scanSheet(job);
+    while (scanned.kind === ScannedKind.Page) {
+      const { page: raw } = scanned;
       const region = regionScanned(options, raw, dpi);
       const cut =
         boxes.length > 0
@@ -142,12 +158,22 @@ export const scanPages = async (job: ScanJob): Promise<void> => {
         if (fed && settings.skipBlank && blank) {
           await service.remove([page.path]);
         } else {
-          onPage({ ...page, dpi });
+          const turned =
+            settings.turns === "text"
+              ? TURNED[await service.findUpright(page.path, dpi)]
+              : 0;
+          onPage({ ...page, dpi, turned }, sheets);
         }
       }
       await service.remove([raw.path]);
-      raw = fed ? await scanPage(job) : undefined;
+      sheets += 1;
+      if (fed) {
+        scanned = await scanSheet(job);
+      } else {
+        break;
+      }
     }
+    return { canceled: scanned.kind === ScannedKind.Canceled, sheets };
   } finally {
     await service.finish();
   }
@@ -213,15 +239,18 @@ const settable = (
     : undefined;
 };
 
-/** One page as the scanner sent it; none if canceled or out of paper. */
-const scanPage = async ({
-  follow,
-  service,
-}: Job): Promise<PageFile | undefined> => {
+const TURNED: Record<Turns, Turned> = { half: 2, left: 3, none: 0, right: 1 };
+
+/** One page as the scanner sent it; none if canceled. */
+const scanPage = async (job: Job): Promise<PageFile | undefined> => {
+  const scanned = await scanSheet(job);
+  return scanned.kind === ScannedKind.Page ? scanned.page : undefined;
+};
+
+const scanSheet = ({ follow, service }: Job): Promise<Scanned> => {
   const { cancel, done } = service.scan(follow.onProgress);
   follow.onScanning(cancel);
-  const scanned = await done;
-  return scanned.kind === ScannedKind.Page ? scanned.page : undefined;
+  return done;
 };
 
 /** The part of the glass on a scan, by its own size if the driver won't say. */

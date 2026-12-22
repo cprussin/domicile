@@ -14,7 +14,7 @@ use crate::folder::{Folder, FolderError};
 use crate::picture::{develop, things, BadPicture, Picture};
 use crate::raster::{BadPage, Frame, Raster, Samples};
 use crate::sane::{device_name, Sane, SaneError, Scanner, Shape, Started};
-use crate::saving::{SaveError, Saver};
+use crate::saving::{upright, BadReading, SaveError, Saver};
 use crate::wire::{AddedPage, Page, ScannerEvent, ScannerReply, ScannerRequest, Trouble};
 
 /// Sends to the app.
@@ -88,6 +88,8 @@ enum ServiceError {
     Added(#[from] BadFile),
     #[error(transparent)]
     Save(#[from] SaveError),
+    #[error(transparent)]
+    Reading(#[from] BadReading),
     #[error("the page could not be opened: {0}")]
     File(#[from] std::io::Error),
     #[error("the request could not be read: {0}")]
@@ -105,6 +107,7 @@ impl ServiceError {
             | Self::Added(_)
             | Self::Page(_)
             | Self::Picture(_)
+            | Self::Reading(_)
             | Self::File(_)
             | Self::Name(_)
             | Self::Folder(_)
@@ -227,6 +230,11 @@ impl Service {
             ScannerRequest::FindThings { from, dpi } => Ok(ScannerReply::Things {
                 areas: things(&read(&from)?, dpi),
             }),
+            ScannerRequest::FindUpright { from, dpi } => {
+                let (text, turns) = upright(&read(&from)?, dpi)?;
+                Ok(ScannerReply::Upright { turns, text })
+            }
+            ScannerRequest::Refresh => self.options(),
             ScannerRequest::Add { path } => Ok(ScannerReply::Added {
                 pages: adding::read(&path)?
                     .iter()

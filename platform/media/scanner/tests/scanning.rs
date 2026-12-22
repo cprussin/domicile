@@ -393,6 +393,32 @@ fn a_reader_that_quits_early_does_not_end_the_service() {
 }
 
 #[test]
+fn a_page_says_which_way_is_up() {
+    let mut app = App::start();
+    app.open();
+    let (scanned, _) = app.scan();
+    let ask = json!({"type": "find_upright", "from": scanned["page"]["path"], "dpi": 50.0});
+    let unread = app.ask(ask.clone());
+    assert_eq!(
+        (&unread["text"], &unread["turns"]),
+        (&json!("no_reader"), &json!("none"))
+    );
+    app.install_tesseract();
+    let read = app.ask(ask);
+    assert_eq!(
+        (&read["text"], &read["turns"]),
+        (&json!("read"), &json!("right"))
+    );
+}
+
+#[test]
+fn the_options_are_read_again() {
+    let mut app = App::start();
+    let opened = app.open();
+    assert_eq!(options(app.ask(json!({"type": "refresh"}))), opened);
+}
+
+#[test]
 fn files_and_blank_paper_are_added_as_pages() {
     let mut app = App::start();
     app.open();
@@ -513,11 +539,15 @@ impl App {
         let programs = self.folder.path().join("programs");
         std::fs::create_dir(&programs).expect("the folder takes another");
         let script = "#!/bin/sh
+while read -r _; do :; done
+if [ \"$4\" = osd ]; then
+  printf 'Rotate: 90\\nOrientation confidence: 15.26\\n'
+  exit 0
+fi
 if [ \"$4\" != eng ]; then
   echo \"Failed loading language '$4'\" >&2
   exit 1
 fi
-while read -r _; do :; done
 printf 'level\\n4\\t1\\t1\\t1\\t1\\t0\\t5\\t5\\t60\\t10\\t-1\\t\\n'
 printf '5\\t1\\t1\\t1\\t1\\t1\\t5\\t5\\t25\\t10\\t96\\tGas\\n'
 printf '5\\t1\\t1\\t1\\t1\\t2\\t35\\t5\\t30\\t10\\t95\\tbill\\n'

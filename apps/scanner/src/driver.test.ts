@@ -3,9 +3,11 @@ import { describe, expect, it } from "bun:test";
 import type { Wanted } from "./driver";
 import {
   detailsOf,
+  flipsStack,
   glassOf,
   hasDeep,
   holds,
+  isPressed,
   nearestDetail,
   regionOf,
   sourceFor,
@@ -89,6 +91,38 @@ describe(sourceFor, () => {
     expect(sourceFor(TESTER, { bothSides: true, source: "feeder" })?.text).toBe(
       "Automatic Document Feeder",
     );
+  });
+});
+
+describe(flipsStack, () => {
+  it("is for a feeder that scans only one side", () => {
+    const wanted = { bothSides: true, source: "feeder" } as const;
+    expect(flipsStack(TESTER, wanted)).toBe(true);
+    expect(flipsStack(TESTER, { ...wanted, bothSides: false })).toBe(false);
+    expect(flipsStack([texts("source", "ADF", "ADF Duplex")], wanted)).toBe(
+      false,
+    );
+  });
+});
+
+describe(isPressed, () => {
+  const button = (name: string, more: Partial<ScannerOption>) =>
+    isPressed([
+      scannerOption(name, {
+        settable: false,
+        value: { type: "numbers", values: [1] },
+        ...more,
+      }),
+    ]);
+
+  it("reads the scan buttons only", () => {
+    expect(button("button-1", {})).toBe(true);
+    expect(
+      button("button-1", { value: { type: "numbers", values: [0] } }),
+    ).toBe(false);
+    expect(button("scan", { value: { on: true, type: "switch" } })).toBe(true);
+    expect(button("scan", { settable: true })).toBe(false);
+    expect(button("page-loaded", {})).toBe(false);
   });
 });
 
