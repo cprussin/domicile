@@ -21,12 +21,10 @@ namespace {
 // What the browser's own session sends.
 //
 // Left out on purpose: Browser.setDownloadBehavior, which would move the
-// user's own downloads, and Storage.clearCookies, which signs the user out of
-// every site.
+// user's own downloads, and Storage's cookie methods, which reach every site's.
 constexpr std::string_view kBrowserMethods[] = {
     "Browser.getVersion",       "Browser.grantPermissions",
     "Browser.resetPermissions", "Browser.setPermission",
-    "Storage.getCookies",       "Storage.setCookies",
     "Target.closeTarget",       "Target.createTarget",
     "Target.detachFromTarget",  "Target.getTargetInfo",
     "Target.setAutoAttach",
@@ -35,6 +33,8 @@ constexpr std::string_view kBrowserMethods[] = {
 // The domains a page's session sends whole. The pipe's client is trusted, as
 // attaching to the browser needs, so a method here must stay in its page even
 // for a trusted client. Domains with any that don't are in kPageMethods.
+// CacheStorage, DOMStorage and IndexedDB take an origin, but answer only for
+// one a frame of the page has.
 constexpr std::string_view kPageDomains[] = {
     "Accessibility",
     "Animation",
@@ -70,7 +70,8 @@ constexpr std::string_view kPageDomains[] = {
 //
 // Left out on purpose: Page.startScreenRecording, which records the desk
 // around the page; Page.setDownloadBehavior and the Network and Storage
-// methods that clear, which reach the whole profile.
+// methods that clear, set cookies or read another site's, which reach the
+// whole profile.
 constexpr std::string_view kPageMethods[] = {
     "Browser.getVersion",
     "Emulation.clearDeviceMetricsOverride",
@@ -102,7 +103,6 @@ constexpr std::string_view kPageMethods[] = {
     "Input.synthesizePinchGesture",
     "Input.synthesizeScrollGesture",
     "Input.synthesizeTapGesture",
-    "Network.deleteCookies",
     "Network.disable",
     "Network.emulateNetworkConditions",
     "Network.enable",
@@ -112,8 +112,6 @@ constexpr std::string_view kPageMethods[] = {
     "Network.setBlockedURLs",
     "Network.setBypassServiceWorker",
     "Network.setCacheDisabled",
-    "Network.setCookie",
-    "Network.setCookies",
     "Network.setExtraHTTPHeaders",
     "Network.setUserAgentOverride",
     "Page.addScriptToEvaluateOnNewDocument",
@@ -147,10 +145,7 @@ constexpr std::string_view kPageMethods[] = {
     "Security.disable",
     "Security.enable",
     "Security.setIgnoreCertificateErrors",
-    "Storage.getCookies",
     "Storage.getStorageKey",
-    "Storage.getUsageAndQuota",
-    "Storage.setCookies",
     "Target.closeTarget",
     "Target.detachFromTarget",
     "Target.getTargetInfo",
@@ -202,11 +197,20 @@ constexpr std::string_view kShellMethods[] = {
 
 // What a page may be waiting on the script for.
 constexpr std::string_view kAnswers[] = {
-    "Fetch.continueRequest",       "Fetch.continueResponse",
-    "Fetch.continueWithAuth",      "Fetch.disable",
-    "Fetch.failRequest",           "Fetch.fulfillRequest",
-    "Page.handleJavaScriptDialog", "Runtime.runIfWaitingForDebugger",
+    "Fetch.continueRequest",
+    "Fetch.continueResponse",
+    "Fetch.continueWithAuth",
+    "Fetch.disable",
+    "Fetch.failRequest",
+    "Page.handleJavaScriptDialog",
+    "Runtime.runIfWaitingForDebugger",
     "Target.detachFromTarget",
+};
+
+// What changes the request or response it lets go.
+constexpr std::string_view kOverrides[] = {
+    "binaryResponseHeaders", "headers",         "method",         "postData",
+    "responseCode",          "responseHeaders", "responsePhrase", "url",
 };
 
 // The method's domain: what comes before its dot. Empty without one.
@@ -240,16 +244,6 @@ std::string_view NameOf(DebugTarget target) {
   }
 }
 
-// Whether a script may load `url` in a browser window.
-bool MayLoad(const std::string* said) {
-  if (said == nullptr) {
-    return false;
-  }
-  const GURL url(*said);
-  return url.SchemeIsHTTPOrHTTPS() || url.SchemeIs(url::kDataScheme) ||
-         url.IsAboutBlank();
-}
-
 std::string Written(base::DictValue message) {
   std::string json;
   // Holds only what JSON parsed into or this file set, so a failure is a bug.
@@ -275,6 +269,11 @@ base::DictValue AnswerTo(int id, const std::string& session) {
 }
 
 }  // namespace
+
+bool ScriptMayLoad(const GURL& url) {
+  return url.SchemeIsHTTPOrHTTPS() || url.SchemeIs(url::kDataScheme) ||
+         url.IsAboutBlank();
+}
 
 base::expected<DebugMessage, std::string> ReadDebugMessage(
     std::string_view line) {
@@ -351,12 +350,19 @@ base::expected<DebugVerdict, std::string> JudgeDebugMessage(
     return base::unexpected(base::StrCat(
         {method, " needs an \"origin\": without one, every site gets it"}));
   }
-  if ((method == "Page.navigate" || method == "Target.createTarget") &&
-      !MayLoad(params.FindString("url"))) {
-    return base::unexpected(base::StrCat(
-        {method,
-         " takes a \"url\" that is an http, https or data address, "
-         "or about:blank"}));
+  if (method == "Page.navigate" || method == "Target.createTarget") {
+    const std::string* url = params.FindString("url");
+    if (url == nullptr || !ScriptMayLoad(GURL(*url))) {
+      return base::unexpected(base::StrCat(
+          {method,
+           " takes a \"url\" that is an http, https or data address, "
+           "or about:blank"}));
+    }
+  }
+  if (method == "Network.getCookies" && params.contains("urls")) {
+    return base::unexpected(
+        "Network.getCookies answers for the page it is sent on: leave out "
+        "\"urls\"");
   }
   // A picture not from the page's own surface is of the screen where the page
   // is, whatever is there.
@@ -381,13 +387,24 @@ base::expected<DebugVerdict, std::string> JudgeDebugMessage(
     return DebugVerdict::kCloseWindow;
   }
   if (method == "Page.bringToFront") {
-    return DebugVerdict::kFocusWindow;
+    return DebugVerdict::kNameWindow;
+  }
+  if (method == "Page.navigateToHistoryEntry") {
+    return DebugVerdict::kOpenHistoryEntry;
   }
   return DebugVerdict::kSend;
 }
 
 bool PassesDeskLock(const DebugMessage& message) {
-  return std::ranges::contains(kAnswers, message.method);
+  if (!std::ranges::contains(kAnswers, message.method)) {
+    return false;
+  }
+  const std::string* credentials =
+      message.params.FindStringByDottedPath("authChallengeResponse.response");
+  return (credentials == nullptr || *credentials != "ProvideCredentials") &&
+         std::ranges::none_of(kOverrides, [&message](std::string_view key) {
+           return message.params.contains(key);
+         });
 }
 
 bool SeesOrDrivesPrivate(const DebugMessage& message) {

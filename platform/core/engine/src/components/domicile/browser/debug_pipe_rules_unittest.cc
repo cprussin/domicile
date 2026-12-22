@@ -111,6 +111,8 @@ TEST(DebugPipeRulesTest, RefusesWhatReachesPastTheDesksPages) {
                              "IO.read",
                              "Memory.getDOMCounters",
                              "Storage.clearCookies",
+                             "Storage.getCookies",
+                             "Storage.setCookies",
                              "SystemInfo.getInfo",
                              "Target.attachToTarget",
                              "Target.attachToBrowserTarget",
@@ -138,18 +140,33 @@ TEST(DebugPipeRulesTest, SendsAPageItsOwnDomains) {
         "Emulation.setFocusEmulationEnabled", "Fetch.enable",
         "Input.dispatchMouseEvent", "Inspector.enable", "Log.enable",
         "Network.enable", "Network.getCookies", "Page.enable", "Page.reload",
-        "Page.captureScreenshot", "Runtime.enable", "Runtime.callFunctionOn",
-        "Storage.getCookies"}) {
+        "Page.captureScreenshot", "Runtime.enable", "Runtime.callFunctionOn"}) {
     EXPECT_EQ(Judge(DebugTarget::kPage, method), DebugVerdict::kSend) << method;
   }
-  for (const char* method :
-       {"Browser.close", "Browser.setDownloadBehavior",
-        "Memory.prepareForLeakDetection", "Page.setDownloadBehavior",
-        "Network.clearBrowserCookies", "Network.clearBrowserCache",
-        "Storage.clearCookies", "Storage.clearDataForOrigin",
-        "SystemInfo.getInfo", "Target.attachToTarget", "Target.createTarget",
-        "Target.exposeDevToolsProtocol", "Target.sendMessageToTarget",
-        "Tethering.bind", "Tracing.start", "PWA.install", "Some.newMethod"}) {
+  for (const char* method : {"Browser.close",
+                             "Browser.setDownloadBehavior",
+                             "Memory.prepareForLeakDetection",
+                             "Page.setDownloadBehavior",
+                             "Network.clearBrowserCookies",
+                             "Network.clearBrowserCache",
+                             "Network.deleteCookies",
+                             "Network.getAllCookies",
+                             "Network.setCookie",
+                             "Network.setCookies",
+                             "Storage.getCookies",
+                             "Storage.setCookies",
+                             "Storage.getUsageAndQuota",
+                             "Storage.clearCookies",
+                             "Storage.clearDataForOrigin",
+                             "SystemInfo.getInfo",
+                             "Target.attachToTarget",
+                             "Target.createTarget",
+                             "Target.exposeDevToolsProtocol",
+                             "Target.sendMessageToTarget",
+                             "Tethering.bind",
+                             "Tracing.start",
+                             "PWA.install",
+                             "Some.newMethod"}) {
     EXPECT_FALSE(Judge(DebugTarget::kPage, method).has_value()) << method;
   }
 }
@@ -185,14 +202,17 @@ TEST(DebugPipeRulesTest, DescribesOnlyTheTargetAsked) {
 
 // Another browser context is another profile, a private one included.
 TEST(DebugPipeRulesTest, RefusesToNameABrowserContext) {
-  EXPECT_FALSE(Judge(DebugTarget::kBrowser, "Storage.getCookies",
+  EXPECT_FALSE(Judge(DebugTarget::kBrowser, "Browser.resetPermissions",
                      R"({"browserContextId":"C"})")
                    .has_value());
   EXPECT_FALSE(Judge(DebugTarget::kBrowser, "Target.createTarget",
                      R"({"url":"about:blank","browserContextId":"C"})")
                    .has_value());
-  EXPECT_FALSE(Judge(DebugTarget::kPage, "Storage.getCookies",
-                     R"({"browserContextId":"C"})")
+}
+
+TEST(DebugPipeRulesTest, ReadsOnlyThePagesOwnCookies) {
+  EXPECT_FALSE(Judge(DebugTarget::kPage, "Network.getCookies",
+                     R"({"urls":["https://b.example/"]})")
                    .has_value());
 }
 
@@ -222,9 +242,15 @@ TEST(DebugPipeRulesTest, OpensAndClosesBrowserWindows) {
       DebugVerdict::kCloseWindow);
 }
 
-TEST(DebugPipeRulesTest, FocusesAPagesWindowThroughTheShell) {
+TEST(DebugPipeRulesTest, NamesAPagesWindowRatherThanFocusIt) {
   EXPECT_EQ(Judge(DebugTarget::kPage, "Page.bringToFront"),
-            DebugVerdict::kFocusWindow);
+            DebugVerdict::kNameWindow);
+}
+
+TEST(DebugPipeRulesTest, LooksAtAHistoryEntryBeforeGoingToIt) {
+  EXPECT_EQ(Judge(DebugTarget::kPage, "Page.navigateToHistoryEntry",
+                  R"({"entryId":3})"),
+            DebugVerdict::kOpenHistoryEntry);
 }
 
 // Not the shell's own addresses, the browser's or a file.
@@ -287,6 +313,17 @@ TEST(DebugPipeRulesTest, ALockedDeskOnlyLetsPagesGo) {
   EXPECT_TRUE(PassesDeskLock(Message("Runtime.runIfWaitingForDebugger")));
   EXPECT_TRUE(PassesDeskLock(Message("Target.detachFromTarget")));
   EXPECT_TRUE(PassesDeskLock(Message("Fetch.continueRequest")));
+  EXPECT_TRUE(PassesDeskLock(Message(
+      "Fetch.continueWithAuth",
+      R"({"requestId":"R","authChallengeResponse":{"response":"Default"}})")));
+  EXPECT_FALSE(PassesDeskLock(Message("Fetch.fulfillRequest")));
+  EXPECT_FALSE(PassesDeskLock(Message(
+      "Fetch.continueRequest", R"({"requestId":"R","url":"https://b.x/"})")));
+  EXPECT_FALSE(PassesDeskLock(Message(
+      "Fetch.continueResponse", R"({"requestId":"R","responseCode":200})")));
+  EXPECT_FALSE(PassesDeskLock(Message(
+      "Fetch.continueWithAuth",
+      R"({"authChallengeResponse":{"response":"ProvideCredentials"}})")));
   EXPECT_FALSE(PassesDeskLock(Message("Fetch.enable")));
   EXPECT_FALSE(PassesDeskLock(Message("Runtime.evaluate")));
   EXPECT_FALSE(PassesDeskLock(Message("Browser.getVersion")));

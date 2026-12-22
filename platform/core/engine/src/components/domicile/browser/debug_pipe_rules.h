@@ -10,6 +10,8 @@
 #include "base/types/expected.h"
 #include "base/values.h"
 
+class GURL;
+
 namespace domicile {
 
 // What a `debug_pipe` connection may send: Chrome DevTools Protocol messages
@@ -32,9 +34,12 @@ enum class DebugVerdict {
   kOpenWindow,
   // Send it on if the page it closes is a browser window's.
   kCloseWindow,
-  // Have the shell focus the page's window: Chromium's own Page.bringToFront
-  // moves the user's keyboard to the shell's page.
-  kFocusWindow,
+  // Answer with the page's window, and focus nothing: Chromium's own
+  // Page.bringToFront moves the user's keyboard. The client puts its seat's in
+  // the window instead.
+  kNameWindow,
+  // Send it on if ScriptMayLoad the entry's address.
+  kOpenHistoryEntry,
 };
 
 // The ids a client may not use, this one and below: the pipe's own messages
@@ -50,6 +55,9 @@ struct DebugMessage {
   base::DictValue params;
 };
 
+// Whether a script may load `url` in a browser window.
+bool ScriptMayLoad(const GURL& url);
+
 // Reads one line from the client, or says why it can't.
 base::expected<DebugMessage, std::string> ReadDebugMessage(
     std::string_view line);
@@ -64,7 +72,8 @@ base::expected<DebugVerdict, std::string> JudgeDebugMessage(
     const DebugMessage& message);
 
 // Whether `message` goes through while the desk is locked: only what a page
-// may be waiting for, which would otherwise hang past the lock.
+// may be waiting for, which would otherwise hang past the lock, and only as the
+// page would have it.
 bool PassesDeskLock(const DebugMessage& message);
 
 // Whether `message`, sent to the shell's page, would picture or act on a
