@@ -41,6 +41,7 @@ use domicile_protocol::{
 use domicile_xdg::base_dirs::process_env;
 use domicile_xdg::opening::Places;
 use notify::{EventKindMask, RecursiveMode, Watcher};
+use serde::Deserialize;
 use zbus::export::ordered_stream::OrderedStreamExt;
 use zbus::{Connection, DBusError, MessageStream, Signature, Structure};
 
@@ -52,7 +53,7 @@ use crate::fanout::Listener;
 use crate::idle_holds::{self, IdleHolds};
 use crate::idle_watches::{IdleWatches, Mark};
 use crate::keymaps::Keymaps;
-use crate::links::Links;
+use crate::links::{claimable, Links};
 use crate::lock_screen_readouts::is_a_readout;
 use crate::open_files;
 use crate::priority;
@@ -800,6 +801,20 @@ impl System {
         self
     }
 
+    /// What to tell a page whose message `line` did not parse, for `why`: that
+    /// its call failed, or nothing when the line is no call or drives one
+    /// already running, which hears only events and its end.
+    pub fn refuse_unreadable(&self, line: &str, why: &serde_json::Error) -> Option<HostMessage> {
+        let SystemCall::SystemRequest { id } = serde_json::from_str(line).ok()?;
+        (!self.running.lock().unwrap().contains_key(&id)).then(|| HostMessage::SystemReply {
+            id,
+            reply: failed(SystemError {
+                kind: SystemErrorKind::InvalidInput,
+                message: why.to_string(),
+            }),
+        })
+    }
+
     /// Run `request` under the page's `id`.
     pub fn handle(&self, id: u32, request: SystemRequest) -> Handled {
         self.handle_after(id, request, || {})
@@ -1229,6 +1244,12 @@ impl System {
                 Handled::Done
             }
             SystemRequest::ClaimLinks { schemes } => self.starting(id, |system| {
+                if let Some(scheme) = schemes.iter().find(|scheme| !claimable(scheme)) {
+                    return Err(Failure::Io(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("no page can claim the links of scheme {scheme:?}"),
+                    )));
+                }
                 let (tell, running) = (system.tell.clone(), Arc::downgrade(&system.running));
                 let listener = system.links.listen(
                     schemes,
@@ -2179,6 +2200,13 @@ fn refusal(id: u32, kind: SystemErrorKind, message: &str) -> HostMessage {
 
 fn failed(error: SystemError) -> SystemReply {
     SystemReply::Failed { error }
+}
+
+/// A system call's id, read from one whose request does not parse.
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum SystemCall {
+    SystemRequest { id: u32 },
 }
 
 /// Why a call failed, before it is told to the page.
