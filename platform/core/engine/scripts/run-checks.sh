@@ -29,6 +29,7 @@ FIRST=(
   guard-shortcuts-inhibitor
   guard-client-window
   guard-client-window-in-memory
+  guard-client-window-after-a-gpu-restart
   guard-two-windows
   guard-buffer-transform
   guard-buffer-formats
@@ -67,6 +68,7 @@ TOGETHER=(
   guard-webview-slide-screen-rects
   guard-extension-page
   guard-webview-crash
+  guard-iframe-renderer-lingers
   guard-webview-escape
   guard-webview-hidden-theme
   guard-webview-survives-load-shell
@@ -103,6 +105,8 @@ TOGETHER=(
   guard-agent-popup-unseen
   guard-agent-hidden-window
   guard-agent-clipboard
+  guard-agent-clipboard-in-view
+  guard-agent-clipboard-in-view-seat
   guard-shell-local-network
   guard-webview-notifications
   guard-webview-find
@@ -118,6 +122,7 @@ TOGETHER=(
   guard-webview-external-app
   guard-webview-active-tab
   guard-click-activates-tab
+  guard-extension-focus-names-desk
   guard-profile-routing
   guard-reopen-closed
   guard-app-module
@@ -217,6 +222,7 @@ LAST=(
 ONCE=(
   node-runs-on-the-engine
   native-modules-load-on-the-engine
+  guard-agent-clipboard-in-view
   guard-agent-devtools-shell
   guard-agent-private-areas
   guard-asks-promise
@@ -319,12 +325,17 @@ one() { # name, args...
   case "$name" in
     guard-client-window-in-memory)
       SOFTWARE=1 engine_guard_and_control_under_wayland guard-client-window.sh ;;
+    guard-client-window-after-a-gpu-restart)
+      # No control: guard-client-window's shows the probe reads what is drawn.
+      GPU_RESTART=1 engine_guard_under_wayland guard-client-window.sh ;;
     guard-client-window-in-memory-on-headless)
       SOFTWARE=1 HEADLESS=1 engine_guard_and_control guard-client-window.sh ;;
     guard-shell-manganese)
       engine_guard_and_control_under_wayland guard-shell.sh manganese ;;
     guard-agent-popup-unseen)
       UNSEEN=1 engine_guard_and_control guard-agent-popup.sh ;;
+    guard-agent-clipboard-in-view-seat)
+      SEAT=1 engine_guard guard-agent-clipboard-in-view.sh ;;
     *)
       if listed "$name" "${ONCE[@]}" && listed "$name" "${UNDER_WAYLAND[@]}"; then
         engine_guard_under_wayland "$name.sh"
