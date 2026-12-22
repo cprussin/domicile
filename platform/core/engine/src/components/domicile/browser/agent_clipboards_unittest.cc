@@ -89,7 +89,15 @@ TEST_F(AgentClipboardsTest, APageNoAgentDroveUsesTheDesktops) {
 }
 
 TEST_F(AgentClipboardsTest, APageAnAgentDroveUsesItsAgents) {
-  EXPECT_EQ(agents_.ForPage("agent-1"), agents_.For("agent-1"));
+  ui::Clipboard* const agents = agents_.For("agent-1");
+  EXPECT_EQ(agents_.ForPage("agent-1"), agents);
+}
+
+// A page stays open after the agent that drove it leaves.
+TEST_F(AgentClipboardsTest, APageWhoseAgentLeftUsesTheDesktops) {
+  agents_.For("agent-1");
+  agents_.Gone("agent-1");
+  EXPECT_EQ(agents_.ForPage("agent-1"), nullptr);
 }
 
 }  // namespace

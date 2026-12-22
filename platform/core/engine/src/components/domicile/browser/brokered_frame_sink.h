@@ -139,10 +139,15 @@ class BrokeredFrameSink : public viz::HostFrameSinkClient,
                         const gfx::ColorSpace& color_space,
                         std::optional<gpu::ExportedSharedImage>* exported);
 
-  // The token that passes once the GPU has made `buffer_id`'s SharedImage.
-  // Nullopt for an image in shared memory, which the GPU does not make, or
-  // for no such buffer.
-  std::optional<gpu::SyncToken> GpuCreationToken(uint64_t buffer_id) const;
+  // Makes `buffer_id`'s SharedImage again on the GPU process of now, from the
+  // handle ImportBuffer keeps, and returns it. The one before went with its
+  // GPU process. Nullopt if it is refused, or there is no such buffer.
+  std::optional<gpu::ExportedSharedImage> ReimportBuffer(uint64_t buffer_id);
+
+  // Runs `made` once `buffer_id`'s SharedImage exists: at once for one in
+  // shared memory, which the GPU does not make. Drops `made` if the GPU
+  // refuses the buffer or its channel goes first, or for no such buffer.
+  void WhenMade(uint64_t buffer_id, base::OnceClosure made) const;
 
   // Submits a frame showing `buffer_id`. False if there is no such buffer, or
   // no surface to submit to yet.
@@ -182,12 +187,22 @@ class BrokeredFrameSink : public viz::HostFrameSinkClient,
     ImportedBuffer& operator=(ImportedBuffer&&);
     ~ImportedBuffer();
 
-    scoped_refptr<gpu::ClientSharedImage> shared_image;
-    viz::TransferableResource resource;
+    // The producer's dmabuf or memory, to make the image from again.
+    gfx::GpuMemoryBufferHandle handle;
     gfx::Size size;
+    uint32_t fourcc = 0;
+    gfx::ColorSpace color_space;
+
+    scoped_refptr<gpu::ClientSharedImage> shared_image;
+    // Keeps its id when the image is made again.
+    viz::TransferableResource resource;
     // Made by the GPU from a dmabuf, rather than over shared memory.
     bool on_gpu = false;
   };
+
+  // Makes `buffer`'s image and resource from its handle. False, leaving both
+  // as they were, if it is refused.
+  bool MakeImage(uint64_t buffer_id, ImportedBuffer& buffer);
 
   // Turns viz's returned resources into wl_buffer.release, by way of the
   // resource id each buffer was submitted under.
@@ -210,7 +225,8 @@ class BrokeredFrameSink : public viz::HostFrameSinkClient,
   const SharedImageInterfaceGetter get_shared_image_interface_;
   const SharedImageInterfaceGetter get_software_shared_image_interface_;
 
-  // The frame sink this one was last embedded under. Invalid until embedded.
+  // The frame sink this one is registered under. Invalid until embedded, and
+  // when viz's host refused the one it was last embedded under.
   viz::FrameSinkId parent_frame_sink_id_;
 
   // Bound only when the browser owns the sink.
