@@ -160,6 +160,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Text files no app claims open in your text editor.
 - The desktop uses less CPU when no sound server is running.
 - If the browser crashes as the desktop starts, the desktop comes back instead of staying black.
+- If the browser crashes and its restart fails too, the desktop starts the browser again instead of restarting itself and closing your apps.
 - `domicile logs` no longer fills with two harmless engine messages, one of them logged many times a second during video calls.
 - `domicile logs` no longer shows a few more harmless engine messages, such as a site whose secure connection failed.
 - `domicile logs` no longer shows an error when you cancel a screenshot, or when your computer has no Wi-Fi Direct for casting.
