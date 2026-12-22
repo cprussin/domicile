@@ -176,7 +176,7 @@ describe("Agents", () => {
           .map((item) => item.textContent),
       ).toEqual([
         "Expense reportTypingTake over",
-        "Pull requestsPointingTake over",
+        "Pull requestsIn useTake over",
       ]);
       await userEvent.click(
         within(using).getByRole("button", {
