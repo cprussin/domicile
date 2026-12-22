@@ -1,5 +1,20 @@
 # @domicile-desktop/distro
 
+## 0.2.1
+
+### Patch Changes
+
+- e57e239: The Fedora install check survives a mirror that sends damaged metadata or crawls.
+- 71aa7cc: `@domicile-desktop/react` is `@domicile-desktop/sdk-react` and
+  `@domicile-desktop/component-library` is
+  `@domicile-desktop/sdk-component-library`: import and depend on them by those
+  names. The SDK's directory is `platform/sdk/core`, and `electron-host`'s package is
+  `@domicile-desktop/app-host-electron`.
+- 0bbad2a: Nushell completion takes its input as `place`, so nushell 0.116 and later load it without a deprecation warning. It needs nushell 0.116 or later.
+- 0f3235c: The deb, rpm and Arch packages ship the D-Bus service file that starts Miracast casting, and the Arch package ships zsh completion.
+- 188ac8e: The flake builds `.#domicile` with the scripts the distribution packages use (`distro/binaries.sh`, `distro/build-workspace.sh`, `distro/stage.sh`), and each package's Nix recipe lives beside it. `tools/security-gate/scripts/approve.sh` runs from a checkout without Nix.
+- c8e966f: `domicile --version` in a build that is not a release names its channel and commit, `domicile stable <commit>` or `domicile main <commit>`, in place of the last release's version.
+
 ## 0.2.0
 
 ### Minor Changes
