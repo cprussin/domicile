@@ -159,6 +159,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A bar panel you open right after clicking in a browser window no longer shuts as it opens.
 - Text files no app claims open in your text editor.
 - The desktop uses less CPU when no sound server is running.
+- After an update from your package manager, a desktop with its own config runs the new manganese at the next start, instead of keeping the old one until you edit the config.
 - If the browser crashes as the desktop starts, the desktop comes back instead of staying black.
 - `domicile logs` no longer fills with two harmless engine messages, one of them logged many times a second during video calls.
 - `domicile logs` no longer shows a few more harmless engine messages, such as a site whose secure connection failed.
