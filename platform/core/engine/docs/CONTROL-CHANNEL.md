@@ -529,22 +529,28 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
   the browser, whose flat sessions are the desk's pages:
   - **Reaches** every browser window's page, its frames and its workers. The
     shell's page only with `"shell":true`, since it names private windows.
-  - **Never** a private window, a DevTools front end, an extension's page, or a
-    page in no window.
+  - **Never** a private window, a DevTools front end, an extension's page, a
+    page in no window, or an app module's (`domicile://app-<id>`). A frame is
+    judged by its origin: an `about:blank` the shell opened is the shell's.
   - **Methods** are listed in `debug_pipe_rules.cc`, and the rest refused:
     what reaches the whole browser or profile (`Browser.close`, downloads,
-    clearing cookies), what pictures the screen around a page, and what takes
-    the shell's page down. Pages load only http, https and data addresses.
+    setting cookies, reading those of sites the page isn't on), what pictures
+    the screen around a page, and what takes the shell's page down. Pages load
+    only http, https and data addresses, through their history too. File inputs
+    take no paths.
   - Input into the shell's page, and its picture, are refused while it shows a
     private window: both would reach that window.
   - `Target.createTarget` opens a browser window as `open_url` does, on
     `agent`'s seat, and answers its id as `window` too. A window on a workspace
     nobody sees has no size until the seat's keyboard is in it (`focus-window
-    --agent`). `Page.bringToFront` asks the shell to focus the window.
+    --agent`). `Page.bringToFront` focuses nothing, since the keyboard is the
+    user's: it answers the page's `window`, for the same command.
   - A hidden window's page runs as if shown from the first input or script it
     gets until the script leaves.
-  - While the desk is locked, everything is refused but letting a page go. A
-    new page waits at most 10 seconds for the script before it starts.
+  - While the desk is locked, everything is refused but letting a page go on
+    as it would have, and a screencast's frames are dropped. Its pages' other
+    events still come. A new page waits at most 10 seconds for the script before
+    it starts.
 - `open_devtools` is `domicile devtools`
   ([CLI.md](/docs/CLI.md#domicile-devtools---window-id---view-view)): it
   opens Chrome DevTools for the user, in a browser window of its own, on

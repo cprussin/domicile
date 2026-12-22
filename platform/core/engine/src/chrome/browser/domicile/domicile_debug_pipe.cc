@@ -21,6 +21,7 @@
 #include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/strings/strcat.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/strings/string_view_util.h"
 #include "base/task/bind_post_task.h"
 #include "base/threading/sequence_bound.h"
@@ -33,6 +34,7 @@
 #include "chrome/browser/domicile/domicile_devtools.h"
 #include "components/domicile/browser/debug_pipe_rules.h"
 #include "components/domicile/browser/desk_lock.h"
+#include "components/domicile/browser/shell_origin.h"
 #include "components/domicile/browser/web_view_guest.h"
 #include "components/domicile/common/domicile_scheme.h"
 #include "content/public/browser/browser_context.h"
@@ -40,6 +42,8 @@
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/devtools_agent_host_client.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/security_principal.h"
 #include "content/public/browser/site_instance.h"
@@ -70,8 +74,10 @@ constexpr size_t kMaxHeld = 256 * 1024 * 1024;
 constexpr base::TimeDelta kPagePatience = base::Seconds(10);
 
 // How messages from DevTools begin; it writes these first.
-constexpr std::string_view kOwnAnswerStart = "{\"id\":-";
+constexpr std::string_view kAnswerStart = "{\"id\":";
 constexpr std::string_view kTargetEventStart = "{\"method\":\"Target.";
+constexpr std::string_view kScreencastFrameStart =
+    "{\"method\":\"Page.screencastFrame\"";
 
 constexpr char kLocked[] = "the desktop is locked";
 
@@ -81,8 +87,8 @@ enum class Whose {
   kWindow,
   // The shell's.
   kShell,
-  // Too new to say: DevTools attaches as a page is made, before it is in a
-  // window or loads anything.
+  // A browser window's too, but too new to be in it: DevTools attaches as a
+  // page is made, before it loads anything.
   kNew,
   // A private window's, DevTools', an extension's, or no window's at all.
   kNobodys,
@@ -109,7 +115,31 @@ Whose WhosePage(content::WebContents* page) {
   if (!BrowserWindowOfPage(page).empty()) {
     return Whose::kWindow;
   }
-  return url.is_empty() || url.IsAboutBlank() ? Whose::kNew : Whose::kNobodys;
+  // Only a browser window's page is a guest with a window's id.
+  const WebViewGuest* guest = WebViewGuest::FromWebContents(page);
+  return guest != nullptr && !guest->window_id().empty() &&
+                 (url.is_empty() || url.IsAboutBlank())
+             ? Whose::kNew
+             : Whose::kNobodys;
+}
+
+// What DevTools says, parsed. A page's title or text may hold half a
+// surrogate pair, which would fail a strict parse.
+std::optional<base::DictValue> ReadDevTools(std::string_view text) {
+  return base::JSONReader::ReadDict(text,
+                                    base::JSON_REPLACE_INVALID_CHARACTERS);
+}
+
+// The id of the answer `text`; none if it is no answer.
+std::optional<int> AnsweredId(std::string_view text) {
+  if (!text.starts_with(kAnswerStart)) {
+    return std::nullopt;
+  }
+  text.remove_prefix(kAnswerStart.size());
+  int id = 0;
+  return base::StringToInt(text.substr(0, text.find_first_of(",}")), &id)
+             ? std::make_optional(id)
+             : std::nullopt;
 }
 
 // The browser's half of a pipe, on the UI thread: a DevTools client on the
@@ -167,8 +197,15 @@ class DebuggedDesk : public content::DevToolsAgentHostClient {
                                base::span<const uint8_t> message) override {
     const std::string_view text = base::as_string_view(message);
     if (text.starts_with(kTargetEventStart)) {
-      NoteTargetEvent(text);
-    } else if (text.starts_with(kOwnAnswerStart) && TakesAnswer(text)) {
+      if (!NoteTargetEvent(text)) {
+        LOG(ERROR) << "domicile: could not read what DevTools attached";
+        return;
+      }
+    } else if (TakesAnswer(text)) {
+      return;
+    } else if (DeskLock::IsLocked() &&
+               text.starts_with(kScreencastFrameStart)) {
+      DropFrame(text);
       return;
     }
     send_.Run(std::string(text));
@@ -181,22 +218,28 @@ class DebuggedDesk : public content::DevToolsAgentHostClient {
 
   bool MayAttachToURL(const GURL& url, bool is_webui) override {
     return !is_webui && !url.SchemeIs(content::kChromeDevToolsScheme) &&
-           !url.SchemeIs(content::kChromeUIScheme);
+           !url.SchemeIs(content::kChromeUIScheme) &&
+           MayReach(url::Origin::Create(url));
   }
 
   bool MayAttachToRenderFrameHost(content::RenderFrameHost* frame) override {
+    const content::SecurityPrincipal& principal =
+        frame->GetSiteInstance()->GetSecurityPrincipal();
+    const url::Origin& origin = frame->GetLastCommittedOrigin();
     // An extension's frame in a page is the extension's.
     if (frame->GetLastCommittedURL().SchemeIs(extensions::kExtensionScheme) ||
-        frame->GetSiteInstance()->GetSecurityPrincipal().SchemeIs(
-            extensions::kExtensionScheme)) {
+        principal.SchemeIs(extensions::kExtensionScheme)) {
       return false;
     }
     switch (WhosePage(content::WebContents::FromRenderFrameHost(frame))) {
       case Whose::kWindow:
       case Whose::kNew:
-        return true;
+        // By the frame, not its address: an about:blank the shell or an app
+        // module opened has its origin, and through its opener reaches it.
+        return origin.scheme() != kDomicileScheme &&
+               !principal.SchemeIs(kDomicileScheme);
       case Whose::kShell:
-        return pipe_.shell;
+        return pipe_.shell && MayReach(origin);
       case Whose::kNobodys:
         return false;
     }
@@ -208,18 +251,15 @@ class DebuggedDesk : public content::DevToolsAgentHostClient {
       return false;
     }
     // A worker made from a blob is its page's origin's.
-    const std::string scheme = url::Origin::Create(worker->GetURL()).scheme();
-    if (scheme == extensions::kExtensionScheme) {
-      return false;
-    }
-    return scheme != kDomicileScheme || pipe_.shell;
+    const url::Origin origin = url::Origin::Create(worker->GetURL());
+    return origin.scheme() != extensions::kExtensionScheme && MayReach(origin);
   }
 
   // Lets it attach to the browser, and so find the desk's pages. The rules
   // keep it from the rest.
   bool IsTrusted() override { return true; }
-  // A script gives a page's file input the paths it says.
-  bool MayReadLocalFiles() override { return true; }
+  // So a script gives a page's file input what it read itself, not a path.
+  bool MayReadLocalFiles() override { return false; }
   bool MayWriteLocalFiles() override { return false; }
   bool AllowUnsafeOperations() override { return false; }
 
@@ -249,6 +289,13 @@ class DebuggedDesk : public content::DevToolsAgentHostClient {
     bool shells_picture = false;
   };
 
+  // Whether `origin` is no part of the desk itself, or the shell when the
+  // script was given it. An app module is never a script's.
+  bool MayReach(const url::Origin& origin) const {
+    return origin.scheme() != kDomicileScheme ||
+           (pipe_.shell && IsShellOrigin(origin));
+  }
+
   // Carries out `message`, or says why not.
   base::expected<void, std::string> CarryOut(const DebugMessage& message) {
     if (DeskLock::IsLocked() && !PassesDeskLock(message)) {
@@ -266,10 +313,15 @@ class DebuggedDesk : public content::DevToolsAgentHostClient {
     switch (*verdict) {
       case DebugVerdict::kOpenWindow:
         return OpenWindow(message);
-      case DebugVerdict::kFocusWindow:
-        FocusBrowserWindow(BrowserWindowOfPage(PageOf(message.session)));
-        send_.Run(DebugResult(message.id, message.session, base::DictValue()));
-        return base::ok();
+      case DebugVerdict::kNameWindow:
+        return NameWindow(message);
+      case DebugVerdict::kOpenHistoryEntry:
+        if (!OpensAWebAddress(message)) {
+          return base::unexpected(
+              "Page.navigateToHistoryEntry goes to an entry of the page's that "
+              "is an http, https or data address, or about:blank");
+        }
+        break;
       case DebugVerdict::kCloseWindow:
         if (!ClosesAWindow(message)) {
           return base::unexpected(
@@ -370,6 +422,35 @@ class DebuggedDesk : public content::DevToolsAgentHostClient {
     return base::ok();
   }
 
+  // Answers with the window `message`'s page is in, under OpenWindow's name.
+  base::expected<void, std::string> NameWindow(const DebugMessage& message) {
+    std::string window = BrowserWindowOfPage(PageOf(message.session));
+    if (window.empty()) {
+      return base::unexpected("this page is in no window yet");
+    }
+    base::DictValue result;
+    result.Set("window", std::move(window));
+    send_.Run(DebugResult(message.id, message.session, std::move(result)));
+    return base::ok();
+  }
+
+  // Whether the history entry `message` goes to is one a script may load.
+  bool OpensAWebAddress(const DebugMessage& message) {
+    content::WebContents* page = PageOf(message.session);
+    const std::optional<int> id = message.params.FindInt("entryId");
+    if (page == nullptr || !id.has_value()) {
+      return false;
+    }
+    content::NavigationController& history = page->GetController();
+    for (int at = 0; at < history.GetEntryCount(); ++at) {
+      content::NavigationEntry* entry = history.GetEntryAtIndex(at);
+      if (entry->GetUniqueID() == *id) {
+        return ScriptMayLoad(entry->GetURL());
+      }
+    }
+    return false;
+  }
+
   bool ClosesAWindow(const DebugMessage& message) {
     const std::string* target = message.params.FindString("targetId");
     if (target == nullptr) {
@@ -454,18 +535,18 @@ class DebuggedDesk : public content::DevToolsAgentHostClient {
     browser_->DispatchProtocolMessage(this, base::as_byte_span(json));
   }
 
-  // Learns the sessions from DevTools' own events.
-  void NoteTargetEvent(std::string_view text) {
-    std::optional<base::DictValue> event =
-        base::JSONReader::ReadDict(text, base::JSON_PARSE_RFC);
-    const std::string* method =
-        event.has_value() ? event->FindString("method") : nullptr;
-    const base::DictValue* params =
-        event.has_value() ? event->FindDict("params") : nullptr;
+  // Learns the sessions from DevTools' own events. False if it can't read one.
+  bool NoteTargetEvent(std::string_view text) {
+    const std::optional<base::DictValue> event = ReadDevTools(text);
+    if (!event.has_value()) {
+      return false;
+    }
+    const std::string* method = event->FindString("method");
+    const base::DictValue* params = event->FindDict("params");
     const std::string* id =
         params == nullptr ? nullptr : params->FindString("sessionId");
     if (method == nullptr || id == nullptr) {
-      return;
+      return true;
     }
     if (*method == "Target.detachedFromTarget") {
       std::erase_if(sessions_, [id](const auto& session) {
@@ -474,12 +555,12 @@ class DebuggedDesk : public content::DevToolsAgentHostClient {
       std::erase_if(waited_for_, [id](const auto& waited) {
         return waited.second.session == *id;
       });
-      return;
+      return true;
     }
     const std::string* target =
         params->FindStringByDottedPath("targetInfo.targetId");
     if (*method != "Target.attachedToTarget" || target == nullptr) {
-      return;
+      return true;
     }
     auto session = std::make_unique<Session>();
     session->target = *target;
@@ -492,6 +573,30 @@ class DebuggedDesk : public content::DevToolsAgentHostClient {
                                             base::Unretained(this), *id));
     }
     sessions_.insert_or_assign(*id, std::move(session));
+    return true;
+  }
+
+  // Answers a screencast's frame `text` in the script's place, which doesn't
+  // get it: the desk is locked. Unanswered, the screencast would not go on
+  // after.
+  void DropFrame(std::string_view text) {
+    const std::optional<base::DictValue> event = ReadDevTools(text);
+    const std::string* session =
+        event.has_value() ? event->FindString("sessionId") : nullptr;
+    const std::optional<int> frame =
+        event.has_value() ? event->FindIntByDottedPath("params.sessionId")
+                          : std::nullopt;
+    if (session == nullptr || !frame.has_value()) {
+      return;
+    }
+    const int id = next_id_--;
+    waited_for_.insert_or_assign(id, Waited{.session = *session});
+    base::DictValue params;
+    params.Set("sessionId", *frame);
+    Dispatch(WriteDebugMessage({.id = id,
+                                .session = *session,
+                                .method = "Page.screencastFrameAck",
+                                .params = std::move(params)}));
   }
 
   // Lets the page of `session` start, as the script has not.
@@ -508,10 +613,7 @@ class DebuggedDesk : public content::DevToolsAgentHostClient {
   // Whether `text`, an answer, is to one of the pipe's own messages, which
   // the script then gets as its own or not at all.
   bool TakesAnswer(std::string_view text) {
-    std::optional<base::DictValue> answer =
-        base::JSONReader::ReadDict(text, base::JSON_PARSE_RFC);
-    const std::optional<int> id =
-        answer.has_value() ? answer->FindInt("id") : std::nullopt;
+    const std::optional<int> id = AnsweredId(text);
     if (!id.has_value() || *id > kDebugPipesFirstId) {
       return false;
     }
@@ -522,6 +624,12 @@ class DebuggedDesk : public content::DevToolsAgentHostClient {
     const Waited waited = std::move(found->second);
     waited_for_.erase(found);
     if (!waited.asked.has_value()) {
+      return true;
+    }
+    std::optional<base::DictValue> answer = ReadDevTools(text);
+    if (!answer.has_value()) {
+      send_.Run(DebugError(*waited.asked, waited.session,
+                           "DevTools' answer could not be read"));
       return true;
     }
     if (!waited.shells_picture) {

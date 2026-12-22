@@ -202,6 +202,15 @@ try:
     pipe.refused("Target.getTargets")
     pipe.refused("Target.setDiscoverTargets", discover=True)
     pipe.refused("Storage.clearCookies")
+    pipe.refused("Storage.getCookies")
+    pipe.refused("Network.getCookies", page, urls=["https://example.com/"])
+    front = pipe.send("Page.bringToFront", page)
+    check(front.get("result") == {"window": opened["result"]["window"]},
+          "bringing a page to the front did not name its window: %s" % front)
+    history = pipe.send("Page.getNavigationHistory", page)["result"]["entries"]
+    check("result" in pipe.send("Page.navigateToHistoryEntry", page, entryId=history[-1]["id"]),
+          "a page's own history was refused: %s" % history)
+    pipe.refused("Page.navigateToHistoryEntry", page, entryId=-1)
     pipe.refused("Page.navigate", page, url="domicile://shell/")
     pipe.refused("Page.captureScreenshot", page, fromSurface=False)
     pipe.refused("Runtime.evaluate", "no-such-session", expression="1")
