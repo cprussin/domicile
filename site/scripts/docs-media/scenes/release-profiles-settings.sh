@@ -16,7 +16,6 @@ config '{
 desktop @domicile-desktop/manganese
 "$(dirname "$DOMICILE_BIN")/domicile-settings"
 settle 8
-# Profiles, in the sidebar.
-click 95 509
+press "$(window_titled Settings)" button Profiles
 settle 3
 shot release-profiles-settings

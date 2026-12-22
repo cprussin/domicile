@@ -7,6 +7,8 @@ window, or drag out an area.
 
 ![Taking a screenshot](../media/tour-screenshots.png)
 
+![Drawing on a screenshot](../media/tour-markup.png)
+
 - The picture is saved in `Pictures/Screenshots`.
 - Press Ctrl+C in the picker to copy it instead of saving it.
 - **Mark up** draws on the pick before you save or copy it: pen,

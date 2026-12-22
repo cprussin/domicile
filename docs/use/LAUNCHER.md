@@ -34,6 +34,8 @@ browser pages, the one you used last first. Type part of a title or site to
 narrow them. `!p !t` lists only private ones, and a profile's tag, such as
 `!work !t`, only that profile's.
 
+![The open pages](../media/tour-window-search.png)
+
 ## Files
 
 - Enter opens a file in its usual app. Shift+Enter asks which app to use. If no app

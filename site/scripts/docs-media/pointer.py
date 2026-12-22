@@ -2,6 +2,7 @@
 
     move <x> <y> <width> <height>   put it at x, y on a width x height layout
     click                           press and release the left button
+    drag <x> <y> <width> <height>   hold it from here to x, y, over half a second
 
 Each `wlrctl pointer` call adds a pointer to the seat and removes it as it
 exits, so the client loses its wl_pointer before a click reaches it. This
@@ -46,6 +47,10 @@ display.roundtrip()
 print("ready", flush=True)
 
 
+STEPS = 25
+at = (0, 0)
+
+
 def now():
     return int(time.monotonic() * 1000) & 0xFFFFFFFF
 
@@ -56,6 +61,25 @@ for line in sys.stdin:
         x, y, width, height = (int(word) for word in words[1:5])
         pointer.motion_absolute(now(), x, y, width, height)
         pointer.frame()
+        at = (x, y)
+    elif words[:1] == ["drag"]:
+        x, y, width, height = (int(word) for word in words[1:5])
+        pointer.button(now(), BTN_LEFT, 1)
+        pointer.frame()
+        for step in range(1, STEPS + 1):
+            pointer.motion_absolute(
+                now(),
+                at[0] + (x - at[0]) * step // STEPS,
+                at[1] + (y - at[1]) * step // STEPS,
+                width,
+                height,
+            )
+            pointer.frame()
+            display.flush()
+            time.sleep(0.02)
+        pointer.button(now(), BTN_LEFT, 0)
+        pointer.frame()
+        at = (x, y)
     elif words[:1] == ["click"]:
         for state in (1, 0):
             pointer.button(now(), BTN_LEFT, state)

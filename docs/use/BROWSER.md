@@ -113,6 +113,8 @@ Type `!p` anywhere in the launcher to see only private choices.
 
 ## Point at parts of a page
 
+![Two parts of a page picked, with a note](../media/tour-pick-elements.png)
+
 Tell an AI agent, or a colleague, which parts of a page you mean:
 
 1. Right-click the page and choose **Pick elements…**, or press Ctrl+Shift+C.
@@ -378,6 +380,8 @@ menus. So:
 Sites are told the browser is Google Chrome, as some sign-ins require.
 
 ## History and site data
+
+![The browser's history, with its calendar and sites](../media/tour-history.png)
 
 - **History**, in the launcher, lists the pages you visited by day. Search
   them, pick a day in the calendar, or pick a site to see only its pages.

@@ -49,7 +49,14 @@ export const Shell = (root, domicile) => {
 
   const site = document.createElement("figure");
   const page = document.createElement("webview");
-  page.setAttribute("src", "https://en.wikipedia.org/wiki/Big_Buck_Bunny");
+  // `site_loaded` waits for this.
+  page.addEventListener("domicile-loading-change", () => {
+    if (!page.loading) {
+      // biome-ignore lint/suspicious/noConsole: the scene reads it in the log
+      console.error("the site loaded");
+    }
+  });
+  page.setAttribute("src", "https://wiki.nixos.org/wiki/Blender");
   const siteCaption = document.createElement("figcaption");
   siteCaption.textContent =
     "A website, as a figure. It's a live browser window.";

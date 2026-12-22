@@ -12,7 +12,7 @@ settle 1.5
 notify-send -a Backups "Backup finished" "Your home folder is backed up"
 settle 2
 caption "The bell opens the ones you missed"
-click 1895 16
+press shell button "Notifications"
 settle 1.5
 record_end
 shot tour-notifications

@@ -56,17 +56,23 @@ Keep working while an AI agent uses your desktop. Each agent gets its own pointe
 
 Browser windows now block ads, trackers, cookie banners and unwanted popups out of the box, using uBlock Origin's lists, so pages load faster and nothing needs installing. Sites also can't follow you with other sites' cookies, tracking links or the details of your device. When a site breaks, the shield in the address field shows what was blocked and turns blocking off for that site. Choose how strict each profile is in Settings, under Privacy.
 
+![A site's protections, open from the address bar](../media/release-privacy.png)
+
 [Privacy](BROWSER.md#privacy)
 
 ### Your own colors
 
 Set the desktop's colors, corners and spacing in your config file, with `theme` under `shell_options`. The bar, panels, launcher, lock screen and window chrome all follow it, and changes show as soon as you save.
 
+![The desktop in its own colors](../media/release-colors.png)
+
 [Your own colors](APPEARANCE.md#your-own-colors)
 
 ### Scan documents and photos
 
 The new Scanner app finds each page or photo on the glass, straightens it and shrinks it into a small PDF you can search. Drag pages to reorder them or split them into documents. Every option your scanner has is there, down to its driver's own. For a feeder that reads one side, it asks you to turn the stack over and puts the pages in order. It turns pages by their text, and scans when you press the scanner's own button. Its colors can follow your scanner's ICC profile, and it makes that profile from an IT8 color card. Save a film's tint and tones once, and use them for every roll. All of it works from the keyboard, cropping too. It needs a driver for your scanner, and Tesseract to read text.
+
+![The Scanner app finding a crooked letter](../media/release-scanner.png)
 
 [Scanning](../SCANNING.md)
 

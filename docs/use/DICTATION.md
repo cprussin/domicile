@@ -3,6 +3,8 @@
 Hold Meta+M and talk. Let go, and what you said is typed where your cursor is,
 with punctuation.
 
+![A sentence spoken into a note](../media/tour-dictation.png)
+
 - The microphone is on only while you hold the keys. A pill at the bottom of
   the screen is red while it is on and gray once it is off.
 - Press Escape, or Cancel on the pill, to throw it away.

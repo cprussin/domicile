@@ -11,7 +11,7 @@ settle 3
 "$DOMICILE_BIN" send-shell layout toggle split
 "$DOMICILE_BIN" send-shell workspace 2
 settle 1
-"$DOMICILE_BIN" open "https://en.wikipedia.org/wiki/Wayland_(protocol)"
+"$DOMICILE_BIN" open https://wiki.nixos.org/wiki/Sway
 settle 3
 "$DOMICILE_BIN" send-shell workspace 3
 settle 1
@@ -23,11 +23,10 @@ settle 8
 record_start possible-extensions
 settle 1
 caption "The extension's button, in the bar"
-# The tray's first button, right of the launcher button.
-click 52 16
+press shell button "Switch site"
 settle 2.5
 shot possible-extensions
-caption "Picking Wikipedia switches to workspace 2"
+caption "Picking the NixOS wiki switches to workspace 2"
 # Its row: keys typed into the popup never reached it.
 click 175 188
 settle 2.5
