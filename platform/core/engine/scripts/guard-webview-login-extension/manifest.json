@@ -1,0 +1,17 @@
+{
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "js": ["content.js"],
+      "matches": ["https://mail.example/*"],
+      "run_at": "document_end"
+    }
+  ],
+  "description": "Fills Domicile's own login form as a password manager does, for guard-webview-login.sh.",
+  "manifest_version": 3,
+  "name": "Domicile login guard",
+  "permissions": ["history"],
+  "version": "1"
+}

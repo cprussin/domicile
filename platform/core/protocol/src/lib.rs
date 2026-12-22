@@ -53,7 +53,7 @@ pub enum ActivityKind {
     Other,
 }
 
-/// A passphrase typed at the lock screen.
+/// A passphrase typed at the lock screen, or a password filled in an app.
 ///
 /// A newtype so that its [`Debug`] never prints the secret: a `debug!` of a
 /// [`ChromeMessage::Unlock`] must not put the passphrase in the journal. Read
@@ -2693,6 +2693,20 @@ pub enum PreviewedWindow {
     Browser { id: String },
 }
 
+/// The username a [`SystemRequest::FillLogin`] types, and the field's ref.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FilledUsername {
+    pub field: String,
+    pub value: String,
+}
+
+/// The password a [`SystemRequest::FillLogin`] types, and the field's ref.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FilledPassword {
+    pub field: String,
+    pub value: Passphrase,
+}
+
 /// A monitor's device pixels per logical pixel, such as 1.5. Always finite
 /// and above zero: a message with any other scale does not parse.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema)]
@@ -2893,6 +2907,21 @@ pub enum SystemRequest {
     /// Draw `window` as it last drew itself, for a picker to preview one it
     /// cannot see on the frozen desk. Answered with [`SystemReply::Preview`].
     PreviewWindow { window: PreviewedWindow },
+    /// Find where a login goes in the client window `app_id`, for a password
+    /// manager to fill. Read from the app's accessibility tree, so an app with
+    /// none fails. Answered with [`SystemReply::LoginForm`].
+    LoginForm { app_id: String },
+    /// Type a login in the fields [`SystemReply::LoginForm`] named, replacing
+    /// what they hold. Refused for a field of another process, and for a
+    /// password in a field that shows its text. Answered with
+    /// [`SystemReply::Set`].
+    FillLogin {
+        app_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        username: Option<FilledUsername>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        password: Option<FilledPassword>,
+    },
     /// Report each command sent with [`SystemRequest::SendShell`]. Answered
     /// with [`SystemReply::Started`], then a [`SystemEvent::ShellCommand`] per
     /// command, which the page answers with
@@ -3277,12 +3306,22 @@ pub enum SystemReply {
     Copied,
     /// A window's frame, as a `data:` URL of a PNG.
     Preview { frame: String },
+    /// The username and password fields a window shows, each by its ref in the
+    /// accessibility tree. A form that asks in two steps has one of them, and
+    /// a window with no login form neither.
+    LoginForm {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        username: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        password: Option<String>,
+    },
     /// A page ran the command, and what it printed, if anything.
     Sent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         output: Option<String>,
     },
-    /// The window's states were replaced, or the color temperature set.
+    /// The window's states were replaced, the color temperature set, or the
+    /// login filled.
     Set,
     /// The virtual monitor was added, as the `wl_output` named `output`.
     VirtualMonitor { output: String },

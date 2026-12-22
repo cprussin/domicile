@@ -388,6 +388,45 @@ user's and every other partition, like a separate browser profile:
   A hidden page is clicked too. It resolves whether an element matched, throws
   and rejects as `countMatches` does.
 
+### Logins
+
+Fill an app's login from the user's password manager extension, which fills
+only pages:
+
+- **`view.loginForm()`** finds the login form a page shows: which fields it has,
+  and the https address the engine loaded it from, or `""`. `null` for none.
+- **`view.fillLogin({ username, password })`** types a login in it. It resolves
+  `false`, with nothing typed, when the page no longer shows a field you name.
+- **`view.askForLogin(request)`** shows a login form the engine serves itself, at
+  an https address of your choosing, by which the password manager matches
+  logins. It resolves what the form holds once filled, or once the user types in
+  it and presses its button or Enter.
+  - Use a view of its own, with no `window`, on `about:blank`. It loads nothing
+    else afterward, and its pages stay out of the history.
+  - Focus the view first: password managers fill the active tab.
+  - Name a site's address only when `loginForm()` gave it to you. For an app with
+    none, use an address no site can have, such as
+    `https://org-gnome-geary.domicile-app/`, with hyphens for the app id's dots.
+- For GTK and Qt apps, `windows.loginForm()` and `windows.fillLogin()` do the same
+  over the accessibility bus. See
+  [Page API](SHELL-SYSTEM-ACCESS.md#page-api).
+
+```js
+const form = await app.loginForm(); // an Electron app's <webview>
+if (form !== null) {
+  view.focus();
+  const login = await view.askForLogin({
+    url: form.url || "https://com-example-app.domicile-app/",
+    title: "Example",
+    submit: "Fill in",
+    ...(form.username && { username: "Username" }),
+    ...(form.password && { password: "Password" }),
+    style: "input { font: inherit }",
+  });
+  if (login !== null) await app.fillLogin(login);
+}
+```
+
 ## State: history, loading, address
 
 Each piece of state is a property on the element. Its event carries no data

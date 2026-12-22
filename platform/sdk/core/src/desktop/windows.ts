@@ -47,6 +47,8 @@ export type Windows = {
   syncFrames: () => void;
   setStates: System["setWindowStates"];
   requests: System["windowRequests"];
+  loginForm: System["loginForm"];
+  fillLogin: System["fillLogin"];
   bells: System["bells"];
   on: On<WindowsListeners>;
 };
@@ -67,7 +69,10 @@ export type WindowsHost = Pick<
 
 export const windows = (
   host: WindowsHost,
-  calls: Pick<System, "bells" | "setWindowStates" | "windowRequests">,
+  calls: Pick<
+    System,
+    "bells" | "fillLogin" | "loginForm" | "setWindowStates" | "windowRequests"
+  >,
 ): Windows => {
   const listOf = memoizeLast((list: readonly DomicileWindow[]) =>
     list.map(defined),
@@ -77,6 +82,7 @@ export const windows = (
     close: (appId) => {
       host.closeApp(appId);
     },
+    fillLogin: (appId, login) => calls.fillLogin(appId, login),
     focus: (appId) => {
       host.focusApp(appId);
     },
@@ -89,6 +95,7 @@ export const windows = (
     get list() {
       return listOf(host.windows);
     },
+    loginForm: (appId) => calls.loginForm(appId),
     on: on<WindowsListeners>({
       change: (listener) => hostEvent(host, "windowschanged", () => listener()),
       focuschange: (listener) =>

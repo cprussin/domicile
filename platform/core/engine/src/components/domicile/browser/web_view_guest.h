@@ -28,11 +28,13 @@
 #include "components/domicile/browser/browser_profiles.h"
 #include "components/domicile/browser/given_captures.h"
 #include "components/domicile/browser/guest_dialogs.h"
+#include "components/domicile/browser/login_page.h"
 #include "components/domicile/browser/paced_report.h"
 #include "components/domicile/browser/page_element_picker.h"
 #include "components/domicile/browser/screen_choice.h"
 #include "components/domicile/browser/web_view_partition.h"
 #include "components/domicile/mojom/page_elements.mojom.h"
+#include "components/domicile/mojom/page_login.mojom.h"
 #include "components/domicile/mojom/page_matches.mojom.h"
 #include "components/domicile/mojom/web_view_guest.mojom.h"
 #include "components/input/native_web_keyboard_event.h"
@@ -229,6 +231,10 @@ class BrowserWindowHost {
   // it has been destroyed.
   virtual void PrivatePageOpened(content::BrowserContext& context) = 0;
   virtual void PrivatePageClosed(content::BrowserContext& context) = 0;
+
+  // `page` is about to show a login form of Domicile's own (AskForLogin), at
+  // a site's address the user never visited: record no visits from now on.
+  virtual void LoginPageOpening(content::WebContents& page) = 0;
 };
 
 // Opens DevTools on `frame`'s page, at `root_point` (a context menu's click,
@@ -798,6 +804,9 @@ class WebViewGuest : public mojom::WebViewGuest,
   // window. See //chrome/browser/domicile/domicile_tab_helpers.h.
   bool extension_popup() const { return extension_popup_; }
 
+  // The login form AskForLogin shows, once it has been asked for one.
+  const std::optional<LoginPage>& login_page() const { return login_page_; }
+
   // Runs `focused` when the element takes focus, which makes this guest the
   // active tab.
   base::CallbackListSubscription AddFocusedCallback(
@@ -1038,6 +1047,17 @@ class WebViewGuest : public mojom::WebViewGuest,
   void OutlinesChanged(mojom::PageOutlinesPtr outlines,
                        base::OnceClosure heard) override;
 
+  // Through LoginFrame's PageLoginAgent. A newer ask answers an older one
+  // that is still waiting with nothing.
+  void FindLogin(FindLoginCallback callback) override;
+  void FillLogin(const std::optional<std::string>& username,
+                 const std::optional<std::string>& password,
+                 FillLoginCallback callback) override;
+  // Loads the form, which LoginPageInterceptor serves, and asks its
+  // PageLoginAgent once it is parsed (DOMContentLoaded).
+  void AskForLogin(mojom::WebViewLoginRequestPtr request,
+                   AskForLoginCallback callback) override;
+
   // content::BrowserPluginGuestDelegate:
   content::WebContents* GetOwnerWebContents() override;
   content::RenderFrameHost* GetProspectiveOuterDocument() override;
@@ -1055,6 +1075,10 @@ class WebViewGuest : public mojom::WebViewGuest,
 
   // content::WebContentsDelegate:
   //
+  // A login form of Domicile's own is at a site's address, whose service
+  // worker would otherwise answer for it.
+  bool DisallowsServiceWorkerControl() override;
+
   // Catches desktop chords while a guest has focus. Keys in a focused guest
   // never reach the shell's document or the compositor, so this is the only
   // place to match claimed chords (`guard-webview-keyboard.sh` checks this).
@@ -1798,6 +1822,20 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Answers ask `id` with `next` and forgets it; nothing for one already
   // answered.
   void MatchCountAnswered(int id, std::optional<int32_t> next);
+  // The frame FindLogin and FillLogin ask: the focused one, or the main one.
+  content::RenderFrameHost& LoginFrame();
+  // Binds `agent` to `frame`'s PageLoginAgent. The frame going resets it,
+  // which answers its asks with nothing.
+  static void BindLoginAgent(content::RenderFrameHost& frame,
+                             mojo::AssociatedRemote<mojom::PageLogin>& agent);
+  // Answers AskForLogin, if it is waiting.
+  void AnswerLogin(mojom::PageLoginValuesPtr login);
+
+  mojo::AssociatedRemote<mojom::PageLogin> login_frame_;
+  std::optional<LoginPage> login_page_;
+  mojo::AssociatedRemote<mojom::PageLogin> login_page_frame_;
+  AskForLoginCallback login_callback_;
+
   std::map<int, MatchWaiter> match_waiters_;
   int next_match_waiter_ = 0;
 

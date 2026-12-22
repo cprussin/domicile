@@ -20,6 +20,9 @@
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_history.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_blocked_popup.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_history_entry.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_domicile_login.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_domicile_login_form.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_domicile_login_request.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_media_device.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_media_devices.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_page_outlines.h"
@@ -1074,6 +1077,106 @@ void HTMLWebViewElement::outline(const Vector<String>& refs,
 
 DomicilePageOutlines* HTMLWebViewElement::outlines() const {
   return PageOutlinesFrom(*outlines_);
+}
+
+namespace {
+
+void ResolveLoginForm(
+    ScriptPromiseResolver<IDLNullable<DomicileLoginForm>>* resolver,
+    domicile::mojom::blink::WebViewLoginFormPtr form) {
+  DomicileLoginForm* found = nullptr;
+  if (form) {
+    found = DomicileLoginForm::Create();
+    found->setUrl(form->url.GetString());
+    found->setUsername(form->username);
+    found->setPassword(form->password);
+  }
+  resolver->Resolve(found);
+}
+
+void ResolveLogin(ScriptPromiseResolver<IDLNullable<DomicileLogin>>* resolver,
+                  domicile::mojom::blink::PageLoginValuesPtr values) {
+  DomicileLogin* login = nullptr;
+  if (values) {
+    login = DomicileLogin::Create();
+    login->setUsername(values->username);
+    login->setPassword(values->password);
+  }
+  resolver->Resolve(login);
+}
+
+void ResolveFilled(ScriptPromiseResolver<IDLBoolean>* resolver, bool filled) {
+  resolver->Resolve(filled);
+}
+
+}  // namespace
+
+ScriptPromise<IDLNullable<DomicileLoginForm>> HTMLWebViewElement::loginForm(
+    ScriptState* script_state,
+    ExceptionState& exception_state) {
+  if (!guest_.is_bound()) {
+    exception_state.ThrowDOMException(DOMExceptionCode::kInvalidStateError,
+                                      "This <webview> has no page yet.");
+    return EmptyPromise();
+  }
+  auto* resolver = MakeGarbageCollected<
+      ScriptPromiseResolver<IDLNullable<DomicileLoginForm>>>(
+      script_state, exception_state.GetContext());
+  auto promise = resolver->Promise();
+  guest_->FindLogin(BindOnce(&ResolveLoginForm, WrapPersistent(resolver)));
+  return promise;
+}
+
+ScriptPromise<IDLBoolean> HTMLWebViewElement::fillLogin(
+    ScriptState* script_state,
+    const DomicileLogin* login,
+    ExceptionState& exception_state) {
+  if (!guest_.is_bound()) {
+    exception_state.ThrowDOMException(DOMExceptionCode::kInvalidStateError,
+                                      "This <webview> has no page yet.");
+    return EmptyPromise();
+  }
+  auto* resolver = MakeGarbageCollected<ScriptPromiseResolver<IDLBoolean>>(
+      script_state, exception_state.GetContext());
+  auto promise = resolver->Promise();
+  // A null String is mojom's null.
+  guest_->FillLogin(login->hasUsername() ? login->username() : String(),
+                    login->hasPassword() ? login->password() : String(),
+                    BindOnce(&ResolveFilled, WrapPersistent(resolver)));
+  return promise;
+}
+
+ScriptPromise<IDLNullable<DomicileLogin>> HTMLWebViewElement::askForLogin(
+    ScriptState* script_state,
+    const DomicileLoginRequest* request,
+    ExceptionState& exception_state) {
+  const KURL url(request->url());
+  if (!url.IsValid() || !url.ProtocolIs("https")) {
+    exception_state.ThrowTypeError("A login form's address must be https.");
+    return EmptyPromise();
+  }
+  if (!request->hasUsername() && !request->hasPassword()) {
+    exception_state.ThrowTypeError(
+        "A login form must have a username or a password.");
+    return EmptyPromise();
+  }
+  if (!guest_.is_bound()) {
+    exception_state.ThrowDOMException(DOMExceptionCode::kInvalidStateError,
+                                      "This <webview> has no page yet.");
+    return EmptyPromise();
+  }
+  auto* resolver =
+      MakeGarbageCollected<ScriptPromiseResolver<IDLNullable<DomicileLogin>>>(
+          script_state, exception_state.GetContext());
+  auto promise = resolver->Promise();
+  guest_->AskForLogin(
+      domicile::mojom::blink::WebViewLoginRequest::New(
+          url, request->title(),
+          request->hasUsername() ? request->username() : String(),
+          request->hasPassword() ? request->password() : String(),
+          request->submit(), request->style()),
+      BindOnce(&ResolveLogin, WrapPersistent(resolver)));
+  return promise;
 }
 
 // State updates store the new value before dispatching, so handlers read it.

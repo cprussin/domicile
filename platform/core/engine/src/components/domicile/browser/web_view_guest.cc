@@ -144,6 +144,11 @@ constexpr char kNotItsOwnFrame[] =
 constexpr char kOneGuest[] =
     "domicile: a <webview> may only ask for one guest.";
 
+// Bad-message reason for an AskForLogin with no https address or no field.
+constexpr char kNoLoginForm[] =
+    "domicile: a <webview> may only ask for a login at an https address, with "
+    "a username or a password.";
+
 // The desk's browser windows. See SetBrowserWindowHost.
 BrowserWindowHost* g_browser_window_host = nullptr;
 
@@ -3213,8 +3218,21 @@ void WebViewGuest::ReportFavicon(const GURL& icon) {
 
 void WebViewGuest::DOMContentLoaded(
     content::RenderFrameHost* render_frame_host) {
-  if (render_frame_host == guest_contents_->GetPrimaryMainFrame()) {
-    description_reads_.Changed();
+  if (render_frame_host != guest_contents_->GetPrimaryMainFrame()) {
+    return;
+  }
+  description_reads_.Changed();
+  if (!login_callback_) {
+    return;
+  }
+  // The form did not load, or the element was sent elsewhere, which is blocked.
+  if (render_frame_host->IsErrorDocument()) {
+    AnswerLogin(nullptr);
+  } else if (render_frame_host->GetLastCommittedURL() == login_page_->url) {
+    BindLoginAgent(*render_frame_host, login_page_frame_);
+    login_page_frame_->NextLogin(mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+        base::BindOnce(&WebViewGuest::AnswerLogin, weak_factory_.GetWeakPtr()),
+        nullptr));
   }
 }
 
@@ -3337,6 +3355,8 @@ void WebViewGuest::PrimaryPageChanged(content::Page& page) {
   for (auto& [id, waiter] : std::exchange(match_waiters_, {})) {
     std::move(waiter.callback).Run(std::nullopt);
   }
+  // A login form's page was replaced: its ask, if one waits, is over.
+  login_page_frame_.reset();
   linked_favicon_ = GURL();
   ReportFavicon(GURL());
   ReportDescription(std::string());
@@ -3497,6 +3517,107 @@ void WebViewGuest::Picked(mojom::PointedElementPtr element) {
 void WebViewGuest::OutlinesChanged(mojom::PageOutlinesPtr outlines,
                                    base::OnceClosure heard) {
   client_->OutlinesChanged(std::move(outlines), std::move(heard));
+}
+
+content::RenderFrameHost& WebViewGuest::LoginFrame() {
+  CHECK(guest_contents_);
+  content::RenderFrameHost* focused = guest_contents_->GetFocusedFrame();
+  return focused ? *focused : *guest_contents_->GetPrimaryMainFrame();
+}
+
+// static
+void WebViewGuest::BindLoginAgent(
+    content::RenderFrameHost& frame,
+    mojo::AssociatedRemote<mojom::PageLogin>& agent) {
+  agent.reset();
+  frame.GetRemoteAssociatedInterfaces()->GetInterface(&agent);
+  agent.reset_on_disconnect();
+}
+
+void WebViewGuest::FindLogin(FindLoginCallback callback) {
+  content::RenderFrameHost& frame = LoginFrame();
+  if (!frame.IsRenderFrameLive()) {
+    std::move(callback).Run(nullptr);
+    return;
+  }
+  // Read before the page is asked, from the browser's own record.
+  GURL url;
+  if (frame.GetLastCommittedURL().SchemeIs(url::kHttpsScheme) &&
+      !frame.IsErrorDocument()) {
+    GURL::Replacements bare;
+    bare.ClearQuery();
+    bare.ClearRef();
+    bare.ClearUsername();
+    bare.ClearPassword();
+    url = frame.GetLastCommittedURL().ReplaceComponents(bare);
+  }
+  BindLoginAgent(frame, login_frame_);
+  login_frame_->Find(base::BindOnce(
+      [](FindLoginCallback callback, const GURL& url,
+         mojom::PageLoginFormPtr form) {
+        std::move(callback).Run(form ? mojom::WebViewLoginForm::New(
+                                           url, form->username, form->password)
+                                     : nullptr);
+      },
+      mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(callback), nullptr),
+      url));
+}
+
+void WebViewGuest::FillLogin(const std::optional<std::string>& username,
+                             const std::optional<std::string>& password,
+                             FillLoginCallback callback) {
+  content::RenderFrameHost& frame = LoginFrame();
+  if (!frame.IsRenderFrameLive()) {
+    std::move(callback).Run(false);
+    return;
+  }
+  BindLoginAgent(frame, login_frame_);
+  login_frame_->Fill(
+      username, password,
+      mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(callback), false));
+}
+
+void WebViewGuest::AskForLogin(mojom::WebViewLoginRequestPtr request,
+                               AskForLoginCallback callback) {
+  CHECK(guest_contents_);
+  // The element refuses such a form, so only a broken renderer sends one.
+  if (!request->url.SchemeIs(url::kHttpsScheme) ||
+      (!request->username.has_value() && !request->password.has_value())) {
+    receiver_.ReportBadMessage(kNoLoginForm);
+    return;
+  }
+  if (!window_id_.empty() || extension_popup_) {
+    std::move(callback).Run(nullptr);
+    return;
+  }
+  // The older form's frame first: its going answers whichever ask waits.
+  login_page_frame_.reset();
+  AnswerLogin(nullptr);
+  if (!login_page_.has_value()) {
+    Host().LoginPageOpening(*guest_contents_);
+  }
+  LoginPage& page = login_page_.emplace();
+  page.url = request->url;
+  page.title = std::move(request->title);
+  page.username = std::move(request->username);
+  page.password = std::move(request->password);
+  page.submit = std::move(request->submit);
+  page.style = std::move(request->style);
+  login_callback_ =
+      mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(callback), nullptr);
+  content::NavigationController::LoadURLParams params(page.url);
+  params.transition_type = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
+  guest_contents_->GetController().LoadURLWithParams(params);
+}
+
+void WebViewGuest::AnswerLogin(mojom::PageLoginValuesPtr login) {
+  if (login_callback_) {
+    std::move(login_callback_).Run(std::move(login));
+  }
+}
+
+bool WebViewGuest::DisallowsServiceWorkerControl() {
+  return login_page_.has_value();
 }
 
 void WebViewGuest::OnContentSettingChanged(

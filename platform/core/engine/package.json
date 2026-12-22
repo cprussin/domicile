@@ -395,6 +395,7 @@
         "scripts/guard-webview-history-new-window.js": 1,
         "scripts/guard-webview-history.js": 2,
         "scripts/guard-webview-keyboard.js": 1,
+        "scripts/guard-webview-login.js": 1,
         "scripts/guard-webview-media-devices.js": 1,
         "scripts/guard-webview-moved.js": 1,
         "scripts/guard-webview-new-window.js": 1,
@@ -445,7 +446,7 @@
         "src/chrome/browser/domicile/domicile_prompts.cc": 4,
         "src/chrome/browser/domicile/domicile_shell_fetch.cc": 16,
         "src/chrome/browser/domicile/domicile_sign_in.cc": 1,
-        "src/components/domicile/BUILD.gn": 18,
+        "src/components/domicile/BUILD.gn": 21,
         "src/components/domicile/ad_blocking/BUILD.gn": 3,
         "src/components/domicile/ad_blocking/ad_blocker.cc": 1,
         "src/components/domicile/ad_blocking/ad_blocker.h": 1,
@@ -462,6 +463,7 @@
         "src/components/domicile/browser/electron_protocol.cc": 1,
         "src/components/domicile/browser/file_choice.cc": 1,
         "src/components/domicile/browser/link_tracking_throttle.cc": 1,
+        "src/components/domicile/browser/login_page_interceptor.cc": 8,
         "src/components/domicile/browser/popup_blocking.cc": 1,
         "src/components/domicile/browser/portal_file_chooser.cc": 1,
         "src/components/domicile/browser/shell_dev_server.cc": 10,
@@ -475,7 +477,7 @@
         "src/components/domicile/renderer/procedural_filters/procedural_filters.js": 4,
         "src/content/browser/domicile/domicile_code_cache.cc": 1
       },
-      "why": "The engine is Chromium: it loads the pages, apps and shell the desktop shows, and its own code makes the requests the network policy lists. The guard scripts in scripts/ are CI checks that point webviews and windows at the test pages their harness serves, or at chrome:// pages. Some guards also open app windows on their harness pages (openAppWindow), or set a test element's style by a property they name at run time. The procedural cosmetic filters bind each operator's function, looked up by the rule's type in their own table of operator functions (ruleTypeToFuncMap), to its argument: a function by a key the reader can't pin. They also keep their state on the page's window (window.content_cosmetic) for the next run of the script, which the reader counts since any of the page's scripts can call a member of it: a timer's id, a queue count, and their own pump function, none a method of an element. They are Brave's, bundled unchanged by bundle.sh."
+      "why": "The engine is Chromium: it loads the pages, apps and shell the desktop shows, and its own code makes the requests the network policy lists. login_page_interceptor.cc makes none: it answers a navigation to a <webview>'s login form from memory and fails its others. The guard scripts in scripts/ are CI checks that point webviews and windows at the test pages their harness serves, or at chrome:// pages. Some guards also open app windows on their harness pages (openAppWindow), or set a test element's style by a property they name at run time. The procedural cosmetic filters bind each operator's function, looked up by the rule's type in their own table of operator functions (ruleTypeToFuncMap), to its argument: a function by a key the reader can't pin. They also keep their state on the page's window (window.content_cosmetic) for the next run of the script, which the reader counts since any of the page's scripts can call a member of it: a timer's id, a queue count, and their own pump function, none a method of an element. They are Brave's, bundled unchanged by bundle.sh."
     },
     "programs": {
       "channel_->Spawn(argv, from.IsNull() ? g_empty_string : from)": {

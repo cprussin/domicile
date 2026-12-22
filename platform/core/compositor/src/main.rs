@@ -65,6 +65,7 @@ use tracing::{debug, error, info, warn};
 mod activation;
 mod agent_seats;
 mod anchors;
+mod app_logins;
 mod app_scope;
 mod bell;
 mod blanking;

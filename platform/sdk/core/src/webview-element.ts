@@ -485,6 +485,43 @@ export const WEBVIEW_PRIVACY_PROTECTIONS = [
   "blockPopups",
 ] as const;
 
+/** The login form a page shows, as {@link HTMLWebViewElement.loginForm} finds it. */
+export type WebViewLoginForm = {
+  /**
+   * The https address of the document the form is in, without its query, or
+   * `""` for a document that has none, such as an app's own. The engine's
+   * record of what it loaded, which the page can't change, so a password
+   * manager may match logins by it.
+   */
+  readonly url: string;
+  readonly username: boolean;
+  readonly password: boolean;
+};
+
+/** A login, or the part of one a form asks for. */
+export type WebViewLogin = {
+  readonly username?: string;
+  readonly password?: string;
+};
+
+/** The login form {@link HTMLWebViewElement.askForLogin} shows. */
+export type WebViewLoginRequest = {
+  /** The https address a password manager matches logins by. */
+  readonly url: string;
+  /** Its title, such as the app's name. */
+  readonly title: string;
+  /** Each field's label. Leave out a field the form lacks. */
+  readonly username?: string;
+  readonly password?: string;
+  /** The label of the button that submits it, as Enter does. */
+  readonly submit: string;
+  /**
+   * CSS for it. Each field is a `label` holding a `span` and an `input`, in a
+   * `form` that ends with a `button`.
+   */
+  readonly style: string;
+};
+
 /**
  * Why popup blocking stopped something a page did:
  *
@@ -1274,6 +1311,37 @@ declare global {
      * Where they are now. Changes fire {@link WEBVIEW_OUTLINES_EVENT}.
      */
     outlines(): DomicilePageOutlines;
+    /**
+     * The login form in the page's focused frame, or its main one with none
+     * focused: the focused password field, else the topmost, and the nearest
+     * field above it, or a focused field on its own. Resolves `null` when it
+     * shows none. Rejects with an `InvalidStateError` before the view has a
+     * page.
+     */
+    loginForm(): Promise<WebViewLoginForm | null>;
+    /**
+     * Types `login` in the fields {@link HTMLWebViewElement.loginForm} finds,
+     * as Chrome's autofill does, so the page hears it. Resolves whether it
+     * did: `false`, with nothing typed, when the page no longer shows a field
+     * `login` names. Rejects with an `InvalidStateError` before the view has a
+     * page.
+     */
+    fillLogin(login: WebViewLogin): Promise<boolean>;
+    /**
+     * Shows a login form of the engine's own in place of the page, for the
+     * user's password manager to fill, and resolves what it holds once filled,
+     * or once the user types in it and submits it. Nothing goes over the
+     * network. The view is for login forms from then on: it loads nothing else
+     * and its pages stay out of the history. The password manager fills the
+     * active tab, so focus the view first.
+     *
+     * Resolves `null` when a newer ask or the view's end comes first, and for
+     * a browser window's view or an `extensionpopup` one. Throws a `TypeError`
+     * for an address that is not https and for a form with no field. Rejects
+     * with an `InvalidStateError` before the view has a page: give it
+     * `about:blank`.
+     */
+    askForLogin(request: WebViewLoginRequest): Promise<WebViewLogin | null>;
     goBack(): void;
     goForward(): void;
     /**

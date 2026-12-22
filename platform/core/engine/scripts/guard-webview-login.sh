@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+# Checks that a shell fills a page's login form, and gets a login a password
+# manager's extension fills in one of the engine's own.
+#
+#   nix develop .#full --command \
+#     ./platform/core/engine/scripts/guard-webview-login.sh /build/chromium/src
+#
+# - `loginForm()` finds the username and password of the page at /login, whose
+#   http address it must not name, and `fillLogin()` fills only those two,
+#   which the page hears.
+# - `askForLogin()` refuses an http address, answers null once a newer ask
+#   replaces it, and serves its form at an address no server has. The
+#   extension in `guard-webview-login-extension/` fills that form, and the
+#   shell gets what it filled.
+# - The form's address is not in the profile's history, where the page's is.
+# - Headless: nothing here is read from the screen.
+# - Control (`NEGATIVE=1`): the same without the extension. The ask must go
+#   unanswered, or the positive run's login proves nothing.
+set -u
+
+SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=platform/core/engine/scripts/lib-annotate.sh
+. "$SCRIPTS/lib-annotate.sh"
+# shellcheck source=platform/core/engine/scripts/lib-last-words.sh
+. "$SCRIPTS/lib-last-words.sh"
+# shellcheck source=platform/core/engine/scripts/lib-ports.sh
+. "$SCRIPTS/lib-ports.sh"
+# shellcheck source=platform/core/engine/scripts/lib-profile.sh
+. "$SCRIPTS/lib-profile.sh"
+# shellcheck source=platform/core/engine/scripts/lib-broker.sh
+. "$SCRIPTS/lib-broker.sh"
+
+CHROMIUM="${1:-}"
+if [ -z "$CHROMIUM" ]; then
+  annotate "guard-webview-login: no path to chromium/src was given"
+  exit 1
+fi
+
+NEGATIVE="${NEGATIVE:-0}"
+EXTENSION=()
+[ "$NEGATIVE" = "1" ] ||
+  EXTENSION=("--load-extension=$SCRIPTS/guard-webview-login-extension")
+
+OUT="${OUT:-out/Domicile}"
+BROKER="${BROKER:-/tmp/domicile-webview-login-broker}"
+PROFILE="${PROFILE:-/tmp/domicile-webview-login-profile}"
+WIDTH="${WIDTH:-1024}"
+HEIGHT="${HEIGHT:-768}"
+FOR_SECONDS="${FOR_SECONDS:-90}"
+
+# A run and its control keep separate logs so a failure can compare them.
+WHICH=""
+[ "$NEGATIVE" = "1" ] && WHICH="-negative"
+ENGINE_LOG="${ENGINE_LOG:-/tmp/domicile-webview-login$WHICH-engine.log}"
+HTTP_LOG="${HTTP_LOG:-/tmp/domicile-webview-login$WHICH-http.log}"
+
+STARTED=()
+cleanup() {
+  if [ ${#STARTED[@]} -gt 0 ]; then
+    kill "${STARTED[@]}" 2>/dev/null
+  fi
+  remove_profile "$PROFILE"
+}
+trap cleanup EXIT
+
+[ -x "$CHROMIUM/$OUT/chrome" ] || {
+  annotate "guard-webview-login: no engine at $CHROMIUM/$OUT/chrome; build it with ./platform/core/engine/scripts/build.sh"
+  exit 1
+}
+command -v python3 >/dev/null || {
+  skip "guard-webview-login: no python3, and the page in the window is served by one"
+  exit 77
+}
+
+fresh_broker
+rm -rf "$PROFILE"; mkdir -p "$PROFILE"
+
+wait_for_line() { # $1 tries, $2 pattern, $3 file
+  for _ in $(seq 1 "$1"); do
+    grep -qF "$2" "$3" 2>/dev/null && return 0
+    sleep 0.25
+  done
+  return 1
+}
+
+# 1. The page a browser window shows.
+rm -f "$HTTP_LOG"
+python3 "$SCRIPTS/guard-webview-guest-page.py" --port 0 >"$HTTP_LOG" 2>&1 &
+STARTED+=($!)
+wait_for_line 240 "serving" "$HTTP_LOG" || {
+  annotate_from "guard-webview-login: its page server never came up" "$HTTP_LOG"
+  exit 1
+}
+PORT="$(served_port "$HTTP_LOG")" || {
+  annotate_from "guard-webview-login: its page server never said which port it took" "$HTTP_LOG"
+  exit 1
+}
+SUBJECT="http://127.0.0.1:$PORT/login"
+
+# 2. The engine, showing the shell module as a domicile:// document.
+rm -f "$ENGINE_LOG"
+"$CHROMIUM/$OUT/chrome" \
+  --ozone-platform=headless \
+  --disable-gpu \
+  --app="domicile://shell/?src=$SUBJECT" \
+  --domicile-shell-root="$SCRIPTS" \
+  --domicile-shell-module="guard-webview-login.js" \
+  --disable-features=DisableLoadExtensionCommandLineSwitch \
+  ${EXTENSION[@]+"${EXTENSION[@]}"} \
+  --no-sandbox --password-store=basic --no-first-run --disable-component-update \
+  --user-data-dir="$PROFILE" \
+  --window-size="$WIDTH,$HEIGHT" \
+  --enable-logging=stderr --log-level=0 \
+  --domicile-broker-socket="$BROKER" >"$ENGINE_LOG" 2>&1 &
+STARTED+=($!)
+
+TRIES=$((FOR_SECONDS * 4))
+wait_for_line "$TRIES" "GUARD shell-loaded" "$ENGINE_LOG" ||
+  echo "the shell page never ran" >&2
+for _ in $(seq 1 "$TRIES"); do
+  grep -qE "GUARD (asked|unanswered|never-loaded|threw)" "$ENGINE_LOG" \
+    2>/dev/null && break
+  sleep 0.25
+done
+# The extension reads the history a few seconds after it fills the form.
+[ "$NEGATIVE" = "1" ] || wait_for_line 60 "GUARD visits" "$ENGINE_LOG" ||
+  echo "the extension never read the history" >&2
+
+saw() { # $1 pattern
+  grep -qF "$1" "$ENGINE_LOG" && echo 1 || echo 0
+}
+heard() { # $1 field
+  grep -o "GUARD page-heard input $1=" "$ENGINE_LOG" | wc -l
+}
+
+SAW_SHELL=$(saw "GUARD shell-loaded")
+FOUND=$(saw "GUARD found username=true password=true url=.")
+FILLED=$(saw "GUARD filled=true")
+HEARD_USERNAME=$(saw "GUARD page-heard input user=alex")
+HEARD_PASSWORD=$(saw 'GUARD page-heard change secret=pä$$ <1>')
+HEARD_OTHERS=$(($(heard search) + $(heard step) + $(heard remark)))
+REFUSED_HTTP=$(saw "GUARD bad-address name=TypeError")
+REPLACED=$(saw "GUARD replaced login=null")
+ASKED=$(saw 'GUARD asked username=alex password=pä$$ <1>.')
+UNANSWERED=$(saw "GUARD unanswered")
+LOGIN_VISITS="$(grep -o 'GUARD visits login=[0-9]*' "$ENGINE_LOG" | head -1 | cut -d= -f2)"
+SITE_VISITS="$(grep -o 'GUARD visits .*site=[0-9]*' "$ENGINE_LOG" | head -1 | sed 's/.*site=//')"
+
+echo
+echo "shell=$SAW_SHELL found=$FOUND filled=$FILLED"
+echo "the page heard username=$HEARD_USERNAME password=$HEARD_PASSWORD \
+others=$HEARD_OTHERS (want 0)"
+echo "http refused=$REFUSED_HTTP replaced=$REPLACED asked=$ASKED \
+unanswered=$UNANSWERED"
+echo "visits of the form=${LOGIN_VISITS:-?} (want 0) of the page=${SITE_VISITS:-?}"
+echo
+
+# The verdict. `platform/core/engine/tests/test-webview-login-guard.sh` runs this block.
+FAILURE=""
+PASSED=""
+if [ "$SAW_SHELL" != "1" ]; then
+  FAILURE="the shell page never ran: the harness did not load the module, or \
+it threw"
+elif [ "$FOUND" != "1" ]; then
+  FAILURE="loginForm() did not find the page's username and password with no \
+address: PageLoginAgent::Find (patch 0401 attaches it), or \
+WebViewGuest::FindLogin named an http page's address"
+elif [ "$FILLED" != "1" ] || [ "$HEARD_USERNAME" != "1" ] ||
+  [ "$HEARD_PASSWORD" != "1" ]; then
+  FAILURE="fillLogin() did not fill the page's username and password, or the \
+page did not hear it: PageLoginAgent::Fill"
+elif [ "$HEARD_OTHERS" != "0" ]; then
+  FAILURE="fillLogin() filled a field that is not the login's: \
+FindLoginFields picked the wrong ones"
+elif [ "$REFUSED_HTTP" != "1" ]; then
+  FAILURE="askForLogin() took an http address: \
+HTMLWebViewElement::askForLogin must throw a TypeError"
+elif [ "$REPLACED" != "1" ]; then
+  FAILURE="an ask a newer one replaced did not answer null: \
+WebViewGuest::AskForLogin"
+elif [ "$NEGATIVE" = "1" ]; then
+  if [ "$UNANSWERED" = "1" ]; then
+    PASSED="with no extension to fill the form, the ask goes unanswered"
+  else
+    FAILURE="askForLogin() answered with nothing to fill its form, so an \
+answer proves nothing: NextLoginScript in login_page.cc"
+  fi
+elif [ "$ASKED" != "1" ]; then
+  FAILURE="askForLogin() did not answer what the extension filled: the form \
+was not served (LoginPageInterceptorFor, patch 0401), its content script did \
+not run, or NextLoginScript never settled. The engine log has the shell's \
+last line"
+elif [ "${SITE_VISITS:-0}" = "0" ]; then
+  FAILURE="the profile's history has no visit of the ordinary page, so the \
+form's missing one proves nothing: the harness, not the engine"
+elif [ "$LOGIN_VISITS" != "0" ]; then
+  FAILURE="the login form's address is in the profile's history: \
+BrowserWindowHost::LoginPageOpening did not stop its visits"
+else
+  PASSED="the page's login is filled, and the extension's login reaches the shell"
+fi
+
+if [ -n "$PASSED" ]; then
+  echo "PASS: $PASSED"
+  exit 0
+fi
+
+annotate "guard-webview-login: $FAILURE"
+echo "the engine's last words:" >&2
+last_words "$ENGINE_LOG" >&2
+exit 1

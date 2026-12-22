@@ -443,9 +443,9 @@ export type DomicileBrowserWindow = {
   readonly isCaptured: boolean;
   /**
    * Whether a page shares this window's page, as on a call: getDisplayMedia()
-   * of it, until the share ends. stopSharingBrowserWindow() ends it. A share
-   * the desktop casts itself, such as a native app's, is among the portals'
-   * captures instead.
+   * of it, until the share ends. DomicileHost.stopSharingBrowserWindow() ends
+   * it. A share the desktop casts itself, such as a native app's, is among
+   * the portals' captures instead.
    */
   readonly isShared: boolean;
   /**

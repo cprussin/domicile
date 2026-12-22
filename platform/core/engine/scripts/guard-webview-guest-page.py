@@ -26,6 +26,9 @@ guard-webview-pick.sh. The page says `GUARD guest-mousemove x=… y=…` for eac
 move that reaches it, and a click on the button moves it to 40,240. Beside it,
 at 300,40, is a frame of the same process, as big.
 
+At /login it serves a login form, with fields a password manager must leave
+alone, that says what each field hears and holds, for guard-webview-login.sh.
+
 With --cert and --key it serves https, for the untrusted certificate guard.
 """
 
@@ -40,6 +43,34 @@ PATH = "/page"
 GROWS = "/grows"
 # The same page, with a button that moves when it is clicked.
 PICK = "/pick"
+
+# A login form. Its search field, its hidden field and the one below its
+# password are not the login's.
+LOGIN = "/login"
+LOGIN_PAGE = """<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>a login form</title>
+  </head>
+  <body>
+    <p><input name="search" /></p>
+    <p><input name="user" /></p>
+    <p hidden><input name="step" /></p>
+    <p><input name="secret" type="password" /></p>
+    <p><input name="remark" /></p>
+    <script>
+      for (const field of document.querySelectorAll("input")) {
+        for (const type of ["input", "change"]) {
+          field.addEventListener(type, () => {
+            console.log(`GUARD page-heard ${type} ${field.name}=${field.value}`);
+          });
+        }
+      }
+    </script>
+  </body>
+</html>
+"""
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -129,14 +160,16 @@ PAGE = """<!doctype html>
 
 
 class ShowsWhatItWasGiven(BaseHTTPRequestHandler):
-    """Answers PATH, GROWS and PICK with the page, and everything else with a 404."""
+    """Answers PATH, GROWS and PICK with the page, LOGIN with the login form,
+    and everything else with a 404."""
 
     def do_GET(self):  # noqa: N802 - the name is BaseHTTPRequestHandler's
-        if self.path not in (PATH, GROWS, PICK):
-            self.send_error(404, "this server has %s, %s and %s" % (PATH, GROWS, PICK))
+        served = (PATH, GROWS, PICK, LOGIN)
+        if self.path not in served:
+            self.send_error(404, "this server has " + ", ".join(served))
             return
 
-        body = PAGE.encode("utf-8")
+        body = (LOGIN_PAGE if self.path == LOGIN else PAGE).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

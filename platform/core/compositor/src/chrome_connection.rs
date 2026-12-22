@@ -23,6 +23,7 @@ use domicile_protocol::{
 use tracing::{debug, error, info, warn};
 
 use crate::agent_seats::AgentStep;
+use crate::app_logins::AppLogins;
 use crate::chrome_hub::{broadcast_focus_request, Chrome, ChromeHub};
 use crate::client_requests::ClientRequest;
 use crate::config_overrides::ConfigChange;
@@ -351,6 +352,7 @@ fn read_chrome_messages(
         let portals = hub.portals.clone();
         move |window| portals.preview(window)
     })
+    .filling_logins_with(AppLogins { hub: hub.clone() })
     .sharing_shell_commands(hub.shell_commands.clone())
     .sharing_links(hub.portals.links())
     .sharing_idle_watches(hub.idle_watches.clone())

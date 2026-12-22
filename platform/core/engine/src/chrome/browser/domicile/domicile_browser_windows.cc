@@ -49,6 +49,7 @@
 #include "chrome/browser/domicile/domicile_electron_page_events.h"
 #include "chrome/browser/domicile/domicile_page_discarding.h"
 #include "chrome/browser/domicile/domicile_tab_helpers.h"
+#include "chrome/browser/history/history_tab_helper.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_observer.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection.h"
@@ -1936,6 +1937,10 @@ class Host final : public BrowserWindowHost {
 
   void PrivatePageClosed(content::BrowserContext& context) override {
     BrowserProfileRegistry::Get().PrivatePageClosed(context);
+  }
+
+  void LoginPageOpening(content::WebContents& page) override {
+    page.RemoveUserData(HistoryTabHelper::UserDataKey());
   }
 
  private:

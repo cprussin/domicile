@@ -1,0 +1,105 @@
+// The shell guard-webview-login.sh runs: one browser window on a page with a
+// login form, which it finds and fills, and one that shows a login form of the
+// engine's own for an extension to fill.
+//
+// Logs to the console, which the engine writes to its log:
+//
+//   GUARD shell-loaded              the module ran
+//   GUARD found username=… password=… url=…
+//                                   what loginForm() answered for the page
+//   GUARD filled=…                  what fillLogin() answered
+//   GUARD bad-address name=…        what askForLogin() threw for http
+//   GUARD replaced login=…          what an ask answered once a newer one
+//                                   took its place
+//   GUARD asked username=… password=…
+//                                   the login the extension filled
+//   GUARD unanswered                nothing filled the form in 10 seconds
+//   GUARD never-loaded              the page never loaded
+//   GUARD threw …                   a call failed
+
+const ADDRESS = "https://mail.example/";
+
+export const HostShell = () => {
+  const say = (what) => {
+    console.log(`GUARD ${what}`);
+  };
+
+  const src = new URLSearchParams(location.search).get("src");
+  if (src === null) {
+    throw new Error("guard-webview-login: ?src= is required");
+  } else {
+    const viewOf = (url) => {
+      const view = document.createElement("webview");
+      view.style.display = "block";
+      view.style.width = "100vw";
+      view.style.height = "50vh";
+      view.style.border = "0";
+      document.body.append(view);
+      view.setAttribute("src", url);
+      return view;
+    };
+    const page = viewOf(src);
+    const form = viewOf("about:blank");
+
+    const wait = (milliseconds) =>
+      new Promise((resolve) => {
+        setTimeout(resolve, milliseconds);
+      });
+    const loaded = async (tries) => {
+      if (page.url === src && !page.loading && !form.loading) {
+        return true;
+      } else if (tries === 0) {
+        return false;
+      } else {
+        await wait(250);
+        return loaded(tries - 1);
+      }
+    };
+    const ask = (request) =>
+      form.askForLogin({
+        style: "input { display: block; }",
+        submit: "Fill in",
+        title: "Mail",
+        url: ADDRESS,
+        ...request,
+      });
+
+    const run = async () => {
+      if (!(await loaded(240))) {
+        say("never-loaded");
+        return;
+      }
+      const found = await page.loginForm();
+      say(
+        found === null
+          ? "found none"
+          : `found username=${found.username} password=${found.password} url=${found.url}.`,
+      );
+      say(
+        `filled=${await page.fillLogin({ password: "pä$$ <1>", username: "alex" })}`,
+      );
+
+      try {
+        await ask({ password: "Password", url: "http://example.com/" });
+        say("bad-address name=none");
+      } catch (error) {
+        say(`bad-address name=${error.name}`);
+      }
+
+      const replaced = ask({ password: "Password" });
+      const asked = ask({ password: "Password", username: "Email" });
+      say(`replaced login=${await replaced}`);
+      const login = await Promise.race([asked, wait(10_000)]);
+      say(
+        login === undefined
+          ? "unanswered"
+          : `asked username=${login?.username} password=${login?.password}.`,
+      );
+    };
+    run().catch((error) => {
+      say(`threw ${error}`);
+    });
+
+    say("shell-loaded");
+  }
+};

@@ -24,6 +24,7 @@ mojom("mojom") {
     "frame_editor.mojom",
     "frame_sink_broker.mojom",
     "page_elements.mojom",
+    "page_login.mojom",
     "page_matches.mojom",
     "page_targets.mojom",
     "picture_in_picture.mojom",

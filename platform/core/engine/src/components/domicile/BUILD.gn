@@ -978,6 +978,7 @@ source_set("web_view_guest") {
     ":given_captures",
     ":guest_dialogs",
     ":history_menu",
+    ":login_page",
     ":newest_sender",
     ":paced_report",
     ":page_elements",
@@ -1258,6 +1259,77 @@ source_set("history_menu") {
   public_deps = [
     "//base",
     "//components/domicile/mojom",
+  ]
+}
+
+# Which of a page's fields a login goes in. No browser and no Blink, which is
+# where its tests are.
+source_set("login_fields") {
+  sources = [
+    "common/login_fields.cc",
+    "common/login_fields.h",
+  ]
+
+  public_deps = [ "//base" ]
+}
+
+# The login form Domicile serves for a password manager to fill. Its own target
+# for the reason :file_choice is one: it needs no browser, which is where its
+# tests are.
+source_set("login_page") {
+  sources = [
+    "browser/login_page.cc",
+    "browser/login_page.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//url",
+  ]
+}
+
+# Serves it, in place of the network. See browser/login_page_interceptor.h.
+source_set("login_page_interceptor") {
+  sources = [
+    "browser/login_page_interceptor.cc",
+    "browser/login_page_interceptor.h",
+  ]
+
+  public_deps = [ "//content/public/browser" ]
+
+  deps = [
+    ":login_page",
+    ":web_view_guest",
+    "//base",
+    "//mojo/public/cpp/bindings",
+    "//mojo/public/cpp/system",
+    "//net",
+    "//services/network/public/cpp",
+    "//services/network/public/mojom",
+  ]
+}
+
+# A frame's login form, in the renderer. See renderer/page_login_agent.h.
+source_set("page_login_agent") {
+  sources = [
+    "renderer/page_login_agent.cc",
+    "renderer/page_login_agent.h",
+  ]
+
+  public_deps = [
+    "//components/domicile/mojom",
+    "//content/public/renderer",
+    "//mojo/public/cpp/bindings",
+  ]
+
+  deps = [
+    ":login_fields",
+    ":login_page",
+    ":page_matches",
+    "//base",
+    "//third_party/blink/public:blink",
+    "//third_party/blink/public/common",
+    "//ui/gfx/geometry",
   ]
 }
 
@@ -2519,6 +2591,7 @@ source_set("unit_tests") {
     "browser/message_boxes_unittest.cc",
     "browser/newest_sender_unittest.cc",
     "browser/notification_window_unittest.cc",
+    "browser/login_page_unittest.cc",
     "browser/paced_report_unittest.cc",
     "browser/page_elements_unittest.cc",
     "browser/page_matches_unittest.cc",
@@ -2569,6 +2642,7 @@ source_set("unit_tests") {
     "common/host_lines_unittest.cc",
     "common/held_chords_unittest.cc",
     "common/locale_fallback_unittest.cc",
+    "common/login_fields_unittest.cc",
     "common/native_gesture_sequence_unittest.cc",
     "common/pinch_metadata_unittest.cc",
     "common/scroll_metadata_unittest.cc",
@@ -2667,6 +2741,8 @@ source_set("unit_tests") {
     ":paced_report",
     ":page_elements",
     ":page_privacy",
+    ":login_fields",
+    ":login_page",
     ":page_matches",
     ":page_targets",
     ":picture_in_picture_videos",

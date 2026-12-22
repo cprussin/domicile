@@ -38,6 +38,9 @@ class DomicilePromptEvent;
 class DomicileSignInEvent;
 class DomicileFileChooserEvent;
 class DomicileHistory;
+class DomicileLogin;
+class DomicileLoginForm;
+class DomicileLoginRequest;
 class DomicileMediaDevices;
 class DomicilePermissionRequestEvent;
 class ExceptionState;
@@ -261,6 +264,15 @@ class CORE_EXPORT HTMLWebViewElement final
   ScriptPromise<IDLBoolean> clickMatch(ScriptState*,
                                        const String& selector,
                                        ExceptionState&);
+  ScriptPromise<IDLNullable<DomicileLoginForm>> loginForm(ScriptState*,
+                                                          ExceptionState&);
+  ScriptPromise<IDLBoolean> fillLogin(ScriptState*,
+                                      const DomicileLogin* login,
+                                      ExceptionState&);
+  ScriptPromise<IDLNullable<DomicileLogin>> askForLogin(
+      ScriptState*,
+      const DomicileLoginRequest* request,
+      ExceptionState&);
 
   ScriptPromise<IDLNullable<DomicilePointedElement>>
   elementAt(ScriptState*, double x, double y, ExceptionState&);

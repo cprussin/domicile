@@ -11,8 +11,8 @@ use base64::Engine;
 use domicile_host::priority;
 use domicile_host::system::{locked_out, reach, refused_to_an_app, Handled, Reach, System};
 use domicile_protocol::{
-    Bus, FileType, HostMessage, PreviewedWindow, Signal, Stream, SystemEnd, SystemErrorKind,
-    SystemEvent, SystemReply, SystemRequest,
+    Bus, FileType, FilledPassword, HostMessage, PreviewedWindow, Signal, Stream, SystemEnd,
+    SystemErrorKind, SystemEvent, SystemReply, SystemRequest,
 };
 
 /// How long a test waits for the next message before failing.
@@ -712,6 +712,10 @@ mod reaches {
             SystemRequest::PreviewWindow {
                 window: PreviewedWindow::App { id: "app-1".into() },
             },
+            SystemRequest::LoginForm {
+                app_id: "app-1".into(),
+            },
+            fill_login("app-1"),
         ] {
             assert_eq!(reach(&acts), Reach::Acts);
         }
@@ -948,6 +952,124 @@ mod previews {
                 window: PreviewedWindow::App { id: "app-1".into() },
             },
         );
+
+        assert_eq!(failure(reply(&heard, 1)), SystemErrorKind::Other);
+    }
+}
+
+/// The password "s3cret", for the field `:1.7/pass` of the window `app_id`.
+fn fill_login(app_id: &str) -> SystemRequest {
+    SystemRequest::FillLogin {
+        app_id: app_id.into(),
+        username: None,
+        password: Some(FilledPassword {
+            field: ":1.7/pass".into(),
+            value: "s3cret".into(),
+        }),
+    }
+}
+
+/// Login forms, found and filled by whatever the compositor hands the system.
+mod logins {
+    use std::sync::{Arc, Mutex};
+
+    use domicile_host::system::{LoginForm, Logins};
+    use domicile_protocol::{FilledUsername, SystemError};
+
+    use super::*;
+
+    type Filled = (String, Option<FilledUsername>, Option<FilledPassword>);
+
+    /// One window, "app-1", asking for a password.
+    #[derive(Default, Clone)]
+    struct OneForm(Arc<Mutex<Vec<Filled>>>);
+
+    impl Logins for OneForm {
+        fn form(&self, app_id: &str) -> Result<LoginForm, SystemError> {
+            match app_id {
+                "app-1" => Ok(LoginForm {
+                    username: None,
+                    password: Some(":1.7/pass".into()),
+                }),
+                other => Err(SystemError {
+                    kind: SystemErrorKind::NotFound,
+                    message: format!("no window {other}"),
+                }),
+            }
+        }
+
+        fn fill(
+            &self,
+            app_id: &str,
+            username: Option<FilledUsername>,
+            password: Option<FilledPassword>,
+        ) -> Result<(), SystemError> {
+            self.0
+                .lock()
+                .unwrap()
+                .push((app_id.into(), username, password));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_window_answers_with_its_login_fields() {
+        let home = tempfile::tempdir().unwrap();
+        let (system, heard) = system_in(home.path());
+        let system = system.filling_logins_with(OneForm::default());
+
+        system.handle(
+            1,
+            SystemRequest::LoginForm {
+                app_id: "app-1".into(),
+            },
+        );
+        assert_eq!(
+            reply(&heard, 1),
+            SystemReply::LoginForm {
+                username: None,
+                password: Some(":1.7/pass".into()),
+            }
+        );
+
+        system.handle(
+            2,
+            SystemRequest::LoginForm {
+                app_id: "app-9".into(),
+            },
+        );
+        assert_eq!(failure(reply(&heard, 2)), SystemErrorKind::NotFound);
+    }
+
+    #[test]
+    fn a_login_is_filled_in_the_window_named() {
+        let home = tempfile::tempdir().unwrap();
+        let (system, heard) = system_in(home.path());
+        let logins = OneForm::default();
+        let system = system.filling_logins_with(logins.clone());
+
+        system.handle(1, fill_login("app-1"));
+
+        assert_eq!(reply(&heard, 1), SystemReply::Set);
+        assert_eq!(
+            *logins.0.lock().unwrap(),
+            [(
+                "app-1".to_string(),
+                None,
+                Some(FilledPassword {
+                    field: ":1.7/pass".into(),
+                    value: "s3cret".into(),
+                })
+            )]
+        );
+    }
+
+    #[test]
+    fn a_system_that_reaches_no_apps_says_so() {
+        let home = tempfile::tempdir().unwrap();
+        let (system, heard) = system_in(home.path());
+
+        system.handle(1, fill_login("app-1"));
 
         assert_eq!(failure(reply(&heard, 1)), SystemErrorKind::Other);
     }
@@ -2617,6 +2739,10 @@ mod locked {
             SystemRequest::PreviewWindow {
                 window: PreviewedWindow::App { id: "app-1".into() },
             },
+            SystemRequest::LoginForm {
+                app_id: "app-1".into(),
+            },
+            fill_login("app-1"),
             SystemRequest::SendShell {
                 command: vec!["focus".into(), "right".into()],
                 agent: None,
@@ -2689,6 +2815,10 @@ mod apps {
             SystemRequest::PreviewWindow {
                 window: PreviewedWindow::App { id: "app-1".into() },
             },
+            SystemRequest::LoginForm {
+                app_id: "app-1".into(),
+            },
+            fill_login("app-1"),
             SystemRequest::ShellCommands {
                 commands: Vec::new(),
                 bindings: Vec::new(),

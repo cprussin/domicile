@@ -4,6 +4,7 @@
 module domicile.mojom;
 
 import "components/domicile/mojom/page_elements.mojom";
+import "components/domicile/mojom/page_login.mojom";
 import "components/domicile/mojom/web_view_names.mojom";
 import "third_party/blink/public/mojom/tokens/tokens.mojom";
 import "ui/gfx/geometry/mojom/geometry.mojom";
@@ -287,6 +288,33 @@ struct WebViewMediaDevice {
 struct WebViewMediaDevices {
   array<WebViewMediaDevice> cameras;
   array<WebViewMediaDevice> microphones;
+};
+
+// A page's login form, as WebViewGuest.FindLogin finds it.
+struct WebViewLoginForm {
+  // The https address of the document the form is in, without its query, or
+  // empty for a document that has none. The browser's own record of what it
+  // loaded, so no page can claim another site's.
+  url.mojom.Url url;
+  // Which fields it shows. At least one.
+  bool username;
+  bool password;
+};
+
+// The login form WebViewGuest.AskForLogin shows.
+struct WebViewLoginRequest {
+  // The https address it is served at, by which a password manager picks
+  // logins. Never requested from the network.
+  url.mojom.Url url;
+  // Its title, such as the app's name.
+  string title;
+  // Each field's label. Null for a field the form lacks.
+  string? username;
+  string? password;
+  // The label of the button that submits it.
+  string submit;
+  // The shell's CSS for it.
+  string style;
 };
 
 // Renderer -> browser, bound per document.
@@ -942,6 +970,25 @@ interface WebViewGuest {
   // The element rejects a selector it cannot parse first, and more refs than
   // kMaxOutlinedElements.
   Outline(array<int32> refs, string selector);
+
+  // The login form in the page's focused frame, or its main one with none
+  // focused, or null when it shows none.
+  FindLogin() => (WebViewLoginForm? form);
+
+  // Fills that form's fields, as Chrome's autofill does. Null leaves a field
+  // alone. False, and nothing filled, when the frame does not show a field
+  // given a value.
+  FillLogin(string? username, string? password) => (bool filled);
+
+  // Shows a login form of Domicile's own in place of the page, for the user's
+  // password manager to fill, and answers what its fields hold once it has, or
+  // once the user types in them and submits it. Null when the page goes
+  // first, or a newer form replaces it.
+  //
+  // The guest is for login forms from then on: its main frame loads nothing
+  // else, and it records no visits. Null at once for a browser window's page
+  // or an extension's popup.
+  AskForLogin(WebViewLoginRequest request) => (PageLoginValues? login);
 };
 
 // A page's channel to its <webview>'s shell for the pickers Chrome draws for

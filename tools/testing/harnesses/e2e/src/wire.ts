@@ -655,7 +655,7 @@ export const logLevelsSchema = z.object({
 export const configKeySchema = z.union([z.number().int().min(0), z.string()]);
 
 /**
- * A passphrase typed at the lock screen.
+ * A passphrase typed at the lock screen, or a password filled in an app.
  *
  * A newtype so that its [`Debug`] never prints the secret: a `debug!` of a
  * [`ChromeMessage::Unlock`] must not put the passphrase in the journal. Read
@@ -788,6 +788,18 @@ export const previewedWindowSchema = z.union([
     type: z.literal("browser"),
   }),
 ]);
+
+/** The password a [`SystemRequest::FillLogin`] types, and the field's ref. */
+export const filledPasswordSchema = z.object({
+  field: z.string(),
+  value: passphraseSchema,
+});
+
+/** The username a [`SystemRequest::FillLogin`] types, and the field's ref. */
+export const filledUsernameSchema = z.object({
+  field: z.string(),
+  value: z.string(),
+});
 
 /** One key or gesture a shell binds, as `domicile list-bindings` prints it. */
 export const shellBindingSchema = z.object({
@@ -996,6 +1008,20 @@ export const systemRequestSchema = z.union([
   z.object({
     call: z.literal("preview_window"),
     window: previewedWindowSchema,
+  }),
+  z.object({
+    app_id: z.string(),
+    call: z.literal("login_form"),
+  }),
+  z.object({
+    app_id: z.string(),
+    call: z.literal("fill_login"),
+    password: filledPasswordSchema
+      .nullish()
+      .transform((value) => value ?? undefined),
+    username: filledUsernameSchema
+      .nullish()
+      .transform((value) => value ?? undefined),
   }),
   z.object({
     bindings: z.array(shellBindingSchema).prefault([]),
@@ -2355,6 +2381,17 @@ export const systemReplySchema = z.union([
   z.object({
     frame: z.string(),
     kind: z.literal("preview"),
+  }),
+  z.object({
+    kind: z.literal("login_form"),
+    password: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    username: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
   }),
   z.object({
     kind: z.literal("sent"),

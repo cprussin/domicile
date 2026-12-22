@@ -1,0 +1,10 @@
+// Copyright 2026 Connor Prussin
+// SPDX-License-Identifier: MIT
+
+// A login, as HTMLWebViewElement.fillLogin() fills one and askForLogin()
+// answers with one.
+dictionary DomicileLogin {
+  // Absent to leave the field alone.
+  USVString username;
+  USVString password;
+};

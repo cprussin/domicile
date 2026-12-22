@@ -4074,6 +4074,38 @@
         }
       ]
     },
+    "FilledPassword": {
+      "description": "The password a [`SystemRequest::FillLogin`] types, and the field's ref.",
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/Passphrase"
+        }
+      },
+      "required": [
+        "field",
+        "value"
+      ]
+    },
+    "FilledUsername": {
+      "description": "The username a [`SystemRequest::FillLogin`] types, and the field's ref.",
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "value"
+      ]
+    },
     "FoundIcon": {
       "description": "An icon found by name.",
       "type": "object",
@@ -6603,7 +6635,7 @@
       ]
     },
     "Passphrase": {
-      "description": "A passphrase typed at the lock screen.\n\nA newtype so that its [`Debug`] never prints the secret: a `debug!` of a\n[`ChromeMessage::Unlock`] must not put the passphrase in the journal. Read\nit only through [`Passphrase::as_str`]. Serialized as a plain string.",
+      "description": "A passphrase typed at the lock screen, or a password filled in an app.\n\nA newtype so that its [`Debug`] never prints the secret: a `debug!` of a\n[`ChromeMessage::Unlock`] must not put the passphrase in the journal. Read\nit only through [`Passphrase::as_str`]. Serialized as a plain string.",
       "type": "string"
     },
     "PointerAxisSource": {
@@ -8938,6 +8970,31 @@
           ]
         },
         {
+          "description": "The username and password fields a window shows, each by its ref in the\naccessibility tree. A form that asks in two steps has one of them, and\na window with no login form neither.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "login_form"
+            },
+            "password": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "username": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
           "description": "A page ran the command, and what it printed, if anything.",
           "type": "object",
           "properties": {
@@ -8957,7 +9014,7 @@
           ]
         },
         {
-          "description": "The window's states were replaced, or the color temperature set.",
+          "description": "The window's states were replaced, the color temperature set, or the\nlogin filled.",
           "type": "object",
           "properties": {
             "kind": {
@@ -9677,6 +9734,60 @@
           "required": [
             "call",
             "window"
+          ]
+        },
+        {
+          "description": "Find where a login goes in the client window `app_id`, for a password\nmanager to fill. Read from the app's accessibility tree, so an app with\nnone fails. Answered with [`SystemReply::LoginForm`].",
+          "type": "object",
+          "properties": {
+            "app_id": {
+              "type": "string"
+            },
+            "call": {
+              "type": "string",
+              "const": "login_form"
+            }
+          },
+          "required": [
+            "call",
+            "app_id"
+          ]
+        },
+        {
+          "description": "Type a login in the fields [`SystemReply::LoginForm`] named, replacing\nwhat they hold. Refused for a field of another process, and for a\npassword in a field that shows its text. Answered with\n[`SystemReply::Set`].",
+          "type": "object",
+          "properties": {
+            "app_id": {
+              "type": "string"
+            },
+            "call": {
+              "type": "string",
+              "const": "fill_login"
+            },
+            "password": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FilledPassword"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "username": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FilledUsername"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "call",
+            "app_id"
           ]
         },
         {

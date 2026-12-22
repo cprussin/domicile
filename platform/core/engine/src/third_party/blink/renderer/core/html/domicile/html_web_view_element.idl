@@ -336,4 +336,29 @@
 
   // Where they are now. Fires `domicile-outlines` when it changes.
   DomicilePageOutlines outlines();
+
+  // The login form in the page's focused frame, or its main one with none
+  // focused. Resolves null when it shows none. Rejects with InvalidStateError
+  // before the element has a page.
+  [CallWith=ScriptState, RaisesException]
+  Promise<DomicileLoginForm?> loginForm();
+
+  // Fills that form, as Chrome's autofill does. Resolves whether it did: not
+  // when the frame no longer shows a field `login` names. Rejects with
+  // InvalidStateError before the element has a page.
+  [CallWith=ScriptState, RaisesException]
+  Promise<boolean> fillLogin(optional DomicileLogin login = {});
+
+  // Shows a login form of the engine's own in place of the page, for the
+  // user's password manager to fill, and resolves what its fields hold once it
+  // has, or once the user types in them and submits it. Resolves null when
+  // the page goes first, or for a page that is a browser window's or an
+  // extension's popup.
+  //
+  // The element is for login forms from then on: it loads nothing else and
+  // records no history. Throws TypeError for an address that is not https and
+  // for a form with no field. Rejects with InvalidStateError before the
+  // element has a page.
+  [CallWith=ScriptState, RaisesException]
+  Promise<DomicileLogin?> askForLogin(DomicileLoginRequest request);
 };
