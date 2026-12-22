@@ -329,7 +329,14 @@ describe(App, () => {
             .map((button) => button.textContent),
         ),
       ).toEqual([
-        ["Appearance", "Displays", "Keyboard", "Power & lock", "Apps"],
+        [
+          "Appearance",
+          "Displays",
+          "Keyboard",
+          "Touchpad & mouse",
+          "Power & lock",
+          "Apps",
+        ],
         ["Profiles", "Privacy", "Extensions"],
         ["Agents", "Advanced"],
       ]);
@@ -708,6 +715,84 @@ describe(App, () => {
             xkb_variant: "dvp",
           });
         });
+      });
+    });
+
+    describe("the touchpad and mouse", () => {
+      it("writes a change, and removes it once it is the default again", async () => {
+        const { host, user } = await renderApp("Touchpad & mouse");
+        await user.click(
+          screen.getByRole("switch", { name: "Natural scrolling" }),
+        );
+        await waitFor(() => {
+          expect(written(host.writes)).toEqual({
+            input: { touchpad: { natural_scroll: true } },
+          });
+        });
+        await user.click(
+          screen.getByRole("switch", { name: "Natural scrolling" }),
+        );
+        await waitFor(() => {
+          expect(written(host.writes)).toEqual({});
+        });
+      });
+
+      it("sets speeds on a scale whose middle is the default", async () => {
+        const { host, user } = await renderApp("Touchpad & mouse", {
+          config: { input: { mouse: { speed: -0.1 } } },
+        });
+        screen.getByRole("slider", { name: "Mouse speed" }).focus();
+        await user.keyboard("{ArrowRight}");
+        await waitFor(() => {
+          expect(written(host.writes)).toEqual({});
+        });
+        screen.getByRole("slider", { name: "Scroll speed" }).focus();
+        await user.keyboard("{End}");
+        await waitFor(() => {
+          expect(written(host.writes)).toEqual({
+            input: { touchpad: { scroll_factor: 4 } },
+          });
+        });
+      });
+
+      it("keeps a typing pause of another kind on, and turns it off", async () => {
+        const { host, user } = await renderApp("Touchpad & mouse", {
+          config: { input: { touchpad: { disable_while_typing: "libinput" } } },
+        });
+        const pause = screen.getByRole("switch", {
+          name: "Pause while typing",
+        });
+        expect(pause).toBeChecked();
+        await user.click(pause);
+        await waitFor(() => {
+          expect(written(host.writes).input.touchpad).toEqual({
+            disable_while_typing: "disabled",
+          });
+        });
+      });
+
+      it("has no drags to set while a tap doesn't click", async () => {
+        await renderApp("Touchpad & mouse", {
+          config: { input: { touchpad: { tap: false } } },
+        });
+        for (const name of [
+          "Tap twice and hold to drag",
+          "Keep dragging when a finger lifts",
+        ]) {
+          expect(screen.getByRole("switch", { name })).toHaveAttribute(
+            "aria-disabled",
+            "true",
+          );
+        }
+      });
+
+      it("shows a pointer size of the config's own", async () => {
+        await renderApp("Touchpad & mouse", {
+          config: { theme: { cursor_size: 30 } },
+        });
+        expect(
+          screen.getByRole("combobox", { name: "Pointer size" }),
+        ).toHaveTextContent("30 pixels");
       });
     });
 
