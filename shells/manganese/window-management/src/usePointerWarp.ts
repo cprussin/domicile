@@ -1,9 +1,17 @@
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
 
 import type { Focus, Shown, Spot } from "./pointer-warp";
 import { warpTo } from "./pointer-warp";
 import type { Rect } from "./rect";
+import type { ScreenBoxes } from "./screens/desk-place";
+import { shiftBetween, shiftedBy } from "./screens/desk-place";
 import type { WindowState } from "./window-state";
 
 /**
@@ -37,6 +45,11 @@ type Options = {
    * press is answered by whichever monitor took focus.
    */
   pressed: WindowState["pressed"];
+  /**
+   * Each screen's box. Must keep its identity until one changes, which moves
+   * the pointer on the desk with its screen.
+   */
+  screens: ScreenBoxes;
   /** Every window the screens show, with its box. */
   shown: readonly Shown[];
   /** Every window id, used to detect newly opened windows. */
@@ -85,6 +98,7 @@ export const usePointerWarp = ({
   domicile,
   focus,
   pressed,
+  screens,
   shown,
   windows,
 }: Options): Pointer => {
@@ -121,6 +135,29 @@ export const usePointerWarp = ({
       return true;
     }
   }, []);
+
+  // A display that joined or left moved the others on the desk, and the
+  // pointer with its screen, though the user moved nothing. Before the paint,
+  // which brings the pointer event at the new spot.
+  const laidOut = useRef(screens);
+  useLayoutEffect(() => {
+    const before = laidOut.current;
+    laidOut.current = screens;
+    const carried = (spot: Spot): Spot => {
+      const [x, y] = spot;
+      const on = screenHolding(before, spot);
+      const moved = shiftedBy(
+        { x, y },
+        shiftBetween({ on, screens: before }, { on, screens }),
+      );
+      return [moved.x, moved.y];
+    };
+    if (before !== screens) {
+      pointer.current =
+        pointer.current === undefined ? undefined : carried(pointer.current);
+      sent.current = sent.current.map(carried);
+    }
+  }, [screens]);
 
   useEffect(() => {
     const moved = (event: PointerEvent) => {
@@ -176,6 +213,19 @@ export const usePointerWarp = ({
 
   return useMemo(() => ({ pointing: arrivedAt }), [arrivedAt]);
 };
+
+/** The screen `spot` is on, by name, or `undefined` for a gap. */
+const screenHolding = (
+  screens: ScreenBoxes,
+  [x, y]: Spot,
+): string | undefined =>
+  Object.entries(screens).find(
+    ([, box]) =>
+      x >= box.x &&
+      x < box.x + box.width &&
+      y >= box.y &&
+      y < box.y + box.height,
+  )?.[0];
 
 /** Whether a pointer event at `other` is a landing of a warp to `one`. */
 const near = (one: Spot, other: Spot): boolean =>
