@@ -19,23 +19,23 @@ The lost channel was also how the browser heard of the refusal: the
 image's creation sync token never passed. It now passes, so
 GpuChannel.DomicileSharedImageExists answers whether the image is there
 once a token does, and SharedImageInterface carries it to the frame sink
-broker.
+broker. Only the browser may ask.
 ---
- .../client/shared_image_interface.cc          |  7 ++++
- .../client/shared_image_interface.h           |  9 +++++
- .../client/client_shared_image_interface.cc   |  7 ++++
- .../client/client_shared_image_interface.h    |  4 ++
- gpu/ipc/client/gpu_channel_host.cc            | 10 +++++
- gpu/ipc/client/gpu_channel_host.h             |  5 +++
- .../client/shared_image_interface_proxy.cc    | 10 +++++
- gpu/ipc/client/shared_image_interface_proxy.h |  5 +++
- gpu/ipc/common/gpu_channel.mojom              |  6 +++
- gpu/ipc/common/mock_gpu_channel.h             |  4 ++
- gpu/ipc/service/gpu_channel.cc                | 37 ++++++++++++++++++
- gpu/ipc/service/gpu_channel_unittest.cc       | 38 +++++++++++++++++++
- gpu/ipc/service/shared_image_stub.cc          | 17 ++++++++-
- gpu/ipc/service/shared_image_stub.h           | 10 ++++-
- 14 files changed, 165 insertions(+), 4 deletions(-)
+ .../client/shared_image_interface.cc               |  7 ++++
+ gpu/command_buffer/client/shared_image_interface.h |  9 +++++
+ gpu/ipc/client/client_shared_image_interface.cc    |  7 ++++
+ gpu/ipc/client/client_shared_image_interface.h     |  4 ++
+ gpu/ipc/client/gpu_channel_host.cc                 | 10 +++++
+ gpu/ipc/client/gpu_channel_host.h                  |  5 +++
+ gpu/ipc/client/shared_image_interface_proxy.cc     | 10 +++++
+ gpu/ipc/client/shared_image_interface_proxy.h      |  5 +++
+ gpu/ipc/common/gpu_channel.mojom                   |  6 +++
+ gpu/ipc/common/mock_gpu_channel.h                  |  4 ++
+ gpu/ipc/service/gpu_channel.cc                     | 47 ++++++++++++++++++++++
+ gpu/ipc/service/gpu_channel_unittest.cc            | 38 +++++++++++++++++
+ gpu/ipc/service/shared_image_stub.cc               | 17 +++++++-
+ gpu/ipc/service/shared_image_stub.h                | 10 ++++-
+ 14 files changed, 175 insertions(+), 4 deletions(-)
 
 diff --git a/gpu/command_buffer/client/shared_image_interface.cc b/gpu/command_buffer/client/shared_image_interface.cc
 index 227f60f..bc1196a 100644
@@ -213,7 +213,7 @@ index 89803eb..d781ab5 100644
                 void(int32_t, int32_t, int32_t, WaitForTokenInRangeCallback));
    MOCK_METHOD5(WaitForGetOffsetInRange,
 diff --git a/gpu/ipc/service/gpu_channel.cc b/gpu/ipc/service/gpu_channel.cc
-index a37d98e..32e0987 100644
+index a37d98e..0be1304 100644
 --- a/gpu/ipc/service/gpu_channel.cc
 +++ b/gpu/ipc/service/gpu_channel.cc
 @@ -202,6 +202,10 @@ class GPU_IPC_SERVICE_EXPORT GpuChannelMessageFilter
@@ -227,7 +227,7 @@ index a37d98e..32e0987 100644
    void WaitForTokenInRange(int32_t routing_id,
                             int32_t start,
                             int32_t end,
-@@ -674,6 +678,39 @@ void GpuChannelMessageFilter::SignalSyncToken(
+@@ -674,6 +678,49 @@ void GpuChannelMessageFilter::SignalSyncToken(
                                             sync_tokens, SyncToken()));
  }
  
@@ -239,6 +239,16 @@ index a37d98e..32e0987 100644
 +  if (!gpu_channel_) {
 +    std::move(callback).Run(false);
 +    std::visit([](auto& receiver) { receiver.reset(); }, receiver_);
++    return;
++  }
++  // Only the browser asks.
++  if (gpu_channel_->client_type() != viz::mojom::GpuClientType::kBrowser) {
++    std::visit(
++        [](auto& receiver) {
++          receiver.ReportBadMessage(
++              "DomicileSharedImageExists is the browser's alone");
++        },
++        receiver_);
 +    return;
 +  }
 +  int32_t routing_id =

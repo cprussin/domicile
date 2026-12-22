@@ -94,10 +94,26 @@ TEST_F(AgentClipboardsTest, APageAnAgentDroveUsesItsAgents) {
 }
 
 // A page stays open after the agent that drove it leaves.
-TEST_F(AgentClipboardsTest, APageWhoseAgentLeftUsesTheDesktops) {
+TEST_F(AgentClipboardsTest, APageWhoseAgentLeftStaysOffTheDesktops) {
+  Copy(u"the user's");
   agents_.For("agent-1");
   agents_.Gone("agent-1");
-  EXPECT_EQ(agents_.ForPage("agent-1"), nullptr);
+  ui::Clipboard* const left = agents_.ForPage("agent-1");
+  ASSERT_NE(left, nullptr);
+  EXPECT_EQ(TextOn(*left), u"");
+  {
+    const ui::ScopedClipboardRedirect redirect(left);
+    Copy(u"the page's");
+  }
+  EXPECT_EQ(TextOn(*desktop_), u"the user's");
+}
+
+TEST_F(AgentClipboardsTest, PagesWhoseAgentsLeftShareNoCopies) {
+  {
+    const ui::ScopedClipboardRedirect redirect(agents_.ForPage("agent-1"));
+    Copy(u"the first page's");
+  }
+  EXPECT_EQ(TextOn(*agents_.ForPage("agent-2")), u"");
 }
 
 }  // namespace

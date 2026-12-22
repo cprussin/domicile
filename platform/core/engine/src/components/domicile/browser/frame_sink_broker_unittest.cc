@@ -2268,6 +2268,40 @@ TEST_F(FrameSinkBrokerTest, AnImportAgainIsRefusedOnceTheNextChannelGoes) {
   EXPECT_TRUE(held_signals_.empty());
 }
 
+// A client can make any number of buffers, and the browser can only open so
+// many files, so it keeps the handles of a window's first ones alone.
+TEST_F(FrameSinkBrokerTest, AWindowsBuffersPastItsShareAreNotImportedAgain) {
+  UseTheGpu();
+  const std::unique_ptr<Producer> producer = ConnectAProducer();
+  auto& [remote, sink_client, sink, frame_sink_id] = *producer;
+  // A dmabuf here has one plane, so one file descriptor.
+  const uint64_t first = ImportABuffer(remote, frame_sink_id).first;
+  for (size_t i = 1; i < KeptFds::kMostOfASink; ++i) {
+    ImportABuffer(remote, frame_sink_id);
+  }
+  const auto [past, mailbox] = ImportABuffer(remote, frame_sink_id);
+
+  EXPECT_TRUE(sii_->CheckSharedImageExists(mailbox));
+  EXPECT_TRUE(Reimport(remote, frame_sink_id, first));
+  EXPECT_FALSE(Reimport(remote, frame_sink_id, past));
+
+  // One that goes makes room for the next.
+  remote->DestroyBuffer(frame_sink_id, first, {});
+  const uint64_t next = ImportABuffer(remote, frame_sink_id).first;
+  EXPECT_TRUE(Reimport(remote, frame_sink_id, next));
+}
+
+// Every window's count together too, since a client can open many.
+TEST_F(FrameSinkBrokerTest, EveryWindowsKeptHandlesAreCountedTogether) {
+  KeptFds kept;
+  EXPECT_TRUE(kept.Take(KeptFds::kMost - 4));
+  EXPECT_FALSE(kept.Take(5));
+  EXPECT_TRUE(kept.Take(4));
+  EXPECT_FALSE(kept.Take(1));
+  kept.GiveBack(4);
+  EXPECT_TRUE(kept.Take(1));
+}
+
 // The GPU process fell back to software after it crashed too often: it draws
 // no dmabuf.
 TEST_F(FrameSinkBrokerTest, AnImportAgainIsRefusedWithNoGpu) {

@@ -444,8 +444,9 @@ The host carries out the webContents members that act on the page with
   domains and the host's don't meet. Both are untrusted, with no local
   files, and follow the page only to a URL that isn't Chrome's, DevTools' or
   the shell's (`ElectronDevToolsMayAttachTo`), so a method takes the page
-  nowhere `loadURL` couldn't. `Browser.crash` and `Browser.crashGpuProcess`
-  are refused: they would end every window, not only the app's. A method may
+  nowhere `loadURL` couldn't. The `Browser` domain's methods but
+  `Browser.getVersion` are refused: they act on the desktop's browser, not only
+  the app, and some would end it. A method may
   name a target the client attached to by `session_id`. Events come as
   `devtools_event {window, method, params, debugger?, session_id?}`, and the
   debugger's client going with its page as `debugger_detached {window,

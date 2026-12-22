@@ -170,15 +170,21 @@ TEST(ElectronPageCallTest, AMethodMissingWhatItNeedsIsRefusedAsThatCall) {
   EXPECT_EQ(RefusalOf(R"({"type":"page_call","window":1,"call":0,)"
                       R"("method":"reload_ignoring_cache"})"),
             "\"call\" must be a whole number from 1");
-  // The app's own process, not every window's.
+  // The app's own browser, not every window's.
   for (const std::string_view method :
-       {"Browser.crash", "Browser.crashGpuProcess"}) {
+       {"Browser.close", "Browser.crash", "Browser.crashGpuProcess",
+        "Browser.setPermission"}) {
     EXPECT_EQ(RefusalOf(base::StrCat(
                   {R"({"type":"page_call","window":1,"call":1,)",
                    R"("method":"devtools","params":{},"devtools_method":")",
                    method, R"("})"})),
-              base::StrCat({method, " would crash the desktop, not the app"}));
+              base::StrCat({method, " would act on the desktop, not the app"}));
   }
+  EXPECT_TRUE(ParseElectronRequest(
+                  R"({"type":"page_call","window":1,"call":1,)"
+                  R"("method":"devtools","params":{},)"
+                  R"("devtools_method":"Browser.getVersion"})")
+                  .has_value());
   // Nothing to answer it by without its window.
   request = ParseElectronRequest(R"({"type":"page_call","call":1})");
   ASSERT_FALSE(request.has_value());

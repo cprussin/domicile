@@ -24,6 +24,7 @@
 #include "base/containers/flat_map.h"
 #include "base/files/scoped_file.h"
 #include "base/functional/bind.h"
+#include "base/location.h"
 #include "base/logging.h"
 #include "base/message_loop/message_pump_type.h"
 #include "base/memory/platform_shared_memory_region.h"
@@ -38,6 +39,7 @@
 #include "base/task/single_thread_task_runner.h"
 #include "base/threading/thread.h"
 #include "base/time/time.h"
+#include "base/timer/timer.h"
 #include "components/domicile/common/synced_frame.h"
 #include "components/domicile/common/window_frame.h"
 #include "components/domicile/engine/broker_socket.h"
@@ -46,6 +48,7 @@
 #include "components/domicile/engine/fence_waits.h"
 #include "components/domicile/engine/domicile_engine_spike.h"
 #include "components/domicile/engine/probe_wait.h"
+#include "components/domicile/engine/sink_remakes.h"
 #include "components/domicile/engine/surface_alpha.h"
 #include "components/domicile/engine/surface_crop.h"
 #include "components/domicile/engine/surface_frames.h"
@@ -325,7 +328,22 @@ class Surface : public mojom::SurfaceObserver,
     }
     // With the browser gone too, the compositor makes its surfaces again on
     // the next one. Without an id yet, OnCreated makes the sink again.
-    if (connection_->is_connected() && frame_sink_id_.is_valid()) {
+    if (!connection_->is_connected() || !frame_sink_id_.is_valid()) {
+      return;
+    }
+    const base::TimeDelta wait = remakes_.Closed(base::TimeTicks::Now());
+    if (wait.is_zero()) {
+      Remake();
+      return;
+    }
+    // Unretained: the timer is a member.
+    remake_timer_.Start(FROM_HERE, wait,
+                        base::BindOnce(&Surface::RemakeIfConnected,
+                                       base::Unretained(this)));
+  }
+
+  void RemakeIfConnected() {
+    if (connection_->is_connected()) {
       Remake();
     }
   }
@@ -336,7 +354,8 @@ class Surface : public mojom::SurfaceObserver,
   // buffer again. Frames wait for those (Resume).
   //
   // The browser may hear of the loss after this does. The new sink then goes
-  // to the GPU process that went and closes too, which comes back here.
+  // to the GPU process that went and closes too, which comes back here after a
+  // wait (SinkRemakes).
   void Remake() {
     VLOG(1) << "domicile: the GPU process went; making the frame sink for \""
             << app_id_ << "\" again, with " << buffers_.size() << " buffers";
@@ -913,6 +932,9 @@ class Surface : public mojom::SurfaceObserver,
 
   // See gpu_process().
   uint64_t gpu_process_ = 0;
+  // When to make the sink again, and the wait for it.
+  SinkRemakes remakes_;
+  base::OneShotTimer remake_timer_;
   // Images asked for again and not yet answered (Reimport).
   size_t reimporting_ = 0;
   // The buffer of the frame viz last showed, once the GPU process went. It is

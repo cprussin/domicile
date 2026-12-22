@@ -4,6 +4,7 @@
 #ifndef COMPONENTS_DOMICILE_BROWSER_BROKERED_FRAME_SINK_H_
 #define COMPONENTS_DOMICILE_BROWSER_BROKERED_FRAME_SINK_H_
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -13,6 +14,7 @@
 #include "base/containers/flat_map.h"
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
+#include "base/memory/raw_ref.h"
 #include "base/memory/scoped_refptr.h"
 #include "components/domicile/mojom/frame_sink_broker.mojom.h"
 #include "components/viz/common/frame_sinks/begin_frame_args.h"
@@ -48,6 +50,25 @@ class HostFrameSinkManager;
 
 namespace domicile {
 
+// Counts the file descriptors a broker's sinks keep of their buffers' memory
+// (BrokeredFrameSink::ReimportBuffer). Clients choose how many buffers they
+// have, and the browser can only open so many files.
+class KeptFds {
+ public:
+  // The most of one sink. A client double or triple buffers, with up to four
+  // planes each.
+  static constexpr size_t kMostOfASink = 64;
+  // The most of every sink together.
+  static constexpr size_t kMost = 1024;
+
+  // Counts `fds` more, unless that is too many.
+  bool Take(size_t fds);
+  void GiveBack(size_t fds);
+
+ private:
+  size_t kept_ = 0;
+};
+
 // The browser's viz registration of one FrameSinkId, held while the producer
 // submits to it.
 //
@@ -71,6 +92,7 @@ class BrokeredFrameSink : public viz::HostFrameSinkClient,
   using SharedImageInterfaceGetter =
       base::RepeatingCallback<gpu::SharedImageInterface*()>;
 
+  // `kept_fds` is the broker's, and outlives this.
   BrokeredFrameSink(viz::HostFrameSinkManager* host_frame_sink_manager,
                     const viz::FrameSinkId& frame_sink_id,
                     mojo::PendingRemote<mojom::SurfaceObserver> observer,
@@ -78,7 +100,8 @@ class BrokeredFrameSink : public viz::HostFrameSinkClient,
                     const std::string& app_id,
                     SharedImageInterfaceGetter get_shared_image_interface,
                     SharedImageInterfaceGetter
-                        get_software_shared_image_interface);
+                        get_software_shared_image_interface,
+                    KeptFds& kept_fds);
 
   BrokeredFrameSink(const BrokeredFrameSink&) = delete;
   BrokeredFrameSink& operator=(const BrokeredFrameSink&) = delete;
@@ -141,7 +164,8 @@ class BrokeredFrameSink : public viz::HostFrameSinkClient,
 
   // Makes `buffer_id`'s SharedImage again on the GPU process of now, from the
   // handle ImportBuffer keeps, and returns it. The one before went with its
-  // GPU process. Nullopt if it is refused, or there is no such buffer.
+  // GPU process. Nullopt if it is refused, or there is no such buffer, or its
+  // handle was one too many to keep (KeptFds).
   std::optional<gpu::ExportedSharedImage> ReimportBuffer(uint64_t buffer_id);
 
   // Runs `made` once `buffer_id`'s SharedImage exists: at once for one in
@@ -187,8 +211,11 @@ class BrokeredFrameSink : public viz::HostFrameSinkClient,
     ImportedBuffer& operator=(ImportedBuffer&&);
     ~ImportedBuffer();
 
-    // The producer's dmabuf or memory, to make the image from again.
+    // The producer's dmabuf or memory, to make the image from again. Null when
+    // it was one too many to keep.
     gfx::GpuMemoryBufferHandle handle;
+    // What `handle` counts for in `kept_fds_`.
+    size_t fds = 0;
     gfx::Size size;
     uint32_t fourcc = 0;
     gfx::ColorSpace color_space;
@@ -199,6 +226,9 @@ class BrokeredFrameSink : public viz::HostFrameSinkClient,
     // Made by the GPU from a dmabuf, rather than over shared memory.
     bool on_gpu = false;
   };
+
+  // Counts `buffer`'s handle as kept, or lets go of it if it is one too many.
+  void KeepHandle(uint64_t buffer_id, ImportedBuffer& buffer);
 
   // Makes `buffer`'s image and resource from its handle. False, leaving both
   // as they were, if it is refused.
@@ -243,6 +273,9 @@ class BrokeredFrameSink : public viz::HostFrameSinkClient,
   bool shown_ = true;
 
   base::flat_map<uint64_t, ImportedBuffer> buffers_;
+  // The file descriptors in `buffers_`, and in every sink's.
+  size_t fds_ = 0;
+  const raw_ref<KeptFds> kept_fds_;
   uint64_t next_buffer_id_ = 1;
   viz::ResourceId next_resource_id_{1};
   // Maps each live resource id to its buffer, to report releases by buffer id.

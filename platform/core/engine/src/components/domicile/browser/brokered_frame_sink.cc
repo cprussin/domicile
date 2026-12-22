@@ -8,6 +8,7 @@
 #include <ostream>
 #include <utility>
 
+#include "base/check_op.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
 #include "base/time/time.h"
@@ -79,7 +80,27 @@ std::optional<ImportFormat> FormatFromFourcc(uint32_t fourcc) {
   }
 }
 
+// How many file descriptors `handle` holds.
+size_t FdsOf(const gfx::GpuMemoryBufferHandle& handle) {
+  return handle.type == gfx::NATIVE_PIXMAP
+             ? handle.native_pixmap_handle().planes.size()
+             : 1;
+}
+
 }  // namespace
+
+bool KeptFds::Take(size_t fds) {
+  if (fds > kMost - kept_) {
+    return false;
+  }
+  kept_ += fds;
+  return true;
+}
+
+void KeptFds::GiveBack(size_t fds) {
+  CHECK_LE(fds, kept_);
+  kept_ -= fds;
+}
 
 BrokeredFrameSink::ImportedBuffer::ImportedBuffer() = default;
 BrokeredFrameSink::ImportedBuffer::ImportedBuffer(ImportedBuffer&&) = default;
@@ -94,7 +115,8 @@ BrokeredFrameSink::BrokeredFrameSink(
     mojo::ReceiverId owner,
     const std::string& app_id,
     SharedImageInterfaceGetter get_shared_image_interface,
-    SharedImageInterfaceGetter get_software_shared_image_interface)
+    SharedImageInterfaceGetter get_software_shared_image_interface,
+    KeptFds& kept_fds)
     : host_frame_sink_manager_(host_frame_sink_manager),
       frame_sink_id_(frame_sink_id),
       app_id_(app_id),
@@ -102,7 +124,8 @@ BrokeredFrameSink::BrokeredFrameSink(
       owner_(owner),
       get_shared_image_interface_(std::move(get_shared_image_interface)),
       get_software_shared_image_interface_(
-          std::move(get_software_shared_image_interface)) {
+          std::move(get_software_shared_image_interface)),
+      kept_fds_(kept_fds) {
   host_frame_sink_manager_->RegisterFrameSinkId(
       frame_sink_id_, this, viz::ReportFirstSurfaceActivation::kNo);
   // Names the app in viz traces.
@@ -111,6 +134,7 @@ BrokeredFrameSink::BrokeredFrameSink(
 }
 
 BrokeredFrameSink::~BrokeredFrameSink() {
+  kept_fds_->GiveBack(fds_);
   if (parent_frame_sink_id_.is_valid()) {
     host_frame_sink_manager_->UnregisterFrameSinkHierarchy(
         parent_frame_sink_id_, frame_sink_id_);
@@ -206,6 +230,7 @@ uint64_t BrokeredFrameSink::ImportBuffer(
 
   const uint64_t buffer_id = next_buffer_id_++;
   resource_to_buffer_[buffer.resource.id] = buffer_id;
+  KeepHandle(buffer_id, buffer);
   buffers_[buffer_id] = std::move(buffer);
   return buffer_id;
 }
@@ -213,10 +238,24 @@ uint64_t BrokeredFrameSink::ImportBuffer(
 std::optional<gpu::ExportedSharedImage> BrokeredFrameSink::ReimportBuffer(
     uint64_t buffer_id) {
   auto iter = buffers_.find(buffer_id);
-  if (iter == buffers_.end() || !MakeImage(buffer_id, iter->second)) {
+  if (iter == buffers_.end() || iter->second.handle.is_null() ||
+      !MakeImage(buffer_id, iter->second)) {
     return std::nullopt;
   }
   return iter->second.shared_image->Export();
+}
+
+void BrokeredFrameSink::KeepHandle(uint64_t buffer_id, ImportedBuffer& buffer) {
+  const size_t fds = FdsOf(buffer.handle);
+  if (fds > KeptFds::kMostOfASink - fds_ || !kept_fds_->Take(fds)) {
+    VLOG(1) << "domicile: app " << app_id_ << " has too many buffers to keep "
+            << "buffer " << buffer_id << "'s handle. The window shows it, but "
+            << "not after the GPU process restarts.";
+    buffer.handle = gfx::GpuMemoryBufferHandle();
+    return;
+  }
+  buffer.fds = fds;
+  fds_ += fds;
 }
 
 bool BrokeredFrameSink::MakeImage(uint64_t buffer_id, ImportedBuffer& buffer) {
@@ -376,6 +415,8 @@ void BrokeredFrameSink::DestroyBuffer(
   iter->second.shared_image->UpdateDestructionSyncToken(
       AfterEvery(read_done));
   resource_to_buffer_.erase(iter->second.resource.id);
+  fds_ -= iter->second.fds;
+  kept_fds_->GiveBack(iter->second.fds);
   buffers_.erase(iter);
 }
 

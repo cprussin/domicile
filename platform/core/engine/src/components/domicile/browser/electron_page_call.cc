@@ -117,11 +117,12 @@ Method Of(electron_wire::RequestPageCallPrinters) {
 }
 
 Method Of(electron_wire::RequestPageCallDevtools line) {
-  // In Electron these end the app. Here they would end every window's.
-  if (line.devtools_method == "Browser.crash" ||
-      line.devtools_method == "Browser.crashGpuProcess") {
+  // In Electron the browser is the app. Here it is the desktop, which these
+  // could close, crash or change for every window.
+  if (line.devtools_method.starts_with("Browser.") &&
+      line.devtools_method != "Browser.getVersion") {
     return base::unexpected(base::StrCat(
-        {line.devtools_method, " would crash the desktop, not the app"}));
+        {line.devtools_method, " would act on the desktop, not the app"}));
   }
   return ElectronDevToolsMethod{
       .method = std::move(line.devtools_method),

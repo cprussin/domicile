@@ -1093,8 +1093,9 @@ void BrowserProfileRegistry::OnExtensionUninstalled(
   Profile& profile = *Profile::FromBrowserContext(context);
   ForgetSwitch(*profile.GetPrefs(), extension->id());
   // One the user uninstalled leaves every profile. The config's own stay
-  // the config's: it installs them again.
-  if (reason == extensions::UNINSTALL_REASON_USER_INITIATED &&
+  // the config's: it installs them again. No shell profile means shutdown.
+  if (shell_ != nullptr &&
+      reason == extensions::UNINSTALL_REASON_USER_INITIATED &&
       !std::ranges::contains(ConfigExtensionIds(), extension->id())) {
     for (auto& [id, switches] : pending_switches_) {
       switches.erase(extension->id());

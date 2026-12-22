@@ -244,7 +244,8 @@ void FrameSinkBroker::CreateFrameSink(
       get_shared_image_interface_ ? get_shared_image_interface_ : none,
       get_software_shared_image_interface_
           ? get_software_shared_image_interface_
-          : none);
+          : none,
+      kept_fds_);
   frame_sink->CreateCompositorFrameSink(std::move(client), std::move(receiver));
   BrokeredFrameSink* raw_frame_sink = frame_sink.get();
   frame_sink_map_[frame_sink_id] = std::move(frame_sink);

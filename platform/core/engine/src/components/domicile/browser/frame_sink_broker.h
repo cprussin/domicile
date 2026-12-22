@@ -417,6 +417,8 @@ class FrameSinkBroker : public mojom::FrameSinkBroker {
   mojo::ReceiverSet<mojom::FrameSinkBroker> receivers_;
   base::RepeatingClosure producer_gone_;
 
+  // Before the sinks, which give theirs back as they go.
+  KeptFds kept_fds_;
   base::flat_map<viz::FrameSinkId, std::unique_ptr<BrokeredFrameSink>>
       frame_sink_map_;
 

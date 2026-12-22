@@ -4,6 +4,7 @@
 #include "components/domicile/browser/agent_clipboards.h"
 
 #include "ui/base/clipboard/clipboard.h"
+#include "ui/base/clipboard/clipboard_buffer.h"
 #include "ui/base/clipboard/clipboard_non_backed.h"
 
 namespace domicile {
@@ -26,7 +27,19 @@ ui::Clipboard* AgentClipboards::ForPage(
     return nullptr;
   }
   auto found = clipboards_.find(*seat);
-  return found == clipboards_.end() ? nullptr : found->second.get();
+  if (found != clipboards_.end()) {
+    return found->second.get();
+  }
+  if (!ended_) {
+    ended_ = ui::ClipboardNonBacked::CreateDomicileSeparate();
+  }
+  for (const ui::ClipboardBuffer buffer :
+       {ui::ClipboardBuffer::kCopyPaste, ui::ClipboardBuffer::kSelection}) {
+    if (ui::Clipboard::IsSupportedClipboardBuffer(buffer)) {
+      ended_->Clear(buffer);
+    }
+  }
+  return ended_.get();
 }
 
 void AgentClipboards::Gone(const std::string& seat) {
