@@ -32,6 +32,7 @@ import type {
 import {
   Engine,
   googleUrl,
+  isSiteTag,
   TAGS,
   taggedSearch,
   taggedSite,
@@ -208,7 +209,7 @@ const profileTagsOf = (
   new Map(
     profiles
       .map((profile) => [`!${profile.id}`, profile] as const)
-      .filter(([tag]) => !(tag in TAGS) && tag !== PRIVATE_TAG),
+      .filter(([tag]) => !isSiteTag(tag) && tag !== PRIVATE_TAG),
   );
 
 /** Whether `word` is `!p` or the default private profile's tag, its twin. */
@@ -259,7 +260,7 @@ const tagsFor = (
   const words = query.split(/\s+/);
   const typing = words.at(-1) ?? "";
   const isTag = (word: string) =>
-    word in TAGS || word === PRIVATE_TAG || profileTags.has(word);
+    isSiteTag(word) || word === PRIVATE_TAG || profileTags.has(word);
   const isDone =
     isTag(typing) && words.some((word) => word !== "" && !isTag(word));
   const line = (tag: string) =>

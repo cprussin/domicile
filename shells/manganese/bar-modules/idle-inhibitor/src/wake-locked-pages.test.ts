@@ -54,4 +54,19 @@ describe("useWakeLockedPages", () => {
       { icon: undefined, site: "meet.example.com" },
     ]);
   });
+
+  // A popup its opener writes into never navigates, so it has no address.
+  it.each(["", "about:blank"])(
+    "calls a page at %p, which has no site, a web page",
+    (url) => {
+      const page = document.createElement("div");
+      const popup = guest(url, "");
+      page.append(popup.element);
+      const { result } = renderHook(() => useWakeLockedPages(page));
+
+      popup.locks(true);
+
+      expect(result.current).toEqual([{ icon: undefined, site: "a web page" }]);
+    },
+  );
 });
