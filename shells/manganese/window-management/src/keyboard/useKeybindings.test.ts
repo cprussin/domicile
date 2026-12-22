@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { Err, Ok } from "@cprussin/option-result";
+import { FakeDesktop, fakeListening } from "@domicile-desktop/sdk/fake-desktop";
 import { KeyAction } from "@domicile-desktop/sdk/key-action";
 import type { ShellKeybindings } from "@domicile-desktop/sdk/own-keybindings";
+import type { ShellCommand } from "@domicile-desktop/sdk/shell-command";
 import { act, renderHook } from "@testing-library/react";
 import { useEffect, useState } from "react";
 
@@ -36,28 +38,19 @@ const KEYS: ShellKeybindings = {
 
 /** A fake host whose chord presses and `send-shell` commands a test sends. */
 const client = () => {
-  const fake = new FakeDomicileHost();
-  /** The id of the system call the hook made, and what it asked. */
-  const called = (call: string): readonly { id: number; request: object }[] =>
-    fake.calls
-      .filter(([name]) => name === "callSystem")
-      .map(([, id, request]) => ({
-        id: Number(id),
-        request: JSON.parse(String(request)),
-      }))
-      .filter(({ request }) => request.call === call);
-  const says = (id: number, line: object) =>
-    act(() => {
-      fake.dispatch("system", { data: JSON.stringify({ id, ...line }) });
-      return Promise.resolve();
-    });
+  const fake = new FakeDesktop();
+  const commands = fakeListening<ShellCommand>();
+  fake.answer("shell.commands", commands.answer);
   return {
     /** The hook's answers to the commands sent it. */
-    answers: () => called("answer_shell_command").map(({ request }) => request),
+    answers: () =>
+      fake.calls.flatMap(([name, sent, ran]) =>
+        name === "shell.answer" ? [{ ran, sent }] : [],
+      ),
     domicile: fake.domicile,
     presses: (chord: string) => {
       act(() => {
-        fake.dispatch("shortcut", { chord });
+        fake.press(chord);
       });
     },
     /** Send `command` as `domicile send-shell` does. */
@@ -68,25 +61,16 @@ const client = () => {
         window,
       }: { agent?: string | undefined; window?: string | undefined },
     ) => {
-      const [hearing] = called("shell_commands");
-      if (hearing === undefined) {
-        throw new Error("the hook hears no commands");
-      } else {
-        await says(hearing.id, {
-          reply: { kind: "started" },
-          type: "system_reply",
+      await act(async () => {
+        commands.say({
+          agent,
+          complete: false,
+          sent: 4,
+          window,
+          words: command.split(" "),
         });
-        await says(hearing.id, {
-          event: {
-            agent,
-            command: command.split(" "),
-            kind: "shell_command",
-            sent: 4,
-            window,
-          },
-          type: "system_event",
-        });
-      }
+        await new Promise((done) => setTimeout(done, 0));
+      });
     },
   };
 };
@@ -148,7 +132,7 @@ describe("useKeybindings", () => {
   // The browser sends the next key to whichever window has the keyboard once
   // the press is handled.
   it("has run an action's effects by the time the press returns", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     const effects: string[] = [];
     renderHook(() => {
       const [focused, setFocused] = useState("none");
@@ -171,7 +155,7 @@ describe("useKeybindings", () => {
     });
 
     act(() => {
-      fake.dispatch("shortcut", { chord: "Meta+l" });
+      fake.press("Meta+l");
       expect(effects.at(-1)).toBe("right");
     });
   });
@@ -263,9 +247,7 @@ describe("useKeybindings", () => {
       expect(acted).toStrictEqual([
         windowActedOn("app:app-3", WindowAction.WindowKilled()),
       ]);
-      expect(answers()).toStrictEqual([
-        { call: "answer_shell_command", sent: 4 },
-      ]);
+      expect(answers()).toStrictEqual([{ ran: Ok("ran"), sent: 4 }]);
     });
 
     it.each([undefined, "agent-3"])(
@@ -279,8 +261,7 @@ describe("useKeybindings", () => {
         expect(acted).toStrictEqual([]);
         expect(answers()).toStrictEqual([
           {
-            call: "answer_shell_command",
-            refused: "manganese: no workspace holds window app-9",
+            ran: Err("manganese: no workspace holds window app-9"),
             sent: 4,
           },
         ]);
@@ -317,9 +298,9 @@ describe("useKeybindings", () => {
       expect(acted).toStrictEqual([]);
       expect(answers()).toStrictEqual([
         {
-          call: "answer_shell_command",
-          refused:
+          ran: Err(
             "manganese: your seat's keyboard is in no window: name one with --window, or focus_window one first",
+          ),
           sent: 4,
         },
       ]);
