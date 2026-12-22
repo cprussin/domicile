@@ -355,7 +355,7 @@ names it to apps in `DOMICILE_ELECTRON_SOCK`.
     `fullscreenable: false`. Manganese fills the screen with a window whose
     app asks for fullscreen, as for a fullscreen page, and reports it; its
     windows tile, so none is maximized or minimized
-    (`manganese-browser/useAppWindowState.ts`).
+    (`shells/manganese/browser/src/useAppWindowState.ts`).
   - **Icon:** an Electron window is listed with its app's desktop id
     (`appId`), and Manganese draws the app's icon from its desktop entry for
     it, in its title bar and in the screenshot and screen cast pickers, over

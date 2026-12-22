@@ -100,7 +100,6 @@ What each level adds:
 `trace input` says that a key went down, never which key or what was typed,
 so a log of it is safe to share.
 
-
 Turn the logs up while the desktop runs, for everything or for the subsystems
 you are looking into, with `domicile set-log-level`:
 
