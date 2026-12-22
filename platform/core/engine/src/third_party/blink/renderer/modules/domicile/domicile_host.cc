@@ -25,6 +25,7 @@
 #include "third_party/blink/renderer/bindings/core/v8/frozen_array.h"
 #include "third_party/blink/renderer/bindings/core/v8/script_value.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_domicile_pointed_element.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_object_builder.h"
 #include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_cursor_shape.h"
 #include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_extension_settings.h"
@@ -50,6 +51,7 @@
 #include "third_party/blink/renderer/core/events/message_event.h"
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
 #include "third_party/blink/renderer/core/frame/local_frame.h"
+#include "third_party/blink/renderer/core/html/domicile/domicile_page_elements.h"
 #include "third_party/blink/renderer/core/html_names.h"
 #include "third_party/blink/renderer/modules/domicile/domicile_app_event.h"
 #include "third_party/blink/renderer/modules/domicile/domicile_clipboard_entry.h"
@@ -2710,6 +2712,25 @@ ScriptPromise<IDLBoolean> DomicileHost::clickBrowserWindowMatch(
   windows_->ClickMatch(
       id, selector,
       BindOnce(&SettleBrowserWindowClick, WrapPersistent(resolver)));
+  return promise;
+}
+
+ScriptPromise<IDLNullable<DomicilePointedElement>>
+DomicileHost::browserWindowElementAt(ScriptState* script_state,
+                                     const String& id,
+                                     double x,
+                                     double y,
+                                     ExceptionState& exception_state) {
+  if (!Ready(exception_state)) {
+    return EmptyPromise();
+  }
+  auto* resolver = MakeGarbageCollected<
+      ScriptPromiseResolver<IDLNullable<DomicilePointedElement>>>(
+      script_state, exception_state.GetContext());
+  auto promise = resolver->Promise();
+  windows_->ElementAt(
+      id, gfx::PointF(x, y),
+      BindOnce(&SettlePointedElement, WrapPersistent(resolver)));
   return promise;
 }
 

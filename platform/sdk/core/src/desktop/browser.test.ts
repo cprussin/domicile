@@ -431,6 +431,28 @@ describe("browser", () => {
     ]);
   });
 
+  it("reads the element at a point of a window's page", () => {
+    const fake = new FakeDomicileHost();
+    desktop(fake.host)
+      .browser.elementAt("1", 20, 30.5)
+      .catch(() => {
+        /* never answered */
+      });
+
+    expect(fake.calls).toStrictEqual([
+      ["browserWindowElementAt", "1", 20, 30.5],
+    ]);
+  });
+
+  it("answers undefined for a point with no element", async () => {
+    const fake = new FakeDomicileHost();
+    const host = Object.assign(Object.create(fake.host), {
+      browserWindowElementAt: () => Promise.resolve(null),
+    });
+
+    expect(await desktop(host).browser.elementAt("1", 0, 0)).toBeUndefined();
+  });
+
   it("counts matches in a window's page", () => {
     const fake = new FakeDomicileHost();
     desktop(fake.host)

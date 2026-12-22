@@ -17,6 +17,11 @@ const IDL_DIR = path.join(
   ROOT,
   "platform/core/engine/src/third_party/blink/renderer/modules/domicile",
 );
+/** What the host answers with that `<webview>`, in Blink's core, does too. */
+const SHARED_IDLS = [
+  "domicile_page_element.idl",
+  "domicile_pointed_element.idl",
+].map((name) => path.join(IDL_DIR, "../../core/html/domicile", name));
 const TARGET = path.join(ROOT, "platform/sdk/core/src/domicile-host.ts");
 
 const HEADER = [
@@ -48,11 +53,11 @@ const EVENT_TYPES = {
 };
 
 const generate = (out: string): void => {
-  const idl = readdirSync(IDL_DIR)
+  const own = readdirSync(IDL_DIR)
     .filter((name) => name.endsWith(".idl"))
     .sort()
-    .map((name) => parseIdlFile(path.join(IDL_DIR, name)))
-    .reduce(mergeIdl);
+    .map((name) => path.join(IDL_DIR, name));
+  const idl = [...own, ...SHARED_IDLS].map(parseIdlFile).reduce(mergeIdl);
   const typescript = webIdlToTypeScript(idl, {
     eventTypes: EVENT_TYPES,
     header: HEADER,

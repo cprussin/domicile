@@ -27,8 +27,10 @@
 #include "components/domicile/browser/browser_profiles.h"
 #include "components/domicile/browser/given_captures.h"
 #include "components/domicile/browser/guest_dialogs.h"
+#include "components/domicile/browser/page_element_picker.h"
 #include "components/domicile/browser/screen_choice.h"
 #include "components/domicile/browser/web_view_partition.h"
+#include "components/domicile/mojom/page_elements.mojom.h"
 #include "components/domicile/mojom/page_matches.mojom.h"
 #include "components/domicile/mojom/web_view_guest.mojom.h"
 #include "components/input/native_web_keyboard_event.h"
@@ -65,6 +67,7 @@
 #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/gfx/geometry/point.h"
+#include "ui/gfx/geometry/point_f.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
 
@@ -380,7 +383,8 @@ class WebViewGuest : public mojom::WebViewGuest,
                      public content_settings::Observer,
                      public content::DownloadManager::Observer,
                      public zoom::ZoomObserver,
-                     public mojom::PagePicker {
+                     public mojom::PagePicker,
+                     public PageElementPicker::Listener {
  public:
   // Creates a guest for `placeholder`, a child frame of `owner`, and starts
   // attaching it. The attach replaces and destroys `placeholder`; a refused
@@ -991,6 +995,20 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Clicks in the primary main frame, as CountMatches counts.
   void ClickMatch(const std::string& selector,
                   ClickMatchCallback callback) override;
+  // Read in the primary main frame. See page_element_picker.h.
+  void ElementAt(const gfx::PointF& at, ElementAtCallback callback) override;
+  void ElementFor(int32_t ref, ElementForCallback callback) override;
+  void StartPicking() override;
+  void StopPicking() override;
+  void Outline(const std::vector<int32_t>& refs,
+               const std::string& selector) override;
+
+  // PageElementPicker::Listener:
+  void PickHoverChanged(mojom::PointedElementPtr element,
+                        base::OnceClosure heard) override;
+  void Picked(mojom::PointedElementPtr element) override;
+  void OutlinesChanged(mojom::PageOutlinesPtr outlines,
+                       base::OnceClosure heard) override;
 
   // content::BrowserPluginGuestDelegate:
   content::WebContents* GetOwnerWebContents() override;
@@ -1741,6 +1759,11 @@ class WebViewGuest : public mojom::WebViewGuest,
   void MatchCountAnswered(int id, std::optional<int32_t> next);
   std::map<int, MatchWaiter> match_waiters_;
   int next_match_waiter_ = 0;
+
+  // The element's picking and outlining. Null until it asks for either, and
+  // gone with it.
+  PageElementPicker& ElementPicker();
+  std::unique_ptr<PageElementPicker> element_picker_;
 
   // The last SitePermissionsChanged sent. Empty, as the element starts.
   std::vector<
