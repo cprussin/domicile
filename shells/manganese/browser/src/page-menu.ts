@@ -53,6 +53,8 @@ export enum PageMenuCommand {
   SelectAll = "SelectAll",
   Search = "Search",
   PickElements = "PickElements",
+  /** Asks how much of what was clicked to hide. See `PagePicker`. */
+  HideElement = "HideElement",
   Inspect = "Inspect",
 }
 
@@ -186,7 +188,13 @@ export const pageContextOf = (
  */
 export const pageMenuFor = (
   context: PageContext,
-  page: { canGoBack: boolean; canGoForward: boolean; zoom: number },
+  page: {
+    canGoBack: boolean;
+    canGoForward: boolean;
+    /** Whether the page's site can have parts hidden. */
+    canHide: boolean;
+    zoom: number;
+  },
 ): PageMenuItem[][] => {
   const groups = [
     ...(context.link === undefined ? [] : [linkGroup()]),
@@ -204,6 +212,9 @@ export const pageMenuFor = (
         false,
         "Ctrl+Shift+C",
       ),
+      ...(page.canHide
+        ? [item(PageMenuCommand.HideElement, "Hide this…")]
+        : []),
       item(PageMenuCommand.Inspect, "Inspect", false, "Ctrl+Shift+I"),
     ],
   ];
@@ -213,6 +224,8 @@ export const pageMenuFor = (
 export type PageMenuWindow = {
   /** Run one of the window's own commands: its history, its reload. */
   browse: (command: BrowserCommand) => void;
+  /** Ask how much of what is at a point of the page to hide. */
+  hideAt: (at: { x: number; y: number }) => void;
   /** Ask the desktop for a second browser window at `url`. */
   openWindow: (url: string) => void;
 };
@@ -256,6 +269,10 @@ export const choosePageCommand = (
     }
     case PageMenuCommand.ZoomReset: {
       window.browse(BrowserCommand.ZoomReset);
+      break;
+    }
+    case PageMenuCommand.HideElement: {
+      window.hideAt({ x: context.x, y: context.y });
       break;
     }
     case PageMenuCommand.PickElements: {

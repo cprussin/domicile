@@ -72,6 +72,14 @@ export const kindOf = ({
 }: Pick<DomicilePointedElement, "role" | "tag">): string =>
   role === "" || role === "generic" || role === "none" ? tag : role;
 
+/** An element as a list names it: by its name, or else its kind. */
+export const labelOf = (element: DomicilePointedElement): string =>
+  element.name === "" ? titled(kindOf(element)) : lineOf(element.name);
+
+/** A role or tag as a label starts it, such as "Button" for `button`. */
+export const titled = (kind: string): string =>
+  `${kind.slice(0, 1).toUpperCase()}${kind.slice(1)}`;
+
 const pickLines = (
   { box, drawn, element }: PagePick,
   number: number,
@@ -83,7 +91,7 @@ const pickLines = (
     ...(selector === undefined ? [] : [`selector ${selector}`]),
   ];
   return [
-    `${number.toString()}. ${kindOf(element)}${element.name === "" ? "" : ` ${quoted(element.name)}`}`,
+    `${number.toString()}. ${kindOf(element)}${element.name === "" ? "" : ` ${JSON.stringify(lineOf(element.name))}`}`,
     ...(found.length === 0 ? [] : [`   ${found.join(", ")}`]),
     ...(drawn ? [`   ${placeOf(box)}`] : []),
   ];
@@ -96,12 +104,10 @@ const placeOf = ({ height, width, x, y }: DOMRectReadOnly): string => {
   return `${w} × ${h} at ${left}, ${top}`;
 };
 
-/** The page's words as one quoted line, so they can't pass for more lines. */
-const quoted = (name: string): string => {
+/** The page's words as one line, so they can't pass for more, cut short. */
+const lineOf = (name: string): string => {
   const characters = [...name.replaceAll(/\s+/gu, " ").trim()];
-  return JSON.stringify(
-    characters.length > NAME_LENGTH
-      ? `${characters.slice(0, NAME_LENGTH).join("")}…`
-      : characters.join(""),
-  );
+  return characters.length > NAME_LENGTH
+    ? `${characters.slice(0, NAME_LENGTH).join("")}…`
+    : characters.join("");
 };

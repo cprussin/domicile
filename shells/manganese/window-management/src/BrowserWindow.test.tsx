@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import type { DomicilePointedElement } from "@domicile-desktop/sdk/domicile-host";
 import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import {
   WEBVIEW_CONTEXT_MENU_EVENT,
@@ -4544,6 +4545,7 @@ describe("the address bar's controls and the page behind them", () => {
         { id: 7, reason: "noClick", url: "https://example.com/share" },
         { id: 8, reason: "noClick", url: "https://example.com/chat" },
       ],
+      hiddenElements: () => ({ ".promo": "Newsletter", "#ferry": "Ferry" }),
       openBlockedPopup: record("openBlockedPopup"),
       privacyProtections: () => ({ blockPopups: "on" }),
       privacyProtectionsSetFor: () => ({ blockPopups: "profile" }),
@@ -4551,6 +4553,7 @@ describe("the address bar's controls and the page behind them", () => {
       reload: record("reload"),
       setBlockAdsAndTrackers: record("setBlockAdsAndTrackers"),
       setPrivacyProtection: record("setPrivacyProtection"),
+      showElement: record("showElement"),
     };
     for (const [name, value] of Object.entries(reported)) {
       Object.defineProperty(element, name, { configurable: true, value });
@@ -4632,6 +4635,52 @@ describe("the address bar's controls and the page behind them", () => {
       ["setBlockAdsAndTrackers", "strict", "site"],
       ["reload"],
     ]);
+  });
+
+  it("shows again everything hidden on the site", async () => {
+    const { element } = onDesk();
+    const asked = reportsPrivacy(element);
+
+    await userEvent.click(control("Protections"));
+    await userEvent.click(control("Show again"));
+
+    expect(asked).toStrictEqual([
+      ["showElement", ".promo"],
+      ["showElement", "#ferry"],
+    ]);
+  });
+
+  it("asks how much to hide of what the menu was opened on", async () => {
+    const { element } = onDesk();
+    reportsPrivacy(element);
+    const read: number[][] = [];
+    const promo: DomicilePointedElement = {
+      ancestors: [],
+      box: new DOMRect(10, 20, 100, 40),
+      name: "Newsletter",
+      ref: "1",
+      role: "",
+      selectors: [".promo"],
+      similar: "",
+      tag: "aside",
+    };
+    element.elementAt = (x, y) => {
+      read.push([x, y]);
+      return Promise.resolve(promo);
+    };
+    element.outline = () => undefined;
+    element.startPicking = () => undefined;
+    element.stopPicking = () => undefined;
+    asksForAMenu(element, { x: 30, y: 40 });
+
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Hide this…" }),
+    );
+
+    expect(
+      await screen.findByRole("region", { name: "Hide" }),
+    ).toBeInTheDocument();
+    expect(read).toStrictEqual([[30, 40]]);
   });
 
   it("opens a private window's links in its own profile", async () => {

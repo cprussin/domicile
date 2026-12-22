@@ -6,7 +6,7 @@ import {
   WEBVIEW_PICK_EVENT,
   WEBVIEW_PICK_HOVER_EVENT,
 } from "@domicile-desktop/sdk/webview-element";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 
 import type { PagePick } from "./picked-text";
 import { pickedPlace } from "./picked-text";
@@ -19,8 +19,10 @@ export const MOST_PICKS = 100;
 type Options = {
   /** The page's address. */
   address: string;
-  /** Turns the mode off, on Escape pressed in the page. */
-  onStop: () => void;
+  /** Escape pressed in the page. */
+  onEscape: () => void;
+  /** Whether a press picks nothing, as while choosing what to hide. */
+  paused: boolean;
   /** Whether the mode is on. */
   picking: boolean;
   view: HTMLWebViewElement | null;
@@ -30,17 +32,30 @@ type Options = {
 export type PagePicks = {
   /** The element under the pointer, while picking. */
   hovered: DomicilePointedElement | undefined;
+  /**
+   * Where what {@link useOutlined}'s selector matches is, of what is in view,
+   * and how many it matches in all.
+   */
+  matches: { boxes: readonly DOMRectReadOnly[]; total: number };
   /** What just happened, for {@link PagePicker} to say. */
   notice: PickNotice | undefined;
+  pick: (element: DomicilePointedElement) => void;
   picks: readonly PagePick[];
   remove: (ref: string) => void;
-  say: (text: string) => void;
+  say: (text: string, undo?: Undo) => void;
   /** Picks the element around the one `ref` names in its place. */
   widen: (ref: string) => void;
 };
 
 /** A line said once; each has its own `serial`, so a repeat is said again. */
-export type PickNotice = { serial: number; text: string };
+export type PickNotice = {
+  serial: number;
+  text: string;
+  undo: Undo | undefined;
+};
+
+/** What a notice offers to take back, while the page is on the same site. */
+export type Undo = { run: () => void; site: string };
 
 /**
  * A browser window's pick mode: while on, the engine keeps the mouse from
@@ -50,7 +65,8 @@ export type PickNotice = { serial: number; text: string };
  */
 export const usePagePicks = ({
   address,
-  onStop,
+  onEscape,
+  paused,
   picking,
   view,
 }: Options): PagePicks => {
@@ -58,10 +74,11 @@ export const usePagePicks = ({
     undefined,
   );
   const [picks, setPicks] = useState<readonly PagePick[]>([]);
+  const [matches, setMatches] = useState(NO_MATCHES);
   const [notice, setNotice] = useState<PickNotice | undefined>(undefined);
 
-  const say = useCallback((text: string) => {
-    setNotice((said) => ({ serial: (said?.serial ?? 0) + 1, text }));
+  const say = useCallback((text: string, undo?: Undo) => {
+    setNotice((said) => ({ serial: (said?.serial ?? 0) + 1, text, undo }));
   }, []);
 
   // Another page's elements are not on this one. Adjusted during render, so
@@ -72,10 +89,18 @@ export const usePagePicks = ({
     setShown({ picking, place });
     setPicks([]);
     setHovered(undefined);
-    if (shown.picking && !picking) {
+    setMatches(NO_MATCHES);
+    if (picking && !shown.picking) {
+      setNotice(undefined);
+    } else if (shown.picking && !picking && notice?.undo === undefined) {
+      // What was just hidden matters more, with its Undo.
       say("Right-click the page to pick again");
     }
   }
+
+  const pick = useCallback((element: DomicilePointedElement) => {
+    setPicks((picked) => toggled(picked, element));
+  }, []);
 
   const remove = useCallback((ref: string) => {
     setPicks((picked) => picked.filter(({ element }) => element.ref !== ref));
@@ -110,6 +135,17 @@ export const usePagePicks = ({
     [picks, say, view],
   );
 
+  const pressed = useEffectEvent((element: DomicilePointedElement) => {
+    if (!paused) {
+      pick(element);
+    }
+  });
+
+  // Keys still reach the page, and a touch can give it the keyboard.
+  const escaped = useEffectEvent(() => {
+    onEscape();
+  });
+
   // The engine's own pick mode, for as long as this one is on.
   useEffect(() => {
     if (view === null || !picking) {
@@ -118,49 +154,72 @@ export const usePagePicks = ({
       const hover = () => {
         setHovered(view.pickHover() ?? undefined);
       };
-      const pick = (event: DomicilePickEvent) => {
-        const element = event.element();
-        setPicks((picked) => toggled(picked, element));
+      const press = (event: DomicilePickEvent) => {
+        pressed(event.element());
       };
       const moved = () => {
+        const outlines = view.outlines();
         const drawn = new Map(
-          view.outlines().elements.map(({ box, ref }) => [ref, box]),
+          outlines.elements.map(({ box, ref }) => [ref, box]),
         );
         setPicks((picked) => picked.map((it) => placedIn(it, drawn)));
+        setMatches({ boxes: outlines.matches, total: outlines.total });
       };
-      // Keys still reach the page, and a touch can give it the keyboard.
-      const pressed = (event: KeyboardEvent) => {
+      const key = (event: KeyboardEvent) => {
         if (event.key === "Escape") {
-          onStop();
+          escaped();
         }
       };
       view.addEventListener(WEBVIEW_PICK_HOVER_EVENT, hover);
-      view.addEventListener(WEBVIEW_PICK_EVENT, pick);
+      view.addEventListener(WEBVIEW_PICK_EVENT, press);
       view.addEventListener(WEBVIEW_OUTLINES_EVENT, moved);
-      view.addEventListener(WEBVIEW_GUEST_KEYDOWN_EVENT, pressed);
+      view.addEventListener(WEBVIEW_GUEST_KEYDOWN_EVENT, key);
       view.startPicking();
       return () => {
         view.removeEventListener(WEBVIEW_PICK_HOVER_EVENT, hover);
-        view.removeEventListener(WEBVIEW_PICK_EVENT, pick);
+        view.removeEventListener(WEBVIEW_PICK_EVENT, press);
         view.removeEventListener(WEBVIEW_OUTLINES_EVENT, moved);
-        view.removeEventListener(WEBVIEW_GUEST_KEYDOWN_EVENT, pressed);
+        view.removeEventListener(WEBVIEW_GUEST_KEYDOWN_EVENT, key);
         view.stopPicking();
         view.outline([], "");
       };
     }
-  }, [onStop, picking, view]);
+  }, [picking, view]);
 
-  // Follows the picks as the page scrolls. Joined, so a pick that only moved
-  // does not ask again, which would answer with another move.
+  return {
+    hovered,
+    matches,
+    notice,
+    pick,
+    picks,
+    remove,
+    say,
+    widen,
+  };
+};
+
+/**
+ * Has the engine follow `picks`, and what `selector` matches, in `view`'s page
+ * while `picking`, for {@link usePagePicks} to hear of.
+ */
+export const useOutlined = ({
+  picking,
+  picks,
+  selector,
+  view,
+}: Pick<Options, "picking" | "view"> &
+  Pick<PagePicks, "picks"> & { selector: string }): void => {
+  // Joined, so a pick that only moved does not ask again, which would answer
+  // with another move.
   const refs = picks.map(({ element }) => element.ref).join("\n");
   useEffect(() => {
     if (view !== null && picking) {
-      view.outline(refs === "" ? [] : refs.split("\n"), "");
+      view.outline(refs === "" ? [] : refs.split("\n"), selector);
     }
-  }, [picking, refs, view]);
-
-  return { hovered, notice, picks, remove, say, widen };
+  }, [picking, refs, selector, view]);
 };
+
+const NO_MATCHES: PagePicks["matches"] = { boxes: [], total: 0 };
 
 /** `picks` with `element` picked, or let go when it already was. */
 const toggled = (

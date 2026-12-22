@@ -12,6 +12,7 @@ setDefaultTimeout(15_000);
 const ON: SitePrivacy = {
   blocked: 23,
   blockedPopups: [],
+  hidden: [],
   mode: "standard",
   protections: {
     blockPopups: { on: true, setFor: "profile" },
@@ -40,6 +41,9 @@ const renderShield = (privacy: SitePrivacy) => {
       onSetProtection={(protection, on, scope) => {
         calls.push(`${protection} ${on ?? "clear"} ${scope}`);
       }}
+      onShowHidden={() => {
+        calls.push("show hidden");
+      }}
       privacy={privacy}
     />,
   );
@@ -63,6 +67,26 @@ describe("SiteShield", () => {
       screen.getByText("23 ads and trackers blocked on this page"),
     ).toBeDefined();
     expect(screen.getByText("nytimes.com")).toBeDefined();
+  });
+
+  it("shows again what the user hid, once there is some", async () => {
+    const calls = renderShield({
+      ...ON,
+      hidden: [
+        { name: "Newsletter", selector: ".promo" },
+        { name: "Ferry", selector: "#ferry" },
+      ],
+    });
+    await openShield("Protections");
+    expect(screen.getByText("2 parts of this site")).toBeDefined();
+    await userEvent.click(screen.getByRole("button", { name: "Show again" }));
+    expect(calls).toEqual(["show hidden"]);
+  });
+
+  it("says nothing of hiding on a site with nothing hidden", async () => {
+    renderShield(ON);
+    await openShield("Protections");
+    expect(screen.queryByText("Hidden by you")).toBeNull();
   });
 
   it("asks how long, with this window first, before turning off", async () => {

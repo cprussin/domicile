@@ -469,12 +469,17 @@ export const BrowserWindow = ({
   // Whether the user is picking elements of the page, and the note they write
   // about them.
   const [picking, setPicking] = useState(false);
-  const [pickNote, setPickNote] = useState<HTMLTextAreaElement | null>(null);
+  const [pickNote, setPickNote] = useState<HTMLElement | null>(null);
+  // Where the user asked to hide something, which picking then starts from.
+  const [hideAt, setHideAt] = useState<{ x: number; y: number } | undefined>(
+    undefined,
+  );
   const [ranPick, setRanPick] = useState(pickAsk);
   if (pickAsk !== ranPick) {
     setRanPick(pickAsk);
     if (pickAsk !== undefined) {
       setPicking(!picking);
+      setHideAt(undefined);
     }
   }
   // What the page waits on, which takes the keyboard while it is open. So does
@@ -640,6 +645,7 @@ export const BrowserWindow = ({
           }
           case BrowserCommand.Pick: {
             setPicking((on) => !on);
+            setHideAt(undefined);
             break;
           }
           case BrowserCommand.Print: {
@@ -885,6 +891,7 @@ export const BrowserWindow = ({
 
   const stopPicking = useCallback(() => {
     setPicking(false);
+    setHideAt(undefined);
   }, []);
 
   /** The page as it draws, for the pick mode to number. */
@@ -1052,6 +1059,13 @@ export const BrowserWindow = ({
             onShowAllHistory={() => {
               domicile.processes.launch(["domicile-history"]);
             }}
+            onShowHidden={() => {
+              withView((loaded) => {
+                for (const { selector } of privacy?.hidden ?? []) {
+                  loaded.showElement(selector);
+                }
+              });
+            }}
             onStop={drive((loaded) => {
               loaded.stop();
             })}
@@ -1202,6 +1216,7 @@ export const BrowserWindow = ({
           <PageTooltip view={view} />
           <PagePicker
             address={address}
+            hideAt={hideAt}
             isPrivate={isPrivate}
             listedAs={() =>
               domicile.browser.windows?.find(({ id }) => id === window)
@@ -1211,6 +1226,11 @@ export const BrowserWindow = ({
             picking={picking}
             picture={pictureOfPage}
             ref={setPickNote}
+            site={
+              privacy === undefined || privacy.mode === "off"
+                ? undefined
+                : privacy.site
+            }
             view={view}
           />
           <PagePopup
@@ -1252,11 +1272,16 @@ export const BrowserWindow = ({
               items={pageMenuFor(menu.context, {
                 canGoBack,
                 canGoForward,
+                canHide: privacy !== undefined && privacy.mode !== "off",
                 zoom,
               })}
               onChoose={(item) => {
                 choosePageCommand(item, menu.context, {
                   browse: run,
+                  hideAt: (at) => {
+                    setHideAt(at);
+                    setPicking(true);
+                  },
                   openWindow,
                 });
               }}

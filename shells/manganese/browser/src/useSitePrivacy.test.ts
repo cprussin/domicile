@@ -11,6 +11,7 @@ type Reported = {
   blockAdsAndTrackersSetFor: string;
   blockedCount: number;
   blockedPopups?: { id: number; reason: string; url: string }[];
+  hidden?: Record<string, string>;
   privacySite: string;
   protections?: Record<string, string>;
   protectionsSetFor?: Record<string, string>;
@@ -52,6 +53,7 @@ const viewReporting = (
     },
     blockedCount: { get: () => current.blockedCount },
     blockedPopups: { value: () => current.blockedPopups ?? [] },
+    hiddenElements: { value: () => current.hidden ?? {} },
     privacyProtections: { value: () => current.protections ?? {} },
     privacyProtectionsSetFor: { value: () => current.protectionsSetFor ?? {} },
     privacySite: { get: () => current.privacySite },
@@ -67,6 +69,17 @@ const viewReporting = (
 };
 
 describe("useSitePrivacy", () => {
+  it("lists what the user hid on the site", () => {
+    const view = viewReporting(NYTIMES);
+    const { result } = renderHook(() => useSitePrivacy(view));
+    act(() => {
+      view.report({ ...NYTIMES, hidden: { ".promo": "Newsletter" } });
+    });
+    expect(result.current?.hidden).toEqual([
+      { name: "Newsletter", selector: ".promo" },
+    ]);
+  });
+
   it("reads what the page already reports", () => {
     const view = viewReporting(NYTIMES);
 
@@ -75,6 +88,7 @@ describe("useSitePrivacy", () => {
     expect(result.current).toStrictEqual({
       blocked: 23,
       blockedPopups: [],
+      hidden: [],
       mode: "standard",
       protections: NYTIMES_PROTECTIONS,
       setFor: "profile",
@@ -96,6 +110,7 @@ describe("useSitePrivacy", () => {
     expect(result.current).toStrictEqual({
       blocked: 0,
       blockedPopups: [],
+      hidden: [],
       mode: "off",
       protections: NYTIMES_PROTECTIONS,
       setFor: "window",

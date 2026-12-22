@@ -29,6 +29,7 @@ const BAR = {
   onSetPrivacyProtection: () => undefined,
   onSetSitePermission: () => undefined,
   onShowAllHistory: () => undefined,
+  onShowHidden: () => undefined,
   onStop: () => undefined,
   onZoomIn: () => undefined,
   onZoomOut: () => undefined,
@@ -306,6 +307,7 @@ describe("AddressBar", () => {
     const PRIVACY = {
       blocked: 23,
       blockedPopups: [],
+      hidden: [],
       mode: "standard",
       protections: {},
       setFor: "profile",
