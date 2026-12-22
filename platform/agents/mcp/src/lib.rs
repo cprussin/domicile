@@ -465,7 +465,7 @@ struct View {
 const FIT: u32 = 1280;
 
 /// Each tool, by name, in the order `tools/list` gives them.
-const TOOLS: [(&str, Tool); 39] = [
+const TOOLS: [(&str, Tool); 40] = [
     ("list_windows", Tool::Listing("list-windows")),
     ("list_displays", Tool::Listing("list-displays")),
     ("list_inputs", Tool::Listing("list-inputs")),
@@ -490,6 +490,7 @@ const TOOLS: [(&str, Tool); 39] = [
     ("browser_text", Tool::Browser(Browser::Text)),
     ("browser_find", Tool::Browser(Browser::Find)),
     ("browser_click", Tool::Browser(Browser::Click)),
+    ("browser_hover", Tool::Browser(Browser::Hover)),
     ("browser_drag", Tool::Browser(Browser::Drag)),
     ("browser_scroll", Tool::Browser(Browser::Scroll)),
     ("browser_type", Tool::Browser(Browser::Type)),
@@ -1179,6 +1180,7 @@ fn what_it_did(
         Tool::Browser(Browser::Type) | Tool::AppAct("set-text") => {
             format!("Typed in {}", window("window"))
         }
+        Tool::Browser(Browser::Hover) => format!("Pointed in {}", window("window")),
         Tool::Browser(Browser::Drag) => format!("Dragged in {}", window("window")),
         Tool::Browser(Browser::Scroll) => format!("Scrolled in {}", window("window")),
         Tool::Browser(Browser::Key) => format!("Pressed a key in {}", window("window")),
