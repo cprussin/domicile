@@ -98,6 +98,7 @@ TOGETHER=(
   guard-webview-history-new-window
   guard-webview-click
   guard-webview-focus-stays-in-shell
+  guard-webview-focus-not-echoed
   guard-notification-server-late
   guard-webview-fullscreen
   guard-webview-moved

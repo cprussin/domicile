@@ -177,6 +177,7 @@ Headless.
 | `guard-agent-hidden-window.sh` | a browser window an agent's keyboard is in runs as shown while the shell hides it (`display: none`, as on a workspace nobody is looking at): its page never goes hidden, the agent's keys reach it, its `devtools` Page.captureScreenshot is refused at once as off screen, not timed out, and the page hides once the agent's keyboard leaves. Control: the keyboard leaves before the hide, and the page goes hidden |
 | `guard-webview-click.sh` | a click in a browser window fires an event in the shell's document |
 | `guard-webview-focus-stays-in-shell.sh` | a click on the shell after a click in a browser window keeps the focus in the shell; the page does not take it back from a panel the click opened |
+| `guard-webview-focus-not-echoed.sh` | the shell focusing one browser window, then another in the same task, keeps focus on the second: the browser does not echo the first focus back (patch 0376). Control: the shell focuses the first again itself, which is reported |
 | `guard-webview-activate.sh` | a page brought to the front (`Page.bringToFront`, the same `Activate()` as a notification click's `client.focus()`) fires `domicile-focus-request` |
 | `guard-webview-routed-link.sh` | a middle click on a link opens a browser window through `OpenURLFromTab` |
 | `guard-webview-target-url.sh` | the link under the pointer reaches the shell as `targetUrl`, clears when the pointer leaves the page, and returns when it comes back |
