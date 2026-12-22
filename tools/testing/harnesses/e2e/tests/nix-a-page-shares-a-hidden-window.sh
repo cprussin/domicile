@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks a browser page can share a native window that is hidden, picked in
 # manganese's share picker, as Meet sharing a background tab must, and that the
-# share goes on once the window is shown.
+# share goes on once the window is shown. The share carries the window's sound,
+# and adds no microphone to those the page can list.
 #
 #   tools/testing/harnesses/e2e/tests/nix-a-page-shares-a-hidden-window.sh
 #
@@ -12,7 +13,10 @@
 # - The window: the test client, hidden behind a second one, which manganese
 #   opens as a tab over it.
 # - The sharer: a browser window's page that calls `getDisplayMedia()` and
-#   writes how many frames it got, and their size, into its title.
+#   writes how many frames it got, and their size, into its title, then its
+#   sound tracks and the microphones it can list. The desk here has none, so any
+#   it lists is the cast's sound: a call may switch to a microphone that
+#   arrives, which mutes the person sharing.
 # - Then the window is shown, and the share must go on. Hidden again, it is
 #   shared twice more while each share before is live, as lyra's engine
 #   crashed doing.
@@ -123,7 +127,8 @@ fail() { # line...
   compositor_verdict "$DESK_PID" "$@" "$(said)"
 }
 
-# --- The session: a bus, PipeWire and its session manager ---
+# --- The session: a bus, PipeWire, its session manager and its PulseAudio
+# server, which the engine records through ---
 "$DBUS/bin/dbus-daemon" --config-file="$DBUS/share/dbus-1/session.conf" \
   --address="unix:path=$XDG_RUNTIME_DIR/bus" --nofork --nopidfile \
   >"$WORK/bus.log" 2>&1 &
@@ -147,6 +152,14 @@ STARTED+=($!)
 "$WIREPLUMBER/bin/wireplumber" >"$WORK/wireplumber.log" 2>&1 &
 STARTED+=($!)
 
+"$PIPEWIRE/bin/pipewire-pulse" >"$WORK/pipewire-pulse.log" 2>&1 &
+STARTED+=($!)
+for _ in $(seq 1 100); do
+  [ -S "$XDG_RUNTIME_DIR/pulse/native" ] && break
+  sleep 0.1
+done
+[ -S "$XDG_RUNTIME_DIR/pulse/native" ] || early "FAIL: the PulseAudio server made no socket"
+
 # The sharer, served on loopback: a secure context without a certificate.
 mkdir -p "$WORK/site"
 cat >"$WORK/site/share.html" <<'EOF'
@@ -161,12 +174,16 @@ cat >"$WORK/site/share.html" <<'EOF'
 let shares = 0;
 let before;
 const share = () =>
-  navigator.mediaDevices.getDisplayMedia({ video: true }).then(
+  navigator.mediaDevices.getDisplayMedia({ audio: true, video: true }).then(
     async (stream) => {
       shares += 1;
       const number = shares;
       const [track] = stream.getVideoTracks();
       const frames = new MediaStreamTrackProcessor({ track }).readable.getReader();
+      const inputs = (await navigator.mediaDevices.enumerateDevices()).filter(
+        ({ kind }) => kind === "audioinput",
+      );
+      const heard = `${stream.getAudioTracks().length} sound, ${inputs.length} microphones`;
       let counted = 0;
       for (;;) {
         const { value, done } = await frames.read();
@@ -178,7 +195,7 @@ const share = () =>
           before = track;
         }
         counted += 1;
-        document.title = `shared ${number} ${counted} ${value.displayWidth}x${value.displayHeight}`;
+        document.title = `shared ${number} ${counted} ${value.displayWidth}x${value.displayHeight} ${heard}`;
         value.close();
       }
     },
@@ -372,6 +389,10 @@ wait_for_title "shared \|refused" 60 ||
       "$JQ" -c '[.nodes[] | select(.ignored != true) |
         select(.role.value == "radio" or .role.value == "button") | .name.value]')"
 refused="$(titled refused)" && fail "FAIL: the sharer's getDisplayMedia() was $refused"
+case "$(titled shared)" in
+  *" 1 sound, 0 microphones") passed "the share carries the window's sound, and adds no microphone" ;;
+  *) fail "FAIL: want one sound track and no microphone: $(titled shared)" ;;
+esac
 # The live share's number and frame count, from the sharer's title.
 share_number() { titled shared | cut -d' ' -f2; }
 frames() { titled shared | cut -d' ' -f3; }
@@ -428,4 +449,4 @@ for number in 2 3; do
     fail "FAIL: share $number of the hidden window never showed a frame: $(titled shared)"
 done
 goes_on 20 "hidden, shared again,"
-every_check_ran 6
+every_check_ran 7

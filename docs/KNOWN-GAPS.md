@@ -95,6 +95,10 @@ the detail, when there is one. Remove a gap when it's fixed.
 
 ## Session and portals
 
+- **Native apps list a cast's sound as a microphone,** "Screen cast sound",
+  while something is shared. Browser windows and Electron apps on the engine
+  don't. PipeWire's PulseAudio server only records from nodes it lists.
+  [PORTALS.md](/docs/PORTALS.md).
 - **The session portal setup is only checked at evaluation.** Nothing here
   runs a user manager, an unclean exit leaves stale environment variables,
   and a nested desktop doesn't register.
