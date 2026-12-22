@@ -253,7 +253,12 @@ const XkbRows = ({
 }) => {
   const { readOnly, report, set } = editor;
   return FIELDS.map((field) => (
-    <SettingRow hint={field.hint} key={field.key} title={field.title}>
+    <SettingRow
+      hint={field.hint}
+      key={field.key}
+      path={[...path, field.key]}
+      title={field.title}
+    >
       <TextSetting
         disabled={readOnly !== undefined}
         label={labelOf(field.title)}

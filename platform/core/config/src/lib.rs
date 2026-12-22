@@ -36,6 +36,7 @@ pub use startup::StartupConfig;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use domicile_protocol::Theme;
@@ -1848,49 +1849,91 @@ const SETTLE: Duration = Duration::from_millis(100);
 /// captures only that field; write `let watcher = watcher;` inside the closure
 /// to move the whole struct.
 pub struct ConfigWatcher {
-    _watcher: notify::RecommendedWatcher,
+    _watcher: Arc<Mutex<Watching>>,
     pub rx: std::sync::mpsc::Receiver<Result<Written, ConfigError>>,
 }
 
-/// Begin watching `path` for changes.
+/// The OS watcher, and the folders it watches.
+struct Watching {
+    watcher: notify::RecommendedWatcher,
+    folders: Vec<PathBuf>,
+}
+
+impl Watching {
+    /// Watch the folder of each of `paths`: editors often save by atomic
+    /// rename, which a watch on the file itself can miss.
+    fn follow(&mut self, paths: &[PathBuf]) -> Result<(), ConfigError> {
+        use notify::Watcher;
+
+        for path in paths {
+            let folder = match path.parent() {
+                Some(folder) if folder != Path::new("") => folder,
+                _ => Path::new("."),
+            };
+            if !self.folders.iter().any(|watched| watched == folder) {
+                self.watcher
+                    .watch(folder, notify::RecursiveMode::NonRecursive)
+                    .map_err(|e| ConfigError::Io {
+                        path: folder.display().to_string(),
+                        message: e.to_string(),
+                    })?;
+                self.folders.push(folder.to_path_buf());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `path`, and while it is a link, each file it leads to, as home-manager's
+/// and a dotfiles folder's do: an edit to any of them changes what it holds.
+///
+/// Each is in its folder's canonical path: a folder watched by two spellings
+/// reports its events by only one.
+pub fn linked_files(path: &Path) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    let mut next = Some(in_its_folder(path));
+    // One met before is a loop of links.
+    while let Some(path) = next.filter(|path| !paths.contains(path)) {
+        next = std::fs::read_link(&path)
+            .ok()
+            .map(|target| in_its_folder(&path.with_file_name(target)));
+        paths.push(path);
+    }
+    paths
+}
+
+/// `path` with its folder's links resolved, or as it is if its folder is
+/// missing.
+fn in_its_folder(path: &Path) -> PathBuf {
+    match (path.parent().map(Path::canonicalize), path.file_name()) {
+        (Some(Ok(folder)), Some(name)) => folder.join(name),
+        _ => path.to_path_buf(),
+    }
+}
+
+/// Begin watching `path` for changes, and while it is a link, the files it
+/// leads to. The link is followed again on each change, as it may lead
+/// elsewhere.
 pub fn watch(path: impl AsRef<Path>) -> Result<ConfigWatcher, ConfigError> {
     use notify::Watcher;
 
     let path = path.as_ref().to_path_buf();
-    // Watch the parent directory: editors often save by atomic rename, which
-    // a direct file watch can miss.
-    let dir = path
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."));
+    let first = linked_files(&path);
+    let files = Arc::new(Mutex::new(first.clone()));
 
     let (tx, rx) = std::sync::mpsc::channel();
     let (changed, heard) = std::sync::mpsc::channel();
-    let reload_path = path.clone();
-    let name = path.file_name().map(ToOwned::to_owned);
-    // Ends when the OS watcher drops `changed` or the caller drops `rx`.
-    std::thread::spawn(move || {
-        while heard.recv().is_ok() {
-            // A save truncates, then writes. Reloading between the two reads an
-            // empty file, so wait for the file to settle.
-            while heard.recv_timeout(SETTLE).is_ok() {}
-            if tx.send(Written::load(&reload_path)).is_err() {
-                return;
-            }
-        }
-    });
     // Changes only: a reload's own read is an access event, which would set off
     // the next reload and spin forever.
     let changes = notify::Config::default().with_event_kinds(notify::EventKindMask::CORE);
-    let mut watcher = notify::RecommendedWatcher::new(
+    let watched = Arc::clone(&files);
+    let watcher = notify::RecommendedWatcher::new(
         move |res: notify::Result<notify::Event>| {
-            // The directory holds other files, whose writes would hold off a
+            // The folders hold other files, whose writes would hold off a
             // reload until they stop.
             let config_changed = res.is_ok_and(|event| {
-                event
-                    .paths
-                    .iter()
-                    .any(|touched| touched.file_name() == name.as_deref())
+                let watched = watched.lock().unwrap();
+                event.paths.iter().any(|touched| watched.contains(touched))
             });
             if config_changed {
                 // Fails only once the caller has dropped `rx`, when there is
@@ -1904,16 +1947,41 @@ pub fn watch(path: impl AsRef<Path>) -> Result<ConfigWatcher, ConfigError> {
         path: path.display().to_string(),
         message: e.to_string(),
     })?;
+    let mut watching = Watching {
+        watcher,
+        folders: Vec::new(),
+    };
+    // Without `files`' lock, which an event under way may be waiting for.
+    watching.follow(&first)?;
+    let watching = Arc::new(Mutex::new(watching));
 
-    watcher
-        .watch(&dir, notify::RecursiveMode::NonRecursive)
-        .map_err(|e| ConfigError::Io {
-            path: dir.display().to_string(),
-            message: e.to_string(),
-        })?;
+    // Ends when the OS watcher drops `changed` or the caller drops `rx`, so it
+    // must not keep the OS watcher itself.
+    let following = Arc::downgrade(&watching);
+    std::thread::spawn(move || {
+        while heard.recv().is_ok() {
+            // A save truncates, then writes. Reloading between the two reads an
+            // empty file, so wait for the file to settle.
+            while heard.recv_timeout(SETTLE).is_ok() {}
+            let Some(watching) = following.upgrade() else {
+                return;
+            };
+            // Before the reload, which then misses no edit after it.
+            let now = linked_files(&path);
+            let followed = watching.lock().unwrap().follow(&now);
+            drop(watching);
+            *files.lock().unwrap() = now;
+            if tx
+                .send(followed.and_then(|()| Written::load(&path)))
+                .is_err()
+            {
+                return;
+            }
+        }
+    });
 
     Ok(ConfigWatcher {
-        _watcher: watcher,
+        _watcher: watching,
         rx,
     })
 }

@@ -1664,6 +1664,41 @@ fn a_write_to_another_file_beside_the_config_does_not_reload() {
     );
 }
 
+#[test]
+fn an_edit_of_the_file_a_config_links_to_reloads_even_after_the_link_moves() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    for folder in ["desk", "dotfiles", "other"] {
+        std::fs::create_dir(at(folder)).unwrap();
+        std::fs::write(at(folder).join("mine.json"), "{}").unwrap();
+    }
+    let link = at("desk/domicile.json");
+    std::os::unix::fs::symlink("../dotfiles/mine.json", &link).unwrap();
+    let watcher = domicile_config::watch(&link).unwrap();
+    // The last reload, once none has come for a while.
+    let reloaded = || {
+        let mut last = watcher.rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        while let Ok(next) = watcher.rx.recv_timeout(Duration::from_millis(300)) {
+            last = next;
+        }
+        last.unwrap().config().output.max_scale
+    };
+
+    std::fs::write(
+        at("dotfiles/mine.json"),
+        r#"{ "output": { "max_scale": 3 } }"#,
+    )
+    .unwrap();
+    assert_eq!(reloaded(), 3);
+
+    // Replaced whole, as home-manager does.
+    std::os::unix::fs::symlink(at("other/mine.json"), at("desk/new")).unwrap();
+    std::fs::rename(at("desk/new"), &link).unwrap();
+    assert_eq!(reloaded(), 2);
+    std::fs::write(at("other/mine.json"), r#"{ "output": { "max_scale": 4 } }"#).unwrap();
+    assert_eq!(reloaded(), 4);
+}
+
 // ---- output ---------------------------------------------------------------
 
 #[test]

@@ -32,7 +32,7 @@ import {
 } from "../permission-names";
 import { SettingRow } from "../SettingRow";
 import type { ExtensionNames } from "../site-groups";
-import { resetSite, siteName, sites, sitesWith } from "../site-groups";
+import { siteName, sites, sitesWith } from "../site-groups";
 import { useExtensionNames } from "../useExtensionNames";
 import { useMediaDevices } from "../useMediaDevices";
 import { useSiteSettings } from "../useSiteSettings";
@@ -233,7 +233,8 @@ const PermissionDetail = ({
 };
 
 type BySiteProps = ViewProps & {
-  onRemove: (sites: SitePermission[]) => void;
+  /** Removes every setting of `origin`'s own. */
+  onRemove: (origin: string) => void;
 };
 
 /** Each site with a setting of its own, opening onto its permissions. */
@@ -277,7 +278,7 @@ const BySite = ({ names, onRemove, onSet, settings }: BySiteProps) => {
                       <Button
                         beforeIcon={<TrashIcon size={14} />}
                         onClick={() => {
-                          onRemove(resetSite(settings, open));
+                          onRemove(open);
                           setOpen(undefined);
                         }}
                         size="sm"
@@ -456,13 +457,23 @@ const AddSite = ({ onAdd, report }: AddSiteProps) => {
   );
 };
 
-/** The origin of a typed address, taking https when it names no scheme. */
+/** This computer's own names and addresses, which are served over http. */
+const LOOPBACK = /^(?:(?:.+\.)?localhost|127(?:\.\d+){3}|\[::1\])$/;
+
+/**
+ * The origin of a typed address. One that names no scheme takes https, or
+ * http on this computer.
+ */
 const originOf = (address: string): string | undefined => {
   const trimmed = address.trim();
-  const url = URL.parse(
-    trimmed.includes("://") ? trimmed : `https://${trimmed}`,
-  );
-  return url === null || trimmed === "" ? undefined : url.origin;
+  if (trimmed.includes("://")) {
+    return URL.parse(trimmed)?.origin;
+  } else {
+    const url = URL.parse(`https://${trimmed}`);
+    return url !== null && LOOPBACK.test(url.hostname)
+      ? new URL(url.origin.replace("https", "http")).origin
+      : url?.origin;
+  }
 };
 
 const plural = (count: number, noun: string): string =>
