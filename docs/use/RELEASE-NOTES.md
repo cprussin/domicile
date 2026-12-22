@@ -107,6 +107,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - An app's open menu shows its new choice when the app switches between options, such as light and dark.
 - Clicking an app's tray icon, such as Element's, shows its window right away instead of after half a second.
 - Claude desktop 18.19841.1 and later open again.
+- Apps made for an older Node.js no longer stop as they start.
 - VSCodium picks up your login shell's environment.
 - After a download from Claude, the next Save dialog opens in the folder you last saved to.
 
