@@ -8,6 +8,7 @@
 #include <optional>
 #include <utility>
 
+#include "components/domicile/mojom/page_elements.mojom-blink.h"
 #include "components/domicile/mojom/web_view_guest.mojom-blink.h"
 #include "third_party/blink/renderer/bindings/core/v8/idl_types.h"
 #include "third_party/blink/renderer/bindings/core/v8/script_promise.h"
@@ -29,7 +30,9 @@ class DomicileContextMenuEvent;
 class DomicileDeviceRequestEvent;
 class DomicileDialogEvent;
 class DomicileExternalAppEvent;
+class DomicilePageOutlines;
 class DomicilePickerEvent;
+class DomicilePointedElement;
 class DomicileIdentityEvent;
 class DomicilePromptEvent;
 class DomicileSignInEvent;
@@ -259,6 +262,18 @@ class CORE_EXPORT HTMLWebViewElement final
                                        const String& selector,
                                        ExceptionState&);
 
+  ScriptPromise<IDLNullable<DomicilePointedElement>>
+  elementAt(ScriptState*, double x, double y, ExceptionState&);
+  ScriptPromise<IDLNullable<DomicilePointedElement>>
+  elementFor(ScriptState*, const String& ref, ExceptionState&);
+  void startPicking(ExceptionState&);
+  void stopPicking();
+  DomicilePointedElement* pickHover() const;
+  void outline(const Vector<String>& refs,
+               const String& selector,
+               ExceptionState&);
+  DomicilePageOutlines* outlines() const;
+
   // Releases the permission request once answered. See
   // `permission_request_`.
   void PermissionRequestAnswered(DomicilePermissionRequestEvent&);
@@ -374,6 +389,13 @@ class CORE_EXPORT HTMLWebViewElement final
   // InvalidStateError if not.
   bool IsCurrentMenu(const DomicileContextMenuEvent& menu, ExceptionState&);
 
+  // Asks a new guest for the picking and outlines the last one had.
+  void SendPicking();
+
+  // Store what a page says and tell the shell.
+  void SetPickHover(domicile::mojom::blink::PointedElementPtr element);
+  void SetOutlines(domicile::mojom::blink::PageOutlinesPtr outlines);
+
   // kIframe, not a new value: everything that switches on owner type should
   // treat this like an <iframe>, and a new value in this //content enum would
   // touch every such switch.
@@ -432,6 +454,11 @@ class CORE_EXPORT HTMLWebViewElement final
   void ContentSizeChanged(int32_t width, int32_t height) override;
   void PageFullscreenChanged(bool fullscreen) override;
   void WakeLockChanged(bool held) override;
+  void PickHoverChanged(domicile::mojom::blink::PointedElementPtr element,
+                        PickHoverChangedCallback callback) override;
+  void Picked(domicile::mojom::blink::PointedElementPtr element) override;
+  void OutlinesChanged(domicile::mojom::blink::PageOutlinesPtr outlines,
+                       OutlinesChangedCallback callback) override;
   void RenderProcessChanged(domicile::mojom::blink::WebViewRenderProcess state,
                             int32_t exit_code) override;
   void PageFailureChanged(
@@ -604,6 +631,14 @@ class CORE_EXPORT HTMLWebViewElement final
   // See
   // PointerMoved.
   Member<NativeEventListener> pointer_listener_;
+  // What the shell asked for, which a page that replaces this one is asked for
+  // too.
+  bool picking_ = false;
+  String outlined_selector_;
+  // From PickHoverChanged, null for none, and OutlinesChanged.
+  domicile::mojom::blink::PointedElementPtr pick_hover_;
+  domicile::mojom::blink::PageOutlinesPtr outlines_ =
+      domicile::mojom::blink::PageOutlines::New();
   int32_t find_matches_ = 0;
   int32_t find_active_match_ = 0;
   int32_t content_width_ = 0;

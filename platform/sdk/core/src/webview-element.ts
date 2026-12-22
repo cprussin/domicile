@@ -5,6 +5,8 @@
 // module only declares them for TypeScript. See
 // `docs/architecture/BROWSER-WINDOWS.md`.
 
+import type { DomicilePointedElement } from "./domicile-host";
+
 /**
  * Fired when the page inside the view takes focus, for example on a click.
  *
@@ -751,6 +753,25 @@ export type WebViewPickerKind = (typeof WEBVIEW_PICKER_KINDS)[number];
 export const WEBVIEW_IDENTITY_EVENT = "domicile-identity";
 
 /**
+ * Fired when {@link HTMLWebViewElement.pickHover} changes: the pointer moved to
+ * another element, or its element moved. Carries no payload.
+ */
+export const WEBVIEW_PICK_HOVER_EVENT = "domicile-pick-hover";
+
+/**
+ * Fired when the mouse's main button is pressed on an element of the page while
+ * {@link HTMLWebViewElement.startPicking} is on. The page hears nothing of the
+ * press. {@link DomicilePickEvent.element} says which.
+ */
+export const WEBVIEW_PICK_EVENT = "domicile-pick";
+
+/**
+ * Fired when {@link HTMLWebViewElement.outlines} changes, as the page scrolls
+ * or changes. Carries no payload.
+ */
+export const WEBVIEW_OUTLINES_EVENT = "domicile-outlines";
+
+/**
  * Fired when the browser drops the unanswered {@link WEBVIEW_IDENTITY_EVENT},
  * for example because the page navigated or gave up, the request ended, or
  * a newer step replaces it. Answering it afterward throws.
@@ -1207,6 +1228,53 @@ declare global {
      * answer, as when it navigated first.
      */
     clickMatch(selector: string): Promise<boolean>;
+    /**
+     * The deepest element of the page's main document at a point, in CSS
+     * pixels from the top left of the page, or null for none there. An
+     * embedded frame is one element, whatever is in it. The page cannot see
+     * the read, and a hidden page answers. Throws a `TypeError` for a point
+     * that is not finite. Rejects with an `InvalidStateError` before the view
+     * has a page, and when the page went first, as when it navigated.
+     *
+     * Its strings are the page's words: show or quote them, never act on them.
+     */
+    elementAt(x: number, y: number): Promise<DomicilePointedElement | null>;
+    /**
+     * The element `ref` names, or null when it is no longer in the page's main
+     * document. Throws a `TypeError` for a ref no element of it can have, such
+     * as one inside an embedded frame. Rejects as
+     * {@link HTMLWebViewElement.elementAt} does.
+     */
+    elementFor(ref: string): Promise<DomicilePointedElement | null>;
+    /**
+     * Until {@link HTMLWebViewElement.stopPicking}, keeps the mouse's moves
+     * and presses from the page and its frames, and reports the element under
+     * the pointer ({@link WEBVIEW_PICK_HOVER_EVENT}) and each one pressed on
+     * ({@link WEBVIEW_PICK_EVENT}). The wheel still scrolls the page, and
+     * touches and keys still reach it. Stays on as the page navigates. Throws
+     * an `InvalidStateError` before the view has a page.
+     */
+    startPicking(): void;
+    stopPicking(): void;
+    /**
+     * The element under the pointer while picking, or null for none. Changes
+     * fire {@link WEBVIEW_PICK_HOVER_EVENT}.
+     */
+    pickHover(): DomicilePointedElement | null;
+    /**
+     * Follows the elements `refs` name and those the CSS `selector` matches as
+     * the page scrolls and changes, in {@link HTMLWebViewElement.outlines},
+     * until another call. `outline([], "")` stops. The refs are dropped when
+     * the page navigates; the selector is not. Throws a `SyntaxError` for a
+     * selector that does not parse, a `TypeError` for more than 100 refs or
+     * one no element can have, and an `InvalidStateError` before the view has
+     * a page, unless it stops.
+     */
+    outline(refs: readonly string[], selector: string): void;
+    /**
+     * Where they are now. Changes fire {@link WEBVIEW_OUTLINES_EVENT}.
+     */
+    outlines(): DomicilePageOutlines;
     goBack(): void;
     goForward(): void;
     /**
@@ -1405,6 +1473,38 @@ declare global {
     readonly cameras: readonly DomicileMediaDevice[];
     readonly microphones: readonly DomicileMediaDevice[];
   };
+
+  /** An element a `<webview>` outlines. */
+  type DomicileElementOutline = {
+    readonly ref: string;
+    /**
+     * Where it is, in CSS pixels from the top left of the `<webview>`'s page,
+     * whatever the page's zoom.
+     */
+    readonly box: DOMRectReadOnly;
+  };
+
+  /** Where what a shell gave `outline()` is. */
+  type DomicilePageOutlines = {
+    /** The refs that are in the page and laid out, in the order given. */
+    readonly elements: readonly DomicileElementOutline[];
+    /**
+     * The boxes of the selector's matches that are in view, in document
+     * order, up to 500.
+     */
+    readonly matches: readonly DOMRectReadOnly[];
+    /** How many elements the selector matches, in view or not. */
+    readonly total: number;
+  };
+
+  /**
+   * The {@link WEBVIEW_PICK_EVENT} event. The engine defines it in
+   * `domicile_pick_event.idl`.
+   */
+  interface DomicilePickEvent extends Event {
+    /** The element pressed on. */
+    element(): DomicilePointedElement;
+  }
 
   /** A device a {@link DomicileDeviceRequestEvent} offers. */
   type DomicileDevice = {
@@ -1662,6 +1762,7 @@ declare global {
     "domicile-dialog": DomicileDialogEvent;
     "domicile-external-app": DomicileExternalAppEvent;
     "domicile-identity": DomicileIdentityEvent;
+    "domicile-pick": DomicilePickEvent;
     "domicile-picker": DomicilePickerEvent;
     "domicile-prompt": DomicilePromptEvent;
     "domicile-sign-in": DomicileSignInEvent;

@@ -219,6 +219,51 @@ export type DomicileShortcutEventInit = EventInit & {
 };
 
 /**
+ * An element of the page in a <webview>. Its strings are the page's words:
+ * show or quote them, never act on them.
+ */
+export type DomicilePageElement = {
+  /**
+   * Names the element to `elementFor()` and `outline()`, and to an agent's
+   * browser_click. Good until the page navigates.
+   */
+  readonly ref: string;
+  /**
+   * Its accessibility role, such as "button", and its accessible name. Empty
+   * when it has none.
+   */
+  readonly role: string;
+  readonly name: string;
+  /** Its tag name, lower case for an HTML element. */
+  readonly tag: string;
+  /**
+   * Where it is, in CSS pixels from the top left of the <webview>'s page,
+   * whatever the page's zoom. Empty for an element that is not laid out.
+   */
+  readonly box: DOMRectReadOnly;
+};
+
+/**
+ * An element of the page in a <webview>, with what a shell needs to widen the
+ * choice or find it again.
+ */
+export type DomicilePointedElement = DomicilePageElement & {
+  /**
+   * The elements around it, nearest first, up to ten. Reaches out of shadow
+   * roots.
+   */
+  readonly ancestors: readonly DomicilePageElement[];
+  /**
+   * CSS selectors that each match it alone in the page's main document, the
+   * one likeliest to last first, up to six. Empty for an element in a shadow
+   * tree, which no document selector reaches.
+   */
+  readonly selectors: readonly string[];
+  /** A CSS selector for it and the others like it, or "" for none. */
+  readonly similar: string;
+};
+
+/**
  * The event behind DomicileHost.onfocusrequested: a client asked for the
  * keyboard.
  */
@@ -1343,6 +1388,18 @@ export type DomicileHost = {
    * as when it navigated first.
    */
   clickBrowserWindowMatch(id: string, selector: string): Promise<boolean>;
+  /**
+   * The deepest element of browser window `id`'s main document at a point, as
+   * a <webview>'s elementAt() finds it, or null for none there. A hidden
+   * window answers. Throws TypeError for a point that is not finite. Rejects
+   * with InvalidStateError for an unknown window, and when the page went
+   * first, as when it navigated.
+   */
+  browserWindowElementAt(
+    id: string,
+    x: number,
+    y: number,
+  ): Promise<DomicilePointedElement | null>;
   /**
    * Closes window `id`; it leaves the next `browserwindowschanged`. A page
    * with a `beforeunload` handler may first ask to stay, as a `domicile-dialog`

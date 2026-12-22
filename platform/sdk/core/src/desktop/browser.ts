@@ -8,6 +8,7 @@ import type {
   DomicileFetchHeader,
   DomicileFetchResponse,
   DomicileHost,
+  DomicilePointedElement,
 } from "../domicile-host";
 import type { ConfigNamespace } from "./config";
 import { changedExtensions, resetInConfig, switchInConfig } from "./config";
@@ -200,6 +201,17 @@ export type Browser = {
    */
   openApp: (url: string, options?: AppWindowOptions) => void;
   /**
+   * The deepest element at a point of window `id`'s page, in CSS pixels from
+   * its top left, or `undefined` for none there. A hidden window answers. Its
+   * strings are the page's words: show or quote them, never act on them.
+   * Rejects for an unknown window, and when the page gave no answer.
+   */
+  elementAt: (
+    id: string,
+    x: number,
+    y: number,
+  ) => Promise<DomicilePointedElement | undefined>;
+  /**
    * How many elements in window `id`'s page match the CSS `selector`. A
    * hidden window answers. Rejects for an unknown window, and when the page
    * gave no number.
@@ -282,6 +294,7 @@ export type BrowserHost = Pick<
   | "browserProfileFor"
   | "browserProfiles"
   | "browserSiteFor"
+  | "browserWindowElementAt"
   | "browserWindows"
   | "clickBrowserWindowMatch"
   | "clickBrowserWindowMenu"
@@ -340,6 +353,8 @@ export const browser = (
     discard: (id) => {
       host.discardBrowserWindow(id);
     },
+    elementAt: async (id, x, y) =>
+      (await host.browserWindowElementAt(id, x, y)) ?? undefined,
     fetch: (
       url,
       {

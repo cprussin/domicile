@@ -2003,6 +2003,17 @@ class BrowserWindowsService final
     guest->ClickMatch(selector, std::move(callback));
   }
 
+  void ElementAt(const std::string& id,
+                 const gfx::PointF& at,
+                 ElementAtCallback callback) override {
+    WebViewGuest* guest = windows_->Find(id);
+    if (guest == nullptr) {
+      std::move(callback).Run(false, nullptr);
+      return;
+    }
+    guest->ElementAt(at, std::move(callback));
+  }
+
   void Close(const std::string& id) override { windows_->UserAskedToClose(id); }
 
   void Discard(const std::string& id) override { windows_->Discard(id); }

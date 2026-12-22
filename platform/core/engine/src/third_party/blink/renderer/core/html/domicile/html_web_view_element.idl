@@ -296,4 +296,44 @@
   // a page, and when the page gave no answer, as when it navigated first.
   [CallWith=ScriptState, RaisesException]
   Promise<boolean> clickMatch(DOMString selector);
+
+  // The deepest element of the page's main document at a point, in CSS pixels
+  // from the top left of the page, or null for none there. An embedded frame
+  // is one element, whatever is in it. The page cannot see the read, and a
+  // hidden page answers. Throws TypeError for a point that is not finite.
+  // Rejects with InvalidStateError before the element has a page, and when the
+  // page went first, as when it navigated.
+  [CallWith=ScriptState, RaisesException]
+  Promise<DomicilePointedElement?> elementAt(double x, double y);
+
+  // The element `ref` names, or null when it is no longer in the page's main
+  // document. Throws TypeError for a ref no element of it can have, such as
+  // one inside an embedded frame. Rejects as elementAt() does.
+  [CallWith=ScriptState, RaisesException]
+  Promise<DomicilePointedElement?> elementFor(DOMString ref);
+
+  // Until `stopPicking()`, keeps the mouse's moves and presses from the page
+  // and its frames, and reports the element under the pointer
+  // (`domicile-pick-hover` and `pickHover()`) and each one pressed on
+  // (`domicile-pick`). The wheel still scrolls the page, and touches and keys
+  // still reach it. Stays on as the page navigates. The page is told nothing;
+  // the shell draws what it shows. Throws InvalidStateError before the element
+  // has a page.
+  [RaisesException] undefined startPicking();
+  undefined stopPicking();
+
+  // The element under the pointer while picking, or null for none. Fires
+  // `domicile-pick-hover` when it changes or its box moves.
+  DomicilePointedElement? pickHover();
+
+  // Follows the elements `refs` name and those the CSS `selector` matches as
+  // the page scrolls and changes, in `outlines()`, until another call. An
+  // empty `refs` and "" stop it. The refs are dropped when the page navigates;
+  // the selector is not. Throws SyntaxError for a selector that does not
+  // parse, TypeError for more than 100 refs or one no element can have, and
+  // InvalidStateError before the element has a page, unless it stops.
+  [RaisesException] undefined outline(sequence<DOMString> refs, DOMString selector);
+
+  // Where they are now. Fires `domicile-outlines` when it changes.
+  DomicilePageOutlines outlines();
 };
