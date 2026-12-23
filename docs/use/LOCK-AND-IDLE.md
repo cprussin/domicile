@@ -56,5 +56,8 @@ it locked:
   Anything unsaved in its windows is lost. Other Domicile desktops keep
   running.
 
+If you started Domicile by typing `domicile` on a console and it stops while
+locked, it asks for your password there before it gives the console back.
+
 To check passwords with another service, set it in Settings' **Power &
 lock** (**PAM service**) or in the config as `lock.pam_service`.

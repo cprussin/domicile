@@ -504,7 +504,7 @@ fn limiting_open_files(command: &mut Command, soft: libc::rlim_t) {
 /// Real PAM, with the password check replaced by a script in `scripts`, as in
 /// `crate::pam`'s tests: `pam_unix` needs a real user's password, which no
 /// runner has.
-fn declare_the_service(scripts: &std::path::Path, confdir: &std::path::Path) {
+pub fn declare_the_service(scripts: &std::path::Path, confdir: &std::path::Path) {
     use std::os::unix::fs::PermissionsExt;
 
     let script = scripts.join("check-the-passphrase");
