@@ -102,6 +102,7 @@ const MODULES: [(Subsystem, &[&str]); 13] = [
             "latency_run",
             "timing_window",
             "memory_frames",
+            "waiting_commits",
             "buffer_transform",
             "client_damage",
             "opaque_region",

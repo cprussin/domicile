@@ -227,6 +227,20 @@ impl Compositor {
         self.child.id()
     }
 
+    /// Stop the process while `queue` runs, so it finds everything `queue`
+    /// sent at once.
+    pub fn paused(&self, queue: impl FnOnce()) {
+        self.signal(libc::SIGSTOP);
+        queue();
+        self.signal(libc::SIGCONT);
+    }
+
+    fn signal(&self, signal: libc::c_int) {
+        let pid = libc::pid_t::try_from(self.pid()).expect("a pid");
+        // SAFETY: signals this test's own child, which is not reaped yet.
+        assert_eq!(unsafe { libc::kill(pid, signal) }, 0, "the signal went out");
+    }
+
     /// Where this run keeps its caches, which is where its file index goes.
     pub fn cache_home(&self) -> PathBuf {
         self.runtime_dir.join("cache")
