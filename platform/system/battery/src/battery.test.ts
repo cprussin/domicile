@@ -9,6 +9,7 @@ import type {
   SystemError,
 } from "@domicile-desktop/sdk/system";
 import { Bus, Listened, SystemErrorKind } from "@domicile-desktop/sdk/system";
+import { nameOwners } from "@domicile-desktop/test-support/recorded-requests";
 import type { Battery } from "./battery";
 import { readBattery, watchBattery } from "./battery";
 
@@ -60,6 +61,7 @@ const upower = (
 ) => {
   const asked: (DbusCall | DbusMatch)[] = [];
   const stops = { count: 0 };
+  const owners = nameOwners(Listened.Heard<DbusSignal>);
   const queued: (ReturnType<typeof displayDevice> | SystemError)[] = [];
   const { promise: listening, resolve: listen } =
     Promise.withResolvers<
@@ -81,6 +83,11 @@ const upower = (
         );
       },
       match: (match: DbusMatch) => {
+        if (owners.is(match)) {
+          return Promise.resolve(
+            Ok<Listening<Listened<DbusSignal>>, SystemError>(owners.listening),
+          );
+        }
         asked.push(match);
         const items = new ReadableStream<Listened<DbusSignal>>({
           start: listen,

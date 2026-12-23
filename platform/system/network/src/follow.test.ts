@@ -1,9 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { Ok } from "@cprussin/option-result";
+import type { Reading } from "@domicile-desktop/sdk/desktop/dbus-properties";
 import { Bus } from "@domicile-desktop/sdk/system";
-
 import { fakeBus, propertiesChanged, reports } from "./fake-bus";
-import type { Reading } from "./follow";
 import { followBus } from "./follow";
 
 describe("followBus", () => {
@@ -20,7 +19,7 @@ describe("followBus", () => {
     const seen = reports<string>();
     followBus(
       bus.domicile,
-      { bus: Bus.System },
+      { bus: Bus.System, sender: "org.example" },
       () => {
         const read = reads.shift();
         if (read === undefined) {
@@ -44,5 +43,27 @@ describe("followBus", () => {
     await bus.send(propertiesChanged("/", "org.example", {}));
 
     expect(await seen.next()).toStrictEqual(Ok("read"));
+  });
+
+  it("reports a service that stops during a read as gone", async () => {
+    const bus = fakeBus(() => {
+      throw new Error("test: nothing calls the bus");
+    });
+    const reading = Promise.withResolvers<Reading<string>>();
+    const seen = reports<string>();
+    followBus(
+      bus.domicile,
+      { bus: Bus.System, sender: "org.example" },
+      () => reading.promise,
+      seen.on,
+    );
+
+    bus.owners.change("org.example", "");
+    // A later signal of the service that left changes nothing.
+    await bus.send(propertiesChanged("/", "org.example", {}));
+    reading.resolve({ matters: () => false, value: Ok("read") });
+
+    expect(await seen.next()).toStrictEqual(Ok("read"));
+    expect((await seen.next()).isErr()).toBe(true);
   });
 });

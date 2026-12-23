@@ -4,6 +4,7 @@
 
 import type { Option } from "@cprussin/option-result";
 import { Err, None, Ok, Result, Some } from "@cprussin/option-result";
+import type { Reading } from "@domicile-desktop/sdk/desktop/dbus-properties";
 import { variant } from "@domicile-desktop/sdk/desktop/dbus-properties";
 import type {
   DbusCall,
@@ -12,8 +13,6 @@ import type {
 } from "@domicile-desktop/sdk/system";
 import { Bus, SystemErrorKind } from "@domicile-desktop/sdk/system";
 import { z } from "zod";
-
-import type { Reading } from "./follow";
 import { followBus } from "./follow";
 import type { NetworkDesktop } from "./network-state";
 import { propertiesOn } from "./properties";
