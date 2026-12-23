@@ -107,6 +107,7 @@ Every pull request passes a security gate that refuses code using more than its 
 
 ### Breaking changes
 
+- While locked, `keyboard.selectKeymap` picks only from the keymaps in the config file. [Reloading](SHELL-CONFIG.md)
 - `useWorkspaces()` returns `titles`; a shell that provides `WorkspacesContext` itself must fill it with `titlesByWorkspace`. [The top bar](/shells/manganese/shell/docs/TOP-BAR.md#workspaces)
 - SDK packages are renamed to `sdk-*`: `@domicile-desktop/sdk-react` and `@domicile-desktop/sdk-component-library`. [Writing a shell](WRITING-A-SHELL.md)
 - Moved: `shellBuild` to `@domicile-desktop/sdk-vite`, `PortalDialogs` to `@domicile-desktop/manganese-portal-dialogs`, manganese's browser UI to `@domicile-desktop/manganese-browser`, agents bar item to `@domicile-desktop/manganese-bar-module-agents`.

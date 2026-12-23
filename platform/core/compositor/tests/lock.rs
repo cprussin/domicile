@@ -554,6 +554,61 @@ fn a_desk_whose_pam_service_the_machine_lacks_warns_and_does_not_lock() {
         .expect("a desk nothing could open stays open");
 }
 
+/// [`A_DESK`], with a PAM service the machine does not declare.
+const A_DESK_NAMING_NO_SERVICE: &str = r#"
+{
+  "output": { "displays": [{ "name": "left", "size": [1920, 1080] }] },
+  "lock": { "pam_service": "no-such-service" }
+}
+"#;
+
+/// Locks the desktop, then opens it with [`THE_PASSPHRASE`].
+fn lock_and_unlock(compositor: &Compositor, chrome: &mut test_chrome::Chrome) {
+    chrome
+        .say(&ChromeMessage::Lock)
+        .expect("the chrome socket takes a lock");
+    chrome
+        .wait_for(|message| matches!(message, HostMessage::Locked { locked: true }))
+        .expect("the desk locks");
+    chrome
+        .say(&ChromeMessage::Unlock {
+            passphrase: Passphrase::from(THE_PASSPHRASE),
+        })
+        .expect("the chrome socket takes a passphrase");
+    compositor.wait_for_log("the passphrase opened this desktop");
+}
+
+/// A config that names a service the machine lacks still locks, through the
+/// `domicile` service, from startup and after a reload.
+#[test]
+fn a_config_naming_a_missing_service_locks_through_domicile() {
+    let compositor = Compositor::started_with(A_DESK_NAMING_NO_SERVICE);
+    let mut chrome = compositor.chrome();
+    compositor.wait_for_log("no-such-service");
+    lock_and_unlock(&compositor, &mut chrome);
+
+    let compositor = Compositor::started_with(A_DESK);
+    let mut chrome = compositor.chrome();
+    compositor.reconfigure(A_DESK_NAMING_NO_SERVICE);
+    compositor.wait_for_log("no-such-service");
+    lock_and_unlock(&compositor, &mut chrome);
+}
+
+/// On a machine whose one service is not `domicile`, a reload that names none
+/// it has keeps the one that works.
+#[test]
+fn a_reload_that_leaves_no_service_keeps_the_one_that_works() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut chrome = compositor.chrome();
+    compositor.rename_the_pam_service("sign-in");
+    compositor.reconfigure(&A_DESK_NAMING_NO_SERVICE.replace("no-such-service", "sign-in"));
+    compositor.wait_for_log("taking up a reloaded lock");
+
+    compositor.reconfigure(A_DESK_NAMING_NO_SERVICE);
+    compositor.wait_for_log("the current one stays");
+    lock_and_unlock(&compositor, &mut chrome);
+}
+
 /// A chrome on a desktop whose home is indexed, then locked.
 fn an_indexed_desk_locked(compositor: &Compositor) -> test_chrome::Chrome {
     let mut chrome = compositor.chrome();

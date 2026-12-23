@@ -20,6 +20,7 @@ use smithay::reexports::wayland_server::DisplayHandle;
 use crate::file_indexing::Heard;
 use crate::idle::Idle;
 use crate::keymap::{compiled_keymap, listed_keymaps};
+use crate::lock::Verifier;
 use crate::portals::shell_appearance;
 use crate::restatement::Restatement;
 use crate::scale::output_scale;
@@ -164,7 +165,14 @@ impl DomicileCompositor {
     /// displays.
     pub fn adopt_the_rest_of_the_config(&mut self, restated: &Restatement) {
         if let Some(keyboard) = &restated.keyboard {
-            self.take_up_the_keymaps(keyboard);
+            // A keymap that changed under a locked desktop would change what
+            // the passphrase types.
+            if self.the_desk_is_locked() {
+                debug!("the changed keymaps wait until this desktop is unlocked");
+                self.locking.keymaps_wait = true;
+            } else {
+                self.take_up_the_keymaps(keyboard);
+            }
         }
         if let Some(repeat) = restated.key_repeat {
             self.repeat_keys_at(repeat);
@@ -303,6 +311,15 @@ impl DomicileCompositor {
         self.keymaps = keymaps;
     }
 
+    /// Take up the keymaps that changed while the desktop was locked.
+    pub fn take_up_the_waiting_keymaps(&mut self) {
+        if std::mem::take(&mut self.locking.keymaps_wait) {
+            let keyboard = self.config.current().input.keyboard.clone();
+            self.take_up_the_keymaps(&keyboard);
+            self.rebind_the_keys();
+        }
+    }
+
     /// Tell every client's keyboard how held keys repeat. The engine hears it
     /// with the input settings.
     pub fn repeat_keys_at(&mut self, repeat: KeyRepeat) {
@@ -317,15 +334,24 @@ impl DomicileCompositor {
     ///
     /// Retypes the desktop and the shell's keybindings, then tells the pages
     /// listening. Switching to the active keymap does nothing.
+    ///
+    /// A locked desktop switches only between
+    /// [`Locking::keymaps`](crate::locking::Locking::keymaps).
     pub fn switch_the_keymap(&mut self, choice: &KeymapChoice) {
         let listed = self
             .hub
             .keymaps
             .listed()
             .expect("the keymaps are listed at startup");
-        let Some(name) = listed.chosen(choice) else {
-            // The connection checked it, so a reload dropped it since.
-            debug!(?choice, "keymap: a keymap the config no longer has");
+        let offered = if self.the_desk_is_locked() {
+            listed.only(&self.locking.keymaps)
+        } else {
+            listed.clone()
+        };
+        let Some(name) = offered.chosen(choice) else {
+            // The connection checked it, so a reload dropped it since, or the
+            // desktop is locked.
+            debug!(?choice, "keymap: not one to switch to now");
             return;
         };
         if name == listed.active {
@@ -508,10 +534,17 @@ impl DomicileCompositor {
 
     /// Apply a new `lock`. See [`Lock::rekeyed`].
     ///
-    /// PAM that startup would refuse keeps the current verifier.
+    /// PAM that startup would refuse keeps the current verifier, and so does a
+    /// service this machine lacks while the current one works: the desk could
+    /// no longer lock.
     pub fn rekey_the_lock(&mut self, lock: &LockConfig) {
         match pam::for_the_desk(lock.service(), &self.locking.pam_confdir) {
             Err(why) => error!(%why, "the reloaded lock cannot be used; the current one stays"),
+            Ok(verifier)
+                if !verifier.checks_passphrases() && self.locking.lock.checks_passphrases() =>
+            {
+                error!("the reloaded lock could not unlock this desk; the current one stays")
+            }
             Ok(verifier) => {
                 self.locking.lock.rekeyed(Box::new(verifier));
                 debug!("taking up a reloaded lock");

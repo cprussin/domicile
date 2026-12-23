@@ -1461,6 +1461,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             // Taken by `logind::listen`, below.
             sleep_inhibitor: None,
             pam_confdir,
+            // Set as it locks, or below if it starts locked.
+            keymaps: Vec::new(),
+            keymaps_wait: false,
         },
         theme_turnover: Default::default(),
         casting: {
@@ -1572,6 +1575,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // comes from `Idle::next_check`. Shares `arm_the_idle_clock` with reloads,
     // but a failure here is fatal since nothing is running yet.
     data.state.arm_the_idle_clock()?;
+    data.state.start_on_the_files_keymaps();
     // A desk that starts locked, before any application asks.
     data.state.tell_the_portal_about_the_screensaver();
 

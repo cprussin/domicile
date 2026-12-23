@@ -371,6 +371,13 @@ impl Compositor {
         std::fs::rename(&staging, &self.config_file).expect("it replaces the old one");
     }
 
+    /// Renames the machine's `domicile` PAM service to `name`.
+    pub fn rename_the_pam_service(&self, name: &str) {
+        let services = self._directory.path().join("pam.d");
+        std::fs::rename(services.join("domicile"), services.join(name))
+            .expect("the service is renamed");
+    }
+
     /// Wait for the session document and parse it.
     ///
     /// It is published by rename, so it is safe to read once it exists.

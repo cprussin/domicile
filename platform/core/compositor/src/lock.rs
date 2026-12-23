@@ -178,6 +178,12 @@ impl Lock {
         self.verifier = Arc::from(verifier);
     }
 
+    /// Whether anything could unlock the desktop. See
+    /// [`Verifier::checks_passphrases`].
+    pub fn checks_passphrases(&self) -> bool {
+        self.verifier.checks_passphrases()
+    }
+
     /// Whether the desktop is locked. See [`State::locked`].
     pub fn locked(&self) -> bool {
         self.state.lock().unwrap().locked()
