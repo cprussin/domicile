@@ -163,6 +163,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Starting a new share no longer hangs every dialog.
 - Closing a browser window while you pick what to share or screenshot no longer picks a different window.
 - Sharing part of a window shares the part you picked.
+- A screenshot taken while a monitor changes size no longer crashes the desktop.
 - Sharing a background tab keeps a steady 60 frames a second without loading the computer.
 - Sharing a monitor sends no more frames a second than the monitor refreshes.
 - Sharing a screen on a computer without graphics acceleration no longer slows down the desktop.
