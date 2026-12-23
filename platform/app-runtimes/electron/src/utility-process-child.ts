@@ -5,6 +5,7 @@
 // src/electron/utility-process.ts.
 
 import { EventEmitter } from "node:events";
+import { exit } from "node:process";
 
 import type { MessagePortMain } from "./electron/message-port-main.ts";
 import { createLinkedPorts } from "./electron/message-port-main.ts";
@@ -67,8 +68,11 @@ process.on("message", (message: UtilityMessage) => {
 });
 
 // The channel keeps the process alive until the module exits or the host
-// kills it, and it goes with the host.
-process.on("disconnect", () => process.exit());
+// kills it, and it goes with the host. Taken now, as the module may replace
+// `process.exit`: VSCodium's extension host does, and would outlive the app,
+// busy logging that its channel is closed.
+const exitProcess = exit;
+process.on("disconnect", () => exitProcess());
 
 const [resourcesPath, modulePath, ...args] = process.argv.slice(2);
 if (resourcesPath === undefined || modulePath === undefined) {
