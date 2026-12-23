@@ -3,6 +3,7 @@
 
 import type { Option, Result } from "@cprussin/option-result";
 import type { IconTheme } from "@domicile-desktop/sdk/followed-icon-theme";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { InstalledApp, SystemError } from "@domicile-desktop/sdk/system";
 import type { IconLookup } from "@domicile-desktop/system-apps/app-icons";
 import { appIcons } from "@domicile-desktop/system-apps/app-icons";
@@ -17,6 +18,8 @@ import { installedApps } from "@domicile-desktop/system-apps/installed";
 import { omitting } from "@domicile-desktop/system-apps/omit";
 import type { ApplicationsConfig } from "./applications-config";
 import type { Bookmark, DesktopEntry, FoundApps } from "./found-apps";
+
+const log = logger("launcher");
 
 /** Most applications, and most bookmarks, offered for one query. */
 const FOUND = 50;
@@ -73,8 +76,7 @@ export const appSearch = (
         ...webApps.map(({ url }) => url),
       ])
       .catch((error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: surfacing a lookup that broke
-        console.error("could not look for bookmarks' icons", error);
+        log.error("could not look for bookmarks' icons", error);
       });
     installed ??= read(domicile, omits, iconTheme);
     const { entries, icon } = await installed;

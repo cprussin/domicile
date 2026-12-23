@@ -3,12 +3,13 @@ import { Err, Ok } from "@cprussin/option-result";
 import type { KeyBinding } from "@domicile-desktop/sdk/bind-keys";
 import { bindKeys } from "@domicile-desktop/sdk/bind-keys";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { ShellKeybindings } from "@domicile-desktop/sdk/own-keybindings";
 import type { CommandRan } from "@domicile-desktop/sdk/shell-command";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { flushSync } from "react-dom";
-import type { WindowAction } from "../window-state";
-import { WindowActionKind } from "../window-state";
+import type { SavedTree } from "../saved-tree";
+import { WindowAction, WindowActionKind } from "../window-state";
 
 import {
   COMMAND_HELP,
@@ -20,13 +21,14 @@ import {
 import type { Query } from "./query";
 import { parseQuery, QUERY_HELP } from "./query";
 
+const log = logger("windows");
+
 /** Every command and query, for `domicile list-shell-commands`. */
 const HELP = [...COMMAND_HELP, ...QUERY_HELP];
 
 /** Report an unknown command. */
 const logToConsole = (error: string): void => {
-  // biome-ignore lint/suspicious/noConsole: the bindings are the user's, and the console is where a shell tells them one named nothing
-  console.error(error);
+  log.error(error);
 };
 
 type Options = {
@@ -50,6 +52,14 @@ type Options = {
    * id or a browser window's engine id; see `windowNamed`.
    */
   windowNamed: (name: string) => string | undefined;
+  /**
+   * A `set-tree` tree by the desk's ids, and the windows it names that are not
+   * open; see `openTree`.
+   */
+  openTree: (tree: SavedTree) => {
+    notOpen: readonly string[];
+    tree: SavedTree;
+  };
   /** Reports unknown commands. Injectable for tests. */
   report?: typeof logToConsole;
 };
@@ -75,6 +85,7 @@ export const useKeybindings = ({
   mode,
   onAction,
   onModeChanged,
+  openTree,
   overviewOpen,
   report = logToConsole,
   windowNamed,
@@ -98,14 +109,21 @@ export const useKeybindings = ({
       if (query !== undefined) {
         return Ok({ output: answer(query) });
       }
-      return parseCommand(args).map((action) => {
+      return parseCommand(args).map((action): CommandRan => {
+        // A script sends it, so neither the launcher nor the overview holds it
+        // back.
+        if (action.kind === WindowActionKind.TreeLoaded) {
+          const { notOpen, tree } = openTree(action.tree);
+          act(WindowAction.TreeLoaded(tree));
+          return leftOut(notOpen);
+        }
         if (
           (!launcherOpen || heardOverLauncher(action)) &&
           (!overviewOpen || HEARD_OVER_OVERVIEW.has(action.kind))
         ) {
           act(action);
         }
-        return "ran" as const;
+        return "ran";
       });
     },
   );
@@ -185,6 +203,12 @@ export const useKeybindings = ({
     binding.current?.setMode(mode);
   }, [mode]);
 };
+
+/** `set-tree`'s answer: a line for each window `ids` it left out. */
+const leftOut = (ids: readonly string[]): CommandRan =>
+  ids.length === 0
+    ? "ran"
+    : { output: ids.map((id) => `not open: ${id}`).join("\n") };
 
 /**
  * Whether an action runs while the launcher is open.

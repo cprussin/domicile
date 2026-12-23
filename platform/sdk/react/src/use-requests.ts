@@ -1,6 +1,9 @@
 import type { Result } from "@cprussin/option-result";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import { useCallback, useState } from "react";
+
+const log = logger("sdk");
 
 /** What is in flight, and each request's last refusal. */
 type State = {
@@ -38,8 +41,7 @@ export const useRequests = () => {
         },
         (error: unknown) => {
           setState((was) => ({ ...was, pending: settled(was.pending, key) }));
-          // biome-ignore lint/suspicious/noConsole: surfacing a background failure
-          console.error(`Failed to send ${key}`, error);
+          log.error(`Failed to send ${key}`, error);
         },
       );
     },

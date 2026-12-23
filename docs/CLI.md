@@ -402,6 +402,9 @@ domicile send-shell get-workspaces | jq '.[] | select(.visible) | .name'
 domicile send-shell get-tree
 ```
 
+Manganese's `set-tree` [lays the desk out](/shells/manganese/window-management/docs/KEYS.md#commands)
+as a tree `get-tree` printed.
+
 A command that acts on a window takes `--window <id>`, by its `list-windows`
 id, anywhere after its first word, and acts on that window instead of the
 focus. `list-shell-commands` shows which: `move [--window <id>] left|right|up|down`.
@@ -883,10 +886,11 @@ and print what you allowed as a JSON line: `{"session":12,"type":"desk"}`, or
 `kind`, `title` and `app`. `session` is what `--agent` and `stop-agent` take. A remembered agent is let in without asking. Each time you change
 what it reaches from the bar, another such line follows. Each line read from
 stdin is listed in the bar as what the agent did last. The agent stays in
-until stdin ends. Exits 1 if you cancel, don't answer within a minute, or the
-desktop goes away, and 3 if you stop it from the bar. `domicile mcp` runs this
-on its first tool call, with the sign-in the agent came by, if it signed in:
-agents that signed in under one name are remembered each on its own.
+until stdin ends. Exits 3 if you cancel, don't answer within a minute, or stop
+it from the bar, and 1 if the desktop can't ask you or goes away. `domicile
+mcp` runs this on its first tool call, with the sign-in the agent came by, if
+it signed in: agents that signed in under one name are remembered each on its
+own.
 
 ## `domicile list-agents [--json]`
 

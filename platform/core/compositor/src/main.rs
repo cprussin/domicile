@@ -982,8 +982,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             },
         ),
     );
-    // Before any chrome connects, so a page that asks hears them at once.
-    hub.keymaps.list(Listed {
+    // Before any chrome connects, so a page that asks hears them at once and
+    // there is none to tell.
+    let _ = hub.keymaps.list(Listed {
         keymaps: listed_keymaps(&keymaps),
         active: keyboard.name.clone(),
     });

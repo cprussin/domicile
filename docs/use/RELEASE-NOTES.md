@@ -103,6 +103,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Settings has a Touchpad & mouse page: speed, scrolling, clicks and the pointer. [Touchpad and mouse](CONFIGURE.md#touchpad-and-mouse)
 - Turn Chromium's flags on and off in Settings › Advanced. If one stops the browser from starting, the desktop starts without your flags. [Chromium flags](CONFIGURE.md#chromium-flags) · [#3338](https://github.com/cprussin/domicile/issues/3338)
 - Settings lists the icon and pointer themes you have installed, and sets the fonts apps follow. [Appearance](APPEARANCE.md)
+- Settings shows the clock, wallpaper and window effects under Appearance, and the night light and automatic brightness under Displays, instead of on a page of their own. [Configure](CONFIGURE.md)
 - Drag your monitors into place in Settings, or move them with the arrow keys. [Monitors](MONITORS.md)
 - Settings can change a config file it can't write, such as home-manager's, until the desktop restarts. [Configure](CONFIGURE.md)
 - The tray's menu groups icons into shown, hidden and turned off.
@@ -112,6 +113,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Codex can connect as a local server, which answers about 40 times faster than a ChatGPT connector. [Agents](AGENTS.md#codex)
 - Agents can't see your private windows, even in screenshots.
 - Giving an agent the entire desktop is now called Full control, and warns you first. [Agents](AGENTS.md)
+- Save how your windows are arranged and load it back from a script: `domicile send-shell set-tree` takes what `get-tree` printed. [Keys](../../shells/manganese/window-management/docs/KEYS.md#commands)
 
 ### Fixes
 
@@ -301,7 +303,7 @@ Keep work and personal apart: each profile has its own sign-ins and extensions, 
 - Quick settings lights Wi-Fi, Wired and Bluetooth while connected. [The top bar](TOP-BAR.md) · [#2266](https://github.com/cprussin/domicile/pull/2266)
 - The tray's menu pins icons and switches extensions. [#2137](https://github.com/cprussin/domicile/pull/2137)
 - Tap Super, or swipe up with four fingers, for the overview. [Overview](WINDOWS.md#overview) · [#2065](https://github.com/cprussin/domicile/pull/2065) · [#2148](https://github.com/cprussin/domicile/pull/2148)
-- Keep one wallpaper instead of a new one every minute: Settings › Appearance › Desktop options. [Wallpaper](APPEARANCE.md#wallpaper)
+- Keep one wallpaper instead of a new one every minute: Settings › Appearance. [Wallpaper](APPEARANCE.md#wallpaper)
 - The night light fades in and out. [Night light](MONITORS.md#night-light) · [#2181](https://github.com/cprussin/domicile/pull/2181)
 - Meta+W merges side-by-side windows into tabs. [Layout](KEYS.md#layout) · [#2093](https://github.com/cprussin/domicile/pull/2093)
 - Extensions can run in private windows. [Extensions](BROWSER.md#extensions) · [#2060](https://github.com/cprussin/domicile/pull/2060)

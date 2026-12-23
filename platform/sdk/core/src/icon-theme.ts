@@ -6,9 +6,12 @@ import type { Option, Result } from "@cprussin/option-result";
 import { Err, None, Ok, Some } from "@cprussin/option-result";
 import { z } from "zod";
 import type { Dbus } from "./desktop/dbus";
+import { logger } from "./logger";
 
 import type { DbusSignal, Listened, SystemError } from "./system";
 import { Bus, ListenedKind, WatchState } from "./system";
+
+const log = logger("sdk");
 
 const DESTINATION = "org.freedesktop.impl.portal.desktop.domicile";
 const PATH = "/org/freedesktop/portal/desktop";
@@ -57,8 +60,7 @@ export const watchIconTheme = (
     }
   };
   follow(domicile, watch, report).catch((error: unknown) => {
-    // biome-ignore lint/suspicious/noConsole: surfacing a background failure
-    console.error("Failed to watch the icon theme", error);
+    log.error("Failed to watch the icon theme", error);
   });
   return () => {
     watch.stop();

@@ -6,6 +6,9 @@
 
 import type { Keyboard } from "./desktop/keyboard";
 import type { Portals } from "./desktop/portals";
+import { logger } from "./logger";
+
+const log = logger("sdk");
 
 /** What {@link fireGlobalShortcuts} needs of the desktop. */
 export type GlobalShortcutsDesktop = {
@@ -85,8 +88,7 @@ const grab = (keyboard: Pick<Keyboard, "grab">, chord: string): boolean => {
     keyboard.grab(chord);
     return true;
   } catch (error) {
-    // biome-ignore lint/suspicious/noConsole: the user fixes a chord the layout cannot type, so the shell reports it
-    console.error(error);
+    log.error(error);
     return false;
   }
 };

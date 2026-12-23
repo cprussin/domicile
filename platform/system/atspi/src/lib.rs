@@ -8,6 +8,7 @@
 //! which an act checks still belongs to the same process.
 
 use std::collections::HashSet;
+use std::rc::Rc;
 use std::time::Duration;
 
 pub mod login;
@@ -145,6 +146,13 @@ pub trait Accessible {
 /// The most elements an outline lists, so a huge tree stays readable.
 pub const MOST: usize = 1500;
 
+/// The most elements an outline reads to list those: an app can hold others
+/// without end, each a call to it.
+const MOST_READ: usize = 10 * MOST;
+
+/// The most of an element's actions looked through for the one a click does.
+const MOST_ACTIONS: i32 = 100;
+
 /// Roles that only group others, which an outline leaves out unless named.
 const GROUPING: [&str; 6] = [
     "filler",
@@ -207,11 +215,11 @@ pub fn outline(bus: &mut impl Accessible, root: &Element) -> Result<String, Stri
         listed: 0,
         cut: false,
     };
-    outline.write(bus, root, 0, "", &mut HashSet::new())?;
+    outline.write(bus, root)?;
     if outline.cut {
         outline
             .lines
-            .push_str(&format!("… cut at {MOST} elements\n"));
+            .push_str(&format!("… cut at {} elements\n", outline.listed));
     }
     Ok(outline.lines)
 }
@@ -255,25 +263,42 @@ struct Outline {
 }
 
 impl Outline {
-    fn write(
+    /// Writes `root` and what it holds. The elements still to write are a
+    /// list, as an app can nest more than a stack holds calls.
+    fn write(&mut self, bus: &mut impl Accessible, root: &Element) -> Result<(), Unreadable> {
+        let mut unwritten = self.write_one(bus, root, 0, "")?;
+        // An app whose tree loops back on itself would never end.
+        let mut seen = HashSet::from([root.clone()]);
+        while let Some((element, depth, parent_name)) = unwritten.pop() {
+            if !seen.insert(element.clone()) {
+                continue;
+            }
+            if self.listed >= MOST || seen.len() > MOST_READ {
+                self.cut = true;
+                return Ok(());
+            }
+            match self.write_one(bus, &element, depth, &parent_name) {
+                Ok(children) => unwritten.extend(children),
+                // Gone since it was listed, as a closed menu or tooltip is.
+                Err(Unreadable::Element(_)) => {}
+                Err(why) => return Err(why),
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes `element`, answering its children, the last first, each with
+    /// its depth and the name it is in.
+    fn write_one(
         &mut self,
         bus: &mut impl Accessible,
         element: &Element,
         depth: usize,
         parent_name: &str,
-        seen: &mut HashSet<Element>,
-    ) -> Result<(), Unreadable> {
-        // An app whose tree loops back on itself would never end.
-        if !seen.insert(element.clone()) {
-            return Ok(());
-        }
-        if self.listed >= MOST {
-            self.cut = true;
-            return Ok(());
-        }
+    ) -> Result<Vec<(Element, usize, Rc<str>)>, Unreadable> {
         let described = bus.describe(element)?;
         if !described.has(state::VISIBLE) {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let Described {
             role, name, text, ..
@@ -320,18 +345,16 @@ impl Outline {
                 self.lines.push_str(&"  ".repeat(below));
                 self.lines
                     .push_str(&format!("… its children can't be listed: {why}\n"));
-                return Ok(());
+                return Ok(Vec::new());
             }
             Err(why) => return Err(why),
         };
-        for child in children {
-            match self.write(bus, &child, below, name_below, seen) {
-                // Gone since it was listed, as a closed menu or tooltip is.
-                Ok(()) | Err(Unreadable::Element(_)) => {}
-                Err(why) => return Err(why),
-            }
-        }
-        Ok(())
+        let name: Rc<str> = name_below.into();
+        Ok(children
+            .into_iter()
+            .rev()
+            .map(|child| (child, below, Rc::clone(&name)))
+            .collect())
     }
 }
 
@@ -531,8 +554,10 @@ impl Accessible for AtSpi {
                 .any(|name| name == "org.a11y.atspi.Text")
         {
             let count: i32 = self.property(element, "org.a11y.atspi.Text", "CharacterCount")?;
+            // One character past what is shown, so a longer text says it is cut.
+            let read = count.clamp(0, LONGEST as i32 + 1);
             described.text =
-                Some(self.call(element, "org.a11y.atspi.Text", "GetText", &(0i32, count))?);
+                Some(self.call(element, "org.a11y.atspi.Text", "GetText", &(0i32, read))?);
         }
         Ok(described)
     }
@@ -554,7 +579,7 @@ impl Accessible for AtSpi {
                 if count == 0 {
                     return Err(format!("{} has no action to click", element.reference()));
                 }
-                let names: Vec<String> = (0..count)
+                let names: Vec<String> = (0..count.min(MOST_ACTIONS))
                     .map(|index| self.call(element, "org.a11y.atspi.Action", "GetName", &(index,)))
                     .collect::<Result<_, _>>()?;
                 let index = names

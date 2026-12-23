@@ -3,17 +3,46 @@
 
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
-import type { Options } from "@domicile-desktop/sdk/options";
+import type {
+  Option,
+  OptionPage,
+  Options,
+} from "@domicile-desktop/sdk/options";
 import { optionsSchema } from "@domicile-desktop/sdk/options";
 import { z } from "zod";
 
+import type { ConfigPath } from "./config-document";
 import { parseDocument } from "./config-document";
+import { PageId } from "./pages";
 
 /** An option as search lists it. */
 export type ShellOption = {
   /** The names of the groups it is in. */
   group: string;
+  page: PageId;
   title: string;
+};
+
+/** Options declared together, which one page shows as a card. */
+export type OptionGroup = {
+  page: PageId;
+  /** The keys under `shell_options` down to the group. */
+  path: readonly string[];
+  options: readonly {
+    option: Option;
+    /** Where its value is in the config. */
+    path: ConfigPath;
+  }[];
+};
+
+/** The page each name `onPage` takes puts an option on. */
+const PAGE_CALLED: Readonly<Record<OptionPage, PageId>> = {
+  appearance: PageId.Appearance,
+  apps: PageId.Apps,
+  displays: PageId.Displays,
+  keyboard: PageId.Keyboard,
+  pointer: PageId.Pointer,
+  power: PageId.Power,
 };
 
 /** The declaration in `text`, or why it is not one. */
@@ -23,15 +52,54 @@ export const readDeclaration = (text: string): Result<Options, string> =>
     return read.success ? Ok(read.data) : Err(z.prettifyError(read.error));
   });
 
-/** Each option in `options` and its groups. */
-export const optionsIn = (
+/**
+ * The groups of `options`, each on the page it or a group it is in names, and
+ * on Desktop options where none does.
+ */
+export const groupsIn = (
   options: Options,
   path: readonly string[] = [],
-): ShellOption[] =>
-  Object.entries(options).flatMap(([key, entry]) =>
-    entry.kind === "group"
-      ? optionsIn(entry.options, [...path, key])
-      : [{ group: groupTitle(path), title: entry.label }],
+  page: PageId = PageId.Shell,
+): OptionGroup[] => {
+  const entries = Object.entries(options).map(([key, entry]) => ({
+    entry,
+    key,
+    on: entry.page === undefined ? page : PAGE_CALLED[entry.page],
+  }));
+  const own = Map.groupBy(
+    entries.flatMap(({ entry, key, on }) =>
+      entry.kind === "group"
+        ? []
+        : [{ on, option: entry, path: ["shell_options", ...path, key] }],
+    ),
+    ({ on }) => on,
+  );
+  return [
+    ...[...own].map(([on, placed]) => ({
+      options: placed.map(({ option, path: at }) => ({ option, path: at })),
+      page: on,
+      path,
+    })),
+    ...entries.flatMap(({ entry, key, on }) =>
+      entry.kind === "group" ? groupsIn(entry.options, [...path, key], on) : [],
+    ),
+  ];
+};
+
+/** The groups `page` shows. */
+export const groupsOn = (
+  groups: readonly OptionGroup[],
+  page: PageId,
+): OptionGroup[] => groups.filter((group) => group.page === page);
+
+/** Each option in `groups`, for search. */
+export const optionsIn = (groups: readonly OptionGroup[]): ShellOption[] =>
+  groups.flatMap(({ options, page, path }) =>
+    options.map(({ option }) => ({
+      group: groupTitle(path),
+      page,
+      title: option.label,
+    })),
   );
 
 /** A group's keys as a title: `nightLight` is "Night light". */

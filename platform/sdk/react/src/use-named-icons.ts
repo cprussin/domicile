@@ -1,9 +1,12 @@
 import type { Option, Result } from "@cprussin/option-result";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import { useEffect, useState } from "react";
 
 import { useWatch } from "./use-watch";
+
+const log = logger("sdk");
 
 /** A lookup of icons by name, opened on a desktop. */
 export type NamedIcons<Icon extends NonNullable<unknown>> = (
@@ -48,8 +51,7 @@ export const useNamedIcons = <Icon extends NonNullable<unknown>>(
           }
         })
         .catch((error: unknown) => {
-          // biome-ignore lint/suspicious/noConsole: what needs the icons keeps its stand-ins; say why
-          console.error(failure, error);
+          log.error(failure, error);
         });
       return () => {
         current = false;

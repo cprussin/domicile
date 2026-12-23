@@ -3,10 +3,13 @@ import type { AppMenuEntry } from "@domicile-desktop/sdk/app-menu";
 import { MenuEntryKind } from "@domicile-desktop/sdk/dbusmenu";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import type { Extension } from "@domicile-desktop/sdk/extension";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { Point } from "@domicile-desktop/sdk-component-library/ContextMenu";
 import { ContextMenu } from "@domicile-desktop/sdk-component-library/ContextMenu";
 import type { ReactNode } from "react";
 import { useState } from "react";
+
+const log = logger("tray");
 
 export type ActionMenu = {
   /** The open menu, to render, or `undefined` while it is closed. */
@@ -59,8 +62,7 @@ export const useActionMenu = (
           );
         })
         .catch((error: unknown) => {
-          // biome-ignore lint/suspicious/noConsole: the menu stays shut; say why
-          console.error(`Could not read ${name}'s menu`, error);
+          log.error(`Could not read ${name}'s menu`, error);
         });
     },
   };

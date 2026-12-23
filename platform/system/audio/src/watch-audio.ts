@@ -3,6 +3,7 @@
 // one that read the server, and ever later while there is none.
 
 import type { Result } from "@cprussin/option-result";
+import { logger } from "@domicile-desktop/sdk/logger";
 
 import type { Audio } from "./audio";
 import { AudioError } from "./audio-error";
@@ -10,6 +11,8 @@ import { C_LOCALE, pactl } from "./pactl";
 import { reading } from "./reading";
 import type { AudioDesktop, Report, Timing } from "./sound-server";
 import { announcesAChange } from "./subscription";
+
+const log = logger("audio");
 
 /** See `SoundServer.watch`. */
 export const watchAudio = (
@@ -26,8 +29,7 @@ export const watchAudio = (
   };
   keepSubscribed(domicile, told, timing, report, stopping.signal).catch(
     (error: unknown) => {
-      // biome-ignore lint/suspicious/noConsole: a broken watch has no caller to return to
-      console.error("the sound server watch broke", error);
+      log.error("the sound server watch broke", error);
     },
   );
   return () => {

@@ -5,8 +5,11 @@ import type {
   watchMenu,
 } from "@domicile-desktop/sdk/dbusmenu";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import { useEffect, useState } from "react";
+
+const log = logger("tray");
 
 /** An open tray menu: what it holds, and the requests it takes. */
 export type OpenTrayMenu = {
@@ -69,8 +72,7 @@ const sent = (request: Promise<Result<string, SystemError>>): void => {
     (result) => {
       result.match({
         Err: (error) => {
-          // biome-ignore lint/suspicious/noConsole: surfacing a refused request
-          console.error("A tray menu refused a request", error);
+          log.error("A tray menu refused a request", error);
         },
         Ok: () => {
           /* done */
@@ -78,8 +80,7 @@ const sent = (request: Promise<Result<string, SystemError>>): void => {
       });
     },
     (error: unknown) => {
-      // biome-ignore lint/suspicious/noConsole: surfacing a background failure
-      console.error("Failed to send a tray menu request", error);
+      log.error("Failed to send a tray menu request", error);
     },
   );
 };

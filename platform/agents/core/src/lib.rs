@@ -175,15 +175,23 @@ impl Door {
                 remembered: false,
             });
             match asked(&self.queue, kind, self.patience) {
-                PortalAnswer::Agent { reach, remember } => {
+                Some(PortalAnswer::Agent { reach, remember }) => {
                     let reach = offered_only(reach, &offered)?;
                     self.stopped.lock().unwrap().remove(&agent);
                     (reach, remember)
                 }
-                PortalAnswer::Canceled => return Err(canceled("the user did not let it in")),
-                PortalAnswer::Refused => return Err(canceled(
-                    "nobody answered: no shell showed the dialog, or the user left it for a minute",
+                Some(PortalAnswer::Canceled) => {
+                    return Err(canceled("the user did not let it in"))
+                }
+                Some(PortalAnswer::Refused) => return Err(canceled(
+                    "nobody answered: the shell did not show the dialog, or the user left it for a minute",
                 )),
+                None => {
+                    return Err(SystemError {
+                        kind: SystemErrorKind::Other,
+                        message: "no shell is running to ask the user".into(),
+                    })
+                }
                 answer => unreachable!("the queue gives an agent's dialog no {answer:?}"),
             }
         };
@@ -318,7 +326,7 @@ impl Door {
             let answer = asked(&self.queue, kind, self.patience);
             changing.store(false, Ordering::SeqCst);
             // Canceled or unanswered, it keeps what it has.
-            let PortalAnswer::Agent { reach, remember } = answer else {
+            let Some(PortalAnswer::Agent { reach, remember }) = answer else {
                 return;
             };
             let reach = match offered_only(reach, &offered) {
@@ -445,16 +453,19 @@ fn offered(open: Vec<ListedWindow>) -> Vec<AgentWindow> {
 }
 
 /// Puts `kind` to the shell and waits for its answer, withdrawing it after
-/// `patience`, which answers [`PortalAnswer::Refused`].
-fn asked(queue: &Arc<Queue>, kind: PortalKind, patience: Duration) -> PortalAnswer {
+/// `patience`, which answers [`PortalAnswer::Refused`]. `None` when no shell
+/// listens, so nobody was asked.
+fn asked(queue: &Arc<Queue>, kind: PortalKind, patience: Duration) -> Option<PortalAnswer> {
     let (answered, answer) = channel();
     let asking = Arc::clone(queue);
     let (submitted, id) = channel();
     thread::spawn(move || {
+        let mut queued = false;
         let answer = zbus::block_on(ask_noting(&asking, NO_APP.into(), "", kind, |asked| {
+            queued = true;
             let _ = submitted.send(asked);
         }));
-        let _ = answered.send(answer);
+        let _ = answered.send(queued.then_some(answer));
     });
     match answer.recv_timeout(patience) {
         Ok(answer) => answer,
@@ -464,7 +475,7 @@ fn asked(queue: &Arc<Queue>, kind: PortalKind, patience: Duration) -> PortalAnsw
             if let Ok(id) = id.try_recv() {
                 queue.withdraw(id);
             }
-            answer.recv().unwrap_or(PortalAnswer::Refused)
+            answer.recv().unwrap_or(Some(PortalAnswer::Refused))
         }
     }
 }
@@ -1037,6 +1048,27 @@ mod tests {
         assert_eq!(
             let_in.err().map(|error| error.kind),
             Some(SystemErrorKind::InvalidInput)
+        );
+    }
+
+    /// As between a compositor's restart and its shell's return.
+    #[test]
+    fn an_agent_with_no_shell_to_ask_the_user_is_not_canceled() {
+        let door = Door::new(
+            Arc::new(Queue::default()),
+            None,
+            Arc::new(|| 7),
+            PATIENCE,
+            Accessibility {
+                enabled: Box::new(|| false),
+                enable: Box::new(|_| ()),
+            },
+        );
+        let (told_it, _) = told();
+        let unasked = door.let_in("Claude Code".into(), Arc::new(Vec::new), told_it);
+        assert_eq!(
+            unasked.err().map(|error| error.kind),
+            Some(SystemErrorKind::Other)
         );
     }
 

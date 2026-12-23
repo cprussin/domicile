@@ -1,4 +1,5 @@
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { Link } from "@domicile-desktop/sdk/shell-command";
 import { eachOf } from "@domicile-desktop/sdk/streams";
 import type { Listening } from "@domicile-desktop/sdk/system";
@@ -6,6 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Inbox, InboxReading } from "./inbox";
 import { InboxKind, sendersOf } from "./inbox";
 import type { Sender } from "./MailPicker";
+
+const log = logger("notifications");
 
 /** The scheme of email links. */
 const MAILTO = "mailto";
@@ -157,6 +160,5 @@ const claimLinks = (
 };
 
 const report = (error: unknown): void => {
-  // biome-ignore lint/suspicious/noConsole: email links then open in the desk's mail app, if any
-  console.error("this page cannot claim email links", error);
+  log.error("this page cannot claim email links", error);
 };

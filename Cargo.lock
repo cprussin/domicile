@@ -777,6 +777,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
+ "test-noise",
  "tiny_http",
  "ureq",
 ]

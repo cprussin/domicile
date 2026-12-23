@@ -65,6 +65,8 @@ import type { FloatingRules } from "@domicile-desktop/manganese-window-managemen
 import { answerQuery } from "@domicile-desktop/manganese-window-management/keyboard/query";
 import { useKeybindings } from "@domicile-desktop/manganese-window-management/keyboard/useKeybindings";
 import { useModifiers } from "@domicile-desktop/manganese-window-management/keyboard/useModifiers";
+import { listedIdsOf } from "@domicile-desktop/manganese-window-management/listed-ids";
+import { openTree } from "@domicile-desktop/manganese-window-management/load-tree";
 import { OverviewBackdrop } from "@domicile-desktop/manganese-window-management/overview/OverviewBackdrop";
 import { OverviewPicker } from "@domicile-desktop/manganese-window-management/overview/OverviewPicker";
 import { screenOverviewsOf } from "@domicile-desktop/manganese-window-management/overview/overview";
@@ -129,6 +131,7 @@ import {
 } from "@domicile-desktop/manganese-window-management/workspaces-context";
 import { previewFile } from "@domicile-desktop/sdk/file-preview";
 import { sharedIconTheme } from "@domicile-desktop/sdk/followed-icon-theme";
+import { logger } from "@domicile-desktop/sdk/logger";
 import { DEFAULT_NOTIFICATION_ACTION } from "@domicile-desktop/sdk/notification";
 import type { ShellKeybindings } from "@domicile-desktop/sdk/own-keybindings";
 import { ownedChords } from "@domicile-desktop/sdk/own-keybindings";
@@ -189,6 +192,8 @@ import { applyShellTheme } from "./theme/shell-theme";
 import { useLauncherPicks } from "./useLauncherPicks";
 import { Overlay, useOverlays } from "./useOverlays";
 import { deskVirtualMonitors } from "./virtual-monitors";
+
+const log = logger("desktop");
 
 /** No photographs, while the config's folders are listed. */
 const NO_WALLPAPERS: Wallpapers = { dark: [], light: [] };
@@ -939,9 +944,13 @@ export const Desktop = ({
     domicile.extensions.reserveKeys(BROWSER_KEYS);
   }, [domicile]);
 
+  // Read when a command asks, since these change apart from the desk's state.
+  const listedIds = () =>
+    listedIdsOf(domicile.windows.list, domicile.browser.windows ?? []);
+
   // The binding mode is desk-wide.
   useKeybindings({
-    answer: (query) => answerQuery(query, windows),
+    answer: (query) => answerQuery(query, windows, listedIds()),
     domicile,
     keybindings,
     launcherOpen: windows.launcherOpen,
@@ -950,6 +959,7 @@ export const Desktop = ({
     onModeChanged: (mode) => {
       act(WindowAction.ModeSet(mode));
     },
+    openTree: (tree) => openTree(windows, listedIds(), tree),
     overviewOpen: windows.overviewOpen,
     windowNamed: (name) => windowNamed(windows, name),
   });
@@ -1277,18 +1287,15 @@ export const Desktop = ({
 };
 
 const logKeymapFailure = (error: unknown): void => {
-  // biome-ignore lint/suspicious/noConsole: the desktop keeps the keymap it had
-  console.error("could not switch the keymap", error);
+  log.error("could not switch the keymap", error);
 };
 
 const logInhibitorFailure = (error: unknown): void => {
-  // biome-ignore lint/suspicious/noConsole: a key has no answer to show, and the window keeps its inhibitor
-  console.error("could not switch the shortcuts inhibitor", error);
+  log.error("could not switch the shortcuts inhibitor", error);
 };
 
 const logVirtualMonitorFailure = (error: unknown): void => {
-  // biome-ignore lint/suspicious/noConsole: a key or terminal has no answer to show
-  console.error("could not add or remove a virtual monitor", error);
+  log.error("could not add or remove a virtual monitor", error);
 };
 
 /** The open overlay whose key `action` is, if any. */

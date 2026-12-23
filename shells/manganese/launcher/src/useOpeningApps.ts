@@ -1,6 +1,9 @@
+import { logger } from "@domicile-desktop/sdk/logger";
 import { useEffect, useRef, useState } from "react";
 
 import type { FoundApps } from "./found-apps";
+
+const log = logger("launcher");
 
 /** The result before the first read has finished. */
 const NOTHING: FoundApps = { apps: [], bookmarks: [] };
@@ -33,8 +36,7 @@ export const useOpeningApps = (
           }
         })
         .catch((error: unknown) => {
-          // biome-ignore lint/suspicious/noConsole: surfacing a read that failed
-          console.error("Could not read the installed applications", error);
+          log.error("Could not read the installed applications", error);
         });
     }
   }, [opening, open]);

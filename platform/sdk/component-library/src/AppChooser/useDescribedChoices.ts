@@ -1,8 +1,11 @@
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { AppsDesktop } from "@domicile-desktop/system-apps/apps-desktop";
 import { useEffect, useState } from "react";
 
 import type { DescribedChoices } from "./app-choices";
 import { describeChoices } from "./app-choices";
+
+const log = logger("components");
 
 /**
  * `choices` described, or `undefined` until first read. Reads again when the
@@ -36,8 +39,7 @@ export const useDescribedChoices = (
         });
       })
       .catch((error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: reports why the dialog lists nothing
-        console.error("The app chooser could not describe its choices", error);
+        log.error("The app chooser could not describe its choices", error);
       });
     return () => {
       current = false;

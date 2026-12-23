@@ -1,6 +1,9 @@
+import { logger } from "@domicile-desktop/sdk/logger";
 import { useEffect, useState } from "react";
 
 import type { FoundApps } from "./found-apps";
+
+const log = logger("launcher");
 
 /**
  * The applications and bookmarks matching `query`, searched again on every
@@ -28,8 +31,7 @@ export const useFoundApps = (
           }
         })
         .catch((error: unknown) => {
-          // biome-ignore lint/suspicious/noConsole: surfacing a search that failed
-          console.error("Could not search the applications", error);
+          log.error("Could not search the applications", error);
         });
     }
     return () => {

@@ -396,7 +396,7 @@ pub fn serve_outbound(hub: Arc<ChromeHub>, outbound: OutboundReceiver) {
     while let Some(next) = outbound.recv_until(REPORT_EVERY) {
         // Asked after everything the writer handles, since nothing says when
         // a watched list changed, and on the timeout too, for what changes
-        // with no message at all, like what holds the screens on.
+        // with no message at all.
         let Some(item) = next else {
             report(&mut window, &hub);
             hub.watchers.tell(|topic| hub.watched(topic));
@@ -410,6 +410,11 @@ pub fn serve_outbound(hub: Arc<ChromeHub>, outbound: OutboundReceiver) {
             }
             Outbound::Bell(app_id) => {
                 hub.bells.send(&app_id);
+                continue;
+            }
+            Outbound::Telling(telling) => {
+                telling();
+                hub.watchers.tell(|topic| hub.watched(topic));
                 continue;
             }
             Outbound::Watched => {
@@ -506,19 +511,48 @@ pub mod fixture {
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::net::UnixStream;
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    use domicile_protocol::{ChromeMessage, HostMessage, Theme};
+    use domicile_protocol::{ChromeMessage, HostMessage, Theme, WatchTopic};
     use smithay::reexports::calloop::channel::channel;
 
     use super::fixture::{drawn, hub_with_an_app, queued};
     use super::{
         announce_open_apps, broadcast_closed, broadcast_focus_decision, broadcast_focus_request,
-        ChromeHub,
+        serve_outbound, ChromeHub,
     };
     use crate::client_requests::ClientRequest;
     use crate::outbound::Outbound;
     use crate::portals::Portals;
+
+    #[test]
+    fn a_watcher_hears_what_holds_the_desk_awake_as_the_pages_are_told() {
+        let (hub, outbound, _) = hub_with_an_app();
+        let (ours, theirs) = UnixStream::pair().expect("a socket pair");
+        hub.watchers
+            .watch(Arc::new(Mutex::new(ours)), &[WatchTopic::Status]);
+        let telling = hub.idle_holds.hold(vec!["mpv".into()]).expect("a change");
+        hub.outbound.telling(telling);
+        // Holds the writer, so only the change above can have told the watcher.
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        hub.outbound.telling(Box::new(move || {
+            let _ = held.recv();
+        }));
+        std::thread::spawn(move || serve_outbound(hub, outbound));
+
+        theirs
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .expect("an open socket takes a timeout");
+        let mut said = String::new();
+        BufReader::new(theirs)
+            .read_line(&mut said)
+            .expect("the watcher hears the change");
+        assert!(said.contains("mpv"), "{said}");
+        drop(release);
+    }
 
     #[test]
     fn a_theme_the_shell_picked_reaches_every_page_on_the_desk() {

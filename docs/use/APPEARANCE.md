@@ -53,7 +53,7 @@ Windows blur a little as a workspace switch slides them, the overview throws
 the wallpaper out of focus, the launcher's glass is frosted, and a theme change
 wipes in behind a soft edge. They are on unless motion is reduced.
 
-To turn them off, turn off **Window effects** on Settings' **Desktop options** page, under Appearance, or:
+To turn them off, turn off **Window effects** on Settings' **Appearance** page, or:
 
 ```json
 { "shell_options": { "effects": { "windows": false } } }
@@ -143,7 +143,7 @@ reshuffles each time through. An app that sets a wallpaper, such as an image vie
 wallpaper", replaces it.
 
 To keep one photograph, turn off **Change the wallpaper every minute** on
-Settings' **Desktop options** page, under Appearance, or:
+Settings' **Appearance** page, or:
 
 ```json
 { "shell_options": { "wallpaper": { "rotate": false } } }

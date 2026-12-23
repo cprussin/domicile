@@ -4,6 +4,7 @@ import { FakeDomicileHost } from "./fake-host";
 import type { ThemeOverrides } from "./options";
 import {
   defineOptions,
+  onPage,
   option,
   optionsSchema,
   readOptions,
@@ -46,6 +47,45 @@ describe("defineOptions", () => {
     expect(() =>
       defineOptions({ side: option.choice("Side", ["top"], "left" as "top") }),
     ).toThrow();
+  });
+});
+
+describe("onPage", () => {
+  const PLACED = defineOptions({
+    clock: onPage("appearance", {
+      seconds: option.toggle("Show seconds", false),
+    }),
+    gaps: onPage("displays", option.number("Gaps", 8)),
+  });
+
+  it("names the Settings page of an option or a group, in a form that parses back", () => {
+    expect(PLACED).toEqual({
+      clock: {
+        kind: "group",
+        options: {
+          seconds: { default: false, kind: "toggle", label: "Show seconds" },
+        },
+        page: "appearance",
+      },
+      gaps: { default: 8, kind: "number", label: "Gaps", page: "displays" },
+    });
+    const json: unknown = JSON.parse(JSON.stringify(PLACED));
+    expect(optionsSchema.parse(json)).toEqual(PLACED);
+  });
+
+  it("keeps the values' types", () => {
+    const { values } = readOptions(PLACED, { clock: { seconds: true } });
+    const seconds: boolean = values.clock.seconds;
+    const gaps: number = values.gaps;
+    expect({ gaps, seconds }).toEqual({ gaps: 8, seconds: true });
+  });
+
+  it("refuses a page Settings does not have", () => {
+    expect(
+      optionsSchema.safeParse({
+        gaps: { default: 8, kind: "number", label: "Gaps", page: "weather" },
+      }).success,
+    ).toBe(false);
   });
 });
 

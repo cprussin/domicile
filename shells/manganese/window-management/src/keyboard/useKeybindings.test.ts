@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 
 import { Direction } from "../direction";
 import type { WindowAction as Action } from "../window-state";
-import { WindowAction, windowActedOn } from "../window-state";
+import { WindowAction, WindowActionKind, windowActedOn } from "../window-state";
 import { MediaKey } from "./media-key";
 import { Query } from "./query";
 import { useKeybindings } from "./useKeybindings";
@@ -59,7 +59,7 @@ const client = () => {
       {
         agent,
         window,
-      }: { agent?: string | undefined; window?: string | undefined },
+      }: { agent?: string | undefined; window?: string | undefined } = {},
     ) => {
       await act(async () => {
         commands.say({
@@ -76,7 +76,11 @@ const client = () => {
 };
 
 /** Render the hook over a fake host. */
-const bound = (launcherOpen = false, overviewOpen = false) => {
+const bound = (
+  launcherOpen = false,
+  overviewOpen = false,
+  notOpen: readonly string[] = [],
+) => {
   const { answers, domicile, presses, sends } = client();
   const acted: Action[] = [];
   const modes: string[] = [];
@@ -99,6 +103,7 @@ const bound = (launcherOpen = false, overviewOpen = false) => {
         onModeChanged: (entered) => {
           modes.push(entered);
         },
+        openTree: (tree) => ({ notOpen, tree }),
         overviewOpen,
         report: (error) => {
           reported.push(error);
@@ -149,6 +154,7 @@ describe("useKeybindings", () => {
           setFocused("right");
         },
         onModeChanged: () => undefined,
+        openTree: (tree) => ({ notOpen: [], tree }),
         overviewOpen: false,
         windowNamed: () => undefined,
       });
@@ -217,6 +223,34 @@ describe("useKeybindings", () => {
     expect(asked).toStrictEqual([Query.Tree]);
     expect(acted).toStrictEqual([]);
     expect(reported).toStrictEqual([]);
+  });
+
+  it.each<readonly [string, boolean, boolean]>([
+    ["the launcher", true, false],
+    ["the overview", false, true],
+  ])(
+    "loads a tree even over %s, as a script sends it",
+    async (_, launcherOpen, overviewOpen) => {
+      const { acted, answers, sends } = bound(launcherOpen, overviewOpen);
+
+      await sends('set-tree {"workspaces":[]}');
+
+      expect(acted.map(({ kind }) => kind)).toStrictEqual([
+        WindowActionKind.TreeLoaded,
+      ]);
+      expect(answers()).toStrictEqual([{ ran: Ok("ran"), sent: 4 }]);
+    },
+  );
+
+  it("answers a tree with the windows it names that are not open", async () => {
+    const { acted, answers, sends } = bound(false, false, ["kD3m", "Xy7p"]);
+
+    await sends('set-tree {"workspaces":[]}');
+
+    expect(acted).toHaveLength(1);
+    expect(answers()).toStrictEqual([
+      { ran: Ok({ output: "not open: kD3m\nnot open: Xy7p" }), sent: 4 },
+    ]);
   });
 
   it("says when a key enters a mode", () => {

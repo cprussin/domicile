@@ -66,6 +66,16 @@ pub struct Grant {
     pub did: Box<dyn FnMut(&str)>,
 }
 
+/// Why an agent asking to be let in has no [`Grant`].
+pub enum NotLetIn {
+    /// The user refused it, or left it unanswered. It asks again only when
+    /// told to.
+    Refused(String),
+    /// The desktop could not put it to the user, as while its compositor
+    /// restarts. The next call asks again.
+    Unreachable(String),
+}
+
 /// What an agent calls itself when its client gives no name.
 const UNNAMED: &str = "An agent";
 
@@ -77,8 +87,8 @@ const SHOWS_WITHIN: Duration = Duration::from_secs(5);
 struct Session {
     /// As its client names itself in `initialize`.
     name: String,
-    /// `None` until its first tool call asks the user; then the grant, or
-    /// why there is none.
+    /// `None` until a tool call asks the user; then the grant, or how they
+    /// refused it.
     grant: Option<Result<Grant, String>>,
     /// Each window's title, as last listed, to say where the agent acted.
     titles: HashMap<String, String>,
@@ -103,7 +113,7 @@ impl Session {
 type Runs<'a> = dyn FnMut(&[String]) -> io::Result<Ran> + 'a;
 
 /// Asks the user to let the agent it names in.
-type Admits<'a> = dyn FnMut(&str) -> Result<Grant, String> + 'a;
+type Admits<'a> = dyn FnMut(&str) -> Result<Grant, NotLetIn> + 'a;
 
 /// Which desktop the tools drive, for a server that may outlive it: an agent's
 /// app outlives a desktop restarted under it, and its server keeps the
@@ -148,7 +158,7 @@ impl<'a> Agent<'a> {
     /// until this is dropped.
     pub fn new(
         domicile: impl FnMut(&[String]) -> io::Result<Ran> + 'a,
-        admit: impl FnMut(&str) -> Result<Grant, String> + 'a,
+        admit: impl FnMut(&str) -> Result<Grant, NotLetIn> + 'a,
     ) -> Agent<'a> {
         Agent {
             session: Session {
@@ -215,7 +225,7 @@ pub fn serve(
     input: impl BufRead + Send + 'static,
     output: impl Write,
     domicile: impl FnMut(&[String]) -> io::Result<Ran>,
-    admit: impl FnMut(&str) -> Result<Grant, String>,
+    admit: impl FnMut(&str) -> Result<Grant, NotLetIn>,
     let_go_after: Duration,
 ) -> io::Result<()> {
     serve_following(input, output, domicile, admit, ThisDesktop, let_go_after)
@@ -226,14 +236,16 @@ pub fn serve_following(
     input: impl BufRead + Send + 'static,
     mut output: impl Write,
     domicile: impl FnMut(&[String]) -> io::Result<Ran>,
-    admit: impl FnMut(&str) -> Result<Grant, String>,
+    admit: impl FnMut(&str) -> Result<Grant, NotLetIn>,
     desktops: impl Desktops,
     let_go_after: Duration,
 ) -> io::Result<()> {
     let (lines, read) = mpsc::channel();
     // Read on a thread of its own, so the agent can let go while it waits.
     thread::spawn(move || {
-        for line in input.lines() {
+        for line in input.split(b'\n') {
+            // A line that is not text is answered as one that is not JSON.
+            let line = line.map(|line| String::from_utf8_lossy(&line).into_owned());
             if lines.send(line).is_err() {
                 return;
             }
@@ -274,7 +286,7 @@ fn answered_until_idle<T>(
 fn answer(
     message: &Value,
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
-    admit: &mut impl FnMut(&str) -> Result<Grant, String>,
+    admit: &mut impl FnMut(&str) -> Result<Grant, NotLetIn>,
     desktops: &mut dyn Desktops,
     session: &mut Session,
 ) -> Option<Value> {
@@ -751,7 +763,7 @@ fn tried(
     tool: Tool,
     arguments: &Value,
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
-    admit: &mut impl FnMut(&str) -> Result<Grant, String>,
+    admit: &mut impl FnMut(&str) -> Result<Grant, NotLetIn>,
     session: &mut Session,
     quiet: bool,
 ) -> (Value, Option<String>) {
@@ -767,7 +779,7 @@ fn guarded(
     tool: Tool,
     arguments: &Value,
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
-    admit: &mut impl FnMut(&str) -> Result<Grant, String>,
+    admit: &mut impl FnMut(&str) -> Result<Grant, NotLetIn>,
     session: &mut Session,
     quiet: bool,
 ) -> io::Result<(Value, Option<String>)> {
@@ -791,9 +803,9 @@ fn guarded(
         Tool::Batch => return alone(batched(arguments, domicile, admit, session)?),
         _ => {}
     }
-    let grant = match session.grant.get_or_insert_with(|| admitted(admit, &name)) {
+    let grant = match admitted(admit, &name, &mut session.grant) {
         Ok(grant) => grant,
-        Err(why) => return alone(said(false, why.clone())),
+        Err(why) => return alone(said(false, why)),
     };
     if (grant.stopped)() {
         return alone(said(false, stopped(&name)));
@@ -886,7 +898,7 @@ const MOST_STEPS: usize = 20;
 fn batched(
     arguments: &Map<String, Value>,
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
-    admit: &mut impl FnMut(&str) -> Result<Grant, String>,
+    admit: &mut impl FnMut(&str) -> Result<Grant, NotLetIn>,
     session: &mut Session,
 ) -> io::Result<Value> {
     let steps = match stepped(arguments) {
@@ -1026,18 +1038,32 @@ fn stepped(arguments: &Map<String, Value>) -> Result<Vec<(Tool, Value)>, String>
         .collect()
 }
 
-/// The grant the user gives agent `name` when asked, or why there is none.
-fn admitted(
-    admit: &mut impl FnMut(&str) -> Result<Grant, String>,
+/// Agent `name`'s grant, asking the user for it when `grant` is `None`, or
+/// why there is none.
+fn admitted<'g>(
+    admit: &mut impl FnMut(&str) -> Result<Grant, NotLetIn>,
     name: &str,
-) -> Result<Grant, String> {
-    admit(name).map_err(|why| {
-        format!(
-            "The user did not let {name} use this desktop ({}). If they ask you to try again, \
-             call ask_to_use_desktop.",
-            why.trim()
-        )
-    })
+    grant: &'g mut Option<Result<Grant, String>>,
+) -> Result<&'g mut Grant, String> {
+    if grant.is_none() {
+        *grant = Some(match admit(name) {
+            Ok(granted) => Ok(granted),
+            Err(NotLetIn::Refused(why)) => Err(format!(
+                "The user did not let {name} use this desktop ({}). If they ask you to try \
+                 again, call ask_to_use_desktop.",
+                why.trim()
+            )),
+            Err(NotLetIn::Unreachable(why)) => {
+                return Err(format!(
+                    "{name} is not in yet: the desktop could not ask the user, as while it \
+                     restarts ({}). Try again in a moment.",
+                    why.trim()
+                ))
+            }
+        });
+    }
+    let asked = grant.as_mut().expect("it was asked for above");
+    asked.as_mut().map_err(|why| why.clone())
 }
 
 fn stopped(name: &str) -> String {
@@ -1050,7 +1076,7 @@ fn stopped(name: &str) -> String {
 /// `ask_to_use_desktop`'s result: asks the user again unless the agent is in
 /// now, dropping a grant that ended first.
 fn asked_again(
-    admit: &mut impl FnMut(&str) -> Result<Grant, String>,
+    admit: &mut impl FnMut(&str) -> Result<Grant, NotLetIn>,
     session: &mut Session,
 ) -> Value {
     let name = session.name.clone();
@@ -1061,13 +1087,10 @@ fn asked_again(
         );
     }
     session.grant = None;
-    let grant = admitted(admit, &name);
-    let answer = match &grant {
+    match admitted(admit, &name, &mut session.grant) {
         Ok(_) => said(true, format!("The user let {name} use this desktop.")),
-        Err(why) => said(false, why.clone()),
-    };
-    session.grant = Some(grant);
-    answer
+        Err(why) => said(false, why),
+    }
 }
 
 /// `stop_using_desktop`'s result: drops the grant, which ends the agent's

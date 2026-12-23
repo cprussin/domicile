@@ -1793,7 +1793,7 @@ fn let_in(
     name: &str,
     sign_in: Option<&str>,
     socket: Option<&Path>,
-) -> Result<mcp::Grant, String> {
+) -> Result<mcp::Grant, mcp::NotLetIn> {
     let mut command = Command::new(binary);
     if let Some(socket) = socket {
         command.env(VARIABLE, socket);
@@ -1808,7 +1808,9 @@ fn let_in(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|why| format!("domicile agent did not start: {why}"))?;
+        .map_err(|why| {
+            mcp::NotLetIn::Unreachable(format!("domicile agent did not start: {why}"))
+        })?;
     let mut said = BufReader::new(agent.stdout.take().expect("stdout is piped"));
     let mut allowed = String::new();
     let _ = said.read_line(&mut allowed);
@@ -1819,8 +1821,13 @@ fn let_in(
             if let Some(mut stderr) = agent.stderr.take() {
                 let _ = std::io::Read::read_to_string(&mut stderr, &mut why);
             }
-            let _ = agent.wait();
-            return Err(why.trim().trim_start_matches("domicile: ").to_string());
+            let why = why.trim().trim_start_matches("domicile: ").to_string();
+            let code = agent.wait().ok().and_then(|exit| exit.code());
+            return Err(if code == Some(STOPPED.into()) {
+                mcp::NotLetIn::Refused(why)
+            } else {
+                mcp::NotLetIn::Unreachable(why)
+            });
         }
     };
     // Each later line is a change the user made. Its output ends as it exits,
@@ -2025,8 +2032,8 @@ fn monitored(name: String, mode: MonitorMode) -> Result<ExitCode, String> {
 
 /// Asks the user to let agent `name` in and prints what they allowed as a
 /// JSON line, then lists each line of stdin as what it did. Ends when stdin
-/// does, which lets it go; fails when the user refuses, or the desktop goes
-/// away, and exits with [`STOPPED`] when the user stops it first.
+/// does, which lets it go; fails when the desktop goes away, and exits with
+/// [`STOPPED`] when the user refuses it, or stops it first.
 fn admitted(name: String, sign_in: Option<String>) -> Result<ExitCode, String> {
     let socket = this_desktop().map_err(|why| why.to_string())?;
     // As long as the user may take to decide.
@@ -2049,7 +2056,10 @@ fn admitted(name: String, sign_in: Option<String>) -> Result<ExitCode, String> {
             )
             .and_then(|()| stdout.flush());
         }
-        Response::Refused { why } => return Ok(fail(&why)),
+        Response::Refused { why } => {
+            eprint!("{}", error(err(), &why));
+            return Ok(ExitCode::from(STOPPED));
+        }
         answer => return Err(format!("the desktop answered {answer:?} to an agent")),
     }
     held.set_read_timeout(None)

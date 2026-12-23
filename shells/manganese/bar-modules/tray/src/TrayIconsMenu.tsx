@@ -8,6 +8,7 @@ import type {
   ExtensionSettings,
   InstalledExtension,
 } from "@domicile-desktop/sdk/extension";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { TrayItem } from "@domicile-desktop/sdk/tray";
 import { Accordion } from "@domicile-desktop/sdk-component-library/Accordion";
 import { AnimatedGearIcon } from "@domicile-desktop/sdk-component-library/AnimatedGearIcon";
@@ -43,6 +44,8 @@ import {
   trayEntries,
 } from "./tray-entry";
 import { useItemMenu } from "./useItemMenu";
+
+const log = logger("tray");
 
 /** What a locked setting says while the pointer rests on it. */
 const SET_IN_CONFIG = "Set in your config";
@@ -142,8 +145,7 @@ export const TrayIconsMenu = ({
         changed.reload();
       },
       (error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: the panel says it in words; this keeps the error itself
-        console.error(`tray: couldn't ${what}`, error);
+        log.error(`Couldn't ${what}`, error);
         setFailure({
           detail: error instanceof Error ? error.message : String(error),
           what,
@@ -350,8 +352,7 @@ const useChangedExtensions = (
         domicile.browser
           .changedExtensions(of.id)
           .then(setIds, (error: unknown) => {
-            // biome-ignore lint/suspicious/noConsole: a switch shows no Reset, and this keeps why
-            console.error("tray: couldn't read the temporary changes", error);
+            log.error("Couldn't read the temporary changes", error);
           });
       }
     },

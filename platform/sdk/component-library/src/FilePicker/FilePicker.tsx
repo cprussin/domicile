@@ -1,3 +1,4 @@
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import { ArrowBendLeftUpIcon } from "@phosphor-icons/react/dist/ssr/ArrowBendLeftUp";
@@ -58,6 +59,8 @@ import { UserFolder } from "./user-folders";
 import { useUserFolders } from "./useUserFolders";
 import { crumbsOf, parentOf, shownPath, walked } from "./walk-path";
 import "../stylesheet";
+
+const log = logger("file-picker");
 
 /** The filter box's accessible name. */
 const PROMPT = "Filter or go to a path";
@@ -224,8 +227,7 @@ export const FilePicker = ({ ref, request }: Props) => {
         });
       })
       .catch((error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: reports an unexpected failure to make a folder
-        console.error("The file picker could not make a folder", error);
+        log.error("The file picker could not make a folder", error);
       });
   };
 

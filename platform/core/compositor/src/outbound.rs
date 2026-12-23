@@ -5,12 +5,14 @@
 //! input for every client, long enough for a held key to start repeating.
 //!
 //! The queue is unbounded. It carries only lifecycle messages, clients'
-//! window requests and bells, which cannot be dropped. They are small and arrive at the
-//! rate windows open, close and change state.
+//! window requests, bells and what listening pages hear, which cannot be
+//! dropped. They are small and arrive at the rate windows open, close and
+//! change state.
 
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
+use domicile_host::fanout::Telling;
 use domicile_host::AppId;
 use domicile_protocol::{HostMessage, WindowRequest};
 
@@ -24,6 +26,9 @@ pub enum Outbound {
     /// For the pages listening for bells, for the same reason: the window
     /// that rang, if any.
     Bell(Option<AppId>),
+    /// For the pages listening for something the Wayland thread changed, such
+    /// as what holds the desktop awake, for the same reason.
+    Telling(Telling),
     /// Something `domicile subscribe` watches may have changed without a
     /// message to the chromes, so the writer asks its watchers again. See
     /// [`crate::watchers`].
@@ -60,6 +65,12 @@ impl OutboundSender {
     /// Have the writer tell the watchers what changed. Never waits.
     pub fn watched(&self) {
         let _ = self.sender.send(Outbound::Watched);
+    }
+
+    /// Have the writer tell the pages of a change. Never waits and never
+    /// drops.
+    pub fn telling(&self, telling: Telling) {
+        let _ = self.sender.send(Outbound::Telling(telling));
     }
 
     /// Queue a bell. Never waits and never drops.

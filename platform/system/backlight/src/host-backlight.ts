@@ -1,7 +1,10 @@
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import { logger } from "@domicile-desktop/sdk/logger";
 import { brightnessSetter } from "./set-brightness";
 import type { BrightnessWatch } from "./watch-brightness";
 import { watchBrightness } from "./watch-brightness";
+
+const log = logger("brightness");
 
 /** The backlight as the bar's brightness item uses it. */
 export type Backlight = {
@@ -57,6 +60,5 @@ export const hostBacklight = (domicile: Domicile): Backlight => {
 const logFailure =
   (doing: "set" | "watch") =>
   (error: unknown): void => {
-    // biome-ignore lint/suspicious/noConsole: the bar has nowhere else to say it
-    console.error(`could not ${doing} the brightness`, error);
+    log.error(`could not ${doing} the brightness`, error);
   };

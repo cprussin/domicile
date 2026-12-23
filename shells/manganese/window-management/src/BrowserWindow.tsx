@@ -77,6 +77,7 @@ import {
   openedByMnemonic,
 } from "@domicile-desktop/sdk/app-menu";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import { logger } from "@domicile-desktop/sdk/logger";
 import {
   WEBVIEW_DIALOG_EVENT,
   WEBVIEW_FOCUS_REQUEST_EVENT,
@@ -125,6 +126,8 @@ import {
   shuffledBy,
   windowStyles,
 } from "./window-styles";
+
+const log = logger("windows");
 
 type Props = {
   /**
@@ -971,8 +974,7 @@ export const BrowserWindow = ({
                 try {
                   loaded.setBlockAdsAndTrackers(mode, scope);
                 } catch (error: unknown) {
-                  // biome-ignore lint/suspicious/noConsole: the page left its site as the panel was open, so the change has nothing to apply to
-                  console.error(
+                  log.error(
                     `Couldn't set ad blocking to ${mode ?? "the default"} for this ${scope}`,
                     error,
                   );
@@ -984,8 +986,7 @@ export const BrowserWindow = ({
                 try {
                   loaded.setPrivacyProtection(protection, on, scope);
                 } catch (error: unknown) {
-                  // biome-ignore lint/suspicious/noConsole: the page left its site as the panel was open, so the change has nothing to apply to
-                  console.error(
+                  log.error(
                     `Couldn't set ${protection} to ${String(on)} for this ${scope}`,
                     error,
                   );
@@ -1031,8 +1032,7 @@ export const BrowserWindow = ({
                         domicile.browser
                           .pin(pinned.site, id)
                           .catch((error: unknown) => {
-                            // biome-ignore lint/suspicious/noConsole: the menu offers no pin the engine refuses, so one is a list a change behind
-                            console.error(
+                            log.error(
                               `Couldn't pin ${pinned.site} to profile ${id}`,
                               error,
                             );
@@ -1044,8 +1044,7 @@ export const BrowserWindow = ({
                       domicile.browser
                         .setExtensionEnabled(profile.id, id, on)
                         .catch((error: unknown) => {
-                          // biome-ignore lint/suspicious/noConsole: the menu offers no switch the engine refuses, so one is a list a change behind
-                          console.error(
+                          log.error(
                             `Couldn't switch ${id} ${on ? "on" : "off"} in profile ${profile.id}`,
                             error,
                           );

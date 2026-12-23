@@ -5,6 +5,7 @@ import {
 } from "@domicile-desktop/manganese-page-requests/permission-names";
 import type { SitePermission } from "@domicile-desktop/manganese-page-requests/site-permissions";
 import type { PermissionRequest } from "@domicile-desktop/manganese-page-requests/usePermissionRequest";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type {
   WebViewMediaDeviceKind,
   WebViewPermission,
@@ -19,6 +20,8 @@ import { useCallback, useEffect, useState } from "react";
 import { css } from "../styled-system/css";
 import { hstack, vstack } from "../styled-system/patterns";
 import type { MediaDeviceChoice, MediaDevices } from "./media-devices";
+
+const log = logger("browser");
 
 type Props = {
   /**
@@ -207,8 +210,7 @@ const useMediaDevices = (
       ?.list()
       .then(setListed)
       .catch((error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: the panel shows no devices, and this says why
-        console.error("Could not list cameras and microphones", error);
+        log.error("Could not list cameras and microphones", error);
       });
   }, [devices]);
 
@@ -223,8 +225,7 @@ const useMediaDevices = (
       ?.prefer(kind, id)
       .then(reload)
       .catch((error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: the choice did not stick, and the list still shows the old one
-        console.error("Could not choose the device", error);
+        log.error("Could not choose the device", error);
       });
   };
 

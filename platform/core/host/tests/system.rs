@@ -1813,6 +1813,19 @@ mod idle_watches {
         IdleWatches::new(|| {})
     }
 
+    /// Settles `watches`, tells the pages, and returns when the next is due.
+    fn settle(
+        watches: &IdleWatches,
+        still: Option<Duration>,
+        blank_after: Option<Duration>,
+    ) -> Option<Duration> {
+        let (telling, due) = watches.settle(still, blank_after);
+        if let Some(telling) = telling {
+            telling();
+        }
+        due
+    }
+
     /// Whether `heard`'s next message says the desk is idle for `id`.
     fn idle(heard: &Receiver<HostMessage>, id: u32) -> bool {
         match next(heard) {
@@ -1833,12 +1846,12 @@ mod idle_watches {
         reply(&heard, 1);
         reply(&heard, 2);
 
-        assert_eq!(watches.settle(Some(MINUTE), None), Some(MINUTE));
+        assert_eq!(settle(&watches, Some(MINUTE), None), Some(MINUTE));
         assert!(heard.try_recv().is_err(), "nothing is due yet");
-        assert_eq!(watches.settle(Some(2 * MINUTE), None), Some(2 * MINUTE));
+        assert_eq!(settle(&watches, Some(2 * MINUTE), None), Some(2 * MINUTE));
         assert!(idle(&heard, 1));
         assert!(heard.try_recv().is_err(), "the later one is not due");
-        assert_eq!(watches.settle(Some(4 * MINUTE), None), None);
+        assert_eq!(settle(&watches, Some(4 * MINUTE), None), None);
         assert!(idle(&heard, 2));
     }
 
@@ -1850,16 +1863,14 @@ mod idle_watches {
         page.handle(2, SystemRequest::IdleAfter { seconds: 240 });
         reply(&heard, 1);
         reply(&heard, 2);
-        watches.settle(Some(3 * MINUTE), None);
+        settle(&watches, Some(3 * MINUTE), None);
         assert!(idle(&heard, 1));
 
-        assert!(
-            watches.stirred(),
-            "a spell ended, so the clock must start again"
-        );
+        let telling = watches.stirred();
+        telling.expect("a spell ended, so the clock must start again")();
         assert!(!idle(&heard, 1));
         assert!(heard.try_recv().is_err(), "the 4 minute one was never idle");
-        assert!(!watches.stirred(), "nothing was idle");
+        assert!(watches.stirred().is_none(), "nothing was idle");
     }
 
     #[test]
@@ -1869,10 +1880,10 @@ mod idle_watches {
         page.handle(1, SystemRequest::IdleAfter { seconds: 120 });
         reply(&heard, 1);
 
-        assert_eq!(watches.settle(None, None), None, "held: nothing is due");
-        watches.settle(Some(2 * MINUTE), None);
+        assert_eq!(settle(&watches, None, None), None, "held: nothing is due");
+        settle(&watches, Some(2 * MINUTE), None);
         assert!(idle(&heard, 1), "released after the time: idle at once");
-        watches.settle(None, None);
+        settle(&watches, None, None);
         assert!(!idle(&heard, 1), "taken while idle: somebody is watching");
     }
 
@@ -1885,10 +1896,14 @@ mod idle_watches {
         let blank_after = Some(10 * MINUTE);
 
         assert_eq!(
-            watches.settle(Some(MINUTE), blank_after),
+            settle(&watches, Some(MINUTE), blank_after),
             Some(10 * MINUTE - Duration::from_secs(30) - MINUTE)
         );
-        watches.settle(Some(10 * MINUTE - Duration::from_secs(30)), blank_after);
+        settle(
+            &watches,
+            Some(10 * MINUTE - Duration::from_secs(30)),
+            blank_after,
+        );
         assert!(idle(&heard, 1));
     }
 
@@ -1899,9 +1914,9 @@ mod idle_watches {
         page.handle(1, SystemRequest::IdleBeforeBlanking { seconds: 30 });
         reply(&heard, 1);
 
-        assert_eq!(watches.settle(Some(MINUTE), None), None);
+        assert_eq!(settle(&watches, Some(MINUTE), None), None);
         assert_eq!(
-            watches.settle(Some(MINUTE), Some(Duration::from_secs(30))),
+            settle(&watches, Some(MINUTE), Some(Duration::from_secs(30))),
             None
         );
         assert!(heard.try_recv().is_err());
@@ -1922,7 +1937,7 @@ mod idle_watches {
         reply(&heard, 1);
 
         assert_eq!(woken.load(Ordering::SeqCst), 1);
-        watches.settle(Some(3 * MINUTE), None);
+        settle(&watches, Some(3 * MINUTE), None);
         assert!(idle(&heard, 1));
     }
 
@@ -1943,7 +1958,7 @@ mod idle_watches {
         reply(&heard, 1);
 
         page.handle(1, SystemRequest::Unwatch);
-        watches.settle(Some(3 * MINUTE), None);
+        settle(&watches, Some(3 * MINUTE), None);
 
         assert_eq!(
             next(&heard),
@@ -1964,7 +1979,7 @@ mod idle_watches {
 
         drop(page);
 
-        assert_eq!(watches.settle(Some(MINUTE), None), None);
+        assert_eq!(settle(&watches, Some(MINUTE), None), None);
     }
 
     /// A lock screen may dim too.
@@ -2178,8 +2193,13 @@ mod bells {
 /// What holds the desktop awake, which the compositor lists.
 mod idle_holds {
     use domicile_host::idle_holds::IdleHolds;
+    use domicile_host::screen_keyboard::ScreenKeyboard;
+    use domicile_protocol::SystemError;
 
     use super::*;
+
+    /// How long the page's call waits for the compositor.
+    const ANSWERS_WITHIN: Duration = Duration::from_secs(5);
 
     fn heard_holders(heard: &Receiver<HostMessage>, id: u32) -> Vec<String> {
         match next(heard) {
@@ -2205,21 +2225,68 @@ mod idle_holds {
             "nothing holding is said too, so a page need not wait for a change"
         );
 
-        holds.hold(vec!["mpv".into()]);
+        holds.hold(vec!["mpv".into()]).expect("a change")();
         assert_eq!(heard_holders(&heard, 7), vec!["mpv".to_string()]);
 
-        holds.hold(vec!["mpv".into()]);
+        assert!(
+            holds.hold(vec!["mpv".into()]).is_none(),
+            "an unchanged list is not told again"
+        );
         page.handle(7, SystemRequest::Unwatch);
         assert_eq!(
             next(&heard),
             HostMessage::SystemEnd {
                 id: 7,
                 end: SystemEnd::Stopped,
-            },
-            "an unchanged list is not told again"
+            }
         );
-        holds.hold(Vec::new());
+        holds.hold(Vec::new()).expect("a change")();
         assert!(heard.recv_timeout(Duration::from_millis(100)).is_err());
+    }
+
+    /// The compositor changes the holders while a call on the same connection
+    /// waits for it, as one to be the on-screen keyboard does.
+    #[test]
+    fn a_change_does_not_wait_for_a_page_that_waits_for_the_compositor() {
+        let holds = IdleHolds::default();
+        let (system, heard) = system_in(&std::env::temp_dir());
+        let (asking, asked) = channel();
+        let (answers, answer) = channel();
+        let answer = std::sync::Mutex::new(answer);
+        let page = system
+            .sharing_idle_holds(holds.clone())
+            .being_the_screen_keyboard_with(
+                ScreenKeyboard::default(),
+                move |on| {
+                    if !on {
+                        return Ok(());
+                    }
+                    asking.send(()).expect("the test listens");
+                    let answered = answer.lock().unwrap().recv_timeout(ANSWERS_WITHIN);
+                    answered.map_err(|_| SystemError {
+                        kind: SystemErrorKind::Other,
+                        message: "the desktop did not answer in time".into(),
+                    })
+                },
+                |_| Ok(()),
+            );
+        page.handle(7, SystemRequest::IdleHolds);
+        assert_eq!(reply(&heard, 7), SystemReply::Started);
+        assert_eq!(heard_holders(&heard, 7), Vec::<String>::new());
+
+        std::thread::scope(|scope| {
+            scope.spawn(|| page.handle(8, SystemRequest::ScreenKeyboard));
+            asked.recv().expect("the page asks to be the keyboard");
+            let telling = holds.hold(vec!["mpv".into()]).expect("a change");
+            answers.send(()).expect("the page waits");
+            assert_eq!(reply(&heard, 8), SystemReply::Started);
+            telling();
+        });
+
+        let told = heard.try_iter().any(|message| {
+            matches!(message, HostMessage::SystemEvent { id: 7, event: SystemEvent::IdleHolds { holders } } if holders == ["mpv"])
+        });
+        assert!(told, "the page hears the holder once its call is answered");
     }
 
     #[test]
@@ -2296,7 +2363,7 @@ mod screen_keyboard {
         system.handle(7, SystemRequest::ScreenKeyboard);
         assert_eq!(reply(&heard, 7), SystemReply::Started);
         assert_eq!(heard_field(&heard, 7), TextField::default());
-        keyboard.tell(field(2));
+        keyboard.tell(field(2))();
         assert_eq!(heard_field(&heard, 7), field(2));
         system.handle(7, SystemRequest::Unwatch);
 
@@ -2307,7 +2374,7 @@ mod screen_keyboard {
                 end: SystemEnd::Stopped,
             }
         );
-        keyboard.tell(field(3));
+        keyboard.tell(field(3))();
         assert!(heard.try_recv().is_err());
         assert_eq!(claimed.try_iter().collect::<Vec<_>>(), vec![true, false]);
     }
@@ -2346,7 +2413,7 @@ mod screen_keyboard {
         assert_eq!(reply(&heard, 7), SystemReply::Started);
         heard_field(&heard, 7);
 
-        keyboard.broke(refused("lost its connection"));
+        keyboard.broke(refused("lost its connection"))();
 
         assert_eq!(
             next(&heard),
@@ -2466,7 +2533,7 @@ mod keymaps {
     #[test]
     fn a_page_listening_hears_the_keymaps_at_once_and_each_change() {
         let keymaps = Keymaps::default();
-        keymaps.list(listed(&["dvp", "us"], "dvp"));
+        let _ = keymaps.list(listed(&["dvp", "us"], "dvp"));
         let (system, heard) = system_in(&std::env::temp_dir());
         let page = system.sharing_keymaps(keymaps.clone());
 
@@ -2474,20 +2541,24 @@ mod keymaps {
         assert_eq!(reply(&heard, 7), SystemReply::Started);
         assert_eq!(heard_keymaps(&heard, 7), listed(&["dvp", "us"], "dvp"));
 
-        keymaps.list(listed(&["dvp", "us"], "us"));
+        keymaps
+            .list(listed(&["dvp", "us"], "us"))
+            .expect("a change")();
         assert_eq!(heard_keymaps(&heard, 7), listed(&["dvp", "us"], "us"));
 
-        keymaps.list(listed(&["dvp", "us"], "us"));
+        let same = keymaps.list(listed(&["dvp", "us"], "us"));
+        assert!(same.is_none(), "an unchanged list is not told again");
         page.handle(7, SystemRequest::Unwatch);
         assert_eq!(
             next(&heard),
             HostMessage::SystemEnd {
                 id: 7,
                 end: SystemEnd::Stopped,
-            },
-            "an unchanged list is not told again"
+            }
         );
-        keymaps.list(listed(&["dvp", "us"], "dvp"));
+        keymaps
+            .list(listed(&["dvp", "us"], "dvp"))
+            .expect("a change")();
         assert!(heard.recv_timeout(Duration::from_millis(100)).is_err());
     }
 

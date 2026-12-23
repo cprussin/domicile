@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use domicile_protocol::SystemEvent;
 
-use crate::fanout::{Fanout, Hear, Listener};
+use crate::fanout::{Fanout, Hear, Listener, Telling};
 
 /// The current holders and every page listening. Clones share both, so every
 /// connection's [`crate::system::System`] holds a clone of one.
@@ -17,18 +17,18 @@ pub struct IdleHolds {
 }
 
 impl IdleHolds {
-    /// Sets the holders, one name per idle inhibitor, and tells every listener
-    /// if they changed. Returns whether they did.
-    pub fn hold(&self, holders: Vec<String>) -> bool {
+    /// Sets the holders, one name per idle inhibitor. Returns what tells every
+    /// listener, if they changed.
+    #[must_use = "the pages hear nothing until it runs"]
+    pub fn hold(&self, holders: Vec<String>) -> Option<Telling> {
         {
             let mut current = self.holders.lock().unwrap();
             if *current == holders {
-                return false;
+                return None;
             }
             *current = holders.clone();
         }
-        self.hearing.send(&holders);
-        true
+        Some(self.hearing.telling(holders))
     }
 
     /// The current holders.

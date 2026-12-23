@@ -147,7 +147,8 @@ impl DomicileCompositor {
             Some(Blanking::GoDark) => unreachable!("input never darkens a desktop"),
             None => {}
         }
-        if self.hub.idle_watches.stirred() {
+        if let Some(telling) = self.hub.idle_watches.stirred() {
+            self.hub.outbound.telling(telling);
             self.settle_the_idle_watches();
         }
     }
@@ -360,10 +361,13 @@ impl DomicileCompositor {
             .blanking
             .idle
             .unheld_for(Instant::now(), &self.surfaces_on_the_desktop());
-        let due = self
+        let (telling, due) = self
             .hub
             .idle_watches
             .settle(still, self.blanking.idle.blank_after());
+        if let Some(telling) = telling {
+            self.hub.outbound.telling(telling);
+        }
         if let Some(armed) = self.blanking.watch_clock.take() {
             self.loop_handle.remove(armed);
         }
@@ -545,7 +549,8 @@ impl DomicileCompositor {
             .map(|surface| window_name(&self.toplevels, surface))
             .chain(self.applications_holding())
             .collect();
-        if self.hub.idle_holds.hold(holders.clone()) {
+        if let Some(telling) = self.hub.idle_holds.hold(holders.clone()) {
+            self.hub.outbound.telling(telling);
             debug!(?holders, "what holds this desktop awake changed");
         }
     }

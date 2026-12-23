@@ -2,6 +2,7 @@
 // wordmark, and the build's progress, once per display.
 
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import { logger } from "@domicile-desktop/sdk/logger";
 import { DisplayProvider } from "@domicile-desktop/sdk-component-library/DisplayProvider";
 import { Screen } from "@domicile-desktop/sdk-component-library/Screen";
 import type { CSSProperties } from "react";
@@ -13,6 +14,8 @@ import { followProgress } from "./follow-progress";
 import { hostDisplays } from "./host-displays";
 import { Progress, Stage } from "./progress";
 import { writeEnded } from "./write-ended";
+
+const log = logger("splash");
 
 const WORDMARK = "domicile";
 
@@ -235,8 +238,7 @@ const givingWay = (
 const endingAfter = (delay: number, end: () => Promise<void>): (() => void) => {
   const timer = setTimeout(() => {
     end().catch((error: unknown) => {
-      // biome-ignore lint/suspicious/noConsole: `domicile` loads the shell over the splash after its own wait, so the log is all that can say why
-      console.error("could not say the splash ended", error);
+      log.error("could not say the splash ended", error);
     });
   }, delay);
   return () => {

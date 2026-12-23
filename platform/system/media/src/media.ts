@@ -5,6 +5,7 @@ import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 import type { Dbus } from "@domicile-desktop/sdk/desktop/dbus";
 import { variant } from "@domicile-desktop/sdk/desktop/dbus-properties";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type {
   DbusMatch,
   DbusSignal,
@@ -18,6 +19,8 @@ import {
   SystemErrorKind,
 } from "@domicile-desktop/sdk/system";
 import { z } from "zod";
+
+const log = logger("media");
 
 /** Every player's bus name starts with this, such as `org.mpris.MediaPlayer2.mpv`. */
 export const PLAYERS = "org.mpris.MediaPlayer2.";
@@ -71,7 +74,8 @@ type CallDesktop = { readonly dbus: Pick<Dbus, "call"> };
 
 /**
  * The names on the bus now, and each player's properties, without players
- * that quit, aren't serving yet or never answer, such as a suspended one.
+ * that quit, aren't serving yet or never answer, such as a suspended one. One
+ * that fails is left out while others can be read: any program can be a player.
  * `now` gives each reading's `readAt`.
  */
 export const readPlayers = async (
@@ -95,18 +99,17 @@ export const readPlayers = async (
       names.map((name) => inTime(readPlayer(domicile, name, now))),
     );
     const read = answers.filter((answer) => answer !== undefined);
+    const players = read.flatMap((player) =>
+      player.match({ Err: () => [], Ok: (each) => [each] }),
+    );
     const [failure] = read.flatMap((player) =>
       player.match({
         Err: (error) => (absent(error) ? [] : [error]),
         Ok: () => [],
       }),
     );
-    return failure === undefined
-      ? Ok(
-          read.flatMap((player) =>
-            player.match({ Err: () => [], Ok: (each) => [each] }),
-          ),
-        )
+    return failure === undefined || players.length > 0
+      ? Ok(players)
       : Err(failure);
   });
 
@@ -365,7 +368,15 @@ const getAll = async (
       path: PATH,
       signature: "s",
     })
-  ).map(({ body }) => getAllSchema.parse(body)[0]);
+  ).andThen(({ body }) => {
+    const { data, success } = getAllSchema.safeParse(body);
+    return success
+      ? Ok(data[0])
+      : Err({
+          kind: SystemErrorKind.Dbus,
+          message: `${name} answered GetAll of ${iface} with something other than properties`,
+        });
+  });
 
 /**
  * One property, read leniently: players fill MPRIS loosely, so a value of
@@ -441,6 +452,5 @@ const playerOf = (
 };
 
 const logFailure = (error: unknown) => {
-  // biome-ignore lint/suspicious/noConsole: surfacing a background failure
-  console.error("system-media: watching players failed", error);
+  log.error("Watching players failed", error);
 };

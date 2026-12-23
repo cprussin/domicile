@@ -6,7 +6,10 @@ import type {
   Effects,
   ShaderEffect,
 } from "@domicile-desktop/sdk/desktop/effects";
+import { logger } from "@domicile-desktop/sdk/logger";
 import { useEffect, useLayoutEffect, useState } from "react";
+
+const log = logger("shaders");
 
 /** Whether the person wants shader effects. */
 type Wanted = {
@@ -52,8 +55,7 @@ export const useShaderEffects = (
           });
         })
         .catch((error: unknown) => {
-          // biome-ignore lint/suspicious/noConsole: the motion plays without its effect, which nothing else shows
-          console.error(`shell: cannot register shader effect ${name}`, error);
+          log.error(`Cannot register shader effect ${name}`, error);
         });
     }
     return effects.on("lost", (name) => {

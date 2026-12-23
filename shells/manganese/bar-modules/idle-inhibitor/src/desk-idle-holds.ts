@@ -1,9 +1,12 @@
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import { logger } from "@domicile-desktop/sdk/logger";
 import { perDesktop } from "@domicile-desktop/sdk/per-desktop";
 import { eachOf } from "@domicile-desktop/sdk/streams";
 import type { Listening } from "@domicile-desktop/sdk/system";
 import type { SharedWatch } from "@domicile-desktop/sdk-react/shared-watch";
 import { sharedWatch } from "@domicile-desktop/sdk-react/shared-watch";
+
+const log = logger("idle-inhibitor");
 
 /**
  * What the compositor calls a hold the shell took through the portal, like
@@ -44,6 +47,5 @@ export const deskIdleHolds = perDesktop(
 );
 
 const logFailure = (error: unknown): void => {
-  // biome-ignore lint/suspicious/noConsole: the eye keeps showing the last holders it heard
-  console.error("could not watch what holds the desk awake", error);
+  log.error("could not watch what holds the desk awake", error);
 };

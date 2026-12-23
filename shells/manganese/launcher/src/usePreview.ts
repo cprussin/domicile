@@ -1,5 +1,8 @@
 import type { FilePreview } from "@domicile-desktop/sdk/file-preview";
+import { logger } from "@domicile-desktop/sdk/logger";
 import { useEffect, useState } from "react";
+
+const log = logger("launcher");
 
 /**
  * The preview of `path`, or `undefined` until it is read.
@@ -23,8 +26,7 @@ export const usePreview = (
         }
       })
       .catch((error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: surfacing a preview that failed
-        console.error("A file could not be previewed", error);
+        log.error("A file could not be previewed", error);
       });
     return () => {
       current = false;

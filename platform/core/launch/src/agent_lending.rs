@@ -7,14 +7,14 @@
 //! change the user makes to what it reaches. Either
 //! side hanging up ends it: the command's takes the agent off the shell's
 //! list, the compositor's hangs up on the command, after a
-//! [`Response::Refused`] when the shell stopped it.
+//! [`Response::Refused`] when the user refused or stopped it.
 
 use std::io::{BufRead, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 
-use crate::compositor_socket::{agent, AgentTold, HeldAgent};
+use crate::compositor_socket::{agent, AgentTold, CompositorError, HeldAgent};
 use crate::control::Admission;
 use crate::lending::{self, Lending};
 use domicile_control::{to_line, Request, Response};
@@ -22,13 +22,15 @@ use domicile_control::{to_line, Request, Response};
 /// How long the user has to answer: the compositor's minute, and some.
 pub const DECIDING_WITHIN: Duration = Duration::from_secs(75);
 
-/// `domicile agent`'s exit code once the user stops the agent from the shell.
-/// Any other end is the desktop going away, which `domicile mcp` asks again
-/// after.
+/// `domicile agent`'s exit code once the user refuses the agent, or stops it
+/// from the shell. Any other failure is the desktop being away, which
+/// `domicile mcp` asks again after.
 pub const STOPPED: u8 = 3;
 
 /// Holds the agent `admission` asks for, from the compositor at `chrome`,
-/// until either side hangs up. `patience` covers the user deciding.
+/// until either side hangs up. `patience` covers the user deciding. An agent
+/// the user was not asked about is hung up on with no answer, since a
+/// [`Response::Refused`] says they refused it.
 pub fn admit(admission: Admission, chrome: &Path, patience: Duration) {
     let Admission {
         agent: name,
@@ -36,12 +38,17 @@ pub fn admit(admission: Admission, chrome: &Path, patience: Duration) {
         lines,
         client,
     } = admission;
-    lending::serve(
-        agent(chrome, &name, sign_in, Some(patience)),
-        client,
-        lines,
-        |line| format!("an agent's client sent '{line}', so it was let go"),
-    );
+    let held = agent(chrome, &name, sign_in, Some(patience));
+    match &held {
+        Ok(_) | Err(CompositorError::Refused { .. }) => {}
+        Err(why) => {
+            crate::launcher_log::warn(&format!("{name} was not let in: {why}"));
+            return;
+        }
+    }
+    lending::serve(held, client, lines, |line| {
+        format!("an agent's client sent '{line}', so it was let go")
+    });
 }
 
 // Each change the user makes is told to the client as another

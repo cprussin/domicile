@@ -95,7 +95,8 @@ export const PAGES: Readonly<Record<PageId, PageInfo>> = {
   },
   [PageId.Shell]: {
     parent: PageId.Appearance,
-    sections: [["shell_options"]],
+    // Its options, and the other pages', are the shell's to declare.
+    sections: [],
     title: "Desktop options",
     words: "shell bar clock wallpaper",
   },

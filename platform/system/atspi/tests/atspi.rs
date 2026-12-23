@@ -112,6 +112,41 @@ fn an_outline_of_a_huge_tree_is_cut_and_says_so() {
     assert!(listed.ends_with(&format!("… cut at {MOST} elements\n")));
 }
 
+/// An app whose panels each hold another, without end.
+struct Endless;
+
+impl Accessible for Endless {
+    fn applications(&mut self) -> Result<Vec<Element>, String> {
+        unreachable!("only its outline is read")
+    }
+    fn process(&mut self, _: &str) -> Result<u32, String> {
+        unreachable!("only its outline is read")
+    }
+    fn children(&mut self, element: &Element) -> Result<Vec<Element>, Unreadable> {
+        let deep: u64 = element.path[1..].parse().unwrap();
+        Ok(vec![at(":1.7", &format!("/{}", deep + 1))])
+    }
+    fn describe(&mut self, _: &Element) -> Result<Described, Unreadable> {
+        Ok(Described {
+            role: "panel".to_string(),
+            name: String::new(),
+            states: states(&[state::VISIBLE]),
+            text: None,
+        })
+    }
+    fn act(&mut self, _: &Element, _: &Act) -> Result<(), String> {
+        unreachable!("only its outline is read")
+    }
+}
+
+#[test]
+fn an_outline_of_an_app_that_never_ends_does() {
+    assert_eq!(
+        outline(&mut Endless, &at(":1.7", "/0")),
+        Ok("… cut at 0 elements\n".to_string())
+    );
+}
+
 #[test]
 fn an_outline_lists_an_element_by_its_ref_not_by_what_it_says() {
     let mut bus = editor();

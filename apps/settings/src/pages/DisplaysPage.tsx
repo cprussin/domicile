@@ -16,7 +16,7 @@ import { ArrangementMap } from "../ArrangementMap";
 import { arranged } from "../arrangement";
 import type { ConfigPath } from "../config-document";
 import { listWithout, valueAt } from "../config-document";
-import type { ConfigEditor, ConfigPageProps, Report } from "../config-editor";
+import type { ConfigEditor, OptionsPageProps, Report } from "../config-editor";
 import type {
   Display,
   DisplayTransform,
@@ -51,7 +51,7 @@ const NITS = { integer: true, positive: true } as const;
 const DEFAULT_SDR_WHITE = 203;
 const ORIGIN = [0, 0] as const;
 
-type DisplaysPageProps = ConfigPageProps & {
+type DisplaysPageProps = OptionsPageProps & {
   host: SettingsHost;
   report: Report;
 };
@@ -61,6 +61,7 @@ export const DisplaysPage = ({
   editor,
   host,
   report,
+  shellOptions,
   title,
 }: DisplaysPageProps) => {
   const monitors = useMonitors(host, report);
@@ -69,6 +70,7 @@ export const DisplaysPage = ({
   const disabled = readOnly !== undefined;
   return (
     <Page readOnly={readOnly} title={title}>
+      {shellOptions}
       {output.profiles.map((profile, index) => (
         <ProfileCard
           editor={editor}

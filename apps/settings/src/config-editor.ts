@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import type { ConfigDocument, ConfigPath } from "./config-document";
 import type { Settings } from "./config-schema";
 
@@ -29,4 +31,10 @@ export type Report = (title: string) => (cause: unknown) => void;
 export type ConfigPageProps = {
   title: string;
   editor: ConfigEditor;
+};
+
+/** What a page of config settings that shell options can join takes. */
+export type OptionsPageProps = ConfigPageProps & {
+  /** The cards of the shell's options that go on the page. */
+  shellOptions: ReactNode;
 };

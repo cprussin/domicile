@@ -49,6 +49,9 @@ pub enum CompositorError {
     #[error("the compositor did not do it: {why}")]
     Refused { why: String },
 
+    #[error("the compositor could not ask the user: {why}")]
+    NotAsked { why: String },
+
     #[error("could not reach the compositor at {path}: {kind:?}")]
     Failed {
         path: String,
@@ -797,8 +800,9 @@ impl HeldAgent {
 }
 
 /// Asks the compositor at `socket` to let agent `agent` in, by `sign_in` if it
-/// signed in, which asks the user, and holds it until [`HeldAgent::give_back`] or the drop. `patience`
-/// covers the user deciding.
+/// signed in, which asks the user, and holds it until [`HeldAgent::give_back`]
+/// or the drop. `patience` covers the user deciding.
+/// [`CompositorError::Refused`] is the user's refusal alone.
 pub fn agent(
     socket: &Path,
     agent: &str,
@@ -846,6 +850,9 @@ pub fn agent(
                 told: Mutex::new(told),
                 path: socket.to_path_buf(),
             })
+        }
+        SystemReply::Failed { error } if error.kind != SystemErrorKind::Canceled => {
+            Err(CompositorError::NotAsked { why: error.message })
         }
         reply => Err(not_done(socket, reply, said)),
     }
