@@ -152,8 +152,8 @@ class Asking : public OwnScreenPageListener,
   void PageAnswered(const base::ListValue& answer) override {
     std::optional<base::DictValue> answered = question_.read.Run(answer);
     if (!answered) {
-      GiveUp("its page sent something that is no answer: " +
-             answer.DebugString());
+      // Never what it sent, which may be a password.
+      GiveUp("its page sent something that is no answer");
       return;
     }
     Finish(*std::move(answered));
@@ -483,6 +483,25 @@ class OwnScreen {
     return id;
   }
 
+  uint32_t AskForSiteSignIn(
+      const std::string& origin,
+      bool proxy,
+      bool secure,
+      base::OnceCallback<void(std::optional<SiteCredentials>)> answered) {
+    const uint32_t id = next_site_++;
+    queue_.AskForSite(
+        ForSiteSignIn(id, origin, proxy, secure),
+        base::BindOnce(
+            [](base::OnceCallback<void(std::optional<SiteCredentials>)>
+                   answered,
+               base::DictValue line) {
+              std::move(answered).Run(SiteSignInAnswer(line));
+            },
+            std::move(answered)));
+    Show();
+    return id;
+  }
+
   // Changes what the question `id` asks to `asked`.
   void ReviseSitePrompt(uint32_t id,
                         const std::string& origin,
@@ -650,6 +669,28 @@ base::ScopedClosureRunner AskToOpenLink(
   return base::ScopedClosureRunner(base::BindOnce(&StopAskingForSite, id));
 }
 
+base::ScopedClosureRunner AskForCredentials(
+    const GURL& url,
+    bool proxy,
+    bool secure,
+    base::OnceCallback<void(bool sign_in,
+                            const std::string& username,
+                            const std::string& password)> answered) {
+  const uint32_t id = Screen().AskForSiteSignIn(
+      url.spec(), proxy, secure,
+      base::BindOnce(
+          [](base::OnceCallback<void(bool sign_in, const std::string& username,
+                                     const std::string& password)> answered,
+             std::optional<SiteCredentials> credentials) {
+            const bool sign_in = credentials.has_value();
+            const SiteCredentials typed =
+                std::move(credentials).value_or(SiteCredentials());
+            std::move(answered).Run(sign_in, typed.username, typed.password);
+          },
+          std::move(answered)));
+  return base::ScopedClosureRunner(base::BindOnce(&StopAskingForSite, id));
+}
+
 }  // namespace
 
 void StartOwnScreen() {
@@ -659,6 +700,8 @@ void StartOwnScreen() {
   WebViewGuest::SetAskOwnScreenPrompt(base::BindRepeating(&AskPromptOfUser));
   WebViewGuest::SetAskOwnScreenForDevice(base::BindRepeating(&AskWhichDevice));
   WebViewGuest::SetAskOwnScreenToOpenLink(base::BindRepeating(&AskToOpenLink));
+  WebViewGuest::SetAskOwnScreenToSignIn(
+      base::BindRepeating(&AskForCredentials));
   SetShellQuestionSink(base::BindPostTask(
       content::GetUIThreadTaskRunner({}),
       base::BindRepeating([](std::optional<wire::ShellQuestion> question,

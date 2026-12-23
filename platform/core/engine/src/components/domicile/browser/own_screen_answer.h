@@ -91,6 +91,15 @@ OwnScreenQuestion ForSitePrompt(uint32_t id,
                                 std::string_view what,
                                 base::DictValue asked);
 
+// Which user name and password signs the user in to the server at `origin`.
+// `proxy` is whether it is a proxy, and `secure` is false when others on the
+// network could read them. The page answers `[id, "allow", name, password]` or
+// `[id, "deny"]`.
+OwnScreenQuestion ForSiteSignIn(uint32_t id,
+                                const std::string& origin,
+                                bool proxy,
+                                bool secure);
+
 // Whether the user allowed a website what it asked, from the line that answers
 // `ForSite`. Empty when they never saw the question.
 std::optional<bool> SiteAllowed(const base::DictValue& line);
@@ -108,6 +117,15 @@ struct SitePromptAccepted {
 // The user's yes, from the line that answers `ForSitePrompt`. Empty when they
 // said no, or never saw the question.
 std::optional<SitePromptAccepted> SitePromptAnswer(const base::DictValue& line);
+
+struct SiteCredentials {
+  std::string username;
+  std::string password;
+};
+
+// What the user signs in with, from the line that answers `ForSiteSignIn`.
+// Empty when they canceled, or never saw the question.
+std::optional<SiteCredentials> SiteSignInAnswer(const base::DictValue& line);
 
 }  // namespace domicile
 

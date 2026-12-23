@@ -260,5 +260,37 @@ TEST(OwnScreenAnswerTest, AnythingElseIsNoAnswerToAPrompt) {
   }
 }
 
+OwnScreenQuestion SignIn() {
+  return ForSiteSignIn(3, "https://router.example/", /*proxy=*/false,
+                       /*secure=*/true);
+}
+
+TEST(OwnScreenAnswerTest, AWebsiteGetsTheNameAndPasswordTheUserTyped) {
+  EXPECT_EQ(SignIn().page, base::test::ParseJsonDict(R"({
+    "id": 3,
+    "origin": "https://router.example/",
+    "signIn": {"proxy": false, "secure": true}
+  })"));
+  const std::optional<SiteCredentials> credentials =
+      SiteSignInAnswer(*SignIn().read.Run(
+          base::test::ParseJsonList(R"([3, "allow", "ada", ""])")));
+  ASSERT_TRUE(credentials);
+  EXPECT_EQ(credentials->username, "ada");
+  EXPECT_EQ(credentials->password, "");
+  EXPECT_FALSE(SiteSignInAnswer(
+      *SignIn().read.Run(base::test::ParseJsonList(R"([3, "deny"])"))));
+  EXPECT_FALSE(SiteSignInAnswer(SignIn().unanswered));
+}
+
+TEST(OwnScreenAnswerTest, AnythingElseIsNoAnswerToASignIn) {
+  for (const std::string_view args :
+       {"[]", "[3]", R"([3, "allow"])", R"([3, "allow", "ada"])",
+        R"([3, "allow", 1, "x"])", R"([3, "allow", "ada", 1])",
+        R"([2, "deny"])", R"([3, "yes", "ada", "x"])"}) {
+    EXPECT_EQ(SignIn().read.Run(base::test::ParseJsonList(args)), std::nullopt)
+        << args;
+  }
+}
+
 }  // namespace
 }  // namespace domicile

@@ -22,6 +22,9 @@ export type SiteDevice = z.infer<typeof deviceSchema>;
 /** A link a website opens in an application. */
 export type SiteLink = z.infer<typeof linkSchema>;
 
+/** A server that asks for a name and password. */
+export type SiteSignIn = z.infer<typeof signInSchema>;
+
 /** What the browser asks for a website, in place of a dialog of its own. */
 export type SitePrompt = z.infer<typeof promptSchema>;
 
@@ -58,6 +61,13 @@ const linkSchema = z.object({
   mayRemember: z.boolean(),
   /** Such as `zoommtg://zoom.us/join?confno=1`. */
   url: z.url(),
+});
+
+const signInSchema = z.object({
+  /** Whether a proxy asks, and not a website. */
+  proxy: z.boolean(),
+  /** `false` when others on the network could read the password. */
+  secure: z.boolean(),
 });
 
 const promptSchema = z.object({
@@ -101,4 +111,7 @@ export const siteRequestSchema = z.union([
   z
     .object({ id: z.number(), origin: originSchema, prompt: promptSchema })
     .transform((asked) => ({ kind: "prompt" as const, ...asked })),
+  z
+    .object({ id: z.number(), origin: originSchema, signIn: signInSchema })
+    .transform((asked) => ({ kind: "sign-in" as const, ...asked })),
 ]);

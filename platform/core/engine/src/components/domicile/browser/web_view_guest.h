@@ -352,6 +352,19 @@ using AskOwnScreenToOpenLinkCallback =
         bool may_remember,
         base::OnceCallback<void(bool open, bool remember)> answered)>;
 
+// Asks the user, on Domicile's own screen, for a user name and password for
+// `url`, as `AskToSignIn` does the shell. `answered` runs with no if they never
+// see it. Asks until what this returns is destroyed. Provided by //chrome, as
+// above.
+using AskOwnScreenToSignInCallback =
+    base::RepeatingCallback<base::ScopedClosureRunner(
+        const GURL& url,
+        bool proxy,
+        bool secure,
+        base::OnceCallback<void(bool sign_in,
+                                const std::string& username,
+                                const std::string& password)> answered)>;
+
 // A device request on Domicile's own screen.
 struct OwnScreenDeviceRequest {
   // Replaces the devices to pick from, as OfferDevices does.
@@ -613,6 +626,10 @@ class WebViewGuest : public mojom::WebViewGuest,
   // an application when the shell may not answer for the user.
   static void SetAskOwnScreenToOpenLink(AskOwnScreenToOpenLinkCallback ask);
 
+  // Set once by //chrome, before any guest exists. Runs for a user name and
+  // password when the shell may not answer for the user.
+  static void SetAskOwnScreenToSignIn(AskOwnScreenToSignInCallback ask);
+
   // Set once by //chrome, before any guest exists. See MediaAccess.
   static void SetMediaAccess(MediaAccess* access);
 
@@ -866,7 +883,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   void CloseIfNothingLoaded();
 
   // Asks the shell for a user name and password for `url`, the server or
-  // proxy that asked. See SignInRequested in the mojom and
+  // proxy that asked, or the user on Domicile's own screen when the shell may
+  // not answer. See SignInRequested in the mojom and
   // //chrome/browser/domicile/domicile_sign_in.h.
   //
   // `answered` gets the user name and password, or nullopt for cancel, which
@@ -1954,6 +1972,9 @@ class WebViewGuest : public mojom::WebViewGuest,
 
   // Takes back the link Domicile's own screen asks to open, if any.
   base::ScopedClosureRunner own_screen_link_;
+
+  // Takes back the sign-in Domicile's own screen has, if any.
+  base::ScopedClosureRunner own_screen_sign_in_;
 
   // The device request Domicile's own screen has, if any.
   std::optional<OwnScreenDeviceRequest> own_screen_device_;

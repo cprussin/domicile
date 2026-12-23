@@ -11,12 +11,14 @@ import type {
   SiteAnswer,
   SiteFilesAnswer,
   SitePromptAnswer,
+  SiteSignInAnswer,
 } from "./browser";
 import {
   answer,
   answerApp,
   answerSite,
   answerSitePrompt,
+  answerSiteSignIn,
   drew,
   ready,
 } from "./browser";
@@ -30,6 +32,7 @@ import { QuestionScreen } from "./QuestionScreen";
 import { questionSchema } from "./question";
 import { Screen } from "./Screen";
 import { ShareAsks } from "./ShareAsks";
+import { SignInAsks, whySignIn } from "./SignInAsks";
 import { SiteAsks, whySite } from "./SiteAsks";
 import { SiteFileAsks, whySiteFiles } from "./SiteFileAsks";
 import type { SiteRequest } from "./site-request";
@@ -220,6 +223,20 @@ const SiteQuestion = ({
         >
           {(settle) => (
             <PromptAsks {...settle} origin={origin} prompt={site.prompt} />
+          )}
+        </Screen>
+      );
+    case "sign-in":
+      return (
+        <Screen
+          about={whySignIn(site.signIn)}
+          onAnswer={(given: SiteSignInAnswer) => {
+            answerSiteSignIn(send, id, given);
+          }}
+          onDrawn={onDrawn}
+        >
+          {(settle) => (
+            <SignInAsks {...settle} origin={origin} signIn={site.signIn} />
           )}
         </Screen>
       );

@@ -159,6 +159,16 @@ const askToOpenLink = async (origin: string, mayRemember: boolean) => {
   });
 };
 
+const askToSignIn = async (
+  origin: string,
+  signIn: { proxy: boolean; secure: boolean },
+) => {
+  await act(async () => {
+    showSite({ id: 3, origin, signIn });
+    await Promise.resolve();
+  });
+};
+
 beforeEach(() => {
   root = document.createElement("div");
   document.body.append(root);
@@ -924,6 +934,37 @@ describe(mountPage, () => {
     it("opens nothing when the user says no", async () => {
       await askToOpenLink("https://zoom.us/", true);
       await press("Don't open");
+      expect(sent.at(-1)).toEqual(["answer", [3, "deny"]]);
+    });
+
+    it("signs in with the name and password the user types", async () => {
+      await askToSignIn("https://router.example/", {
+        proxy: false,
+        secure: true,
+      });
+      expect(
+        screen.getByText("because a website wants a password"),
+      ).toBeVisible();
+      expect(heading("Sign in to router.example")).toBeVisible();
+      expect(screen.queryByText(/Others on your network/)).toBeNull();
+      // Its first field has the keyboard.
+      await userEvent.keyboard("ada{Tab}hunter2{Enter}");
+      expect(sent.at(-1)).toEqual(["answer", [3, "allow", "ada", "hunter2"]]);
+    });
+
+    it("warns when the network could read the password", async () => {
+      await askToSignIn("http://proxy.example:3128/", {
+        proxy: true,
+        secure: false,
+      });
+      expect(heading("Sign in to your network's proxy")).toBeVisible();
+      expect(
+        screen.getByText(
+          "The proxy at http://proxy.example:3128 needs a username and password.",
+        ),
+      ).toBeVisible();
+      expect(screen.getByText(/Others on your network/)).toBeVisible();
+      await press("Cancel");
       expect(sent.at(-1)).toEqual(["answer", [3, "deny"]]);
     });
 

@@ -23,6 +23,8 @@ constexpr size_t kAllowed = 2;
 constexpr size_t kAnswer = 1;
 constexpr size_t kChoice = 2;
 constexpr size_t kText = 3;
+constexpr size_t kUsername = 2;
+constexpr size_t kPassword = 3;
 
 constexpr char kAgreed[] = "agreed";
 constexpr char kDeclined[] = "declined";
@@ -39,6 +41,9 @@ constexpr char kSitePaths[] = "paths";
 
 constexpr char kSiteChoice[] = "choice";
 constexpr char kSiteText[] = "text";
+
+constexpr char kSiteUsername[] = "username";
+constexpr char kSitePassword[] = "password";
 
 bool AsksFor(const wire::ShellQuestion& question,
              const std::string& permission) {
@@ -117,6 +122,23 @@ std::optional<base::DictValue> ReadSitePrompt(int id,
   return base::DictValue()
       .Set(kSiteChoice, args[kChoice].GetInt())
       .Set(kSiteText, args[kText].GetString());
+}
+
+std::optional<base::DictValue> ReadSiteSignIn(int id,
+                                              const base::ListValue& args) {
+  if (args.size() <= kAnswer || args[kId] != id) {
+    return std::nullopt;
+  }
+  if (args[kAnswer] == kDeny) {
+    return base::DictValue();
+  }
+  if (args[kAnswer] != kAllow || args.size() <= kPassword ||
+      !args[kUsername].is_string() || !args[kPassword].is_string()) {
+    return std::nullopt;
+  }
+  return base::DictValue()
+      .Set(kSiteUsername, args[kUsername].GetString())
+      .Set(kSitePassword, args[kPassword].GetString());
 }
 
 }  // namespace
@@ -250,6 +272,25 @@ OwnScreenQuestion ForSitePrompt(uint32_t id,
           .unanswered = base::DictValue()};
 }
 
+OwnScreenQuestion ForSiteSignIn(uint32_t id,
+                                const std::string& origin,
+                                bool proxy,
+                                bool secure) {
+  const int page_id = static_cast<int>(id);
+  return {
+      .ask = kAskForSite,
+      .id = id,
+      .about = origin,
+      .page =
+          base::DictValue()
+              .Set("id", page_id)
+              .Set("origin", origin)
+              .Set("signIn",
+                   base::DictValue().Set("proxy", proxy).Set("secure", secure)),
+      .read = base::BindRepeating(&ReadSiteSignIn, page_id),
+      .unanswered = base::DictValue()};
+}
+
 std::optional<bool> SiteAllowed(const base::DictValue& line) {
   return line.FindBool(kSiteAllowed);
 }
@@ -274,6 +315,15 @@ std::optional<SitePromptAccepted> SitePromptAnswer(
     return std::nullopt;
   }
   return SitePromptAccepted{.choice = *choice, .text = *text};
+}
+
+std::optional<SiteCredentials> SiteSignInAnswer(const base::DictValue& line) {
+  const std::string* username = line.FindString(kSiteUsername);
+  const std::string* password = line.FindString(kSitePassword);
+  if (username == nullptr || password == nullptr) {
+    return std::nullopt;
+  }
+  return SiteCredentials{.username = *username, .password = *password};
 }
 
 }  // namespace domicile

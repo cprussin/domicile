@@ -385,6 +385,12 @@ AskOwnScreenToOpenLinkCallback& AskOwnScreenToOpenLinkSlot() {
   return *ask;
 }
 
+// Storage for SetAskOwnScreenToSignIn's callback.
+AskOwnScreenToSignInCallback& AskOwnScreenToSignInSlot() {
+  static base::NoDestructor<AskOwnScreenToSignInCallback> ask;
+  return *ask;
+}
+
 // Whether a yes to a prompt gives a site or an extension something, rather than
 // only says what the page does next.
 bool HandsSomethingOver(mojom::WebViewPromptKind kind) {
@@ -1410,6 +1416,12 @@ void WebViewGuest::SetAskOwnScreenToOpenLink(
 }
 
 // static
+void WebViewGuest::SetAskOwnScreenToSignIn(AskOwnScreenToSignInCallback ask) {
+  CHECK(AskOwnScreenToSignInSlot().is_null());
+  AskOwnScreenToSignInSlot() = std::move(ask);
+}
+
+// static
 void WebViewGuest::SetMediaAccess(MediaAccess* access) {
   CHECK(!g_media_access);
   g_media_access = access;
@@ -1749,11 +1761,37 @@ int WebViewGuest::AskToSignIn(const GURL& url,
                               SignInAnswered answered) {
   const int id = ++last_sign_in_;
   open_sign_in_ = id;
+  // Takes back the last one, which is canceled, as the element does.
+  own_screen_sign_in_.RunAndReset();
+  // Wrapped, as in AskPermission: unanswered cancels. Bound to a weak
+  // pointer, so an answer after the guest is gone still runs `answered`.
+  auto once = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+      base::BindOnce(
+          [](base::WeakPtr<WebViewGuest> guest, int id, SignInAnswered answered,
+             bool sign_in, const std::string& username,
+             const std::string& password) {
+            if (guest && guest->open_sign_in_ == id) {
+              guest->open_sign_in_ = 0;
+            }
+            if (!sign_in) {
+              std::move(answered).Run(std::nullopt);
+              return;
+            }
+            std::move(answered).Run(std::make_pair(
+                base::UTF8ToUTF16(username), base::UTF8ToUTF16(password)));
+          },
+          weak_factory_.GetWeakPtr(), id, std::move(answered)),
+      false, std::string(), std::string());
+  if (!may_.Run(wire::Permission::kAppRequests)) {
+    LOG(INFO) << "domicile: a <webview>'s " << (proxy ? "proxy" : "site")
+              << " asked to sign in; asking on Domicile's own screen.";
+    own_screen_sign_in_ =
+        AskOwnScreenToSignInSlot().Run(url, proxy, secure, std::move(once));
+    return id;
+  }
   // Logged before asking; the sign-in guard greps for it.
   LOG(INFO) << "domicile: a <webview>'s " << (proxy ? "proxy" : "site")
             << " asked to sign in; asking the shell.";
-  // Wrapped, as in AskPermission: unanswered cancels. Bound to a weak
-  // pointer, so an answer after the guest is gone still runs `answered`.
   AskOnceShown(base::BindOnce(
       [](WebViewGuest* guest, const GURL& url, const std::string& realm,
          bool proxy, bool secure,
@@ -1761,24 +1799,7 @@ int WebViewGuest::AskToSignIn(const GURL& url,
         guest->client_->SignInRequested(url, realm, proxy, secure,
                                         std::move(answered));
       },
-      base::Unretained(this), url, realm, proxy, secure,
-      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
-          base::BindOnce(
-              [](base::WeakPtr<WebViewGuest> guest, int id,
-                 SignInAnswered answered, bool sign_in,
-                 const std::string& username, const std::string& password) {
-                if (guest && guest->open_sign_in_ == id) {
-                  guest->open_sign_in_ = 0;
-                }
-                if (!sign_in) {
-                  std::move(answered).Run(std::nullopt);
-                  return;
-                }
-                std::move(answered).Run(std::make_pair(
-                    base::UTF8ToUTF16(username), base::UTF8ToUTF16(password)));
-              },
-              weak_factory_.GetWeakPtr(), id, std::move(answered)),
-          false, std::string(), std::string())));
+      base::Unretained(this), url, realm, proxy, secure, std::move(once)));
   return id;
 }
 
@@ -1787,6 +1808,10 @@ void WebViewGuest::WithdrawSignIn(int id) {
     return;
   }
   open_sign_in_ = 0;
+  if (own_screen_sign_in_) {
+    own_screen_sign_in_.RunAndReset();
+    return;
+  }
   AskOnceShown(base::BindOnce(
       [](WebViewGuest* guest) { guest->client_->SignInWithdrawn(); },
       base::Unretained(this)));

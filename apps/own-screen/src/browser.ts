@@ -40,6 +40,10 @@ export type SitePromptAnswer =
     }
   | { kind: "deny" };
 
+/** The user's answer to a website that asks for a name and password. */
+export type SiteSignInAnswer =
+  { kind: "allow"; password: string; username: string } | { kind: "deny" };
+
 /** Says the page can take a question. */
 export const ready = (send: Send): void => {
   send("ready");
@@ -85,6 +89,22 @@ export const answerSitePrompt = (
   switch (given.kind) {
     case "allow":
       send("answer", [id, given.kind, given.choice, given.text]);
+      break;
+    case "deny":
+      send("answer", [id, given.kind]);
+      break;
+  }
+};
+
+/** Answers the website that asked for a name and password as `id`. */
+export const answerSiteSignIn = (
+  send: Send,
+  id: number,
+  given: SiteSignInAnswer,
+): void => {
+  switch (given.kind) {
+    case "allow":
+      send("answer", [id, given.kind, given.username, given.password]);
       break;
     case "deny":
       send("answer", [id, given.kind]);
