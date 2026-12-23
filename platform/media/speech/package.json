@@ -12,7 +12,7 @@
         "files": {
           "src/microphone.rs": 1
         },
-        "why": "Records the default microphone, from the program's start until it is told to stop, or for five minutes unless it is waiting for someone to speak (`--until-pause`). What it hears stays in this process, which has no network access: it is turned into text and written to stdout."
+        "why": "Records the default microphone, from the program's start until it is told to stop, or for five minutes unless it is waiting for someone to speak (`--until-pause`), and then also what the speakers play, only to take it out of what the microphone hears. Both stay in this process, which has no network access: the microphone's is turned into text and written to stdout."
       }
     }
   },

@@ -50,12 +50,13 @@ export enum ListensUntil {
 export const Talk = {
   /**
    * The microphone is on. `levels` run from 0 to 1, oldest first, and `words`
-   * are what was said so far, which can still change.
+   * are what was said so far, which can still change: `undefined` until someone
+   * speaks, when it waits for that.
    */
   Listening: (
     until: ListensUntil,
     levels: readonly number[],
-    words: string,
+    words: string | undefined,
   ) => ({
     kind: TalkKind.Listening as const,
     levels,
@@ -68,6 +69,18 @@ export const Talk = {
 };
 
 export type Talk = ReturnType<(typeof Talk)[keyof typeof Talk]>;
+
+/**
+ * Whether the microphone waits, hands-free, for the user to speak. Until then
+ * they can do and see all they could without it.
+ */
+export const waitsForWords = ({
+  handsFree,
+  talk,
+}: Pick<AssistingState, "handsFree" | "talk">): boolean =>
+  handsFree &&
+  (talk.kind === TalkKind.Starting ||
+    (talk.kind === TalkKind.Listening && talk.words === undefined));
 
 export enum NoticeKind {
   NotSent,
@@ -129,7 +142,7 @@ export type AssistingState = {
   /** What was sent, until the service says it has it. */
   readonly sending: string | undefined;
   readonly talk: Talk;
-  /** Whether it listens again after each answer. */
+  /** Whether it listens all the while, but as it asks about a step. */
   readonly handsFree: boolean;
   readonly voice: Voice;
   readonly notice: Notice | undefined;

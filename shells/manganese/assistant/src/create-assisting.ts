@@ -13,12 +13,14 @@ import type {
 import {
   AssistantAccountKind,
   AssistantEntryKind,
+  AssistantPhase,
 } from "@domicile-desktop/sdk/assistant";
 import type { AgentBody } from "@domicile-desktop/sdk/portal";
-import { busy, CardKind, cardOf } from "./card";
+import { busy, lastAnswer } from "./card";
 import type { SpeakingParts } from "./create-speaking";
 import { createSpeaking } from "./create-speaking";
 import type { DeskWindow } from "./desk-window";
+import { repeats } from "./repeats";
 import type { AssistingState } from "./state";
 import {
   LEVELS_KEPT,
@@ -30,6 +32,8 @@ import {
   Talk,
   TalkKind,
   Voice,
+  VoiceKind,
+  waitsForWords,
 } from "./state";
 
 /** How long the chord is held before it talks rather than types. */
@@ -160,18 +164,20 @@ export const createAssisting = ({
     recording: SpeechRecording | undefined;
     /** How many asks the service had when the last was sent. */
     sentAfter: number;
-    /** Whether it reads an answer aloud, or is about to. */
-    saying: boolean;
+    /** The answer it read aloud last. */
+    aloud: string;
+    /** The one the user began to speak over, if any. */
+    spokenOver: string | undefined;
     settings: AssistantSettings;
     /** Whether its answer to the last ask is to be read aloud. */
     speaks: boolean;
     state: AssistingState;
     unwatch: (() => void) | undefined;
   } = {
+    aloud: "",
     pass: undefined,
     press: undefined,
     recording: undefined,
-    saying: false,
     sentAfter: 0,
     settings: {
       model: undefined,
@@ -180,6 +186,7 @@ export const createAssisting = ({
       speaks: false,
     },
     speaks: false,
+    spokenOver: undefined,
     state: {
       draft: "",
       handsFree: false,
@@ -205,10 +212,6 @@ export const createAssisting = ({
 
   const speaking = createSpeaking({
     download: downloadVoice,
-    onSaid: () => {
-      at.saying = false;
-      listenAgain();
-    },
     onVoice: (voice) => {
       enter({ voice });
     },
@@ -219,7 +222,6 @@ export const createAssisting = ({
   /** Goes quiet, and leaves the answer under way unread. */
   const hush = () => {
     at.speaks = false;
-    at.saying = false;
     speaking.hush();
   };
 
@@ -227,10 +229,16 @@ export const createAssisting = ({
   const speak = (told: AssistantState) => {
     if (at.speaks && at.state.sending === undefined && !busy(told)) {
       at.speaks = false;
-      const card = cardOf(at.state);
-      if (card.kind === CardKind.Answered && card.answer !== "") {
-        at.saying = true;
-        speaking.say(card.answer);
+      const answer = lastAnswer(told.entries) ?? "";
+      const { talk } = at.state;
+      // Unless the user has begun to say something else.
+      if (
+        told.failure === undefined &&
+        answer !== "" &&
+        (talk.kind === TalkKind.Off || waitsForWords(at.state))
+      ) {
+        at.aloud = answer;
+        speaking.say(answer);
       }
     }
   };
@@ -247,6 +255,11 @@ export const createAssisting = ({
       });
       if (told !== undefined) {
         speak(told);
+        if (told.phase === AssistantPhase.Asking && waitsForWords(at.state)) {
+          // What someone in the room says must not answer.
+          at.recording?.cancel();
+          endTalk(undefined);
+        }
         listenAgain();
       }
     });
@@ -329,13 +342,11 @@ export const createAssisting = ({
   const listen = (until: ListensUntil) => {
     const { service: serving, talk } = at.state;
     if (talk.kind === TalkKind.Off && signedIn(serving)) {
-      // Or it would hear itself. Hands-free waits until it is quiet, and an
-      // offer of its voice stays up.
-      if (until === ListensUntil.Pause) {
-        speaking.skip();
-      } else {
+      // Or it would hear itself. Hands-free tells the two apart.
+      if (until !== ListensUntil.Pause) {
         hush();
       }
+      at.spokenOver = undefined;
       const recording = record((speech) => {
         if (at.recording === recording) {
           hear(speech, until);
@@ -354,18 +365,18 @@ export const createAssisting = ({
   };
 
   /**
-   * Hands-free, listens for more once the last turn is over and its answer
-   * read. One that failed ends it: asking again would fail again.
+   * Hands-free, listens for more: while it works and while it speaks, too, but
+   * not while it asks about a step. A turn that failed ends it: asking again
+   * would fail again.
    */
   const listenAgain = () => {
     const { handsFree, sending, service: serving, talk } = at.state;
     if (
       handsFree &&
-      !at.saying &&
       sending === undefined &&
       talk.kind === TalkKind.Off &&
       serving.kind === ServiceKind.Running &&
-      !busy(serving.state)
+      serving.state.phase !== AssistantPhase.Asking
     ) {
       const { account, failure } = serving.state;
       if (
@@ -394,7 +405,18 @@ export const createAssisting = ({
         break;
       }
       case "listening": {
-        enter({ talk: Talk.Listening(until, [], "") });
+        const words = until === ListensUntil.Pause ? undefined : "";
+        enter({ talk: Talk.Listening(until, [], words) });
+        break;
+      }
+      case "begun": {
+        const { talk, voice } = at.state;
+        at.spokenOver =
+          voice.kind === VoiceKind.Speaking ? at.aloud : undefined;
+        speaking.hush();
+        if (talk.kind === TalkKind.Listening) {
+          enter({ talk: Talk.Listening(until, talk.levels, "") });
+        }
         break;
       }
       case "level": {
@@ -421,14 +443,17 @@ export const createAssisting = ({
         const { talk } = at.state;
         enter({
           talk: Talk.Writing(
-            talk.kind === TalkKind.Listening ? talk.words : "",
+            talk.kind === TalkKind.Listening ? (talk.words ?? "") : "",
           ),
         });
         break;
       }
       case "text": {
         endTalk(undefined);
-        if (speech.text.trim() === "") {
+        if (
+          speech.text.trim() === "" ||
+          (at.spokenOver !== undefined && repeats(at.spokenOver, speech.text))
+        ) {
           listenAgain();
         } else {
           // After what was typed before the user talked.
@@ -515,10 +540,7 @@ export const createAssisting = ({
         listenAgain();
       }
     },
-    hush: () => {
-      hush();
-      listenAgain();
-    },
+    hush,
     leave,
     letIn: ({ id, body: { pass } }) => {
       if (pass !== undefined) {

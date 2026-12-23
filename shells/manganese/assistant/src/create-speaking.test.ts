@@ -9,7 +9,6 @@ import { Voice } from "./state";
 /** A voice whose programs the test plays. */
 const played = () => {
   const did: string[] = [];
-  const said: string[] = [];
   const voices: Voice[] = [];
   const at: {
     downloading: PromiseWithResolvers<void>;
@@ -32,7 +31,6 @@ const played = () => {
         stop: () => did.push("stop download"),
       };
     },
-    onSaid: () => said.push("said"),
     onVoice: (voice) => voices.push(voice),
     read: (text, onReading) => {
       did.push(`say ${text}`);
@@ -42,7 +40,7 @@ const played = () => {
     },
     report: () => did.push("reported"),
   });
-  return { at, did, said, speaking, voices };
+  return { at, did, speaking, voices };
 };
 
 /** Lets what the last call started settle. */
@@ -50,13 +48,11 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe(createSpeaking, () => {
   it("speaks until all is said", async () => {
-    const { at, said, speaking, voices } = played();
+    const { at, speaking, voices } = played();
     speaking.say("Hi.");
     at.read?.({ kind: "speaking" });
-    expect(said).toEqual([]);
     at.reading.resolve();
     await settled();
-    expect(said).toEqual(["said"]);
     expect(voices).toEqual([Voice.Speaking(), Voice.Quiet()]);
   });
 
@@ -109,20 +105,6 @@ describe(createSpeaking, () => {
     await settled();
     expect(voices.at(-1)).toEqual(Voice.Quiet());
     expect(did.filter((what) => what === "say Hi.")).toHaveLength(1);
-  });
-
-  it("says nothing it was told to skip once it is downloaded", async () => {
-    const { at, did, speaking, voices } = played();
-    speaking.say("Hi.");
-    at.read?.({ bytes: 9, kind: "not_downloaded" });
-    at.reading.resolve();
-    await settled();
-    speaking.skip();
-    expect(voices).toEqual([Voice.Offered(9)]);
-    speaking.download();
-    at.downloading.resolve();
-    await settled();
-    expect(did).toEqual(["say Hi.", "download"]);
   });
 
   it("lets the user try a failed download again, or stop one", async () => {

@@ -1,4 +1,4 @@
-//! The microphone, through PulseAudio's `parec` (PipeWire answers it too), so
+//! The microphone and the speakers, through PulseAudio's `parec` (PipeWire answers it too), so
 //! that turning it off is ending that program and the desktop's sound panel
 //! names who is listening.
 
@@ -10,10 +10,22 @@ use crate::level::RATE;
 /// The bytes in a sample.
 const BYTES: usize = size_of::<f32>();
 
-/// What `parec` is asked for: this crate's samples, from the default
-/// microphone, soon after they are heard.
-fn arguments() -> [String; 7] {
+/// Where to record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum From {
+    /// The default microphone.
+    Microphone,
+    /// What the default output plays, to take it out of the microphone's.
+    Speakers,
+}
+
+/// What `parec` is asked for: this crate's samples, soon after they are heard.
+fn arguments(from: From) -> [String; 8] {
     [
+        match from {
+            From::Microphone => "--device=@DEFAULT_SOURCE@".into(),
+            From::Speakers => "--device=@DEFAULT_MONITOR@".into(),
+        },
         "--raw".into(),
         "--format=float32le".into(),
         format!("--rate={RATE}"),
@@ -24,14 +36,14 @@ fn arguments() -> [String; 7] {
     ]
 }
 
-/// The microphone, on until it is turned off or dropped.
-pub struct Microphone(Child);
+/// A recording, on until it is turned off or dropped.
+pub struct Recording(Child);
 
-impl Microphone {
-    /// Turns the microphone on. The samples it hears come from [`Samples`].
-    pub fn on() -> io::Result<(Self, Samples<ChildStdout>)> {
+impl Recording {
+    /// Starts to record `from`. The samples come from [`Samples`].
+    pub fn on(from: From) -> io::Result<(Self, Samples<ChildStdout>)> {
         let mut parec = Command::new("parec")
-            .args(arguments())
+            .args(arguments(from))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .spawn()?;
@@ -39,14 +51,14 @@ impl Microphone {
         Ok((Self(parec), Samples::new(heard)))
     }
 
-    /// Turns the microphone off. What it had heard can still be read.
+    /// Stops. What it had heard can still be read.
     pub fn off(&mut self) -> io::Result<()> {
         self.0.kill()?;
         self.0.wait().map(|_| ())
     }
 }
 
-impl Drop for Microphone {
+impl Drop for Recording {
     fn drop(&mut self) {
         self.off().expect("parec ends when it is killed");
     }

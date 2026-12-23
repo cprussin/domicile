@@ -1,6 +1,7 @@
 import { AssistantStepStatus } from "@domicile-desktop/sdk/assistant";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { CheckIcon } from "@phosphor-icons/react/dist/ssr/Check";
+import { MicrophoneIcon } from "@phosphor-icons/react/dist/ssr/Microphone";
 import { XIcon } from "@phosphor-icons/react/dist/ssr/X";
 import type { ReactNode } from "react";
 import { css } from "../styled-system/css";
@@ -20,6 +21,8 @@ type Props = {
   /** The text box, while the user changes its course. */
   composer: ReactNode | undefined;
   draw: DrawWindow;
+  /** Whether the microphone is on, and waits for the user to speak. */
+  listening: boolean;
   notice: Notice | undefined;
   onDownloadSpeech: () => void;
   onShow: (window: DeskWindow) => void;
@@ -33,6 +36,7 @@ export const WorkingCard = ({
   asked,
   composer,
   draw,
+  listening,
   notice,
   onDownloadSpeech,
   onShow,
@@ -91,6 +95,7 @@ export const WorkingCard = ({
       <div className={footStyles}>
         {composer === undefined && (
           <span className={hintStyles}>
+            {listening && <MicrophoneIcon aria-label="Listening:" size={16} />}
             Talk or type any time to change course
           </span>
         )}
@@ -189,6 +194,10 @@ const pictureStyles = css({
 
 const footStyles = hstack({ gap: 2.5 });
 
-const hintStyles = css({ color: "textSoft", fontSize: "sm" });
+const hintStyles = hstack({
+  color: "textSoft",
+  fontSize: "sm",
+  gap: 1.5,
+});
 
 const showStyles = css({ marginInlineStart: "auto" });

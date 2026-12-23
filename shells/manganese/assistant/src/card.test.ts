@@ -9,7 +9,7 @@ import {
 } from "@domicile-desktop/sdk/assistant";
 import { Card, cardOf } from "./card";
 import type { AssistingState } from "./state";
-import { Service, Talk, Voice } from "./state";
+import { ListensUntil, Service, Talk, Voice } from "./state";
 
 const said = (state: Partial<AssistantState>): Service =>
   Service.Running({
@@ -99,6 +99,14 @@ describe(cardOf, () => {
     expect(card({ open: false, service })).toEqual(Card.Asking(ASK));
     expect(card({ sending: "No, wait", service })).toEqual(
       Card.Working("No, wait", []),
+    );
+    const waits = Talk.Listening(ListensUntil.Pause, [], undefined);
+    expect(card({ handsFree: true, service, talk: waits })).toEqual(
+      card({ service }),
+    );
+    const begun = Talk.Listening(ListensUntil.Pause, [], "");
+    expect(card({ handsFree: true, service, talk: begun })).toEqual(
+      Card.Talking(begun),
     );
     expect(card({ service, talk: Talk.Writing("") })).toEqual(
       Card.Talking(Talk.Writing("")),

@@ -23,7 +23,7 @@ type Props = {
  */
 export const TalkingCard = ({ assisting, state, talk }: Props) => {
   const { handsFree, service, shares, voice, window } = state;
-  const words = talk.kind === TalkKind.Starting ? "" : talk.words;
+  const words = talk.kind === TalkKind.Starting ? "" : (talk.words ?? "");
   const answer =
     handsFree && words === "" && service.kind === ServiceKind.Running
       ? lastAnswer(service.state.entries)

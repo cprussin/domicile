@@ -15,7 +15,7 @@ import { CardKind, cardOf } from "./card";
 import type { Assisting } from "./create-assisting";
 import type { DeskWindow } from "./desk-window";
 import type { AssistingState } from "./state";
-import { VoiceKind } from "./state";
+import { VoiceKind, waitsForWords } from "./state";
 import { TalkingCard } from "./TalkingCard";
 import type { DrawWindow } from "./useWorkPicture";
 import { WorkingCard } from "./WorkingCard";
@@ -149,6 +149,7 @@ const Shown = ({
             state.typing ? composer("Say what to do instead") : undefined
           }
           draw={draw}
+          listening={waitsForWords(state)}
           notice={state.notice}
           onDownloadSpeech={assisting.downloadSpeech}
           onShow={onShow}

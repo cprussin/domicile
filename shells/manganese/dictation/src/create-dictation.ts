@@ -133,6 +133,7 @@ export const createDictation = ({
           break;
         }
         // Said only when asked for, which dictation does not.
+        case "begun":
         case "partial": {
           break;
         }

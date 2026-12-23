@@ -228,6 +228,13 @@ describe(Assistant, () => {
     await press("Watch it work");
     await press("Stop");
     expect(asked).toEqual(["show Calendar", "stop"]);
+    expect(screen.queryByLabelText("Listening:")).toBeNull();
+    enter({
+      handsFree: true,
+      talk: Talk.Listening(ListensUntil.Pause, [], undefined),
+    });
+    expect(screen.getByLabelText("Listening:")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Working" })).toBeVisible();
     enter({ typing: true });
     expect(message()).toHaveFocus();
   });

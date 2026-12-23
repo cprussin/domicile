@@ -13,8 +13,6 @@ export type SpeakingParts = {
   /** Downloads the voice. */
   download: (onProgress: (progress: Progress) => void) => ModelDownload;
   onVoice: (voice: Voice) => void;
-  /** Told once a text was read to its end, or could not be. */
-  onSaid: () => void;
   /** Says why something failed. */
   report: (why: unknown) => void;
 };
@@ -24,8 +22,6 @@ export type Speaking = {
   say: (text: string) => void;
   /** Goes quiet, and forgets what it was to say. A download goes on. */
   hush: () => void;
-  /** Forgets what it was to say once downloaded. The offer stays. */
-  skip: () => void;
   /** Downloads the voice, then says what it was asked to. */
   download: () => void;
   stopDownload: () => void;
@@ -35,7 +31,6 @@ export type Speaking = {
 
 export const createSpeaking = ({
   download,
-  onSaid,
   onVoice,
   read,
   report,
@@ -75,7 +70,6 @@ export const createSpeaking = ({
           if (at.voice.kind === VoiceKind.Speaking) {
             enter(Voice.Quiet());
           }
-          onSaid();
         }
       };
       reading.ended.then(over, (why: unknown) => {
@@ -84,7 +78,6 @@ export const createSpeaking = ({
       });
     } else {
       at.waiting = text;
-      onSaid();
     }
   };
 
@@ -152,9 +145,6 @@ export const createSpeaking = ({
     end: stopDownload,
     hush,
     say,
-    skip: () => {
-      at.waiting = undefined;
-    },
     stopDownload,
   };
 };

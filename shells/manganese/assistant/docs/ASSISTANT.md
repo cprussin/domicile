@@ -15,9 +15,16 @@ knows, `card.ts` picks the card, and `Assistant.tsx` draws it.
   a tap never turns the microphone on.
 
 `assistantHandsFree()`, Meta+Shift+I by default, talks with it hands-free: it
-listens until a pause, sends, and listens again once the answer was read. A
-failure ends it, as do the chords, **Stop listening**, closing the card and
-locking the desktop.
+listens until a pause and sends, over and over, also while it works and while it
+reads an answer aloud.
+
+- Speaking over an answer quiets it at once. Five words in a row of that answer
+  are dropped, as its own voice: a page it read from could be in them.
+- The card stays as it was until someone speaks.
+- The microphone is off while it asks about a step, so nobody in the room
+  answers it.
+- A failure ends it, as do the chords, **Stop listening**, closing the card and
+  locking the desktop.
 
 The service starts on the first press, not with the desktop: it may ask for the
 keyring.
@@ -43,6 +50,7 @@ conversation; Escape and a press outside only put it away.
 
 - The chord, a new ask, **Stop talking** and putting the card away quiet it. It
   is always quiet before the microphone goes on, or it would hear itself.
+  Hands-free, [`domicile-speech`](/docs/SPEECH.md#how-it-hears) tells them apart.
 - The voice's download is offered once a session, on the answer it would have
   read. It goes on while the card is away.
 - The `speak` option turns it off.

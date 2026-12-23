@@ -5,6 +5,7 @@
 //! Whoever starts it reads one [`message::Message`] a line on its stdout and
 //! writes one [`message::Command`] a line to its stdin. See `docs/SPEECH.md`.
 
+pub mod echo;
 pub mod level;
 pub mod listening;
 pub mod message;

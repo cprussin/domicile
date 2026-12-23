@@ -13,7 +13,7 @@ import {
   AssistantStepStatus,
 } from "@domicile-desktop/sdk/assistant";
 import type { AssistingState, Talk } from "./state";
-import { ServiceKind, TalkKind } from "./state";
+import { ServiceKind, TalkKind, waitsForWords } from "./state";
 
 /** Something the assistant did, as the service has it. */
 export type Step = Extract<AssistantEntry, { kind: AssistantEntryKind.Did }>;
@@ -68,7 +68,7 @@ export type Card = ReturnType<(typeof Card)[keyof typeof Card]>;
 export const cardOf = (state: AssistingState): Card => {
   const { open, sending, service, talk } = state;
   if (service.kind === ServiceKind.Running && busy(service.state)) {
-    return talk.kind === TalkKind.Off
+    return talk.kind === TalkKind.Off || waitsForWords(state)
       ? busyCard(service.state, sending)
       : Card.Talking(talk);
   } else if (!open) {

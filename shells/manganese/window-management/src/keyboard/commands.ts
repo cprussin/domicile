@@ -91,8 +91,8 @@ export const screenshot = () => command("screenshot");
 export const assistant = () =>
   KeyAction.Hold(command("assistant", "start"), command("assistant", "stop"));
 /**
- * Talk with the assistant hands-free: it listens until you pause, answers, and
- * listens again, until the same command ends it.
+ * Talk with the assistant hands-free: it answers when you pause and keeps
+ * listening, until the same command ends it.
  */
 export const assistantHandsFree = () => command("assistant", "hands-free");
 /**

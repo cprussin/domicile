@@ -22,7 +22,8 @@ but with `--until-pause`.
 
 - `--live`: also says what it heard so far.
 - `--until-pause`: waits for someone to speak, however long, and stops itself
-  about 1.25 s after they do.
+  about 1.25 s after they do. It also records what the default output plays, to
+  take that out of what the microphone hears.
 
 It writes a JSON object a line to stdout:
 
@@ -31,6 +32,7 @@ It writes a JSON object a line to stdout:
 | `{"kind":"not_downloaded","bytes":661288526}` | The model is not here. The only line; the microphone stays off |
 | `{"kind":"listening"}` | The microphone is on |
 | `{"kind":"level","level":0.4}` | How loud it is, 0 to 1, 15 times a second |
+| `{"kind":"begun"}` | Someone began to speak, with `--until-pause`. What they said from a second before is kept |
 | `{"kind":"partial","text":"Hi"}` | What was said so far, with `--live`. Later words can change it |
 | `{"kind":"transcribing"}` | The microphone is off |
 | `{"kind":"text","text":"Hi there."}` | What was said, empty for nothing. The last line |
@@ -103,9 +105,18 @@ Each model is kept in a directory of its own in `$XDG_STATE_HOME/domicile/speech
   while the user goes on.
 - **Live words:** what was said since the last split is transcribed again about
   once a second, less often as it grows, and never while a finished piece waits.
+- **Over the speakers:** WebRTC's echo canceller, in
+  [`sonora`](https://github.com/dignifiedquire/sonora)'s Rust, takes out what
+  they play. A voice keeps most of its loudness then, and theirs doesn't, which
+  tells the two apart. For the first second they play, all is taken for theirs.
+  In 192 simulated rooms they were never taken for the user, who was missed only
+  when at least 14 dB quieter than they were or barely over the room's noise. No
+  real room was measured.
 - **Pauses:** speech is what is well over the quietest level of the last 5 s, so
-  a fan is taken for silence. Music or a second voice is not, and holds the
+  a fan is taken for silence. A second voice in the room is not, and holds the
   pause off.
+- **Waiting:** the model is read once someone speaks, so waiting takes little
+  memory.
 - **Silence:** the model makes words up for a short silence, so a recording
   under 0.4 s, or a silent one under 1.5 s, is taken as nothing said. So is a
   silence under 1.5 s left after the last split.

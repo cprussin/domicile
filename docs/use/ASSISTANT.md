@@ -17,12 +17,13 @@ working.
 
 ## Hands-free
 
-Press Meta+Shift+I and talk. It answers when you pause, then listens again. Press
-Meta+Shift+I again or **Stop listening** to end it.
+Press Meta+Shift+I and talk. It answers when you pause, and keeps listening.
+Press Meta+Shift+I again or **Stop listening** to end it.
 
-- The microphone is off while it works and while it talks.
-- It hears anyone in the room, and a video playing. Risky steps still need a
-  press.
+- Speak over it to interrupt it, or while it works to change its course. If your
+  speakers are loud and you are quiet, it may miss you.
+- It hears anyone in the room. Risky steps still need a press, and it doesn't
+  listen while it asks about one.
 
 ## Sign in
 

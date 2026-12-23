@@ -35,7 +35,7 @@ replaces them.
 | Meta+Return | `terminal`: open the config's terminal. Nothing without one. |
 | Meta+Shift+Return | Lock. |
 | Meta+I | Open the assistant to type to it. Held, talk to it: letting go sends what you said. |
-| Meta+Shift+I | Talk with the assistant hands-free, or stop. It answers when you pause, then listens again. |
+| Meta+Shift+I | Talk with the assistant hands-free, or stop. It answers when you pause, and keeps listening: speak over it to interrupt it. |
 | Meta+M, held | Dictate: the microphone is on while it is held, and what you said is typed into the focused window once you let go. Escape throws it away. |
 | Print | Take a screenshot: pick the area in the screenshot dialog. Ctrl+C there copies it instead of saving. |
 | XF86AudioRaiseVolume / XF86AudioLowerVolume | Raise or lower the default output's volume by 5%, between 0 and 100%. |

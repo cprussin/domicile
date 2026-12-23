@@ -14,6 +14,7 @@ const speechSchema = z.discriminatedUnion("kind", [
   z.object({ bytes: z.number(), kind: z.literal("not_downloaded") }),
   z.object({ kind: z.literal("listening") }),
   z.object({ kind: z.literal("level"), level: z.number() }),
+  z.object({ kind: z.literal("begun") }),
   z.object({ kind: z.literal("partial"), text: z.string() }),
   z.object({ kind: z.literal("transcribing") }),
   z.object({ kind: z.literal("text"), text: z.string() }),
@@ -43,8 +44,9 @@ export enum Hearing {
   /** Says what it heard so far, too, as `partial`. */
   Live,
   /**
-   * As {@link Hearing.Live}, and waits for the user to speak, however long,
-   * and stops itself once they pause.
+   * As {@link Hearing.Live}, and waits for the user to speak, however long and
+   * over what the speakers play, and stops itself once they pause. Says when
+   * they start, as `begun`.
    */
   UntilAPause,
 }

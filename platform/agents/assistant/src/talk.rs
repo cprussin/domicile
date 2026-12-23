@@ -26,6 +26,13 @@ pub type Start<W> = Box<dyn Fn(Option<&str>) -> Result<(End, W), Failure> + Send
 pub struct Talk<K, W> {
     accounts: Arc<Accounts<K>>,
     start: Start<W>,
+    board: Board,
+    /// What was said and done, for the one turn that runs.
+    conversation: Mutex<Conversation>,
+}
+
+/// How it goes, and who hears when that changes.
+struct Board {
     /// Called after each change to the state.
     changed: Box<dyn Fn() + Send + Sync>,
     now: Mutex<Now>,
@@ -75,7 +82,7 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
 
     /// What the shell shows.
     pub fn state(&self) -> State {
-        self.now().state.clone()
+        self.board.now().state.clone()
     }
 
     /// Starts signing in, answering the page to open.
@@ -110,7 +117,7 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
 
     /// Gives up the sign-in under way.
     pub fn cancel_sign_in(&self) {
-        let under_way = self.now().signing_in.take();
+        let under_way = self.board.now().signing_in.take();
         if let Some(canceled) = under_way {
             canceled.store(true, Ordering::Relaxed);
             self.settle_account(None);
@@ -172,7 +179,7 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
 
     /// Answers the step asked about as `id`; nothing when it waits no longer.
     pub fn answer(&self, id: &str, answer: Answer) {
-        let mut now = self.now();
+        let mut now = self.board.now();
         if now.state.ask.as_ref().is_some_and(|ask| ask.id == id) {
             if let Some(reply) = now.turn.as_mut().and_then(|turn| turn.reply.take()) {
                 // The turn may have just been stopped.
@@ -381,7 +388,7 @@ impl<K: Keyring + 'static, W: Works + 'static> Person for Shell<'_, K, W> {
     }
 
     fn interjects(&self) -> Vec<Request> {
-        let mut now = self.talk.now();
+        let mut now = self.talk.board.now();
         match &mut now.turn {
             Some(turn) if !self.stopped() => std::mem::take(&mut turn.more),
             _ => Vec::new(),

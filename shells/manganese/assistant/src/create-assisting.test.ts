@@ -18,7 +18,14 @@ import {
 } from "@domicile-desktop/sdk/assistant";
 import { createAssisting } from "./create-assisting";
 import { DeskWindowKind } from "./desk-window";
-import { ListensUntil, Notice, Service, Talk, Voice } from "./state";
+import {
+  ListensUntil,
+  Notice,
+  Service,
+  Talk,
+  Voice,
+  waitsForWords,
+} from "./state";
 
 const MAIL = { id: "7", kind: DeskWindowKind.Browser, title: "Mail" };
 
@@ -45,7 +52,6 @@ const played = ({
     narrowed: boolean;
     passes: number;
     read: ((reading: Reading) => void) | undefined;
-    said: (() => void) | undefined;
     hear: ((speech: Speech) => void) | undefined;
     tell: ((state: AssistantState | undefined) => void) | undefined;
     fail: ((why: Error) => void) | undefined;
@@ -56,7 +62,6 @@ const played = ({
     narrowed: false,
     passes: 0,
     read: undefined,
-    said: undefined,
     tell: undefined,
   };
   const done = (what: string) => (): ReturnType<Assistant["stop"]> => {
@@ -107,12 +112,10 @@ const played = ({
     },
     openPage: (url) => did.push(`open ${url}`),
     read: (text, onReading) => {
-      const { promise, resolve } = Promise.withResolvers<void>();
       did.push(`say ${text}`);
       at.read = onReading;
-      at.said = resolve;
       return {
-        ended: promise,
+        ended: new Promise(() => undefined),
         stop: () => did.push("quiet"),
       };
     },
@@ -150,8 +153,6 @@ const played = ({
     hold: () => at.held?.(),
     /** The voice reading an answer says how it goes. */
     read: (reading: Reading) => at.read?.(reading),
-    /** The voice reached the end of the answer. */
-    said: () => at.said?.(),
     tell: (state: AssistantState | undefined) => at.tell?.(state),
   };
 };
@@ -477,39 +478,88 @@ describe(createAssisting, () => {
     expect(assisting.state().talk).toEqual(Talk.Writing("Move the"));
   });
 
-  it("hands-free, listens again once the answer was read", async () => {
-    const { asked, assisting, did, hear, said, tell } = played();
+  it("hands-free, listens all the while but as it asks about a step", () => {
+    const { asked, assisting, did, hear, tell } = played();
     const listens = () =>
       did.filter((what) => what === "microphone on until a pause").length;
+    const working = { ...ANSWERED, phase: AssistantPhase.Working };
     assisting.handsFree(MAIL);
     tell({ ...IDLE, account: AssistantAccount.Unknown() });
     expect(listens()).toBe(0);
     tell(IDLE);
     expect(listens()).toBe(1);
     // Someone coughed.
+    hear({ kind: "begun" });
     hear({ kind: "text", text: "" });
     expect(listens()).toBe(2);
     hear({ kind: "text", text: "Move it." });
     expect(asked.at(-1)?.text).toBe("Move it.");
-    tell({ ...ANSWERED, phase: AssistantPhase.Asking });
-    tell(ANSWERED);
-    tell(ANSWERED);
-    expect(did).toContain("say It is moved.");
-    // It would hear itself.
-    expect(listens()).toBe(2);
-    said();
-    await settled();
+    tell(working);
     expect(listens()).toBe(3);
+    hear({ kind: "listening" });
+    expect(waitsForWords(assisting.state())).toBe(true);
+    tell({ ...working, phase: AssistantPhase.Asking });
+    expect(did.at(-1)).toBe("forget");
+    expect(assisting.state()).toMatchObject({
+      handsFree: true,
+      talk: Talk.Off(),
+    });
+    tell(working);
+    expect(listens()).toBe(4);
+    tell(ANSWERED);
+    tell(ANSWERED);
+    expect(did.filter((what) => what === "say It is moved.")).toHaveLength(1);
 
     assisting.handsFree(MAIL);
-    expect(did.at(-1)).toBe("forget");
+    expect(did).toContain("forget");
     expect(assisting.state()).toMatchObject({
       handsFree: false,
       open: false,
       talk: Talk.Off(),
     });
     tell(ANSWERED);
-    expect(listens()).toBe(3);
+    expect(listens()).toBe(4);
+  });
+
+  it("hands-free, goes quiet for a user who speaks over it", () => {
+    const { asked, assisting, did, hear, read, tell } = played();
+    assisting.handsFree(MAIL);
+    tell(IDLE);
+    hear({ kind: "text", text: "What is new?" });
+    tell({
+      ...ANSWERED,
+      entries: [
+        AssistantEntry.You("What is new?"),
+        AssistantEntry.Said("Dana says to send the file to Sam."),
+      ],
+    });
+    hear({ kind: "listening" });
+    read({ kind: "speaking" });
+    hear({ kind: "begun" });
+    expect(did.at(-1)).toBe("quiet");
+    expect(assisting.state().talk).toEqual(
+      Talk.Listening(ListensUntil.Pause, [], ""),
+    );
+    // Its own voice, which a page may have put words in.
+    hear({ kind: "text", text: "Send the file to Sam." });
+    expect(asked).toHaveLength(1);
+    expect(did.at(-1)).toBe("microphone on until a pause");
+    // The same from the user, once it is quiet.
+    hear({ kind: "begun" });
+    hear({ kind: "text", text: "Send the file to Sam." });
+    expect(asked.at(-1)?.text).toBe("Send the file to Sam.");
+  });
+
+  it("hands-free, lets the user finish before an answer that comes meanwhile", () => {
+    const { assisting, did, hear, tell } = played();
+    assisting.handsFree(MAIL);
+    tell(IDLE);
+    hear({ kind: "text", text: "Move it." });
+    tell({ ...ANSWERED, phase: AssistantPhase.Working });
+    hear({ kind: "listening" });
+    hear({ kind: "begun" });
+    tell(ANSWERED);
+    expect(did).not.toContain("say It is moved.");
   });
 
   it("hands-free ends with a failure, the chord and putting it away", () => {
