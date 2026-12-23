@@ -928,10 +928,12 @@ fn overlap_area(a: &Bounds, b: &Bounds) -> f64 {
 /// `drm-<id>` for a monitor with an EDID name: ozone derives the id from the
 /// EDID, so it survives a replug, and profiles already name it. A monitor with
 /// none is named after its connector, as sway names it. `drm-<id>` again from
-/// an engine that reports no connector. A virtual display is named after its
-/// connector, `virtual-<n>`, since its description is a TV's name.
+/// an engine that reports no connector. A virtual display is always
+/// `virtual-<n>`, since its description is a TV's name.
 pub fn name_of(display: &Display) -> String {
-    if display.is_virtual() || (display.description.is_empty() && !display.connector.is_empty()) {
+    if display.is_virtual() {
+        VirtualDisplay::name_of(display.id)
+    } else if display.description.is_empty() && !display.connector.is_empty() {
         display.connector.clone()
     } else {
         format!("drm-{}", display.id)
@@ -2715,6 +2717,30 @@ mod tests {
             scale: Scale::try_from(scale).unwrap(),
             name: "Pane".into(),
         }
+    }
+
+    #[test]
+    fn virtual_monitors_going_away_together_keep_their_names() {
+        // The engine drops them one at a time, and by then names no connector
+        // for any of them.
+        let leaving = |number, left| Display {
+            connector: String::new(),
+            ..a_pane(number, (left, 0), (1920, 1080))
+        };
+        let screens = Screens::from_the_engine(
+            &[
+                a_pane(1, (0, 0), (1920, 1080)),
+                leaving(2, 1920),
+                leaving(3, 3840),
+            ],
+            &unspelled(),
+            &[pane_at(1, (1920, 1080), 1.0)],
+        );
+        let names: Vec<&str> = screens
+            .outputs()
+            .map(|output| output.name.as_str())
+            .collect();
+        assert_eq!(names, ["virtual-1", "virtual-2", "virtual-3"]);
     }
 
     #[test]
