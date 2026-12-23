@@ -71,7 +71,7 @@ export const FIX: Readonly<Record<string, string>> = {
   "new-global":
     "Name the global plainly, or list the access in its package's policy `globals`, by its exact text and file, with why. That policy change is what gets signed.",
   "new-host-exposure":
-    "Change the code so it hands nothing on: call what it needs where it needs it, or take a built-in's members by name. Only the Electron host's host-hand-offs.ts and the sandbox's host-globals.ts may hand host power on, listed in the package's policy `exposesHost` by its exact text and file, with why and what code gets it; no policy allows it anywhere else.",
+    "Change the code so it hands nothing on: call what it needs where it needs it, or take a built-in's members by name. Only the Electron host's host-hand-offs.ts, the sandbox's host-globals.ts and the page sandbox's host-window.ts may hand host power on, listed in the package's policy `exposesHost` by its exact text and file, with why and what code gets it; no policy allows it anywhere else.",
   "new-native":
     "Remove it, or list it in its package's policy `native`, by its exact text and file, with why and why nothing else does. That policy change is what gets signed.",
   "new-network":

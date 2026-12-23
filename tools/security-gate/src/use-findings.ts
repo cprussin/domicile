@@ -4,7 +4,7 @@
  * list.
  */
 import type { Finding } from "./finding";
-import { HOST_EXPOSERS } from "./host-exposers";
+import { HOST_EXPOSERS, HOST_EXPOSERS_IN_WORDS } from "./host-exposers";
 import { inPackage, packageOf } from "./package-of";
 import type { ListEntry, PackagePolicy, Policy } from "./policy";
 import type { List } from "./use";
@@ -205,7 +205,7 @@ const whyRefused = ({
   readonly what: string;
 }): string => {
   if (use.key === "exposesHost" && !mayExposeHost(use.path)) {
-    return `${use.path}:${use.line} ${what}, which no policy may allow outside the Electron host's host-hand-offs.ts and the sandbox's host-globals.ts.`;
+    return `${use.path}:${use.line} ${what}, which no policy may allow outside ${HOST_EXPOSERS_IN_WORDS}.`;
   } else if (limit === undefined) {
     return `${use.path}:${use.line} ${what}, which ${root}'s policy does not list for this file.`;
   } else {
