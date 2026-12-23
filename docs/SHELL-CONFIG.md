@@ -36,12 +36,18 @@ A `.ts`, `.tsx`, `.js` or `.mjs` config is evaluated to JSON.
 
 - The `Shell` export is the shell to run when none is given.
 - In a JSON config, name the shell with `"shell"`, relative to the config
-  file: `{ "shell": "@domicile-desktop/manganese" }`.
+  file: `{ "shell": "@domicile-desktop/manganese" }`. A module that exports
+  `shell` is refused.
 - An `options` export is the shell's declared options
   ([WRITING-A-SHELL.md](WRITING-A-SHELL.md#options)), not a section.
 - Every other export is a top-level section of the schema. Keybindings are
   shell props, so a `keybindings` or `modes` export is an unknown section and is
   rejected.
+- The module is also the shell's entry, so its top-level code runs in the
+  shell's page too, which has no Node or Bun APIs.
+- The JSON and the built shell are cached until one of their files changes. A
+  value the module reads from elsewhere, such as the time or an environment
+  variable, stays as it was.
 
 ```tsx
 // ~/.config/domicile/domicile.tsx

@@ -29,6 +29,11 @@ export const evaluate = async (
     options: _options,
     ...sections
   } = await exportsOf(config, domicile);
+  if ("shell" in sections) {
+    throw new Error(
+      `domicile-builder: ${config} exports \`shell\`, which only a JSON config has. Export the shell itself, as \`Shell\`.`,
+    );
+  }
   writeFileSync(out, `${JSON.stringify(sections)}\n`);
 };
 
