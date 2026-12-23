@@ -35,6 +35,8 @@ fn only_the_newest_of_the_frames_waiting_is_shown() {
     let mut client = Raw::connected(&compositor);
     let window = client.drawn_window((64, 64));
     client.waits_for("buffer released", 1);
+    // The release can arrive before the log is read.
+    compositor.wait_for_log("buffer=Some((64, 64))");
     let before = shown(&compositor);
 
     compositor.paused(|| {
@@ -60,6 +62,8 @@ fn an_empty_subsurface_does_not_show_every_frame() {
     let window = client.drawn_window((64, 64));
     let empty = client.subsurface(&window.surface, (0, 0));
     client.waits_for("buffer released", 1);
+    // The release can arrive before the log is read.
+    compositor.wait_for_log("buffer=Some((64, 64))");
     let before = shown(&compositor);
 
     compositor.paused(|| {
