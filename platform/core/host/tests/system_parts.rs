@@ -46,6 +46,8 @@ fn part(library: &str) -> Part {
         "system-network" => Part::Network,
         "miracast" => Part::Casting,
         "idle-inhibitor" => Part::KeepingAwake,
+        "dbusmenu" => Part::Menus,
+        "icon-theme" => Part::IconTheme,
         "mail-notices" => Part::Notifying,
         "system-media" => Part::Media,
         other => panic!("no part for {other}"),
@@ -258,6 +260,57 @@ fn a_near_miss_of_notifying_reaches_none() {
     ];
     for body in near {
         assert_eq!(parts(&notify(body)), [], "{body}");
+    }
+}
+
+#[test]
+fn a_near_miss_of_a_menu_reaches_none() {
+    let menu =
+        |interface: &str, member: &str, signature: &str, body: &str| SystemRequest::DbusCall {
+            bus: Bus::Session,
+            destination: ":1.42".into(),
+            path: "/MenuBar".into(),
+            interface: interface.into(),
+            member: member.into(),
+            signature: signature.into(),
+            body: body.into(),
+        };
+    let layout = r#"[0,-1,[]]"#;
+    assert_eq!(
+        parts(&menu("com.canonical.dbusmenu", "GetLayout", "iias", layout)),
+        [Part::Menus]
+    );
+    let near = [
+        menu("org.kde.StatusNotifierItem", "GetLayout", "iias", layout),
+        menu(
+            "com.canonical.dbusmenu",
+            "GetLayout",
+            "iias",
+            r#"[0,-1,["label"]]"#,
+        ),
+        menu(
+            "com.canonical.dbusmenu",
+            "GetProperty",
+            "is",
+            r#"[0,"label"]"#,
+        ),
+        menu(
+            "com.canonical.dbusmenu",
+            "Event",
+            "isvu",
+            r#"[1,"clicked",{"signature":"s","value":"x"},0]"#,
+        ),
+        // Every application's signals.
+        SystemRequest::DbusMatch {
+            bus: Bus::Session,
+            sender: None,
+            path: Some("/MenuBar".into()),
+            interface: Some("com.canonical.dbusmenu".into()),
+            member: None,
+        },
+    ];
+    for request in &near {
+        assert_eq!(parts(request), [], "{request:?}");
     }
 }
 

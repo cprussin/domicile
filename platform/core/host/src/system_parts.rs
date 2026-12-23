@@ -3,8 +3,8 @@
 //!
 //! [`PARTS`] lists each call that `@domicile-desktop/system-battery`,
 //! `system-backlight`, `system-audio`, `system-bluetooth`, `system-network`,
-//! `system-media`, the SDK's Miracast and Manganese's idle inhibitor and mail
-//! notices make, field by field. A request no part lists is broad: it can reach
+//! `system-media`, the SDK's Miracast, tray menus and icon theme, and
+//! Manganese's idle inhibitor and mail notices make, field by field. A request no part lists is broad: it can reach
 //! anything a file, a program or D-Bus can.
 //!
 //! A locked desktop still runs the calls under `always`, so a lock screen can
@@ -45,6 +45,11 @@ pub enum Part {
     KeepingAwake,
     /// Notifying the user, hearing the notification pressed and taking it down.
     Notifying,
+    /// The menus applications show from their tray icons: reading and clicking
+    /// them.
+    Menus,
+    /// The icon theme the config names.
+    IconTheme,
     /// What plays, and its controls.
     Media,
     /// The machine's hardware, as the kernel describes it: `/sys`, and changes
@@ -87,6 +92,10 @@ const PORTAL_REQUESTS: &str = "/org/freedesktop/portal/desktop/request";
 const IDLE: i64 = 8;
 const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
+const DBUSMENU: &str = "com.canonical.dbusmenu";
+/// Domicile's own Settings portal backend.
+const SETTINGS: &str = "org.freedesktop.impl.portal.desktop.domicile";
+const SETTINGS_CALLS: &str = "org.freedesktop.impl.portal.Settings";
 const BLUEZ: &str = "org.bluez";
 const BLUEZ_PATH: &str = "/org/bluez";
 const ADAPTER: &str = "org.bluez.Adapter1";
@@ -118,8 +127,8 @@ const SERVICES_COME_AND_GO: ExactCall = ExactCall::Match {
 /// Every part, and each call that reaches it. A system bus call names its
 /// service, and a spawn runs from `PATH`, so a page names no service or
 /// program of its own. On the session bus, a call reaches only the bus itself,
-/// an MPRIS player, Domicile's Miracast service, the notification server or the
-/// Inhibit portal.
+/// an MPRIS player, Domicile's Miracast service and Settings portal, the
+/// notification server, the Inhibit portal, or an application's menu.
 const PARTS: &[Listed] = &[
     Listed {
         part: Part::Battery,
@@ -139,8 +148,8 @@ const PARTS: &[Listed] = &[
             // Changes to the battery's charge. Hears one service's one signal.
             ExactCall::Match {
                 bus: Bus::System,
-                sender: Some(UPOWER),
-                path: Some(DISPLAY_DEVICE),
+                sender: Some(Word::Is(UPOWER)),
+                path: Some(Word::Is(DISPLAY_DEVICE)),
                 interface: Some(PROPERTIES),
                 member: Some("PropertiesChanged"),
             },
@@ -184,8 +193,8 @@ const PARTS: &[Listed] = &[
             },
             ExactCall::Match {
                 bus: Bus::System,
-                sender: Some(SENSOR_PROXY),
-                path: Some(SENSORS),
+                sender: Some(Word::Is(SENSOR_PROXY)),
+                path: Some(Word::Is(SENSORS)),
                 interface: Some(PROPERTIES),
                 member: Some("PropertiesChanged"),
             },
@@ -320,7 +329,7 @@ const PARTS: &[Listed] = &[
             // Changes to them. Hears BlueZ's signals only.
             ExactCall::Match {
                 bus: Bus::System,
-                sender: Some(BLUEZ),
+                sender: Some(Word::Is(BLUEZ)),
                 path: None,
                 interface: None,
                 member: None,
@@ -426,14 +435,14 @@ const PARTS: &[Listed] = &[
             // without its passwords.
             ExactCall::Match {
                 bus: Bus::System,
-                sender: Some(NM),
+                sender: Some(Word::Is(NM)),
                 path: None,
                 interface: None,
                 member: None,
             },
             ExactCall::Match {
                 bus: Bus::System,
-                sender: Some(NM),
+                sender: Some(Word::Is(NM)),
                 path: None,
                 interface: Some(PROPERTIES),
                 member: Some("PropertiesChanged"),
@@ -561,7 +570,7 @@ const PARTS: &[Listed] = &[
             // iwd's, the same.
             ExactCall::Match {
                 bus: Bus::System,
-                sender: Some(IWD),
+                sender: Some(Word::Is(IWD)),
                 path: None,
                 interface: None,
                 member: None,
@@ -671,7 +680,7 @@ const PARTS: &[Listed] = &[
             // wpa_supplicant's network. Reads only.
             ExactCall::Match {
                 bus: Bus::System,
-                sender: Some(WPA),
+                sender: Some(Word::Is(WPA)),
                 path: None,
                 interface: None,
                 member: None,
@@ -774,21 +783,21 @@ const PARTS: &[Listed] = &[
             ExactCall::Match {
                 bus: Bus::Session,
                 sender: None,
-                path: Some(MIRACAST_PATH),
+                path: Some(Word::Is(MIRACAST_PATH)),
                 interface: Some(MIRACAST_CALLS),
                 member: Some("SinksChanged"),
             },
             ExactCall::Match {
                 bus: Bus::Session,
                 sender: None,
-                path: Some(MIRACAST_PATH),
+                path: Some(Word::Is(MIRACAST_PATH)),
                 interface: Some(MIRACAST_CALLS),
                 member: Some("Started"),
             },
             ExactCall::Match {
                 bus: Bus::Session,
                 sender: None,
-                path: Some(MIRACAST_PATH),
+                path: Some(Word::Is(MIRACAST_PATH)),
                 interface: Some(MIRACAST_CALLS),
                 member: Some("Ended"),
             },
@@ -857,9 +866,80 @@ const PARTS: &[Listed] = &[
             ExactCall::Match {
                 bus: Bus::Session,
                 sender: None,
-                path: Some(NOTIFICATIONS_PATH),
+                path: Some(Word::Is(NOTIFICATIONS_PATH)),
                 interface: Some(NOTIFICATIONS),
                 member: Some("ActionInvoked"),
+            },
+        ],
+    },
+    Listed {
+        part: Part::Menus,
+        always: &[],
+        unlocked: &[
+            // An application's menu, wherever it answers: its layout, changes to
+            // it, and telling it an entry was clicked or is about to show. Only
+            // menus take these calls.
+            ExactCall::Match {
+                bus: Bus::Session,
+                sender: Some(Word::Name),
+                path: Some(Word::Name),
+                interface: Some(DBUSMENU),
+                member: None,
+            },
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Name,
+                path: Word::Name,
+                interface: DBUSMENU,
+                member: "GetLayout",
+                signature: "iias",
+                body: &[Word::Integer, Word::Integer, Word::List(&[])],
+            },
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Name,
+                path: Word::Name,
+                interface: DBUSMENU,
+                member: "AboutToShow",
+                signature: "i",
+                body: &[Word::Integer],
+            },
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Name,
+                path: Word::Name,
+                interface: DBUSMENU,
+                member: "Event",
+                signature: "isvu",
+                body: &[
+                    Word::Integer,
+                    Word::Is("clicked"),
+                    Word::Zero,
+                    Word::Number(0),
+                ],
+            },
+        ],
+    },
+    Listed {
+        part: Part::IconTheme,
+        always: &[],
+        unlocked: &[
+            // How the config says applications look, and changes to it.
+            ExactCall::Match {
+                bus: Bus::Session,
+                sender: Some(Word::Is(SETTINGS)),
+                path: Some(Word::Is(PORTAL_PATH)),
+                interface: Some(SETTINGS_CALLS),
+                member: Some("SettingChanged"),
+            },
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Is(SETTINGS),
+                path: Word::Is(PORTAL_PATH),
+                interface: SETTINGS_CALLS,
+                member: "ReadAll",
+                signature: "as",
+                body: &[Word::List(&["org.gnome.desktop.interface"])],
             },
         ],
     },
@@ -879,8 +959,8 @@ const PARTS: &[Listed] = &[
             // Names that come and go, so a player that starts or quits is seen.
             ExactCall::Match {
                 bus: Bus::Session,
-                sender: Some(BUS_DAEMON),
-                path: Some(BUS_PATH),
+                sender: Some(Word::Is(BUS_DAEMON)),
+                path: Some(Word::Is(BUS_PATH)),
                 interface: Some(BUS_DAEMON),
                 member: Some("NameOwnerChanged"),
             },
@@ -929,7 +1009,7 @@ const PARTS: &[Listed] = &[
             ExactCall::Match {
                 bus: Bus::Session,
                 sender: None,
-                path: Some(MPRIS_PATH),
+                path: Some(Word::Is(MPRIS_PATH)),
                 interface: None,
                 member: None,
             },

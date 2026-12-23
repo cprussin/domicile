@@ -26,6 +26,12 @@ pub(crate) enum Word {
     Switch(Option<bool>),
     /// This number. Only in a body.
     Number(i64),
+    /// Any whole number, negative ones too. Only in a body.
+    Integer,
+    /// The variant that holds the integer 0. Only in a body.
+    Zero,
+    /// A list of exactly these strings. Only in a body.
+    List(&'static [&'static str]),
     /// Any string, empty too. Only in a body.
     Text,
     /// A picture that names no file: an icon of the theme, or an image's
@@ -57,12 +63,12 @@ pub(crate) enum ExactCall {
         signature: &'static str,
         body: &'static [Word],
     },
-    /// A match. Each field must equal the request's; `None` matches only a
+    /// A match. Each field must fit the request's; `None` matches only a
     /// request that leaves the field out.
     Match {
         bus: Bus,
-        sender: Option<&'static str>,
-        path: Option<&'static str>,
+        sender: Option<Word>,
+        path: Option<Word>,
         interface: Option<&'static str>,
         member: Option<&'static str>,
     },
@@ -121,8 +127,8 @@ pub(crate) fn fits(call: &ExactCall, request: &SystemRequest) -> bool {
             },
         ) => {
             on == bus
-                && from.as_deref() == *sender
-                && at.as_deref() == *path
+                && part_fits(*sender, from.as_deref())
+                && part_fits(*path, at.as_deref())
                 && through.as_deref() == *interface
                 && heard.as_deref() == *member
         }
@@ -146,6 +152,15 @@ pub(crate) fn fits(call: &ExactCall, request: &SystemRequest) -> bool {
     }
 }
 
+/// Whether a match's sender or path is `word`, both left out for `None`.
+fn part_fits(word: Option<Word>, named: Option<&str>) -> bool {
+    match (word, named) {
+        (Some(word), Some(named)) => word_fits(word, named),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
 fn word_fits(word: Word, arg: &str) -> bool {
     match word {
         Word::Is(is) => arg == is,
@@ -158,6 +173,9 @@ fn word_fits(word: Word, arg: &str) -> bool {
         Word::Within(parent) => is_path_within(parent, arg),
         Word::Switch(_)
         | Word::Number(_)
+        | Word::Integer
+        | Word::Zero
+        | Word::List(_)
         | Word::Text
         | Word::Icon
         | Word::Picture
@@ -246,6 +264,9 @@ fn body_fits(words: &[Word], body: &str) -> bool {
                     Word::Whole => value.is_u64(),
                     Word::Switch(is) => is_switch(value, *is),
                     Word::Number(is) => value.as_i64() == Some(*is),
+                    Word::Integer => value.is_i64(),
+                    Word::Zero => *value == json!({ "signature": "i", "value": 0 }),
+                    Word::List(strings) => *value == json!(strings),
                     Word::Text => value.is_string(),
                     Word::Icon => is_icon(value),
                     Word::Picture => is_picture(value),

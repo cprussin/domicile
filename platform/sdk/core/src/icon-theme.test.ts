@@ -1,7 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import type { Option, Result } from "@cprussin/option-result";
 import { Err, None, Ok, Some } from "@cprussin/option-result";
+import {
+  recordingHost,
+  unlockedCalls,
+} from "@domicile-desktop/test-support/lock-screen-readouts";
 
+import { appDesktop } from "./desktop/app-desktop";
 import { readIconTheme, watchIconTheme } from "./icon-theme";
 import type {
   DbusBody,
@@ -215,5 +220,21 @@ describe("watchIconTheme", () => {
     stop();
 
     expect(bus.state.stopped).toBe(true);
+  });
+});
+
+describe("the icon theme", () => {
+  it("sends only the recorded calls", async () => {
+    const { host, sent } = recordingHost({
+      "/org/freedesktop/portal/desktop ReadAll": [{}],
+    });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const stop = watchIconTheme(appDesktop(host), () => {
+      resolve();
+    });
+    await promise;
+    stop();
+
+    expect(sent).toEqual(unlockedCalls("icon-theme"));
   });
 });
