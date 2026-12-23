@@ -218,7 +218,7 @@ use domicile_config::{ConfigError, ConfigStore, Written};
 use domicile_eis::barriers::Zone;
 use domicile_host::clipboard::History;
 use domicile_host::keymaps::Listed;
-use domicile_host::priority;
+use domicile_host::{open_files, priority};
 use domicile_launch::arguments::arguments;
 use domicile_launch::handshake::{silence, Handshake, WAIT_FOR_A_PAGE};
 use domicile_launch::session::{publish, Session};
@@ -349,6 +349,9 @@ struct DomicileCompositor {
     /// A half-written save still parses. The watcher thread's coalescing
     /// handles that.
     config: ConfigStore,
+    /// The keymaps the desktop can type on, which `hub.keymaps` lists: the
+    /// config's, or the last ones xkb compiled when it refused the config's.
+    keymaps: Vec<domicile_config::Keymap>,
     /// The outputs' layout, and whether the config or the chrome controls it.
     screens: Screens,
     /// The engine's last report of the monitors. Empty until it sends one.
@@ -700,6 +703,8 @@ fn start_logging() -> Result<LogFilter, Box<dyn std::error::Error>> {
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let log_filter = start_logging()?;
+    // Before any client connects or any process starts.
+    open_files::raise()?;
 
     // Read before any thread is raised, so the processes the desktop starts
     // run at the priority it was started at.
@@ -1027,17 +1032,46 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap()
         .desktop
         .set_portal_requests(Vec::new(), Vec::new());
+    // `domicile --agents-full-control`, from the command line that started
+    // the desk: the shell is told before any chrome connects, so it is never
+    // on unseen. The first stop of an agent ends it, for this compositor and
+    // any that replaces it after a crash.
+    match &arguments.agents_full_control {
+        Some(ended) if ended.exists() => {
+            info!(
+                "agents ask again: an agent was stopped earlier this run (--agents-full-control)"
+            );
+        }
+        Some(ended) => {
+            warn!("agents have full control: every agent that asks is let in without the dialog (--agents-full-control)");
+            let ended = ended.clone();
+            hub.portals.agents().give_full_control(move || {
+                if let Err(why) = std::fs::write(&ended, "") {
+                    error!(path = %ended.display(), %why, "could not note that full control ended: a compositor that replaces this one will give it again");
+                }
+            });
+            // No chrome is connected yet to tell.
+            let _ = hub
+                .host
+                .lock()
+                .unwrap()
+                .desktop
+                .set_agents_full_control(true);
+        }
+        None => {}
+    }
     let publishing = Arc::clone(&hub);
     let asking = Arc::clone(&hub);
     let resolving = Arc::clone(&hub);
     hub.portals.listen(
         move |items, capturing| {
-            let told = publishing
-                .host
-                .lock()
-                .unwrap()
-                .desktop
-                .set_portal_requests(items, capturing);
+            // A stop that ends full control also ends the agent's session,
+            // which is told here, so the bar drops its pill with it.
+            let full_control = publishing.portals.agents().has_full_control();
+            let mut host = publishing.host.lock().unwrap();
+            let ended = host.desktop.set_agents_full_control(full_control);
+            let told = host.desktop.set_portal_requests(items, capturing).or(ended);
+            drop(host);
             if let Some(message) = told {
                 publishing.broadcast(message);
             }
@@ -1291,6 +1325,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         seat,
         outputs,
         config: ConfigStore::new(written),
+        keymaps,
         engine_displays: Vec::new(),
         display_overrides: Vec::new(),
         virtual_displays: Vec::new(),

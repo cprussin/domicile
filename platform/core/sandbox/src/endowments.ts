@@ -146,8 +146,10 @@ const PROMISIFY = Symbol.for("nodejs.util.promisify.custom");
  * Variables that make a program run code they name or hold: the loader's
  * (`LD_PRELOAD`), a shell's (`BASH_FUNC_*`, `SHELLOPTS` with `PS4`,
  * `BASH_ENV`), a runtime's (`BUN_OPTIONS`, `NODE_OPTIONS`, `PERL5OPT`,
- * `PYTHONSTARTUP`, `JAVA_TOOL_OPTIONS`), git's (`GIT_SSH_COMMAND`) and
- * other tools' (`LESSOPEN`, `EDITOR`, `SSH_ASKPASS`, `TAR_OPTIONS`), a
+ * `PYTHONSTARTUP`, `JAVA_TOOL_OPTIONS`) and where it loads code from
+ * (`PYTHONPATH`, `NODE_PATH`, `CLASSPATH`, `GEM_PATH`, Bundler's
+ * `BUNDLE_GEMFILE`), git's (`GIT_SSH_COMMAND`) and other tools'
+ * (`LESSOPEN`, `EDITOR`, `SSH_ASKPASS`, `TAR_OPTIONS`), a
  * build tool's or package index's, whose code it fetches and runs
  * (`RUSTC_WRAPPER`, `CARGO_*`, `GOFLAGS`, `GOPROXY`, `PIP_INDEX_URL`), and
  * the sandbox's own (`DOMICILE_SANDBOX_REPORT_ONLY`, which turns refusing
@@ -157,7 +159,7 @@ const PROMISIFY = Symbol.for("nodejs.util.promisify.custom");
  * among them: see RUNTIME-SANDBOX.md's limits.
  */
 const LOADER_VARIABLE =
-  /^(?:DOMICILE_SANDBOX_|LD_|DYLD_|BASH_FUNC_|BUN_|NODE_(?!ENV$)|PERL|PYTHON|RUBY|LUA_|GIT_|ELECTRON_|LESS|_?JAVA_|JDK_JAVA_|CARGO_|RUSTC|RUSTFLAGS|RUSTDOCFLAGS|PIP_|UV_|COREPACK_)|^(?:GCONV_PATH|GOFLAGS|GOPROXY|GONOPROXY|GOPRIVATE|GONOSUMDB|GOINSECURE|GRADLE_OPTS|MAVEN_OPTS|SHELLOPTS|BASHOPTS|PS4|BASH_ENV|ENV|IFS|CDPATH|GLOBIGNORE|PROMPT_COMMAND|ZDOTDIR|PAGER|MANPAGER|EDITOR|VISUAL|SSH_ASKPASS|SUDO_ASKPASS|TAR_OPTIONS|RSYNC_RSH|MAKEFLAGS|GTK_MODULES|GIO_EXTRA_MODULES)$/u;
+  /^(?:DOMICILE_SANDBOX_|LD_|DYLD_|BASH_FUNC_|BUN_|NODE_(?!ENV$)|PERL|PYTHON|RUBY|LUA_|GIT_|ELECTRON_|LESS|_?JAVA_|JDK_JAVA_|CARGO_|RUSTC|RUSTFLAGS|RUSTDOCFLAGS|PIP_|UV_|COREPACK_)|^(?:GCONV_PATH|GOFLAGS|GOPROXY|GONOPROXY|GOPRIVATE|GONOSUMDB|GOINSECURE|GRADLE_OPTS|MAVEN_OPTS|CLASSPATH|GEM_HOME|GEM_PATH|BUNDLE_GEMFILE|BUNDLE_PATH|SHELLOPTS|BASHOPTS|PS4|BASH_ENV|ENV|IFS|CDPATH|GLOBIGNORE|PROMPT_COMMAND|ZDOTDIR|PAGER|MANPAGER|EDITOR|VISUAL|SSH_ASKPASS|SUDO_ASKPASS|TAR_OPTIONS|RSYNC_RSH|MAKEFLAGS|GTK_MODULES|GIO_EXTRA_MODULES)$/u;
 
 /**
  * The variable a program sees for `key`: its environment ends a name at the
@@ -1194,6 +1196,10 @@ export class Endowments {
         return rewritten(host.get("WebSocket"), (args) =>
           this.#urlArgs(args, "WebSocket"),
         );
+      case "Worker":
+        return rewritten(host.get("Worker"), (args) =>
+          this.#workerArgs(args, "Worker"),
+        );
       case "addEventListener":
       case "dispatchEvent":
       case "removeEventListener":
@@ -1516,7 +1522,9 @@ export class Endowments {
           } else if (bare === "child_process" && SHELL_COMMANDS.has(member)) {
             return rewritten(value, (args) => this.#execArgs(args));
           } else if (bare === "worker_threads" && member === "Worker") {
-            return rewritten(value, (args) => this.#workerArgs(args, name));
+            return rewritten(value, (args) =>
+              this.#workerArgs(args, `${name}.Worker`),
+            );
           } else if (bare === "child_process" || bare === "cluster") {
             // `fork` and the like: a child that may inherit every variable.
             return guarded(
@@ -1586,13 +1594,14 @@ export class Endowments {
 
   /**
    * A `Worker`'s arguments, checked: `programs` `{}`, `env` `{}` (its
-   * `process.env` copies every variable) and `eval`, since a worker runs
-   * outside the sandbox, whatever file it starts.
+   * `process.env` copies every variable) and `eval` named `label`, since a
+   * worker runs outside the sandbox, whatever file it starts. Both the global
+   * `Worker` (Bun's) and `node:worker_threads`' reach it.
    */
-  #workerArgs(args: readonly unknown[], name: string): unknown[] {
+  #workerArgs(args: readonly unknown[], label: string): unknown[] {
     this.#check({ kind: "programs", name: COMPUTED });
     this.#check({ kind: "env", name: COMPUTED });
-    this.#check({ kind: "eval", name: `${name}.Worker` });
+    this.#check({ kind: "eval", name: label });
     return [...args];
   }
 

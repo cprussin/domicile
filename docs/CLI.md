@@ -25,6 +25,12 @@ domicile ./shell.js --config ./desk.json  # with another config file
   packages ([SHELL-PACKAGING.md](SHELL-PACKAGING.md#distributing)).
 - In a Wayland session it opens in a window; from a console login it takes
   the screen.
+- `--agents-full-control` lets every agent that asks in with full control,
+  with no dialog, for a desk nobody can answer it on, such as a remote one.
+  It warns as the desktop starts, and the shell shows it the whole time
+  ([AGENTS.md](AGENTS.md#full-control-without-asking)). Stopping any agent
+  ends it until the desktop restarts, and stops every agent it let in. Only this command line sets it: no
+  config key, command or agent can.
 
 On a terminal it says what it chose, then each part as it comes up:
 
@@ -459,7 +465,7 @@ its panel `BOE NE135A1M-NY1`, or its output name `drm-12345`), turn only that
 one off. A name no display, or more than one, answers to fails, listing every
 display's names. It keeps its windows and workspace, the pointer does not
 enter it, and it stays off through input until `wake-displays` names it or
-names none. See
+names none. When no other monitor is lit, input lights it. See
 [IDLE.md](IDLE.md#sleeping-on-demand).
 
 ## `domicile wake-displays [display]`
@@ -512,7 +518,9 @@ It changes the profile that matches the plugged-in monitors, as
 [DISPLAYS.md](DISPLAYS.md) describes. With no matching profile, it starts one
 of every plugged-in monitor at its defaults. A change that makes a profile the
 config would refuse, such as turning off the last monitor, is refused and
-changes nothing. A config that describes the desktop with `output.displays`
+changes nothing. When every monitor plugged in is one it turned off, as when a
+laptop with its panel off leaves its dock, they are lit until another is
+plugged in. A config that describes the desktop with `output.displays`
 sets its monitors there, so this refuses them.
 
 ## `domicile list-windows [--json]`
