@@ -57,8 +57,19 @@ TEST(SessionBusHoldTest, ABusThatIsClosedIsNotHeld) {
   int peer = -1;
   GDBusConnection* const bus = ConnectedTo(peer);
   ASSERT_TRUE(bus);
+  bool given = false;
+  g_signal_connect(
+      bus, "closed",
+      G_CALLBACK(+[](GDBusConnection*, gboolean, GError*, gpointer given) {
+        *static_cast<bool*>(given) = true;
+      }),
+      &given);
   ASSERT_TRUE(g_dbus_connection_close_sync(bus, /*cancellable=*/nullptr,
                                            /*error=*/nullptr));
+  // The call can return before GLib's own thread marks the connection closed.
+  while (!given) {
+    g_main_context_iteration(/*context=*/nullptr, /*may_block=*/TRUE);
+  }
   bool closed = false;
   HoldSessionBus(bus, base::BindOnce([](bool* closed) { *closed = true; },
                                      base::Unretained(&closed)));
