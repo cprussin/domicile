@@ -68,9 +68,7 @@ impl VirtualMonitors {
             },
         });
         Ok(AddedMonitor {
-            // The connector the engine reports it on, which `Screens` names
-            // it after.
-            output: format!("virtual-{number}"),
+            output: VirtualDisplay::name_of(id),
             lease: Box::new(Lease {
                 id,
                 send: Box::new(send),

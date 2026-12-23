@@ -170,6 +170,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - Electron apps' `webContents.focus()` and logind sleep and shutdown signals work. [Electron apps](architecture/ELECTRON-APPS.md)
 - An app module's page that the shell lets use a camera or microphone sees each device's id and name in `enumerateDevices()`, so it can switch cameras.
 - A monitor unplugged on a tty leaves the display list before any other change, so your shell never sees a monitor with no name in its place.
+- Removing several virtual monitors at once no longer crashes the compositor.
 - `domicile dev` keeps updating your shell after 30 seconds, after an edit to its `.env`, and once you fix an edit that broke its entry. [Hot module replacement](WRITING-A-SHELL.md#hot-module-replacement)
 - A shell that exports `options` builds when it imports a CSS module's classes by name, such as `import { desk } from "./desk.module.css"`.
 - A built shell finds the images and fonts its CSS names, a lazy `import()` of a module with its own CSS loads, and source maps have the right lines. [Shell packaging](SHELL-PACKAGING.md)

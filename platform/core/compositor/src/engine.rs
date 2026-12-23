@@ -330,6 +330,13 @@ impl VirtualDisplay {
     pub fn id_of(number: u32) -> i64 {
         Self::ID_BIT | i64::from(number)
     }
+
+    /// The name of the virtual display with this id, which is its connector's.
+    /// From the id, because the engine reports one that is going away with no
+    /// connector.
+    pub fn name_of(id: i64) -> String {
+        format!("virtual-{}", id & !Self::ID_BIT)
+    }
 }
 
 /// How the compositor wants a connector driven: the config's answer to a
