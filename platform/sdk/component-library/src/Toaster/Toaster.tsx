@@ -47,14 +47,35 @@ const ToasterComponent = <Data extends object>({
       className={viewportStyles}
       {...viewportProps}
     >
-      {toasts.map((toast) => (
+      {drawn(toasts).map((toast) => (
         <ToastRoot key={toast.id} toast={toast}>
-          {children(toast)}
+          {!leavesUnseen(toast) && children(toast)}
         </ToastRoot>
       ))}
     </BaseToast.Viewport>
   );
 };
+
+/**
+ * `toasts` without those over the provider's `limit`, which cost as much to
+ * keep up as the ones shown. Keeps the first over it, which fades in or out as
+ * the ones before it change, and the ones closing, which base-ui forgets only
+ * once they are drawn leaving.
+ */
+const drawn = <Data extends object>(
+  toasts: readonly ToastObject<Data>[],
+): readonly ToastObject<Data>[] => {
+  const next = toasts.find(isWaiting);
+  return toasts.filter((toast) => toast === next || !isWaiting(toast));
+};
+
+/** Whether `toast` is over the provider's `limit`, and not closing. */
+const isWaiting = ({ limited, transitionStatus }: ToastObject<object>) =>
+  limited === true && transitionStatus !== "ending";
+
+/** Whether `toast` closed while over the provider's `limit`, so unseen. */
+const leavesUnseen = ({ limited, transitionStatus }: ToastObject<object>) =>
+  limited === true && transitionStatus === "ending";
 
 /** How far a press may move and still click; further is a swipe. */
 const CLICK_SLOP = 5;
@@ -278,7 +299,7 @@ const rootStyles = css({
     transform:
       "translateX(var(--toast-swipe-movement-x)) translateY(var(--offset-y))",
   },
-  // Over the provider's `limit`: hidden but mounted so it can animate out.
+  // Over the provider's `limit`: hidden, but drawn so it can fade; see `drawn`.
   "&[data-limited]": {
     opacity: 0,
   },
