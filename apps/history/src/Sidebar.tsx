@@ -26,6 +26,7 @@ export const Sidebar = ({ onSearch, search, ...filters }: Props) => (
       <div className={openerStyles}>
         <Popover
           align="end"
+          label="Days and sites"
           trigger={
             <IconButton label="Days and sites">
               <CalendarDotsIcon size={16} />
