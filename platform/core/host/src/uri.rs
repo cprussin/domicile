@@ -15,6 +15,16 @@ pub const PATH: &AsciiSet = &UNRESERVED.remove(b'/');
 /// [`UNRESERVED`], keeping `@`: for a `mailto:` address.
 pub const ADDRESS: &AsciiSet = &UNRESERVED.remove(b'@');
 
+/// `text`'s scheme (RFC 3986), lowercase, or `None` when it is no address.
+/// Nothing after the scheme is checked.
+pub fn scheme(text: &str) -> Option<String> {
+    let (scheme, _) = text.split_once(':')?;
+    let mut chars = scheme.chars();
+    (chars.next()?.is_ascii_alphabetic()
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+    .then(|| scheme.to_ascii_lowercase())
+}
+
 /// `path`, in UTF-8 or not, as a `file://` URI.
 pub fn file_uri(path: &(impl AsRef<[u8]> + ?Sized)) -> String {
     format!("file://{}", percent_encode(path.as_ref(), PATH))

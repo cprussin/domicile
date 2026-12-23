@@ -15,9 +15,10 @@ use domicile_protocol::{AppName, FoundIcon, InstalledApp, Opener, SystemReply};
 use domicile_xdg::app_names;
 use domicile_xdg::desktop_entry::{installed, DesktopEntry};
 use domicile_xdg::mime_apps::defaults;
-use domicile_xdg::opening::{openers, Places};
+use domicile_xdg::opening::{handler, hands_back, openers, Places};
 
 use crate::named_icons::IconSearch;
+use crate::uri::scheme;
 
 /// Every application on the desk at `places` that has a command to run.
 pub fn apps(places: &Places) -> SystemReply {
@@ -62,6 +63,52 @@ pub fn terminal(places: &Places) -> io::Result<Vec<String>> {
         .terminal
         .clone()
         .ok_or_else(|| not_found("the config names no terminal".into()))
+}
+
+/// The command that opens the file or folder at the absolute `path`: with
+/// what `domicile open` runs, or with `app`, one of its openers.
+pub fn file_command(path: &Path, app: Option<&str>, places: &Places) -> io::Result<Vec<String>> {
+    openers(path, places)?
+        .apps
+        .into_iter()
+        .find(|opener| app.is_none_or(|app| opener.entry.id == app))
+        .map(|opener| opener.command)
+        .ok_or_else(|| {
+            not_found(match app {
+                Some(app) => format!("{app} does not open {}", path.display()),
+                None => format!("no application opens {}", path.display()),
+            })
+        })
+}
+
+/// The command that opens the address `url`.
+pub fn address_command(url: &str) -> io::Result<Vec<String>> {
+    address_scheme(url)?;
+    Ok(["domicile", "open", url].map(Into::into).to_vec())
+}
+
+/// The application that opens the address `url`.
+pub fn address_opener(url: &str, places: &Places) -> io::Result<SystemReply> {
+    let id = match address_scheme(url)?.as_str() {
+        "http" | "https" | "domicile" => None,
+        scheme => handler(&[&format!("x-scheme-handler/{scheme}")], places)
+            .ok()
+            .filter(|found| found.command(url).is_some_and(|argv| !hands_back(&argv)))
+            .map(|found| found.id),
+    };
+    Ok(SystemReply::AddressOpener { id })
+}
+
+/// `url`'s scheme. A path is no address, and a `file:` one is a file's.
+fn address_scheme(url: &str) -> io::Result<String> {
+    scheme(url)
+        .filter(|scheme| scheme != "file")
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{url} is not the address of a page or an application"),
+            )
+        })
 }
 
 fn not_found(message: String) -> io::Error {

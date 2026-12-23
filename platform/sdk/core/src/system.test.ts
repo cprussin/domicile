@@ -953,6 +953,51 @@ describe("starting applications", () => {
     ]);
   });
 
+  it("opens a file, with an application of its openers when asked", async () => {
+    const host = new FakeHost();
+    const opening = system(host).openFile("notes.txt");
+    host.reply(1, { kind: "launched" });
+    const openingWith = system(host).openFile("notes.txt", {
+      app: "editor.desktop",
+      from: "launcher",
+    });
+    host.reply(2, { kind: "launched" });
+
+    expect(await opening).toStrictEqual(Ok("opened"));
+    expect(await openingWith).toStrictEqual(Ok("opened"));
+    expect(host.calls).toStrictEqual([
+      [1, { call: "open_file", path: "notes.txt" }],
+      [
+        2,
+        {
+          app: "editor.desktop",
+          call: "open_file",
+          from: "launcher",
+          path: "notes.txt",
+        },
+      ],
+    ]);
+  });
+
+  it("opens an address, and names the application that would", async () => {
+    const host = new FakeHost();
+    const opening = system(host).openAddress("zoommtg:x");
+    host.reply(1, { kind: "launched" });
+    const named = system(host).addressOpener("zoommtg:x");
+    host.reply(2, { id: "zoom.desktop", kind: "address_opener" });
+    const none = system(host).addressOpener("https://example.com");
+    host.reply(3, { kind: "address_opener" });
+
+    expect(await opening).toStrictEqual(Ok("opened"));
+    expect(await named).toStrictEqual(Ok(Some("zoom.desktop")));
+    expect(await none).toStrictEqual(Ok(None()));
+    expect(host.calls).toStrictEqual([
+      [1, { call: "open_address", url: "zoommtg:x" }],
+      [2, { call: "address_opener", url: "zoommtg:x" }],
+      [3, { call: "address_opener", url: "https://example.com" }],
+    ]);
+  });
+
   it("starts the config's terminal", async () => {
     const host = new FakeHost();
     const opening = system(host).openTerminal();

@@ -148,6 +148,7 @@ export const fakeDesktop = (
         );
       },
       installed: () => Promise.resolve(Ok([...(apps.installed ?? [])])),
+      linkOpener: unexpected,
       names: (ids) =>
         Promise.resolve(Ok(ids.map((id) => ({ id, ...nameOf(apps, id) })))),
       open: unexpected,
@@ -159,6 +160,8 @@ export const fakeDesktop = (
             : Ok(found),
         );
       },
+      openFile: unexpected,
+      openLink: unexpected,
       openTerminal: unexpected,
       terminal: () =>
         Promise.resolve(

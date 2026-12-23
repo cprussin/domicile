@@ -929,6 +929,9 @@ fn own_part(request: &SystemRequest) -> Option<Part> {
         SystemRequest::Apps
         | SystemRequest::OpenApp { .. }
         | SystemRequest::OpenTerminal { .. }
+        | SystemRequest::OpenFile { .. }
+        | SystemRequest::OpenAddress { .. }
+        | SystemRequest::AddressOpener { .. }
         | SystemRequest::Openers { .. }
         | SystemRequest::DefaultApps { .. }
         | SystemRequest::AppNames { .. }

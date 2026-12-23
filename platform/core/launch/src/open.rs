@@ -14,7 +14,7 @@ use std::os::unix::ffi::OsStringExt as _;
 use std::path::{Path, PathBuf};
 
 use domicile_host::links;
-use domicile_host::uri::percent_decoded;
+use domicile_host::uri::{percent_decoded, scheme};
 use domicile_xdg::mime_apps::Handler;
 use domicile_xdg::opening::{file_handler, handler, hands_back, NoOpener};
 pub use domicile_xdg::opening::{Places, DESKTOP};
@@ -186,7 +186,7 @@ pub fn opener(target: &str, here: &Path, places: &Places) -> Result<Option<Strin
 /// if one does, before picking an application. See
 /// `domicile_protocol::SystemRequest::ClaimLinks`.
 pub fn claimable(target: &str) -> bool {
-    scheme_of(target).is_some_and(|scheme| links::claimable(&scheme))
+    scheme(target).is_some_and(|scheme| links::claimable(&scheme))
 }
 
 /// The own app `target` is the address of, `domicile://<name>/<page>`, or
@@ -197,8 +197,8 @@ pub fn claimable(target: &str) -> bool {
 /// dropped. Only the names in `OWN_APPS` have an address, so no address runs
 /// a directory Domicile did not install.
 pub fn own_app(target: &str) -> Result<Option<OwnApp>, OpenError> {
-    // `scheme_of` read `domicile`, so the first bytes are `domicile:`.
-    (scheme_of(target).as_deref() == Some("domicile"))
+    // `scheme` read `domicile`, so the first bytes are `domicile:`.
+    (scheme(target).as_deref() == Some("domicile"))
         .then(|| &target["domicile:".len()..])
         .and_then(|rest| rest.strip_prefix("//"))
         .and_then(named_app)
@@ -247,14 +247,6 @@ fn named_app(rest: &str) -> Option<OwnApp> {
         })
 }
 
-/// `target`'s scheme, lowercase, or `None` when it is no address.
-fn scheme_of(target: &str) -> Option<String> {
-    has_scheme(target)
-        .then(|| target.split_once(':'))
-        .flatten()
-        .map(|(scheme, _)| scheme.to_ascii_lowercase())
-}
-
 /// [`opening`], with the application that runs.
 enum Resolved {
     Browse(String),
@@ -263,13 +255,13 @@ enum Resolved {
 }
 
 fn resolved(target: &str, here: &Path, places: &Places) -> Result<Resolved, OpenError> {
-    match scheme_of(target).as_deref() {
+    match scheme(target).as_deref() {
         Some("http" | "https") => Ok(Resolved::Browse(target.to_string())),
         Some("file") => file_opening(target, &here.join(file_path(target)), places),
-        Some(scheme) => match own_app(target)? {
+        Some(other) => match own_app(target)? {
             Some(app) => Ok(Resolved::OwnApp(app)),
             None => {
-                let mime = format!("x-scheme-handler/{scheme}");
+                let mime = format!("x-scheme-handler/{other}");
                 let handler = handler(&[&mime], places).map_err(|why| named(target, why))?;
                 run(target, &handler, handler.command(target))
             }

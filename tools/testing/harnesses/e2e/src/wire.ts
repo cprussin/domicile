@@ -1004,6 +1004,26 @@ export const systemRequestSchema = z.union([
       .transform((value) => value ?? undefined),
   }),
   z.object({
+    app: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    call: z.literal("open_file"),
+    from: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    path: z.string(),
+  }),
+  z.object({
+    call: z.literal("open_address"),
+    url: z.string(),
+  }),
+  z.object({
+    call: z.literal("address_opener"),
+    url: z.string(),
+  }),
+  z.object({
     call: z.literal("openers"),
     path: z.string(),
   }),
@@ -2563,6 +2583,13 @@ export const systemReplySchema = z.union([
   }),
   z.object({
     kind: z.literal("launched"),
+  }),
+  z.object({
+    id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    kind: z.literal("address_opener"),
   }),
   z.object({
     ids: z.array(z.string()),

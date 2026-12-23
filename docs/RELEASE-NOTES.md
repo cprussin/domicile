@@ -30,6 +30,7 @@ Reach one part of the system instead of running a program for it, so a shell can
 - `domicile.sound.loudness(source)` streams how loud a microphone, output or application is, for a mixer's meters, without giving your shell its sound. [Page API](SHELL-SYSTEM-ACCESS.md#page-api)
 - `domicile.network.setAutoJoin(profile, autoJoin)` sets whether NetworkManager joins a saved Wi-Fi network by itself, and nothing else about it. [Page API](SHELL-SYSTEM-ACCESS.md#page-api)
 - `domicile.apps.open(id)` starts an installed application, and `domicile.apps.openTerminal()` the config's terminal, without naming a program to run. [Page API](SHELL-SYSTEM-ACCESS.md#page-api)
+- `domicile.apps.openFile(path)` and `domicile.apps.openLink(url)` open what the user picks, and `domicile.apps.linkOpener(url)` names the app a link opens, without running `xdg-open`. [Page API](SHELL-SYSTEM-ACCESS.md#page-api)
 - Sharing or recording a large monitor with an app that can't take frames on the GPU no longer holds up the desktop: the compositor reads and copies those frames beside its main thread.
 - Electron apps that add to JavaScript's built-in objects open, such as Standard Notes, Logseq and Delta Chat. [Design](architecture/ELECTRON-APPS.md)
 ## 1.5.0

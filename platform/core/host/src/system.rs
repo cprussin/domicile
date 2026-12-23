@@ -491,6 +491,9 @@ pub fn reach(request: &SystemRequest) -> Reach {
         SystemRequest::Apps
         | SystemRequest::OpenApp { .. }
         | SystemRequest::OpenTerminal { .. }
+        | SystemRequest::OpenFile { .. }
+        | SystemRequest::OpenAddress { .. }
+        | SystemRequest::AddressOpener { .. }
         | SystemRequest::Openers { .. }
         | SystemRequest::DefaultApps { .. }
         | SystemRequest::AppNames { .. }
@@ -562,6 +565,9 @@ pub fn locked_out(id: u32, request: &SystemRequest) -> Option<HostMessage> {
         | SystemRequest::Apps
         | SystemRequest::OpenApp { .. }
         | SystemRequest::OpenTerminal { .. }
+        | SystemRequest::OpenFile { .. }
+        | SystemRequest::OpenAddress { .. }
+        | SystemRequest::AddressOpener { .. }
         | SystemRequest::Openers { .. }
         | SystemRequest::DefaultApps { .. }
         | SystemRequest::AppNames { .. }
@@ -652,6 +658,9 @@ pub fn refused_to_an_app(id: u32, request: &SystemRequest) -> Option<HostMessage
         | SystemRequest::Apps
         | SystemRequest::OpenApp { .. }
         | SystemRequest::OpenTerminal { .. }
+        | SystemRequest::OpenFile { .. }
+        | SystemRequest::OpenAddress { .. }
+        | SystemRequest::AddressOpener { .. }
         | SystemRequest::Openers { .. }
         | SystemRequest::DefaultApps { .. }
         | SystemRequest::AppNames { .. }
@@ -1046,6 +1055,18 @@ impl System {
             }
             SystemRequest::OpenTerminal { from } => {
                 self.launching(id, from, |_, places| desk_apps::terminal(places))
+            }
+            SystemRequest::OpenFile { path, app, from } => {
+                self.launching(id, from, move |home, places| {
+                    desk_apps::file_command(&home.join(path), app.as_deref(), places)
+                })
+            }
+            SystemRequest::OpenAddress { url } => {
+                self.launching(id, None, move |_, _| desk_apps::address_command(&url))
+            }
+            SystemRequest::AddressOpener { url } => {
+                let places = self.places();
+                self.on_a_thread(id, move |_| desk_apps::address_opener(&url, &places))
             }
             SystemRequest::Openers { path } => {
                 let places = self.places();

@@ -45,18 +45,24 @@ export type Apps = {
    */
   terminal: System["deskTerminal"];
   open: System["openApp"];
+  openFile: System["openFile"];
+  openLink: System["openAddress"];
   openTerminal: System["openTerminal"];
+  linkOpener: System["addressOpener"];
 };
 
 export const apps = (
   calls: Pick<
     System,
+    | "addressOpener"
     | "appNames"
     | "apps"
     | "defaultApps"
     | "deskTerminal"
     | "icons"
+    | "openAddress"
     | "openApp"
+    | "openFile"
     | "openTerminal"
     | "openers"
   >,
@@ -64,9 +70,12 @@ export const apps = (
   defaults: (contentType) => calls.defaultApps(contentType),
   icons: (names, query) => calls.icons(names, query),
   installed: () => calls.apps(),
+  linkOpener: (url) => calls.addressOpener(url),
   names: (ids) => calls.appNames(ids),
   open: (id, from) => calls.openApp(id, from),
   openers: (path) => calls.openers(path),
+  openFile: (path, options) => calls.openFile(path, options),
+  openLink: (url) => calls.openAddress(url),
   openTerminal: (from) => calls.openTerminal(from),
   terminal: () => calls.deskTerminal(),
 });

@@ -9568,6 +9568,25 @@
           ]
         },
         {
+          "description": "The desktop file id of the application that opens an address, or none\nwhen nothing installed does, or when it opens in a browser window or\none of Domicile's own apps.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "address_opener"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
           "description": "The desktop file ids `mimeapps.list` sets as a type's default, most\npreferred first, whether or not they are installed.",
           "type": "object",
           "properties": {
@@ -9832,6 +9851,69 @@
           },
           "required": [
             "call"
+          ]
+        },
+        {
+          "description": "Open the file or folder at `path` with the application `domicile open`\nruns for it, or with `app`, the desktop file id of one that\n[`SystemRequest::Openers`] lists for it. `from` is as in\n[`ChromeMessage::Spawn`]. Answered with [`SystemReply::Launched`].",
+          "type": "object",
+          "properties": {
+            "app": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "call": {
+              "type": "string",
+              "const": "open_file"
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "call",
+            "path"
+          ]
+        },
+        {
+          "description": "Open the address `url` as `domicile open` does: in a browser window,\nin the page that claims its scheme, or with the application for it. A\n`file:` address is refused: [`SystemRequest::OpenFile`] opens files.\nAnswered with [`SystemReply::Launched`].",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "open_address"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "call",
+            "url"
+          ]
+        },
+        {
+          "description": "Name the application that opens the address `url`. Answered with\n[`SystemReply::AddressOpener`].",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "address_opener"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "call",
+            "url"
           ]
         },
         {

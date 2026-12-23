@@ -171,6 +171,28 @@ export type System = {
     id: string,
     from?: string,
   ) => Promise<Result<"opened", SystemError>>;
+  /**
+   * Opens the file or folder at `path`, relative to the home or absolute, with
+   * the application `domicile open` runs for it, or with `app`, the desktop
+   * file ID of one {@link openers} lists. `from` is as in {@link openApp}.
+   * `NotFound` when nothing opens it.
+   */
+  openFile: (
+    path: string,
+    options?: { app?: string | undefined; from?: string | undefined },
+  ) => Promise<Result<"opened", SystemError>>;
+  /**
+   * Opens the address `url` as `domicile open` does: in a browser window, in
+   * the page that claims its scheme, or with the application for it. A `file:`
+   * address is refused; {@link openFile} opens files.
+   */
+  openAddress: (url: string) => Promise<Result<"opened", SystemError>>;
+  /**
+   * The desktop file ID of the application that opens the address `url`: none
+   * when nothing installed does, or when it opens in a browser window or one
+   * of Domicile's own apps.
+   */
+  addressOpener: (url: string) => Promise<Result<Option<string>, SystemError>>;
   /** Starts the terminal the desk's config names; `NotFound` when it names none. */
   openTerminal: (from?: string) => Promise<Result<"opened", SystemError>>;
   /** Run `argv` directly, with no shell; `argv[0]` is looked up on `PATH`. */
@@ -433,6 +455,12 @@ export type SystemHost = Pick<DomicileHost, "callSystem"> & {
 export const system = (host: SystemHost): System => {
   const calls = callsOn(host);
   return {
+    addressOpener: (url) =>
+      oneShot(calls, { call: "address_opener", url }, (reply) =>
+        reply.kind === "address_opener"
+          ? someIfSet(reply.id)
+          : unexpected(reply),
+      ),
     addVirtualMonitor: (mode) => addVirtualMonitor(calls, mode),
     agents: () =>
       oneShot(calls, { call: "agents" }, (reply) =>
@@ -633,6 +661,7 @@ export const system = (host: SystemHost): System => {
         (event) =>
           event.kind === "loudness" ? event.peak / 1000 : unexpected(event),
       ),
+    openAddress: (url) => opening(calls, { call: "open_address", url }),
     openApp: (id, from) =>
       opening(calls, { call: "open_app", id, ...optional("from", from) }),
     openers: (path) =>
@@ -647,6 +676,13 @@ export const system = (host: SystemHost): System => {
             }
           : unexpected(reply),
       ),
+    openFile: (path, options) =>
+      opening(calls, {
+        call: "open_file",
+        path,
+        ...optional("app", options?.app),
+        ...optional("from", options?.from),
+      }),
     openTerminal: (from) =>
       opening(calls, { call: "open_terminal", ...optional("from", from) }),
     previewWindow: (window) =>

@@ -4500,6 +4500,125 @@ mod desk_apps {
     }
 
     #[test]
+    fn a_file_opens_with_its_first_opener_or_the_one_asked_for() {
+        let (home, system, heard) = desk(
+            &[
+                ("-notes.txt", "hello"),
+                (
+                    "data/applications/editor.desktop",
+                    &entry("Editor", "editor %f", "MimeType=text/plain;\n"),
+                ),
+                (
+                    "data/applications/viewer.desktop",
+                    &entry("Viewer", "viewer %f", "MimeType=text/plain;\n"),
+                ),
+                (
+                    "data/applications/player.desktop",
+                    &entry("Player", "player %f", "MimeType=audio/flac;\n"),
+                ),
+            ],
+            None,
+        );
+        let (system, starts) = launching(system);
+        let open = |id: u32, path: &str, app: Option<&str>| {
+            system.handle(
+                id,
+                SystemRequest::OpenFile {
+                    path: path.into(),
+                    app: app.map(Into::into),
+                    from: Some("launcher".into()),
+                },
+            );
+            reply(&heard, id)
+        };
+        let path = home.path().join("-notes.txt");
+        let path = path.to_str().unwrap();
+
+        assert_eq!(open(1, "-notes.txt", None), SystemReply::Launched);
+        assert_eq!(open(2, path, Some("viewer.desktop")), SystemReply::Launched);
+        let from = || Some("launcher".to_string());
+        assert_eq!(
+            [starts.recv().unwrap(), starts.recv().unwrap()],
+            [
+                (words(&["editor", path]), from()),
+                (words(&["viewer", path]), from()),
+            ]
+        );
+
+        // An application that does not open the type, and a missing file.
+        assert_eq!(
+            failure(open(3, path, Some("player.desktop"))),
+            SystemErrorKind::NotFound
+        );
+        assert_eq!(
+            failure(open(4, "missing.txt", None)),
+            SystemErrorKind::NotFound
+        );
+        assert!(starts.try_recv().is_err());
+    }
+
+    #[test]
+    fn an_address_opens_through_domicile_open_and_a_file_or_an_option_does_not() {
+        let (_home, system, heard) = desk(&[], None);
+        let (system, starts) = launching(system);
+        let open = |id: u32, url: &str| {
+            system.handle(id, SystemRequest::OpenAddress { url: url.into() });
+            reply(&heard, id)
+        };
+
+        assert_eq!(open(1, "zoommtg://zoom.us/j"), SystemReply::Launched);
+        assert_eq!(
+            starts.recv().unwrap(),
+            (words(&["domicile", "open", "zoommtg://zoom.us/j"]), None)
+        );
+        for (id, url) in [
+            (2, "FILE:///etc/passwd"),
+            (3, "/etc/passwd"),
+            (4, "--electron"),
+            (5, "--app=x:y"),
+        ] {
+            assert!(
+                matches!(open(id, url), SystemReply::Failed { .. }),
+                "{url} opened"
+            );
+        }
+        assert!(starts.try_recv().is_err());
+    }
+
+    #[test]
+    fn an_addresss_opener_is_the_application_for_its_scheme() {
+        let (_home, system, heard) = desk(
+            &[
+                (
+                    "data/applications/zoom.desktop",
+                    &entry("Zoom", "zoom %U", "MimeType=x-scheme-handler/zoommtg;\n"),
+                ),
+                (
+                    "data/applications/loop.desktop",
+                    &entry("Loop", "xdg-open %u", "MimeType=x-scheme-handler/loop;\n"),
+                ),
+            ],
+            None,
+        );
+        for (id, url, opener) in [
+            (1, "ZoomMTG://zoom.us/j", Some("zoom.desktop")),
+            (2, "nothing:x", None),
+            (3, "https://example.com", None),
+            (4, "domicile://settings/privacy", None),
+            (5, "loop:x", None),
+        ] {
+            system.handle(id, SystemRequest::AddressOpener { url: url.into() });
+            assert_eq!(
+                reply(&heard, id),
+                SystemReply::AddressOpener {
+                    id: opener.map(Into::into)
+                },
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
     fn a_terminal_application_is_not_listed_on_a_desk_with_no_terminal() {
         let (_home, system, heard) = desk(
             &[(
@@ -4605,6 +4724,13 @@ mod desk_apps {
                 from: None,
             },
             SystemRequest::OpenTerminal { from: None },
+            SystemRequest::OpenFile {
+                path: "a".into(),
+                app: None,
+                from: None,
+            },
+            SystemRequest::OpenAddress { url: "a:b".into() },
+            SystemRequest::AddressOpener { url: "a:b".into() },
             SystemRequest::Openers { path: "a".into() },
             SystemRequest::DefaultApps {
                 content_type: "text/plain".into(),

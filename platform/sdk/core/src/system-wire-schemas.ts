@@ -272,6 +272,13 @@ export const systemReplySchema = z.union([
     kind: z.literal("launched"),
   }),
   z.object({
+    id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    kind: z.literal("address_opener"),
+  }),
+  z.object({
     ids: z.array(z.string()),
     kind: z.literal("default_apps"),
   }),

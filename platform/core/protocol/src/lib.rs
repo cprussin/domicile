@@ -2949,6 +2949,25 @@ pub enum SystemRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<String>,
     },
+    /// Open the file or folder at `path` with the application `domicile open`
+    /// runs for it, or with `app`, the desktop file id of one that
+    /// [`SystemRequest::Openers`] lists for it. `from` is as in
+    /// [`ChromeMessage::Spawn`]. Answered with [`SystemReply::Launched`].
+    OpenFile {
+        path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        app: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+    },
+    /// Open the address `url` as `domicile open` does: in a browser window,
+    /// in the page that claims its scheme, or with the application for it. A
+    /// `file:` address is refused: [`SystemRequest::OpenFile`] opens files.
+    /// Answered with [`SystemReply::Launched`].
+    OpenAddress { url: String },
+    /// Name the application that opens the address `url`. Answered with
+    /// [`SystemReply::AddressOpener`].
+    AddressOpener { url: String },
     /// Name the applications that open the file or folder at `path`.
     /// Answered with [`SystemReply::Openers`].
     Openers { path: String },
@@ -3553,6 +3572,13 @@ pub enum SystemReply {
     /// The application is starting. One that cannot start is said in a
     /// notification.
     Launched,
+    /// The desktop file id of the application that opens an address, or none
+    /// when nothing installed does, or when it opens in a browser window or
+    /// one of Domicile's own apps.
+    AddressOpener {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+    },
     /// The desktop file ids `mimeapps.list` sets as a type's default, most
     /// preferred first, whether or not they are installed.
     DefaultApps { ids: Vec<String> },
