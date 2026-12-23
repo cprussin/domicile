@@ -7,6 +7,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+# What the card over a tried desktop asks and says.
+domicile-control = { path = "../../core/control" }
 # Percent-encoding for the sign-in's queries.
 domicile-host = { path = "../../core/host" }
 # Where the user's desktops go.

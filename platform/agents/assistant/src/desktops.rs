@@ -69,6 +69,13 @@ impl From<io::Error> for Mistake {
     }
 }
 
+/// A desktop's sources, and what it may do, at one time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Version {
+    permissions: Vec<String>,
+    files: Vec<(String, String)>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Desktops {
     root: PathBuf,
@@ -178,6 +185,24 @@ impl Desktops {
         }
         std::fs::write(&file, changed)?;
         Ok(())
+    }
+
+    /// `name` as it is now, for [`Desktops::put_back`].
+    pub fn version(&self, name: &str) -> Result<Version, Mistake> {
+        let (_, permissions) = self.ours(name)?;
+        let files = self.read(name)?;
+        Ok(Version { permissions, files })
+    }
+
+    /// Makes `name` what it was at `version`.
+    pub fn put_back(&self, name: &str, version: &Version) -> Result<(), Mistake> {
+        let (project, _) = self.ours(name)?;
+        for (path, _) in self.read(name)? {
+            if !version.files.iter().any(|(kept, _)| *kept == path) {
+                std::fs::remove_file(project.join(path))?;
+            }
+        }
+        self.write(name, Some(&version.permissions), &version.files)
     }
 
     /// The project of `name`, for `domicile` to run its [`ENTRY`].

@@ -5,14 +5,17 @@ mod stand_ins;
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::rc::Rc;
+use std::sync::{mpsc, Arc};
 
 use serde_json::{json, Value};
 
 use domicile_assistant::desk::{Kind, Outcome, Step, Works};
 use domicile_assistant::desktops::Desktops;
 use domicile_assistant::guide;
-use domicile_assistant::maker::Maker;
+use domicile_assistant::maker::{Job, Maker};
+use domicile_assistant::showing::Showing;
 use domicile_assistant::tryout::{Tried, Tries};
 use stand_ins::Tools;
 use tempfile::TempDir;
@@ -43,6 +46,10 @@ struct Bench {
 }
 
 fn bench(goes: Result<Tried, String>) -> Bench {
+    bench_for(goes, Job::Any)
+}
+
+fn bench_for(goes: Result<Tried, String>, job: impl FnOnce(Tools) -> Job<Tools>) -> Bench {
     let home = tempfile::tempdir().expect("a directory");
     let shown = Rc::<RefCell<Vec<PathBuf>>>::default();
     let desk = Tools::default();
@@ -51,8 +58,10 @@ fn bench(goes: Result<Tried, String>) -> Bench {
         shown: Rc::clone(&shown),
     };
     let desktops = Desktops::at(home.path().join("desktops"));
+    let (asks, _) = mpsc::channel();
+    let showing = Showing::new(Arc::new(|| Command::new("true")), desktops.clone(), asks);
     Bench {
-        maker: Maker::new(desk.clone(), runs, desktops),
+        maker: Maker::new(job(desk.clone()), runs, desktops, showing),
         home,
         shown,
         desk,
@@ -261,4 +270,43 @@ fn the_example_can_be_written_as_it_is() {
         "write_desktop",
         json!({"desktop": "small", "files": files, "permissions": ["apps", "browser"]}),
     );
+}
+
+#[test]
+fn a_change_has_only_the_tools_for_its_own_desktop() {
+    let mut bench = bench_for(fine(), |_| Job::Change("harbor".into()));
+    let names: Vec<Value> = bench
+        .maker
+        .tools()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].clone())
+        .collect();
+    assert!(!names.contains(&json!("exec")), "{names:?}");
+    assert!(bench.maker.guide().starts_with("# Making a desktop"));
+
+    bench.fails("exec", json!({"command": "true"}));
+    assert_eq!(bench.desk.ran(), []);
+    for (tool, arguments) in [
+        (
+            "write_desktop",
+            json!({"desktop": "meadow", "files": [{"path": "src/index.tsx", "text": ""}]}),
+        ),
+        (
+            "change_desktop",
+            json!({"desktop": "meadow", "path": "src/index.tsx", "find": "a", "replace": "b"}),
+        ),
+        ("show_desktop", json!({"desktop": "meadow"})),
+    ] {
+        assert_eq!(
+            bench.fails(tool, arguments),
+            "The user is changing harbor. Work on that one."
+        );
+    }
+
+    // They asked for the change, so showing it asks nothing.
+    bench.writes();
+    bench.does("try_desktop", harbor());
+    bench.does("show_desktop", harbor());
+    assert_eq!(bench.shown.borrow().len(), 1);
 }

@@ -1,6 +1,7 @@
 //! The tools that make a desktop, beside the desk's own.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use base64::prelude::{Engine, BASE64_STANDARD};
 use serde::de::DeserializeOwned;
@@ -10,14 +11,25 @@ use serde_json::{json, Value};
 use crate::desk::{Kind, Outcome, Step, Works};
 use crate::desktops::{Desktops, Mistake, PERMISSIONS};
 use crate::guide;
+use crate::showing::Showing;
 use crate::tryout::Tries;
 use crate::Failure;
 
+/// What the model works on.
+pub enum Job<W> {
+    /// What the user asked, with the desk's tools too.
+    Any(W),
+    /// A change to the desktop with this name, and nothing else. The user is on
+    /// that desktop, which can't ask them about a step on the desk.
+    Change(String),
+}
+
 /// The desk's tools, and those that make a desktop.
 pub struct Maker<W, T> {
-    works: W,
+    job: Job<W>,
     tries: T,
     desktops: Desktops,
+    showing: Arc<Showing>,
     guide: String,
     /// The desktops that ran as they are now. Only those are shown.
     ran: BTreeSet<String>,
@@ -56,12 +68,16 @@ struct Change {
 }
 
 impl<W: Works, T: Tries> Maker<W, T> {
-    pub fn new(works: W, tries: T, desktops: Desktops) -> Maker<W, T> {
-        let guide = format!("{}\n\n{}", works.guide(), guide::guide());
+    pub fn new(job: Job<W>, tries: T, desktops: Desktops, showing: Arc<Showing>) -> Maker<W, T> {
+        let guide = match &job {
+            Job::Any(works) => format!("{}\n\n{}", works.guide(), guide::guide()),
+            Job::Change(_) => guide::guide(),
+        };
         Maker {
-            works,
+            job,
             tries,
             desktops,
+            showing,
             guide,
             ran: BTreeSet::new(),
         }
@@ -103,7 +119,18 @@ impl<W: Works, T: Tries> Maker<W, T> {
             .collect())
     }
 
+    /// Refuses another desktop than the one the user is changing.
+    fn may_touch(&self, desktop: &str) -> Result<(), String> {
+        match &self.job {
+            Job::Change(name) if name != desktop => {
+                Err(format!("The user is changing {name}. Work on that one."))
+            }
+            Job::Any(_) | Job::Change(_) => Ok(()),
+        }
+    }
+
     fn write(&mut self, asked: Write) -> Result<Vec<Value>, String> {
+        self.may_touch(&asked.desktop)?;
         let files: Vec<(String, String)> = asked
             .files
             .into_iter()
@@ -117,6 +144,7 @@ impl<W: Works, T: Tries> Maker<W, T> {
     }
 
     fn change(&mut self, asked: &Change) -> Result<Vec<Value>, String> {
+        self.may_touch(&asked.desktop)?;
         self.desktops
             .change(&asked.desktop, &asked.path, &asked.find, &asked.replace)
             .map_err(told)?;
@@ -151,6 +179,7 @@ impl<W: Works, T: Tries> Maker<W, T> {
         desktop: &str,
         allows: &mut dyn FnMut(&Step) -> bool,
     ) -> Result<Vec<Value>, String> {
+        self.may_touch(desktop)?;
         let project = self.desktops.project(desktop).map_err(told)?;
         if !self.ran.contains(desktop) {
             return Err("Try it first, as it is now.".to_string());
@@ -163,12 +192,19 @@ impl<W: Works, T: Tries> Maker<W, T> {
             kind: Kind::Unread,
             again: Some(format!("Show changes to “{name}”")),
         };
-        if !allows(&step) {
+        let agreed = match &self.job {
+            Job::Any(_) => allows(&step),
+            // They are on it, and asked for the change.
+            Job::Change(_) => true,
+        };
+        if !agreed {
             return Err("The user said no.".to_string());
         }
         self.tries.show(&project)?;
+        self.showing.shown(desktop)?;
         Ok(text(
-            "The user sees it now, with a card to keep it or go back.".to_string(),
+            "The user sees it now, with a card to keep it, go back or ask for a change."
+                .to_string(),
         ))
     }
 }
@@ -179,7 +215,10 @@ impl<W: Works, T: Tries> Works for Maker<W, T> {
     }
 
     fn tools(&mut self) -> Result<Vec<Value>, Failure> {
-        let mut tools = self.works.tools()?;
+        let mut tools = match &mut self.job {
+            Job::Any(works) => works.tools()?,
+            Job::Change(_) => Vec::new(),
+        };
         tools.extend(own_tools());
         Ok(tools)
     }
@@ -196,7 +235,10 @@ impl<W: Works, T: Tries> Works for Maker<W, T> {
                 failed: false,
             }),
             Some(Err(why)) => Ok(Outcome::refused(&why)),
-            None => self.works.call(tool, arguments, allows),
+            None => match &mut self.job {
+                Job::Any(works) => works.call(tool, arguments, allows),
+                Job::Change(_) => Ok(Outcome::refused("There is no such tool now.")),
+            },
         }
     }
 }

@@ -3,24 +3,34 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
 use crate::account::Accounts;
 use crate::desk::{Step, Works};
 use crate::keyring::Keyring;
 use crate::model::Plan;
+use crate::showing::{Ended, Showing};
 use crate::signin::SignIn;
 use crate::state::{Ask, Entry, Phase, State, Status, Who};
+use crate::tryout::Tries;
 use crate::turn::{self, Answer, Conversation, Person, Request};
 use crate::Failure;
 
 /// Ends the tools a turn works with, from any thread.
 pub type End = Box<dyn Fn() + Send>;
 
-/// Starts the tools a turn works with, let into the desk with the user's
-/// request's `pass`.
-pub type Start<W> = Box<dyn Fn(Option<&str>) -> Result<(End, W), Failure> + Send + Sync>;
+/// What a turn is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose<'a> {
+    /// What the user asked, let into the desk with the request's `pass`.
+    Asked { pass: Option<&'a str> },
+    /// A change to the desktop they are trying, and nothing else.
+    Change { desktop: &'a str },
+}
+
+/// Starts the tools a turn works with.
+pub type Start<W> = Box<dyn Fn(Purpose<'_>) -> Result<(End, W), Failure> + Send + Sync>;
 
 /// The assistant, as the shell drives it.
 pub struct Talk<K, W> {
@@ -36,6 +46,8 @@ struct Board {
     /// Called after each change to the state.
     changed: Box<dyn Fn() + Send + Sync>,
     now: Mutex<Now>,
+    /// Wakes whoever waits for `now` to change.
+    moved: Condvar,
     /// What was said and done, for the one turn that runs.
     conversation: Mutex<Conversation>,
 }
@@ -48,6 +60,23 @@ struct Now {
     signing_in: Option<Arc<AtomicBool>>,
     /// Counts the steps asked about.
     asked: u64,
+    /// The model the shell last asked for.
+    model: Option<String>,
+}
+
+impl Now {
+    /// Starts a turn for `text`, which `stopped` ends.
+    fn begins(&mut self, text: &str, stopped: &Arc<AtomicBool>) {
+        self.state.entries.push(Entry::You { text: text.into() });
+        self.state.failure = None;
+        self.state.phase = Phase::Working;
+        self.turn = Some(Turn {
+            stopped: Arc::clone(stopped),
+            end: None,
+            more: Vec::new(),
+            reply: None,
+        });
+    }
 }
 
 /// A turn under way.
@@ -73,6 +102,7 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
             start,
             changed,
             now: Mutex::default(),
+            moved: Condvar::new(),
             conversation: Mutex::default(),
         });
         let reading = Arc::clone(&talk);
@@ -91,7 +121,7 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
         let sign_in = SignIn::start(endpoints, &self.accounts.install()?)?;
         let url = sign_in.url.clone();
         let canceled = Arc::new(AtomicBool::new(false));
-        self.change(|now| {
+        self.alter(|now| {
             if let Some(last) = now.signing_in.replace(Arc::clone(&canceled)) {
                 last.store(true, Ordering::Relaxed);
             }
@@ -108,7 +138,7 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
             };
             // One canceled for a newer sign-in says nothing.
             if !canceled.load(Ordering::Relaxed) {
-                talk.change(|now| now.signing_in = None);
+                talk.alter(|now| now.signing_in = None);
                 talk.settle_account(failure);
             }
         });
@@ -145,13 +175,14 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
     /// Does what the user asks, or tells the turn under way.
     pub fn ask(self: &Arc<Self>, request: Request) {
         let mut stopped = None;
-        self.change(|now| {
-            now.state.entries.push(Entry::You {
-                text: request.text.clone(),
-            });
-            now.state.failure = None;
+        self.alter(|now| {
+            now.model.clone_from(&request.model);
             match &mut now.turn {
                 Some(turn) => {
+                    now.state.entries.push(Entry::You {
+                        text: request.text.clone(),
+                    });
+                    now.state.failure = None;
                     turn.more.push(request.clone());
                     // A new word instead of a yes changes course.
                     if let Some(reply) = turn.reply.take() {
@@ -161,19 +192,13 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
                 None => {
                     let flag = Arc::new(AtomicBool::new(false));
                     stopped = Some(Arc::clone(&flag));
-                    now.state.phase = Phase::Working;
-                    now.turn = Some(Turn {
-                        stopped: flag,
-                        end: None,
-                        more: Vec::new(),
-                        reply: None,
-                    });
+                    now.begins(&request.text, &flag);
                 }
             }
         });
         if let Some(stopped) = stopped {
             let talk = Arc::clone(self);
-            thread::spawn(move || talk.turned(request, stopped));
+            thread::spawn(move || talk.turned(request, &stopped));
         }
     }
 
@@ -190,7 +215,7 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
 
     /// Stops the turn under way, and what it is doing on the desk.
     pub fn stop(&self) {
-        self.change(|now| {
+        self.alter(|now| {
             if let Some(turn) = now.turn.take() {
                 turn.stopped.store(true, Ordering::Relaxed);
                 if let Some(end) = turn.end {
@@ -207,51 +232,173 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
     /// Stops, and forgets the conversation.
     pub fn clear(&self) {
         self.stop();
-        self.change(|now| {
+        self.alter(|now| {
             now.state.entries.clear();
             now.state.failure = None;
         });
         *self.conversation() = Conversation::default();
     }
 
+    /// Makes the change `text` to the desktop under `card`, after the turn
+    /// under way, until `stopped`.
+    pub fn change(
+        self: &Arc<Self>,
+        showing: &Showing,
+        card: u64,
+        text: &str,
+        stopped: &Arc<AtomicBool>,
+    ) {
+        let mut now = self.at_rest(stopped);
+        if stopped.load(Ordering::Relaxed) {
+            drop(now);
+            showing.rests(card);
+            return;
+        }
+        now.begins(text, stopped);
+        let request = Request {
+            text: text.into(),
+            model: now.model.clone(),
+            ..Request::default()
+        };
+        drop(now);
+        self.tells();
+
+        let next = {
+            // Held until the files are settled, so no other turn sees them
+            // half changed.
+            let mut conversation = self.conversation();
+            let failure = showing.starts(card).and_then(|desktop| {
+                conversation.told(&format!(
+                    "The user is trying {desktop} and asks for this on the small card over it. \
+                     Change it, try it and show it, with no other tools and no questions. If you \
+                     change nothing, the card shows what you say: one short sentence."
+                ));
+                let purpose = Purpose::Change { desktop: &desktop };
+                let failure = self
+                    .worked(&mut conversation, &request, purpose, stopped)
+                    .err();
+                let ended = match &failure {
+                    _ if stopped.load(Ordering::Relaxed) => Ended::Stopped,
+                    Some(why) => Ended::Failed(why.clone()),
+                    None => Ended::Done(self.last_words()),
+                };
+                if showing.settles(card, ended) {
+                    conversation.told(&format!(
+                        "{desktop}'s files are back to what the user sees: the rest of that \
+                         change is gone."
+                    ));
+                }
+                failure
+            });
+            self.finished(stopped, failure)
+        };
+        if let Some(next) = next {
+            self.turned(next, stopped);
+        }
+    }
+
+    /// Takes back the last change to the desktop under `card`, after the turn
+    /// under way.
+    pub fn undo(&self, showing: &Showing, card: u64, tries: &impl Tries) {
+        drop(self.at_rest(&AtomicBool::new(false)));
+        let mut conversation = self.conversation();
+        if let Some(desktop) = showing.undoes(card, tries) {
+            conversation.told(&format!(
+                "The user took back the last change to {desktop}. Its files are as they were \
+                 before it."
+            ));
+        }
+    }
+
+    /// Stops the change that `stopped` ends, under way or still waiting.
+    pub fn stop_change(&self, stopped: &Arc<AtomicBool>) {
+        stopped.store(true, Ordering::Relaxed);
+        let runs = self
+            .now()
+            .turn
+            .as_ref()
+            .is_some_and(|turn| Arc::ptr_eq(&turn.stopped, stopped));
+        match runs {
+            true => self.stop(),
+            false => self.tells(),
+        }
+    }
+
+    /// Waits for the turn under way to end, or for `stopped`. It gets a no to
+    /// each step it asks about: the user moved on.
+    fn at_rest(&self, stopped: &AtomicBool) -> MutexGuard<'_, Now> {
+        let mut now = self.now();
+        while !stopped.load(Ordering::Relaxed) {
+            let Some(turn) = &mut now.turn else {
+                break;
+            };
+            if let Some(reply) = turn.reply.take() {
+                let _ = reply.send(Answer::No);
+            }
+            now = self.moved.wait(now).unwrap_or_else(PoisonError::into_inner);
+        }
+        now
+    }
+
+    /// What the assistant said, if that was the last thing it did.
+    fn last_words(&self) -> Option<String> {
+        match self.now().state.entries.last() {
+            Some(Entry::Said { text }) => Some(text.clone()),
+            Some(Entry::You { .. } | Entry::Did { .. }) | None => None,
+        }
+    }
+
     /// Runs `request`, and then what the user asked too late for its turn.
-    fn turned(self: &Arc<Self>, request: Request, stopped: Arc<AtomicBool>) {
+    fn turned(self: &Arc<Self>, request: Request, stopped: &Arc<AtomicBool>) {
         let mut next = Some(request);
         while let Some(request) = next {
-            let failure = self.worked(&request, &stopped).err();
-            next = None;
-            self.change(|now| {
-                if stopped.load(Ordering::Relaxed) {
-                    return;
-                }
-                let Some(turn) = &mut now.turn else {
-                    return;
-                };
-                turn.end = None;
-                if let (None, false) = (&failure, turn.more.is_empty()) {
-                    next = Some(turn.more.remove(0));
-                } else {
-                    now.turn = None;
-                    now.state.phase = Phase::Idle;
-                    ended(&mut now.state, false);
-                    now.state.failure = failure.as_ref().map(Into::into);
-                    if failure == Some(Failure::SignedOut) {
-                        now.state.account = Who::SignedOut;
-                    }
-                }
-            });
+            let purpose = Purpose::Asked {
+                pass: request.pass.as_deref(),
+            };
+            let failure = self
+                .worked(&mut self.conversation(), &request, purpose, stopped)
+                .err();
+            next = self.finished(stopped, failure);
         }
+    }
+
+    /// Ends the turn that `stopped` stops, or answers what the user asked too
+    /// late for it.
+    fn finished(&self, stopped: &AtomicBool, failure: Option<Failure>) -> Option<Request> {
+        let mut next = None;
+        self.alter(|now| {
+            if stopped.load(Ordering::Relaxed) {
+                return;
+            }
+            let Some(turn) = &mut now.turn else {
+                return;
+            };
+            turn.end = None;
+            if let (None, false) = (&failure, turn.more.is_empty()) {
+                next = Some(turn.more.remove(0));
+            } else {
+                now.turn = None;
+                now.state.phase = Phase::Idle;
+                ended(&mut now.state, false);
+                now.state.failure = failure.as_ref().map(Into::into);
+                if failure == Some(Failure::SignedOut) {
+                    now.state.account = Who::SignedOut;
+                }
+            }
+        });
+        next
     }
 
     fn worked(
         self: &Arc<Self>,
+        conversation: &mut Conversation,
         request: &Request,
+        purpose: Purpose<'_>,
         stopped: &Arc<AtomicBool>,
     ) -> Result<(), Failure> {
-        let mut conversation = self.conversation();
-        let (end, mut works) = (self.start)(request.pass.as_deref())?;
+        let (end, mut works) = (self.start)(purpose)?;
         let mut late = Some(end);
-        self.change(|now| match &mut now.turn {
+        self.alter(|now| match &mut now.turn {
             Some(turn) if Arc::ptr_eq(&turn.stopped, stopped) => turn.end = late.take(),
             _ => {}
         });
@@ -261,7 +408,7 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
             return Ok(());
         }
         turn::run(
-            &mut conversation,
+            conversation,
             request,
             &Plan {
                 accounts: Arc::clone(&self.accounts),
@@ -278,7 +425,7 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
     /// Shows who is signed in, and `failure`.
     fn settle_account(&self, failure: Option<Failure>) {
         let who = self.accounts.who();
-        self.change(|now| {
+        self.alter(|now| {
             // A sign-in that started meanwhile says it later.
             if now.signing_in.is_some() {
                 return;
@@ -293,8 +440,14 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
         });
     }
 
-    fn change(&self, change: impl FnOnce(&mut Now)) {
+    fn alter(&self, change: impl FnOnce(&mut Now)) {
         change(&mut self.now());
+        self.tells();
+    }
+
+    /// Tells everyone that the state is another.
+    fn tells(&self) {
+        self.moved.notify_all();
         (self.changed)();
     }
 
@@ -333,7 +486,7 @@ impl<K: Keyring + 'static, W: Works + 'static> Shell<'_, K, W> {
     /// Changes what is shown, unless the user stopped this turn: what they
     /// see then is the next one's.
     fn change(&self, change: impl FnOnce(&mut Now)) {
-        self.talk.change(|now| {
+        self.talk.alter(|now| {
             if !self.stopped() {
                 change(now);
             }

@@ -222,3 +222,25 @@ fn a_link_out_of_a_desktop_is_not_followed() {
         "private"
     );
 }
+
+#[test]
+fn a_desktop_goes_back_to_an_earlier_version_whole() {
+    let (_home, desktops) = desktops();
+    desktops
+        .write("harbor", Some(&["apps".into()]), &one_file())
+        .unwrap();
+    let before = desktops.version("harbor").unwrap();
+    desktops
+        .write(
+            "harbor",
+            Some(&["apps".into(), "sound".into()]),
+            &files(&[("src/index.tsx", "louder"), ("src/horn.ts", "toot")]),
+        )
+        .unwrap();
+    assert_ne!(desktops.version("harbor").unwrap(), before);
+
+    desktops.put_back("harbor", &before).unwrap();
+
+    assert_eq!(desktops.version("harbor").unwrap(), before);
+    assert_eq!(desktops.read("harbor").unwrap(), one_file());
+}

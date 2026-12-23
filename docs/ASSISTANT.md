@@ -110,6 +110,12 @@ see it, and shows it to them. Its tools for that, beside the desk's:
 
 - Each is a shell of its own in `~/.local/share/domicile/desktops/`, which
   `domicile` runs like any other.
+- **Changes** the user types on the card over it start a turn with these tools
+  alone, for that desktop alone. Showing the result asks nothing.
+  - The user sees whole changes only: when one fails or they press **Stop**, its
+    files go back to what is on screen, and the card says so.
+  - **Undo** shows the version before the last change, without the model.
+  - Another step waiting for a yes gets a no, since a tried desktop can't ask.
 - **Showing one** asks as [above](#what-it-asks-about). The first time, Domicile
   also [asks the user](SHELL-PERMISSIONS.md#before-your-shell-first-runs). It is
   refused until the desktop ran as it is.

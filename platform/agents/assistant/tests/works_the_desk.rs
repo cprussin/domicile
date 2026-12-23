@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use domicile_assistant::account::Accounts;
 use domicile_assistant::desk::{Kind, Step};
 use domicile_assistant::state::{self, Entry, Phase, Status, Who};
-use domicile_assistant::talk::{End, Talk};
+use domicile_assistant::talk::{End, Purpose, Talk};
 use domicile_assistant::turn::{Answer, Request};
 
 use stand_ins::{calls, says, until, OpenAi, Pocket, Tools};
@@ -25,7 +25,10 @@ fn talk(openai: &OpenAi, tools: &Tools) -> (TestTalk, Arc<AtomicUsize>) {
     let ends = Arc::clone(&ended);
     let talk = Talk::new(
         Accounts::new(Pocket::signed_in(3600), openai.endpoints.clone()),
-        Box::new(move |pass| {
+        Box::new(move |purpose| {
+            let Purpose::Asked { pass } = purpose else {
+                panic!("nothing is being changed")
+            };
             tools.passes.lock().unwrap().push(pass.map(str::to_string));
             let ends = Arc::clone(&ends);
             let end: End = Box::new(move || {

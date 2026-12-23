@@ -711,6 +711,7 @@ name = "domicile-assistant"
 version = "0.0.0"
 dependencies = [
  "base64",
+ "domicile-control",
  "domicile-host",
  "domicile-mcp",
  "domicile-protocol",

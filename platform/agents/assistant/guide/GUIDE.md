@@ -10,8 +10,8 @@ screen, in React, with `src/index.tsx` as its entry.
    show. It is what this desktop can do now, so trust it over what you remember.
 3. `write_desktop`, then `try_desktop`. Fix every error it reports and what looks
    wrong in its picture, with `change_desktop`, and try again until it is right.
-4. `show_desktop`. The user keeps it or goes back with one click. Say in a
-   sentence what you made.
+4. `show_desktop`. The user keeps it, goes back or asks for changes on a card
+   over it. Say in a sentence what you made.
 
 To change one, `read_desktop` first if you don't remember its files.
 

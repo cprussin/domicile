@@ -455,15 +455,17 @@ fn output(call: &Value, output: Value) -> Value {
 }
 
 impl Conversation {
+    /// Adds something the model has to know, from the assistant itself.
+    pub fn told(&mut self, what: &str) {
+        self.items.push(message("developer", what));
+    }
+
     /// Adds what the user asked, and where.
     fn asks(&mut self, request: &Request) {
         if let Some(window) = &request.window {
-            self.items.push(message(
-                "developer",
-                &format!(
-                    "The user is in window {window}, which “this” most likely means. \
-                     list_windows says what it is."
-                ),
+            self.told(&format!(
+                "The user is in window {window}, which “this” most likely means. \
+                 list_windows says what it is."
             ));
         }
         self.items.push(message("user", &request.text));

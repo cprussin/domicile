@@ -15,6 +15,7 @@ pub mod keyring;
 pub mod maker;
 pub mod model;
 pub mod service;
+pub mod showing;
 pub mod signin;
 pub mod state;
 pub mod talk;
