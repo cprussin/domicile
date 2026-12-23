@@ -293,7 +293,7 @@ domicile @domicile-desktop/manganese     # Domicile's own, prebuilt
   is built from its entry.
 - Builds are cached under `$XDG_CACHE_HOME/domicile/shells`, keyed on the
   entry's local imports, the files their CSS and `new URL(…, import.meta.url)`
-  name, the project's `.env`, `tsconfig` and `*.config` files, the lockfile and
+  name, the project's `public/` and its `.env`, `tsconfig` and `*.config` files, the lockfile and
   Domicile's install. A cache hit builds nothing.
 - On first start, a build that takes over 500 ms runs behind a splash
   ([`shell-splash`](/shells/splash/README.md)). Nothing else runs in

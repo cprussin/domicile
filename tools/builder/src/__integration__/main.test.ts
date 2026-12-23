@@ -270,6 +270,27 @@ describe("domicile-builder", () => {
     expect(module).toMatch(/a note.*a tool.*desk/);
   }, 60_000);
 
+  it("builds again after an edit in `public/`", async () => {
+    const entry = await viteShell({
+      "package.json": "{}",
+      "public/pictures/wood.svg": "<svg/>",
+    });
+    const cache = await mkdtemp(join(tmpdir(), "builder-cache-"));
+    const picture = async () => {
+      const { cached, root } = await built(entry, cache);
+      const text = await readFile(join(root, "pictures/wood.svg"), "utf8");
+      return { cached, text };
+    };
+
+    expect(await picture()).toEqual({ cached: false, text: "<svg/>" });
+    await writeFile(
+      join(dirname(entry), "public/pictures/wood.svg"),
+      "<svg></svg>",
+    );
+    expect(await picture()).toEqual({ cached: false, text: "<svg></svg>" });
+    expect(await picture()).toMatchObject({ cached: true });
+  }, 60_000);
+
   it("says which .env file sets NODE_ENV", async () => {
     const entry = await viteShell({
       ".env": "NODE_ENV=production",
