@@ -175,10 +175,10 @@ agent ── MCP (stdio) ── domicile mcp ── domicile agent <name> ──
 - **The desk holds the grant; `domicile mcp` enforces it.** `domicile mcp`
   runs `domicile agent <name>` on its first tool call and holds it for as long
   as it serves. That connection is the grant: while it's open the session is
-  listed. When the shell stops the session, `domicile agent` exits 3, which
-  `domicile mcp` reads as stopped until the user asks for the agent again. Any
-  other end, such as the compositor restarting, makes the next tool call ask
-  again. Each tool call checks the grant first
+  listed. When the user refuses the agent or stops it, `domicile agent` exits
+  3, and `domicile mcp` refuses every call until the user asks for the agent
+  again. Any other end, such as the compositor restarting before or after the
+  user answers, makes the next tool call ask again. Each tool call checks the grant first
   (`mcp::guarded`). With only some windows, `list_windows` lists only those,
   `close_window` and the browser and app tools take only those, and every tool
   that reaches the whole desk is refused. The app tools act only on elements
