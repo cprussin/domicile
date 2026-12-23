@@ -32,7 +32,7 @@ pub use http::{serve_http, Web, IDLE_MS};
 pub use oauth::{sign_out, signed_in, Answer, Asks, Said, SignedIn, ASK_MS, SIGNED_IN_FILE};
 pub use said::{say_through, Say};
 
-use domicile_protocol::{named_window, AgentReach, DeskShot};
+use domicile_protocol::{named_window, AgentReach, DeskShot, WindowKind};
 use serde_json::{json, Map, Value};
 
 /// The protocol versions this server speaks, newest first.
@@ -68,6 +68,10 @@ pub struct Grant {
 
 /// What an agent calls itself when its client gives no name.
 const UNNAMED: &str = "An agent";
+
+/// How long a program shown to the user is given to show its window. A slower
+/// one still opens beside the user's, unless the agent opens another first.
+const SHOWS_WITHIN: Duration = Duration::from_secs(5);
 
 /// The agent this server serves, and what the user let it do.
 struct Session {
@@ -1319,12 +1323,14 @@ fn called(
     // A shell with no workspaces of an agent's own refuses to place its
     // windows: they open where the shell puts them, and the answer says so.
     let mut printed = String::new();
-    if let Some(placing) = placing(tool, arguments, seat) {
-        let placing = match placing {
-            Ok(placing) => placing,
+    let mut shown = false;
+    if let Some(shows) = shows_the_user(tool, arguments) {
+        let shows = match shows {
+            Ok(shows) => shows,
             Err(why) => return Ok(said(false, why)),
         };
-        let placed = domicile(&placing)?;
+        let placed = domicile(&placing(shows, seat))?;
+        shown = shows && placed.success;
         if !placed.success {
             printed.push_str(&format!(
                 "The shell opens it where it chooses: {}\n",
@@ -1332,8 +1338,11 @@ fn called(
             ));
         }
     }
-    // The windows before a page opens, to tell its own from them.
-    let before = match matches!(tool, Tool::Open) && opens_a_page(arguments) {
+    // The windows before one opens that is waited for, to tell it from them:
+    // a page's, or a native one shown to the user.
+    let opens = opens(tool, arguments);
+    let waited_for = opens.filter(|kind| shown || *kind == WindowKind::Browser);
+    let before = match waited_for.is_some() {
         true => match browser::listed(domicile)? {
             Ok(windows) => Some(
                 windows
@@ -1353,8 +1362,24 @@ fn called(
         }
         printed.push_str(&ran.stdout);
     }
-    if let Some(before) = before {
-        printed.push_str(&browser::opened(seat, &before, domicile)?);
+    if let (Some(kind), Some(before)) = (waited_for, before) {
+        let opened = match kind {
+            WindowKind::Browser => browser::opened(seat, &before, domicile)?,
+            WindowKind::Native => browser::showed(seat, kind, &before, SHOWS_WITHIN, domicile)?,
+        };
+        printed.push_str(&opened.said);
+        // Only this window is the user's to see: the next one the agent's
+        // programs open is on its own workspace again. One still to show keeps
+        // the user's until the next open.
+        if shown && opened.window.is_some() {
+            let placed = domicile(&placing(false, seat))?;
+            if !placed.success {
+                printed.push_str(&format!(
+                    "\nThe next window may open beside the user's too: {}",
+                    placed.stderr.trim_end()
+                ));
+            }
+        }
     }
     let window = string(arguments, "window").ok().flatten();
     match (tool, window) {
@@ -1388,30 +1413,29 @@ fn held_first(tool: Tool, arguments: &Map<String, Value>) -> Option<String> {
     }
 }
 
-/// The `domicile` run that tells the shell where the windows `tool` opens for
-/// agent `seat` go, before it opens them: beside the user's when `arguments`
-/// ask to show them to the user, else on the agent's own workspace. Sent with
-/// each open, so a window shown once never leaves the next one with the user.
-/// `None` for a tool that opens no window, or why `show_to_user` is wrong.
-fn placing(
-    tool: Tool,
-    arguments: &Map<String, Value>,
-    seat: u32,
-) -> Option<Result<Vec<String>, String>> {
+/// Whether what `tool` opens goes beside the user's windows, as `arguments`
+/// ask with `show_to_user`, rather than on the agent's own workspace. `None`
+/// for a tool that opens no window, or why `show_to_user` is wrong.
+fn shows_the_user(tool: Tool, arguments: &Map<String, Value>) -> Option<Result<bool, String>> {
     if !matches!(tool, Tool::Open | Tool::Exec) {
         return None;
     }
-    let shown = match arguments.get("show_to_user") {
-        None => false,
-        Some(Value::Bool(shown)) => *shown,
-        Some(other) => {
-            return Some(Err(format!(
-                "show_to_user is true or false, and was given {other}"
-            )))
-        }
-    };
+    Some(match arguments.get("show_to_user") {
+        None => Ok(false),
+        Some(Value::Bool(shown)) => Ok(*shown),
+        Some(other) => Err(format!(
+            "show_to_user is true or false, and was given {other}"
+        )),
+    })
+}
+
+/// The `domicile` run that tells the shell where the windows agent `seat`
+/// opens next go: beside the user's when `shown`, else on the agent's own
+/// workspace. Sent before each open, so one whose window never showed leaves
+/// the next one alone.
+fn placing(shown: bool, seat: u32) -> Vec<String> {
     let place = if shown { "with_user" } else { "own" };
-    Some(Ok([
+    [
         "send-shell",
         "--agent",
         &seat.to_string(),
@@ -1419,16 +1443,28 @@ fn placing(
         place,
     ]
     .map(str::to_string)
-    .to_vec()))
+    .to_vec()
 }
 
-/// Whether `open` with `arguments` opens a page in a new browser window of
-/// the agent's own: a web address, not as an app, which may reuse the user's.
-fn opens_a_page(arguments: &Map<String, Value>) -> bool {
-    // `commands` refused an open with no target.
-    let target = arguments["target"].as_str().expect("open has a target");
-    (target.starts_with("https://") || target.starts_with("http://"))
-        && arguments.get("app") != Some(&Value::Bool(true))
+/// The kind of window of the agent's own that `tool` opens: a browser window
+/// for a web address, else a program's. `None` for a tool that opens none, and
+/// for a site opened as an app, which may reuse the user's.
+fn opens(tool: Tool, arguments: &Map<String, Value>) -> Option<WindowKind> {
+    match tool {
+        Tool::Exec => Some(WindowKind::Native),
+        Tool::Open => {
+            // `commands` refused an open with no target.
+            let target = arguments["target"].as_str().expect("open has a target");
+            if !target.starts_with("https://") && !target.starts_with("http://") {
+                Some(WindowKind::Native)
+            } else if arguments.get("app") == Some(&Value::Bool(true)) {
+                None
+            } else {
+                Some(WindowKind::Browser)
+            }
+        }
+        _ => None,
+    }
 }
 
 /// `answer` to `tool`, after an act gives the window it acted on agent
