@@ -165,6 +165,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Sharing part of a window shares the part you picked.
 - Sharing a background tab keeps a steady 60 frames a second without loading the computer.
 - Sharing a monitor sends no more frames a second than the monitor refreshes.
+- Sharing a screen on a computer without graphics acceleration no longer slows down the desktop.
 - Paused recordings keep everything after you resume, and the file plays to the end.
 - Casting to a Miracast TV starts on Debian, Ubuntu, Fedora, openSUSE and Arch, whose packages left out the file that starts it.
 - Casting to a TV with the engine flag `--enable-native-gpu-memory-buffers` no longer restarts every 16 seconds.
