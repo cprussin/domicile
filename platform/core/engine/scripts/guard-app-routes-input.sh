@@ -55,10 +55,11 @@
 # `term` three times, and `domicile-key-delivered`, bubbling, for `term` twice:
 # the keys, not their releases.
 #
-# The page also makes pointer input up: before the drive it dispatches every
-# kind an `<app>` passes on at `term`, and after the first press it sends that
-# press again. It hears all of it, and the lines above stay the same: a shell
-# can't click, touch or scroll in a window by script.
+# The page also makes input up: before the drive it dispatches every kind of
+# pointer input an `<app>` passes on at `term`, it sends the first key and the
+# first press again, and it types a b once `term` has the keyboard. It hears all
+# of it, and the lines above stay the same: a shell can't act in a window by
+# script.
 #
 # HOW IT CAN FAIL. NEGATIVE=1 draws the same two boxes as `<div>`s and drives
 # the same input. The page hears the press -- it says so -- and not one of the
@@ -186,13 +187,13 @@ ROUTED = {
     "pointer_pinch", "touch", "key", "focus_app",
     "focus_chrome",
 }
-# What the page makes up, in order: the events it builds, `click()`, and the
-# press it sends again.
+# What the page makes up, in order: the events it builds, `click()`, the key
+# and the press it sends again, and the b.
 MADE_UP = [
     "pointermove", "pointerdown", "pointerup", "pointerout",
     "pointerdown", "pointermove", "pointerup",
     "wheel", "click", "click", "dragover", "drop", "click",
-    "pointerdown",
+    "keydown", "pointerdown", "keydown", "keyup",
 ]
 
 said = []

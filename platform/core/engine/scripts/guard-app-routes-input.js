@@ -12,9 +12,8 @@
 //   GUARD keydown <code>               a key reached this document
 //   GUARD key-delivered <id> <how>     a key press reached a window's client,
 //                                      with whether the event bubbles
-//   GUARD made-up <type>               pointer input this page made landed on
-//                                      `term`: an event it built, or the
-//                                      user's press sent again
+//   GUARD made-up <type>               input this page made: an event it built,
+//                                      or the user's own sent again
 //   GUARD pressed <tag>                the control only: a press reached this
 //                                      document, on what
 //
@@ -141,6 +140,8 @@ export const HostShell = (_root, desktop) => {
   ]) {
     term.addEventListener(type, heardMadeUp, { passive: true });
   }
+  document.addEventListener("keydown", heardMadeUp);
+  document.addEventListener("keyup", heardMadeUp);
   document.addEventListener("pointerdown", saw, early);
   document.addEventListener("pointerup", saw, early);
   document.addEventListener("mousedown", saw, early);
@@ -169,11 +170,31 @@ export const HostShell = (_root, desktop) => {
         );
       }
       makeUpInput(term);
-      // The user's own press, sent again once it is over.
+      // The user's own press and key, each sent again once it is over.
       term.addEventListener(
         "pointerdown",
         (event) => {
-          setTimeout(() => term.dispatchEvent(event), 0);
+          setTimeout(() => {
+            term.dispatchEvent(event);
+            // `term` has the keyboard now.
+            for (const type of ["keydown", "keyup"]) {
+              document.body.dispatchEvent(
+                new KeyboardEvent(type, {
+                  bubbles: true,
+                  cancelable: true,
+                  code: "KeyB",
+                  key: "b",
+                }),
+              );
+            }
+          }, 0);
+        },
+        { once: true },
+      );
+      document.addEventListener(
+        "keydown",
+        (event) => {
+          setTimeout(() => document.body.dispatchEvent(event), 0);
         },
         { once: true },
       );

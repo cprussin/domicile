@@ -73,8 +73,9 @@ Event names and full types are in `src/app-element.ts` and
 - **Drags:** a page's drag over the element goes to the client, as a copy of
   the image, link or text it carries. `preventDefault()` on `dragenter` and
   `dragover` keeps it.
-- **Keyboard:** the engine sends the keystrokes `document` hears to the window
-  that has the keyboard. `domicile.windows.focus(appId)` and `domicile.windows.focusShell()`
+- **Keyboard:** the engine sends the user's and agents' keystrokes `document`
+  hears to the window that has the keyboard, and not key events a script
+  dispatches. `domicile.windows.focus(appId)` and `domicile.windows.focusShell()`
   move it in code, both in the compositor's seat and for the page's keys.
   Each press sent (not a modifier, a repeat or a grabbed chord) fires
   `domicile-key-delivered` on the `<app>`: a plain `Event` that names no key.

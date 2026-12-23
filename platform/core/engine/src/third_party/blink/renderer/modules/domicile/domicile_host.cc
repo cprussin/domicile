@@ -1550,6 +1550,7 @@ void DomicileHost::ReportShellFailed(const String& serial, const String& why) {
 // pointer over it and hands it here; the keys are the document's, and are
 // heard on it. On the document and in the bubbling phase, as the SDK's were,
 // so a shell that stops a key or a press before it gets there has taken it.
+// A key event a script dispatches is the page's: only the browser's are heard.
 void DomicileHost::RouteInput() {
   ProvideTo(*window_, static_cast<AppInputClient*>(this));
   Document& document = *window_->document();
@@ -1804,7 +1805,7 @@ String DomicileHost::KeyboardTarget() {
 
 void DomicileHost::ForwardKeyDown(Event* event) {
   auto* key = DynamicTo<KeyboardEvent>(event);
-  if (!key) {
+  if (!key || !key->isTrusted()) {
     return;
   }
   const String app_id = KeyboardTarget();
@@ -1864,7 +1865,7 @@ void DomicileHost::ForwardKeyDown(Event* event) {
 // makes sending them all safe. Except a key whose press was taken.
 void DomicileHost::ForwardKeyUp(Event* event) {
   auto* key = DynamicTo<KeyboardEvent>(event);
-  if (!key) {
+  if (!key || !key->isTrusted()) {
     return;
   }
   const int evdev = EvdevOf(*key);
