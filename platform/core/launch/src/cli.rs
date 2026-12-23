@@ -536,7 +536,25 @@ impl Listing {
 ///   would be silently ignored.
 /// - `--config` may come before or after the shell. Any other flag in a run is
 ///   refused, rather than taken as the shell.
+/// - A verb that can't take what follows it shows its help if that has
+///   `--help`. One that can, such as `exec`, passes it on.
 pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError> {
+    let args: Vec<String> = args.into_iter().collect();
+    let command = args
+        .first()
+        .filter(|first| verb(first).is_some())
+        .filter(|_| args.iter().any(|word| HELP_FLAGS.contains(&word.as_str())))
+        .cloned();
+    match (parsed(args), command) {
+        (Err(_), Some(command)) => Ok(Invocation::Help {
+            command: Some(command),
+        }),
+        (parsed, _) => parsed,
+    }
+}
+
+/// [`invocation`], with an error for any argument the verb doesn't take.
+fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError> {
     let mut args = args.into_iter();
     let Some(first) = args.next() else {
         return Ok(Invocation::Run {
@@ -569,6 +587,9 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
                     extra,
                 }),
             },
+            ("help", Some(flag)) if HELP_FLAGS.contains(&flag.as_str()) => {
+                Ok(Invocation::Help { command: None })
+            }
             ("help", Some(command)) => match (commands::command(&command), args.next()) {
                 (None, _) => Err(CliError::UnknownCommand {
                     meant: commands::meant(&command),
@@ -622,7 +643,7 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
                 // Collected, so the call is to this same function, not a new one
                 // for each nested iterator type.
                 let rest: Vec<String> = std::iter::once(first).chain(args).collect();
-                match invocation(rest)? {
+                match parsed(rest)? {
                     Invocation::Open {
                         target, profile, ..
                     } => Ok(Invocation::Open {
@@ -1281,6 +1302,9 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
 
 /// The words that ask for help, first or right after a verb.
 const HELP: [&str; 3] = ["help", "--help", "-h"];
+
+/// Those that no argument of a verb is spelled as.
+const HELP_FLAGS: [&str; 2] = ["--help", "-h"];
 
 /// `completions`' flag naming the word to complete, with it after the `=`
 /// so an empty word survives every shell's argument passing.

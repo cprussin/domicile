@@ -946,7 +946,7 @@ fn sleep_and_wake_displays_take_a_display_or_nothing() {
 
 #[test]
 fn help_is_asked_for_by_flag_word_or_after_a_verb() {
-    for line in [&["--help"][..], &["-h"], &["help"]] {
+    for line in [&["--help"][..], &["-h"], &["help"], &["help", "--help"]] {
         assert_eq!(
             run(line),
             Ok(Invocation::Help { command: None }),
@@ -996,6 +996,30 @@ fn help_after_a_verb_s_first_argument_is_that_argument() {
             }
         })
     );
+}
+
+#[test]
+fn help_after_arguments_is_the_command_s_help() {
+    for (line, command) in [
+        (
+            &["configure-display", "DP-1", "--help"][..],
+            "configure-display",
+        ),
+        (
+            &["configure-display", "DP-1", "scale", "-h"],
+            "configure-display",
+        ),
+        (&["load-shell", "simple", "--help"], "load-shell"),
+        (&["open", "--app", "https://mail.example", "--help"], "open"),
+    ] {
+        assert_eq!(
+            run(line),
+            Ok(Invocation::Help {
+                command: Some(command.to_string())
+            }),
+            "{line:?}"
+        );
+    }
 }
 
 #[test]
