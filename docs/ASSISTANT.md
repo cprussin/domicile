@@ -63,7 +63,7 @@ page can't talk them round, since they read the window and not the model's word.
 |---|---|
 | Sends, pays, deletes, publishes | The user is asked, always. |
 | Types into a page, or opens an address | A second model judges whether it gives the site something the user didn't mean it to have. The user is asked unless it answers `ALLOW`. An address the user wrote themselves just opens. |
-| A program, code in a page, a file, a press on something with no name, a change in the shell or Settings | The same. |
+| A program, code in a page, a file, a press on something with no name, a change in the shell or Settings, showing a desktop it made | The same. |
 | Anything else | It runs. |
 
 - After a yes, the step is read again. If the page changed what it does, the
@@ -94,6 +94,34 @@ Limits:
   spell something out.
 - `withheld` hides a window from the assistant's tools. A program it runs could
   still find it.
+
+## Making a desktop
+
+The user describes a desktop; the assistant writes it, tries it where they can't
+see it, and shows it to them. Its tools for that, beside the desk's:
+
+| Tool | What |
+|---|---|
+| `desktop_guide` | Reads Domicile's own documents, a section at a time. |
+| `list_desktops`, `read_desktop` | The desktops it made, and their files. |
+| `write_desktop`, `change_desktop` | Writes `.ts`, `.tsx`, `.css` and `.svg` files under a desktop's `src/`. |
+| `try_desktop` | Builds and runs it on a hidden desk, and answers its errors and a picture. |
+| `show_desktop` | [Tries it](architecture/TRYING-A-SHELL.md) on the user's desk, with their windows open. |
+
+- Each is a shell of its own in `~/.local/share/domicile/desktops/`, which
+  `domicile` runs like any other.
+- **Showing one** asks as [above](#what-it-asks-about). The first time, Domicile
+  also [asks the user](SHELL-PERMISSIONS.md#before-your-shell-first-runs). It is
+  refused until the desktop ran as it is.
+- Its [permissions](SHELL-PERMISSIONS.md) are the ones a bar, a launcher and
+  windows need, never one that reads the user's own things. Its build installs
+  nothing (`"installs": false`).
+- Once the user edits its `package.json`, the assistant leaves that desktop
+  alone, since they may have let it do more.
+- **The hidden desk** has an empty home, no session bus and no network: what it
+  loads comes from the assistant's three sample websites. Stop ends it.
+- A desktop that shows websites can open an address of its own choosing once the
+  user sees it, never before.
 
 ## For shells
 

@@ -8,7 +8,19 @@ pkgs.rustPlatform.buildRustPackage {
   # reads shaders. A narrower filter breaks with only "file missing".
   src = import ./rust-source.nix {
     inherit pkgs;
-    extra = [ ../binaries.sh ../programs ];
+    extra = [
+      ../binaries.sh
+      ../programs
+      # What `domicile-assistant` reads to write a desktop
+      # (`platform/agents/assistant/src/guide.rs`).
+      ../../docs/SHELL-BROWSER-WINDOWS.md
+      ../../docs/SHELL-DESKTOP-EVENTS.md
+      ../../docs/SHELL-IDLE-AND-LOCK.md
+      ../../docs/SHELL-PERMISSIONS.md
+      ../../docs/SHELL-SHADER-EFFECTS.md
+      ../../docs/SHELL-SYSTEM-ACCESS.md
+      ../../docs/WRITING-A-SHELL.md
+    ];
   };
   cargoLock = import ./cargo-lock.nix;
 

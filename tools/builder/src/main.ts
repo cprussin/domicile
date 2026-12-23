@@ -50,6 +50,7 @@ import { line, Step } from "./progress";
 import type { Manifest } from "./project";
 import {
   cacheKey,
+  checkInstalls,
   listedPackages,
   manganeseIn,
   missingPackages,
@@ -177,6 +178,7 @@ const prepared = (
     installer === undefined
       ? missingPackages(graph.packages, manifest)
       : uninstalledPackages(graph.packages, project, manifest, existsSync);
+  checkInstalls(missing, manifest);
   if (missing.length > 0) {
     say(Step.Installing(missing));
     runBun(installer ?? project, [

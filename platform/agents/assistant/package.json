@@ -35,26 +35,45 @@
         "why": "Trades the ChatGPT sign-in's code, and later its refresh token, for an access token."
       }
     },
+    "env": {
+      "PATH": {
+        "files": {
+          "src/hidden_desk.rs": 1
+        },
+        "why": "All of the environment that a new desktop gets while it is tried on a hidden desk: where `domicile` finds its own programs."
+      }
+    },
     "layer": "platform",
+    "native": {
+      "libc::kill": {
+        "files": {
+          "src/tryout.rs": 1
+        },
+        "why": "Asks the desktop it started, for a try, to stop: its own child, not yet waited for."
+      }
+    },
     "network": {
       "files": {
+        "guide/index.tsx": 1,
         "src/http.rs": 2,
-        "src/signin.rs": 6
+        "src/signin.rs": 6,
+        "src/tryout.rs": 6
       },
-      "why": "The assistant: asks OpenAI's models over HTTPS, and listens on a loopback port while the user signs in for the browser to bring back the answer."
+      "why": "The assistant: asks OpenAI's models over HTTPS, and listens on a loopback port while the user signs in for the browser to bring back the answer. While a desktop it wrote is tried, a loopback proxy serves it sample pages and reaches nothing. `guide/index.tsx` is the example it learns from, which shows websites' windows."
     },
     "programs": {
       "{}": {
         "files": {
-          "src/desk.rs": 1
+          "src/hidden_desk.rs": 2
         },
-        "why": "Gives `domicile mcp` the pass that shows the shell it is the assistant. It starts nothing: the gate counts setting a program's environment."
+        "why": "Takes the user's session out of the environment of the `domicile` that a new desktop is tried with. The file starts nothing: the gate counts setting a program's environment."
       },
       "domicile": {
         "files": {
-          "src/desk.rs": 1
+          "src/desk.rs": 1,
+          "src/main.rs": 1
         },
-        "why": "Runs `domicile mcp --ask-first`, the same server other agents use, to work the desk within what the user allows."
+        "why": "Runs `domicile mcp --ask-first`, the same server other agents use, to work the desk within what the user allows. Runs a desktop the assistant wrote on a hidden desk, and `domicile try-shell` to show it."
       }
     }
   },

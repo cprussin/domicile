@@ -9,7 +9,9 @@ rust-version.workspace = true
 [dependencies]
 # Percent-encoding for the sign-in's queries.
 domicile-host = { path = "../../core/host" }
-# PKCE and the sign-in's `id_token`.
+# Where the user's desktops go.
+domicile-xdg = { path = "../../system/xdg" }
+# PKCE and the sign-in's `id_token`, and pictures for the model.
 base64.workspace = true
 # Random bytes for the sign-in.
 ring = "0.17"
@@ -23,12 +25,15 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 # The keyring, and the service the shell calls.
 zbus.workspace = true
 
+# Stops the desktop a new one is tried on.
+libc.workspace = true
+# That desktop's home, gone with it.
+tempfile.workspace = true
+
 [dev-dependencies]
 # The server it is a client of, so the tests hold the two together.
 domicile-mcp = { path = "../mcp" }
 domicile-protocol = { path = "../../core/protocol" }
-# A session bus of the tests' own.
-tempfile.workspace = true
 
 [lints]
 workspace = true

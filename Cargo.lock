@@ -714,6 +714,8 @@ dependencies = [
  "domicile-host",
  "domicile-mcp",
  "domicile-protocol",
+ "domicile-xdg",
+ "libc",
  "ring",
  "serde",
  "serde_json",

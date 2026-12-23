@@ -3,17 +3,22 @@
 //! `domicile-assistant` runs beside the desk. The shell hands it what the user
 //! asked ([`service`]); it thinks with the user's ChatGPT plan ([`model`]) and
 //! works the desk through `domicile mcp --ask-first` ([`desk`]), as any other
-//! agent does. See `docs/ASSISTANT.md`.
+//! agent does. It also makes desktops of its own ([`maker`]). See `docs/ASSISTANT.md`.
 
 pub mod account;
 pub mod desk;
+pub mod desktops;
+pub mod guide;
+mod hidden_desk;
 pub mod http;
 pub mod keyring;
+pub mod maker;
 pub mod model;
 pub mod service;
 pub mod signin;
 pub mod state;
 pub mod talk;
+pub mod tryout;
 pub mod turn;
 pub mod watchdog;
 

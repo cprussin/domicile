@@ -372,6 +372,8 @@ domicile @domicile-desktop/manganese     # Domicile's own, prebuilt
   `.tsx` is an entry and is built.
 - An entry's packages go in the nearest `package.json` and `bun.lock` above
   it, created next to it if there are none.
+  `"installs": false` under `domicile` in that `package.json` refuses to add
+  any, for a shell whose code you didn't write.
 - `@domicile-desktop/*` and React always come from the running Domicile.
 - The build transpiles and bundles only. For other tools (Tailwind, Panda,
   PostCSS), add a `vite.config` to the project: see

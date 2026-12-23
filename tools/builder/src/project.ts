@@ -17,6 +17,12 @@ const packagesSchema = z.record(z.string(), z.string()).optional();
 const manifestSchema = z.looseObject({
   dependencies: packagesSchema,
   devDependencies: packagesSchema,
+  domicile: z
+    .looseObject({
+      /** `false` when an unlisted package is an error, not installed. */
+      installs: z.boolean().optional(),
+    })
+    .optional(),
   optionalDependencies: packagesSchema,
   peerDependencies: packagesSchema,
 });
@@ -155,6 +161,18 @@ export const listedPackages = (
       manifest?.peerDependencies,
     ].flatMap((packages) => Object.entries(packages ?? {})),
   );
+
+/** Refuse to install `missing` for a project whose manifest says not to. */
+export const checkInstalls = (
+  missing: readonly string[],
+  manifest: Manifest | undefined,
+): void => {
+  if (missing.length > 0 && manifest?.domicile?.installs === false) {
+    throw new Error(
+      `domicile-builder: ${missing.join(", ")}: not a package this shell may use. Its package.json lists the ones it can.`,
+    );
+  }
+};
 
 /**
  * The {@link neededPackages} an installed package in `directory` can't reach,

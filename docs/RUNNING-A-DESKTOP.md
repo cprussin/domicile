@@ -240,7 +240,8 @@ settings; headless and EIS input do not pass through libinput.
 ## Engine flags
 
 `DOMICILE_ENGINE_ARGS` adds switches to the engine's command line, split on
-whitespace: `DOMICILE_ENGINE_ARGS='--log-level=0 --enable-features=Vulkan'`.
+whitespace: `DOMICILE_ENGINE_ARGS='--log-level=0 --enable-features=Vulkan'`. Put
+one that has spaces in double quotes: `"--host-resolver-rules=MAP * ~NOTFOUND"`.
 
 - Its `--enable-features` and `--disable-features` values join the launcher's,
   so the built-in `LibinputHandleTouchpad,LibinputHandleMouse` stay on. A

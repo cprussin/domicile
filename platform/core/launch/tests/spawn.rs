@@ -545,6 +545,23 @@ fn a_machine_that_needs_more_flags_adds_its_own() {
 }
 
 #[test]
+fn a_flag_in_double_quotes_keeps_its_spaces() {
+    let args = args_of(&engine(
+        Path::new("/l/engine"),
+        &shell(),
+        "wayland",
+        &runtime(),
+        Some(r#"--no-sandbox "--host-resolver-rules=MAP * ~NOTFOUND" --disable-gpu"#),
+    ));
+    let added = [
+        "--no-sandbox",
+        "--host-resolver-rules=MAP * ~NOTFOUND",
+        "--disable-gpu",
+    ];
+    assert!(args.ends_with(&added.map(String::from)), "{args:?}");
+}
+
+#[test]
 fn the_compositor_is_a_producer_to_the_engine() {
     let spawned = compositor(
         Path::new("/b/domicile-compositor"),

@@ -2,7 +2,9 @@ import { describe, expect, it } from "bun:test";
 
 import {
   cacheKey,
+  checkInstalls,
   missingPackages,
+  parseManifest,
   projectOf,
   settingsOf,
   specOf,
@@ -137,6 +139,22 @@ describe("uninstalledPackages", () => {
         (file) => has.has(file),
       ),
     ).toEqual(["a-plugin@^4", "date-fns"]);
+  });
+});
+
+describe("checkInstalls", () => {
+  const listsOnly = parseManifest('{"domicile":{"installs":false}}');
+
+  it("refuses a package the project does not list, when its manifest says to", () => {
+    expect(() => checkInstalls(["left-pad"], listsOnly)).toThrow("left-pad");
+    expect(() => checkInstalls([], listsOnly)).not.toThrow();
+  });
+
+  it("lets any other project have it installed", () => {
+    expect(() =>
+      checkInstalls(["left-pad"], parseManifest("{}")),
+    ).not.toThrow();
+    expect(() => checkInstalls(["left-pad"], undefined)).not.toThrow();
   });
 });
 

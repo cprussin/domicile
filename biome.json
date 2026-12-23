@@ -53,7 +53,7 @@
     "formatter": {
       "quoteStyle": "double"
     },
-    "globals": ["Bun"]
+    "globals": ["Bun", "BuildMessage"]
   },
   "json": {
     "formatter": {

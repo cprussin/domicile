@@ -98,7 +98,7 @@ pub const HEADLESS_PLATFORM: &str = "headless";
 /// `--no-sandbox` is not passed by default because it shows an "unsupported
 /// flag" bar. A machine that needs it adds it through `extra`.
 ///
-/// `extra` is split on whitespace. Its `--enable-features` and
+/// `extra` is split by [`switches`]. Its `--enable-features` and
 /// `--disable-features` values are merged into one switch each, since the
 /// last copy of a switch wins and would drop the built-in features.
 pub fn engine(
@@ -512,14 +512,14 @@ struct Extra<'a> {
 }
 
 impl<'a> Extra<'a> {
-    /// Splits on whitespace; runs of spaces produce no empty arguments.
+    /// Splits as [`switches`] does.
     fn parse(extra: &'a str) -> Self {
         let mut parsed = Extra {
             enabled: Vec::new(),
             disabled: Vec::new(),
             rest: Vec::new(),
         };
-        for arg in extra.split_whitespace() {
+        for arg in switches(extra) {
             match (
                 arg.strip_prefix(ENABLE_FEATURES),
                 arg.strip_prefix(DISABLE_FEATURES),
@@ -531,4 +531,19 @@ impl<'a> Extra<'a> {
         }
         parsed
     }
+}
+
+/// The switches in `text`, apart by whitespace. One in double quotes keeps the
+/// spaces inside: `"--host-resolver-rules=MAP * ~NOTFOUND"`.
+fn switches(text: &str) -> impl Iterator<Item = &str> {
+    let mut left = text;
+    std::iter::from_fn(move || {
+        left = left.trim_start();
+        let (switch, rest) = match left.strip_prefix('"') {
+            Some(quoted) => quoted.split_once('"').unwrap_or((quoted, "")),
+            None => left.split_once(char::is_whitespace).unwrap_or((left, "")),
+        };
+        left = rest;
+        (!switch.is_empty()).then_some(switch)
+    })
 }
