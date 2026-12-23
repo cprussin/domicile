@@ -287,6 +287,19 @@ describe("sensitivePathFindings", () => {
     ]);
   });
 
+  it("flags a change to what decides which shells the gallery offers", () => {
+    expect(
+      sensitivePathFindings([
+        { path: "shells/gallery/src/check-shell.ts" },
+        { path: "shells/gallery/src/check-shell.test.ts" },
+        { path: "shells/gallery/src/describe.ts" },
+        { path: "shells/gallery/shells.json" },
+        { path: "site/src/shells/load.ts" },
+        { path: "site/src/shells/ShellPage.tsx" },
+      ]).map((finding) => finding.path),
+    ).toEqual(["shells/gallery/src/check-shell.ts", "site/src/shells/load.ts"]);
+  });
+
   it("flags a change to what picks and unpacks the shipped engine", () => {
     expect(
       sensitivePathFindings([

@@ -21,6 +21,8 @@ export const VERIFY: Readonly<Record<string, string>> = {
     "Check where each write goes and what goes in it: a file the session, a shell or a tool reads at its start (~/.bashrc, autostart, a systemd unit) runs any program.",
   "flake-input":
     "Check the input's owner and repository are the ones meant, spelled exactly, that the pull request needs it, and that a new revision is on the branch it follows upstream, not only in a fork.",
+  "gallery-shell":
+    "Read the shell's code at that version, from its repository: people install it from Domicile's own gallery. Check it does what its page says, that each permission has a reason, that it sends nothing it needn't, and that its name can't be taken for another's. New versions that ask for no more list without another signature.",
   "install-script":
     "Check which package may now run scripts on install, and read what its install script does.",
   "new-dependency":

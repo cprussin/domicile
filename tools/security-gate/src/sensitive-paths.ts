@@ -19,6 +19,7 @@ export type SensitiveKind =
   | "ci"
   | "crux"
   | "enforcement"
+  | "gallery"
   | "engine-checks"
   | "host-power"
   | "package"
@@ -62,6 +63,12 @@ export const KINDS: Readonly<
     risk: "It decides which pages and programs may use the desktop's power, such as running programs and reading files. The gate reads what code uses, not whether a check still holds.",
     title: "Engine access checks",
   },
+  gallery: {
+    check:
+      "a check on a listed shell taken out or loosened: its permissions, its repository, npm's proof of who built it, or the version shown; another address the list is read from.",
+    risk: "It decides which strangers' shells Domicile shows people to install. A weaker check lists one no maintainer read.",
+    title: "Shell gallery checks",
+  },
   "host-power": {
     check:
       "where process, fs, Module or the host's globals go: any new place they reach, or a check around them taken out.",
@@ -103,6 +110,7 @@ const SEVERITY: readonly SensitiveKind[] = [
   "ci",
   "crux",
   "packaging",
+  "gallery",
   "build-config",
   "pipelines",
   "package",
@@ -228,6 +236,13 @@ const SENSITIVE: readonly {
     ),
     kind: "build-config",
     why: "Bun resolves imports by its `paths` and `baseUrl`, and by those of the file it `extends`: an alias there can name a hand-off of host power (HOST_EXPOSERS) by a name the gate's import rule doesn't know.",
+  },
+  {
+    glob: new Bun.Glob(
+      "{shells/gallery/src/{check-shell,gallery,listing,package-files,registry}.ts,site/src/shells/load.ts,site/src/app/v1/shells.json/route.ts}",
+    ),
+    kind: "gallery",
+    why: "It decides which versions of the shells in shells/gallery/shells.json the gallery offers people, by what a maintainer signed for each.",
   },
   {
     glob: new Bun.Glob("tools/auth/**"),
