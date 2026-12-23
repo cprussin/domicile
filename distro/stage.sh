@@ -51,7 +51,7 @@ shell_dir() { # name
     *) echo "shells/$1" ;;
   esac
 }
-APP_MODULES=(settings history scanner)
+APP_MODULES=(settings history scanner files)
 # The entry of each process the workspace ships: the builder's on Bun, the
 # Electron host's on the engine's Node.
 SANDBOXED=(
@@ -162,6 +162,7 @@ fill() { # template, destination, icon name
 
 fill "$ROOT/distro/share/domicile-session.desktop" "$USR/share/wayland-sessions/domicile.desktop"
 fill "$ROOT/distro/share/domicile-open-url.desktop" "$USR/share/applications/domicile-open-url.desktop"
+fill "$ROOT/distro/share/domicile-open-folder.desktop" "$USR/share/applications/domicile-open-folder.desktop"
 install -D -m 644 "$ROOT/distro/share/domicile-mimeapps.list" \
   "$USR/share/applications/domicile-mimeapps.list"
 
@@ -175,6 +176,7 @@ launcher() { # id, directory holding <id>.svg and <id>-preview.svg
 launcher history "$WORKSPACE/apps/history/icons"
 launcher settings "$WORKSPACE/apps/settings/icons"
 launcher scanner "$WORKSPACE/apps/scanner/icons"
+launcher files "$WORKSPACE/apps/files/icons"
 launcher screenshot "$ROOT/distro/share/launcher"
 launcher screen-record "$ROOT/distro/share/launcher"
 launcher shutdown "$ROOT/distro/share/launcher"

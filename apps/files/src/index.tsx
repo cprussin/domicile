@@ -19,6 +19,7 @@ import { domicileDesk } from "./desk";
 import { drawThumbnail } from "./draw-thumbnail";
 import { systemDrives } from "./drives";
 import { spawnedFilesService } from "./files-service";
+import { startAt } from "./start";
 import { storeIn } from "./store";
 import { thumbnailsFrom } from "./thumbnails";
 
@@ -49,8 +50,9 @@ export const main: AppMain = async (root, domicile) => {
       service,
     }),
   };
-  const [home] = await Promise.all([
+  const [home, start] = await Promise.all([
     homeOf(domicile.files),
+    startAt(domicile.files, location.hash),
     followPortalAppearance(domicile),
     followPortalTheme(domicile, { token }),
   ]);
@@ -64,6 +66,7 @@ export const main: AppMain = async (root, domicile) => {
         home={home}
         previews={previews}
         service={service}
+        start={start}
         store={storeIn(localStorage)}
       />
     </ThemeProvider>

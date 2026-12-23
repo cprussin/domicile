@@ -3,6 +3,24 @@
 What's new in manganese, the desktop, in each release. What's new for people
 building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 
+### A Files app
+Browse your folders with a preview beside them, search what is in your files, and drag to move or copy, with Undo for each change. USB sticks show up with their free space and an Eject button.
+[Files](../FILES.md)
+- A floating window you reopen floats again when it closed on another workspace.
+- The tray menu's warning about an extension is gone the next time you open the menu.
+- With `keymap.hideDefault`, the keymap list no longer opens by itself when you switch keymaps.
+- Asking for another file's apps from the launcher shows that file's apps, not the last one's.
+- Escape in the launcher stops a file that was about to open.
+- The brightness keys work on screens with ten steps or fewer.
+- A dialog bigger than your screen opens small enough to fit it, so its buttons are in reach.
+- Dialogs are sharp: they open at the size their app drew, not two pixels narrower.
+- Dialogs have an even edge and round corners on every side.
+- The launcher's hint no longer has its letters cut off at the bottom.
+- Notifications show over the overview, and you can press them there.
+- A long label on a notification's button is cut short instead of running over the next one.
+- Typing in a site's prompt replaces the text it starts with.
+- The time picker counts hours the way the site's field does, and no longer scrolls sideways.
+- Settings says so when you open a page it doesn't have, such as `domicile-settings nope`. [Settings](../SETTINGS.md)
 ### Browser
 - See a page before you print it: the print dialog shows its pages beside the options and redraws them as you change the paper or layout. Other apps' print dialogs get a Preview button.
 - An extension you loaded from a folder or the Chrome Web Store turns on when you list it in your config. [Extensions](BROWSER.md#extensions)

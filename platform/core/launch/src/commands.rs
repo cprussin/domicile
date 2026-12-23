@@ -302,7 +302,8 @@ pub const COMMANDS: &[Command] = &[
                 ),
                 (
                     "--app",
-                    "Open a site or app module as an app: its own window, without an address bar",
+                    "Open a site or app module as an app: its own window, without an address bar. \
+                     Open a folder in Files",
                 ),
                 ("--id <id>", "With `--app`, make a site's window app `<id>`'s"),
                 (

@@ -385,6 +385,8 @@ It provides:
   `users.users.<you>.extraGroups = ["domicile"]` and log in again.
 - **UPower**, which the battery readout reads. Without it, manganese shows no
   battery. Set `services.upower.enable = false` to opt out.
+- **UDisks**, which Files mounts USB sticks and other drives with. Set
+  `services.udisks2.enable = false` to opt out.
 - **Casting to Miracast TVs**: TCP port 7236 open, which a TV connects back
   to, and Avahi, which finds TVs on the LAN. TVs over Wi-Fi Direct also need
   NetworkManager with `wpa_supplicant`, NixOS's default. Set

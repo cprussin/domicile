@@ -1,0 +1,43 @@
+import { describe, expect, it } from "bun:test";
+import { Err, Ok } from "@cprussin/option-result";
+import type { Files } from "@domicile-desktop/sdk/desktop/files";
+import { FileType, SystemErrorKind } from "@domicile-desktop/sdk/system";
+
+import { startAt } from "./start";
+
+const files: Pick<Files, "stat"> = {
+  stat: (path) =>
+    Promise.resolve(
+      path === "/gone"
+        ? Err({ kind: SystemErrorKind.NotFound, message: "gone" })
+        : Ok({
+            fileType: path.endsWith(".jpg")
+              ? FileType.File
+              : FileType.Directory,
+            modifiedMs: undefined,
+            realPath: path,
+            size: 1,
+          }),
+    ),
+};
+
+describe(startAt, () => {
+  it("opens a folder, or a file's with it picked", async () => {
+    expect(await startAt(files, "#/home/me/My%20%231")).toEqual({
+      folder: "/home/me/My #1",
+      pick: undefined,
+    });
+    expect(await startAt(files, "#/home/me/a.jpg")).toEqual({
+      folder: "/home/me",
+      pick: "/home/me/a.jpg",
+    });
+    expect(await startAt(files, "#/gone")).toEqual({
+      folder: "/gone",
+      pick: undefined,
+    });
+  });
+
+  it("names none without a path", async () => {
+    expect(await startAt(files, "")).toBeUndefined();
+  });
+});

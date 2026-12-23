@@ -272,6 +272,7 @@ How to use, configure and debug Domicile. No authority level.
 | [/docs/HISTORY.md](/docs/HISTORY.md) | The History app: how visits are recorded, how every desktop installs and opens it, and Domicile's own launcher entries. |
 | [/docs/SETTINGS.md](/docs/SETTINGS.md) | The Settings app: what it can change, the host it spawns, and how it lists site permissions. |
 | [/docs/SCANNING.md](/docs/SCANNING.md) | The Scanner app: the service it spawns, how pages become small searchable files, and where pages are kept. |
+| [/docs/FILES.md](/docs/FILES.md) | The Files app: what it needs, how it opens, the service it spawns, and where the trash and thumbnails are. |
 | [/docs/LAUNCHER.md](/docs/LAUNCHER.md) | Launcher config: `files.omit`, `applications.omit`, `X-Domicile-Preview`, bookmarks and their icons. |
 | [/docs/SHELL-QUICKSTART.md](/docs/SHELL-QUICKSTART.md) | A first shell in one file, in React, JavaScript or Rust. |
 | [/docs/SHELL-FROM-MANGANESE.md](/docs/SHELL-FROM-MANGANESE.md) | Building a desktop from manganese or its packages. |

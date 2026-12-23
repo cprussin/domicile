@@ -136,6 +136,8 @@ overrides:
       - systemd
     recommends:
       - upower
+      # Drives in the Files app.
+      - udisks2
       # Raises the desktop's threads when the `domicile` group's limits do not.
       - rtkit
       - hwdata
@@ -205,6 +207,8 @@ overrides:
       - systemd
     recommends:
       - upower
+      # Drives in the Files app.
+      - udisks2
       # Raises the desktop's threads when the `domicile` group's limits do not.
       - rtkit
       - hwdata

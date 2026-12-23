@@ -162,13 +162,14 @@ done
 for shell in manganese/shell simple splash; do
   put "$WORKSPACE/shells/$shell/.vite/renderer/main_window/shell.js" "${shell%/shell}"
 done
-for app in history settings scanner; do
+for app in history settings scanner files; do
   manifest "apps/$app" "app-$app"
   put "$WORKSPACE/apps/$app/icons/$app.svg" "$app"
   put "$WORKSPACE/apps/$app/icons/$app-preview.svg" "$app"
 done
 put "$WORKSPACE/apps/history/.vite/app/history.js" 'export const main = () => {};'
 put "$WORKSPACE/apps/scanner/.vite/app/scanner.js" 'export const main = () => {};'
+put "$WORKSPACE/apps/files/.vite/app/files.js" 'export const main = () => {};'
 put "$WORKSPACE/apps/settings/.vite/app/settings.js" 'export const main = () => {};'
 # The distribution package's manifest, whose version `--version` prints.
 put "$WORKSPACE/platform/core/domicile/package.json" '{"name":"domicile","private":true,"version":"0.0.0"}'
@@ -226,7 +227,7 @@ for shell in manganese simple splash; do
     ok "the $shell shell is prebuilt" ||
     fail "the $shell shell is prebuilt" "no $LIBEXEC/shells/$shell/shell.js"
 done
-for module in settings history scanner; do
+for module in settings history scanner files; do
   [ -f "$LIBEXEC/app-modules/$module/$module.js" ] &&
     ok "the $module app module is installed" ||
     fail "the $module app module is installed" "no $LIBEXEC/app-modules/$module/$module.js"
@@ -336,9 +337,12 @@ holds_line "and is the default for https" \
 holds_line "and for PDFs" \
   "$USR/share/applications/domicile-mimeapps.list" \
   "application/pdf=domicile-open-url.desktop"
+holds_line "and Files shows folders" \
+  "$USR/share/applications/domicile-mimeapps.list" \
+  "inode/directory=domicile-open-folder.desktop"
 
 echo "the launcher's entries"
-for entry in history settings scanner screenshot screen-record shutdown reboot logout; do
+for entry in history settings scanner files screenshot screen-record shutdown reboot logout; do
   file="$USR/share/applications/domicile-$entry.desktop"
   icon="$(sed -n 's/^Icon=//p' "$file" 2>/dev/null)"
   preview="$(sed -n 's/^X-Domicile-Preview=//p' "$file" 2>/dev/null)"
@@ -351,6 +355,10 @@ for entry in history settings scanner screenshot screen-record shutdown reboot l
 done
 holds_line "Scanner runs domicile open" \
   "$USR/share/applications/domicile-scanner.desktop" "Exec=/usr/bin/domicile open --app domicile://scanner"
+holds_line "Files runs domicile open" \
+  "$USR/share/applications/domicile-files.desktop" "Exec=/usr/bin/domicile open --app domicile://files"
+holds_line "a folder opens in Files" \
+  "$USR/share/applications/domicile-open-folder.desktop" "Exec=/usr/bin/domicile open --app %f"
 holds_line "Screenshot runs domicile screenshot" \
   "$USR/share/applications/domicile-screenshot.desktop" "Exec=/usr/bin/domicile screenshot"
 holds_line "Screen Record runs domicile screen-record" \

@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "@domicile-desktop/app-files": "workspace:*",
     "@domicile-desktop/app-history": "workspace:*",
     "@domicile-desktop/app-scanner": "workspace:*",
     "@domicile-desktop/app-settings": "workspace:*",

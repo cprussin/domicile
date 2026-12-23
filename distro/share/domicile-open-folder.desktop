@@ -1,0 +1,9 @@
+# Registers Files as what opens folders. Hidden from launchers, which list
+# `domicile-files.desktop`.
+[Desktop Entry]
+Type=Application
+Name=Files
+Comment=Show a folder in Files
+Exec=@bin@/domicile open --app %f
+MimeType=inode/directory;
+NoDisplay=true

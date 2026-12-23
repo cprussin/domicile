@@ -399,8 +399,8 @@ mod as_an_app {
     }
 
     #[test]
-    fn a_module_runs_and_a_page_or_folder_opens_by_address() {
-        let home = written(&[("app.js", ""), ("page.html", ""), ("site/index.html", "")]);
+    fn a_module_runs_and_a_page_opens_by_address() {
+        let home = written(&[("app.js", ""), ("page.html", "")]);
         let here = home.path();
         let address = |name: &str| format!("file://{}/{name}", here.display());
 
@@ -415,10 +415,27 @@ mod as_an_app {
             app_opening("page.html", here),
             Ok(AppOpening::Address(address("page.html")))
         );
+    }
+
+    #[test]
+    fn a_folder_opens_in_files() {
+        let home = written(&[("My 50% #1/a", ""), ("b/c", "")]);
+        let here = home.path();
+        let files = |path: &str| {
+            Ok(AppOpening::OwnApp(OwnApp {
+                name: "files",
+                page: Some(path.into()),
+            }))
+        };
+        let folder = |name: &str| format!("{}/{name}", here.display());
+
         assert_eq!(
-            app_opening("site", here),
-            Ok(AppOpening::Address(address("site")))
+            app_opening("My 50% #1", here),
+            files(&folder("My%2050%25%20%231"))
         );
+        assert_eq!(app_opening("./b", here), files(&folder("b")));
+        assert_eq!(app_opening("b/../b", here), files(&folder("b")));
+        assert_eq!(app_opening("/", here), files("/"));
     }
 
     #[test]
@@ -580,6 +597,20 @@ mod own_apps {
             own_app("domicile://scanner"),
             Ok(Some(OwnApp {
                 name: "scanner",
+                page: None
+            }))
+        );
+        assert_eq!(
+            own_app("domicile://files/home/me/My%20Pictures/"),
+            Ok(Some(OwnApp {
+                name: "files",
+                page: Some("/home/me/My%20Pictures".into())
+            }))
+        );
+        assert_eq!(
+            own_app("domicile://files"),
+            Ok(Some(OwnApp {
+                name: "files",
                 page: None
             }))
         );

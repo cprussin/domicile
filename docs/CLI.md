@@ -106,10 +106,12 @@ window ([LAUNCHER.md](LAUNCHER.md#opening-files)).
   - `--reuse focus` brings `<id>`'s open window to the front instead of
     opening another; `--reuse navigate` also loads the address in it. Both
     need `--id`. `new`, the default, always opens a window.
+- `domicile open --app <folder>` opens it in Files ([FILES.md](FILES.md)).
 - `domicile open domicile://settings/<page>` opens Settings on that page, and
   `domicile open domicile://history` opens History, as `domicile-settings
   <page>` and `domicile-history` do. `domicile open domicile://scanner` opens
-  Scanner
+  Scanner. `domicile open domicile://files` opens Files, and
+  `domicile://files/home/me/a.txt` picks that file
   ([APP-MODULES.md](architecture/APP-MODULES.md#own-addresses)).
 - A link of a scheme the shell claims, such as manganese's `mailto:`, goes to
   the shell instead of an app ([Links](WRITING-A-SHELL.md#links)).

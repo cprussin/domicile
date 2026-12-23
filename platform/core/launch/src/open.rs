@@ -6,15 +6,16 @@
 //! `domicile_xdg::shared_mime_info`), then an entry that declares one of
 //! them. See `domicile_xdg::mime_apps::default_handler`. A file nothing opens
 //! by its type that reads as text, such as a PEM key, opens as `text/plain`.
-//! `domicile://settings/<page>`, `domicile://history/` and `domicile://scanner/`
-//! run Domicile's own apps; see `docs/architecture/APP-MODULES.md`.
+//! `domicile://settings/<page>`, `domicile://history/`, `domicile://scanner/` and
+//! `domicile://files/<path>` run Domicile's own apps; see
+//! `docs/architecture/APP-MODULES.md`.
 
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt as _;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use domicile_host::links;
-use domicile_host::uri::{percent_decoded, scheme};
+use domicile_host::uri::{percent_decoded, percent_encoded, scheme, PATH};
 use domicile_xdg::desktop_entry::installed;
 use domicile_xdg::mime_apps::Handler;
 use domicile_xdg::opening::{file_handler, handler, hands_back, NoOpener};
@@ -24,7 +25,10 @@ use crate::address::{has_scheme, url_for};
 
 /// Domicile's own apps that have an address, `domicile://<name>/`, by their
 /// directory under `app-modules`.
-const OWN_APPS: [&str; 3] = ["history", "scanner", "settings"];
+const OWN_APPS: [&str; 4] = [FILES, "history", "scanner", "settings"];
+
+/// The own app that shows folders.
+const FILES: &str = "files";
 
 /// What opening a target does.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,10 +44,12 @@ pub enum Opening {
 /// One of Domicile's own apps, named by its address.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OwnApp {
-    /// Its directory under `app-modules`: `history`, `scanner` or `settings`.
+    /// Its directory under `app-modules`: `files`, `history`, `scanner` or
+    /// `settings`.
     pub name: &'static str,
     /// The page the address names, `privacy` in `domicile://settings/privacy`,
-    /// which the app opens on as its `#<page>`.
+    /// which the app opens on as its `#<page>`. Files' is the absolute path,
+    /// percent-encoded, of a folder to show or a file to pick in its folder.
     pub page: Option<String>,
 }
 
@@ -107,7 +113,7 @@ pub enum AppOpening {
 ///   app ([`own_app`]).
 /// - An existing file runs as an app module, unless it is a web page
 ///   (`.html`, `.htm`), which opens in an app window as other addresses do.
-///   So does a folder.
+/// - A folder opens in Files.
 /// - A missing file is an error, not an app window that shows nothing.
 /// - A module's path may end in `#<fragment>`, as an address does, when no
 ///   file has that whole name: the app window opens at that fragment, so
@@ -137,7 +143,9 @@ pub fn app_opening(target: &str, here: &Path) -> Result<AppOpening, OpenError> {
             };
         }
     };
-    if found.is_file() && !is_page(&path) {
+    if found.is_dir() {
+        files_at(target, &path)
+    } else if !is_page(&path) {
         Ok(AppOpening::Module {
             entry: target.to_string(),
             fragment: None,
@@ -145,6 +153,28 @@ pub fn app_opening(target: &str, here: &Path) -> Result<AppOpening, OpenError> {
     } else {
         Ok(AppOpening::Address(url_for(target, here)))
     }
+}
+
+/// Running Files at the folder `path`, which the user named `target`.
+fn files_at(target: &str, path: &Path) -> Result<AppOpening, OpenError> {
+    let unreadable = |why: std::io::Error| OpenError::Unreadable {
+        path: target.to_string(),
+        why: why.to_string(),
+    };
+    // As the user named it, links and all, unless `..` needs them followed.
+    let folder = if path.components().any(|part| part == Component::ParentDir) {
+        path.canonicalize()
+    } else {
+        std::path::absolute(path)
+    }
+    .map_err(unreadable)?;
+    let folder = folder
+        .to_str()
+        .ok_or_else(|| unreadable(std::io::ErrorKind::InvalidFilename.into()))?;
+    Ok(AppOpening::OwnApp(OwnApp {
+        name: FILES,
+        page: Some(percent_encoded(folder, PATH)),
+    }))
 }
 
 /// Whether `path` is a web page, which opens in an app window as an address
@@ -218,7 +248,7 @@ pub fn claimable(target: &str) -> bool {
 
 /// The own app `target` is the address of, `domicile://<name>/<page>`, or
 /// `None` for any other target. A page the app cannot have is an error:
-/// Settings' are letters and `-`, and the others have none.
+/// Settings' are letters and `-`, Files' is any path, and the others have none.
 ///
 /// The scheme and name are not case-sensitive, and a query and fragment are
 /// dropped. Only the names in `OWN_APPS` have an address, so no address runs
@@ -230,7 +260,7 @@ pub fn own_app(target: &str) -> Result<Option<OwnApp>, OpenError> {
         .and_then(|rest| rest.strip_prefix("//"))
         .and_then(named_app)
         .map(|app| match app.page.as_deref() {
-            Some(page) if app.name != "settings" || !is_page_name(page) => {
+            Some(page) if app.name != FILES && (app.name != "settings" || !is_page_name(page)) => {
                 Err(OpenError::NoSuchPage {
                     target: target.to_string(),
                 })
@@ -270,7 +300,10 @@ fn named_app(rest: &str) -> Option<OwnApp> {
         .find(|name| host.eq_ignore_ascii_case(name))
         .map(|name| OwnApp {
             name,
-            page: (!page.is_empty()).then(|| page.to_string()),
+            page: (!page.is_empty()).then(|| match name {
+                FILES => format!("/{page}"),
+                _ => page.to_string(),
+            }),
         })
 }
 

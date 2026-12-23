@@ -62,6 +62,7 @@ import {
   toggled,
   within,
 } from "./selection";
+import type { Start } from "./start";
 import type { Look, Store } from "./store";
 import { useArrange } from "./useArrange";
 import { useClipboard } from "./useClipboard";
@@ -93,10 +94,12 @@ type Props = {
   /** Hears of drives and mounts them. */
   drives: Drives;
   folders: Folders;
-  /** The user's home, where the window starts. */
+  /** The user's home. */
   home: string;
   previews: Previews;
   service: FilesService;
+  /** Where the window opens: the home, unless something else is asked for. */
+  start?: Start | undefined;
   store: Store;
 };
 
@@ -113,12 +116,17 @@ export const App = ({
   home,
   previews,
   service,
+  start = { folder: home, pick: undefined },
   store,
 }: Props) => {
   const [toasts] = useState(createToastManager);
-  const [trail, setTrail] = useState(() => trailFrom(Place.Folder(home)));
+  const [trail, setTrail] = useState(() =>
+    trailFrom(Place.Folder(start.folder)),
+  );
   const [look, setLook] = useState(() => store.read());
-  const [picked, setPicked] = useState<Selection>(NONE_PICKED);
+  const [picked, setPicked] = useState<Selection>(() =>
+    start.pick === undefined ? NONE_PICKED : pickedOnly(start.pick),
+  );
   const [large, setLarge] = useState(false);
   const [naming, setNaming] = useState<string | undefined>(undefined);
   const [menu, setMenu] = useState<MenuShown | undefined>(undefined);

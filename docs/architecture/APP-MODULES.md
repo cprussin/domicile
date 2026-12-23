@@ -2,9 +2,10 @@
 
 An app is a JavaScript module whose `main` export Domicile calls with a root
 element and the desktop, as it calls a shell's `Shell`. `domicile open --app
-/path/to/entry.js` opens it in an app window. History, Settings and Scanner
-are app modules ([HISTORY.md](/docs/HISTORY.md),
-[SETTINGS.md](/docs/SETTINGS.md), [SCANNING.md](/docs/SCANNING.md)),
+/path/to/entry.js` opens it in an app window. History, Settings, Scanner and
+Files are app modules ([HISTORY.md](/docs/HISTORY.md),
+[SETTINGS.md](/docs/SETTINGS.md), [SCANNING.md](/docs/SCANNING.md),
+[FILES.md](/docs/FILES.md)),
 so Domicile installs no extensions of its own.
 
 ## Design
@@ -95,6 +96,8 @@ Domicile's own apps have fixed addresses, as Chrome's pages have
 | `domicile://settings/setup` | [Setup](../SETTINGS.md#setup) |
 | `domicile://history/` | History |
 | `domicile://scanner/` | Scanner |
+| `domicile://files/` | Files |
+| `domicile://files/<path>` | Files at a folder, or with a file picked, by its absolute path, percent-encoded |
 
 - `domicile open` and `domicile open --app` run the app on the address's page,
   as `domicile-settings <page>` does: `run_app` with `fragment: "<page>"`.
@@ -105,7 +108,7 @@ Domicile's own apps have fixed addresses, as Chrome's pages have
 - The scheme and name are not case-sensitive. A query and fragment are
   dropped.
 - A page is refused unless it is letters and `-`, one path segment; History
-  and Scanner take none.
+  and Scanner take none, and Files any path.
 - A shell cannot claim `domicile:` links.
 - The engine serves neither host, so a page, `target="_blank"` and an
   extension's `tabs.update` cannot reach them ([Windows](#windows)).
@@ -183,6 +186,7 @@ An app reaches Domicile's own state through programs it spawns. Each inherits
 | Settings | `domicile-app-host`, over stdio | config and shell files, site permissions, site data, media devices, extensions |
 | History | `domicile-app-host`, over stdio | history, favicons, importing other browsers' history, clearing browsing data |
 | Scanner | `domicile-scanner`, over stdio | scanners, making files ([SCANNING.md](/docs/SCANNING.md)) |
+| Files | `domicile-files`, over stdio | folders, the trash, search ([FILES.md](/docs/FILES.md)) |
 
 - Settings and History spawn `domicile-app-host`, framed as a 4-byte length and JSON
   (`domicile_app_host`). It asks the desktop over `DOMICILE_SOCK`, and

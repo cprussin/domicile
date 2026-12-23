@@ -223,6 +223,7 @@
       "name": "domicile",
       "version": "1.3.1",
       "dependencies": {
+        "@domicile-desktop/app-files": "workspace:*",
         "@domicile-desktop/app-history": "workspace:*",
         "@domicile-desktop/app-scanner": "workspace:*",
         "@domicile-desktop/app-settings": "workspace:*",
@@ -2723,6 +2724,7 @@
     "@domicile-desktop/example-shell-effects": ["@domicile-desktop/example-shell-effects@workspace:examples/shells/effects"],
 
     "@domicile-desktop/files": ["@domicile-desktop/files@workspace:platform/system/files"],
+
     "@domicile-desktop/give-up": ["@domicile-desktop/give-up@workspace:platform/core/give-up"],
 
     "@domicile-desktop/host": ["@domicile-desktop/host@workspace:platform/core/host"],

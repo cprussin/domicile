@@ -1,0 +1,39 @@
+# Files
+
+Every desktop has a Files app. **Files** in the launcher, or `domicile open
+domicile://files`, opens it. It is an app module
+([APP-MODULES.md](architecture/APP-MODULES.md)).
+
+- Browses folders as a grid or a list, with a preview beside them. Space shows
+  the preview large.
+- Moves, copies, renames and trashes files, by menu, keys or dragging. Undo
+  takes each back, but for deleting forever.
+- Searches names and what is in text files.
+- Mounts USB sticks and other drives, and ejects them.
+- Source and design: [`apps/files`](/apps/files/README.md).
+
+## Folders other apps open
+
+- `domicile open <folder>`, `xdg-open` and an app's "Show in folder" open
+  Files, unless your `mimeapps.list` names another app for `inode/directory`.
+- `domicile open --app <folder>` always opens Files.
+
+## What it needs
+
+| For | Service |
+|---|---|
+| Drives in the sidebar | UDisks (`udisks2`) on the system bus. Domicile's packages recommend it, and its NixOS module turns it on. |
+
+## How it works
+
+```
+Files page ─ spawn, stdio ─▶ domicile-files ─▶ folders, trash, thumbnails
+(app module) └ system bus ─▶ UDisks ─▶ drives
+```
+
+- Each message is a 4-byte little-endian length and UTF-8 JSON. Protocol:
+  `platform/system/files/wire/files.schema.json`.
+- The trash is freedesktop's: `$XDG_DATA_HOME/Trash`, and `.Trash-<uid>` at the
+  top of each other drive. Other file managers share it.
+- Thumbnails are freedesktop's too, in `$XDG_CACHE_HOME/thumbnails`.
+- Search reads the first 4 MB of each text file, and stops at 2,000 results.
