@@ -195,3 +195,30 @@ fn a_component_that_takes_its_time_to_stop_is_waited_for() {
         "the component was killed while it was still stopping"
     );
 }
+
+#[test]
+fn a_component_ends_with_the_launcher_that_was_killed() {
+    // A launcher killed by the OOM killer left its engine holding the profile,
+    // and the next desktop could not start. The kernel signals a child when
+    // the thread that started it ends, so a thread stands in for the launcher.
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let ready = dir.path().join("ready");
+    let said = dir.path().join("said");
+
+    let component = slow_to_stop(&ready, &said, "0");
+    let started = {
+        let ready = ready.clone();
+        std::thread::spawn(move || {
+            let mut running = Running::new();
+            running
+                .start("test component", &component)
+                .expect("the test component starts");
+            appears(&ready);
+            running
+        })
+    };
+    let mut running = started.join().expect("the launcher's thread ran");
+
+    assert_eq!(running.until_one_exits().what, "test component");
+    assert!(said.exists(), "the component was not asked to stop");
+}

@@ -229,7 +229,8 @@ impl Running {
         }
     }
 
-    /// Starts a component that inherits our stderr.
+    /// Starts a component that inherits our stderr. Like every component, it is
+    /// stopped when the thread that calls this ends.
     pub fn start(&mut self, what: &'static str, spawn: &Spawn) -> Result<(), RunError> {
         let child = started(
             what,
@@ -608,5 +609,24 @@ fn command(spawn: &Spawn) -> Command {
     // forks. This also removes it from the terminal's foreground group; see
     // `catch_interrupts`.
     command.process_group(0);
+    end_with_this_thread(&mut command);
     command
+}
+
+/// Has `command` sent `SIGTERM` when the thread that starts it ends, which
+/// for a killed process is every thread.
+///
+/// A killed launcher runs no destructor, and a leftover engine holds the
+/// profile, so no new desktop could start. The caller must be a thread that
+/// lasts as long as the child should.
+pub(crate) fn end_with_this_thread(command: &mut Command) {
+    // SAFETY: `prctl` is async-signal-safe and touches only the child.
+    unsafe {
+        command.pre_exec(
+            || match libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) {
+                -1 => Err(std::io::Error::last_os_error()),
+                _ => Ok(()),
+            },
+        );
+    }
 }

@@ -41,18 +41,9 @@ pub fn exit_code(status: ExitStatus) -> u8 {
 /// `command` as `inhibit-idle` runs it: ended with SIGTERM when this process
 /// ends, however it ends, so a killed `inhibit-idle` leaves nothing running.
 pub fn held_command(command: &[String]) -> Command {
-    use std::os::unix::process::CommandExt as _;
     let mut held = Command::new(&command[0]);
     held.args(&command[1..]);
-    // SAFETY: `prctl` is async-signal-safe and touches only the child.
-    unsafe {
-        held.pre_exec(
-            || match libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) {
-                -1 => Err(std::io::Error::last_os_error()),
-                _ => Ok(()),
-            },
-        );
-    }
+    crate::supervise::end_with_this_thread(&mut held);
     held
 }
 
