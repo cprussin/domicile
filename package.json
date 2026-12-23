@@ -105,6 +105,7 @@
     "shells/manganese/bar-modules/*",
     "shells/manganese/inboxes/*",
     "shells/manganese/portal-dialogs/*",
+    "shells/gallery",
     "shells/showcase/*",
     "shells/simple",
     "shells/splash",

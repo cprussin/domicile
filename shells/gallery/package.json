@@ -1,0 +1,66 @@
+{
+  "dependencies": {
+    "@cprussin/option-result": "catalog:",
+    "@domicile-desktop/sdk": "workspace:*",
+    "@domicile-desktop/sdk-component-library": "workspace:*",
+    "zod": "catalog:"
+  },
+  "description": "The shell gallery: the shells listed in it, the checks a version passes before it shows, and the index the site and Settings read.",
+  "devDependencies": {
+    "@cprussin/tsconfig": "catalog:",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  },
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "exports": {
+    "./describe": "./src/describe.ts",
+    "./gallery": "./src/gallery.ts",
+    "./gallery-index": "./src/gallery-index.ts",
+    "./listing": "./src/listing.ts",
+    "./permissions": "./src/permissions.ts",
+    "./registry": "./src/registry.ts"
+  },
+  "license": "MIT",
+  "name": "@domicile-desktop/shell-gallery",
+  "policy": {
+    "endpoints": {
+      "https://github.com": {
+        "kind": "not-fetched",
+        "why": "Cut from a repository's address to show its name. A repository itself opens only when the user presses it."
+      },
+      "https://github.com/actions/runner/github-hosted": {
+        "kind": "not-fetched",
+        "why": "How a package's provenance names a machine GitHub runs. Compared with, never requested."
+      },
+      "https://github.com/cprussin/domicile/issues/new": {
+        "kind": "opened",
+        "why": "The site's and Settings' Report it link on a shell's page, opened only when the user presses it, with the shell's name."
+      },
+      "https://registry.npmjs.org": {
+        "kind": "build-only",
+        "why": "The site and check:npm read each listed shell's versions, tarball and provenance from npm. A desktop reads only the index the site serves."
+      },
+      "https://slsa.dev/provenance/v1": {
+        "kind": "not-fetched",
+        "why": "The name of the kind of provenance npm keeps. Compared with, never requested."
+      }
+    },
+    "layer": "app",
+    "network": {
+      "files": {
+        "src/registry.ts": 1
+      },
+      "why": "Reads the listed shells' packages from npm, for the site's index and check:npm."
+    }
+  },
+  "private": true,
+  "scripts": {
+    "check:npm": "bun scripts/check-npm.ts",
+    "test:types": "tsc --noEmit",
+    "test:unit": "bun test"
+  },
+  "type": "module",
+  "version": "0.0.0"
+}

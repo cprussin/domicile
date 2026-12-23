@@ -696,6 +696,21 @@
       "name": "@domicile-desktop/xdg",
       "version": "0.0.0",
     },
+    "shells/gallery": {
+      "name": "@domicile-desktop/shell-gallery",
+      "version": "0.0.0",
+      "dependencies": {
+        "@cprussin/option-result": "catalog:",
+        "@domicile-desktop/sdk": "workspace:*",
+        "@domicile-desktop/sdk-component-library": "workspace:*",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@cprussin/tsconfig": "catalog:",
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "shells/manganese/address": {
       "name": "@domicile-desktop/manganese-address",
       "version": "1.1.0",
@@ -2976,6 +2991,7 @@
     "@domicile-desktop/shell-atlas": ["@domicile-desktop/shell-atlas@workspace:shells/showcase/atlas"],
 
     "@domicile-desktop/shell-nightjar": ["@domicile-desktop/shell-nightjar@workspace:shells/showcase/nightjar"],
+    "@domicile-desktop/shell-gallery": ["@domicile-desktop/shell-gallery@workspace:shells/gallery"],
 
     "@domicile-desktop/shell-simple": ["@domicile-desktop/shell-simple@workspace:shells/simple"],
 
