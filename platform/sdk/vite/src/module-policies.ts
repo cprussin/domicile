@@ -12,7 +12,10 @@ import { z } from "zod";
 
 /** The modules of a bundle, by owner, as `policies.json` holds them. */
 export type ModulePolicies = {
-  /** The bundler's own modules, which no package owns and get nothing. */
+  /**
+   * The modules that are no file: the bundler's own and those a plugin makes
+   * up. No package owns them, and they get nothing.
+   */
   readonly generated: readonly string[];
   /**
    * Each package, by `name@version`: its modules and its grants. The build's
@@ -61,7 +64,7 @@ export type ReadLinks = (directory: string) => readonly Link[];
  *   never a manifest a module's own path leads to, so a dependency a package
  *   manager links in from its cache can't list itself.
  *
- * Throws on a module no package owns, or one that is no file.
+ * Throws on a file no package owns.
  */
 export const modulePolicies = (
   moduleIds: readonly string[],
@@ -69,6 +72,7 @@ export const modulePolicies = (
   root: string,
   readLinks: ReadLinks = () => [],
   workspaces: readonly string[] = [],
+  isFile: (file: string) => boolean = path.isAbsolute,
 ): ModulePolicies => {
   const build = buildOf(root, readManifest, readLinks, workspaces);
   const generated: string[] = [];
@@ -77,14 +81,11 @@ export const modulePolicies = (
     { dependency: boolean; root: string; modules: string[]; policy: Grants }
   >();
   for (const id of moduleIds) {
-    if (id.startsWith("\0")) {
+    const file = id.replace(/\?.*$/u, "");
+    if (!isFile(file)) {
       generated.push(id);
       continue;
     }
-    if (!path.isAbsolute(id)) {
-      throw new Error(`${id} is neither a file nor the bundler's own`);
-    }
-    const file = id.replace(/\?.*$/u, "");
     const owner = ownerOf(file, readManifest, build);
     const known = packages.get(owner.key);
     if (
@@ -145,6 +146,7 @@ export const policiesFile = (
             root,
             readLinks,
             workspaces.map((workspace) => realpathSync(workspace)),
+            isModuleFile,
           ),
           undefined,
           2,
@@ -159,10 +161,12 @@ export const policiesFile = (
 /** A module id's file by its real path, its query kept, if it is a file. */
 const real = (id: string): string => {
   const [file = id, query] = id.split(/(?=\?)/u, 2);
-  return path.isAbsolute(file) && existsSync(file)
-    ? `${realpathSync(file)}${query ?? ""}`
-    : id;
+  return isModuleFile(file) ? `${realpathSync(file)}${query ?? ""}` : id;
 };
+
+/** Whether a module's id names a file. A plugin may make up a path as one. */
+const isModuleFile = (file: string): boolean =>
+  path.isAbsolute(file) && existsSync(file);
 
 /** What this reads of a `package.json`. */
 const MANIFEST = z.object({
