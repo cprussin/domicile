@@ -23,7 +23,7 @@ use domicile_host::system::DisplayPower;
 use domicile_launch::command::{BrowserWindowLayout, PrivateArea};
 use domicile_launch::command_socket::CommandError;
 use domicile_launch::control::{
-    answer, Desktop, IdleTimes, LoadShell, OpenUrl, Screenshot, SendShell, Shot,
+    answer, Desktop, IdleTimes, LoadShell, NotLoaded, OpenUrl, Screenshot, SendShell, Shot,
 };
 use domicile_launch::recent_log::Said;
 use domicile_launch::shell_path::{Shell, ShellFiles};
@@ -165,7 +165,8 @@ fn an_engine_that_refused_the_shell_is_quoted_to_whoever_typed_the_command() {
         &|_| {
             Err(CommandError::Refused {
                 why: "the module has no Shell export".to_string(),
-            })
+            }
+            .into())
         },
     ) else {
         panic!("an engine that refused the shell is not a desktop that loaded it");
@@ -185,15 +186,34 @@ fn a_shell_asked_for_while_the_engine_restarts_may_be_asked_for_again() {
         CommandError::NoAnswer { path },
     ] {
         let answered = answered(
-            "{\"type\":\"load_shell\",\"root\":\"/desktops/other\",\"module\":\"shell.js\"}",
+            "{\"type\":\"load_shell\",\"root\":\"/desktops/other\",\"module\":\"shell.js\",\
+             \"package\":{\"spec\":\"/desktops/other\"}}",
             Path::new("/desktops/mine/shell.js"),
-            &|_| Err(lost.clone()),
+            &|_| Err(lost.clone().into()),
         );
         let Response::EngineStarting { why } = answered else {
             panic!("a missing engine is not a refused shell: {answered:?}");
         };
         assert!(why.contains("/run/command.sock"), "{why}");
     }
+}
+
+#[test]
+fn a_shell_the_user_turned_down_is_not_asked_about_again() {
+    let answered = answered(
+        "{\"type\":\"load_shell\",\"root\":\"/desktops/other\",\"module\":\"shell.js\",\
+         \"package\":{\"spec\":\"/desktops/other\"}}",
+        Path::new("/desktops/mine/shell.js"),
+        &|_| {
+            Err(NotLoaded::NotAgreed {
+                why: "you kept your desktop".to_string(),
+            })
+        },
+    );
+    let Response::Refused { why } = answered else {
+        panic!("a shell turned down may not be asked for again: {answered:?}");
+    };
+    assert_eq!(why, "you kept your desktop");
 }
 
 #[test]

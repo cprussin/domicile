@@ -43,6 +43,7 @@ import {
   packageProject,
   permissionsOf,
   prebuiltOf,
+  reasonsOf,
   unpublished,
 } from "./package";
 import { line, Step } from "./progress";
@@ -106,13 +107,14 @@ const allowedIn = (project: string) => {
     name: nameOf(text),
     origins: originsOf(text),
     permissions: permissionsOf(text),
+    reasons: reasonsOf(text),
   };
 };
 
 /**
  * What the shell `prepared` read may do, as its step says it: what its project
  * lists, and manganese's own when it runs manganese. A project with no list of
- * permissions still has none, and so every permission.
+ * permissions still has none.
  *
  * `spec` is the package the user ran, if it is one.
  */
@@ -133,6 +135,7 @@ const allowedFor = (
         own.permissions === undefined
           ? undefined
           : union(own.permissions, manganese.permissions ?? []),
+      reasons: own.reasons,
       spec,
     },
   };
@@ -482,14 +485,19 @@ const buildPackage = async (
     if (readFile(module) === undefined) {
       throw new Error(unpublished(name, prebuilt));
     }
-    const { name: called, origins, permissions } = allowedIn(installed);
+    const {
+      name: called,
+      origins,
+      permissions,
+      reasons,
+    } = allowedIn(installed);
     say(
       Step.Built({
         cached: true,
         module: path.basename(module),
         origins,
         root: path.dirname(module),
-        shell: { name: called, permissions, spec },
+        shell: { name: called, permissions, reasons, spec },
       }),
     );
   }

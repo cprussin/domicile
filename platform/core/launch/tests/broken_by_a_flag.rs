@@ -46,6 +46,12 @@ fn starts_until_without(engine: impl Fn(&Path) -> String, compositor: &str) -> S
     )
     .expect("the engine's preferences");
     std::fs::write(at("shell/shell.js"), "export {};\n").expect("a shell");
+    // The user agreed to it before.
+    std::fs::write(
+        at("state/domicile/shell-answers.json"),
+        format!(r#"{{"{}":{{}}}}"#, at("shell").display()),
+    )
+    .expect("the user's answers");
     let starts = at("starts");
     program(&at("engine/chrome"), &engine(&starts));
     program(&at("compositor"), compositor);
@@ -59,6 +65,7 @@ fn starts_until_without(engine: impl Fn(&Path) -> String, compositor: &str) -> S
         .env("XDG_STATE_HOME", at("state"))
         .env("DOMICILE_COMPOSITOR", at("compositor"))
         .env("DOMICILE_ENGINE", at("engine"))
+        .env("DOMICILE_OWN_SCREEN", at("own-screen"))
         .env("OZONE", "headless")
         .stdout(Stdio::null())
         .stderr(Stdio::null())

@@ -33,6 +33,7 @@ TEST(OwnScreenAnswerTest, ThePageReadsTheWholeQuestion) {
     "name": "Harbor",
     "shell": "github:harbor/shell",
     "firstUse": true,
+    "starting": false,
     "permissions": [
       {"permission": "screen", "reason": "To record"},
       {"permission": "programs"}

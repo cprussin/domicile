@@ -166,6 +166,7 @@ fn hearing_needs(message: &HostMessage) -> Option<Permission> {
         | HostMessage::Executed { .. }
         | HostMessage::Emulated { .. }
         | HostMessage::WindowAsked { .. }
+        | HostMessage::ShellMayRun { .. }
         | HostMessage::Keymap { .. }
         | HostMessage::InputMethod { .. }
         | HostMessage::Composition { .. }
@@ -274,7 +275,9 @@ pub fn needs(message: &ChromeMessage) -> Needs {
         // A setting can name a program to start.
         | ChromeMessage::ResetConfigOverrides { .. }
         // A log level can put what the user types in the journal.
-        | ChromeMessage::SetLogLevels { .. } => only(Permission::Programs),
+        | ChromeMessage::SetLogLevels { .. }
+        // Puts a question on Domicile's own screen, about any shell.
+        | ChromeMessage::AskToRunShell { .. } => only(Permission::Programs),
 
         ChromeMessage::SetConfigOverride { path, .. } if is_a_profiles_extensions(path) => {
             Needs::AnyOf(vec![Permission::Extensions, Permission::Programs])

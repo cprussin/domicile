@@ -6,19 +6,24 @@
 //! Domicile asks for on its own screen (`docs/architecture/OWN-SCREEN.md`). A
 //! running shell can ask for each once; after that the answer is a switch in
 //! Settings.
+//!
+//! The first question about a shell comes before any of its code runs: whether
+//! to use it at all, with everything it lists beyond the everyday.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-use domicile_protocol::{AskedPermission, Permission, ShellAnswer, ShellPackage, ShellQuestion};
+use domicile_protocol::{
+    AskedPermission, Permission, Settled, ShellAnswer, ShellPackage, ShellQuestion,
+};
 
 use crate::shell_answers::{Answer, Answers, ShellAnswers};
 
 /// The page that asks, so its questions go when it does.
 pub type Asker = usize;
 
-/// Told whether the user allowed what was asked.
-pub type Settle = Box<dyn FnOnce(bool) + Send>;
+/// Told what the user answered.
+pub type Settle = Box<dyn FnOnce(Settled) + Send>;
 
 /// Shows a question on Domicile's own screen, or takes the screen down.
 type Show = Arc<dyn Fn(Option<ShellQuestion>) + Send + Sync>;
@@ -51,7 +56,7 @@ pub struct Answered {
     pub shell: String,
     /// Why the answer may be gone after a restart.
     pub unsaved: Option<String>,
-    allowed: bool,
+    settled: Settled,
     waiting: Vec<(Asker, Settle)>,
 }
 
@@ -60,7 +65,7 @@ impl Answered {
     /// yes can use it.
     pub fn settle(self) {
         for (_, settle) in self.waiting {
-            settle(self.allowed);
+            settle(self.settled);
         }
     }
 }
@@ -112,6 +117,35 @@ impl ShellPermissions {
         )
     }
 
+    /// Ask the user to let `shell` run, and for what it lists beyond the
+    /// everyday, giving its reasons. `settle` hears the answer, at once when
+    /// they agreed before or are never asked. `starting` is whether no other
+    /// shell is in use.
+    pub fn ask_to_run(&self, asker: Asker, shell: &ShellPackage, starting: bool, settle: Settle) {
+        let mut state = self.0.lock().unwrap();
+        if shell.bundled || state.answers.shells().contains_key(&shell.spec) {
+            drop(state);
+            settle(Settled::Agreed);
+        } else {
+            let permissions = shell
+                .permissions
+                .iter()
+                .flatten()
+                .filter(|permission| !permission.is_everyday())
+                .map(|permission| AskedPermission {
+                    permission: permission.to_string(),
+                    reason: shell.reasons.get(permission).cloned(),
+                })
+                .collect();
+            let question = ShellQuestion {
+                first_use: true,
+                starting,
+                ..about(shell, permissions)
+            };
+            state.question(asker, question, settle);
+        }
+    }
+
     /// Ask the user to let `shell`, which lists `permission`, use it. `settle`
     /// hears the answer, at once when it was given before.
     pub fn ask(
@@ -130,9 +164,16 @@ impl ShellPermissions {
         match answer {
             Some(answer) => {
                 drop(state);
-                settle(answer == Answer::Allowed);
+                settle(match answer {
+                    Answer::Allowed => Settled::Agreed,
+                    Answer::Refused => Settled::Declined,
+                });
             }
-            None => state.question(asker, shell, permission, reason, settle),
+            None => {
+                let permission = permission.to_string();
+                let question = about(shell, vec![AskedPermission { permission, reason }]);
+                state.question(asker, question, settle);
+            }
         }
     }
 
@@ -146,23 +187,19 @@ impl ShellPermissions {
             question,
             settle: waiting,
         } = state.questions.pop_front().expect("checked above");
-        let answers = answers(&question, &answer);
-        let allowed = answers.values().any(|answer| *answer == Answer::Allowed);
-        // Nothing to keep: the user may still be asked.
-        let unsaved = if answer == ShellAnswer::Unanswered {
-            None
-        } else {
+        let (settled, given) = settled(&question, &answer);
+        let unsaved = given.and_then(|answers| {
             state
                 .answers
                 .record(&question.shell, answers)
                 .err()
                 .map(|why| why.to_string())
-        };
+        });
         state.show_the_first();
         Ok(Answered {
             shell: question.shell,
             unsaved,
-            allowed,
+            settled,
             waiting,
         })
     }
@@ -201,21 +238,13 @@ impl State {
         self.answers.answer(&shell.spec, &permission.to_string())
     }
 
-    fn question(
-        &mut self,
-        asker: Asker,
-        shell: &ShellPackage,
-        permission: Permission,
-        reason: Option<String>,
-        settle: Settle,
-    ) {
-        let asked = AskedPermission {
-            permission: permission.to_string(),
-            reason,
-        };
+    /// Put `question` in line, or wait for the same one with who asked first.
+    fn question(&mut self, asker: Asker, question: ShellQuestion, settle: Settle) {
         let same = self.questions.iter_mut().find(|waiting| {
-            waiting.question.shell == shell.spec
-                && waiting.question.permissions[0].permission == asked.permission
+            let asked = &waiting.question;
+            asked.shell == question.shell
+                && asked.first_use == question.first_use
+                && names(asked).eq(names(&question))
         });
         if let Some(waiting) = same {
             waiting.settle.push((asker, settle));
@@ -225,10 +254,7 @@ impl State {
         self.questions.push_back(Waiting {
             question: ShellQuestion {
                 id: self.last_id,
-                name: shell.name.clone().unwrap_or_else(|| shell.spec.clone()),
-                shell: shell.spec.clone(),
-                first_use: false,
-                permissions: vec![asked],
+                ..question
             },
             settle: vec![(asker, settle)],
         });
@@ -260,21 +286,57 @@ fn needs_no_answer(shell: &ShellPackage, permission: Permission) -> bool {
     shell.bundled || shell.permissions.is_none() || permission.is_everyday()
 }
 
-/// The answer to each permission `question` asked for.
-fn answers(question: &ShellQuestion, answer: &ShellAnswer) -> Answers {
-    let allowed: &[String] = match answer {
-        ShellAnswer::Agreed { allowed } => allowed,
-        ShellAnswer::Declined | ShellAnswer::Unanswered => &[],
-    };
+/// A question about a running `shell`, before it has an id.
+fn about(shell: &ShellPackage, permissions: Vec<AskedPermission>) -> ShellQuestion {
+    ShellQuestion {
+        id: 0,
+        name: shell.name.clone().unwrap_or_else(|| shell.spec.clone()),
+        shell: shell.spec.clone(),
+        first_use: false,
+        starting: false,
+        permissions,
+    }
+}
+
+/// What `question` asks for.
+fn names(question: &ShellQuestion) -> impl Iterator<Item = &str> {
     question
         .permissions
         .iter()
+        .map(|asked| asked.permission.as_str())
+}
+
+/// What `answer` says to `question`, and the answers to keep. None are kept
+/// when the user may be asked again.
+fn settled(question: &ShellQuestion, answer: &ShellAnswer) -> (Settled, Option<Answers>) {
+    match answer {
+        ShellAnswer::Unanswered => (Settled::Unanswered, None),
+        // The shell never ran, so nothing is known of it.
+        ShellAnswer::Declined if question.first_use => (Settled::Declined, None),
+        ShellAnswer::Declined => (Settled::Declined, Some(answers(question, &[]))),
+        ShellAnswer::Agreed { allowed } => {
+            let answers = answers(question, allowed);
+            let agreed =
+                question.first_use || answers.values().any(|answer| *answer == Answer::Allowed);
+            let settled = match agreed {
+                true => Settled::Agreed,
+                false => Settled::Declined,
+            };
+            (settled, Some(answers))
+        }
+    }
+}
+
+/// The answer to each permission `question` asked for: a yes to those
+/// `allowed`.
+fn answers(question: &ShellQuestion, allowed: &[String]) -> Answers {
+    names(question)
         .map(|asked| {
-            let answer = match allowed.contains(&asked.permission) {
+            let answer = match allowed.iter().any(|allowed| allowed == asked) {
                 true => Answer::Allowed,
                 false => Answer::Refused,
             };
-            (asked.permission.clone(), answer)
+            (asked.to_string(), answer)
         })
         .collect()
 }
@@ -307,16 +369,30 @@ mod tests {
             asker: Asker,
             shell: &ShellPackage,
             permission: Permission,
-        ) -> Receiver<bool> {
+        ) -> Receiver<Settled> {
             let (settle, settled) = channel();
             self.permissions.ask(
                 asker,
                 shell,
                 permission,
                 Some("For the Record button".into()),
-                Box::new(move |allowed| {
+                Box::new(move |settled| {
                     // A test may not care.
-                    let _ = settle.send(allowed);
+                    let _ = settle.send(settled);
+                }),
+            );
+            settled
+        }
+
+        fn ask_to_run(&self, shell: &ShellPackage) -> Receiver<Settled> {
+            let (settle, settled) = channel();
+            self.permissions.ask_to_run(
+                1,
+                shell,
+                true,
+                Box::new(move |answer| {
+                    // A test may not care.
+                    let _ = settle.send(answer);
                 }),
             );
             settled
@@ -349,6 +425,7 @@ mod tests {
                 Permission::Screen,
                 Permission::Files,
             ]),
+            reasons: [(Permission::Screen, "For the Record button".into())].into(),
         }
     }
 
@@ -374,6 +451,7 @@ mod tests {
                 name: "Harbor".into(),
                 shell: "github:harbor/shell".into(),
                 first_use: false,
+                starting: false,
                 permissions: vec![AskedPermission {
                     permission: "screen".into(),
                     reason: Some("For the Record button".into()),
@@ -383,7 +461,7 @@ mod tests {
         assert!(settled.try_recv().is_err(), "nobody answered yet");
 
         desk.answer(question.id, agreed("screen"));
-        assert_eq!(settled.try_recv(), Ok(true));
+        assert_eq!(settled.try_recv(), Ok(Settled::Agreed));
         assert_eq!(desk.on_the_screen(), None);
         assert_eq!(
             desk.permissions.allowed(&harbor()),
@@ -397,12 +475,12 @@ mod tests {
         let settled = desk.ask(1, &harbor(), Permission::Screen);
         let id = desk.on_the_screen().expect("a question").id;
         desk.answer(id, ShellAnswer::Declined);
-        assert_eq!(settled.try_recv(), Ok(false));
+        assert_eq!(settled.try_recv(), Ok(Settled::Declined));
         assert_eq!(desk.on_the_screen(), None);
 
         assert_eq!(
             desk.ask(1, &harbor(), Permission::Screen).try_recv(),
-            Ok(false)
+            Ok(Settled::Declined)
         );
         assert!(desk.unchanged(), "the user was asked again");
     }
@@ -413,7 +491,7 @@ mod tests {
         let settled = desk.ask(1, &harbor(), Permission::Screen);
         let id = desk.on_the_screen().expect("a question").id;
         desk.answer(id, ShellAnswer::Unanswered);
-        assert_eq!(settled.try_recv(), Ok(false));
+        assert_eq!(settled.try_recv(), Ok(Settled::Unanswered));
 
         desk.ask(1, &harbor(), Permission::Screen);
         assert_ne!(desk.on_the_screen().expect("a question").id, id);
@@ -464,7 +542,10 @@ mod tests {
         let two = desk.ask(2, &harbor(), Permission::Screen);
         let id = desk.on_the_screen().expect("a question").id;
         desk.answer(id, agreed("screen"));
-        assert_eq!((one.try_recv(), two.try_recv()), (Ok(true), Ok(true)));
+        assert_eq!(
+            (one.try_recv(), two.try_recv()),
+            (Ok(Settled::Agreed), Ok(Settled::Agreed))
+        );
         assert_eq!(desk.on_the_screen(), None);
     }
 
@@ -496,5 +577,100 @@ mod tests {
         desk.permissions.locked(false);
         assert_eq!(desk.on_the_screen(), question);
         assert_eq!(desk.permissions.asking(), question);
+    }
+
+    #[test]
+    fn a_shell_is_asked_about_once_before_it_runs() {
+        let desk = desk();
+        let settled = desk.ask_to_run(&harbor());
+        let question = desk.on_the_screen().expect("a question");
+        assert_eq!(
+            question,
+            ShellQuestion {
+                id: question.id,
+                name: "Harbor".into(),
+                shell: "github:harbor/shell".into(),
+                first_use: true,
+                starting: true,
+                permissions: vec![
+                    AskedPermission {
+                        permission: "screen".into(),
+                        reason: Some("For the Record button".into()),
+                    },
+                    AskedPermission {
+                        permission: "files".into(),
+                        reason: None,
+                    },
+                ],
+            }
+        );
+        assert!(settled.try_recv().is_err(), "nobody answered yet");
+
+        desk.answer(question.id, agreed("screen"));
+        assert_eq!(settled.try_recv(), Ok(Settled::Agreed));
+        assert_eq!(desk.on_the_screen(), None);
+        assert!(desk.permissions.allows(&harbor(), Permission::Screen));
+        assert!(!desk.permissions.allows(&harbor(), Permission::Files));
+
+        assert_eq!(desk.ask_to_run(&harbor()).try_recv(), Ok(Settled::Agreed));
+        assert_eq!(
+            desk.ask(1, &harbor(), Permission::Files).try_recv(),
+            Ok(Settled::Declined),
+            "what the user left off is asked for again"
+        );
+        assert!(desk.unchanged(), "the user was asked again");
+    }
+
+    #[test]
+    fn a_shell_the_user_agreed_to_with_everything_off_runs() {
+        let desk = desk();
+        let settled = desk.ask_to_run(&harbor());
+        let id = desk.on_the_screen().expect("a question").id;
+        desk.answer(id, ShellAnswer::Agreed { allowed: vec![] });
+        assert_eq!(settled.try_recv(), Ok(Settled::Agreed));
+    }
+
+    #[test]
+    fn a_shell_that_wants_nothing_more_is_still_asked_about() {
+        let desk = desk();
+        let plain = ShellPackage {
+            permissions: Some(vec![Permission::Sound]),
+            ..harbor()
+        };
+        let settled = desk.ask_to_run(&plain);
+        let question = desk.on_the_screen().expect("a question");
+        assert_eq!(question.permissions, vec![]);
+        desk.answer(question.id, ShellAnswer::Agreed { allowed: vec![] });
+        assert_eq!(settled.try_recv(), Ok(Settled::Agreed));
+        assert_eq!(desk.ask_to_run(&plain).try_recv(), Ok(Settled::Agreed));
+    }
+
+    #[test]
+    fn a_shell_the_user_kept_out_is_asked_about_the_next_time() {
+        for (answer, heard) in [
+            (ShellAnswer::Declined, Settled::Declined),
+            (ShellAnswer::Unanswered, Settled::Unanswered),
+        ] {
+            let desk = desk();
+            let settled = desk.ask_to_run(&harbor());
+            let id = desk.on_the_screen().expect("a question").id;
+            desk.answer(id, answer);
+            assert_eq!(settled.try_recv(), Ok(heard));
+            assert_eq!(desk.on_the_screen(), None);
+
+            desk.ask_to_run(&harbor());
+            assert!(desk.on_the_screen().is_some());
+        }
+    }
+
+    #[test]
+    fn a_shell_that_comes_with_domicile_runs_unasked() {
+        let desk = desk();
+        let bundled = ShellPackage {
+            bundled: true,
+            ..harbor()
+        };
+        assert_eq!(desk.ask_to_run(&bundled).try_recv(), Ok(Settled::Agreed));
+        assert!(desk.unchanged());
     }
 }

@@ -1,8 +1,9 @@
 //! Reads what a shell's `package.json` says of it, as the builder does for an
 //! installed package: the prebuilt module, as in
 //! `"domicile": { "shell": "dist/shell.js" }`, the `origins` its page may load
-//! from and the `permissions` it has.
+//! from, the `permissions` it has and the `reasons` it wants them.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
@@ -26,6 +27,8 @@ struct Domicile {
     /// `null` is refused, not read as no list, which allows everything.
     #[serde(default, deserialize_with = "listed")]
     permissions: Option<Vec<Permission>>,
+    #[serde(default)]
+    reasons: BTreeMap<Permission, String>,
 }
 
 fn listed<'de, D: Deserializer<'de>>(list: D) -> Result<Option<Vec<Permission>>, D::Error> {
@@ -126,8 +129,8 @@ pub fn allowed_in(
     let (name, domicile) = declared(directory, read)?
         .map(|manifest| (manifest.name, manifest.domicile))
         .unwrap_or_default();
-    let (origins, permissions) = domicile
-        .map(|domicile| (domicile.origins, domicile.permissions))
+    let (origins, permissions, reasons) = domicile
+        .map(|domicile| (domicile.origins, domicile.permissions, domicile.reasons))
         .unwrap_or_default();
     Ok(Allowed {
         origins,
@@ -137,6 +140,7 @@ pub fn allowed_in(
             name: name.map(|name| name.replace(char::is_control, "")),
             bundled: false,
             permissions,
+            reasons,
         },
     })
 }

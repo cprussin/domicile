@@ -692,6 +692,7 @@ mod tests {
                         name: None,
                         bundled: true,
                         permissions: Some(permissions),
+                        reasons: Default::default(),
                     }),
                     hub.shell_permissions.clone(),
                 ),

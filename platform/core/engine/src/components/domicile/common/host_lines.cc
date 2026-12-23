@@ -690,7 +690,8 @@ bool ReadFields(const base::DictValue& dict, ShellQuestion& out, Path& at) {
          Required(dict, "id", out.id, at) &&
          Required(dict, "name", out.name, at) &&
          Required(dict, "permissions", out.permissions, at) &&
-         Required(dict, "shell", out.shell, at);
+         Required(dict, "shell", out.shell, at) &&
+         Optional(dict, "starting", out.starting, at);
 }
 
 bool ReadFields(const base::DictValue& dict, HostLineAskAboutShell& out, Path& at) {

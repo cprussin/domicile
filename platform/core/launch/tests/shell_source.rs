@@ -390,6 +390,7 @@ fn a_module_has_the_permissions_the_nearest_package_json_lists() {
         name: None,
         bundled: false,
         permissions,
+        reasons: Default::default(),
     };
     assert_eq!(
         package(&[
@@ -401,6 +402,21 @@ fn a_module_has_the_permissions_the_nearest_package_json_lists() {
     assert_eq!(
         package(&[module, listing(r#"{"domicile":{"permissions":[]}}"#)]),
         of_the_desk(Some(Vec::new()))
+    );
+    assert_eq!(
+        package(&[
+            module,
+            listing(
+                r#"{"domicile":{
+                    "permissions":["screen"],
+                    "reasons":{"screen":"For the Record button"}
+                }}"#
+            )
+        ]),
+        ShellPackage {
+            reasons: [(Permission::Screen, "For the Record button".to_string())].into(),
+            ..of_the_desk(Some(vec![Permission::Screen]))
+        }
     );
     assert_eq!(package(&[module, listing("{}")]), of_the_desk(None));
     assert_eq!(

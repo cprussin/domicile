@@ -171,6 +171,8 @@ put "$WORKSPACE/apps/history/.vite/app/history.js" 'export const main = () => {}
 put "$WORKSPACE/apps/scanner/.vite/app/scanner.js" 'export const main = () => {};'
 put "$WORKSPACE/apps/files/.vite/app/files.js" 'export const main = () => {};'
 put "$WORKSPACE/apps/settings/.vite/app/settings.js" 'export const main = () => {};'
+manifest apps/own-screen own-screen
+put "$WORKSPACE/apps/own-screen/.vite/page/index.html" own-screen
 # The distribution package's manifest, whose version `--version` prints.
 put "$WORKSPACE/platform/core/domicile/package.json" '{"name":"domicile","private":true,"version":"0.0.0"}'
 # The checked engine pin, so a commit is `main` (`distro/version-file.sh`).
@@ -235,6 +237,9 @@ for module in settings history scanner files; do
     ok "the $module app is not installed as an extension" ||
     fail "the $module app is not installed as an extension" "$LIBEXEC/apps/$module exists"
 done
+[ -f "$LIBEXEC/own-screen/index.html" ] &&
+  ok "the page of Domicile's own screen is installed" ||
+  fail "the page of Domicile's own screen is installed" "no $LIBEXEC/own-screen/index.html"
 
 PRELOADED="preloaded $LIBEXEC/workspace/platform/core/sandbox/src/loader.ts"
 NODE_PRELOADED="preloaded $LIBEXEC/workspace/platform/core/sandbox/dist/loader.js"

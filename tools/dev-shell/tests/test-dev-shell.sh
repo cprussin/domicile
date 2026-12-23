@@ -64,6 +64,7 @@ echo "page=${DOMICILE_PAGE:-}"
 echo "reload=${DOMICILE_DEV_RELOAD:-unset}"
 echo "compositor=${DOMICILE_COMPOSITOR:-unset}"
 echo "bridge=${DOMICILE_BRIDGE:-unset}"
+echo "own screen=${DOMICILE_OWN_SCREEN:-unset}"
 # The two supervisor lines the script reads. Checks below confirm
 # `bin/domicile.rs` still prints them.
 echo "domicile is up. shell /desk/shell.js · platform wayland · DOMICILE_SOCK=/run/user/1000/domicile-ipc.4242.sock"
@@ -96,6 +97,10 @@ expect "the desktop is handed the module the watcher writes" \
 expect "the compositor comes out of this checkout" \
   "compositor=$CHECKOUT/target/debug/domicile-compositor" \
   "$(printf '%s\n' "$handed" | sed -n 's/^compositor=/compositor=/p')"
+
+expect "so does the page of Domicile's own screen" \
+  "own screen=$CHECKOUT/apps/own-screen/.vite/page" \
+  "$(printf '%s\n' "$handed" | sed -n 's/^own screen=/own screen=/p')"
 
 # The engine serves the shell over `domicile://`, so there is no bridge.
 expect "no bridge is handed over any more" "bridge=unset" \

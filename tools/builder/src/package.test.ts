@@ -7,6 +7,7 @@ import {
   packageProject,
   permissionsOf,
   prebuiltOf,
+  reasonsOf,
   unpublished,
 } from "./package";
 
@@ -76,5 +77,15 @@ describe("permissionsOf", () => {
       permissionsOf('{"domicile":{"shell":"dist/shell.js"}}'),
     ).toBeUndefined();
     expect(permissionsOf("{}")).toBeUndefined();
+  });
+});
+
+describe("reasonsOf", () => {
+  it("reads why the shell wants each permission", () => {
+    expect(
+      reasonsOf('{"domicile":{"reasons":{"screen":"For the Record button"}}}'),
+    ).toEqual({ screen: "For the Record button" });
+    expect(reasonsOf('{"domicile":{"permissions":["screen"]}}')).toEqual({});
+    expect(reasonsOf("{}")).toEqual({});
   });
 });

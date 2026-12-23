@@ -225,6 +225,8 @@ Web side:
   share.
 - `shells/splash`: the page shown while `domicile` builds a shell on
   first start.
+- `apps/own-screen`: the page that asks what a shell may do, on
+  [Domicile's own screen](OWN-SCREEN.md).
 - `examples/shells/effects`: an example shell that builds the
   reference shader effects in [MOTION.md](MOTION.md#reference-effects).
 - `platform/system/network`, `platform/system/bluetooth`: NetworkManager, iwd

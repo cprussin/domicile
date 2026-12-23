@@ -158,6 +158,7 @@ impl Login {
             .env("DOMICILE_BUILDER", at("builder"))
             .env("DOMICILE_COMPOSITOR", at("compositor"))
             .env("DOMICILE_ENGINE", at("engine"))
+            .env("DOMICILE_OWN_SCREEN", at("own-screen"))
             .env("DOMICILE_SHELLS", at("shells"))
             .env("HOME", home.path())
             .env("OZONE", "headless")

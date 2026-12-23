@@ -39,6 +39,7 @@ fn a_build_ends_with_the_module_or_why_not() {
                 name: Some("harbor".to_string()),
                 bundled: false,
                 permissions: Some(vec![Permission::Sound]),
+                reasons: Default::default(),
             },
             root: PathBuf::from("/c/k"),
             module: PathBuf::from("shell.js"),

@@ -51,6 +51,10 @@ trap cleanup EXIT INT TERM
 mkdir -p "$WORK/first" "$WORK/second"
 : >"$WORK/first/shell.js"
 : >"$WORK/second/shell.js"
+
+# The user agreed to the first before, so nothing is asked.
+mkdir -p "$WORK/state/domicile"
+printf '{"%s":{}}' "$WORK/first" >"$WORK/state/domicile/shell-answers.json"
 # The app modules `domicile-settings` and `domicile-history` run.
 for app in settings history; do
   mkdir -p "$WORK/app-modules/$app"
@@ -161,6 +165,11 @@ while True:
         connection.sendall((json.dumps({"type": "executed"}) + "\n").encode())
         connection.close()
         continue
+    if asked["type"] == "ask_to_run_shell":
+        connection.sendall((json.dumps(
+            {"type": "shell_may_run", "answer": open("$WORK/user-says").read().strip()}) + "\n").encode())
+        connection.close()
+        continue
     if asked["type"] == "which_status":
         connection.sendall((json.dumps(
             {"type": "status", "theme": "dark", "locked": False, "keymap": None,
@@ -193,6 +202,8 @@ env OZONE=headless \
     XDG_RUNTIME_DIR="$WORK/runtime" \
     DOMICILE_ENGINE="$WORK/engine" \
     DOMICILE_COMPOSITOR="$WORK/domicile-compositor" \
+    DOMICILE_OWN_SCREEN="$WORK/own-screen" \
+    XDG_STATE_HOME="$WORK/state" \
     "$DOMICILE" "$WORK/first/shell.js" >"$LOG" 2>&1 &
 DESKTOP=$!
 
@@ -227,10 +238,26 @@ case "$GIVEN" in
     FAILED=1 ;;
 esac
 
+echo "== a new shell does not reach the engine when the user keeps their desktop =="
+echo declined >"$WORK/user-says"
+KEPT="$WORK/kept.log"
+if ask_desktop load-shell "$WORK/second/shell.js" >"$KEPT" 2>&1; then
+  echo "FAIL: a shell the user turned down was reported loaded:"
+  sed 's/^/    /' "$KEPT"
+  FAILED=1
+elif grep -q "you kept your desktop" "$KEPT" && ! grep -q load_shell "$WORK/engine-heard" 2>/dev/null; then
+  echo "PASS: $(grep -m1 'you kept your desktop' "$KEPT")"
+else
+  echo "FAIL: load-shell said, or the engine heard, something else:"
+  sed 's/^/    /' "$KEPT" "$WORK/engine-heard" 2>/dev/null
+  FAILED=1
+fi
+echo agreed >"$WORK/user-says"
+
 echo "== load-shell reaches the engine as the line the protocol says it is =="
 SAID="$(ask_desktop load-shell "$WORK/second/shell.js")"
 HEARD="$(tail -n 1 "$WORK/engine-heard" 2>/dev/null)"
-WANT="{\"type\":\"load_shell\",\"version\":1,\"root\":\"$WORK/second\",\"module\":\"shell.js\",\"package\":{\"spec\":\"$WORK/second\"}}"
+WANT="{\"type\":\"load_shell\",\"version\":1,\"root\":\"$WORK/second\",\"module\":\"shell.js\",\"package\":{\"spec\":\"$WORK/second\",\"permissions\":[]}}"
 if [ "$HEARD" = "$WANT" ]; then
   echo "PASS: $HEARD"
 else

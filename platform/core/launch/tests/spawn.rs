@@ -192,6 +192,7 @@ fn an_engine_is_told_the_package_its_shell_is_and_what_it_lists() {
                     name: None,
                     bundled: false,
                     permissions,
+                    reasons: Default::default(),
                 },
                 ..shell()
             },
@@ -227,6 +228,7 @@ fn an_engine_is_told_its_shells_name_and_whether_it_came_with_domicile() {
                     name: name.map(str::to_string),
                     bundled,
                     permissions: None,
+                    reasons: Default::default(),
                 },
                 ..shell()
             },

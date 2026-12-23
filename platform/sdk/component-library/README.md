@@ -72,6 +72,7 @@ Each export is `@domicile-desktop/sdk-component-library/<name>`.
 | `display-source` | `Display` and `DisplaySource` types for `DisplayProvider`. |
 | `SearchField` | Search over the page or list it heads. Escape empties it, then leaves it; `hotkey` gives it `/` and Ctrl+F, for the one search a window has, and `slash={false}` leaves it Ctrl+F alone. |
 | `Select` | Select / listbox. |
+| `ShellPermissionRow` | A permission a shell may have, in plain words, with its switch. `ShellPermissionIcon` and `shell-permission-words` are its icon and its words alone. |
 | `SlideOver` | Drawer anchored to a screen edge. |
 | `SliderRow` | A slider with what it sets, its value and an optional button, lined up with the rows around it. |
 | `Slider` | Single-value range slider drawn in `currentcolor`. |

@@ -44,6 +44,7 @@ base::DictValue QuestionForPage(const wire::ShellQuestion& question) {
   page.Set("name", question.name);
   page.Set("shell", question.shell);
   page.Set("firstUse", question.first_use);
+  page.Set("starting", question.starting.value_or(false));
   page.Set("permissions", std::move(permissions));
   return page;
 }

@@ -215,8 +215,8 @@ export const shellBuild = ({
 });
 
 /**
- * Writes the origins and permissions the shell's `package.json` lists to a
- * `package.json` beside the module, so the build's directory can be moved
+ * Writes the origins and permissions the shell's `package.json` lists, and why it
+ * wants them, to a `package.json` beside the module, so the build's directory can be moved
  * without its project. See docs/SHELL-PACKAGING.md#network and
  * docs/SHELL-PERMISSIONS.md.
  */
@@ -227,13 +227,13 @@ const allowedFile = (): Plugin => {
       root = config.root;
     },
     generateBundle() {
-      const { origins, permissions } = allowedSchema.parse(
+      const { origins, permissions, reasons } = allowedSchema.parse(
         JSON.parse(readManifest(root) ?? "{}"),
       ).domicile;
       if (origins.length > 0 || permissions !== undefined) {
         this.emitFile({
           fileName: "package.json",
-          source: `${JSON.stringify({ domicile: { origins, permissions } })}\n`,
+          source: `${JSON.stringify({ domicile: { origins, permissions, reasons } })}\n`,
           type: "asset",
         });
       }
@@ -248,6 +248,7 @@ const allowedSchema = z.looseObject({
     .looseObject({
       origins: z.array(z.string()).default([]),
       permissions: z.array(z.string()).optional(),
+      reasons: z.record(z.string(), z.string()).optional(),
     })
     .default({ origins: [] }),
 });

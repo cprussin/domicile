@@ -342,6 +342,8 @@ struct ShellQuestion {
   std::vector<AskedPermission> permissions;
   // The spec the shell is run by, which says where it comes from.
   std::string shell;
+  // Whether the desktop is starting, so no other shell is in use to keep.
+  std::optional<bool> starting;
 
   friend bool operator==(const ShellQuestion&, const ShellQuestion&) = default;
 };

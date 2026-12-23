@@ -91,6 +91,7 @@ done
 for module in "${APP_MODULES[@]}"; do
   need "$WORKSPACE/apps/$module/.vite/app/$module.js" "built $module app"
 done
+need "$WORKSPACE/apps/own-screen/.vite/page/index.html" "built page for Domicile's own screen"
 need "$BUN" "bun"
 
 rm -rf "$STAGE"
@@ -149,6 +150,7 @@ done
 for module in "${APP_MODULES[@]}"; do
   cp -a "$WORKSPACE/apps/$module/.vite/app" "$LIBEXEC/app-modules/$module"
 done
+cp -a "$WORKSPACE/apps/own-screen/.vite/page" "$LIBEXEC/own-screen"
 
 # Fills `@bin@`, `@icon@` and `@preview@` in a template from `distro/share/`.
 fill() { # template, destination, icon name

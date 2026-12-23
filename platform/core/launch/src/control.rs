@@ -26,6 +26,7 @@ use domicile_protocol::{
     WindowKind, SHELL_WINDOW,
 };
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
 use crate::command::{BrowserWindowLayout, PrivateArea};
 use crate::command_socket::CommandError;
@@ -52,7 +53,30 @@ pub const OPTIONS: &str = "options.json";
 /// Tells the engine to serve a shell.
 ///
 /// [`crate::command_socket::load_shell`] in a desktop; a closure in tests.
-pub type LoadShell<'a> = &'a dyn Fn(&Shell) -> Result<(), CommandError>;
+pub type LoadShell<'a> = &'a dyn Fn(&Shell) -> Result<(), NotLoaded>;
+
+/// Why the desktop does not run a shell it was told to.
+#[derive(Debug, Error)]
+pub enum NotLoaded {
+    #[error("{why}")]
+    NotAgreed { why: String },
+    #[error(transparent)]
+    Engine(#[from] CommandError),
+}
+
+impl NotLoaded {
+    /// Whether the engine may take the shell when asked again. One that took
+    /// it and never answered may be frozen or dying, so the engine that
+    /// replaces it is starting too.
+    fn engine_is_starting(&self) -> bool {
+        match self {
+            Self::NotAgreed { .. } => false,
+            Self::Engine(why) => {
+                why.engine_is_starting() || matches!(why, CommandError::NoAnswer { .. })
+            }
+        }
+    }
+}
 
 /// Tells the engine to open an address in the shell, in a browser profile or
 /// with none in the one its site opens in, for an agent session if one is
@@ -619,15 +643,9 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
             };
             to_line(&match (desktop.load)(&shell) {
                 Ok(()) => serving(&shell),
-                // One that took the shell and never answered may be frozen or
-                // dying, so the engine that replaces it is starting too.
-                Err(why)
-                    if why.engine_is_starting() || matches!(why, CommandError::NoAnswer { .. }) =>
-                {
-                    Response::EngineStarting {
-                        why: why.to_string(),
-                    }
-                }
+                Err(why) if why.engine_is_starting() => Response::EngineStarting {
+                    why: why.to_string(),
+                },
                 Err(why) => Response::Refused {
                     why: why.to_string(),
                 },

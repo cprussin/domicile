@@ -250,6 +250,7 @@ fn shell(permissions: Option<Vec<Permission>>) -> Shell {
             name: None,
             bundled: true,
             permissions,
+            reasons: Default::default(),
         }),
         ShellPermissions::default(),
     )
@@ -332,6 +333,7 @@ fn a_shell_the_user_has_not_answered_about_is_told_to_ask() {
             name: None,
             bundled: false,
             permissions: Some(vec![Permission::Sound, Permission::Files]),
+            reasons: Default::default(),
         }),
         ShellPermissions::default(),
     );

@@ -1,0 +1,32 @@
+// What the page says to the browser process, over `chrome.send`. See
+// docs/architecture/OWN-SCREEN.md.
+
+import type { Permission } from "@domicile-desktop/sdk/permission";
+
+/** `chrome.send`, which only a chrome:// page has. */
+export type Send = (message: string, args?: readonly unknown[]) => void;
+
+export type Answer =
+  { kind: "agreed"; allowed: readonly Permission[] } | { kind: "declined" };
+
+/** Says the page can take a question. */
+export const ready = (send: Send): void => {
+  send("ready");
+};
+
+/** Says the question is drawn, so the screen can go up. */
+export const drew = (send: Send): void => {
+  send("drew");
+};
+
+/** Answers the question `id` names. */
+export const answer = (send: Send, id: number, given: Answer): void => {
+  switch (given.kind) {
+    case "agreed":
+      send("answer", [id, given.kind, given.allowed]);
+      break;
+    case "declined":
+      send("answer", [id, given.kind]);
+      break;
+  }
+};

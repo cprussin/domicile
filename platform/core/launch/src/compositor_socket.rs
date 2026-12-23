@@ -17,9 +17,9 @@ use domicile_host::system::DisplayPower;
 use domicile_protocol::{
     AgentReach, ChromeMessage, ConfigOverride, DeskRect, DeskShot, DesktopStatus, DisplayChange,
     EmulatedInput, GlobalShortcut, HostMessage, KnownAgents, ListedDisplay, ListedInput,
-    ListedWindow, LogLevels, MonitorInfo, ScriptedRecording, ShellBinding, ShellCommandHelp,
-    SystemError, SystemErrorKind, SystemEvent, SystemReply, SystemRequest, Theme, WatchTopic,
-    WindowAct,
+    ListedWindow, LogLevels, MonitorInfo, ScriptedRecording, Settled, ShellBinding,
+    ShellCommandHelp, ShellPackage, SystemError, SystemErrorKind, SystemEvent, SystemReply,
+    SystemRequest, Theme, WatchTopic, WindowAct,
 };
 
 use crate::cli::MonitorMode;
@@ -330,6 +330,30 @@ pub fn ask_for_window(
     )?;
     match serde_json::from_str::<HostMessage>(&said) {
         Ok(HostMessage::WindowAsked { refused }) => Ok(refused.map_or(Ok(()), Err)),
+        _ => Err(CompositorError::Unreadable {
+            path: socket.display().to_string(),
+            said,
+        }),
+    }
+}
+
+/// Asks the user, through the compositor at `socket`, to let `shell` run,
+/// unless they did before. Waits until they answer, however long that takes.
+pub fn ask_to_run_shell(
+    socket: &Path,
+    shell: &ShellPackage,
+    starting: bool,
+) -> Result<Settled, CompositorError> {
+    let said = exchanged(
+        socket,
+        &[ChromeMessage::AskToRunShell {
+            shell: shell.clone(),
+            starting,
+        }],
+        None,
+    )?;
+    match serde_json::from_str::<HostMessage>(&said) {
+        Ok(HostMessage::ShellMayRun { answer }) => Ok(answer),
         _ => Err(CompositorError::Unreadable {
             path: socket.display().to_string(),
             said,

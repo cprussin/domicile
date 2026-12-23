@@ -652,6 +652,18 @@ pub enum ChromeMessage {
         why: String,
     },
 
+    /// Ask the user to let `shell` run, unless they did before. Answered with
+    /// [`HostMessage::ShellMayRun`] on this connection only, once they answer,
+    /// however long that takes. Closing the connection takes the question
+    /// back. Sent by the launcher, before any of the shell's code runs. See
+    /// `docs/architecture/OWN-SCREEN.md`.
+    AskToRunShell {
+        shell: ShellPackage,
+        /// Whether the desktop is starting, so no other shell is in use.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        starting: bool,
+    },
+
     /// Change how the monitor `display` is set up until the desktop restarts,
     /// over what its config's profile says, like `swaymsg output`. `display`
     /// is a name `domicile list-displays` prints or a profile matches.
@@ -940,6 +952,19 @@ pub enum ShellAnswer {
     Unanswered,
 }
 
+/// What came of a [`ShellQuestion`], for whoever asked it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Settled {
+    /// The shell may run, or use what it asked for: the user agreed, now or
+    /// before.
+    Agreed,
+    /// The user said no.
+    Declined,
+    /// The screen went away with no answer, so the shell may not.
+    Unanswered,
+}
+
 /// A question about a shell, which Domicile's own screen asks the user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ShellQuestion {
@@ -952,6 +977,9 @@ pub struct ShellQuestion {
     /// Whether the user has never run this shell. Otherwise it is running,
     /// and asks for something more.
     pub first_use: bool,
+    /// Whether the desktop is starting, so no other shell is in use to keep.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub starting: bool,
     /// What the shell asks for beyond the everyday.
     pub permissions: Vec<AskedPermission>,
 }
@@ -1323,6 +1351,10 @@ pub enum HostMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         refused: Option<String>,
     },
+
+    /// Answers [`ChromeMessage::AskToRunShell`] on the asking connection
+    /// only.
+    ShellMayRun { answer: Settled },
 
     /// The compositor's compiled keymap, in `XKB_KEYMAP_FORMAT_TEXT_V1`.
     ///

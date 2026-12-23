@@ -43,6 +43,7 @@ const shellManifestSchema = z.looseObject({
     .looseObject({
       origins: z.array(z.string()).default([]),
       permissions: z.array(z.string()).optional(),
+      reasons: z.record(z.string(), z.string()).default({}),
       shell: z.string().min(1).optional(),
     })
     .optional(),
@@ -80,7 +81,15 @@ export const noModule = (name: string): string =>
 /**
  * The permissions a `package.json` lists for its shell, as in
  * `"domicile": { "permissions": ["sound"] }`. `undefined` means it has no list,
- * which allows everything. `domicile` checks that each is one.
+ * which allows a shell from elsewhere nothing. `domicile` checks that each is
+ * one.
  */
 export const permissionsOf = (text: string): readonly string[] | undefined =>
   shellManifestSchema.parse(JSON.parse(text)).domicile?.permissions;
+
+/**
+ * Why a `package.json` says its shell wants each permission, for the question
+ * the user is asked before it first runs.
+ */
+export const reasonsOf = (text: string): Readonly<Record<string, string>> =>
+  shellManifestSchema.parse(JSON.parse(text)).domicile?.reasons ?? {};

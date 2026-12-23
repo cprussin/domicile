@@ -1,0 +1,142 @@
+import type { Permission } from "@domicile-desktop/sdk/permission";
+import { Button } from "@domicile-desktop/sdk-component-library/Button";
+import { ShellPermissionRow } from "@domicile-desktop/sdk-component-library/ShellPermissionRow";
+import { AppWindowIcon } from "@phosphor-icons/react/dist/ssr/AppWindow";
+import { useState } from "react";
+
+import { css } from "../styled-system/css";
+import { flex } from "../styled-system/patterns";
+import type { Answer } from "./browser";
+import type { Question } from "./question";
+import { Sheet } from "./Sheet";
+import { ShellOrigin } from "./ShellOrigin";
+
+type Props = {
+  answered: boolean;
+  onAnswer: (answer: Answer) => void;
+  question: Question;
+};
+
+/**
+ * Asks whether a shell that has not run before may be the desktop, and which of
+ * the permissions it lists it may have. Each starts off.
+ */
+export const FirstUse = ({
+  answered,
+  onAnswer,
+  question: { name, permissions, shell, starting },
+}: Props) => {
+  const [allowed, setAllowed] = useState<ReadonlySet<Permission>>(new Set());
+  return (
+    <Sheet
+      actions={
+        <>
+          <Button
+            disabled={answered}
+            onClick={() => {
+              onAnswer({ kind: "declined" });
+            }}
+            size="lg"
+            variant="primary"
+          >
+            {starting ? "Use Domicile's desktop" : "Keep my desktop"}
+          </Button>
+          <div className={agreeStyles}>
+            <Button
+              disabled={answered}
+              onClick={() => {
+                onAnswer({ allowed: [...allowed], kind: "agreed" });
+              }}
+              size="lg"
+              variant="accent"
+            >
+              {allowed.size === 0
+                ? `Use ${name}`
+                : `Allow ${allowed.size.toString()} and use ${name}`}
+            </Button>
+          </div>
+        </>
+      }
+      note={
+        permissions.length === 0
+          ? undefined
+          : "You can leave these off, and change them any time in Settings."
+      }
+      width="wide"
+    >
+      <h1 className={headingStyles}>Use {name} as your desktop?</h1>
+      <ShellOrigin shell={shell} />
+      <div className={everydayStyles}>
+        <span className={iconStyles}>
+          <AppWindowIcon aria-hidden size={22} />
+        </span>
+        <p>
+          It will show your windows, open your apps, and control sound, Wi-Fi,
+          Bluetooth and brightness, like any desktop.
+        </p>
+      </div>
+      {permissions.length > 0 && (
+        <>
+          <h2 className={alsoStyles}>It would also like to</h2>
+          <div>
+            {permissions.map(({ permission, reason }) => (
+              <ShellPermissionRow
+                checked={allowed.has(permission)}
+                disabled={answered}
+                key={permission}
+                onCheckedChange={(checked) => {
+                  setAllowed(flipped(allowed, permission, checked));
+                }}
+                permission={permission}
+                says={
+                  reason === undefined ? undefined : { reason, shell: name }
+                }
+              />
+            ))}
+          </div>
+        </>
+      )}
+    </Sheet>
+  );
+};
+
+const flipped = (
+  allowed: ReadonlySet<Permission>,
+  permission: Permission,
+  checked: boolean,
+): ReadonlySet<Permission> => {
+  const next = new Set(allowed);
+  if (checked) {
+    next.add(permission);
+  } else {
+    next.delete(permission);
+  }
+  return next;
+};
+
+const agreeStyles = css({
+  "& > *": { inlineSize: "full" },
+  flex: 1,
+  minInlineSize: 0,
+});
+
+const headingStyles = css({
+  fontSize: "2xl",
+  fontWeight: "bold",
+  lineClamp: 2,
+  overflowWrap: "anywhere",
+});
+
+const everydayStyles = flex({ gap: 3.5, marginBlockStart: 3.5 });
+
+const iconStyles = css({
+  color: "muted",
+  display: "flex",
+  paddingBlockStart: 0.5,
+});
+
+const alsoStyles = css({
+  fontSize: "md",
+  fontWeight: "semibold",
+  marginBlockStart: 4.5,
+});

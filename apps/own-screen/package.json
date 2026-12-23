@@ -1,0 +1,56 @@
+{
+  "dependencies": {
+    "@domicile-desktop/sdk": "workspace:*",
+    "@domicile-desktop/sdk-component-library": "workspace:*",
+    "@phosphor-icons/react": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "zod": "catalog:"
+  },
+  "description": "The page of Domicile's own screen, which asks what a shell may do.",
+  "devDependencies": {
+    "@cprussin/tsconfig": "catalog:",
+    "@domicile-desktop/test-support": "workspace:*",
+    "@pandacss/dev": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@testing-library/user-event": "catalog:",
+    "@types/bun": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "postcss": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  },
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "license": "MIT",
+  "name": "@domicile-desktop/own-screen",
+  "policy": {
+    "globals": {
+      "globalThis.askAboutShell = ask": {
+        "files": {
+          "src/engine.ts": 1
+        },
+        "why": "The page of Domicile's own screen: the browser process asks a question by calling this function by name, as chrome:// pages are called. The page keeps it for that call alone; no other page can reach it."
+      }
+    },
+    "layer": "app",
+    "network": {
+      "files": {
+        "src/engine.ts": 1
+      },
+      "why": "The page makes no request. The reader counts a function put on the global object here, since any script of the page can call it: see `globals`."
+    }
+  },
+  "private": true,
+  "scripts": {
+    "build:vite": "vite build",
+    "prepare": "panda codegen --log-level silent",
+    "test:types": "tsc --noEmit",
+    "test:unit": "bun test"
+  },
+  "type": "module",
+  "version": "0.0.0"
+}

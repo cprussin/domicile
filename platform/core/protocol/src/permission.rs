@@ -1,5 +1,7 @@
 use std::fmt;
 
+use std::collections::BTreeMap;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -136,6 +138,7 @@ impl Permission {
             | Permission::Agents
             | Permission::Screen
             | Permission::ScreenKeyboard
+            | Permission::Dictation
             | Permission::FillLogins
             | Permission::ReadPages
             | Permission::SignedInPages
@@ -155,14 +158,19 @@ pub struct ShellPackage {
     /// The shell's name for itself, which could say anything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// Whether it came with Domicile, by where it was loaded from. The user is
-    /// never asked about such a shell.
+    /// Whether it came with Domicile or is part of the user's own setup, by
+    /// where it was loaded from. The user is never asked about such a shell.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bundled: bool,
     /// The permissions its package lists. `None` when it has no list, which
-    /// allows everything.
+    /// allows everything. The launcher gives a shell the user is asked about an
+    /// empty list instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permissions: Option<Vec<Permission>>,
+    /// Why it wants what it lists, in its own words, for the question before
+    /// it first runs.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub reasons: BTreeMap<Permission, String>,
 }
 
 impl ShellPackage {
@@ -173,6 +181,7 @@ impl ShellPackage {
             name: None,
             bundled: false,
             permissions: None,
+            reasons: BTreeMap::new(),
         }
     }
 

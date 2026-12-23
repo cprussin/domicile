@@ -524,6 +524,7 @@ export const shellPackageSchema = z.object({
     .array(permissionSchema)
     .nullish()
     .transform((value) => value ?? undefined),
+  reasons: z.record(z.string(), z.string()).optional(),
   spec: z.string(),
 });
 
@@ -1883,6 +1884,11 @@ export const chromeMessageSchema = z.union([
     window: z.string(),
   }),
   z.object({
+    shell: shellPackageSchema,
+    starting: z.boolean().optional(),
+    type: z.literal("ask_to_run_shell"),
+  }),
+  z.object({
     change: displayChangeSchema,
     display: z.string(),
     type: z.literal("configure_display"),
@@ -2467,6 +2473,9 @@ export const listedInputSchema = z.object({
   vendor: z.number().int().min(0).max(65_535),
 });
 
+/** What came of a [`ShellQuestion`], for whoever asked it. */
+export const settledSchema = z.enum(["agreed", "declined", "unanswered"]);
+
 /** A question about a shell, which Domicile's own screen asks the user. */
 export const shellQuestionSchema = z.object({
   first_use: z.boolean(),
@@ -2474,6 +2483,7 @@ export const shellQuestionSchema = z.object({
   name: z.string(),
   permissions: z.array(askedPermissionSchema),
   shell: z.string(),
+  starting: z.boolean().optional(),
 });
 
 /** One system tray icon. */
@@ -3538,6 +3548,10 @@ export const hostMessageSchema = z.union([
       .nullish()
       .transform((value) => value ?? undefined),
     type: z.literal("window_asked"),
+  }),
+  z.object({
+    answer: settledSchema,
+    type: z.literal("shell_may_run"),
   }),
   z.object({
     keymap: z.string(),

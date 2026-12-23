@@ -18,9 +18,9 @@ use domicile_host::system::{
 use domicile_launch::handshake::Handshake;
 use domicile_protocol::{
     named_window, negotiate, AgentReach, ChromeMessage, DeskRect, DeskShot, DisplayChange,
-    EmulatedInput, HostMessage, KnownAgents, Permission, RecordedSource, ShellPackage, SystemError,
-    SystemErrorKind, SystemReply, SystemRequest, Theme, WindowAct, ASKING_FOR_A_WINDOW,
-    PROTOCOL_VERSION, WINDOW_FLAG,
+    EmulatedInput, HostMessage, KnownAgents, Permission, RecordedSource, Settled, ShellPackage,
+    SystemError, SystemErrorKind, SystemReply, SystemRequest, Theme, WindowAct,
+    ASKING_FOR_A_WINDOW, PROTOCOL_VERSION, WINDOW_FLAG,
 };
 use tracing::{debug, error, info, warn};
 
@@ -787,6 +787,28 @@ fn read_chrome_messages(
                     refused: ask_for_window(hub, agent, window, why).err(),
                 }]
             }
+            // Only the launcher sends it, on a connection of its own, which it
+            // closes to take the question back.
+            Ok(ChromeMessage::AskToRunShell {
+                shell: package,
+                starting,
+            }) => {
+                let answer = {
+                    let writer = writer.clone();
+                    let hub = hub.clone();
+                    move |answer| {
+                        // A failed write means the launcher is gone.
+                        write_responses(&hub, &writer, vec![HostMessage::ShellMayRun { answer }]);
+                    }
+                };
+                hub.shell_permissions.ask_to_run(
+                    chrome_key(writer),
+                    &package,
+                    starting,
+                    Box::new(answer),
+                );
+                Vec::new()
+            }
             Ok(ChromeMessage::Emulate { input, agent }) => vec![HostMessage::Emulated {
                 refused: match agent {
                     None => emulate(hub, &input).map_err(|refused| refused.to_string()),
@@ -1219,6 +1241,7 @@ fn read_chrome_messages(
                             name: None,
                             bundled: false,
                             permissions: Some(Vec::new()),
+                            reasons: Default::default(),
                         }),
                         hub.shell_permissions.clone(),
                     );
@@ -1279,7 +1302,8 @@ fn ask_the_user(
             let answer = {
                 let writer = writer.clone();
                 let hub = hub.clone();
-                move |allowed| {
+                move |answer| {
+                    let allowed = answer == Settled::Agreed;
                     // A failed write means the page is gone.
                     write_responses(&hub, &writer, vec![permitted(allowed)]);
                 }

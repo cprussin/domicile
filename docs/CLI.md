@@ -66,6 +66,9 @@ Serve another shell, or a new build of the same one. Windows stay open. It
 takes the same forms as `domicile [shell]`.
 
 - A failed build prints the error and keeps the running shell.
+- A shell you have not used before waits for your answer on Domicile's own
+  screen ([SHELL-PERMISSIONS.md](SHELL-PERMISSIONS.md#before-your-shell-first-runs)).
+  If you say no, the command fails and the desktop stays.
 - A shell that fails to run (it will not load, has no `Shell`, or `Shell`
   throws) prints why, and the desktop goes back to the shell it had.
 - A module rebuilt in place has no old shell to go back to, so it stays on its

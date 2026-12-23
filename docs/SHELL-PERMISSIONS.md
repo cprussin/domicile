@@ -11,12 +11,14 @@ A shell lists what it uses in its `package.json`:
 
 - The desktop refuses anything else: the call fails with `permission_denied`,
   and the log names the permission it needs.
-- A package with no `permissions` may do everything. `[]` allows nothing.
+- A package with no `permissions` may do nothing on the list below. Your own
+  shell may do everything: see [Whose shell is asked about](#whose-shell-is-asked-about).
 - The nearest `package.json` above the module or entry counts: above a link,
   not what it leads to. One that can't be read, or lists what isn't a
   permission, is refused, with the reason.
 - A shell that runs manganese, built by `domicile`, also gets
-  [manganese's own](/shells/manganese/shell/package.json).
+  [manganese's own](/shells/manganese/shell/package.json), if it lists
+  `permissions` at all: `[]` will do.
 - `domicile load-shell` applies the new shell's list. A running `domicile dev`
   needs a restart to read a changed one.
 - A shell needs no permission to draw windows and lay them out, pass them the
@@ -77,14 +79,50 @@ These allow nearly everything. Use one only when no other covers the call:
 | `files` | read and write any of the user's files, show them from `domicile://home/`, and give them to web pages |
 | `programs` | start any program, and change settings, which can name one |
 
-## Ask the user
+## Before your shell first runs
 
-The user is also asked before a shell they installed may use `agents`,
+Domicile asks the user before it runs a shell they have not used. The question
+is on a screen of Domicile's own, which no shell can cover or answer. It has a
+switch, off to begin with, for each of these your package lists: `agents`,
 `app-requests`, `clipboard-history`, `commands`, `dbus`, `files`,
 `fill-logins`, `notification-center`, `programs`, `read-pages`, `screen`,
-`screen-keyboard`, `signed-in-pages` or `web-pages`.
-Domicile draws the question on a screen of its own, which no shell can cover or
-answer. A shell that comes with Domicile is not asked about.
+`screen-keyboard`, `signed-in-pages` and `web-pages`. The rest need only be
+listed.
+
+Say why your shell wants each one:
+
+```json
+{
+  "domicile": {
+    "permissions": ["sound", "screen"],
+    "reasons": { "screen": "For the Record button" }
+  }
+}
+```
+
+- Expect every switch to stay off, and work without what it allows.
+- A user who says no keeps the desktop they have. At login, they get Domicile's
+  own. They are asked again the next time.
+- They are asked again when the shell comes from somewhere else, such as another
+  path.
+
+### Whose shell is asked about
+
+These run unasked, with what their package lists, or everything if it lists
+nothing:
+
+- Domicile's own shells;
+- the `Shell` your config module exports;
+- a module or entry your config's `shell` names by its path;
+- a module your session hands `domicile` in `DOMICILE_PAGE`.
+
+Any other is asked about: a package from npm or GitHub, wherever it is named,
+and a path given to `domicile`, `domicile load-shell` or `domicile dev`.
+
+## Ask for more later
+
+A user who left a switch off has said no, which only Settings changes. Ask about
+a permission they have not been asked about, such as one a new version lists:
 
 ```ts
 const record = async (domicile: Domicile) => {
@@ -97,6 +135,7 @@ const record = async (domicile: Domicile) => {
 };
 ```
 
+- `ask()` takes any of the permissions that have a switch.
 - Ask when the user reaches for the feature. They are asked once; after that
   `ask()` resolves with the answer they gave.
 - List the permission in `package.json` first: `ask()` fails with

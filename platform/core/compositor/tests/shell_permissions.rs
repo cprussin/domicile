@@ -10,7 +10,7 @@ use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
 use domicile_protocol::{
-    ChromeMessage, HostMessage, Permission, ShellAnswer, ShellPackage, ShellQuestion,
+    ChromeMessage, HostMessage, Permission, Settled, ShellAnswer, ShellPackage, ShellQuestion,
     SystemErrorKind, SystemReply, SystemRequest, PROTOCOL_VERSION,
 };
 use test_chrome::{hear, say};
@@ -37,18 +37,24 @@ impl Page {
                 name: None,
                 bundled: true,
                 permissions,
+                reasons: Default::default(),
             },
         )
     }
 
-    fn running_a(compositor: &Compositor, shell: ShellPackage) -> Page {
+    /// A connection that says no `hello`, as the launcher's.
+    fn connected(compositor: &Compositor) -> Page {
         let said = UnixStream::connect(compositor.socket()).expect("the compositor's socket");
         said.set_read_timeout(Some(AS_LONG_AS_AN_ANSWER_TAKES))
             .expect("a read that can time out");
-        let mut page = Page {
+        Page {
             heard: BufReader::new(said.try_clone().expect("a second handle")),
             said,
-        };
+        }
+    }
+
+    fn running_a(compositor: &Compositor, shell: ShellPackage) -> Page {
+        let mut page = Page::connected(compositor);
         page.say(&ChromeMessage::Hello {
             protocol_version: PROTOCOL_VERSION,
             checked: false,
@@ -160,6 +166,7 @@ fn harbor() -> ShellPackage {
         name: Some("Harbor".into()),
         bundled: false,
         permissions: Some(vec![Permission::ClipboardHistory, Permission::Files]),
+        reasons: [(Permission::Files, "For your notes".into())].into(),
     }
 }
 
@@ -283,6 +290,75 @@ fn a_question_goes_when_the_page_that_asked_does() {
     other.hears(question);
     drop(page);
     other.hears(|message| {
+        matches!(message, HostMessage::AskAboutShell { question: None }).then_some(())
+    });
+}
+
+fn may_run(message: &HostMessage) -> Option<Settled> {
+    match message {
+        HostMessage::ShellMayRun { answer } => Some(*answer),
+        _ => None,
+    }
+}
+
+fn to_run(shell: ShellPackage) -> ChromeMessage {
+    ChromeMessage::AskToRunShell {
+        shell,
+        starting: false,
+    }
+}
+
+#[test]
+fn a_new_shell_runs_once_the_user_agrees_with_what_they_left_on() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut desk = Page::running(&compositor, None);
+    let mut launcher = Page::connected(&compositor);
+    launcher.say(&to_run(harbor()));
+    let question = desk.hears(question);
+    assert!(question.first_use);
+    let asked: Vec<_> = question
+        .permissions
+        .iter()
+        .map(|asked| (asked.permission.as_str(), asked.reason.as_deref()))
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            ("clipboard-history", None),
+            ("files", Some("For your notes"))
+        ]
+    );
+
+    desk.say(&ChromeMessage::AnswerAboutShell {
+        id: question.id,
+        answer: ShellAnswer::Agreed {
+            allowed: vec!["files".into()],
+        },
+    });
+    assert_eq!(launcher.hears(may_run), Settled::Agreed);
+    let (_, reply) = Page::running_a(&compositor, harbor()).asked(SystemRequest::Permissions);
+    assert_eq!(
+        reply,
+        SystemReply::Permissions {
+            allowed: Some(vec![Permission::Files])
+        }
+    );
+
+    // The next time, nobody is asked.
+    let mut launcher = Page::connected(&compositor);
+    launcher.say(&to_run(harbor()));
+    assert_eq!(launcher.hears(may_run), Settled::Agreed);
+}
+
+#[test]
+fn a_question_goes_when_the_launcher_gives_up() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut desk = Page::running(&compositor, None);
+    let mut launcher = Page::connected(&compositor);
+    launcher.say(&to_run(harbor()));
+    desk.hears(question);
+    drop(launcher);
+    desk.hears(|message| {
         matches!(message, HostMessage::AskAboutShell { question: None }).then_some(())
     });
 }

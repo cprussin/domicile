@@ -377,15 +377,16 @@ The shell's renderer:
 <prefix>/libexec/domicile/engine/     the Chromium tree, with `chrome` inside
 <prefix>/libexec/domicile/version     the version or channel, and the commit, `--version` prints
 <prefix>/libexec/domicile/builder     builds a shell from an entry or a package
+<prefix>/libexec/domicile/own-screen/ the page that asks what a shell may do
 <prefix>/libexec/domicile/shells/     bundled shells and the splash, prebuilt
 ```
 
 - `current_exe()` reads `/proc/self/exe`, which resolves symlinks. A
   `~/.nix-profile/bin/domicile` symlink finds its siblings in the same store
   output. A `/usr` install works the same way.
-- `DOMICILE_ENGINE` and `DOMICILE_COMPOSITOR` override the lookup, for a
-  checkout using its own builds. `DOMICILE_ENGINE` is the directory that
-  contains `chrome`.
+- `DOMICILE_ENGINE`, `DOMICILE_COMPOSITOR` and `DOMICILE_OWN_SCREEN` override
+  the lookup, for a checkout using its own builds. `DOMICILE_ENGINE` is the
+  directory that contains `chrome`.
 - The flake installs files at these paths. The binary needs no wrapper
   script or environment variables.
 

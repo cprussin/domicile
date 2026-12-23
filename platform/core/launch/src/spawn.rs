@@ -260,6 +260,13 @@ pub fn draw_with_the_vendor(engine: &mut Spawn, vendor: &Path) {
         .push((crate::egl_vendor::VARIABLE.to_string(), vendor.into()));
 }
 
+/// Has the engine draw Domicile's questions with the page in `own_screen`.
+pub fn ask_with(engine: &mut Spawn, own_screen: &Path) {
+    engine
+        .args
+        .push(format!("--domicile-own-screen-root={}", own_screen.display()).into());
+}
+
 /// Makes an [`engine`] on drm composite on the CPU, for a card with no 3D.
 /// See [`crate::software_compositing`].
 pub fn composite_on_the_cpu(engine: &mut Spawn) {

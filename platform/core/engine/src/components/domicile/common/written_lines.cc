@@ -162,6 +162,9 @@ base::DictValue FieldsOf(const ShellPackage& value) {
   if (value.permissions) {
     dict.Set("permissions", ValueOf(*value.permissions));
   }
+  if (value.reasons) {
+    dict.Set("reasons", ValueOf(*value.reasons));
+  }
   dict.Set("spec", ValueOf(value.spec));
   return dict;
 }

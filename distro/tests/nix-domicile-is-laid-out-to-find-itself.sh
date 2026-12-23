@@ -101,6 +101,11 @@ for module in settings history; do
     exit 1
   }
 done
+[ -f "$out/libexec/domicile/own-screen/index.html" ] || {
+  echo "libexec/domicile/own-screen holds no index.html, so" >&2
+  echo "  domicile has no page to ask what a shell may do" >&2
+  exit 1
+}
 
 # Each launcher entry's program, icon and preview, which a launcher finds by
 # path.

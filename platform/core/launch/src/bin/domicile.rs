@@ -34,6 +34,7 @@ use domicile_control::socket::{
 };
 use domicile_control::{ExportTo, Request, Response, SettingsFiles, EXPORT_WITHIN};
 use domicile_host::open_files;
+use domicile_host::shell_answers::{saved_file, ShellAnswers};
 use domicile_launch::agent_lending::{admit, forward_actions, DECIDING_WITHIN, STOPPED};
 use domicile_launch::app_entry::{app_entry, at_a_kept_address, AppEntry};
 use domicile_launch::author_lines::AuthorLines;
@@ -56,10 +57,10 @@ use domicile_launch::components::{
     perfetto as perfetto_path, project_of, version_file, Components,
 };
 use domicile_launch::compositor_socket::{
-    act_on_window, agents, ask_for_window, complete_shell, config_overrides, configure_display,
-    displays, emulate, forget_agent, global_shortcuts, idle_time, inputs, launch, lock, monitors,
-    open_link, power_displays, screen_record, screenshot, send_shell, set_log_levels,
-    shell_bindings, shell_commands, shoot_desk, status, stop_agent, theme, windows,
+    act_on_window, agents, ask_for_window, ask_to_run_shell, complete_shell, config_overrides,
+    configure_display, displays, emulate, forget_agent, global_shortcuts, idle_time, inputs,
+    launch, lock, monitors, open_link, power_displays, screen_record, screenshot, send_shell,
+    set_log_levels, shell_bindings, shell_commands, shoot_desk, status, stop_agent, theme, windows,
     CompositorError,
 };
 use domicile_launch::config_check::check;
@@ -68,7 +69,7 @@ use domicile_launch::config_path::{config_file, module_to_load, ConfigFile};
 use domicile_launch::config_shell::shell_in;
 use domicile_launch::config_watch;
 use domicile_launch::console_lock::GuardedConsole;
-use domicile_launch::control::{answer, AgentLetIn, Desktop as ControlDesktop};
+use domicile_launch::control::{answer, AgentLetIn, Desktop as ControlDesktop, NotLoaded};
 use domicile_launch::control_socket::{serve_one, take, Control, Lenders};
 use domicile_launch::debug_lending::{drive, Desk, Patience as ScriptPatience};
 use domicile_launch::desk_keys::desk_keys;
@@ -84,6 +85,7 @@ use domicile_launch::engine_log_levels::{engine_levels, starting_switches};
 use domicile_launch::engine_starts::{flags_chosen, EngineStarts, Verdict, WITHOUT_FLAGS};
 use domicile_launch::environment::process_env;
 use domicile_launch::first_run::{opens_setup, Login};
+use domicile_launch::first_use::{admission, is_the_configs, the_users_own, Admission};
 use domicile_launch::freeze::{watch, Part, Patience};
 use domicile_launch::graphical_session;
 use domicile_launch::heard::Heard;
@@ -126,12 +128,22 @@ use domicile_launch::shell_source::{shell_source, ShellSource, DEFAULT_SHELL};
 use domicile_launch::shims;
 use domicile_launch::software_compositing::{self, on_the_cpu};
 use domicile_launch::spawn::{
-    composite_on_the_cpu, compositor, draw_alone_with_the_vendor, draw_with_the_vendor, engine,
-    give_agents_full_control, let_the_config_come_later, let_the_config_not_load,
-    let_the_engine_open_links, let_the_engine_take_input, send_frames_in_memory,
-    the_engine_takes_input, Runtime,
+    ask_with,
+    composite_on_the_cpu,
+    compositor,
+    draw_alone_with_the_vendor,
+    draw_with_the_vendor,
+    engine,
+    give_agents_full_control,
+    let_the_config_come_later,
+    let_the_config_not_load,
+    let_the_engine_open_links,
+    let_the_engine_take_input,
+    send_frames_in_memory,
+    the_engine_takes_input,
+    Runtime,
 };
-use domicile_launch::splash::{lay_out, tell, the_page_ends, Progress, ENDED};
+use domicile_launch::splash::{lay_out, tell, the_page_ends, Progress, ENDED, PROGRESS};
 use domicile_launch::startup::{self, at_home, built_in, done, heading, row, up_line, Chosen};
 use domicile_launch::subscription::follow;
 use domicile_launch::supervise::{
@@ -144,7 +156,7 @@ use domicile_launch::version::engine as engine_version;
 use domicile_log::journal::{self, stderr_is_the_journal};
 use domicile_mcp as mcp;
 use domicile_protocol::{
-    focused_window, AgentReach, ChromeMessage, LogLevels, ShellPackage, Theme, WatchTopic,
+    AgentReach, ChromeMessage, LogLevels, Settled, ShellPackage, Theme, WatchTopic, focused_window,
     WindowKind, ASKING_FOR_A_WINDOW,
 };
 use domicile_xdg::base_dirs::{domicile_state, setup_pending};
@@ -999,6 +1011,11 @@ impl Wanted {
         }
     }
 
+    /// Whether it is installed from npm or GitHub.
+    fn is_package(&self) -> bool {
+        matches!(self, Wanted::Built(asked) if asked.first().is_some_and(|flag| flag == "--package"))
+    }
+
     /// The file the shell is written in, which the Settings app edits: a
     /// module served as is, or an entry the builder builds. A package has
     /// none.
@@ -1321,15 +1338,12 @@ fn asked_quietly(
     request: &Request,
     given_up: &dyn Fn() -> bool,
 ) -> Result<(), String> {
+    // No limit: the user may be asked about the shell first.
     let told = Once::new();
-    loaded(
-        &|| ask(desktop, request, Some(LOAD_WITHIN + ANSWER_WITHIN)),
-        given_up,
-        &|| {
-            told.call_once(|| eprintln!("Waiting for the desktop's engine to start again…"));
-            std::thread::sleep(ASK_EVERY);
-        },
-    )
+    loaded(&|| ask(desktop, request, None), given_up, &|| {
+        told.call_once(|| eprintln!("Waiting for the desktop's engine to start again…"));
+        std::thread::sleep(ASK_EVERY);
+    })
 }
 
 /// Extracts the built module from the builder's result.
@@ -1380,9 +1394,8 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
         Request::Screenshot { file: None } => None,
         // The user stops it, however long that takes.
         Request::ScreenRecord { .. } => None,
-        // Longer than the supervisor waits for the engine, so why a shell
-        // did not run reaches this terminal rather than a timeout.
-        Request::LoadShell { .. } => Some(LOAD_WITHIN + ANSWER_WITHIN),
+        // The user may be asked about the shell first, however long that takes.
+        Request::LoadShell { .. } => None,
         // Longer than the supervisor waits for the engine, so the engine's
         // refusal reaches this terminal rather than a timeout.
         Request::LoadUnpacked { .. } => Some(ANSWER_WITHIN + ANSWER_WITHIN),
@@ -2433,14 +2446,21 @@ fn desktop(
 
     // `DOMICILE_PAGE` names the module like the argument does, for packaged
     // desktops.
+    let handed_in = env("DOMICILE_PAGE");
+    let configured = named.as_ref().map(|(named, _)| named.clone());
     let wanted = match (shell, named) {
-        (Some(shell), _) => wanted(shell, env("DOMICILE_PAGE").as_deref(), None)?,
+        (Some(shell), _) => wanted(shell, handed_in.as_deref(), None)?,
         (None, Some((named, from))) => match (wanted(&named, None, Some(&from)), &last) {
             (Ok(wanted), _) => wanted,
             (Err(why), Some(_)) => Wanted::Ours(ours_instead(why, config.path(), &mut mistake)?),
             (Err(why), None) => return Err(why),
         },
         (None, None) => wanted(DEFAULT_SHELL, None, None)?,
+    };
+    // See `domicile_launch::first_use`.
+    let the_users = match shell {
+        Some(_) if handed_in.is_some() => true,
+        typed => !wanted.is_package() && is_the_configs(typed, configured.as_deref()),
     };
 
     // The profile persists across runs to keep sign-ins. Fail rather than
@@ -2567,18 +2587,38 @@ fn desktop(
 
     // A shell that builds quickly is built before anything starts, so a broken
     // one named at a terminal starts nothing, and the config's starts Domicile's
-    // own. A slower build continues behind the splash.
+    // own. A slower build continues behind the splash, which also
+    // holds the desk while the user is asked about a new shell.
     let splash = runtime.join("splash");
-    let (page, building) = match wanted {
-        Wanted::Ready(page) | Wanted::Ours(page) => (page, None),
+    let coming = match wanted {
+        Wanted::Ready(page) | Wanted::Ours(page) => Coming::Built(page),
         Wanted::Built(asked) => match first_build(&binary, asked, &splash) {
             Err(why) if shell.is_none() && last.is_some() => {
-                (ours_instead(why, config.path(), &mut mistake)?, None)
+                Coming::Built(ours_instead(why, config.path(), &mut mistake)?)
             }
             built => built?,
         },
     };
     let mistake = Mutex::new(mistake);
+    let (page, coming) = match coming {
+        Coming::Built(page) => {
+            let page = if the_users { the_users_own(page) } else { page };
+            match admission(page, None, &shell_answers()) {
+                Admission::Runs(page) => (page, None),
+                Admission::Asks(page) => {
+                    launcher_log::info(&format!(
+                        "asking whether to run {}, which is new here",
+                        page.package.spec
+                    ));
+                    (splashed(&binary, &splash)?, Some(Coming::Built(page)))
+                }
+            }
+        }
+        building => {
+            launcher_log::info("the shell is still building, so the desk starts on the splash");
+            (splashed(&binary, &splash)?, Some(building))
+        }
+    };
     let places = Runtime {
         broker: runtime.join("broker"),
         chrome_socket: runtime.join("chrome.sock"),
@@ -2638,13 +2678,15 @@ fn desktop(
         places.command.clone(),
         places.chrome_socket.clone(),
     )?;
-    if let Some(building) = building {
+    if let Some(coming) = coming {
         replacing_the_splash(
-            building,
+            coming,
+            the_users,
             splash,
             first,
             Arc::clone(&serving),
             places.command.clone(),
+            places.chrome_socket.clone(),
             (shell.is_none() && last.is_some())
                 .then(|| config.path())
                 .flatten()
@@ -3354,6 +3396,7 @@ fn start_an_engine(desktop: &Desktop, running: &mut Running) -> Result<(), Down>
         desktop.places,
         (desktop.env)("DOMICILE_ENGINE_ARGS").as_deref(),
     );
+    ask_with(&mut spawn, &desktop.components.own_screen);
     if desktop.on_the_cpu {
         composite_on_the_cpu(&mut spawn);
     }
@@ -3516,10 +3559,12 @@ fn answer_a_command(
                 &ControlDesktop {
                     shell: &page,
                     files: &files,
-                    // Asked once: the client stops waiting after `LOAD_WITHIN`
-                    // plus `ANSWER_WITHIN`, so a retry could load a shell after
-                    // it reported a failure.
-                    load: &|page| load_the_shell(engine, page, serving, &|| true),
+                    // The engine is asked once, so a failure is final.
+                    load: &|page| {
+                        let page = once_agreed(chrome, page.clone(), &serving.shell())
+                            .map_err(|why| NotLoaded::NotAgreed { why })?;
+                        Ok(load_the_shell(engine, &page, serving, &|| true)?)
+                    },
                     open: &|url, profile, agent| {
                         open_url(engine, url, profile, agent, ANSWER_WITHIN)
                             .map_err(|why| why.to_string())
@@ -3827,7 +3872,8 @@ fn watching_the_config(
                     &["--entry".into(), module_config.clone().into_os_string()],
                     &mut |_| {},
                 )
-                .and_then(as_shell)?,
+                .and_then(as_shell)
+                .map(the_users_own)?,
                 false => shell_named(DEFAULT_SHELL, None, None)?,
             };
             // Domicile's own is prebuilt, so an edit changes nothing in it.
@@ -3909,21 +3955,105 @@ fn while_the_engine_starts() -> impl Fn() -> bool {
     move || interrupted() || asked.elapsed() > 2 * PATIENCE
 }
 
-/// A built shell, or why it did not build.
-type Building = Receiver<Result<Shell, String>>;
+/// The answers the user gave about shells before. The compositor says why when
+/// they can't be read, and then asks again.
+fn shell_answers() -> ShellAnswers {
+    domicile_state(&process_env)
+        .and_then(|state| ShellAnswers::load(saved_file(state)).ok())
+        .unwrap_or_default()
+}
 
-/// Starts the first build of the shell and waits [`SPLASH_AFTER`] for it.
-///
-/// Returns the built shell, or, while the build continues, the splash laid out
-/// in `splash` and the build to wait on. Each step is told to the splash.
+/// `page`, held to its list, once the user agrees to run it in place of
+/// `in_use`. `compositor` asks them.
+fn once_agreed(compositor: &Path, page: Shell, in_use: &Shell) -> Result<Shell, String> {
+    match admission(page, Some(in_use), &shell_answers()) {
+        Admission::Runs(page) => Ok(page),
+        Admission::Asks(page) => {
+            match ask_to_run_shell(compositor, &page.package, false)
+                .map_err(|why| why.to_string())?
+            {
+                Settled::Agreed => Ok(page),
+                Settled::Declined => Err(format!(
+                    "you kept your desktop, so {} did not run",
+                    page.package.spec
+                )),
+                Settled::Unanswered => Err(format!(
+                    "Domicile could not ask you about {}, which is new here, so it did not run. \
+                     `domicile logs` says why.",
+                    page.package.spec
+                )),
+            }
+        }
+    }
+}
+
+/// `page`, once the user agrees to run it on a desktop that is starting, or
+/// Domicile's own desktop when they don't.
+fn once_agreed_starting(compositor: &Path, page: Shell) -> Result<Shell, String> {
+    let page = match admission(page, None, &shell_answers()) {
+        Admission::Runs(page) => return Ok(page),
+        Admission::Asks(page) => page,
+    };
+    let given_up = while_the_engine_starts();
+    let answer = loop {
+        match ask_to_run_shell(compositor, &page.package, true) {
+            // Still starting, or being replaced after a crash.
+            Err(CompositorError::NoCompositor { .. } | CompositorError::NoAnswer { .. })
+                if !given_up() =>
+            {
+                std::thread::sleep(ASK_EVERY)
+            }
+            answered => break answered.map_err(|why| why.to_string())?,
+        }
+    };
+    match answer {
+        Settled::Agreed => return Ok(page),
+        Settled::Declined => launcher_log::info(&format!(
+            "{} did not run, as the user chose, so {DEFAULT_SHELL} does",
+            page.package.spec
+        )),
+        Settled::Unanswered => launcher_log::error(&format!(
+            "the user could not be asked about {}, so {DEFAULT_SHELL} runs",
+            page.package.spec
+        )),
+    }
+    shell_named(DEFAULT_SHELL, None, None)
+}
+
+/// The splash, laid out in `splash`.
+fn splashed(binary: &Path, splash: &Path) -> Result<Shell, String> {
+    started_splash(splash)?;
+    let bundle = our_shell(binary, "splash", &process_env, &|path| path.exists())
+        .map_err(|missing| missing.to_string())?;
+    lay_out(&bundle, splash).map_err(|why| format!("cannot lay out the splash: {why}"))
+}
+
+/// Makes the directory the splash is told its progress in, unless a build is
+/// already telling it.
+fn started_splash(splash: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(splash)
+        .and_then(|()| match splash.join(PROGRESS).exists() {
+            true => Ok(()),
+            false => tell(splash, &Progress::Starting),
+        })
+        .map_err(|why| format!("cannot make the splash at {}: {why}", splash.display()))
+}
+
+/// The shell the desktop starts on, once it is built.
+enum Coming {
+    Built(Shell),
+    /// A build still running, which sends the shell, or why it did not build.
+    Building(Receiver<Result<Shell, String>>),
+}
+
+/// Starts the first build of the shell and waits [`SPLASH_AFTER`] for it. Each
+/// step is told to the splash in `splash`.
 fn first_build(
     binary: &Path,
     asked: Vec<std::ffi::OsString>,
     splash: &Path,
-) -> Result<(Shell, Option<Building>), String> {
-    std::fs::create_dir_all(splash)
-        .and_then(|()| tell(splash, &Progress::Starting))
-        .map_err(|why| format!("cannot make the splash at {}: {why}", splash.display()))?;
+) -> Result<Coming, String> {
+    started_splash(splash)?;
     let (answer, building) = channel();
     let (builder_of, told) = (binary.to_path_buf(), splash.to_path_buf());
     std::thread::spawn(move || {
@@ -3942,22 +4072,16 @@ fn first_build(
             if std::io::stdout().is_terminal() {
                 std::println!("{}", built_in(out(), started.elapsed()));
             }
-            (page, None)
+            Coming::Built(page)
         }),
-        Err(_) => {
-            let env = process_env;
-            let bundle = our_shell(binary, "splash", &env, &|path| path.exists())
-                .map_err(|missing| missing.to_string())?;
-            let page = lay_out(&bundle, splash)
-                .map_err(|why| format!("cannot lay out the splash: {why}"))?;
-            launcher_log::info("the shell is still building, so the desk starts on the splash");
-            Ok((page, Some(building)))
-        }
+        Err(_) => Ok(Coming::Building(building)),
     }
 }
 
-/// Loads the shell `building` makes in place of `shown`, the splash in the
-/// directory `splash`, on a thread. A shell loaded over the splash meanwhile
+/// Loads the shell that is `coming` in place of `shown`, the splash in the
+/// directory `splash`, on a thread, once
+/// it is built and the user agrees to it. `the_users` is whether it is part of
+/// their own setup. A shell loaded over the splash meanwhile
 /// stays.
 ///
 /// The splash plays its ending first, which it says by writing [`ENDED`]. With
@@ -3966,17 +4090,22 @@ fn first_build(
 /// Any other failure stays on the splash, which shows why and logs out on a
 /// key.
 fn replacing_the_splash(
-    building: Building,
+    coming: Coming,
+    the_users: bool,
     splash: PathBuf,
     shown: Shell,
     serving: Arc<Serving>,
     engine: PathBuf,
+    compositor: PathBuf,
     named_by: Option<(PathBuf, PathBuf)>,
 ) {
     std::thread::spawn(move || {
-        let built = building
-            .recv()
-            .unwrap_or_else(|_| Err("the shell builder's thread ended without an answer".into()));
+        let built = match coming {
+            Coming::Built(page) => Ok(page),
+            Coming::Building(building) => building.recv().unwrap_or_else(|_| {
+                Err("the shell builder's thread ended without an answer".into())
+            }),
+        };
         let mut mistake = None;
         let page = match built {
             Err(why) if named_by.is_some() && serving.shell() == shown => {
@@ -3985,7 +4114,10 @@ fn replacing_the_splash(
             }
             built => built,
         };
-        let loaded = page.and_then(|page| {
+        let agreed = page
+            .map(|page| if the_users { the_users_own(page) } else { page })
+            .and_then(|page| once_agreed_starting(&compositor, page));
+        let loaded = agreed.and_then(|page| {
             let module = page.root.join(&page.module);
             if serving.shell() == shown {
                 let ended = splash.join(ENDED);

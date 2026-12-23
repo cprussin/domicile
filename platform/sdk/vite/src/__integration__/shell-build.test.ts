@@ -119,6 +119,13 @@ describe("a shell build", () => {
       expect(await manifestFor({ permissions: [] })).toEqual({
         domicile: { origins: [], permissions: [] },
       });
+      const asked = {
+        permissions: ["screen"],
+        reasons: { screen: "For the Record button" },
+      };
+      expect(await built(asked)).toEqual({
+        domicile: { origins: [], ...asked },
+      });
       expect(await manifestFor({ shell: "out/shell.js" })).toBeUndefined();
     } finally {
       await rm(root, { force: true, recursive: true });

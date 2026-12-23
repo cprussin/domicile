@@ -99,6 +99,12 @@
         },
         "why": "Passes any Chromium switch the user sets on to the engine and its log, in every build, including ones that weaken it such as --no-sandbox or --remote-debugging-port. The VM tests and the engine's guards set it for logging and test switches. Like the other overrides, whoever sets the launcher's environment can already run any code as the user."
       },
+      "DOMICILE_OWN_SCREEN": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Swaps in another page for Domicile's own screen, which asks what a shell may do, for the installed one (components.rs), read in every build, not only development ones: the engine's guards, the VM tests and a checkout's dev scripts point it at what they built. Whoever sets the launcher's environment can already run any code as the user (PATH, LD_PRELOAD), so it gives them nothing new."
+      },
       "DOMICILE_PAGE": {
         "files": {
           "src/environment.rs": 1

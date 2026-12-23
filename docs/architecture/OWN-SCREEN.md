@@ -26,6 +26,8 @@ compositor ── ask_about_shell ──► browser ── askAboutShell(questio
 - `domicile_own_screen_page.h` serves the page as
   `chrome://domicile-own-screen/` from the directory
   `--domicile-own-screen-root` names.
+- The page is `apps/own-screen`. Its words and switches are
+  `ShellPermissionRow` in the component library.
 - `own_screen_input.h` sees the desk's input first and passes on only what is
   meant for the screen. A press in its first 700 ms is dropped, so a shell
   cannot get an answer out of a double click it asked for.
@@ -33,7 +35,7 @@ compositor ── ask_about_shell ──► browser ── askAboutShell(questio
 | The page | |
 |---|---|
 | `chrome.send("ready")` | it can take a question |
-| `askAboutShell(question)` | what the browser calls, with `id`, `name`, `shell`, `firstUse` and `permissions` |
+| `askAboutShell(question)` | what the browser calls, with `id`, `name`, `shell`, `firstUse`, `starting` and `permissions` |
 | `chrome.send("drew")` | the question is drawn |
 | `chrome.send("answer", [id, "agreed", […]])` | the user allowed these permissions, all of them asked for |
 | `chrome.send("answer", [id, "declined"])` | the user said no |
@@ -72,6 +74,22 @@ in line.
   through the seat on a desk with real devices, so it never reaches the screen.
   On a headless desk it does, so an agent there can answer.
 
+## Before a shell first runs
+
+`domicile` decides whether to ask, before the engine loads the shell
+(`first_use.rs`). [SHELL-PERMISSIONS.md](/docs/SHELL-PERMISSIONS.md#whose-shell-is-asked-about)
+says which shells it asks about. An answer is kept under what the desktop was
+told to run: a package's name and version, or a path.
+
+- **On a desktop in use**, `domicile load-shell` waits for the answer. A no
+  fails the command, and the desktop stays.
+- **At login**, the desktop starts on the splash and asks over it. A no, or no
+  answer, starts Domicile's own shell.
+- Every switch starts off. A switch left off is kept as a no; saying no to the
+  shell keeps nothing, so the next try asks again.
+- The page shows where the shell comes from under its name, since the name is
+  the shell's to choose. It drops invisible characters from the shell's words.
+
 ## Limits
 
 - On a nested desk the host session's own windows can cover it, and a shell's
@@ -81,6 +99,6 @@ in line.
 
 - [x] draw the screen above a running shell, and keep its input
 - [x] remember the user's answers (`shell_answers.rs`)
-- [ ] the page
-- [ ] ask before a shell runs for the first time
+- [x] the page
+- [x] ask before a shell runs for the first time
 - [x] let a running shell ask for more

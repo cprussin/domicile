@@ -696,6 +696,7 @@ impl Windows {
             | ChromeMessage::AnswerAgent { .. }
             | ChromeMessage::AnswerAboutShell { .. }
             | ChromeMessage::AskForWindow { .. }
+            | ChromeMessage::AskToRunShell { .. }
             | ChromeMessage::Spawn { .. }
             | ChromeMessage::Exec { .. }
             | ChromeMessage::SearchFiles { .. }

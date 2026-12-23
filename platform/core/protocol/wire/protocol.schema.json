@@ -2678,6 +2678,27 @@
           ]
         },
         {
+          "description": "Ask the user to let `shell` run, unless they did before. Answered with\n[`HostMessage::ShellMayRun`] on this connection only, once they answer,\nhowever long that takes. Closing the connection takes the question\nback. Sent by the launcher, before any of the shell's code runs. See\n`docs/architecture/OWN-SCREEN.md`.",
+          "type": "object",
+          "properties": {
+            "shell": {
+              "$ref": "#/$defs/ShellPackage"
+            },
+            "starting": {
+              "description": "Whether the desktop is starting, so no other shell is in use.",
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "ask_to_run_shell"
+            }
+          },
+          "required": [
+            "type",
+            "shell"
+          ]
+        },
+        {
           "description": "Change how the monitor `display` is set up until the desktop restarts,\nover what its config's profile says, like `swaymsg output`. `display`\nis a name `domicile list-displays` prints or a profile matches.\nAnswered with [`HostMessage::DisplayConfigured`] on this connection\nonly. Sent by `domicile configure-display`.",
           "type": "object",
           "properties": {
@@ -5349,6 +5370,23 @@
           },
           "required": [
             "type"
+          ]
+        },
+        {
+          "description": "Answers [`ChromeMessage::AskToRunShell`] on the asking connection\nonly.",
+          "type": "object",
+          "properties": {
+            "answer": {
+              "$ref": "#/$defs/Settled"
+            },
+            "type": {
+              "type": "string",
+              "const": "shell_may_run"
+            }
+          },
+          "required": [
+            "type",
+            "answer"
           ]
         },
         {
@@ -8721,6 +8759,26 @@
         "source"
       ]
     },
+    "Settled": {
+      "description": "What came of a [`ShellQuestion`], for whoever asked it.",
+      "oneOf": [
+        {
+          "description": "The shell may run, or use what it asked for: the user agreed, now or\nbefore.",
+          "type": "string",
+          "const": "agreed"
+        },
+        {
+          "description": "The user said no.",
+          "type": "string",
+          "const": "declined"
+        },
+        {
+          "description": "The screen went away with no answer, so the shell may not.",
+          "type": "string",
+          "const": "unanswered"
+        }
+      ]
+    },
     "ShellAnswer": {
       "description": "What the user answered a [`ShellQuestion`].",
       "oneOf": [
@@ -8826,7 +8884,7 @@
       "type": "object",
       "properties": {
         "bundled": {
-          "description": "Whether it came with Domicile, by where it was loaded from. The user is\nnever asked about such a shell.",
+          "description": "Whether it came with Domicile or is part of the user's own setup, by\nwhere it was loaded from. The user is never asked about such a shell.",
           "type": "boolean"
         },
         "name": {
@@ -8837,13 +8895,20 @@
           ]
         },
         "permissions": {
-          "description": "The permissions its package lists. `None` when it has no list, which\nallows everything.",
+          "description": "The permissions its package lists. `None` when it has no list, which\nallows everything. The launcher gives a shell the user is asked about an\nempty list instead.",
           "type": [
             "array",
             "null"
           ],
           "items": {
             "$ref": "#/$defs/Permission"
+          }
+        },
+        "reasons": {
+          "description": "Why it wants what it lists, in its own words, for the question before\nit first runs.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
           }
         },
         "spec": {
@@ -8883,6 +8948,10 @@
         "shell": {
           "description": "The spec the shell is run by, which says where it comes from.",
           "type": "string"
+        },
+        "starting": {
+          "description": "Whether the desktop is starting, so no other shell is in use to keep.",
+          "type": "boolean"
         }
       },
       "required": [

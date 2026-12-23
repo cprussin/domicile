@@ -16,8 +16,10 @@ export enum StepKind {
 export type ShellPackage = {
   /** What its `package.json` calls itself, if anything. */
   name: string | undefined;
-  /** `undefined` means it has no list, which allows everything. */
+  /** `undefined` means it has no list; `domicile` decides what that allows. */
   permissions: readonly string[] | undefined;
+  /** Why it wants what it lists, in its own words. */
+  reasons: Readonly<Record<string, string>>;
   /** A package's spec, or the project's directory. */
   spec: string;
 };
