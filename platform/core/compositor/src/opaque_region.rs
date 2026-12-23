@@ -13,6 +13,10 @@ use smithay::wayland::compositor::{
     with_states, RectangleKind, RegionAttributes, SurfaceAttributes,
 };
 
+/// Past this many rectangles a region is not worked out: the time that takes
+/// grows with their cube, and a client may send any number.
+pub const MOST_RECTS: usize = 128;
+
 /// Whether `surface`'s committed opaque region covers its window, at a
 /// `size`-sized surface. See [`covers_window`].
 pub fn declared_opaque(
@@ -30,14 +34,14 @@ pub fn declared_opaque(
 /// surface, in surface-local logical coordinates.
 ///
 /// The window is the `geometry` clipped to the surface, or the whole surface
-/// without one, as `crate::window_geometry::crop` takes it. No region is no
-/// opaque part.
+/// without one, as `crate::window_geometry::crop` takes it. No region, or
+/// one past [`MOST_RECTS`], is no opaque part.
 fn covers_window(
     region: Option<&RegionAttributes>,
     geometry: Option<(i32, i32, i32, i32)>,
     surface: (u32, u32),
 ) -> bool {
-    let Some(region) = region else {
+    let Some(region) = region.filter(|region| region.rects.len() <= MOST_RECTS) else {
         return false;
     };
     let size = (
@@ -94,6 +98,21 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn a_region_of_too_many_rectangles_is_not_opaque() {
+        let whole = (RectangleKind::Add, (0, 0, 100, 100));
+        assert!(covers_window(
+            Some(&region(&[whole; MOST_RECTS])),
+            None,
+            (100, 100)
+        ));
+        assert!(!covers_window(
+            Some(&region(&[whole; MOST_RECTS + 1])),
+            None,
+            (100, 100)
+        ));
     }
 
     #[test]
