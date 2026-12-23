@@ -50,7 +50,8 @@ watched.match({
 - `deskBattery(domicile)` and `deskBatteryHardware(domicile)`: the shared
   watches behind them, one per desktop, for components that take a watch.
 - `followBattery(domicile, onReading)` (`./follow-battery`): the watch as
-  callbacks, logging failures.
+  callbacks. It logs a failure once, then tries again, up to a minute apart,
+  so the battery appears when UPower starts late.
 
 ## Test
 

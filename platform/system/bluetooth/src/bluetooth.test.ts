@@ -11,7 +11,7 @@ import type {
 } from "@domicile-desktop/sdk/system";
 import { Bus, Listened, SystemErrorKind } from "@domicile-desktop/sdk/system";
 
-import type { Bluetooth } from "./bluetooth";
+import type { Bluetooth, BluetoothDesktop } from "./bluetooth";
 import {
   connect,
   disconnect,
@@ -176,6 +176,33 @@ const fakeBus = (
     },
     get stopped() {
       return state.stopped;
+    },
+  };
+};
+
+/** Short enough to wait for. */
+const SOON = { retryMaxMs: 5, retryMs: 5 };
+
+/** A bus that is the next of `buses` from each match on. */
+const inTurn = (
+  buses: readonly ReturnType<typeof fakeBus>[],
+): BluetoothDesktop => {
+  const state = { matches: 0 };
+  const now = () => {
+    const bus = buses[state.matches - 1];
+    if (bus === undefined) {
+      throw new Error("test: listened more often than expected");
+    } else {
+      return bus.domicile.dbus;
+    }
+  };
+  return {
+    dbus: {
+      call: (call) => now().call(call),
+      match: (match) => {
+        state.matches += 1;
+        return now().match(match);
+      },
     },
   };
 };
@@ -393,20 +420,54 @@ describe("watchBluetooth", () => {
       const bus = fakeBus([Ok(recorded(true, false))], SERVICE_UNKNOWN);
       const seen = reports();
 
-      watchBluetooth(bus.domicile, seen.on);
+      const stop = watchBluetooth(bus.domicile, seen.on);
 
       expect(await seen.next()).toStrictEqual(Err(SERVICE_UNKNOWN));
+      stop();
     });
 
     it("reports the error when the match breaks", async () => {
       const bus = fakeBus([Ok(recorded(true, false))]);
       const seen = reports();
-      watchBluetooth(bus.domicile, seen.on);
+      const stop = watchBluetooth(bus.domicile, seen.on);
       await seen.next();
 
       await bus.break(SERVICE_UNKNOWN);
 
       expect(await seen.next()).toStrictEqual(Err(SERVICE_UNKNOWN));
+      stop();
+    });
+
+    it("listens again until the bus is there, and after a match breaks", async () => {
+      const late = [
+        fakeBus([], SERVICE_UNKNOWN),
+        fakeBus([], SERVICE_UNKNOWN),
+        fakeBus([Ok(recorded(true, false))]),
+        fakeBus([Ok(recorded(true, true))]),
+      ] as const;
+      const [, , first] = late;
+      const seen = reports();
+      const stop = watchBluetooth(inTurn(late), seen.on, SOON);
+
+      expect(await seen.next()).toStrictEqual(Err(SERVICE_UNKNOWN));
+      expect(await seen.next()).toStrictEqual(Err(SERVICE_UNKNOWN));
+      expect(await seen.next()).toStrictEqual(Ok(MOUSE_AWAY));
+      await first.break(SERVICE_UNKNOWN);
+      expect(await seen.next()).toStrictEqual(Err(SERVICE_UNKNOWN));
+      expect((await seen.next()).isOk()).toBe(true);
+      stop();
+    });
+
+    it("listens no more once stopped", async () => {
+      const bus = fakeBus([], SERVICE_UNKNOWN);
+      const seen = reports();
+      const stop = watchBluetooth(bus.domicile, seen.on, SOON);
+      await seen.next();
+
+      stop();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(bus.matches).toHaveLength(1);
     });
   });
 
