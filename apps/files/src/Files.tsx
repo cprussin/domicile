@@ -3,12 +3,15 @@ import { EmptyState } from "@domicile-desktop/sdk-component-library/EmptyState";
 import { Loading } from "@domicile-desktop/sdk-component-library/Loading";
 import { ClockIcon } from "@phosphor-icons/react/dist/ssr/Clock";
 import { FolderOpenIcon } from "@phosphor-icons/react/dist/ssr/FolderOpen";
+import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
 import { TrashIcon } from "@phosphor-icons/react/dist/ssr/Trash";
 
 import { css } from "../styled-system/css";
 import type { Entry, Sort } from "./entry";
 import { FileGrid } from "./FileGrid";
 import { FileList } from "./FileList";
+import type { Search } from "./Found";
+import { hasWords } from "./Found";
 import type { FileAct } from "./file-act";
 import type { Place } from "./place";
 import { PlaceKind } from "./place";
@@ -29,6 +32,8 @@ export type FilesProps = {
   naming: string | undefined;
   /** The paths picked. */
   paths: ReadonlySet<string>;
+  /** The search these were found by, if one. */
+  search: Search | undefined;
   thumbnails: Thumbnails;
 };
 
@@ -37,6 +42,7 @@ type Props = FilesProps & {
   look: Look;
   now: number;
   onHome: () => void;
+  onSearchEnd: () => void;
   onSort: (sort: Sort) => void;
   place: Place;
 };
@@ -47,6 +53,7 @@ export const Files = ({
   look,
   now,
   onHome,
+  onSearchEnd,
   onSort,
   place,
   ...files
@@ -55,7 +62,9 @@ export const Files = ({
     case ContentsKind.Loading: {
       return (
         <div className={waitStyles}>
-          <Loading>Opening…</Loading>
+          <Loading>
+            {files.search === undefined ? "Opening…" : "Searching…"}
+          </Loading>
         </div>
       );
     }
@@ -79,6 +88,7 @@ export const Files = ({
             {...files}
             look={look}
             now={now}
+            onSearchEnd={onSearchEnd}
             onSort={onSort}
             place={place}
           />
@@ -101,14 +111,28 @@ export const Files = ({
 const Shown = ({
   look,
   now,
+  onSearchEnd,
   onSort,
   place,
   ...files
 }: Omit<Props, "contents" | "onHome">) => {
   if (files.entries.length === 0) {
-    return <Empty place={place} />;
+    return files.search === undefined ? (
+      <Empty place={place} />
+    ) : (
+      <EmptyState
+        action={
+          <Button onClick={onSearchEnd} rounded size="sm" variant="outline">
+            Clear search
+          </Button>
+        }
+        hint="Search looks at names, and at the words in text files."
+        icon={MagnifyingGlassIcon}
+        title="Nothing found"
+      />
+    );
   } else {
-    switch (look.view) {
+    switch (viewOf(look, files.search)) {
       case View.Grid: {
         return <FileGrid {...files} />;
       }
@@ -120,6 +144,10 @@ const Shown = ({
     }
   }
 };
+
+/** Words found show in a list, which has room for the lines they are in. */
+const viewOf = ({ view }: Look, search: Search | undefined): View =>
+  hasWords(search) ? View.List : view;
 
 const Empty = ({ place }: { place: Place }) => {
   switch (place.kind) {

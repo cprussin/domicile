@@ -6,6 +6,8 @@ import { DROPPING } from "./drop-props";
 import { EntryName } from "./EntryName";
 import type { Entry } from "./entry";
 import type { FilesProps } from "./Files";
+import type { Search } from "./Found";
+import { Whereabouts } from "./Found";
 import type { FileAct } from "./file-act";
 import { optionProps } from "./file-act";
 import { Thumb, ThumbSize } from "./Thumb";
@@ -18,6 +20,7 @@ export const FileGrid = ({
   focusable,
   naming,
   paths,
+  search,
   thumbnails,
 }: FilesProps) => (
   <div
@@ -34,6 +37,7 @@ export const FileGrid = ({
         key={entry.path}
         naming={entry.path === naming}
         picked={paths.has(entry.path)}
+        search={search}
         thumbnails={thumbnails}
       />
     ))}
@@ -46,11 +50,20 @@ type TileProps = {
   focusable: boolean;
   naming: boolean;
   picked: boolean;
+  search: Search | undefined;
   thumbnails: Thumbnails;
 };
 
 const Tile = memo(
-  ({ act, entry, focusable, naming, picked, thumbnails }: TileProps) => (
+  ({
+    act,
+    entry,
+    focusable,
+    naming,
+    picked,
+    search,
+    thumbnails,
+  }: TileProps) => (
     <div
       className={tileStyles}
       {...optionProps(entry, { focusable, naming, picked }, act)}
@@ -60,6 +73,7 @@ const Tile = memo(
       </span>
       <span className={nameStyles}>
         <EntryName entry={entry} naming={naming} onName={act.onName} />
+        {search !== undefined && <Whereabouts entry={entry} search={search} />}
       </span>
     </div>
   ),

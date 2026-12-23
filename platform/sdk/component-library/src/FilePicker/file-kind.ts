@@ -39,9 +39,23 @@ const KINDS: ReadonlyMap<string, FileKind> = new Map([
     "yaml",
     "yml",
   ].map((extension) => [extension, FileKind.Code] as const),
-  ...["csv", "doc", "docx", "md", "odt", "org", "rtf", "txt"].map(
-    (extension) => [extension, FileKind.Document] as const,
-  ),
+  ...[
+    "csv",
+    "doc",
+    "docx",
+    "epub",
+    "md",
+    "odp",
+    "ods",
+    "odt",
+    "org",
+    "ppt",
+    "pptx",
+    "rtf",
+    "txt",
+    "xls",
+    "xlsx",
+  ].map((extension) => [extension, FileKind.Document] as const),
   ...["avif", "bmp", "gif", "heic", "jpeg", "jpg", "png", "svg", "webp"].map(
     (extension) => [extension, FileKind.Image] as const,
   ),
@@ -58,6 +72,10 @@ export const fileKindOf = (name: string): FileKind => {
     FileKind.Other
   );
 };
+
+/** The extensions of `kind`, lowercase and without the dot. */
+export const endingsOf = (kind: FileKind): string[] =>
+  [...KINDS].filter(([, each]) => each === kind).map(([ending]) => ending);
 
 /** The Kind column text: the extension and its kind. */
 export const kindLabel = (name: string): string => {

@@ -44,6 +44,10 @@ type Props = {
   onNewFolder: (() => void) | undefined;
   onPlace: (place: Place) => void;
   onStep: (by: -1 | 1) => void;
+  /** What to show in place of where the window is, such as "3 results". */
+  title: string | undefined;
+  /** Whether the user picks between grid and list. */
+  viewed: boolean;
   /** Which ways Back and Forward go. */
   steps: { back: boolean; forward: boolean };
 };
@@ -61,6 +65,8 @@ export const Header = ({
   onPlace,
   onStep,
   steps,
+  title,
+  viewed,
 }: Props) => (
   <header className={headerStyles}>
     <span className={stepStyles}>
@@ -83,7 +89,11 @@ export const Header = ({
         <ArrowRightIcon size={14} />
       </IconButton>
     </span>
-    <Crumbs at={at} home={home} onDrop={onDrop} onPlace={onPlace} />
+    {title === undefined ? (
+      <Crumbs at={at} home={home} onDrop={onDrop} onPlace={onPlace} />
+    ) : (
+      <strong className={titleStyles}>{title}</strong>
+    )}
     {onEmpty !== undefined && (
       <Button onClick={onEmpty} size="sm" variant="dangerGhost">
         Empty trash
@@ -122,16 +132,18 @@ export const Header = ({
       </Menu>
     </span>
     <SortMenu look={look} onLook={onLook} />
-    <ToggleGroup
-      label="View"
-      onValueChange={(view) => {
-        if (view !== undefined) {
-          onLook({ ...look, view });
-        }
-      }}
-      options={VIEWS}
-      value={look.view}
-    />
+    {viewed && (
+      <ToggleGroup
+        label="View"
+        onValueChange={(view) => {
+          if (view !== undefined) {
+            onLook({ ...look, view });
+          }
+        }}
+        options={VIEWS}
+        value={look.view}
+      />
+    )}
     <span className={previewStyles}>
       <Toggle
         onPressedChange={(preview) => {
@@ -216,5 +228,12 @@ const previewStyles = css({ [SNUG]: { display: "none" }, display: "flex" });
 const TIGHT = "@container header (max-width: 36rem)";
 
 const newFolderStyles = css({ [TIGHT]: { display: "none" }, flexShrink: 0 });
+
+const titleStyles = css({
+  flexGrow: 1,
+  fontWeight: "semibold",
+  minInlineSize: 0,
+  paddingInline: 1.5,
+});
 
 const placesStyles = css({ [NARROW]: { display: "block" }, display: "none" });

@@ -26,7 +26,7 @@ export const useInside = (files: PreviewFiles, entry: Entry): Read => {
     const stop = new AbortController();
     readInside(
       files,
-      { changed, kind, name, path, size, was },
+      { changed, kind, line: undefined, name, path, size, was },
       stop.signal,
     ).then(
       (inside) => {

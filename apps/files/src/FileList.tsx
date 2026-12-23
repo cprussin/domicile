@@ -7,6 +7,8 @@ import { EntryName } from "./EntryName";
 import type { Entry } from "./entry";
 import { EntryKind, kindOf, Sort } from "./entry";
 import type { FilesProps } from "./Files";
+import type { Search } from "./Found";
+import { Reason } from "./Found";
 import type { FileAct } from "./file-act";
 import { optionProps } from "./file-act";
 import { Thumb, ThumbSize } from "./Thumb";
@@ -36,6 +38,7 @@ export const FileList = ({
   now,
   onSort,
   paths,
+  search,
   sort,
   thumbnails,
 }: Props) => (
@@ -67,6 +70,7 @@ export const FileList = ({
           naming={entry.path === naming}
           now={now}
           picked={paths.has(entry.path)}
+          search={search}
           thumbnails={thumbnails}
         />
       ))}
@@ -81,11 +85,21 @@ type RowProps = {
   naming: boolean;
   now: number;
   picked: boolean;
+  search: Search | undefined;
   thumbnails: Thumbnails;
 };
 
 const Row = memo(
-  ({ act, entry, focusable, naming, now, picked, thumbnails }: RowProps) => (
+  ({
+    act,
+    entry,
+    focusable,
+    naming,
+    now,
+    picked,
+    search,
+    thumbnails,
+  }: RowProps) => (
     <div
       className={cx(columnStyles, rowStyles)}
       {...optionProps(entry, { focusable, naming, picked }, act)}
@@ -93,7 +107,13 @@ const Row = memo(
       <span className={nameStyles}>
         <Thumb entry={entry} size={ThumbSize.Row} thumbnails={thumbnails} />
         <span className={cutStyles}>
-          <EntryName entry={entry} naming={naming} onName={act.onName} />
+          <EntryName
+            entry={entry}
+            naming={naming}
+            onName={act.onName}
+            words={search?.words}
+          />
+          {search !== undefined && <Reason entry={entry} search={search} />}
         </span>
       </span>
       <span className={cx(cutStyles, detailStyles)}>

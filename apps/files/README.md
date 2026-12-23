@@ -15,6 +15,7 @@ domicile open --app .vite/app/files.js
   Ctrl+Z, until the window closes.
 - Files are cut, copied and dragged between its windows only: other apps get
   their paths as text.
+- Search looks in the home, or from the folder shown when it is elsewhere.
 - How files are shown (grid or list, sort, hidden files) is kept for the next
   window.
 
@@ -30,6 +31,7 @@ domicile open --app .vite/app/files.js
 | `src/arrange.ts` | Moves, renames and trashes files, each with what undoes it. |
 | `src/useArrange.ts` | The same, with toasts and questions. |
 | `src/drag.ts`, `src/clip.ts` | Files dragged, and files cut or copied. |
+| `src/search.ts`, `src/useSearch.ts` | What is searched for, and what it finds. |
 | `icons/` | The app icon and the launcher preview. |
 
 ## Build and test

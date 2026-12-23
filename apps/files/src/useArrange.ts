@@ -151,6 +151,7 @@ const arrangeWith = ({
     }
     const failed = await attempt("undo that", undo);
     if (failed !== undefined) {
+      onArranged([]);
       tellFailed("put back", failed);
     }
   };
@@ -270,6 +271,7 @@ const arrangeWith = ({
         service.delete(paths),
       );
       if (failed !== undefined) {
+        onArranged([]);
         tellFailed("delete", failed);
       }
     }

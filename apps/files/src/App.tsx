@@ -21,6 +21,8 @@ import type { Entry } from "./entry";
 import { EntryKind, sorted, visible } from "./entry";
 import { FileMenu } from "./FileMenu";
 import { Files } from "./Files";
+import { Filters } from "./Filters";
+import { hasWords } from "./Found";
 import type { Held } from "./file-act";
 import type { FilesService } from "./files-service";
 import { Header } from "./Header";
@@ -40,7 +42,10 @@ import {
 import { placeItems } from "./place-items";
 import { QuestionDialog } from "./QuestionDialog";
 import { QuickPreview } from "./QuickPreview";
+import { SearchBox } from "./SearchBox";
 import { Sidebar } from "./Sidebar";
+import type { Sought } from "./search";
+import { isSearch, NOTHING_SOUGHT, sortedFinds, wordsOf } from "./search";
 import type { Selection } from "./selection";
 import {
   extendedTo,
@@ -55,6 +60,8 @@ import { useArrange } from "./useArrange";
 import { useClipboard } from "./useClipboard";
 import { useFileKeys } from "./useFileKeys";
 import { ContentsKind, usePlace } from "./usePlace";
+import type { Finds } from "./useSearch";
+import { useSearch } from "./useSearch";
 
 /** How long a toast stays. */
 const TOAST_MS = 6000;
@@ -109,7 +116,19 @@ export const App = ({
   const found = useUserFolders(folders, home);
   const items = useMemo(() => placeItems(home, found), [found, home]);
   const userFolders = useMemo(() => found.map(({ path }) => path), [found]);
-  const contents = usePlace({
+  const [sought, setSought] = useState(NOTHING_SOUGHT);
+  const searching = isSearch(sought);
+  const search = useMemo(
+    () => (searching ? { home, words: wordsOf(sought.text) } : undefined),
+    [home, searching, sought.text],
+  );
+  const finds = useSearch({
+    clock,
+    folder: searchedFrom(trail.at, home),
+    service,
+    sought,
+  });
+  const listed = usePlace({
     clock,
     folders,
     home,
@@ -117,17 +136,22 @@ export const App = ({
     service,
     userFolders,
   });
+  const contents = finds?.contents ?? listed;
   const held =
     contents.kind === ContentsKind.Listed ? contents.held.entries : NO_ENTRIES;
   const entries = useMemo(
-    () => sorted(visible(held, look.hidden), look.sort),
-    [held, look],
+    () =>
+      finds === undefined
+        ? sorted(visible(held, look.hidden), look.sort)
+        : sortedFinds(held, look.sort),
+    [finds, held, look],
   );
   const order = useMemo(() => entries.map(({ path }) => path), [entries]);
   const selection = useMemo(() => within(picked, order), [order, picked]);
 
   const chosen = entries.filter(({ path }) => selection.paths.has(path));
-  const shownFolder = folderOf(trail.at);
+  const shownFolder = searching ? undefined : folderOf(trail.at);
+  const inTrash = !searching && trail.at.kind === PlaceKind.Trash;
   const single = chosen.length === 1 ? chosen[0] : undefined;
 
   const show = (next: Look) => {
@@ -137,6 +161,8 @@ export const App = ({
 
   const onArranged = useCallback((paths: readonly string[]) => {
     setPicked(pickedAll(paths));
+    // A search does not hear of changes, so it looks again.
+    setSought((current) => ({ ...current }));
   }, []);
   const { arrange, question } = useArrange({
     clock,
@@ -203,7 +229,7 @@ export const App = ({
   const remove = (forever: boolean) => {
     if (chosen.length > 0) {
       const paths = chosen.map(({ path }) => path);
-      if (forever || trail.at.kind === PlaceKind.Trash) {
+      if (forever || inTrash) {
         arrange.deleteForever(paths);
       } else {
         arrange.trash(paths);
@@ -217,11 +243,18 @@ export const App = ({
   const go = useCallback((place: Place, pick: Selection = NONE_PICKED) => {
     setTrail((current) => visited(current, place));
     setPicked(pick);
+    setSought(NOTHING_SOUGHT);
     scroller.current?.scrollTo({ top: 0 });
   }, []);
+  const seek = (next: Sought) => {
+    setSought(next);
+    setPicked(NONE_PICKED);
+    scroller.current?.scrollTo({ top: 0 });
+  };
   const step = (by: -1 | 1) => {
     setTrail(stepped(trail, by));
     setPicked(NONE_PICKED);
+    setSought(NOTHING_SOUGHT);
   };
   const up = () => {
     const folder = folderOf(trail.at);
@@ -348,8 +381,7 @@ export const App = ({
   useClipboard({
     clip,
     onPaste: paste,
-    paths:
-      trail.at.kind === PlaceKind.Trash ? [] : chosen.map(({ path }) => path),
+    paths: inTrash ? [] : chosen.map(({ path }) => path),
   });
 
   // The focus goes with the pick, from another file or from nowhere.
@@ -377,7 +409,25 @@ export const App = ({
           data-preview={look.preview ? "" : undefined}
         >
           <div className={sidebarStyles}>
-            <Sidebar at={trail.at} items={items} onDrop={drop} onPlace={go} />
+            <Sidebar
+              at={searching ? undefined : trail.at}
+              items={items}
+              onDrop={drop}
+              onPlace={go}
+            >
+              <SearchBox
+                onDone={() => {
+                  seek(NOTHING_SOUGHT);
+                }}
+                onFinds={() => {
+                  walk(0, false);
+                }}
+                onText={(text) => {
+                  seek({ ...sought, text });
+                }}
+                text={sought.text}
+              />
+            </Sidebar>
           </div>
           <main className={mainStyles}>
             <Header
@@ -387,7 +437,7 @@ export const App = ({
               look={look}
               onDrop={drop}
               onEmpty={
-                trail.at.kind === PlaceKind.Trash && held.length > 0
+                inTrash && held.length > 0
                   ? () => {
                       arrange.deleteForever(held.map(({ path }) => path));
                     }
@@ -398,7 +448,21 @@ export const App = ({
               onPlace={go}
               onStep={step}
               steps={steps(trail)}
+              title={
+                finds === undefined
+                  ? undefined
+                  : foundTitle(entries.length, finds)
+              }
+              viewed={!hasWords(search)}
             />
+            {searching && (
+              <Filters
+                filter={sought.filter}
+                onFilter={(filter) => {
+                  seek({ ...sought, filter });
+                }}
+              />
+            )}
             {/* biome-ignore lint/a11y/noNoninteractiveElementInteractions lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: a press beside the files picks none, as Escape does */}
             <div
               className={scrollerStyles}
@@ -418,7 +482,7 @@ export const App = ({
                 }
               }}
               ref={scroller}
-              {...takingIn(trail.at, drop)}
+              {...(searching ? {} : takingIn(trail.at, drop))}
             >
               <Files
                 act={act}
@@ -431,11 +495,15 @@ export const App = ({
                 onHome={() => {
                   go(Place.Folder(home));
                 }}
+                onSearchEnd={() => {
+                  seek(NOTHING_SOUGHT);
+                }}
                 onSort={(sort) => {
                   show({ ...look, sort });
                 }}
                 paths={selection.paths}
                 place={trail.at}
+                search={search}
                 thumbnails={previews.thumbnails}
               />
             </div>
@@ -521,7 +589,7 @@ export const App = ({
             }}
             at={menu.at}
             entry={menu.entry}
-            gathered={trail.at.kind !== PlaceKind.Folder}
+            gathered={searching || trail.at.kind !== PlaceKind.Folder}
             onClose={() => {
               setMenu((shown) => shown && { ...shown, open: false });
             }}
@@ -548,6 +616,26 @@ export const App = ({
   );
 };
 
+/** The folder searched from `place`: the home, unless it is not in it. */
+const searchedFrom = (place: Place, home: string): string => {
+  const folder = folderOf(place);
+  return folder === undefined ||
+    folder === home ||
+    folder.startsWith(`${home}/`)
+    ? home
+    : folder;
+};
+
+const foundTitle = (count: number, { contents, more }: Finds): string => {
+  if (contents.kind === ContentsKind.Loading) {
+    return "Searching…";
+  } else {
+    return count === 1 && !more
+      ? "1 result"
+      : `${count}${more ? "+" : ""} results`;
+  }
+};
+
 /** A window too narrow for the places beside the files. */
 const NARROW = "@container (max-width: 42rem)";
 
@@ -569,6 +657,7 @@ const layoutStyles = grid({
   },
   [NARROW]: {
     "&, &[data-preview]": { gridTemplateColumns: "minmax(0, 1fr)" },
+    gridTemplateRows: "auto minmax(0, 1fr)",
   },
   [SNUG]: {
     "&[data-preview]": { gridTemplateColumns: "{spacing.56} minmax(0, 1fr)" },
@@ -580,7 +669,7 @@ const layoutStyles = grid({
 });
 
 const sidebarStyles = css({
-  [NARROW]: { display: "none" },
+  [NARROW]: { borderInlineEndStyle: "none" },
   borderInlineEnd: "1px solid {colors.divider}",
   minBlockSize: 0,
 });

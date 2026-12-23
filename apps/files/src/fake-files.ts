@@ -39,7 +39,7 @@ export type Tree = Record<string, readonly Item[]>;
 
 const refuse = () => Promise.reject(new Error("this service changes nothing"));
 
-/** A service over `tree`, which searches a folder and none in it. */
+/** A service over `tree`, whose finds are of names alone. */
 export const fakeService = (
   tree: Tree,
   { folders = [], items = [] }: Partial<Trash> = {},
@@ -56,19 +56,24 @@ export const fakeService = (
   openers: () => Promise.resolve({ apps: [], known: false }),
   putBack: refuse,
   rename: refuse,
-  search: (folder, { changed_since_ms, text }, onFound) => {
+  search: (folder, { changed_since_ms, endings, text }, onFound) => {
     onFound(
-      (tree[folder] ?? [])
-        .filter(
-          (each) =>
-            each.name.includes(text) &&
-            (each.modified_ms ?? 0) >= (changed_since_ms ?? 0),
+      Object.entries(tree)
+        .filter(([each]) => each === folder || each.startsWith(`${folder}/`))
+        .flatMap(([each, items]) =>
+          items.map((item) => ({
+            item,
+            line: undefined,
+            path: `${each}/${item.name}`,
+          })),
         )
-        .map((each) => ({
-          item: each,
-          line: undefined,
-          path: `${folder}/${each.name}`,
-        })),
+        .filter(
+          ({ item: { modified_ms, name } }) =>
+            name.includes(text) &&
+            (endings.length === 0 ||
+              endings.some((ending) => name.endsWith(`.${ending}`))) &&
+            (modified_ms ?? 0) >= (changed_since_ms ?? 0),
+        ),
     );
     return { cancel: () => undefined, done: Promise.resolve(true) };
   },
@@ -163,6 +168,8 @@ export const fakeDrive = (tree: Tree) => {
         return changed(to);
       }
     },
+    search: (folder, query, onFound) =>
+      fakeService(Object.fromEntries(held)).search(folder, query, onFound),
     transfer: ({ clash, into, paths, type }) => {
       const failed: Failure[] = [];
       const moved: Move[] = [];

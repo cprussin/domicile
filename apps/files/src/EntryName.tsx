@@ -6,19 +6,26 @@ import { useRef } from "react";
 import { css } from "../styled-system/css";
 import type { Entry } from "./entry";
 import { EntryKind } from "./entry";
+import { Marked } from "./Found";
 import type { FileAct } from "./file-act";
 
 type Props = {
   entry: Entry;
   naming: boolean;
+  /** Marked in it. */
+  words?: readonly string[] | undefined;
   onName: FileAct["onName"];
 };
 
 /** A file's name, or while `naming` a field for a new one. */
-export const EntryName = ({ entry, naming, onName }: Props) =>
-  naming ? <NameField entry={entry} onName={onName} /> : entry.name;
+export const EntryName = ({ entry, naming, onName, words = [] }: Props) =>
+  naming ? (
+    <NameField entry={entry} onName={onName} />
+  ) : (
+    <Marked text={entry.name} words={words} />
+  );
 
-const NameField = ({ entry, onName }: Omit<Props, "naming">) => {
+const NameField = ({ entry, onName }: Pick<Props, "entry" | "onName">) => {
   const { kind, name } = entry;
   const canceled = useRef(false);
   const named = (typed: string) => {

@@ -38,6 +38,7 @@ describe(trashedEntryOf, () => {
     ).toEqual({
       changed: new Date("2026-12-22T21:30:00").getTime(),
       kind: EntryKind.File,
+      line: undefined,
       name: "a.jpg",
       path: "/trash/files/a.2.jpg",
       size: 3,

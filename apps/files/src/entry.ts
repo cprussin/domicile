@@ -2,7 +2,7 @@
 
 import { kindLabel } from "@domicile-desktop/sdk-component-library/file-kind";
 
-import type { Item, TrashedItem } from "./files-service";
+import type { Hit, Item, TrashedItem } from "./files-service";
 import { nameOf } from "./place";
 
 /** What an entry is, or for a link what it leads to. */
@@ -32,6 +32,8 @@ export type Entry = {
    * milliseconds since 1970, if known.
    */
   changed: number | undefined;
+  /** The line of its text a search found it by, if not by its name. */
+  line: string | undefined;
   /** Where something in the trash was, if the trash says. */
   was: string | undefined;
 };
@@ -39,10 +41,16 @@ export type Entry = {
 export const entryOf = (path: string, item: Item): Entry => ({
   changed: item.modified_ms,
   kind: KINDS[item.kind],
+  line: undefined,
   name: item.name,
   path,
   size: item.size,
   was: undefined,
+});
+
+export const foundEntryOf = ({ item, line, path }: Hit): Entry => ({
+  ...entryOf(path, item),
+  line,
 });
 
 export const trashedEntryOf = ({

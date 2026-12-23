@@ -1,4 +1,5 @@
 import { NavItem } from "@domicile-desktop/sdk-component-library/NavItem";
+import type { ReactNode } from "react";
 import { flex } from "../styled-system/patterns";
 import type { Carried } from "./drag";
 import { DROPPING, takingIn } from "./drop-props";
@@ -7,20 +8,23 @@ import { samePlace } from "./place";
 import type { PlaceItem } from "./place-items";
 
 type Props = {
-  at: Place;
+  /** Where the window is, but while it searches. */
+  at: Place | undefined;
+  children: ReactNode;
   items: readonly (readonly PlaceItem[])[];
   /** Puts files in a place. */
   onDrop: (place: Place, carried: Carried) => void;
   onPlace: (place: Place) => void;
 };
 
-/** The places to go, in groups. */
-export const Sidebar = ({ at, items, onDrop, onPlace }: Props) => (
+/** The places to go, in groups, under `children`. */
+export const Sidebar = ({ at, children, items, onDrop, onPlace }: Props) => (
   <nav aria-label="Places" className={sidebarStyles}>
+    {children}
     {items.map((group) => (
       <ul className={groupStyles} key={group[0]?.label}>
         {group.map(({ icon: Icon, label, place }) => {
-          const here = samePlace(at, place);
+          const here = at !== undefined && samePlace(at, place);
           return (
             <li key={label}>
               <NavItem
@@ -41,6 +45,9 @@ export const Sidebar = ({ at, items, onDrop, onPlace }: Props) => (
   </nav>
 );
 
+/** As `App`'s: too narrow for the places. */
+const NARROW = "@container (max-width: 42rem)";
+
 const sidebarStyles = flex({
   blockSize: "100%",
   direction: "column",
@@ -51,6 +58,7 @@ const sidebarStyles = flex({
 
 const groupStyles = flex({
   "& [data-dropping]": DROPPING["&[data-dropping]"],
+  [NARROW]: { display: "none" },
   direction: "column",
   gap: 0.5,
   listStyle: "none",
