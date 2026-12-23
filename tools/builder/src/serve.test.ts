@@ -229,6 +229,49 @@ describe("serve", () => {
     expect(reload.type).toBe("full-reload");
   });
 
+  // Vite updates only modules it has read, and it never read this one.
+  it.each(["shell.ts", "bar.ts"])(
+    "reloads the page once a broken %s it started with is fixed",
+    async (broken) => {
+      const directory = project({
+        "bar.ts": "export const bar = 1;",
+        "shell.ts": `import { bar } from "./bar"; export const Shell = () => bar;`,
+        [broken]: "export const = ;",
+      });
+      const socket = await served(directory, "shell.ts");
+      const page = await updates(socket);
+      await fetched(socket, `/${DEV_MODULE}`);
+      await ask(socket, "/shell.ts");
+      expect((await ask(socket, `/${broken}`)).statusCode).not.toBe(200);
+      await page.next((line) => line.includes('"error"'));
+
+      writeFileSync(
+        path.join(directory, broken),
+        "export const bar = 2; export const Shell = () => bar;",
+      );
+
+      await page.next((line) => line.includes('"full-reload"'));
+      page.stop();
+      expect((await ask(socket, `/${broken}`)).statusCode).toBe(200);
+    },
+  );
+
+  it("reloads the page once a file its broken entry imports is made", async () => {
+    const directory = project({
+      "shell.ts": `import { bar } from "./bar"; export const Shell = () => bar;`,
+    });
+    const socket = await served(directory, "shell.ts");
+    const page = await updates(socket);
+    await fetched(socket, `/${DEV_MODULE}`);
+    expect((await ask(socket, "/shell.ts")).statusCode).not.toBe(200);
+    await page.next((line) => line.includes('"error"'));
+
+    writeFileSync(path.join(directory, "bar.ts"), "export const bar = 1;");
+
+    await page.next((line) => line.includes('"full-reload"'));
+    page.stop();
+  });
+
   // `import.meta.hot.send` and Vite's own messages, such as invalidations,
   // go from the page to the server's listeners.
   it("hands the page's messages to the server's listeners, which can answer it", async () => {
