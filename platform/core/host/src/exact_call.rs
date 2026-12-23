@@ -24,6 +24,10 @@ pub(crate) enum Word {
     /// A D-Bus variant that holds a boolean: this one, or either. Only in a
     /// body.
     Switch(Option<bool>),
+    /// This number. Only in a body.
+    Number(u64),
+    /// D-Bus options that only say why, in the user's words. Only in a body.
+    Reason,
     /// A D-Bus dictionary with nothing in it. Only in a body.
     Nothing,
     /// The settings a new Wi-Fi profile starts from: nothing for an open
@@ -142,7 +146,9 @@ fn word_fits(word: Word, arg: &str) -> bool {
             arg.len() <= MAX_NAME && arg.strip_prefix(prefix).is_some_and(is_name_elements)
         }
         Word::Within(parent) => is_path_within(parent, arg),
-        Word::Switch(_) | Word::Nothing | Word::WifiPassword => false,
+        Word::Switch(_) | Word::Number(_) | Word::Reason | Word::Nothing | Word::WifiPassword => {
+            false
+        }
     }
 }
 
@@ -206,6 +212,12 @@ fn body_fits(words: &[Word], body: &str) -> bool {
                 && words.iter().zip(&values).all(|(word, value)| match word {
                     Word::Whole => value.is_u64(),
                     Word::Switch(is) => is_switch(value, *is),
+                    Word::Number(is) => value.as_u64() == Some(*is),
+                    Word::Reason => {
+                        let reason = &value["reason"]["value"];
+                        reason.is_string()
+                            && *value == json!({ "reason": { "signature": "s", "value": reason } })
+                    }
                     Word::Nothing => *value == json!({}),
                     Word::WifiPassword => is_wifi_password(value),
                     _ => value.as_str().is_some_and(|text| word_fits(*word, text)),

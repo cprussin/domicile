@@ -44,6 +44,8 @@ export const recordingHost = (
   answers: Readonly<Record<string, readonly unknown[]>> = {},
 ) => {
   const sent: unknown[] = [];
+  /** The matches started, by the member each names. */
+  const matches = new Map<string | undefined, number>();
   const listeners: ((event: MessageEvent<string>) => void)[] = [];
   const tell = (message: object) => {
     for (const listener of listeners) {
@@ -74,6 +76,9 @@ export const recordingHost = (
               type: "system_reply",
             });
           } else {
+            if (request.call === "dbus_match") {
+              matches.set(request.member, id);
+            }
             answer(tell, id, request.call);
           }
         });
@@ -81,7 +86,23 @@ export const recordingHost = (
     },
     removeEventListener: () => undefined,
   };
-  return { host, sent };
+  /** Sends a signal to the match that names `member`. */
+  const signal = (member: string, body: readonly unknown[]) => {
+    tell({
+      event: {
+        body: JSON.stringify(body),
+        interface: "",
+        kind: "signal",
+        member,
+        path: "/",
+        sender: ":1.7",
+        signature: "",
+      },
+      id: matches.get(member),
+      type: "system_event",
+    });
+  };
+  return { host, sent, signal };
 };
 
 const readoutSchema = z.object({

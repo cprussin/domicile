@@ -44,6 +44,8 @@ fn part(library: &str) -> Part {
         "system-audio" => Part::Sound,
         "system-bluetooth" => Part::Bluetooth,
         "system-network" => Part::Network,
+        "miracast" => Part::Casting,
+        "idle-inhibitor" => Part::KeepingAwake,
         "system-media" => Part::Media,
         other => panic!("no part for {other}"),
     }
@@ -204,6 +206,29 @@ fn a_near_miss_of_the_network_reaches_none() {
     ];
     for request in &near {
         assert_eq!(parts(request), [], "{request:?}");
+    }
+}
+
+#[test]
+fn a_near_miss_of_keeping_awake_reaches_none() {
+    let inhibit = |body: &str| SystemRequest::DbusCall {
+        bus: Bus::Session,
+        destination: "org.freedesktop.portal.Desktop".into(),
+        path: "/org/freedesktop/portal/desktop".into(),
+        interface: "org.freedesktop.portal.Inhibit".into(),
+        member: "Inhibit".into(),
+        signature: "sua{sv}".into(),
+        body: body.into(),
+    };
+    let near = [
+        // Signing out, switching users and suspending too.
+        r#"["",15,{"reason":{"signature":"s","value":"x"}}]"#,
+        r#"["",8,{"handle_token":{"signature":"s","value":"x"}}]"#,
+        r#"["",8,{"reason":{"signature":"s","value":1}}]"#,
+        r#"["",8]"#,
+    ];
+    for body in near {
+        assert_eq!(parts(&inhibit(body)), [], "{body}");
     }
 }
 

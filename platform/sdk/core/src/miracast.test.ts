@@ -1,10 +1,15 @@
 import { describe, expect, it } from "bun:test";
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
+import {
+  recordingHost,
+  unlockedCalls,
+} from "@domicile-desktop/test-support/lock-screen-readouts";
 
 import type { CastTarget, ResumedCast, Sending } from "./cast";
 import { CastMode } from "./cast";
 import { FakeDomicileHost } from "./fake-host";
+import { appDesktop } from "./desktop/app-desktop";
 import { miracastCast } from "./miracast";
 import type {
   DbusBody,
@@ -453,5 +458,38 @@ describe("miracastCast", () => {
     expect(await miracastCast(service).send("p2p:/peer/1", LOUD)).toStrictEqual(
       Err("the TV is gone"),
     );
+  });
+});
+
+describe("the Miracast backend", () => {
+  it("sends only the recorded calls", async () => {
+    const path = "/com/domicile_desktop/Miracast";
+    const { host, sent, signal } = recordingHost({
+      [`${path} Cast`]: ["cast-1"],
+      [`${path} Sinks`]: [[["p2p:/peer/1", "Living room"]]],
+      [`${path} Stop`]: [],
+    });
+    const cast = miracastCast(appDesktop(host));
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const stop = cast.watchTargets(() => {
+      resolve();
+    });
+    await promise;
+    stop();
+    const sending = cast.send("p2p:/peer/1", LOUD);
+    while (!sent.some((call) => JSON.stringify(call).includes('"Cast"'))) {
+      await Promise.resolve();
+    }
+    signal("Started", ["cast-1"]);
+    (await sending).match({
+      Err: (why) => {
+        throw new Error(why);
+      },
+      Ok: ({ stop: end }) => {
+        end();
+      },
+    });
+
+    expect(sent).toEqual(unlockedCalls("miracast"));
   });
 });

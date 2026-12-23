@@ -62,3 +62,11 @@
 {"library":"system-network","request":{"call":"dbus_match","bus":"system","sender":"fi.w1.wpa_supplicant1"}}
 {"library":"system-network","request":{"call":"dbus_match","bus":"system","sender":"net.connman.iwd"}}
 {"library":"system-network","request":{"call":"dbus_match","bus":"system","sender":"org.freedesktop.NetworkManager"}}
+{"library":"miracast","request":{"call":"dbus_match","bus":"session","path":"/com/domicile_desktop/Miracast","interface":"com.domicile_desktop.Miracast1","member":"SinksChanged"}}
+{"library":"miracast","request":{"call":"dbus_call","bus":"session","destination":"com.domicile_desktop.Miracast","path":"/com/domicile_desktop/Miracast","interface":"com.domicile_desktop.Miracast1","member":"Sinks","signature":"","body":"[]"}}
+{"library":"miracast","request":{"call":"dbus_match","bus":"session","path":"/com/domicile_desktop/Miracast","interface":"com.domicile_desktop.Miracast1","member":"Started"}}
+{"library":"miracast","request":{"call":"dbus_match","bus":"session","path":"/com/domicile_desktop/Miracast","interface":"com.domicile_desktop.Miracast1","member":"Ended"}}
+{"library":"miracast","request":{"call":"dbus_call","bus":"session","destination":"com.domicile_desktop.Miracast","path":"/com/domicile_desktop/Miracast","interface":"com.domicile_desktop.Miracast1","member":"Cast","signature":"s","body":"[\"p2p:/peer/1\"]"}}
+{"library":"miracast","request":{"call":"dbus_call","bus":"session","destination":"com.domicile_desktop.Miracast","path":"/com/domicile_desktop/Miracast","interface":"com.domicile_desktop.Miracast1","member":"Stop","signature":"s","body":"[\"cast-1\"]"}}
+{"library":"idle-inhibitor","request":{"call":"dbus_call","bus":"session","destination":"org.freedesktop.portal.Desktop","path":"/org/freedesktop/portal/desktop","interface":"org.freedesktop.portal.Inhibit","member":"Inhibit","signature":"sua{sv}","body":"[\"\",8,{\"reason\":{\"signature\":\"s\",\"value\":\"Kept awake from the bar\"}}]"}}
+{"library":"idle-inhibitor","request":{"call":"dbus_call","bus":"session","destination":"org.freedesktop.portal.Desktop","path":"/org/freedesktop/portal/desktop/request/1_45/t","interface":"org.freedesktop.portal.Request","member":"Close","signature":"","body":"[]"}}

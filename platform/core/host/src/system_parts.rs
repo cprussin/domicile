@@ -2,8 +2,9 @@
 //! which calls each part is.
 //!
 //! [`PARTS`] lists each call that `@domicile-desktop/system-battery`,
-//! `system-backlight`, `system-audio`, `system-bluetooth`, `system-network`
-//! and `system-media` make, field by field. A request no part lists is broad: it can reach
+//! `system-backlight`, `system-audio`, `system-bluetooth`, `system-network`,
+//! `system-media`, the SDK's Miracast and Manganese's idle inhibitor make,
+//! field by field. A request no part lists is broad: it can reach
 //! anything a file, a program or D-Bus can.
 //!
 //! A locked desktop still runs the calls under `always`, so a lock screen can
@@ -34,6 +35,10 @@ pub enum Part {
     /// The network and Wi-Fi: its state, joining and leaving. A profile's other
     /// settings, such as its DNS servers, stay broad.
     Network,
+    /// Miracast TVs, and casts to them.
+    Casting,
+    /// Keeping the desktop from going idle.
+    KeepingAwake,
     /// What plays, and its controls.
     Media,
     /// The machine's hardware, as the kernel describes it: `/sys`, and changes
@@ -66,6 +71,14 @@ const IWD_STATION: &str = "net.connman.iwd.Station";
 const IWD_KNOWN: &str = "net.connman.iwd.KnownNetwork";
 const WPA: &str = "fi.w1.wpa_supplicant1";
 const WPA_PATH: &str = "/fi/w1/wpa_supplicant1";
+const MIRACAST: &str = "com.domicile_desktop.Miracast";
+const MIRACAST_PATH: &str = "/com/domicile_desktop/Miracast";
+const MIRACAST_CALLS: &str = "com.domicile_desktop.Miracast1";
+const PORTAL: &str = "org.freedesktop.portal.Desktop";
+const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
+const PORTAL_REQUESTS: &str = "/org/freedesktop/portal/desktop/request";
+/// The Inhibit portal's flag for the idle timer.
+const IDLE: u64 = 8;
 const BLUEZ: &str = "org.bluez";
 const BLUEZ_PATH: &str = "/org/bluez";
 const ADAPTER: &str = "org.bluez.Adapter1";
@@ -96,8 +109,8 @@ const SERVICES_COME_AND_GO: ExactCall = ExactCall::Match {
 
 /// Every part, and each call that reaches it. A system bus call names its
 /// service, and a spawn runs from `PATH`, so a page names no service or
-/// program of its own. On the session bus, a call reaches only the bus itself
-/// or an MPRIS player.
+/// program of its own. On the session bus, a call reaches only the bus itself,
+/// an MPRIS player, Domicile's Miracast service or the Inhibit portal.
 const PARTS: &[Listed] = &[
     Listed {
         part: Part::Battery,
@@ -713,6 +726,88 @@ const PARTS: &[Listed] = &[
                     Word::Is("http://www.gstatic.com/generate_204"),
                 ],
                 env: &[],
+            },
+        ],
+    },
+    Listed {
+        part: Part::Casting,
+        always: &[],
+        unlocked: &[
+            // The TVs `domicile-miracast` finds, and a cast to one. What it sends is
+            // picked in the screen share dialog.
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Is(MIRACAST),
+                path: Word::Is(MIRACAST_PATH),
+                interface: MIRACAST_CALLS,
+                member: "Sinks",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Is(MIRACAST),
+                path: Word::Is(MIRACAST_PATH),
+                interface: MIRACAST_CALLS,
+                member: "Cast",
+                signature: "s",
+                body: &[Word::Name],
+            },
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Is(MIRACAST),
+                path: Word::Is(MIRACAST_PATH),
+                interface: MIRACAST_CALLS,
+                member: "Stop",
+                signature: "s",
+                body: &[Word::Name],
+            },
+            ExactCall::Match {
+                bus: Bus::Session,
+                sender: None,
+                path: Some(MIRACAST_PATH),
+                interface: Some(MIRACAST_CALLS),
+                member: Some("SinksChanged"),
+            },
+            ExactCall::Match {
+                bus: Bus::Session,
+                sender: None,
+                path: Some(MIRACAST_PATH),
+                interface: Some(MIRACAST_CALLS),
+                member: Some("Started"),
+            },
+            ExactCall::Match {
+                bus: Bus::Session,
+                sender: None,
+                path: Some(MIRACAST_PATH),
+                interface: Some(MIRACAST_CALLS),
+                member: Some("Ended"),
+            },
+        ],
+    },
+    Listed {
+        part: Part::KeepingAwake,
+        always: &[],
+        unlocked: &[
+            // Holds off the idle timer, and nothing else the portal can: not signing
+            // out, switching users or suspending.
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Is(PORTAL),
+                path: Word::Is(PORTAL_PATH),
+                interface: "org.freedesktop.portal.Inhibit",
+                member: "Inhibit",
+                signature: "sua{sv}",
+                body: &[Word::Is(""), Word::Number(IDLE), Word::Reason],
+            },
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Is(PORTAL),
+                path: Word::Within(PORTAL_REQUESTS),
+                interface: "org.freedesktop.portal.Request",
+                member: "Close",
+                signature: "",
+                body: &[],
             },
         ],
     },
