@@ -135,7 +135,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Google Chrome and similar apps no longer freeze. [#2458](https://github.com/cprussin/domicile/issues/2458)
 - Windows no longer tear or show their popups a frame early.
 - After a graphics crash, app windows and every screen come back instead of staying blank.
-- Many ways for a misbehaving web page, app or extension to take the desktop down are fixed.
+- Many ways for a misbehaving web page, app or extension to crash or freeze the desktop are fixed.
 - `domicile open --profile private` works right after the desktop starts.
 - A window that draws faster than your screen, such as a game, no longer keeps stale patches where it skipped a frame.
 - App popups that resize, such as Chrome's address bar suggestions, no longer look stretched.
