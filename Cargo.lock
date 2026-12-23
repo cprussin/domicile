@@ -765,6 +765,8 @@ name = "domicile-files"
 version = "0.0.0"
 dependencies = [
  "domicile-control",
+ "domicile-host",
+ "domicile-xdg",
  "rustix",
  "schemars",
  "serde",

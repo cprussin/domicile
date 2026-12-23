@@ -169,7 +169,7 @@ engine or Smithay:
   computer, for dictation. The first hears the microphone and has no network;
   the second downloads the model. See [SPEECH.md](../SPEECH.md).
 - `domicile-files`: the service the Files app spawns to list folders and
-  change what is in them.
+  change what is in them, and to keep the trash other file managers share.
 - `domicile-relay`: a server, not part of a desk, that passes web agents'
   connections to desks without decrypting them. See
   [AGENTS.md](../AGENTS.md#the-relay).

@@ -1,13 +1,14 @@
 //! Reads the app's requests from stdin and answers them on stdout. It ends
 //! when the app closes its stdin. See this crate's library.
 
-use std::io::{stdin, stdout};
+use std::io::{stdin, stdout, Error, ErrorKind};
 use std::process::ExitCode;
 
 use domicile_files::service::serve;
+use domicile_xdg::base_dirs::{home, process_env, BaseDir};
 
 fn main() -> ExitCode {
-    match serve(&mut stdin().lock(), &mut stdout()) {
+    match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             #[expect(clippy::print_stderr, reason = "the process's last words")]
@@ -17,4 +18,10 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn run() -> std::io::Result<()> {
+    let data = home(BaseDir::Data, &process_env)
+        .ok_or_else(|| Error::new(ErrorKind::NotFound, "HOME is not set to a folder"))?;
+    serve(&data.join("Trash"), &mut stdin().lock(), &mut stdout())
 }

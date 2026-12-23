@@ -12,6 +12,12 @@ pub enum FilesError {
     BadName(String),
     #[error("the request could not be read: {0}")]
     Unread(String),
+    #[error("the drive has no trash this user can use: {0}")]
+    NoTrash(std::io::Error),
+    #[error("it holds a mounted drive or the trash")]
+    InUse,
+    #[error("it is not in the trash, or the trash does not say where it was")]
+    NotTrashed,
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -22,6 +28,9 @@ impl FilesError {
         match self {
             Self::BadName(_) => Trouble::BadName,
             Self::Unread(_) => Trouble::Other,
+            Self::NoTrash(_) => Trouble::NoTrash,
+            Self::InUse => Trouble::InUse,
+            Self::NotTrashed => Trouble::Missing,
             Self::Io(why) => match why.kind() {
                 ErrorKind::AlreadyExists | ErrorKind::DirectoryNotEmpty => Trouble::Taken,
                 ErrorKind::NotFound => Trouble::Missing,

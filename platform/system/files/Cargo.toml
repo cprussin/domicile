@@ -1,6 +1,6 @@
 [package]
 name = "domicile-files"
-description = "The files service the Files app spawns: lists folders and changes what is in them"
+description = "The files service the Files app spawns: lists folders, changes what is in them and keeps the trash"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,8 +9,12 @@ rust-version.workspace = true
 [dependencies]
 # The message framing and schema `domicile-app-host` uses too.
 domicile-control = { path = "../../core/control" }
-# Renames that never replace what has the new name.
-rustix = { version = "1", features = ["fs"] }
+# Paths as the trash writes them down.
+domicile-host = { path = "../../core/host" }
+# The home trash.
+domicile-xdg = { path = "../xdg" }
+# Renames that never replace what has the new name, and the user's id.
+rustix = { version = "1", features = ["fs", "process"] }
 # The service's JSON Schema, `wire/files.schema.json`.
 schemars.workspace = true
 serde.workspace = true

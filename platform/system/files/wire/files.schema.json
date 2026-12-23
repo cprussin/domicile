@@ -11,6 +11,26 @@
     }
   ],
   "$defs": {
+    "Failure": {
+      "description": "An item something was not done to. `why` is for the logs; `trouble` is for\nthe user.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "trouble": {
+          "$ref": "#/$defs/Trouble"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "trouble",
+        "why"
+      ]
+    },
     "FilesReply": {
       "description": "The reply to one request.",
       "oneOf": [
@@ -56,6 +76,88 @@
           "required": [
             "type",
             "path"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "folders": {
+              "description": "The folders the items are in, to watch.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "items": {
+              "description": "In no order.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/TrashedItem"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "trash"
+            },
+            "unnamed": {
+              "description": "How many more items have names that are not UTF-8.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "items",
+            "unnamed",
+            "folders"
+          ]
+        },
+        {
+          "description": "Each item was moved to `moved`'s `to`, or is in `failed`.",
+          "type": "object",
+          "properties": {
+            "failed": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Failure"
+              }
+            },
+            "moved": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Move"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "moved"
+            }
+          },
+          "required": [
+            "type",
+            "moved",
+            "failed"
+          ]
+        },
+        {
+          "description": "Each item is gone, but those in `failed`.",
+          "type": "object",
+          "properties": {
+            "failed": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Failure"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "deleted"
+            }
+          },
+          "required": [
+            "type",
+            "failed"
           ]
         },
         {
@@ -121,6 +223,83 @@
             "path",
             "name"
           ]
+        },
+        {
+          "description": "Puts each item in the trash of the drive it is on. `at` is the local\ntime, as `2026-12-22T21:30:00`.",
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "string"
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "trash"
+            }
+          },
+          "required": [
+            "type",
+            "paths",
+            "at"
+          ]
+        },
+        {
+          "description": "What the trash holds, on every drive.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "list_trash"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Moves each trashed item, by its [`TrashedItem::path`], back to where\nit was.",
+          "type": "object",
+          "properties": {
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "put_back"
+            }
+          },
+          "required": [
+            "type",
+            "paths"
+          ]
+        },
+        {
+          "description": "Deletes each item forever, in the trash or not. Refuses a folder that\nholds a mounted drive or the trash itself.",
+          "type": "object",
+          "properties": {
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "delete"
+            }
+          },
+          "required": [
+            "type",
+            "paths"
+          ]
         }
       ]
     },
@@ -182,6 +361,56 @@
         }
       ]
     },
+    "Move": {
+      "description": "Where an item was and where it is.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "TrashedItem": {
+      "description": "One thing in the trash.",
+      "type": "object",
+      "properties": {
+        "deleted": {
+          "description": "The local time it was trashed, as `2026-12-22T21:30:00`, if the trash\nsays.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "item": {
+          "description": "Its name here is the trash's, which can differ from the one in `was`.",
+          "$ref": "#/$defs/Item"
+        },
+        "path": {
+          "description": "Where it is in the trash.",
+          "type": "string"
+        },
+        "was": {
+          "description": "Where it was, if the trash says.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "was",
+        "deleted",
+        "item"
+      ]
+    },
     "Trouble": {
       "description": "Why something was not done, as the app words it.",
       "oneOf": [
@@ -199,6 +428,16 @@
           "description": "The item is gone.",
           "type": "string",
           "const": "missing"
+        },
+        {
+          "description": "The drive has no trash this user can use.",
+          "type": "string",
+          "const": "no_trash"
+        },
+        {
+          "description": "It holds a mounted drive, or the trash.",
+          "type": "string",
+          "const": "in_use"
         },
         {
           "description": "This user may not, or the drive is read-only.",

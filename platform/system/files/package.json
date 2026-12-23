@@ -1,5 +1,5 @@
 {
-  "description": "The files service the Files app spawns: lists folders and changes what is in them",
+  "description": "The files service the Files app spawns: lists folders, changes what is in them and keeps the trash",
   "engines": {
     "bun": ">=1.4.2"
   },

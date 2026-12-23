@@ -4,7 +4,9 @@
 //! stdout.
 
 pub mod listing;
+pub mod mounts;
 pub mod rename;
 pub mod service;
+pub mod trash;
 pub mod trouble;
 pub mod wire;
